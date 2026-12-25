@@ -1,15 +1,14 @@
-//! Mutable incident rows for applications with destination-local insertion order.
-//! A row belongs to one destination in one graph. Persist the ordered pairs to
-//! reconstruct it. A source can include a stable use ID for occurrence edits.
-use std::collections::BTreeMap;
+//! Ordered incoming uses, grouped by relationship for selective reads.
+//! The caller persists destination-local insertion order independently of outgoing slots.
+type Bucket<R, S> = (R, Vec<(usize, S)>);
 
-/// One authoritative arrival sequence with derived per-type positions.
-/// Appends index one position. Interior changes rebuild positions in O(n log k)
-/// for n entries and k kinds. Read iterators borrow the row without allocating.
-#[derive(Clone, Debug)]
+/// Each use stores its position across all groups and its source. Appending an
+/// existing type takes logarithmic lookup and amortised constant insertion.
+/// Removing and restoring interior entries shift ranks in linear time.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Incoming<R, S> {
-    order: Vec<(R, S)>,
-    index: BTreeMap<R, Vec<usize>>,
+    buckets: Vec<Bucket<R, S>>,
+    count: usize,
 }
 impl<R, S> Default for Incoming<R, S> {
     fn default() -> Self {
@@ -17,92 +16,131 @@ impl<R, S> Default for Incoming<R, S> {
     }
 }
 impl<R, S> Incoming<R, S> {
-    /// A row without uses.
+    /// Empty row with no allocations.
     pub const EMPTY: Self = Self {
-        order: Vec::new(),
-        index: BTreeMap::new(),
+        buckets: Vec::new(),
+        count: 0,
     };
-    /// Whether the row has no occurrences.
+    /// Whether there are any incoming uses.
     pub fn is_empty(&self) -> bool {
-        self.order.is_empty()
-    }
-    /// Ordered pairs for reconstruction, including parallel arrivals.
-    pub fn entries(&self) -> &[(R, S)] {
-        &self.order
+        self.count == 0
     }
 }
 impl<R: Copy + Ord, S: Copy + Eq> Incoming<R, S> {
-    /// Append at this destination, even if an equal pair already exists.
-    pub fn push(&mut self, pair: (R, S)) {
-        self.index.entry(pair.0).or_default().push(self.order.len());
-        self.order.push(pair);
+    fn locate(&self, key: R) -> Result<usize, usize> {
+        self.buckets.binary_search_by(|b| b.0.cmp(&key))
     }
-    fn rebuild(&mut self) {
-        self.index.clear();
-        for (i, (kind, _)) in self.order.iter().enumerate() {
-            self.index.entry(*kind).or_default().push(i);
+    fn slice(&self, key: R) -> &[(usize, S)] {
+        match self.locate(key) {
+            Ok(i) => &self.buckets[i].1,
+            Err(_) => &[],
         }
     }
-    /// Retype the first match in place or delete it.
+    fn insert_at(&mut self, key: R, rank: usize, source: S) {
+        let i = match self.locate(key) {
+            Ok(i) => i,
+            Err(i) => {
+                self.buckets.insert(i, (key, Vec::new()));
+                i
+            }
+        };
+        let items = &mut self.buckets[i].1;
+        let offset = if rank == self.count {
+            items.len()
+        } else {
+            items.partition_point(|e| e.0 < rank)
+        };
+        items.insert(offset, (rank, source));
+    }
+    /// Append a use, including equal pairs.
+    pub fn push(&mut self, pair: (R, S)) {
+        self.insert_at(pair.0, self.count, pair.1);
+        self.count += 1;
+    }
+    /// Retype the first matching use at its existing rank or remove it.
     pub fn change(&mut self, old: R, source: S, new: Option<R>) -> bool {
         self.revise(old, source, new).is_some()
     }
     /// Like change, returning the prior position across all kinds.
     pub fn revise(&mut self, old: R, source: S, new: Option<R>) -> Option<usize> {
-        let i = *self
-            .index
-            .get(&old)?
-            .iter()
-            .find(|&&i| self.order[i].1 == source)?;
-        if let Some(kind) = new {
-            self.order[i].0 = kind;
-        } else {
-            self.order.remove(i);
+        let i = self.locate(old).ok()?;
+        let entries = &mut self.buckets[i].1;
+        let offset = entries.iter().position(|e| e.1 == source)?;
+        if Some(old) == new {
+            return Some(entries[offset].0);
         }
-        self.rebuild();
-        Some(i)
+        let rank = entries.remove(offset).0;
+        if entries.is_empty() {
+            self.buckets.remove(i);
+        }
+        match new {
+            Some(key) => self.insert_at(key, rank, source),
+            None => {
+                self.shift(rank, false);
+                self.count -= 1;
+            }
+        }
+        Some(rank)
     }
-    /// Undo a removal in reverse journal order. Panics on an out-of-range rank.
-    pub fn restore(&mut self, kind: R, source: S, rank: usize) {
-        self.order.insert(rank, (kind, source));
-        self.rebuild();
-    }
-    /// Undo the last append. Panics before mutation for a mismatched tail.
-    pub fn undo_append(&mut self, kind: R, source: S) {
-        assert!(self.order.last() == Some(&(kind, source)));
-        self.order.pop();
-        let positions = self.index.get_mut(&kind).unwrap();
-        positions.pop();
-        if positions.is_empty() {
-            self.index.remove(&kind);
+    fn shift(&mut self, start: usize, forward: bool) {
+        for (_, items) in &mut self.buckets {
+            let i = items.partition_point(|entry| entry.0 < start);
+            for (rank, _) in &mut items[i..] {
+                if forward {
+                    *rank += 1
+                } else {
+                    *rank -= 1
+                }
+            }
         }
     }
-    /// Indexed, hits only, preserving duplicate arrivals.
-    pub fn sources(&self, kind: R) -> impl ExactSizeIterator<Item = S> + '_ {
-        self.index
-            .get(&kind)
-            .map_or(&[][..], Vec::as_slice)
-            .iter()
-            .map(|&i| self.order[i].1)
+    /// Restore a deletion in reverse journal order. Panics for invalid ranks.
+    pub fn restore(&mut self, key: R, source: S, rank: usize) {
+        assert!(rank <= self.count);
+        self.shift(rank, true);
+        self.insert_at(key, rank, source);
+        self.count += 1;
     }
-    /// One result per inspected position. Duplicate filters match only once.
+    /// Undo the tail append. Panics before mutation on a mismatched tail.
+    pub fn undo_append(&mut self, key: R, source: S) {
+        let i = self.locate(key).expect("unknown tail kind");
+        let entries = &mut self.buckets[i].1;
+        assert!(entries.last() == Some(&(self.count - 1, source)));
+        entries.pop();
+        if entries.is_empty() {
+            self.buckets.remove(i);
+        }
+        self.count -= 1;
+    }
+    /// Restricted to one kind. Each entry contributes once.
+    pub fn sources(&self, key: R) -> impl ExactSizeIterator<Item = S> + '_ {
+        self.slice(key).iter().map(|v| v.1)
+    }
+    /// One result per inspected position. Repeated filters never multiply hits.
+    /// Uses N borrowed cursors, then O(N) comparisons per requested position.
     pub fn typed_visits<const N: usize>(
         &self,
         kinds: [Option<R>; N],
     ) -> impl ExactSizeIterator<Item = Option<(R, S)>> + '_ {
-        self.order
-            .iter()
-            .map(move |&pair| kinds.contains(&Some(pair.0)).then_some(pair))
+        let mut cursors = kinds.map(|k| k.map(|r| (r, self.slice(r).iter().peekable())));
+        (0..self.count).map(move |rank| {
+            let mut result = None;
+            for (key, cursor) in cursors.iter_mut().flatten() {
+                if cursor.peek().is_some_and(|entry| entry.0 == rank) {
+                    result = cursor.next().map(|entry| (*key, entry.1));
+                }
+            }
+            result
+        })
     }
-    /// Like typed_visits, projecting sources and retaining misses for accounting.
+    /// Project sources, retaining misses for visit accounting.
     pub fn visits<const N: usize>(
         &self,
         kinds: [Option<R>; N],
     ) -> impl ExactSizeIterator<Item = Option<S>> + '_ {
-        self.typed_visits(kinds).map(|p| p.map(|(_, s)| s))
+        self.typed_visits(kinds).map(|pair| pair.map(|p| p.1))
     }
 }
-
 #[test]
 fn interleaved_undo() {
     let mut row = Incoming::EMPTY;
@@ -114,7 +152,7 @@ fn interleaved_undo() {
     row.push((1, 3));
     row.undo_append(1, 3);
     row.restore(1, 3, rank);
-    assert_eq!(row.entries(), initial.entries());
+    assert_eq!(row, initial);
     assert_eq!(row.revise(2, 4, Some(1)), Some(1));
     assert!(row.sources(1).eq([3, 4, 3]));
     let mut iter = row.visits([Some(1), None, Some(1)]);
