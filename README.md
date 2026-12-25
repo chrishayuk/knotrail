@@ -17,9 +17,13 @@ target/debug/knotrail query grid.ktr 4 'MATCH (s {id:1})-[:FEEDS]->(t) RETURN t.
 target/debug/knotrail view grid.ktr grid.html
 ```
 
-Open **grid.html** in a browser to use **Knotrail Workbench**, the read-only graph inspector. It contains the graph, needs no server and makes no network requests. Select **Generator #1**. The query returns `["4","4","5"]` because two different outputs feed Switch 4. Lower the visit budget from four to three and the query refuses without returning a partial result.
+Open **grid.html** in a browser to use the CLI’s portable read-only inspector. It contains the graph, needs no server and makes no network requests. Select **Generator #1**. The query returns `["4","4","5"]` because two different outputs feed Switch 4. Lower the visit budget from four to three and the query refuses without returning a partial result.
 
 [Edit the middle connection, publish it and restore the original →](docs/cli.md)
+
+## Knotrail Workbench for macOS
+
+[Build the native SwiftUI app](workbench/README.md) to trace a computation, query the graph, change one connection and compare revisions. The app links Rust in process. It opens snapshots and trusted local journals without a server.
 
 ## Embed it
 
