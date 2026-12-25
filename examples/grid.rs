@@ -1,6 +1,6 @@
 //! A tiny dependency grid and a reproducible CPU microbenchmark.
-//! Usage: cargo run -p qlm-graph --example grid --all-features --release -- 10000
-use qlm_graph::{cypher, journal::Journal, snapshot::*, visit};
+//! Usage: cargo run -p knotrail --example grid --all-features --release -- 10000
+use knotrail::{cypher, journal::Journal, snapshot::*, visit};
 use std::{env, fs, time::Instant};
 
 fn publish(n: u64, parent: Pin, edited: bool) -> Vec<u8> {
@@ -83,7 +83,7 @@ fn main() {
     let plan = cypher::parse("MATCH (s:Switch {id:1})-[:FEEDS]->(t) RETURN t.id").unwrap();
     assert_eq!(
         plan.inspect(current, 3).unwrap().result,
-        qlm_graph::Projection::Ids(vec![3, 2])
+        knotrail::Projection::Ids(vec![3, 2])
     );
     let start = Instant::now();
     for _ in 0..10_000 {

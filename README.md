@@ -1,0 +1,42 @@
+# Knotrail
+
+**A persistent computational graph engine in Rust.**
+
+Two wires can connect the same components and still be independently editable. Knotrail keeps both wires, their order, their weights and their origins. Walk a graph in memory, save an immutable snapshot, change one connection and read either revision later.
+
+[Guide](docs/README.md) · [CLI](docs/cli.md) · [Storage specification](docs/storage-format.md) · [Contributing](CONTRIBUTING.md)
+
+## Try it
+
+Use stable Rust and a C compiler for the bundled SQLite backend. From a fresh checkout, run the following commands.
+
+```sh
+cargo build --locked -p knotrail-cli
+target/debug/knotrail demo grid.ktr
+target/debug/knotrail query grid.ktr 4 'MATCH (s {id:1})-[:FEEDS]->(t) RETURN t.id'
+target/debug/knotrail view grid.ktr grid.html
+```
+
+Open **grid.html** in a browser. It contains the graph, needs no server and makes no network requests. Select **Generator #1**. The query returns `["4","4","5"]` because two different outputs feed Switch 4. Lower the visit budget from four to three and the query refuses without returning a partial result.
+
+[Edit the middle connection, publish it and restore the original →](docs/cli.md)
+
+## Embed it
+
+The library has **no default dependencies**. Callers supply a row reader and an observer. The reader can borrow a resident adjacency list or a validated snapshot. The observer decides how to retain or combine contributions.
+
+| Crate or feature | Purpose |
+|---|---|
+| `knotrail` | Ordered, fallible one- and two-hop expansion with per-use witnesses |
+| `snapshot` | Validated immutable bytes, exact ID lookup and inverse adjacency |
+| `query` | Read-only bounded pattern inspection through a Rust plan or a small Cypher subset |
+| `sqlite` | Atomic publication, explicit predecessor checks and linear history audits |
+| `knotrail-cli` | Local commands and an offline HTML inspector |
+
+Run `cargo run --locked -p knotrail --example circuit` for a dependency-free circuit, or see the [persistent grid](examples/grid.rs). Generate API documentation with `cargo doc --locked --all-features -p knotrail --no-deps --open`.
+
+## Status
+
+Early engineering preview. The API and experimental bytes can change. There is no crates.io release. The journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Domain computation, selection, learning and model formats belong to consumers.
+
+Knotrail grew out of QLM's working graph and storage experiments. This workspace builds independently. Licensed under [Apache-2.0](LICENSE).

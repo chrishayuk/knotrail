@@ -1,0 +1,17 @@
+# Compatibility and conformance
+
+The package version identifies the Rust API. The byte profile uses the pair `QLMCSR01` and `ordered1` inherited from the original graph experiments. Keep both identifiers for compatible storage. An incompatible representation needs explicit negotiation. Reject unknown mandatory semantics before execution. Never infer application support from a successful structural check.
+
+The deterministic grid snapshot contains 12 nodes and 16 uses. Its byte length is 1,916. The expected SHA-256 is `7a39d372347530a61260636f63fe9b30c648cd2ba425171c66274313d4657a77`. Generate it with the [CLI](cli.md). A compatible reader must retain both slots from node 1 to node 4 and the third slot to node 5.
+
+| Obligation | Executable control |
+|---|---|
+| Exact order, duplicates, early error, arithmetic order | [Exhaustive small wirings](../tests/order.rs) |
+| Pinned bytes, truncated files, resealed invalid indexes, signed zero | [Storage controls](../tests/storage.rs) |
+| Acknowledged publication, stale writes, interruption, damaged history | [Journal controls](../tests/storage.rs) |
+| Bounded paths, parallel slots, reverse traversal, retry | [Plan parity](../tests/query.rs) and [syntax](../src/cypher.rs) |
+| Causal edit, immutable history, root verification, browser export | [Fresh CLI processes](../cli/tests/lifecycle.rs) |
+
+Run `scripts/check.sh` for the feature matrix, doctests, standalone examples, API docs, formatting, lint and embedded script checks. The [format](storage-format.md) permits exact integer payloads and finite binary64 weights. Signed zeros must survive even though conventional floating equality treats them as equal. A structurally valid graph may still refer to an absent external resource or invalid domain operation. Validate those obligations independently.
+
+The consumer must qualify migration relative to its supported future operations. Compare all declared results, ordered witnesses, pending dependencies, refusal and retry effects under the same limits. Test a targeted edit with unaffected siblings and a historical restore. An identical current result cannot establish that the next allowed edit is safe.

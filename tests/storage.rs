@@ -1,5 +1,5 @@
 #![cfg(feature = "snapshot")]
-use qlm_graph::{snapshot::*, visit};
+use knotrail::{snapshot::*, visit};
 fn bytes(parent: Pin, target: u64) -> Vec<u8> {
     let n = |id| Node {
         id,
@@ -95,7 +95,7 @@ fn truncation_resealed_offsets_and_repeated_reverse_slot_refuse() {
 #[cfg(feature = "sqlite")]
 #[test]
 fn pinned_readers_restart_and_history_corruption() {
-    use qlm_graph::journal::Journal;
+    use knotrail::journal::Journal;
     let dir = std::env::temp_dir().join(format!("graph-snapshot-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
     let db = dir.join("store");
@@ -148,16 +148,17 @@ fn pinned_readers_restart_and_history_corruption() {
 #[cfg(feature = "sqlite")]
 #[test]
 fn interrupted_publication() {
-    use qlm_graph::journal::Journal;
+    use knotrail::journal::Journal;
     use std::{
         env, fs,
         process::{self, Command},
     };
-    if let Some(dir) = env::var_os("QLM_GRAPH_TEST_CHILD_DIR") {
+    if env::args().any(|arg| arg == "--exact") && env::var_os("KNOTRAIL_TEST_CHILD_DIR").is_some() {
+        let dir = env::var_os("KNOTRAIL_TEST_CHILD_DIR").unwrap();
         let file = std::path::Path::new(&dir).join("journal");
         let mut db = Journal::open(&file, 4096).unwrap();
         let h = db.head().unwrap();
-        if env::var_os("QLM_GRAPH_TEST_COMMIT").is_some() {
+        if env::var_os("KNOTRAIL_TEST_COMMIT").is_some() {
             db.publish(h, &bytes(h, 9)).unwrap();
         } else {
             let c = rusqlite::Connection::open(&file).unwrap();
@@ -166,7 +167,7 @@ fn interrupted_publication() {
         }
         process::exit(42)
     }
-    let dir = env::temp_dir().join(format!("qlm-interrupted-{}", process::id()));
+    let dir = env::temp_dir().join(format!("knotrail-interrupted-{}", process::id()));
     fs::create_dir(&dir).unwrap();
     let open = || Journal::open(&dir.join("journal"), 4096).unwrap();
     let h = open().publish([0; 32], &bytes([0; 32], 5)).unwrap();
@@ -175,9 +176,9 @@ fn interrupted_publication() {
         command
             .args(["--exact", "interrupted_publication"])
             .env_clear()
-            .env("QLM_GRAPH_TEST_CHILD_DIR", &dir);
+            .env("KNOTRAIL_TEST_CHILD_DIR", &dir);
         if commit {
-            command.env("QLM_GRAPH_TEST_COMMIT", "yes");
+            command.env("KNOTRAIL_TEST_COMMIT", "yes");
         }
         assert_eq!(command.status().unwrap().code(), Some(42));
         let expected = if commit { pin(&bytes(h, 9)) } else { h };

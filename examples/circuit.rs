@@ -7,7 +7,7 @@ fn main() -> Result<(), &'static str> {
         vec![],
     ];
     let mut arrivals = Vec::new();
-    qlm_graph::visit(
+    knotrail::visit(
         &[0],
         Some(1.0),
         |id| circuit.get(id).ok_or("unknown component"),

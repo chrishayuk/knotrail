@@ -1,4 +1,4 @@
-use qlm_graph::visit;
+use knotrail::visit;
 
 #[test]
 fn observer_failure_blocks_fetch_and_missing_rows_propagate() {

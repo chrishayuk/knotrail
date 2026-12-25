@@ -2,7 +2,7 @@
 
 **Opt-in review draft.** This defines the bytes accepted by the reference implementation. No change to QLM checkpoint version 3. The codec supports integer-valued nodes with one label, weighted typed edges, ports, immutable ordinal uses and provenance identifiers. It refuses unrecognised profiles. It cannot encode arbitrary acquired programs, live continuations, numerical tiles or edits on its own.
 
-Reuse FORMAT-013's QLMCSR01 envelope. All numbers are little endian. The externally selected root is SHA-256 over exactly the complete byte string. A hash calculated from incoming data alone is a content ID and supplies no assurance about its origin. Pair graph references with this root. A node ID is stable across revisions only under a publisher's explicit correspondence. Slot edits require repinning.
+Knotrail retains the experimental QLMCSR01 envelope. All numbers are little endian. The externally selected root is SHA-256 over exactly the complete byte string. A hash calculated from incoming data alone is a content ID and supplies no assurance about its origin. Pair graph references with this root. A node ID is stable across revisions only under a publisher's explicit correspondence. Slot edits require repinning.
 
 | Start | Bytes | Contents |
 |---|---:|---|

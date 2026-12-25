@@ -1,0 +1,20 @@
+# Knotrail engineering guide
+
+The review contract for the 0.1 development line covers ordered traversal, the optional ordered1 storage profile and the journal. Only the named services carry these guarantees. A graph snapshot can be part of a larger model. A consumer must supply its operation definitions, admissible edits and continuation contract.
+
+1. [Start with a twelve-node power grid](cli.md). Read, query, revise, audit and recover it from a fresh process.
+2. [Embed the graph](architecture.md). Connect an application row provider and understand how order, identity and validation interact.
+3. [Read the storage specification](storage-format.md). Implement a compatible reader, including inverse checks.
+4. [Publish a revision](transactions-and-revisions.md). Know what a snapshot read checks and when a full audit is required.
+5. [Plan a structural query](query-planning.md). Inspect bounded paths without changing the computational graph.
+6. [Measure costs](performance.md). Separate admission, updates and traversal from process memory.
+7. [Check compatibility](conformance.md). Exercise refusal, malformed bytes, process interruption, causal edits and rollback.
+
+## Design rules
+
+* The graph defines occurrences and their uses. Changing a derived index must never change the set or order of eligible uses.
+* Content, computational equivalence and occurrence identity are separate. Equal results can respond differently to later edits.
+* Keep numerical order, input domains and provenance explicit. A consumer knows when a result is valid for future work.
+* Refuse a missing requirement. Distinguish a present empty row from an unavailable row. A failed traversal supplies no trustworthy partial answer.
+* Preserve a single source of graph structure. Neither the viewer nor the inspection plan owns application decisions.
+* A storage change earns a compatibility claim only after an independent read, edit and historical replay under the same declared contract.

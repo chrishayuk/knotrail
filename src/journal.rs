@@ -80,6 +80,12 @@ impl Journal {
         )?;
         Ok(Self { db, limit })
     }
+    /// Open an existing journal without creating a database or writing its schema.
+    /// An absent or incompatible table fails on the first read.
+    pub fn read_only(file: &Path, limit: usize) -> Result<Self, Failure> {
+        let db = Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        Ok(Self { db, limit })
+    }
     /// The visible head. All zeroes means no publications. Discovery alone
     /// does not establish that a backup is current or that history is intact.
     pub fn head(&self) -> Result<Pin, Failure> {

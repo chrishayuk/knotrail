@@ -1,5 +1,5 @@
 #![cfg(feature = "query")]
-use qlm_graph::{cypher::parse, snapshot::*, Filter, Output, Projection, Query};
+use knotrail::{cypher::parse, snapshot::*, Filter, Output, Projection, Query};
 #[test]
 fn both_directions_use_stable_slots_and_one_plan() {
     let n = |id| Node {

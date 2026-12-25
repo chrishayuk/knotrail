@@ -43,7 +43,7 @@ impl<H: Copy, R: AsRef<[(H, f64)]>> ScoredRow<H> for R {
 /// ```
 /// let rows = [vec![(1usize, 0.5)], vec![(2, 0.25)], vec![]];
 /// let mut seen = vec![];
-/// qlm_graph::visit(&[0], Some(0.5), |i| rows.get(i).ok_or("unknown"),
+/// knotrail::visit(&[0], Some(0.5), |i| rows.get(i).ok_or("unknown"),
 ///     |id| id, |_, first, second, weight| {
 ///         seen.push((second.unwrap_or(first), weight));
 ///         Ok(())
