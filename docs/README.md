@@ -11,8 +11,9 @@ The review contract for the 0.1 development line covers ordered traversal, the o
 5. [Plan a structural query](query-planning.md). Inspect bounded paths without changing the computational graph.
 6. [Measure costs](performance.md). Separate admission, updates and traversal from process memory.
 7. [Follow the next storage design](ordered2.md). Read the experimental format, its measurements and what remains open.
-8. [Publish the crates](releasing.md).
-9. [Check compatibility](conformance.md). Exercise refusal, malformed bytes, process interruption, causal edits and rollback.
+8. [Run computation over a graph](compute.md). Try the experimental incremental engine and see what it has been checked against.
+9. [Publish the crates](releasing.md).
+10. [Check compatibility](conformance.md). Exercise refusal, malformed bytes, process interruption, causal edits and rollback.
 
 ## Design rules
 
