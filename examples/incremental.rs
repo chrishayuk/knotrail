@@ -156,6 +156,7 @@ fn show(step: &str, graph: &Graph<'_>, session: &Session<Grid>, trace: &Trace) -
             Event::Remembered(_) => "remembered",
             Event::Recalled(_) => "recalled",
             Event::Replaced(_) => "replaced",
+            Event::Suspended(_) => "suspended",
         })
         .collect::<Vec<_>>();
     let shown = values
