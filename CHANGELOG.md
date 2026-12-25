@@ -5,6 +5,13 @@
 - Let operations edit the graph they run on. `compute::Evolution` applies what a tick proposes from the next tick on, derives later graphs again when the past changes, and resumes from the first commit and the evidence. Existing sessions and archives are unaffected. See the [guide](docs/compute.md#operations-that-edit-the-graph) and the supply chain example.
 - Let operations wait. A pending operation has a status and a cause, survives a restart, and completes in the same call as whatever it waited for, along with everything downstream. Observations can be withdrawn and reinstated. Consumers that match `compute::Read` or `compute::Outcome` exhaustively need a new arm. See the [guide](docs/compute.md#operations-that-wait) and the approvals example.
 
+## [v0.2.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.2.1) — 2026-12-25
+
+- Learn [41 graph operations](docs/operations/README.md) through a six-station grid, plus spreadsheet, build and supply chain recipes.
+- Choose **Learn → Grid operations** in a locally built macOS Workbench. Replay ten recorded Rust steps and query the original grid live without changing your open graph.
+- Run the incremental example to compare disjoint branches, restore a prior revision, resume in a separate process and correct an earlier observation.
+- Check the tutorial recording, inspection snapshot and six bounded queries in CI. The Rust API, storage formats and default features remain unchanged. Incremental execution remains experimental.
+
 ## [v0.2.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.2.0) — 2026-12-25
 
 First version on crates.io. The supported storage bytes, journals and API of v0.1.0 still work. Everything new is an addition, and the experimental features are off by default.

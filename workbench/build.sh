@@ -14,6 +14,7 @@ swift build "${sw[@]}" -c release -debug-info-format none
 app="$out/Knotrail Workbench.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Info.plist "$app/Contents/"
+cp Fixtures/supply.ktr "$app/Contents/Resources/"
 cp .build/release/KnotrailWorkbench "$app/Contents/MacOS/"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
