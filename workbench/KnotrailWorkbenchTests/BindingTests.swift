@@ -3,6 +3,38 @@ import XCTest
 @testable import KnotrailWorkbench
 
 final class BindingTests: XCTestCase {
+  func testGridLab() async throws {
+    let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().appendingPathComponent("Fixtures/supply.ktr")
+    for (q, ids, budget) in [(GridQuestion.east, ["4"], 2), (.town, ["6"], 3), (.suppliers, ["4", "5"], 3)] {
+      let reply = try await q.run(file, budget: budget)
+      XCTAssertEqual(reply.results, ids)
+      XCTAssertEqual(reply.visits, budget)
+      do {
+        _ = try await q.run(file, budget: budget - 1)
+        XCTFail("Should refuse a short visit limit")
+      } catch { XCTAssertEqual(error.localizedDescription, "Limit") }
+    }
+  }
+
+  func testGridRecording() throws {
+    let grid = try GridRecording.read()
+    XCTAssertEqual(grid.names.count, 6)
+    XCTAssertEqual(grid.frames.count, 10)
+    for frame in grid.frames {
+      XCTAssertEqual(frame.values.count, 6)
+      XCTAssertEqual(frame.outcomes.count, 6)
+      XCTAssertEqual(frame.edges.filter { $0.role != "KEEPS" }.count, 5)
+      XCTAssertTrue(frame.edges.allSatisfy { (1...6).contains($0.owner) && (1...6).contains($0.target) })
+    }
+    XCTAssertEqual(grid.frames[1].ran, [[0, 6]])
+    XCTAssertNil(grid.frames[2].values[5])
+    XCTAssertEqual(grid.frames[3].outcomes[4], "same cause")
+    XCTAssertEqual(grid.frames[4].ran, [])
+    XCTAssertEqual(grid.frames[5].values[5], 99.9)
+    XCTAssertEqual(grid.frames.first?.root, grid.frames.last?.root)
+  }
+
   func testPublicationOrderAndReplay() async throws {
     let session = Engine()
     let a = try await session.send(["op": "state"])

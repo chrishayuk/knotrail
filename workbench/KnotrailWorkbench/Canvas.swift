@@ -105,10 +105,10 @@ private struct Diagram: View {
   @FocusState private var hasFocus: Bool
 
   private var selected: Int? { nodes.firstIndex { $0.id == selection } }
-  private var emerald: Color {
+  private var selectionTint: Color {
     scheme == .dark
-      ? Color(red: 0.32, green: 0.86, blue: 0.69)
-      : Color(red: 0, green: 0.44, blue: 0.36)
+      ? Color(red: 0.37, green: 0.68, blue: 1)
+      : Color(red: 0.08, green: 0.34, blue: 0.76)
   }
 
   var body: some View {
@@ -223,7 +223,7 @@ private struct Diagram: View {
     }
     .buttonStyle(.borderless)
     .labelStyle(.iconOnly)
-    .tint(emerald)
+    .tint(selectionTint)
     .padding(.horizontal, 12).frame(height: 34)
     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
     .overlay(RoundedRectangle(cornerRadius: 10).stroke(.primary.opacity(0.10)))
@@ -233,7 +233,7 @@ private struct Diagram: View {
   private func node(_ i: Int, selected: Bool, scale: CGFloat) -> some View {
     let item = nodes[i]
     let shape = RoundedRectangle(cornerRadius: 11)
-    let tint = selected ? Color.white : emerald
+    let tint = selected ? Color.white : Color.secondary
     return Button {
       hasFocus = true
       selection = item.id
@@ -256,14 +256,14 @@ private struct Diagram: View {
       .foregroundStyle(selected ? Color.white : Color.primary)
       .background(
         selected
-          ? Color(red: 0.015, green: 0.41, blue: 0.34)
+          ? Color(red: 0.10, green: 0.32, blue: 0.72)
           : Color(nsColor: .windowBackgroundColor), in: shape
       )
       .overlay(
         shape.stroke(
-          selected ? emerald : Color.primary.opacity(0.17), lineWidth: selected ? 1.5 : 1)
+          selected ? selectionTint : Color.primary.opacity(0.17), lineWidth: selected ? 1.5 : 1)
       )
-      .shadow(color: selected ? emerald.opacity(0.26) : Color.black.opacity(0.08), radius: 4, y: 2)
+      .shadow(color: selected ? selectionTint.opacity(0.26) : Color.black.opacity(0.08), radius: 4, y: 2)
       .contentShape(shape)
     }
     .buttonStyle(.plain)
@@ -329,7 +329,7 @@ private struct Diagram: View {
     var path = Path()
     path.move(to: start)
     path.addCurve(to: end, control1: c1, control2: c2)
-    let color = active ? emerald : Color.secondary.opacity(selection == nil ? 0.68 : 0.44)
+    let color = active ? selectionTint : Color.secondary.opacity(selection == nil ? 0.68 : 0.44)
     context.stroke(path, with: .color(color), lineWidth: active ? 2 : 1.3)
     let angle = atan2(end.y - c2.y, end.x - c2.x)
     var arrow = Path()
@@ -351,7 +351,7 @@ private struct Diagram: View {
     let text = (showRole ? edge.role + " " : "") + "s\(line.slot)"
     let label = context.resolve(
       Text(text).font(.system(size: 10, weight: .medium, design: .monospaced))
-        .foregroundColor(active ? emerald : Color.secondary))
+        .foregroundColor(active ? selectionTint : Color.secondary))
     let size = label.measure(in: CGSize(width: 200, height: 20))
     let box = CGRect(x: mid.x - size.width / 2 - 4, y: mid.y - 8, width: size.width + 8, height: 16)
     let capsule = Path(roundedRect: box, cornerRadius: 5)
