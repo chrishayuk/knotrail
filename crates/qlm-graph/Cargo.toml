@@ -9,6 +9,7 @@ publish = false
 [features]
 default = []
 snapshot = ["dep:sha2"]
+query = ["snapshot"]
 sqlite = ["snapshot", "dep:rusqlite"]
 
 [dependencies]

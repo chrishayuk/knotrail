@@ -75,3 +75,12 @@ pub mod snapshot;
 
 #[cfg(feature = "sqlite")]
 pub mod journal;
+
+#[cfg(feature = "query")]
+mod query;
+#[cfg(feature = "query")]
+pub use query::{Filter, Output, Projection, Query, Report};
+#[cfg(feature = "query")]
+pub use snapshot::Error;
+#[cfg(feature = "query")]
+pub mod cypher;
