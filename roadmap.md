@@ -25,21 +25,23 @@ An operation is supplied by the consumer and called by Knotrail. The library nev
 
 | Release | Focus | Done when |
 |---|---|---|
-| **v0.1** | Faster hashing, crate publication, QLM integration | Both crates are published. QLM main expands its graph through the public visitor with matching witnesses, score bits and refusals |
-| **v0.2** | Native Workbench, ordered2 specification and prototype | Workbench loads a bounded neighbourhood on demand. The [ordered2 design](docs/ordered2.md) is reviewed against real QLM graphs |
-| **v0.3** | Properties, incremental commits, branching, diffs | ordered2 passes its [qualification list](docs/ordered2.md#before-this-can-replace-ordered1). ordered1 files still open |
-| **v0.4** | Execution, scheduling, invalidation, caching, tracing | The acceptance test below passes |
-| **v0.5** | Real-world qualification, performance, scaling | Reproducible results at 1, 10 and 100 million nodes, with memory and recovery measured |
+| **v0.1** | Embedded foundation | Released as a source preview |
+| **v0.2** | Faster hashing, native Workbench, experimental ordered2 storage and computation | Both crates are on crates.io |
+| **v0.3** | Storage qualification and graph evolution | ordered2 passes its [qualification list](docs/ordered2.md#before-this-can-replace-ordered1). ordered1 files still open |
+| **v0.4** | Production-quality incremental runtime | The [acceptance test](#v04-acceptance-test) passes under independent review, for more than one consumer on the same engine |
+| **v0.5** | Computational substitution | A replaced region is accepted only with evidence that covers later edits and observations |
+| **v0.6** | Wider queries and graph algorithms | A consumer uses each one that is added |
+| **v0.7** | Language bindings | A consumer outside Rust runs the conformance fixture |
 
-[v0.1.0](CHANGELOG.md) is available as an engineering preview. Faster hashing, publication and QLM integration follow in the 0.1 series.
+QLM integration proceeds alongside these releases.
 
 ### Where it stands
 
 | Release | Available as an experimental feature | Still open |
 |---|---|---|
-| **v0.2** | Native Workbench. ordered2 design, prototype and measurements | Bounded loading in Workbench. Review of ordered2 |
 | **v0.3** | Everything listed below, with compaction run on request. The acceptance test passes at a million nodes | Power-loss tests, an independent reader and slower reads on some real graphs |
-| **v0.4** | Every capability listed below. The acceptance sequence passes on a trained QLM model | An independent review, a stable API and Glimmer on the same engine |
+| **v0.4** | Every capability listed below. The acceptance sequence passes on a trained QLM model | Independent review, a stable API, graph changes made by running operations, qualified caches, resource accounting and a second consumer |
+| **v0.5** | Nothing in this release | Design and qualification |
 
 Experimental means opt-in, with an API and bytes that will change. A release is done only when its own condition is met.
 
@@ -49,7 +51,7 @@ Typed node and edge properties, stable edge identities, incremental transactions
 
 **Acceptance test.** Create a million-node graph and branch it. Change each branch independently, compare them and merge the compatible changes. Reproduce every historical state exactly. Overlapping changes must be refused, and compaction must change no identity.
 
-### v0.4 — Computational graph engine
+### v0.4 — Incremental runtime
 
 | Capability | Purpose |
 |---|---|
@@ -92,4 +94,4 @@ Also report operations, bytes read and time against the cold run. Reuse that cos
 
 ## Deferred
 
-Distributed execution, replication and vector indexing are not planned for these releases. Language bindings, more import formats, wider Cypher support and graph algorithms wait for a consumer that needs them. Any future server would be an optional consumer of the same embedded API.
+Distributed execution, replication and vector indexing are not planned for these releases. More import formats wait for a consumer that needs them. Any future server would be an optional consumer of the same embedded API.
