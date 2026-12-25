@@ -6,12 +6,33 @@ Two wires can connect the same components and still be independently editable. K
 
 [Getting started](docs/getting-started.md) · [CLI](docs/cli.md) · [File formats](docs/storage-format.md) · [Workbench](workbench/README.md) · [Incremental execution](docs/compute.md) · [Engineering guide](docs/README.md) · [Roadmap](roadmap.md) · [Contributing](CONTRIBUTING.md)
 
+## Meet Knotrail in a minute
+
+**Change the line from East to Town. Which stations need to run again?**
+
+```mermaid
+flowchart LR
+    N[North · 100] -->|0.9| E[East · 90]
+    R[Reserve · 60] -. standby .-> E
+    S[South · 80] -->|0.9| W[West · 72]
+    E -->|0.8 to 0.9| T[Town · 138.6]
+    W -->|0.8| T
+    style T fill:#ffcf76,color:#111,stroke:#ad6100
+    linkStyle 3 stroke:#ad6100,stroke-width:3px
+```
+
+Only Town runs again. Its input from East increases by 9 and its total rises from 129.6 to 138.6. Now drop North to 10. East opens its reserve line and Town gets 92.7. West keeps its earlier result.
+
+Run `cargo run --locked -p knotrail --example incremental --all-features` from this checkout or open **Learn → Grid operations** in a locally built Workbench. This six-node tutorial uses experimental execution. The released CLI demo below uses twelve nodes to teach parallel connections.
+
+[Explore the operations](docs/operations/README.md) · [Try the cookbook](docs/cookbook.md)
+
 ## Try it
 
 Use current stable Rust, Git and a C compiler for bundled SQLite. Start in an empty parent directory.
 
 ```sh
-git clone --branch v0.2.0 https://github.com/chrishayuk/knotrail.git
+git clone --branch v0.2.1 https://github.com/chrishayuk/knotrail.git
 cd knotrail
 cargo build --locked -p knotrail-cli
 target/debug/knotrail demo grid.ktr
@@ -67,6 +88,6 @@ The second example is a small [power grid](examples/incremental.rs) that opens a
 
 ## Status
 
-**v0.2.0 is an engineering preview.** The API and experimental bytes can change. The supported journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
+**v0.2.1 is an engineering preview.** The API and experimental bytes can change. The supported journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
 
 Knotrail grew out of QLM's working graph and storage experiments. This workspace builds independently. Licensed under [Apache-2.0](LICENSE).

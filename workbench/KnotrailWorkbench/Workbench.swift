@@ -27,10 +27,11 @@ import SwiftUI
   }
 }
 
-private let accent = Color(red: 0.04, green: 0.55, blue: 0.45)
+private let accent = Color.blue
 
 struct Workbench: View {
   @ObservedObject var m: Studio
+  @State private var tour = false
   var body: some View {
     NavigationSplitView {
       sidebar.navigationSplitViewColumnWidth(min: 185, ideal: 222, max: 320)
@@ -51,6 +52,7 @@ struct Workbench: View {
         Inspector(m: m).frame(width: 265)
       }
     }
+    .sheet(isPresented: $tour) { GridTour() }
     .navigationTitle(m.title)
     .navigationSubtitle("Knotrail Workbench")
     .tint(accent)
@@ -80,6 +82,11 @@ struct Workbench: View {
   }
   private var sidebar: some View {
     List {
+      Section("Learn") {
+        Button { tour = true } label: {
+          Label("Grid operations", systemImage: "play.circle")
+        }
+      }
       Section("Snapshots") {
         Button {
           m.perform("demo", title: "Power grid")
@@ -116,6 +123,7 @@ struct Workbench: View {
               } label: {
                 Image(systemName: "arrow.left.arrow.right")
               }
+              .tint(.purple)
               .help("Compare this revision to the active revision")
             }
           }
@@ -179,14 +187,14 @@ struct Workbench: View {
         Label(
           m.caption, systemImage: m.failure == nil ? "tablecells" : "exclamationmark.triangle.fill"
         )
-        .font(.callout).foregroundStyle(m.failure == nil ? Color.secondary : Color.orange)
+        .font(.callout).foregroundStyle(m.failure == nil ? Color.secondary : Color.red)
         Spacer()
         Text("⌘↩ Run").foregroundStyle(.tertiary).font(.caption)
       }
       ScrollView([.horizontal, .vertical]) {
         LazyVStack(alignment: .leading, spacing: 5) {
           if let message = m.failure {
-            Text(message).foregroundStyle(.orange)
+            Text(message).foregroundStyle(.red)
           } else if m.results.isEmpty {
             Text("No result rows").foregroundStyle(.secondary)
           }
