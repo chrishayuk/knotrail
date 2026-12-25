@@ -15,32 +15,41 @@
 //! use can read its target's result from an earlier tick, so state and delayed
 //! effects are ordinary dependencies.
 //!
+//! Operations can also propose edits to the graph. [`Evolution`] applies them
+//! from the next tick on, so a graph that learns can still be rebuilt exactly
+//! from its first commit and the evidence.
+//!
 //! Causes also make caches safe. A missing or evicted result costs time and
 //! never changes an answer.
 //!
 //! | Layer | Modules |
 //! |---|---|
-//! | What a caller holds | `session`, `archive`, `trace` |
+//! | What a caller holds | `evolution`, `session`, `archive`, `trace` |
 //! | What must run | `reach`, `pass`, `step` |
-//! | What is known | `evidence`, `timeline`, `stale`, `memo` |
+//! | What is known | `state`, `revisions`, `editors`, `evidence`, `timeline`, `stale`, `memo` |
 //! | Identity and the consumer's side | `cause`, `operation`, `refusal` |
 #[cfg(feature = "sqlite")]
 mod archive;
 mod cause;
+mod editors;
 mod evidence;
+mod evolution;
 mod memo;
 mod operation;
 mod pass;
 mod reach;
 mod refusal;
+mod revisions;
 mod session;
 mod stale;
+mod state;
 mod step;
 mod timeline;
 mod trace;
 
 #[cfg(feature = "sqlite")]
-pub use archive::{Archive, Codec};
+pub use archive::{Archive, Codec, Resumed, Unresumed};
+pub use evolution::{Evolution, Evolve, Evolved};
 pub use operation::{Call, Input, Operations, Read};
 pub use refusal::{Limits, Refusal};
 pub use session::{Evaluation, Session};

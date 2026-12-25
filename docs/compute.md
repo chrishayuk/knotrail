@@ -58,6 +58,44 @@ A consumer can mark a use as a candidate. Knotrail then asks `select` which cand
 
 The declaration of a blocked use still counts towards the cause, because the operation can see its weight.
 
+## Operations that edit the graph
+
+A consumer whose operations learn implements `Evolve` as well and runs an `Evolution` in place of a `Session`. Some occurrences are editors. What an editor's result proposes becomes a commit, and the next tick runs on it.
+
+The [learning example](../examples/learning.rs) counts which word follows which, unlearns a misheard word and resumes:
+
+```sh
+cargo run --locked -p knotrail --example learning --all-features
+```
+
+The [supply chain example](../examples/supply_chain.rs) has nothing to do with machine learning. A failed delivery makes a buyer sign a second supplier. The report turns out to be wrong, and the contract that followed from it disappears from every later day:
+
+```sh
+cargo run --locked -p knotrail --example supply_chain --all-features
+```
+
+- **Edits never reach back.** Each tick keeps the commit it ran on, so earlier results stay what they were. A use that reads a tick before its target existed gets `BeforeStart`.
+- **The past can change.** Replace an earlier result with `intervene`, or start from another commit with `rebase`. Every later graph is then derived again, and only results that this affects run.
+- **Learned graphs are derived data.** The first commit and the evidence give the same commits every time. An archive saves only those, with results as a cache.
+- **All or nothing.** An edit that does not apply refuses the whole call, and the evolution stays as it was. Undoing costs time for what changed, not for what is held.
+- **Rivals have an order.** All edits of a tick form one commit, in ascending order of the occurrences that proposed them. If two replace the same row, the later one stands. A consumer that wants another policy lets one operation decide for both.
+- **Branches merge as graphs.** Two learned graphs can be merged like any commits, and an evolution can start from the result or be rebased onto it. Their evidence is not merged.
+
+`observe`, `intervene` and `rebase` return the commits they prepared. Publish them to a `Repository` to keep the learned graph itself. After a change to the past they belong on a new branch.
+
+Editors run at every tick even on demand, because the next graph depends on them. The consumer chooses the IDs of whatever it adds. `Session` never applies proposed edits.
+
+**Measured** on synthetic graphs where every tick changes one edge and an edit reaches at most nine others. A correction in the middle changes what was learned there, so the graph of every later tick is derived again. Single runs on an Apple laptop with 128 GB:
+
+| Occurrences | Ticks | Median tick, ms | Correct the last tick, ms | Correct the middle | Peak memory |
+|---:|---:|---:|---:|---|---:|
+| 1,000,000 | 10,000 | 0.15 | 0.05 | 5,000 graphs in 0.48 s | 3.7 GB |
+| 1,000,000 | 100,000 | 0.13 | 0.06 | 50,000 graphs in 5.1 s | 5.0 GB |
+| 10,000,000 | 1,000 | 0.18 | 0.07 | 500 graphs in 0.08 s | 34 GB |
+| 100,000 | 1,000,000 | 0.14 | 0.10 | 500,000 graphs in 37 s | 16 GB |
+
+The last two shared the machine with other work. A correction that no editor reads took under 0.1 ms at every size, because later graphs are not visited. The first tick computes everything: 7 s at a million occurrences and 160 s at ten million on the busy machine.
+
 ## Memory and restarts
 
 - `Limits::remembered` bounds superseded results in bytes. The consumer reports value sizes through `size`.
@@ -69,7 +107,9 @@ The archive keeps evidence in full and treats results as a cache with a byte lim
 ## Evidence
 
 - Twelve random histories of 40 steps mix graph edits, observations, replacements, refusals, evaluation modes, thread counts, released results, memory limits and restarts through a file. After each step the results equal a run from repacked storage and a separate evaluator that shares no engine code. Another 602 histories passed by hand.
+- Sixteen random histories let operations add, rewire and retype occurrences, new editors included, while the past is changed, refused and resumed. Results, causes and learned commits equal a cold run, and a separate evaluator gives the same values and commits. Another 300 longer histories passed by hand.
 - Separate tests cover the four cases the [acceptance test](../roadmap.md#v04-acceptance-test) requires.
+- A learning process was killed 40 times by hand while it saved after every tick. No acknowledged tick was lost, and each resumed evolution equalled a cold run. Power loss is untested.
 - Deliberate faults in invalidation, reuse, eviction, release, resuming and damage checks each fail at least one test.
 
 The acceptance sequence was also run by hand on a trained QLM model, with QLM's code as the operations. After every step a new process rebuilt all results from storage and compared each distribution with QLM's ordinary run. All matched bit for bit. Times are single runs on a busy machine and exclude loading.
@@ -96,10 +136,12 @@ The acceptance sequence was also run by hand on a trained QLM model, with QLM's 
 | Replace a past token | 155 | 636 | 77.4 | 548.5 |
 | Restore it | 0 | 481 | 6.7 | 245.2 |
 
-This checkpoint was fitted to read every earlier token, so nothing would ever be blocked. The whole-model run therefore uses QLM's sparse rule, the four best positive scores, on the same trained weights. The memory's tables are an outside resource named by `version`. They are not in the graph, and learning new counts was not tested.
+This checkpoint was fitted to read every earlier token, so nothing would ever be blocked. The whole-model run therefore uses QLM's sparse rule, the four best positive scores, on the same trained weights. The memory's tables are an outside resource named by `version`. They are not in the graph, so learning new counts was not tested on this model.
 
 ## Not done yet
 
+- No trained model has learned through `Evolution` yet. Only small synthetic consumers have.
+- A correction that changes a graph derives every later graph again, one commit per tick, and holds the results it replaces until it succeeds. Nothing bounds that memory yet.
 - Marking visits everything downstream, even when a transparent value would stop the change early.
 - Observations are never trimmed, and a resumed session looks at every tick before it settles.
 - An archive saves a session as a whole. It does not append one tick at a time.

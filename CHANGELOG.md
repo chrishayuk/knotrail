@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Let operations edit the graph they run on. `compute::Evolution` applies what a tick proposes from the next tick on, derives later graphs again when the past changes, and resumes from the first commit and the evidence. Existing sessions and archives are unaffected. See the [guide](docs/compute.md#operations-that-edit-the-graph) and the supply chain example.
+
 ## [v0.2.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.2.1) — 2026-12-25
 
 - Learn [41 graph operations](docs/operations/README.md) through a six-station grid, plus spreadsheet, build and supply chain recipes.

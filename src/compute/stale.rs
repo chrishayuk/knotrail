@@ -15,6 +15,14 @@ impl Stale {
         let before = ranges.and_then(|r| r.range(..=tick).next_back());
         before.is_some_and(|(_, end)| tick < *end)
     }
+    /// The first tick from the given one on at which an occurrence is marked.
+    pub fn next(&self, node: Id, tick: u64) -> Option<u64> {
+        if self.contains((tick, node)) {
+            return Some(tick);
+        }
+        let (start, _) = self.0.get(&node)?.range(tick..).next()?;
+        Some(*start)
+    }
     /// Mark a range of ticks, joining any it touches.
     pub fn insert(&mut self, node: Id, start: u64, end: u64) {
         if start >= end {
@@ -42,12 +50,14 @@ impl Stale {
         }
         fresh
     }
-    pub fn remove(&mut self, (tick, node): Place) {
+    /// Returns whether the place was marked.
+    pub fn remove(&mut self, (tick, node): Place) -> bool {
         let Some(ranges) = self.0.get_mut(&node) else {
-            return;
+            return false;
         };
         let found = ranges.range(..=tick).next_back().map(|(s, e)| (*s, *e));
-        if let Some((start, end)) = found.filter(|(_, end)| tick < *end) {
+        let found = found.filter(|(_, end)| tick < *end);
+        if let Some((start, end)) = found {
             ranges.remove(&start);
             if start < tick {
                 ranges.insert(start, tick);
@@ -59,9 +69,21 @@ impl Stale {
         if ranges.is_empty() {
             self.0.remove(&node);
         }
+        found.is_some()
     }
     pub fn forget(&mut self, node: Id) {
         self.0.remove(&node);
+    }
+    /// Forget marks from this tick on.
+    pub fn truncate(&mut self, ticks: u64) {
+        self.0.retain(|_, ranges| {
+            ranges.split_off(&ticks);
+            if let Some(mut last) = ranges.last_entry() {
+                let end = last.get_mut();
+                *end = ticks.min(*end);
+            }
+            !ranges.is_empty()
+        });
     }
     /// Occurrences marked at a tick.
     pub fn at(&self, tick: u64) -> impl Iterator<Item = Id> + '_ {
@@ -91,13 +113,17 @@ mod tests {
                 .wrapping_mul(6364136223846793005)
                 .wrapping_add(1442695040888963407);
             let (tick, len) = ((x >> 40) % 30, (x >> 50) % 6);
-            if (x >> 60) & 1 == 0 {
+            if (x >> 57) & 63 == 0 {
+                ranges.truncate(tick);
+                plain.retain(|(t, _)| *t < tick);
+            } else if (x >> 60) & 1 == 0 {
                 ranges.insert(1, tick, tick + len);
                 plain.extend((tick..tick + len).map(|t| (t, 1)));
             } else {
-                ranges.remove((tick, 1));
-                plain.remove(&(tick, 1));
+                assert_eq!(ranges.remove((tick, 1)), plain.remove(&(tick, 1)));
             }
+            let next = plain.range((tick, 1)..).next().map(|(tick, _)| *tick);
+            assert_eq!(ranges.next(1, tick), next);
             assert!(ranges.places().eq(plain.iter().copied()));
             assert!((0..40).all(|t| ranges.contains((t, 1)) == plain.contains(&(t, 1))));
         }

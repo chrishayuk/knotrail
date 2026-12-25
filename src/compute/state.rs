@@ -1,0 +1,188 @@
+//! What a session knows at one moment, and how to go back to it.
+use super::{
+    evidence::Evidence,
+    revisions::Revisions,
+    stale::Stale,
+    timeline::{Kept, Timeline},
+    Place,
+};
+use crate::snapshot::{Id, Pin};
+use std::{collections::BTreeSet, sync::Arc};
+
+/// Changes go through the methods, so that a trial can be taken back.
+pub(super) struct State<V> {
+    pub revisions: Revisions,
+    pub evidence: Evidence<V>,
+    pub results: Timeline<V>,
+    pub stale: Stale,
+    pub delays: Delays,
+    trial: Option<Trial<V>>,
+}
+/// Uses that read an earlier tick.
+#[derive(Clone, Default)]
+pub(super) struct Delays {
+    /// Occurrences with such a use at the next tick, which can always reach
+    /// them.
+    pub readers: BTreeSet<Id>,
+    /// At least the longest delay of any use at any tick.
+    pub longest: u64,
+}
+/// Everything needed to undo changes, so its size follows what changed and
+/// not what the session holds.
+struct Trial<V> {
+    delays: Delays,
+    undo: Vec<Undo<V>>,
+}
+/// What was there before one change.
+enum Undo<V> {
+    Result(Place, Option<Kept<V>>),
+    Marked(Place),
+    Unmarked(Place),
+    Revision(u64, Pin),
+    Replacement(Place, Option<Arc<V>>),
+}
+impl<V> State<V> {
+    pub fn new(revision: Pin) -> Self {
+        Self {
+            revisions: Revisions::fixed(revision, 0),
+            evidence: Evidence::default(),
+            results: Timeline::default(),
+            stale: Stale::default(),
+            delays: Delays::default(),
+            trial: None,
+        }
+    }
+    /// Remember how to undo every change until the trial ends.
+    pub fn begin(&mut self) {
+        let delays = self.delays.clone();
+        let undo = vec![];
+        self.trial = Some(Trial { delays, undo });
+    }
+    /// End the trial and keep its changes.
+    pub fn accept(&mut self) {
+        self.trial = None;
+    }
+    /// End the trial and take its changes back, the last one first.
+    pub fn undo(&mut self) {
+        let Some(trial) = self.trial.take() else {
+            return;
+        };
+        self.delays = trial.delays;
+        for change in trial.undo.into_iter().rev() {
+            match change {
+                Undo::Result(place, old) => _ = self.set_result(place, old),
+                Undo::Marked(place) => self.unmark(place),
+                Undo::Unmarked(place) => _ = self.mark([place]),
+                Undo::Revision(tick, pin) => self.set_revision(tick, pin),
+                Undo::Replacement(place, old) => _ = self.replace(place, old),
+            }
+        }
+    }
+    fn note(&mut self, change: Undo<V>) {
+        if let Some(trial) = &mut self.trial {
+            trial.undo.push(change);
+        }
+    }
+    /// See [`Timeline::set`].
+    pub fn set_result(&mut self, place: Place, new: Option<Kept<V>>) -> Option<Kept<V>> {
+        if self.trial.is_some() {
+            self.note(Undo::Result(place, self.results.at(place).cloned()));
+        }
+        self.results.set(place, self.evidence.ticks(), new)
+    }
+    /// Mark places as stale and return those that were not marked before.
+    pub fn mark(&mut self, places: impl IntoIterator<Item = Place>) -> Vec<Place> {
+        let fresh = self.stale.mark(places);
+        for place in &fresh {
+            self.note(Undo::Marked(*place));
+        }
+        fresh
+    }
+    pub fn unmark(&mut self, place: Place) {
+        if self.stale.remove(place) {
+            self.note(Undo::Unmarked(place));
+        }
+    }
+    pub fn set_revision(&mut self, tick: u64, pin: Pin) {
+        if let Some(old) = self.revisions.at(tick) {
+            self.note(Undo::Revision(tick, old));
+        }
+        self.revisions.set(tick, pin);
+    }
+    /// See [`Evidence::replace`].
+    pub fn replace(&mut self, place: Place, value: Option<Arc<V>>) -> Option<Arc<V>> {
+        let old = self.evidence.replace(place, value);
+        self.note(Undo::Replacement(place, old.clone()));
+        old
+    }
+    /// Forget every tick from this one on.
+    pub fn truncate(&mut self, ticks: u64) {
+        self.evidence.truncate(ticks);
+        self.revisions.truncate(ticks);
+        self.results.truncate(ticks);
+        self.stale.truncate(ticks);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TICKS: u64 = 5;
+    const NODES: u64 = 4;
+    fn kept(cause: u8) -> Kept<u8> {
+        Kept {
+            cause: [cause; 32],
+            identity: [cause; 32],
+            value: Arc::new(cause),
+        }
+    }
+    type Seen = Vec<(Option<u8>, bool, Option<u8>)>;
+    fn seen(state: &State<u8>) -> (Seen, Vec<Option<Pin>>, BTreeSet<Id>, u64) {
+        let places = (0..TICKS).flat_map(|t| (0..NODES).map(move |id| (t, id)));
+        let at = |place| {
+            let result = state.results.at(place).map(|k| *k.value);
+            let replaced = state.evidence.replacement(place).map(|v| **v);
+            (result, state.stale.contains(place), replaced)
+        };
+        let revisions = (0..=TICKS).map(|t| state.revisions.at(t)).collect();
+        let Delays { readers, longest } = state.delays.clone();
+        (places.map(at).collect(), revisions, readers, longest)
+    }
+    #[test]
+    fn undoing_any_changes_gives_back_the_state_before_them() {
+        let mut state = State::new([0; 32]);
+        state.evidence.observations = (0..TICKS).map(|_| Default::default()).collect();
+        state.revisions = Revisions::fixed([0; 32], TICKS);
+        let mut x = 1u64;
+        for _ in 0..400 {
+            let before = seen(&state);
+            state.begin();
+            for _ in 0..30 {
+                x = x
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                let place = ((x >> 40) % TICKS, (x >> 45) % NODES);
+                let value = (x >> 50) as u8 % 5;
+                match (x >> 58) % 6 {
+                    0 => _ = state.set_result(place, (value > 0).then(|| kept(value))),
+                    1 => _ = state.mark([place]),
+                    2 => state.unmark(place),
+                    3 => state.set_revision(place.0, [value; 32]),
+                    4 => {
+                        state.delays.readers.insert(place.1);
+                        state.delays.longest = place.0;
+                    }
+                    _ => _ = state.replace(place, (value > 0).then(|| Arc::new(value))),
+                }
+            }
+            match (x >> 33) & 1 {
+                0 => state.accept(),
+                _ => {
+                    state.undo();
+                    assert_eq!(seen(&state), before);
+                }
+            }
+        }
+    }
+}
