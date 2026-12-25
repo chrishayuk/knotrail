@@ -32,6 +32,18 @@ The caller fixes a single view and passes three functions to [visit](../src/lib.
 
 The application owns cancellation, start validation, score domain, overflow checks, admissibility, reduction, witness retention and budgets. Finite stored weights can still overflow a product. The inspection language uses edge uniqueness within a path. This policy must never leak into ordered expansion.
 
+## Two ways to compute
+
+| | Visitor | Incremental engine (experimental) |
+|---|---|---|
+| Entry point | `visit` | `compute::Session` |
+| Who drives | The application asks for each expansion | The engine finds and runs what a change affects |
+| Storage | Any row provider | [ordered2](ordered2.md) commits |
+| Keeps results | No | Yes, each named by its cause |
+| Dependencies | One or two hops | The whole graph, with delays and choices made while running |
+
+The visitor remains the supported interface. The [engine](compute.md) takes over the invalidation, history and session duties described below. The consumer still owns the operations and decides when equal values may be treated alike.
+
 ## Indexes, evidence and reuse
 
 Physical positions are rebuildable. Binary search maps ascending logical IDs to row positions. A reverse entry points back to a specific owner and slot, allowing independent edits to parallel uses. Lookup costs logarithmic comparisons plus visited entries. Reverse membership is verified for the full graph before admission.
