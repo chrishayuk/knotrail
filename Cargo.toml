@@ -18,6 +18,8 @@ query = ["snapshot"]
 sqlite = ["snapshot", "dep:rusqlite"]
 # Experimental. The bytes and API will change without notice.
 ordered2 = ["snapshot"]
+# Experimental. Incremental execution over ordered2 graphs.
+compute = ["ordered2"]
 
 [dependencies]
 sha2 = { version = "0.11", optional = true, default-features = false }
@@ -40,6 +42,7 @@ name = "scale"
 required-features = ["ordered2", "sqlite"]
 
 [dev-dependencies]
+sha2 = { version = "0.11", default-features = false }
 libc = "0.2"
 memmap2 = "0.9"
 
