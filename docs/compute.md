@@ -1,6 +1,6 @@
 # Experimental incremental execution
 
-[Follow one changed weight](operations/update.md) · [Demand a pending value](operations/demand.md) · [Replay an earlier correction](operations/replay.md)
+[Follow one changed weight](operations/update.md) · [Demand a pending value](operations/demand.md) · [Replay an earlier correction](operations/replay.md) · [Wait](operations/wait.md) · [Learn a connection](operations/learn.md) · [Try it from the command line](cli.md#run-a-graph-that-waits-and-changes)
 
 **Prototype. The API will change.** Enable the `compute` feature to try it. It runs over [ordered2](ordered2.md) graphs.
 
@@ -72,11 +72,11 @@ cargo run --locked -p knotrail --example approvals --all-features
 - **`waits` names what else is missing:** an observation, one of its uses, or an edit to its own declaration or row. The last covers a relationship that must appear and one that must go.
 - **Pending is a result with a cause.** Whatever the operation could read is part of that cause, so any change to it asks again, and so on down the chain in the same call. `waits` only explains. If it names the wrong thing, no wake-up is lost.
 - **Alternatives stand side by side** as separate occurrences. They can share the operations below them, and a conclusion that rests on two witnesses keeps its value and changes its cause when one goes. Which alternative is right is the consumer's decision.
-- **Evidence can be withdrawn** with `withdraw` and restored with `reinstate`. The record stays. An archive with withdrawals is refused by version 0.2.0, which would ignore them.
+- **Evidence can be withdrawn** with `withdraw` and restored with `reinstate`. The record stays. An archive with withdrawals is refused by versions before 0.3, which would ignore them.
 
 `status` gives a value or what is missing, `pending` lists everything that waits at a tick, and `blockers` follows a wait to where it starts.
 
-Waiting costs nothing while nothing changes. With a million operations pending, a tick without news took 0.2 µs, and an observation that completed a chain of ten took 57 µs. These are medians of 1,000 synthetic steps.
+Waiting costs nothing while nothing changes. With a million operations pending, a tick without news took 0.2 µs, and an observation that completed a chain of ten took 57 µs. These are medians of synthetic steps. [Measure it yourself](performance.md#waiting-and-learning).
 
 ## Operations that edit the graph
 
@@ -172,4 +172,5 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 - An archive saves a session as a whole. It does not append one tick at a time.
 - Operations run one at a time from the engine's view. A consumer whose runtime executes a whole subgraph at once must declare it as one operation.
 - A dependency the consumer forgets to declare cannot be detected.
-- Bytes read are not reported.
+- Bytes and edges read are not reported, and `Limits::operations` is the only bound on a pass.
+- A caller cannot stop a pass that has started. An operation can refuse, which ends it.

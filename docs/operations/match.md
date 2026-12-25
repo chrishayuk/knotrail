@@ -1,6 +1,6 @@
 # Match
 
-[Operations](README.md) · Query · 0.2 preview · bounded inspection
+[Operations](README.md) · Query · Preview · bounded inspection
 
 Ask for a typed connection rather than every neighbour.
 

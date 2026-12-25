@@ -1,5 +1,7 @@
 //! Local, bounded operations over immutable graph publications.
 #![forbid(unsafe_code)]
+mod live;
+
 use knotrail::{cypher, journal::Journal, snapshot::*, Projection};
 use serde_json::{json, Value};
 use std::{
@@ -21,6 +23,7 @@ const HELP: &str = r#"Knotrail · persistent computational graphs
   knotrail publish DATABASE FILE PARENT
   knotrail restore DATABASE ROOT NEW_FILE
   knotrail audit DATABASE HEAD STEPS
+  knotrail live                          (experimental, lists its commands)
 
 Roots are 64 hex digits. Use genesis for the first parent. Slots start at zero.
 Files are capped at 64 MiB. Output files must be new. See docs/cli.md."#;
@@ -168,6 +171,7 @@ fn existing(file: &str) -> Result<Journal> {
 }
 fn run(args: &[&str]) -> Result<Value> {
     match args {
+        ["live", rest @ ..] => live::run(rest),
         ["demo", out] => {
             let b = demo()?;
             write_graph(out, &b, pin(&b))
@@ -229,6 +233,7 @@ fn main() {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         [] | ["--help" | "-h" | "help"] => println!("{HELP}"),
+        ["live"] | ["live", "--help" | "-h" | "help"] => println!("{}", live::HELP),
         ["--version" | "-V"] => println!("knotrail {}", env!("CARGO_PKG_VERSION")),
         _ => match run(&args) {
             Ok(v) => println!("{v}"),

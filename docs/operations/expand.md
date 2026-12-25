@@ -1,6 +1,6 @@
 # Expand
 
-[Operations](README.md) · Navigate · 0.2 preview · bounded inspection
+[Operations](README.md) · Navigate · Preview · bounded inspection
 
 Open one outgoing row and stop after the first hop.
 

@@ -29,9 +29,14 @@ import SwiftUI
 
 private let accent = Color.blue
 
+private enum Lesson: String, Identifiable {
+  case grid, shop
+  var id: Self { self }
+}
+
 struct Workbench: View {
   @ObservedObject var m: Studio
-  @State private var tour = false
+  @State private var lesson: Lesson?
   var body: some View {
     NavigationSplitView {
       sidebar.navigationSplitViewColumnWidth(min: 185, ideal: 222, max: 320)
@@ -52,7 +57,12 @@ struct Workbench: View {
         Inspector(m: m).frame(width: 265)
       }
     }
-    .sheet(isPresented: $tour) { GridTour() }
+    .sheet(item: $lesson) { lesson in
+      switch lesson {
+      case .grid: GridTour()
+      case .shop: ShopTour()
+      }
+    }
     .navigationTitle(m.title)
     .navigationSubtitle("Knotrail Workbench")
     .tint(accent)
@@ -83,8 +93,11 @@ struct Workbench: View {
   private var sidebar: some View {
     List {
       Section("Learn") {
-        Button { tour = true } label: {
+        Button { lesson = .grid } label: {
           Label("Grid operations", systemImage: "play.circle")
+        }
+        Button { lesson = .shop } label: {
+          Label("Waiting and changing", systemImage: "hourglass")
         }
       }
       Section("Snapshots") {

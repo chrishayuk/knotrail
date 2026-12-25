@@ -23,6 +23,8 @@ An operation is supplied by the consumer and called by Knotrail. The library nev
 
 ## Releases
 
+A version such as v0.3.0 opens a line of work. The milestone is reached only when its condition is met.
+
 | Release | Focus | Done when |
 |---|---|---|
 | **v0.1** | Embedded foundation | Released as a source preview |
@@ -40,7 +42,7 @@ QLM integration proceeds alongside these releases.
 | Release | Available as an experimental feature | Still open |
 |---|---|---|
 | **v0.3** | Everything listed below, with compaction run on request. The acceptance test passes at a million nodes | Power-loss tests, an independent reader and slower reads on some real graphs |
-| **v0.4** | Every capability listed below. Evolution and deferral came after v0.2.0. The acceptance sequence passes on a trained QLM model | Independent review, a stable API, learning on a trained model, qualified caches, resource accounting and a second consumer |
+| **v0.4** | Every capability listed below. Evolution and deferral came with v0.3.0. The acceptance sequence passes on a trained QLM model | Independent review, a stable API, learning on a trained model, qualified caches, resource accounting and a second consumer |
 | **v0.5** | Nothing in this release | Design and qualification |
 
 Experimental means opt-in, with an API and bytes that will change. A release is done only when its own condition is met.
@@ -86,6 +88,20 @@ ABSYS, Q-systems, Oz and concurrent constraint languages could suspend a computa
 | DEFER-008 | Correction and retraction | Prototype |
 | DEFER-009 | Cancellation and resource accounting | A refused call leaves no trace. Accounting is open |
 | DEFER-010 | Independent QLM qualification, then retiring its duplicate | Open |
+
+QLM already has its own waiting requests, wake-ups and incoming indexes. Its [migration register](https://github.com/chrishayuk/qlm/blob/main/docs/architecture/knotrail.md) says what must be shown before they can go. Compared on 25 December 2026:
+
+| QLM needs | Knotrail today |
+|---|---|
+| One change wakes a chain of requests, without polling or new input | Available. Not yet run on QLM's own requests |
+| The same wake-ups after a restart, and none for an unchanged revision | Available |
+| A dependency on something absent | Within an operation's own row. A new match elsewhere needs a use that reads it |
+| One budget for a whole wake-up, checked before every read | Open. Only the number of operations is bounded |
+| A caller that can cancel between reads | Open. Only an operation can end a pass |
+| Incoming uses in the order they were added, by type and bounded | Open. ordered2 returns them by owner |
+| Independent witnesses for one shared result | Available through a shared occurrence |
+
+The budget and cancellation belong to DEFER-009, which comes next.
 
 Every step needs an example that has nothing to do with language models. Shared partial information, where several constraints narrow one value, is not planned as a separate mechanism yet. A consumer can represent it as values.
 

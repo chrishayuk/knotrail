@@ -1,6 +1,6 @@
 # Reverse
 
-[Operations](README.md) · Navigate · 0.2 preview · bounded inspection
+[Operations](README.md) · Navigate · Preview · bounded inspection
 
 Find suppliers by starting at the consumer.
 

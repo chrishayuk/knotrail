@@ -1,6 +1,6 @@
 # Inspect
 
-[Operations](README.md) · Query · 0.2 preview · bounded inspection
+[Operations](README.md) · Query · Preview · bounded inspection
 
 Check which graph supplied the result.
 

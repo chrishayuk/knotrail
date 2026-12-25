@@ -50,4 +50,27 @@ Compare builds within a session only. Absolute times differ between the two sess
 
 Construction and walks did not change beyond noise. The format did not change: old and new builds produce identical snapshots, and each audits, extends and restores journals written by the other. Processors without SHA-256 instructions use the portable implementation. Revision cost still grows with total state.
 
+## Waiting and learning
+
+Experimental. The [rates example](../examples/rates.rs) takes a number of occurrences and ticks. Occurrences form chains of ten. In the first half every chain waits for an observation. In the second half one operation changes a weight at every tick.
+
+```sh
+cargo run --release --locked -p knotrail --example rates --features compute -- 1000000 10000
+```
+
+One million occurrences and 10,000 ticks, on an M3 Max with 128 GB shared with other work. Each figure is the median of three processes, with their range.
+
+| Phase | Milliseconds | Range |
+|---|---:|---:|
+| First tick, everything ends up waiting | 5,578 | 5,492–5,892 |
+| Median tick without news, a million waiting | 0.0002 | 0.0002–0.0003 |
+| Median arrival that completes a chain of ten | 0.0587 | 0.0574–0.0636 |
+| Median time to take that arrival back | 0.0481 | 0.0475–0.0523 |
+| Median tick that learns one weight | 0.1784 | 0.1771–0.1784 |
+| 99th percentile of the same | 0.2580 | 0.2443–0.2810 |
+| Correct the last tick | 0.154 | 0.152–0.323 |
+| Correct the middle tick, 5,000 graphs derived again | 727 | 714–745 |
+
+Peak memory was 4.0 GB. These chains are synthetic and short, so a change reaches at most nine other operations. Cost follows what a change can reach, which on a densely connected graph can be everything. [Larger runs](compute.md#operations-that-edit-the-graph) used an earlier version of this program.
+
 To compare builds, copy each `grid` executable aside and pass them together, as in `python3 scripts/benchmark.py ./before ./after --repeat 15`.
