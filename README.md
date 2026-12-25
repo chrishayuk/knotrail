@@ -11,7 +11,7 @@ Two wires can connect the same components and still be independently editable. K
 Use current stable Rust, Git and a C compiler for bundled SQLite. Start in an empty parent directory.
 
 ```sh
-git clone --branch v0.1.0 https://github.com/chrishayuk/knotrail.git
+git clone --branch v0.2.0 https://github.com/chrishayuk/knotrail.git
 cd knotrail
 cargo build --locked -p knotrail-cli
 target/debug/knotrail demo grid.ktr
@@ -29,11 +29,11 @@ Open **grid.html** in a browser to use the CLI’s portable read-only inspector.
 
 ## Embed it
 
-Add the library to an existing Rust project with a pinned source dependency.
+Add the library to an existing Rust project. `cargo install --locked knotrail-cli` installs the command line tool.
 
 ```toml
 [dependencies]
-knotrail = { git = "https://github.com/chrishayuk/knotrail.git", tag = "v0.1.0" }
+knotrail = "0.2"
 ```
 
 The library has **no default dependencies**. Callers supply a row reader and an observer. The reader can borrow a resident adjacency list or a validated snapshot. The observer decides how to retain or combine contributions.
@@ -52,7 +52,7 @@ Run `cargo run --locked -p knotrail --example circuit` for a dependency-free cir
 
 ## Experimental: versioned graphs that compute
 
-These features are on `main` and not in the v0.1.0 tag. Their API and stored bytes will change, so do not keep data in them that must survive an upgrade.
+These features are off by default. Their API and stored bytes will change, so do not keep data in them that must survive an upgrade.
 
 [**ordered2**](docs/ordered2.md) stores only what a commit changed. A one-edge revision of a million-node graph takes about 0.12 ms without a full disk flush, or 4.6 ms with one. Branch a graph, change both sides, compare them, merge compatible changes and read any past state.
 
@@ -67,6 +67,6 @@ The second example is a small [power grid](examples/incremental.rs) that opens a
 
 ## Status
 
-**v0.1.0 is an engineering preview.** The API and experimental bytes can change. The supported journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
+**v0.2.0 is an engineering preview.** The API and experimental bytes can change. The supported journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
 
 Knotrail grew out of QLM's working graph and storage experiments. This workspace builds independently. Licensed under [Apache-2.0](LICENSE).

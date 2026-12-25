@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## [v0.2.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.2.0) — 2026-12-25
+
+First version on crates.io. The supported storage bytes, journals and API of v0.1.0 still work. Everything new is an addition, and the experimental features are off by default.
 
 - Hash each published snapshot once and use CPU SHA-256 instructions where available. Revisions of 100,000 nodes publish about 2.4 times faster. The ordered1 bytes and journals are unchanged.
 - Add `Snapshot::identify` to compute a root and validate structure in one pass.
