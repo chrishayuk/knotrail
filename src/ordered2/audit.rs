@@ -1,17 +1,15 @@
 //! Independent verification by complete reconstruction.
 use super::{
-    assemble::{assemble, Entries},
+    assemble::Assembler,
     commit::replay,
     convert, edit,
     header::Header,
     history::ancestry,
     schema::{Map, Roots, START},
-    store::{Objects, Stage, Store},
-    tree,
+    store::{Digests, Objects, Stage, Store},
     view::Graph,
 };
 use crate::snapshot::{Error, Pin};
-use std::collections::BTreeSet;
 
 /// Rebuild a commit's complete graph from its declarations and forward rows
 /// and require the same state identity. This checks references, slot order,
@@ -19,28 +17,20 @@ use std::collections::BTreeSet;
 /// number of occurrences and uses.
 pub fn audit(store: &Store<'_>, commit: Pin) -> Result<(u64, u64), Error> {
     let g = Graph::open(store, commit)?;
-    let entries = |map| -> Result<Entries, Error> {
-        let mut out = vec![];
-        g.scan(map, &START, |key, value| {
-            out.push((key, value.to_vec()));
-            Ok(true)
-        })?;
-        Ok(out)
-    };
-    // An empty store forces reconstruction without consulting stored chunks.
-    let blank = Store::new();
-    let rebuilt = assemble(
-        &mut Stage::new(&blank),
-        &entries(Map::Nodes)?,
-        &entries(Map::Forward)?,
-    )?;
-    if rebuilt != *g.roots() {
+    let (mut graph, mut sink) = (Assembler::new(), Digests);
+    g.scan(Map::Nodes, &START, |key, value| {
+        graph.node(&mut sink, key, value).map(|()| true)
+    })?;
+    g.scan(Map::Forward, &START, |key, value| {
+        graph.edge(&mut sink, key, value).map(|()| true)
+    })?;
+    if graph.finish(&mut sink)? != *g.roots() {
         return Err(Error::Invalid);
     }
-    // Reconstruction proves the roots. Reading proves the index bodies exist.
-    let mut seen = BTreeSet::new();
-    for map in Map::ALL {
-        tree::reach(store, map.shape(), &g.roots()[map], &mut seen)?;
+    // Reconstruction proves both index roots. Reading proves their bodies
+    // are present.
+    for map in [Map::Reverse, Map::Edges] {
+        g.scan(map, &START, |_, _| Ok(true))?;
     }
     g.counts()
 }
@@ -75,7 +65,7 @@ mod tests {
         ordered2::{
             commit, compact,
             schema::{edge_key, use_key},
-            Body, Commit, EdgeDecl, Edit, Verify,
+            tree, Body, Commit, EdgeDecl, Edit, Verify,
         },
         snapshot::Id,
     };

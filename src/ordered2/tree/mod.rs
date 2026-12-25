@@ -8,11 +8,13 @@
 mod build;
 mod chunk;
 mod diff;
+mod fence;
 mod read;
 mod update;
 
-pub(crate) use build::build;
+pub(crate) use build::MapBuilder;
 pub(crate) use diff::{diff, Delta};
+pub(crate) use fence::Fence;
 pub(crate) use read::{count, get, reach, scan};
 pub(crate) use update::{update, Changes};
 

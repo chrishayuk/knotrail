@@ -1,10 +1,10 @@
 //! Canonical construction from sorted entries.
 use super::{
-    chunk::{Chunk, Entries, Link, MAX_ENTRIES},
+    chunk::{Entries, Link, MAX_ENTRIES},
     Key, Shape,
 };
 use crate::{
-    ordered2::store::{Objects, Stage},
+    ordered2::store::Sink,
     snapshot::{Error, Pin},
 };
 
@@ -43,14 +43,14 @@ impl Builder {
             links: vec![],
         }
     }
-    pub fn push(&mut self, stage: &mut Stage, key: Key, value: &[u8]) -> Result<(), Error> {
+    pub fn push(&mut self, sink: &mut impl Sink, key: Key, value: &[u8]) -> Result<(), Error> {
         self.count += match self.level {
             0 => 1,
             _ => Link::decode(key, value)?.count,
         };
         self.entries.push(key, value)?;
         if self.entries.len() == MAX_ENTRIES || boundary(&key, self.level) {
-            self.flush(stage);
+            self.flush(sink);
         }
         Ok(())
     }
@@ -58,22 +58,22 @@ impl Builder {
     pub fn at_boundary(&self) -> bool {
         self.entries.len() == 0
     }
-    pub fn flush(&mut self, stage: &mut Stage) {
+    pub fn flush(&mut self, sink: &mut impl Sink) {
         if let Some(last) = self.entries.last() {
-            let pin = stage.put(self.entries.encode(self.shape, self.level));
+            let pin = sink.put(self.entries.encode(self.shape, self.level));
             let count = std::mem::take(&mut self.count);
             self.links.push(Link { last, pin, count });
             self.entries.clear();
         }
     }
-    pub fn finish(mut self, stage: &mut Stage) -> Vec<Link> {
-        self.flush(stage);
+    pub fn finish(mut self, sink: &mut impl Sink) -> Vec<Link> {
+        self.flush(sink);
         self.links
     }
 }
-/// Build upper levels until one chunk remains, then drop redundant parents.
+/// Build upper levels until one chunk remains.
 pub(super) fn raise(
-    stage: &mut Stage,
+    sink: &mut impl Sink,
     shape: Shape,
     mut links: Vec<Link>,
     mut level: u8,
@@ -82,37 +82,38 @@ pub(super) fn raise(
         level = level.checked_add(1).ok_or(Error::Limit)?;
         let mut b = Builder::new(shape, level);
         for link in &links {
-            b.push(stage, link.last, &link.encode())?;
+            b.push(sink, link.last, &link.encode())?;
         }
-        links = b.finish(stage);
+        links = b.finish(sink);
     }
-    let Some(top) = links.first() else {
-        return Ok(stage.put(Entries::default().encode(shape, 0)));
-    };
-    let mut root = top.pin;
-    loop {
-        let c = Chunk::open(stage.get(&root)?, shape)?;
-        if c.level == 0 || c.len > 1 {
-            return Ok(root);
-        }
-        root = c.link(0)?.pin;
-    }
+    Ok(match links.first() {
+        Some(top) => top.pin,
+        None => sink.put(Entries::default().encode(shape, 0)),
+    })
 }
-/// Build a complete map from strictly ascending entries.
-pub(crate) fn build<V: AsRef<[u8]>>(
-    stage: &mut Stage,
-    shape: Shape,
-    entries: impl IntoIterator<Item = (Key, V)>,
-) -> Result<Pin, Error> {
-    let mut b = Builder::new(shape, 0);
-    let mut last = None;
-    for (key, value) in entries {
-        if last.is_some_and(|k| k >= key) {
+/// Builds a complete map from strictly ascending entries. Only one unfinished
+/// chunk and the references to finished ones are held here.
+pub(crate) struct MapBuilder {
+    leaves: Builder,
+    last: Option<Key>,
+}
+impl MapBuilder {
+    pub fn new(shape: Shape) -> Self {
+        Self {
+            leaves: Builder::new(shape, 0),
+            last: None,
+        }
+    }
+    pub fn push(&mut self, sink: &mut impl Sink, key: Key, value: &[u8]) -> Result<(), Error> {
+        if self.last.is_some_and(|last| last >= key) {
             return Err(Error::Invalid);
         }
-        last = Some(key);
-        b.push(stage, key, value.as_ref())?;
+        self.last = Some(key);
+        self.leaves.push(sink, key, value)
     }
-    let links = b.finish(stage);
-    raise(stage, shape, links, 0)
+    pub fn finish(self, sink: &mut impl Sink) -> Result<Pin, Error> {
+        let shape = self.leaves.shape;
+        let links = self.leaves.finish(sink);
+        raise(sink, shape, links, 0)
+    }
 }

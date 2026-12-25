@@ -6,8 +6,6 @@ const MAGIC: &[u8; 4] = b"KTR2";
 const DETAIL: usize = 3;
 pub(crate) const PIN: usize = 32;
 pub(crate) const WORD: usize = 8;
-/// Magic, kind and three kind-specific bytes.
-pub(crate) const HEADER: usize = MAGIC.len() + 1 + DETAIL;
 
 /// What a stored object is. Part of its hashed bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +47,10 @@ impl Writer {
     }
     pub fn u64(&mut self, value: u64) {
         self.raw(&value.to_le_bytes());
+    }
+    /// The low bytes of a number known to fit.
+    pub fn uint(&mut self, value: u64, width: usize) {
+        self.raw(&value.to_le_bytes()[..width]);
     }
     /// Length-prefixed bytes.
     pub fn blob(&mut self, bytes: &[u8]) {

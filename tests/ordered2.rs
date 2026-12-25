@@ -73,6 +73,10 @@ fn ordered1_import_preserves_walks_and_exports_identical_bytes() {
         let g = Graph::open(&store, tip).unwrap();
         let (nodes, edges) = source.counts();
         assert_eq!(audit(&store, tip), Ok((nodes as u64, edges as u64)));
+        let rows = g.rows().unwrap();
+        for id in 0..3 * n + 9 {
+            assert_eq!(rows.row(id), g.row(id));
+        }
         assert_eq!(export(&g, [3; 32], 1 << 30).unwrap(), bytes);
         let starts: Vec<_> = source.nodes().map(|n| n.id).collect();
         let (mut a, mut b): (Vec<Path>, Vec<Path>) = (vec![], vec![]);
@@ -250,15 +254,15 @@ fn stored_identities_are_pinned() {
     let state = Graph::open(&store, tip).unwrap().state();
     assert_eq!(
         hex(state),
-        "afcdc1eb779cfa0a596e4c738e0835c91d825b7ed18725d4cbf1e824e5dd8652"
+        "0cf49dd6831c7ae6e65bdb871a0c9255bd1927af636a51cffe751eb1a7e62c2c"
     );
     assert_eq!(
         hex(tip),
-        "69ff6c1161d2d2d63337995f081d978893674a414edbdea641e38889f7514bfd"
+        "589e0c28dbd28fd5d6c08b59127e1ec7c6eb944d4652ca00ff577c2c598756af"
     );
     assert_eq!(
         hex(compact(&store, &[tip], 9).unwrap().pin()),
-        "f74ca81233fdf3b5a5eedc8c001df0bf68858a1a0498a0edfe4bf6513eaf6f25"
+        "88dabc0dd0fd41e0c7bca3c4c18bf3ec73c6f3a7169a13c6f432054dbb662545"
     );
 }
 #[test]
@@ -470,6 +474,38 @@ fn every_changed_byte_is_refused_before_or_during_use() {
             .attach(&good.bytes()[..i], good.pin(), Verify::Now)
             .is_err());
     }
+}
+/// A mounted segment skips the directory check, so damage must be caught by
+/// the reads that depend on it. No damaged byte may change an answer.
+#[test]
+fn mounted_segments_refuse_damage_and_never_substitute() {
+    let mut store = Store::new();
+    let tip = small(&mut store);
+    let good = compact(&store, &[tip], 9).unwrap().bytes().to_vec();
+    let read = |bytes: &[u8]| -> Result<_, Error> {
+        let mut store = Store::new();
+        store.mount(bytes)?;
+        let g = Graph::open(&store, tip)?;
+        let rows = g.nodes()?.into_iter().map(|n| g.row(n.id).map(|_| n.id));
+        let rows = rows.collect::<Result<Vec<_>, _>>()?;
+        // History is included so that every stored object is read.
+        Ok((g.state(), rows, verify_history(&store, tip, 9)?))
+    };
+    let expected = read(&good).unwrap();
+    let mut refused = 0;
+    for at in 0..good.len() {
+        let mut bad = good.clone();
+        bad[at] ^= 1;
+        match read(&bad) {
+            Ok(answer) => assert_eq!(answer, expected),
+            Err(_) => refused += 1,
+        }
+        if at % 7 == 0 {
+            assert!(read(&good[..at]).is_err());
+        }
+    }
+    // Only alignment padding may pass unnoticed.
+    assert!(refused * 10 > good.len() * 9, "{refused} of {}", good.len());
 }
 #[test]
 fn typed_properties_are_canonical_and_block_a_lossy_export() {

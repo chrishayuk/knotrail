@@ -31,6 +31,18 @@ required-features = ["sqlite", "query"]
 name = "evolve"
 required-features = ["ordered2", "sqlite"]
 
+[[example]]
+name = "branches"
+required-features = ["ordered2", "sqlite"]
+
+[[example]]
+name = "scale"
+required-features = ["ordered2", "sqlite"]
+
+[dev-dependencies]
+libc = "0.2"
+memmap2 = "0.9"
+
 [workspace]
 resolver = "2"
 members = ["cli"]

@@ -5,7 +5,7 @@ use super::{
     record::Record,
     schema::{edge_key, node_key, slot_key, use_key, Map, Roots, START},
     store::Store,
-    tree::{self, Key},
+    tree::{self, Fence, Key},
     wire::Reader,
 };
 use crate::{
@@ -123,24 +123,33 @@ impl<'a> Graph<'a> {
     }
     /// Stored uses of an owner that may not exist.
     pub(crate) fn uses(&self, owner: Id) -> Result<Vec<Outgoing<'a>>, Error> {
-        let mut out: Vec<Outgoing> = vec![];
-        self.scan(Map::Forward, &slot_key(owner, 0), |key, bytes| {
-            if key[0] != owner {
-                return Ok(false);
-            }
-            if key != slot_key(owner, out.len()) {
-                return Err(Error::Invalid);
-            }
-            out.push(Outgoing::decode(key, bytes)?);
-            Ok(true)
+        let mut row = Collect::new(owner);
+        self.scan(Map::Forward, &row.start(), |key, bytes| {
+            row.push(key, bytes)
         })?;
-        Ok(out)
+        Ok(row.uses)
+    }
+    /// Prepare for many row reads. This reads the upper part of one map,
+    /// about a thousandth of its entries, and keeps it resident.
+    pub fn rows(&self) -> Result<Rows<'a>, Error> {
+        let map = Map::Forward;
+        Ok(Rows {
+            graph: *self,
+            fence: Fence::open(self.store, map.shape(), &self.roots[map])?,
+        })
     }
     /// All uses of an existing occurrence in slot order. A present empty row
     /// differs from an unknown occurrence.
     pub fn row(&self, id: Id) -> Result<Row<'a>, Error> {
-        self.require(id)?;
-        self.uses(id).map(Row)
+        self.complete(id, self.uses(id)?)
+    }
+    /// An audited graph has no use without an owner. Only an empty row needs
+    /// the declaration to tell present from unknown.
+    fn complete(&self, id: Id, uses: Vec<Outgoing<'a>>) -> Result<Row<'a>, Error> {
+        if uses.is_empty() {
+            self.require(id)?;
+        }
+        Ok(Row(uses))
     }
     pub(crate) fn owner(&self, edge: Id) -> Result<Option<Id>, Error> {
         self.lookup(Map::Edges, &edge_key(edge))?
@@ -174,5 +183,47 @@ impl<'a> Graph<'a> {
             &use_key(id, 0, 0),
             |[target, owner, edge], _| Ok(target == id && each(Incoming { owner, edge })),
         )
+    }
+}
+/// Repeated row access to one pinned graph. Results equal [`Graph::row`].
+pub struct Rows<'a> {
+    graph: Graph<'a>,
+    fence: Fence<'a>,
+}
+impl<'a> Rows<'a> {
+    /// All uses of an existing occurrence in slot order.
+    pub fn row(&self, id: Id) -> Result<Row<'a>, Error> {
+        let mut row = Collect::new(id);
+        let store = self.graph.store;
+        self.fence
+            .scan(store, &row.start(), |key, bytes| row.push(key, bytes))?;
+        self.graph.complete(id, row.uses)
+    }
+}
+/// Gathers one owner's row from an ordered scan.
+struct Collect<'a> {
+    owner: Id,
+    uses: Vec<Outgoing<'a>>,
+}
+impl<'a> Collect<'a> {
+    fn new(owner: Id) -> Self {
+        Self {
+            owner,
+            uses: vec![],
+        }
+    }
+    fn start(&self) -> Key {
+        slot_key(self.owner, 0)
+    }
+    /// Returns false once the scan has left the row.
+    fn push(&mut self, key: Key, bytes: &'a [u8]) -> Result<bool, Error> {
+        if key[0] != self.owner {
+            return Ok(false);
+        }
+        if key != slot_key(self.owner, self.uses.len()) {
+            return Err(Error::Invalid);
+        }
+        self.uses.push(Outgoing::decode(key, bytes)?);
+        Ok(true)
     }
 }
