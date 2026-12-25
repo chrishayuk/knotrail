@@ -69,3 +69,9 @@ pub fn visit<N: Copy, H: Copy, R: ScoredRow<H>, E>(
     }
     Ok(())
 }
+
+#[cfg(feature = "snapshot")]
+pub mod snapshot;
+
+#[cfg(feature = "sqlite")]
+pub mod journal;

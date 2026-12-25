@@ -63,3 +63,20 @@ fn every_four_slot_binary_wiring_matches_ordered_products() {
         }
     }
 }
+
+#[test]
+fn observer_can_refuse_overflow_before_later_rows() {
+    let mut visited = vec![];
+    let r = visit(
+        &[0, 2],
+        Some(2.),
+        |id| {
+            visited.push(id);
+            Ok([(1, f64::MAX)])
+        },
+        |id| id,
+        |_, _, _, w| if w.is_finite() { Ok(()) } else { Err("weight") },
+    );
+    assert_eq!(r, Err("weight"));
+    assert_eq!(visited, [0, 1]);
+}

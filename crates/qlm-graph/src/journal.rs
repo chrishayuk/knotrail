@@ -1,0 +1,145 @@
+//! Optional SQLite reference journal for the experimental snapshot profile.
+//! Acknowledges one immutable publication and the new head atomically. The
+//! caller owns its trusted head pin and keeps the storage directory private.
+use crate::snapshot::{pin, Error, Pin, Snapshot};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
+use std::path::Path;
+
+/// A failed operation never yields a partially decoded view.
+#[derive(Debug)]
+pub enum Failure {
+    /// A storage failure. Reopen and check the head before retrying a commit.
+    Database(rusqlite::Error),
+    /// A missing or invalid snapshot, stale publication or exceeded limit.
+    Graph(Error),
+}
+impl From<rusqlite::Error> for Failure {
+    fn from(e: rusqlite::Error) -> Self {
+        Self::Database(e)
+    }
+}
+impl From<Error> for Failure {
+    fn from(e: Error) -> Self {
+        Self::Graph(e)
+    }
+}
+
+/// Connection to a private journal. All published snapshots are immutable.
+/// This reference adapter writes complete snapshots, with no pruning.
+pub struct Journal {
+    db: Connection,
+    limit: usize,
+}
+const ZERO: Pin = [0; 32];
+fn head(db: &Connection) -> Result<Pin, Failure> {
+    match db
+        .query_row(
+            "SELECT root FROM qgraph_v1 ORDER BY revision DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?
+    {
+        None => Ok(ZERO),
+        Some(ZERO) => Err(Error::Invalid.into()),
+        Some(root) => Ok(root),
+    }
+}
+fn checked<T>(
+    db: &Connection,
+    root: Pin,
+    limit: usize,
+    inspect: impl FnOnce(&[u8], Snapshot<'_>) -> T,
+) -> Result<T, Failure> {
+    if root == ZERO {
+        return Err(Error::Invalid.into());
+    }
+    let mut stmt =
+        db.prepare("SELECT CASE WHEN length(data)<=?2 THEN data END FROM qgraph_v1 WHERE root=?1")?;
+    let mut rows = stmt.query(rusqlite::params![
+        root,
+        i64::try_from(limit).unwrap_or(i64::MAX)
+    ])?;
+    let value = rows.next()?.ok_or(Error::Missing)?.get_ref(0)?;
+    if value == rusqlite::types::ValueRef::Null {
+        return Err(Error::Limit.into());
+    }
+    let bytes = value.as_blob().map_err(|_| Error::Invalid)?;
+    let view = Snapshot::open(bytes, root, limit)?;
+    Ok(inspect(bytes, view))
+}
+impl Journal {
+    /// Create or open a dedicated SQLite file. The cap applies per snapshot.
+    pub fn open(file: &Path, limit: usize) -> Result<Self, Failure> {
+        let db = Connection::open(file)?;
+        db.execute_batch(
+            "PRAGMA synchronous=FULL;
+          CREATE TABLE IF NOT EXISTS qgraph_v1(
+           revision INTEGER PRIMARY KEY, root BLOB NOT NULL UNIQUE CHECK(length(root)=32),
+           data BLOB NOT NULL) STRICT;",
+        )?;
+        Ok(Self { db, limit })
+    }
+    /// The visible head. All zeroes means no publications. Discovery alone
+    /// does not establish that a backup is current or that history is intact.
+    pub fn head(&self) -> Result<Pin, Failure> {
+        head(&self.db)
+    }
+    /// Verify a single historical publication. Check parent closure with audit.
+    pub fn read(&self, root: Pin) -> Result<Vec<u8>, Failure> {
+        checked(&self.db, root, self.limit, |b, _| b.to_vec())
+    }
+    /// Validate, compare the expected head, recheck the immediate parent
+    /// and append one complete snapshot in a single writer transaction.
+    pub fn publish(&mut self, expected: Pin, bytes: &[u8]) -> Result<Pin, Failure> {
+        if bytes.len() > self.limit {
+            return Err(Error::Limit.into());
+        }
+        let root = pin(bytes);
+        let view = Snapshot::open(bytes, root, self.limit)?;
+        if view.parent() != expected || root == ZERO {
+            return Err(Error::Stale.into());
+        }
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if head(&tx)? != expected {
+            return Err(Error::Stale.into());
+        }
+        if expected != ZERO {
+            checked(&tx, expected, self.limit, |_, _| ())?;
+        }
+        tx.execute(
+            "INSERT INTO qgraph_v1(root,data) VALUES (?1,?2)",
+            rusqlite::params![root, bytes],
+        )?;
+        tx.commit()?;
+        Ok(root)
+    }
+    /// Recheck the complete linear history at a pinned head. Counts revisions
+    /// including genesis. No trust in an earlier successful live read.
+    pub fn audit(&mut self, expected: Pin, steps: usize) -> Result<usize, Failure> {
+        let tx = self.db.transaction()?;
+        if head(&tx)? != expected {
+            return Err(Error::Stale.into());
+        }
+        let mut next = expected;
+        let mut n = 0;
+        let mut stmt = tx.prepare("SELECT root FROM qgraph_v1 ORDER BY revision DESC")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            if n == steps {
+                return Err(Error::Limit.into());
+            }
+            if next == ZERO || row.get::<_, Pin>(0)? != next {
+                return Err(Error::Stale.into());
+            }
+            next = checked(&tx, next, self.limit, |_, v| v.parent())?;
+            n += 1;
+        }
+        if next != ZERO {
+            return Err(Error::Missing.into());
+        }
+        Ok(n)
+    }
+}
