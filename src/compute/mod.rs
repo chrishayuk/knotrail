@@ -15,6 +15,9 @@
 //! use can read its target's result from an earlier tick, so state and delayed
 //! effects are ordinary dependencies.
 //!
+//! An operation can wait. It is then pending, which is a result with a cause like
+//! any other, so whatever ends the wait changes that cause and wakes it.
+//!
 //! Operations can also propose edits to the graph. [`Evolution`] applies them
 //! from the next tick on, so a graph that learns can still be rebuilt exactly
 //! from its first commit and the evidence.
@@ -50,9 +53,9 @@ mod trace;
 #[cfg(feature = "sqlite")]
 pub use archive::{Archive, Codec, Resumed, Unresumed};
 pub use evolution::{Evolution, Evolve, Evolved};
-pub use operation::{Call, Input, Operations, Read};
+pub use operation::{Call, Input, Operations, Read, Wait};
 pub use refusal::{Limits, Refusal};
-pub use session::{Evaluation, Session};
+pub use session::{Evaluation, Session, Status};
 pub use trace::{Outcome, Trace};
 
 /// One operation at one tick, ordered by tick.

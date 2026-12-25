@@ -1,5 +1,5 @@
 //! Results of every operation at every tick, stored once per cause.
-use super::Place;
+use super::{Place, Wait};
 use crate::snapshot::{Id, Pin};
 use std::{
     collections::{hash_map::Entry, BTreeMap, HashMap},
@@ -11,15 +11,33 @@ use std::{
 #[derive(Debug)]
 pub(super) struct Kept<V> {
     pub cause: Pin,
-    pub identity: Pin,
-    pub value: Arc<V>,
+    pub held: Held<V>,
+}
+#[derive(Debug)]
+pub(super) enum Held<V> {
+    Value { identity: Pin, value: Arc<V> },
+    Pending(Arc<[Wait]>),
+}
+impl<V> Kept<V> {
+    pub fn value(&self) -> Option<&V> {
+        match &self.held {
+            Held::Value { value, .. } => Some(value),
+            Held::Pending(_) => None,
+        }
+    }
 }
 impl<V> Clone for Kept<V> {
     fn clone(&self) -> Self {
+        let held = match &self.held {
+            Held::Value { identity, value } => Held::Value {
+                identity: *identity,
+                value: value.clone(),
+            },
+            Held::Pending(waits) => Held::Pending(waits.clone()),
+        };
         Self {
             cause: self.cause,
-            identity: self.identity,
-            value: self.value.clone(),
+            held,
         }
     }
 }
@@ -144,6 +162,11 @@ impl<V> Timeline<V> {
         }
         self.runs.retain(|_, runs| !runs.is_empty());
     }
+    /// What holds at a tick, by occurrence.
+    pub fn during(&self, tick: u64) -> impl Iterator<Item = (Id, &Kept<V>)> {
+        let runs = self.runs.iter();
+        runs.filter_map(move |(id, runs)| Some((*id, self.find(&latest(runs, ..=tick)?)?)))
+    }
     pub fn forget(&mut self, node: Id) {
         for cause in self.runs.remove(&node).unwrap_or_default().into_values() {
             self.live.drop(cause);
@@ -165,8 +188,10 @@ mod tests {
     fn kept(cause: u8) -> Kept<u8> {
         Kept {
             cause: [cause; 32],
-            identity: [cause; 32],
-            value: Arc::new(cause),
+            held: Held::Value {
+                identity: [cause; 32],
+                value: Arc::new(cause),
+            },
         }
     }
     #[test]
@@ -181,11 +206,13 @@ mod tests {
             // Zero stands for an occurrence that is absent.
             let new = (cause > 0).then_some(cause);
             let old = std::mem::replace(&mut plain[tick as usize], new);
-            let returned = line.set((tick, 1), TICKS, new.map(kept)).map(|k| *k.value);
+            let returned = line
+                .set((tick, 1), TICKS, new.map(kept))
+                .and_then(|k| k.value().copied());
             for (t, cause) in (0..).zip(plain) {
-                assert_eq!(line.at((t, 1)).map(|k| *k.value), cause);
+                assert_eq!(line.at((t, 1)).and_then(Kept::value).copied(), cause);
             }
-            let is_lost = old.is_some_and(|old| line.iter().all(|k| *k.value != old));
+            let is_lost = old.is_some_and(|old| line.iter().all(|k| k.value() != Some(&old)));
             assert_eq!(returned, old.filter(|_| is_lost));
             assert!(line.live.0.values().all(|(holders, _)| *holders > 0));
         }
@@ -205,6 +232,6 @@ mod tests {
         lost.sort_unstable();
         assert_eq!(lost, [(1, 0, 1), (1, 2, 4)]);
         assert!(line.at((4, 1)).is_none());
-        assert_eq!(line.at((5, 1)).map(|k| *k.value), Some(3));
+        assert_eq!(line.at((5, 1)).and_then(Kept::value), Some(&3));
     }
 }

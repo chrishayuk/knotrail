@@ -1,13 +1,13 @@
 //! What a session knows at one moment, and how to go back to it.
 use super::{
-    evidence::Evidence,
+    evidence::{Correction, Evidence},
     revisions::Revisions,
     stale::Stale,
     timeline::{Kept, Timeline},
     Place,
 };
 use crate::snapshot::{Id, Pin};
-use std::{collections::BTreeSet, sync::Arc};
+use std::collections::BTreeSet;
 
 /// Changes go through the methods, so that a trial can be taken back.
 pub(super) struct State<V> {
@@ -39,7 +39,7 @@ enum Undo<V> {
     Marked(Place),
     Unmarked(Place),
     Revision(u64, Pin),
-    Replacement(Place, Option<Arc<V>>),
+    Evidence(Place, Correction<V>),
 }
 impl<V> State<V> {
     pub fn new(revision: Pin) -> Self {
@@ -74,7 +74,7 @@ impl<V> State<V> {
                 Undo::Marked(place) => self.unmark(place),
                 Undo::Unmarked(place) => _ = self.mark([place]),
                 Undo::Revision(tick, pin) => self.set_revision(tick, pin),
-                Undo::Replacement(place, old) => _ = self.replace(place, old),
+                Undo::Evidence(place, old) => _ = self.correct(place, old),
             }
         }
     }
@@ -109,10 +109,10 @@ impl<V> State<V> {
         }
         self.revisions.set(tick, pin);
     }
-    /// See [`Evidence::replace`].
-    pub fn replace(&mut self, place: Place, value: Option<Arc<V>>) -> Option<Arc<V>> {
-        let old = self.evidence.replace(place, value);
-        self.note(Undo::Replacement(place, old.clone()));
+    /// Returns the correction that undoes this one.
+    pub fn correct(&mut self, place: Place, correction: Correction<V>) -> Correction<V> {
+        let old = self.evidence.correct(place, correction);
+        self.note(Undo::Evidence(place, old.clone()));
         old
     }
     /// Forget every tick from this one on.
@@ -126,24 +126,28 @@ impl<V> State<V> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{super::timeline::Held, *};
+    use std::sync::Arc;
 
     const TICKS: u64 = 5;
     const NODES: u64 = 4;
     fn kept(cause: u8) -> Kept<u8> {
         Kept {
             cause: [cause; 32],
-            identity: [cause; 32],
-            value: Arc::new(cause),
+            held: Held::Value {
+                identity: [cause; 32],
+                value: Arc::new(cause),
+            },
         }
     }
-    type Seen = Vec<(Option<u8>, bool, Option<u8>)>;
+    type Seen = Vec<(Option<u8>, bool, Option<u8>, bool)>;
     fn seen(state: &State<u8>) -> (Seen, Vec<Option<Pin>>, BTreeSet<Id>, u64) {
         let places = (0..TICKS).flat_map(|t| (0..NODES).map(move |id| (t, id)));
         let at = |place| {
-            let result = state.results.at(place).map(|k| *k.value);
+            let result = state.results.at(place).and_then(Kept::value).copied();
             let replaced = state.evidence.replacement(place).map(|v| **v);
-            (result, state.stale.contains(place), replaced)
+            let is_withdrawn = state.evidence.withdrawn.contains(&place);
+            (result, state.stale.contains(place), replaced, is_withdrawn)
         };
         let revisions = (0..=TICKS).map(|t| state.revisions.at(t)).collect();
         let Delays { readers, longest } = state.delays.clone();
@@ -164,7 +168,7 @@ mod tests {
                     .wrapping_add(1442695040888963407);
                 let place = ((x >> 40) % TICKS, (x >> 45) % NODES);
                 let value = (x >> 50) as u8 % 5;
-                match (x >> 58) % 6 {
+                match (x >> 58) % 7 {
                     0 => _ = state.set_result(place, (value > 0).then(|| kept(value))),
                     1 => _ = state.mark([place]),
                     2 => state.unmark(place),
@@ -173,7 +177,11 @@ mod tests {
                         state.delays.readers.insert(place.1);
                         state.delays.longest = place.0;
                     }
-                    _ => _ = state.replace(place, (value > 0).then(|| Arc::new(value))),
+                    5 => _ = state.correct(place, Correction::Withdraw(value > 2)),
+                    _ => {
+                        let value = (value > 0).then(|| Arc::new(value));
+                        state.correct(place, Correction::Replace(value));
+                    }
                 }
             }
             match (x >> 33) & 1 {
