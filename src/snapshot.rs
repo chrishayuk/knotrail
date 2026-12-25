@@ -211,6 +211,20 @@ impl<'a> Snapshot<'a> {
         if pin(bytes) != root {
             return Err(Error::Stale);
         }
+        Self::admit(bytes, root)
+    }
+    /// Compute the root of observed bytes and verify their complete structure,
+    /// hashing once. The root is a content identity. It is not evidence that
+    /// these are the bytes a caller expected. Use [`Snapshot::open`] for that.
+    pub fn identify(bytes: &'a [u8], limit: usize) -> Result<Self, Error> {
+        if bytes.len() > limit {
+            return Err(Error::Limit);
+        }
+        Self::admit(bytes, pin(bytes))
+    }
+    /// Structural admission. The caller has just derived or matched `root`
+    /// from this same immutable borrow.
+    fn admit(bytes: &'a [u8], root: Pin) -> Result<Self, Error> {
         require(bytes.len() >= START)?;
         if &bytes[..8] != MAGIC || word(bytes, 16) != 40 || &bytes[24..32] != KIND {
             return Err(Error::Unsupported);
