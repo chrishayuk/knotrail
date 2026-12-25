@@ -33,6 +33,31 @@ An operation is supplied by the consumer and called by Knotrail. The library nev
 
 [v0.1.0](CHANGELOG.md) is available as an engineering preview. Faster hashing, publication and QLM integration follow in the 0.1 series.
 
+### v0.3 — Graph evolution
+
+Typed node and edge properties, stable edge identities, incremental transactions, branching and merging, structural diffs, reads of any past revision, background compaction, historical provenance, and backup and recovery.
+
+**Acceptance test.** Create a million-node graph and branch it. Change each branch independently, compare them and merge the compatible changes. Reproduce every historical state exactly. Overlapping changes must be refused, and compaction must change no identity.
+
+### v0.4 — Computational graph engine
+
+| Capability | Purpose |
+|---|---|
+| Executable operations | Run computation supplied by the consumer |
+| Dependency tracking | Know what depends on what |
+| Invalidation | Identify affected results |
+| Incremental execution | Recompute only affected operations |
+| Memoisation | Reuse valid results |
+| Lazy evaluation | Compute on demand |
+| Scheduling | Run independent work concurrently |
+| Deterministic replay | Reproduce previous calculations |
+| Execution tracing | Explain how results were produced |
+| Intervention | Modify intermediate computation |
+
+The [acceptance test](#v04-acceptance-test) uses a real QLM graph. QLM and Glimmer supply the operations.
+
+## Throughout
+
 Two obligations apply throughout. Backup and restore from a pinned head must detect an incomplete chain after interruption or damage. An independent reader must reproduce the fixtures before any layout is called stable.
 
 ## v0.4 acceptance test
