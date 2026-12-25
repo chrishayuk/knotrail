@@ -10,6 +10,7 @@ done
 cargo test --workspace --locked --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --all-features --workspace
 cargo run --locked -p knotrail --example circuit
+cargo run --locked -p knotrail --example arrivals
 cargo run --locked -p knotrail --example grid --all-features -- 1024
 cargo run --locked -p knotrail --example branches --all-features -- 1000
 cargo run --locked -p knotrail --example incremental --all-features

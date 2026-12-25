@@ -86,24 +86,28 @@ ABSYS, Q-systems, Oz and concurrent constraint languages could suspend a computa
 | DEFER-006 | Rival alternatives and independent witnesses | Prototype. Equal alternatives do not share runs |
 | DEFER-007 | Cycles and quiescence | Open. A cycle without a delay is refused |
 | DEFER-008 | Correction and retraction | Prototype |
-| DEFER-009 | Cancellation and resource accounting | A refused call leaves no trace. Accounting is open |
+| DEFER-009 | Cancellation and resource accounting | A refused call leaves no trace. Accounting and stopping a running pass are open |
 | DEFER-010 | Independent QLM qualification, then retiring its duplicate | Open |
 
-QLM already has its own waiting requests, wake-ups and incoming indexes. Its [migration register](https://github.com/chrishayuk/qlm/blob/main/docs/architecture/knotrail.md) says what must be shown before they can go. Compared on 25 December 2026:
-
-| QLM needs | Knotrail today |
-|---|---|
-| One change wakes a chain of requests, without polling or new input | Available. Not yet run on QLM's own requests |
-| The same wake-ups after a restart, and none for an unchanged revision | Available |
-| A dependency on something absent | Within an operation's own row. A new match elsewhere needs a use that reads it |
-| One budget for a whole wake-up, checked before every read | Open. Only the number of operations is bounded |
-| A caller that can cancel between reads | Open. Only an operation can end a pass |
-| Incoming uses in the order they were added, by type and bounded | Open. ordered2 returns them by owner |
-| Independent witnesses for one shared result | Available through a shared occurrence |
-
-The budget and cancellation belong to DEFER-009, which comes next.
-
 Every step needs an example that has nothing to do with language models. Shared partial information, where several constraints narrow one value, is not planned as a separate mechanism yet. A consumer can represent it as values.
+
+## What QLM needs next
+
+An audit of QLM on 25 December 2026 found 71 graph mechanisms in its own code. 27 belong to QLM. 30 are shared, where the structural part could move. 14 need something generic that Knotrail lacks or has not qualified. A mechanism counts as retired only after QLM deletes its own copy and an independent review agrees.
+
+| Order | Generic need | Knotrail today |
+|---:|---|---|
+| 1 | Uses of a target in order of arrival | [`incident::Incoming`](docs/architecture.md#uses-in-order-of-arrival), qualified in an isolated QLM build. Ready to adopt from v0.3.0 |
+| 2 | Outgoing slots by relationship, counting repeats and misses | Open. `Row` keeps the order but has no index by role |
+| 3 | A written contract for each order, and one for reindexing when a region closes | The [contract](docs/architecture.md#five-orders) is written. Regions are open |
+| 4 | Invalidation when something absent appears | [Waiting](docs/compute.md#operations-that-wait) covers an operation's own row. A new match elsewhere is open |
+| 5 | One budget for a whole wake-up, checked before each read, and a caller that can cancel | Open. Only the number of operations is bounded |
+| 6 | Reversible typed writes that restore every index | Commits are atomic. An undo journal for a live, mutable graph is open |
+| 7 | Order and cycle checks over proposed and existing edges together | Open as a separate check. A session refuses a cycle when it runs |
+| 8 | Stable typed names through branches, undo and reuse | Edge and occurrence IDs are stable in ordered2. Names are open |
+| 9 | Indexes by token, type, attribute and dense row | Open |
+
+QLM's own waiting requests are one of the shared mechanisms. Chained wake-ups without polling or new input, and the same wake-ups after a restart, are available. They have not been run on QLM's requests.
 
 ## Throughout
 
