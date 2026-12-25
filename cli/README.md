@@ -3,7 +3,7 @@
 Local inspection, bounded pattern queries and reversible edits for [Knotrail](https://github.com/chrishayuk/knotrail) computational graphs.
 
 ```sh
-cargo install --git https://github.com/chrishayuk/knotrail.git --tag v0.1.0 --locked knotrail-cli
+cargo install --locked knotrail-cli
 knotrail demo grid.ktr
 knotrail query grid.ktr 4 'MATCH (s {id:1})-[:FEEDS]->(t) RETURN t.id'
 knotrail view grid.ktr grid.html

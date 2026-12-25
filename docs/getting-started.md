@@ -1,17 +1,17 @@
-# Getting started with Knotrail 0.1
+# Getting started with Knotrail 0.2
 
-Choose the CLI to explore a graph, the Rust library to embed traversal or [Workbench](../workbench/README.md) for a visual trace. The first build needs access to Git and dependencies. Once built, the example runs offline.
+Choose the CLI to explore a graph, the Rust library to embed traversal or [Workbench](../workbench/README.md) for a visual trace. The first build downloads dependencies. Once built, the example runs offline.
 
 ## Install the CLI
 
-Use current stable Rust with Cargo, Git and a C compiler. The library declares Rust 1.88 as its minimum. The CLI builds SQLite from source. These examples assume a POSIX shell and Cargo's binary directory on PATH.
+Use current stable Rust with Cargo and a C compiler. The library declares Rust 1.88 as its minimum. The CLI builds SQLite from source. These examples assume a POSIX shell and Cargo's binary directory on PATH.
 
 ```sh
-cargo install --git https://github.com/chrishayuk/knotrail.git --tag v0.1.0 --locked knotrail-cli
+cargo install --locked knotrail-cli
 knotrail --version
 ```
 
-Expect `knotrail 0.1.0`. With an existing checkout, use `cargo install --locked --path cli` from the root instead.
+Expect `knotrail 0.2.0`. With an existing checkout, use `cargo install --locked --path cli` from the root instead.
 
 ## Follow two wires
 
@@ -41,7 +41,7 @@ Open `grid.html` locally. Select Generator 1 and compare its first two slots. Th
 Create a Rust binary with `cargo new circuit`. In its directory, run the following command.
 
 ```sh
-cargo add knotrail --git https://github.com/chrishayuk/knotrail.git --tag v0.1.0
+cargo add knotrail@0.2
 ```
 
 Replace `src/main.rs` with this program and run `cargo run`. The first row supplies a direct weight of 0.5. The second hop contributes 0.5 × 0.5 × 0.25.
