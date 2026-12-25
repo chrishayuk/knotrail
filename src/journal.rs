@@ -1,7 +1,7 @@
 //! Optional SQLite reference journal for the experimental snapshot profile.
 //! Acknowledges one immutable publication and the new head atomically. The
 //! caller owns its trusted head pin and keeps the storage directory private.
-use crate::snapshot::{pin, Error, Pin, Snapshot};
+use crate::snapshot::{Error, Pin, Snapshot};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use std::path::Path;
 
@@ -101,8 +101,8 @@ impl Journal {
         if bytes.len() > self.limit {
             return Err(Error::Limit.into());
         }
-        let root = pin(bytes);
-        let view = Snapshot::open(bytes, root, self.limit)?;
+        let view = Snapshot::identify(bytes, self.limit)?;
+        let root = view.root();
         if view.parent() != expected || root == ZERO {
             return Err(Error::Stale.into());
         }

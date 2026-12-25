@@ -92,6 +92,54 @@ fn truncation_resealed_offsets_and_repeated_reverse_slot_refuse() {
         Err(Error::Unsupported)
     ));
 }
+#[test]
+fn digest_matches_published_vectors() {
+    // FIPS 180-4 examples, independent of this crate's encoder.
+    let hex = |b: &[u8]| {
+        pin(b)
+            .iter()
+            .map(|x| format!("{x:02x}"))
+            .collect::<String>()
+    };
+    assert_eq!(
+        hex(b"abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert_eq!(
+        hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+    );
+    assert_eq!(
+        hex(&vec![b'a'; 1_000_000]),
+        "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
+    );
+}
+#[test]
+fn identify_admits_exactly_what_open_admits() {
+    let data = bytes([0; 32], 5);
+    let a = Snapshot::identify(&data, data.len()).unwrap();
+    assert_eq!(a.root(), pin(&data));
+    assert!(matches!(
+        Snapshot::identify(&data, data.len() - 1),
+        Err(Error::Limit)
+    ));
+    // Every single-bit change and truncation gets the verdict that open gives
+    // to the same resealed bytes. A mutation never keeps the original root.
+    for i in 0..data.len() {
+        for bit in 0..8 {
+            let mut bad = data.clone();
+            bad[i] ^= 1 << bit;
+            let direct = Snapshot::open(&bad, pin(&bad), 4096).map(|s| s.root());
+            assert_eq!(Snapshot::identify(&bad, 4096).map(|s| s.root()), direct);
+            assert_ne!(direct, Ok(a.root()));
+            assert!(matches!(
+                Snapshot::open(&bad, a.root(), 4096),
+                Err(Error::Stale)
+            ));
+        }
+        assert!(Snapshot::identify(&data[..i], 4096).is_err());
+    }
+}
 #[cfg(feature = "sqlite")]
 #[test]
 fn pinned_readers_restart_and_history_corruption() {
