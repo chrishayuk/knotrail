@@ -1,0 +1,145 @@
+//! Point lookup, ordered scans and reachability.
+use super::{
+    chunk::{Chunk, Link},
+    Key, Shape,
+};
+use crate::{
+    ordered2::store::Objects,
+    snapshot::{Error, Pin},
+};
+use std::collections::VecDeque;
+
+/// Position on one level of a tree, moving forward chunk by chunk.
+pub(super) struct Cursor<'a, S> {
+    store: &'a S,
+    shape: Shape,
+    level: u8,
+    root: Chunk<'a>,
+    path: Vec<(Chunk<'a>, usize)>,
+    pub chunk: Chunk<'a>,
+}
+impl<'a, S: Objects> Cursor<'a, S> {
+    pub fn new(store: &'a S, shape: Shape, root: &Pin, level: u8) -> Result<Self, Error> {
+        let root = Chunk::open(store.get(root)?, shape)?;
+        Ok(Self {
+            store,
+            shape,
+            level,
+            root,
+            path: vec![],
+            chunk: root,
+        })
+    }
+    /// Move to the first chunk that can hold the key, or else the last chunk.
+    pub fn seek(&mut self, key: &Key) -> Result<(), Error> {
+        self.path.clear();
+        self.chunk = self.root;
+        while self.chunk.level > self.level {
+            self.descend(self.chunk.lower(key)?.min(self.chunk.len - 1))?;
+        }
+        Ok(())
+    }
+    fn descend(&mut self, i: usize) -> Result<(), Error> {
+        let (link, level) = (self.chunk.link(i)?, self.chunk.level - 1);
+        let child = Chunk::child(self.store, &link, self.shape, level)?;
+        self.path.push((self.chunk, i));
+        self.chunk = child;
+        Ok(())
+    }
+    pub fn is_last(&self) -> bool {
+        self.path.iter().all(|(c, i)| i + 1 == c.len)
+    }
+    pub fn advance(&mut self) -> Result<bool, Error> {
+        while let Some((c, i)) = self.path.pop() {
+            if i + 1 < c.len {
+                self.chunk = c;
+                self.descend(i + 1)?;
+                while self.chunk.level > self.level {
+                    self.descend(0)?;
+                }
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    /// The parent's reference to this chunk. The root has none.
+    pub fn link(&self) -> Result<Option<Link>, Error> {
+        self.path.last().map(|(c, i)| c.link(*i)).transpose()
+    }
+}
+/// The value stored under one key.
+pub(crate) fn get<'a>(
+    store: &'a impl Objects,
+    shape: Shape,
+    root: &Pin,
+    key: &Key,
+) -> Result<Option<&'a [u8]>, Error> {
+    let mut c = Chunk::open(store.get(root)?, shape)?;
+    loop {
+        let i = c.lower(key)?;
+        if i == c.len {
+            return Ok(None);
+        }
+        if c.level == 0 {
+            return if c.key(i)? == *key {
+                c.value(i).map(Some)
+            } else {
+                Ok(None)
+            };
+        }
+        c = Chunk::child(store, &c.link(i)?, shape, c.level - 1)?;
+    }
+}
+/// Number of entries, read from the root alone.
+pub(crate) fn count(store: &impl Objects, shape: Shape, root: &Pin) -> Result<u64, Error> {
+    Chunk::open(store.get(root)?, shape)?.total()
+}
+/// Visit entries from a key in order until the callback returns false.
+pub(crate) fn scan<'a, S: Objects>(
+    store: &'a S,
+    shape: Shape,
+    root: &Pin,
+    from: &Key,
+    mut each: impl FnMut(Key, &'a [u8]) -> Result<bool, Error>,
+) -> Result<(), Error> {
+    let mut at = Cursor::new(store, shape, root, 0)?;
+    at.seek(from)?;
+    let mut start = at.chunk.lower(from)?;
+    loop {
+        for i in start..at.chunk.len {
+            if !each(at.chunk.key(i)?, at.chunk.value(i)?)? {
+                return Ok(());
+            }
+        }
+        if !at.advance()? {
+            return Ok(());
+        }
+        start = 0;
+    }
+}
+/// Offer every chunk below a root to a callback, upper levels first and each
+/// level in key order. The callback returns false for a chunk it already has,
+/// which skips everything below it. Leaves are named without being read.
+pub(crate) fn reach(
+    store: &impl Objects,
+    shape: Shape,
+    root: &Pin,
+    mut fresh: impl FnMut(Pin) -> bool,
+) -> Result<(), Error> {
+    if !fresh(*root) {
+        return Ok(());
+    }
+    let mut todo = VecDeque::from([Chunk::open(store.get(root)?, shape)?]);
+    while let Some(c) = todo.pop_front() {
+        let Some(below) = c.level.checked_sub(1) else {
+            continue;
+        };
+        for i in 0..c.len {
+            let link = c.link(i)?;
+            if fresh(link.pin) && below > 0 {
+                todo.push_back(Chunk::child(store, &link, shape, below)?);
+            }
+        }
+    }
+    Ok(())
+}

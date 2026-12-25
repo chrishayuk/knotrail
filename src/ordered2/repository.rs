@@ -1,0 +1,310 @@
+//! Named branch heads over SQLite segments and packed files.
+//!
+//! Small revisions go into SQLite. Compaction moves everything reachable into
+//! one immutable pack file beside the database, which can be memory mapped.
+//! SQLite alone decides which files count, so a file that no row names is
+//! harmless whatever state it is in.
+use super::{history::compact_to, segment::Verify, Commit, Failure, Store};
+use crate::snapshot::{Error, Pin};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use std::{
+    ffi::OsString,
+    fs::{self, File},
+    io::{self, BufWriter, Write},
+    path::{Path, PathBuf},
+    process,
+};
+
+const PACK: &str = "pack";
+/// Packs still being written.
+const PARTIAL: &str = "partial";
+const WRITE_BUFFER: usize = 1 << 20;
+
+mod sql {
+    /// The write-ahead log needs one flush per commit instead of several.
+    pub const SCHEMA: &str = "PRAGMA journal_mode=WAL;
+        PRAGMA synchronous=FULL;
+        CREATE TABLE IF NOT EXISTS ordered2_segment(
+          sequence INTEGER PRIMARY KEY,
+          pin BLOB NOT NULL UNIQUE CHECK(length(pin)=32),
+          data BLOB NOT NULL) STRICT;
+        CREATE TABLE IF NOT EXISTS ordered2_pack(
+          pin BLOB PRIMARY KEY CHECK(length(pin)=32)) STRICT;
+        CREATE TABLE IF NOT EXISTS ordered2_head(
+          branch TEXT PRIMARY KEY,
+          tip BLOB NOT NULL CHECK(length(tip)=32)) STRICT;";
+    pub const FLUSH_DEVICE: &str = "fullfsync";
+    pub const SEGMENTS: &str = "SELECT pin,data FROM ordered2_segment ORDER BY sequence";
+    pub const SEGMENT_PINS: &str = "SELECT pin FROM ordered2_segment";
+    pub const ADD_SEGMENT: &str =
+        "INSERT INTO ordered2_segment(pin,data) VALUES(?1,?2) ON CONFLICT DO NOTHING";
+    pub const DROP_SEGMENT: &str = "DELETE FROM ordered2_segment WHERE pin=?1";
+    pub const PACKS: &str = "SELECT pin FROM ordered2_pack ORDER BY pin";
+    pub const ADD_PACK: &str = "INSERT INTO ordered2_pack(pin) VALUES(?1) ON CONFLICT DO NOTHING";
+    pub const DROP_PACK: &str = "DELETE FROM ordered2_pack WHERE pin=?1";
+    pub const COPY: &str = "VACUUM INTO ?1";
+    pub const HEAD: &str = "SELECT tip FROM ordered2_head WHERE branch=?1";
+    pub const HEADS: &str = "SELECT branch,tip FROM ordered2_head ORDER BY branch";
+    pub const CREATE_HEAD: &str =
+        "INSERT INTO ordered2_head(branch,tip) VALUES(?1,?2) ON CONFLICT DO NOTHING";
+    pub const MOVE_HEAD: &str = "UPDATE ordered2_head SET tip=?2 WHERE branch=?1 AND tip=?3";
+}
+
+/// What an acknowledged publication has reached.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Durability {
+    /// The operating system has accepted the writes in order. This survives a
+    /// stopped process. On macOS a power loss can still discard them.
+    System,
+    /// The device was also asked to empty its cache. Slower on macOS and the
+    /// same as `System` elsewhere.
+    Device,
+}
+/// A packed file named by the repository.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pack {
+    /// Segment identity.
+    pub pin: Pin,
+    /// Location beside the database.
+    pub path: PathBuf,
+}
+/// Experimental reference repository in a dedicated private directory.
+/// Heads are discovery aids. Keep trusted commit pins elsewhere.
+pub struct Repository {
+    db: Connection,
+    file: PathBuf,
+}
+fn tip(db: &Connection, branch: &str) -> Result<Option<Pin>, Failure> {
+    Ok(db.query_row(sql::HEAD, [branch], |r| r.get(0)).optional()?)
+}
+fn pins(db: &Connection, query: &str) -> Result<Vec<Pin>, Failure> {
+    let mut stmt = db.prepare(query)?;
+    let rows = stmt.query_map([], |r| r.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+/// A head write that matched no row lost a race or named a taken branch.
+fn moved(rows: usize) -> Result<(), Failure> {
+    match rows {
+        1 => Ok(()),
+        _ => Err(Error::Stale.into()),
+    }
+}
+impl Repository {
+    /// Create or open a repository with [`Durability::Device`].
+    pub fn open(file: &Path) -> Result<Self, Failure> {
+        Self::open_with(file, Durability::Device)
+    }
+    /// Create or open a repository with a chosen durability.
+    pub fn open_with(file: &Path, durability: Durability) -> Result<Self, Failure> {
+        let db = Connection::open(file)?;
+        db.pragma_update(None, sql::FLUSH_DEVICE, durability == Durability::Device)?;
+        db.execute_batch(sql::SCHEMA)?;
+        Ok(Self {
+            db,
+            file: file.to_path_buf(),
+        })
+    }
+    fn write(&mut self) -> Result<Transaction<'_>, Failure> {
+        let mode = TransactionBehavior::Immediate;
+        Ok(self.db.transaction_with_behavior(mode)?)
+    }
+    fn beside(&self, stem: &str, extension: &str) -> PathBuf {
+        let mut name = OsString::from(&self.file);
+        name.push(format!(".{stem}.{extension}"));
+        name.into()
+    }
+    fn pack(&self, pin: Pin) -> Pack {
+        let stem: String = pin.iter().map(|b| format!("{b:02x}")).collect();
+        let path = self.beside(&stem, PACK);
+        Pack { pin, path }
+    }
+    /// Read everything into memory under one verification policy.
+    pub fn load(&self, verify: Verify) -> Result<Store<'static>, Failure> {
+        self.assemble(verify, |store, pack| {
+            Ok(store.attach(fs::read(&pack.path)?, pack.pin, verify)?)
+        })
+    }
+    /// Read packs in place through the caller's mapping. Small segments are
+    /// copied and checked now. Pack contents are checked when first used.
+    ///
+    /// A concurrent compaction can retire a pack before it is opened. Retry
+    /// if the file is missing.
+    pub fn load_mapped<B>(
+        &self,
+        map: impl Fn(PathBuf) -> io::Result<B>,
+    ) -> Result<Store<'static>, Failure>
+    where
+        B: AsRef<[u8]> + Send + Sync + 'static,
+    {
+        self.assemble(Verify::Now, |store, pack| {
+            Ok(store.mount(map(pack.path.clone())?)?)
+        })
+    }
+    fn assemble(
+        &self,
+        verify: Verify,
+        mut add: impl FnMut(&mut Store<'static>, &Pack) -> Result<(), Failure>,
+    ) -> Result<Store<'static>, Failure> {
+        // One read transaction sees either side of a compaction, never both.
+        let tx = self.db.unchecked_transaction()?;
+        let mut store = Store::new();
+        for pin in pins(&tx, sql::PACKS)? {
+            add(&mut store, &self.pack(pin))?;
+        }
+        let mut stmt = tx.prepare(sql::SEGMENTS)?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            store.attach(row.get::<_, Vec<u8>>(1)?, row.get(0)?, verify)?;
+        }
+        Ok(store)
+    }
+    /// Packed files in use.
+    pub fn packs(&self) -> Result<Vec<Pack>, Failure> {
+        let pins = pins(&self.db, sql::PACKS)?;
+        Ok(pins.into_iter().map(|pin| self.pack(pin)).collect())
+    }
+    /// Current tip of a branch.
+    pub fn head(&self, branch: &str) -> Result<Option<Pin>, Failure> {
+        tip(&self.db, branch)
+    }
+    /// Branch names and tips in name order.
+    pub fn branches(&self) -> Result<Vec<(String, Pin)>, Failure> {
+        let mut stmt = self.db.prepare(sql::HEADS)?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+    /// Start a branch at the current tip of another one.
+    pub fn branch(&mut self, name: &str, from: &str) -> Result<Pin, Failure> {
+        let tx = self.write()?;
+        let start = tip(&tx, from)?.ok_or(Error::Missing)?;
+        moved(tx.execute(sql::CREATE_HEAD, params![name, start])?)?;
+        tx.commit()?;
+        Ok(start)
+    }
+    /// Append a commit's segment and advance the branch from the commit's
+    /// first parent, or create it for a parentless commit. Both or neither.
+    ///
+    /// Other parents of a merge are not looked up here. Prepare merges from a
+    /// store loaded from this repository.
+    pub fn publish(&mut self, branch: &str, commit: &Commit) -> Result<Pin, Failure> {
+        let segment = commit.segment();
+        self.advance(branch, commit, |tx| {
+            tx.execute(sql::ADD_SEGMENT, params![segment.pin(), segment.bytes()])
+        })
+    }
+    /// Publish a commit too large for SQLite by writing its segment straight
+    /// to a pack file.
+    pub fn publish_packed(&mut self, branch: &str, commit: &Commit) -> Result<Pin, Failure> {
+        let segment = commit.segment();
+        let pack = self.install(|out| {
+            out.write_all(segment.bytes())?;
+            Ok(segment.pin())
+        })?;
+        self.advance(branch, commit, |tx| tx.execute(sql::ADD_PACK, [pack.pin]))
+    }
+    fn advance(
+        &mut self,
+        branch: &str,
+        commit: &Commit,
+        add: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<usize>,
+    ) -> Result<Pin, Failure> {
+        let pin = commit.pin();
+        let tx = self.write()?;
+        add(&tx)?;
+        moved(match commit.parents().first() {
+            Some(parent) => tx.execute(sql::MOVE_HEAD, params![branch, pin, parent])?,
+            None => tx.execute(sql::CREATE_HEAD, params![branch, pin])?,
+        })?;
+        tx.commit()?;
+        Ok(pin)
+    }
+    /// Write a complete pack under its final name before any row names it.
+    fn install(
+        &self,
+        fill: impl FnOnce(&mut BufWriter<File>) -> Result<Pin, Failure>,
+    ) -> Result<Pack, Failure> {
+        let partial = self.beside(&process::id().to_string(), PARTIAL);
+        let mut out = BufWriter::with_capacity(WRITE_BUFFER, File::create(&partial)?);
+        let filled = fill(&mut out).inspect_err(|_| {
+            // Best effort. A leftover is harmless and is listed as unreferenced.
+            let _ = fs::remove_file(&partial);
+        });
+        let pack = self.pack(filled?);
+        out.into_inner()
+            .map_err(io::IntoInnerError::into_error)?
+            .sync_all()?;
+        fs::rename(&partial, &pack.path)?;
+        File::open(self.directory())?.sync_all()?;
+        Ok(pack)
+    }
+    fn directory(&self) -> &Path {
+        match self.file.parent() {
+            Some(parent) if parent != Path::new("") => parent,
+            _ => Path::new("."),
+        }
+    }
+    /// Pack all history reachable from every branch and drop what it covers.
+    ///
+    /// Publications may continue meanwhile. They stay in SQLite until the
+    /// next compaction. Commit identities do not change. Run one compaction
+    /// per process at a time. The store must hold every current head.
+    pub fn compact(&mut self, store: &Store<'_>, limit: usize) -> Result<Pack, Failure> {
+        let (segments, packs, tips) = {
+            let tx = self.db.unchecked_transaction()?;
+            let mut stmt = tx.prepare(sql::HEADS)?;
+            let tips = stmt
+                .query_map([], |r| r.get(1))?
+                .collect::<Result<Vec<Pin>, _>>()?;
+            (pins(&tx, sql::SEGMENT_PINS)?, pins(&tx, sql::PACKS)?, tips)
+        };
+        let pack = self.install(|out| compact_to(store, &tips, limit, out))?;
+        let tx = self.write()?;
+        // Drop only what was listed above, never something published since.
+        for (query, covered) in [(sql::DROP_SEGMENT, segments), (sql::DROP_PACK, packs)] {
+            for pin in covered {
+                tx.execute(query, [pin])?;
+            }
+        }
+        tx.execute(sql::ADD_PACK, [pack.pin])?;
+        tx.commit()?;
+        Ok(pack)
+    }
+    /// Copy a consistent snapshot to a new file, with its packs beside it.
+    ///
+    /// Do not copy the database file alone. Recent commits can still be in
+    /// its write-ahead log. Check a backup by loading it with
+    /// [`Verify::Now`] and comparing its heads with trusted pins.
+    pub fn backup(&self, to: &Path) -> Result<Repository, Failure> {
+        let name = to.to_str().ok_or(io::ErrorKind::InvalidFilename)?;
+        self.db.execute(sql::COPY, [name])?;
+        let copy = Self::open(to)?;
+        for pack in copy.packs()? {
+            fs::copy(self.pack(pack.pin).path, &pack.path)?;
+            File::open(&pack.path)?.sync_all()?;
+        }
+        File::open(copy.directory())?.sync_all()?;
+        Ok(copy)
+    }
+    /// Pack files beside the database that no row names: superseded packs and
+    /// leftovers of interrupted work. Delete them only while nobody else is
+    /// packing. Existing mappings of a deleted file stay valid on Unix.
+    pub fn unreferenced(&self) -> Result<Vec<PathBuf>, Failure> {
+        let named: Vec<_> = self.packs()?.into_iter().map(|p| p.path).collect();
+        let mut prefix = self.file.file_name().unwrap_or_default().to_os_string();
+        prefix.push(".");
+        let mut out = vec![];
+        for entry in fs::read_dir(self.directory())? {
+            let path = self.file.with_file_name(entry?.file_name());
+            let ours = path.file_name().is_some_and(|name| {
+                name.as_encoded_bytes()
+                    .starts_with(prefix.as_encoded_bytes())
+            });
+            let packed = path.extension().is_some_and(|e| e == PACK || e == PARTIAL);
+            if ours && packed && !named.contains(&path) {
+                out.push(path);
+            }
+        }
+        out.sort();
+        Ok(out)
+    }
+}

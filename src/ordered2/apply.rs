@@ -1,0 +1,178 @@
+//! Turn a batch of edits into canonical map changes.
+use super::{
+    edge::{EdgeDecl, Outgoing},
+    edit::Edit,
+    record::Body,
+    schema::{edge_key, node_key, slot_key, use_key, Map, Roots},
+    store::Stage,
+    tree::{self, Changes},
+    view::Graph,
+};
+use crate::snapshot::{Error, Id};
+use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
+
+/// Apply edits in order, then judge only the final state. Every reference
+/// must resolve and every edge ID must keep its owner.
+pub(crate) fn apply(
+    stage: &mut Stage<'_>,
+    base: &Graph<'_>,
+    edits: &[Edit],
+) -> Result<Roots, Error> {
+    let mut draft = Draft::new(base);
+    edits.iter().try_for_each(|e| draft.edit(e))?;
+    draft.check()?;
+    let mut changes = draft.changes()?;
+    Roots::try_from_fn(|map| {
+        let changes = std::mem::take(&mut changes[map as usize]);
+        let root = &base.roots()[map];
+        tree::update(stage, base.store(), map.shape(), root, changes)
+    })
+}
+/// Final declarations and rows of everything a batch touches.
+struct Draft<'g, 'a> {
+    base: &'g Graph<'a>,
+    /// None marks a removed occurrence.
+    nodes: BTreeMap<Id, Option<Body>>,
+    rows: BTreeMap<Id, Touched<'a>>,
+}
+struct Touched<'a> {
+    before: Vec<Outgoing<'a>>,
+    after: Vec<EdgeDecl>,
+}
+impl<'g, 'a> Draft<'g, 'a> {
+    fn new(base: &'g Graph<'a>) -> Self {
+        Self {
+            base,
+            nodes: BTreeMap::new(),
+            rows: BTreeMap::new(),
+        }
+    }
+    fn edit(&mut self, edit: &Edit) -> Result<(), Error> {
+        match edit {
+            Edit::PutNode(0, _) => return Err(Error::Invalid),
+            Edit::PutNode(id, body) => {
+                self.nodes.insert(*id, Some(body.clone()));
+            }
+            Edit::RemoveNode(id) => {
+                self.require(*id)?;
+                self.nodes.insert(*id, None);
+            }
+            Edit::InsertEdge(owner, slot, edge) => {
+                let row = self.row(*owner)?;
+                if *slot > row.len() {
+                    return Err(Error::Invalid);
+                }
+                row.insert(*slot, edge.clone());
+            }
+            Edit::ReplaceEdge(edge) => {
+                let (row, slot) = self.locate(edge.id)?;
+                row[slot] = edge.clone();
+            }
+            Edit::RemoveEdge(id) => {
+                let (row, slot) = self.locate(*id)?;
+                row.remove(slot);
+            }
+            Edit::SetRow(owner, row) => *self.row(*owner)? = row.clone(),
+        }
+        Ok(())
+    }
+    fn row(&mut self, owner: Id) -> Result<&mut Vec<EdgeDecl>, Error> {
+        let touched = match self.rows.entry(owner) {
+            Entry::Occupied(e) => e.into_mut(),
+            Entry::Vacant(e) => {
+                let before = self.base.uses(owner)?;
+                let after = before.iter().map(Outgoing::declaration).collect();
+                e.insert(Touched { before, after })
+            }
+        };
+        Ok(&mut touched.after)
+    }
+    /// The current row and slot of a use, including uses this batch inserted.
+    fn locate(&mut self, id: Id) -> Result<(&mut Vec<EdgeDecl>, usize), Error> {
+        if let Some(owner) = self.base.owner(id)? {
+            self.row(owner)?;
+        }
+        self.rows
+            .values_mut()
+            .find_map(|t| {
+                let slot = t.after.iter().position(|e| e.id == id)?;
+                Some((&mut t.after, slot))
+            })
+            .ok_or(Error::Missing)
+    }
+    fn exists(&self, id: Id) -> Result<bool, Error> {
+        match self.nodes.get(&id) {
+            Some(node) => Ok(node.is_some()),
+            None => self.base.contains(id),
+        }
+    }
+    fn require(&self, id: Id) -> Result<(), Error> {
+        self.exists(id)?.then_some(()).ok_or(Error::Missing)
+    }
+    fn check(&self) -> Result<(), Error> {
+        let mut ids = BTreeSet::new();
+        for (&owner, row) in &self.rows {
+            if !row.after.is_empty() {
+                self.require(owner)?;
+            }
+            for edge in &row.after {
+                let elsewhere = self.base.owner(edge.id)?.is_some_and(|o| o != owner);
+                if elsewhere || !ids.insert(edge.id) {
+                    return Err(Error::Invalid);
+                }
+                self.require(edge.target)?;
+            }
+        }
+        let mut removed = self.nodes.iter().filter(|(_, body)| body.is_none());
+        removed.try_for_each(|(id, _)| self.check_removed(*id))
+    }
+    /// Rows this batch touched were already checked for dangling targets, so
+    /// only an untouched row can still hold a removed occurrence.
+    fn check_removed(&self, id: Id) -> Result<(), Error> {
+        let mut held = !self.rows.contains_key(&id) && !self.base.uses(id)?.is_empty();
+        self.base.scan_incoming(id, |i| {
+            held |= !self.rows.contains_key(&i.owner);
+            !held
+        })?;
+        (!held).then_some(()).ok_or(Error::Missing)
+    }
+    /// Net changes per map, in [`Map::ALL`] order.
+    fn changes(self) -> Result<[Changes; Map::ALL.len()], Error> {
+        let mut out: [Changes; Map::ALL.len()] = Default::default();
+        let [nodes, forward, reverse, edges] = &mut out;
+        for (id, body) in self.nodes {
+            nodes.insert(node_key(id), body.map(|b| b.as_bytes().to_vec()));
+        }
+        // Clear every old entry first. A later insertion of the same key wins.
+        for (&owner, row) in &self.rows {
+            for u in &row.before {
+                forward.insert(slot_key(owner, u.slot), None);
+                reverse.insert(use_key(u.target, owner, u.id), None);
+                edges.insert(edge_key(u.id), None);
+            }
+        }
+        for (&owner, row) in &self.rows {
+            for (slot, edge) in row.after.iter().enumerate() {
+                forward.insert(slot_key(owner, slot), Some(edge.encode()?));
+                reverse.insert(use_key(edge.target, owner, edge.id), Some(vec![]));
+                edges.insert(edge_key(edge.id), Some(owner.to_le_bytes().to_vec()));
+            }
+        }
+        for (map, changes) in Map::ALL.into_iter().zip(&mut out) {
+            drop_unchanged(self.base, map, changes)?;
+        }
+        Ok(out)
+    }
+}
+/// Entries that end where they began must not touch any chunk.
+fn drop_unchanged(base: &Graph<'_>, map: Map, changes: &mut Changes) -> Result<(), Error> {
+    let mut error = None;
+    changes.retain(|key, value| match base.lookup(map, key) {
+        Ok(old) => old != value.as_deref(),
+        Err(e) => {
+            error = Some(e);
+            true
+        }
+    });
+    error.map_or(Ok(()), Err)
+}
