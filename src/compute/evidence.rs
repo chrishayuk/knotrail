@@ -1,7 +1,10 @@
 //! Everything that came from outside the graph.
 use super::Place;
 use crate::snapshot::Id;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 pub(super) type ByOccurrence<V> = BTreeMap<Id, Arc<V>>;
 
@@ -9,20 +12,30 @@ pub(super) type ByOccurrence<V> = BTreeMap<Id, Arc<V>>;
 pub(super) struct Evidence<V> {
     pub observations: Vec<ByOccurrence<V>>,
     pub replacements: BTreeMap<Place, Arc<V>>,
+    /// Observations that are kept but no longer count.
+    pub withdrawn: BTreeSet<Place>,
+}
+/// A change to what was supplied at one place.
+pub(super) enum Correction<V> {
+    /// Put this in place of the result, or restore it with None.
+    Replace(Option<Arc<V>>),
+    /// Whether the observation there stops counting.
+    Withdraw(bool),
+}
+impl<V> Clone for Correction<V> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Replace(value) => Self::Replace(value.clone()),
+            Self::Withdraw(is_withdrawn) => Self::Withdraw(*is_withdrawn),
+        }
+    }
 }
 impl<V> Default for Evidence<V> {
     fn default() -> Self {
         Self {
             observations: vec![],
             replacements: BTreeMap::new(),
-        }
-    }
-}
-impl<V> Clone for Evidence<V> {
-    fn clone(&self) -> Self {
-        Self {
-            observations: self.observations.clone(),
-            replacements: self.replacements.clone(),
+            withdrawn: BTreeSet::new(),
         }
     }
 }
@@ -30,24 +43,34 @@ impl<V> Evidence<V> {
     pub fn ticks(&self) -> u64 {
         self.observations.len() as u64
     }
-    pub fn observation(&self, (tick, node): Place) -> Option<&Arc<V>> {
+    pub fn observation(&self, place: Place) -> Option<&Arc<V>> {
+        self.recorded(place)
+            .filter(|_| !self.withdrawn.contains(&place))
+    }
+    /// What was observed, even if it no longer counts.
+    pub fn recorded(&self, (tick, node): Place) -> Option<&Arc<V>> {
         let tick = usize::try_from(tick).ok()?;
         self.observations.get(tick)?.get(&node)
     }
     pub fn replacement(&self, place: Place) -> Option<&Arc<V>> {
         self.replacements.get(&place)
     }
-    /// Replace a result, or restore it with None. Returns what was there.
-    pub fn replace(&mut self, place: Place, value: Option<Arc<V>>) -> Option<Arc<V>> {
-        match value {
-            Some(value) => self.replacements.insert(place, value),
-            None => self.replacements.remove(&place),
+    /// Returns the correction that undoes this one.
+    pub fn correct(&mut self, place: Place, correction: Correction<V>) -> Correction<V> {
+        match correction {
+            Correction::Replace(value) => Correction::Replace(match value {
+                Some(value) => self.replacements.insert(place, value),
+                None => self.replacements.remove(&place),
+            }),
+            Correction::Withdraw(true) => Correction::Withdraw(!self.withdrawn.insert(place)),
+            Correction::Withdraw(false) => Correction::Withdraw(self.withdrawn.remove(&place)),
         }
     }
     /// Forget what was supplied from this tick on.
     pub fn truncate(&mut self, ticks: u64) {
         self.observations.truncate(ticks as usize);
         self.replacements.split_off(&(ticks, Id::MIN));
+        self.withdrawn.split_off(&(ticks, Id::MIN));
     }
     /// Occurrences with a value supplied at a tick.
     pub fn at(&self, tick: u64) -> impl Iterator<Item = Id> + '_ {

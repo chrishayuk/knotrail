@@ -17,7 +17,7 @@ pub trait Operations: Sync {
 
     /// Names the implementation and every outside resource it reads.
     fn version(&self) -> Pin;
-    /// Compute one result.
+    /// Compute one result. Everything in [`Operations::waits`] has arrived.
     fn run(&self, call: Call<'_, Self::Value>) -> Result<Self::Value, Self::Error>;
     /// Names every bit of a value that any operation could read.
     fn identity(&self, value: &Self::Value) -> Pin;
@@ -38,6 +38,21 @@ pub trait Operations: Sync {
         let candidates = call.inputs.iter().filter(|i| self.is_candidate(&i.edge));
         Ok(candidates.map(|i| i.edge.id).collect())
     }
+    /// What this operation still waits for. It runs once this is empty.
+    ///
+    /// The engine asks again whenever anything the operation could read has
+    /// changed, whatever is named here. The answer only explains the wait, so
+    /// a wrong one cannot lose a wake-up. Keep this cheap. It does not count
+    /// as a run and is never archived.
+    fn waits(&self, _call: &Call<'_, Self::Value>) -> Vec<Wait> {
+        vec![]
+    }
+    /// Whether the operation can go on while this input is pending, as
+    /// [`Read::Pending`]. Otherwise it waits for the input by itself, and
+    /// neither `select`, `waits` nor `run` is called.
+    fn accepts_pending(&self, _use: &Outgoing<'_>) -> bool {
+        false
+    }
     /// Allow dependants to be kept when this operation runs again and gives a
     /// value with the same identity.
     ///
@@ -51,6 +66,17 @@ pub trait Operations: Sync {
     fn size(&self, value: &Self::Value) -> usize {
         size_of_val(value)
     }
+}
+/// Something that a pending operation waits for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Wait {
+    /// A value supplied for the occurrence itself.
+    Observation,
+    /// The target of one of its uses, by edge ID.
+    Use(Id),
+    /// An edit to its own declaration or row, such as a use that is missing or
+    /// one that must go.
+    Declaration,
 }
 /// Everything an operation may read.
 #[derive(Debug)]
@@ -75,7 +101,7 @@ impl<'c, V> Input<'c, V> {
     pub fn value(&self) -> Option<&'c V> {
         match self.read {
             Read::Value(value) => Some(value),
-            Read::BeforeStart | Read::Blocked => None,
+            Read::BeforeStart | Read::Blocked | Read::Pending => None,
         }
     }
 }
@@ -88,4 +114,7 @@ pub enum Read<'c, V> {
     BeforeStart,
     /// Nothing, because the operation did not select this candidate.
     Blocked,
+    /// An operation that still waits for something. Only uses for which
+    /// [`Operations::accepts_pending`] holds ever read this.
+    Pending,
 }

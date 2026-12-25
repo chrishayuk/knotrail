@@ -4,8 +4,8 @@ use super::{
     evidence::Evidence,
     memo::{Memo, Recall},
     revisions::Graphs,
-    timeline::{Kept, Timeline},
-    Call, Input, Operations, Outcome, Place, Read, Refusal,
+    timeline::{Held, Kept, Timeline},
+    Call, Input, Operations, Outcome, Place, Read, Refusal, Wait,
 };
 use crate::{
     ordered2::{Occurrence, Outgoing},
@@ -69,11 +69,23 @@ enum Link<'k, V> {
 impl<'k, V> Link<'k, V> {
     fn read(&self) -> Read<'k, V> {
         match self {
-            Self::Kept(kept) => Read::Value(&kept.value),
+            Self::Kept(kept) => kept.value().map_or(Read::Pending, Read::Value),
             Self::BeforeStart => Read::BeforeStart,
             Self::Blocked => Read::Blocked,
         }
     }
+}
+/// Uses whose input is pending although the operation needs it.
+fn awaited<O: Operations>(
+    ops: &O,
+    uses: &[Outgoing<'_>],
+    links: &[Link<'_, O::Value>],
+) -> Vec<Wait> {
+    let is_pending =
+        |link: &Link<'_, _>| matches!(link, Link::Kept(kept) if kept.value().is_none());
+    let pairs = uses.iter().zip(links);
+    let waiting = pairs.filter(|(edge, link)| is_pending(link) && !ops.accepts_pending(edge));
+    waiting.map(|(edge, _)| Wait::Use(edge.id)).collect()
 }
 type Resolved<'k, O> =
     Result<Step<'k, <O as Operations>::Value>, Refusal<<O as Operations>::Error>>;
@@ -129,8 +141,10 @@ impl<'p, O: Operations> Context<'p, '_, O> {
             let identity = self.ops.identity(value);
             let kept = Kept {
                 cause: cause.replaced(&identity),
-                identity,
-                value: value.clone(),
+                held: Held::Value {
+                    identity,
+                    value: value.clone(),
+                },
             };
             return Ok(done(kept, Outcome::Replaced));
         }
@@ -149,7 +163,8 @@ impl<'p, O: Operations> Context<'p, '_, O> {
         if !missing.is_empty() {
             return Ok(Step::Needs(missing));
         }
-        if uses.iter().any(is_candidate) {
+        let mut waits = awaited(self.ops, uses, &links);
+        if waits.is_empty() && uses.iter().any(is_candidate) {
             let inputs = inputs(uses, &links);
             let call = Call {
                 node,
@@ -170,6 +185,7 @@ impl<'p, O: Operations> Context<'p, '_, O> {
             if !missing.is_empty() {
                 return Ok(Step::Needs(missing));
             }
+            waits = awaited(self.ops, uses, &links);
         }
         for (edge, link) in uses.iter().zip(&links) {
             let source = match link {
@@ -177,9 +193,13 @@ impl<'p, O: Operations> Context<'p, '_, O> {
                 Link::Blocked => Source::Blocked,
                 Link::Kept(kept) => {
                     let source = self.graphs.at(tick - self.ops.delay(edge))?;
-                    match self.ops.is_transparent(&source.get(edge.target)?) {
-                        true => Source::Identity(kept.identity),
-                        false => Source::Cause(kept.cause),
+                    match (
+                        self.ops.is_transparent(&source.get(edge.target)?),
+                        &kept.held,
+                    ) {
+                        (true, Held::Value { identity, .. }) => Source::Identity(*identity),
+                        (true, Held::Pending(_)) => Source::Pending,
+                        (false, _) => Source::Cause(kept.cause),
                     }
                 }
             };
@@ -195,6 +215,9 @@ impl<'p, O: Operations> Context<'p, '_, O> {
         if let Some(kept) = self.results.find(&cause).or_else(|| self.memo.get(&cause)) {
             return Ok(done(kept.clone(), Outcome::Remembered));
         }
+        if !waits.is_empty() {
+            return Ok(Step::Done(suspended(cause, waits)));
+        }
         Ok(Step::Ready(Ready {
             cause,
             place,
@@ -203,18 +226,21 @@ impl<'p, O: Operations> Context<'p, '_, O> {
             observed: observed.map(|v| &**v),
         }))
     }
-    /// Read the result from the archive or run the operation.
+    /// Read the result from the archive, or run the operation unless it waits.
     pub fn establish(&self, ready: &Ready<'_, O::Value>) -> Established<O> {
         let archived = self.archive.and_then(|a| a.recall(&ready.cause));
         // A changed decoder must not pass off another value under this cause.
-        if let Some(kept) = archived.filter(|k| self.ops.identity(&k.value) == k.identity) {
+        let is_true = |kept: &Kept<O::Value>| match &kept.held {
+            Held::Value { identity, value } => self.ops.identity(value) == *identity,
+            Held::Pending(_) => false,
+        };
+        if let Some(kept) = archived.filter(is_true) {
             return Ok(Done {
                 kept,
                 outcome: Outcome::Recalled(ready.cause),
                 took: None,
             });
         }
-        let start = Instant::now();
         let call = Call {
             node: ready.node,
             inputs: &ready.inputs,
@@ -222,12 +248,26 @@ impl<'p, O: Operations> Context<'p, '_, O> {
         };
         let (tick, node) = ready.place;
         let refuse = |error| Refusal::Operation { node, tick, error };
+        let waits = self.ops.waits(&call);
+        if !waits.is_empty() {
+            let is_own = |wait: &Wait| match wait {
+                Wait::Use(id) => call.inputs.iter().any(|input| input.edge.id == *id),
+                Wait::Observation | Wait::Declaration => true,
+            };
+            return match waits.iter().all(is_own) {
+                true => Ok(suspended(ready.cause, waits)),
+                false => Err(Error::Invalid.into()),
+            };
+        }
+        let start = Instant::now();
         let value = self.ops.run(call).map_err(refuse)?;
         let took = Some(start.elapsed());
         let kept = Kept {
             cause: ready.cause,
-            identity: self.ops.identity(&value),
-            value: Arc::new(value),
+            held: Held::Value {
+                identity: self.ops.identity(&value),
+                value: Arc::new(value),
+            },
         };
         let outcome = Outcome::Ran(ready.cause);
         Ok(Done {
@@ -235,6 +275,14 @@ impl<'p, O: Operations> Context<'p, '_, O> {
             outcome,
             took,
         })
+    }
+}
+fn suspended<V>(cause: Pin, waits: Vec<Wait>) -> Done<V> {
+    let held = Held::Pending(waits.into());
+    Done {
+        kept: Kept { cause, held },
+        outcome: Outcome::Suspended(cause),
+        took: None,
     }
 }
 fn done<'k, V>(kept: Kept<V>, outcome: fn(Pin) -> Outcome) -> Step<'k, V> {

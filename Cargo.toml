@@ -50,6 +50,10 @@ name = "learning"
 required-features = ["compute", "sqlite"]
 
 [[example]]
+name = "approvals"
+required-features = ["compute", "sqlite"]
+
+[[example]]
 name = "supply_chain"
 required-features = ["compute"]
 

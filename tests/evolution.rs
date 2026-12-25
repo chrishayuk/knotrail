@@ -94,7 +94,7 @@ impl Operations for Toy {
                 Read::Value(v) => sum + input.edge.weight * v,
                 // A tick before the target existed must be told apart from zero.
                 Read::BeforeStart => sum + 0.125,
-                Read::Blocked => sum,
+                Read::Blocked | Read::Pending => sum,
             });
         Ok(match call.node.record.label {
             SOURCE => call.observed.copied().unwrap_or(bias),

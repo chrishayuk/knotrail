@@ -40,7 +40,7 @@ QLM integration proceeds alongside these releases.
 | Release | Available as an experimental feature | Still open |
 |---|---|---|
 | **v0.3** | Everything listed below, with compaction run on request. The acceptance test passes at a million nodes | Power-loss tests, an independent reader and slower reads on some real graphs |
-| **v0.4** | Every capability listed below. Evolution came after v0.2.0. The acceptance sequence passes on a trained QLM model | Independent review, a stable API, learning on a trained model, qualified caches, resource accounting and a second consumer |
+| **v0.4** | Every capability listed below. Evolution and deferral came after v0.2.0. The acceptance sequence passes on a trained QLM model | Independent review, a stable API, learning on a trained model, qualified caches, resource accounting and a second consumer |
 | **v0.5** | Nothing in this release | Design and qualification |
 
 Experimental means opt-in, with an API and bytes that will change. A release is done only when its own condition is met.
@@ -66,8 +66,28 @@ Typed node and edge properties, stable edge identities, incremental transactions
 | Execution tracing | Explain how results were produced |
 | Intervention | Modify intermediate computation |
 | Evolution | Let operations edit the graph that later ticks run on |
+| Deferral | Keep an operation pending until what it needs arrives, then complete it and everything that waited for it |
 
 The [acceptance test](#v04-acceptance-test) uses a real QLM graph. QLM and Glimmer supply the operations.
+
+### Deferral
+
+ABSYS, Q-systems, Oz and concurrent constraint languages could suspend a computation, keep rival readings and resume when information arrived. A consumer should not have to build that again. Knotrail keeps what is pending, why, and what it wakes. The consumer decides what missing evidence means, which reading is right and when to commit.
+
+| Step | Subject | State |
+|---|---|---|
+| DEFER-001 | Pending as a first-class result | Prototype |
+| DEFER-002 | Wake-up when a dependency changes | Prototype |
+| DEFER-003 | Cascading wake-up without further input | Prototype |
+| DEFER-004 | Waiting across a restart | Prototype |
+| DEFER-005 | Missing and barring dependencies | Prototype for an operation's own row |
+| DEFER-006 | Rival alternatives and independent witnesses | Prototype. Equal alternatives do not share runs |
+| DEFER-007 | Cycles and quiescence | Open. A cycle without a delay is refused |
+| DEFER-008 | Correction and retraction | Prototype |
+| DEFER-009 | Cancellation and resource accounting | A refused call leaves no trace. Accounting is open |
+| DEFER-010 | Independent QLM qualification, then retiring its duplicate | Open |
+
+Every step needs an example that has nothing to do with language models. Shared partial information, where several constraints narrow one value, is not planned as a separate mechanism yet. A consumer can represent it as values.
 
 ## Throughout
 
