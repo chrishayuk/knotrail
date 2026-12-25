@@ -50,6 +50,6 @@ Run `cargo run --locked -p knotrail --example circuit` for a dependency-free cir
 
 ## Status
 
-**v0.1.0 is an engineering preview.** The API and experimental bytes can change. The journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Domain computation, selection, learning and model formats belong to consumers.
+**v0.1.0 is an engineering preview.** The API and experimental bytes can change. The journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
 
 Knotrail grew out of QLM's working graph and storage experiments. This workspace builds independently. Licensed under [Apache-2.0](LICENSE).
