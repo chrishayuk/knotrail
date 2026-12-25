@@ -10,7 +10,9 @@ The review contract for the 0.1 development line covers ordered traversal, the o
 4. [Publish a revision](transactions-and-revisions.md). Know what a snapshot read checks and when a full audit is required.
 5. [Plan a structural query](query-planning.md). Inspect bounded paths without changing the computational graph.
 6. [Measure costs](performance.md). Separate admission, updates and traversal from process memory.
-7. [Check compatibility](conformance.md). Exercise refusal, malformed bytes, process interruption, causal edits and rollback.
+7. [Follow the next storage design](ordered2.md). Read the experimental format, its measurements and what remains open.
+8. [Publish the crates](releasing.md).
+9. [Check compatibility](conformance.md). Exercise refusal, malformed bytes, process interruption, causal edits and rollback.
 
 ## Design rules
 
