@@ -58,6 +58,14 @@ impl<'a> Fence<'a> {
             parents: chunks.iter().map(parent).collect(),
         })
     }
+    pub fn contains(&self, store: &'a impl Objects, key: &Key) -> Result<bool, Error> {
+        let mut found = false;
+        self.scan(store, key, |next, _| {
+            found = next == *key;
+            Ok(false)
+        })?;
+        Ok(found)
+    }
     /// Visit entries from a key in order until the callback returns false.
     pub fn scan(
         &self,
