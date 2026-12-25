@@ -26,11 +26,12 @@
 //! |---|---|
 //! | What a caller holds | `evolution`, `session`, `archive`, `trace` |
 //! | What must run | `reach`, `pass`, `step` |
-//! | What is known | `state`, `revisions`, `evidence`, `timeline`, `stale`, `memo` |
+//! | What is known | `state`, `revisions`, `editors`, `evidence`, `timeline`, `stale`, `memo` |
 //! | Identity and the consumer's side | `cause`, `operation`, `refusal` |
 #[cfg(feature = "sqlite")]
 mod archive;
 mod cause;
+mod editors;
 mod evidence;
 mod evolution;
 mod memo;

@@ -1,10 +1,16 @@
 //! Which results a change can affect.
-use super::{revisions::Graphs, Operations, Place};
+use super::{
+    revisions::{Graphs, Revisions},
+    Operations, Place,
+};
 use crate::{
     ordered2::{diff, Graph},
     snapshot::{Error, Id, Pin},
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+};
 
 /// Occurrences that two graphs declare differently.
 pub(super) struct Difference {
@@ -45,29 +51,59 @@ pub(super) fn downstream<O: Operations>(
     let Some((first, _)) = seeds.first() else {
         return Ok(seeds);
     };
-    // Most spans are never asked about, so none is opened before it is.
-    let spans = graphs.revisions.spans(*first..ticks).into_iter();
-    let mut spans: Vec<_> = spans
-        .map(|(start, end, pin)| (start, end, Readers::new(pin)))
-        .collect();
+    let mut spans = Spans::from(*first);
     let mut todo: Vec<Place> = seeds.iter().copied().collect();
     let mut reached = seeds;
     while let Some((tick, id)) = todo.pop() {
         // A use belongs to the graph of the tick that reads it.
-        let first = spans.partition_point(|(_, end, _)| *end <= tick);
-        for (start, end, readers) in &mut spans[first..] {
-            if *start > tick.saturating_add(longest) {
-                break;
-            }
-            for (reader, delay) in readers.of(ops, graphs, id)? {
+        let end = tick.saturating_add(longest).saturating_add(1).min(ticks);
+        for span in spans.covering(graphs.revisions, tick..end) {
+            for (reader, delay) in span.readers.of(ops, graphs, id)? {
                 let place = (tick.saturating_add(*delay), *reader);
-                if (*start..*end).contains(&place.0) && reached.insert(place) {
+                if span.ticks.contains(&place.0) && reached.insert(place) {
                     todo.push(place);
                 }
             }
         }
     }
     Ok(reached)
+}
+/// Successive ticks that run on the same commit.
+struct Span<'g> {
+    ticks: Range<u64>,
+    readers: Readers<'g>,
+}
+/// Spans from one tick on, listed only as far as a change turns out to reach.
+struct Spans<'g> {
+    listed: Vec<Span<'g>>,
+    next: u64,
+}
+impl<'g> Spans<'g> {
+    fn from(tick: u64) -> Self {
+        Self {
+            listed: vec![],
+            next: tick,
+        }
+    }
+    fn covering(&mut self, revisions: &Revisions, ticks: Range<u64>) -> &mut [Span<'g>] {
+        while self.next < ticks.end {
+            let Some(pin) = revisions.at(self.next) else {
+                break;
+            };
+            let end = self.next + 1;
+            match self.listed.last_mut().filter(|s| s.readers.pin == pin) {
+                Some(span) => span.ticks.end = end,
+                None => self.listed.push(Span {
+                    ticks: self.next..end,
+                    readers: Readers::new(pin),
+                }),
+            }
+            self.next = end;
+        }
+        let first = self.listed.partition_point(|s| s.ticks.end <= ticks.start);
+        let last = self.listed.partition_point(|s| s.ticks.start < ticks.end);
+        &mut self.listed[first..last]
+    }
 }
 /// Readers with their delays, found as they are asked for. Each row is read
 /// once however many of its targets are asked about.
