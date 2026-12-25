@@ -90,3 +90,4 @@ pub use query::{Filter, Output, Projection, Query, Report};
 pub use snapshot::Error;
 #[cfg(feature = "query")]
 pub mod cypher;
+pub mod incident;
