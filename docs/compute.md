@@ -1,0 +1,106 @@
+# Experimental incremental execution
+
+**Prototype. The API will change.** Enable the `compute` feature to try it. It runs over [ordered2](ordered2.md) graphs.
+
+Change one weight, add an observation or replace a result, and only the operations it can affect are examined. The answer must equal a run from nothing, bit for bit, now and on every later input.
+
+Start with the [power grid example](../examples/incremental.rs). It changes one line, loses a plant, opens a reserve line, saves the session and resumes it.
+
+```sh
+cargo run --locked -p knotrail --example incremental --all-features
+```
+
+## Who does what
+
+| Knotrail | Consumer |
+|---|---|
+| Follows ordered dependencies through the graph | Declares every dependency as a use |
+| Orders and schedules operations | Implements them as deterministic functions |
+| Reads a candidate dependency only when chosen | Chooses, from the inputs already known |
+| Decides what to run and what to keep | Names its implementation and outside resources in `version` |
+| Keeps, saves, evicts and explains results | Says which values are safe to compare by content alone, and how to encode them |
+
+A consumer implements `Operations`. Knotrail never interprets a label, a value or a delay.
+
+## Causes
+
+> Equal current outputs never imply equivalent future computation.
+
+Each result has a cause: a digest of the operation's version, occurrence and declaration, each ordered use, and the cause of every input. Observations and replacements count too. A result is reused only while its cause is unchanged.
+
+Two operations with equal outputs and different causes stay distinct. So do two identical uses of one target. This is stricter than comparing outputs and sometimes repeats work.
+
+A consumer can mark an operation as transparent. Its readers then depend on its value's identity and not on its history, so a change can stop there. **This is only safe if the identity covers everything a later operation could read**, hidden state included.
+
+## Time
+
+Each observation is one tick. A use can read an earlier tick, so state and delayed effects are ordinary dependencies. A cycle needs at least one delayed use. Observed values apply to their own tick only.
+
+`Session` holds one graph revision over all ticks so far.
+
+| Call | Starts from |
+|---|---|
+| `observe` | Operations with new or expired observations, and delayed uses |
+| `revise` | Operations whose declaration or uses differ between two commits |
+| `intervene` | One operation at one tick |
+
+A change marks everything downstream as stale. Evaluation then works backwards from the results that are wanted and runs only what they need. The trace says whether each operation ran, kept its cause, was remembered in memory, was recalled from an archive, was replaced or was not examined, and how long each run took. Independent operations can run on several threads without changing results or outcomes.
+
+By default a change is computed at once. With `Evaluation::OnDemand` it is only marked, and `demand` or `settle` computes later.
+
+A refused or cancelled pass changes nothing. Its partial results are dropped. The operation limit counts reused operations too, so a refusal does not depend on what was kept.
+
+## Dependencies chosen while running
+
+A consumer can mark a use as a candidate. Knotrail then asks `select` which candidates to read once the other inputs are known. A blocked candidate is never computed for that reader, and a change behind it does not rerun the reader. `select` is asked again whenever the other inputs change, so an observation can open a use that was blocked before. The reader then sees every edit made in the meantime.
+
+The declaration of a blocked use still counts towards the cause, because the operation can see its weight.
+
+## Memory and restarts
+
+- `Limits::remembered` bounds superseded results in bytes. The consumer reports value sizes through `size`.
+- `release` drops results before a tick. They run again if something needs them.
+- `Archive` saves a session to SQLite. A new process resumes it by name against the same commit and continues.
+
+The archive keeps evidence in full and treats results as a cache with a byte limit. The least recently used go first. An evicted or damaged result runs again, so a loss costs time and never changes an answer. Damaged evidence is refused.
+
+## Evidence
+
+- Twelve random histories of 40 steps mix graph edits, observations, replacements, refusals, evaluation modes, thread counts, released results, memory limits and restarts through a file. After each step the results equal a run from repacked storage and a separate evaluator that shares no engine code. Another 602 histories passed by hand.
+- Separate tests cover the four cases the [acceptance test](../roadmap.md#v04-acceptance-test) requires.
+- Deliberate faults in invalidation, reuse, eviction, release, resuming and damage checks each fail at least one test.
+
+The acceptance sequence was also run by hand on a trained QLM model, with QLM's code as the operations. After every step a new process rebuilt all results from storage and compared each distribution with QLM's ordinary run. All matched bit for bit. Times are single runs on a busy machine and exclude loading.
+
+**Base block**, with 351 read weights fixed in the graph:
+
+| Step | Warm operations | Cold operations | Warm ms | Cold ms |
+|---|---:|---:|---:|---:|
+| Change one weight, output unchanged | 4 | 111 | 6.7 | 88.1 |
+| Continue, and the output now differs | 55 | 166 | 44.4 | 130.6 |
+| Change one of two identical reads | 6 | 166 | 10.8 | 121.4 |
+| New token after a cancelled attempt | 53 | 219 | 44.7 | 176.8 |
+| Return to the first revision | 4 | 219 | 7.7 | 159.6 |
+
+**Whole model**, with learned routing, the 5-gram exact memory and the mixture. Until a connection was edited, results also had to equal QLM's own composed session:
+
+| Step | Warm operations | Cold operations | Warm ms | Cold ms |
+|---|---:|---:|---:|---:|
+| Strengthen a blocked read, output unchanged | 6 | 264 | 8.6 | 110.6 |
+| New token opens it: one token on demand | 36 | | 18.2 | |
+| Then the rest, and the output now differs | 50 | 350 | 32.9 | 160.6 |
+| Resume in a new process | 0 | | 58.3 | |
+| Continue there | 131 | 481 | 58.0 | 251.6 |
+| Replace a past token | 155 | 636 | 77.4 | 548.5 |
+| Restore it | 0 | 481 | 6.7 | 245.2 |
+
+This checkpoint was fitted to read every earlier token, so nothing would ever be blocked. The whole-model run therefore uses QLM's sparse rule, the four best positive scores, on the same trained weights. The memory's tables are an outside resource named by `version`. They are not in the graph, and learning new counts was not tested.
+
+## Not done yet
+
+- Marking visits everything downstream, even when a transparent value would stop the change early.
+- Observations are never trimmed, and a resumed session looks at every tick before it settles.
+- An archive saves a session as a whole. It does not append one tick at a time.
+- Operations run one at a time from the engine's view. A consumer whose runtime executes a whole subgraph at once must declare it as one operation.
+- A dependency the consumer forgets to declare cannot be detected.
+- Bytes read are not reported.

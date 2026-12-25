@@ -33,6 +33,16 @@ An operation is supplied by the consumer and called by Knotrail. The library nev
 
 [v0.1.0](CHANGELOG.md) is available as an engineering preview. Faster hashing, publication and QLM integration follow in the 0.1 series.
 
+### Where it stands
+
+| Release | Available as an experimental feature | Still open |
+|---|---|---|
+| **v0.2** | Native Workbench. ordered2 design, prototype and measurements | Bounded loading in Workbench. Review of ordered2 |
+| **v0.3** | Everything listed below, with compaction run on request. The acceptance test passes at a million nodes | Power-loss tests, an independent reader and slower reads on some real graphs |
+| **v0.4** | Every capability listed below. The acceptance sequence passes on a trained QLM model | An independent review, a stable API and Glimmer on the same engine |
+
+Experimental means opt-in, with an API and bytes that will change. A release is done only when its own condition is met.
+
 ### v0.3 — Graph evolution
 
 Typed node and edge properties, stable edge identities, incremental transactions, branching and merging, structural diffs, reads of any past revision, background compaction, historical provenance, and backup and recovery.

@@ -38,7 +38,7 @@ mod segment;
 mod store;
 mod tree;
 mod view;
-mod wire;
+pub(crate) mod wire;
 
 pub use audit::{audit, verify_history};
 pub use commit::{commit, Commit};

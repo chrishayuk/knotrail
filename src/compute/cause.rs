@@ -1,0 +1,66 @@
+//! Identity of a result by how it came about.
+use crate::{
+    ordered2::{Occurrence, Outgoing},
+    snapshot::{Error, Pin},
+};
+use sha2::{Digest, Sha256};
+
+/// Separates the kinds of field in a cause.
+#[repr(u8)]
+enum Field {
+    Operation,
+    Use,
+    Caused,
+    Identified,
+    BeforeStart,
+    Observed,
+    Override,
+    Blocked,
+}
+/// Accumulates one cause. Fields are tagged and length-prefixed.
+pub(super) struct Cause(Sha256);
+impl Cause {
+    fn field(&mut self, field: Field, bytes: &[u8]) {
+        self.0.update([field as u8]);
+        self.0.update((bytes.len() as u64).to_le_bytes());
+        self.0.update(bytes);
+    }
+    /// The occurrence is included, so equal siblings keep separate results.
+    pub fn operation(version: &Pin, node: &Occurrence<'_>) -> Self {
+        let mut cause = Self(Sha256::new());
+        cause.field(Field::Operation, version);
+        cause.field(Field::Operation, &node.id.to_le_bytes());
+        cause.field(Field::Operation, node.record.as_bytes());
+        cause
+    }
+    /// A result supplied in place of running the operation.
+    pub fn replaced(mut self, identity: &Pin) -> Pin {
+        self.field(Field::Override, identity);
+        self.finish()
+    }
+    pub fn input(&mut self, edge: &Outgoing<'_>, source: &Source) -> Result<(), Error> {
+        self.field(Field::Use, &edge.declaration().encode()?);
+        match source {
+            Source::Cause(pin) => self.field(Field::Caused, pin),
+            Source::Identity(pin) => self.field(Field::Identified, pin),
+            Source::BeforeStart => self.field(Field::BeforeStart, &[]),
+            Source::Blocked => self.field(Field::Blocked, &[]),
+        }
+        Ok(())
+    }
+    pub fn observed(&mut self, identity: &Pin) {
+        self.field(Field::Observed, identity);
+    }
+    pub fn finish(self) -> Pin {
+        self.0.finalize().into()
+    }
+}
+/// What an input contributes to the cause of its reader.
+pub(super) enum Source {
+    Cause(Pin),
+    /// The consumer declared that the value alone matters.
+    Identity(Pin),
+    BeforeStart,
+    /// A candidate that the operation did not select.
+    Blocked,
+}

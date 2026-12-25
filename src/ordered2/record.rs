@@ -190,6 +190,11 @@ impl<'a> Record<'a> {
             properties,
         })
     }
+    /// Canonical stored bytes, covering every field.
+    #[cfg(feature = "compute")]
+    pub(crate) fn as_bytes(&self) -> &'a [u8] {
+        self.bytes
+    }
     /// Properties in ascending name order.
     pub fn properties(&self) -> impl Iterator<Item = (&'a str, Value<'a>)> + 'a {
         let mut r = Reader::new(self.properties);
