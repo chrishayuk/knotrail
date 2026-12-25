@@ -4,6 +4,12 @@
 
 Change one weight, add an observation or replace a result, and only the operations it can affect are examined. The answer must equal a run from nothing, bit for bit, now and on every later input.
 
+Start with the [power grid example](../examples/incremental.rs). It changes one line, loses a plant, opens a reserve line, saves the session and resumes it.
+
+```sh
+cargo run --locked -p knotrail --example incremental --all-features
+```
+
 ## Who does what
 
 | Knotrail | Consumer |

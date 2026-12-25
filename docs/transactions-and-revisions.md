@@ -1,5 +1,7 @@
 # Transaction and revision contract
 
+This is the contract of the supported ordered1 journal. Branches, merges, incremental commits, compaction and backup exist only in the [experimental ordered2 storage](ordered2.md).
+
 The optional SQLite journal is a conservative reference. Use a dedicated private database and trusted external receipt. A transaction reads the latest key under an immediate writer lock, compares the expected root, rechecks its immediate predecessor bytes, verifies the proposed snapshot and inserts it. The generated integer determines publication order. A successful commit acknowledges a complete new revision using SQLite FULL synchronous mode. A failed or uncertain commit requires reopening and comparing the head. Concurrent writers with the same expected parent cannot both advance the journal.
 
 Readers holding immutable bytes remain pinned. A cold point read checks the requested snapshot only. A bounded audit compares the expected tip and the entire parent chain in one read transaction. A later corruption can invalidate history even if the live result survives. An earlier successful verification cannot replace this audit. A lost or rolled-back database can only be recognised given an independently trusted head. No independent origin authentication is supplied.
