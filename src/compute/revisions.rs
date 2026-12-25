@@ -3,7 +3,6 @@ use crate::{
     ordered2::Graph,
     snapshot::{Error, Pin},
 };
-use std::ops::Range;
 
 /// One commit per tick, and last the one for the tick still to come.
 #[derive(Clone)]
@@ -30,18 +29,6 @@ impl Revisions {
     /// Keep this many ticks and the one after them.
     pub fn truncate(&mut self, ticks: u64) {
         self.0.truncate(ticks as usize + 1);
-    }
-    /// Ticks in a range that share a commit, as start, end and commit.
-    pub fn spans(&self, ticks: Range<u64>) -> Vec<(u64, u64, Pin)> {
-        let mut spans: Vec<(u64, u64, Pin)> = vec![];
-        let pins = self.0.iter().skip(ticks.start as usize);
-        for (tick, pin) in ticks.zip(pins) {
-            match spans.last_mut().filter(|(.., last)| last == pin) {
-                Some((_, end, _)) => *end = tick + 1,
-                None => spans.push((tick, tick + 1, *pin)),
-            }
-        }
-        spans
     }
 }
 /// The graph at each tick. One graph is already open, usually the only one.

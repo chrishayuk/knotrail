@@ -1,10 +1,9 @@
 //! A computation whose operations edit the graph they run on.
-use super::{trace::Trace, Evaluation, Limits, Operations, Refusal, Session};
+use super::{editors::Editors, trace::Trace, Evaluation, Limits, Operations, Refusal, Session};
 use crate::{
     ordered2::{commit, Commit, Edit, Graph, Occurrence, Store},
     snapshot::{Error, Id, Pin},
 };
-use std::collections::BTreeSet;
 
 /// Operations that can propose edits to the graph.
 pub trait Evolve: Operations {
@@ -44,8 +43,7 @@ pub struct Evolution<O: Evolve> {
     /// Always on demand, because results must wait for the graph they run on.
     session: Session<O>,
     evaluation: Evaluation,
-    /// Editors in the graph that the next tick will run on.
-    editors: BTreeSet<Id>,
+    editors: Editors,
 }
 type Outcome<T, O> = Result<T, Refusal<<O as Operations>::Error>>;
 impl<O: Evolve> Evolution<O> {
@@ -56,7 +54,7 @@ impl<O: Evolve> Evolution<O> {
     fn follow(mut session: Session<O>, graph: &Graph<'_>) -> Result<Self, Error> {
         session.set_evaluation(Evaluation::OnDemand);
         Ok(Self {
-            editors: editors(session.operations(), graph)?,
+            editors: Editors::of(session.operations(), graph)?,
             session,
             evaluation: Evaluation::default(),
         })
@@ -70,7 +68,7 @@ impl<O: Evolve> Evolution<O> {
         let base = Graph::open(store, session.pin(0)?)?;
         let mut evolution = Self::follow(session, &base)?;
         evolution.evaluation = Evaluation::OnDemand;
-        let evolved = evolution.derive(store, 0, Later::Unknown)?;
+        let evolved = evolution.derive(store, 0)?;
         Ok((evolution, evolved))
     }
     /// Results, causes and the commit at each tick.
@@ -92,12 +90,11 @@ impl<O: Evolve> Evolution<O> {
         values: impl IntoIterator<Item = (Id, O::Value)>,
     ) -> Outcome<Evolved, O> {
         let tick = self.session.ticks();
-        let (delays, editors) = (self.session.state().delays.clone(), self.editors.clone());
+        let delays = self.session.state().delays.clone();
         self.session.observe(&self.tip(store)?, values)?;
-        let outcome = self.advance(store, tick, Later::Unknown);
+        let outcome = self.advance(store, tick);
         if outcome.is_err() {
             self.session.retract(tick, delays);
-            self.editors = editors;
         }
         outcome
     }
@@ -110,7 +107,7 @@ impl<O: Evolve> Evolution<O> {
         node: Id,
         value: Option<O::Value>,
     ) -> Outcome<Evolved, O> {
-        self.rewrite(store, tick, Later::Recorded, |session, store| {
+        self.rewrite(store, tick, |session, store| {
             let tip = Graph::open(store, session.revision())?;
             session.intervene(&tip, tick, node, value).map(|_| ())
         })
@@ -118,7 +115,7 @@ impl<O: Evolve> Evolution<O> {
     /// Start from another commit in the same store and learn again from the
     /// same evidence.
     pub fn rebase(&mut self, store: &mut Store<'_>, base: Pin) -> Outcome<Evolved, O> {
-        self.rewrite(store, 0, Later::Unknown, |session, store| {
+        self.rewrite(store, 0, |session, store| {
             session.redirect(0, &Graph::open(store, base)?)?;
             Ok(())
         })
@@ -129,20 +126,12 @@ impl<O: Evolve> Evolution<O> {
         &mut self,
         store: &mut Store<'_>,
         tick: u64,
-        later: Later,
         change: impl FnOnce(&mut Session<O>, &Store<'_>) -> Outcome<(), O>,
     ) -> Outcome<Evolved, O> {
-        let (state, editors) = (self.session.state().clone(), self.editors.clone());
+        self.session.begin();
         let changed = change(&mut self.session, store);
-        let outcome = changed.and_then(|()| {
-            let from = Graph::open(store, self.session.pin(tick)?)?;
-            self.editors = self::editors(self.session.operations(), &from)?;
-            self.advance(store, tick, later)
-        });
-        if outcome.is_err() {
-            self.session.restore(state);
-            self.editors = editors;
-        }
+        let outcome = changed.and_then(|()| self.advance(store, tick));
+        self.session.end(outcome.is_ok());
         outcome
     }
     /// Establish results at one tick, running only what they need.
@@ -168,46 +157,41 @@ impl<O: Evolve> Evolution<O> {
     fn tip<'s>(&self, store: &'s Store<'s>) -> Result<Graph<'s>, Error> {
         Graph::open(store, self.session.revision())
     }
-    fn advance(&mut self, store: &mut Store<'_>, from: u64, later: Later) -> Outcome<Evolved, O> {
-        let mut evolved = self.derive(store, from, later)?;
+    fn advance(&mut self, store: &mut Store<'_>, from: u64) -> Outcome<Evolved, O> {
+        let mut evolved = self.derive(store, from)?;
         if self.evaluation == Evaluation::Eager {
             evolved.trace.extend(self.settle(store)?);
         }
         Ok(evolved)
     }
-    /// Derive the graph after each tick from the given one on. The editors
-    /// must be those of its graph.
-    fn derive(
-        &mut self,
-        store: &mut Store<'_>,
-        from: u64,
-        mut later: Later,
-    ) -> Outcome<Evolved, O> {
+    /// Derive the graphs that follow from a change at one tick.
+    ///
+    /// A recorded graph still follows from the one before it, unless that one
+    /// or a result of an editor has changed. Other ticks are not visited.
+    fn derive(&mut self, store: &mut Store<'_>, from: u64) -> Outcome<Evolved, O> {
         let mut evolved = Evolved::default();
-        for tick in from..self.session.ticks() {
+        let mut next_tick = Some(from);
+        while let Some(tick) = next_tick.filter(|tick| *tick < self.session.ticks()) {
             let (here, recorded) = (self.session.pin(tick)?, self.session.pin(tick + 1)?);
-            if self.session.is_stale(tick, &self.editors) {
-                later = Later::Unknown;
-            }
             let edits = self.propose(&Graph::open(store, here)?, tick, &mut evolved.trace)?;
-            let next = match later {
-                Later::Recorded => recorded,
-                Later::Unknown if edits.is_empty() => here,
-                Later::Unknown => {
-                    let commit = commit(store, &[here], &edits)?;
-                    let pin = commit.pin();
-                    if Graph::open(store, pin).is_err() {
-                        commit.clone().admit(store)?;
-                    }
-                    evolved.commits.push(commit);
-                    pin
+            let mut next = here;
+            if !edits.is_empty() {
+                let commit = commit(store, &[here], &edits)?;
+                next = commit.pin();
+                if Graph::open(store, next).is_err() {
+                    commit.clone().admit(store)?;
                 }
-            };
-            let after = Graph::open(store, next)?;
-            if next != recorded {
+                if next != recorded {
+                    evolved.commits.push(commit);
+                }
+            }
+            next_tick = Some(tick + 1);
+            if next == recorded {
+                next_tick = self.session.next_stale(tick + 1, self.editors.ever());
+            } else {
+                let after = Graph::open(store, next)?;
                 self.session.redirect(tick + 1, &after)?;
             }
-            self.follow_editors(&Graph::open(store, here)?, &after)?;
         }
         Ok(evolved)
     }
@@ -218,39 +202,19 @@ impl<O: Evolve> Evolution<O> {
         tick: u64,
         trace: &mut Trace,
     ) -> Outcome<Vec<Edit>, O> {
+        let ops = self.session.operations();
+        self.editors.follow(ops, graph.store(), graph.commit())?;
         // Evidence can name an occurrence that no longer exists by then.
         for id in self.session.state().evidence.at(tick) {
             graph.get(id)?;
         }
-        let nodes = self.editors.iter().copied();
+        let nodes = self.editors.now().iter().copied();
         trace.extend(self.session.establish(graph, tick, nodes)?);
         let mut edits = vec![];
-        for id in &self.editors {
+        for id in self.editors.now() {
             let value = self.session.value(tick, *id).ok_or(Error::Missing)?;
             edits.extend(self.session.operations().edits(&graph.get(*id)?, value));
         }
         Ok(edits)
     }
-    fn follow_editors(&mut self, before: &Graph<'_>, after: &Graph<'_>) -> Result<(), Error> {
-        let difference = super::reach::between(before, after)?;
-        self.editors = &self.editors - &difference.removed;
-        for id in difference.changed {
-            match self.session.operations().is_editor(&after.get(id)?) {
-                true => self.editors.insert(id),
-                false => self.editors.remove(&id),
-            };
-        }
-        Ok(())
-    }
-}
-/// Whether the graphs recorded for later ticks still follow from this one.
-#[derive(Clone, Copy)]
-enum Later {
-    Recorded,
-    Unknown,
-}
-fn editors<O: Evolve>(ops: &O, graph: &Graph<'_>) -> Result<BTreeSet<Id>, Error> {
-    let nodes = graph.nodes()?;
-    let editors = nodes.iter().filter(|node| ops.is_editor(node));
-    Ok(editors.map(|node| node.id).collect())
 }

@@ -113,10 +113,11 @@ impl<O: Operations> Session<O> {
     pub(super) fn pin(&self, tick: u64) -> Result<Pin, Error> {
         self.state.revisions.at(tick).ok_or(Error::Missing)
     }
-    pub(super) fn is_stale(&self, tick: u64, nodes: &BTreeSet<Id>) -> bool {
-        nodes
-            .iter()
-            .any(|id| self.state.stale.contains((tick, *id)))
+    /// The first tick from the given one on with a stale result at any of
+    /// these occurrences.
+    pub(super) fn next_stale(&self, tick: u64, nodes: &BTreeSet<Id>) -> Option<u64> {
+        let next = |id: &Id| self.state.stale.next(*id, tick);
+        nodes.iter().filter_map(next).min()
     }
     /// Take back every tick from this one on.
     pub(super) fn retract(&mut self, ticks: u64, delays: Delays) {
@@ -126,9 +127,16 @@ impl<O: Operations> Session<O> {
     pub(super) fn state(&self) -> &State<O::Value> {
         &self.state
     }
-    /// Go back to a state that this session was in.
-    pub(super) fn restore(&mut self, state: State<O::Value>) {
-        self.state = state;
+    /// Start changes of which either all are kept or none.
+    pub(super) fn begin(&mut self) {
+        self.state.begin();
+    }
+    /// End what [`Session::begin`] started.
+    pub(super) fn end(&mut self, is_kept: bool) {
+        match is_kept {
+            true => self.state.accept(),
+            false => self.state.undo(),
+        }
     }
     /// Every result held, with its true cause. Repeats are possible.
     #[cfg(feature = "sqlite")]
@@ -234,13 +242,12 @@ impl<O: Operations> Session<O> {
     /// Record that occurrences are absent at a tick.
     fn clear(&mut self, tick: u64, removed: &BTreeSet<Id>) {
         for id in removed {
-            self.state.stale.remove((tick, *id));
+            self.state.unmark((tick, *id));
             self.keep((tick, *id), None);
         }
     }
     fn keep(&mut self, place: Place, result: Option<Kept<O::Value>>) {
-        let ticks = self.ticks();
-        if let Some(old) = self.state.results.set(place, ticks, result) {
+        if let Some(old) = self.state.set_result(place, result) {
             self.memo.add(self.ops.size(&old.value), old);
         }
     }
@@ -259,10 +266,10 @@ impl<O: Operations> Session<O> {
         }
         self.graphs(graph).at(tick)?.get(node)?;
         let place = (tick, node);
-        let before = self.state.evidence.replace(place, value.map(Arc::new));
+        let before = self.state.replace(place, value.map(Arc::new));
         let outcome = self.change(graph, BTreeSet::from([place]));
         if outcome.is_err() {
-            self.state.evidence.replace(place, before);
+            self.state.replace(place, before);
         }
         outcome
     }
@@ -301,17 +308,17 @@ impl<O: Operations> Session<O> {
         let difference = between(&before, graph)?;
         if tick == self.ticks() {
             self.follow_delays(graph, &difference)?;
-            self.state.revisions.set(tick, graph.commit());
+            self.state.set_revision(tick, graph.commit());
             return Ok(difference);
         }
         self.note_delays(graph, &difference.changed)?;
-        self.state.revisions.set(tick, graph.commit());
+        self.state.set_revision(tick, graph.commit());
         self.clear(tick, &difference.removed);
         // A later tick may have read a result that is gone now.
         let ids = difference.changed.iter().chain(&difference.removed);
         let mut affected = self.downstream(graph, ids.map(|id| (tick, *id)).collect())?;
         affected.retain(|(at, id)| *at > tick || !difference.removed.contains(id));
-        self.state.stale.mark(affected);
+        self.state.mark(affected);
         Ok(difference)
     }
     /// Establish results at one tick, running only what they need.
@@ -375,7 +382,7 @@ impl<O: Operations> Session<O> {
         seeds: BTreeSet<Place>,
     ) -> Result<Trace, Refusal<O::Error>> {
         let affected = self.downstream(graph, seeds)?;
-        let marked = self.state.stale.mark(affected.iter().copied());
+        let marked = self.state.mark(affected.iter().copied());
         if self.evaluation == Evaluation::OnDemand {
             return Ok(Trace::default());
         }
@@ -383,7 +390,7 @@ impl<O: Operations> Session<O> {
         if outcome.is_err() {
             marked
                 .into_iter()
-                .for_each(|place| self.state.stale.remove(place));
+                .for_each(|place| self.state.unmark(place));
         }
         outcome
     }
@@ -405,7 +412,7 @@ impl<O: Operations> Session<O> {
         let mut trace = Trace::default();
         for (place, done) in fresh {
             trace.record(place, &done);
-            self.state.stale.remove(place);
+            self.state.unmark(place);
             self.keep(place, Some(done.kept));
         }
         Ok(trace)

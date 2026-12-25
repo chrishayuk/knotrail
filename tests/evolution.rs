@@ -18,6 +18,8 @@ const SUM: &str = "Sum";
 const COUNT: &str = "Count";
 /// Proposes edits. Its first input decides which.
 const LEARNER: &str = "Learner";
+/// An editor that some graphs have and others do not.
+const LATE: &str = "Late";
 const BIAS: &str = "bias";
 const DELAY: &str = "delay";
 const NOBODY: u64 = 0;
@@ -448,8 +450,8 @@ fn start(store: &mut Store<'_>) -> (Pin, Evolution<Toy>) {
 fn an_edit_holds_from_the_next_tick_and_never_before() {
     let mut store = Store::new();
     let (first, mut e) = start(&mut store);
-    // 0.125 makes learner 4 create a sum, and 7 stays quiet at 0.25 - 0.25.
-    let learned = e.observe(&mut store, [(1, 0.125), (2, -0.25)]).unwrap();
+    // 0.125 makes learner 4 create a sum, and learner 7 stays quiet at zero.
+    let learned = e.observe(&mut store, [(1, 0.125), (2, -0.375)]).unwrap();
     assert_eq!(learned.commits.len(), 1);
     assert_eq!(e.session().revision_at(0), Some(first));
     assert_eq!(e.session().revision(), learned.commits[0].pin());
@@ -485,8 +487,9 @@ fn changing_what_was_learned_changes_every_later_graph_and_can_be_undone() {
     assert_eq!(e.session().cause(3, LEARNED + 4), cause);
     assert_eq!(e.session().operations().runs.load(Ordering::Relaxed), runs);
 }
-/// Its input is a script: 1 removes the reader of the sum, 2 breaks a rule, and 3
-/// and 4 make occurrence 8 read five or two ticks back.
+/// Its input is a script: 1 removes the reader of the sum, 2 breaks a rule, 3
+/// and 4 make occurrence 8 read five or two ticks back, and 5 makes it an editor
+/// that reads three ticks back and adds an occurrence when it sees 9.
 struct Editor;
 impl Operations for Editor {
     type Value = f64;
@@ -506,7 +509,7 @@ impl Operations for Editor {
 }
 impl Evolve for Editor {
     fn is_editor(&self, node: &Occurrence<'_>) -> bool {
-        node.id == 1
+        node.id == 1 || node.record.label == LATE
     }
     fn edits(&self, _: &Occurrence<'_>, value: &f64) -> Vec<Edit> {
         match *value {
@@ -519,6 +522,11 @@ impl Evolve for Editor {
             2.0 => vec![Edit::RemoveNode(2)],
             3.0 => vec![Edit::SetRow(8, vec![wire(7, READER, 1.0, 5)])],
             4.0 => vec![Edit::SetRow(8, vec![wire(7, READER, 1.0, 2)])],
+            5.0 => vec![
+                Edit::PutNode(8, body(LATE, 0.0)),
+                Edit::SetRow(8, vec![wire(7, READER, 1.0, 3)]),
+            ],
+            9.0 => vec![Edit::PutNode(LEARNED, body(SOURCE, 0.0))],
             _ => vec![],
         }
     }
@@ -594,6 +602,183 @@ fn an_edit_can_remove_an_occurrence_from_the_next_tick_on() {
     e.intervene(&mut store, 1, READER, None).unwrap();
     e.intervene(&mut store, 1, 1, Some(0.0)).unwrap();
     assert_eq!(there(&e), [true, true, true]);
+}
+/// Everything a caller can see of one call.
+type Account = (Vec<(u64, u64, Outcome)>, Vec<Pin>);
+fn account(evolved: Result<Evolved, Refused>) -> Result<Account, String> {
+    let evolved = evolved.map_err(|refused| format!("{refused:?}"))?;
+    let commits = evolved.commits.iter().map(Commit::pin).collect();
+    Ok((evolved.trace.events().collect(), commits))
+}
+#[test]
+fn the_number_of_workers_changes_nothing_that_can_be_seen() {
+    let run = |workers| {
+        let mut store = Store::new();
+        let (_, mut e) = start(&mut store);
+        e.set_limits(Limits { workers, ..LIMITS });
+        let mut r = Random(97);
+        let mut seen = vec![];
+        for tick in 0..40 {
+            let broken = [NOBODY, NOBODY, 1 + r.next(NODES)][r.next(3) as usize];
+            let ops = e.session().operations();
+            ops.broken.store(broken, Ordering::Relaxed);
+            let values = [(1, r.number()), (2, r.number())];
+            seen.push(account(e.observe(&mut store, values)));
+            if tick % 5 == 4 && e.session().ticks() > 0 {
+                let at = (r.next(e.session().ticks()), 1 + r.next(NODES));
+                let value = Some(r.number());
+                seen.push(account(e.intervene(&mut store, at.0, at.1, value)));
+            }
+        }
+        seen
+    };
+    let one = run(1);
+    assert!(one.iter().any(Result::is_err));
+    assert!(one.iter().flatten().any(|(_, commits)| !commits.is_empty()));
+    for workers in [2, 3, 8, 64] {
+        assert!(run(workers) == one, "{workers} workers");
+    }
+}
+/// Every source also edits the same row, each in its own way.
+struct Rivals;
+impl Operations for Rivals {
+    type Value = f64;
+    type Error = Blown;
+    fn version(&self) -> Pin {
+        [4; 32]
+    }
+    fn identity(&self, v: &f64) -> Pin {
+        Toy::default().identity(v)
+    }
+    fn delay(&self, edge: &Outgoing<'_>) -> u64 {
+        Toy::default().delay(edge)
+    }
+    fn run(&self, call: Call<'_, f64>) -> Result<f64, Blown> {
+        Toy::default().run(call)
+    }
+}
+impl Evolve for Rivals {
+    fn is_editor(&self, node: &Occurrence<'_>) -> bool {
+        node.record.label == SOURCE
+    }
+    fn edits(&self, node: &Occurrence<'_>, value: &f64) -> Vec<Edit> {
+        match *value {
+            0.0 => vec![],
+            v => vec![Edit::SetRow(READER, vec![wire(20 + node.id, 5, v, 0)])],
+        }
+    }
+}
+#[test]
+fn rival_edits_apply_in_the_order_of_their_editors() {
+    let mut store = Store::new();
+    let first = build(&mut store, &[], &base(0.0));
+    let g = Graph::open(&store, first).unwrap();
+    let mut e = Evolution::new(Rivals, &g, LIMITS).unwrap();
+    // The order in which values are supplied must not matter.
+    e.observe(&mut store, [(2, 7.0), (1, 3.0)]).unwrap();
+    let uses = |store: &Store<'_>, e: &Evolution<Rivals>| {
+        let g = Graph::open(store, e.session().revision()).unwrap();
+        let row = g.row(READER).unwrap();
+        let uses = row.uses().iter();
+        uses.map(|e| (e.id, e.weight)).collect::<Vec<_>>()
+    };
+    assert_eq!(uses(&store, &e), [(22, 7.0)]);
+    // Without the later rival the earlier one stands.
+    e.intervene(&mut store, 0, 2, Some(0.0)).unwrap();
+    assert_eq!(uses(&store, &e), [(21, 3.0)]);
+}
+#[test]
+fn two_evolved_graphs_merge_and_learning_continues_from_the_result() {
+    let mut store = Store::new();
+    let first = build(&mut store, &[], &base(0.0));
+    let mut tips = vec![];
+    // Learner 4 acts in one branch and learner 7 in the other.
+    for script in [[(1, 0.125), (2, -0.375)], [(1, 0.0), (2, 0.0)]] {
+        let g = Graph::open(&store, first).unwrap();
+        let mut e = Evolution::new(Toy::default(), &g, LIMITS).unwrap();
+        e.observe(&mut store, script).unwrap();
+        tips.push(e.session().revision());
+    }
+    let Merged::Clean(merged) = merge(&store, tips[0], tips[1], 100).unwrap() else {
+        panic!("the learners changed different occurrences");
+    };
+    let merged = merged.admit(&mut store).unwrap();
+    let g = Graph::open(&store, merged).unwrap();
+    assert!([4, 7]
+        .iter()
+        .all(|learner| g.get(LEARNED + learner).is_ok()));
+
+    let mut e = Evolution::new(Toy::default(), &g, LIMITS).unwrap();
+    let mut history = History::default();
+    let mut r = Random(5);
+    for _ in 0..6 {
+        let values = vec![(1, r.number()), (2, r.number())];
+        e.observe(&mut store, values.clone()).unwrap();
+        history.observations.push(values);
+    }
+    e.intervene(&mut store, 1, 1, Some(0.125)).unwrap();
+    history.replaced.insert((1, 1), 0.125);
+    assert_true(&mut store, &e, merged, &history);
+    // The same evidence can also be learned again from either side alone.
+    e.rebase(&mut store, tips[0]).unwrap();
+    assert_true(&mut store, &e, tips[0], &history);
+}
+#[test]
+fn a_correction_that_teaches_nothing_new_leaves_later_ticks_alone() {
+    let mut store = Store::new();
+    let first = build(&mut store, &[], &base(0.0));
+    let g = Graph::open(&store, first).unwrap();
+    let mut e = Evolution::new(Editor, &g, LIMITS).unwrap();
+    for _ in 0..50 {
+        e.observe(&mut store, []).unwrap();
+    }
+    // Occurrence 1 is the only editor, and it does not read this one.
+    let evolved = e.intervene(&mut store, 10, 5, Some(9.0)).unwrap();
+    assert!(evolved.commits.is_empty());
+    assert_eq!(e.session().value(12, 8), Some(&9.0));
+    assert_eq!(evolved.trace.outcome(10, 1), Outcome::NotExamined);
+    let last = evolved.trace.events().map(|(tick, ..)| tick).max();
+    // Occurrence 8 reads it two ticks back and 7 one tick after that.
+    assert_eq!(last, Some(13));
+}
+#[test]
+fn a_correction_reaches_editors_that_only_later_graphs_have() {
+    let mut store = Store::new();
+    let first = build(&mut store, &[], &base(0.0));
+    let g = Graph::open(&store, first).unwrap();
+    let mut e = Evolution::new(Editor, &g, LIMITS).unwrap();
+    for value in [0.0, 5.0, 0.0, 0.0, 0.0, 0.0] {
+        e.observe(&mut store, [(1, value)]).unwrap();
+    }
+    assert_eq!(e.session().value(4, LEARNED), None);
+    // Nothing at tick 0 or 1 learns from this. Occurrence 8 reads it at tick 3.
+    e.intervene(&mut store, 0, READER, Some(9.0)).unwrap();
+    assert_eq!(e.session().value(3, 8), Some(&9.0));
+    assert_eq!(e.session().value(3, LEARNED), None);
+    assert_eq!(e.session().value(4, LEARNED), Some(&0.0));
+}
+#[test]
+fn a_refused_correction_does_not_need_its_graphs_later() {
+    let mut store = Store::new();
+    let (_, mut e) = start(&mut store);
+    let mut history = History::default();
+    for _ in 0..3 {
+        let quiet = vec![(1, 0.0), (2, -0.375)];
+        e.observe(&mut store, quiet.clone()).unwrap();
+        history.observations.push(quiet);
+    }
+    // 0.5 makes learner 4 create another learner, which then refuses.
+    let ops = e.session().operations();
+    ops.broken.store(LEARNED + 4, Ordering::Relaxed);
+    assert!(e.intervene(&mut store, 0, 4, Some(0.5)).is_err());
+    let ops = e.session().operations();
+    ops.broken.store(NOBODY, Ordering::Relaxed);
+    // This store never held the graph with that learner.
+    let mut fresh = Store::new();
+    build(&mut fresh, &[], &base(0.0));
+    let other = build(&mut fresh, &[], &base(1.0));
+    e.rebase(&mut fresh, other).unwrap();
+    assert_true(&mut fresh, &e, other, &history);
 }
 #[test]
 fn a_resumed_evolution_derives_its_graphs_without_running_anything() {
