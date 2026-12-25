@@ -11,7 +11,7 @@ cargo test --workspace --locked --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --all-features --workspace
 cargo run --locked -p knotrail --example circuit
 cargo run --locked -p knotrail --example grid --all-features -- 1024
-test "$(cargo tree -p knotrail --locked --no-default-features --prefix none | wc -l | tr -d ' ')" = 1
+test "$(cargo tree -p knotrail --locked --no-default-features --edges no-dev --prefix none | wc -l | tr -d ' ')" = 1
 if cargo tree --locked --workspace --all-features --prefix none | grep '^qlm-'; then exit 1; fi
 python3 scripts/check-ui.py
 python3 scripts/check-docs.py

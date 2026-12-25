@@ -15,8 +15,8 @@ ordered1 writes the whole graph for every revision. ordered2 writes only the par
 | Sharing across revisions | Canonical maps cut into content-addressed chunks | [Measured below](#measurements) |
 | Several parents | A commit names up to 16 ordered parents | Merge tests |
 | Typed properties | Seven value types with canonical order | Property tests |
-| 64-bit addressing | All positions, counts and lengths outside a chunk are u64 | By layout. Largest test is one million nodes |
-| Borrowed access | A store attaches borrowed bytes and reads borrow from it | By API. No memory-mapped example yet |
+| 64-bit addressing | All positions, counts and lengths outside a chunk are u64 | An 18.4 GB file with 300 million nodes and uses |
+| Borrowed access | A store mounts borrowed bytes and reads borrow from it | The [mapped example](../examples/scale.rs) |
 | History and provenance | Each commit records its edits. Each record keeps its origin | `verify_history` replays every commit |
 | Deterministic reconstruction and compaction | Equal graphs give equal roots. Equal object sets give equal files | 160 random edit batches equal fresh builds |
 
@@ -34,7 +34,7 @@ All numbers are little endian. Digests are SHA-256 over the complete object. Eve
 
 | Kind | Contents after the eight-byte header |
 |---|---|
-| `T` chunk | u32 entry count, u32 zero, keys, count + 1 u32 value offsets, values. Detail bytes are the map tag, the level and zero |
+| `T` chunk | u32 entry count, four column widths, one u64 base per key word, columns, values. Detail bytes are the map tag, the level and the encoding, now 1 |
 | `S` state | Four root digests in the order below |
 | `C` commit | u64 parent count, parent digests, state digest, changes digest |
 | `X` edits | u64 count, then the edits in the order requested |
@@ -51,7 +51,9 @@ A declaration holds a u64 origin, a label and properties in ascending name order
 
 **Chunks.** A chunk ends after a key whose mixed hash has five zero low bits, or at 128 entries. The average is 32 entries. Boundaries depend on keys alone, so changing a value never moves one, and a node with many uses spreads over several chunks. Each parent entry holds a child's last key, digest and leaf count.
 
-**Segments.** A segment starts with `KTSEG002`, an object count, the total length and a zero word. A directory of digest, offset and length follows in digest order. Bodies are padded to eight bytes. The segment pin is the digest of everything before the first body.
+**Columns.** There are three key columns and one for where each value ends. A key column stores each number as its distance from a base, in the fewest whole bytes that hold the largest distance. The value ends are plain offsets of the same kind. A width of zero stores nothing per entry: every key word equals the base, or every value has the same length. Unused key columns have width zero.
+
+**Segments.** A segment starts with `KTSEG003`, an object count, the total length and a zero word. A directory of digest, offset and length follows in digest order. Bodies are padded to eight bytes and can be in any order. Compaction writes upper levels first and then leaves in key order, so nearby rows share pages. The segment pin is the digest of everything before the first body.
 
 ## Checks
 
@@ -59,6 +61,7 @@ A declaration holds a u64 origin, a label and properties in ascending name order
 |---|---|---|
 | Attach with `Verify::Now` | Every object matches its digest | That the graph is complete |
 | Attach with `Verify::OnRead` | The directory matches the pin. Each body is hashed on every read | Anything about bodies not read |
+| `Store::mount` | The header is sound. Each object is hashed on first use | That the directory is complete. A damaged one can hide an object but never substitute another |
 | `Graph::open` | The commit and state decode | That indexes and references are complete |
 | `audit` | A complete rebuild gives the same state | That the history is honest |
 | `verify_history` | Every ancestor audits and its edits reproduce its state | Who published it |
@@ -69,42 +72,79 @@ Obtain commit and segment pins from a trusted place. An imported commit names it
 
 A batch of edits is judged by its final state. Every target must exist, and an edge ID cannot move to another owner. A refused batch prepares nothing.
 
-Preparing a commit publishes nothing. The SQLite reference repository stores the new segment and moves a branch in one transaction, only if the branch still points at the commit's first parent.
+Preparing a commit publishes nothing. The reference repository stores the new segment and moves a branch in one SQLite transaction, only if the branch still points at the commit's first parent.
 
 A merge combines changes by occurrence and by complete ordered row. Two different changes to one row conflict, because the order of its uses matters. A history with several latest common ancestors is refused. **A clean merge is a valid graph, not a valid computation.** The consumer must requalify it.
+
+## Repository, packs and recovery
+
+Small revisions go into SQLite. Compaction writes everything reachable from the branches into one pack file beside the database. A mapped load reads the pack in place and copies only the revisions made since. SQLite alone decides which packs count, so an unfinished or unnamed file is harmless.
+
+| `Durability` | A published revision survives |
+|---|---|
+| `System` | A stopped process. On macOS a power loss can still discard it |
+| `Device`, the default | Also a request for the device to empty its cache. Slower on macOS |
+
+The database uses a write-ahead log. Do not copy its file alone: use `backup`, then reload the copy with `Verify::Now` and compare its heads with pins kept elsewhere.
+
+The library has no unsafe code and does not create mappings. The caller supplies one and must keep its bytes unchanged.
 
 ## Measurements
 
 ```sh
-cargo run --release --locked --all-features --example evolve -- 100000
+cargo run --release --locked --all-features --example scale -- synthetic 1000000
+cargo run --release --locked --all-features --example scale -- git path/to/repository
 ```
 
-The [example](../examples/evolve.rs) gives each node two uses with scattered targets, then retargets one use per revision. Figures are medians of three fresh processes on shared macOS arm64 hardware with Rust 1.98. Times are milliseconds.
+The [example](../examples/scale.rs) maps a packed graph, reads it cold and warm, then publishes 1,000 one-edge revisions at each durability. The synthetic graph gives each node two uses with scattered targets. The real one holds the commits, trees and blobs of git's own repository. It has 60.7 million uses, each with a file name.
 
-| | 10,000 nodes | 100,000 nodes | 1,000,000 nodes |
+Measured with Rust 1.98 on a shared macOS arm64 machine with 128 GiB of memory. One million nodes is the median of three runs. The larger graphs are single runs with other work active. Times are milliseconds.
+
+| | 1M nodes | 100M nodes | git, 427,041 nodes |
 |---|---:|---:|---:|
-| ordered1 revision | 12.45 | 122.83 | 1,495.07 |
-| **ordered2 revision** | **0.39** | **0.52** | **0.50** |
-| ordered1 bytes per revision | 1,961,984 | 19,621,205 | 196,192,938 |
-| **ordered2 bytes per revision** | **21,655** | **30,708** | **40,651** |
-| ordered1 base bytes | 1,960,076 | 19,600,076 | 196,000,076 |
-| ordered2 base bytes | 2,914,704 | 29,169,272 | 291,871,688 |
-| ordered1 reopen with structural checks | 4.51 | 45.97 | 536.45 |
-| ordered2 reopen, all digests | 2.56 | 22.04 | 218.25 |
-| ordered2 reopen, directories only | 0.83 | 9.55 | 97.89 |
-| ordered2 audit | 6.80 | 92.84 | 1,579.42 |
-| 10,000 scattered walks, ordered1 | 3.76 | 8.61 | 15.01 |
-| 10,000 scattered walks, ordered2 | 22.50 | 37.13 | 59.44 |
-| 10,000 scattered walks, ordered2 hashing each read | 231.97 | 306.34 | 384.08 |
+| Uses | 2,000,000 | 200,000,000 | 60,728,186 |
+| Pack bytes | 180,033,640 | 18,403,380,304 | 6,984,991,040 |
+| Open the mapped pack, cold | 1.1 | 25.7 | 3.2 |
+| One row, cold, median | 0.32 | 20.6 | 1.5 |
+| One row, cold, 99th percentile | 1.0 | 48.0 | 8.2 |
+| **One-edge revision, `System`, median** | **0.12** | **0.18** | **0.88** |
+| One-edge revision, `System`, 99th percentile | 0.23 | 0.31 | 6.8 |
+| **One-edge revision, `Device`, median** | **4.6** | **4.5** | **5.9** |
+| One-edge revision, `Device`, 99th percentile | 9.5 | 8.8 | 14.9 |
+| Bytes added per revision | 11,384 | 13,963 | 16,125 |
+| Reopen after 2,000 revisions | 16 | 19 | 22 |
+| Audit | 557 | 77,648 | 29,918 |
+| Compact | 385 | 45,602 | 12,713 |
 
-A revision includes opening the parent, editing, and a durable SQLite commit. Its cost no longer follows graph size. That gain has a price:
+A revision covers editing and publishing. It no longer follows graph size. A whole ordered1 revision of one million nodes takes about 1,030 ms.
 
-- **Scattered walks are 4 to 6 times slower.** ordered1 finds a row with one binary search. ordered2 descends a tree and looks up a digest at each level.
-- **The base is about 1.5 times larger**, mostly from the two derived maps and 64-bit keys.
-- **Reopening still reads every segment**, because the reference repository loads them all into memory.
-- **Compare like with like.** An ordered1 reopen checks the whole structure. The ordered2 equivalent is a full reopen plus an audit, which is slower.
+The next table compares both formats in memory with the same content. A walk visits a node's uses and their uses.
 
-SQLite uses FULL synchronous mode for both. This does not request a full device flush on macOS, so neither result establishes survival of power loss.
+| | ordered1 | ordered2 | Difference |
+|---|---:|---:|---:|
+| 1M synthetic, bytes | 196,000,076 | 176,133,600 | 10% smaller |
+| 1M synthetic, 100,000 walks | 119 | 119 | none measured |
+| git, bytes | 3,915,642,768 | 4,150,055,048 | 6% larger |
+| git, 100,000 walks | 2,306 | 7,091 | **3.1 times slower** |
+
+Walk times are for repeated reads through `Graph::rows`. The first pass is slower because it checks and remembers each chunk it meets.
+
+Against the targets:
+
+| Target | Result |
+|---|---|
+| Revision under 1 ms at 1M nodes | Met with `System`. Not met with a device flush, which takes about 4 ms by itself |
+| Revision under 5 ms at 100M nodes | Met at the median. The 99th percentile with a device flush is 8.8 ms |
+| Size under 20% above ordered1 | Met on both graphs |
+| Walks under 25% slower | Met on short rows. **Not met on the git graph**, whose rows average 142 uses |
+| Exact historical reconstruction | Every state in the tests and in the [branch and merge example](../examples/branches.rs) |
+| Recovery from interrupted publication | All 25 process kills in a manual test, plus the interruption tests. Power loss is untested |
+
+Other costs:
+
+- **Peak memory was 43 GB** while the 100M run built, audited and compacted its graph. Reading a mapped pack needs far less.
+- **Cold rows at 100M nodes take about 20 ms.** Other builds were using the machine, so repeat this before relying on it.
+- **Edge names are stored on every use.** That is why the git pack is much larger than the same graph without them.
 
 ## Lessons carried over
 
@@ -123,14 +163,17 @@ These come from the QLM storage experiments (FORMAT-004 to FORMAT-020) and VINDE
 1. An edge ID must be unused in the parent state. Nothing checks that it was never used earlier in history, so publishers must not recycle IDs.
 2. Inserting a use early in a row rewrites every later slot. Long rows may need order keys in place of positions.
 3. Publishing a merge does not check that the second parent is stored in the repository.
-4. Can a row index bring scattered walks close to ordered1 without giving up sharing?
-5. Can the edge map be dropped, or built on demand, to reduce size?
+4. Can graphs with long rows be read as fast as in ordered1?
+5. Can repeated strings, such as file names on edges, be stored once?
+6. Can an audit or compaction of a very large graph use less memory?
 
 ## Before this can replace ordered1
 
 - [ ] An independent reader reproduces pinned fixtures and refusals.
-- [ ] Interrupted publication and power loss tests pass on real devices.
-- [ ] A memory-mapped store is shown on a graph larger than memory.
+- [x] A process killed while publishing or compacting recovers a complete history.
+- [ ] Power loss tests pass on real devices.
+- [x] A memory-mapped store opens and reads a large graph in place.
+- [ ] The same is shown on a graph larger than memory.
 - [ ] Chunk size is chosen from edit, walk and size measurements on real QLM graphs.
 - [ ] Scattered walks meet a target agreed with consumers.
 - [ ] A QLM graph survives import, edits, merge, compaction and historical replay with its behaviour checked.
