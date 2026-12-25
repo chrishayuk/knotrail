@@ -1,5 +1,7 @@
 # Graph model and execution
 
+**Embedded operation is a permanent requirement.** Applications must be able to open, validate, query, traverse and revise local graphs entirely in process and offline. Keep network, server, credential and deployment requirements out of the library. Any future service must be an optional consumer of the same public operations.
+
 ```mermaid
 flowchart LR
     A[Application] -->|pin view| R[Resident rows]

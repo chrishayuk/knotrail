@@ -157,21 +157,7 @@ fn query(g: Snapshot<'_>, visits: &str, text: &str) -> Result<Value> {
     Ok(json!({"root":hex(r.root),"query":text,"visits":r.visits,"result":result}))
 }
 fn repoint(g: Snapshot<'_>, source: Id, slot: usize, target: Id, out: &str) -> Result<Value> {
-    checked(g.get(source))?;
-    checked(g.get(target))?;
-    let mut rows = vec![];
-    for n in g.nodes() {
-        let mut edges: Vec<_> = checked(g.row(n.id))?.uses().map(|u| u.edge).collect();
-        if n.id == source {
-            let edge = edges.get_mut(slot).ok_or("unknown slot")?;
-            if edge.target == target {
-                return Err("unchanged target".into());
-            }
-            edge.target = target;
-        }
-        rows.push((n, edges));
-    }
-    let b = encode_rows(&rows, g.root())?;
+    let b = checked(g.repoint(source, slot, target, CAP))?;
     write_graph(out, &b, pin(&b))
 }
 fn existing(file: &str) -> Result<Journal> {
