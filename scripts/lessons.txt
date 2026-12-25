@@ -37,9 +37,14 @@ invalidate|Mark work affected by a change before requesting it.|Tick 0 complete|
 recompute|Re-evaluate the reader of a changed line.|Six initial runs|One Town run|Check both the output and the run list. Editing an upstream source instead can affect a much larger region.|let trace = session.revise
 # Evolve
 observe|Introduce a new input at the next tick.|North 100|North reports 10|One observation starts the tick. Replacing the earlier observation would change a different history.|let trace = session.observe(&new
-propose|Distinguish choosing a declared reserve from proposing a new edge.|Reserve declared|Existing use selected|Selection scans candidate inputs. It cannot invent a new wire. General structural proposals require the separate learning experiment.|let is_short =
-apply|Publish an explicit graph edit for subsequent reads.|Upgrade at base|Upgrade at child|Check the expected parent before publication. A session must still revise to the new graph. Automatic proposal application remains experimental.|repo.publish("upgrade"
+propose|Distinguish choosing a declared reserve from proposing a new edge.|Reserve declared|Existing use selected|Selection scans candidate inputs. It cannot invent a new wire. To add one, see learn.|let is_short =
+apply|Publish an explicit graph edit for subsequent reads.|Upgrade at base|Upgrade at child|Check the expected parent before publication. A session must still revise to the new graph. An evolution applies proposals by itself.|repo.publish("upgrade"
 replay|Correct a past observation and follow the consequences forward.|Town 92.7|Town 99.9|Two runs at tick 0 and three at tick 1. Looking only at the last tick would undercount the correction.|let trace = session.intervene(&new, 0, SOUTH, Some
+learn|Let an operation add a connection that nobody typed in.|Stock reads delivery|Stock also reads backup|An edit applies from the next tick, so the tick that proposed it never changes. A proposal that does not fit refuses the whole step.|let insert = |edge| Edit::InsertEdge
+# Wait
+wait|Keep an operation open until what it needs arrives.|Payment has no price|Payment names what is missing|Waiting is a result with a cause, not an error and not zero. A tick without news examines nothing that waits.|FACT if call.observed.is_none()
+wake|Complete everything that waited for one arrival.|Two operations wait|Approval 1 and payment 30|Cost follows the chain that wakes. Nobody asks again and there is no list of sleepers to keep correct.|order.observe(&graph, [(grace, YES)])?;
+withdraw|Let an observation stop counting without erasing it.|Payment 30|Payment waits again|Withdrawal reaches later ticks that relied on the value. The record stays and can be reinstated.|order.withdraw(&graph, agreed, grace)?;
 # Substitute
 select|Define which occurrences a candidate may replace.|Sheet graph|Region contains 2|Inspect every crossing dependency. Omitting an external reader makes a local comparison insufficient.|let region = BTreeSet
 replace|Try an alternative formula in a candidate revision.|Old formula|Candidate staged|Building the candidate adds work. Failure must leave the published formula usable.|let result = substitute(

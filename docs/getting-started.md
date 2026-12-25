@@ -1,4 +1,4 @@
-# Getting started with Knotrail 0.2
+# Getting started with Knotrail 0.3
 
 ## Five minutes with the grid
 
@@ -25,7 +25,7 @@ cargo install --locked knotrail-cli
 knotrail --version
 ```
 
-Expect `knotrail 0.2.1`. With an existing checkout, use `cargo install --locked --path cli` from the root instead.
+Expect `knotrail 0.3.0`. With an existing checkout, use `cargo install --locked --path cli` from the root instead.
 
 ## Follow two wires
 
@@ -50,12 +50,24 @@ The graph contains 12 nodes and 16 uses. Each query includes a root, visit count
 
 Open `grid.html` locally. Select Generator 1 and compare its first two slots. Their targets match but their weights differ. The CLI's [revision tutorial](cli.md) changes only the middle slot and recovers the original graph byte for byte.
 
+## Run a graph that waits
+
+Experimental. The demo is an order that needs a price and two of three approvals.
+
+```sh
+knotrail live demo shop
+knotrail live observe shop ada=1 price=2.5
+knotrail live observe shop grace=1
+```
+
+After the second command `payment` names `grace` and `edsger` under `waits_for`. After the third it is 30. [Continue with a graph that changes itself](cli.md#run-a-graph-that-waits-and-changes).
+
 ## Embed a traversal
 
 Create a Rust binary with `cargo new circuit`. In its directory, run the following command.
 
 ```sh
-cargo add knotrail@0.2
+cargo add knotrail@0.3
 ```
 
 Replace `src/main.rs` with this program and run `cargo run`. The first row supplies a direct weight of 0.5. The second hop contributes 0.5 × 0.5 × 0.25.

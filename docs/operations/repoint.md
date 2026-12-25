@@ -1,6 +1,6 @@
 # Repoint
 
-[Operations](README.md) · Mutate · 0.2 visitor · application-owned edit
+[Operations](README.md) · Mutate · Preview · application-owned edit
 
 Redirect one link while retaining its occurrence ID.
 

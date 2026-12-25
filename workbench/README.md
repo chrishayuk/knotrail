@@ -10,6 +10,12 @@ Choose **Query original grid…** for a live Rust query in a separate engine. Tr
 
 For free-form queries, open `workbench/Fixtures/supply.ktr` with **⌘O** and follow [Traverse](../docs/operations/traverse.md). The six visible stations and five supply lines are an inspection view. Use the [Rust example](../examples/incremental.rs) to run the full session.
 
+## Watch a payment wait
+
+Choose **Learn → Waiting and changing**. A dashed card with an hourglass is waiting. Select one to see where its waiting starts. An orange outline marks an operation that ran in this step, and a purple line is a connection that the graph added to itself.
+
+Before **Grace approves**, predict how many operations one approval completes. Before **Correct the past**, predict what happens to the purple line. The recording comes from eight separate CLI commands, shown under the diagram. Copy them to repeat the session. It leaves the current document untouched. Workbench cannot run live graphs itself yet.
+
 A native macOS 14+ SwiftUI graph explorer. Build from the repository root on a Mac with Xcode, stable Rust and a C compiler.
 
 ```sh

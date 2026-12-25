@@ -1,0 +1,15 @@
+{
+  "operations": [
+    { "id": 1, "name": "price", "does": "input" },
+    { "id": 2, "name": "ada", "does": "input" },
+    { "id": 3, "name": "grace", "does": "input" },
+    { "id": 4, "name": "edsger", "does": "input" },
+    { "id": 5, "name": "approval", "does": { "at_least": { "needed": 2 } }, "reads": [{ "from": 2 }, { "from": 3 }, { "from": 4 }] },
+    { "id": 6, "name": "total", "does": "sum", "reads": [{ "from": 1, "weight": 12 }] },
+    { "id": 7, "name": "payment", "does": "product", "reads": [{ "from": 6 }, { "from": 5 }] },
+    { "id": 8, "name": "delivery", "does": "input" },
+    { "id": 9, "name": "backup", "does": "input" },
+    { "id": 10, "name": "stock", "does": "sum", "reads": [{ "from": 8 }] },
+    { "id": 11, "name": "buyer", "does": { "connect": { "below": 10, "from": 9, "to": 10 } }, "reads": [{ "from": 8 }] }
+  ]
+}

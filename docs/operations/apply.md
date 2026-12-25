@@ -22,6 +22,6 @@ Choose **Learn → Grid operations → Change a weight** (step 2). Select a node
 
 ## Cost and limits
 
-Check the expected parent before publication. A session must still revise to the new graph. Automatic proposal application remains experimental.
+Check the expected parent before publication. A session must still revise to the new graph. An evolution applies proposals by itself.
 
 [Return to the grid](README.md) · [Cookbook](../cookbook.md)
