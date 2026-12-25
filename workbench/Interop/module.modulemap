@@ -1,0 +1,4 @@
+module KnotrailBridge {
+  header "knotrail.h"
+  export *
+}

@@ -221,3 +221,15 @@ fn resealed_typed_corruption_and_signed_zero() {
         (-0f64).to_bits()
     );
 }
+
+#[test]
+fn edit_checks_slot_target_budget_and_exact_collateral() {
+    let b = bytes([0; 32], 5);
+    let g = Snapshot::open(&b, pin(&b), b.len()).unwrap();
+    assert_eq!(g.repoint(1, 1, 9, b.len()).unwrap(), bytes(g.root(), 9));
+    assert_eq!(g.repoint(1, 1, 9, b.len() - 1), Err(Error::Limit));
+    assert_eq!(g.repoint(1, 2, 9, b.len()), Err(Error::Missing));
+    assert_eq!(g.repoint(1, 1, 2, b.len()), Err(Error::Missing));
+    assert_eq!(g.repoint(1, 1, 5, b.len()), Err(Error::Invalid));
+    assert_eq!(g.repoint(2, 1, 5, b.len()), Err(Error::Missing));
+}

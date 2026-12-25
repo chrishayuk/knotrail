@@ -315,6 +315,33 @@ impl<'a> Snapshot<'a> {
             },
         }
     }
+    /// Create a complete child by changing one outgoing slot. Preserve all
+    /// other uses, ports and origins. The limit caps the complete child bytes.
+    pub fn repoint(
+        &self,
+        source: Id,
+        slot: usize,
+        target: Id,
+        limit: usize,
+    ) -> Result<Vec<u8>, Error> {
+        if self.bytes.len() > limit {
+            return Err(Error::Limit);
+        }
+        self.get(source)?;
+        self.get(target)?;
+        let mut rows = vec![];
+        for n in self.nodes() {
+            let mut edges: Vec<_> = self.row(n.id)?.uses().map(|u| u.edge).collect();
+            if n.id == source {
+                let edge = edges.get_mut(slot).ok_or(Error::Missing)?;
+                require(edge.target != target)?;
+                edge.target = target;
+            }
+            rows.push((n, edges));
+        }
+        let pairs: Vec<_> = rows.iter().map(|(n, e)| (*n, e.as_slice())).collect();
+        encode(&pairs, self.root(), limit)
+    }
     /// Revision identity to pair with every retained reference.
     pub fn root(&self) -> Pin {
         self.root
