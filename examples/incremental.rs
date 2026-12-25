@@ -132,59 +132,203 @@ fn grid() -> Result<Vec<Edit>, GraphError> {
     }
     Ok(edits)
 }
-fn show(what: &str, session: &Session<Grid>, trace: &Trace) {
-    let ran: Vec<Id> = trace.costs().map(|(_, node, _)| node).collect();
-    let town = session.value(session.ticks() - 1, TOWN);
-    println!("{what}: town receives {town:.2?}, ran {ran:?}");
+// The documentation reads these deterministic receipts, never wall-clock timings.
+// "ran" is a set in tick/ID order, not the order of parallel completion.
+fn show(step: &str, graph: &Graph<'_>, session: &Session<Grid>, trace: &Trace) -> Outcome<()> {
+    let tick = session.ticks() - 1;
+    let ran: Vec<_> = trace.costs().map(|(t, node, _)| [t, node]).collect();
+    let values: Vec<_> = (NORTH..=TOWN)
+        .map(|id| session.value(tick, id).copied())
+        .collect();
+    if env::var_os("KNOTRAIL_GRID_TRACE").is_none() {
+        println!(
+            "{step:>8}  tick {tick}  town {:.2?}  ran {ran:?}",
+            values[5]
+        );
+        return Ok(());
+    }
+    use knotrail::compute::Outcome as Event;
+    let outcomes = (NORTH..=TOWN)
+        .map(|id| match trace.outcome(tick, id) {
+            Event::Ran(_) => "ran",
+            Event::NotExamined => "not examined",
+            Event::SameCause(_) => "same cause",
+            Event::Remembered(_) => "remembered",
+            Event::Recalled(_) => "recalled",
+            Event::Replaced(_) => "replaced",
+        })
+        .collect::<Vec<_>>();
+    let shown = values
+        .iter()
+        .map(|v| v.map_or("null".into(), |n| n.to_string()))
+        .collect::<Vec<_>>()
+        .join(",");
+    let root = session
+        .revision()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    let mut edges = Vec::new();
+    for node in graph.nodes()? {
+        for e in graph.row(node.id)?.uses() {
+            edges.push(format!(
+                r#"[{},{},{},{},"{}",{}]"#,
+                e.id, e.owner, e.slot, e.target, e.record.label, e.weight
+            ));
+        }
+    }
+    let edges = edges.join(",");
+    println!(
+        r#"{{"step":"{step}","root":"{root}","tick":{tick},"values":[{shown}],"ran":{ran:?},"outcomes":{outcomes:?},"edges":[{edges}]}}"#
+    );
+    Ok(())
+}
+/// Write a supply-direction view for the CLI and Workbench. The session and
+/// delayed self-reads stay in ordered2. Node values are tenths of a unit.
+fn project(graph: &Graph<'_>, session: &Session<Grid>, path: &Path) -> Outcome<()> {
+    use knotrail::snapshot::{encode, Edge, Node};
+    use std::io::Write;
+    let labels = ["North", "South", "Reserve", "East", "West", "Town"];
+    let mut wires = vec![Vec::new(); labels.len()];
+    for owner in NORTH..=TOWN {
+        for e in graph.row(owner)?.uses() {
+            if e.record.label != KEEPS {
+                wires[e.target as usize - 1].push(Edge {
+                    target: owner,
+                    port: e.port,
+                    weight: e.weight,
+                    role: e.record.label,
+                    origin: e.id,
+                });
+            }
+        }
+    }
+    let rows: Vec<_> = (NORTH..=TOWN)
+        .zip(&wires)
+        .map(|(id, edges)| {
+            let value = (*session.value(0, id).unwrap() * 10.).round() as i64;
+            (
+                Node {
+                    id,
+                    label: labels[id as usize - 1],
+                    origin: id,
+                    value,
+                },
+                edges.as_slice(),
+            )
+        })
+        .collect();
+    let bytes = encode(&rows, [0; 32], 1 << 20)?;
+    fs::File::create_new(path)?.write_all(&bytes)?;
+    Ok(())
 }
 fn run(dir: &Path) -> Outcome<()> {
+    use knotrail::ordered2::{merge, Merged};
     let mut repo = Repository::open(&dir.join("graph"))?;
     let mut store = repo.load(Verify::Now)?;
     let first = commit(&store, &[], &grid()?)?;
     repo.publish(MAIN, &first)?;
     let first = first.admit(&mut store)?;
-    // Strengthen one line in a new revision. The old one stays readable.
+    repo.branch("upgrade", MAIN)?;
     let stronger = Edit::ReplaceEdge(line(TOWN_FROM_EAST, EAST, 0.9, FEEDS)?);
     let second = commit(&store, &[first], &[stronger])?;
-    repo.publish(MAIN, &second)?;
+    repo.publish("upgrade", &second)?;
     let second = second.admit(&mut store)?;
     let (old, new) = (Graph::open(&store, first)?, Graph::open(&store, second)?);
 
     let mut session = Session::new(Grid, &old, LIMITS)?;
     let outputs = [(NORTH, 100.0), (SOUTH, 80.0), (SPARE, 60.0)];
     let trace = session.observe(&old, outputs)?;
-    show("first observation", &session, &trace);
-
+    show("run", &old, &session, &trace)?;
+    if let Some(file) = env::var_os("KNOTRAIL_GRID_VIEW") {
+        project(&old, &session, Path::new(&file))?;
+    }
     let trace = session.revise(&new)?;
-    show("one stronger line", &session, &trace);
+    show("weight", &new, &session, &trace)?;
     assert_eq!(trace.ran(), 1);
 
-    // North fails. East now falls short, so its reserve line opens. Nothing
-    // runs until a result is wanted.
     session.set_evaluation(Evaluation::OnDemand);
-    session.observe(&new, [(NORTH, 10.0)])?;
+    let trace = session.observe(&new, [(NORTH, 10.0)])?;
     assert_eq!(session.value(1, TOWN), None);
+    show("fail", &new, &session, &trace)?;
     let trace = session.demand(&new, 1, [TOWN])?;
-    show("north fails", &session, &trace);
+    show("reserve", &new, &session, &trace)?;
     assert!(!trace.costs().any(|(_, node, _)| node == WEST));
-    let expected = session.value(1, TOWN).copied();
+    let expected = session.value(1, TOWN).copied().unwrap();
 
     let archive = Archive::open(&dir.join("results"), Bits, 1 << 20)?;
     archive.save(SESSION, &session)?;
-    drop((session, archive));
+    drop((session, archive, repo));
+    let status = process::Command::new(env::current_exe()?)
+        .arg("--resume")
+        .arg(dir)
+        .arg(expected.to_bits().to_string())
+        .status()?;
+    if !status.success() {
+        return Err("cold replay failed".into());
+    }
 
+    // Compare two disjoint changes under the same initial observations.
+    let mut repo = Repository::open(&dir.join("graph"))?;
+    assert_eq!(repo.head(MAIN)?, Some(first));
+    let mut alternative = Session::new(Grid, &old, LIMITS)?;
+    alternative.observe(&old, outputs)?;
+    let west = commit(
+        &store,
+        &[first],
+        &[Edit::ReplaceEdge(line(8, SOUTH, 0.95, FEEDS)?)],
+    )?;
+    repo.publish(MAIN, &west)?;
+    let west = west.admit(&mut store)?;
+    let g = Graph::open(&store, west)?;
+    let trace = alternative.revise(&g)?;
+    show("west", &g, &alternative, &trace)?;
+    let Merged::Clean(both) = merge(&store, west, second, 1 << 20)? else {
+        return Err("unexpected conflict".into());
+    };
+    repo.publish(MAIN, &both)?;
+    let both = both.admit(&mut store)?;
+    let g = Graph::open(&store, both)?;
+    assert_eq!(g.parents()?, [west, second]);
+    let trace = alternative.revise(&g)?;
+    show("merge", &g, &alternative, &trace)?;
+    let old = Graph::open(&store, first)?;
+    let trace = alternative.revise(&old)?;
+    show("restore", &old, &alternative, &trace)?;
+    assert_eq!(repo.head(MAIN)?, Some(both));
+    Ok(())
+}
+fn resume(dir: &Path, expected: u64) -> Outcome<()> {
+    let repo = Repository::open(&dir.join("graph"))?;
+    let store = repo.load(Verify::Now)?;
+    let new = Graph::open(&store, repo.head("upgrade")?.ok_or("missing upgrade")?)?;
     let archive = Arc::new(Archive::open(&dir.join("results"), Bits, 1 << 20)?);
-    let resumed = archive.resume(SESSION, Grid, &store, LIMITS)?;
-    let mut session = resumed.ok_or("nothing was saved")?;
+    let mut session = archive
+        .resume(SESSION, Grid, &store, LIMITS)?
+        .ok_or("nothing was saved")?;
     let trace = session.demand(&new, 1, [TOWN])?;
-    show("after a restart", &session, &trace);
+    show("resume", &new, &session, &trace)?;
     assert_eq!(
-        (trace.ran(), session.value(1, TOWN).copied()),
-        (0, expected)
+        (trace.ran(), session.value(1, TOWN).map(|v| v.to_bits())),
+        (0, Some(expected))
     );
+    session.set_evaluation(Evaluation::Eager);
+    let trace = session.intervene(&new, 0, SOUTH, Some(90.0))?;
+    show("correct", &new, &session, &trace)?;
+    let trace = session.intervene(&new, 0, SOUTH, None)?;
+    show("undo", &new, &session, &trace)?;
+    assert_eq!(session.value(1, TOWN).map(|v| v.to_bits()), Some(expected));
     Ok(())
 }
 fn main() {
+    let args: Vec<_> = env::args_os().collect();
+    if args.len() == 4 && args[1] == "--resume" {
+        finish(resume(
+            Path::new(&args[2]),
+            args[3].to_str().unwrap().parse().unwrap(),
+        ));
+        return;
+    }
     let dir = env::temp_dir().join(format!("knotrail-incremental-{}", process::id()));
     finish((|| {
         fs::create_dir(&dir)?;
