@@ -44,6 +44,32 @@ The application owns cancellation, start validation, score domain, overflow chec
 
 The visitor remains the supported interface. The [engine](compute.md) takes over the invalidation, history and session duties described below. The consumer still owns the operations and decides when equal values may be treated alike.
 
+## Five orders
+
+Code that treats these as one order can agree today and differ after the next edit.
+
+| Order | Who decides it | How to get it back |
+|---|---|---|
+| Physical storage | Knotrail, and it may change at any time | Never needed. Compaction moves bytes and changes no answer |
+| Outgoing slots | Whoever edits the row | Stored in every snapshot and commit |
+| Arrival at a target | The application, through [`Incoming`](../src/incident.rs) | **Not stored by either format.** Save a key of its own with each use |
+| Observation | The application, one tick at a time | Stored with the evidence. Values within one tick have no order |
+| Execution | Knotrail, and it may change at any time | Never needed. A refused pass may have run operations whose results were dropped |
+
+**Reduction order** belongs to the application. The engine hands over inputs in slot order and never adds them up. Floating-point addition is not associative, so the same terms in another grouping can differ in the last bits. If two runs must match exactly, keep the numerical method as well as the graph, and name it in `version`.
+
+## Uses in order of arrival
+
+Experimental, without a feature or dependency. `incident::Incoming` lists the uses of one target in the order in which they arrived, split by relationship. Neither format can answer that: ordered2 returns consumers by owner and edge ID.
+
+- Changing the relationship keeps the place. Moving a use to another target appends it there.
+- `visits` returns one entry for each arrival, with `None` for a filtered one, so an application can charge for what it looked at and stop at any point.
+- `undo_append`, `restore` and the place returned by `revise` undo edits in reverse. A wrong place panics.
+- `change` and `revise` act on the first use that matches. If two uses share a relationship and a source, a change of relationship cannot be undone exactly by changing it back. Keep the row, or remove and restore by place.
+- Appending is cheap. Removing or restoring in the middle shifts every later place, so undoing many of them is quadratic. The caller must bound and charge that work.
+
+The [arrivals example](../examples/arrivals.rs) queues lorries at a warehouse. Run it with `cargo run -p knotrail --example arrivals`.
+
 ## Indexes, evidence and reuse
 
 Physical positions are rebuildable. Binary search maps ascending logical IDs to row positions. A reverse entry points back to a specific owner and slot, allowing independent edits to parallel uses. Lookup costs logarithmic comparisons plus visited entries. Reverse membership is verified for the full graph before admission.
