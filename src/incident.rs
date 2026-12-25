@@ -122,12 +122,15 @@ impl<R: Copy + Ord, S: Copy + Eq> Incoming<R, S> {
         &self,
         kinds: [Option<R>; N],
     ) -> impl ExactSizeIterator<Item = Option<(R, S)>> + '_ {
-        let mut cursors = kinds.map(|k| k.map(|r| (r, self.slice(r).iter().peekable())));
+        let mut cursors = kinds.map(|k| k.map_or(&[][..], |r| self.slice(r)));
         (0..self.count).map(move |rank| {
             let mut result = None;
-            for (key, cursor) in cursors.iter_mut().flatten() {
-                if cursor.peek().is_some_and(|entry| entry.0 == rank) {
-                    result = cursor.next().map(|entry| (*key, entry.1));
+            for (key, cursor) in kinds.iter().zip(&mut cursors) {
+                if let Some((&(position, source), tail)) = cursor.split_first() {
+                    if position == rank {
+                        *cursor = tail;
+                        result = key.map(|kind| (kind, source));
+                    }
                 }
             }
             result
