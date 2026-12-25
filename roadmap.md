@@ -29,9 +29,12 @@ An operation is supplied by the consumer and called by Knotrail. The library nev
 | **v0.2** | Faster hashing, native Workbench, experimental ordered2 storage and computation | Both crates are on crates.io |
 | **v0.3** | Storage qualification and graph evolution | ordered2 passes its [qualification list](docs/ordered2.md#before-this-can-replace-ordered1). ordered1 files still open |
 | **v0.4** | Production-quality incremental runtime | The [acceptance test](#v04-acceptance-test) passes under independent review, for more than one consumer on the same engine |
-| **v0.5** | Computational substitution | A replaced region is accepted only with evidence that covers later edits and observations |
+| **v0.5** | [Computational substitution](docs/substitution.md) | A replaced region is accepted only with evidence that covers later edits and observations |
 | **v0.6** | Wider queries and graph algorithms | A consumer uses each one that is added |
 | **v0.7** | Language bindings | A consumer outside Rust runs the conformance fixture |
+| **v0.8** | Performance and hardware acceleration | Report complete costs and numerical contracts at 1, 10 and 100 million nodes |
+| **v0.9** | Hardening and compatibility | Exercise upgrades, fault injection and independent readers |
+| **v1.0** | Stable engine and storage specification | Publish compatibility commitments backed by conformance fixtures |
 
 QLM integration proceeds alongside these releases.
 
@@ -41,7 +44,7 @@ QLM integration proceeds alongside these releases.
 |---|---|---|
 | **v0.3** | Everything listed below, with compaction run on request. The acceptance test passes at a million nodes | Power-loss tests, an independent reader and slower reads on some real graphs |
 | **v0.4** | Every capability listed below. The acceptance sequence passes on a trained QLM model | Independent review, a stable API, graph changes made by running operations, qualified caches, resource accounting and a second consumer |
-| **v0.5** | Nothing in this release | Design and qualification |
+| **v0.5** | Branch prototype only. The spreadsheet example tests fixed-boundary substitution, delayed divergence and rollback | Region resizing, shared resource ownership, persistent qualification receipts and independent review |
 
 Experimental means opt-in, with an API and bytes that will change. A release is done only when its own condition is met.
 
@@ -67,6 +70,12 @@ Typed node and edge properties, stable edge identities, incremental transactions
 | Intervention | Modify intermediate computation |
 
 The [acceptance test](#v04-acceptance-test) uses a real QLM graph. QLM and Glimmer supply the operations.
+
+Cache validity must bind ordered inputs, dependency identity, revision and execution contract. Test memory hits and independent disk restoration separately.
+
+### v0.5 — Computational substitution
+
+Select a region, record its external uses, run each revision under identical inputs and retain both observations. The consumer defines equivalence. Require rejection without a head change, stale-writer protection, historical reconstruction and safe resource ownership before retirement. The [experimental implementation](docs/substitution.md) covers fixed boundaries. A native Substitution Inspector and resource retirement remain planned.
 
 ## Throughout
 

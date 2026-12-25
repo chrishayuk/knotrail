@@ -90,3 +90,6 @@ pub use query::{Filter, Output, Projection, Query, Report};
 pub use snapshot::Error;
 #[cfg(feature = "query")]
 pub mod cypher;
+
+#[cfg(all(feature = "compute", feature = "sqlite"))]
+pub mod substitution;
