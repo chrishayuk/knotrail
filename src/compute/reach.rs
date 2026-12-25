@@ -1,54 +1,153 @@
 //! Which results a change can affect.
-use super::{Operations, Place};
-use crate::{
-    ordered2::Graph,
-    snapshot::{Error, Id},
+use super::{
+    revisions::{Graphs, Revisions},
+    Operations, Place,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use crate::{
+    ordered2::{diff, Graph},
+    snapshot::{Error, Id, Pin},
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+};
 
+/// Occurrences that two graphs declare differently.
+pub(super) struct Difference {
+    /// Present in the second graph, with a new declaration or row.
+    pub changed: BTreeSet<Id>,
+    /// Absent from the second graph.
+    pub removed: BTreeSet<Id>,
+}
+pub(super) fn between(before: &Graph<'_>, after: &Graph<'_>) -> Result<Difference, Error> {
+    let (mut changed, mut removed) = (BTreeSet::new(), BTreeSet::new());
+    if before.commit() == after.commit() {
+        return Ok(Difference { changed, removed });
+    }
+    let changes = diff(before, after)?;
+    for change in &changes.nodes {
+        match change.after {
+            Some(_) => changed.insert(change.id),
+            None => removed.insert(change.id),
+        };
+    }
+    for change in &changes.edges {
+        changed.extend(change.before.iter().chain(&change.after).map(|u| u.owner));
+    }
+    let changed = &changed - &removed;
+    Ok(Difference { changed, removed })
+}
 /// Every place downstream of the seeds, the seeds included. Candidate uses
 /// count whether or not they were read, since a change can make them eligible.
+///
+/// No use may read further back than the longest delay.
 pub(super) fn downstream<O: Operations>(
     ops: &O,
-    graph: &Graph<'_>,
+    graphs: &Graphs<'_, '_>,
     seeds: BTreeSet<Place>,
     ticks: u64,
+    longest: u64,
 ) -> Result<BTreeSet<Place>, Error> {
-    let readers = readers(ops, graph, seeds.iter().map(|(_, id)| *id).collect())?;
+    let Some((first, _)) = seeds.first() else {
+        return Ok(seeds);
+    };
+    let mut spans = Spans::from(*first);
     let mut todo: Vec<Place> = seeds.iter().copied().collect();
     let mut reached = seeds;
     while let Some((tick, id)) = todo.pop() {
-        for (reader, delay) in readers.get(&id).into_iter().flatten() {
-            let place = (tick.saturating_add(*delay), *reader);
-            if place.0 < ticks && reached.insert(place) {
-                todo.push(place);
+        // A use belongs to the graph of the tick that reads it.
+        let end = tick.saturating_add(longest).saturating_add(1).min(ticks);
+        for span in spans.covering(graphs.revisions, tick..end) {
+            for (reader, delay) in span.readers.of(ops, graphs, id)? {
+                let place = (tick.saturating_add(*delay), *reader);
+                if span.ticks.contains(&place.0) && reached.insert(place) {
+                    todo.push(place);
+                }
             }
         }
     }
     Ok(reached)
 }
-/// Readers with their delays, for every occurrence reachable at any tick.
-fn readers<O: Operations>(
-    ops: &O,
-    graph: &Graph<'_>,
-    mut seen: BTreeSet<Id>,
-) -> Result<BTreeMap<Id, BTreeSet<(Id, u64)>>, Error> {
-    let mut todo: Vec<Id> = seen.iter().copied().collect();
-    while let Some(id) = todo.pop() {
-        for reader in graph.incoming(id)? {
-            if seen.insert(reader.owner) {
-                todo.push(reader.owner);
-            }
+/// Successive ticks that run on the same commit.
+struct Span<'g> {
+    ticks: Range<u64>,
+    readers: Readers<'g>,
+}
+/// Spans from one tick on, listed only as far as a change turns out to reach.
+struct Spans<'g> {
+    listed: Vec<Span<'g>>,
+    next: u64,
+}
+impl<'g> Spans<'g> {
+    fn from(tick: u64) -> Self {
+        Self {
+            listed: vec![],
+            next: tick,
         }
     }
-    let mut readers: BTreeMap<Id, BTreeSet<_>> = BTreeMap::new();
-    for owner in &seen {
-        for edge in graph.row(*owner)?.uses() {
-            if seen.contains(&edge.target) {
-                let reader = (*owner, ops.delay(edge));
-                readers.entry(edge.target).or_default().insert(reader);
+    fn covering(&mut self, revisions: &Revisions, ticks: Range<u64>) -> &mut [Span<'g>] {
+        while self.next < ticks.end {
+            let Some(pin) = revisions.at(self.next) else {
+                break;
+            };
+            let end = self.next + 1;
+            match self.listed.last_mut().filter(|s| s.readers.pin == pin) {
+                Some(span) => span.ticks.end = end,
+                None => self.listed.push(Span {
+                    ticks: self.next..end,
+                    readers: Readers::new(pin),
+                }),
             }
+            self.next = end;
+        }
+        let first = self.listed.partition_point(|s| s.ticks.end <= ticks.start);
+        let last = self.listed.partition_point(|s| s.ticks.start < ticks.end);
+        &mut self.listed[first..last]
+    }
+}
+/// Readers with their delays, found as they are asked for. Each row is read
+/// once however many of its targets are asked about.
+struct Readers<'g> {
+    pin: Pin,
+    graph: Option<Graph<'g>>,
+    rows: BTreeSet<Id>,
+    asked: BTreeSet<Id>,
+    by_target: BTreeMap<Id, BTreeSet<(Id, u64)>>,
+}
+impl<'g> Readers<'g> {
+    fn new(pin: Pin) -> Self {
+        Self {
+            pin,
+            graph: None,
+            rows: BTreeSet::new(),
+            asked: BTreeSet::new(),
+            by_target: BTreeMap::new(),
         }
     }
-    Ok(readers)
+    fn of<O: Operations>(
+        &mut self,
+        ops: &O,
+        graphs: &Graphs<'_, 'g>,
+        id: Id,
+    ) -> Result<&BTreeSet<(Id, u64)>, Error> {
+        let graph = match self.graph {
+            Some(graph) => graph,
+            None => *self.graph.insert(graphs.open(self.pin)?),
+        };
+        if self.asked.insert(id) && graph.contains(id)? {
+            for reader in graph.incoming(id)? {
+                if !self.rows.insert(reader.owner) {
+                    continue;
+                }
+                for edge in graph.row(reader.owner)?.uses() {
+                    let reader = (reader.owner, ops.delay(edge));
+                    self.by_target
+                        .entry(edge.target)
+                        .or_default()
+                        .insert(reader);
+                }
+            }
+        }
+        Ok(self.by_target.entry(id).or_default())
+    }
 }

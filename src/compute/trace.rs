@@ -28,6 +28,10 @@ impl Trace {
     pub(super) fn record<V>(&mut self, place: Place, done: &Done<V>) {
         self.events.insert(place, (done.outcome, done.took));
     }
+    /// Add the account of a later pass.
+    pub(super) fn extend(&mut self, later: Trace) {
+        self.events.extend(later.events);
+    }
     /// What happened to an operation at a tick.
     pub fn outcome(&self, tick: u64, node: Id) -> Outcome {
         let event = self.events.get(&(tick, node));

@@ -3,11 +3,12 @@ use super::{
     cause::{Cause, Source},
     evidence::Evidence,
     memo::{Memo, Recall},
+    revisions::Graphs,
     timeline::{Kept, Timeline},
     Call, Input, Operations, Outcome, Place, Read, Refusal,
 };
 use crate::{
-    ordered2::{Graph, Occurrence, Outgoing},
+    ordered2::{Occurrence, Outgoing},
     snapshot::{Error, Pin},
 };
 use std::{
@@ -19,7 +20,7 @@ use std::{
 /// Everything a pass reads. Nothing here changes while it runs.
 pub(super) struct Context<'p, 'g, O: Operations> {
     pub ops: &'p O,
-    pub graph: &'p Graph<'g>,
+    pub graphs: Graphs<'p, 'g>,
     pub evidence: &'p Evidence<O::Value>,
     pub results: &'p Timeline<O::Value>,
     pub stale: &'p super::stale::Stale,
@@ -96,7 +97,7 @@ impl<'p, O: Operations> Context<'p, '_, O> {
         uses: &[Outgoing<'_>],
         links: &mut [Link<'k, O::Value>],
         is_chosen: impl Fn(&Outgoing<'_>) -> bool,
-    ) -> BTreeSet<Place> {
+    ) -> Result<BTreeSet<Place>, Error> {
         let mut missing = BTreeSet::new();
         for (edge, link) in uses.iter().zip(links) {
             if !is_chosen(edge) {
@@ -106,17 +107,23 @@ impl<'p, O: Operations> Context<'p, '_, O> {
                 *link = Link::BeforeStart;
                 continue;
             };
+            // The target may be newer than the tick this reads.
+            if at < tick && !self.graphs.at(at)?.contains(edge.target)? {
+                *link = Link::BeforeStart;
+                continue;
+            }
             match self.known(fresh, (at, edge.target)) {
                 Some(kept) => *link = Link::Kept(kept),
                 None => _ = missing.insert((at, edge.target)),
             }
         }
-        missing
+        Ok(missing)
     }
     /// Find the cause of a result, or what is still missing.
     pub fn resolve<'k>(&'k self, fresh: &'k Fresh<O::Value>, place: Place) -> Resolved<'k, O> {
         let (tick, id) = place;
-        let node = self.graph.get(id)?;
+        let graph = self.graphs.at(tick)?;
+        let node = graph.get(id)?;
         let mut cause = Cause::operation(&self.ops.version(), &node);
         if let Some(value) = self.evidence.replacement(place) {
             let identity = self.ops.identity(value);
@@ -132,13 +139,13 @@ impl<'p, O: Operations> Context<'p, '_, O> {
             tick,
             error,
         };
-        let row = self.graph.row(id)?;
+        let row = graph.row(id)?;
         let uses = row.uses();
         let observed = self.evidence.observation(place);
         let mut links: Vec<_> = uses.iter().map(|_| Link::Blocked).collect();
 
         let is_candidate = |edge: &Outgoing<'_>| self.ops.is_candidate(edge);
-        let missing = self.link(fresh, tick, uses, &mut links, |e| !is_candidate(e));
+        let missing = self.link(fresh, tick, uses, &mut links, |e| !is_candidate(e))?;
         if !missing.is_empty() {
             return Ok(Step::Needs(missing));
         }
@@ -159,7 +166,7 @@ impl<'p, O: Operations> Context<'p, '_, O> {
             if uses.iter().filter(|e| is_chosen(e)).count() != chosen.len() {
                 return Err(Error::Invalid.into());
             }
-            let missing = self.link(fresh, tick, uses, &mut links, is_chosen);
+            let missing = self.link(fresh, tick, uses, &mut links, is_chosen)?;
             if !missing.is_empty() {
                 return Ok(Step::Needs(missing));
             }
@@ -168,10 +175,13 @@ impl<'p, O: Operations> Context<'p, '_, O> {
             let source = match link {
                 Link::BeforeStart => Source::BeforeStart,
                 Link::Blocked => Source::Blocked,
-                Link::Kept(kept) => match self.ops.is_transparent(&self.graph.get(edge.target)?) {
-                    true => Source::Identity(kept.identity),
-                    false => Source::Cause(kept.cause),
-                },
+                Link::Kept(kept) => {
+                    let source = self.graphs.at(tick - self.ops.delay(edge))?;
+                    match self.ops.is_transparent(&source.get(edge.target)?) {
+                        true => Source::Identity(kept.identity),
+                        false => Source::Cause(kept.cause),
+                    }
+                }
             };
             cause.input(edge, &source)?;
         }

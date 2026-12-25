@@ -45,6 +45,14 @@ required-features = ["ordered2", "sqlite"]
 name = "incremental"
 required-features = ["compute", "sqlite"]
 
+[[example]]
+name = "learning"
+required-features = ["compute", "sqlite"]
+
+[[example]]
+name = "supply_chain"
+required-features = ["compute"]
+
 [dev-dependencies]
 sha2 = { version = "0.11", default-features = false }
 libc = "0.2"
