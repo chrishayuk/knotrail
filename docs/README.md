@@ -1,5 +1,7 @@
 # Knotrail engineering guide
 
+[Getting started](getting-started.md) · [Native Mac app](../workbench/README.md) · [Roadmap](../roadmap.md) · [Release history](../CHANGELOG.md)
+
 The review contract for the 0.1 development line covers ordered traversal, the optional ordered1 storage profile and the journal. Only the named services carry these guarantees. A graph snapshot can be part of a larger model. A consumer must supply its operation definitions, admissible edits and continuation contract.
 
 1. [Start with a twelve-node power grid](cli.md). Read, query, revise, audit and recover it from a fresh process.

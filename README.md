@@ -1,16 +1,18 @@
 # Knotrail
 
-**A persistent computational graph engine in Rust.**
+**An embedded computational graph engine in Rust.** Use it offline from a Rust application, the command line or a native Mac app. All three run the engine in process.
 
 Two wires can connect the same components and still be independently editable. Knotrail keeps both wires, their order, their weights and their origins. Walk a graph in memory, save an immutable snapshot, change one connection and read either revision later.
 
-[Guide](docs/README.md) · [CLI](docs/cli.md) · [Storage specification](docs/storage-format.md) · [Contributing](CONTRIBUTING.md)
+[Getting started](docs/getting-started.md) · [CLI](docs/cli.md) · [File formats](docs/storage-format.md) · [Workbench](workbench/README.md) · [Engineering guide](docs/README.md) · [Roadmap](roadmap.md) · [Contributing](CONTRIBUTING.md)
 
 ## Try it
 
-Use stable Rust and a C compiler for the bundled SQLite backend. From a fresh checkout, run the following commands.
+Use current stable Rust, Git and a C compiler for bundled SQLite. Start in an empty parent directory.
 
 ```sh
+git clone --branch v0.1.0 https://github.com/chrishayuk/knotrail.git
+cd knotrail
 cargo build --locked -p knotrail-cli
 target/debug/knotrail demo grid.ktr
 target/debug/knotrail query grid.ktr 4 'MATCH (s {id:1})-[:FEEDS]->(t) RETURN t.id'
@@ -27,6 +29,13 @@ Open **grid.html** in a browser to use the CLI’s portable read-only inspector.
 
 ## Embed it
 
+Add the library to an existing Rust project with a pinned source dependency.
+
+```toml
+[dependencies]
+knotrail = { git = "https://github.com/chrishayuk/knotrail.git", tag = "v0.1.0" }
+```
+
 The library has **no default dependencies**. Callers supply a row reader and an observer. The reader can borrow a resident adjacency list or a validated snapshot. The observer decides how to retain or combine contributions.
 
 | Crate or feature | Purpose |
@@ -41,6 +50,6 @@ Run `cargo run --locked -p knotrail --example circuit` for a dependency-free cir
 
 ## Status
 
-Early engineering preview. The API and experimental bytes can change. The journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Domain computation, selection, learning and model formats belong to consumers.
+**v0.1.0 is an engineering preview.** The API and experimental bytes can change. The journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Domain computation, selection, learning and model formats belong to consumers.
 
 Knotrail grew out of QLM's working graph and storage experiments. This workspace builds independently. Licensed under [Apache-2.0](LICENSE).
