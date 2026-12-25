@@ -98,23 +98,23 @@ cargo run --release --locked --all-features --example scale -- git path/to/repos
 
 The [example](../examples/scale.rs) maps a packed graph, reads it cold and warm, then publishes 1,000 one-edge revisions at each durability. The synthetic graph gives each node two uses with scattered targets. The real one holds the commits, trees and blobs of git's own repository. It has 60.7 million uses, each with a file name.
 
-Measured with Rust 1.98 on a shared macOS arm64 machine with 128 GiB of memory. One million nodes is the median of three runs. The larger graphs are single runs with other work active. Times are milliseconds.
+Measured with Rust 1.98 on a shared macOS arm64 machine with 128 GiB of memory. One million nodes is the median of three runs. The other two are single runs. The 100M run shared the machine with builds. Times are milliseconds.
 
 | | 1M nodes | 100M nodes | git, 427,041 nodes |
 |---|---:|---:|---:|
 | Uses | 2,000,000 | 200,000,000 | 60,728,186 |
 | Pack bytes | 180,033,640 | 18,403,380,304 | 6,984,991,040 |
-| Open the mapped pack, cold | 1.1 | 25.7 | 3.2 |
-| One row, cold, median | 0.32 | 20.6 | 1.5 |
+| Open the mapped pack, cold | 1.1 | 25.7 | 2.5 |
+| One row, cold, median | 0.32 | 20.6 | 1.3 |
 | One row, cold, 99th percentile | 1.0 | 48.0 | 8.2 |
-| **One-edge revision, `System`, median** | **0.12** | **0.18** | **0.88** |
-| One-edge revision, `System`, 99th percentile | 0.23 | 0.31 | 6.8 |
-| **One-edge revision, `Device`, median** | **4.6** | **4.5** | **5.9** |
-| One-edge revision, `Device`, 99th percentile | 9.5 | 8.8 | 14.9 |
+| **One-edge revision, `System`, median** | **0.12** | **0.18** | **0.80** |
+| One-edge revision, `System`, 99th percentile | 0.23 | 0.31 | 6.1 |
+| **One-edge revision, `Device`, median** | **4.6** | **4.5** | **5.4** |
+| One-edge revision, `Device`, 99th percentile | 9.5 | 8.8 | 14.0 |
 | Bytes added per revision | 11,384 | 13,963 | 16,125 |
 | Reopen after 2,000 revisions | 16 | 19 | 22 |
-| Audit | 557 | 77,648 | 29,918 |
-| Compact | 385 | 45,602 | 12,713 |
+| Audit | 557 | 77,648 | 23,729 |
+| Compact | 385 | 45,602 | 12,290 |
 
 A revision covers editing and publishing. It no longer follows graph size. A whole ordered1 revision of one million nodes takes about 1,030 ms.
 
@@ -125,7 +125,7 @@ The next table compares both formats in memory with the same content. A walk vis
 | 1M synthetic, bytes | 196,000,076 | 176,133,600 | 10% smaller |
 | 1M synthetic, 100,000 walks | 119 | 119 | none measured |
 | git, bytes | 3,915,642,768 | 4,150,055,048 | 6% larger |
-| git, 100,000 walks | 2,306 | 7,091 | **3.1 times slower** |
+| git, 100,000 walks | 2,076 | 3,697 | **1.8 times slower** |
 
 Walk times are for repeated reads through `Graph::rows`. The first pass is slower because it checks and remembers each chunk it meets.
 
@@ -136,7 +136,7 @@ Against the targets:
 | Revision under 1 ms at 1M nodes | Met with `System`. Not met with a device flush, which takes about 4 ms by itself |
 | Revision under 5 ms at 100M nodes | Met at the median. The 99th percentile with a device flush is 8.8 ms |
 | Size under 20% above ordered1 | Met on both graphs |
-| Walks under 25% slower | Met on short rows. **Not met on the git graph**, whose rows average 142 uses |
+| Walks under 25% slower | Met on the synthetic graph. **Not met on the git graph**, where most uses lead to files, which have empty rows |
 | Exact historical reconstruction | Every state in the tests and in the [branch and merge example](../examples/branches.rs) |
 | Recovery from interrupted publication | All 25 process kills in a manual test, plus the interruption tests. Power loss is untested |
 
@@ -144,6 +144,7 @@ Other costs:
 
 - **Peak memory was 43 GB** while the 100M run built, audited and compacted its graph. Reading a mapped pack needs far less.
 - **Cold rows at 100M nodes take about 20 ms.** Other builds were using the machine, so repeat this before relying on it.
+- **An empty row costs two lookups.** The first finds no uses and the second tells an empty row from an unknown occurrence. ordered1 needs one. Uniformly long rows were not slower.
 - **Edge names are stored on every use.** That is why the git pack is much larger than the same graph without them.
 
 ## Lessons carried over
@@ -163,7 +164,7 @@ These come from the QLM storage experiments (FORMAT-004 to FORMAT-020) and VINDE
 1. An edge ID must be unused in the parent state. Nothing checks that it was never used earlier in history, so publishers must not recycle IDs.
 2. Inserting a use early in a row rewrites every later slot. Long rows may need order keys in place of positions.
 3. Publishing a merge does not check that the second parent is stored in the repository.
-4. Can graphs with long rows be read as fast as in ordered1?
+4. Can one lookup tell an empty row from an unknown occurrence?
 5. Can repeated strings, such as file names on edges, be stored once?
 6. Can an audit or compaction of a very large graph use less memory?
 
