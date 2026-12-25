@@ -4,7 +4,7 @@
 
 Two wires can connect the same components and still be independently editable. Knotrail keeps both wires, their order, their weights and their origins. Walk a graph in memory, save an immutable snapshot, change one connection and read either revision later.
 
-[Getting started](docs/getting-started.md) · [CLI](docs/cli.md) · [File formats](docs/storage-format.md) · [Workbench](workbench/README.md) · [Engineering guide](docs/README.md) · [Roadmap](roadmap.md) · [Contributing](CONTRIBUTING.md)
+[Getting started](docs/getting-started.md) · [CLI](docs/cli.md) · [File formats](docs/storage-format.md) · [Workbench](workbench/README.md) · [Incremental execution](docs/compute.md) · [Engineering guide](docs/README.md) · [Roadmap](roadmap.md) · [Contributing](CONTRIBUTING.md)
 
 ## Try it
 
@@ -45,11 +45,28 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `query` | Read-only bounded pattern inspection through a Rust plan or a small Cypher subset |
 | `sqlite` | Atomic publication, explicit predecessor checks and linear history audits |
 | `knotrail-cli` | Local commands and an offline HTML inspector |
+| `ordered2` (experimental) | Incremental commits, branches, merges, diffs, typed properties and stable edge identities |
+| `compute` (experimental) | Runs your operations over a graph and recomputes only what a change can reach |
 
 Run `cargo run --locked -p knotrail --example circuit` for a dependency-free circuit, or see the [persistent grid](examples/grid.rs). Generate API documentation with `cargo doc --locked --all-features -p knotrail --no-deps --open`.
 
+## Experimental: versioned graphs that compute
+
+These features are on `main` and not in the v0.1.0 tag. Their API and stored bytes will change, so do not keep data in them that must survive an upgrade.
+
+[**ordered2**](docs/ordered2.md) stores only what a commit changed. A one-edge revision of a million-node graph takes about 0.12 ms without a full disk flush, or 4.6 ms with one. Branch a graph, change both sides, compare them, merge compatible changes and read any past state.
+
+[**compute**](docs/compute.md) runs operations that you supply. Change a weight, add an observation or replace a result, and only affected operations run. Operations can choose their inputs while running. Results can be computed on demand, and a saved session continues in a new process.
+
+```sh
+cargo run --locked -p knotrail --example branches --all-features -- 1000
+cargo run --locked -p knotrail --example incremental --all-features
+```
+
+The second example is a small [power grid](examples/incremental.rs) that opens a reserve line when supply runs short, then resumes after a restart without rerunning anything.
+
 ## Status
 
-**v0.1.0 is an engineering preview.** The API and experimental bytes can change. The journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
+**v0.1.0 is an engineering preview.** The API and experimental bytes can change. The supported journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
 
 Knotrail grew out of QLM's working graph and storage experiments. This workspace builds independently. Licensed under [Apache-2.0](LICENSE).

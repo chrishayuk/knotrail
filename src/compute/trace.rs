@@ -1,0 +1,52 @@
+//! Why each operation ran or did not, and what it cost.
+use super::{step::Done, Place};
+use crate::snapshot::{Id, Pin};
+use std::{collections::BTreeMap, time::Duration};
+
+/// What happened to one operation at one tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// It ran, with this new cause.
+    Ran(Pin),
+    /// A dependency was in reach of the change but the cause is the same.
+    SameCause(Pin),
+    /// An earlier pass produced this cause and the result was still held.
+    Remembered(Pin),
+    /// An archive held the result of this cause.
+    Recalled(Pin),
+    /// A value was supplied in its place.
+    Replaced(Pin),
+    /// This pass did not need to look at it.
+    NotExamined,
+}
+/// The complete account of one pass.
+#[derive(Clone, Debug, Default)]
+pub struct Trace {
+    events: BTreeMap<Place, (Outcome, Option<Duration>)>,
+}
+impl Trace {
+    pub(super) fn record<V>(&mut self, place: Place, done: &Done<V>) {
+        self.events.insert(place, (done.outcome, done.took));
+    }
+    /// What happened to an operation at a tick.
+    pub fn outcome(&self, tick: u64, node: Id) -> Outcome {
+        let event = self.events.get(&(tick, node));
+        event.map_or(Outcome::NotExamined, |(outcome, _)| *outcome)
+    }
+    /// Operations examined, by tick and then occurrence.
+    pub fn events(&self) -> impl Iterator<Item = (u64, Id, Outcome)> + '_ {
+        let event =
+            |((tick, node), (outcome, _)): (&Place, &(Outcome, _))| (*tick, *node, *outcome);
+        self.events.iter().map(event)
+    }
+    /// Number of operations that ran.
+    pub fn ran(&self) -> usize {
+        self.costs().count()
+    }
+    /// Time each operation that ran spent in the consumer's code, in place
+    /// order. Times vary between runs. Everything else in a trace does not.
+    pub fn costs(&self) -> impl Iterator<Item = (u64, Id, Duration)> + '_ {
+        let events = self.events.iter();
+        events.filter_map(|((tick, node), (_, took))| Some((*tick, *node, (*took)?)))
+    }
+}

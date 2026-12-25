@@ -11,6 +11,8 @@ The deterministic grid snapshot contains 12 nodes and 16 uses. Its byte length i
 | Acknowledged publication, stale writes, interruption, damaged history | [Journal controls](../tests/storage.rs) |
 | Bounded paths, parallel slots, reverse traversal, retry | [Plan parity](../tests/query.rs) and [syntax](../src/cypher.rs) |
 | Causal edit, immutable history, root verification, browser export | [Fresh CLI processes](../cli/tests/lifecycle.rs) |
+| Experimental: ordered2 commits, branches, merges, damage | [ordered2 controls](../tests/ordered2.rs) and the [branching example](../examples/branches.rs) |
+| Experimental: warm results equal cold ones, choices, restarts, eviction | [Execution controls](../tests/compute.rs) and the [grid example](../examples/incremental.rs) |
 
 Run `scripts/check.sh` for the feature matrix, doctests, standalone examples, API docs, formatting, lint and embedded script checks and [offline documentation examples](../scripts/check-docs.py). The [format](storage-format.md) permits exact integer payloads and finite binary64 weights. Signed zeros must survive even though conventional floating equality treats them as equal. A structurally valid graph may still refer to an absent external resource or invalid domain operation. Validate those obligations independently.
 

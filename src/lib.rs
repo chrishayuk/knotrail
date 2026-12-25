@@ -79,6 +79,9 @@ pub mod journal;
 #[cfg(feature = "ordered2")]
 pub mod ordered2;
 
+#[cfg(feature = "compute")]
+pub mod compute;
+
 #[cfg(feature = "query")]
 mod query;
 #[cfg(feature = "query")]
