@@ -36,7 +36,7 @@ The application owns cancellation, start validation, score domain, overflow chec
 
 | | Visitor | Incremental engine (experimental) |
 |---|---|---|
-| Entry point | `visit` | `compute::Session` |
+| Entry point | `visit` | `compute::Session`, or `compute::Evolution` when operations edit the graph |
 | Who drives | The application asks for each expansion | The engine finds and runs what a change affects |
 | Storage | Any row provider | [ordered2](ordered2.md) commits |
 | Keeps results | No | Yes, each named by its cause |

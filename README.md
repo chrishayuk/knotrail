@@ -56,7 +56,7 @@ These features are off by default. Their API and stored bytes will change, so do
 
 [**ordered2**](docs/ordered2.md) stores only what a commit changed. A one-edge revision of a million-node graph takes about 0.12 ms without a full disk flush, or 4.6 ms with one. Branch a graph, change both sides, compare them, merge compatible changes and read any past state.
 
-[**compute**](docs/compute.md) runs operations that you supply. Change a weight, add an observation or replace a result, and only affected operations run. Operations can choose their inputs while running. Results can be computed on demand, and a saved session continues in a new process.
+[**compute**](docs/compute.md) runs operations that you supply. Change a weight, add an observation or replace a result, and only affected operations run. Operations can choose their inputs while running. Results can be computed on demand, and a saved session continues in a new process. On `main`, operations can also [edit the graph](docs/compute.md#operations-that-edit-the-graph) as they learn.
 
 ```sh
 cargo run --locked -p knotrail --example branches --all-features -- 1000

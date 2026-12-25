@@ -56,6 +56,27 @@ A consumer can mark a use as a candidate. Knotrail then asks `select` which cand
 
 The declaration of a blocked use still counts towards the cause, because the operation can see its weight.
 
+## Operations that edit the graph
+
+A consumer whose operations learn implements `Evolve` as well and runs an `Evolution` in place of a `Session`. Some occurrences are editors. What an editor's result proposes becomes a commit, and the next tick runs on it.
+
+The [learning example](../examples/learning.rs) counts which word follows which, unlearns a misheard word and resumes:
+
+```sh
+cargo run --locked -p knotrail --example learning --all-features
+```
+
+- **Edits never reach back.** Each tick keeps the commit it ran on, so earlier results stay what they were. A use that reads a tick before its target existed gets `BeforeStart`.
+- **The past can change.** Replace an earlier result with `intervene`, or start from another commit with `rebase`. Every later graph is then derived again, and only results that this affects run.
+- **Learned graphs are derived data.** The first commit and the evidence give the same commits every time. An archive saves only those, with results as a cache.
+- **All or nothing.** An edit that does not apply refuses the whole call, and the evolution stays as it was.
+
+`observe`, `intervene` and `rebase` return the commits they prepared. Publish them to a `Repository` to keep the learned graph itself. After a change to the past they belong on a new branch.
+
+Editors run at every tick even on demand, because the next graph depends on them. The consumer chooses the IDs of whatever it adds. `Session` never applies proposed edits.
+
+A learning tick that changed one edge took about 0.1 ms on a graph of 100,000 occurrences, after 100 ticks and after 1,000. Deriving 500 later graphs again took 44 ms. These are single runs of a synthetic graph where an edit reaches at most nine others.
+
 ## Memory and restarts
 
 - `Limits::remembered` bounds superseded results in bytes. The consumer reports value sizes through `size`.
@@ -67,6 +88,7 @@ The archive keeps evidence in full and treats results as a cache with a byte lim
 ## Evidence
 
 - Twelve random histories of 40 steps mix graph edits, observations, replacements, refusals, evaluation modes, thread counts, released results, memory limits and restarts through a file. After each step the results equal a run from repacked storage and a separate evaluator that shares no engine code. Another 602 histories passed by hand.
+- Sixteen random histories let operations add, rewire and retype occurrences, new editors included, while the past is changed, refused and resumed. Results, causes and learned commits equal a cold run, and a separate evaluator gives the same values and commits. Another 300 longer histories passed by hand.
 - Separate tests cover the four cases the [acceptance test](../roadmap.md#v04-acceptance-test) requires.
 - Deliberate faults in invalidation, reuse, eviction, release, resuming and damage checks each fail at least one test.
 
@@ -94,10 +116,12 @@ The acceptance sequence was also run by hand on a trained QLM model, with QLM's 
 | Replace a past token | 155 | 636 | 77.4 | 548.5 |
 | Restore it | 0 | 481 | 6.7 | 245.2 |
 
-This checkpoint was fitted to read every earlier token, so nothing would ever be blocked. The whole-model run therefore uses QLM's sparse rule, the four best positive scores, on the same trained weights. The memory's tables are an outside resource named by `version`. They are not in the graph, and learning new counts was not tested.
+This checkpoint was fitted to read every earlier token, so nothing would ever be blocked. The whole-model run therefore uses QLM's sparse rule, the four best positive scores, on the same trained weights. The memory's tables are an outside resource named by `version`. They are not in the graph, so learning new counts was not tested on this model.
 
 ## Not done yet
 
+- No trained model has learned through `Evolution` yet. Only small synthetic consumers have.
+- A change to the past copies the session's index of results first, so that a refusal can restore it. That takes time for every result held.
 - Marking visits everything downstream, even when a transparent value would stop the change early.
 - Observations are never trimmed, and a resumed session looks at every tick before it settles.
 - An archive saves a session as a whole. It does not append one tick at a time.

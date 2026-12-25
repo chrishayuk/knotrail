@@ -6,8 +6,9 @@
 use super::{
     evidence::{ByOccurrence, Evidence},
     memo::Recall,
+    state::State,
     timeline::Kept,
-    Limits, Operations, Session,
+    Evolution, Evolve, Evolved, Limits, Operations, Refusal, Session,
 };
 use crate::{
     ordered2::{
@@ -62,8 +63,27 @@ mod sql {
 /// Leads the digest of each kind of stored data.
 mod domain {
     pub const EVIDENCE: &[u8] = b"knotrail.compute.evidence.1";
+    pub const EVOLUTION: &[u8] = b"knotrail.compute.evolution.1";
     pub const RESULT: &[u8] = b"knotrail.compute.result.1";
 }
+
+/// An evolution and what deriving it again took, or None if none was saved.
+pub type Resumed<O> = Result<Option<(Evolution<O>, Evolved)>, Unresumed<<O as Operations>::Error>>;
+/// Why a saved evolution could not continue.
+#[derive(Debug)]
+pub enum Unresumed<E> {
+    /// The archive or the first commit could not be read.
+    Archive(Failure),
+    /// A learned graph could not be derived again.
+    Refused(Refusal<E>),
+}
+impl<E, F: Into<Failure>> From<F> for Unresumed<E> {
+    fn from(e: F) -> Self {
+        Self::Archive(e.into())
+    }
+}
+/// The first commit and everything supplied since.
+type Saved<V> = (Pin, Evidence<V>);
 
 /// Converts a consumer's values to and from bytes.
 pub trait Codec: Send + Sync {
@@ -121,10 +141,27 @@ impl<C: Codec> Archive<C> {
     where
         O: Operations<Value = C::Value>,
     {
-        let evidence = self.encode(session.revision(), session.evidence());
+        self.store(name, domain::EVIDENCE, session)
+    }
+    /// Save an evolution under a name, replacing any session or evolution
+    /// saved there.
+    ///
+    /// Only its first commit must be published. The learned graphs are derived
+    /// again from the evidence.
+    pub fn save_evolution<O>(&self, name: &str, evolution: &Evolution<O>) -> Result<(), Failure>
+    where
+        O: Evolve<Value = C::Value>,
+    {
+        self.store(name, domain::EVOLUTION, evolution.session())
+    }
+    fn store<O>(&self, name: &str, domain: &[u8], session: &Session<O>) -> Result<(), Failure>
+    where
+        O: Operations<Value = C::Value>,
+    {
+        let evidence = self.encode(session.pin(0)?, session.state());
         let mut db = lock(&self.db);
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let id = digest(domain::EVIDENCE, [name.as_bytes(), &evidence]);
+        let id = digest(domain, [name.as_bytes(), &evidence]);
         tx.execute(sql::SAVE_SESSION, params![name, id, evidence])?;
         for cause in lock(&self.damaged).drain(..) {
             tx.execute(sql::DROP, [cause])?;
@@ -146,7 +183,7 @@ impl<C: Codec> Archive<C> {
         Ok(tx.commit()?)
     }
     /// Continue a saved session from the graph revision it followed, or None
-    /// if there is no session of that name.
+    /// if there is no session of that name. A saved evolution is refused.
     ///
     /// It starts [`super::Evaluation::OnDemand`] with nothing computed. Saved
     /// results are read as evaluation needs them. The rest runs again.
@@ -161,18 +198,51 @@ impl<C: Codec> Archive<C> {
         O: Operations<Value = C::Value>,
         C: 'static,
     {
+        let Some((revision, evidence)) = self.evidence(name, domain::EVIDENCE)? else {
+            return Ok(None);
+        };
+        let graph = Graph::open(store, revision)?;
+        for id in evidence.occurrences() {
+            graph.get(id)?;
+        }
+        let session = Session::resume(ops, &graph, limits, evidence, self.clone())?;
+        Ok(Some(session))
+    }
+    /// Continue a saved evolution from its first commit, or None if nothing
+    /// has that name. A saved session is refused.
+    ///
+    /// This derives every learned graph again, so it reads the results of
+    /// editors or runs them. Other results wait until they are needed.
+    pub fn resume_evolution<O>(
+        self: &Arc<Self>,
+        name: &str,
+        ops: O,
+        store: &mut Store<'_>,
+        limits: Limits,
+    ) -> Resumed<O>
+    where
+        O: Evolve<Value = C::Value>,
+        C: 'static,
+    {
+        let Some((base, evidence)) = self.evidence(name, domain::EVOLUTION)? else {
+            return Ok(None);
+        };
+        let graph = Graph::open(store, base)?;
+        let session = Session::resume(ops, &graph, limits, evidence, self.clone())?;
+        Ok(Some(
+            Evolution::resume(session, store).map_err(Unresumed::Refused)?,
+        ))
+    }
+    fn evidence(&self, name: &str, domain: &[u8]) -> Result<Option<Saved<C::Value>>, Failure> {
         let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?));
         let found = lock(&self.db).query_row(sql::SESSION, [name], row);
         let Some((id, bytes)): Option<(Pin, Vec<u8>)> = found.optional()? else {
             return Ok(None);
         };
-        if digest(domain::EVIDENCE, [name.as_bytes(), &bytes]) != id {
+        if digest(domain, [name.as_bytes(), &bytes]) != id {
             return Err(Error::Invalid.into());
         }
-        let (revision, evidence) = self.decode(&bytes)?;
-        let graph = Graph::open(store, revision)?;
-        let session = Session::resume(ops, &graph, limits, evidence, self.clone())?;
-        Ok(Some(session))
+        Ok(Some(self.decode(&bytes)?))
     }
     /// Encoded bytes of results held.
     pub fn held(&self) -> Result<u64, Failure> {
@@ -184,7 +254,8 @@ impl<C: Codec> Archive<C> {
     pub fn rejected(&self) -> u64 {
         self.rejected.load(Ordering::Relaxed)
     }
-    fn encode(&self, revision: Pin, evidence: &Evidence<C::Value>) -> Vec<u8> {
+    fn encode(&self, revision: Pin, state: &State<C::Value>) -> Vec<u8> {
+        let evidence = &state.evidence;
         let mut w = Writer::new();
         w.raw(&revision);
         w.u64(evidence.ticks());
@@ -203,7 +274,7 @@ impl<C: Codec> Archive<C> {
         }
         w.finish()
     }
-    fn decode(&self, bytes: &[u8]) -> Result<(Pin, Evidence<C::Value>), Error> {
+    fn decode(&self, bytes: &[u8]) -> Result<Saved<C::Value>, Error> {
         let mut r = Reader::new(bytes);
         let value = |r: &mut Reader<'_>| {
             let value = self.codec.decode(r.blob()?);

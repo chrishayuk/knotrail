@@ -18,6 +18,14 @@ impl<V> Default for Evidence<V> {
         }
     }
 }
+impl<V> Clone for Evidence<V> {
+    fn clone(&self) -> Self {
+        Self {
+            observations: self.observations.clone(),
+            replacements: self.replacements.clone(),
+        }
+    }
+}
 impl<V> Evidence<V> {
     pub fn ticks(&self) -> u64 {
         self.observations.len() as u64
@@ -35,6 +43,11 @@ impl<V> Evidence<V> {
             Some(value) => self.replacements.insert(place, value),
             None => self.replacements.remove(&place),
         }
+    }
+    /// Forget what was supplied from this tick on.
+    pub fn truncate(&mut self, ticks: u64) {
+        self.observations.truncate(ticks as usize);
+        self.replacements.split_off(&(ticks, Id::MIN));
     }
     /// Occurrences with a value supplied at a tick.
     pub fn at(&self, tick: u64) -> impl Iterator<Item = Id> + '_ {

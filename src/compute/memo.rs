@@ -53,6 +53,7 @@ impl<V> Memo<V> {
         self.held
     }
     /// Every result held, oldest first.
+    #[cfg(feature = "sqlite")]
     pub fn iter(&self) -> impl Iterator<Item = &Kept<V>> {
         self.oldest.iter().filter_map(|cause| self.get(cause))
     }
