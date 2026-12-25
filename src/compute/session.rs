@@ -2,16 +2,16 @@
 #[cfg(feature = "sqlite")]
 use super::evidence::Evidence;
 use super::{
-    evidence::ByOccurrence,
+    evidence::{ByOccurrence, Correction},
     memo::{Memo, Recall},
     pass,
     reach::{between, downstream, Difference},
     revisions::{Graphs, Revisions},
     state::{Delays, State},
     step::Context,
-    timeline::Kept,
+    timeline::{Held, Kept},
     trace::Trace,
-    Limits, Operations, Place, Refusal,
+    Limits, Operations, Place, Refusal, Wait,
 };
 use crate::{
     ordered2::Graph,
@@ -28,6 +28,23 @@ pub enum Evaluation {
     /// When [`Session::demand`] asks. A change is accepted before anything
     /// runs, so an operation that refuses does so later.
     OnDemand,
+}
+/// Where an operation stands at a tick.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Status<'s, V> {
+    /// It has this result.
+    Value(&'s V),
+    /// It waits for these. Once one arrives it is looked at again, and so is
+    /// everything that waits for it in turn.
+    Pending(&'s [Wait]),
+}
+impl<V> Kept<V> {
+    fn status(&self) -> Status<'_, V> {
+        match &self.held {
+            Held::Value { value, .. } => Status::Value(value),
+            Held::Pending(waits) => Status::Pending(waits),
+        }
+    }
 }
 /// Results of a graph over all observations so far.
 ///
@@ -148,9 +165,65 @@ impl<O: Operations> Session<O> {
         let is_current = tick < self.ticks() && !self.state.stale.contains(place);
         self.state.results.at(place).filter(|_| is_current)
     }
-    /// The result of an operation at a tick, or None if it is not computed.
+    /// The result of an operation at a tick, or None if it is pending or not
+    /// computed.
     pub fn value(&self, tick: u64, node: Id) -> Option<&O::Value> {
-        self.current(tick, node).map(|k| &*k.value)
+        self.current(tick, node)?.value()
+    }
+    /// The result of an operation or what it waits for, or None if neither is
+    /// computed.
+    pub fn status(&self, tick: u64, node: Id) -> Option<Status<'_, O::Value>> {
+        self.current(tick, node).map(Kept::status)
+    }
+    /// Every operation known to be pending at a tick, with what it waits for.
+    /// This looks at every occurrence.
+    pub fn pending(&self, tick: u64) -> impl Iterator<Item = (Id, &[Wait])> {
+        let is_known = tick < self.ticks();
+        let held = self.state.results.during(tick).filter(move |_| is_known);
+        held.filter_map(move |(id, kept)| match &kept.held {
+            Held::Pending(waits) if !self.state.stale.contains((tick, id)) => Some((id, &**waits)),
+            _ => None,
+        })
+    }
+    /// Where the waiting of a pending operation starts, as tick and occurrence:
+    /// operations that wait for an observation or an edit, and candidates that
+    /// were not selected. Empty unless the operation is known to be pending.
+    pub fn blockers(
+        &self,
+        graph: &Graph<'_>,
+        tick: u64,
+        node: Id,
+    ) -> Result<BTreeSet<(u64, Id)>, Error> {
+        self.follow(graph)?;
+        let (mut todo, mut seen) = (vec![(tick, node)], BTreeSet::new());
+        let mut blockers = BTreeSet::new();
+        while let Some(place) = todo.pop() {
+            let Some(Status::Pending(waits)) = self.status(place.0, place.1) else {
+                // Something waits for this although it is not pending.
+                if place != (tick, node) {
+                    blockers.insert(place);
+                }
+                continue;
+            };
+            if !seen.insert(place) {
+                continue;
+            }
+            let row = self.graphs(graph).at(place.0)?.row(place.1)?;
+            for wait in waits {
+                let Wait::Use(id) = wait else {
+                    blockers.insert(place);
+                    continue;
+                };
+                let edge = row.uses().iter().find(|edge| edge.id == *id);
+                let edge = edge.ok_or(Error::Missing)?;
+                let at = place.0.checked_sub(self.ops.delay(edge));
+                match at {
+                    Some(at) => todo.push((at, edge.target)),
+                    None => _ = blockers.insert(place),
+                }
+            }
+        }
+        Ok(blockers)
     }
     /// How that result came about. Equal causes imply equal results. Equal
     /// results do not imply equal causes.
@@ -247,8 +320,10 @@ impl<O: Operations> Session<O> {
         }
     }
     fn keep(&mut self, place: Place, result: Option<Kept<O::Value>>) {
-        if let Some(old) = self.state.set_result(place, result) {
-            self.memo.add(self.ops.size(&old.value), old);
+        let old = self.state.set_result(place, result);
+        // Finding out again that something waits costs next to nothing.
+        if let Some((size, old)) = old.and_then(|old| Some((self.ops.size(old.value()?), old))) {
+            self.memo.add(size, old);
         }
     }
     /// Replace the result of an operation at one tick, or restore it with
@@ -260,16 +335,55 @@ impl<O: Operations> Session<O> {
         node: Id,
         value: Option<O::Value>,
     ) -> Result<Trace, Refusal<O::Error>> {
-        self.follow(graph)?;
-        if tick >= self.ticks() {
+        let correction = Correction::Replace(value.map(Arc::new));
+        self.correct(graph, (tick, node), correction)
+    }
+    /// Let an observation no longer count. The operation is looked at as if
+    /// nothing had been observed there. The record stays, and
+    /// [`Session::reinstate`] makes it count again.
+    pub fn withdraw(
+        &mut self,
+        graph: &Graph<'_>,
+        tick: u64,
+        node: Id,
+    ) -> Result<Trace, Refusal<O::Error>> {
+        self.judge(graph, (tick, node), true)
+    }
+    /// Let a withdrawn observation count again.
+    pub fn reinstate(
+        &mut self,
+        graph: &Graph<'_>,
+        tick: u64,
+        node: Id,
+    ) -> Result<Trace, Refusal<O::Error>> {
+        self.judge(graph, (tick, node), false)
+    }
+    fn judge(
+        &mut self,
+        graph: &Graph<'_>,
+        place: Place,
+        is_withdrawn: bool,
+    ) -> Result<Trace, Refusal<O::Error>> {
+        if self.state.evidence.recorded(place).is_none() {
             return Err(Error::Missing.into());
         }
-        self.graphs(graph).at(tick)?.get(node)?;
-        let place = (tick, node);
-        let before = self.state.replace(place, value.map(Arc::new));
+        self.correct(graph, place, Correction::Withdraw(is_withdrawn))
+    }
+    fn correct(
+        &mut self,
+        graph: &Graph<'_>,
+        place: Place,
+        correction: Correction<O::Value>,
+    ) -> Result<Trace, Refusal<O::Error>> {
+        self.follow(graph)?;
+        if place.0 >= self.ticks() {
+            return Err(Error::Missing.into());
+        }
+        self.graphs(graph).at(place.0)?.get(place.1)?;
+        let before = self.state.correct(place, correction);
         let outcome = self.change(graph, BTreeSet::from([place]));
         if outcome.is_err() {
-            self.state.replace(place, before);
+            self.state.correct(place, before);
         }
         outcome
     }

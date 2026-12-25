@@ -38,6 +38,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert (work / "grid.html").stat().st_size > 0
     (work / "target").symlink_to(target, target_is_directory=True)
     history = run_shell(blocks("docs/cli.md", "sh")[0])
+    live = run_shell('tool=target/debug/knotrail\n' + blocks("docs/cli.md", "sh")[1])
+    named = [{o["name"]: o.get("value") for o in r["operations"]} for r in live]
+    assert [r["payment"] for r in named] == [None, None, None, 30, None, 30, 30, 30, 30]
+    assert [r["stock"] for r in named] == [None, 10, 10, 10, 10, 10, 3, 7, 12]
     assert [r["revisions"] for r in history if "revisions" in r] == [2]
     assert [r["result"] for r in history if "result" in r] == [["4", "4", "5"], ["4", "5", "5"]]
     (work / "src").mkdir()

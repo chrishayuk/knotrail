@@ -16,6 +16,9 @@ pub enum Outcome {
     Recalled(Pin),
     /// A value was supplied in its place.
     Replaced(Pin),
+    /// It did not run, because it waits for something. See
+    /// [`super::Session::status`].
+    Suspended(Pin),
     /// This pass did not need to look at it.
     NotExamined,
 }

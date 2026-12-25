@@ -112,6 +112,20 @@ impl<O: Evolve> Evolution<O> {
             session.intervene(&tip, tick, node, value).map(|_| ())
         })
     }
+    /// See [`Session::withdraw`]. Later graphs are derived again.
+    pub fn withdraw(&mut self, store: &mut Store<'_>, tick: u64, node: Id) -> Outcome<Evolved, O> {
+        self.rewrite(store, tick, |session, store| {
+            let tip = Graph::open(store, session.revision())?;
+            session.withdraw(&tip, tick, node).map(|_| ())
+        })
+    }
+    /// See [`Session::reinstate`]. Later graphs are derived again.
+    pub fn reinstate(&mut self, store: &mut Store<'_>, tick: u64, node: Id) -> Outcome<Evolved, O> {
+        self.rewrite(store, tick, |session, store| {
+            let tip = Graph::open(store, session.revision())?;
+            session.reinstate(&tip, tick, node).map(|_| ())
+        })
+    }
     /// Start from another commit in the same store and learn again from the
     /// same evidence.
     pub fn rebase(&mut self, store: &mut Store<'_>, base: Pin) -> Outcome<Evolved, O> {
@@ -212,8 +226,10 @@ impl<O: Evolve> Evolution<O> {
         trace.extend(self.session.establish(graph, tick, nodes)?);
         let mut edits = vec![];
         for id in self.editors.now() {
-            let value = self.session.value(tick, *id).ok_or(Error::Missing)?;
-            edits.extend(self.session.operations().edits(&graph.get(*id)?, value));
+            // An editor that waits has nothing to propose yet.
+            if let Some(value) = self.session.value(tick, *id) {
+                edits.extend(self.session.operations().edits(&graph.get(*id)?, value));
+            }
         }
         Ok(edits)
     }

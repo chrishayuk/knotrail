@@ -1,6 +1,6 @@
 # Experimental incremental execution
 
-[Follow one changed weight](operations/update.md) · [Demand a pending value](operations/demand.md) · [Replay an earlier correction](operations/replay.md)
+[Follow one changed weight](operations/update.md) · [Demand a pending value](operations/demand.md) · [Replay an earlier correction](operations/replay.md) · [Wait](operations/wait.md) · [Learn a connection](operations/learn.md) · [Try it from the command line](cli.md#run-a-graph-that-waits-and-changes)
 
 **Prototype. The API will change.** Enable the `compute` feature to try it. It runs over [ordered2](ordered2.md) graphs.
 
@@ -58,6 +58,26 @@ A consumer can mark a use as a candidate. Knotrail then asks `select` which cand
 
 The declaration of a blocked use still counts towards the cause, because the operation can see its weight.
 
+## Operations that wait
+
+On demand means that nobody has asked yet. Pending means that somebody asked and something is missing. A pending operation keeps its place, survives a restart and completes by itself once what it needs arrives.
+
+The [approvals example](../examples/approvals.rs) needs a price and two of three approvals, which come in on different days. Then one is withdrawn:
+
+```sh
+cargo run --locked -p knotrail --example approvals --all-features
+```
+
+- **Most operations need no code for this.** An operation whose input is pending is pending too, and does not run. `accepts_pending` lets a use through as `Read::Pending`, for an operation that can go on with part of its inputs.
+- **`waits` names what else is missing:** an observation, one of its uses, or an edit to its own declaration or row. The last covers a relationship that must appear and one that must go.
+- **Pending is a result with a cause.** Whatever the operation could read is part of that cause, so any change to it asks again, and so on down the chain in the same call. `waits` only explains. If it names the wrong thing, no wake-up is lost.
+- **Alternatives stand side by side** as separate occurrences. They can share the operations below them, and a conclusion that rests on two witnesses keeps its value and changes its cause when one goes. Which alternative is right is the consumer's decision.
+- **Evidence can be withdrawn** with `withdraw` and restored with `reinstate`. The record stays. An archive with withdrawals is refused by versions before 0.3, which would ignore them.
+
+`status` gives a value or what is missing, `pending` lists everything that waits at a tick, and `blockers` follows a wait to where it starts.
+
+Waiting costs nothing while nothing changes. With a million operations pending, a tick without news took 0.2 µs, and an observation that completed a chain of ten took 57 µs. These are medians of synthetic steps. [Measure it yourself](performance.md#waiting-and-learning).
+
 ## Operations that edit the graph
 
 A consumer whose operations learn implements `Evolve` as well and runs an `Evolution` in place of a `Session`. Some occurrences are editors. What an editor's result proposes becomes a commit, and the next tick runs on it.
@@ -108,6 +128,7 @@ The archive keeps evidence in full and treats results as a cache with a byte lim
 
 - Twelve random histories of 40 steps mix graph edits, observations, replacements, refusals, evaluation modes, thread counts, released results, memory limits and restarts through a file. After each step the results equal a run from repacked storage and a separate evaluator that shares no engine code. Another 602 histories passed by hand.
 - Sixteen random histories let operations add, rewire and retype occurrences, new editors included, while the past is changed, refused and resumed. Results, causes and learned commits equal a cold run, and a separate evaluator gives the same values and commits. Another 300 longer histories passed by hand.
+- Forty random histories mix waiting operations, partial inputs, missing and barring relationships, withdrawals, edits, refusals and restarts. Statuses and what each operation waits for equal a separate evaluator, and causes equal a cold run. Another 2,000 longer histories passed by hand.
 - Separate tests cover the four cases the [acceptance test](../roadmap.md#v04-acceptance-test) requires.
 - A learning process was killed 40 times by hand while it saved after every tick. No acknowledged tick was lost, and each resumed evolution equalled a cold run. Power loss is untested.
 - Deliberate faults in invalidation, reuse, eviction, release, resuming and damage checks each fail at least one test.
@@ -140,6 +161,10 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 
 ## Not done yet
 
+- A cycle without a delayed use is refused as a whole. Its members cannot wait for each other or settle on a fixed point.
+- An operation can wait only for what it declares: its own observation, uses and row. Something elsewhere in the graph has to be reached by a use.
+- Alternatives with equal inputs run separately unless they share an occurrence, because the occurrence is part of the cause.
+- `pending` looks at every occurrence.
 - No trained model has learned through `Evolution` yet. Only small synthetic consumers have.
 - A correction that changes a graph derives every later graph again, one commit per tick, and holds the results it replaces until it succeeds. Nothing bounds that memory yet.
 - Marking visits everything downstream, even when a transparent value would stop the change early.
@@ -147,4 +172,5 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 - An archive saves a session as a whole. It does not append one tick at a time.
 - Operations run one at a time from the engine's view. A consumer whose runtime executes a whole subgraph at once must declare it as one operation.
 - A dependency the consumer forgets to declare cannot be detected.
-- Bytes read are not reported.
+- Bytes and edges read are not reported, and `Limits::operations` is the only bound on a pass.
+- A caller cannot stop a pass that has started. An operation can refuse, which ends it.

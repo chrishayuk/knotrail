@@ -35,6 +35,41 @@ final class BindingTests: XCTestCase {
     XCTAssertEqual(grid.frames.first?.root, grid.frames.last?.root)
   }
 
+  func testShopRecording() throws {
+    let frames = try ShopRecording.read().frames
+    XCTAssertEqual(frames.count, 8)
+    let find = { (frame: Int, name: String) in
+      try XCTUnwrap(frames[frame].operations.first { $0.name == name })
+    }
+    for frame in frames {
+      for operation in frame.operations {
+        XCTAssertNotEqual(operation.value == nil, operation.waitsFor == nil)
+        XCTAssertTrue(operation.reads.allSatisfy { frame.operation($0) != nil })
+      }
+    }
+    XCTAssertEqual(try find(1, "payment").waitsFor, ["grace", "edsger"])
+    XCTAssertEqual(try find(2, "payment").value, 30)
+    XCTAssertNotNil(try find(3, "payment").waitsFor)
+    let stock = try (5...7).map { try find($0, "stock") }
+    XCTAssertEqual(stock.map(\.value), [3, 7, 12])
+    XCTAssertEqual(stock.map(\.reads), [["8"], ["9", "8"], ["8"]])
+
+    // No reader may stand left of what it reads, and no two cards may overlap.
+    let points = ShopLayout(frames).points
+    XCTAssertEqual(points.count, 11)
+    for operation in frames.flatMap(\.operations) {
+      let own = try XCTUnwrap(points[operation.id])
+      for from in operation.reads { XCTAssertLessThan(try XCTUnwrap(points[from]).x, own.x) }
+    }
+    for (a, p) in points {
+      for (b, q) in points where a < b {
+        XCTAssertTrue(
+          abs(p.x - q.x) >= ShopLayout.card.width || abs(p.y - q.y) >= ShopLayout.card.height,
+          "\(a) overlaps \(b)")
+      }
+    }
+  }
+
   func testPublicationOrderAndReplay() async throws {
     let session = Engine()
     let a = try await session.send(["op": "state"])
