@@ -15,6 +15,7 @@ enum Field {
     BeforeStart,
     Observed,
     Override,
+    Blocked,
 }
 /// Accumulates one cause. Fields are tagged and length-prefixed.
 pub(super) struct Cause(Sha256);
@@ -43,6 +44,7 @@ impl Cause {
             Source::Cause(pin) => self.field(Field::Caused, pin),
             Source::Identity(pin) => self.field(Field::Identified, pin),
             Source::BeforeStart => self.field(Field::BeforeStart, &[]),
+            Source::Blocked => self.field(Field::Blocked, &[]),
         }
         Ok(())
     }
@@ -59,4 +61,6 @@ pub(super) enum Source {
     /// The consumer declared that the value alone matters.
     Identity(Pin),
     BeforeStart,
+    /// A candidate that the operation did not select.
+    Blocked,
 }
