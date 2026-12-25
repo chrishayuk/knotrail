@@ -1,5 +1,19 @@
 # Getting started with Knotrail 0.2
 
+## Five minutes with the grid
+
+In a source checkout containing the [grid tour](operations/README.md), run these commands from the root with stable Rust and a C compiler.
+
+```bash
+cargo run --locked -p knotrail --example incremental --all-features
+cargo build --locked -p knotrail-cli
+target/debug/knotrail query workbench/Fixtures/supply.ktr 3 'MATCH (s {id:1})-[:FEEDS*2..2]->(t) RETURN t.id'
+```
+
+Follow North (1) through East (4) to Town (6). The query returns `["6"]` in three visits. Try two visits and watch the query refuse. Now find the one-run weight change in the Rust output. A query follows the **supply** arrows. An operation reads **inputs** in the other direction.
+
+This six-node tutorial includes a read-only inspection snapshot with values in tenths. The released CLI commands below create a different, twelve-node grid. [Try three more applications](cookbook.md).
+
 Choose the CLI to explore a graph, the Rust library to embed traversal or [Workbench](../workbench/README.md) for a visual trace. The first build downloads dependencies. Once built, the example runs offline.
 
 ## Install the CLI
@@ -11,7 +25,7 @@ cargo install --locked knotrail-cli
 knotrail --version
 ```
 
-Expect `knotrail 0.2.0`. With an existing checkout, use `cargo install --locked --path cli` from the root instead.
+Expect `knotrail 0.2.1`. With an existing checkout, use `cargo install --locked --path cli` from the root instead.
 
 ## Follow two wires
 
