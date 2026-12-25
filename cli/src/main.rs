@@ -188,7 +188,7 @@ fn run(args: &[&str]) -> Result<Value> {
                 digest(parent)?
             };
             let b = read(file)?;
-            let g = checked(Snapshot::open(&b, pin(&b), CAP))?;
+            let g = checked(Snapshot::identify(&b, CAP))?;
             if g.parent() != p {
                 return Err("parent mismatch".into());
             }
@@ -213,7 +213,7 @@ fn run(args: &[&str]) -> Result<Value> {
         }
         ["inspect" | "view" | "query", file, ..] => {
             let b = read(file)?;
-            let g = checked(Snapshot::open(&b, pin(&b), CAP))?;
+            let g = checked(Snapshot::identify(&b, CAP))?;
             match args {
                 ["inspect", _] => Ok(describe(g)),
                 ["view", _, out] => view(g, out),

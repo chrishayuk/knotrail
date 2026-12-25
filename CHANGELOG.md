@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Hash each published snapshot once and use CPU SHA-256 instructions where available. Revisions of 100,000 nodes publish about 2.4 times faster. The ordered1 bytes and journals are unchanged.
+- Add `Snapshot::identify` to compute a root and validate structure in one pass.
+
 ## [v0.1.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.1.0) — 2026-12-25
 
 First public engineering preview.

@@ -2,19 +2,41 @@
 
 ```sh
 cargo build --release --locked -p knotrail --all-features --example grid
-python3 scripts/benchmark.py
+python3 scripts/benchmark.py --repeat 15
 ```
 
 The [grid](../examples/grid.rs) has two outgoing slots per node, a shared destination and two complete publications. A fresh process per size builds an original, edits a target, commits, closes, reopens, audits, checks an unaffected route and repeats a two-hop read from the same start 10,000 times. Every read emits six ordered contributions including their weight bits. The test checks the query projection too.
 
-One development run on shared macOS arm64 hardware with Rust 1.98, release mode and bundled SQLite produced these figures. Times are wall milliseconds. Size columns are bytes.
+These figures are medians of 15 fresh processes per size, or 7 at one million nodes, on shared macOS arm64 hardware with Rust 1.98, release mode and bundled SQLite. Times are wall milliseconds. Size columns are bytes. Peak RSS is the largest observed.
 
 | Nodes | Snapshot | SQLite main file | Peak RSS | Construct | Revise | Reopen | 10,000 walks |
 |---:|---:|---:|---:|---:|---:|---:|---:|
-| 1,000 | 196,076 | 405,504 | 5,455,872 | 0.37 | 6.17 | 3.25 | 9.10 |
-| 10,000 | 1,960,076 | 3,936,256 | 21,692,416 | 3.18 | 52.58 | 29.16 | 9.95 |
-| 100,000 | 19,600,076 | 39,251,968 | 122,011,648 | 34.75 | 496.04 | 281.05 | 6.00 |
+| 1,000 | 196,076 | 405,504 | 5,636,096 | 0.12 | 1.27 | 0.56 | 3.46 |
+| 10,000 | 1,960,076 | 3,936,256 | 21,659,648 | 1.22 | 8.91 | 4.33 | 3.84 |
+| 100,000 | 19,600,076 | 39,251,968 | 122,011,648 | 13.37 | 79.87 | 41.40 | 4.12 |
+| 1,000,000 | 196,000,076 | 392,392,704 | 1,162,641,408 | 150.78 | 695.27 | 411.40 | 4.44 |
 
 Construct includes generating and encoding rows. Revise includes full reconstruction, verification and synchronous transaction commit. Reopen includes reading and checking the tip and admitting the borrowed view. Audit and the historical read occur separately. Repeated walks include result vector allocation and exclude admission. Peak RSS includes the writer, reader, database and multiple retained snapshots. File lengths exclude transient journals and filesystem allocation overhead.
 
-This is a workload description and a smoke test. The host was busy, the query was fixed and cache state was uncontrolled. The smallest measured walk time occurred at the largest size. Repeat before making performance decisions. The full revision and validation costs grow with total state even for one changed slot. There is no inference throughput or general discovery claim.
+This is a workload description and a smoke test. The host was shared, the query was fixed and cache state was uncontrolled. Every walk starts at the same node, so walk times say nothing about access to cold or scattered rows. Repeat before making performance decisions. The full revision and validation costs grow with total state even for one changed slot. There is no inference throughput or general discovery claim.
+
+## Cost of admission hashing
+
+Publishing used to hash the child twice and its parent once, in portable software on arm64. `sha2` 0.11 selects the CPU's SHA-256 instructions at run time without a C or assembly build step. Publication now derives the child's root once and validates the same borrowed bytes. The parent is still rehashed and fully validated on every publication, and every read still verifies its requested root.
+
+Three builds were interleaved in one session. Median milliseconds, with the full observed range for the final build.
+
+| Nodes | Phase | Before | CPU instructions | Plus one child hash | Range | Speedup |
+|---:|---|---:|---:|---:|---:|---:|
+| 1,000 | Revise | 2.47 | 1.32 | 1.27 | 1.10–1.49 | 1.9× |
+| 10,000 | Revise | 20.30 | 9.73 | 8.91 | 8.17–9.30 | 2.3× |
+| 100,000 | Revise | 190.89 | 87.66 | 79.87 | 77.08–84.66 | 2.4× |
+| 1,000,000 | Revise | 1,813.97 | 780.00 | 695.27 | 682.66–725.06 | 2.6× |
+| 1,000 | Reopen | 1.25 | 0.54 | 0.56 | 0.51–0.63 | 2.2× |
+| 10,000 | Reopen | 11.45 | 4.33 | 4.33 | 4.15–4.37 | 2.6× |
+| 100,000 | Reopen | 109.87 | 41.52 | 41.40 | 40.46–42.70 | 2.7× |
+| 1,000,000 | Reopen | 1,105.17 | 410.84 | 411.40 | 407.80–417.92 | 2.7× |
+
+Construction and walks did not change beyond noise. The format did not change: old and new builds produce identical snapshots, and each audits, extends and restores journals written by the other. Processors without SHA-256 instructions use the portable implementation. Revision cost still grows with total state.
+
+To compare builds, copy each `grid` executable aside and pass them together, as in `python3 scripts/benchmark.py ./before ./after --repeat 15`.
