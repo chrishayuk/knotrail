@@ -5,6 +5,7 @@
 - Hash each published snapshot once and use CPU SHA-256 instructions where available. Revisions of 100,000 nodes publish about 2.4 times faster. The ordered1 bytes and journals are unchanged.
 - Add `Snapshot::identify` to compute a root and validate structure in one pass.
 - Add the experimental `ordered2` feature with incremental commits, branches, merges, typed properties, stable edge identities, memory-mapped packs and backup. Its bytes will change. See the [design](docs/ordered2.md).
+- Add the experimental `compute` feature. It runs consumer operations over ordered2 graphs and recomputes only what a change can reach. See the [guide](docs/compute.md).
 - Adopt a revised [roadmap](roadmap.md) that separates generic execution from consumer operations.
 
 ## [v0.1.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.1.0) — 2026-12-25
