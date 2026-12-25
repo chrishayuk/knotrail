@@ -1,12 +1,12 @@
 //! Publications: parents, recorded changes and a graph state.
 use super::{
     apply::apply,
-    assemble::assemble,
+    assemble::Assembler,
     edit::{self, Edit},
     header::{Header, MAX_PARENTS},
     schema::{Map, Roots},
     segment::Segment,
-    store::{Objects, Stage, Store},
+    store::{Objects, Sink, Stage, Store},
     view::Graph,
 };
 use crate::snapshot::{Error, Pin};
@@ -86,7 +86,7 @@ pub(crate) fn replay(
     // and every later one share a single path.
     let mut scratch = Store::new();
     let mut empty = Stage::new(&scratch);
-    let nothing = assemble(&mut empty, &[], &[])?;
+    let nothing = Assembler::new().finish(&mut empty)?;
     let origin = Commit::seal(empty, &[], &nothing, edit::encode(&[])?).admit(&mut scratch)?;
     let roots = apply(stage, &Graph::open(&scratch, origin)?, edits)?;
     // Maps left empty still refer to the private store.

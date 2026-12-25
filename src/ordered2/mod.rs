@@ -17,7 +17,7 @@
 //! | Histories | `merge`, `history`, `audit`, `convert`, `repository` |
 //! | Graph | `commit`, `apply`, `diff`, `view`, `assemble`, `edit`, `header`, `schema` |
 //! | Declarations | `edge`, `record` |
-//! | Storage | `tree`, `store`, `segment`, `wire` |
+//! | Storage | `tree`, `store`, `segment`, `failure`, `wire` |
 mod apply;
 mod assemble;
 mod audit;
@@ -26,6 +26,7 @@ mod convert;
 mod diff;
 mod edge;
 mod edit;
+mod failure;
 mod header;
 mod history;
 mod merge;
@@ -41,15 +42,16 @@ mod wire;
 
 pub use audit::{audit, verify_history};
 pub use commit::{commit, Commit};
-pub use convert::{export, import};
+pub use convert::{export, import, load, Declared};
 pub use diff::{diff, Change, Diff};
 pub use edge::{EdgeDecl, Incoming, Outgoing};
 pub use edit::Edit;
-pub use history::compact;
+pub use failure::Failure;
+pub use history::{compact, compact_to};
 pub use merge::{merge, Conflict, Merged};
 pub use record::{Body, Record, Value};
 #[cfg(feature = "sqlite")]
-pub use repository::Repository;
+pub use repository::{Durability, Pack, Repository};
 pub use segment::{Segment, Verify};
 pub use store::Store;
-pub use view::{Graph, Occurrence, Row};
+pub use view::{Graph, Occurrence, Row, Rows};

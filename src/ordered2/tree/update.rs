@@ -100,5 +100,16 @@ pub(crate) fn update(
     }
     let at = Cursor::new(store, shape, root, height)?;
     let top = rechunk(stage, at, shape, height, changes)?.new;
-    raise(stage, shape, top, height)
+    let root = raise(stage, shape, top, height)?;
+    shrink(stage, shape, root)
+}
+/// Removals can leave a chain of single children above the real root.
+fn shrink(stage: &Stage, shape: Shape, mut root: Pin) -> Result<Pin, Error> {
+    loop {
+        let c = Chunk::open(stage.get(&root)?, shape)?;
+        if c.level == 0 || c.len > 1 {
+            return Ok(root);
+        }
+        root = c.link(0)?.pin;
+    }
 }

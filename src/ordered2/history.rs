@@ -1,5 +1,6 @@
 //! The commit graph: ancestry, merge bases and compaction.
 use super::{
+    failure::Failure,
     header::Header,
     schema::{Map, Roots},
     segment::Segment,
@@ -7,7 +8,10 @@ use super::{
     tree,
 };
 use crate::snapshot::{Error, Pin};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashSet},
+    io::Write,
+};
 
 /// Load the given commits and all their ancestors, each once.
 pub(crate) fn ancestry(
@@ -47,14 +51,35 @@ pub(crate) fn merge_base(store: &Store<'_>, a: Pin, b: Pin, limit: usize) -> Res
 }
 /// Copy exactly the objects needed by the given commits and their ancestors.
 /// The output depends on that set alone, not on how the store was filled.
-pub fn compact(store: &Store<'_>, tips: &[Pin], limit: usize) -> Result<Segment, Error> {
-    let mut seen = BTreeSet::new();
+pub fn compact(store: &Store<'_>, tips: &[Pin], limit: usize) -> Result<Segment, Failure> {
+    let mut bytes = vec![];
+    let pin = compact_to(store, tips, limit, &mut bytes)?;
+    Ok(Segment::from_parts(pin, bytes))
+}
+/// Compact straight into a file or other destination. A failed write leaves
+/// an incomplete destination that the caller must discard.
+pub fn compact_to(
+    store: &Store<'_>,
+    tips: &[Pin],
+    limit: usize,
+    out: &mut impl Write,
+) -> Result<Pin, Failure> {
+    let (mut seen, mut order) = (HashSet::new(), vec![]);
+    let mut fresh = |pin| {
+        let is_new = seen.insert(pin);
+        if is_new {
+            order.push(pin);
+        }
+        is_new
+    };
     for (pin, header) in ancestry(store, tips, limit)? {
-        seen.extend([pin, header.state, header.changes]);
+        for object in [pin, header.state, header.changes] {
+            fresh(object);
+        }
         let roots = Roots::load(store, &header.state)?;
         for map in Map::ALL {
-            tree::reach(store, map.shape(), &roots[map], &mut seen)?;
+            tree::reach(store, map.shape(), &roots[map], &mut fresh)?;
         }
     }
-    store.pack(&seen)
+    store.pack(&order, out)
 }

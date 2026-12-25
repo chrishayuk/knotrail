@@ -7,7 +7,7 @@ use crate::{
     ordered2::store::Objects,
     snapshot::{Error, Pin},
 };
-use std::collections::BTreeSet;
+use std::collections::VecDeque;
 
 /// Position on one level of a tree, moving forward chunk by chunk.
 pub(super) struct Cursor<'a, S> {
@@ -117,21 +117,28 @@ pub(crate) fn scan<'a, S: Objects>(
         start = 0;
     }
 }
-/// Collect every chunk reachable from a root, reading each one.
+/// Offer every chunk below a root to a callback, upper levels first and each
+/// level in key order. The callback returns false for a chunk it already has,
+/// which skips everything below it. Leaves are named without being read.
 pub(crate) fn reach(
     store: &impl Objects,
     shape: Shape,
     root: &Pin,
-    seen: &mut BTreeSet<Pin>,
+    mut fresh: impl FnMut(Pin) -> bool,
 ) -> Result<(), Error> {
-    let mut todo = vec![(*root, Chunk::open(store.get(root)?, shape)?)];
-    while let Some((pin, c)) = todo.pop() {
-        if !seen.insert(pin) || c.level == 0 {
+    if !fresh(*root) {
+        return Ok(());
+    }
+    let mut todo = VecDeque::from([Chunk::open(store.get(root)?, shape)?]);
+    while let Some(c) = todo.pop_front() {
+        let Some(below) = c.level.checked_sub(1) else {
             continue;
-        }
+        };
         for i in 0..c.len {
             let link = c.link(i)?;
-            todo.push((link.pin, Chunk::child(store, &link, shape, c.level - 1)?));
+            if fresh(link.pin) && below > 0 {
+                todo.push_back(Chunk::child(store, &link, shape, below)?);
+            }
         }
     }
     Ok(())

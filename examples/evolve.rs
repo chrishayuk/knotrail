@@ -1,27 +1,17 @@
 //! Cost of small durable revisions under `ordered1` and experimental `ordered2`.
 //! Usage: cargo run --release --all-features --example evolve -- 100000
-use knotrail::{journal::Journal, ordered2::*, snapshot, snapshot::Snapshot, visit};
-use std::{env, fmt::Debug, fs, hint::black_box, path::Path, process, time::Instant};
+mod support;
 
-/// Any failure ends the measurement. Only its description is kept.
-struct Abort(String);
-impl<E: Debug> From<E> for Abort {
-    fn from(e: E) -> Self {
-        Self(format!("{e:?}"))
-    }
-}
-type Outcome<T> = Result<T, Abort>;
+use knotrail::{journal::Journal, ordered2::*, snapshot, snapshot::Snapshot, visit};
+use std::{env, fs, hint::black_box, path::Path, process, time::Instant};
+use support::*;
+
 const LIMIT: usize = 1 << 30;
 const FANOUT: u64 = 2;
 const REVISIONS: u64 = 20;
 const WALKS: u64 = 10_000;
 const BRANCH: &str = "main";
 
-/// Deterministic scattered IDs in 1..=n.
-fn scatter(i: u64, n: u64) -> u64 {
-    let x = i.wrapping_add(1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    (x ^ (x >> 29)).wrapping_mul(0xbf58_476d_1ce4_e5b9) % n + 1
-}
 fn graph(n: u64) -> Result<Vec<u8>, snapshot::Error> {
     let link = |i| snapshot::Edge {
         target: scatter(i, n),
@@ -45,10 +35,6 @@ fn graph(n: u64) -> Result<Vec<u8>, snapshot::Error> {
         .collect();
     snapshot::encode(&rows, [0; 32], LIMIT)
 }
-fn report(profile: &str, phase: &str, start: Instant, times: u64) {
-    let each = start.elapsed().as_secs_f64() * 1e3 / times as f64;
-    println!("{profile} {phase}_ms={each:.4}");
-}
 fn ordered1(file: &Path, base: &[u8], n: u64) -> Outcome<()> {
     let mut journal = Journal::open(file, LIMIT)?;
     let mut root = journal.publish([0; 32], base)?;
@@ -63,14 +49,14 @@ fn ordered1(file: &Path, base: &[u8], n: u64) -> Outcome<()> {
         root = journal.publish(root, &next)?;
         bytes = next;
     }
-    report("ordered1", "revise", start, revisions);
+    report("ordered1 revise", start, revisions);
     let grown = file.metadata()?.len() - size;
     println!("ordered1 revision_bytes={}", grown / revisions);
     drop(journal);
     let start = Instant::now();
     let bytes = Journal::open(file, LIMIT)?.read(root)?;
     let view = Snapshot::open(&bytes, root, LIMIT)?;
-    report("ordered1", "reopen", start, 1);
+    report("ordered1 reopen", start, 1);
     let start = Instant::now();
     for i in 0..WALKS {
         visit(
@@ -84,11 +70,13 @@ fn ordered1(file: &Path, base: &[u8], n: u64) -> Outcome<()> {
             },
         )?;
     }
-    report("ordered1", "scattered_walks_10000", start, 1);
+    report("ordered1 scattered_walks_10000", start, 1);
     Ok(())
 }
 fn walks(profile: &str, store: &Store<'_>, tip: snapshot::Pin, n: u64) -> Outcome<()> {
-    let g = Graph::open(store, tip)?;
+    let start = Instant::now();
+    let g = Graph::open(store, tip)?.rows()?;
+    report(&format!("{profile} open_rows"), start, 1);
     let start = Instant::now();
     for i in 0..WALKS {
         visit(
@@ -102,7 +90,7 @@ fn walks(profile: &str, store: &Store<'_>, tip: snapshot::Pin, n: u64) -> Outcom
             },
         )?;
     }
-    report(profile, "scattered_walks_10000", start, 1);
+    report(&format!("{profile} scattered_walks_10000"), start, 1);
     Ok(())
 }
 fn ordered2(file: &Path, base: &[u8], n: u64) -> Outcome<()> {
@@ -111,7 +99,7 @@ fn ordered2(file: &Path, base: &[u8], n: u64) -> Outcome<()> {
     let source = Snapshot::identify(base, LIMIT)?;
     let start = Instant::now();
     let first = import(&store, source)?;
-    report("ordered2", "import", start, 1);
+    report("ordered2 import", start, 1);
     println!("ordered2 import_bytes={}", first.segment().bytes().len());
     let mut tip = repository.publish(BRANCH, &first)?;
     first.admit(&mut store)?;
@@ -129,25 +117,25 @@ fn ordered2(file: &Path, base: &[u8], n: u64) -> Outcome<()> {
         tip = repository.publish(BRANCH, &next)?;
         next.admit(&mut store)?;
     }
-    report("ordered2", "revise", start, REVISIONS);
+    report("ordered2 revise", start, REVISIONS);
     println!("ordered2 revision_bytes={}", written / REVISIONS);
     walks("ordered2 admitted", &store, tip, n)?;
     let start = Instant::now();
     audit(&store, tip)?;
-    report("ordered2", "audit", start, 1);
+    report("ordered2 audit", start, 1);
     drop(repository);
     for (name, verify) in [("full", Verify::Now), ("lazy", Verify::OnRead)] {
         let start = Instant::now();
         let store = Repository::open(file)?.load(verify)?;
         Graph::open(&store, tip).and_then(|g| g.row(1).map(|_| ()))?;
-        report("ordered2", &format!("reopen_{name}"), start, 1);
+        report(&format!("ordered2 reopen_{name}"), start, 1);
         if verify == Verify::OnRead {
             walks("ordered2 lazy", &store, tip, n)?;
         }
     }
     let start = Instant::now();
     let packed = compact(&store, &[tip], usize::MAX)?;
-    report("ordered2", "compact", start, 1);
+    report("ordered2 compact", start, 1);
     println!("ordered2 compact_bytes={}", packed.bytes().len());
     Ok(())
 }
@@ -163,8 +151,5 @@ fn run() -> Outcome<()> {
     outcome
 }
 fn main() {
-    if let Err(Abort(reason)) = run() {
-        eprintln!("{reason}");
-        process::exit(1);
-    }
+    finish(run());
 }
