@@ -1,0 +1,105 @@
+//! Which results are not known to hold.
+use super::Place;
+use crate::snapshot::Id;
+use std::collections::BTreeMap;
+
+/// Ticks as disjoint half-open ranges, start to end.
+type Ranges = BTreeMap<u64, u64>;
+
+/// Places whose result must be established again before use.
+#[derive(Default)]
+pub(super) struct Stale(BTreeMap<Id, Ranges>);
+impl Stale {
+    pub fn contains(&self, (tick, node): Place) -> bool {
+        let ranges = self.0.get(&node);
+        let before = ranges.and_then(|r| r.range(..=tick).next_back());
+        before.is_some_and(|(_, end)| tick < *end)
+    }
+    /// Mark a range of ticks, joining any it touches.
+    pub fn insert(&mut self, node: Id, start: u64, end: u64) {
+        if start >= end {
+            return;
+        }
+        let ranges = self.0.entry(node).or_default();
+        let (mut low, mut high) = (start, end);
+        while let Some((s, e)) = ranges.range(..=high).next_back().map(|(s, e)| (*s, *e)) {
+            if e < low {
+                break;
+            }
+            ranges.remove(&s);
+            (low, high) = (low.min(s), high.max(e));
+        }
+        ranges.insert(low, high);
+    }
+    /// Mark places and return those that were not marked before.
+    pub fn mark(&mut self, places: impl IntoIterator<Item = Place>) -> Vec<Place> {
+        let mut fresh = vec![];
+        for (tick, node) in places {
+            if !self.contains((tick, node)) {
+                self.insert(node, tick, tick + 1);
+                fresh.push((tick, node));
+            }
+        }
+        fresh
+    }
+    pub fn remove(&mut self, (tick, node): Place) {
+        let Some(ranges) = self.0.get_mut(&node) else {
+            return;
+        };
+        let found = ranges.range(..=tick).next_back().map(|(s, e)| (*s, *e));
+        if let Some((start, end)) = found.filter(|(_, end)| tick < *end) {
+            ranges.remove(&start);
+            if start < tick {
+                ranges.insert(start, tick);
+            }
+            if tick + 1 < end {
+                ranges.insert(tick + 1, end);
+            }
+        }
+        if ranges.is_empty() {
+            self.0.remove(&node);
+        }
+    }
+    pub fn forget(&mut self, node: Id) {
+        self.0.remove(&node);
+    }
+    /// Occurrences marked at a tick.
+    pub fn at(&self, tick: u64) -> impl Iterator<Item = Id> + '_ {
+        self.0
+            .keys()
+            .copied()
+            .filter(move |id| self.contains((tick, *id)))
+    }
+    pub fn places(&self) -> impl Iterator<Item = Place> + '_ {
+        self.0.iter().flat_map(|(id, ranges)| {
+            let ticks = ranges.iter().flat_map(|(start, end)| *start..*end);
+            ticks.map(|tick| (tick, *id))
+        })
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn ranges_match_a_plain_set() {
+        let (mut ranges, mut plain) = (Stale::default(), BTreeSet::new());
+        let mut x = 1u64;
+        for _ in 0..4000 {
+            x = x
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let (tick, len) = ((x >> 40) % 30, (x >> 50) % 6);
+            if (x >> 60) & 1 == 0 {
+                ranges.insert(1, tick, tick + len);
+                plain.extend((tick..tick + len).map(|t| (t, 1)));
+            } else {
+                ranges.remove((tick, 1));
+                plain.remove(&(tick, 1));
+            }
+            assert!(ranges.places().eq(plain.iter().copied()));
+            assert!((0..40).all(|t| ranges.contains((t, 1)) == plain.contains(&(t, 1))));
+        }
+    }
+}

@@ -1,154 +1,149 @@
-//! Runs one plan over a range of ticks without touching kept results.
+//! Runs wanted operations and whatever they turn out to need.
 use super::{
-    cause::{Cause, Source},
-    memo::Memo,
-    plan::Plan,
-    session::Supplied,
-    timeline::{Kept, Timeline},
-    trace::{Outcome, Trace},
-    Call, Input, Limits, Operations, Refusal,
+    step::{Context, Done, Established, Fresh, Step},
+    Limits, Operations, Outcome, Place, Refusal,
 };
-use crate::{
-    ordered2::Graph,
-    snapshot::{Error, Id},
+use crate::snapshot::Pin;
+use std::{
+    collections::{btree_map::Entry, BTreeMap, BTreeSet},
+    thread,
 };
-use std::{ops::RangeInclusive, sync::Arc, thread};
 
-/// Everything a pass reads. Nothing here changes while it runs.
-pub(super) struct Pass<'p, 'g, O: Operations> {
-    pub ops: &'p O,
-    pub graph: &'p Graph<'g>,
-    pub limits: Limits,
-    pub kept: &'p Timeline<O::Value>,
-    pub memo: &'p Memo<O::Value>,
-    pub supplied: &'p Supplied<O::Value>,
+/// What one wave found out about one operation.
+enum Found<V> {
+    Done(Done<V>),
+    Needs(BTreeSet<Place>),
 }
-/// Results to publish together, or not at all.
-pub(super) struct Tentative<V> {
-    pub results: Timeline<V>,
-    pub trace: Trace,
+/// Places that wait for results, and for how many.
+#[derive(Default)]
+struct Waiting {
+    left: BTreeMap<Place, usize>,
+    readers: BTreeMap<Place, Vec<Place>>,
 }
-type Step<O> = Result<(Kept<<O as Operations>::Value>, Outcome), Refusal<<O as Operations>::Error>>;
-
-impl<O: Operations> Pass<'_, '_, O> {
-    pub fn run(
-        &self,
-        plan: &Plan,
-        ticks: RangeInclusive<u64>,
-    ) -> Result<Tentative<O::Value>, Refusal<O::Error>> {
-        let mut out = Tentative {
-            results: Timeline::default(),
-            trace: Trace::default(),
-        };
-        let mut examined = 0;
-        for tick in ticks {
-            for level in &plan.levels {
-                // Counted before running, so reuse costs the same allowance
-                // and the refusal point does not depend on what was kept.
-                examined += level.len();
-                if examined > self.limits.operations {
-                    return Err(Refusal::Limit);
+impl Waiting {
+    fn wait(&mut self, reader: Place, inputs: &BTreeSet<Place>) {
+        self.left.insert(reader, inputs.len());
+        for input in inputs {
+            self.readers.entry(*input).or_default().push(reader);
+        }
+    }
+    /// Readers for which this was the last missing result.
+    fn arrive(&mut self, input: Place) -> Vec<Place> {
+        let mut readers = self.readers.remove(&input).unwrap_or_default();
+        readers.retain(|reader| {
+            let left = self.left.entry(*reader).or_default();
+            *left = left.saturating_sub(1);
+            *left == 0
+        });
+        readers
+    }
+}
+/// Establish every wanted result, in waves of operations that can run at the
+/// same time. Inputs are discovered as operations ask for them.
+///
+/// The waves, the limit and the reported refusal do not depend on the number
+/// of workers. Nothing is kept unless the whole pass succeeds.
+pub(super) fn run<O: Operations>(
+    context: &Context<'_, '_, O>,
+    limits: Limits,
+    wanted: BTreeSet<Place>,
+) -> Result<Fresh<O::Value>, Refusal<O::Error>> {
+    let mut fresh = Fresh::new();
+    let mut waiting = Waiting::default();
+    let mut ready = wanted.clone();
+    let mut known = wanted;
+    while !ready.is_empty() {
+        // Reuse counts too, so a refusal does not depend on what was kept.
+        if known.len() > limits.operations {
+            return Err(Refusal::Limit);
+        }
+        let wave: Vec<Place> = std::mem::take(&mut ready).into_iter().collect();
+        for (place, found) in wave.iter().zip(attempt(context, limits, &fresh, &wave)?) {
+            match found {
+                Found::Done(done) => {
+                    fresh.insert(*place, done);
+                    ready.extend(waiting.arrive(*place));
                 }
-                for (id, step) in level.iter().zip(self.level(&out.results, level, tick)) {
-                    // The first refusal in occurrence order is reported.
-                    let (kept, outcome) = step?;
-                    out.results.push(*id, tick, kept);
-                    out.trace.events.insert((tick, *id), outcome);
+                Found::Needs(mut inputs) => {
+                    // Some may have arrived earlier in this wave.
+                    inputs.retain(|input| !fresh.contains_key(input));
+                    if inputs.is_empty() {
+                        ready.insert(*place);
+                    }
+                    waiting.wait(*place, &inputs);
+                    ready.extend(inputs.iter().filter(|input| !known.contains(input)));
+                    known.extend(inputs);
                 }
             }
         }
-        Ok(out)
     }
-    /// Evaluate independent operations, in parallel if that was allowed.
-    fn level(&self, done: &Timeline<O::Value>, level: &[Id], tick: u64) -> Vec<Step<O>> {
-        let workers = self.limits.workers.clamp(1, level.len().max(1));
-        if workers == 1 {
-            return level.iter().map(|id| self.step(done, *id, tick)).collect();
-        }
-        thread::scope(|scope| {
-            let parts = level.chunks(level.len().div_ceil(workers));
-            let running: Vec<_> = parts
-                .map(|part| {
-                    scope.spawn(move || {
-                        let steps = part.iter().map(|id| self.step(done, *id, tick));
-                        steps.collect::<Vec<_>>()
-                    })
-                })
-                .collect();
-            running
-                .into_iter()
-                .flat_map(|r| r.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
-                .collect()
-        })
+    // Whatever is still waiting is waiting for itself.
+    match fresh.len() == known.len() {
+        true => Ok(fresh),
+        false => Err(Refusal::Cycle),
     }
-    fn step(&self, done: &Timeline<O::Value>, id: Id, tick: u64) -> Step<O> {
-        let node = self.graph.get(id)?;
-        let mut cause = Cause::operation(&self.ops.version(), &node);
-        if let Some(value) = self.supplied.replacement(tick, id) {
-            let identity = self.ops.identity(value);
-            let cause = cause.replaced(&identity);
-            let kept = Kept {
-                cause,
-                identity,
-                value: value.clone(),
-            };
-            return Ok((kept, Outcome::Replaced(cause)));
+}
+/// Try a wave of operations. Each distinct cause is established once, however
+/// many ticks it holds at. The first refusal in place order is reported.
+fn attempt<O: Operations>(
+    context: &Context<'_, '_, O>,
+    limits: Limits,
+    fresh: &Fresh<O::Value>,
+    wave: &[Place],
+) -> Result<Vec<Found<O::Value>>, Refusal<O::Error>> {
+    let resolved = spread(limits.workers, wave, |place| context.resolve(fresh, *place));
+    let mut steps = vec![];
+    for step in resolved {
+        steps.push(step?);
+    }
+    let mut unique = vec![];
+    let mut indices: BTreeMap<Pin, usize> = BTreeMap::new();
+    for step in &steps {
+        if let Step::Ready(ready) = step {
+            if let Entry::Vacant(entry) = indices.entry(ready.cause) {
+                entry.insert(unique.len());
+                unique.push(ready);
+            }
         }
-        let row = self.graph.row(id)?;
-        let mut sources = Vec::with_capacity(row.uses().len());
-        for edge in row.uses() {
-            let source = match tick.checked_sub(self.ops.delay(edge)) {
-                // This pass covers its members completely from its first tick.
-                Some(at) => Some(
-                    done.at(edge.target, at)
-                        .or_else(|| self.kept.at(edge.target, at))
-                        .ok_or(Error::Missing)?,
-                ),
-                None => None,
-            };
-            let from = match source {
-                None => Source::BeforeStart,
-                Some(kept) => match self.ops.is_transparent(&self.graph.get(edge.target)?) {
-                    true => Source::Identity(kept.identity),
-                    false => Source::Cause(kept.cause),
-                },
-            };
-            cause.input(edge, &from)?;
-            sources.push((edge, source));
+    }
+    let established: Vec<Established<O>> =
+        spread(limits.workers, &unique, |ready| context.establish(ready));
+    let mut results = BTreeMap::new();
+    for done in established {
+        let done = done?;
+        results.insert(done.kept.cause, (false, done));
+    }
+    let find = |step| match step {
+        Step::Done(done) => Some(Found::Done(done)),
+        Step::Needs(inputs) => Some(Found::Needs(inputs)),
+        Step::Ready(ready) => {
+            let (is_reported, done) = results.get_mut(&ready.cause)?;
+            let mut done = done.clone();
+            if std::mem::replace(is_reported, true) {
+                done.outcome = Outcome::SameCause(ready.cause);
+                done.took = None;
+            }
+            Some(Found::Done(done))
         }
-        let observed = self.supplied.observation(tick, id);
-        if let Some(value) = observed {
-            cause.observed(&self.ops.identity(value));
-        }
-        let cause = cause.finish();
-        if let Some(kept) = self.kept.at(id, tick).filter(|k| k.cause == cause) {
-            return Ok((kept.clone(), Outcome::SameCause(cause)));
-        }
-        if let Some(kept) = self.memo.get(&cause) {
-            return Ok((kept.clone(), Outcome::Remembered(cause)));
-        }
-        let inputs: Vec<_> = sources
-            .iter()
-            .map(|(edge, source)| Input {
-                edge: **edge,
-                value: source.map(|kept| &*kept.value),
-            })
+    };
+    let found: Option<Vec<_>> = steps.into_iter().map(find).collect();
+    Ok(found.expect("every cause was established"))
+}
+/// Map independent items in order, on several threads if that was allowed.
+fn spread<T: Sync, R: Send>(workers: usize, items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let workers = workers.clamp(1, items.len().max(1));
+    if workers == 1 {
+        return items.iter().map(work).collect();
+    }
+    let work = &work;
+    thread::scope(|scope| {
+        let parts = items.chunks(items.len().div_ceil(workers));
+        let running: Vec<_> = parts
+            .map(|part| scope.spawn(move || part.iter().map(work).collect::<Vec<_>>()))
             .collect();
-        let call = Call {
-            node,
-            inputs: &inputs,
-            observed: observed.map(|v| &**v),
-        };
-        let value = self.ops.run(call).map_err(|error| Refusal::Operation {
-            node: id,
-            tick,
-            error,
-        })?;
-        let kept = Kept {
-            cause,
-            identity: self.ops.identity(&value),
-            value: Arc::new(value),
-        };
-        Ok((kept, Outcome::Ran(cause)))
-    }
+        running
+            .into_iter()
+            .flat_map(|r| r.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    })
 }

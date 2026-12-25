@@ -1,0 +1,244 @@
+//! Resolves one operation against results that are already known.
+use super::{
+    cause::{Cause, Source},
+    evidence::Evidence,
+    memo::{Memo, Recall},
+    timeline::{Kept, Timeline},
+    Call, Input, Operations, Outcome, Place, Read, Refusal,
+};
+use crate::{
+    ordered2::{Graph, Occurrence, Outgoing},
+    snapshot::{Error, Pin},
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+/// Everything a pass reads. Nothing here changes while it runs.
+pub(super) struct Context<'p, 'g, O: Operations> {
+    pub ops: &'p O,
+    pub graph: &'p Graph<'g>,
+    pub evidence: &'p Evidence<O::Value>,
+    pub results: &'p Timeline<O::Value>,
+    pub stale: &'p super::stale::Stale,
+    pub memo: &'p Memo<O::Value>,
+    pub archive: Option<&'p dyn Recall<O::Value>>,
+}
+/// Results established by the current pass.
+pub(super) type Fresh<V> = BTreeMap<Place, Done<V>>;
+#[derive(Debug)]
+pub(super) struct Done<V> {
+    pub kept: Kept<V>,
+    pub outcome: Outcome,
+    /// Time spent in the consumer's operation, if it ran.
+    pub took: Option<Duration>,
+}
+impl<V> Clone for Done<V> {
+    fn clone(&self) -> Self {
+        Self {
+            kept: self.kept.clone(),
+            ..*self
+        }
+    }
+}
+/// How far one operation got.
+pub(super) enum Step<'k, V> {
+    Done(Done<V>),
+    /// These results are needed first.
+    Needs(BTreeSet<Place>),
+    /// Everything is known except the result.
+    Ready(Ready<'k, V>),
+}
+/// An operation with its complete inputs.
+pub(super) struct Ready<'k, V> {
+    pub cause: Pin,
+    place: Place,
+    node: Occurrence<'k>,
+    inputs: Vec<Input<'k, V>>,
+    observed: Option<&'k V>,
+}
+/// Where one use gets its input.
+enum Link<'k, V> {
+    Kept(&'k Kept<V>),
+    BeforeStart,
+    Blocked,
+}
+impl<'k, V> Link<'k, V> {
+    fn read(&self) -> Read<'k, V> {
+        match self {
+            Self::Kept(kept) => Read::Value(&kept.value),
+            Self::BeforeStart => Read::BeforeStart,
+            Self::Blocked => Read::Blocked,
+        }
+    }
+}
+type Resolved<'k, O> =
+    Result<Step<'k, <O as Operations>::Value>, Refusal<<O as Operations>::Error>>;
+pub(super) type Established<O> =
+    Result<Done<<O as Operations>::Value>, Refusal<<O as Operations>::Error>>;
+
+impl<'p, O: Operations> Context<'p, '_, O> {
+    fn known<'k>(&'k self, fresh: &'k Fresh<O::Value>, place: Place) -> Option<&'k Kept<O::Value>> {
+        let kept = || {
+            self.results
+                .at(place)
+                .filter(|_| !self.stale.contains(place))
+        };
+        fresh.get(&place).map(|done| &done.kept).or_else(kept)
+    }
+    /// Link the chosen uses, or list the results they still need.
+    fn link<'k>(
+        &'k self,
+        fresh: &'k Fresh<O::Value>,
+        tick: u64,
+        uses: &[Outgoing<'_>],
+        links: &mut [Link<'k, O::Value>],
+        is_chosen: impl Fn(&Outgoing<'_>) -> bool,
+    ) -> BTreeSet<Place> {
+        let mut missing = BTreeSet::new();
+        for (edge, link) in uses.iter().zip(links) {
+            if !is_chosen(edge) {
+                continue;
+            }
+            let Some(at) = tick.checked_sub(self.ops.delay(edge)) else {
+                *link = Link::BeforeStart;
+                continue;
+            };
+            match self.known(fresh, (at, edge.target)) {
+                Some(kept) => *link = Link::Kept(kept),
+                None => _ = missing.insert((at, edge.target)),
+            }
+        }
+        missing
+    }
+    /// Find the cause of a result, or what is still missing.
+    pub fn resolve<'k>(&'k self, fresh: &'k Fresh<O::Value>, place: Place) -> Resolved<'k, O> {
+        let (tick, id) = place;
+        let node = self.graph.get(id)?;
+        let mut cause = Cause::operation(&self.ops.version(), &node);
+        if let Some(value) = self.evidence.replacement(place) {
+            let identity = self.ops.identity(value);
+            let kept = Kept {
+                cause: cause.replaced(&identity),
+                identity,
+                value: value.clone(),
+            };
+            return Ok(done(kept, Outcome::Replaced));
+        }
+        let refuse = |error| Refusal::Operation {
+            node: id,
+            tick,
+            error,
+        };
+        let row = self.graph.row(id)?;
+        let uses = row.uses();
+        let observed = self.evidence.observation(place);
+        let mut links: Vec<_> = uses.iter().map(|_| Link::Blocked).collect();
+
+        let is_candidate = |edge: &Outgoing<'_>| self.ops.is_candidate(edge);
+        let missing = self.link(fresh, tick, uses, &mut links, |e| !is_candidate(e));
+        if !missing.is_empty() {
+            return Ok(Step::Needs(missing));
+        }
+        if uses.iter().any(is_candidate) {
+            let inputs = inputs(uses, &links);
+            let call = Call {
+                node,
+                inputs: &inputs,
+                observed: observed.map(|v| &**v),
+            };
+            let chosen: BTreeSet<_> = self
+                .ops
+                .select(&call)
+                .map_err(refuse)?
+                .into_iter()
+                .collect();
+            let is_chosen = |e: &Outgoing<'_>| is_candidate(e) && chosen.contains(&e.id);
+            if uses.iter().filter(|e| is_chosen(e)).count() != chosen.len() {
+                return Err(Error::Invalid.into());
+            }
+            let missing = self.link(fresh, tick, uses, &mut links, is_chosen);
+            if !missing.is_empty() {
+                return Ok(Step::Needs(missing));
+            }
+        }
+        for (edge, link) in uses.iter().zip(&links) {
+            let source = match link {
+                Link::BeforeStart => Source::BeforeStart,
+                Link::Blocked => Source::Blocked,
+                Link::Kept(kept) => match self.ops.is_transparent(&self.graph.get(edge.target)?) {
+                    true => Source::Identity(kept.identity),
+                    false => Source::Cause(kept.cause),
+                },
+            };
+            cause.input(edge, &source)?;
+        }
+        if let Some(value) = observed {
+            cause.observed(&self.ops.identity(value));
+        }
+        let cause = cause.finish();
+        if let Some(kept) = self.results.at(place).filter(|k| k.cause == cause) {
+            return Ok(done(kept.clone(), Outcome::SameCause));
+        }
+        if let Some(kept) = self.results.find(&cause).or_else(|| self.memo.get(&cause)) {
+            return Ok(done(kept.clone(), Outcome::Remembered));
+        }
+        Ok(Step::Ready(Ready {
+            cause,
+            place,
+            node,
+            inputs: inputs(uses, &links),
+            observed: observed.map(|v| &**v),
+        }))
+    }
+    /// Read the result from the archive or run the operation.
+    pub fn establish(&self, ready: &Ready<'_, O::Value>) -> Established<O> {
+        let archived = self.archive.and_then(|a| a.recall(&ready.cause));
+        // A changed decoder must not pass off another value under this cause.
+        if let Some(kept) = archived.filter(|k| self.ops.identity(&k.value) == k.identity) {
+            return Ok(Done {
+                kept,
+                outcome: Outcome::Recalled(ready.cause),
+                took: None,
+            });
+        }
+        let start = Instant::now();
+        let call = Call {
+            node: ready.node,
+            inputs: &ready.inputs,
+            observed: ready.observed,
+        };
+        let (tick, node) = ready.place;
+        let refuse = |error| Refusal::Operation { node, tick, error };
+        let value = self.ops.run(call).map_err(refuse)?;
+        let took = Some(start.elapsed());
+        let kept = Kept {
+            cause: ready.cause,
+            identity: self.ops.identity(&value),
+            value: Arc::new(value),
+        };
+        let outcome = Outcome::Ran(ready.cause);
+        Ok(Done {
+            kept,
+            outcome,
+            took,
+        })
+    }
+}
+fn done<'k, V>(kept: Kept<V>, outcome: fn(Pin) -> Outcome) -> Step<'k, V> {
+    let outcome = outcome(kept.cause);
+    Step::Done(Done {
+        kept,
+        outcome,
+        took: None,
+    })
+}
+fn inputs<'c, V>(uses: &[Outgoing<'c>], links: &[Link<'c, V>]) -> Vec<Input<'c, V>> {
+    let pair = |(edge, link): (&Outgoing<'c>, &Link<'c, V>)| Input {
+        edge: *edge,
+        read: link.read(),
+    };
+    uses.iter().zip(links).map(pair).collect()
+}

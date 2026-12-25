@@ -1,13 +1,22 @@
-#![cfg(feature = "compute")]
+#![cfg(all(feature = "compute", feature = "sqlite"))]
 //! Every warm result must equal a cold run of the same graph and history.
 use knotrail::{compute::*, ordered2::*, snapshot::Pin};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
-    sync::atomic::{AtomicU64, AtomicUsize, Ordering},
+    env, fs,
+    path::PathBuf,
+    process,
+    sync::{
+        atomic::{AtomicU64, AtomicUsize, Ordering},
+        Arc,
+    },
 };
 
 const DELAY: &str = "delay";
+const READS: &str = "READS";
+/// Read only while its weight exceeds the sum of the operation's plain inputs.
+const OFFERS: &str = "OFFERS";
 const SOURCE: &str = "Source";
 const SUM: &str = "Sum";
 const LATCH: &str = "Latch";
@@ -52,6 +61,23 @@ impl Operations for Signals {
             _ => 0,
         }
     }
+    fn is_candidate(&self, edge: &Outgoing<'_>) -> bool {
+        edge.record.label == OFFERS
+    }
+    fn select(&self, call: &Call<'_, Cell>) -> Result<Vec<u64>, Blown> {
+        let plain: f64 = call
+            .inputs
+            .iter()
+            .filter_map(Input::value)
+            .map(|v| v.out)
+            .sum();
+        let offers = call
+            .inputs
+            .iter()
+            .map(|i| i.edge)
+            .filter(|e| self.is_candidate(e));
+        Ok(offers.filter(|e| e.weight > plain).map(|e| e.id).collect())
+    }
     fn is_transparent(&self, _: &Occurrence<'_>) -> bool {
         self.transparent
     }
@@ -70,9 +96,9 @@ impl Operations for Signals {
             Some(Value::Float(bias)) => bias,
             _ => 0.0,
         };
-        let read = |i: usize| call.inputs.get(i).and_then(|x| x.value);
+        let read = |i: usize| call.inputs.get(i).and_then(|x| x.value());
         let sum = call.inputs.iter().fold(bias, |sum, x| {
-            sum + x.edge.weight * x.value.map_or(0.0, |v| v.out)
+            sum + x.edge.weight * x.value().map_or(0.0, |v| v.out)
         });
         Ok(match call.node.record.label {
             SOURCE => call.observed.copied().unwrap_or(cell(bias)),
@@ -81,7 +107,7 @@ impl Operations for Signals {
             LATCH => Cell {
                 out: read(1).map_or(0.0, |own| own.state),
                 state: call.inputs.first().map_or(bias, |x| {
-                    bias + x.edge.weight * x.value.map_or(0.0, |v| v.out)
+                    bias + x.edge.weight * x.value().map_or(0.0, |v| v.out)
                 }),
             },
             // Input 1 decides whether input 0 is eligible.
@@ -104,7 +130,15 @@ fn wire(id: u64, target: u64, weight: f64, delay: u64) -> EdgeDecl {
         target,
         port: 0,
         weight,
-        body: Body::new("READS", 1, &properties).unwrap(),
+        body: Body::new(READS, 1, &properties).unwrap(),
+    }
+}
+fn offer(id: u64, target: u64, weight: f64, delay: u64) -> EdgeDecl {
+    let properties = [(DELAY, Value::Uint(delay))];
+    let body = Body::new(OFFERS, 1, &properties).unwrap();
+    EdgeDecl {
+        body,
+        ..wire(id, target, weight, delay)
     }
 }
 #[derive(Clone)]
@@ -149,6 +183,87 @@ fn build(store: &mut Store<'_>, edits: &[Edit]) -> Pin {
 fn edit(store: &mut Store<'_>, tip: Pin, edits: &[Edit]) -> Pin {
     commit(store, &[tip], edits).unwrap().admit(store).unwrap()
 }
+/// The meaning of a result, by plain recursion without the engine.
+struct Naive<'g> {
+    g: Graph<'g>,
+    ops: Signals,
+    history: &'g History,
+    known: BTreeMap<(u64, u64), Cell>,
+}
+impl Naive<'_> {
+    fn value(&mut self, tick: u64, id: u64) -> Cell {
+        if let Some(v) = self.history.replaced.get(&(tick, id)) {
+            return cell(*v);
+        }
+        if let Some(v) = self.known.get(&(tick, id)) {
+            return *v;
+        }
+        let row = self.g.row(id).unwrap();
+        let mut values = vec![None; row.uses().len()];
+        self.read(tick, row.uses(), &mut values, |ops, e| !ops.is_candidate(e));
+        let given = self.history.observations[tick as usize].iter();
+        // A later value for the same occurrence wins.
+        let observed = given
+            .rev()
+            .find(|(node, _)| *node == id)
+            .map(|(_, v)| cell(*v));
+        let call = |inputs| Call {
+            node: self.g.get(id).unwrap(),
+            inputs,
+            observed: observed.as_ref(),
+        };
+        let chosen = self
+            .ops
+            .select(&call(&inputs(row.uses(), &values)))
+            .unwrap();
+        self.read(tick, row.uses(), &mut values, |_, e| chosen.contains(&e.id));
+        let call = Call {
+            node: self.g.get(id).unwrap(),
+            inputs: &inputs(row.uses(), &values),
+            observed: observed.as_ref(),
+        };
+        let value = self.ops.run(call).unwrap();
+        self.known.insert((tick, id), value);
+        value
+    }
+    fn read(
+        &mut self,
+        tick: u64,
+        uses: &[Outgoing<'_>],
+        values: &mut [Option<Cell>],
+        wanted: impl Fn(&Signals, &Outgoing<'_>) -> bool,
+    ) {
+        for (edge, value) in uses.iter().zip(values) {
+            if wanted(&self.ops, edge) {
+                let at = tick.checked_sub(self.ops.delay(edge));
+                *value = at.map(|at| self.value(at, edge.target));
+            }
+        }
+    }
+}
+fn inputs<'c>(uses: &[Outgoing<'c>], values: &'c [Option<Cell>]) -> Vec<Input<'c, Cell>> {
+    let pair = uses.iter().zip(values);
+    pair.map(|(edge, value)| Input {
+        edge: *edge,
+        read: value.as_ref().map_or(Read::Blocked, Read::Value),
+    })
+    .collect()
+}
+fn assert_true(g: &Graph<'_>, s: &Session<Signals>, history: &History) {
+    let mut naive = Naive {
+        g: *g,
+        ops: Signals::default(),
+        history,
+        known: BTreeMap::new(),
+    };
+    for n in g.nodes().unwrap() {
+        for tick in 0..s.ticks() {
+            let (a, b) = (naive.value(tick, n.id), s.value(tick, n.id).unwrap());
+            let bits = |c: &Cell| (c.out.to_bits(), c.state.to_bits());
+            assert_eq!(bits(&a), bits(b), "node {} tick {tick}", n.id);
+        }
+    }
+}
 struct Random(u64);
 impl Random {
     fn next(&mut self, n: u64) -> u64 {
@@ -173,9 +288,10 @@ fn long_random_histories_match_cold_runs_after_every_step() {
             let uses = (0..r.next(4)).map(|_| {
                 last_edge += 1;
                 // Undelayed uses point down, so they cannot form a cycle.
+                let make = [wire, wire, offer][r.next(3) as usize];
                 match r.next(3) == 0 || id == 1 {
-                    true => wire(last_edge, 1 + r.next(NODES), r.number(), 1 + r.next(2)),
-                    false => wire(last_edge, 1 + r.next(id - 1), r.number(), 0),
+                    true => make(last_edge, 1 + r.next(NODES), r.number(), 1 + r.next(2)),
+                    false => make(last_edge, 1 + r.next(id - 1), r.number(), 0),
                 }
             });
             Edit::SetRow(id, uses.collect())
@@ -195,11 +311,23 @@ fn long_random_histories_match_cold_runs_after_every_step() {
             replaced: BTreeMap::new(),
         };
         for step in 0..40 {
+            let remembered = [0, 100, 1 << 16][step / 14];
             warm.set_limits(Limits {
                 workers: 1 + step % 3,
-                remembered: [0, 5, 4096][step / 14],
+                remembered,
                 ..LIMITS
             });
+            warm.set_evaluation(match r.next(2) {
+                0 => Evaluation::Eager,
+                _ => Evaluation::OnDemand,
+            });
+            if r.next(8) == 0 {
+                let g = Graph::open(&store, tip).unwrap();
+                warm.release(&g, r.next(warm.ticks() + 1)).unwrap();
+            }
+            if r.next(6) == 0 {
+                warm = through_a_file(&warm, &store, [0, 200, 1 << 20][r.next(3) as usize]);
+            }
             let before = tip;
             let choice = r.next(6);
             if choice < 3 {
@@ -245,9 +373,78 @@ fn long_random_histories_match_cold_runs_after_every_step() {
                 }
                 history.observations.push(values);
             }
-            assert_same(&g, &warm, &cold(&store, tip, &history));
+            assert!(warm.remembered() <= remembered);
+            let cold = cold(&store, tip, &history);
+            assert_true(&g, &cold, &history);
+            if warm.ticks() > 0 {
+                // One result alone, first with an operation that may refuse.
+                let (tick, id) = (r.next(warm.ticks()), 1 + r.next(NODES));
+                if warm.demand(&g, tick, [id]).is_err() {
+                    warm.operations().broken.store(NEVER, Ordering::Relaxed);
+                    warm.demand(&g, tick, [id]).unwrap();
+                }
+                assert_eq!(warm.cause(tick, id).unwrap(), cold.cause(tick, id).unwrap());
+            }
+            warm.operations().broken.store(NEVER, Ordering::Relaxed);
+            if r.next(2) == 0 {
+                warm.settle(&g).unwrap();
+                assert_same(&g, &warm, &cold);
+            }
         }
     }
+}
+
+struct Bits;
+impl Codec for Bits {
+    type Value = Cell;
+    fn encode(&self, v: &Cell) -> Vec<u8> {
+        [v.out, v.state]
+            .iter()
+            .flat_map(|v| v.to_bits().to_le_bytes())
+            .collect()
+    }
+    fn decode(&self, bytes: &[u8]) -> Option<Cell> {
+        let (out, state) = bytes.split_at_checked(8)?;
+        let read = |b: &[u8]| Some(f64::from_bits(u64::from_le_bytes(b.try_into().ok()?)));
+        Some(Cell {
+            out: read(out)?,
+            state: read(state)?,
+        })
+    }
+}
+const NAME: &str = "main";
+struct Place(PathBuf);
+impl Place {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = env::temp_dir().join(format!("knotrail-compute-{}-{n}", process::id()));
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+    fn open(&self, capacity: u64) -> Arc<Archive<Bits>> {
+        Arc::new(Archive::open(&self.0.join("archive"), Bits, capacity).unwrap())
+    }
+    fn sql(&self, sql: &str) -> usize {
+        let db = rusqlite::Connection::open(self.0.join("archive")).unwrap();
+        db.execute(sql, []).unwrap()
+    }
+}
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+/// Save, forget everything and continue from the file.
+fn through_a_file(s: &Session<Signals>, store: &Store<'_>, capacity: u64) -> Session<Signals> {
+    let place = Place::new();
+    let archive = place.open(capacity);
+    archive.save(NAME, s).unwrap();
+    assert!(archive.held().unwrap() <= capacity);
+    drop(archive);
+    let archive = place.open(capacity);
+    let resumed = archive.resume(NAME, Signals::default(), store, LIMITS);
+    resumed.unwrap().unwrap()
 }
 
 /// 1 and 2 are sources. 3 sums 1 twice through identical wires. 4 latches 3
@@ -284,7 +481,7 @@ fn an_edit_without_visible_effect_still_changes_the_future() {
     assert_eq!(out(&s, 0, 5).to_bits(), output.to_bits());
     assert_ne!(s.cause(0, 5), cause);
     assert!(matches!(trace.outcome(0, 4), Outcome::Ran(_)));
-    assert_eq!(trace.outcome(0, 3), Outcome::OutOfReach);
+    assert_eq!(trace.outcome(0, 3), Outcome::NotExamined);
     s.observe(&new, [(2, cell(1.0))]).unwrap();
     assert_eq!(out(&s, 1, 5), 1.0);
     let history = History {
@@ -331,7 +528,7 @@ fn an_observation_makes_a_blocked_use_eligible() {
     let trace = s.observe(&g, [(2, cell(1.0))]).unwrap();
     assert_eq!(out(&s, 2, 5), 0.2);
     // The sum did not depend on anything new.
-    assert_eq!(trace.outcome(2, 3), Outcome::OutOfReach);
+    assert_eq!(trace.outcome(2, 3), Outcome::NotExamined);
     // The supplied value applies to its own tick only.
     s.observe(&g, []).unwrap();
     assert_eq!(out(&s, 3, 5), 0.0);
@@ -352,13 +549,13 @@ fn a_refused_pass_changes_nothing_and_can_be_retried() {
         tick: 0,
         error: Blown,
     };
-    assert_eq!(s.revise(&new), Err(refusal));
+    assert_eq!(s.revise(&new).unwrap_err(), refusal);
     s.operations().broken.store(NEVER, Ordering::Relaxed);
     s.set_limits(Limits {
         operations: 2,
         ..LIMITS
     });
-    assert_eq!(s.revise(&new), Err(Refusal::Limit));
+    assert_eq!(s.revise(&new).unwrap_err(), Refusal::Limit);
     s.set_limits(LIMITS);
     assert_eq!(s.revision(), first);
     let after: Vec<_> = (1..=5).map(|id| s.cause(0, id)).collect();
@@ -370,7 +567,7 @@ fn a_refused_pass_changes_nothing_and_can_be_retried() {
     assert!(matches!(trace.outcome(0, 3), Outcome::Ran(_)));
     // The session refuses a graph it does not follow.
     let stale = knotrail::snapshot::Error::Stale;
-    assert_eq!(s.observe(&old, []), Err(Refusal::Graph(stale)));
+    assert_eq!(s.observe(&old, []).unwrap_err(), Refusal::Graph(stale));
 }
 #[test]
 fn undelayed_cycles_are_refused_and_delayed_ones_run() {
@@ -408,4 +605,174 @@ fn transparent_values_stop_a_change_early_and_opaque_ones_do_not() {
         let kept = matches!(trace.outcome(0, 4), Outcome::SameCause(_));
         assert_eq!(kept, transparent);
     }
+}
+
+fn ran(s: &Session<Signals>) -> usize {
+    s.operations().runs.load(Ordering::Relaxed)
+}
+/// 3 reads 1 through an offer that only opens while 2 is below 0.5.
+fn guarded(store: &mut Store<'_>) -> Pin {
+    let edits = [
+        node(1, SOURCE, 7.0),
+        node(2, SOURCE, 1.0),
+        node(3, SUM, 0.0),
+        node(4, SUM, 0.0),
+        Edit::SetRow(3, vec![wire(1, 2, 1.0, 0), offer(2, 1, 0.5, 0)]),
+        Edit::SetRow(4, vec![wire(3, 1, 1.0, 0)]),
+    ];
+    build(store, &edits)
+}
+
+#[test]
+fn a_blocked_input_is_not_run_until_an_observation_makes_it_eligible() {
+    let mut store = Store::new();
+    let first = guarded(&mut store);
+    let next = edit(&mut store, first, &[node(1, SOURCE, 9.0)]);
+    let (old, new) = (
+        Graph::open(&store, first).unwrap(),
+        Graph::open(&store, next).unwrap(),
+    );
+    let mut s = Session::new(Signals::default(), &old, LIMITS).unwrap();
+    s.set_evaluation(Evaluation::OnDemand);
+    s.observe(&old, []).unwrap();
+    assert_eq!((ran(&s), s.value(0, 3).is_none()), (0, true));
+    let trace = s.demand(&old, 0, [3]).unwrap();
+    assert_eq!((out(&s, 0, 3), trace.ran()), (1.0, 2));
+    assert_eq!(trace.outcome(0, 1), Outcome::NotExamined);
+
+    // An edit behind the blocked use reaches the reader and changes nothing.
+    s.revise(&new).unwrap();
+    assert!(s.value(0, 3).is_none());
+    let trace = s.demand(&new, 0, [3]).unwrap();
+    assert!(matches!(trace.outcome(0, 3), Outcome::SameCause(_)));
+    assert_eq!(trace.outcome(0, 1), Outcome::NotExamined);
+
+    // New evidence opens it, and the reader sees the edit made meanwhile.
+    s.observe(&new, [(2, cell(0.25))]).unwrap();
+    s.demand(&new, 1, [3]).unwrap();
+    assert_eq!(out(&s, 1, 3), 0.25 + 0.5 * 9.0);
+    s.observe(&new, []).unwrap();
+    s.settle(&new).unwrap();
+    let history = History {
+        observations: vec![vec![], vec![(2, 0.25)], vec![]],
+        replaced: BTreeMap::new(),
+    };
+    assert_same(&new, &s, &cold(&store, next, &history));
+}
+#[test]
+fn editing_a_blocked_use_changes_the_cause_of_its_reader() {
+    let mut store = Store::new();
+    let first = guarded(&mut store);
+    let next = edit(&mut store, first, &[Edit::ReplaceEdge(offer(2, 1, 0.6, 0))]);
+    let causes = [first, next].map(|tip| {
+        let g = Graph::open(&store, tip).unwrap();
+        let mut s = Session::new(Signals::default(), &g, LIMITS).unwrap();
+        s.observe(&g, []).unwrap();
+        assert_eq!(out(&s, 0, 3), 1.0);
+        s.cause(0, 3)
+    });
+    // The operation can see the weight although it reads nothing through it.
+    assert_ne!(causes[0], causes[1]);
+}
+#[test]
+fn a_resumed_session_runs_only_what_the_archive_lost() {
+    let mut store = Store::new();
+    let tip = circuit(&mut store);
+    let g = Graph::open(&store, tip).unwrap();
+    let mut s = Session::new(Signals::default(), &g, LIMITS).unwrap();
+    for _ in 0..3 {
+        s.observe(&g, [(2, cell(1.0))]).unwrap();
+    }
+    let place = Place::new();
+    let resume = |archive: &Arc<Archive<Bits>>| {
+        let resumed = archive.resume(NAME, Signals::default(), &store, LIMITS);
+        resumed.unwrap().unwrap()
+    };
+    let archive = place.open(1 << 20);
+    assert!(archive
+        .resume(NAME, Signals::default(), &store, LIMITS)
+        .unwrap()
+        .is_none());
+    archive.save(NAME, &s).unwrap();
+
+    let mut intact = resume(&archive);
+    let trace = intact.settle(&g).unwrap();
+    assert_eq!(ran(&intact), 0);
+    assert!(matches!(trace.outcome(0, 3), Outcome::Recalled(_)));
+    assert_same(&g, &intact, &s);
+
+    // Damage costs a rerun, is counted, and the next save repairs it.
+    assert!(place.sql("UPDATE compute_result SET value=randomblob(16) WHERE sequence=2") == 1);
+    let mut damaged = resume(&archive);
+    damaged.settle(&g).unwrap();
+    assert_eq!((ran(&damaged), archive.rejected()), (1, 1));
+    assert_same(&g, &damaged, &s);
+    archive.save(NAME, &damaged).unwrap();
+    let mut repaired = resume(&archive);
+    repaired.settle(&g).unwrap();
+    assert_eq!((ran(&repaired), archive.rejected()), (0, 1));
+
+    // Without any saved result everything runs, and nothing else differs.
+    let empty = place.open(0);
+    empty.save(NAME, &s).unwrap();
+    assert_eq!(empty.held().unwrap(), 0);
+    let mut lost = resume(&empty);
+    lost.settle(&g).unwrap();
+    assert!(ran(&lost) > 0);
+    assert_same(&g, &lost, &s);
+
+    // Evidence is not a cache. Damage to it is refused.
+    place.sql("UPDATE compute_session SET evidence=zeroblob(length(evidence))");
+    assert!(archive
+        .resume(NAME, Signals::default(), &store, LIMITS)
+        .is_err());
+}
+#[test]
+fn undoing_a_replacement_runs_nothing() {
+    let mut store = Store::new();
+    let tip = circuit(&mut store);
+    let g = Graph::open(&store, tip).unwrap();
+    let mut s = Session::new(Signals::default(), &g, LIMITS).unwrap();
+    for _ in 0..6 {
+        s.observe(&g, []).unwrap();
+    }
+    for node in 1..=4 {
+        for tick in 0..6 {
+            s.intervene(&g, tick, node, Some(cell(99.0))).unwrap();
+            let runs = ran(&s);
+            s.intervene(&g, tick, node, None).unwrap();
+            assert_eq!(ran(&s), runs, "node {node} tick {tick}");
+        }
+    }
+}
+#[test]
+fn released_results_return_when_they_are_needed() {
+    let mut store = Store::new();
+    let tip = circuit(&mut store);
+    let g = Graph::open(&store, tip).unwrap();
+    let limits = Limits {
+        remembered: 0,
+        ..LIMITS
+    };
+    let mut s = Session::new(Signals::default(), &g, limits).unwrap();
+    for i in 0..5 {
+        s.observe(&g, [(1, cell(f64::from(i)))]).unwrap();
+    }
+    let latest = out(&s, 4, 4);
+    s.release(&g, 4).unwrap();
+    assert!(s.value(3, 4).is_none());
+    assert_eq!(out(&s, 4, 4), latest);
+    // The next tick needs the latch as it was at tick 4, and nothing older.
+    let runs = ran(&s);
+    s.observe(&g, []).unwrap();
+    assert!(ran(&s) - runs <= 5);
+    s.demand(&g, 1, [4]).unwrap();
+    s.settle(&g).unwrap();
+    let mut observations: Vec<_> = (0..5).map(|i| vec![(1, f64::from(i))]).collect();
+    observations.push(vec![]);
+    let history = History {
+        observations,
+        replaced: BTreeMap::new(),
+    };
+    assert_same(&g, &s, &cold(&store, tip, &history));
 }
