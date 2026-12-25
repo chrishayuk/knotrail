@@ -4,7 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 import re
 
-source = (Path(__file__).resolve().parents[1] / "ui/index.html").read_text()
+source = (Path(__file__).resolve().parents[1] / "cli/ui/index.html").read_text()
 scripts = re.findall("<script>(.*?)</script>", source, re.S)
 if len(scripts) != 1 or source.count("__KNOTRAIL_DATA__") != 1:
     raise SystemExit("Expected one inspector script and one graph slot")

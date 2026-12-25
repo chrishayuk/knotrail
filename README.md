@@ -17,7 +17,7 @@ target/debug/knotrail query grid.ktr 4 'MATCH (s {id:1})-[:FEEDS]->(t) RETURN t.
 target/debug/knotrail view grid.ktr grid.html
 ```
 
-Open **grid.html** in a browser. It contains the graph, needs no server and makes no network requests. Select **Generator #1**. The query returns `["4","4","5"]` because two different outputs feed Switch 4. Lower the visit budget from four to three and the query refuses without returning a partial result.
+Open **grid.html** in a browser to use **Knotrail Workbench**, the read-only graph inspector. It contains the graph, needs no server and makes no network requests. Select **Generator #1**. The query returns `["4","4","5"]` because two different outputs feed Switch 4. Lower the visit budget from four to three and the query refuses without returning a partial result.
 
 [Edit the middle connection, publish it and restore the original →](docs/cli.md)
 
@@ -37,6 +37,6 @@ Run `cargo run --locked -p knotrail --example circuit` for a dependency-free cir
 
 ## Status
 
-Early engineering preview. The API and experimental bytes can change. There is no crates.io release. The journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Domain computation, selection, learning and model formats belong to consumers.
+Early engineering preview. The API and experimental bytes can change. The journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Domain computation, selection, learning and model formats belong to consumers.
 
 Knotrail grew out of QLM's working graph and storage experiments. This workspace builds independently. Licensed under [Apache-2.0](LICENSE).

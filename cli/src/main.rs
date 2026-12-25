@@ -136,7 +136,7 @@ fn view(g: Snapshot<'_>, file: &str) -> Result<Value> {
         nodes.push(data);
     }
     let data = json!({"root":hex(g.root()),"parent":hex(g.parent()),"nodes":nodes});
-    let html = include_str!("../../ui/index.html").replace(
+    let html = include_str!("../ui/index.html").replace(
         "__KNOTRAIL_DATA__",
         &data.to_string().replace('<', "\\u003c"),
     );

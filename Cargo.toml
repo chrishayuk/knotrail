@@ -6,7 +6,10 @@ rust-version = "1.88"
 repository = "https://github.com/chrishayuk/knotrail"
 license = "Apache-2.0"
 description = "A persistent computational graph engine with ordered traversal"
-publish = false
+readme = "README.md"
+keywords = ["graph", "traversal", "persistence", "adjacency", "sqlite"]
+categories = ["data-structures", "database-implementations"]
+include = ["src/**", "examples/**", "tests/**", "docs/**", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
 
 [features]
 default = []
@@ -26,3 +29,6 @@ required-features = ["sqlite", "query"]
 resolver = "2"
 members = ["cli"]
 default-members = [".", "cli"]
+
+[package.metadata.docs.rs]
+all-features = true
