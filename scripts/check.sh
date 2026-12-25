@@ -19,3 +19,6 @@ test "$(cargo tree -p knotrail --locked --no-default-features --edges no-dev --p
 if cargo tree --locked --workspace --all-features --prefix none | grep '^qlm-'; then exit 1; fi
 python3 scripts/check-ui.py
 python3 scripts/check-docs.py
+cargo run --locked -p knotrail --example recipes
+python3 scripts/grid-tour.py
+python3 scripts/operations.py

@@ -1,5 +1,15 @@
 # Knotrail Workbench
 
+## Predict the next step
+
+Choose **Learn → Grid operations** in the sidebar. The recording plays locally and leaves the current document untouched. Select East to see its ordered inputs, then use **Next** to change the weight. Select Town. Its output rose by 9 even though East did no work.
+
+Advance to **Fail North**. Why is Town pending? **Demand Town** reveals the reserve line and the unchanged West hub. Choose **Reopen** to compare a second zero-run step with a complete answer. **Correct the past** shows five calls spread over two ticks. Compare **Merge edits** with **Restore original**. Reset returns to the beginning of the recording.
+
+Choose **Query original grid…** for a live Rust query in a separate engine. Try two hops with three visits and then two. Switch to Reverse to see who supplies Town. This always reads the initial snapshot, regardless of the selected recording step.
+
+For free-form queries, open `workbench/Fixtures/supply.ktr` with **⌘O** and follow [Traverse](../docs/operations/traverse.md). The six visible stations and five supply lines are an inspection view. Use the [Rust example](../examples/incremental.rs) to run the full session.
+
 A native macOS 14+ SwiftUI graph explorer. Build from the repository root on a Mac with Xcode, stable Rust and a C compiler.
 
 ```sh

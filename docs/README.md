@@ -1,5 +1,9 @@
 # Knotrail engineering guide
 
+[Learn the fundamental operations](operations/README.md) · [Cookbook](cookbook.md) · [Replay in Workbench](../workbench/README.md)
+
+Follow the six-station grid to learn how values change. Use the twelve-node CLI fixture below to practise editing parallel wires.
+
 [Getting started](getting-started.md) · [Native Mac app](../workbench/README.md) · [Roadmap](../roadmap.md) · [Release history](../CHANGELOG.md)
 
 The review contract for the 0.2 development line covers ordered traversal, the optional ordered1 storage profile and the journal. Only the named services carry these guarantees. A graph snapshot can be part of a larger model. A consumer must supply its operation definitions, admissible edits and continuation contract.
