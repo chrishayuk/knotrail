@@ -40,7 +40,7 @@ QLM integration proceeds alongside these releases.
 | Release | Available as an experimental feature | Still open |
 |---|---|---|
 | **v0.3** | Everything listed below, with compaction run on request. The acceptance test passes at a million nodes | Power-loss tests, an independent reader and slower reads on some real graphs |
-| **v0.4** | Every capability listed below. The acceptance sequence passes on a trained QLM model | Independent review, a stable API, graph changes made by running operations, qualified caches, resource accounting and a second consumer |
+| **v0.4** | Every capability listed below. Evolution came after v0.2.0. The acceptance sequence passes on a trained QLM model | Independent review, a stable API, learning on a trained model, qualified caches, resource accounting and a second consumer |
 | **v0.5** | Nothing in this release | Design and qualification |
 
 Experimental means opt-in, with an API and bytes that will change. A release is done only when its own condition is met.
@@ -65,6 +65,7 @@ Typed node and edge properties, stable edge identities, incremental transactions
 | Deterministic replay | Reproduce previous calculations |
 | Execution tracing | Explain how results were produced |
 | Intervention | Modify intermediate computation |
+| Evolution | Let operations edit the graph that later ticks run on |
 
 The [acceptance test](#v04-acceptance-test) uses a real QLM graph. QLM and Glimmer supply the operations.
 

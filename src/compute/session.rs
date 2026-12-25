@@ -1,17 +1,20 @@
 //! A computation that follows a graph through revisions and observations.
+#[cfg(feature = "sqlite")]
+use super::evidence::Evidence;
 use super::{
-    evidence::{ByOccurrence, Evidence},
+    evidence::ByOccurrence,
     memo::{Memo, Recall},
     pass,
-    reach::downstream,
-    stale::Stale,
+    reach::{between, downstream, Difference},
+    revisions::{Graphs, Revisions},
+    state::{Delays, State},
     step::Context,
-    timeline::{Kept, Timeline},
+    timeline::Kept,
     trace::Trace,
     Limits, Operations, Place, Refusal,
 };
 use crate::{
-    ordered2::{diff, Graph},
+    ordered2::Graph,
     snapshot::{Error, Id, Pin},
 };
 use std::{collections::BTreeSet, sync::Arc};
@@ -26,22 +29,19 @@ pub enum Evaluation {
     /// runs, so an operation that refuses does so later.
     OnDemand,
 }
-/// Results of one graph revision over all observations so far.
+/// Results of a graph over all observations so far.
 ///
-/// The session does not borrow the graph. Pass the same revision to each call,
-/// and use [`Session::revise`] to move to another one.
+/// The session does not borrow the graph. Pass the revision it follows to each
+/// call, and use [`Session::revise`] to move to another one. Every tick runs
+/// on that revision. To let operations edit the graph as they go, use
+/// [`super::Evolution`].
 pub struct Session<O: Operations> {
     ops: O,
     limits: Limits,
     evaluation: Evaluation,
-    revision: Pin,
-    evidence: Evidence<O::Value>,
-    results: Timeline<O::Value>,
-    stale: Stale,
+    state: State<O::Value>,
     memo: Memo<O::Value>,
     archive: Option<Arc<dyn Recall<O::Value>>>,
-    /// Occurrences with a delayed use. A new tick can always reach them.
-    delayed: BTreeSet<Id>,
 }
 impl<O: Operations> Session<O> {
     /// Follow a graph from before its first tick. Nothing runs yet.
@@ -50,19 +50,13 @@ impl<O: Operations> Session<O> {
             ops,
             limits,
             evaluation: Evaluation::default(),
-            revision: graph.commit(),
-            evidence: Evidence::default(),
-            results: Timeline::default(),
-            stale: Stale::default(),
+            state: State::new(graph.commit()),
             memo: Memo::new(limits.remembered),
             archive: None,
-            delayed: BTreeSet::new(),
         };
-        for node in graph.nodes()? {
-            if session.is_delayed(graph, node.id)? {
-                session.delayed.insert(node.id);
-            }
-        }
+        let changed = graph.nodes()?.iter().map(|n| n.id).collect();
+        let removed = BTreeSet::new();
+        session.follow_delays(graph, &Difference { changed, removed })?;
         Ok(session)
     }
     /// Continue from saved evidence, on demand, with nothing computed yet.
@@ -75,13 +69,11 @@ impl<O: Operations> Session<O> {
         archive: Arc<dyn Recall<O::Value>>,
     ) -> Result<Self, Error> {
         let mut session = Self::new(ops, graph, limits)?;
-        for id in evidence.occurrences() {
-            graph.get(id)?;
-        }
         for node in graph.nodes()? {
-            session.stale.insert(node.id, 0, evidence.ticks());
+            session.state.stale.insert(node.id, 0, evidence.ticks());
         }
-        session.evidence = evidence;
+        session.state.revisions = Revisions::fixed(graph.commit(), evidence.ticks());
+        session.state.evidence = evidence;
         session.archive = Some(archive);
         session.evaluation = Evaluation::OnDemand;
         Ok(session)
@@ -90,13 +82,18 @@ impl<O: Operations> Session<O> {
     pub fn operations(&self) -> &O {
         &self.ops
     }
-    /// The commit whose results are held.
+    /// The commit this follows, on which the next tick will run.
     pub fn revision(&self) -> Pin {
-        self.revision
+        self.state.revisions.tip()
+    }
+    /// The commit that a tick ran on.
+    pub fn revision_at(&self, tick: u64) -> Option<Pin> {
+        let revision = self.state.revisions.at(tick);
+        revision.filter(|_| tick < self.ticks())
     }
     /// Number of observations so far.
     pub fn ticks(&self) -> u64 {
-        self.evidence.ticks()
+        self.state.evidence.ticks()
     }
     /// Change the bounds for later passes.
     pub fn set_limits(&mut self, limits: Limits) {
@@ -112,19 +109,36 @@ impl<O: Operations> Session<O> {
     pub fn remembered(&self) -> usize {
         self.memo.held()
     }
-    #[cfg(feature = "sqlite")]
-    pub(super) fn evidence(&self) -> &Evidence<O::Value> {
-        &self.evidence
+    /// The commit of any tick, the one still to come included.
+    pub(super) fn pin(&self, tick: u64) -> Result<Pin, Error> {
+        self.state.revisions.at(tick).ok_or(Error::Missing)
+    }
+    pub(super) fn is_stale(&self, tick: u64, nodes: &BTreeSet<Id>) -> bool {
+        nodes
+            .iter()
+            .any(|id| self.state.stale.contains((tick, *id)))
+    }
+    /// Take back every tick from this one on.
+    pub(super) fn retract(&mut self, ticks: u64, delays: Delays) {
+        self.state.truncate(ticks);
+        self.state.delays = delays;
+    }
+    pub(super) fn state(&self) -> &State<O::Value> {
+        &self.state
+    }
+    /// Go back to a state that this session was in.
+    pub(super) fn restore(&mut self, state: State<O::Value>) {
+        self.state = state;
     }
     /// Every result held, with its true cause. Repeats are possible.
     #[cfg(feature = "sqlite")]
     pub(super) fn held(&self) -> impl Iterator<Item = &Kept<O::Value>> {
-        self.memo.iter().chain(self.results.iter())
+        self.memo.iter().chain(self.state.results.iter())
     }
     fn current(&self, tick: u64, node: Id) -> Option<&Kept<O::Value>> {
         let place = (tick, node);
-        let is_current = tick < self.ticks() && !self.stale.contains(place);
-        self.results.at(place).filter(|_| is_current)
+        let is_current = tick < self.ticks() && !self.state.stale.contains(place);
+        self.state.results.at(place).filter(|_| is_current)
     }
     /// The result of an operation at a tick, or None if it is not computed.
     pub fn value(&self, tick: u64, node: Id) -> Option<&O::Value> {
@@ -135,13 +149,43 @@ impl<O: Operations> Session<O> {
     pub fn cause(&self, tick: u64, node: Id) -> Option<Pin> {
         self.current(tick, node).map(|k| k.cause)
     }
-    fn is_delayed(&self, graph: &Graph<'_>, id: Id) -> Result<bool, Error> {
-        Ok(graph.row(id)?.uses().iter().any(|u| self.ops.delay(u) > 0))
+    /// Note the uses that read earlier ticks in a graph some tick will run on.
+    fn note_delays(&mut self, graph: &Graph<'_>, ids: &BTreeSet<Id>) -> Result<(), Error> {
+        for id in ids {
+            let longest = self.delay(graph, *id)?.max(self.state.delays.longest);
+            self.state.delays.longest = longest;
+        }
+        Ok(())
+    }
+    /// Follow a change to the graph that the next tick will run on.
+    fn follow_delays(&mut self, graph: &Graph<'_>, difference: &Difference) -> Result<(), Error> {
+        self.note_delays(graph, &difference.changed)?;
+        let mut readers = &self.state.delays.readers - &difference.removed;
+        for id in &difference.changed {
+            match self.delay(graph, *id)? > 0 {
+                true => readers.insert(*id),
+                false => readers.remove(id),
+            };
+        }
+        self.state.delays.readers = readers;
+        Ok(())
+    }
+    /// The longest delay in a row.
+    fn delay(&self, graph: &Graph<'_>, id: Id) -> Result<u64, Error> {
+        let row = graph.row(id)?;
+        let delays = row.uses().iter().map(|u| self.ops.delay(u));
+        Ok(delays.max().unwrap_or(0))
     }
     fn follow(&self, graph: &Graph<'_>) -> Result<(), Error> {
-        (graph.commit() == self.revision)
+        (graph.commit() == self.revision())
             .then_some(())
             .ok_or(Error::Stale)
+    }
+    fn graphs<'r, 'g>(&'r self, graph: &Graph<'g>) -> Graphs<'r, 'g> {
+        Graphs {
+            open: *graph,
+            revisions: &self.state.revisions,
+        }
     }
     /// Start the next tick with the given values supplied to occurrences.
     pub fn observe(
@@ -158,10 +202,11 @@ impl<O: Operations> Session<O> {
             graph.get(*id)?;
         }
         let tick = self.ticks();
-        self.evidence.observations.push(values);
+        self.state.evidence.observations.push(values);
         let outcome = self.next_tick(graph, tick);
-        if outcome.is_err() {
-            self.evidence.observations.pop();
+        match outcome.is_ok() {
+            true => self.state.revisions.extend(),
+            false => self.state.truncate(tick),
         }
         outcome
     }
@@ -171,15 +216,33 @@ impl<O: Operations> Session<O> {
             // Anything else reads exactly what it read one tick ago, so it is
             // as current now as it was then.
             Some(last) => {
-                let evidence = self.evidence.at(tick).chain(self.evidence.at(last));
-                let carried = self.stale.at(last);
-                evidence
-                    .chain(self.delayed.iter().copied())
-                    .chain(carried)
-                    .collect()
+                let difference = between(&self.graphs(graph).at(last)?, graph)?;
+                let evidence = &self.state.evidence;
+                let supplied = evidence.at(tick).chain(evidence.at(last));
+                let delayed = self.state.delays.readers.iter().copied();
+                let seeds: BTreeSet<Id> = supplied
+                    .chain(delayed)
+                    .chain(self.state.stale.at(last))
+                    .chain(difference.changed)
+                    .collect();
+                self.clear(tick, &difference.removed);
+                &seeds - &difference.removed
             }
         };
         self.change(graph, seeds.into_iter().map(|id| (tick, id)).collect())
+    }
+    /// Record that occurrences are absent at a tick.
+    fn clear(&mut self, tick: u64, removed: &BTreeSet<Id>) {
+        for id in removed {
+            self.state.stale.remove((tick, *id));
+            self.keep((tick, *id), None);
+        }
+    }
+    fn keep(&mut self, place: Place, result: Option<Kept<O::Value>>) {
+        let ticks = self.ticks();
+        if let Some(old) = self.state.results.set(place, ticks, result) {
+            self.memo.add(self.ops.size(&old.value), old);
+        }
     }
     /// Replace the result of an operation at one tick, or restore it with
     /// None.
@@ -191,57 +254,65 @@ impl<O: Operations> Session<O> {
         value: Option<O::Value>,
     ) -> Result<Trace, Refusal<O::Error>> {
         self.follow(graph)?;
-        graph.get(node)?;
         if tick >= self.ticks() {
             return Err(Error::Missing.into());
         }
+        self.graphs(graph).at(tick)?.get(node)?;
         let place = (tick, node);
-        let before = self.evidence.replace(place, value.map(Arc::new));
+        let before = self.state.evidence.replace(place, value.map(Arc::new));
         let outcome = self.change(graph, BTreeSet::from([place]));
         if outcome.is_err() {
-            self.evidence.replace(place, before);
+            self.state.evidence.replace(place, before);
         }
         outcome
     }
     /// Move to another revision in the same store. Only operations within
     /// reach of a difference are affected.
     pub fn revise(&mut self, graph: &Graph<'_>) -> Result<Trace, Refusal<O::Error>> {
-        let before = Graph::open(graph.store(), self.revision)?;
-        let changes = diff(&before, graph)?;
-        let (mut seeds, mut removed) = (BTreeSet::new(), BTreeSet::new());
-        for change in &changes.nodes {
-            match change.after {
-                Some(_) => seeds.insert(change.id),
-                None => removed.insert(change.id),
-            };
-        }
+        let before = Graph::open(graph.store(), self.revision())?;
+        let difference = between(&before, graph)?;
         // A cold run could not supply a value to an occurrence that is gone.
-        if self.evidence.occurrences().any(|id| removed.contains(&id)) {
+        let is_gone = |id| difference.removed.contains(&id);
+        if self.state.evidence.occurrences().any(is_gone) {
             return Err(Error::Missing.into());
         }
-        for change in &changes.edges {
-            seeds.extend(change.before.iter().chain(&change.after).map(|u| u.owner));
-        }
-        let seeds = &seeds - &removed;
-        let mut delayed = &self.delayed - &removed;
-        for id in &seeds {
-            match self.is_delayed(graph, *id)? {
-                true => delayed.insert(*id),
-                false => delayed.remove(id),
-            };
-        }
         let ticks = self.ticks();
-        let places = seeds
-            .iter()
-            .flat_map(|id| (0..ticks).map(|tick| (tick, *id)));
-        let trace = self.change(graph, places.collect())?;
-        self.delayed = delayed;
-        self.revision = graph.commit();
-        for id in removed {
-            self.results.forget(id);
-            self.stale.forget(id);
+        let changed = difference.changed.iter();
+        let places = changed.flat_map(|id| (0..ticks).map(|tick| (tick, *id)));
+        let delays = self.state.delays.clone();
+        self.follow_delays(graph, &difference)?;
+        self.state.revisions = Revisions::fixed(graph.commit(), ticks);
+        let outcome = self.change(graph, places.collect());
+        if outcome.is_err() {
+            self.state.revisions = Revisions::fixed(before.commit(), ticks);
+            self.state.delays = delays;
+            return outcome;
         }
-        Ok(trace)
+        for id in difference.removed {
+            self.state.results.forget(id);
+            self.state.stale.forget(id);
+        }
+        outcome
+    }
+    /// Run one tick on another commit, or the next one if it is still to
+    /// come. This marks what that can affect and runs nothing.
+    pub(super) fn redirect(&mut self, tick: u64, graph: &Graph<'_>) -> Result<Difference, Error> {
+        let before = self.graphs(graph).at(tick)?;
+        let difference = between(&before, graph)?;
+        if tick == self.ticks() {
+            self.follow_delays(graph, &difference)?;
+            self.state.revisions.set(tick, graph.commit());
+            return Ok(difference);
+        }
+        self.note_delays(graph, &difference.changed)?;
+        self.state.revisions.set(tick, graph.commit());
+        self.clear(tick, &difference.removed);
+        // A later tick may have read a result that is gone now.
+        let ids = difference.changed.iter().chain(&difference.removed);
+        let mut affected = self.downstream(graph, ids.map(|id| (tick, *id)).collect())?;
+        affected.retain(|(at, id)| *at > tick || !difference.removed.contains(id));
+        self.state.stale.mark(affected);
+        Ok(difference)
     }
     /// Establish results at one tick, running only what they need.
     pub fn demand(
@@ -251,13 +322,23 @@ impl<O: Operations> Session<O> {
         nodes: impl IntoIterator<Item = Id>,
     ) -> Result<Trace, Refusal<O::Error>> {
         self.follow(graph)?;
+        self.establish(graph, tick, nodes)
+    }
+    /// Like [`Session::demand`], with any graph from the same store.
+    pub(super) fn establish(
+        &mut self,
+        graph: &Graph<'_>,
+        tick: u64,
+        nodes: impl IntoIterator<Item = Id>,
+    ) -> Result<Trace, Refusal<O::Error>> {
         if tick >= self.ticks() {
             return Err(Error::Missing.into());
         }
+        let at = self.graphs(graph).at(tick)?;
         let mut wanted = BTreeSet::new();
         for id in nodes {
-            graph.get(id)?;
-            if self.stale.contains((tick, id)) {
+            at.get(id)?;
+            if self.state.stale.contains((tick, id)) {
                 wanted.insert((tick, id));
             }
         }
@@ -266,18 +347,26 @@ impl<O: Operations> Session<O> {
     /// Establish every result at every tick.
     pub fn settle(&mut self, graph: &Graph<'_>) -> Result<Trace, Refusal<O::Error>> {
         self.follow(graph)?;
-        self.evaluate(graph, self.stale.places().collect())
+        self.evaluate(graph, self.state.stale.places().collect())
     }
     /// Give up results at ticks before the given one to save memory. They are
     /// computed again if something needs them. Evidence is always kept.
     pub fn release(&mut self, graph: &Graph<'_>, before: u64) -> Result<(), Error> {
         self.follow(graph)?;
         let before = before.min(self.ticks());
-        for node in graph.nodes()? {
-            self.stale.insert(node.id, 0, before);
+        for (node, start, end) in self.state.results.release(before, self.ticks()) {
+            self.state.stale.insert(node, start, end);
         }
-        self.results.release(before, self.ticks());
         Ok(())
+    }
+    fn downstream(
+        &self,
+        graph: &Graph<'_>,
+        seeds: BTreeSet<Place>,
+    ) -> Result<BTreeSet<Place>, Error> {
+        let longest = self.state.delays.longest;
+        let graphs = self.graphs(graph);
+        downstream(&self.ops, &graphs, seeds, self.ticks(), longest)
     }
     /// Mark everything downstream as stale, and compute it now if eager.
     fn change(
@@ -285,8 +374,8 @@ impl<O: Operations> Session<O> {
         graph: &Graph<'_>,
         seeds: BTreeSet<Place>,
     ) -> Result<Trace, Refusal<O::Error>> {
-        let affected = downstream(&self.ops, graph, seeds, self.ticks())?;
-        let marked = self.stale.mark(affected.iter().copied());
+        let affected = self.downstream(graph, seeds)?;
+        let marked = self.state.stale.mark(affected.iter().copied());
         if self.evaluation == Evaluation::OnDemand {
             return Ok(Trace::default());
         }
@@ -294,7 +383,7 @@ impl<O: Operations> Session<O> {
         if outcome.is_err() {
             marked
                 .into_iter()
-                .for_each(|place| self.stale.remove(place));
+                .for_each(|place| self.state.stale.remove(place));
         }
         outcome
     }
@@ -305,21 +394,19 @@ impl<O: Operations> Session<O> {
     ) -> Result<Trace, Refusal<O::Error>> {
         let context = Context {
             ops: &self.ops,
-            graph,
-            evidence: &self.evidence,
-            results: &self.results,
-            stale: &self.stale,
+            graphs: self.graphs(graph),
+            evidence: &self.state.evidence,
+            results: &self.state.results,
+            stale: &self.state.stale,
             memo: &self.memo,
             archive: self.archive.as_deref(),
         };
         let fresh = pass::run(&context, self.limits, wanted)?;
-        let (ticks, mut trace) = (self.ticks(), Trace::default());
+        let mut trace = Trace::default();
         for (place, done) in fresh {
             trace.record(place, &done);
-            self.stale.remove(place);
-            if let Some(old) = self.results.set(place, ticks, done.kept) {
-                self.memo.add(self.ops.size(&old.value), old);
-            }
+            self.state.stale.remove(place);
+            self.keep(place, Some(done.kept));
         }
         Ok(trace)
     }
