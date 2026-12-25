@@ -16,6 +16,8 @@ default = []
 snapshot = ["dep:sha2"]
 query = ["snapshot"]
 sqlite = ["snapshot", "dep:rusqlite"]
+# Experimental. The bytes and API will change without notice.
+ordered2 = ["snapshot"]
 
 [dependencies]
 sha2 = { version = "0.11", optional = true, default-features = false }
@@ -24,6 +26,22 @@ rusqlite = { version = "0.40.2", optional = true, features = ["bundled"] }
 [[example]]
 name = "grid"
 required-features = ["sqlite", "query"]
+
+[[example]]
+name = "evolve"
+required-features = ["ordered2", "sqlite"]
+
+[[example]]
+name = "branches"
+required-features = ["ordered2", "sqlite"]
+
+[[example]]
+name = "scale"
+required-features = ["ordered2", "sqlite"]
+
+[dev-dependencies]
+libc = "0.2"
+memmap2 = "0.9"
 
 [workspace]
 resolver = "2"

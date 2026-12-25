@@ -1,0 +1,12 @@
+# Publishing the crates
+
+Publishing is permanent. A version can be yanked but never replaced. Publish only from a clean, tagged commit on `main` with passing CI.
+
+1. Set the version in both manifests. Update the CLI's exact dependency on the library, both `Cargo.lock` files, the [changelog](../CHANGELOG.md) and the tags in the README and [getting started](getting-started.md).
+2. Run `scripts/check.sh`, then `cargo +1.88.0 check --locked --workspace --all-features` for the declared minimum Rust version.
+3. Inspect `cargo package --list -p knotrail` and `cargo package --list -p knotrail-cli`.
+4. Run `cargo publish --locked --workspace --dry-run`. This builds both packages as the registry would.
+5. Merge, then tag the merge commit.
+6. Run `cargo publish --locked --workspace` from the tag. Cargo uploads the library before the CLI that depends on it.
+7. In an empty directory, check `cargo install --locked knotrail-cli` and `cargo add knotrail`.
+8. Replace the Git dependency instructions with registry versions. Ask consumers that pin a Git revision to move to the published version.

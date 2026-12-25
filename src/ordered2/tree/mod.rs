@@ -1,0 +1,32 @@
+//! Canonical ordered maps cut into content-addressed chunks.
+//!
+//! The chunk boundaries depend only on the entries, never on the order in
+//! which edits arrived. Equal maps therefore have equal roots, and an edit
+//! rewrites the touched chunks plus one path to the root.
+//!
+//! Nothing here knows about graphs. A [`Shape`] identifies a map.
+mod build;
+mod chunk;
+mod diff;
+mod fence;
+mod read;
+mod update;
+
+pub(crate) use build::MapBuilder;
+pub(crate) use diff::{diff, Delta};
+pub(crate) use fence::Fence;
+pub(crate) use read::{count, get, reach, scan};
+pub(crate) use update::{update, Changes};
+
+/// Most words a key can have.
+pub(crate) const WORDS: usize = 3;
+/// Composite key. Words beyond the map's width are zero and are not stored.
+pub(crate) type Key = [u64; WORDS];
+
+/// Distinguishes one kind of map from another in the hashed bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Shape {
+    pub tag: u8,
+    /// Stored words per key.
+    pub width: usize,
+}

@@ -1,0 +1,119 @@
+//! Structural three-way merge.
+use super::{
+    commit::{commit, Commit},
+    diff::changed,
+    edge::{EdgeDecl, Outgoing},
+    edit::Edit,
+    history::merge_base,
+    record::Record,
+    schema::{node_key, Map},
+    store::Store,
+    view::Graph,
+};
+use crate::snapshot::{Error, Id, Pin};
+use std::collections::BTreeSet;
+
+/// A place where both sides made different changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Conflict {
+    /// Different declarations of one occurrence.
+    Node(Id),
+    /// Different ordered rows for one owner.
+    Row(Id),
+    /// Each side is valid alone but the combined graph is refused.
+    Combined(Error),
+}
+/// Outcome of a structural merge.
+#[derive(Debug)]
+pub enum Merged {
+    /// A prepared commit with both parents.
+    Clean(Commit),
+    /// Nothing was prepared.
+    Conflicts(Vec<Conflict>),
+}
+/// Combine two histories by occurrence and by complete ordered row.
+///
+/// Rows are the unit because the order of uses is significant. A clean result
+/// is a structurally valid graph. It is not evidence that the combined
+/// computation is the one either side intended. Consumers must requalify it.
+pub fn merge(store: &Store<'_>, ours: Pin, theirs: Pin, limit: usize) -> Result<Merged, Error> {
+    let base = Graph::open(store, merge_base(store, ours, theirs, limit)?)?;
+    let sides = Sides {
+        base,
+        ours: Graph::open(store, ours)?,
+        theirs: Graph::open(store, theirs)?,
+    };
+    let (mut edits, mut conflicts) = (vec![], vec![]);
+    for step in sides.nodes()?.into_iter().chain(sides.rows()?) {
+        match step {
+            Ok(edit) => edits.push(edit),
+            Err(conflict) => conflicts.push(conflict),
+        }
+    }
+    if !conflicts.is_empty() {
+        return Ok(Merged::Conflicts(conflicts));
+    }
+    match commit(store, &[ours, theirs], &edits) {
+        Ok(c) => Ok(Merged::Clean(c)),
+        Err(e @ (Error::Missing | Error::Invalid)) => {
+            Ok(Merged::Conflicts(vec![Conflict::Combined(e)]))
+        }
+        Err(e) => Err(e),
+    }
+}
+/// An edit that brings one change of theirs into ours, or why it cannot.
+type Step = Result<Edit, Conflict>;
+
+struct Sides<'a> {
+    base: Graph<'a>,
+    ours: Graph<'a>,
+    theirs: Graph<'a>,
+}
+impl<'a> Sides<'a> {
+    /// First key word of every changed entry: an occurrence or a row owner.
+    fn touched(&self, side: &Graph<'a>, map: Map) -> Result<BTreeSet<Id>, Error> {
+        let changes = changed(&self.base, side, map)?;
+        Ok(changes.into_iter().map(|d| d.key[0]).collect())
+    }
+    fn nodes(&self) -> Result<Vec<Step>, Error> {
+        let mine = self.touched(&self.ours, Map::Nodes)?;
+        let mut out = vec![];
+        for id in self.touched(&self.theirs, Map::Nodes)? {
+            let key = node_key(id);
+            let theirs = self.theirs.lookup(Map::Nodes, &key)?;
+            if self.ours.lookup(Map::Nodes, &key)? == theirs {
+                continue;
+            }
+            out.push(match theirs {
+                _ if mine.contains(&id) => Err(Conflict::Node(id)),
+                Some(value) => Ok(Edit::PutNode(id, Record::decode(value)?.into())),
+                None => Ok(Edit::RemoveNode(id)),
+            });
+        }
+        Ok(out)
+    }
+    fn rows(&self) -> Result<Vec<Step>, Error> {
+        let mine = self.touched(&self.ours, Map::Forward)?;
+        let mut out = vec![];
+        for id in self.touched(&self.theirs, Map::Forward)? {
+            let theirs = row(&self.theirs, id)?;
+            if encoded(&row(&self.ours, id)?)? == encoded(&theirs)? {
+                continue;
+            }
+            out.push(if mine.contains(&id) {
+                Err(Conflict::Row(id))
+            } else {
+                Ok(Edit::SetRow(id, theirs))
+            });
+        }
+        Ok(out)
+    }
+}
+fn row(graph: &Graph<'_>, owner: Id) -> Result<Vec<EdgeDecl>, Error> {
+    let uses = graph.uses(owner)?;
+    Ok(uses.iter().map(Outgoing::declaration).collect())
+}
+/// Stored bytes decide equality, so signed zeros stay distinct.
+fn encoded(row: &[EdgeDecl]) -> Result<Vec<Vec<u8>>, Error> {
+    row.iter().map(EdgeDecl::encode).collect()
+}
