@@ -1,0 +1,212 @@
+//! Every command is a fresh process, so each step is also a restart.
+use serde_json::{json, Value};
+use std::{
+    fs,
+    path::PathBuf,
+    process::{Command, Output, Stdio},
+};
+
+struct Home(PathBuf);
+impl Home {
+    fn new(test: &str) -> Self {
+        let name = format!("knotrail-live-{test}-{}", std::process::id());
+        let home = std::env::temp_dir().join(name);
+        fs::create_dir(&home).unwrap();
+        Self(home)
+    }
+    fn command(&self, args: &str) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_knotrail"));
+        command.current_dir(&self.0).arg("live");
+        command.args(args.split_whitespace());
+        command
+    }
+    fn output(&self, args: &str) -> Output {
+        self.command(args).output().unwrap()
+    }
+    fn ok(&self, args: &str) -> Value {
+        let out = self.output(args);
+        let reason = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{args}: {reason}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    }
+    fn refuses(&self, args: &str, reason: &str) {
+        let out = self.output(args);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{args}");
+        assert!(out.stdout.is_empty() && stderr.contains(reason), "{stderr}");
+    }
+    fn plan(&self, operations: Value) {
+        let plan = json!({ "operations": operations });
+        fs::write(self.0.join("plan.json"), plan.to_string()).unwrap();
+    }
+}
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+fn operation<'v>(status: &'v Value, name: &str) -> &'v Value {
+    let all = status["operations"].as_array().unwrap();
+    all.iter().find(|o| o["name"] == name).unwrap()
+}
+fn waits(status: &Value, name: &str) -> Vec<String> {
+    let waits = operation(status, name)["waits_for"].as_array().unwrap();
+    let names = waits
+        .iter()
+        .map(|w| w["name"].as_str().unwrap().to_string());
+    names.collect()
+}
+fn ran(status: &Value) -> Vec<(u64, &str)> {
+    let ran = status["ran"].as_array().unwrap().iter();
+    ran.map(|r| (r["tick"].as_u64().unwrap(), r["id"].as_str().unwrap()))
+        .collect()
+}
+
+#[test]
+fn an_order_waits_across_processes() {
+    let home = Home::new("order");
+    let new = home.ok("demo shop");
+    assert_eq!((&new["tick"], &new["ticks"]), (&json!(null), &json!(0)));
+    assert!(operation(&new, "payment").get("value").is_none());
+
+    let a = home.ok("observe shop ada=1");
+    assert_eq!(waits(&a, "payment"), ["price", "grace", "edsger"]);
+    let b = home.ok("observe shop price=2.5");
+    assert_eq!(operation(&b, "total")["value"], 30.0);
+    assert_eq!(waits(&b, "payment"), ["grace", "edsger"]);
+    // One arrival completes the approval and the payment behind it.
+    let c = home.ok("observe shop 3=1");
+    assert_eq!(operation(&c, "payment")["value"], 30.0);
+    assert!([(2, "3"), (2, "5"), (2, "7")]
+        .iter()
+        .all(|r| ran(&c).contains(r)));
+
+    let withdrawn = home.ok("withdraw shop 2 grace");
+    assert_eq!(waits(&withdrawn, "payment"), ["grace", "edsger"]);
+    let back = home.ok("reinstate shop 2 grace");
+    assert_eq!(back["operations"], c["operations"]);
+    home.ok("withdraw shop 2 grace");
+    // Two refusals settle it: nothing is left to wait for.
+    let refused = home.ok("observe shop grace=0 edsger=0");
+    assert_eq!(operation(&refused, "payment")["value"], 0.0);
+    assert_eq!(home.ok("status shop 1")["operations"], b["operations"]);
+}
+#[test]
+fn a_correction_removes_what_was_learned() {
+    let home = Home::new("stock");
+    let reads = |status: &Value| operation(status, "stock")["reads"].clone();
+    home.ok("demo shop");
+    home.ok("observe shop delivery=10 backup=4");
+    let short = home.ok("observe shop delivery=3");
+    assert_eq!(operation(&short, "stock")["value"], 3.0);
+    assert_eq!(
+        (reads(&short), &short["graphs_derived"]),
+        (json!(["8"]), &json!(1))
+    );
+    let learned = home.ok("observe shop");
+    assert_eq!(operation(&learned, "stock")["value"], 7.0);
+    assert_eq!(reads(&learned), json!(["9", "8"]));
+    let again = home.ok("observe shop delivery=2");
+    assert_eq!(
+        (reads(&again), &again["graphs_derived"]),
+        (json!(["9", "8"]), &json!(0))
+    );
+
+    let fixed = home.ok("correct shop 1 delivery 12");
+    assert_eq!(
+        (reads(&fixed), &fixed["changed_tick"]),
+        (json!(["8"]), &json!(1))
+    );
+    // The later shortage now is the first one.
+    let next = home.ok("observe shop");
+    assert_eq!(
+        (reads(&next), operation(&next, "stock")["value"].clone()),
+        (json!(["9", "8"]), json!(6.0))
+    );
+    let undone = home.ok("correct shop 1 delivery original");
+    assert_eq!(home.ok("status shop 3")["operations"], again["operations"]);
+    assert_eq!(undone["tick"], 4);
+    assert_eq!(home.ok("status shop 0")["root"], short["root"]);
+}
+#[test]
+fn refusals_change_nothing() {
+    let home = Home::new("refusals");
+    home.ok("demo shop");
+    home.refuses("demo shop", "AlreadyExists");
+    let before = home.ok("observe shop price=2");
+    for (args, reason) in [
+        ("observe shop price=x", "expected a number"),
+        ("observe shop price=inf", "expected a number"),
+        ("observe shop price", "NAME=VALUE"),
+        ("observe shop price=1 1=2", "two values"),
+        ("observe shop total=2", "not an input"),
+        ("observe shop nobody=2", "no operation nobody"),
+        ("observe shop price=1e308", "finite"),
+        ("withdraw shop 0 ada", "Missing"),
+        ("correct shop 1 price 3", "Missing"),
+        ("status shop 1", "only 1 ticks"),
+        ("status elsewhere", "not a live graph"),
+        ("dance shop", "knotrail live"),
+    ] {
+        home.refuses(args, reason);
+    }
+    assert_eq!(home.ok("status shop")["operations"], before["operations"]);
+}
+#[test]
+fn a_plan_is_checked_before_anything_is_created() {
+    let home = Home::new("plans");
+    let input = |id: u64, name: &str| json!({"id": id, "name": name, "does": "input"});
+    let sum = |id: u64, name: &str, from: u64| json!({"id": id, "name": name, "does": "sum", "reads": [{"from": from}]});
+    let connect = |from: u64, to: u64| json!({"id": 9, "name": "c", "does": {"connect": {"below": 1, "from": from, "to": to}}});
+    for (operations, reason) in [
+        (json!([]), "expected 1"),
+        (json!([input(1, "a"), input(1, "b")]), "unique"),
+        (json!([input(1, "a"), input(2, "a")]), "unique"),
+        (json!([input(0, "a")]), "zero"),
+        (json!([input(1, "7")]), "letter"),
+        (json!([input(1, "a=b")]), "letter"),
+        (json!([sum(1, "a", 5)]), "does not exist"),
+        (json!([sum(1, "a", 2), sum(2, "b", 1)]), "cycle"),
+        (
+            json!([input(1, "a"), sum(2, "b", 1), sum(3, "d", 2), connect(3, 2)]),
+            "cycle",
+        ),
+        (
+            json!([{"id": 1, "name": "a", "does": {"at_least": {"needed": 1}}}]),
+            "needed",
+        ),
+        (json!([input(1, "a"), connect(1, 1)]), "sum or a product"),
+        (json!([input(1, "a"), connect(1, 7)]), "sum or a product"),
+        (
+            json!([{"id": 1, "name": "a", "does": "guess"}]),
+            "unknown variant",
+        ),
+        (
+            json!([{"id": 1, "name": "a", "does": "input", "weight": 1}]),
+            "unknown field",
+        ),
+    ] {
+        home.plan(operations);
+        home.refuses("start new plan.json", reason);
+        assert!(!home.0.join("new").exists());
+    }
+    home.plan(json!([input(1, "a"), {"id": 2, "name": "double", "does": "sum", "reads": [{"from": 1, "weight": 2}]}]));
+    home.ok("start new plan.json");
+    let value = home.ok("observe new a=4");
+    assert_eq!(operation(&value, "double")["value"], 8.0);
+}
+#[test]
+fn commands_at_the_same_time_lose_nothing() {
+    const WRITERS: usize = 6;
+    let home = Home::new("writers");
+    home.ok("demo shop");
+    let start = |_| {
+        let mut writer = home.command("observe shop price=1");
+        writer.stdout(Stdio::null()).spawn().unwrap()
+    };
+    let writers: Vec<_> = (0..WRITERS).map(start).collect();
+    let finished = writers.into_iter().map(|mut w| w.wait().unwrap().success());
+    let done = finished.filter(|is_done| *is_done).count();
+    assert!(done > 0);
+    assert_eq!(home.ok("status shop")["ticks"], done);
+}

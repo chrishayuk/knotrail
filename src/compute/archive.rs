@@ -7,7 +7,7 @@ use super::{
     evidence::{ByOccurrence, Evidence},
     memo::Recall,
     state::State,
-    timeline::Kept,
+    timeline::{Held, Kept},
     Evolution, Evolve, Evolved, Limits, Operations, Refusal, Session,
 };
 use crate::{
@@ -62,11 +62,40 @@ mod sql {
 }
 /// Leads the digest of each kind of stored data.
 mod domain {
-    pub const EVIDENCE: &[u8] = b"knotrail.compute.evidence.1";
-    pub const EVOLUTION: &[u8] = b"knotrail.compute.evolution.1";
+    use super::Layout;
+
+    /// A session or an evolution. Neither passes for the other.
+    pub struct Kind {
+        plain: &'static [u8],
+        withdrawn: &'static [u8],
+    }
+    impl Kind {
+        pub fn of(&self, layout: Layout) -> &'static [u8] {
+            match layout {
+                Layout::Plain => self.plain,
+                Layout::Withdrawn => self.withdrawn,
+            }
+        }
+    }
+    pub const SESSION: Kind = Kind {
+        plain: b"knotrail.compute.evidence.1",
+        withdrawn: b"knotrail.compute.evidence.2",
+    };
+    pub const EVOLUTION: Kind = Kind {
+        plain: b"knotrail.compute.evolution.1",
+        withdrawn: b"knotrail.compute.evolution.2",
+    };
     pub const RESULT: &[u8] = b"knotrail.compute.result.1";
 }
 
+/// How evidence is laid out. A reader that ignored withdrawals would give wrong
+/// results, so they have a layout that older versions refuse.
+#[derive(Clone, Copy)]
+enum Layout {
+    Plain,
+    /// Ends with the places of withdrawn observations.
+    Withdrawn,
+}
 /// An evolution and what deriving it again took, or None if none was saved.
 pub type Resumed<O> = Result<Option<(Evolution<O>, Evolved)>, Unresumed<<O as Operations>::Error>>;
 /// Why a saved evolution could not continue.
@@ -141,7 +170,7 @@ impl<C: Codec> Archive<C> {
     where
         O: Operations<Value = C::Value>,
     {
-        self.store(name, domain::EVIDENCE, session)
+        self.store(name, &domain::SESSION, session)
     }
     /// Save an evolution under a name, replacing any session or evolution
     /// saved there.
@@ -152,16 +181,20 @@ impl<C: Codec> Archive<C> {
     where
         O: Evolve<Value = C::Value>,
     {
-        self.store(name, domain::EVOLUTION, evolution.session())
+        self.store(name, &domain::EVOLUTION, evolution.session())
     }
-    fn store<O>(&self, name: &str, domain: &[u8], session: &Session<O>) -> Result<(), Failure>
+    fn store<O>(&self, name: &str, kind: &domain::Kind, session: &Session<O>) -> Result<(), Failure>
     where
         O: Operations<Value = C::Value>,
     {
-        let evidence = self.encode(session.pin(0)?, session.state());
+        let layout = match session.state().evidence.withdrawn.is_empty() {
+            true => Layout::Plain,
+            false => Layout::Withdrawn,
+        };
+        let evidence = self.encode(session.pin(0)?, session.state(), layout);
         let mut db = lock(&self.db);
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let id = digest(domain, [name.as_bytes(), &evidence]);
+        let id = digest(kind.of(layout), [name.as_bytes(), &evidence]);
         tx.execute(sql::SAVE_SESSION, params![name, id, evidence])?;
         for cause in lock(&self.damaged).drain(..) {
             tx.execute(sql::DROP, [cause])?;
@@ -171,10 +204,14 @@ impl<C: Codec> Archive<C> {
             let mut touch = tx.prepare(sql::TOUCH)?;
             let mut add = tx.prepare(sql::ADD)?;
             for kept in session.held() {
+                // What an operation waits for is found out again for free.
+                let Held::Value { identity, value } = &kept.held else {
+                    continue;
+                };
                 if touch.execute(params![kept.cause, used])? == 0 {
-                    let value = self.codec.encode(&kept.value);
-                    let id = digest(domain::RESULT, [&kept.cause, &kept.identity, &value]);
-                    add.execute(params![kept.cause, id, kept.identity, used, value])?;
+                    let value = self.codec.encode(value);
+                    let id = digest(domain::RESULT, [&kept.cause, identity, &value]);
+                    add.execute(params![kept.cause, id, identity, used, value])?;
                 }
             }
         }
@@ -198,7 +235,7 @@ impl<C: Codec> Archive<C> {
         O: Operations<Value = C::Value>,
         C: 'static,
     {
-        let Some((revision, evidence)) = self.evidence(name, domain::EVIDENCE)? else {
+        let Some((revision, evidence)) = self.evidence(name, &domain::SESSION)? else {
             return Ok(None);
         };
         let graph = Graph::open(store, revision)?;
@@ -224,7 +261,7 @@ impl<C: Codec> Archive<C> {
         O: Evolve<Value = C::Value>,
         C: 'static,
     {
-        let Some((base, evidence)) = self.evidence(name, domain::EVOLUTION)? else {
+        let Some((base, evidence)) = self.evidence(name, &domain::EVOLUTION)? else {
             return Ok(None);
         };
         let graph = Graph::open(store, base)?;
@@ -233,16 +270,19 @@ impl<C: Codec> Archive<C> {
             Evolution::resume(session, store).map_err(Unresumed::Refused)?,
         ))
     }
-    fn evidence(&self, name: &str, domain: &[u8]) -> Result<Option<Saved<C::Value>>, Failure> {
+    fn evidence(
+        &self,
+        name: &str,
+        kind: &domain::Kind,
+    ) -> Result<Option<Saved<C::Value>>, Failure> {
         let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?));
         let found = lock(&self.db).query_row(sql::SESSION, [name], row);
         let Some((id, bytes)): Option<(Pin, Vec<u8>)> = found.optional()? else {
             return Ok(None);
         };
-        if digest(domain, [name.as_bytes(), &bytes]) != id {
-            return Err(Error::Invalid.into());
-        }
-        Ok(Some(self.decode(&bytes)?))
+        let is_of = |layout: &Layout| digest(kind.of(*layout), [name.as_bytes(), &bytes]) == id;
+        let layout = [Layout::Plain, Layout::Withdrawn].into_iter().find(is_of);
+        Ok(Some(self.decode(&bytes, layout.ok_or(Error::Invalid)?)?))
     }
     /// Encoded bytes of results held.
     pub fn held(&self) -> Result<u64, Failure> {
@@ -254,7 +294,7 @@ impl<C: Codec> Archive<C> {
     pub fn rejected(&self) -> u64 {
         self.rejected.load(Ordering::Relaxed)
     }
-    fn encode(&self, revision: Pin, state: &State<C::Value>) -> Vec<u8> {
+    fn encode(&self, revision: Pin, state: &State<C::Value>, layout: Layout) -> Vec<u8> {
         let evidence = &state.evidence;
         let mut w = Writer::new();
         w.raw(&revision);
@@ -272,9 +312,16 @@ impl<C: Codec> Archive<C> {
             w.u64(*id);
             w.blob(&self.codec.encode(value));
         }
+        if let Layout::Withdrawn = layout {
+            w.u64(evidence.withdrawn.len() as u64);
+            for (tick, id) in &evidence.withdrawn {
+                w.u64(*tick);
+                w.u64(*id);
+            }
+        }
         w.finish()
     }
-    fn decode(&self, bytes: &[u8]) -> Result<Saved<C::Value>, Error> {
+    fn decode(&self, bytes: &[u8], layout: Layout) -> Result<Saved<C::Value>, Error> {
         let mut r = Reader::new(bytes);
         let value = |r: &mut Reader<'_>| {
             let value = self.codec.decode(r.blob()?);
@@ -292,6 +339,11 @@ impl<C: Codec> Archive<C> {
         for _ in 0..r.u64()? {
             let place = (r.u64()?, r.u64()?);
             evidence.replacements.insert(place, value(&mut r)?);
+        }
+        if let Layout::Withdrawn = layout {
+            for _ in 0..r.u64()? {
+                evidence.withdrawn.insert((r.u64()?, r.u64()?));
+            }
         }
         r.finish()?;
         Ok((revision, evidence))
@@ -311,8 +363,7 @@ impl<C: Codec> Archive<C> {
         let value = Arc::new(value.ok_or(Error::Invalid)?);
         Ok(Some(Kept {
             cause: *cause,
-            identity,
-            value,
+            held: Held::Value { identity, value },
         }))
     }
 }

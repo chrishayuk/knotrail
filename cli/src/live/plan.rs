@@ -1,0 +1,142 @@
+//! A live graph as its author writes it.
+use super::formula::{reads, unweighted, Does, Role};
+use crate::{checked, Result};
+use knotrail::{ordered2::Edit, snapshot::Id};
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
+
+const MAX_OPERATIONS: usize = 4096;
+const MAX_READS: usize = 1 << 16;
+/// Joins a name and a value on the command line.
+pub const ASSIGN: char = '=';
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Plan {
+    operations: Vec<Operation>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Operation {
+    id: Id,
+    name: String,
+    does: Does,
+    #[serde(default)]
+    reads: Vec<Reads>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reads {
+    from: Id,
+    #[serde(default = "unweighted")]
+    weight: f64,
+}
+/// Check a plan and express it as edits to an empty graph.
+pub fn edits(json: &[u8]) -> Result<Vec<Edit>> {
+    let plan: Plan = serde_json::from_slice(json).map_err(|e| format!("plan: {e}"))?;
+    plan.check()?;
+    let mut last = 0;
+    let mut next = || {
+        last += 1;
+        last
+    };
+    let mut edits = vec![];
+    for operation in &plan.operations {
+        let mut row = vec![];
+        for read in &operation.reads {
+            let role = operation.does.role();
+            row.push(checked(reads(next(), read.from, read.weight, role))?);
+        }
+        if operation.does.remembers() {
+            let yesterday = reads(next(), operation.id, unweighted(), Role::Yesterday);
+            row.push(checked(yesterday)?);
+        }
+        let body = checked(operation.does.body(&operation.name, next()))?;
+        edits.extend([
+            Edit::PutNode(operation.id, body),
+            Edit::SetRow(operation.id, row),
+        ]);
+    }
+    Ok(edits)
+}
+impl Plan {
+    fn check(&self) -> Result<()> {
+        let all = &self.operations;
+        let uses: usize = all.iter().map(|o| o.reads.len()).sum();
+        if all.is_empty() || all.len() > MAX_OPERATIONS || uses > MAX_READS {
+            let bounds = format!("1..{MAX_OPERATIONS} operations and {MAX_READS} reads");
+            return Err(format!("plan: expected {bounds}"));
+        }
+        let ids: BTreeSet<_> = all.iter().map(|o| o.id).collect();
+        let names: BTreeSet<_> = all.iter().map(|o| o.name.as_str()).collect();
+        if ids.len() != all.len() || names.len() != all.len() || ids.contains(&0) {
+            return Err("plan: IDs and names must be unique, and no ID is zero".into());
+        }
+        for operation in all {
+            operation
+                .check(&ids)
+                .map_err(|e| format!("plan: {}: {e}", operation.name))?;
+        }
+        self.connections()?;
+        self.order()
+    }
+    /// Only an operation that takes any number of values can get another one.
+    fn connections(&self) -> Result<()> {
+        let grows = |o: &&Operation| matches!(o.does, Does::Sum | Does::Product);
+        let growing: BTreeSet<_> = self.operations.iter().filter(grows).map(|o| o.id).collect();
+        let is_wrong = |o: &&Operation| match o.does {
+            Does::Connect { to, .. } => !growing.contains(&to),
+            _ => false,
+        };
+        match self.operations.iter().find(is_wrong) {
+            Some(wrong) => Err(format!(
+                "plan: {}: to must be a sum or a product",
+                wrong.name
+            )),
+            None => Ok(()),
+        }
+    }
+    /// Refuse a graph that could ever wait for itself, connections included.
+    fn order(&self) -> Result<()> {
+        let mut needs: BTreeMap<Id, BTreeSet<Id>> = BTreeMap::new();
+        for operation in &self.operations {
+            let from = operation.reads.iter().map(|read| read.from);
+            needs.entry(operation.id).or_default().extend(from);
+            if let Does::Connect { from, to, .. } = operation.does {
+                needs.entry(to).or_default().insert(from);
+            }
+        }
+        while !needs.is_empty() {
+            let is_ready = |id: &Id| needs[id].iter().all(|from| !needs.contains_key(from));
+            let ready: Vec<_> = needs.keys().copied().filter(is_ready).collect();
+            if ready.is_empty() {
+                let left: Vec<_> = needs.keys().map(Id::to_string).collect();
+                return Err(format!("plan: a cycle runs through {}", left.join(", ")));
+            }
+            needs.retain(|id, _| !ready.contains(id));
+        }
+        Ok(())
+    }
+}
+impl Operation {
+    fn check(&self, ids: &BTreeSet<Id>) -> Result<()> {
+        let is_number = self.name.parse::<Id>().is_ok();
+        if self.name.is_empty() || is_number || self.name.contains(ASSIGN) {
+            return Err(format!("a name needs a letter and no {ASSIGN:?}"));
+        }
+        let is_missing = |id: &Id| !ids.contains(id);
+        if self.reads.iter().any(|read| is_missing(&read.from)) {
+            return Err("it reads an operation that does not exist".into());
+        }
+        match self.does {
+            Does::Input if !self.reads.is_empty() => Err("an input reads nothing".into()),
+            Does::AtLeast { needed } if needed == 0 || needed > self.reads.len() as u64 => {
+                Err("needed must be between one and the number of reads".into())
+            }
+            Does::Connect { from, .. } if is_missing(&from) => {
+                Err("it connects an operation that does not exist".into())
+            }
+            _ => Ok(()),
+        }
+    }
+}

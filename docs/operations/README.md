@@ -33,7 +33,7 @@ A tick records inputs. A commit records a graph revision. The same graph root ca
 
 ## Find an operation
 
-The 0.2 preview includes traversal, ordered1 snapshots, bounded queries and the journal. The six-node execution example uses experimental ordered2 and compute features. Substitution and automatic graph edits live on separate research branches. A general visual editor for these experiments is planned. This guide and its recordings require the tutorial checkout.
+This preview includes traversal, ordered1 snapshots, bounded queries and the journal. The six-node execution example uses experimental ordered2 and compute features. Operations that wait or edit the graph use the same features and a different story, a [small shop](../cli.md#run-a-graph-that-waits-and-changes) that you can run from the command line. Substitution lives on a separate research branch. A general visual editor for these experiments is planned. This guide and its recordings require the tutorial checkout.
 
 
 ### Create
@@ -95,6 +95,13 @@ The 0.2 preview includes traversal, ordered1 snapshots, bounded queries and the 
 - [Propose](propose.md) — Distinguish choosing a declared reserve from proposing a new edge.
 - [Apply](apply.md) — Publish an explicit graph edit for subsequent reads.
 - [Replay](replay.md) — Correct a past observation and follow the consequences forward.
+- [Learn](learn.md) — Let an operation add a connection that nobody typed in.
+
+### Wait
+
+- [Wait](wait.md) — Keep an operation open until what it needs arrives.
+- [Wake](wake.md) — Complete everything that waited for one arrival.
+- [Withdraw](withdraw.md) — Let an observation stop counting without erasing it.
 
 ### Substitute
 

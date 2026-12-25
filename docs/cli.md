@@ -39,7 +39,65 @@ Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered res
 
 Results are JSON on stdout. IDs and node values use decimal strings to preserve 64-bit precision in JavaScript. Errors use stderr and exit code 1. Only publish opens a writable SQLite connection. Use a private dedicated journal. Other output paths must be new. Discard incomplete files after failed writes. A computed root describes observed bytes. Verify independently pinned roots before relying on content and compare the returned root on each use.
 
-The CLI caps snapshots at 64 MiB and queries at 100,000 visits. The HTML viewer accepts 1–512 nodes and at most 4,096 uses. It embeds all displayed data in one file, so keep that file as private as the input. There is no network service. The visual overview may group parallel connections. Inspect the slots for their separate identities.
+The commands above share these bounds. The CLI caps snapshots at 64 MiB and queries at 100,000 visits. The HTML viewer accepts 1–512 nodes and at most 4,096 uses. It embeds all displayed data in one file, so keep that file as private as the input. There is no network service. The visual overview may group parallel connections. Inspect the slots for their separate identities.
+
+## Run a graph that waits and changes
+
+**Experimental.** The directory format will change, so do not keep anything in it that must survive an upgrade.
+
+The demo is a small shop. A payment needs an order total and two of three approvals. A buyer watches deliveries and connects a backup supplier when one falls short. Continue in the scratch directory from above:
+
+```sh
+"$tool" live demo shop
+"$tool" live observe shop ada=1 delivery=10 backup=4
+"$tool" live observe shop price=2.5
+"$tool" live observe shop grace=1
+"$tool" live withdraw shop 2 grace
+"$tool" live observe shop edsger=1
+"$tool" live observe shop delivery=3
+"$tool" live observe shop
+"$tool" live correct shop 4 delivery 12
+```
+
+| Step | Look at | Why |
+|---|---|---|
+| Ada approves | `payment` waits for `price`, `grace` and `edsger` | It lists where the waiting starts, not only its own inputs |
+| The price arrives | `total` is 30 | It waited for nothing else |
+| Grace approves | `approval` and `payment` complete | One arrival wakes the whole chain |
+| Grace withdraws | `payment` waits again | Her approval stays on record. `reinstate` makes it count again |
+| Edsger approves | `payment` is 30 again | Same amount, different reason |
+| A delivery of 3 | `stock` is 3, `buyer` is 1 | The buyer reacts. Edits apply from the next tick |
+| Nothing new | `stock` is 7 and reads `backup` too | The graph has a connection that nobody typed in |
+| The report was wrong | `stock` is 12 and reads only `delivery` | The buyer never had a reason to act |
+
+Every command is a new process. It takes a lock, resumes, makes one change, saves and prints the last tick. If it refuses, nothing changes. If another command holds the lock for more than five seconds, it gives up.
+
+| Command | Result |
+|---|---|
+| `live demo DIR` | Create the shop in a new directory |
+| `live start DIR PLAN.json` | Create your own graph |
+| `live observe DIR [NAME=VALUE ...]` | Run one tick. Inputs without a value keep their last one |
+| `live status DIR [TICK]` | Show any tick on the graph it ran on |
+| `live correct DIR TICK NAME VALUE` | Replace a result at one tick. Use `original` as the value to undo it |
+| `live withdraw DIR TICK NAME` | Let an observation stop counting |
+| `live reinstate DIR TICK NAME` | Let it count again |
+
+An input keeps the last value it was told. `correct` and `withdraw` at one tick therefore also reach later ticks, up to the next observation of that input.
+
+### Write a plan
+
+A plan lists operations with an ID, a unique name, what they do and what they read. The [shop](../cli/plans/shop.json) is one. A weight defaults to 1.
+
+| `does` | Result |
+|---|---|
+| `"input"` | The last value observed. Waits until there is one |
+| `"sum"`, `"product"` | Combines each value times its weight |
+| `{"at_least": {"needed": 2}}` | 1 once enough of what it reads is not zero, 0 once that is impossible. Waits in between |
+| `{"connect": {"below": 10, "from": 9, "to": 10}}` | The first time its weighted sum is below the bound, makes a sum or product read one more operation. Reports 0 before, 1 at that tick and 2 afterwards |
+
+A plan holds up to 4,096 operations. One that could ever read itself in a circle is refused, connections included. Values must be finite.
+
+These calculations belong to the CLI. To run your own code, implement [`Operations`](compute.md) in Rust. A command resumes the whole history first, so its cost grows with the number of ticks.
 
 ## Output and failures
 
@@ -50,6 +108,8 @@ Use `knotrail --help` for syntax and `knotrail --version` for the build version.
 | Snapshot creation, inspection, verification, edit, publication, HTML export and restore | `root`, `parent`, `nodes`, `edges`, `profile` |
 | Query | `root`, `query`, `visits`, `result` (IDs, node objects or a numeric count) |
 | Audit | `root`, `revisions` |
+| Live status | `tick`, `ticks`, `root`, `operations` with `reads` and either `value` or `waits_for` |
+| Live change | Also `changed_tick`, `ran` and `graphs_derived` |
 
 Roots use 64 hexadecimal digits. Use the literal `genesis` only as the first publication's expected parent. An audit limit counts revisions including the tip and genesis. Restore writes a new snapshot file and leaves the journal head unchanged.
 

@@ -1,6 +1,6 @@
 # Traverse
 
-[Operations](README.md) · Navigate · 0.2 preview · bounded inspection
+[Operations](README.md) · Navigate · Preview · bounded inspection
 
 Follow supply from North through East to Town.
 
