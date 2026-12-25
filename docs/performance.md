@@ -37,6 +37,17 @@ Three builds were interleaved in one session. Median milliseconds, with the full
 | 100,000 | Reopen | 109.87 | 41.52 | 41.40 | 40.46–42.70 | 2.7× |
 | 1,000,000 | Reopen | 1,105.17 | 410.84 | 411.40 | 407.80–417.92 | 2.7× |
 
+Repeated against the released v0.1.0 source after rebasing, on the same machine under heavier load. Both builds were interleaved, with 15 runs per size and 7 at one million nodes. Times are median milliseconds with ranges.
+
+| Nodes | Revise, v0.1.0 | Revise, after | Speedup | Reopen, v0.1.0 | Reopen, after | Speedup |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | 5.02 (3.79–7.76) | 2.24 (1.82–2.92) | 2.2× | 2.44 (2.00–3.27) | 1.04 (0.86–1.28) | 2.3× |
+| 10,000 | 37.76 (32.97–53.23) | 17.96 (14.22–23.76) | 2.1× | 21.13 (18.24–29.46) | 9.39 (6.89–11.88) | 2.3× |
+| 100,000 | 284.64 (194.26–422.34) | 103.21 (77.41–175.29) | 2.8× | 152.97 (110.09–322.09) | 51.76 (40.62–107.50) | 3.0× |
+| 1,000,000 | 2,983.11 (1,807.75–3,755.35) | 1,028.95 (995.44–1,242.55) | 2.9× | 1,632.04 (1,109.48–2,691.84) | 643.67 (582.52–1,396.63) | 2.5× |
+
+Compare builds within a session only. Absolute times differ between the two sessions because the host was shared.
+
 Construction and walks did not change beyond noise. The format did not change: old and new builds produce identical snapshots, and each audits, extends and restores journals written by the other. Processors without SHA-256 instructions use the portable implementation. Revision cost still grows with total state.
 
 To compare builds, copy each `grid` executable aside and pass them together, as in `python3 scripts/benchmark.py ./before ./after --repeat 15`.
