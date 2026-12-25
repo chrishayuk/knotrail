@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 cargo fmt --all --check
 cargo clippy --workspace --locked --all-targets --all-features -- -D warnings
 cargo test --locked -p knotrail --no-default-features
-for feature in snapshot query sqlite; do
+for feature in snapshot query sqlite ordered2; do
   cargo test --locked -p knotrail --features "$feature"
 done
 cargo test --workspace --locked --all-features

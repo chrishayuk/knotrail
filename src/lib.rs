@@ -76,6 +76,9 @@ pub mod snapshot;
 #[cfg(feature = "sqlite")]
 pub mod journal;
 
+#[cfg(feature = "ordered2")]
+pub mod ordered2;
+
 #[cfg(feature = "query")]
 mod query;
 #[cfg(feature = "query")]
