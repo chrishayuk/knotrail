@@ -18,7 +18,8 @@ use std::collections::BTreeSet;
 /// version that did not change with the operation, or an
 /// [identity](Operations::identity) that leaves something out. A value whose
 /// identity leaves something out counts as equal here too. The fault can then
-/// lie further back than the operation that is named.
+/// lie further back than the operation that is named. It can also have been
+/// put right since, by [releasing](super::Session::release) its result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Mismatch {
