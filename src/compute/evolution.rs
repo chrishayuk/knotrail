@@ -3,7 +3,7 @@ use super::{
     budget::{Budget, Work},
     editors::Editors,
     trace::Trace,
-    Evaluation, Limits, Operations, Refusal, Session,
+    Evaluation, Limits, Mismatch, Operations, Refusal, Session,
 };
 use crate::{
     ordered2::{commit, Commit, Edit, Graph, Occurrence, Store},
@@ -181,6 +181,16 @@ impl<O: Evolve> Evolution<O> {
     fn settle_rest(&mut self, store: &Store<'_>) -> Outcome<Trace, O> {
         let tip = self.tip(store)?;
         self.session.settle(&tip)
+    }
+    /// See [`Session::check`]. Proposed edits are not compared.
+    pub fn check(
+        &mut self,
+        store: &Store<'_>,
+        ticks: impl IntoIterator<Item = u64>,
+    ) -> Outcome<Vec<Mismatch>, O> {
+        self.session.restart();
+        let tip = self.tip(store)?;
+        self.session.check(&tip, ticks)
     }
     /// See [`Session::release`].
     pub fn release(&mut self, store: &Store<'_>, before: u64) -> Result<(), Error> {

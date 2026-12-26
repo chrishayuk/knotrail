@@ -112,7 +112,7 @@ What is missing most is speed. Every later operation is still looked at, though 
 | PROP-003 | Can evidence be brought up to date without computing? | A kept result reports its new provenance, equal to that of a cold run, with no operation run | Prototype |
 | PROP-004 | Do order, delay and waiting hold up? | Random histories with ordered, delayed and pending uses match a cold run under every mix of declarations | Prototype. Learning, restarts, refusals and stops are included |
 | PROP-005 | Does the engine stop looking as early as it stops running? | Work after an unchanged value does not grow with what lies behind it | Open. The [baseline](docs/compute.md#values-and-evidence) is measured |
-| PROP-006 | What does a wrong declaration do? | A check compares with strict propagation and names the use that was declared wrongly | Open |
+| PROP-006 | What does a wrong declaration do? | A check compares with strict propagation and names the use that was declared wrongly | Prototype. [`Session::check`](docs/compute.md#values-and-evidence) compares with a cold run. It names the operation and the value-only uses it read, not the single use |
 
 PROP-005 comes next. Bringing evidence up to date touches everything behind a change, so stopping early means doing that part only when somebody asks for it.
 
@@ -122,15 +122,15 @@ An audit of QLM on 25 December 2026 found 71 graph mechanisms in its own code. 2
 
 | Order | Generic need | Knotrail today |
 |---:|---|---|
-| 1 | Uses of a target in order of arrival | [`incident::Incoming`](docs/architecture.md#uses-in-order-of-arrival), qualified in an isolated QLM build. Ready to adopt from v0.3.0 |
+| 1 | Uses of a target in order of arrival | [`incident::Incoming`](docs/architecture.md#uses-in-order-of-arrival), **in use**. QLM deleted its own index and uses v0.3.0 |
 | 2 | Outgoing slots by relationship, counting repeats and misses | [`outgoing::Outgoing`](docs/architecture.md#outgoing-uses-by-relationship). A trial QLM build without its own index passes. Independent review is open |
 | 3 | A written contract for each order, and one for reindexing when a region closes | The [contract](docs/architecture.md#five-orders) is written. `Outgoing::update` renumbers targets and keeps slots. The incoming side of a region is open |
 | 4 | Invalidation when something absent appears | [Waiting](docs/compute.md#operations-that-wait) covers an operation's own row. A new match elsewhere is open |
 | 5 | One budget for a whole wake-up, checked before each read, and a caller that can cancel | Prototype. A [budget](docs/compute.md#what-a-call-may-spend) covers a whole call and is checked before each row. Not run on QLM's requests |
 | 6 | Reversible typed writes that restore every index | Commits are atomic. An undo journal for a live, mutable graph is open |
-| 7 | Order and cycle checks over proposed and existing edges together | Open as a separate check. A session refuses a cycle when it runs |
+| 7 | Order and cycle checks over proposed and existing edges together | Cycles: [`acyclic::closes_cycle`](docs/architecture.md#would-a-plan-close-a-cycle). A trial QLM build on it passes QLM's own cycle tests, charges included. Order checks are open |
 | 8 | Stable typed names through branches, undo and reuse | Edge and occurrence IDs are stable in ordered2. Names are open |
-| 9 | Indexes by token, type, attribute and dense row | Open |
+| 9 | Indexes by token, type, attribute and dense row | Attribute: [`holders::Holders`](docs/architecture.md#owners-of-a-value). A trial QLM build on it passes the tests of its graph crate. The others are open |
 
 Four needs cut across that list. Each is done when it is measured, not when an API exists.
 

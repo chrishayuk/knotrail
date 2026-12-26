@@ -7,7 +7,8 @@ use super::{
 use crate::{checked, hex, Result};
 use knotrail::{
     compute::{
-        Archive, Budget, Evaluation, Evolution, Evolved, Limits, Outcome, Status, Trace, Work,
+        Archive, Budget, Evaluation, Evolution, Evolved, Limits, Outcome, Spent, Status, Trace,
+        Work,
     },
     ordered2::{commit, Commit, Graph, Occurrence, Repository, Store, Verify},
     snapshot::Id,
@@ -34,6 +35,13 @@ const LIMITS: Limits = Limits {
 
 fn work(work: &Work) -> Value {
     json!({"operations": work.operations, "reads": work.reads, "edits": work.edits})
+}
+fn spent(spent: &Spent) -> Value {
+    json!({
+        "logical": work(&spent.logical),
+        "physical": work(&spent.physical),
+        "invalidated": spent.invalidated,
+    })
 }
 pub struct Live {
     store: Store<'static>,
@@ -187,6 +195,21 @@ impl Live {
         }
         Ok(())
     }
+    /// Compare every result with a run from nothing. Nothing is saved.
+    pub fn check(&mut self) -> Result<Value> {
+        let ticks = self.evolution.session().ticks();
+        let found = checked(self.evolution.check(&self.store, 0..ticks))?;
+        let places = found.iter().map(|m| {
+            // The difference may have begun in an input that was not checked.
+            let is_certain = m.unchecked.is_empty();
+            json!({"tick": m.tick, "id": m.node.to_string(), "is_certain": is_certain})
+        });
+        Ok(json!({
+            "ticks": ticks,
+            "mismatches": places.collect::<Vec<_>>(),
+            "spent": spent(&self.evolution.session().spent()),
+        }))
+    }
     /// Replace a result at a tick, or go back to the original one.
     pub fn correct(&mut self, tick: u64, node: &str, value: Option<&str>) -> Result<Value> {
         let node = self.find(node)?.id;
@@ -214,12 +237,7 @@ impl Live {
         status["ran"] = those(&evolved.trace, |o| matches!(o, Outcome::Ran(_)));
         status["kept_with_new_provenance"] =
             those(&evolved.trace, |o| matches!(o, Outcome::NewProvenance(_)));
-        let spent = self.evolution.session().spent();
-        status["spent"] = json!({
-            "logical": work(&spent.logical),
-            "physical": work(&spent.physical),
-            "invalidated": spent.invalidated,
-        });
+        status["spent"] = spent(&self.evolution.session().spent());
         status["graphs_derived"] = json!(evolved.commits.len());
         Ok(status)
     }
