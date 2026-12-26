@@ -1,8 +1,14 @@
 //! What can be told to a live graph, for good or only to see what follows.
-use super::{formula::is_input, plan, store::Live};
+use super::{
+    formula::{is_input, Formulas},
+    plan,
+    store::Live,
+    view::View,
+};
 use crate::{checked, Result};
 use knotrail::{
-    compute::{Evolved, Refusal},
+    compute::{Evolution, EvolutionProbe, Evolved, Refusal, Session},
+    ordered2::Store,
     snapshot::{Error, Id},
 };
 use serde_json::{json, Map, Value};
@@ -51,38 +57,89 @@ pub fn number(text: &str) -> Result<f64> {
 }
 /// The steps of a change, and the first tick that they are about.
 type Done = (Vec<Evolved>, u64);
+type Outcome = std::result::Result<Evolved, Refusal<String>>;
+
+/// What an evolution and a probe of one have in common.
+trait Learns {
+    fn session(&self) -> &Session<Formulas>;
+    fn observe(&mut self, store: &mut Store<'_>, values: BTreeMap<Id, f64>) -> Outcome;
+    fn intervene(&mut self, store: &mut Store<'_>, at: Place, value: Option<f64>) -> Outcome;
+    fn count(&mut self, store: &mut Store<'_>, at: Place, counts: bool) -> Outcome;
+}
+type Place = (u64, Id);
+macro_rules! learns {
+    ($subject:ty) => {
+        impl Learns for $subject {
+            fn session(&self) -> &Session<Formulas> {
+                self.session()
+            }
+            fn observe(&mut self, store: &mut Store<'_>, values: BTreeMap<Id, f64>) -> Outcome {
+                self.observe(store, values)
+            }
+            fn intervene(
+                &mut self,
+                store: &mut Store<'_>,
+                (tick, id): Place,
+                value: Option<f64>,
+            ) -> Outcome {
+                self.intervene(store, tick, id, value)
+            }
+            fn count(&mut self, store: &mut Store<'_>, (tick, id): Place, counts: bool) -> Outcome {
+                match counts {
+                    true => self.reinstate(store, tick, id),
+                    false => self.withdraw(store, tick, id),
+                }
+            }
+        }
+    };
+}
+learns!(Evolution<Formulas>);
+learns!(EvolutionProbe<'_, Formulas>);
+
 impl Live {
     /// Make a change and save it.
     pub fn change(&mut self, change: &Change<'_>) -> Result<Value> {
-        let (steps, tick) = self.apply(change)?;
+        let (steps, tick) = Subject {
+            learner: &mut self.evolution,
+            store: &mut self.store,
+        }
+        .apply(change)?;
         self.finish(&steps, tick)
     }
     /// What would be different at the last tick after some changes, one after
-    /// another. Nothing is saved.
-    pub fn suppose(mut self, changes: &[Change<'_>]) -> Result<Value> {
+    /// another. All of them are taken back.
+    pub fn suppose(&mut self, changes: &[Change<'_>]) -> Result<Value> {
         let before = self.status(None)?;
-        for change in changes {
-            self.apply(change)?;
+        let store = &mut self.store;
+        self.evolution.probe(|learner| {
+            let mut subject = Subject { learner, store };
+            for change in changes {
+                subject.apply(change)?;
+            }
+            let after = subject.view().status(None)?;
+            Ok(json!({ "changed": differences(&before, &after) }))
+        })
+    }
+}
+/// Whatever a change is made to, with the graphs that it follows.
+struct Subject<'a, L> {
+    learner: &'a mut L,
+    store: &'a mut Store<'static>,
+}
+impl<L: Learns> Subject<'_, L> {
+    fn view(&self) -> View<'_> {
+        View {
+            session: self.learner.session(),
+            store: self.store,
         }
-        let after = self.status(None)?;
-        Ok(json!({
-            "ticks": after["ticks"],
-            "changed": differences(&before, &after),
-        }))
     }
     fn apply(&mut self, change: &Change<'_>) -> Result<Done> {
         match change {
             Change::Observe(values) => self.observe(values),
             Change::Correct(tick, node, value) => self.correct(*tick, node, Some(*value)),
             Change::Uncorrect(tick, node) => self.correct(*tick, node, None),
-            Change::Withdraw(tick, node) => {
-                let step = self.count(*tick, node, false)?;
-                Ok((vec![step.ok_or_else(|| unobserved(node, *tick))?], *tick))
-            }
-            Change::Reinstate(tick, node) => {
-                let step = self.count(*tick, node, true)?;
-                Ok((vec![step.ok_or_else(|| unobserved(node, *tick))?], *tick))
-            }
+            Change::Withdraw(tick, node) => self.judge(*tick, node, false),
+            Change::Reinstate(tick, node) => self.judge(*tick, node, true),
             Change::Restore(tick, node) => {
                 let (mut steps, _) = self.correct(*tick, node, None)?;
                 // A place without an observation has none to reinstate.
@@ -91,29 +148,29 @@ impl Live {
             }
         }
     }
+    fn judge(&mut self, tick: u64, node: &str, counts: bool) -> Result<Done> {
+        let step = self.count(tick, node, counts)?;
+        let step = step.ok_or_else(|| format!("nothing was observed for {node} at tick {tick}"))?;
+        Ok((vec![step], tick))
+    }
     /// Whether an observation counts. None if there is no such observation.
     fn count(&mut self, tick: u64, node: &str, counts: bool) -> Result<Option<Evolved>> {
-        let id = self.find(node)?.id;
-        let (evolution, store) = (&mut self.evolution, &mut self.store);
-        let evolved = match counts {
-            true => evolution.reinstate(store, tick, id),
-            false => evolution.withdraw(store, tick, id),
-        };
-        match evolved {
+        let id = self.view().find(node)?.id;
+        match self.learner.count(self.store, (tick, id), counts) {
             Err(Refusal::Graph(Error::Missing)) => Ok(None),
             evolved => checked(evolved).map(Some),
         }
     }
     fn correct(&mut self, tick: u64, node: &str, value: Option<f64>) -> Result<Done> {
-        self.expect_tick(tick)?;
-        let id = self.find(node)?.id;
-        let evolved = self.evolution.intervene(&mut self.store, tick, id, value);
+        self.view().expect_tick(tick)?;
+        let id = self.view().find(node)?.id;
+        let evolved = self.learner.intervene(self.store, (tick, id), value);
         Ok((vec![checked(evolved)?], tick))
     }
     fn observe(&mut self, values: &[(&str, f64)]) -> Result<Done> {
         let mut observed: BTreeMap<Id, f64> = BTreeMap::new();
         for (input, value) in values {
-            let node = self.find(input)?;
+            let node = self.view().find(input)?;
             if !is_input(&node) {
                 return Err(format!(
                     "{input} is not an input. Use correct to replace it"
@@ -123,12 +180,9 @@ impl Live {
                 return Err(format!("{input} has two values"));
             }
         }
-        let evolved = checked(self.evolution.observe(&mut self.store, observed))?;
-        Ok((vec![evolved], self.evolution.session().ticks() - 1))
+        let evolved = checked(self.learner.observe(self.store, observed))?;
+        Ok((vec![evolved], self.learner.session().ticks() - 1))
     }
-}
-fn unobserved(node: &str, tick: u64) -> String {
-    format!("nothing was observed for {node} at tick {tick}")
 }
 /// Operations whose value or waiting differs between two statuses.
 fn differences(before: &Value, after: &Value) -> Vec<Value> {

@@ -1,4 +1,5 @@
 //! Every command is a fresh process, so each step is also a restart.
+use knotrail_cli::live::{Change, Live};
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -388,4 +389,47 @@ fn a_plan_is_tried_on_the_history_without_following_it() {
     // Following it changes exactly what was announced.
     let after = home.ok("revise sales plan.json");
     assert_eq!(operation(&after, "letter")["value"], 20.0);
+}
+#[test]
+fn a_live_graph_goes_on_after_a_what_if_as_if_nobody_had_asked() {
+    let home = Home::new("suppose");
+    for dir in ["asked", "plain"] {
+        home.ok(&format!("demo {dir}"));
+        home.ok(&format!("observe {dir} ada=1 delivery=10 backup=4 price=2"));
+    }
+    let open = |dir| Live::resume(&home.0.join(dir)).unwrap();
+    let (mut asked, mut plain) = (open("asked"), open("plain"));
+    let before = asked.status(None).unwrap();
+    // A short delivery makes the buyer connect the backup from the next tick on.
+    let short = Change::Observe(vec![("delivery", 3.0)]);
+    let quiet = Change::Observe(vec![]);
+    let report = asked.suppose(&[short, quiet]).unwrap();
+    let changed = report["changed"].as_array().unwrap();
+    let stock = changed.iter().find(|o| o["name"] == "stock").unwrap();
+    assert_eq!(stock["after"]["value"], 7.0);
+    assert_eq!(asked.status(None).unwrap(), before);
+
+    // One that is refused halfway is taken back as well.
+    let short = Change::Observe(vec![("delivery", 3.0)]);
+    let reason = asked.suppose(&[short, Change::Withdraw(0, "grace")]);
+    assert_eq!(
+        reason.unwrap_err(),
+        "nothing was observed for grace at tick 0"
+    );
+    assert_eq!(asked.status(None).unwrap(), before);
+
+    for change in [
+        Change::Observe(vec![("delivery", 3.0)]),
+        Change::Observe(vec![("grace", 1.0)]),
+        Change::Correct(1, "delivery", 12.0),
+    ] {
+        let after = [&mut asked, &mut plain].map(|live| {
+            live.change(&change).unwrap();
+            live.status(None).unwrap()
+        });
+        assert_eq!(after[0], after[1]);
+    }
+    drop((asked, plain));
+    assert_eq!(home.ok("status asked"), home.ok("status plain"));
+    assert_eq!(home.ok("check asked")["mismatches"], json!([]));
 }

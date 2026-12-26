@@ -6,6 +6,7 @@ mod comparison;
 mod formula;
 mod plan;
 mod store;
+mod view;
 
 use crate::{checked, read, Result};
 pub use change::Change;
