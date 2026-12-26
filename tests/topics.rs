@@ -3,8 +3,8 @@
 //! Every warm result must equal a cold run and a plain recursion.
 use knotrail::{
     compute::{
-        Budget, Call, Evolution, Evolve, Limits, Measure, Operations, Refusal, Resource, Session,
-        Status, Topic, Wait,
+        Budget, Call, Evolution, Evolve, Limits, Measure, Operations, Refusal, Resource, Schedule,
+        Session, Status, Topic, Wait,
     },
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Record, Store, Value},
     snapshot::{pin, Id, Pin},
@@ -166,6 +166,18 @@ fn plain(store: &Store<'_>, tips: &[Pin], history: &History, tick: u64, id: Id) 
         _ => 1 + inputs,
     })
 }
+/// Results alone. How a withdrawn observation is recorded may differ from one
+/// that was never made.
+fn assert_agree(store: &Store<'_>, warm: &Session<Board>, cold: &Session<Board>) {
+    for tick in 0..warm.ticks() {
+        let tip = warm.revision_at(tick);
+        assert_eq!(tip, cold.revision_at(tick));
+        let graph = Graph::open(store, tip.unwrap()).unwrap();
+        for node in graph.nodes().unwrap() {
+            assert_eq!(warm.status(tick, node.id), cold.status(tick, node.id));
+        }
+    }
+}
 fn assert_true(store: &Store<'_>, warm: &Session<Board>, cold: &Session<Board>, history: &History) {
     assert_eq!(warm.ticks(), cold.ticks());
     let tips: Vec<Pin> = (0..warm.ticks())
@@ -269,6 +281,10 @@ fn random_history(seed: u64) -> usize {
     };
     let mut woken = 0;
     for _ in 0..40 {
+        session.set_schedule(match random.below(2) {
+            0 => Schedule::Waves,
+            _ => Schedule::OneByOne,
+        });
         // Some calls are refused first and must leave nothing behind.
         let few = Limits {
             operations: 1 + random.below(3) as usize,
@@ -412,6 +428,18 @@ fn learned_graphs_and_corrected_pasts_are_followed_at_every_tick() {
                 }
             }
             evolution.settle(&store).unwrap();
+            // What a tick was told can stop counting and count again.
+            let place = (random.below(evolution.session().ticks()), 1);
+            if history.observed[place.0 as usize].contains_key(&place.1) {
+                evolution.withdraw(&mut store, place.0, place.1).unwrap();
+                evolution.settle(&store).unwrap();
+                let mut without = history.clone();
+                without.observed[place.0 as usize].remove(&place.1);
+                let cold = learned(&mut store, base, &without);
+                assert_agree(&store, evolution.session(), cold.session());
+                evolution.reinstate(&mut store, place.0, place.1).unwrap();
+                evolution.settle(&store).unwrap();
+            }
             let cold = learned(&mut store, base, &history);
             assert_true(&store, evolution.session(), cold.session(), &history);
         }

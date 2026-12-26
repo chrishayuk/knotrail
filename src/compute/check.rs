@@ -80,6 +80,7 @@ pub(super) fn run<O: Operations>(
         archive: None,
         meter: context.meter,
         shares: false,
+        schedule: context.schedule,
     };
     let cold = pass::run(&nothing, limits, wanted)?;
     let comparison = Comparison {

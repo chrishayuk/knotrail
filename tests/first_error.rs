@@ -1,7 +1,7 @@
 #![cfg(feature = "compute")]
 //! After an operation refuses, the consumer's code is not called again.
 use knotrail::{
-    compute::{Budget, Call, Limits, Operations, Refusal, Session, Wait},
+    compute::{Budget, Call, Evaluation, Limits, Operations, Refusal, Schedule, Session, Wait},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Outgoing, Store},
     snapshot::{pin, Id, Pin},
 };
@@ -186,4 +186,70 @@ fn a_bound_on_reads_gives_the_same_answer_with_any_number_of_workers() {
         }
     }
     assert_eq!(kinds.len(), 2, "both refusals must occur");
+}
+
+/// For consumers whose callbacks must stop exactly at a failure: not even the
+/// cost of a later operation is asked for.
+#[test]
+fn one_by_one_nothing_is_asked_about_a_later_operation() {
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let graph = Graph::open(&store, tip).unwrap();
+    let whole = {
+        let mut session = Session::new(Logged(Default::default()), &graph, LIMITS).unwrap();
+        session.observe(&graph, []).unwrap();
+        (session.cause(0, TOTAL), session.spent().logical)
+    };
+    // More workers are allowed and make no difference.
+    for workers in [1, 7] {
+        for fails in 1..=WIDTH {
+            let log = Arc::new(Log::default());
+            log.fails_to_run.store(fails, SeqCst);
+            let limits = Limits { workers, ..LIMITS };
+            let mut session = Session::new(Logged(log.clone()), &graph, limits).unwrap();
+            session.set_schedule(Schedule::OneByOne);
+            let refused = session.observe(&graph, []).unwrap_err();
+            assert!(matches!(refused, Refusal::Operation { node, .. } if node == fails));
+
+            let calls = std::mem::take(&mut *log.calls.lock().unwrap());
+            let each = [Asked::Select, Asked::Waits, Asked::Cost, Asked::Run];
+            let expected = (1..=fails).flat_map(|id| each.map(|asked| (asked, id)));
+            // The first one finds out that it needs the base, and is asked again.
+            let expected = std::iter::once((Asked::Select, 1)).chain(expected);
+            let calls = calls.into_iter().filter(|(_, id)| *id <= WIDTH);
+            let calls: Vec<_> = calls.collect();
+            assert_eq!(calls, expected.collect::<Vec<_>>());
+
+            log.fails_to_run.store(NOBODY, SeqCst);
+            session.observe(&graph, []).unwrap();
+            assert_eq!((session.cause(0, TOTAL), session.spent().logical), whole);
+        }
+    }
+}
+/// Ticks at which nothing changed share one run in both schedules, and both
+/// charge the same for them.
+#[test]
+fn both_schedules_run_and_charge_the_same() {
+    const TICKS: usize = 5;
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let graph = Graph::open(&store, tip).unwrap();
+    let took = |schedule| {
+        let log = Arc::new(Log::default());
+        let mut session = Session::new(Logged(log.clone()), &graph, LIMITS).unwrap();
+        session.set_evaluation(Evaluation::OnDemand);
+        session.set_schedule(schedule);
+        for _ in 0..TICKS {
+            session.observe(&graph, []).unwrap();
+        }
+        session.settle(&graph).unwrap();
+        let calls = log.calls.lock().unwrap();
+        let ran = calls.iter().filter(|(asked, _)| *asked == Asked::Run);
+        let spent = session.spent();
+        // How often a row is looked at depends on when its inputs are known.
+        (ran.count() as u64, spent.logical, spent.physical.operations)
+    };
+    let waves = took(Schedule::Waves);
+    assert_eq!(waves.0, TOTAL + 1);
+    assert_eq!(took(Schedule::OneByOne), waves);
 }

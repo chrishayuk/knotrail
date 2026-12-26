@@ -108,7 +108,7 @@ A pass goes in waves of operations whose inputs are all known. Each wave first s
 | Failure | The first refusal in that order is reported. Nothing later in the order begins once it is known. With one worker nothing at all is called after it |
 | Stopping | The caller's stop is asked before each row and each run. Between them only a running operation can delay it. What finishes after a stop is not used |
 | Afterwards | The session is as it was before the call. The same call then gives what it would have given at first |
-| Not promised | That one operation runs before the next one is selected. If your scheduler needs that, its callbacks have side effects that must move out of them first |
+| Strictly in turn | `set_schedule(Schedule::OneByOne)` finishes each operation, and first the inputs it needs, before it asks anything about the next. After a refusal not even the cost of a later one is asked for. It uses one thread, charges the same logically and gives the same results. A budget can then run out after part of the work was done, and if several operations would refuse, the one reported can differ from the one in waves |
 
 A refused or stopped call changes no result. What it had finished may still be remembered, which can only make a later call cheaper.
 
