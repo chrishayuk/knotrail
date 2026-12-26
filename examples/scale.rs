@@ -4,6 +4,8 @@
 //! cargo run --release --all-features --example scale -- synthetic 1000000
 //! cargo run --release --all-features --example scale -- git path/to/repository
 mod support;
+#[path = "support/synthetic.rs"]
+mod synthetic;
 
 use knotrail::{
     ordered2::*,
@@ -17,50 +19,19 @@ use std::{
     fs::{self, File},
     hint::black_box,
     io::{self, BufRead, BufReader, Read, Write},
-    path::{Path, PathBuf},
+    path::Path,
     process::{self, Command, Stdio},
     time::Instant,
 };
 use support::*;
+use synthetic::*;
 
-const MAIN: &str = "main";
 const WALKS: u64 = 100_000;
 const COLD_ROWS: u64 = 200;
 const REVISIONS: u64 = 1_000;
 /// `ordered1` cannot address more than this many nodes and edges.
 const COMPARABLE: u64 = 80_000_000;
 
-type Row = Result<Declared, snapshot::Error>;
-
-fn edge(
-    id: u64,
-    target: u64,
-    role: &str,
-    properties: &[(&str, Value)],
-) -> Result<EdgeDecl, snapshot::Error> {
-    Ok(EdgeDecl {
-        id,
-        target,
-        port: 0,
-        weight: 0.5,
-        body: Body::new(role, 1, properties)?,
-    })
-}
-/// Two uses per node with scattered targets, as in the `evolve` example.
-fn synthetic(n: u64) -> impl Iterator<Item = Row> {
-    (1..=n).map(move |id| {
-        let use_at = |k| {
-            edge(
-                2 * (id - 1) + k + 1,
-                scatter(2 * (id - 1) + k, n),
-                "FEEDS",
-                &[],
-            )
-        };
-        let body = Body::new("Switch", id, &[("value", Value::Int(1))])?;
-        Ok((id, body, vec![use_at(0)?, use_at(1)?]))
-    })
-}
 /// A repository's own objects: commits, directories and files, with names and
 /// modes on the uses. Degrees and sizes vary by orders of magnitude.
 fn git(repository: &str) -> Outcome<Vec<Declared>> {
@@ -164,11 +135,6 @@ fn git(repository: &str) -> Outcome<Vec<Declared>> {
     writer.join().map_err(|_| "writer")??;
     child.wait()?;
     Ok(rows)
-}
-/// Safety: packs are written once under a new name and never modified, and
-/// this process removes them only after its mappings are gone.
-fn map(path: PathBuf) -> io::Result<Mmap> {
-    unsafe { Mmap::map(&File::open(path)?) }
 }
 /// Drop a file's pages from memory and return the share still resident.
 #[cfg(unix)]

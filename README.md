@@ -64,6 +64,7 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `knotrail` | Ordered, fallible one- and two-hop expansion with per-use witnesses |
 | `incident` (experimental) | Uses of one target in order of arrival, by relationship, with undo. No feature needed |
 | `outgoing` (experimental) | Uses of one owner in slot order, by relationship, with undo. No feature needed |
+| `linked` (experimental) | Both of these for every node, changed, undone and renumbered together. No feature needed |
 | `holders` (experimental) | Owners of a value by attribute, with undo. No feature needed |
 | `undo` (experimental) | Edits in place that are taken back unless all succeed. No feature needed |
 | `replay` (experimental) | Steps that follow each other. After a correction only those that it reaches run again. No feature needed |
@@ -119,6 +120,10 @@ cargo run --locked -p knotrail --example substitute --all-features
 ```
 
 The [power grid](examples/incremental.rs) opens a reserve line when supply runs short, then resumes after a restart without rerunning anything. The [audit](examples/audit.rs) changes a computation without changing its answer, and only the operation that cares about the reason runs. The [order](examples/approvals.rs) waits for a price and two of three approvals. The [price list](examples/budgets.rs) limits how much work a change may take and can be stopped at any time. The [supply chain](examples/supply_chain.rs) signs a second supplier because of a report that later turns out to be wrong. The [vote](examples/vote.rs) asks what would change without one voice, and with other trust. The [spreadsheet](examples/substitute.rs) replaces two cells by one and finds out later what that one forgot.
+
+### Bring a model in
+
+[Importers](docs/importing.md) turn files in other formats into graphs and leave the weights where they are. The first one reads VINDEX3. It is experimental and only in this repository. An import tells you whether you got a list of arrays or a computation that can run. Most model files today are only the former.
 
 ## Status
 

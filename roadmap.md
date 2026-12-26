@@ -136,6 +136,21 @@ A [budget](docs/compute.md#what-a-call-may-spend) on logical work keeps PROP-005
 
 An audit of QLM on 25 December 2026 found 71 graph mechanisms in its own code. 27 belong to QLM. 30 are shared, where the structural part could move. 14 need something generic that Knotrail lacks or has not qualified. A mechanism counts as retired only after QLM deletes its own copy and an independent review agrees.
 
+### First: the QLM foundation
+
+On 26 December 2026 QLM's [inventory](https://github.com/chrishayuk/qlm/blob/main/docs/architecture/graph-implementations.md) has 55 left, and only four of them still wait for Knotrail. **These four come before wider queries and algorithms.**
+
+| QLM's name | Need | Knotrail today | Done when |
+|---|---|---|---|
+| W01 | A graph changed in place, all or nothing and within a budget | [`linked::Linked`](docs/architecture.md#both-directions-together) for uses, with [`undo`](docs/architecture.md#edits-in-place-that-can-be-taken-back), [`holders`](docs/architecture.md#owners-of-a-value) and [`names`](docs/architecture.md#numbers-for-names). A trial QLM build on it passes all of its tests. Open: attributes in the same structure, and handles that notice a reused number | QLM's typed writes run on it with equal orders, charges and refusals at every limit |
+| W03 | Positions in a sequence that do not depend on when a node was made | [`chain::follow`](docs/architecture.md#one-line-in-the-order-of-its-links) checks a finished line. Nothing keeps one up to date | QLM deletes its successor slots and counters |
+| W16 | Closing a region with every index right afterwards | `Linked::close` for uses, in the same trial. Open: attributes, which QLM still indexes again itself | QLM's region tests pass on it, nested regions included |
+| W17 | Conclusions that rest on something absent, also after an edit is taken back | [`watch::Ruled`](docs/architecture.md#what-a-conclusion-rests-on) passed QLM's tests in a trial. Open: undo together with reused numbers | A conclusion holds after any edit, undo or reuse exactly if a cold check says so |
+
+After that come the 25 that both share, where only the structural part can move.
+
+### The needs one by one
+
 | Order | Generic need | Knotrail today |
 |---:|---|---|
 | 1 | Uses of a target in order of arrival | [`incident::Incoming`](docs/architecture.md#uses-in-order-of-arrival), **in use**. QLM deleted its own index |
@@ -208,13 +223,13 @@ Models and programs stored in other formats should be able to become Knotrail gr
 
 | Milestone | Deliverable | State |
 |---|---|---|
-| GN-003 | VINDEX3 import that refers to tensors where they are | Experiment on a separate branch, built before v0.2. No importer in any release |
+| GN-003 | VINDEX3 import that refers to tensors where they are | Prototype in this repository, as [two crates](docs/importing.md). It imports real containers. Only small test programs have run on this engine |
 | GN-004 | Direct GGUF import | Open. The file has no explicit graph, so the importer must rebuild it from the declared architecture |
 | GN-005 | The same model through both routes | Open |
 | GN-006 | Incremental execution, intervention and replay on this engine | Started outside this repository. See below. Durable replay is open |
 | GN-007 | Conversion back, where the graph can be expressed | Open |
 
-The experiment imported Glimmer, with 1,334 operations and 1,645 ordered dependencies, as a 339 KB graph and copied no weights. GPT-2, Pythia 70M and Qwen3 0.6B were only listed as tensors, without operations, because their files declare no program. Running the compact format afresh did not finish in the time allowed.
+An earlier experiment imported Glimmer, with 1,334 operations and 1,645 ordered dependencies, as a 339 KB graph and copied no weights. GPT-2, Pythia 70M and Qwen3 0.6B were only listed as tensors, without operations, because their files declare no program. Running the compact format afresh did not finish in the time allowed.
 
 A later study in LARQL, DECOMPILE-007, ran the last 166 operations of Glimmer on Knotrail 0.3.0 with the original weights, starting from a recorded intermediate state. All 202,048 outputs matched the reference bit for bit. Changing one connection changed the predicted token, and going back ran nothing. Its notes call this a partial qualification. The whole model from input tokens, sustained generation and resuming from storage are open. It did not use the importer above.
 
@@ -223,6 +238,7 @@ A later study in LARQL, DECOMPILE-007, ran the last 166 operations of Glimmer on
 **Accepted when** equivalent graphs imported from different formats keep their declared behaviour, dependencies, provenance, interventions and replay under the same numerical contract. Qualify it on GPT-2, Pythia, Qwen3, Gemma 3 and Glimmer.
 
 - Refer to external tensors by digest, offset and layout. Copy nothing that can be mapped.
+- Say whether an import is a catalogue, declared, executable or qualified. Never claim a stage that was not checked.
 - Refuse what an importer does not understand. Never guess an operation from a name.
 - Keep identities stable from one import to the next.
 - State the numerical method. Equal graphs can still differ in the last bits.

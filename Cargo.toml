@@ -42,6 +42,10 @@ name = "scale"
 required-features = ["ordered2", "sqlite"]
 
 [[example]]
+name = "outgrown"
+required-features = ["ordered2", "sqlite"]
+
+[[example]]
 name = "incremental"
 required-features = ["compute", "sqlite"]
 
@@ -116,7 +120,7 @@ memmap2 = "0.9"
 
 [workspace]
 resolver = "2"
-members = ["cli"]
+members = ["cli", "importers/contract", "importers/vindex3", "mcp"]
 default-members = [".", "cli"]
 
 [package.metadata.docs.rs]

@@ -134,6 +134,7 @@ A plan lists operations with an ID, a unique name, what they do and what they re
 | `"sum"`, `"product"` | Combines each value times its weight |
 | `"fingerprint"` | A number that stands for the whole history of what it reads. It changes when that does, even if the values stay the same, and so at every tick on which an input remembers its last value |
 | `{"at_least": {"needed": 2}}` | 1 once enough of what it reads is not zero, 0 once that is impossible. Waits in between |
+| `"none"` | 1 as long as nothing it reads is known to be other than zero, else 0. What has no value yet does not count, so this rests on absence and never waits |
 | `{"connect": {"below": 10, "from": 9, "to": 10}}` | The first time its weighted sum is below the bound, makes a sum or product read one more operation. Reports 0 before, 1 at that tick and 2 afterwards |
 
 A plan holds up to 4,096 operations. One that could ever read itself in a circle is refused, connections included. Values must be finite.
