@@ -136,6 +136,21 @@ A [budget](docs/compute.md#what-a-call-may-spend) on logical work keeps PROP-005
 
 An audit of QLM on 25 December 2026 found 71 graph mechanisms in its own code. 27 belong to QLM. 30 are shared, where the structural part could move. 14 need something generic that Knotrail lacks or has not qualified. A mechanism counts as retired only after QLM deletes its own copy and an independent review agrees.
 
+### First: the QLM foundation
+
+On 26 December 2026 QLM's [inventory](https://github.com/chrishayuk/qlm/blob/main/docs/architecture/graph-implementations.md) has 55 left, and only four of them still wait for Knotrail. **These four come before wider queries and algorithms.**
+
+| QLM's name | Need | Knotrail today | Done when |
+|---|---|---|---|
+| W01 | A graph changed in place, all or nothing and within a budget | [`linked::Linked`](docs/architecture.md#both-directions-together) for uses, with [`undo`](docs/architecture.md#edits-in-place-that-can-be-taken-back), [`holders`](docs/architecture.md#owners-of-a-value) and [`names`](docs/architecture.md#numbers-for-names). A trial QLM build on it passes all of its tests. Open: attributes in the same structure, and handles that notice a reused number | QLM's typed writes run on it with equal orders, charges and refusals at every limit |
+| W03 | Positions in a sequence that do not depend on when a node was made | [`chain::follow`](docs/architecture.md#one-line-in-the-order-of-its-links) checks a finished line. Nothing keeps one up to date | QLM deletes its successor slots and counters |
+| W16 | Closing a region with every index right afterwards | `Linked::close` for uses, in the same trial. Open: attributes, which QLM still indexes again itself | QLM's region tests pass on it, nested regions included |
+| W17 | Conclusions that rest on something absent, also after an edit is taken back | [`watch::Ruled`](docs/architecture.md#what-a-conclusion-rests-on) passed QLM's tests in a trial. Open: undo together with reused numbers | A conclusion holds after any edit, undo or reuse exactly if a cold check says so |
+
+After that come the 25 that both share, where only the structural part can move.
+
+### The needs one by one
+
 | Order | Generic need | Knotrail today |
 |---:|---|---|
 | 1 | Uses of a target in order of arrival | [`incident::Incoming`](docs/architecture.md#uses-in-order-of-arrival), **in use**. QLM deleted its own index |

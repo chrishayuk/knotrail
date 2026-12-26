@@ -132,3 +132,46 @@ fn only_the_last_arrival_can_be_undone_as_an_append() {
     row.push((1, 2));
     row.undo_append(0, 1);
 }
+#[test]
+fn removing_many_or_one_by_rank_equals_a_plain_list() {
+    let kinds = [0, 1, 2].map(Some);
+    let mut seed = 5u64;
+    let mut below = |end: u64| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+        (seed >> 33) % end
+    };
+    for _ in 0..500 {
+        let (mut row, mut plain) = (Incoming::EMPTY, vec![]);
+        for _ in 0..below(20) {
+            let pair = (below(3), below(6));
+            row.push(pair);
+            plain.push(pair);
+        }
+        let all = |row: &Incoming<u64, u64>| row.typed_visits(kinds).collect::<Vec<_>>();
+        let expected = |plain: &[(u64, u64)]| plain.iter().copied().map(Some).collect::<Vec<_>>();
+        if !plain.is_empty() {
+            let rank = below(plain.len() as u64) as usize;
+            let (kind, source) = plain[rank];
+            let before = row.clone();
+            assert_eq!(row.take(kind + 1, rank), None);
+            assert_eq!(row.take(kind, plain.len()), None);
+            assert_eq!(row, before);
+            assert_eq!(row.take(kind, rank), Some(source));
+            let mut rest = plain.clone();
+            rest.remove(rank);
+            assert_eq!(all(&row), expected(&rest));
+            row.restore(kind, source, rank);
+            assert_eq!(row, before);
+        }
+        let (kind, source) = (below(4), below(6));
+        let is_gone = |k: u64, s: u64| k == kind || s <= source;
+        assert_eq!(row.any(is_gone), plain.iter().any(|p| is_gone(p.0, p.1)));
+        row.remove_where(is_gone);
+        plain.retain(|p| !is_gone(p.0, p.1));
+        assert_eq!(all(&row), expected(&plain));
+        // Ranks go on without a gap.
+        row.push((0, 9));
+        plain.push((0, 9));
+        assert_eq!(all(&row), expected(&plain));
+    }
+}
