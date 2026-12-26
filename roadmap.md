@@ -142,12 +142,21 @@ On 26 December 2026 QLM's [inventory](https://github.com/chrishayuk/qlm/blob/mai
 
 | QLM's name | Need | Knotrail today | Done when |
 |---|---|---|---|
-| W01 | A graph changed in place, all or nothing and within a budget | [`linked::Linked`](docs/architecture.md#both-directions-together) for uses, with [`undo`](docs/architecture.md#edits-in-place-that-can-be-taken-back), [`holders`](docs/architecture.md#owners-of-a-value) and [`names`](docs/architecture.md#numbers-for-names). A trial QLM build on it passes all of its tests. Open: attributes in the same structure, and handles that notice a reused number | QLM's typed writes run on it with equal orders, charges and refusals at every limit |
-| W03 | Positions in a sequence that do not depend on when a node was made | [`chain::follow`](docs/architecture.md#one-line-in-the-order-of-its-links) checks a finished line. Nothing keeps one up to date | QLM deletes its successor slots and counters |
-| W16 | Closing a region with every index right afterwards | `Linked::close` for uses, in the same trial. Open: attributes, which QLM still indexes again itself | QLM's region tests pass on it, nested regions included |
+| W01 | A graph changed in place, all or nothing and within a budget | [`linked::Linked`](docs/architecture.md#both-directions-together) for uses, with [`undo`](docs/architecture.md#edits-in-place-that-can-be-taken-back), [`holders`](docs/architecture.md#owners-of-a-value) and [`names`](docs/architecture.md#numbers-for-names). [`Attributes`](docs/architecture.md#attributes-and-who-holds-a-value) hold values, and [`Identities`](docs/architecture.md#ids-that-outlive-a-number) notice a reused number. A trial QLM build on `Linked` and `Attributes` passes its Rust tests. Open: ids in QLM, and refused edits on a real session | QLM's typed writes run on it with equal orders, charges and refusals at every limit |
+| W03 | Positions in a sequence that do not depend on when a node was made | [`chain::follow`](docs/architecture.md#one-line-in-the-order-of-its-links) checks a finished line. Nothing keeps one up to date. QLM found that its stored successor is a stale copy after an edit, and wants to fix that itself without a general index | QLM reads the successor from the next token, and drops the copy |
+| W16 | Closing a region with every index right afterwards | `Linked::close` and `Attributes::close`, in the same trial. QLM still opens and closes regions and charges for them itself | QLM's region tests pass on it, nested regions included |
 | W17 | Conclusions that rest on something absent, also after an edit is taken back | [`watch::Ruled`](docs/architecture.md#what-a-conclusion-rests-on) passed QLM's tests in a trial. Open: undo together with reused numbers | A conclusion holds after any edit, undo or reuse exactly if a cold check says so |
 
 After that come the 25 that both share, where only the structural part can move.
+
+### Keep distribution possible
+
+Knotrail stays embedded. Running one graph on several machines is not planned before 1.0, but these rules cost little now and much later:
+
+- A number says where a node is and an id which node it is. Anything that is stored or leaves a process names a node by its id, together with the graph and the branch.
+- A result says which revision of its inputs it rests on. Results from different revisions are never combined silently.
+- What a region needs from outside, and what the outside needs from it, can be listed.
+- An operation declares whether it is deterministic. Nothing else could run elsewhere and be compared.
 
 ### The needs one by one
 

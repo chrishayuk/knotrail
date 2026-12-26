@@ -307,19 +307,10 @@ impl<E: Link> Linked<E> {
         }
         uses
     }
-    /// Close a temporary region: release the nodes without a new number and
-    /// move the others together. Regions can be nested if the innermost, whose
-    /// nodes are the newest, is closed first.
-    ///
-    /// Slots keep their order. **At every target the uses by nodes of the
-    /// region arrive again**, after all others, by the new number of their owner
-    /// and then by slot. So the order does not depend on what was tried in
-    /// between.
-    ///
-    /// This looks once at every use in the region, and at all that lead to a
-    /// node which the region uses. It cannot be taken back, but a refusal
-    /// changes nothing.
-    pub fn close(&mut self, new: &Renumbering) -> Result<(), Refused> {
+    /// Whether [`close`](Self::close) would accept these numbers. With it an
+    /// application can ask everything that belongs to its nodes before it
+    /// changes any of it. Looks at every use from or to a node of the region.
+    pub fn can_close(&self, new: &Renumbering) -> Result<(), Refused> {
         let region = new.range();
         if region.end != self.nodes.len() {
             return Err(Refused::OtherNodes);
@@ -337,6 +328,23 @@ impl<E: Link> Linked<E> {
                 }
             }
         }
+        Ok(())
+    }
+    /// Close a temporary region: release the nodes without a new number and
+    /// move the others together. Regions can be nested if the innermost, whose
+    /// nodes are the newest, is closed first.
+    ///
+    /// Slots keep their order. **At every target the uses by nodes of the
+    /// region arrive again**, after all others, by the new number of their owner
+    /// and then by slot. So the order does not depend on what was tried in
+    /// between.
+    ///
+    /// This looks once at every use in the region, and at all that lead to a
+    /// node which the region uses. It cannot be taken back, but a refusal
+    /// changes nothing.
+    pub fn close(&mut self, new: &Renumbering) -> Result<(), Refused> {
+        self.can_close(new)?;
+        let start = new.range().start;
         let closed = self.nodes.split_off(start);
         let uses = closed.iter().flat_map(|node| node.outgoing.as_slice());
         let mut used: Vec<_> = uses.map(E::target).filter(|to| *to < start).collect();
