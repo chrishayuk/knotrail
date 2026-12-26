@@ -14,6 +14,7 @@ The deterministic grid snapshot contains 12 nodes and 16 uses. Its byte length i
 | Bounded paths, parallel slots, reverse traversal, retry | [Plan parity](../tests/query.rs) and [syntax](../src/cypher.rs) |
 | Causal edit, immutable history, root verification, browser export | [Fresh CLI processes](../cli/tests/lifecycle.rs) |
 | Experimental: ordered2 commits, branches, merges, damage | [ordered2 controls](../tests/ordered2.rs) and the [branching example](../examples/branches.rs) |
+| Experimental: imported programs keep order, repeats and names, run on the same engine and refuse what is unknown | [Import controls](../importers/vindex3/tests) and the [shared contract](../importers/contract/tests/model.rs) |
 | Experimental: budgets and stops at every point, equal whatever is cached | [Budget controls](../tests/budget.rs) and the [budgets example](../examples/budgets.rs) |
 | Experimental: waiting operations, what they wait for and what wakes them equal a cold run | [Deferral controls](../tests/defer.rs) and the [approvals example](../examples/approvals.rs) |
 | Experimental: learned graphs, their results and commits equal cold ones | [Evolution controls](../tests/evolution.rs) and the [learning](../examples/learning.rs) and [supply chain](../examples/supply_chain.rs) examples |

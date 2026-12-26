@@ -1,0 +1,12 @@
+[package]
+name = "knotrail-import"
+version = "0.4.0-dev"
+edition = "2021"
+rust-version = "1.88"
+license = "Apache-2.0"
+description = "What every Knotrail importer produces, and what must hold before it can run"
+repository = "https://github.com/chrishayuk/knotrail"
+publish = false
+
+[dependencies]
+knotrail = { path = "../..", version = "=0.4.0-dev", features = ["compute"] }
