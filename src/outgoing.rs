@@ -63,37 +63,45 @@ impl<E: Related> Outgoing<E> {
     }
     /// Change every use in place, in slot order. The index is only rebuilt if
     /// a relationship changed.
+    ///
+    /// If the callback panics, the changes up to there stay.
     pub fn update(&mut self, mut change: impl FnMut(&mut E)) {
-        let mut is_stale = false;
-        for each in &mut self.uses {
+        let mut mending = Mending::new(self);
+        let Mending { row, is_stale } = &mut mending;
+        for each in &mut row.uses {
+            let was_stale = std::mem::replace(is_stale, true);
             let before = each.kind();
             change(each);
-            is_stale |= before != each.kind();
-        }
-        if is_stale {
-            self.reindex();
+            *is_stale = was_stale || before != each.kind();
         }
     }
     /// Remove every use of one relationship, in slot order. Each is handed
     /// over with the number of remaining uses before it, which is what
     /// [`Outgoing::restore`] needs.
+    ///
+    /// If the callback panics, those not handed over yet stay.
     pub fn remove(&mut self, kind: E::Kind, mut removed: impl FnMut(usize, E)) {
         let range = self.range(kind);
         if range.is_empty() {
             return;
         }
+        let mut mending = Mending::new(self);
+        let Mending { row, is_stale } = &mut mending;
+        *is_stale = true;
+        let Outgoing { uses, index } = &mut **row;
         // Later slots move down by the number of removed ones before them.
-        let (before, rest) = self.index.split_at_mut(range.start);
+        let (before, rest) = index.split_at_mut(range.start);
         let (gone, after) = rest.split_at_mut(range.len());
         for (_, slot) in before.iter_mut().chain(after) {
             *slot -= gone.partition_point(|(_, removed)| removed < slot);
         }
         let slots = gone.iter().map(|e| e.1);
-        let uses = self.uses.extract_if(.., |each| each.kind() == kind);
+        let uses = uses.extract_if(.., |each| each.kind() == kind);
         for (earlier, (slot, each)) in slots.zip(uses).enumerate() {
             removed(slot - earlier, each);
         }
-        self.index.drain(range);
+        index.drain(range);
+        *is_stale = false;
     }
     fn unindex(&mut self, entry: (E::Kind, usize)) {
         let at = self.index.partition_point(|e| *e < entry);
@@ -145,7 +153,8 @@ impl<E: Related + Copy> Outgoing<E> {
     /// same order. Each remaining use moves at most once.
     ///
     /// Panics before it changes anything if a position is out of order or past
-    /// the end.
+    /// the end. If the iterator itself panics later, the row can hold any of
+    /// these uses in the wrong place, but the index agrees with it.
     pub fn restore(
         &mut self,
         removed: impl DoubleEndedIterator<Item = (usize, E)> + ExactSizeIterator + Clone,
@@ -156,13 +165,36 @@ impl<E: Related + Copy> Outgoing<E> {
         let Some((_, filler)) = removed.clone().next() else {
             return;
         };
-        self.uses.resize(end + removed.len(), filler);
+        let mending = Mending {
+            row: self,
+            is_stale: true,
+        };
+        let uses = &mut mending.row.uses;
+        uses.resize(end + removed.len(), filler);
         for (earlier, (before, each)) in removed.enumerate().rev() {
             let slot = before + earlier;
-            self.uses.copy_within(before..end, slot + 1);
-            self.uses[slot] = each;
+            uses.copy_within(before..end, slot + 1);
+            uses[slot] = each;
             end = before;
         }
-        self.reindex();
+    }
+}
+/// A row whose index is made anew in the end if it has to be, also after a
+/// panic in a callback.
+struct Mending<'a, E: Related> {
+    row: &'a mut Outgoing<E>,
+    is_stale: bool,
+}
+impl<'a, E: Related> Mending<'a, E> {
+    fn new(row: &'a mut Outgoing<E>) -> Self {
+        let is_stale = false;
+        Self { row, is_stale }
+    }
+}
+impl<E: Related> Drop for Mending<'_, E> {
+    fn drop(&mut self) {
+        if self.is_stale {
+            self.row.reindex();
+        }
     }
 }

@@ -588,8 +588,20 @@ fn deriving_saved_graphs_again_can_be_bounded_and_repeated() {
         archive.resume_evolution(NAME, Toy::default(), &mut store, LIMITS)
     };
     let (whole, _) = resume(Budget::UNLIMITED).unwrap().unwrap();
-    let whole = whole.session().spent().physical.operations;
+    let Work {
+        operations: whole,
+        reads,
+        ..
+    } = whole.session().spent().physical;
     assert!(whole > 0);
+    // Creating the session and deriving the graphs share one budget.
+    let base = Graph::open(&world.store, world.e.session().revision_at(0).unwrap()).unwrap();
+    let created = Session::within(Toy::default(), &base, LIMITS, Budget::UNLIMITED).unwrap();
+    assert!(reads > created.spent().physical.reads && created.spent().physical.reads > 0);
+    assert!(resume(only(Measure::Physical, Resource::Reads, reads)).is_ok());
+    let refused = resume(only(Measure::Physical, Resource::Reads, reads - 1));
+    let refusal = Refusal::Budget(Measure::Physical, Resource::Reads);
+    assert!(matches!(refused, Err(Unresumed::Refused(r)) if r == refusal));
     for most in 0..whole {
         let refused = resume(only(Measure::Physical, Resource::Operations, most));
         let refusal = Refusal::Budget(Measure::Physical, Resource::Operations);
