@@ -13,6 +13,19 @@ fn refusal(dir: &Dir) -> String {
         Err(refusal) => refusal.to_string(),
     }
 }
+/// Change the text of the system graph as no JSON value can say it, and name
+/// its new digest in the index.
+fn rewrite_graph(dir: &Dir, change: impl FnOnce(&str) -> String) {
+    let path = dir.0.join("system_graph.json");
+    let text = fs::read_to_string(&path).unwrap();
+    let changed = change(&text);
+    assert_ne!(text, changed);
+    fs::write(&path, &changed).unwrap();
+    let index = dir.0.join("index.json");
+    let mut stored: Value = serde_json::from_slice(&fs::read(&index).unwrap()).unwrap();
+    stored["system_graph_sha256"] = json!(hex(changed.as_bytes()));
+    fs::write(index, stored.to_string()).unwrap();
+}
 #[test]
 fn unknown_or_contradictory_declarations_are_refused() {
     type Change = fn(&mut Value, &mut Value);
@@ -285,6 +298,161 @@ fn parameters_are_kept_as_they_are() {
     assert_eq!(scale["negative"], Attribute::Int(-7));
     assert_eq!(list(&scale["order"]), [3, 1, 1]);
     assert_eq!(scale["flag"], Attribute::Bool(false));
+}
+#[test]
+fn numbers_are_the_nearest_or_refused() {
+    // The usual quick way to read this one is off by the last bit.
+    const CLOSE: f64 = 0.9856906946328695;
+    let mut fixture = Fixture::new();
+    fixture.nodes[1]["op"]["value"] = json!(CLOSE);
+    let dir = fixture.write_as(|index, graph| {
+        let codec = json!({"scale": CLOSE});
+        index["representations"][HEAD]["codec"] = codec.clone();
+        graph["admission"]["config"]["tensor_rows"]["segments"][HEAD]["codec"] = codec;
+    });
+    let container = Container::open(&dir.0).unwrap();
+    let model = container.model();
+    let scale = &model.program.as_ref().unwrap().operations[1].attributes;
+    let Attribute::Float(read) = scale["value"] else {
+        panic!("not a number");
+    };
+    assert_eq!(read.to_bits(), CLOSE.to_bits());
+    let codec = Attribute::Text(format!(r#"{{"scale":{CLOSE}}}"#));
+    assert_eq!(model.segments[1].attributes["codec"], codec);
+
+    // One more than fits. As binary64 it would be another number.
+    let (most, more) = (u64::MAX.to_string(), "18446744073709551617");
+    let mut fixture = Fixture::new();
+    fixture.nodes[1]["op"]["whole"] = json!(u64::MAX);
+    let dir = fixture.write();
+    assert_eq!(refusal(&dir), "accepted");
+    rewrite_graph(&dir, |text| text.replacen(&most, more, 1));
+    assert!(
+        refusal(&dir).contains("attribute whole"),
+        "{}",
+        refusal(&dir)
+    );
+    // With an exponent it says itself that it is not a whole number.
+    let dir = fixture.write();
+    rewrite_graph(&dir, |text| {
+        text.replacen(&most, "1.8446744073709551617e19", 1)
+    });
+    assert_eq!(refusal(&dir), "accepted");
+}
+#[test]
+fn what_an_object_says_besides_is_not_dropped() {
+    let said = |graph: &mut Value| graph["objects"][0]["kind"] = json!("lora_delta");
+    let refused = refusal(&Fixture::new().write_as(|_, graph| said(graph)));
+    assert!(
+        refused.contains("objects.kind next to a program"),
+        "{refused}"
+    );
+    let refused = refusal(&Fixture::new().write_as(|_, graph| {
+        graph["objects"][0]["required_decoder"] = json!("zstd");
+    }));
+    assert!(refused.contains("required_decoder"), "{refused}");
+    let dir = Fixture::new().write_as(|_, graph| {
+        without_program(graph);
+        said(graph);
+        graph["objects"][1]["kind"] = json!("lora_delta");
+    });
+    let container = Container::open(&dir.0).unwrap();
+    let left = Attribute::Text("components objects.kind".into());
+    assert_eq!(container.model().attributes["uninterpreted"], left);
+}
+#[test]
+fn a_name_given_twice_is_refused_wherever_it_is() {
+    let twice = |from: &str, to: &str| {
+        let dir = Fixture::new().write();
+        rewrite_graph(&dir, |text| text.replacen(from, to, 1));
+        refusal(&dir)
+    };
+    // A reader that takes the first of two would see uses between objects.
+    let refused = twice(r#""edges":[]"#, r#""edges":[{"from":"a"}],"edges":[]"#);
+    assert!(refused.contains("edges is given twice"), "{refused}");
+    let refused = twice(
+        r#""id":"model.head""#,
+        r#""id":"model.head","kind":1,"kind":2"#,
+    );
+    assert!(refused.contains("kind is given twice"), "{refused}");
+    // Also inside a value that is only kept as text.
+    let dir = Fixture::new().write();
+    let path = dir.0.join("index.json");
+    let text = fs::read_to_string(&path).unwrap();
+    let nested = text.replacen(
+        r#""model":"example""#,
+        r#""model":{"a":[{"b":1,"b":2}]}"#,
+        1,
+    );
+    assert_ne!(text, nested);
+    fs::write(&path, nested).unwrap();
+    assert!(
+        refusal(&dir).contains("b is given twice"),
+        "{}",
+        refusal(&dir)
+    );
+}
+#[test]
+fn an_operation_number_that_its_uses_cannot_carry_is_refused() {
+    let numbered = |id: u32| {
+        let mut fixture = Fixture::new();
+        fixture.nodes[0]["id"] = json!(id);
+        fixture.output = id;
+        refusal(&fixture.write())
+    };
+    assert_eq!(numbered((1 << 31) - 1), "accepted");
+    let refused = numbered(1 << 31);
+    assert!(
+        refused.contains("operation 2147483648 is not unique or not valid"),
+        "{refused}"
+    );
+}
+#[test]
+fn joined_names_do_not_stand_for_other_parts() {
+    // Declared as object "model@head" in F32, stored as object "model" in
+    // "head@F32". Joined with @ both read the same.
+    let mut fixture = Fixture::new();
+    fixture.segments[1].key = "model@head@F32";
+    fixture.segments[1].header["representation"] = json!("model@head@F32");
+    let dir = fixture.write_as(|_, graph| {
+        let objects = graph["objects"].as_array_mut().unwrap();
+        let object = objects.iter_mut().find(|o| o["id"] == "model").unwrap();
+        object["id"] = json!("model@head");
+        object["representations"][0]["encoding"] = json!("F32");
+    });
+    let refused = refusal(&dir);
+    assert!(
+        refused.contains("model@head@F32 is not declared"),
+        "{refused}"
+    );
+}
+#[test]
+fn file_names_stay_inside_on_every_system() {
+    for name in ["C:graph.json", "graph.json:stream", "a/b", "..", ""] {
+        let refused = refusal(&Fixture::new().write_as(|index, _| {
+            index["system_graph"] = json!(name);
+        }));
+        assert!(refused.contains("file name"), "{name}: {refused}");
+    }
+}
+#[cfg(unix)]
+#[test]
+fn a_pipe_in_place_of_a_file_is_refused_without_waiting() {
+    use std::{process::Command, sync::mpsc, thread, time::Duration};
+    let dir = Fixture::new().write();
+    let path = dir.0.join(format!("segments/{HEAD}.bin"));
+    fs::remove_file(&path).unwrap();
+    assert!(Command::new("mkfifo")
+        .arg(&path)
+        .status()
+        .unwrap()
+        .success());
+    let (done, wait) = mpsc::channel();
+    let root = dir.0.clone();
+    thread::spawn(move || done.send(Container::open(root).map(|_| ()).map_err(|e| e.to_string())));
+    let refused = wait.recv_timeout(Duration::from_secs(20));
+    let refused = refused.expect("opening waits for a writer").unwrap_err();
+    assert!(refused.contains("is not a file"), "{refused}");
 }
 fn list(attribute: &Attribute) -> Vec<u64> {
     match attribute {

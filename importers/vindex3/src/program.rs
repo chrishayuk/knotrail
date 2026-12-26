@@ -74,9 +74,12 @@ fn operation(node: &Node, tensors: &BTreeMap<&str, Option<usize>>) -> Result<Ope
     agree(is_ordered, format!("operation {id} reads a later one"))?;
     let mut attributes = Attributes::new();
     let mut used = vec![];
-    for (name, value) in &node.op.0 {
+    for (name, written) in &node.op.0 {
+        let unsupported = || Refusal::Unsupported(format!("attribute {name} of operation {id}"));
+        let value: Value = serde_json::from_str(written.get()).map_err(|_| unsupported())?;
         if name != TENSOR_KEY {
-            attributes.insert(name.clone(), self::value(id, name, value)?);
+            let kept = self::value(&value, written.get()).ok_or_else(unsupported)?;
+            attributes.insert(name.clone(), kept);
             continue;
         }
         let key = value.as_str();
@@ -94,20 +97,22 @@ fn operation(node: &Node, tensors: &BTreeMap<&str, Option<usize>>) -> Result<Ope
         tensors: used,
     })
 }
-/// Keep a parameter as it is, or refuse. None is dropped or rounded.
-fn value(id: u32, name: &str, value: &Value) -> Result<Attribute, Refusal> {
+/// Keep a parameter as it is, or None. A number with a fraction or an exponent
+/// becomes the nearest binary64. A whole number that fits neither `u64` nor
+/// `i64` is not kept, because that would round it.
+fn value(value: &Value, written: &str) -> Option<Attribute> {
+    let is_whole = !written.contains(['.', 'e', 'E']);
     let list = |list: &Vec<Value>| {
         let words: Option<Vec<u64>> = list.iter().map(Value::as_u64).collect();
         words.map(|words| Attribute::uints(&words))
     };
-    let kept = match value {
+    match value {
         Value::Bool(v) => Some(Attribute::Bool(*v)),
         Value::String(v) => Some(Attribute::Text(v.clone())),
         Value::Number(n) => (n.as_u64().map(Attribute::Uint))
             .or_else(|| n.as_i64().map(Attribute::Int))
-            .or_else(|| n.as_f64().map(Attribute::Float)),
+            .or_else(|| n.as_f64().filter(|_| !is_whole).map(Attribute::Float)),
         Value::Array(v) => list(v),
         Value::Null | Value::Object(_) => None,
-    };
-    kept.ok_or_else(|| Refusal::Unsupported(format!("attribute {name} of operation {id}")))
+    }
 }
