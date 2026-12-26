@@ -104,7 +104,7 @@ memmap2 = "0.9"
 
 [workspace]
 resolver = "2"
-members = ["cli"]
+members = ["cli", "mcp"]
 default-members = [".", "cli"]
 
 [package.metadata.docs.rs]

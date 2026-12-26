@@ -1,0 +1,20 @@
+[package]
+name = "knotrail-mcp"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Give a language model a graph that computes, waits and explains"
+repository = "https://github.com/chrishayuk/knotrail"
+readme = "README.md"
+publish = false
+
+[[bin]]
+name = "knotrail-mcp"
+path = "src/main.rs"
+doc = false
+
+[dependencies]
+knotrail = { path = "..", features = ["snapshot"] }
+knotrail-cli = { path = "../cli" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
