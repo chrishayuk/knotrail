@@ -74,26 +74,29 @@ impl Operations for Council {
         }
     }
     fn run(&self, call: Call<'_, Vec<i64>>) -> Result<Vec<i64>, Infallible> {
-        let read: Vec<&Vec<i64>> = call.inputs.iter().filter_map(|i| i.value()).collect();
+        let first = call.inputs.first().and_then(|input| input.value());
+        let read = || call.inputs.iter().filter_map(|input| input.value());
         Ok(match call.node.record.label {
             TRUST | OPINION => call.observed.cloned().unwrap_or(vec![0]),
             CHOICE => {
                 let mut ranked: Vec<(i64, i64)> =
-                    (0..).zip(&read).map(|(m, t)| (-t[0], m)).collect();
+                    (0..).zip(read()).map(|(m, t)| (-t[0], m)).collect();
                 ranked.sort_unstable();
                 let mut chosen: Vec<i64> = ranked.iter().take(SEATS).map(|(_, m)| *m).collect();
                 chosen.sort_unstable();
                 chosen
             }
             VOICE => {
+                // The opinion of a member who was not chosen is not looked at,
+                // so a change of it never runs this.
                 let member = (call.node.id - voice(0)) as i64;
-                vec![if read[0].contains(&member) {
-                    read[1][0]
-                } else {
-                    0
-                }]
+                let is_chosen = first.is_some_and(|chosen| chosen.contains(&member));
+                let spoken = call.inputs.last().filter(|_| is_chosen);
+                spoken
+                    .and_then(|input| input.value().cloned())
+                    .unwrap_or(vec![0])
             }
-            _ => vec![read.iter().flat_map(|v| v.iter()).sum()],
+            _ => vec![read().flatten().sum()],
         })
     }
 }
@@ -175,6 +178,13 @@ fn run() -> Outcome<()> {
         Ok(report("Ben is trusted more", probe, &trace))
     })?;
     assert_eq!(same, (2, 3));
+
+    // Nobody listens to Cleo, and the engine noticed that without being told.
+    let ignored = session.probe(|probe| -> Outcome<_> {
+        let trace = probe.intervene(&graph, 0, opinion(CLEO), Some(vec![100]))?;
+        Ok(report("Cleo thinks otherwise", probe, &trace))
+    })?;
+    assert_eq!(ignored, (0, 3));
 
     // Cleo's opinion is spoken by Ben's voice. No opinion changed.
     let swap = [

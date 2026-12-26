@@ -21,42 +21,42 @@ An operation is supplied by the consumer and called by Knotrail. The library nev
 
 **Equal current outputs never imply equivalent future computation.** Every release must hold to this. Knotrail reuses a result only when the consumer's validity requirements are met.
 
-## Releases
+## Goals
 
-A version such as v0.3.0 opens a line of work. The milestone is reached only when its condition is met.
+Ten goals lead to a stable engine. **A goal is not a version.** Releases carry whatever is ready, and a goal is reached only when its condition is met.
 
-| Release | Focus | Done when |
+| Goal | Focus | Done when |
 |---|---|---|
-| **v0.1** | Embedded foundation | Released as a source preview |
-| **v0.2** | Faster hashing, native Workbench, experimental ordered2 storage and computation | Both crates are on crates.io |
-| **v0.3** | Storage qualification and graph evolution | ordered2 passes its [qualification list](docs/ordered2.md#before-this-can-replace-ordered1). ordered1 files still open |
-| **v0.4** | Production-quality incremental runtime | The [acceptance test](#v04-acceptance-test) passes under independent review, for more than one consumer on the same engine |
-| **v0.5** | [Computational substitution](docs/substitution.md) | A replaced region is accepted only with evidence that covers later edits and observations |
-| **v0.6** | Scale and native persistence of computation | A consumer opens a model, learns, saves only what is new and goes on after a restart, without storage of its own. Costs are reported at 1, 10 and 100 million nodes |
-| **v0.7** | Wider queries and graph algorithms | A consumer uses each one that is added |
-| **v0.8** | Language bindings and hardware acceleration | A consumer outside Rust runs the conformance fixture. Accelerated operations state their numerical contract |
-| **v0.9** | Hardening and compatibility | Exercise upgrades, fault injection and independent readers |
-| **v1.0** | Stable engine and storage specification | Publish compatibility commitments backed by conformance fixtures |
+| **1** | Embedded foundation | Released as a source preview |
+| **2** | Faster hashing, native Workbench, experimental ordered2 storage and computation | Both crates are on crates.io |
+| **3** | Storage qualification and graph evolution | ordered2 passes its [qualification list](docs/ordered2.md#before-this-can-replace-ordered1). ordered1 files still open |
+| **4** | Production-quality incremental runtime | The [acceptance test](#goal-4-acceptance-test) passes under independent review, for more than one consumer on the same engine |
+| **5** | [Computational substitution](docs/substitution.md) | A replaced region is accepted only with evidence that covers later edits and observations |
+| **6** | Scale and native persistence of computation | A consumer opens a model, learns, saves only what is new and goes on after a restart, without storage of its own. Costs are reported at 1, 10 and 100 million nodes |
+| **7** | Wider queries and graph algorithms | A consumer uses each one that is added |
+| **8** | Language bindings and hardware acceleration | A consumer outside Rust runs the conformance fixture. Accelerated operations state their numerical contract |
+| **9** | Hardening and compatibility | Exercise upgrades, fault injection and independent readers |
+| **10** | Stable engine and storage specification | Publish compatibility commitments backed by conformance fixtures |
 
-QLM integration proceeds alongside these releases.
+QLM integration proceeds alongside these goals.
 
 ### Where it stands
 
-| Release | Available as an experimental feature | Still open |
+| Goal | Available as an experimental feature | Still open |
 |---|---|---|
-| **v0.3** | Everything listed below, with compaction run on request. The acceptance test passes at a million nodes | Power-loss tests, an independent reader and slower reads on some real graphs |
-| **v0.4** | Every capability listed below. Evolution and deferral came with v0.3.0. The acceptance sequence passes on a trained QLM model | Independent review, a stable API, learning on a trained model, [stopping early where only evidence changes](#three-kinds-of-change), qualified caches and a second consumer that is fully qualified. Resource accounting is a prototype |
-| **v0.5** | [Replacing a region of any shape](docs/substitution.md) with a contract, a receipt, later requalification and a way back. Resources that kept commits still need can be listed | A program or smaller model in place of a neural part, panels that continue a live session, finding regions by behaviour, and CLI and Workbench views |
+| **3** | Everything listed below, with compaction run on request. The acceptance test passes at a million nodes | Power-loss tests, an independent reader and slower reads on some real graphs |
+| **4** | Every capability listed below. Evolution and deferral came with v0.3.0. The acceptance sequence passes on a trained QLM model | Independent review, a stable API, learning on a trained model, [stopping early where only evidence changes](#three-kinds-of-change), qualified caches and a second consumer that is fully qualified. Resource accounting is a prototype |
+| **5** | [Replacing a region of any shape](docs/substitution.md) with a contract, a receipt, later requalification and a way back. Resources that kept commits still need can be listed | A program or smaller model in place of a neural part, panels that continue a live session, finding regions by behaviour, and CLI and Workbench views |
 
-Experimental means opt-in, with an API and bytes that will change. A release is done only when its own condition is met.
+Experimental means opt-in, with an API and bytes that will change. 
 
-### v0.3 — Graph evolution
+### Goal 3 — Graph evolution
 
 Typed node and edge properties, stable edge identities, incremental transactions, branching and merging, structural diffs, reads of any past revision, background compaction, historical provenance, and backup and recovery.
 
 **Acceptance test.** Create a million-node graph and branch it. Change each branch independently, compare them and merge the compatible changes. Reproduce every historical state exactly. Overlapping changes must be refused, and compaction must change no identity.
 
-### v0.4 — Incremental runtime
+### Goal 4 — Incremental runtime
 
 | Capability | Purpose |
 |---|---|
@@ -73,9 +73,9 @@ Typed node and edge properties, stable edge identities, incremental transactions
 | Evolution | Let operations edit the graph that later ticks run on |
 | Deferral | Keep an operation pending until what it needs arrives, then complete it and everything that waited for it |
 
-The [acceptance test](#v04-acceptance-test) uses a real QLM graph. QLM and Glimmer supply the operations.
+The [acceptance test](#goal-4-acceptance-test) uses a real QLM graph. QLM and Glimmer supply the operations.
 
-### v0.5 — Computational substitution
+### Goal 5 — Computational substitution
 
 | Step | Question | State |
 |---|---|---|
@@ -161,12 +161,14 @@ An audit of QLM on 25 December 2026 found 71 graph mechanisms in its own code. 2
 | Directed order and typed undo | Yes | Yes | Yes | Yes |
 | Cycle check | Yes | Yes | Yes | Yes |
 | Posting indexes by token and type | Yes | Yes, with less memory | No | No |
-| Attribute index, names, dense rows, region closing | Yes | Yes, on 0.5.4 | No | No |
+| Dense rows | Yes | Yes | Yes | Yes |
+| Attribute index, names, region closing | Yes | Yes, on 0.5.4 | No | No |
 | First-error scheduling, strictly in turn if wanted | Yes | No | No | No |
 | Waiting and waking | Experimental | Random sessions of its requests | No | No |
 | Something absent appears | Experimental | No, a real case is still to be named | No | No |
 | Budgets and cancellation | Experimental | No | No | No |
 | Transactions and saved sessions | Experimental | No | No | No |
+| Correcting an earlier step without running all of them | [`replay::Replay`](docs/architecture.md#correct-an-earlier-step) | No | No | No |
 
 Fewer implementations are not the aim by themselves. For each step, count the production lines that QLM loses, adapters included, next to memory, time and equal behaviour. Replacing both posting indexes saved none: they were a few lines over two library types already. The large gains can only come from whole subsystems, which are the last four rows.
 
@@ -179,7 +181,7 @@ Four needs cut across that list. Each is done when it is measured, not when an A
 | Incremental persistence | The supported journal stores whole snapshots. ordered2 and saved sessions store changes and are experimental | The ordered2 qualification list, and QLM's own publication cost |
 | Deferral on real requests | QLM's requests in random sessions, beside synthetic controls and small examples | QLM's own deferral, addressing and acquired-program controls |
 
-**Waking in turn is not only a schedule.** When a mention in QLM changes, the requests that wait on it are taken up one after another, and each writes to the graph before the next one is read, within one transaction and one allowance. `Schedule::OneByOne` gives that order to operations that only compute. To retire QLM's version, an operation's edits must also be visible to the next one in the same call, and all of them must go together if one is refused. So this belongs to dependency-local reconstruction.
+**Waking in turn, and correcting the past.** These are two mechanisms in QLM. When a mention changes, the requests that wait on it are taken up once each, in order, and each sees what the one before it wrote. Inside [`undo::attempt`](docs/architecture.md#edits-in-place-that-can-be-taken-back) such a loop is already all or nothing, so little is left for an engine to take over there. But a corrected word, or a step that fails, makes QLM build its whole session again. For that there is now [`replay::Replay`](docs/architecture.md#correct-an-earlier-step), which runs again only the steps that a correction reaches. To use it, QLM's steps would have to report what they read and name new nodes after the step that made them, not by the next free number.
 
 QLM's own waiting requests are one of the shared mechanisms. Chained wake-ups without polling or new input, and the same wake-ups after a restart, are available. On random sessions of QLM's requests both sides agree on what waits.
 
@@ -193,9 +195,11 @@ Consumers ask four questions: what does a computation depend on, how does it cha
 | Tell eligibility from contribution | `is_candidate` and `select` decide what is read. The strength of a use is its weight. For the two to change apart, the choice needs an occurrence of its own | Closed: the [vote example](examples/vote.rs) shows both |
 | See what a change did | `Trace` lists what was examined, ran, was reused or got a new provenance, and `spent` its cost | Closed for a [probe](docs/compute.md#trying-a-change), whose `effects` list every changed value |
 | Ask what would happen | The CLI's `try` compares another plan and saves nothing | Closed for sessions: `Session::probe` applies any changes, reports and takes them back. An `Evolution` has none yet |
-| See what a result rests on | `blockers` for what waits. The CLI's `explain` walks back from a result | The library does not say what each use really read, so every consumer walks by itself. **First** |
+| See what a result rests on | `blockers` for what waits. The CLI's `explain` walks back from a result | Closed for one step back: [`Session::basis`](docs/compute.md#what-a-result-rests-on) lists every use, what it gave and whether the operation looked at it. The walk further back is still the consumer's |
 | Let one computation stand in for another | [Contracts, trials and receipts](docs/substitution.md). Structure is judged by the engine, everything else by the consumer's contract | A contract can only accept or reject. It cannot say that the evidence is **insufficient**. **Second** |
 | Keep results of different numerical execution apart | `Operations::version` covers it, so a result from another layout is never reused | It covers all operations at once, so one changed kernel runs everything again. An identity for each operation is missing. **Second** |
+
+**What is looked at counts, not only what is declared.** The engine notes which inputs an operation looked at. If only others change, the result is [kept without running](docs/compute.md#inputs-that-were-not-looked-at), and nobody has to declare anything.
 
 Two things stay outside. Distances between results, such as direction, magnitude or distribution, are measured by the consumer's contract. And if results depend on how operations are batched, the batch must be part of what a consumer declares, because Knotrail runs operations one at a time.
 
@@ -233,7 +237,7 @@ Documentation, a tutorial, CLI and Workbench support belong to the milestone tha
 
 A model can be native, hybrid or a transformer, depending on how much of its graph is neural. A profile describes a graph. **It never selects another way to run it.** Consumers and importers assign it, and the core does not know it.
 
-A tool could show which operations still need neural weights, which were replaced, on what evidence, and what each costs. Moving in either direction is [substitution](#releases), so it needs the evidence that v0.5 asks for.
+A tool could show which operations still need neural weights, which were replaced, on what evidence, and what each costs. Moving in either direction is [substitution](docs/substitution.md), so it needs the evidence that Goal 5 asks for.
 
 ## Beside the engine
 
@@ -261,7 +265,7 @@ A model cannot hand over Rust functions. The server therefore needs a small set 
 
 Two obligations apply throughout. Backup and restore from a pinned head must detect an incomplete chain after interruption or damage. An independent reader must reproduce the fixtures before any layout is called stable.
 
-## v0.4 acceptance test
+## Goal 4 acceptance test
 
 Use a real QLM graph and QLM's own operations.
 
@@ -283,4 +287,4 @@ Also report operations, bytes read and time against the cold run. Reuse that cos
 
 ## Deferred
 
-Distributed execution, replication and vector indexing are not planned for these releases. More import formats wait for a consumer that needs them. Any future server would be an optional consumer of the same embedded API.
+Distributed execution, replication and vector indexing are not planned for these goals. More import formats wait for a consumer that needs them. Any future server would be an optional consumer of the same embedded API.
