@@ -82,6 +82,50 @@ impl<R: Copy + Ord, S: Copy + Eq> Incoming<R, S> {
         }
         Some(rank)
     }
+    /// Take the use of one kind at a rank, or None if there is none. This undoes
+    /// [`Incoming::restore`] exactly.
+    pub fn take(&mut self, key: R, rank: usize) -> Option<S> {
+        let i = self.locate(key).ok()?;
+        let entries = &mut self.buckets[i].1;
+        let offset = entries.binary_search_by_key(&rank, |e| e.0).ok()?;
+        let source = entries.remove(offset).1;
+        if entries.is_empty() {
+            self.buckets.remove(i);
+        }
+        self.shift(rank, false);
+        self.count -= 1;
+        Some(source)
+    }
+    /// Remove every use that this says is gone, and keep the order of the
+    /// others. Each is looked at once, however many go. The order of the calls
+    /// is not specified. Without any left, no memory is held.
+    pub fn remove_where(&mut self, mut is_gone: impl FnMut(R, S) -> bool) {
+        let mut gone = vec![];
+        for (kind, entries) in &mut self.buckets {
+            entries.retain(|(rank, source)| {
+                let goes = is_gone(*kind, *source);
+                goes.then(|| gone.push(*rank));
+                !goes
+            });
+        }
+        if gone.is_empty() {
+            return;
+        }
+        self.count -= gone.len();
+        gone.sort_unstable();
+        self.buckets.retain(|(_, entries)| !entries.is_empty());
+        for (rank, _) in self.buckets.iter_mut().flat_map(|bucket| &mut bucket.1) {
+            *rank -= gone.partition_point(|removed| removed < rank);
+        }
+        if self.is_empty() {
+            *self = Self::EMPTY;
+        }
+    }
+    /// Whether this holds for any use. The order of the calls is not specified.
+    pub fn any(&self, mut is_meant: impl FnMut(R, S) -> bool) -> bool {
+        let mut all = self.buckets.iter();
+        all.any(|(kind, entries)| entries.iter().any(|(_, source)| is_meant(*kind, *source)))
+    }
     fn shift(&mut self, start: usize, forward: bool) {
         for (_, items) in &mut self.buckets {
             let i = items.partition_point(|entry| entry.0 < start);

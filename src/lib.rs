@@ -95,6 +95,7 @@ pub mod compact;
 pub mod cypher;
 pub mod holders;
 pub mod incident;
+pub mod linked;
 pub mod names;
 pub mod outgoing;
 mod owners;

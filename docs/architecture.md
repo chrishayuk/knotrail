@@ -91,6 +91,19 @@ Experimental, without a feature or dependency. `holders::Holders` finds every ow
 - `remove` undoes `insert` and the other way round, exactly. Nothing is left of a value that nobody holds.
 - An owner that changes its value has to be removed from the old one separately.
 
+## Both directions together
+
+Experimental, without a feature or dependency. `linked::Linked` holds an `Outgoing` and an `Incoming` for every node and changes them together. Use it if you need both directions, so that no place that writes can forget one of them. It has nodes and uses only. Attributes, names and limits stay with you, under the same node numbers.
+
+- `link`, `replace` and `unlink` each return a `Change`. Handing the latest one to `undo` restores both orders exactly, so a `Reversal` for [`undo::attempt`](#edits-in-place-that-can-be-taken-back) is a few lines.
+- A use that is replaced by one with the same target keeps its place among the arrivals there. With another target it arrives last.
+- `close` ends a temporary region with the new numbers from [`compact::keep`](#keep-part-of-the-newest-nodes). It moves the nodes, rewrites the targets and rebuilds the arrivals. Uses by nodes of the region arrive again, by owner and then by slot, so the order does not depend on what was tried in between.
+- It refuses to close if a node that stays needs a released one, or if an older node leads into the region. A refusal changes nothing.
+
+**What closing costs.** It looks once at every use in the region and at all arrivals of each older node that the region uses. In a release build on a Mac, releasing all but one of 100,000 uses of one node took 2.5 ms, where taking each out of the `Incoming` by itself took 2.6 s. It is the other way round for a small region at a busy node: with 100,000 older arrivals and one use in the region it took 0.11 ms instead of 0.03 ms.
+
+[The tests](../tests/linked.rs) compare random changes, their undoing and nested regions with two plain lists.
+
 ## Edits in place that can be taken back
 
 Experimental, without a feature or dependency. `undo::attempt` makes edits to a structure where it lies and keeps them only if the whole attempt succeeds. If it returns an error or panics between edits, everything is as it was. It suits working graphs whose indexes must stay in step and that are too large to copy first. Stored graphs do not need it, because a [commit](ordered2.md) never changes an earlier one.
@@ -135,10 +148,10 @@ Experimental, without a feature or dependency. `compact::keep` is for temporary 
 
 If only so many may stay, `compact::keep_at_most` stops as soon as there are more, before it builds the table of new numbers. A refusal then takes one bit for each node of the range.
 
-It changes nothing itself. The caller checks the outcome, moves its nodes and rewrites references with the `Renumbering`:
+It changes nothing itself. [`linked::Linked`](#both-directions-together) can apply the outcome to both directions of the uses. Otherwise the caller checks the outcome, moves its nodes and rewrites references with the `Renumbering`:
 
 - `Outgoing::update` rewrites targets and keeps every slot.
-- For `Incoming`, first take every link that comes from the range out of the older targets, kept or not, because its source gets a new number. Once all kept nodes are in place, put their links back, owner by owner and slot by slot. An early node can refer to a later one.
+- For `Incoming`, first take every link that comes from the range out of the older targets, kept or not, because its source gets a new number. `Incoming::remove_where` does that in one go. Once all kept nodes are in place, put their links back, owner by owner and slot by slot. An early node can refer to a later one.
 
 Older nodes must not refer to a node that is released. If they can refer to the range at all, pass those nodes as ones to keep and rewrite the references.
 
