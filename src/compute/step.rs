@@ -10,7 +10,7 @@ use super::{
     Call, Dependence, Input, Operations, Outcome, Place, Read, Refusal, Wait,
 };
 use crate::{
-    ordered2::{Occurrence, Outgoing},
+    ordered2::{Maps, Occurrence, Outgoing},
     snapshot::{Error, Pin},
 };
 use std::{
@@ -22,7 +22,7 @@ use std::{
 /// Everything a pass reads. Nothing here changes while it runs.
 pub(super) struct Context<'p, 'g, O: Operations> {
     pub ops: &'p O,
-    pub graphs: Graphs<'p, 'g>,
+    pub graphs: &'p Graphs<'p, 'g>,
     pub evidence: &'p Evidence<O::Value>,
     pub results: &'p Timeline<O::Value>,
     pub stale: &'p super::stale::Stale,
@@ -203,13 +203,13 @@ impl<'p, O: Operations> Context<'p, '_, O> {
             };
             // The target may be newer than the tick this reads.
             let graph = self.graphs.at(at)?;
-            if at < tick && !graph.contains(edge.target)? {
+            if at < tick && !graph.has_node(edge.target)? {
                 *link = Link::BeforeStart;
                 continue;
             }
             match self.known(fresh, (at, edge.target)) {
                 Some((kept, provenance)) => {
-                    let target = graph.get(edge.target)?;
+                    let target = graph.node(edge.target)?;
                     *link = Link::Kept {
                         kept,
                         provenance,
@@ -260,7 +260,7 @@ impl<'p, O: Operations> Context<'p, '_, O> {
         meter.proceed()?;
         let (tick, id) = place;
         let graph = self.graphs.at(tick)?;
-        let node = graph.get(id)?;
+        let node = graph.node(id)?;
         if let Some(value) = self.evidence.replacement(place) {
             let identity = self.ops.identity(value);
             let cause = Cause::operation(&self.ops.version(), &node);
@@ -279,7 +279,7 @@ impl<'p, O: Operations> Context<'p, '_, O> {
             tick,
             error,
         };
-        let row = graph.row(id)?;
+        let row = graph.complete_row(id)?;
         let uses = row.uses();
         meter.read(uses.len())?;
         let observed = self.evidence.observation(place);

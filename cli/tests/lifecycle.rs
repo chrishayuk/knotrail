@@ -70,7 +70,9 @@ fn edit_verify_publish_restore_and_inspect() {
     assert_eq!(revisions[1]["commit"], hex(tip.unwrap().unwrap()));
     fail(&["migrate", "changes", b, "commits"], "must not exist");
     fail(&["migrate", "changes", &"0".repeat(64), "other"], "Invalid");
-    assert!(!home.join("other").exists());
+    let is_left = |name: &str| name.starts_with("other") || name.contains("partial");
+    let mut names = fs::read_dir(&home).unwrap().map(|f| f.unwrap().file_name());
+    assert!(!names.any(|name| is_left(name.to_str().unwrap())));
     assert_eq!(ok(&["restore", "changes", a, "old"]), base);
     assert_eq!(
         fs::read(home.join("old")).unwrap(),

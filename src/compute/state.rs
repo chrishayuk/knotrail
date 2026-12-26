@@ -51,6 +51,7 @@ enum Undo<V> {
     Marked(Place),
     Unmarked(Place),
     Revision(u64, Pin),
+    Revisions(Revisions),
     Evidence(Place, Correction<V>),
 }
 impl<V> State<V> {
@@ -92,6 +93,7 @@ impl<V> State<V> {
                 Undo::Marked(place) => self.unmark(place),
                 Undo::Unmarked(place) => _ = self.mark([place]),
                 Undo::Revision(tick, pin) => self.set_revision(tick, pin),
+                Undo::Revisions(old) => self.revisions = old,
                 Undo::Evidence(place, old) => _ = self.correct(place, old),
             }
         }
@@ -135,6 +137,12 @@ impl<V> State<V> {
             self.note(Undo::Revision(tick, old));
         }
         self.revisions.set(tick, pin);
+    }
+    /// Run every tick so far, and the next one, on the same commit.
+    pub fn fix_revision(&mut self, pin: Pin) {
+        let new = Revisions::fixed(pin, self.evidence.ticks());
+        let old = std::mem::replace(&mut self.revisions, new);
+        self.note(Undo::Revisions(old));
     }
     /// Returns the correction that undoes this one.
     pub fn correct(&mut self, place: Place, correction: Correction<V>) -> Correction<V> {
@@ -212,7 +220,7 @@ mod tests {
                     .wrapping_add(1442695040888963407);
                 let place = ((x >> 40) % TICKS, (x >> 45) % NODES);
                 let value = (x >> 50) as u8 % 5;
-                match (x >> 58) % 7 {
+                match (x >> 58) % 8 {
                     0 => {
                         _ = state.set_result(
                             place,
@@ -227,6 +235,7 @@ mod tests {
                         state.delays.longest = place.0;
                     }
                     5 => _ = state.correct(place, Correction::Withdraw(value > 2)),
+                    6 => state.fix_revision([value; 32]),
                     _ => {
                         let value = (value > 0).then(|| Arc::new(value));
                         state.correct(place, Correction::Replace(value));

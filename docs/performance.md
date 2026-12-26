@@ -58,22 +58,22 @@ Experimental. The [isolated example](../examples/isolated.rs) builds blocks of t
 cargo run --release --locked -p knotrail --example isolated --features compute -- 420000
 ```
 
-Median milliseconds of 50 changes in blocks far apart. The middle run of three for the largest size, on the same machine as below, shared with other work.
+Median milliseconds of 50 changes in blocks far apart. The middle run of three, or a single run for the largest size, on the same machine as below, shared with other work.
 
 | | 10,000 operations | 1,000,000 | 4,200,000 |
 |---|---:|---:|---:|
 | Uses | 24,000 | 2,400,000 | 10,080,000 |
-| Change one connection | 0.073 | 0.096 | 0.105 |
-| Observe one value | 0.111 | 0.135 | 0.139 |
-| The same, refused by a budget | 0.064 | 0.079 | 0.081 |
-| Replace one result | 0.054 | 0.067 | 0.069 |
+| Change one connection | 0.059 | 0.081 | 0.091 |
+| Observe one value | 0.076 | 0.093 | 0.102 |
+| The same, refused by a budget | 0.038 | 0.048 | 0.052 |
+| Replace one result | 0.040 | 0.049 | 0.051 |
 | List what is pending, nothing being so | < 0.001 | < 0.001 | < 0.001 |
-| Create a session | 3.7 | 551 | 2,319 |
-| First tick, which runs everything | 60 | 8,145 | 35,822 |
+| Create a session | 4.1 | 595 | 2,592 |
+| First tick, which runs everything | 43 | 5,694 | 26,210 |
 
-Up to version 0.5.1 a refused observation looked at every operation, and so did listing what is pending. With a million operations they took 131 and 87 ms.
+Up to version 0.5.1 a refused observation looked at every operation, and so did listing what is pending. With a million operations they took 131 and 87 ms. A pass keeps the chunks of the graph open that it reads. That saves about 30% in every row that runs or examines something.
 
-**Memory is what limits the size.** At its peak a million of these small operations took 2.6 GB, graph included. Changes here come after the first tick only. A change to a connection runs again at every tick so far, so its cost grows with them.
+**Memory is what limits the size.** At its peak a million of these small operations took 2.7 GB, graph included. Changes here come after the first tick only. A change to a connection runs again at every tick so far, so its cost grows with them.
 
 ## Waiting and learning
 

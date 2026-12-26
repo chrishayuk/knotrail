@@ -70,10 +70,10 @@ Four figures tell the kinds of work apart. `spent().invalidated` counts results 
 
 | Operations behind | Examined | Ran, history | Ran, value | Time, history | Time, value |
 |---|---:|---:|---:|---:|---:|
-| 1,000 | 1,001 | 1,001 | 1 | 4.2 ms | 4.0 ms |
-| 10,000 | 10,001 | 10,001 | 1 | 51 ms | 48 ms |
-| 100,000 | 100,001 | 100,001 | 1 | 578 ms | 543 ms |
-| 1,000,000 | 1,000,001 | 1,000,001 | 1 | 7.1 s | 6.7 to 7.6 s |
+| 1,000 | 1,001 | 1,001 | 1 | 3.1 ms | 2.9 ms |
+| 10,000 | 10,001 | 10,001 | 1 | 36 ms | 34 ms |
+| 100,000 | 100,001 | 100,001 | 1 | 429 ms | 397 ms |
+| 1,000,000 | 1,000,001 | 1,000,001 | 1 | 4.9 s | 4.3 s |
 
 So depending on the value alone pays when operations are expensive. Measure it yourself:
 
