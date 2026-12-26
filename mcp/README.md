@@ -35,7 +35,7 @@ It serves the MCP versions 2026-07-28, 2025-11-25 and 2025-06-18. It has no netw
 | `graph_revise` | Use those calculations from now on, and for the past |
 | `graph_check` | Compare with a calculation from nothing |
 
-An operation is an `input`, a `sum`, a `product`, an `at_least` that counts votes, a `none` or a `fingerprint` of the history behind its values. `none` is 1 while nothing it reads is known to be other than zero, so a conclusion can rest on nobody having said something. It has to name what could be said, because it does not notice an input that is added later without a link to it. The [command line](../docs/cli.md) uses the same graphs, so `knotrail live status graphs/trip` shows what a model did.
+An operation is an `input`, a `sum`, a `product`, an `and`, an `or`, an `at_least` that counts votes, a `none` or a `fingerprint` of the history behind its values. `none` is 1 while nothing it reads is known to be other than zero, so a conclusion can rest on nobody having said something. It has to name what could be said, because it does not notice an input that is added later without a link to it. The [command line](../docs/cli.md) uses the same graphs, so `knotrail live status graphs/trip` shows what a model did.
 
 ## Example
 
@@ -67,23 +67,29 @@ python3 run.py ../../target/release/knotrail-mcp /tmp/logs --models gpt-oss:20b,
 
 A suspect is accused with a motive, two of three witnesses and no alibi that stands. An alibi falls if whoever gives it is accused. The stages are the facts, what is missing, news, a correction with a retraction, a what-if, and the way back. `puzzle.py` works out the answers without the server. `--check` plays with a script instead of a model, and the server gave the expected answers on 60 puzzles.
 
-A stage counts only if the whole answer is right. Five puzzles, temperature 0, `gpt-oss` with low thinking effort, on a shared M3 Max:
+A stage counts only if the whole answer is right. Each round is five puzzles at temperature 0, `gpt-oss` with low thinking effort, on a shared M3 Max. Between the rounds the server got the operations `and` and `or`, and a what-if no longer reports a number of ticks. Its description of operations changed to say so. The puzzles, the scoring and the instructions of the harness stayed the same.
 
-| Model | With | Facts | Missing | News | Correction | What-if | Back | All | Calls | Failed | Tokens in | Tokens out | Seconds |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| gpt-oss:20b | nothing | 1 | 2 | 3 | 1 | 3 | 3 | **13/30** | | | 22,526 | 10,510 | 356 |
-| gpt-oss:20b | tools | 2 | 2 | 0 | 1 | 2 | 1 | **8/30** | 21 | 9 | 169,709 | 17,008 | 652 |
-| granite4.1:3b | nothing | 1 | 0 | 0 | 1 | 0 | 1 | **3/30** | | | 20,789 | 822 | 33 |
-| granite4.1:3b | tools | 0 | 0 | 0 | 1 | 1 | 1 | **3/30** | 78 | 70 | 513,337 | 12,334 | 429 |
+| Round | Model | With | Facts | Missing | News | Correction | What-if | Back | All | Calls | Failed | Tokens in | Tokens out | Seconds |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Before | gpt-oss:20b | nothing | 1 | 2 | 3 | 1 | 3 | 3 | **13/30** | | | 22,526 | 10,510 | 356 |
+| Before | gpt-oss:20b | tools | 2 | 2 | 0 | 1 | 2 | 1 | **8/30** | 21 | 9 | 169,709 | 17,008 | 652 |
+| Before | granite4.1:3b | nothing | 1 | 0 | 0 | 1 | 0 | 1 | **3/30** | | | 20,789 | 822 | 33 |
+| Before | granite4.1:3b | tools | 0 | 0 | 0 | 1 | 1 | 1 | **3/30** | 78 | 70 | 513,337 | 12,334 | 429 |
+| After | gpt-oss:20b | nothing | 1 | 2 | 3 | 1 | 3 | 3 | **13/30** | | | 22,526 | 10,510 | 351 |
+| After | gpt-oss:20b | tools | 0 | 1 | 1 | 1 | 2 | 1 | **6/30** | 34 | 9 | 320,486 | 12,205 | 466 |
 
-**The tools did not help.** `gpt-oss` did worse with them, and `granite` no better at far more cost.
+**These small models were not helped.** In both rounds `gpt-oss` did worse with the tools than without, and the changes to the server did not turn that around: 8 became 6. `granite` was no better with them, at far more cost, and was not measured again. Without tools `gpt-oss` gave the same answers word for word in both rounds, so the second one adds nothing to the 13.
 
-- `gpt-oss` called a tool in only 12 of 30 stages, although it was told to always use them. It got 2 of those 12 right.
-- The graphs it wrote were often wrong: a rule left out, or 0 entered for something unknown. The server computes a wrong graph faithfully.
-- It asked for an operation called `and` twice. There is only `at_least` with as many as there are reads.
-- After a what-if it asked for the status of a tick that existed only in the what-if.
-- `granite` rarely got a graph created at all and repeated the same refused call.
+What went wrong with `gpt-oss`:
 
-The tools, their descriptions and the instructions to the model were changed after trial runs on two other puzzles, 1001 and 1002. The puzzles and the scoring were not. Nothing was changed after the five counted here.
+- It called a tool in only 12 of 30 stages before and 15 after, although it was told to always use them. It got 2 and 1 of those right.
+- The graphs it wrote were often wrong: a rule left out or turned round, or 0 entered for something unknown. The server computes a wrong graph faithfully.
+- Before, it asked twice for an operation called `and` that was not there. After, it used `and`, but around the same mistakes.
+- It still asked for a tick that existed only in a what-if, also without the number of ticks in the report.
+- It withdrew observations at the wrong tick and was refused.
 
-Not shown: whether a larger model gains anything, whether it would with a graph that somebody else wrote, and whether five puzzles are enough to tell 13 from 8. The model `gemma3:4b` cannot call tools.
+`granite` rarely got a graph created at all and repeated the same refused call.
+
+The tools, their descriptions and the instructions to the model were changed after trial runs on two other puzzles, 1001 and 1002. The changes between the rounds came from what went wrong on the five puzzles counted here, so the second round is not an independent test of them.
+
+Not shown: whether a larger model gains anything, whether it would with a graph that somebody else wrote, how `gpt-oss` does with more thinking, and whether five puzzles are enough to tell 8 from 6 or 13. The model `gemma3:4b` cannot call tools.
