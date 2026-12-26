@@ -1,17 +1,20 @@
 //! Every value that every step wrote, and who read what.
-use super::Steps;
+use super::{Refused, Steps};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Bound::{Excluded, Included, Unbounded},
+    sync::Arc,
 };
+
+/// What a step wrote under a key. None removes a value.
+pub(super) type Written<V> = Option<Arc<V>>;
 
 /// What one step did.
 pub(super) struct Record<S: Steps + ?Sized> {
     /// Keys that it read, unless it had written them itself.
     pub reads: BTreeSet<S::Key>,
     pub topics: BTreeSet<S::Topic>,
-    /// None removes a value.
-    pub writes: BTreeMap<S::Key, Option<S::Value>>,
+    pub writes: BTreeMap<S::Key, Written<S::Value>>,
 }
 impl<S: Steps + ?Sized> Default for Record<S> {
     fn default() -> Self {
@@ -25,7 +28,7 @@ impl<S: Steps + ?Sized> Default for Record<S> {
 type Readers<T> = BTreeMap<T, BTreeSet<u64>>;
 pub(super) struct Cells<S: Steps + ?Sized> {
     /// By key and the step that wrote. No map is empty.
-    written: BTreeMap<S::Key, BTreeMap<u64, Option<S::Value>>>,
+    written: BTreeMap<S::Key, BTreeMap<u64, Written<S::Value>>>,
     /// Every key in `written`, by topic.
     members: BTreeMap<S::Topic, BTreeSet<S::Key>>,
     readers: Readers<S::Key>,
@@ -58,33 +61,45 @@ fn join<K: Ord + Clone, V: Ord>(sets: &mut BTreeMap<K, BTreeSet<V>>, key: &K, me
     }
 }
 impl<S: Steps + ?Sized> Cells<S> {
-    pub fn latest(&self, key: &S::Key) -> Option<&S::Value> {
+    pub fn latest(&self, key: &S::Key) -> Option<&Arc<S::Value>> {
         self.written.get(key)?.values().next_back()?.as_ref()
     }
     /// The value that a step finds.
-    pub fn before(&self, at: u64, key: &S::Key) -> Option<&S::Value> {
+    pub fn before(&self, at: u64, key: &S::Key) -> Option<&Arc<S::Value>> {
         let earlier = self.written.get(key)?.range(..at);
         earlier.last()?.1.as_ref()
     }
     /// The value that a step leaves, had it done this.
-    fn after<'c>(&'c self, at: u64, done: &'c Record<S>, key: &S::Key) -> Option<&'c S::Value> {
+    fn after<'c>(
+        &'c self,
+        at: u64,
+        done: &'c Record<S>,
+        key: &S::Key,
+    ) -> Option<&'c Arc<S::Value>> {
         let written = done.writes.get(key);
         written.map_or_else(|| self.before(at, key), Option::as_ref)
     }
-    /// Keys of a topic that had a value at some time.
+    /// Keys of a topic that some step wrote or removed.
     pub fn members(&self, topic: &S::Topic) -> impl ExactSizeIterator<Item = &S::Key> {
         // An empty set is not stored, so its iterator stands for none.
         let keys = self.members.get(topic).map(BTreeSet::iter);
         keys.unwrap_or_default()
     }
     /// The later steps that read something that would be different if one step
-    /// had done `new` instead of `old`, which is still in place.
-    pub fn affected(&self, at: u64, old: &Record<S>, new: &Record<S>) -> BTreeSet<u64> {
-        let mut affected = BTreeSet::new();
+    /// had done `new` instead of `old`, which is still in place. They are
+    /// added to `affected`. `found` is told how many there are after each, and
+    /// can end the search.
+    pub fn affected(
+        &self,
+        at: u64,
+        (old, new): (&Record<S>, &Record<S>),
+        affected: &mut BTreeSet<u64>,
+        found: impl Fn(usize) -> Result<(), Refused>,
+    ) -> Result<(), Refused> {
         let only_new = new.writes.keys().filter(|k| !old.writes.contains_key(k));
         for key in old.writes.keys().chain(only_new) {
             let (before, after) = (self.after(at, old, key), self.after(at, new, key));
-            if before == after {
+            if before.map(|v| &**v) == after.map(|v| &**v) {
                 continue;
             }
             // The next step that writes the key may read it before.
@@ -94,15 +109,18 @@ impl<S: Steps + ?Sized> Cells<S> {
                 Excluded(at),
                 next.map_or(Unbounded, |(next, _)| Included(*next)),
             );
-            let steps = |readers: Option<&BTreeSet<u64>>| -> Vec<u64> {
-                readers.map_or(vec![], |all| all.range(reach).copied().collect())
+            let by_topic = match before.is_some() == after.is_some() {
+                true => None,
+                false => self.topic_readers.get(&S::topic(key)),
             };
-            affected.extend(steps(self.readers.get(key)));
-            if before.is_some() != after.is_some() {
-                affected.extend(steps(self.topic_readers.get(&S::topic(key))));
+            for readers in self.readers.get(key).into_iter().chain(by_topic) {
+                for step in readers.range(reach) {
+                    affected.insert(*step);
+                    found(affected.len())?;
+                }
             }
         }
-        affected
+        Ok(())
     }
     pub fn insert(&mut self, at: u64, record: &Record<S>) {
         for (key, value) in &record.writes {
@@ -153,17 +171,25 @@ impl<S: Steps + ?Sized> Cells<S> {
         let topics = self.topic_readers.values().map(BTreeSet::len);
         self.readers.values().map(BTreeSet::len).chain(topics).sum()
     }
-    /// Forget what a step read, and what it wrote unless a step from `before`
-    /// on can still find it.
+    /// Forget what a step before `before` read, and every value of the keys it
+    /// wrote that no step from `before` on can find. That includes values which
+    /// an earlier call had to leave.
     pub fn settle(&mut self, at: u64, before: u64, record: &Record<S>) {
         self.unread(at, record);
-        for (key, value) in &record.writes {
-            let written = self.written.get(key);
-            let later = (Excluded(at), Excluded(before));
-            let is_replaced = written.is_some_and(|w| w.range(later).next().is_some());
+        for key in record.writes.keys() {
+            let Some(written) = self.written.get_mut(key) else {
+                continue;
+            };
+            let later = written.split_off(&before);
+            let found = written.pop_last();
+            *written = later;
             // Nothing at all reads the same as something removed.
-            if is_replaced || value.is_none() {
-                self.unwrite(at, key);
+            if let Some((at, Some(value))) = found {
+                written.insert(at, Some(value));
+            }
+            if written.is_empty() {
+                self.written.remove(key);
+                leave(&mut self.members, &S::topic(key), key);
             }
         }
     }

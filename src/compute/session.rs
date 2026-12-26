@@ -273,7 +273,8 @@ impl<O: Operations> Session<O> {
     fn remember(&mut self, old: Kept<O::Value>) {
         // Finding out again that something waits costs next to nothing.
         if let Some(size) = old.value().map(|value| self.ops.size(value)) {
-            self.memo.add(size, old);
+            let note = old.seen.as_ref().map_or(0, |seen| seen.size());
+            self.memo.add(size.saturating_add(note), old);
         }
     }
     /// The result of an operation at a tick, or None if it is pending or not

@@ -113,7 +113,8 @@ Experimental, without a feature or dependency. `replay::Replay` is for state tha
 - A correction, or several at once, is made completely or not at all, also after an error, a panic, a bound or a stop. `trial` shows what a correction would do and takes it back.
 - Name new things after `View::position`. A step then makes the same names whenever it runs. With the next free number, one step more or less would rename everything after it.
 - Two values that compare equal must be equal for every later step. Hidden state that a value leaves out makes later steps wrong.
-- All values that were ever written are kept, about 750 bytes per step in the [example](../examples/correction.rs). `settle` gives up the way back to old steps and frees them.
+- All values that were ever written are kept, about 750 bytes per step in the [example](../examples/correction.rs). `settle` gives up the way back to old steps and frees what only they could find. Call it as often as you like.
+- Comparing and cloning keys must not panic. A panic in a step, a value or a topic leaves no trace.
 
 In a history of a million payments, correcting the first one ran 12 of them again. [The tests](../tests/replay.rs) compare more than 10,000 random corrections with running every step in order: each state in between, everything read, and the state after a refusal or a panic.
 

@@ -299,8 +299,8 @@ fn a_correction_is_refused_at_every_bound_and_leaves_no_trace() {
         assert_eq!(all(&replay), before);
     }
     let asked = Cell::new(0);
-    // Once before each of the steps and each of their reads.
-    for stop_at in 0..9 + 16 {
+    // Once before each step and each read, and for each step reached.
+    for stop_at in 0..9 + 16 + 8 {
         asked.set(0);
         let stop = || asked.replace(asked.get() + 1) >= stop_at;
         let bounds = Bounds {
@@ -356,9 +356,13 @@ fn settled_steps_keep_their_state_and_later_ones_can_still_be_corrected() {
                 steps.push(Some(step));
             }
         }
-        let settled = random.next(31);
+        let mut settled = random.next(31);
         warm.settle(settled);
-        for _ in 0..8 {
+        for _ in 0..12 {
+            if random.next(4) == 0 {
+                settled = settled.max(random.next(31));
+                warm.settle(settled);
+            }
             let at = random.next(30);
             let step = random.step();
             if matches!(step, Do::Guard(..) | Do::Panic(..)) {
@@ -379,4 +383,156 @@ fn settled_steps_keep_their_state_and_later_ones_can_still_be_corrected() {
         assert_eq!(warm.1[settled as usize..], cold.1[settled as usize..]);
         assert_eq!(warm.2, cold.2);
     }
+}
+#[test]
+fn a_removal_that_is_settled_later_does_not_bring_the_old_value_back() {
+    let mut replay = Replay::new(Machine::default());
+    replay.push(Do::Set(1, 5), &FREE).unwrap();
+    replay.settle(1);
+    replay.push(Do::Remove(1), &FREE).unwrap();
+    replay.settle(2);
+    assert_eq!(replay.get(&1), None);
+    assert_eq!(replay.under(&1).count(), 0);
+}
+#[test]
+fn withdrawing_can_be_stopped_too() {
+    let mut replay = chain(9);
+    let before = all(&replay);
+    let bounds = Bounds {
+        stop: Some(&|| true),
+        ..FREE
+    };
+    let withdrawn = replay.amend((0..9).map(|at| (at, None)), &bounds);
+    assert_eq!(withdrawn, Err(Failure::Refused(Refused::Stopped)));
+    assert_eq!(all(&replay), before);
+}
+#[test]
+fn a_correction_that_reaches_too_many_steps_is_refused_before_it_collects_them() {
+    const READERS: u64 = 1000;
+    let mut replay = Replay::new(Machine::default());
+    replay.push(Do::Set(0, 1), &FREE).unwrap();
+    for at in 1..=READERS {
+        replay.push(Do::Add(0, at), &FREE).unwrap();
+    }
+    let asked = Cell::new(0);
+    let count = || {
+        asked.set(asked.get() + 1);
+        false
+    };
+    let bounds = Bounds {
+        runs: 3,
+        stop: Some(&count),
+        ..FREE
+    };
+    let refused = replay.amend([(0, Some(Do::Set(0, 2)))], &bounds);
+    assert_eq!(refused, Err(Failure::Refused(Refused::Runs)));
+    // Before the first step, and for as many as it takes to be sure.
+    assert_eq!(asked.get(), 1 + 3);
+}
+/// Panics at a chosen call of the consumer's own code.
+mod fuse {
+    use super::*;
+
+    thread_local!(static LEFT: Cell<u64> = const { Cell::new(u64::MAX) });
+    pub fn light(calls: u64) {
+        LEFT.set(calls);
+    }
+    fn burn() {
+        let left = LEFT.get();
+        LEFT.set(left.wrapping_sub(1));
+        assert!(left != 0, "the fuse");
+    }
+    #[derive(Debug)]
+    pub struct Held(pub u64);
+    impl Clone for Held {
+        fn clone(&self) -> Self {
+            burn();
+            Self(self.0)
+        }
+    }
+    impl PartialEq for Held {
+        fn eq(&self, other: &Self) -> bool {
+            burn();
+            self.0 == other.0
+        }
+    }
+    /// A key that has no topic.
+    pub const UNLUCKY: u64 = 13;
+    /// Adds one value to another, and refuses above a bound.
+    pub struct Sums;
+    impl Steps for Sums {
+        type Step = (u64, u64, u64);
+        type Key = u64;
+        type Topic = u64;
+        type Value = Held;
+        type Error = Refused;
+        fn topic(key: &u64) -> u64 {
+            assert_ne!(*key, UNLUCKY, "no topic");
+            key % 2
+        }
+        fn run(&self, step: &Self::Step, state: &mut View<'_, Self>) -> Result<(), Refused> {
+            burn();
+            let (from, to, more) = *step;
+            let held = state.get(&from)?.map_or(0, |held| held.0);
+            let near = state.under(&(to % 2))?.len() as u64;
+            if held + more > 90 {
+                return Err(Refused::Unknown(77));
+            }
+            state.set(to, Held(held + more + near));
+            Ok(())
+        }
+    }
+    pub type State = Vec<(Option<(u64, u64, u64)>, Vec<Option<u64>>)>;
+    pub fn state(replay: &Replay<Sums>) -> State {
+        let held = |at, key| replay.get_before(at, &key).map(|held| held.0);
+        let one = |at| {
+            let values = (0..9).map(|key| held(at, key)).collect();
+            (replay.step(at).copied(), values)
+        };
+        (0..=replay.len()).map(one).collect()
+    }
+}
+#[test]
+fn a_panic_in_a_value_or_a_topic_leaves_no_trace_either() {
+    use fuse::{light, state, Sums, UNLUCKY};
+    let made = || {
+        let mut replay = Replay::new(Sums);
+        for at in 0..8 {
+            let step = (at % 3, (at + 1) % 4, at);
+            replay.push(step, &Bounds::default()).unwrap();
+        }
+        replay
+    };
+    std::panic::set_hook(Box::new(|_| ()));
+    let before = state(&made());
+    let mut panicked = 0;
+    // A push, a correction, one that a step refuses, and a trial.
+    for call in 0..4 {
+        for calls in 0.. {
+            let mut replay = made();
+            let free = Bounds::default();
+            light(calls);
+            let outcome = catch_unwind(AssertUnwindSafe(|| match call {
+                0 => _ = replay.push((0, 8, 1), &free),
+                1 => _ = replay.amend([(0, Some((0, 1, 5)))], &free).unwrap(),
+                2 => _ = replay.amend([(0, Some((0, 1, 85)))], &free).unwrap_err(),
+                _ => replay
+                    .trial([(0, Some((0, 7, 5)))], &free, |_, _| ())
+                    .unwrap(),
+            }));
+            light(u64::MAX);
+            if outcome.is_ok() {
+                break;
+            }
+            assert_eq!(state(&replay), before, "call {call} after {calls}");
+            panicked += 1;
+        }
+    }
+    let mut replay = made();
+    let unlucky = [(0, Some((0, 1, 5))), (3, Some((0, UNLUCKY, 5)))];
+    let correction = || replay.amend(unlucky, &Bounds::default());
+    assert!(catch_unwind(AssertUnwindSafe(correction)).is_err());
+    assert_eq!(state(&replay), before);
+    let _ = std::panic::take_hook();
+    assert!(panicked > 40, "{panicked}");
 }
