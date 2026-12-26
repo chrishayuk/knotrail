@@ -5,7 +5,8 @@
 //! decides what must run, in which order, and what can be kept.
 //!
 //! Every result is identified by its **cause**: a digest of the operation, its
-//! ordered uses, the causes of its inputs and anything supplied from outside.
+//! ordered uses, what it depends on in its inputs and anything supplied from
+//! outside.
 //! A result is reused only when its cause is unchanged. Two equal outputs with
 //! different causes are different results, because later computation can tell
 //! them apart.

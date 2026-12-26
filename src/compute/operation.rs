@@ -130,6 +130,7 @@ impl<'c, V> Call<'c, V> {
 }
 /// One ordered input.
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct Input<'c, V> {
     /// The use, with its weight, port and properties.
     pub edge: Outgoing<'c>,
@@ -141,6 +142,14 @@ pub struct Input<'c, V> {
     pub history: Option<Pin>,
 }
 impl<'c, V> Input<'c, V> {
+    /// An input outside any session, for example to test an operation.
+    pub fn new(edge: Outgoing<'c>, read: Read<'c, V>, history: Option<Pin>) -> Self {
+        Self {
+            edge,
+            read,
+            history,
+        }
+    }
     /// The result read, if there is one.
     pub fn value(&self) -> Option<&'c V> {
         match self.read {

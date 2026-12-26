@@ -104,7 +104,7 @@ knotrail live revise sales cli/plans/audit.json
 | The operands swap | `ran` lists the total and the audit. `bill` is under `kept_with_new_provenance` | The total is still 7, and the way to it is new |
 | They swap back | `ran` is empty, and the audit and the root are the first ones again | Every result was seen before |
 
-`revise` works everything out again from the same observations on another plan. A plan that lacks an observed input is refused.
+`revise` works everything out again from the same observations on another plan. A plan that lacks an observed input, or gives the ID of an input to something else, is refused, and nothing on disk changes.
 
 ### Write a plan
 
