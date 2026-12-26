@@ -143,9 +143,11 @@ The next table compares both formats in memory with the same content. A walk vis
 | | ordered1 | ordered2 | Difference |
 |---|---:|---:|---:|
 | 1M synthetic, bytes | 196,000,076 | 176,133,600 | 10% smaller |
-| 1M synthetic, 100,000 walks | 119 | 119 | none measured |
+| 1M synthetic, 100,000 walks | 129 | 147 | 14% slower |
 | git, bytes | 3,915,642,768 | 4,150,055,048 | 6% larger |
 | git, 100,000 walks | 2,076 | 3,697 | **1.8 times slower** |
+
+The synthetic walks are the middle of three runs with version 0.5.3, the last of three rounds each. The git figures are from version 0.5.1. On a smaller repository, QLM's own with 202,883 uses, version 0.5.3 walks 3% faster than that and is 1.7 times slower than ordered1.
 
 Walk times are for repeated reads through `Graph::rows`. The first pass is slower because it checks and remembers each chunk it meets.
 
@@ -166,6 +168,21 @@ Other costs:
 - **Cold rows at 100M nodes take about 20 ms.** Other builds were using the machine, so repeat this before relying on it.
 - **An empty row costs two lookups.** The first finds no uses and the second tells an empty row from an unknown occurrence. ordered1 needs one. Uniformly long rows were not slower.
 - **Edge names are stored on every use.** That is why the git pack is much larger than the same graph without them.
+
+### Why 32 entries per chunk
+
+The same code with other averages, and a maximum of four times the average. Middle of three runs, in memory, milliseconds. The real graph is the history of QLM's repository: 24,888 commits, directories and files with 202,883 uses.
+
+| Average entries | 16 | **32** | 64 | 128 |
+|---|---:|---:|---:|---:|
+| Real, pack bytes | 25,977,608 | **23,280,152** | 22,045,456 | 21,543,280 |
+| Real, 100,000 walks | 264 | **245** | 231 | 221 |
+| Real, bytes added per revision | 8,221 | **10,587** | 17,957 | 30,899 |
+| 1M synthetic, pack bytes | 210,642,104 | **180,033,640** | 165,267,992 | 159,387,752 |
+| 1M synthetic, bytes added per revision | 7,582 | **11,384** | 17,871 | 31,699 |
+| Change one connection in `compute`, 1M operations | 0.076 | **0.084** | 0.105 | 0.150 |
+
+Going from 32 to 64 saves 5 to 8% of the size and about 6% of a walk, and writes 57 to 70% more for each revision. Graphs here are meant to change often, so 32 stays. The trained QLM graph below is too small to decide this, and larger ones may still.
 
 ## A trained QLM graph
 

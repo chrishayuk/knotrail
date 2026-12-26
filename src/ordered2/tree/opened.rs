@@ -18,7 +18,12 @@ pub(crate) struct Opened<'a, S> {
 /// A chunk with those of its children that were needed so far.
 struct Branch<'a> {
     chunk: Chunk<'a>,
-    below: OnceLock<Box<[Child<'a>]>>,
+    below: OnceLock<Below<'a>>,
+}
+struct Below<'a> {
+    /// Last key of each child, unpacked because every lookup searches them.
+    last: Box<[Key]>,
+    children: Box<[Child<'a>]>,
 }
 /// Boxed, so that a parent with one opened child stays small.
 type Child<'a> = OnceLock<Box<Branch<'a>>>;
@@ -30,15 +35,34 @@ impl<'a> Branch<'a> {
             below: OnceLock::new(),
         }
     }
+    fn below(&self) -> Result<&Below<'a>, Error> {
+        if let Some(below) = self.below.get() {
+            return Ok(below);
+        }
+        let positions = 0..self.chunk.len;
+        let below = Below {
+            last: positions
+                .clone()
+                .map(|i| self.chunk.key(i))
+                .collect::<Result<_, _>>()?,
+            children: positions.map(|_| Child::new()).collect(),
+        };
+        Ok(self.below.get_or_init(|| below))
+    }
     fn child(&self, store: &'a impl Objects, shape: Shape, i: usize) -> Result<&Self, Error> {
-        let below = self
-            .below
-            .get_or_init(|| (0..self.chunk.len).map(|_| Child::new()).collect());
-        if let Some(child) = below[i].get() {
+        let child = &self.below()?.children[i];
+        if let Some(child) = child.get() {
             return Ok(child);
         }
         let chunk = self.chunk.below(store, shape, i)?;
-        Ok(below[i].get_or_init(|| Box::new(Self::new(chunk))))
+        Ok(child.get_or_init(|| Box::new(Self::new(chunk))))
+    }
+    /// See [`Chunk::lower`].
+    fn lower(&self, key: &Key) -> Result<usize, Error> {
+        match self.chunk.level {
+            0 => self.chunk.lower(key),
+            _ => Ok(self.below()?.last.partition_point(|last| last < key)),
+        }
     }
     /// Returns false once the callback has.
     fn scan(
@@ -49,7 +73,7 @@ impl<'a> Branch<'a> {
         each: &mut impl FnMut(Key, &'a [u8]) -> Result<bool, Error>,
     ) -> Result<bool, Error> {
         let chunk = &self.chunk;
-        let start = from.map_or(Ok(0), |key| chunk.lower(key))?;
+        let start = from.map_or(Ok(0), |key| self.lower(key))?;
         for i in start..chunk.len {
             let goes_on = match chunk.level {
                 0 => each(chunk.key(i)?, chunk.value(i)?)?,
@@ -85,7 +109,7 @@ impl<'a, S: Objects> Opened<'a, S> {
     pub fn get(&self, key: &Key) -> Result<Option<&'a [u8]>, Error> {
         let mut at = self.root()?;
         loop {
-            let i = at.chunk.lower(key)?;
+            let i = at.lower(key)?;
             if i == at.chunk.len {
                 return Ok(None);
             }
