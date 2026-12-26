@@ -3,7 +3,7 @@ use knotrail::{
     holders::Holders,
     incident::Incoming,
     outgoing::{Outgoing, Related},
-    undo::{attempt, Edits, Full, Reversible, Work},
+    undo::{attempt, Edits, Full, Reversal, Work},
 };
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -46,37 +46,39 @@ impl Network {
         old
     }
 }
-impl Reversible for Network {
+struct Restoring;
+impl Reversal for Restoring {
+    type Target = Network;
     type Undo = Undo;
     type Mark = usize;
-    fn mark(&self) -> usize {
-        self.from.len()
+    fn mark(g: &Network) -> usize {
+        g.from.len()
     }
-    fn undo(&mut self, undo: Undo) -> u64 {
+    fn undo(g: &mut Network, undo: Undo) -> u64 {
         match undo {
             Undo::Unlink(from) => {
-                let link = self.from[from].pop().unwrap();
-                self.to[link.to].undo_append(link.kind, from);
+                let link = g.from[from].pop().unwrap();
+                g.to[link.to].undo_append(link.kind, from);
                 1
             }
             Undo::Relink(from, removed) => {
-                self.from[from].restore(removed.iter().map(|r| (r.0, r.1)));
+                g.from[from].restore(removed.iter().map(|r| (r.0, r.1)));
                 for (_, link, rank) in removed.iter().rev() {
-                    self.to[link.to].restore(link.kind, from, *rank);
+                    g.to[link.to].restore(link.kind, from, *rank);
                 }
                 removed.len() as u64
             }
             Undo::Colour(node, old) => {
-                self.colour(node, old);
+                g.colour(node, old);
                 1
             }
         }
     }
-    fn reset(&mut self, nodes: usize) -> u64 {
-        let added = self.from.len() - nodes;
-        self.from.truncate(nodes);
-        self.to.truncate(nodes);
-        self.colours.truncate(nodes);
+    fn reset(g: &mut Network, nodes: usize) -> u64 {
+        let added = g.from.len() - nodes;
+        g.from.truncate(nodes);
+        g.to.truncate(nodes);
+        g.colours.truncate(nodes);
         added as u64
     }
 }
@@ -91,7 +93,7 @@ impl From<Full> for Refused {
     }
 }
 type Outcome = Result<(), Refused>;
-fn add(edits: &mut Edits<'_, Network>) -> Outcome {
+fn add(edits: &mut Edits<'_, Restoring>) -> Outcome {
     edits.apply(1, 1, |g| {
         g.from.push(Outgoing::EMPTY);
         g.to.push(Incoming::EMPTY);
@@ -99,14 +101,14 @@ fn add(edits: &mut Edits<'_, Network>) -> Outcome {
         Ok(((), None))
     })
 }
-fn connect(edits: &mut Edits<'_, Network>, from: Node, link: Link) -> Outcome {
+fn connect(edits: &mut Edits<'_, Restoring>, from: Node, link: Link) -> Outcome {
     edits.apply(1, 1, |g| {
         g.from[from].push(link);
         g.to[link.to].push((link.kind, from));
         Ok(((), Some(Undo::Unlink(from))))
     })
 }
-fn disconnect(edits: &mut Edits<'_, Network>, from: Node, kind: Kind) -> Outcome {
+fn disconnect(edits: &mut Edits<'_, Restoring>, from: Node, kind: Kind) -> Outcome {
     let count = edits.from[from].slots(kind).len() as u64;
     edits.apply(3 * count, count, |g| {
         let mut links = vec![];
@@ -120,7 +122,7 @@ fn disconnect(edits: &mut Edits<'_, Network>, from: Node, kind: Kind) -> Outcome
         Ok(((), Some(Undo::Relink(from, removed))))
     })
 }
-fn paint(edits: &mut Edits<'_, Network>, node: Node, colour: Option<u64>) -> Outcome {
+fn paint(edits: &mut Edits<'_, Restoring>, node: Node, colour: Option<u64>) -> Outcome {
     edits.apply(2, 1, |g| {
         let old = g.colour(node, colour);
         Ok(((), Some(Undo::Colour(node, old))))
@@ -135,7 +137,7 @@ impl Random {
     }
 }
 /// The same random edits for the same seed, stopping after some of them.
-fn edit(edits: &mut Edits<'_, Network>, seed: u64, count: usize) -> Outcome {
+fn edit(edits: &mut Edits<'_, Restoring>, seed: u64, count: usize) -> Outcome {
     let mut r = Random(seed);
     for _ in 0..count {
         let nodes = edits.from.len();

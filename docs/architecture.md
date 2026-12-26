@@ -95,7 +95,7 @@ Experimental, without a feature or dependency. `holders::Holders` finds every ow
 
 Experimental, without a feature or dependency. `undo::attempt` makes edits to a structure where it lies and keeps them only if the whole attempt succeeds. If it returns an error or panics between edits, everything is as it was. It suits working graphs whose indexes must stay in step and that are too large to copy first. Stored graphs do not need it, because a [commit](ordered2.md) never changes an earlier one.
 
-- The structure says how to take back each kind of edit, through `Reversible`. The engine keeps those records in order and applies them, the latest first.
+- You say how to take back each kind of edit in a type that implements `Reversal`. It is separate from the structure, so keep it private and nobody else can take edits back. The engine keeps those records in order and applies them, the latest first.
 - A limit bounds what those records may hold. An edit without room for its record is refused before it runs.
 - Reads during the attempt see the edits so far. Edits can only be made through `Edits::apply`.
 - `Work` says how much was changed, restored and held, also after a refusal.

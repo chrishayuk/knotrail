@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## [v0.4.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.4.1) — 2026-12-26
+
+Structures for applications that keep their own graph, without a feature or dependency. [The guide](docs/adopting.md) says which of your own code each replaces. Nothing that exists changes.
 
 - Put nodes in the order that their links give, or learn why they are not in one line, with `chain::follow`. Experimental.
 - Keep part of the newest nodes of a graph with everything they reach, and close the gaps in their numbers, with `compact::keep`. Experimental.
