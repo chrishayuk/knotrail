@@ -66,7 +66,7 @@ impl<O: Ord + Copy> Owners<O> {
                 if few.len() < FEW {
                     few.insert(at, owner);
                 } else {
-                    let mut many: BTreeSet<O> = few.iter().copied().collect();
+                    let mut many: BTreeSet<O> = std::mem::take(few).into_iter().collect();
                     many.insert(owner);
                     *self = Self::Many(Box::new(many));
                 }
@@ -85,8 +85,12 @@ impl<O: Ord + Copy> Owners<O> {
                     return false;
                 };
                 few.remove(at);
-                if let [last] = few[..] {
-                    *self = Self::One(last);
+                // A list stays one for a single owner, so that a second one who
+                // comes and goes does not ask for memory each time.
+                if few.is_empty() {
+                    *self = Self::default();
+                } else if few.len() <= few.capacity() / 4 {
+                    few.shrink_to((2 * few.len()).max(SOME));
                 }
             }
             Self::Many(many) => {

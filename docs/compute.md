@@ -97,7 +97,7 @@ A change marks everything downstream as stale. Evaluation then works backwards f
 
 By default a change is computed at once. With `Evaluation::OnDemand` it is only marked, and `demand` or `settle` computes later.
 
-**The first refusal ends the pass.** With one worker nothing is asked of the consumer after it. Several workers begin nothing that comes later in the order than a refusal they know of, though what has begun runs to its end. The refusal reported is always the first in the order of places, however many work.
+**The first refusal ends the pass.** With one worker nothing is asked of the consumer after it. Several workers begin nothing that comes later in the order than a refusal they know of, though what has begun runs to its end. The refusal reported is always the first in the order of places, however many work. A bound on physical reads makes selection run on one worker, so that this holds there too. The one exception is a panic in the consumer's code: several workers may have begun an operation that panics behind one that refused, and then the panic comes through.
 
 A pass goes in waves of operations whose inputs are all known. Each wave first selects for every operation, then asks what each waits for and costs, and then runs them. So `select`, `waits` and `cost` of a whole wave come before its first run and must have no side effects.
 

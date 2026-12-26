@@ -91,7 +91,8 @@ pub(super) fn run<O: Operations>(
     }
 }
 /// Try a wave of operations. Each distinct cause is established once, however
-/// many ticks it holds at, unless the context shares nothing. The first refusal in place order is reported.
+/// many ticks it holds at, unless the context shares nothing. The first refusal
+/// in place order is reported.
 ///
 /// The wave is charged as a whole before any of it runs, so what a budget
 /// allows depends neither on reuse nor on the number of workers. That takes
@@ -104,9 +105,12 @@ fn attempt<O: Operations>(
     wave: &[Place],
 ) -> Result<Vec<Found<O::Value>>, Refusal<O::Error>> {
     let (meter, workers) = (context.meter, limits.workers);
+    // Only this phase reads. If that is bounded, one after another, or work that
+    // comes later in the order could use up what an earlier operation needs.
+    let readers = if meter.bounds_reads() { 1 } else { workers };
     let steps = finish(
         meter,
-        spread(workers, wave, |place| context.resolve(fresh, *place)),
+        spread(readers, wave, |place| context.resolve(fresh, *place)),
     )?;
     let mut unique = vec![];
     let mut indices: BTreeMap<(Pin, Option<Place>), usize> = BTreeMap::new();

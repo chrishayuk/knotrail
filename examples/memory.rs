@@ -32,8 +32,8 @@ const LIMITS: Limits = Limits {
     workers: 1,
     remembered: 0,
 };
-/// More than this for each operation is a mistake. It is about 500 at 100,000
-/// and 750 at the most, depending on how full the tables happen to be.
+/// More than this for each operation is a mistake. It is about 710 at
+/// 100,000 and 750 at the most, depending on how full the tables happen to be.
 const MOST: usize = 900;
 
 /// Counts the bytes that are asked for. The allocator and the system add to
