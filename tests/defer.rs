@@ -492,11 +492,7 @@ impl Plain<'_> {
                     },
                 })
                 .collect();
-            let call = Call {
-                node: g.get(id).unwrap(),
-                inputs: &inputs,
-                observed: observed.as_ref(),
-            };
+            let call = Call::new(g.get(id).unwrap(), &inputs, observed.as_ref());
             if !is_second {
                 chosen = self.ops.select(&call).unwrap().into_iter().collect();
                 continue;

@@ -1,5 +1,10 @@
 //! A computation whose operations edit the graph they run on.
-use super::{editors::Editors, trace::Trace, Evaluation, Limits, Operations, Refusal, Session};
+use super::{
+    budget::{Budget, Work},
+    editors::Editors,
+    trace::Trace,
+    Evaluation, Limits, Operations, Refusal, Session,
+};
 use crate::{
     ordered2::{commit, Commit, Edit, Graph, Occurrence, Store},
     snapshot::{Error, Id, Pin},
@@ -53,6 +58,7 @@ impl<O: Evolve> Evolution<O> {
     }
     fn follow(mut session: Session<O>, graph: &Graph<'_>) -> Result<Self, Error> {
         session.set_evaluation(Evaluation::OnDemand);
+        session.drive();
         Ok(Self {
             editors: Editors::of(session.operations(), graph)?,
             session,
@@ -79,6 +85,12 @@ impl<O: Evolve> Evolution<O> {
     pub fn set_limits(&mut self, limits: Limits) {
         self.session.set_limits(limits);
     }
+    /// See [`Session::set_budget`]. Deriving later graphs again is part of the
+    /// call that made it necessary. For what a call spent, see
+    /// [`Session::spent`].
+    pub fn set_budget(&mut self, budget: Budget) {
+        self.session.set_budget(budget);
+    }
     /// Choose when results other than those of editors are computed.
     pub fn set_evaluation(&mut self, evaluation: Evaluation) {
         self.evaluation = evaluation;
@@ -89,6 +101,7 @@ impl<O: Evolve> Evolution<O> {
         store: &mut Store<'_>,
         values: impl IntoIterator<Item = (Id, O::Value)>,
     ) -> Outcome<Evolved, O> {
+        self.session.restart();
         let tick = self.session.ticks();
         let delays = self.session.state().delays.clone();
         self.session.observe(&self.tip(store)?, values)?;
@@ -142,6 +155,7 @@ impl<O: Evolve> Evolution<O> {
         tick: u64,
         change: impl FnOnce(&mut Session<O>, &Store<'_>) -> Outcome<(), O>,
     ) -> Outcome<Evolved, O> {
+        self.session.restart();
         self.session.begin();
         let changed = change(&mut self.session, store);
         let outcome = changed.and_then(|()| self.advance(store, tick));
@@ -155,11 +169,16 @@ impl<O: Evolve> Evolution<O> {
         tick: u64,
         nodes: impl IntoIterator<Item = Id>,
     ) -> Outcome<Trace, O> {
+        self.session.restart();
         let tip = self.tip(store)?;
         self.session.demand(&tip, tick, nodes)
     }
     /// Establish every result at every tick.
     pub fn settle(&mut self, store: &Store<'_>) -> Outcome<Trace, O> {
+        self.session.restart();
+        self.settle_rest(store)
+    }
+    fn settle_rest(&mut self, store: &Store<'_>) -> Outcome<Trace, O> {
         let tip = self.tip(store)?;
         self.session.settle(&tip)
     }
@@ -174,7 +193,7 @@ impl<O: Evolve> Evolution<O> {
     fn advance(&mut self, store: &mut Store<'_>, from: u64) -> Outcome<Evolved, O> {
         let mut evolved = self.derive(store, from)?;
         if self.evaluation == Evaluation::Eager {
-            evolved.trace.extend(self.settle(store)?);
+            evolved.trace.extend(self.settle_rest(store)?);
         }
         Ok(evolved)
     }
@@ -187,6 +206,7 @@ impl<O: Evolve> Evolution<O> {
         let mut next_tick = Some(from);
         while let Some(tick) = next_tick.filter(|tick| *tick < self.session.ticks()) {
             let (here, recorded) = (self.session.pin(tick)?, self.session.pin(tick + 1)?);
+            self.session.meter().proceed()?;
             let edits = self.propose(&Graph::open(store, here)?, tick, &mut evolved.trace)?;
             let mut next = here;
             if !edits.is_empty() {
@@ -231,6 +251,12 @@ impl<O: Evolve> Evolution<O> {
                 edits.extend(self.session.operations().edits(&graph.get(*id)?, value));
             }
         }
+        // All of them are applied, or the call is refused.
+        let work = Work {
+            edits: edits.len() as u64,
+            ..Work::default()
+        };
+        self.session.meter().charge(work, work)?;
         Ok(edits)
     }
 }

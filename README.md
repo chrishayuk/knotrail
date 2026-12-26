@@ -102,7 +102,7 @@ cargo run --locked -p knotrail --example approvals --all-features
 cargo run --locked -p knotrail --example supply_chain --all-features
 ```
 
-The [power grid](examples/incremental.rs) opens a reserve line when supply runs short, then resumes after a restart without rerunning anything. The [order](examples/approvals.rs) waits for a price and two of three approvals. The [supply chain](examples/supply_chain.rs) signs a second supplier because of a report that later turns out to be wrong.
+The [power grid](examples/incremental.rs) opens a reserve line when supply runs short, then resumes after a restart without rerunning anything. The [order](examples/approvals.rs) waits for a price and two of three approvals. The [price list](examples/budgets.rs) limits how much work a change may take and can be stopped at any time. The [supply chain](examples/supply_chain.rs) signs a second supplier because of a report that later turns out to be wrong.
 
 ## Status
 

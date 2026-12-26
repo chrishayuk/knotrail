@@ -18,6 +18,7 @@ cargo run --locked -p knotrail --example incremental --all-features
 cargo run --locked -p knotrail --example learning --all-features
 cargo run --locked -p knotrail --example supply_chain --all-features
 cargo run --locked -p knotrail --example approvals --all-features
+cargo run --locked -p knotrail --example budgets --all-features
 cargo run --locked -p knotrail --example rates --all-features -- 1000 100
 test "$(cargo tree -p knotrail --locked --no-default-features --edges no-dev --prefix none | wc -l | tr -d ' ')" = 1
 if cargo tree --locked --workspace --all-features --prefix none | grep '^qlm-'; then exit 1; fi
