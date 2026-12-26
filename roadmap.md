@@ -98,14 +98,23 @@ An audit of QLM on 25 December 2026 found 71 graph mechanisms in its own code. 2
 | Order | Generic need | Knotrail today |
 |---:|---|---|
 | 1 | Uses of a target in order of arrival | [`incident::Incoming`](docs/architecture.md#uses-in-order-of-arrival), qualified in an isolated QLM build. Ready to adopt from v0.3.0 |
-| 2 | Outgoing slots by relationship, counting repeats and misses | Open. `Row` keeps the order but has no index by role |
-| 3 | A written contract for each order, and one for reindexing when a region closes | The [contract](docs/architecture.md#five-orders) is written. Regions are open |
+| 2 | Outgoing slots by relationship, counting repeats and misses | [`outgoing::Outgoing`](docs/architecture.md#outgoing-uses-by-relationship). A trial QLM build without its own index passes. Independent review is open |
+| 3 | A written contract for each order, and one for reindexing when a region closes | The [contract](docs/architecture.md#five-orders) is written. `Outgoing::update` renumbers targets and keeps slots. The incoming side of a region is open |
 | 4 | Invalidation when something absent appears | [Waiting](docs/compute.md#operations-that-wait) covers an operation's own row. A new match elsewhere is open |
 | 5 | One budget for a whole wake-up, checked before each read, and a caller that can cancel | Open. Only the number of operations is bounded |
 | 6 | Reversible typed writes that restore every index | Commits are atomic. An undo journal for a live, mutable graph is open |
 | 7 | Order and cycle checks over proposed and existing edges together | Open as a separate check. A session refuses a cycle when it runs |
 | 8 | Stable typed names through branches, undo and reuse | Edge and occurrence IDs are stable in ordered2. Names are open |
 | 9 | Indexes by token, type, attribute and dense row | Open |
+
+Four needs cut across that list. Each is done when it is measured, not when an API exists.
+
+| Need | Today | Evidence wanted |
+|---|---|---|
+| Complete resource accounting | `Limits` bounds operations, threads and remembered bytes | Reads, visits, writes, temporary and peak memory, rollback and validation, each bounded and reported |
+| Work that depends only on what changed | Synthetic chains only. Later slots of a long row still move | Bounded work for an isolated change among ten million uses |
+| Incremental persistence | The supported journal stores whole snapshots. ordered2 stores changes and is experimental | The ordered2 qualification list, and QLM's own publication cost |
+| Deferral on real requests | Synthetic controls and small examples | QLM's own deferral, addressing and acquired-program controls |
 
 QLM's own waiting requests are one of the shared mechanisms. Chained wake-ups without polling or new input, and the same wake-ups after a restart, are available. They have not been run on QLM's requests.
 
