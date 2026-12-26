@@ -76,7 +76,7 @@ The slots of an owner count from zero without gaps. `R` and `E` follow from `F`.
 
 ### Chunks
 
-Each map is a tree of chunks. The leaves, level 0, hold the entries. A chunk one level up holds one entry for each chunk below it: the last key in that chunk, and as its value the chunk's pin and a u64 number of leaf entries below it. A chunk is always exactly one level above those it names.
+Each map is a tree of chunks. The leaves, level 0, hold the entries. A chunk one level up holds one entry for each chunk below it: the last key in that chunk, and as its value the chunk's pin and a u64 number of leaf entries below it. A chunk is always exactly one level above those it names. The keys of a level are in strictly ascending order across all of its chunks, so no chunk occurs twice in a map. A reader that checks this as it goes visits each chunk at most once, whatever a file claims.
 
 The three detail bytes of a chunk are the letter of the map, the level and the encoding, which is 1.
 
@@ -178,4 +178,4 @@ python3 scripts/ordered2_reader.py tests/data/ordered2-history.seg \
 
 [A second script](../scripts/check-ordered2.py) damages the segment in more than 7,000 ways and makes 344 further histories, most of them with one rule broken and every digest right. **The Rust code and the Python reader give the same verdict on each of the 344.** They also agree on 6,000 more, each with a flipped bit in one object and every digest above it corrected.
 
-These forgeries found three faults in the Rust code. It accepted a parent named twice and a row for occurrence zero. And replaying edits on a map whose link gave a higher last key than its chunk had never ended. All three are refused now.
+These forgeries found three faults in the Rust code. It accepted a parent named twice and a row for occurrence zero. And replaying edits on a map whose link gave a higher last key than its chunk had never ended. A review then found that a few chunks which name each other many times could keep a reader busy practically forever. All of these are refused now.

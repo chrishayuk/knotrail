@@ -59,3 +59,4 @@ pub use repository::{Durability, Note, Pack, Repository};
 pub use segment::{Segment, Verify};
 pub use store::Store;
 pub use view::{Graph, Occurrence, Row, Rows};
+pub(crate) use view::{Lookups, Maps};
