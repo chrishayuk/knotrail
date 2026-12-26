@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.7.3](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.3) — 2026-12-26
+
+Know and limit what saving a session writes. Files, saved sessions and all of the API stay compatible.
+
+- **See what a save wrote.** `Archive::written` counts ticks, results and encoded bytes of the latest save.
+- **Limit it.** `Archive::with_most_written` refuses a save before it writes more. The file stays as it was, and the session can be saved again.
+
 ## [v0.7.2](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.2) — 2026-12-26
 
 Rely on five modules for good, and ask when something was observed. Files, saved sessions and all of the API stay compatible.
