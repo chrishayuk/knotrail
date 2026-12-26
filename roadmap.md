@@ -31,9 +31,12 @@ A version such as v0.3.0 opens a line of work. The milestone is reached only whe
 | **v0.2** | Faster hashing, native Workbench, experimental ordered2 storage and computation | Both crates are on crates.io |
 | **v0.3** | Storage qualification and graph evolution | ordered2 passes its [qualification list](docs/ordered2.md#before-this-can-replace-ordered1). ordered1 files still open |
 | **v0.4** | Production-quality incremental runtime | The [acceptance test](#v04-acceptance-test) passes under independent review, for more than one consumer on the same engine |
-| **v0.5** | Computational substitution | A replaced region is accepted only with evidence that covers later edits and observations |
+| **v0.5** | [Computational substitution](docs/substitution.md) | A replaced region is accepted only with evidence that covers later edits and observations |
 | **v0.6** | Wider queries and graph algorithms | A consumer uses each one that is added |
 | **v0.7** | Language bindings | A consumer outside Rust runs the conformance fixture |
+| **v0.8** | Performance and hardware acceleration | Report complete costs and numerical contracts at 1, 10 and 100 million nodes |
+| **v0.9** | Hardening and compatibility | Exercise upgrades, fault injection and independent readers |
+| **v1.0** | Stable engine and storage specification | Publish compatibility commitments backed by conformance fixtures |
 
 QLM integration proceeds alongside these releases.
 

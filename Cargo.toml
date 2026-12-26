@@ -89,3 +89,7 @@ default-members = [".", "cli"]
 
 [package.metadata.docs.rs]
 all-features = true
+
+[[example]]
+name = "substitute"
+required-features = ["compute", "sqlite"]

@@ -101,3 +101,6 @@ pub mod postings;
 pub mod rows;
 pub mod undo;
 pub mod watch;
+
+#[cfg(all(feature = "compute", feature = "sqlite"))]
+pub mod substitution;
