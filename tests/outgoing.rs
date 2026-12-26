@@ -176,3 +176,76 @@ fn a_bad_restore_changes_nothing() {
         assert_eq!(row, build(&[each; 2]));
     }
 }
+/// An edit that ends in a panic part of the way. What is there afterwards is
+/// what the index knows.
+#[test]
+fn a_panic_in_a_callback_leaves_the_index_right() {
+    let mut random = Random(3);
+    let (mut stopped_restores, mut whole) = (0, 0);
+    for _ in 0..200 {
+        let list: Vec<_> = (0..12).map(|_| random.each()).collect();
+        let full = build(&list);
+        let turn = random.below(4);
+        let fuse = || {
+            let mut left = turn;
+            move || {
+                assert!(left > 0, "burnt");
+                left -= 1;
+            }
+        };
+        let stopped = |edit: &dyn Fn(&mut Outgoing<Use>)| {
+            let mut row = full.clone();
+            let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| edit(&mut row)));
+            agree(&row, row.as_slice());
+            (outcome.is_err(), row)
+        };
+        // The use at which it stops may have changed by then.
+        let (is_err, row) = stopped(&|row| {
+            let mut burn = fuse();
+            row.update(|each| {
+                each.kind = (each.kind + 1) % KINDS;
+                burn();
+            });
+        });
+        assert!(is_err);
+        for (slot, (new, old)) in row.as_slice().iter().zip(&list).enumerate() {
+            assert_eq!(new.kind != old.kind, slot <= turn);
+        }
+        // Whatever was not handed over stays.
+        let count = full.of(1).len();
+        let (is_err, row) = stopped(&|row| {
+            let mut burn = fuse();
+            row.remove(1, |_, _| burn());
+        });
+        assert_eq!(is_err, count > turn);
+        assert_eq!(row.of(1).len(), count.saturating_sub(turn + 1));
+        assert_eq!(row.as_slice().len(), list.len() - count.min(turn + 1));
+        // The uses are read twice before anything moves, and then once more.
+        let removed = std::cell::RefCell::new(vec![]);
+        let mut rest = full.clone();
+        rest.remove(1, |before, each| removed.borrow_mut().push((before, each)));
+        let reads = Cell::new(0);
+        let limit = 2 * count + 1 + turn;
+        let restore = |row: &mut Outgoing<Use>| {
+            row.restore(removed.borrow().iter().map(|entry| {
+                reads.set(reads.get() + 1);
+                assert!(reads.get() <= limit, "burnt");
+                *entry
+            }));
+        };
+        let mut row = rest.clone();
+        let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| restore(&mut row)));
+        agree(&row, row.as_slice());
+        match outcome {
+            Ok(()) => {
+                assert_eq!(row, full);
+                whole += 1;
+            }
+            Err(_) => stopped_restores += 1,
+        }
+    }
+    assert!(
+        stopped_restores > 20 && whole > 20,
+        "{stopped_restores} {whole}"
+    );
+}
