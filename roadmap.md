@@ -146,7 +146,7 @@ An audit of QLM on 25 December 2026 found 71 graph mechanisms in its own code. 2
 | 1 | Uses of a target in order of arrival | [`incident::Incoming`](docs/architecture.md#uses-in-order-of-arrival), **in use**. QLM deleted its own index |
 | 2 | Outgoing slots by relationship, counting repeats and misses | [`outgoing::Outgoing`](docs/architecture.md#outgoing-uses-by-relationship). **In use**. QLM deleted its own index |
 | 3 | A written contract for each order, and one for reindexing when a region closes | The [contract](docs/architecture.md#five-orders) is written. [`compact::keep`](docs/architecture.md#keep-part-of-the-newest-nodes) finds what a region keeps and its new numbers. A trial QLM build on it passes QLM's graph tests |
-| 4 | Invalidation when something absent appears | [Topics](docs/compute.md#conclusions-that-rest-on-absence) in `compute`, for what occurrences declare anywhere in the graph. [`watch::Watches`](docs/architecture.md#what-a-conclusion-rests-on) does it for structures an application keeps itself. Not run on a QLM request, because none has been named yet |
+| 4 | Invalidation when something absent appears | [Topics](docs/compute.md#conclusions-that-rest-on-absence) in `compute`, for what occurrences declare anywhere in the graph. [`watch::Watches`](docs/architecture.md#what-a-conclusion-rests-on) does it for structures an application keeps itself. QLM named a real case: proofs that rest on a node having no later version. In a trial build `Watches` answered every such question next to QLM's own rule through 1,410 tests, millions of times, without a difference. It is still no replacement there. With QLM's six relations it takes about 2,000 bytes for each node, where QLM's set takes about 20. A compact form for many conclusions of one kind is open |
 | 5 | One budget for a whole wake-up, checked before each read, and a caller that can cancel | Prototype. A [budget](docs/compute.md#what-a-call-may-spend) covers a whole call and is checked before each row. Not run on QLM's requests |
 | 6 | Reversible typed writes that restore every index | [`undo::attempt`](docs/architecture.md#edits-in-place-that-can-be-taken-back). A trial QLM build on it passes QLM's own journal tests, which refuse at every limit |
 | 7 | Order and cycle checks over proposed and existing edges together | Cycles: [`acyclic::closes_cycle`](docs/architecture.md#would-a-plan-close-a-cycle). A trial QLM build on it passes QLM's own cycle tests, charges included. Order: [`chain::follow`](docs/architecture.md#one-line-in-the-order-of-its-links), with the same result |
@@ -167,7 +167,7 @@ An audit of QLM on 25 December 2026 found 71 graph mechanisms in its own code. 2
 | [Walks that start at some nodes](docs/architecture.md#what-some-nodes-reach) | Yes | Yes, the same order and charges on 4,000 random graphs | Looks sound, not finished | No, a change is open |
 | First-error scheduling, strictly in turn if wanted | Yes | No | No | No |
 | Waiting and waking | Experimental | Random sessions of its requests | No | No |
-| Something absent appears | Experimental | No, a real case is still to be named | No | No |
+| Something absent appears | Experimental | One real rule: `watch::Watches` agrees with it, but takes far more memory | No | No |
 | Budgets and cancellation | Experimental | No | No | No |
 | Transactions and saved sessions | Experimental | No | No | No |
 | Correcting an earlier step without running all of them | [`replay::Replay`](docs/architecture.md#correct-an-earlier-step) | No | No | No |
