@@ -167,7 +167,8 @@ There are two measures, each with its own bound.
 - `spent` reports both measures for the last call, refused or not, and how many changes were taken back. A wave is charged as a whole before it runs, so after an operation refused the figures include those behind it that never ran.
 - Following another commit compares it with the last one. That looks at the uses of whole chunks, up to 128 each, so a single edit counts a few hundred physical reads whatever the size of the graph. It adds nothing to the logical figures.
 - `Archive::with_budget` bounds what `resume_evolution` may take to derive the graphs again.
-- **Not covered:** creating a session, which looks at every use once, saving it, and memory used while a call runs.
+- **Not covered:** creating a session, which looks at every use once, and saving it, which has [its own limit](#memory-and-restarts).
+- **Memory** has no field, because the engine cannot see what your values and your other data take. Your program can count what it allocates and let `Budget::stop` compare that with a ceiling. The call then ends with everything undone. See [a ceiling on memory](performance.md#a-ceiling-on-memory).
 - `release` and resuming give results up. Computing them again counts as new work in both measures.
 - `Limits::operations` still bounds each pass. `remembered` and `retained` report the bytes held between calls.
 

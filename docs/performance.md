@@ -91,11 +91,27 @@ Bytes for each operation of a million, with one small value and 2.4 uses each. T
 | Highest during the first tick | 1,584 | 731 | 575 |
 | Memory of the whole process, GB | 1.83 | 1.24 | 0.80 |
 
-Version 0.7.0 notes what operations looked at. That takes 8 bytes more for the graph and session, and 12 more at the peak, measured with two million operations. With 4.2 million operations the highest figure of 0.6.0 was 738 bytes and the process took 5.1 GB, before 8.5 GB. So it grows in proportion, and nothing bounds it as a whole.
+Version 0.7.0 notes what operations looked at. That takes 8 bytes more for the graph and session, and 12 more at the peak, measured with two million operations. With 4.2 million operations the highest figure of 0.6.0 was 738 bytes and the process took 5.1 GB, before 8.5 GB. So it grows in proportion, and a call can be held to [a ceiling](#a-ceiling-on-memory).
 
 The third column computes the first tick with `Evaluation::OnDemand` and one `demand` for each tenth. Then little is needed at any one time beyond what the session keeps, and finding out what a change can reach becomes the peak. It takes about as long.
 
 Older notes give 2.7 GB for a million operations. That was the largest resident size, in which macOS also counts pages that were already freed.
+
+### A ceiling on memory
+
+```sh
+cargo run --release --locked -p knotrail --example ceiling --features compute -- 100000 4
+```
+
+The [example](../examples/ceiling.rs) counts what its program allocates, and `Budget::stop` ends a call once that is over a ceiling. It stops the first tick, which runs everything, at 16 ceilings from 1% to 99% of what the call needs. Each operation has a result of 512 bytes.
+
+| | 1,000 operations | 100,000 | 400,000 |
+|---|---:|---:|---:|
+| Threads | 1 | 4 | 1 |
+| Passed the ceiling by at most, version 0.7.3 | 86 KB | 11,308 KB | 45,226 KB |
+| Version 0.7.4 | 11 KB | 932 KB | 3,691 KB |
+
+After every stop the memory was back to what it was before the call. The most is passed while the engine lists what a change reaches, about 10 bytes for each operation. Later in the call it is about one result per thread. A single operation that allocates much has to ask `call.is_stopped()` itself. The count is of bytes that were asked for, so the process is larger.
 
 ### How soon a stop takes effect
 

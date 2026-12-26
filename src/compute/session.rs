@@ -8,7 +8,7 @@ use super::{
     memo::{Memo, Recall},
     meter::Meter,
     pass,
-    reach::{between, downstream, Difference},
+    reach::{between, downstream, everything, Difference},
     revisions::Graphs,
     state::State,
     step::Context,
@@ -432,7 +432,10 @@ impl<O: Operations> Session<O> {
     }
     fn next_tick(&mut self, graph: &Graph<'_>, tick: u64) -> Result<Trace, Refusal<O::Error>> {
         let seeds: BTreeSet<Id> = match tick.checked_sub(1) {
-            None => graph.nodes()?.iter().map(|n| n.id).collect(),
+            None => {
+                let all = everything(&self.meter, graph, tick)?;
+                return self.change(graph, all);
+            }
             // Anything else reads exactly what it read one tick ago, so it is
             // as current now as it was then.
             Some(last) => {
