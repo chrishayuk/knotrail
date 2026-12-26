@@ -162,6 +162,8 @@ Against the targets:
 | Exact historical reconstruction | Every state in the tests and in the [branch and merge example](../examples/branches.rs) |
 | Recovery from interrupted publication | All 25 process kills in a manual test, plus the interruption tests. Power loss is untested |
 
+**A graph larger than memory.** The [example](../examples/outgrown.rs) ran in a Linux virtual machine with 4 GB of memory on the graph of 100 million nodes, a file of 18.4 GB. It opened in 2.3 ms. A million scattered rows were read and compared with what the graph was made from, at 0.17 ms each on average. The process kept 3 MB of its own and at most 3.3 GB with mapped pages, which the system can take back. The file was shared from the host, which may have had it in its own memory, so the times are not those of a disk. The run was then stopped. Walks, edits and recovery have run only at one million nodes so far, where the file fits into memory.
+
 Other costs:
 
 - **Peak memory was 43 GB** while the 100M run built, audited and compacted its graph. Reading a mapped pack needs far less.
