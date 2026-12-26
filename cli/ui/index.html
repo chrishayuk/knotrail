@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-X+X4Nux0kNaZlSeBCdKcJt/D/MuME/RsfZvYYouNiRc='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-GN2BijgjNVQw4+yK52cUxg9dstXtUYb7Pr609sxbeiE='; base-uri 'none'; form-action 'none'">
 <title>Knotrail Workbench · Graph inspector</title>
 <style>
 *{box-sizing:border-box}
@@ -196,7 +196,7 @@ function svg(tag,options={},text) {
   return node;
 }
 function icon(path) {
-  const s=svg("svg",{viewBox:"0 0 20 20",class:"icon","aria-hidden":true});
+  const s=svg("svg",{viewBox:"0 0 20 20",width:18,height:18,class:"icon","aria-hidden":true}); // Chrome ignores the CSS size inside another SVG.
   s.append(svg("path",{d:path}));
   return s;
 }
