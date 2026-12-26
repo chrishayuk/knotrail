@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Fix wrong results after `Session::skip_provenance`.** What a use depends on can follow from the declaration of its target. After an edit changed only that declaration, readers kept the result from before. Now they are looked at again. Sessions that did not call `skip_provenance` were not affected.
+- Fix the work done when an edit adds a use that depends on history. With `skip_provenance` and either a bound on logical work or evaluation on demand, results behind the new use were computed again or put in doubt. Now only their provenance is looked up.
+- A change no longer looks through all remembered results, or copies the list of all operations that read an earlier tick. Both made small changes slow in large sessions.
 - **Both directions of a graph in one structure.** `linked::Linked` changes outgoing and incoming uses together, takes each change back exactly, and closes a temporary region with its new numbers. It needs no feature. See [both directions together](docs/architecture.md#both-directions-together).
 - **Attributes with their index.** `attributes::Attributes` keeps the values of nodes and finds the holders of a value. It takes changes back exactly and closes a region, with values that refer to other nodes. See [attributes](docs/architecture.md#attributes-and-who-holds-a-value).
 - **Ids that are never given again.** `identity::Identities` tells whether a node is still the same one after its number changed or was reused. See [ids](docs/architecture.md#ids-that-outlive-a-number).
