@@ -512,15 +512,14 @@ impl Plain<'_> {
                 .uses()
                 .iter()
                 .zip(&seen)
-                .map(|(edge, seen)| Input {
-                    edge: *edge,
-                    read: match seen {
+                .map(|(edge, seen)| {
+                    let read = match seen {
                         None => Read::Blocked,
                         Some(None) => Read::BeforeStart,
                         Some(Some(Ok(v))) => Read::Value(v),
                         Some(Some(Err(_))) => Read::Pending,
-                    },
-                    history: None,
+                    };
+                    Input::new(*edge, read, None)
                 })
                 .collect();
             let call = Call::new(g.get(id).unwrap(), &inputs, observed.as_ref());
