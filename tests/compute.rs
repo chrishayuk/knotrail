@@ -599,6 +599,46 @@ fn transparent_values_stop_a_change_early_and_opaque_ones_do_not() {
     }
 }
 
+/// Exchanging the operands of an addition changes the graph and no number.
+#[test]
+fn an_exchange_that_changes_no_value_stops_where_values_are_all_that_counts() {
+    const LAST: u64 = 17;
+    for (transparent, expected) in [(false, 15), (true, 1)] {
+        let mut store = Store::new();
+        let mut edits = vec![node(1, SOURCE, 0.25), node(2, SOURCE, 0.5)];
+        edits.extend((3..=LAST).map(|id| node(id, SUM, 0.0)));
+        edits.push(Edit::SetRow(
+            3,
+            vec![wire(1, 1, 1.0, 0), wire(2, 2, 1.0, 0)],
+        ));
+        let chain = (4..=LAST).map(|id| Edit::SetRow(id, vec![wire(id, id - 1, 1.0, 0)]));
+        edits.extend(chain);
+        let first = build(&mut store, &edits);
+        let swapped = Edit::SetRow(3, vec![wire(2, 2, 1.0, 0), wire(1, 1, 1.0, 0)]);
+        let next = edit(&mut store, first, &[swapped]);
+        let old = Graph::open(&store, first).unwrap();
+        let new = Graph::open(&store, next).unwrap();
+        let ops = Signals {
+            transparent,
+            ..Signals::default()
+        };
+        let mut s = Session::new(ops, &old, LIMITS).unwrap();
+        s.observe(&old, []).unwrap();
+        let causes = [3, LAST].map(|id| s.cause(0, id));
+
+        let trace = s.revise(&new).unwrap();
+        assert_eq!(trace.ran(), expected);
+        assert_ne!(old.state(), new.state());
+        // The addition itself always shows that it came about differently.
+        // What follows shows it only if history counts there.
+        assert_ne!(s.cause(0, 3), causes[0]);
+        assert_eq!(s.cause(0, LAST) == causes[1], transparent);
+        // Every later operation was still looked at.
+        assert_eq!(s.spent().logical.operations, 15);
+        assert_eq!(s.revise(&old).unwrap().ran(), 0);
+    }
+}
+
 fn ran(s: &Session<Signals>) -> usize {
     s.operations().runs.load(Ordering::Relaxed)
 }

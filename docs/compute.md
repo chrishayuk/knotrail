@@ -32,7 +32,7 @@ Each result has a cause: a digest of the operation's version, occurrence and dec
 
 Two operations with equal outputs and different causes stay distinct. So do two identical uses of one target. This is stricter than comparing outputs and sometimes repeats work.
 
-A consumer can mark an operation as transparent. Its readers then depend on its value's identity and not on its history, so a change can stop there. **This is only safe if the identity covers everything a later operation could read**, hidden state included.
+A consumer can mark an operation as transparent. Its readers then depend on its value's identity and not on its history, so a change can stop there. **This is only safe if the identity covers everything a later operation could read**, hidden state included. If the operands of an addition are exchanged and the sum stays the same, readers of a transparent sum do not run. They also do not show that the sum came about differently. [Separating the two](../roadmap.md#three-kinds-of-change) is planned.
 
 ## Time
 
