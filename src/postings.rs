@@ -137,6 +137,18 @@ impl<V: Eq + Hash, O: Ord + Copy> Postings<V, O> {
         });
         self.buckets[at].owners.insert(owner)
     }
+    /// The owner now holds all of these values. Makes room first for as many
+    /// as must be new if no value comes twice.
+    pub fn insert_all<I>(&mut self, values: I, owner: O)
+    where
+        I: IntoIterator<Item = V, IntoIter: ExactSizeIterator>,
+    {
+        let values = values.into_iter();
+        self.reserve(values.len().saturating_sub(self.values.len()));
+        for value in values {
+            self.insert(value, owner);
+        }
+    }
     /// The owner no longer holds this value, which keeps its place. Returns
     /// whether the owner held it.
     pub fn remove<Q>(&mut self, value: &Q, owner: O) -> bool

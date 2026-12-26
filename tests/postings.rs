@@ -1,5 +1,5 @@
 //! Postings against a plain list of values in order of arrival.
-use knotrail::postings::Postings;
+use knotrail::postings::{Posting, Postings};
 use std::collections::BTreeSet;
 
 struct Random(u64);
@@ -161,4 +161,24 @@ fn reservation_preserves_arrival_and_empty_buckets() {
         .iter()
         .map(|p| *p.value)
         .eq((0..4096).rev().chain([4096])));
+}
+
+#[test]
+fn many_values_at_once_equal_one_after_another() {
+    let (mut at_once, mut each) = (Postings::new(), Postings::new());
+    for owner in 0..40u64 {
+        // Some are new, some known and one comes twice.
+        let values: Vec<u64> = (owner..owner * 2 + 3).chain([owner]).collect();
+        for value in &values {
+            each.insert(*value, owner);
+        }
+        at_once.insert_all(values, owner);
+        at_once.remove_and_release(owner, owner);
+        each.remove_and_release(owner, owner);
+        let list = |postings: &Postings<u64, u64>| -> Vec<(u64, u64, Vec<u64>)> {
+            let one = |p: Posting<'_, u64, u64>| (*p.value, p.place, p.owners().collect());
+            postings.iter().map(one).collect()
+        };
+        assert_eq!(list(&at_once), list(&each));
+    }
 }

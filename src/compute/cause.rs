@@ -2,6 +2,7 @@
 //!
 //! The same digest serves as cause and as provenance. They differ only in what
 //! they take from an input whose reader depends on the value alone.
+use super::Topic;
 use crate::{
     ordered2::{Occurrence, Outgoing},
     snapshot::{Error, Pin},
@@ -20,6 +21,8 @@ enum Field {
     Override,
     Blocked,
     Pending,
+    Watched,
+    Found,
 }
 /// Accumulates one cause. Fields are tagged and length-prefixed.
 pub(super) struct Cause(Sha256);
@@ -52,6 +55,14 @@ impl Cause {
             Source::Pending => self.field(Field::Pending, &[]),
         }
         Ok(())
+    }
+    /// Everything found under a topic, which may be nothing.
+    pub fn found(&mut self, topic: &Topic, nodes: &[Occurrence<'_>]) {
+        self.field(Field::Watched, topic.as_bytes());
+        for node in nodes {
+            self.field(Field::Found, &node.id.to_le_bytes());
+            self.field(Field::Found, node.record.as_bytes());
+        }
     }
     pub fn observed(&mut self, identity: &Pin) {
         self.field(Field::Observed, identity);

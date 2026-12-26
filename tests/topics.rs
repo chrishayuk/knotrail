@@ -1,0 +1,481 @@
+#![cfg(feature = "compute")]
+//! Conclusions that rest on what is found under a topic, or on finding nothing.
+//! Every warm result must equal a cold run and a plain recursion.
+use knotrail::{
+    compute::{
+        Budget, Call, Evolution, Evolve, Limits, Measure, Operations, Refusal, Resource, Session,
+        Status, Topic, Wait,
+    },
+    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Record, Store, Value},
+    snapshot::{pin, Id, Pin},
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Shows what was observed, or else 1.
+const GIVEN: &str = "Given";
+/// Its number and its inputs. Found under its key.
+const ITEM: &str = "Item";
+/// Adds up the numbers of all items with its key.
+const TOTAL: &str = "Total";
+/// Waits while there is any item with its key.
+const CLEAR: &str = "Clear";
+/// Counts the uses of the occurrence that its key names.
+const USES: &str = "Uses";
+/// Puts an item under a key that depends on its inputs.
+const MOVER: &str = "Mover";
+
+const KEY: &str = "key";
+const NUMBER: &str = "number";
+const DELAY: &str = "delay";
+const LIMITS: Limits = Limits {
+    operations: 1 << 20,
+    workers: 1,
+    remembered: 1 << 10,
+};
+const KEYS: u64 = 3;
+
+fn number(record: &Record<'_>, name: &str) -> u64 {
+    match record.get(name) {
+        Some(Value::Uint(n)) => n,
+        _ => 0,
+    }
+}
+fn with_key(key: u64) -> Topic {
+    Topic::new("with key", &key.to_le_bytes())
+}
+fn uses_of(id: Id) -> Topic {
+    Topic::new("uses", &id.to_le_bytes())
+}
+struct Board;
+impl Operations for Board {
+    type Value = u64;
+    type Error = ();
+    fn version(&self) -> Pin {
+        [3; 32]
+    }
+    fn identity(&self, value: &u64) -> Pin {
+        pin(&value.to_le_bytes())
+    }
+    fn delay(&self, edge: &Outgoing<'_>) -> u64 {
+        number(&edge.record, DELAY)
+    }
+    fn topics(&self, node: &Occurrence<'_>, uses: &[Outgoing<'_>]) -> Vec<Topic> {
+        let item = (node.record.label == ITEM).then(|| with_key(number(&node.record, KEY)));
+        let targets = uses.iter().map(|edge| uses_of(edge.target));
+        item.into_iter().chain(targets).collect()
+    }
+    fn watches(&self, node: &Occurrence<'_>) -> Vec<Topic> {
+        let key = number(&node.record, KEY);
+        match node.record.label {
+            TOTAL | CLEAR => vec![with_key(key)],
+            USES => vec![uses_of(key)],
+            _ => vec![],
+        }
+    }
+    fn waits(&self, call: &Call<'_, u64>) -> Vec<Wait> {
+        let topic = with_key(number(&call.node.record, KEY));
+        let is_clear = || call.found(&topic).unwrap().is_empty();
+        match call.node.record.label == CLEAR && !is_clear() {
+            true => vec![Wait::Topic(topic)],
+            false => vec![],
+        }
+    }
+    fn run(&self, call: Call<'_, u64>) -> Result<u64, ()> {
+        let record = &call.node.record;
+        let key = number(record, KEY);
+        let inputs: u64 = call.inputs.iter().filter_map(|input| input.value()).sum();
+        assert!(call.found(&Topic::new("other", b"")).is_none());
+        Ok(match record.label {
+            GIVEN => call.observed.copied().unwrap_or(1),
+            ITEM => number(record, NUMBER) + inputs,
+            TOTAL => {
+                let found = call.found(&with_key(key)).unwrap();
+                let numbers = found.iter().map(|item| number(&item.record, NUMBER));
+                100 * numbers.sum::<u64>() + inputs
+            }
+            USES => call.found(&uses_of(key)).unwrap().len() as u64,
+            _ => 1 + inputs,
+        })
+    }
+}
+/// What a mover puts somewhere.
+const MOVED: Id = 100;
+impl Evolve for Board {
+    fn is_editor(&self, node: &Occurrence<'_>) -> bool {
+        node.record.label == MOVER
+    }
+    fn edits(&self, node: &Occurrence<'_>, value: &u64) -> Vec<Edit> {
+        vec![put(MOVED + node.id, ITEM, value % KEYS, *value)]
+    }
+}
+fn put(id: Id, label: &str, key: u64, n: u64) -> Edit {
+    let properties = [(KEY, Value::Uint(key)), (NUMBER, Value::Uint(n))];
+    Edit::PutNode(id, Body::new(label, 1, &properties).unwrap())
+}
+fn wire(id: Id, target: Id, delay: u64) -> EdgeDecl {
+    EdgeDecl {
+        id,
+        target,
+        port: 0,
+        weight: 1.0,
+        body: Body::new("READS", 1, &[(DELAY, Value::Uint(delay))]).unwrap(),
+    }
+}
+fn build(store: &mut Store<'_>, parents: &[Pin], edits: &[Edit]) -> Pin {
+    commit(store, parents, edits).unwrap().admit(store).unwrap()
+}
+#[derive(Clone, Default)]
+struct History {
+    observed: Vec<BTreeMap<Id, u64>>,
+    replaced: BTreeMap<(u64, Id), u64>,
+}
+/// None if it waits. Reads the graph of each tick directly, without any index.
+fn plain(store: &Store<'_>, tips: &[Pin], history: &History, tick: u64, id: Id) -> Option<u64> {
+    if let Some(value) = history.replaced.get(&(tick, id)) {
+        return Some(*value);
+    }
+    let graph = Graph::open(store, tips[tick as usize]).unwrap();
+    let node = graph.get(id).unwrap();
+    let mut inputs = 0;
+    for edge in graph.row(id).unwrap().uses() {
+        let at = tick.checked_sub(number(&edge.record, DELAY));
+        let Some(at) = at else { continue };
+        let then = Graph::open(store, tips[at as usize]).unwrap();
+        if then.get(edge.target).is_ok() {
+            inputs += plain(store, tips, history, at, edge.target)?;
+        }
+    }
+    let key = number(&node.record, KEY);
+    let nodes = graph.nodes().unwrap();
+    let items = || {
+        let items = nodes.iter().filter(|n| n.record.label == ITEM);
+        items.filter(|n| number(&n.record, KEY) == key)
+    };
+    Some(match node.record.label {
+        GIVEN => *history.observed[tick as usize].get(&id).unwrap_or(&1),
+        ITEM => number(&node.record, NUMBER) + inputs,
+        TOTAL => 100 * items().map(|n| number(&n.record, NUMBER)).sum::<u64>() + inputs,
+        CLEAR if items().count() > 0 => return None,
+        USES => {
+            let reads = |n: &&Occurrence<'_>| {
+                let row = graph.row(n.id).unwrap();
+                row.uses().iter().any(|edge| edge.target == key)
+            };
+            nodes.iter().filter(reads).count() as u64
+        }
+        _ => 1 + inputs,
+    })
+}
+fn assert_true(store: &Store<'_>, warm: &Session<Board>, cold: &Session<Board>, history: &History) {
+    assert_eq!(warm.ticks(), cold.ticks());
+    let tips: Vec<Pin> = (0..warm.ticks())
+        .map(|tick| warm.revision_at(tick).unwrap())
+        .collect();
+    for tick in 0..warm.ticks() {
+        assert_eq!(warm.revision_at(tick), cold.revision_at(tick));
+        let graph = Graph::open(store, tips[tick as usize]).unwrap();
+        for node in graph.nodes().unwrap() {
+            let id = node.id;
+            let status = warm.status(tick, id);
+            assert!(status.is_some());
+            assert_eq!(status, cold.status(tick, id), "tick {tick}, {id}");
+            assert_eq!(warm.cause(tick, id), cold.cause(tick, id));
+            assert_eq!(warm.provenance(tick, id), cold.provenance(tick, id));
+            let value = warm.value(tick, id).copied();
+            assert_eq!(value, plain(store, &tips, history, tick, id));
+        }
+    }
+}
+fn cold(store: &Store<'_>, tip: Pin, history: &History) -> Session<Board> {
+    let graph = Graph::open(store, tip).unwrap();
+    let mut session = Session::new(Board, &graph, LIMITS).unwrap();
+    for values in &history.observed {
+        session.observe(&graph, values.clone()).unwrap();
+    }
+    for ((tick, id), value) in &history.replaced {
+        session.intervene(&graph, *tick, *id, Some(*value)).unwrap();
+    }
+    session
+}
+struct Random(u64);
+impl Random {
+    fn below(&mut self, end: u64) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (self.0 >> 33) % end
+    }
+}
+const GIVENS: Id = 2;
+const NODES: Id = 12;
+const LABELS: [&str; 4] = [ITEM, TOTAL, CLEAR, USES];
+/// A row that closes no loop within a tick.
+fn row(random: &mut Random, id: Id) -> Vec<EdgeDecl> {
+    let uses = random.below(3);
+    let one = |slot| {
+        let delay = random.below(3) / 2;
+        let target = 1 + random.below(if delay == 0 { id - 1 } else { GIVENS });
+        wire(id * 10 + slot, target, delay)
+    };
+    (0..uses).map(one).collect()
+}
+fn node(random: &mut Random, id: Id) -> Edit {
+    let label = LABELS[random.below(LABELS.len() as u64) as usize];
+    let key = match label {
+        USES => 1 + random.below(NODES),
+        _ => random.below(KEYS),
+    };
+    put(id, label, key, random.below(9))
+}
+fn first(random: &mut Random) -> Vec<Edit> {
+    let givens = (1..=GIVENS).map(|id| put(id, GIVEN, 0, 0));
+    let mut edits: Vec<Edit> = givens.collect();
+    for id in GIVENS + 1..=NODES {
+        edits.push(node(random, id));
+    }
+    for id in GIVENS + 1..=NODES {
+        edits.push(Edit::SetRow(id, row(random, id)));
+    }
+    edits
+}
+/// One random edit that applies to this graph.
+fn change(random: &mut Random, graph: &Graph<'_>) -> Vec<Edit> {
+    let id = GIVENS + 1 + random.below(NODES - GIVENS);
+    if !graph.get(id).is_ok() {
+        return vec![node(random, id), Edit::SetRow(id, vec![])];
+    }
+    match random.below(4) {
+        0 if graph.incoming(id).unwrap().is_empty() => {
+            vec![Edit::SetRow(id, vec![]), Edit::RemoveNode(id)]
+        }
+        1 => {
+            let mut row = row(random, id);
+            row.retain(|edge| graph.get(edge.target).is_ok());
+            vec![Edit::SetRow(id, row)]
+        }
+        _ => vec![node(random, id)],
+    }
+}
+/// Returns how often a commit reached a watcher that it is not connected to.
+fn random_history(seed: u64) -> usize {
+    let random = &mut Random(seed);
+    let mut store = Store::new();
+    let mut tip = build(&mut store, &[], &first(random));
+    let mut history = History::default();
+    let mut session = {
+        let graph = Graph::open(&store, tip).unwrap();
+        Session::new(Board, &graph, LIMITS).unwrap()
+    };
+    let mut woken = 0;
+    for _ in 0..40 {
+        // Some calls are refused first and must leave nothing behind.
+        let few = Limits {
+            operations: 1 + random.below(3) as usize,
+            ..LIMITS
+        };
+        let is_tried = random.below(3) == 0;
+        match random.below(4) {
+            0 => {
+                let graph = Graph::open(&store, tip).unwrap();
+                let id = 1 + random.below(GIVENS);
+                let values = BTreeMap::from([(id, random.below(5))]);
+                if is_tried {
+                    session.set_limits(few);
+                    if session.observe(&graph, values.clone()).is_ok() {
+                        history.observed.push(values.clone());
+                    }
+                    session.set_limits(LIMITS);
+                }
+                session.observe(&graph, values.clone()).unwrap();
+                history.observed.push(values);
+            }
+            1 if session.ticks() > 0 => {
+                let graph = Graph::open(&store, tip).unwrap();
+                let place = (random.below(session.ticks()), 1 + random.below(NODES));
+                if graph.get(place.1).is_ok() {
+                    let value = (random.below(2) == 0).then(|| random.below(50));
+                    session.intervene(&graph, place.0, place.1, value).unwrap();
+                    match value {
+                        Some(value) => history.replaced.insert(place, value),
+                        None => history.replaced.remove(&place),
+                    };
+                }
+            }
+            _ => {
+                let edits = change(random, &Graph::open(&store, tip).unwrap());
+                let next = build(&mut store, &[tip], &edits);
+                let graph = Graph::open(&store, next).unwrap();
+                if is_tried {
+                    session.set_limits(few);
+                    let is_done = session.revise(&graph).is_ok();
+                    session.set_limits(LIMITS);
+                    if is_done {
+                        tip = next;
+                    }
+                }
+                if tip != next {
+                    match session.revise(&graph) {
+                        Ok(trace) => {
+                            tip = next;
+                            let touched: BTreeSet<Id> = edits
+                                .iter()
+                                .map(|edit| match edit {
+                                    Edit::PutNode(id, _) | Edit::SetRow(id, _) => *id,
+                                    Edit::RemoveNode(id) => *id,
+                                    _ => unreachable!(),
+                                })
+                                .collect();
+                            let ran = trace.events().map(|(_, id, _)| id);
+                            woken += ran.filter(|id| !touched.contains(id)).count();
+                        }
+                        // It would take away an occurrence with a replacement.
+                        Err(refused) => {
+                            assert_eq!(refused, Refusal::Graph(knotrail::snapshot::Error::Missing))
+                        }
+                    }
+                }
+            }
+        }
+        let cold = cold(&store, tip, &history);
+        assert_true(&store, &session, &cold, &history);
+        let graph = Graph::open(&store, tip).unwrap();
+        assert_eq!(session.check(&graph, 0..session.ticks()).unwrap(), []);
+    }
+    woken
+}
+#[test]
+fn random_edits_give_what_a_cold_run_and_a_plain_recursion_give() {
+    let woken: usize = (0..150).map(random_history).sum();
+    assert!(woken > 1000, "{woken}");
+}
+#[test]
+#[ignore = "takes minutes in a debug build"]
+fn many_more_random_edits() {
+    (1000..11_000).for_each(|seed| _ = random_history(seed));
+}
+
+fn learned(store: &mut Store<'_>, base: Pin, history: &History) -> Evolution<Board> {
+    let graph = Graph::open(store, base).unwrap();
+    let mut evolution = Evolution::new(Board, &graph, LIMITS).unwrap();
+    for values in &history.observed {
+        evolution.observe(store, values.clone()).unwrap();
+    }
+    for ((tick, id), value) in &history.replaced {
+        evolution
+            .intervene(store, *tick, *id, Some(*value))
+            .unwrap();
+    }
+    evolution
+}
+/// Movers put items under topics that others watch, so what is found differs
+/// from tick to tick, and a change to the past moves it again.
+#[test]
+fn learned_graphs_and_corrected_pasts_are_followed_at_every_tick() {
+    for seed in 0..60 {
+        let random = &mut Random(seed);
+        let mut store = Store::new();
+        let mut edits = first(random);
+        for (id, given) in [(20, 1), (21, 2)] {
+            edits.push(put(id, MOVER, 0, 0));
+            edits.push(Edit::SetRow(id, vec![wire(id * 10, given, 0)]));
+        }
+        let base = build(&mut store, &[], &edits);
+        let mut history = History::default();
+        let mut evolution = learned(&mut store, base, &history);
+        for _ in 0..14 {
+            let ticks = evolution.session().ticks();
+            if ticks == 0 || random.below(3) > 0 {
+                let id = 1 + random.below(GIVENS);
+                let values = BTreeMap::from([(id, random.below(5))]);
+                evolution.observe(&mut store, values.clone()).unwrap();
+                history.observed.push(values);
+            } else {
+                let place = (random.below(ticks), 1 + random.below(GIVENS));
+                let value = random.below(5);
+                if random.below(3) == 0 {
+                    let few = Limits {
+                        operations: 2,
+                        ..LIMITS
+                    };
+                    evolution.set_limits(few);
+                    let tried = evolution.intervene(&mut store, place.0, place.1, Some(value));
+                    if tried.is_ok() {
+                        history.replaced.insert(place, value);
+                    }
+                    evolution.set_limits(LIMITS);
+                } else {
+                    evolution
+                        .intervene(&mut store, place.0, place.1, Some(value))
+                        .unwrap();
+                    history.replaced.insert(place, value);
+                }
+            }
+            evolution.settle(&store).unwrap();
+            let cold = learned(&mut store, base, &history);
+            assert_true(&store, evolution.session(), cold.session(), &history);
+        }
+    }
+}
+
+const GATE: Id = 1;
+const AFTER: Id = 2;
+const OTHER: Id = 3;
+const BLOCKER: Id = 9;
+fn gates(store: &mut Store<'_>) -> Pin {
+    let edits = [
+        put(GATE, CLEAR, 1, 0),
+        put(AFTER, "Sum", 0, 0),
+        put(OTHER, CLEAR, 2, 0),
+        Edit::SetRow(AFTER, vec![wire(1, GATE, 0)]),
+    ];
+    build(store, &[], &edits)
+}
+#[test]
+fn something_new_ends_a_conclusion_that_it_is_not_connected_to() {
+    let mut store = Store::new();
+    let clear = gates(&mut store);
+    let blocked = build(&mut store, &[clear], &[put(BLOCKER, ITEM, 1, 0)]);
+    let (clear, blocked) = (
+        Graph::open(&store, clear).unwrap(),
+        Graph::open(&store, blocked).unwrap(),
+    );
+    let mut session = Session::new(Board, &clear, LIMITS).unwrap();
+    session.observe(&clear, []).unwrap();
+    assert_eq!(session.value(0, AFTER), Some(&2));
+
+    let trace = session.revise(&blocked).unwrap();
+    let waits = [Wait::Topic(with_key(1))];
+    assert_eq!(session.status(0, GATE), Some(Status::Pending(&waits)));
+    assert!(session.value(0, AFTER).is_none());
+    let blockers = session.blockers(&blocked, 0, AFTER).unwrap();
+    assert_eq!(blockers, BTreeSet::from([(0, GATE)]));
+    // Nobody looks at the gate with another key.
+    assert!(trace.events().all(|(_, id, _)| id != OTHER));
+
+    // Once it is gone the conclusion holds again, and nothing has to run.
+    assert_eq!(session.revise(&clear).unwrap().ran(), 0);
+    assert_eq!(session.value(0, AFTER), Some(&2));
+}
+#[test]
+fn what_is_found_is_paid_for_before_it_is_read() {
+    let mut store = Store::new();
+    let tip = gates(&mut store);
+    let items: Vec<Edit> = (0..50).map(|i| put(10 + i, ITEM, 1, 0)).collect();
+    let tip = build(&mut store, &[tip], &items);
+    let graph = Graph::open(&store, tip).unwrap();
+    let mut session = Session::new(Board, &graph, LIMITS).unwrap();
+    session.observe(&graph, []).unwrap();
+    // One use and fifty items.
+    let spent = session.spent();
+    assert_eq!(spent.logical.reads, 51);
+    assert!(spent.physical.reads >= 51);
+
+    let mut session = Session::new(Board, &graph, LIMITS).unwrap();
+    let mut budget = Budget::UNLIMITED;
+    budget.logical.reads = 50;
+    session.set_budget(budget);
+    let refused = session.observe(&graph, []).unwrap_err();
+    assert_eq!(refused, Refusal::Budget(Measure::Logical, Resource::Reads));
+    assert_eq!(session.ticks(), 0);
+}

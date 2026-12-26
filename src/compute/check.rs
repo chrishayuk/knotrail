@@ -75,6 +75,7 @@ pub(super) fn run<O: Operations>(
         evidence: context.evidence,
         results: &Timeline::default(),
         stale: &Stale::default(),
+        topics: context.topics,
         memo: &Memo::new(0),
         archive: None,
         meter: context.meter,
