@@ -2,9 +2,11 @@
 //!
 //! Experimental and unpublished. Requests are answered one after another.
 #![forbid(unsafe_code)]
+mod arguments;
 mod graphs;
 mod plan;
 mod protocol;
+mod schema;
 mod tools;
 
 use graphs::Graphs;

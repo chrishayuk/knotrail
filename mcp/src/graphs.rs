@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 const MAX_NAME: usize = 64;
 /// Most operations that one call may take, everything it wakes included.
-const MOST: u64 = 1 << 20;
+pub const MOST: u64 = 1 << 20;
 
 pub struct Graphs {
     root: PathBuf,

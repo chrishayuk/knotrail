@@ -1,12 +1,14 @@
 //! Graphs that compute, wait and change, driven one command at a time.
 //!
 //! Experimental, like the engine feature underneath. Stored bytes will change.
+mod change;
 mod comparison;
 mod formula;
 mod plan;
 mod store;
 
 use crate::{checked, read, Result};
+pub use change::Change;
 use serde_json::Value;
 use std::path::Path;
 pub use store::Live;
@@ -60,13 +62,16 @@ fn change(args: &[&str], most: u64) -> Result<Value> {
         ["try", dir, plan] => resume(dir)?.compare(&read(plan)?),
         ["revise", dir, plan] => resume(dir)?.revise(Path::new(dir), &read(plan)?),
         ["check", dir] => resume(dir)?.check(),
-        ["observe", dir, values @ ..] => resume(dir)?.observe(values),
+        ["observe", dir, values @ ..] => resume(dir)?.change(&Change::observed(values)?),
         ["correct", dir, at, node, value] => {
-            let value = (*value != ORIGINAL).then_some(*value);
-            resume(dir)?.correct(tick(at)?, node, value)
+            let at = tick(at)?;
+            resume(dir)?.change(&match *value {
+                ORIGINAL => Change::Uncorrect(at, node),
+                value => Change::Correct(at, node, change::number(value)?),
+            })
         }
-        ["withdraw", dir, at, node] => resume(dir)?.withdraw(tick(at)?, node),
-        ["reinstate", dir, at, node] => resume(dir)?.reinstate(tick(at)?, node),
+        ["withdraw", dir, at, node] => resume(dir)?.change(&Change::Withdraw(tick(at)?, node)),
+        ["reinstate", dir, at, node] => resume(dir)?.change(&Change::Reinstate(tick(at)?, node)),
         _ => Err(HELP.into()),
     }
 }
