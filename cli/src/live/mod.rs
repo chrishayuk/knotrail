@@ -9,7 +9,7 @@ mod store;
 use crate::{checked, read, Result};
 use serde_json::Value;
 use std::path::Path;
-use store::Live;
+pub use store::Live;
 
 const DEMO: &[u8] = include_bytes!("../../plans/shop.json");
 /// Leads a bound on the operations that a change may take.
