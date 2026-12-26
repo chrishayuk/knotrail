@@ -20,9 +20,14 @@ pub(super) struct Order {
     heard: BTreeSet<Id>,
 }
 /// What an edit changes in an order.
+#[derive(Default)]
 pub(super) struct Plan {
     pub heights: BTreeMap<Id, u64>,
+    /// Whose provenance is needed from now on.
     pub heard: BTreeSet<Id>,
+    /// Who depends on something else than before because a target declares
+    /// something else. Their own rows can be unchanged.
+    pub told: BTreeSet<Id>,
 }
 impl Order {
     /// None if undelayed uses form a cycle.
@@ -119,6 +124,7 @@ impl Order {
         &self,
         ops: &O,
         meter: &Meter,
+        before: &Graph<'_>,
         graph: &Graph<'_>,
         difference: &Difference,
     ) -> Result<Option<Plan>, Refusal<O::Error>> {
@@ -132,11 +138,27 @@ impl Order {
             .collect();
         let mut todo: VecDeque<Id> = difference.changed.iter().copied().collect();
         // What a use depends on may follow from the declaration of its target.
+        let mut readers = BTreeSet::new();
         for id in difference.rewritten.difference(&difference.removed) {
-            let readers = lookups.consumers(*id)?;
-            meter.read(readers.len())?;
-            todo.extend(readers.iter().map(|reader| reader.owner));
+            let uses = lookups.consumers(*id)?;
+            meter.read(uses.len())?;
+            readers.extend(uses.iter().map(|each| each.owner));
         }
+        let mut told_otherwise = BTreeSet::new();
+        for id in readers.difference(&difference.changed) {
+            let row = lookups.complete_row(*id)?;
+            meter.read(row.uses().len())?;
+            for edge in row.uses() {
+                if difference.rewritten.contains(&edge.target) {
+                    // This row is the same as before, so its targets were there.
+                    let old = ops.dependence(edge, &before.get(edge.target)?);
+                    if old != ops.dependence(edge, &lookups.node(edge.target)?) {
+                        told_otherwise.insert(*id);
+                    }
+                }
+            }
+        }
+        todo.extend(readers);
         let mut told = vec![];
         for id in &todo {
             let uses = uses(ops, meter, &lookups, *id)?;
@@ -166,6 +188,7 @@ impl Order {
         Ok(Some(Plan {
             heights: plan,
             heard,
+            told: told_otherwise,
         }))
     }
 }
