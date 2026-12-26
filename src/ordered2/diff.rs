@@ -28,11 +28,29 @@ pub struct Diff<'a> {
 }
 /// Changed entries of one map.
 pub(crate) fn changed<'a>(a: &Graph<'a>, b: &Graph<'a>, map: Map) -> Result<Vec<Delta<'a>>, Error> {
-    tree::diff(a.store(), map.shape(), &a.roots()[map], &b.roots()[map])
+    changed_within(a, b, map, &mut |_| Ok(()))
+}
+fn changed_within<'a, E: From<Error>>(
+    a: &Graph<'a>,
+    b: &Graph<'a>,
+    map: Map,
+    gate: &mut impl FnMut(usize) -> Result<(), E>,
+) -> Result<Vec<Delta<'a>>, E> {
+    let (before, after) = (&a.roots()[map], &b.roots()[map]);
+    tree::diff(a.store(), map.shape(), before, after, gate)
 }
 /// Compare two commits in one store, skipping every chunk they share.
 pub fn diff<'a>(a: &Graph<'a>, b: &Graph<'a>) -> Result<Diff<'a>, Error> {
-    let nodes = changed(a, b, Map::Nodes)?
+    diff_within(a, b, |_| Ok(()))
+}
+/// Like [`diff`]. The gate is asked before each step, with the number of uses
+/// that it looks at, and can end the comparison.
+pub(crate) fn diff_within<'a, E: From<Error>>(
+    a: &Graph<'a>,
+    b: &Graph<'a>,
+    mut gate: impl FnMut(usize) -> Result<(), E>,
+) -> Result<Diff<'a>, E> {
+    let nodes = changed_within(a, b, Map::Nodes, &mut |_| gate(0))?
         .into_iter()
         .map(|d| {
             let decode = |v: Option<&'a [u8]>| v.map(|v| Occurrence::decode(d.key, v)).transpose();
@@ -50,7 +68,7 @@ pub fn diff<'a>(a: &Graph<'a>, b: &Graph<'a>) -> Result<Diff<'a>, Error> {
         before: None,
         after: None,
     };
-    for d in changed(a, b, Map::Forward)? {
+    for d in changed_within(a, b, Map::Forward, &mut gate)? {
         if let Some(value) = d.before {
             let u = Outgoing::decode(d.key, value)?;
             edges.entry(u.id).or_insert(blank(u.id)).before = Some(u);

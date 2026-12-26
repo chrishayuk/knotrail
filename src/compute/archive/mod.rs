@@ -7,6 +7,7 @@ mod layout;
 mod sql;
 
 use super::{
+    budget::Budget,
     evidence::Evidence,
     memo::Recall,
     progress::{ArchiveId, Saved},
@@ -71,6 +72,8 @@ pub struct Archive<C> {
     db: Mutex<Connection>,
     codec: C,
     capacity: u64,
+    /// For deriving the graphs of an evolution again.
+    budget: Budget,
     /// Results found damaged, to be replaced by the next save.
     damaged: Mutex<BTreeSet<Pin>>,
     rejected: AtomicU64,
@@ -95,9 +98,16 @@ impl<C: Codec> Archive<C> {
             db: Mutex::new(db),
             codec,
             capacity,
+            budget: Budget::UNLIMITED,
             damaged: Mutex::default(),
             rejected: AtomicU64::new(0),
         })
+    }
+    /// Bound what each [`Archive::resume_evolution`] may take. Without this it
+    /// is unlimited. A refused one leaves the archive as it was, and the
+    /// evolution that comes back is not bounded.
+    pub fn with_budget(self, budget: Budget) -> Self {
+        Self { budget, ..self }
     }
     /// Save a session under a name, replacing any earlier one. Results shared
     /// with other sessions are stored once.
@@ -288,11 +298,12 @@ impl<C: Codec> Archive<C> {
             return Ok(None);
         };
         let graph = Graph::open(store, found.revision)?;
-        let session = Session::resume(ops, &graph, limits, found.evidence, self.clone())?;
+        let mut session = Session::resume(ops, &graph, limits, found.evidence, self.clone())?;
         *session.state().progress.lock() = found.saved;
-        Ok(Some(
-            Evolution::resume(session, store).map_err(Unresumed::Refused)?,
-        ))
+        session.set_budget(self.budget.clone());
+        let mut resumed = Evolution::resume(session, store).map_err(Unresumed::Refused)?;
+        resumed.0.set_budget(Budget::UNLIMITED);
+        Ok(Some(resumed))
     }
     fn find_session(&self, name: &str, kind: &Kind) -> Result<Option<Found<C::Value>>, Failure> {
         let mut db = lock(&self.db);
