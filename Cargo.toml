@@ -42,6 +42,10 @@ name = "scale"
 required-features = ["ordered2", "sqlite"]
 
 [[example]]
+name = "outgrown"
+required-features = ["ordered2", "sqlite"]
+
+[[example]]
 name = "incremental"
 required-features = ["compute", "sqlite"]
 
