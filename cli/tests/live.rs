@@ -210,3 +210,29 @@ fn commands_at_the_same_time_lose_nothing() {
     assert!(done > 0);
     assert_eq!(home.ok("status shop")["ticks"], done);
 }
+
+#[test]
+fn a_change_that_takes_too_much_is_refused() {
+    let home = Home::new("most");
+    home.ok("demo shop");
+    home.ok("observe shop ada=1 grace=1");
+    // The price wakes the total and then the payment. What else is counted
+    // was looked at again because an observation ended or a day passed.
+    let whole = home.ok("observe shop price=2.5");
+    let needed = whole["spent"]["logical"]["operations"].as_u64().unwrap();
+    assert!(needed >= 3);
+
+    let home = Home::new("most-again");
+    home.ok("demo shop");
+    home.ok("observe shop ada=1 grace=1");
+    let before = home.ok("status shop");
+    let less = needed - 1;
+    home.refuses(
+        &format!("--most {less} observe shop price=2.5"),
+        "Budget(Logical, Operations)",
+    );
+    assert_eq!(home.ok("status shop"), before);
+    let again = home.ok(&format!("--most {needed} observe shop price=2.5"));
+    assert_eq!(again["operations"], whole["operations"]);
+    home.refuses("--most 5 status shop", "knotrail live");
+}

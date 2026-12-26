@@ -25,19 +25,25 @@
 //! Causes also make caches safe. A missing or evicted result costs time and
 //! never changes an answer.
 //!
+//! A [`Budget`] bounds each call with everything it wakes, and lets the caller
+//! stop it. A refused call changes no result.
+//!
 //! | Layer | Modules |
 //! |---|---|
 //! | What a caller holds | `evolution`, `session`, `archive`, `trace` |
 //! | What must run | `reach`, `pass`, `step` |
 //! | What is known | `state`, `revisions`, `editors`, `evidence`, `timeline`, `stale`, `memo` |
+//! | What a call may spend | `budget`, `meter` |
 //! | Identity and the consumer's side | `cause`, `operation`, `refusal` |
 #[cfg(feature = "sqlite")]
 mod archive;
+mod budget;
 mod cause;
 mod editors;
 mod evidence;
 mod evolution;
 mod memo;
+mod meter;
 mod operation;
 mod pass;
 mod reach;
@@ -52,6 +58,7 @@ mod trace;
 
 #[cfg(feature = "sqlite")]
 pub use archive::{Archive, Codec, Resumed, Unresumed};
+pub use budget::{Budget, Measure, Resource, Spent, Stop, Work};
 pub use evolution::{Evolution, Evolve, Evolved};
 pub use operation::{Call, Input, Operations, Read, Wait};
 pub use refusal::{Limits, Refusal};

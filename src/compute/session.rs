@@ -2,8 +2,10 @@
 #[cfg(feature = "sqlite")]
 use super::evidence::Evidence;
 use super::{
+    budget::{Budget, Spent},
     evidence::{ByOccurrence, Correction},
     memo::{Memo, Recall},
+    meter::Meter,
     pass,
     reach::{between, downstream, Difference},
     revisions::{Graphs, Revisions},
@@ -59,6 +61,9 @@ pub struct Session<O: Operations> {
     state: State<O::Value>,
     memo: Memo<O::Value>,
     archive: Option<Arc<dyn Recall<O::Value>>>,
+    meter: Meter,
+    /// Whether an evolution decides where one call ends and the next begins.
+    is_driven: bool,
 }
 impl<O: Operations> Session<O> {
     /// Follow a graph from before its first tick. Nothing runs yet.
@@ -70,6 +75,8 @@ impl<O: Operations> Session<O> {
             state: State::new(graph.commit()),
             memo: Memo::new(limits.remembered),
             archive: None,
+            meter: Meter::default(),
+            is_driven: false,
         };
         let changed = graph.nodes()?.iter().map(|n| n.id).collect();
         let removed = BTreeSet::new();
@@ -117,10 +124,43 @@ impl<O: Operations> Session<O> {
         self.memo.resize(limits.remembered);
         self.limits = limits;
     }
+    /// Bound each later call and everything it wakes. The default allows
+    /// everything.
+    ///
+    /// Following a commit also takes work that is not counted: comparing it
+    /// with the one before, and looking for delays in what differs.
+    pub fn set_budget(&mut self, budget: Budget) {
+        self.meter.set_budget(budget);
+    }
+    /// What the last call spent, also if it was refused.
+    pub fn spent(&self) -> Spent {
+        self.meter.spent()
+    }
+    pub(super) fn meter(&self) -> &Meter {
+        &self.meter
+    }
+    /// Let several calls count as one, until [`Session::restart`].
+    pub(super) fn drive(&mut self) {
+        self.is_driven = true;
+    }
+    pub(super) fn restart(&mut self) {
+        self.meter.restart();
+    }
+    fn start_call(&mut self) {
+        if !self.is_driven {
+            self.restart();
+        }
+    }
     /// Choose when later changes are computed. This runs nothing by itself.
     /// Call [`Session::settle`] to catch up.
     pub fn set_evaluation(&mut self, evaluation: Evaluation) {
         self.evaluation = evaluation;
+    }
+    /// Bytes of the results that hold at some tick, each counted once. This
+    /// looks at all of them.
+    pub fn retained(&self) -> usize {
+        let values = self.state.results.values();
+        values.map(|value| self.ops.size(value)).sum()
     }
     /// Bytes of superseded results held. See [`Limits::remembered`].
     pub fn remembered(&self) -> usize {
@@ -152,7 +192,10 @@ impl<O: Operations> Session<O> {
     pub(super) fn end(&mut self, is_kept: bool) {
         match is_kept {
             true => self.state.accept(),
-            false => self.state.undo(),
+            false => {
+                let changes = self.state.undo();
+                self.meter.undid(changes);
+            }
         }
     }
     /// Every result held, with its true cause. Repeats are possible.
@@ -274,6 +317,7 @@ impl<O: Operations> Session<O> {
         graph: &Graph<'_>,
         values: impl IntoIterator<Item = (Id, O::Value)>,
     ) -> Result<Trace, Refusal<O::Error>> {
+        self.start_call();
         self.follow(graph)?;
         let values: ByOccurrence<_> = values
             .into_iter()
@@ -375,6 +419,7 @@ impl<O: Operations> Session<O> {
         place: Place,
         correction: Correction<O::Value>,
     ) -> Result<Trace, Refusal<O::Error>> {
+        self.start_call();
         self.follow(graph)?;
         if place.0 >= self.ticks() {
             return Err(Error::Missing.into());
@@ -390,6 +435,7 @@ impl<O: Operations> Session<O> {
     /// Move to another revision in the same store. Only operations within
     /// reach of a difference are affected.
     pub fn revise(&mut self, graph: &Graph<'_>) -> Result<Trace, Refusal<O::Error>> {
+        self.start_call();
         let before = Graph::open(graph.store(), self.revision())?;
         let difference = between(&before, graph)?;
         // A cold run could not supply a value to an occurrence that is gone.
@@ -417,7 +463,11 @@ impl<O: Operations> Session<O> {
     }
     /// Run one tick on another commit, or the next one if it is still to
     /// come. This marks what that can affect and runs nothing.
-    pub(super) fn redirect(&mut self, tick: u64, graph: &Graph<'_>) -> Result<Difference, Error> {
+    pub(super) fn redirect(
+        &mut self,
+        tick: u64,
+        graph: &Graph<'_>,
+    ) -> Result<Difference, Refusal<O::Error>> {
         let before = self.graphs(graph).at(tick)?;
         let difference = between(&before, graph)?;
         if tick == self.ticks() {
@@ -442,6 +492,7 @@ impl<O: Operations> Session<O> {
         tick: u64,
         nodes: impl IntoIterator<Item = Id>,
     ) -> Result<Trace, Refusal<O::Error>> {
+        self.start_call();
         self.follow(graph)?;
         self.establish(graph, tick, nodes)
     }
@@ -467,6 +518,7 @@ impl<O: Operations> Session<O> {
     }
     /// Establish every result at every tick.
     pub fn settle(&mut self, graph: &Graph<'_>) -> Result<Trace, Refusal<O::Error>> {
+        self.start_call();
         self.follow(graph)?;
         self.evaluate(graph, self.state.stale.places().collect())
     }
@@ -484,10 +536,11 @@ impl<O: Operations> Session<O> {
         &self,
         graph: &Graph<'_>,
         seeds: BTreeSet<Place>,
-    ) -> Result<BTreeSet<Place>, Error> {
+    ) -> Result<BTreeSet<Place>, Refusal<O::Error>> {
         let longest = self.state.delays.longest;
         let graphs = self.graphs(graph);
-        downstream(&self.ops, &graphs, seeds, self.ticks(), longest)
+        let ticks = self.ticks();
+        downstream(&self.ops, &self.meter, &graphs, seeds, ticks, longest)
     }
     /// Mark everything downstream as stale, and compute it now if eager.
     fn change(
@@ -521,6 +574,7 @@ impl<O: Operations> Session<O> {
             stale: &self.state.stale,
             memo: &self.memo,
             archive: self.archive.as_deref(),
+            meter: &self.meter,
         };
         let fresh = pass::run(&context, self.limits, wanted)?;
         let mut trace = Trace::default();

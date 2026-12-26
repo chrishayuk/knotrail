@@ -1,4 +1,5 @@
 //! Bounds, and why a pass can end without a result.
+use super::budget::{Measure, Resource};
 use crate::snapshot::{Error, Id};
 
 /// Why a pass produced nothing. The session is unchanged.
@@ -8,8 +9,12 @@ pub enum Refusal<E> {
     Graph(Error),
     /// Undelayed uses form a cycle.
     Cycle,
-    /// The pass would examine more operations than allowed.
+    /// The pass would examine more operations than [`Limits::operations`].
     Limit,
+    /// The call would need more than its [`super::Budget`].
+    Budget(Measure, Resource),
+    /// The caller stopped the call. See [`super::Stop`].
+    Stopped,
     /// An operation refused.
     Operation {
         /// The occurrence that refused.
