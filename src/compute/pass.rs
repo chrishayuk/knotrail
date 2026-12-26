@@ -62,6 +62,7 @@ pub(super) fn run<O: Operations>(
         let wave: Vec<Place> = std::mem::take(&mut ready).into_iter().collect();
         let found = attempt(context, limits, &fresh, &wave)?;
         for (place, found) in wave.iter().zip(found) {
+            context.meter.proceed()?;
             match found {
                 Found::Done(done) => {
                     fresh.insert(*place, done);
@@ -105,6 +106,7 @@ fn attempt<O: Operations>(
     let mut unique = vec![];
     let mut indices: BTreeMap<(Pin, Option<Place>), usize> = BTreeMap::new();
     for step in &steps {
+        meter.proceed()?;
         if let Step::Ready(ready) = step {
             if let Entry::Vacant(entry) = indices.entry(context.share(ready)) {
                 entry.insert(unique.len());
@@ -145,6 +147,7 @@ fn attempt<O: Operations>(
     let mut is_reported = vec![false; established.len()];
     let mut found = vec![];
     for step in steps {
+        meter.proceed()?;
         found.push(match step {
             Step::Done(done) => Found::Done(done),
             Step::Needs(inputs) => Found::Needs(inputs),
