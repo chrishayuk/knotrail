@@ -105,13 +105,34 @@ struct LiveGraph: View {
           Text("Whole graph").font(.headline)
           TextField("Most operations per change", text: $session.most)
           Button("Compare with a Run from Nothing") { Task { await session.check() } }
+          Button("Try Another Plan…") {
+            choose(files: true) { await session.attempt($0) }
+          }.help("Runs it on the observations so far. Saves nothing")
           Button("Follow Another Plan…") {
             choose(files: true) { await session.revise($0) }
           }
+          if let tried = session.tried { trial(tried.found, of: tried.plan) }
         }
       }.padding(14).textFieldStyle(.roundedBorder)
     }
   }
+
+  private func trial(_ found: LiveTrial, of plan: URL) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text("Tried " + plan.lastPathComponent).font(.subheadline.bold()).padding(.top, 6)
+      Label(
+        found.verdict,
+        systemImage: found.isNoticed == false ? "checkmark.circle" : "exclamationmark.triangle")
+      ForEach(found.noticed + found.replaced.filter { $0.firstDifference != nil }) { operation in
+        if let first = operation.firstDifference {
+          let (before, after) = (Self.show(first.before), Self.show(first.after))
+          Text("\(operation.name) at tick \(first.tick): \(before) → \(after)")
+        }
+      }.font(.callout)
+      Button("Follow This Plan") { Task { await session.revise(plan) } }
+    }
+  }
+  private static func show(_ value: Double?) -> String { value.map { $0.formatted() } ?? "waiting" }
 
   private func nextTick(_ status: LiveStatus) -> some View {
     VStack(alignment: .leading, spacing: 8) {

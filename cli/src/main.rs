@@ -1,6 +1,8 @@
 //! Local, bounded operations over immutable graph publications.
 #![forbid(unsafe_code)]
 
+mod migrate;
+
 use knotrail::{cypher, journal::Journal, snapshot::*, Projection};
 use knotrail_cli::{checked, hex, live, read, Result, CAP};
 use serde_json::{json, Value};
@@ -17,6 +19,7 @@ const HELP: &str = r#"Knotrail · persistent computational graphs
   knotrail publish DATABASE FILE PARENT
   knotrail restore DATABASE ROOT NEW_FILE
   knotrail audit DATABASE HEAD STEPS
+  knotrail migrate DATABASE HEAD NEW_REPOSITORY  (experimental)
   knotrail live                          (experimental, lists its commands)
 
 Roots are 64 hex digits. Use genesis for the first parent. Slots start at zero.
@@ -159,6 +162,7 @@ fn run(args: &[&str]) -> Result<Value> {
             let revisions = checked(existing(file)?.audit(root, checked(steps.parse())?))?;
             Ok(json!({"root":hex(root),"revisions":revisions}))
         }
+        ["migrate", file, id, to] => migrate::migrate(&existing(file)?, digest(id)?, to),
         ["publish", db, file, parent] => {
             let p = if *parent == "genesis" {
                 [0; 32]

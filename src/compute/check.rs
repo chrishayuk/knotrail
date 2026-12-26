@@ -7,7 +7,7 @@ use super::{
     timeline::{Held, Kept, Timeline},
     Dependence, Limits, Operations, Place, Read, Refusal,
 };
-use crate::snapshot::Id;
+use crate::{ordered2::Maps, snapshot::Id};
 use std::collections::BTreeSet;
 
 /// An operation at which held results begin to differ from a run from nothing.
@@ -126,7 +126,7 @@ impl<O: Operations> Comparison<'_, '_, '_, O> {
                     Verdict::Differs => return Ok(None),
                     Verdict::Unknown => unchecked.push(edge.id),
                 }
-                let target = self.held.graphs.at(at)?.get(edge.target)?;
+                let target = self.held.graphs.at(at)?.node(edge.target)?;
                 if self.held.ops.dependence(edge, &target) == Dependence::Value {
                     value_only.push(edge.id);
                 }

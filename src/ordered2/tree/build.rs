@@ -44,10 +44,11 @@ impl Builder {
         }
     }
     pub fn push(&mut self, sink: &mut impl Sink, key: Key, value: &[u8]) -> Result<(), Error> {
-        self.count += match self.level {
+        let below = match self.level {
             0 => 1,
             _ => Link::decode(key, value)?.count,
         };
+        self.count = self.count.checked_add(below).ok_or(Error::Invalid)?;
         self.entries.push(key, value)?;
         if self.entries.len() == MAX_ENTRIES || boundary(&key, self.level) {
             self.flush(sink);

@@ -1,6 +1,7 @@
 //! Graphs that compute, wait and change, driven one command at a time.
 //!
 //! Experimental, like the engine feature underneath. Stored bytes will change.
+mod comparison;
 mod formula;
 mod plan;
 mod store;
@@ -20,6 +21,7 @@ pub const HELP: &str = r#"Experimental: a graph that computes, waits for what is
 
   knotrail live demo DIR
   knotrail live start DIR PLAN.json
+  knotrail live try DIR PLAN.json
   knotrail live revise DIR PLAN.json
   knotrail live check DIR
   knotrail live observe DIR [NAME=VALUE ...]
@@ -28,7 +30,9 @@ pub const HELP: &str = r#"Experimental: a graph that computes, waits for what is
   knotrail live withdraw DIR TICK NAME
   knotrail live reinstate DIR TICK NAME
 
-Put --most N before revise, observe, correct, withdraw or reinstate to refuse a
+try reports what revise would change and saves nothing.
+
+Put --most N before try, revise, observe, correct, withdraw or reinstate to refuse a
 change that would take more than N operations, everything it wakes included.
 
 DIR must be new for demo and start. Each observe runs one tick. Ticks start at
@@ -53,6 +57,7 @@ fn change(args: &[&str], most: u64) -> Result<Value> {
         Ok(live)
     };
     match args {
+        ["try", dir, plan] => resume(dir)?.compare(&read(plan)?),
         ["revise", dir, plan] => resume(dir)?.revise(Path::new(dir), &read(plan)?),
         ["check", dir] => resume(dir)?.check(),
         ["observe", dir, values @ ..] => resume(dir)?.observe(values),

@@ -161,9 +161,11 @@ enum Step {
     Intervene(u64, u64, Option<f64>),
     Withdraw(u64, u64),
     Reinstate(u64, u64),
+    /// Learn again from a graph that offers more, or from the first one.
+    Rebase(bool),
 }
 /// Waiting, waking, learning, and changes to the past in both directions.
-const STEPS: [Step; 9] = [
+const STEPS: [Step; 11] = [
     Step::Observe(&[(1, 1.0)]),
     Step::Observe(&[(2, 2.0)]),
     Step::Observe(&[(1, 3.0)]),
@@ -173,19 +175,29 @@ const STEPS: [Step; 9] = [
     Step::Withdraw(1, 2),
     Step::Reinstate(1, 2),
     Step::Observe(&[(2, 0.25)]),
+    Step::Rebase(true),
+    Step::Rebase(false),
 ];
 type Outcome = Result<(), Refusal<()>>;
 struct World {
     store: Store<'static>,
     e: Evolution<Toy>,
+    /// The first graph, and one with another weight and a longer delay.
+    bases: [Pin; 2],
 }
 impl World {
     fn new(limits: Limits) -> Self {
         let mut store = Store::new();
         let base = build(&mut store, &edits());
+        let changed = [
+            Edit::ReplaceEdge(wire(30, 1, READS, 0, 3.0)),
+            Edit::ReplaceEdge(wire(71, 7, READS, 2, 1.0)),
+        ];
+        let other = commit(&store, &[base], &changed).unwrap();
+        let bases = [base, other.admit(&mut store).unwrap()];
         let graph = Graph::open(&store, base).unwrap();
         let e = Evolution::new(Toy::default(), &graph, limits).unwrap();
-        Self { store, e }
+        Self { store, e, bases }
     }
     /// The world before one of the steps.
     fn before(limits: Limits, step: usize) -> Self {
@@ -200,6 +212,7 @@ impl World {
             Step::Intervene(tick, node, value) => e.intervene(store, tick, node, value),
             Step::Withdraw(tick, node) => e.withdraw(store, tick, node),
             Step::Reinstate(tick, node) => e.reinstate(store, tick, node),
+            Step::Rebase(is_other) => e.rebase(store, self.bases[usize::from(is_other)]),
         }
         .map(|_| ())
     }
@@ -532,4 +545,63 @@ fn a_running_operation_can_notice_the_stop() {
     assert_eq!(s.observe(&graph, []).unwrap_err(), Refusal::Stopped);
     assert_eq!(s.operations().runs.load(Relaxed), 1);
     assert_eq!(s.ticks(), 0);
+}
+#[test]
+fn comparing_commits_counts_and_can_be_refused() {
+    let mut store = Store::new();
+    let base = build(&mut store, &chain(3000));
+    let next = commit(&store, &[base], &[Edit::RemoveEdge(1500)]).unwrap();
+    let next = next.admit(&mut store).unwrap();
+    let open = |pin| Graph::open(&store, pin).unwrap();
+    let mut s = Session::new(Toy::default(), &open(base), LIMITS).unwrap();
+    // Without a tick there is nothing to do but compare.
+    s.revise(&open(next)).unwrap();
+    let spent = s.spent();
+    assert_eq!(spent.logical, Work::default());
+    let reads = spent.physical.reads;
+    // Two chunks of at most 128 uses each, whatever the size of the graph.
+    assert!((1..=256).contains(&reads), "{reads}");
+
+    // Going back also searches the use that returns for a delay.
+    s.revise(&open(base)).unwrap();
+    assert_eq!(s.spent().physical.reads, reads + 1);
+    s.set_budget(only(Measure::Physical, Resource::Reads, reads - 1));
+    let refusal = s.revise(&open(next)).unwrap_err();
+    assert_eq!(refusal, Refusal::Budget(Measure::Physical, Resource::Reads));
+    assert_eq!(s.revision(), base);
+    s.set_budget(only(Measure::Physical, Resource::Reads, reads));
+    s.revise(&open(next)).unwrap();
+    assert_eq!(s.revision(), next);
+}
+#[test]
+fn deriving_saved_graphs_again_can_be_bounded_and_repeated() {
+    const NAME: &str = "world";
+    let dir = std::env::temp_dir().join(format!("knotrail-bounded-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let world = World::before(LIMITS, 4);
+    let open = || Archive::open(&dir.join("archive"), Bits, 0).unwrap();
+    Arc::new(open()).save_evolution(NAME, &world.e).unwrap();
+    let resume = |budget| {
+        let mut store = Store::new();
+        build(&mut store, &edits());
+        let archive = Arc::new(open().with_budget(budget));
+        archive.resume_evolution(NAME, Toy::default(), &mut store, LIMITS)
+    };
+    let (whole, _) = resume(Budget::UNLIMITED).unwrap().unwrap();
+    let whole = whole.session().spent().physical.operations;
+    assert!(whole > 0);
+    for most in 0..whole {
+        let refused = resume(only(Measure::Physical, Resource::Operations, most));
+        let refusal = Refusal::Budget(Measure::Physical, Resource::Operations);
+        assert!(matches!(refused, Err(Unresumed::Refused(r)) if r == refusal));
+    }
+    let exact = only(Measure::Physical, Resource::Operations, whole);
+    let (mut back, _) = resume(exact).unwrap().unwrap();
+    assert_eq!(back.session().revision(), world.e.session().revision());
+    // The bound was for resuming only.
+    let mut store = world.store;
+    for _ in 0..3 {
+        back.observe(&mut store, []).unwrap();
+    }
+    fs::remove_dir_all(&dir).unwrap();
 }

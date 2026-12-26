@@ -4,6 +4,29 @@
 
 - Import VINDEX3 containers without copying their weights, in crates of their own that are not published yet. An import is a catalogue, a declared program, executable or qualified, and each stage has to be shown. See the [guide](docs/importing.md).
 
+## [v0.5.2](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.2) — 2026-12-26
+
+Specify ordered2 in full, carry existing histories over to it, and refuse a change without looking at the whole graph. The supported API and files do not change.
+
+- Carry an ordered1 history over to ordered2 commits with `Migration` or `knotrail migrate`. Every revision still gives back the same bytes. See [carrying a history over](docs/ordered2.md#carry-a-history-over). Experimental, like ordered2.
+- Describe [every byte of ordered2](docs/ordered2-format.md), with a pinned history and a second reader in Python that was written from that page. The bytes are the same as before and can still change.
+- Refuse an ordered2 commit that names a parent twice when reading it, and an edit that sets a row for occurrence zero. Preparing the first was refused before.
+- Refuse an ordered2 map whose chunks do not follow each other in key order. A forged one could keep `verify_history` or a commit busy without end and take ever more memory. Refuse entry counts that do not fit in 64 bits.
+- Take back a `compute` correction or revision completely if the consumer's code panics. A panic in `Operations::size` could leave a result of a replacement in place that never happened.
+- Run `compute` calls in about 30% less time, by opening each chunk of a graph once per pass. `Graph::rows` now reads nothing until a row is asked for.
+- Take a refused `compute` tick back without looking at the whole graph. With a million operations that took 131 ms and now takes 0.08 ms. `Session::pending` looks only at occurrences that have waited, not at all of them. See [one small change in a graph of any size](docs/performance.md#one-small-change-in-a-graph-of-any-size).
+- `Spent::undone` also counts what a refused observation took back.
+- Hold results in less memory, about a fifth less at the peak with many small operations.
+
+## [v0.5.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.1) — 2026-12-26
+
+Try a change before making it, and bound all of the work it takes. The supported API and files do not change.
+
+- Show how to [wait for something that is nowhere in the graph and let a loop come to rest](docs/compute.md#loops-and-absent-things), with the [clinics example](examples/clinics.rs).
+- Count and bound the rest of what a `compute` call does: comparing commits, searching for delays and building the commits of an evolution. A stop now ends those too. **Physical reads are higher than before**, so raise a tight physical bound. Logical figures are the same.
+- Bound what it takes to derive a saved evolution again with `Archive::with_budget`.
+- Try another plan on the history of a live graph with `knotrail live try` or **Try Another Plan…** in Workbench. It lists what would change and saves nothing. See [trying a plan](docs/cli.md#try-a-plan-first).
+
 ## [v0.5.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.0) — 2026-12-26
 
 Replace part of a graph, with evidence and a way back. The supported API and files do not change. Everything here is experimental.

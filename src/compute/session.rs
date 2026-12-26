@@ -18,7 +18,7 @@ use super::{
     Limits, Mismatch, Operations, Place, Refusal, Wait,
 };
 use crate::{
-    ordered2::Graph,
+    ordered2::{Graph, Maps, Row},
     snapshot::{Error, Id, Pin},
 };
 use std::{collections::BTreeSet, sync::Arc};
@@ -67,6 +67,10 @@ pub struct Session<O: Operations> {
     /// Whether an evolution decides where one call ends and the next begins.
     is_driven: bool,
 }
+fn longest_delay<O: Operations>(ops: &O, row: &Row<'_>) -> u64 {
+    let delays = row.uses().iter().map(|u| ops.delay(u));
+    delays.max().unwrap_or(0)
+}
 impl<O: Operations> Session<O> {
     /// Follow a graph from before its first tick. Nothing runs yet.
     pub fn new(ops: O, graph: &Graph<'_>, limits: Limits) -> Result<Self, Error> {
@@ -80,9 +84,10 @@ impl<O: Operations> Session<O> {
             meter: Meter::default(),
             is_driven: false,
         };
-        let changed = graph.nodes()?.iter().map(|n| n.id).collect();
-        let removed = BTreeSet::new();
-        session.follow_delays(graph, &Difference { changed, removed })?;
+        for node in graph.nodes()? {
+            let delay = longest_delay(&session.ops, &graph.row(node.id)?);
+            session.state.delays.note(node.id, delay);
+        }
         Ok(session)
     }
     /// Continue from saved evidence, on demand, with nothing computed yet.
@@ -129,8 +134,10 @@ impl<O: Operations> Session<O> {
     /// Bound each later call and everything it wakes. The default allows
     /// everything.
     ///
-    /// Following a commit also takes work that is not counted: comparing it
-    /// with the one before, and looking for delays in what differs.
+    /// Following a commit counts as well: physical reads include the uses
+    /// compared with the commit before and those searched for delays. What a
+    /// budget does not cover is creating a session, which looks at every use
+    /// once, and saving it.
     pub fn set_budget(&mut self, budget: Budget) {
         self.meter.set_budget(budget);
     }
@@ -183,11 +190,6 @@ impl<O: Operations> Session<O> {
         let next = |id: &Id| self.state.stale.next(*id, tick);
         nodes.iter().filter_map(next).min()
     }
-    /// Take back every tick from this one on.
-    pub(super) fn retract(&mut self, ticks: u64, delays: Delays) {
-        self.state.truncate(ticks);
-        self.state.delays = delays;
-    }
     pub(super) fn state(&self) -> &State<O::Value> {
         &self.state
     }
@@ -203,6 +205,13 @@ impl<O: Operations> Session<O> {
                 let changes = self.state.undo();
                 self.meter.undid(changes);
             }
+        }
+    }
+    /// End what [`Session::begin`] started before a new tick.
+    pub(super) fn end_tick(&mut self, tick: u64, is_kept: bool) {
+        self.end(is_kept);
+        if !is_kept {
+            self.state.drop_tick(tick);
         }
     }
     /// Superseded results still remembered, with their true causes.
@@ -226,14 +235,11 @@ impl<O: Operations> Session<O> {
         self.current(tick, node).map(Kept::status)
     }
     /// Every operation known to be pending at a tick, with what it waits for.
-    /// This looks at every occurrence.
+    /// This looks at every occurrence that has been pending at any tick held.
     pub fn pending(&self, tick: u64) -> impl Iterator<Item = (Id, &[Wait])> {
         let is_known = tick < self.ticks();
-        let held = self.state.results.during(tick).filter(move |_| is_known);
-        held.filter_map(move |(id, kept)| match &kept.held {
-            Held::Pending(waits) if !self.state.stale.contains((tick, id)) => Some((id, &**waits)),
-            _ => None,
-        })
+        let pending = self.state.results.pending(tick);
+        pending.filter(move |(id, _)| is_known && !self.state.stale.contains((tick, *id)))
     }
     /// Where the waiting of a pending operation starts, as tick and occurrence:
     /// operations that wait for an observation or an edit, and candidates that
@@ -258,7 +264,7 @@ impl<O: Operations> Session<O> {
             if !seen.insert(place) {
                 continue;
             }
-            let row = self.graphs(graph).at(place.0)?.row(place.1)?;
+            let row = self.graphs(graph).at(place.0)?.complete_row(place.1)?;
             for wait in waits {
                 let Wait::Use(id) = wait else {
                     blockers.insert(place);
@@ -293,31 +299,39 @@ impl<O: Operations> Session<O> {
         origin.map(|origin| origin.provenance)
     }
     /// Note the uses that read earlier ticks in a graph some tick will run on.
-    fn note_delays(&mut self, graph: &Graph<'_>, ids: &BTreeSet<Id>) -> Result<(), Error> {
+    fn note_delays(
+        &mut self,
+        graph: &Graph<'_>,
+        ids: &BTreeSet<Id>,
+    ) -> Result<(), Refusal<O::Error>> {
+        let mut longest = self.state.delays.longest;
         for id in ids {
-            let longest = self.delay(graph, *id)?.max(self.state.delays.longest);
-            self.state.delays.longest = longest;
+            longest = longest.max(self.delay(graph, *id)?);
         }
+        self.state.delays.longest = longest;
         Ok(())
     }
     /// Follow a change to the graph that the next tick will run on.
-    fn follow_delays(&mut self, graph: &Graph<'_>, difference: &Difference) -> Result<(), Error> {
-        self.note_delays(graph, &difference.changed)?;
-        let mut readers = &self.state.delays.readers - &difference.removed;
+    fn follow_delays(
+        &mut self,
+        graph: &Graph<'_>,
+        difference: &Difference,
+    ) -> Result<(), Refusal<O::Error>> {
+        let mut delays = Delays {
+            readers: &self.state.delays.readers - &difference.removed,
+            longest: self.state.delays.longest,
+        };
         for id in &difference.changed {
-            match self.delay(graph, *id)? > 0 {
-                true => readers.insert(*id),
-                false => readers.remove(id),
-            };
+            delays.note(*id, self.delay(graph, *id)?);
         }
-        self.state.delays.readers = readers;
+        self.state.delays = delays;
         Ok(())
     }
     /// The longest delay in a row.
-    fn delay(&self, graph: &Graph<'_>, id: Id) -> Result<u64, Error> {
+    fn delay(&self, graph: &Graph<'_>, id: Id) -> Result<u64, Refusal<O::Error>> {
         let row = graph.row(id)?;
-        let delays = row.uses().iter().map(|u| self.ops.delay(u));
-        Ok(delays.max().unwrap_or(0))
+        self.meter.read(row.uses().len())?;
+        Ok(longest_delay(&self.ops, &row))
     }
     fn follow(&self, graph: &Graph<'_>) -> Result<(), Error> {
         (graph.commit() == self.revision())
@@ -325,10 +339,7 @@ impl<O: Operations> Session<O> {
             .ok_or(Error::Stale)
     }
     fn graphs<'r, 'g>(&'r self, graph: &Graph<'g>) -> Graphs<'r, 'g> {
-        Graphs {
-            open: *graph,
-            revisions: &self.state.revisions,
-        }
+        Graphs::new(*graph, &self.state.revisions)
     }
     /// Start the next tick with the given values supplied to occurrences.
     pub fn observe(
@@ -346,11 +357,20 @@ impl<O: Operations> Session<O> {
             graph.get(*id)?;
         }
         let tick = self.ticks();
+        // An evolution ends its own trial, after learning from this tick.
+        let is_outermost = !self.state.is_trial();
+        if is_outermost {
+            self.begin();
+        }
         self.state.evidence.observations.push(values);
         let run = |session: &mut Self| session.next_tick(graph, tick);
-        concluded(self, run, |session, is_done| match is_done {
-            true => session.state.revisions.extend(),
-            false => session.state.truncate(tick),
+        concluded(self, run, |session, is_done| {
+            if is_done {
+                session.state.revisions.extend();
+            }
+            if is_outermost {
+                session.end_tick(tick, is_done);
+            }
         })
     }
     fn next_tick(&mut self, graph: &Graph<'_>, tick: u64) -> Result<Trace, Refusal<O::Error>> {
@@ -359,7 +379,7 @@ impl<O: Operations> Session<O> {
             // Anything else reads exactly what it read one tick ago, so it is
             // as current now as it was then.
             Some(last) => {
-                let difference = between(&self.graphs(graph).at(last)?, graph)?;
+                let difference = between(&self.meter, self.graphs(graph).at(last)?.graph(), graph)?;
                 let evidence = &self.state.evidence;
                 let supplied = evidence.at(tick).chain(evidence.at(last));
                 let delayed = self.state.delays.readers.iter().copied();
@@ -442,21 +462,30 @@ impl<O: Operations> Session<O> {
         if place.0 >= self.ticks() {
             return Err(Error::Missing.into());
         }
-        self.graphs(graph).at(place.0)?.get(place.1)?;
-        let before = self.state.correct(place, correction);
-        let run = |session: &mut Self| session.change(graph, BTreeSet::from([place]));
-        concluded(self, run, |session, is_done| {
-            if !is_done {
-                session.state.correct(place, before);
-            }
+        self.graphs(graph).at(place.0)?.node(place.1)?;
+        self.attempt(|session| {
+            session.state.correct(place, correction);
+            session.change(graph, BTreeSet::from([place]))
         })
+    }
+    /// Change something, or nothing at all if that is refused or panics. An
+    /// evolution takes back the whole trial that it began itself.
+    fn attempt<T>(
+        &mut self,
+        run: impl FnOnce(&mut Self) -> Result<T, Refusal<O::Error>>,
+    ) -> Result<T, Refusal<O::Error>> {
+        if self.state.is_trial() {
+            return run(self);
+        }
+        self.begin();
+        concluded(self, run, Self::end)
     }
     /// Move to another revision in the same store. Only operations within
     /// reach of a difference are affected.
     pub fn revise(&mut self, graph: &Graph<'_>) -> Result<Trace, Refusal<O::Error>> {
         self.start_call();
         let before = Graph::open(graph.store(), self.revision())?;
-        let difference = between(&before, graph)?;
+        let difference = between(&self.meter, &before, graph)?;
         // A cold run could not supply a value to an occurrence that is gone.
         let is_gone = |id| difference.removed.contains(&id);
         if self.state.evidence.occurrences().any(is_gone) {
@@ -465,21 +494,16 @@ impl<O: Operations> Session<O> {
         let ticks = self.ticks();
         let changed = difference.changed.iter();
         let places = changed.flat_map(|id| (0..ticks).map(|tick| (tick, *id)));
-        let delays = self.state.delays.clone();
-        self.follow_delays(graph, &difference)?;
-        self.state.revisions = Revisions::fixed(graph.commit(), ticks);
-        let run = |session: &mut Self| session.change(graph, places.collect());
-        concluded(self, run, |session, is_done| {
-            if !is_done {
-                session.state.revisions = Revisions::fixed(before.commit(), ticks);
-                session.state.delays = delays;
-                return;
-            }
-            for id in difference.removed {
-                session.state.results.forget(id);
-                session.state.stale.forget(id);
-            }
-        })
+        let trace = self.attempt(|session| {
+            session.follow_delays(graph, &difference)?;
+            session.state.fix_revision(graph.commit());
+            session.change(graph, places.collect())
+        })?;
+        for id in difference.removed {
+            self.state.results.forget(id);
+            self.state.stale.forget(id);
+        }
+        Ok(trace)
     }
     /// Run one tick on another commit, or the next one if it is still to
     /// come. This marks what that can affect and runs nothing.
@@ -488,8 +512,8 @@ impl<O: Operations> Session<O> {
         tick: u64,
         graph: &Graph<'_>,
     ) -> Result<Difference, Refusal<O::Error>> {
-        let before = self.graphs(graph).at(tick)?;
-        let difference = between(&before, graph)?;
+        let before = *self.graphs(graph).at(tick)?.graph();
+        let difference = between(&self.meter, &before, graph)?;
         if tick == self.ticks() {
             self.follow_delays(graph, &difference)?;
             self.state.set_revision(tick, graph.commit());
@@ -526,7 +550,7 @@ impl<O: Operations> Session<O> {
         if tick >= self.ticks() {
             return Err(Error::Missing.into());
         }
-        let at = self.graphs(graph).at(tick)?;
+        let at = *self.graphs(graph).at(tick)?.graph();
         let mut wanted = BTreeSet::new();
         for id in nodes {
             at.get(id)?;
@@ -574,12 +598,12 @@ impl<O: Operations> Session<O> {
         if ticks.iter().any(|tick| *tick >= self.ticks()) {
             return Err(Error::Missing.into());
         }
-        check::run(&self.context(graph), self.limits, ticks)
+        check::run(&self.context(&self.graphs(graph)), self.limits, ticks)
     }
-    fn context<'c, 'g>(&'c self, graph: &Graph<'g>) -> Context<'c, 'g, O> {
+    fn context<'c, 'g>(&'c self, graphs: &'c Graphs<'c, 'g>) -> Context<'c, 'g, O> {
         Context {
             ops: &self.ops,
-            graphs: self.graphs(graph),
+            graphs,
             evidence: &self.state.evidence,
             results: &self.state.results,
             stale: &self.state.stale,
@@ -606,31 +630,26 @@ impl<O: Operations> Session<O> {
         self.meter.invalidated(marked.len());
         marked
     }
-    /// Mark everything downstream as stale, and compute it now if eager.
+    /// Mark everything downstream as stale, and compute it now if eager. If
+    /// this fails, the trial that it is part of must be taken back.
     fn change(
         &mut self,
         graph: &Graph<'_>,
         seeds: BTreeSet<Place>,
     ) -> Result<Trace, Refusal<O::Error>> {
         let affected = self.downstream(graph, seeds)?;
-        let marked = self.mark(affected.iter().copied());
+        self.mark(affected.iter().copied());
         if self.evaluation == Evaluation::OnDemand {
             return Ok(Trace::default());
         }
-        let outcome = self.evaluate(graph, affected);
-        if outcome.is_err() {
-            marked
-                .into_iter()
-                .for_each(|place| self.state.unmark(place));
-        }
-        outcome
+        self.evaluate(graph, affected)
     }
     fn evaluate(
         &mut self,
         graph: &Graph<'_>,
         wanted: BTreeSet<Place>,
     ) -> Result<Trace, Refusal<O::Error>> {
-        let fresh = pass::run(&self.context(graph), self.limits, wanted)?;
+        let fresh = pass::run(&self.context(&self.graphs(graph)), self.limits, wanted)?;
         let mut trace = Trace::default();
         for (place, done) in fresh {
             trace.record(place, &done);

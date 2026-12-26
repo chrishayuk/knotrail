@@ -1,6 +1,6 @@
 [package]
 name = "knotrail"
-version = "0.5.0"
+version = "0.5.2"
 edition = "2021"
 rust-version = "1.88"
 repository = "https://github.com/chrishayuk/knotrail"
@@ -59,6 +59,14 @@ required-features = ["compute"]
 
 [[example]]
 name = "audit"
+required-features = ["compute"]
+
+[[example]]
+name = "clinics"
+required-features = ["compute"]
+
+[[example]]
+name = "isolated"
 required-features = ["compute"]
 
 [[example]]

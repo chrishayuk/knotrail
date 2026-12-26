@@ -59,6 +59,8 @@ pub(super) struct Chunk<'a> {
     values: u32,
     pub level: u8,
     pub len: usize,
+    /// Every key here must follow this one, which ends the chunk before.
+    after: Option<Key>,
 }
 impl<'a> Chunk<'a> {
     pub fn open(bytes: &'a [u8], shape: Shape) -> Result<Self, Error> {
@@ -75,6 +77,7 @@ impl<'a> Chunk<'a> {
             values: 0,
             level,
             len,
+            after: None,
         };
         for column in c.keys.iter_mut().chain([&mut c.ends]) {
             column.width = r.byte()?;
@@ -109,7 +112,8 @@ impl<'a> Chunk<'a> {
         valid.then_some(c).ok_or(Error::Invalid)
     }
     /// Open the child of a chunk at a known level. Levels strictly decrease
-    /// and children are never empty, so every descent ends.
+    /// and children are never empty, so every descent ends. A child ends with
+    /// the key its parent gives, so a key that led here is not after its end.
     pub fn child(
         store: &'a impl Objects,
         link: &Link,
@@ -117,8 +121,24 @@ impl<'a> Chunk<'a> {
         level: u8,
     ) -> Result<Self, Error> {
         let c = Self::open(store.get(&link.pin)?, shape)?;
-        (c.level == level && c.len > 0)
+        (c.level == level && c.len > 0 && c.key(c.len - 1)? == link.last)
             .then_some(c)
+            .ok_or(Error::Invalid)
+    }
+    /// Open a child on the way through a map. Its keys must lie between the
+    /// chunk before it and the end its parent gives. A walk in key order can
+    /// then never meet a chunk twice, however a map was forged.
+    pub fn below(&self, store: &'a impl Objects, shape: Shape, i: usize) -> Result<Self, Error> {
+        let level = self.level.checked_sub(1).ok_or(Error::Invalid)?;
+        let link = self.link(i)?;
+        let after = match i.checked_sub(1) {
+            Some(previous) => Some(self.key(previous)?),
+            None => self.after,
+        };
+        let child = Self::child(store, &link, shape, level)?;
+        let first = child.key(0)?;
+        (after.is_none_or(|after| after < first) && first <= link.last)
+            .then_some(Self { after, ..child })
             .ok_or(Error::Invalid)
     }
     pub fn key(&self, i: usize) -> Result<Key, Error> {
