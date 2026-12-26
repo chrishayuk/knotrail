@@ -95,6 +95,20 @@ The database uses a write-ahead log. Do not copy its file alone: use `backup`, t
 
 The library has no unsafe code and does not create mappings. The caller supplies one and must keep its bytes unchanged.
 
+## Carry a history over
+
+`Migration` turns the revisions of an ordered1 journal into commits, oldest first. The first is stored whole and each later one as only what it changed. The command line does this for a journal and leaves the journal as it is:
+
+```sh
+knotrail migrate grid.db "$head" grid.commits
+```
+
+It turns every commit back into a snapshot before publishing it, and stops unless the bytes are the same. It lists the commit for each root, since anything that referred to a root must refer to the commit instead. Keep the journal until nothing needs it. 200 revisions of a graph with 10,000 nodes and 30,000 uses, each with one changed connection, went from 521 MB to 5.9 MB in 6 seconds.
+
+**Uses get IDs, which ordered1 does not have.** In a row that changed, the uses before the first difference and after the last one keep theirs. Those in between keep theirs if there are as many as before. Otherwise they get new ones. So of two equal connections it cannot say which one was removed. Whoever knows should publish that change as an ordered2 edit.
+
+**To go back,** call `export` with the root of the snapshot's parent. It gives the same bytes for every revision that was carried over. A later graph can hold more than ordered1 can express, such as properties on uses or other node properties than the value. `export` refuses those. Edge IDs are left out.
+
 ## Measurements
 
 ```sh
@@ -184,4 +198,4 @@ These come from the QLM storage experiments (FORMAT-004 to FORMAT-020) and VINDE
 - [ ] Chunk size is chosen from edit, walk and size measurements on real QLM graphs.
 - [ ] Scattered walks meet a target agreed with consumers.
 - [ ] A QLM graph survives import, edits, merge, compaction and historical replay with its behaviour checked.
-- [ ] Migration from ordered1 is documented and reversible where the content allows it.
+- [x] [Migration from ordered1](#carry-a-history-over) is documented and reversible where the content allows it.

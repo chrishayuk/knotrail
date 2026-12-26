@@ -1,3 +1,5 @@
+use knotrail::ordered2::Repository;
+use knotrail_cli::hex;
 use serde_json::{json, Value};
 use std::{fs, process::Command};
 
@@ -58,6 +60,17 @@ fn edit_verify_publish_restore_and_inspect() {
     fail(&["publish", "changes", "new", a], "Stale");
     fail(&["audit", "changes", b, "1"], "Limit");
     assert_eq!(ok(&["audit", "changes", b, "2"])["revisions"], 2);
+    let carried = ok(&["migrate", "changes", b, "commits"]);
+    let revisions = carried["revisions"].as_array().unwrap();
+    let roots: Vec<_> = revisions.iter().map(|r| &r["root"]).collect();
+    assert_eq!(roots, [a, b]);
+    let tip = Repository::open(&home.join("commits"))
+        .unwrap()
+        .head("main");
+    assert_eq!(revisions[1]["commit"], hex(tip.unwrap().unwrap()));
+    fail(&["migrate", "changes", b, "commits"], "must not exist");
+    fail(&["migrate", "changes", &"0".repeat(64), "other"], "Invalid");
+    assert!(!home.join("other").exists());
     assert_eq!(ok(&["restore", "changes", a, "old"]), base);
     assert_eq!(
         fs::read(home.join("old")).unwrap(),
