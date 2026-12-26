@@ -117,7 +117,7 @@ What is missing most is speed. Every later operation is still looked at, though 
 PROP-005 needs a decision before code, because it conflicts with two things that hold today:
 
 - A reader that depends on history must notice a change even behind a value that stayed the same. The engine has to look past that value to find such readers, or keep an index of them.
-- A [budget](docs/compute.md#budgets-and-cancellation) refuses the same calls whatever is remembered. How far a change travels before it stops depends on what is held, so counting only the shorter walk would break that promise.
+- A [budget](docs/compute.md#what-a-call-may-spend) refuses the same calls whatever is remembered. How far a change travels before it stops depends on what is held, so counting only the shorter walk would break that promise.
 
 One way out is to stop only in physical work and to keep counting the full walk in logical work, which needs its size without walking it. Until that is worked out, looking further than necessary is the correct behaviour and the slower one.
 
