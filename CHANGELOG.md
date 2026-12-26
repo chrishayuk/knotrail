@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Need less than half the memory for the first tick of a `compute` session: 731 bytes for each small operation instead of 1,584, graph included. What a session keeps besides the graph fell from 396 to 258. Runs take slightly less time. [Measurements](docs/performance.md#memory) and the new `memory` example show both, and how computing in parts lowers the peak further.
+
 ## [v0.5.4](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.4) — 2026-12-26
 
 Stop large `compute` calls sooner. The supported API and files do not change.

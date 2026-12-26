@@ -32,7 +32,8 @@ pub struct Trace {
 }
 impl Trace {
     pub(super) fn record<V>(&mut self, place: Place, done: &Done<V>) {
-        self.events.insert(place, (done.outcome, done.took));
+        let outcome = (done.outcome)(done.kept.cause);
+        self.events.insert(place, (outcome, done.took));
     }
     /// Add the account of a later pass.
     pub(super) fn extend(&mut self, later: Trace) {

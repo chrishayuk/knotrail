@@ -33,12 +33,13 @@ pub(super) struct Context<'p, 'g, O: Operations> {
     pub shares: bool,
 }
 /// Results established by the current pass.
-pub(super) type Fresh<V> = BTreeMap<Place, Done<V>>;
+pub(super) type Fresh<V> = BTreeMap<Place, Box<Done<V>>>;
 #[derive(Debug)]
 pub(super) struct Done<V> {
     pub kept: Kept<V>,
     pub provenance: Pin,
-    pub outcome: Outcome,
+    /// Applied to the cause.
+    pub outcome: fn(Pin) -> Outcome,
     /// Time spent in the consumer's operation, if it ran.
     pub took: Option<Duration>,
     /// What the result takes logically, except its size.
@@ -54,11 +55,11 @@ impl<V> Clone for Done<V> {
 }
 /// How far one operation got.
 pub(super) enum Step<'k, V> {
-    Done(Done<V>),
+    Done(Box<Done<V>>),
     /// These results are needed first.
-    Needs(BTreeSet<Place>),
+    Needs(Box<[Place]>),
     /// Everything is known except the result.
-    Ready(Ready<'k, V>),
+    Ready(Box<Ready<'k, V>>),
 }
 /// An operation with its complete inputs.
 pub(super) struct Ready<'k, V> {
@@ -84,7 +85,7 @@ impl<'k, V> Ready<'k, V> {
 }
 /// A ready operation after asking whether it has to run.
 pub(super) enum Prepared<V> {
-    Done(Done<V>),
+    Done(Box<Done<V>>),
     /// It must, and this is what it takes.
     Run(Work),
 }
@@ -163,7 +164,7 @@ fn awaited<O: Operations>(
 type Resolved<'k, O> =
     Result<Step<'k, <O as Operations>::Value>, Refusal<<O as Operations>::Error>>;
 pub(super) type Established<O> =
-    Result<Done<<O as Operations>::Value>, Refusal<<O as Operations>::Error>>;
+    Result<Box<Done<<O as Operations>::Value>>, Refusal<<O as Operations>::Error>>;
 pub(super) type Asked<O> =
     Result<Prepared<<O as Operations>::Value>, Refusal<<O as Operations>::Error>>;
 
@@ -288,7 +289,7 @@ impl<'p, O: Operations> Context<'p, '_, O> {
         let is_candidate = |edge: &Outgoing<'_>| self.ops.is_candidate(edge);
         let missing = self.link(fresh, tick, uses, &mut links, |e| !is_candidate(e))?;
         if !missing.is_empty() {
-            return Ok(Step::Needs(missing));
+            return Ok(Step::Needs(missing.into_iter().collect()));
         }
         let mut waits = awaited(self.ops, uses, &links);
         if waits.is_empty() && uses.iter().any(is_candidate) {
@@ -312,7 +313,7 @@ impl<'p, O: Operations> Context<'p, '_, O> {
             meter.read(chosen.len())?;
             let missing = self.link(fresh, tick, uses, &mut links, is_chosen)?;
             if !missing.is_empty() {
-                return Ok(Step::Needs(missing));
+                return Ok(Step::Needs(missing.into_iter().collect()));
             }
             waits = awaited(self.ops, uses, &links);
         }
@@ -332,7 +333,7 @@ impl<'p, O: Operations> Context<'p, '_, O> {
             true => digest(Link::complete)?,
             false => cause,
         };
-        let ready = Ready {
+        let ready = Box::new(Ready {
             cause,
             provenance,
             meter,
@@ -341,7 +342,7 @@ impl<'p, O: Operations> Context<'p, '_, O> {
             inputs: inputs(uses, &links),
             observed: observed.map(|v| &**v),
             waits,
-        };
+        });
         Ok(Step::Ready(ready))
     }
     /// Read the result from the archive, or find out whether the operation
@@ -356,13 +357,13 @@ impl<'p, O: Operations> Context<'p, '_, O> {
             Held::Pending(_) => false,
         };
         if let Some(kept) = archived.filter(is_true) {
-            return Ok(Prepared::Done(Done {
+            return Ok(Prepared::Done(Box::new(Done {
                 kept,
                 provenance: ready.provenance,
-                outcome: Outcome::Recalled(ready.cause),
+                outcome: Outcome::Recalled,
                 took: None,
                 work: one(reads, self.ops.cost(&ready.call())),
-            }));
+            })));
         }
         let call = ready.call();
         let waits = self.ops.waits(&call);
@@ -393,14 +394,13 @@ impl<'p, O: Operations> Context<'p, '_, O> {
                 value: Arc::new(value),
             },
         };
-        let outcome = Outcome::Ran(ready.cause);
-        Ok(Done {
+        Ok(Box::new(Done {
             kept,
             provenance: ready.provenance,
-            outcome,
+            outcome: Outcome::Ran,
             took,
             work,
-        })
+        }))
     }
 }
 /// The work of one operation.
@@ -412,15 +412,15 @@ fn one(reads: usize, cost: u64) -> Work {
         ..Work::default()
     }
 }
-fn suspended<V>(ready: &Ready<'_, V>, waits: Vec<Wait>) -> Done<V> {
+fn suspended<V>(ready: &Ready<'_, V>, waits: Vec<Wait>) -> Box<Done<V>> {
     let (cause, held) = (ready.cause, Held::Pending(waits.into()));
-    Done {
+    Box::new(Done {
         kept: Kept { cause, held },
         provenance: ready.provenance,
-        outcome: Outcome::Suspended(cause),
+        outcome: Outcome::Suspended,
         took: None,
         work: one(ready.inputs.len(), 0),
-    }
+    })
 }
 fn done<'k, V>(
     kept: Kept<V>,
@@ -428,14 +428,13 @@ fn done<'k, V>(
     outcome: fn(Pin) -> Outcome,
     work: Work,
 ) -> Step<'k, V> {
-    let outcome = outcome(kept.cause);
-    Step::Done(Done {
+    Step::Done(Box::new(Done {
         kept,
         provenance,
         outcome,
         took: None,
         work,
-    })
+    }))
 }
 fn inputs<'c, V>(uses: &[Outgoing<'c>], links: &[Link<'c, V>]) -> Vec<Input<'c, V>> {
     let pair = |(edge, link): (&Outgoing<'c>, &Link<'c, V>)| Input {

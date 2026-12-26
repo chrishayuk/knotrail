@@ -70,6 +70,10 @@ name = "isolated"
 required-features = ["compute"]
 
 [[example]]
+name = "memory"
+required-features = ["compute"]
+
+[[example]]
 name = "propagation"
 required-features = ["compute"]
 

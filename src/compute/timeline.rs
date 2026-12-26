@@ -2,8 +2,13 @@
 use super::{runs::Runs, Place, Wait};
 use crate::snapshot::{Id, Pin};
 use std::{
-    collections::{hash_map::Entry, BTreeMap, BTreeSet, HashMap},
-    sync::Arc,
+    borrow::Borrow,
+    collections::{BTreeMap, BTreeSet, HashSet},
+    hash::{Hash, Hasher},
+    sync::{
+        atomic::{AtomicUsize, Ordering::Relaxed},
+        Arc,
+    },
 };
 
 /// One kept result.
@@ -83,36 +88,63 @@ impl<V> Default for Timeline<V> {
     fn default() -> Self {
         Self {
             runs: BTreeMap::new(),
-            live: Live(HashMap::new()),
+            live: Live(HashSet::new()),
             waited: BTreeSet::new(),
         }
     }
 }
-impl<V> Clone for Timeline<V> {
-    fn clone(&self) -> Self {
-        Self {
-            runs: self.runs.clone(),
-            live: Live(self.live.0.clone()),
-            waited: self.waited.clone(),
-        }
+/// A result and the number of runs that hold it.
+struct Shared<V> {
+    kept: Kept<V>,
+    /// Atomic only because a member of a set cannot be borrowed mutably.
+    holders: AtomicUsize,
+}
+/// A member of a set that is found by its cause. A map would store every cause
+/// twice, and a free slot takes only a pointer.
+struct ByCause<V>(Box<Shared<V>>);
+impl<V> Borrow<Pin> for ByCause<V> {
+    fn borrow(&self) -> &Pin {
+        &self.0.kept.cause
     }
 }
-/// Results by cause, with the number of runs that hold each.
-struct Live<V>(HashMap<Pin, (usize, Kept<V>)>);
+impl<V> Hash for ByCause<V> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.kept.cause.hash(state);
+    }
+}
+impl<V> PartialEq for ByCause<V> {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.kept.cause == other.0.kept.cause
+    }
+}
+impl<V> Eq for ByCause<V> {}
+
+/// Every result that some run holds.
+struct Live<V>(HashSet<ByCause<V>>);
 impl<V> Live<V> {
     fn hold(&mut self, kept: Option<&Kept<V>>) {
-        if let Some(kept) = kept {
-            let entry = self.0.entry(kept.cause);
-            entry.or_insert_with(|| (0, kept.clone())).0 += 1;
+        let Some(kept) = kept else { return };
+        if let Some(ByCause(shared)) = self.0.get(&kept.cause) {
+            shared.holders.fetch_add(1, Relaxed);
+            return;
         }
+        self.0.insert(ByCause(Box::new(Shared {
+            kept: kept.clone(),
+            holders: AtomicUsize::new(1),
+        })));
     }
     /// Returns the result once nothing holds it.
     fn drop(&mut self, cause: Option<Pin>) -> Option<Kept<V>> {
-        let Entry::Occupied(mut entry) = self.0.entry(cause?) else {
-            return None;
-        };
-        entry.get_mut().0 -= 1;
-        (entry.get().0 == 0).then(|| entry.remove().1)
+        let cause = cause?;
+        let before = self.0.get(&cause)?.0.holders.fetch_sub(1, Relaxed);
+        let last = (before == 1).then(|| self.0.take(&cause))?;
+        last.map(|ByCause(shared)| shared.kept)
+    }
+    fn get(&self, cause: &Pin) -> Option<&Kept<V>> {
+        self.0.get(cause).map(|ByCause(shared)| &shared.kept)
+    }
+    fn iter(&self) -> impl Iterator<Item = &Kept<V>> {
+        self.0.iter().map(|ByCause(shared)| &shared.kept)
     }
 }
 /// An origin in less space. Most results have a provenance that equals their
@@ -158,11 +190,11 @@ impl<V> Timeline<V> {
     }
     /// A result that holds at any tick.
     pub fn find(&self, cause: &Pin) -> Option<&Kept<V>> {
-        self.live.0.get(cause).map(|(_, kept)| kept)
+        self.live.get(cause)
     }
     /// Every distinct result that holds at some tick, in no fixed order.
     pub fn values(&self) -> impl Iterator<Item = &V> {
-        self.live.0.values().filter_map(|(_, kept)| kept.value())
+        self.live.iter().filter_map(Kept::value)
     }
     /// Set the result at one tick only, or None if the occurrence is absent.
     /// The last tick also speaks for ticks still to come. Returns the old
@@ -270,7 +302,7 @@ impl<V> Timeline<V> {
     /// Every distinct result that holds at some tick, by cause.
     #[cfg(any(test, feature = "sqlite"))]
     pub fn iter(&self) -> impl Iterator<Item = &Kept<V>> {
-        let mut all: Vec<_> = self.live.0.values().map(|(_, kept)| kept).collect();
+        let mut all: Vec<_> = self.live.iter().collect();
         all.sort_unstable_by_key(|kept| kept.cause);
         all.into_iter()
     }
@@ -321,7 +353,8 @@ mod tests {
             }
             let is_lost = old.is_some_and(|old| line.iter().all(|k| k.value() != Some(&old)));
             assert_eq!(returned, old.filter(|_| is_lost));
-            assert!(line.live.0.values().all(|(holders, _)| *holders > 0));
+            let holders = |held: &ByCause<_>| held.0.holders.load(Relaxed);
+            assert!(line.live.0.iter().all(|held| holders(held) > 0));
         }
         let held = line.live.0.len();
         assert!(held > 0);
