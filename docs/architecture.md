@@ -203,6 +203,18 @@ Experimental, without a feature or dependency. "Nothing refers to this node" hol
 - `restore` undoes any of these calls exactly if the change is taken back, the latest first. That includes `set` for a conclusion that did not hold before.
 - The application decides what a topic is and **has to report every change under it**. Too coarse a topic only costs work. A missing one leaves a wrong conclusion in place.
 
+**Changes that are taken back.** Inside [`undo::attempt`](#edits-in-place-that-can-be-taken-back), keep the graph and its conclusions in one structure:
+
+- Change the graph and report it in one edit, and keep what `changed` returned in the record that takes the edit back. Undoing passes it to `restore`, the latest first.
+- **Reaching a conclusion is an edit too.** Keep what `set` returned. Otherwise a conclusion about a new node outlives it, and seems to be about the next node with that number.
+- Room is asked for before the edit runs. `resting_on` tells how many conclusions a report will end. Nothing tells it for `changed_through`, so follow the topics yourself or charge a bound.
+
+**Numbers that are given again.** Let every conclusion about a node rest on a topic for its number as well. When a [region is closed](#keep-part-of-the-newest-nodes), report the number of each node in the region, and each use that one of them has or that leads to one. This ends all conclusions about released and moved nodes, and those of older nodes that a released or moved one used. The other conclusions stay. Conclusions are not carried over to the new numbers: reach them again, because a kept node can have lost users.
+
+**Conclusions that rest on others.** Reach the other one first. It has to hold for `changed_through` to pass through it. Before you `forget` one, end those that rest on it, or a later change does not find them.
+
+[The tests](../tests/watch_undo.rs) do this with `Watches` and `Ruled` side by side, and with conclusions that rest on others in `Watches`. After every step they work out again, from the whole graph, each conclusion that still holds, and compare which nodes it was about. They stop with an error and with a panic after each step, and at every limit, and compare everything with the state before.
+
 **Many conclusions of one kind.** `Watches` stores each conclusion with its topics, in both directions. With a node number as conclusion and eight topics, that is about 2,000 bytes for each. Often the topics follow from the conclusion: "nothing refers to node 7" rests on uses of node 7. Then `watch::Ruled` needs a `Rule` that names, for a topic, the conclusions that could rest on it. It stores the conclusions alone, in about the memory of a set of them (some 20 bytes for a node number). `affects` asks without changing anything. The rest works as above, `restore` included. The [latest example](../examples/latest.rs) remembers which documents nothing replaces. Run it with `cargo run -p knotrail --example latest`.
 
 | | `Watches` | `Ruled` |
