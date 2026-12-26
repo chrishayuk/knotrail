@@ -10,25 +10,28 @@
 //! have changed nothing yet**, and taking edits back must not panic.
 //!
 //! ```
-//! use knotrail::undo::{attempt, Edits, Full, Reversible, Work};
+//! use knotrail::undo::{attempt, Edits, Full, Reversal, Work};
 //!
 //! /// Numbers with their sum, which must always agree.
 //! #[derive(Debug, Default, PartialEq)]
 //! struct Numbers(Vec<u32>, u32);
-//! impl Reversible for Numbers {
+//! /// How to take back what is done to them.
+//! struct Popping;
+//! impl Reversal for Popping {
+//!     type Target = Numbers;
 //!     type Undo = u32;
 //!     type Mark = ();
-//!     fn mark(&self) {}
-//!     fn undo(&mut self, added: u32) -> u64 {
-//!         self.0.pop();
-//!         self.1 -= added;
+//!     fn mark(_: &Numbers) {}
+//!     fn undo(numbers: &mut Numbers, added: u32) -> u64 {
+//!         numbers.0.pop();
+//!         numbers.1 -= added;
 //!         1
 //!     }
-//!     fn reset(&mut self, _: ()) -> u64 {
+//!     fn reset(_: &mut Numbers, _: ()) -> u64 {
 //!         0
 //!     }
 //! }
-//! fn add(edits: &mut Edits<'_, Numbers>, n: u32) -> Result<(), Full> {
+//! fn add(edits: &mut Edits<'_, Popping>, n: u32) -> Result<(), Full> {
 //!     edits.apply(1, 1, |numbers| {
 //!         numbers.0.push(n);
 //!         numbers.1 += n;
@@ -46,20 +49,25 @@
 //! ```
 use std::{error, fmt, ops::Deref};
 
-/// A structure whose edits can be taken back, the latest first.
-pub trait Reversible {
+/// How to take back edits of a structure, the latest first.
+///
+/// This is not implemented by the structure itself but by a type of its own.
+/// Keep that type private, and nobody else can take edits back.
+pub trait Reversal {
+    /// The structure.
+    type Target;
     /// How to take back one edit.
     type Undo;
     /// What is put back as a whole at the end, such as a length or a counter.
     type Mark;
     /// Note the state before any edit.
-    fn mark(&self) -> Self::Mark;
+    fn mark(target: &Self::Target) -> Self::Mark;
     /// Take back the latest edit that is still in place. Returns how many
     /// changes that restored.
-    fn undo(&mut self, undo: Self::Undo) -> u64;
+    fn undo(target: &mut Self::Target, undo: Self::Undo) -> u64;
     /// Put back the rest, after every edit was taken back. Returns how many
     /// changes that restored.
-    fn reset(&mut self, mark: Self::Mark) -> u64;
+    fn reset(target: &mut Self::Target, mark: Self::Mark) -> u64;
 }
 
 /// There is no room left for what it takes to undo an edit.
@@ -87,13 +95,13 @@ pub struct Work {
     pub peak: u64,
 }
 
-struct Log<T: Reversible> {
-    undo: Vec<T::Undo>,
+struct Log<R: Reversal> {
+    undo: Vec<R::Undo>,
     limit: u64,
     reserved: u64,
     work: Work,
 }
-impl<T: Reversible> Log<T> {
+impl<R: Reversal> Log<R> {
     fn free(&self) -> u64 {
         self.limit - self.work.held - self.reserved
     }
@@ -104,29 +112,29 @@ impl<T: Reversible> Log<T> {
 
 /// The only way to change the structure during an [`attempt`]. Reading goes
 /// straight to it and sees all edits so far.
-pub struct Edits<'a, T: Reversible> {
-    target: &'a mut T,
-    log: &'a mut Log<T>,
+pub struct Edits<'a, R: Reversal> {
+    target: &'a mut R::Target,
+    log: &'a mut Log<R>,
 }
-impl<T: Reversible> Deref for Edits<'_, T> {
-    type Target = T;
-    fn deref(&self) -> &T {
+impl<R: Reversal> Deref for Edits<'_, R> {
+    type Target = R::Target;
+    fn deref(&self) -> &R::Target {
         self.target
     }
 }
-impl<T: Reversible> Edits<'_, T> {
+impl<R: Reversal> Edits<'_, R> {
     /// Make one edit that counts as some changes and holds some values to be
     /// undone. Without room for them nothing runs.
     ///
     /// The edit returns how to take it back, or None if there is nothing to do
-    /// beyond [`Reversible::reset`]. **An edit that fails or panics must have
+    /// beyond [`Reversal::reset`]. **An edit that fails or panics must have
     /// changed nothing.** The two counts are taken as given.
-    pub fn apply<R, E: From<Full>>(
+    pub fn apply<T, E: From<Full>>(
         &mut self,
         held: u64,
         changes: u64,
-        edit: impl FnOnce(&mut T) -> Result<(R, Option<T::Undo>), E>,
-    ) -> Result<R, E> {
+        edit: impl FnOnce(&mut R::Target) -> Result<(T, Option<R::Undo>), E>,
+    ) -> Result<T, E> {
         if held > self.log.free() {
             return Err(Full.into());
         }
@@ -163,20 +171,20 @@ impl<T: Reversible> Edits<'_, T> {
 
 /// Lives outside the edits given to the caller, so that a panic or an early
 /// drop there cannot leave some of them in place.
-struct Guard<'a, T: Reversible> {
-    target: &'a mut T,
-    log: Log<T>,
+struct Guard<'a, R: Reversal> {
+    target: &'a mut R::Target,
+    log: Log<R>,
     /// Taken once the edits are to stay.
-    mark: Option<T::Mark>,
+    mark: Option<R::Mark>,
     work: &'a mut Work,
 }
-impl<T: Reversible> Drop for Guard<'_, T> {
+impl<R: Reversal> Drop for Guard<'_, R> {
     fn drop(&mut self) {
         if let Some(mark) = self.mark.take() {
             while let Some(undo) = self.log.undo.pop() {
-                self.log.work.restored += self.target.undo(undo);
+                self.log.work.restored += R::undo(self.target, undo);
             }
-            self.log.work.restored += self.target.reset(mark);
+            self.log.work.restored += R::reset(self.target, mark);
         }
         *self.work = self.log.work;
     }
@@ -187,14 +195,14 @@ impl<T: Reversible> Drop for Guard<'_, T> {
 ///
 /// At most `limit` values are held to undo them. `work` is replaced by what
 /// this took in either case.
-pub fn attempt<T: Reversible, R, E>(
-    target: &mut T,
+pub fn attempt<R: Reversal, T, E>(
+    target: &mut R::Target,
     limit: u64,
     work: &mut Work,
-    body: impl FnOnce(Edits<'_, T>) -> Result<R, E>,
-) -> Result<R, E> {
-    let mut guard = Guard {
-        mark: Some(target.mark()),
+    body: impl FnOnce(Edits<'_, R>) -> Result<T, E>,
+) -> Result<T, E> {
+    let mut guard: Guard<'_, R> = Guard {
+        mark: Some(R::mark(target)),
         target,
         log: Log {
             undo: vec![],
