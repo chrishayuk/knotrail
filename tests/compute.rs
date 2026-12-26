@@ -457,6 +457,8 @@ fn random_history(seed: u64) {
                 assert_eq!(warm.provenance(tick, id), cold.provenance(tick, id));
             }
             warm.operations().broken.store(NEVER, Ordering::Relaxed);
+            // Some results may still be in doubt, and those are left out.
+            assert_eq!(warm.check(&g, 0..warm.ticks()).unwrap(), []);
             if r.next(2) == 0 {
                 warm.settle(&g).unwrap();
                 assert_same(&g, &warm, &cold);

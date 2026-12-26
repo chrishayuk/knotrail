@@ -11,6 +11,7 @@ The deterministic grid snapshot contains 12 nodes and 16 uses. Its byte length i
 | Acknowledged publication, stale writes, interruption, damaged history | [Journal controls](../tests/storage.rs) |
 | Experimental: uses in order of arrival, by relationship, through edits and undo | [Incoming controls](../tests/incident.rs) and the [arrivals example](../examples/arrivals.rs) |
 | Experimental: outgoing uses by relationship, through edits and undo, reading only what a visit reports | [Outgoing controls](../tests/outgoing.rs) and the [round example](../examples/round.rs) |
+| Experimental: a check names the operation at which a wrong declaration or an outside change shows, and finds nothing in the random histories above | [Check controls](../tests/check.rs) |
 | Experimental: owners of a value, and a cycle check that agrees with a forward walk and can be stopped at every charge | [Structure controls](../tests/structure.rs) |
 | Bounded paths, parallel slots, reverse traversal, retry | [Plan parity](../tests/query.rs) and [syntax](../src/cypher.rs) |
 | Causal edit, immutable history, root verification, browser export | [Fresh CLI processes](../cli/tests/lifecycle.rs) |

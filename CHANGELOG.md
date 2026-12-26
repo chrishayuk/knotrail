@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Find operations whose held results a run from nothing would not give, such as after a wrong `Dependence::Value`, with `Session::check`, `Evolution::check` and `knotrail live check`.
 - Find the owners of a value by attribute with `holders::Holders`, with exact undo. Experimental. See [owners of a value](docs/architecture.md#owners-of-a-value).
 - Check before writing whether planned dependencies would close a cycle with `acyclic::closes_cycle`, paying for each step. Experimental. See [the check](docs/architecture.md#would-a-plan-close-a-cycle).
 
