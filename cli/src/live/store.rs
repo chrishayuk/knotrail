@@ -1,6 +1,7 @@
 //! A live graph on disk. Each command is one process: it resumes, changes
 //! something and saves.
 use super::{
+    comparison,
     formula::{is_input, name, Bits, Formulas, Role},
     plan,
 };
@@ -131,7 +132,16 @@ impl Live {
     fn save(&self) -> Result<()> {
         checked(self.archive.save_evolution(SAVED, &self.evolution))
     }
-    fn tip(&self) -> Result<Graph<'_>> {
+    pub(super) fn evolution(&self) -> &Evolution<Formulas> {
+        &self.evolution
+    }
+    /// The graph as it was before the first tick.
+    pub(super) fn first(&self) -> Result<Graph<'_>> {
+        let session = self.evolution.session();
+        let first = session.revision_at(0).unwrap_or(session.revision());
+        checked(Graph::open(&self.store, first))
+    }
+    pub(super) fn tip(&self) -> Result<Graph<'_>> {
         checked(Graph::open(
             &self.store,
             self.evolution.session().revision(),
@@ -168,12 +178,24 @@ impl Live {
         let evolved = checked(self.evolution.observe(&mut self.store, observed))?;
         self.finish(evolved, self.evolution.session().ticks() - 1)
     }
-    /// Follow another plan and work everything out again from the same
-    /// observations.
-    pub fn revise(&mut self, dir: &Path, plan: &[u8]) -> Result<Value> {
+    /// Work everything out again from the same observations on another plan.
+    fn follow(&mut self, plan: &[u8]) -> Result<Evolved> {
         let first = checked(prepare(plan)?.admit(&mut self.store))?;
         self.keeps_inputs(&checked(Graph::open(&self.store, first))?)?;
-        let evolved = checked(self.evolution.rebase(&mut self.store, first))?;
+        checked(self.evolution.rebase(&mut self.store, first))
+    }
+    /// What following another plan would change. Nothing is saved.
+    pub fn compare(mut self, plan: &[u8]) -> Result<Value> {
+        let before = comparison::Results::of(&self)?;
+        self.follow(plan)?;
+        let after = comparison::Results::of(&self)?;
+        let mut report = before.compare(&after);
+        report["spent"] = spent(&self.evolution.session().spent());
+        Ok(report)
+    }
+    /// Follow another plan from the first tick on.
+    pub fn revise(&mut self, dir: &Path, plan: &[u8]) -> Result<Value> {
+        let evolved = self.follow(plan)?;
         // Only now, so that a refusal changes nothing on disk.
         publish(dir, &prepare(plan)?)?;
         self.finish(evolved, 0)

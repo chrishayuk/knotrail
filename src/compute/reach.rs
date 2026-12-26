@@ -5,8 +5,8 @@ use super::{
     Operations, Place, Refusal,
 };
 use crate::{
-    ordered2::{diff, Graph},
-    snapshot::{Error, Id, Pin},
+    ordered2::{diff_within, Graph},
+    snapshot::{Id, Pin},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -20,12 +20,16 @@ pub(super) struct Difference {
     /// Absent from the second graph.
     pub removed: BTreeSet<Id>,
 }
-pub(super) fn between(before: &Graph<'_>, after: &Graph<'_>) -> Result<Difference, Error> {
+pub(super) fn between<E>(
+    meter: &Meter,
+    before: &Graph<'_>,
+    after: &Graph<'_>,
+) -> Result<Difference, Refusal<E>> {
     let (mut changed, mut removed) = (BTreeSet::new(), BTreeSet::new());
     if before.commit() == after.commit() {
         return Ok(Difference { changed, removed });
     }
-    let changes = diff(before, after)?;
+    let changes = diff_within(before, after, |uses| meter.read(uses))?;
     for change in &changes.nodes {
         match change.after {
             Some(_) => changed.insert(change.id),

@@ -76,6 +76,7 @@ Every command is a new process. It takes a lock, resumes, makes one change, save
 |---|---|
 | `live demo DIR` | Create the shop in a new directory |
 | `live start DIR PLAN.json` | Create your own graph |
+| `live try DIR PLAN.json` | Run another plan on the same observations, report what would change and save nothing |
 | `live revise DIR PLAN.json` | Follow another plan from the first tick on |
 | `live check DIR` | Compare every result with a run from nothing |
 | `live observe DIR [NAME=VALUE ...]` | Run one tick. Inputs without a value keep their last one |
@@ -95,6 +96,7 @@ A bill needs a total. An audit records how that total came about. Run this from 
 ```bash
 knotrail live start sales cli/plans/audit.json
 knotrail live observe sales left=3 right=4
+knotrail live try sales cli/plans/audit-swapped.json
 knotrail live revise sales cli/plans/audit-swapped.json
 knotrail live revise sales cli/plans/audit.json
 ```
@@ -102,10 +104,24 @@ knotrail live revise sales cli/plans/audit.json
 | Step | Look at | Why |
 |---|---|---|
 | Two numbers | `total` is 7, `bill` is 70 | `audit` is a fingerprint of everything behind the total |
+| The swap is tried | `replaced` lists `total` without a difference, `noticed` lists only `audit` | Nothing is saved. The bill would stay 70 |
 | The operands swap | `ran` lists the total and the audit. `bill` is under `kept_with_new_provenance` | The total is still 7, and the way to it is new |
 | They swap back | `ran` is empty, and the audit and the root are the first ones again | Every result was seen before |
 
 `revise` works everything out again from the same observations on another plan. A plan that lacks an observed input, or gives the ID of an input to something else, is refused, and nothing on disk changes. A correction made with `correct` stays with the ID of its operation, whatever the new plan does there.
+
+### Try a plan first
+
+`try` runs a plan on every tick so far and compares each operation that both plans have, to the last bit.
+
+| Field | Meaning |
+|---|---|
+| `is_noticed` | Whether anything that the new plan leaves alone gave another result. Null before the first tick, because there is nothing to compare |
+| `noticed` | Those operations, with the first tick at which they differ. A value of null means that it waits |
+| `replaced` | Operations that the plan declares differently or lacks, with their own first difference |
+| `new` | Operations that only the new plan has |
+
+If nothing is noticed, the new plan did as well as the old one **on this history**. An observation that nobody has made yet can still tell them apart. To keep the evidence with a change, use [substitution](substitution.md) in Rust.
 
 ### Write a plan
 

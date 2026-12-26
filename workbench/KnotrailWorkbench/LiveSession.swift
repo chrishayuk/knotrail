@@ -42,6 +42,34 @@ struct LiveCheck: Decodable, Sendable {
   let mismatches: [LiveStatus.Place]
 }
 
+/// What another plan would change, on the observations so far.
+struct LiveTrial: Decodable, Sendable {
+  struct Difference: Decodable {
+    let tick: Int
+    // Nil while it waits.
+    let before, after: Double?
+  }
+  struct Operation: Decodable, Identifiable {
+    let id, name: String
+    let isGone: Bool?
+    let firstDifference: Difference?
+  }
+  let ticks: Int
+  /// Nil without a tick to go by.
+  let isNoticed: Bool?
+  /// What the plan declares differently, and what only notices.
+  let replaced, noticed, new: [Operation]
+
+  var verdict: String {
+    let ticks = ticks == 1 ? "1 tick" : "\(ticks) ticks"
+    return switch isNoticed {
+    case nil: "Run a tick first. There is nothing to compare."
+    case false?: "Nothing else noticed in \(ticks)."
+    case true?: "\(noticed.count) other results differ within \(ticks)."
+    }
+  }
+}
+
 /// Commands to one live graph. Holds no graph state of its own: after each
 /// command it shows what the engine answered.
 @MainActor
@@ -56,6 +84,8 @@ final class LiveSession: ObservableObject {
   @Published private(set) var note = ""
   @Published private(set) var failure: String?
   @Published private(set) var isBusy = false
+  /// A plan that was tried and not followed, until the graph changes.
+  @Published private(set) var tried: (plan: URL, found: LiveTrial)?
   @Published var selected: String?
   /// Values typed for the next tick, by name.
   @Published var next: [String: String] = [:]
@@ -87,6 +117,15 @@ final class LiveSession: ObservableObject {
   func reinstate(_ name: String) async { await changeTick("reinstate", [name]) }
   func revise(_ plan: URL) async { await change("revise", [plan.path]) }
 
+  /// Nothing is saved. `revise` with the same plan makes it real.
+  func attempt(_ plan: URL) async {
+    guard let directory else { return }
+    let bound = most.isEmpty ? [] : ["--most", most]
+    await run(bound + ["try", directory.path, plan.path]) { (found: LiveTrial) in
+      tried = (plan, found)
+      note = found.verdict
+    }
+  }
   func check() async {
     guard let directory else { return }
     await run(["check", directory.path]) { (found: LiveCheck) in
@@ -115,6 +154,8 @@ final class LiveSession: ObservableObject {
       if directory != self.directory {
         (selected, next, most) = (nil, [:], "")
       }
+      // Looking at another tick changes nothing, so a trial still holds.
+      if directory != self.directory || status.ran != nil { tried = nil }
       self.directory = directory
       self.status = status
       declared = Dictionary(uniqueKeysWithValues: first.operations.map { ($0.id, $0.reads) })

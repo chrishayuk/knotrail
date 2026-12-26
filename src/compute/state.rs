@@ -29,6 +29,16 @@ pub(super) struct Delays {
     /// At least the longest delay of any use at any tick.
     pub longest: u64,
 }
+impl Delays {
+    /// Note the longest delay in the row of an occurrence.
+    pub fn note(&mut self, id: Id, delay: u64) {
+        self.longest = self.longest.max(delay);
+        match delay > 0 {
+            true => self.readers.insert(id),
+            false => self.readers.remove(&id),
+        };
+    }
+}
 /// Everything needed to undo changes, so its size follows what changed and
 /// not what the session holds.
 struct Trial<V> {

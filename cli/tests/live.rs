@@ -336,3 +336,53 @@ fn a_change_that_takes_too_much_is_refused() {
     assert_eq!(again["operations"], whole["operations"]);
     home.refuses("--most 5 status shop", "knotrail live");
 }
+#[test]
+fn a_plan_is_tried_on_the_history_without_following_it() {
+    let home = Home::new("try");
+    let cells = |bill: Value| {
+        json!([
+            {"id": 1, "name": "amount", "does": "input"},
+            {"id": 2, "name": "discount", "does": "input"},
+            {"id": 3, "name": "net", "does": "sum", "reads": [{"from": 1}, {"from": 2, "weight": -1}]},
+            bill,
+            {"id": 5, "name": "letter", "does": "sum", "reads": [{"from": 4}]},
+        ])
+    };
+    let write = |reads: Value| {
+        home.plan(cells(
+            json!({"id": 4, "name": "bill", "does": "sum", "reads": reads}),
+        ))
+    };
+    write(json!([{"from": 3, "weight": 2}]));
+    home.ok("start sales plan.json");
+    // Forgets the discount, and drops an operation.
+    let mut forgetful =
+        cells(json!({"id": 4, "name": "bill", "does": "sum", "reads": [{"from": 1, "weight": 2}]}));
+    forgetful.as_array_mut().unwrap().remove(2);
+    home.plan(forgetful);
+    assert_eq!(home.ok("try sales plan.json")["is_noticed"], json!(null));
+    home.ok("observe sales amount=10 discount=0");
+    let before = home.ok("status sales");
+
+    let same = home.ok("try sales plan.json");
+    assert_eq!(same["is_noticed"], false);
+    assert_eq!(
+        same["replaced"],
+        json!([{"id": "3", "name": "net", "is_gone": true}, {"id": "4", "name": "bill"}])
+    );
+    assert_eq!((&same["noticed"], &same["new"]), (&json!([]), &json!([])));
+    assert_eq!(home.ok("status sales"), before);
+
+    home.ok("observe sales discount=1");
+    let other = home.ok("try sales plan.json");
+    assert_eq!(other["is_noticed"], true);
+    let first = json!({"tick": 1, "before": 18.0, "after": 20.0});
+    assert_eq!(
+        other["noticed"],
+        json!([{"id": "5", "name": "letter", "first_difference": first}])
+    );
+    home.refuses("--most 1 try sales plan.json", "Budget");
+    // Following it changes exactly what was announced.
+    let after = home.ok("revise sales plan.json");
+    assert_eq!(operation(&after, "letter")["value"], 20.0);
+}

@@ -27,23 +27,31 @@ fn split<'a>(
     }
     Ok(links)
 }
-pub(crate) fn diff<'a, S: Objects>(
+/// Every key whose value differs. The gate is asked before the entries of a
+/// chunk are looked at, with their number, and can end the comparison. For a
+/// chunk that only leads to others it is asked with zero.
+pub(crate) fn diff<'a, S: Objects, E: From<Error>>(
     store: &'a S,
     shape: Shape,
     before: &Pin,
     after: &Pin,
-) -> Result<Vec<Delta<'a>>, Error> {
+    gate: &mut impl FnMut(usize) -> Result<(), E>,
+) -> Result<Vec<Delta<'a>>, E> {
     if before == after {
         return Ok(vec![]);
     }
+    let mut pass = |c: &Chunk<'_>| gate(if c.level == 0 { c.len } else { 0 });
     let mut a = vec![Chunk::open(store.get(before)?, shape)?];
     let mut b = vec![Chunk::open(store.get(after)?, shape)?];
     // Lower the highest remaining level on both sides, dropping shared links.
+    a.iter().chain(&b).try_for_each(&mut pass)?;
     while let Some(level) = a.iter().chain(&b).map(|c| c.level).max().filter(|l| *l > 0) {
         let (x, y) = (split(&mut a, level)?, split(&mut b, level)?);
         for (side, mine, other) in [(&mut a, &x, &y), (&mut b, &y, &x)] {
             for (_, link) in mine.iter().filter(|(pin, _)| !other.contains_key(*pin)) {
-                side.push(Chunk::child(store, link, shape, level - 1)?);
+                let child = Chunk::child(store, link, shape, level - 1)?;
+                pass(&child)?;
+                side.push(child);
             }
         }
     }
@@ -66,5 +74,6 @@ pub(crate) fn diff<'a, S: Objects>(
             entry.after = Some(c.value(i)?);
         }
     }
-    Ok(out.into_values().filter(|d| d.before != d.after).collect())
+    let differs = |d: &Delta<'_>| d.before != d.after;
+    Ok(out.into_values().filter(differs).collect())
 }
