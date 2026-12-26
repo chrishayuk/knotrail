@@ -5,9 +5,9 @@ use crate::{
 };
 use sha2::{Digest as _, Sha256};
 use std::{
-    fs::File,
+    fs::{self, File, Metadata},
     io::Read,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 /// Metadata larger than this is refused before it is read.
@@ -26,9 +26,13 @@ pub struct Checked {
 }
 fn open(path: &Path) -> Result<(File, u64), Refusal> {
     let failed = |e| Refusal::File(path.into(), e);
+    let is_file =
+        |meta: Metadata| agree(meta.is_file(), format!("{} is not a file", path.display()));
+    // Before opening as well, which would wait for the other end of a pipe.
+    is_file(fs::metadata(path).map_err(failed)?)?;
     let file = File::open(path).map_err(failed)?;
     let meta = file.metadata().map_err(failed)?;
-    agree(meta.is_file(), format!("{} is not a file", path.display()))?;
+    is_file(meta.clone())?;
     Ok((file, meta.len()))
 }
 /// Read a small file whole.
@@ -45,8 +49,14 @@ pub fn metadata(path: &Path) -> Result<Vec<u8>, Refusal> {
 }
 /// Files are named directly inside a container. A name must not lead out of it.
 pub fn inside(root: &Path, name: &str) -> Result<PathBuf, Refusal> {
-    let is_plain = !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', '\0']);
-    known(is_plain, format!("file name {name:?}"))?;
+    // A colon names a drive or another stream of a file on Windows.
+    let is_plain = !name.starts_with('.') && !name.contains(['/', '\\', '\0', ':']);
+    let mut parts = Path::new(name).components();
+    let is_one = matches!(
+        (parts.next(), parts.next()),
+        (Some(Component::Normal(_)), None)
+    );
+    known(is_plain && is_one, format!("file name {name:?}"))?;
     Ok(root.join(name))
 }
 pub fn path(root: &Path, stored: &Representation) -> Result<PathBuf, Refusal> {
