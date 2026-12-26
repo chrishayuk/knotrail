@@ -22,6 +22,7 @@ cargo run --locked -p knotrail --example approvals --all-features
 cargo run --locked -p knotrail --example bill --features compute
 cargo run --locked -p knotrail --example budgets --all-features
 cargo run --locked -p knotrail --example vote --all-features
+cargo run --locked -p knotrail --example correction
 cargo run --locked -p knotrail --example audit --all-features
 cargo run --locked -p knotrail --example clinics --all-features
 cargo run --locked -p knotrail --example blockers --all-features

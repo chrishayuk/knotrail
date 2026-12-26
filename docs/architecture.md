@@ -104,6 +104,21 @@ Experimental, without a feature or dependency. `undo::attempt` makes edits to a 
 
 [The tests](../tests/undo.rs) build a graph with both directions and an index by colour, and compare all of it after stopping at every edit and at every limit.
 
+## Correct an earlier step
+
+Experimental, without a feature or dependency. `replay::Replay` is for state that is built by steps which follow each other: events, commands, sentences. It notes what each step read and wrote. When an earlier step is corrected or withdrawn, it runs a later one again only if something that it read is different now.
+
+- A step reads and writes values by key through a `View`. **A key without a value counts as read too**, and `under` asks which keys of a topic have one. So a step that found nothing runs again once there is something.
+- Each step sees what the steps before it wrote, also when it runs again. If it writes what it wrote before, nothing further is reached.
+- A correction, or several at once, is made completely or not at all, also after an error, a panic, a bound or a stop. `trial` shows what a correction would do and takes it back.
+- Name new things after `View::position`. A step then makes the same names whenever it runs. With the next free number, one step more or less would rename everything after it.
+- Two values that compare equal must be equal for every later step. Hidden state that a value leaves out makes later steps wrong.
+- All values that were ever written are kept, about 750 bytes per step in the [example](../examples/correction.rs). `settle` gives up the way back to old steps and frees them.
+
+In a history of a million payments, correcting the first one ran 12 of them again. [The tests](../tests/replay.rs) compare more than 10,000 random corrections with running every step in order: each state in between, everything read, and the state after a refusal or a panic.
+
+Steps have an order and share one state. For values that depend on each other as a graph, use [`compute`](compute.md).
+
 ## One line in the order of its links
 
 Experimental, without a feature or dependency. `chain::follow` puts nodes in the order that their links give, or refuses. It is for sequences whose storage order means nothing.
