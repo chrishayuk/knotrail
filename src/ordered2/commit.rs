@@ -3,14 +3,13 @@ use super::{
     apply::apply,
     assemble::Assembler,
     edit::{self, Edit},
-    header::{Header, MAX_PARENTS},
+    header::{has_repeats, Header, MAX_PARENTS},
     schema::{Map, Roots},
     segment::Segment,
     store::{Objects, Sink, Stage, Store},
     view::Graph,
 };
 use crate::snapshot::{Error, Pin};
-use std::collections::BTreeSet;
 
 /// A new publication. Persist the segment, then retain the commit pin.
 #[derive(Clone, Debug)]
@@ -62,7 +61,7 @@ pub fn commit(store: &Store<'_>, parents: &[Pin], edits: &[Edit]) -> Result<Comm
     if parents.len() > MAX_PARENTS {
         return Err(Error::Limit);
     }
-    if parents.iter().collect::<BTreeSet<_>>().len() != parents.len() {
+    if has_repeats(parents) {
         return Err(Error::Invalid);
     }
     for parent in parents {

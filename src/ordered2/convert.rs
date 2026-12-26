@@ -47,23 +47,30 @@ pub fn load(
 pub fn import(store: &Store<'_>, source: Snapshot<'_>) -> Result<Commit, Error> {
     let mut last = 0;
     let rows = source.nodes().map(|node| {
-        let value = [(NODE_VALUE, Value::Int(node.value))];
-        let body = Body::new(node.label, node.origin, &value)?;
         let edge = |u: Use<'_>| {
             last += 1;
-            Ok(EdgeDecl {
-                id: last,
-                target: u.edge.target,
-                port: u.edge.port,
-                weight: u.edge.weight,
-                body: Body::new(u.edge.role, u.edge.origin, &[])?,
-            })
+            declare_use(last, &u.edge)
         };
         let row = source.row(node.id)?;
         let uses = row.uses().map(edge).collect::<Result<_, Error>>()?;
-        Ok((node.id, body, uses))
+        Ok((node.id, declare(&node)?, uses))
     });
     load(store, source.root(), rows)
+}
+/// What an `ordered1` node becomes.
+pub(crate) fn declare(node: &Node<'_>) -> Result<Body, Error> {
+    let value = [(NODE_VALUE, Value::Int(node.value))];
+    Body::new(node.label, node.origin, &value)
+}
+/// What an `ordered1` edge becomes under an ID.
+pub(crate) fn declare_use(id: Id, edge: &Edge<'_>) -> Result<EdgeDecl, Error> {
+    Ok(EdgeDecl {
+        id,
+        target: edge.target,
+        port: edge.port,
+        weight: edge.weight,
+        body: Body::new(edge.role, edge.origin, &[])?,
+    })
 }
 /// The source named by an import record.
 pub(crate) fn source(changes: &[u8]) -> Result<Pin, Error> {

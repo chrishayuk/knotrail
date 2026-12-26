@@ -51,6 +51,7 @@ enum Undo<V> {
     Marked(Place),
     Unmarked(Place),
     Revision(u64, Pin),
+    Revisions(Revisions),
     Evidence(Place, Correction<V>),
 }
 impl<V> State<V> {
@@ -64,6 +65,9 @@ impl<V> State<V> {
             progress: Progress::default(),
             trial: None,
         }
+    }
+    pub fn is_trial(&self) -> bool {
+        self.trial.is_some()
     }
     /// Remember how to undo every change until the trial ends.
     pub fn begin(&mut self) {
@@ -89,6 +93,7 @@ impl<V> State<V> {
                 Undo::Marked(place) => self.unmark(place),
                 Undo::Unmarked(place) => _ = self.mark([place]),
                 Undo::Revision(tick, pin) => self.set_revision(tick, pin),
+                Undo::Revisions(old) => self.revisions = old,
                 Undo::Evidence(place, old) => _ = self.correct(place, old),
             }
         }
@@ -133,6 +138,12 @@ impl<V> State<V> {
         }
         self.revisions.set(tick, pin);
     }
+    /// Run every tick so far, and the next one, on the same commit.
+    pub fn fix_revision(&mut self, pin: Pin) {
+        let new = Revisions::fixed(pin, self.evidence.ticks());
+        let old = std::mem::replace(&mut self.revisions, new);
+        self.note(Undo::Revisions(old));
+    }
     /// Returns the correction that undoes this one.
     pub fn correct(&mut self, place: Place, correction: Correction<V>) -> Correction<V> {
         let old = self.evidence.correct(place, correction);
@@ -148,13 +159,12 @@ impl<V> State<V> {
         let results = &self.results;
         self.progress.retain(|cause| results.find(cause).is_some());
     }
-    /// Forget every tick from this one on.
-    pub fn truncate(&mut self, ticks: u64) {
-        self.evidence.truncate(ticks);
-        self.revisions.truncate(ticks);
-        self.results.truncate(ticks);
-        self.stale.truncate(ticks);
-        self.progress.truncate(ticks);
+    /// Forget what was supplied at the newest tick, after everything that
+    /// followed from it was undone.
+    pub fn drop_tick(&mut self, tick: u64) {
+        self.evidence.truncate(tick);
+        self.revisions.truncate(tick);
+        self.progress.truncate(tick);
     }
 }
 
@@ -210,7 +220,7 @@ mod tests {
                     .wrapping_add(1442695040888963407);
                 let place = ((x >> 40) % TICKS, (x >> 45) % NODES);
                 let value = (x >> 50) as u8 % 5;
-                match (x >> 58) % 7 {
+                match (x >> 58) % 8 {
                     0 => {
                         _ = state.set_result(
                             place,
@@ -225,6 +235,7 @@ mod tests {
                         state.delays.longest = place.0;
                     }
                     5 => _ = state.correct(place, Correction::Withdraw(value > 2)),
+                    6 => state.fix_revision([value; 32]),
                     _ => {
                         let value = (value > 0).then(|| Arc::new(value));
                         state.correct(place, Correction::Replace(value));

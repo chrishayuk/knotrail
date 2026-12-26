@@ -50,6 +50,31 @@ Compare builds within a session only. Absolute times differ between the two sess
 
 Construction and walks did not change beyond noise. The format did not change: old and new builds produce identical snapshots, and each audits, extends and restores journals written by the other. Processors without SHA-256 instructions use the portable implementation. Revision cost still grows with total state.
 
+## One small change in a graph of any size
+
+Experimental. The [isolated example](../examples/isolated.rs) builds blocks of ten operations that do not touch each other. A change can reach the ten in its block, and an observation also the ten that were observed a tick earlier.
+
+```sh
+cargo run --release --locked -p knotrail --example isolated --features compute -- 420000
+```
+
+Median milliseconds of 50 changes in blocks far apart. The middle run of three, or a single run for the largest size, on the same machine as below, shared with other work.
+
+| | 10,000 operations | 1,000,000 | 4,200,000 |
+|---|---:|---:|---:|
+| Uses | 24,000 | 2,400,000 | 10,080,000 |
+| Change one connection | 0.059 | 0.081 | 0.091 |
+| Observe one value | 0.076 | 0.093 | 0.102 |
+| The same, refused by a budget | 0.038 | 0.048 | 0.052 |
+| Replace one result | 0.040 | 0.049 | 0.051 |
+| List what is pending, nothing being so | < 0.001 | < 0.001 | < 0.001 |
+| Create a session | 4.1 | 595 | 2,592 |
+| First tick, which runs everything | 43 | 5,694 | 26,210 |
+
+Up to version 0.5.1 a refused observation looked at every operation, and so did listing what is pending. With a million operations they took 131 and 87 ms. A pass keeps the chunks of the graph open that it reads. That saves about 30% in every row that runs or examines something.
+
+**Memory is what limits the size.** At its peak a million of these small operations took 2.7 GB, graph included. Changes here come after the first tick only. A change to a connection runs again at every tick so far, so its cost grows with them.
+
 ## Waiting and learning
 
 Experimental. The [rates example](../examples/rates.rs) takes a number of occurrences and ticks. Occurrences form chains of ten. In the first half every chain waits for an observation. In the second half one operation changes a weight at every tick.

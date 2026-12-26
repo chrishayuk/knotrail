@@ -3,3 +3,4 @@ target/
 *.dSYM/
 .build/
 .swiftpm/
+__pycache__/

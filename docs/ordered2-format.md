@@ -1,0 +1,181 @@
+# ordered2 bytes
+
+This describes every byte of the experimental [ordered2 storage](ordered2.md), so that a reader can be written without looking at the Rust code. **The bytes will change** until the profile is qualified. A change of bytes changes one of the identifiers below.
+
+Words such as *refuse* are requirements. A reader that meets something this page does not allow must stop instead of guessing.
+
+## Conventions
+
+- Numbers are unsigned and little endian unless stated. `u8`, `u32` and `u64` are 1, 4 and 8 bytes.
+- A **pin** is the SHA-256 digest of a complete object, 32 bytes.
+- A **blob** is a u64 length and then that many bytes.
+- A **name** is a u8 length and then that many ASCII bytes. The first is a letter or `_`. The others are letters, digits or `_`. An empty name is refused.
+- Floats are IEEE 754 binary64, stored as their bits in a u64. NaN and the infinities are refused. The two zeros are different values.
+
+## Segments
+
+A segment is a file or a database value that holds objects.
+
+| Bytes | Content |
+|---|---|
+| 8 | `KTSEG003` |
+| 8 | Number of objects |
+| 8 | Length of the whole segment |
+| 8 | Zero |
+| 48 per object | Directory: pin, u64 offset from the start of the segment, u64 length |
+| The rest | The objects |
+
+The directory is in strictly ascending order of pins, compared byte by byte. Objects can be in any order. Each starts at a multiple of eight, directly after the previous one or the directory, and is filled up with zero bytes to the next multiple of eight. The length in the directory leaves the filling out. Gaps, overlaps, other filling and bytes after the last object are refused.
+
+The pin of a segment is the digest of everything before the first object. Every object must have the digest that the directory gives it.
+
+A segment can hold objects that no commit of interest reaches. Nothing is asked of those beyond their digest. A check of a history needs every object that the history reaches, the chunks of all four maps included, in one segment or in several together.
+
+## Objects
+
+Every object starts with eight bytes: `KTR2`, a kind and three detail bytes. The detail bytes are zero except in a chunk. Nothing may follow the content described here.
+
+| Kind | Object | Content after the first eight bytes |
+|---|---|---|
+| `C` | Commit | u64 number of parents, at most 16. Their pins in order. The pin of the state. The pin of the changes |
+| `S` | State | The pins of the four root chunks: `N`, `F`, `R`, `E` |
+| `X` | Edits | u64 number of edits, then the [edits](#edits) |
+| `I` | Import | The root of the ordered1 snapshot that the graph came from, a pin. Whoever has no such snapshot cannot check it |
+| `T` | Chunk | A piece of a [map](#maps) |
+
+The changes of a commit are edits, or an import if it has no parent. The parents of a commit are all different.
+
+## Declarations
+
+A declaration describes an occurrence or a use: u64 origin, a name, then properties until the end. The name is the label of an occurrence or the role of a use. An origin of zero is refused. A property is a name, a u8 type and a value. Property names are in strictly ascending order, compared by the bytes of the name without its length. A declaration takes at most 65,536 bytes.
+
+| Type | Value |
+|---|---|
+| 0 | Boolean: a u8 that is 0 or 1 |
+| 1 | Signed integer: 8 bytes, two's complement |
+| 2 | Unsigned integer: u64 |
+| 3 | Float |
+| 4 | Text: a blob of well-formed UTF-8, without surrogates or overlong forms. It is not normalised |
+| 5 | Bytes: a blob |
+| 6 | External resource: its pin, then u64 length |
+
+A stored **use** is u64 edge ID, u64 target, the weight as a float, u32 port and then a declaration. An edge ID of zero is refused. The limit is for the declaration alone, so a use takes at most 65,564 bytes.
+
+## Maps
+
+A graph is four ordered maps. A key is one to three u64 words, compared word by word from the left as numbers.
+
+| Map | Key | Value |
+|---|---|---|
+| `N` | Occurrence | Its declaration, without a length before it |
+| `F` | Owner, slot | The use in that slot, without a length before it |
+| `R` | Target, owner, edge ID | Nothing, zero bytes |
+| `E` | Edge ID | u64 owner |
+
+The slots of an owner count from zero without gaps. `R` and `E` follow from `F`. Every owner and every target is in `N`. No occurrence is zero. An edge ID appears once in a graph.
+
+### Chunks
+
+Each map is a tree of chunks. The leaves, level 0, hold the entries. A chunk one level up holds one entry for each chunk below it: the last key in that chunk, and as its value the chunk's pin and a u64 number of leaf entries below it. A chunk is always exactly one level above those it names. The keys of a level are in strictly ascending order across all of its chunks, so no chunk occurs twice in a map. A reader that checks this as it goes visits each chunk at most once, whatever a file claims.
+
+The three detail bytes of a chunk are the letter of the map, the level and the encoding, which is 1.
+
+| Bytes | Content |
+|---|---|
+| 4 | Number of entries, at most 128 |
+| 4 | Widths of four columns, one u8 each, at most 8. The first three are for the words of the key and the last for where values end |
+| 8 per key word | The base of each key column that the map has |
+| Entries × width, for each column | All numbers of the first key column, then those of the second and third, then the ends column |
+| The rest | The values, one after the other |
+
+A column holds one number for each entry in as many bytes as its width says.
+
+- **Key columns.** The base is the smallest value of that word in the chunk. The column holds the distance from it. The width is the fewest whole bytes that hold the largest distance, so it is zero when all are equal. A map with fewer than three words has width zero for the others and no base for them.
+- **Ends column.** If all values have the same length, the width is zero. Otherwise it holds the position after each value, counted from the first value, in the fewest whole bytes that hold the last one.
+
+An empty map is one leaf with no entries, whose widths and bases are zero. The bases are there all the same. No other chunk is empty.
+
+Refuse a base and distance that together do not fit a u64, ends that go down or do not end with the last value, and values of equal length that do not divide evenly.
+
+### Where a chunk ends
+
+Equal maps have equal chunks, whatever edits made them. Entries go into a chunk in order. The chunk ends after an entry when it has 128 of them, or when the low five bits of this hash of the entry's key are zero. Arithmetic is on u64 and wraps around.
+
+```text
+mix(h):  h = h + 0x9e3779b97f4a7c15
+         h = (h xor (h >> 30)) * 0xbf58476d1ce4e5b9
+         h = (h xor (h >> 27)) * 0x94d049bb133111eb
+         return h xor (h >> 31)
+
+hash(key, level):  h = level + 1
+                   for each of three words, with zero for a word the map does not have:
+                       h = mix(h xor word)
+                   return h
+```
+
+`level` is that of the chunk being filled. The last chunk of a level ends with the last entry. While a level has more than one chunk, their entries form the next level in the same way. The chunk that remains is the root. So a chunk above the leaves can have a single entry, but the root cannot.
+
+## Edits
+
+An edit is a u8 kind and its content.
+
+| Kind | Edit | Content |
+|---|---|---|
+| 0 | Declare or replace an occurrence | u64 occurrence, blob with its declaration |
+| 1 | Remove an occurrence | u64 occurrence |
+| 2 | Insert a use | u64 owner, u64 slot, blob with the use. Later uses move up one slot |
+| 3 | Replace a use in place | Blob with the use. Its edge ID says which |
+| 4 | Remove a use | u64 edge ID. Later uses move down one slot |
+| 5 | Set a whole row | u64 owner, u64 number of uses, a blob for each |
+
+Edits apply in order to the graph of the first parent, or to an empty graph. There can be none. The other parents of a merge are only named, and nothing is compared with them.
+
+An edit is refused if it removes an occurrence that is not there, inserts at a slot after the end of the row, or replaces or removes a use that is not there. It is also refused if an occurrence, owner or edge ID in it is zero.
+
+Everything else is judged after the last edit, so owners and targets can be missing in between:
+
+- Every owner with uses and every target must exist. A row with no uses is the same as no row, so its owner need not exist.
+- Removing an occurrence does not remove its row. If the row still has uses at the end, the commit is refused.
+- An edge ID must be used once. If it had an owner in the first parent, it must still have that one. Removing it and inserting it elsewhere in the same commit does not avoid this.
+- An edge ID can be there twice in between, for example to move a use along its row. Edits 3 and 4 then mean the one with the lowest owner, and there the lowest slot.
+
+The result must be the state that the commit names. That is what makes a history verifiable.
+
+## What a complete check does
+
+1. Check the segment, its pin and the digest of every object.
+2. From a commit pin obtained elsewhere, follow every parent.
+3. For each commit, read `N` and `F`, check every rule above and build all four maps again. Their roots must be the ones in the state.
+4. For each commit with edits, apply them to the first parent. The roots must again be equal. An import cannot be repeated without its source.
+
+## Pinned example
+
+[This segment](../tests/data/ordered2-history.seg) holds an import, edits of every kind, two branches, a merge, a commit without edits and a use that moves along its row. Its pin and its commits are, parents first and the tip last:
+
+```text
+segment be8f02ddbb1d8a85bbdab6c15214b1033543f8908445d611a54c3b5c39ec4154
+commit d0e9b50da1ae15883a2f18daeaad7578129224d718f82a0ee15f4bac9244c830 parents=0 occurrences=3 uses=4
+commit 33630288ed9d674a41aee0c016541dcfff0a2da4c121fc1379c2963011a51259 parents=1 occurrences=5 uses=5
+commit 2a38c88edffdf8a03e111bcee48c83cc8b20af89491d683e602a61ab7a03aeb5 parents=1 occurrences=1105 uses=2205
+commit eb0ecaf74d5bc3f8e5a4dbe02dc2703d7b608cf8a4523e7187aa9968325cae8e parents=1 occurrences=1105 uses=2206
+commit 4ed4fb7b8c6b63204907b6ff33b552d4a91366fd23df6d59c2cec33c774f131f parents=1 occurrences=1104 uses=2200
+commit 42cf8124ca927bd7fc840c0a7c8dd71bbe9c7791928bfd832c682e153c952399 parents=2 occurrences=1104 uses=2201
+commit 6527617d9cbc84d4e837d4e96bba8b220f1706453ff77a64a0c6278e223c73b0 parents=1 occurrences=1104 uses=2201
+commit 6b9e098ca2565ae21aa03194d4131a57db1047a6e36df7f03ad53682d6c36001 parents=1 occurrences=1104 uses=2201
+```
+
+The graph of the second commit is [spelled out](../tests/data/ordered2-typed.txt), with text as its bytes and floats as their bits in hexadecimal.
+
+## A second reader
+
+[This Python reader](../scripts/ordered2_reader.py) needs nothing but the standard library. A coding agent wrote it from an earlier version of this page and the segment above. It was told not to look at the Rust code. It found 19 places where the page was unclear. All are settled above, and the reader follows them.
+
+```sh
+python3 scripts/ordered2_reader.py tests/data/ordered2-history.seg \
+  be8f02ddbb1d8a85bbdab6c15214b1033543f8908445d611a54c3b5c39ec4154 \
+  6b9e098ca2565ae21aa03194d4131a57db1047a6e36df7f03ad53682d6c36001
+```
+
+[A second script](../scripts/check-ordered2.py) damages the segment in more than 7,000 ways and makes 344 further histories, most of them with one rule broken and every digest right. **The Rust code and the Python reader give the same verdict on each of the 344.** They also agree on 6,000 more, each with a flipped bit in one object and every digest above it corrected.
+
+These forgeries found three faults in the Rust code. It accepted a parent named twice and a row for occurrence zero. And replaying edits on a map whose link gave a higher last key than its chunk had never ended. A review then found that a few chunks which name each other many times could keep a reader busy practically forever. All of these are refused now.

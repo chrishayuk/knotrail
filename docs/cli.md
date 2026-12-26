@@ -36,6 +36,7 @@ Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered res
 | `publish DATABASE FILE PARENT` | Compare the expected head and append a snapshot. Use genesis only on an empty journal |
 | `audit DATABASE HEAD STEPS` | Verify the pinned head and the entire chain within the revision limit |
 | `restore DATABASE ROOT NEW_FILE` | Verify and copy a single immutable revision |
+| `migrate DATABASE HEAD NEW_REPOSITORY` | Experimental. Carry every revision up to HEAD over to [ordered2 commits](ordered2.md#carry-a-history-over). The journal is only read |
 
 Results are JSON on stdout. IDs and node values use decimal strings to preserve 64-bit precision in JavaScript. Errors use stderr and exit code 1. Only publish opens a writable SQLite connection. Use a private dedicated journal. Other output paths must be new. Discard incomplete files after failed writes. A computed root describes observed bytes. Verify independently pinned roots before relying on content and compare the returned root on each use.
 
@@ -148,6 +149,7 @@ Use `knotrail --help` for syntax and `knotrail --version` for the build version.
 | Snapshot creation, inspection, verification, edit, publication, HTML export and restore | `root`, `parent`, `nodes`, `edges`, `profile` |
 | Query | `root`, `query`, `visits`, `result` (IDs, node objects or a numeric count) |
 | Audit | `root`, `revisions` |
+| Migrate | `branch`, `revisions` with the `commit` for each `root`, `journal_bytes`, `commit_bytes` |
 | Live status | `tick`, `ticks`, `root`, `operations` with `reads` and either `value` or `waits_for` |
 | Live change | Also `changed_tick`, `ran` and `graphs_derived` |
 
