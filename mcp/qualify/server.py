@@ -36,10 +36,19 @@ class Server:
     def ask(self, method, params):
         self.count += 1
         self._send({"id": self.count, "method": method, "params": params})
-        line = self.lines.get(timeout=SECONDS)
-        if line is None:
-            raise RuntimeError("the server has ended")
-        answer = json.loads(line)
+        answer = None
+        # An answer that came too late belongs to an earlier question.
+        while answer is None or answer.get("id") != self.count:
+            try:
+                line = self.lines.get(timeout=SECONDS)
+            except queue.Empty:
+                raise RuntimeError(f"no answer in {SECONDS} seconds") from None
+            if line is None:
+                raise RuntimeError("the server has ended")
+            try:
+                answer = json.loads(line)
+            except ValueError:
+                raise RuntimeError("the server wrote something that is not JSON") from None
         if "error" in answer:
             raise ValueError(answer["error"]["message"])
         return answer["result"]
