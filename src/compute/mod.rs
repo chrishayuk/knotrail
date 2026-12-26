@@ -38,7 +38,7 @@
 //! | Layer | Modules |
 //! |---|---|
 //! | What a caller holds | `evolution`, `session`, `probe`, `archive`, `trace` |
-//! | What must run | `reach`, `pass`, `step` |
+//! | What must run | `reach`, `order`, `pass`, `step`, `trail` |
 //! | What is known | `state`, `revisions`, `editors`, `evidence`, `timeline`, `stale`, `memo` |
 //! | What a call may spend | `budget`, `meter` |
 //! | Identity and the consumer's side | `cause`, `operation`, `refusal` |
@@ -55,6 +55,7 @@ mod evolution_probe;
 mod memo;
 mod meter;
 mod operation;
+mod order;
 mod pass;
 mod probe;
 mod progress;
@@ -69,6 +70,7 @@ mod step;
 mod timeline;
 mod topics;
 mod trace;
+mod trail;
 mod unread;
 mod unwind;
 
