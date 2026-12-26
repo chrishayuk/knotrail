@@ -6,7 +6,12 @@ mod migrate;
 use knotrail::{cypher, journal::Journal, snapshot::*, Projection};
 use knotrail_cli::{checked, hex, live, read, Result, CAP};
 use serde_json::{json, Value};
-use std::{env, fs::File, io::Write, path::Path};
+use std::{
+    env,
+    fs::{self, File},
+    io::Write,
+    path::Path,
+};
 
 const HELP: &str = r#"Knotrail · persistent computational graphs
 
@@ -24,6 +29,8 @@ const HELP: &str = r#"Knotrail · persistent computational graphs
 
 Roots are 64 hex digits. Use genesis for the first parent. Slots start at zero.
 Files are capped at 64 MiB. Output files must be new. See docs/cli.md."#;
+/// In place of the parent of a first revision.
+const GENESIS: &str = "genesis";
 fn digest(text: &str) -> Result<Pin> {
     if text.len() != 64 || !text.bytes().all(|x| x.is_ascii_hexdigit()) {
         return Err("expected a 64-digit hex root".into());
@@ -164,7 +171,7 @@ fn run(args: &[&str]) -> Result<Value> {
         }
         ["migrate", file, id, to] => migrate::migrate(&existing(file)?, digest(id)?, to),
         ["publish", db, file, parent] => {
-            let p = if *parent == "genesis" {
+            let p = if *parent == GENESIS {
                 [0; 32]
             } else {
                 digest(parent)?
@@ -174,8 +181,20 @@ fn run(args: &[&str]) -> Result<Value> {
             if g.parent() != p {
                 return Err("parent mismatch".into());
             }
-            let mut journal = checked(Journal::open(Path::new(db), CAP))?;
-            checked(journal.publish(p, &b))?;
+            // Only a first revision begins a journal, so a mistyped path makes none.
+            let is_new = !Path::new(db).exists();
+            if is_new && *parent != GENESIS {
+                return Err("missing journal".into());
+            }
+            let published = checked(Journal::open(Path::new(db), CAP))
+                .and_then(|mut journal| checked(journal.publish(p, &b)));
+            if published.is_err() && is_new {
+                for suffix in ["", "-wal", "-shm"] {
+                    // A refusal leaves nothing behind that was not there.
+                    _ = fs::remove_file(format!("{db}{suffix}"));
+                }
+            }
+            published?;
             Ok(describe(g))
         }
         ["verify" | "repoint", file, root, ..] => {

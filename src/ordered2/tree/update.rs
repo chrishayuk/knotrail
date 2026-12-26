@@ -105,13 +105,15 @@ pub(crate) fn update(
     shrink(stage, shape, root)
 }
 /// Removals can leave a chain of single children above the real root.
-fn shrink(stage: &Stage, shape: Shape, mut root: Pin) -> Result<Pin, Error> {
+fn shrink(stage: &mut Stage, shape: Shape, mut root: Pin) -> Result<Pin, Error> {
     loop {
         let c = Chunk::open(stage.get(&root)?, shape)?;
         if c.level == 0 || c.len > 1 {
             return Ok(root);
         }
-        root = c.link(0)?.pin;
+        let below = c.link(0)?.pin;
+        stage.discard(&root);
+        root = below;
     }
 }
 
@@ -122,7 +124,7 @@ mod tests {
     use crate::ordered2::{schema::Map, store::Sink, Store};
 
     fn admitted(stage: Stage<'_>) -> Store<'static> {
-        let segment = stage.seal();
+        let segment = stage.seal().0;
         let mut store = Store::new();
         let bytes = segment.bytes().to_vec();
         store
@@ -262,7 +264,7 @@ mod tests {
         between[0] += 3;
         let forged = forged.encode(shape, top.level);
         let forged = stage.put(forged);
-        let store = stage.seal();
+        let store = stage.seal().0;
         let mut kept = Store::new();
         kept.attach(store.bytes(), store.pin(), crate::ordered2::Verify::Now)
             .unwrap();
