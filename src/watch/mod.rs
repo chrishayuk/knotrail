@@ -115,6 +115,9 @@ impl<C: Ord + Clone, T: Ord + Clone> Watches<C, T> {
         self.take(affected)
     }
     /// A conclusion is no longer of interest. This says nothing about others.
+    /// If some rest on it, end them first with
+    /// [`changed_through`](Self::changed_through). Later changes no longer find
+    /// them through this one.
     pub fn forget(&mut self, conclusion: &C) -> Gone<C, T> {
         self.take([conclusion.clone()])
     }
