@@ -5,10 +5,11 @@ use super::{
     revisions::Revisions,
     stale::Stale,
     timeline::{Kept, Placed, Timeline},
+    topics::{Before, Declared, Topics},
     Place,
 };
 use crate::snapshot::{Id, Pin};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, ops::Range};
 
 /// Changes go through the methods, so that a trial can be taken back.
 pub(super) struct State<V> {
@@ -17,6 +18,7 @@ pub(super) struct State<V> {
     pub results: Timeline<V>,
     pub stale: Stale,
     pub delays: Delays,
+    pub topics: Topics,
     pub progress: Progress,
     trial: Option<Trial<V>>,
 }
@@ -53,6 +55,7 @@ struct Trial<V> {
     marks: Vec<(Place, bool)>,
     revisions: Vec<Redirected>,
     evidence: Vec<(Place, Correction<V>)>,
+    topics: Vec<Before>,
 }
 /// Which commits ticks ran on before.
 enum Redirected {
@@ -67,10 +70,15 @@ impl<V> Trial<V> {
             marks: vec![],
             revisions: vec![],
             evidence: vec![],
+            topics: vec![],
         }
     }
     fn changes(&self) -> usize {
-        self.results.len() + self.marks.len() + self.revisions.len() + self.evidence.len()
+        self.results.len()
+            + self.marks.len()
+            + self.revisions.len()
+            + self.evidence.len()
+            + self.topics.len()
     }
 }
 impl<V> State<V> {
@@ -81,6 +89,7 @@ impl<V> State<V> {
             results: Timeline::default(),
             stale: Stale::default(),
             delays: Delays::default(),
+            topics: Topics::default(),
             progress: Progress::default(),
             trial: None,
         }
@@ -122,6 +131,9 @@ impl<V> State<V> {
         for (place, old) in trial.evidence.into_iter().rev() {
             self.correct(place, old);
         }
+        for before in trial.topics.into_iter().rev() {
+            self.topics.restore(before);
+        }
         changes
     }
     /// See [`Timeline::set`].
@@ -154,6 +166,13 @@ impl<V> State<V> {
         let was_stale = self.stale.remove(place);
         if let Some(trial) = self.trial.as_mut().filter(|_| was_stale) {
             trial.marks.push((place, true));
+        }
+    }
+    /// Note what an occurrence declares in the commit of some ticks.
+    pub fn set_topics(&mut self, id: Id, ticks: &Range<u64>, declared: &Declared) {
+        let before = self.topics.set(id, ticks, declared);
+        if let Some((trial, before)) = self.trial.as_mut().zip(before) {
+            trial.topics.push(before);
         }
     }
     pub fn set_revision(&mut self, tick: u64, pin: Pin) {

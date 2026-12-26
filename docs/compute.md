@@ -101,6 +101,15 @@ By default a change is computed at once. With `Evaluation::OnDemand` it is only 
 
 A pass goes in waves of operations whose inputs are all known. Each wave first selects for every operation, then asks what each waits for and costs, and then runs them. So `select`, `waits` and `cost` of a whole wave come before its first run and must have no side effects.
 
+| What a consumer can rely on | |
+|---|---|
+| Purity | `select`, `waits`, `cost`, `run` and the descriptive methods depend only on their arguments and have no side effects. The engine may call them again, on any thread, or not at all |
+| Order of calls | Inputs before readers. Within a wave, selection for all, then waits and cost for all, then runs. With one worker each of these goes in ascending order of tick and occurrence |
+| Failure | The first refusal in that order is reported. Nothing later in the order begins once it is known. With one worker nothing at all is called after it |
+| Stopping | The caller's stop is asked before each row and each run. Between them only a running operation can delay it. What finishes after a stop is not used |
+| Afterwards | The session is as it was before the call. The same call then gives what it would have given at first |
+| Not promised | That one operation runs before the next one is selected. If your scheduler needs that, its callbacks have side effects that must move out of them first |
+
 A refused or stopped call changes no result. What it had finished may still be remembered, which can only make a later call cheaper.
 
 ## What a call may spend
@@ -159,6 +168,23 @@ cargo run --locked -p knotrail --example approvals --all-features
 
 Waiting costs nothing while nothing changes. With a million operations pending, a tick without news took 0.2 µs, and an observation that completed a chain of ten took 57 µs. These are medians of synthetic steps. [Measure it yourself](performance.md#waiting-and-learning).
 
+### Conclusions that rest on absence
+
+"The release can go out, because nothing blocks it." Then somebody reports a blocker, which has no connection to the release. The [blockers example](../examples/blockers.rs) does that:
+
+```sh
+cargo run --example blockers --features compute
+```
+
+- **`topics`** says where an occurrence is found, by its declaration and its uses: an open issue under "blocks release 7", or a use under "refers to node 3".
+- **`watches`** says which topics an operation depends on, whether or not anything is there.
+- **`call.found(topic)`** lists the occurrences under it by ascending ID. An empty list is an answer. None means that the operation does not watch that topic.
+- **`Wait::Topic`** names a topic that keeps an operation waiting, for something to appear there or to go.
+
+What was found is part of the cause, also if that was nothing. A commit that adds, changes or removes an occurrence under a topic asks everyone who watches it again, and what follows from them. Nobody else is examined. Each tick is asked about its own graph, so this also holds for [learned graphs](#operations-that-edit-the-graph) and a corrected past.
+
+An operation sees which occurrences there are and what they declare, not their results. Whether an issue is open is therefore a property in the example, and closing it is a commit. Each occurrence found counts as a read. The topics are found by calling `topics` for each occurrence once and then for those that change.
+
 ### Loops and absent things
 
 The [clinics example](../examples/clinics.rs) asks how far each of six towns is from the next clinic. The roads form a loop, and at first there is no clinic at all.
@@ -167,7 +193,7 @@ The [clinics example](../examples/clinics.rs) asks how far each of six towns is 
 cargo run --example clinics --features compute
 ```
 
-- **Wait for something that is nowhere yet.** Keep a register: one occurrence with a use for each member. Whatever needs any member reads the register, and the register waits while it is empty. The commit that declares a member also adds it to the register. That wakes everything that waited. The engine cannot notice a member that was left out.
+- **Wait for something that is nowhere yet.** [Watch a topic](#conclusions-that-rest-on-absence). If you need the results of its members as well, keep a register: one occurrence with a use for each member, which waits while it is empty. The commit that declares a member then also adds it to the register. The engine cannot notice a member that was left out.
 - **Let a loop come to rest.** Give the uses that close it a delay of one tick and [`Dependence::Value`](#values-and-evidence), then call `observe` without observations until every value equals the one at the tick before. Every later tick would be the same. With a longer delay, all ticks back to the longest delay have to be equal. That a tick ran nothing does not prove it, because a loop that swings between two states finds both remembered. `Dependence::History` gives the same values, but the loop runs at every tick, because each round adds to its history.
 - **Take back what a loop built on.** `revise` looks at every tick again from the start of the loop. So no member goes on supporting itself after the clinic it relied on has closed, which a loop that only continues from its last values would get wrong.
 

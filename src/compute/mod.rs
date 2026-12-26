@@ -64,6 +64,7 @@ mod stale;
 mod state;
 mod step;
 mod timeline;
+mod topics;
 mod trace;
 mod unwind;
 
@@ -72,7 +73,7 @@ pub use archive::{Archive, Codec, Resumed, Unresumed};
 pub use budget::{Budget, Measure, Resource, Spent, Stop, Work};
 pub use check::Mismatch;
 pub use evolution::{Evolution, Evolve, Evolved};
-pub use operation::{Call, Dependence, Input, Operations, Read, Wait};
+pub use operation::{Call, Dependence, Input, Operations, Read, Topic, Wait};
 pub use refusal::{Limits, Refusal};
 pub use session::{Evaluation, Session, Status};
 pub use trace::{Outcome, Trace};
