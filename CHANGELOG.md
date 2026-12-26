@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Import VINDEX3 containers without copying their weights, in crates of their own that are not published yet. An import is a catalogue, a declared program, executable or qualified, and each stage has to be shown. See the [guide](docs/importing.md).
 - Bound what a call to a `compute` session may take, everything it wakes included, and stop it at any time. Logical figures are the same whatever is cached, and physical ones show what was really done. A refused call changes no result. Build a `Call` with `Call::new` in your own tests, since it has a private field now, and add arms for `Refusal::Budget` and `Refusal::Stopped`. See [budgets](docs/compute.md#what-a-call-may-spend).
 - Refuse a `knotrail live` change that takes too much with `--most`, and see what each change `spent`.
 - Read the outgoing uses of an owner by relationship with `outgoing::Outgoing`, counting repeats and misses, from any slot and with exact undo. It needs no feature and no dependency, and is experimental. See [outgoing uses](docs/architecture.md#outgoing-uses-by-relationship).

@@ -124,17 +124,18 @@ Models and programs stored in other formats should be able to become Knotrail gr
 
 | Milestone | Deliverable | State |
 |---|---|---|
-| GN-003 | VINDEX3 import that refers to tensors where they are | Experiment on a separate branch, built before v0.2. No importer in any release |
+| GN-003 | VINDEX3 import that refers to tensors where they are | Prototype in this repository, as [two crates](docs/importing.md). It imports real containers. Only small test programs have run on this engine |
 | GN-004 | Direct GGUF import | Open. The file has no explicit graph, so the importer must rebuild it from the declared architecture |
 | GN-005 | The same model through both routes | Open |
-| GN-006 | Incremental execution, intervention and replay on this engine | Open. The experiment ran its numbers in LARQL's runtime, not through `compute` |
+| GN-006 | Incremental execution, intervention and replay on this engine | Open. The earlier experiment ran its numbers in LARQL's runtime, not through `compute` |
 | GN-007 | Conversion back, where the graph can be expressed | Open |
 
-The experiment imported Glimmer, with 1,334 operations and 1,645 ordered dependencies, as a 339 KB graph and copied no weights. GPT-2, Pythia 70M and Qwen3 0.6B were only listed as tensors, without operations, because their files declare no program. Running the compact format afresh did not finish in the time allowed.
+An earlier experiment imported Glimmer, with 1,334 operations and 1,645 ordered dependencies, as a 339 KB graph and copied no weights. GPT-2, Pythia 70M and Qwen3 0.6B were only listed as tensors, without operations, because their files declare no program. Running the compact format afresh did not finish in the time allowed.
 
 **Accepted when** equivalent graphs imported from different formats keep their declared behaviour, dependencies, provenance, interventions and replay under the same numerical contract. Qualify it on GPT-2, Pythia, Qwen3, Gemma 3 and Glimmer.
 
 - Refer to external tensors by digest, offset and layout. Copy nothing that can be mapped.
+- Say whether an import is a catalogue, declared, executable or qualified. Never claim a stage that was not checked.
 - Refuse what an importer does not understand. Never guess an operation from a name.
 - Keep identities stable from one import to the next.
 - State the numerical method. Equal graphs can still differ in the last bits.
