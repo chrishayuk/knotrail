@@ -9,6 +9,8 @@
 - Add `Incoming::take`, `remove_where` and `any`, and `Renumbering::range`.
 - Import VINDEX3 containers without copying their weights, in crates of their own that are not published yet. An import is a catalogue, a declared program, executable or qualified, and each stage has to be shown. See the [guide](docs/importing.md).
 - Begin an MCP server that gives a language model a graph that computes, also in a crate that is not published. The small local models that tried it did not get better. See its [measurements](mcp/README.md).
+- **Conclusions about absent things, through undo and reused numbers.** New tests cover `watch` together with `undo::attempt` and `compact::keep`. They found nothing to fix in the code. See [what the caller has to do](docs/architecture.md#what-a-conclusion-rests-on).
+- Say in the documentation of `forget` that conclusions which rest on the forgotten one have to be ended first.
 
 ## [v0.7.6](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.6) — 2026-12-26
 
