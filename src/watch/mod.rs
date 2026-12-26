@@ -32,6 +32,13 @@
 //! watches.restore(gone);
 //! assert!(watches.holds(&"7 is free to go"));
 //! ```
+//!
+//! Each conclusion with its topics takes hundreds of bytes. If many of one kind
+//! rest on topics that follow from the conclusion itself, [`Ruled`] works them
+//! out from a rule and stores the conclusions alone.
+mod ruled;
+
+pub use ruled::{Before as Lost, Rule, Ruled};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Conclusions and the topics that they rest on.

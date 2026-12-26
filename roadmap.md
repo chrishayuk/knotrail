@@ -45,7 +45,7 @@ QLM integration proceeds alongside these goals.
 | Goal | Available as an experimental feature | Still open |
 |---|---|---|
 | **3** | Everything listed below, with compaction run on request. The acceptance test passes at a million nodes | Power-loss tests, an independent reader and slower reads on some real graphs |
-| **4** | Every capability listed below. Evolution and deferral came with v0.3.0. The acceptance sequence passes on a trained QLM model | Independent review, a stable API, learning on a trained model, [stopping early where only evidence changes](#three-kinds-of-change), qualified caches and a second consumer that is fully qualified. Resource accounting is a prototype |
+| **4** | Every capability listed below. Evolution and deferral came with v0.3.0. The acceptance sequence passes on a trained QLM model | Independent review, a [settled API](docs/adopting.md), learning on a trained model, [stopping early where only evidence changes](#three-kinds-of-change), qualified caches and a second consumer that is fully qualified. Resource accounting is a prototype |
 | **5** | [Replacing a region of any shape](docs/substitution.md) with a contract, a receipt, later requalification and a way back. Resources that kept commits still need can be listed | A program or smaller model in place of a neural part, panels that continue a live session, finding regions by behaviour, and CLI and Workbench views |
 
 Experimental means opt-in, with an API and bytes that will change. 
@@ -103,7 +103,7 @@ ABSYS, Q-systems, Oz and concurrent constraint languages could suspend a computa
 | DEFER-007 | Cycles and quiescence | Prototype for cycles with a delay, which [come to rest](docs/compute.md#loops-and-absent-things). Others are refused |
 | DEFER-008 | Correction and retraction | Prototype |
 | DEFER-009 | Cancellation and resource accounting | Prototype. One [budget](docs/compute.md#what-a-call-may-spend) covers a whole wake-up, and the caller can stop it |
-| DEFER-010 | Independent QLM qualification, then retiring its duplicate | [Requests that wait agree](docs/compute.md#evidence) in 1,000 random sessions. QLM's own review, and its rule for replaced observations, are open |
+| DEFER-010 | Independent QLM qualification, then retiring its duplicate | [Requests that wait agree](docs/compute.md#evidence) in 1,000 random sessions. Its rule for replaced observations can run as an operation and agrees in all but 5 of 400 sessions, where QLM had retired an observation for good. QLM's own review is open |
 
 Every step needs an example that has nothing to do with language models. Shared partial information, where several constraints narrow one value, is not planned as a separate mechanism yet. A consumer can represent it as values.
 
@@ -127,15 +127,10 @@ What is missing most is speed. Every later operation is still looked at, though 
 | PROP-002 | Can each use say what it depends on: the value, or the history as well? | Two readers of one operation differ, and only the one that needs history runs | Prototype |
 | PROP-003 | Can evidence be brought up to date without computing? | A kept result reports its new provenance, equal to that of a cold run, with no operation run | Prototype |
 | PROP-004 | Do order, delay and waiting hold up? | Random histories with ordered, delayed and pending uses match a cold run under every mix of declarations | Prototype. Learning, restarts, refusals and stops are included |
-| PROP-005 | Does the engine stop looking as early as it stops running? | Work after an unchanged value does not grow with what lies behind it | Open. The [baseline](docs/compute.md#values-and-evidence) is measured |
+| PROP-005 | Does the engine stop looking as early as it stops running? | Work after an unchanged value does not grow with what lies behind it | Prototype. [`Session::skip_provenance`](docs/compute.md#stopping-where-values-stay-the-same) examines 1 operation instead of 1,000,001, or 2 with an audit. Direct readers of what is audited are still looked through |
 | PROP-006 | What does a wrong declaration do? | A check compares with strict propagation and names the use that was declared wrongly | Prototype. [`Session::check`](docs/compute.md#values-and-evidence) compares with a cold run. It names the operation and the value-only uses it read, not the single use |
 
-PROP-005 needs a decision before code, because it conflicts with two things that hold today:
-
-- A reader that depends on history must notice a change even behind a value that stayed the same. The engine has to look past that value to find such readers, or keep an index of them.
-- A [budget](docs/compute.md#what-a-call-may-spend) refuses the same calls whatever is remembered. How far a change travels before it stops depends on what is held, so counting only the shorter walk would break that promise.
-
-One way out is to stop only in physical work and to keep counting the full walk in logical work, which needs its size without walking it. Until that is worked out, looking further than necessary is the correct behaviour and the slower one.
+A [budget](docs/compute.md#what-a-call-may-spend) on logical work keeps PROP-005 from holding everywhere. It refuses the same calls whatever is held, but the size of the full walk is not known without walking it. So stopping early is a choice, and a bound on logical work suspends it.
 
 ## What QLM needs next
 
@@ -146,37 +141,39 @@ An audit of QLM on 25 December 2026 found 71 graph mechanisms in its own code. 2
 | 1 | Uses of a target in order of arrival | [`incident::Incoming`](docs/architecture.md#uses-in-order-of-arrival), **in use**. QLM deleted its own index |
 | 2 | Outgoing slots by relationship, counting repeats and misses | [`outgoing::Outgoing`](docs/architecture.md#outgoing-uses-by-relationship). **In use**. QLM deleted its own index |
 | 3 | A written contract for each order, and one for reindexing when a region closes | The [contract](docs/architecture.md#five-orders) is written. [`compact::keep`](docs/architecture.md#keep-part-of-the-newest-nodes) finds what a region keeps and its new numbers. A trial QLM build on it passes QLM's graph tests |
-| 4 | Invalidation when something absent appears | [Topics](docs/compute.md#conclusions-that-rest-on-absence) in `compute`, for what occurrences declare anywhere in the graph. [`watch::Watches`](docs/architecture.md#what-a-conclusion-rests-on) does it for structures an application keeps itself. Not run on a QLM request, because none has been named yet |
+| 4 | Invalidation when something absent appears | [Topics](docs/compute.md#conclusions-that-rest-on-absence) in `compute`, for what occurrences declare anywhere in the graph. [`watch::Watches`](docs/architecture.md#what-a-conclusion-rests-on) does it for structures an application keeps itself. QLM named a real case: proofs that rest on a node having no later version. In a trial build `Watches` answered every such question next to QLM's own rule through 1,410 tests, millions of times, without a difference. With QLM's six relations it takes about 2,000 bytes for each node, where QLM's set takes about 20. `watch::Ruled` stores the nodes alone, in the same kind of tree as QLM does. A trial build that runs on it instead of QLM's rule passes the same tests. It needs more lines than it replaces, since QLM's rule is one short file, so it is worth it only where several such rules exist |
 | 5 | One budget for a whole wake-up, checked before each read, and a caller that can cancel | Prototype. A [budget](docs/compute.md#what-a-call-may-spend) covers a whole call and is checked before each row. Not run on QLM's requests |
 | 6 | Reversible typed writes that restore every index | [`undo::attempt`](docs/architecture.md#edits-in-place-that-can-be-taken-back). A trial QLM build on it passes QLM's own journal tests, which refuse at every limit |
 | 7 | Order and cycle checks over proposed and existing edges together | Cycles: [`acyclic::closes_cycle`](docs/architecture.md#would-a-plan-close-a-cycle). A trial QLM build on it passes QLM's own cycle tests, charges included. Order: [`chain::follow`](docs/architecture.md#one-line-in-the-order-of-its-links), with the same result |
 | 8 | Stable typed names through branches, undo and reuse | Edge and occurrence IDs are stable in ordered2. [`names::Names`](docs/architecture.md#numbers-for-names) tells whether a number still means the same name |
 | 9 | Indexes by token, type, attribute and dense row | Attribute: [`holders::Holders`](docs/architecture.md#owners-of-a-value). A trial QLM build on it passes the tests of its graph crate. Dense rows: [`rows::Rows`](docs/architecture.md#one-row-of-values-per-owner), with the same result. [`postings::Postings`](docs/architecture.md) keeps owners by token or type. A trial QLM build on it passes all of QLM's tests and needs less memory |
 
-**Where each stands.** Available means published here. Trial means that all of QLM's tests pass on it in an isolated copy. Reviewed means that QLM's own review accepted it. Adopted means that QLM deleted its own.
+**Where each stands**, on 26 December 2026. Available means published here. Trial means that all of QLM's tests pass on it in an isolated copy. Reviewed means that QLM's own review accepted it. Adopted means that QLM deleted its own.
 
 | Need | Available | Trial | Reviewed | Adopted |
 |---|---|---|---|---|
 | Incoming and outgoing uses | Yes | Yes | Yes | Yes |
 | Directed order and typed undo | Yes | Yes | Yes | Yes |
 | Cycle check | Yes | Yes | Yes | Yes |
-| Posting indexes by token and type | Yes | Yes, with less memory | No | No |
+| Posting indexes by token and type | Yes | Yes, with less memory | Yes | No, the change waits for QLM's owner |
 | Dense rows | Yes | Yes | Yes | Yes |
-| Attribute index, names, region closing | Yes | Yes, on 0.5.4 | No | No |
+| Attribute index and names | Yes | Yes | Yes | No, in the same change |
+| Region closing | Yes | Yes | Looks sound, not finished | No, a change is open |
+| [Walks that start at some nodes](docs/architecture.md#what-some-nodes-reach) | Yes | Yes, the same order and charges on 4,000 random graphs | Looks sound, not finished | No, a change is open |
 | First-error scheduling, strictly in turn if wanted | Yes | No | No | No |
 | Waiting and waking | Experimental | Random sessions of its requests | No | No |
-| Something absent appears | Experimental | No, a real case is still to be named | No | No |
+| Something absent appears | Experimental | One real rule: `watch::Ruled` replaces it in a trial, in the same kind of tree, with more lines | No | No |
 | Budgets and cancellation | Experimental | No | No | No |
 | Transactions and saved sessions | Experimental | No | No | No |
 | Correcting an earlier step without running all of them | [`replay::Replay`](docs/architecture.md#correct-an-earlier-step) | No | No | No |
 
-Fewer implementations are not the aim by themselves. For each step, count the production lines that QLM loses, adapters included, next to memory, time and equal behaviour. Replacing both posting indexes saved none: they were a few lines over two library types already. The large gains can only come from whole subsystems, which are the last four rows.
+Fewer implementations are not the aim by themselves. For each step, count the production lines that QLM loses, adapters included, next to memory, time and equal behaviour. Replacing both posting indexes saved none: they were a few lines over two library types already. The large gains can only come from whole subsystems, such as waiting, transactions and correcting an earlier step.
 
 Four needs cut across that list. Each is done when it is measured, not when an API exists.
 
 | Need | Today | Evidence wanted |
 |---|---|---|
-| Complete resource accounting | Operations, reads, declared cost, result bytes and edits are bounded, logically and physically. Comparing commits and preparing learned ones count too. Changes taken back are counted. [How soon a stop takes effect](docs/performance.md#how-soon-a-stop-takes-effect) is measured | Peak memory, publication and saving |
+| Complete resource accounting | Operations, reads, declared cost, result bytes and edits are bounded, logically and physically. Comparing commits and preparing learned ones count too. Changes taken back are counted. [How soon a stop takes effect](docs/performance.md#how-soon-a-stop-takes-effect) is measured. A save [counts and bounds](docs/compute.md#memory-and-restarts) the bytes it writes, and a commit's size is known before it is published. [A ceiling on memory](docs/performance.md#a-ceiling-on-memory) works through `Budget::stop`, also while a session is created or resumed | An evolution can be resumed under a budget but not created under one |
 | Work that depends only on what changed | [Measured](docs/performance.md#one-small-change-in-a-graph-of-any-size) with synthetic blocks: a change among ten million uses takes about 0.1 ms, a refused one too. Later slots of a long row still move | The same on a large graph of QLM |
 | Incremental persistence | The supported journal stores whole snapshots. ordered2 and saved sessions store changes and are experimental | The ordered2 qualification list, and QLM's own publication cost |
 | Deferral on real requests | QLM's requests in random sessions, beside synthetic controls and small examples | QLM's own deferral, addressing and acquired-program controls |
@@ -211,13 +208,13 @@ Models and programs stored in other formats should be able to become Knotrail gr
 
 | Milestone | Deliverable | State |
 |---|---|---|
-| GN-003 | VINDEX3 import that refers to tensors where they are | Experiment on a separate branch, built before v0.2. No importer in any release |
+| GN-003 | VINDEX3 import that refers to tensors where they are | Prototype in this repository, as [two crates](docs/importing.md). It imports real containers. Only small test programs have run on this engine |
 | GN-004 | Direct GGUF import | Open. The file has no explicit graph, so the importer must rebuild it from the declared architecture |
 | GN-005 | The same model through both routes | Open |
 | GN-006 | Incremental execution, intervention and replay on this engine | Started outside this repository. See below. Durable replay is open |
 | GN-007 | Conversion back, where the graph can be expressed | Open |
 
-The experiment imported Glimmer, with 1,334 operations and 1,645 ordered dependencies, as a 339 KB graph and copied no weights. GPT-2, Pythia 70M and Qwen3 0.6B were only listed as tensors, without operations, because their files declare no program. Running the compact format afresh did not finish in the time allowed.
+An earlier experiment imported Glimmer, with 1,334 operations and 1,645 ordered dependencies, as a 339 KB graph and copied no weights. GPT-2, Pythia 70M and Qwen3 0.6B were only listed as tensors, without operations, because their files declare no program. Running the compact format afresh did not finish in the time allowed.
 
 A later study in LARQL, DECOMPILE-007, ran the last 166 operations of Glimmer on Knotrail 0.3.0 with the original weights, starting from a recorded intermediate state. All 202,048 outputs matched the reference bit for bit. Changing one connection changed the predicted token, and going back ran nothing. Its notes call this a partial qualification. The whole model from input tokens, sustained generation and resuming from storage are open. It did not use the importer above.
 
@@ -226,6 +223,7 @@ A later study in LARQL, DECOMPILE-007, ran the last 166 operations of Glimmer on
 **Accepted when** equivalent graphs imported from different formats keep their declared behaviour, dependencies, provenance, interventions and replay under the same numerical contract. Qualify it on GPT-2, Pythia, Qwen3, Gemma 3 and Glimmer.
 
 - Refer to external tensors by digest, offset and layout. Copy nothing that can be mapped.
+- Say whether an import is a catalogue, declared, executable or qualified. Never claim a stage that was not checked.
 - Refuse what an importer does not understand. Never guess an operation from a name.
 - Keep identities stable from one import to the next.
 - State the numerical method. Equal graphs can still differ in the last bits.

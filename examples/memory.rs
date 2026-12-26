@@ -5,6 +5,8 @@
 //!
 //! A second number computes the first tick on demand in that many parts, which
 //! bounds what it needs at any one time.
+#[path = "support/counting.rs"]
+mod counting;
 #[allow(dead_code)]
 mod support;
 
@@ -13,11 +15,7 @@ use knotrail::{
     ordered2::{load, Body, Declared, EdgeDecl, Graph, Store},
     snapshot::{pin, Error as GraphError, Id, Pin},
 };
-use std::{
-    alloc::{GlobalAlloc, Layout, System},
-    env,
-    sync::atomic::{AtomicUsize, Ordering::Relaxed},
-};
+use std::env;
 use support::{finish, Outcome};
 
 /// Operations in a chain. Each reads the ones before it, three at most.
@@ -35,26 +33,6 @@ const LIMITS: Limits = Limits {
 /// More than this for each operation is a mistake. It is about 710 at
 /// 100,000 and 750 at the most, depending on how full the tables happen to be.
 const MOST: usize = 900;
-
-/// Counts the bytes that are asked for. The allocator and the system add to
-/// that, so a process is larger.
-struct Counting;
-static LIVE: AtomicUsize = AtomicUsize::new(0);
-static PEAK: AtomicUsize = AtomicUsize::new(0);
-// SAFETY: every call is passed on to the system's allocator unchanged.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let live = LIVE.fetch_add(layout.size(), Relaxed) + layout.size();
-        PEAK.fetch_max(live, Relaxed);
-        System.alloc(layout)
-    }
-    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
-        LIVE.fetch_sub(layout.size(), Relaxed);
-        System.dealloc(pointer, layout);
-    }
-}
-#[global_allocator]
-static ALLOCATOR: Counting = Counting;
 
 struct Sums;
 impl Operations for Sums {
@@ -89,9 +67,8 @@ fn row(id: Id) -> Result<Declared, GraphError> {
 /// Report bytes per operation since the last report, and start a new peak.
 fn report(stage: &str, operations: u64) -> usize {
     let per = |bytes: usize| bytes / operations as usize;
-    let (live, peak) = (LIVE.load(Relaxed), PEAK.load(Relaxed));
+    let (live, peak) = (counting::live(), counting::take_peak());
     println!("{stage}: kept={} peak={}", per(live), per(peak));
-    PEAK.store(live, Relaxed);
     per(peak)
 }
 fn run() -> Outcome<()> {

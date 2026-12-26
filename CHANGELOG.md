@@ -1,5 +1,49 @@
 # Changelog
 
+## Unreleased
+
+- Import VINDEX3 containers without copying their weights, in crates of their own that are not published yet. An import is a catalogue, a declared program, executable or qualified, and each stage has to be shown. See the [guide](docs/importing.md).
+- Begin an MCP server that gives a language model a graph that computes, also in a crate that is not published. The small local models that tried it did not get better. See its [measurements](mcp/README.md).
+
+## [v0.7.6](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.6) — 2026-12-26
+
+Stop following a change where values stay the same. Files, saved sessions and all of the API stay compatible.
+
+- **Stop early.** After `Session::skip_provenance`, a change ends where it leaves a value as it was. With a million operations behind such a value the engine examines 1 instead of 1,000,001. Nothing changes for sessions that do not ask for it. See [when it applies and what it costs](docs/compute.md#stopping-where-values-stay-the-same).
+- **Those who depend on history are still told.** Provenance that a use depends on stays exact. `Session::find_provenance` works out any other when asked, and `Session::trace_provenance` goes back to keeping all of it.
+
+## [v0.7.5](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.5) — 2026-12-26
+
+Create and resume a session under a budget. Files, saved sessions and all of the API stay compatible.
+
+- **Bound the start as well.** `Session::within` and `Archive::resume_within` count every use that they look at and can be stopped before each row. `Session::new` and `Archive::resume` work as before, without a bound.
+- **Resuming an evolution is bounded from its first step.** `Archive::with_budget` now covers creating its session too, as a call of its own. A bound on physical reads that is lower than the number of uses is therefore refused where it was not before.
+- **Creating a session lists nothing first.** It takes no more memory than the session keeps.
+- Record [how QLM's rule for ended observations runs on the engine](docs/compute.md#evidence).
+
+## [v0.7.4](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.4) — 2026-12-26
+
+Remember many conclusions that rest on something absent in the memory of a set, and hold a call to a ceiling on memory. Files, saved sessions and all of the API stay compatible.
+
+- **Conclusions under a rule.** `watch::Ruled` keeps conclusions of one kind and works out from a `Rule` which of them rest on a change. `watch::Watches` stores that for each, which takes far more. See [what a conclusion rests on](docs/architecture.md#what-a-conclusion-rests-on).
+- **A stop takes effect while the first tick is planned.** The engine listed all operations before it first asked `Budget::stop`. With a million of them that took over 100 MB. It now asks before each.
+- **A ceiling on memory.** An [example](examples/ceiling.rs) ends calls once the program holds more than allowed, and [measures](docs/performance.md#a-ceiling-on-memory) by how much they pass it.
+
+## [v0.7.3](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.3) — 2026-12-26
+
+Know and limit what saving a session writes. Files, saved sessions and all of the API stay compatible.
+
+- **See what a save wrote.** `Archive::written` counts ticks, results and encoded bytes of the latest save.
+- **Limit it.** `Archive::with_most_written` refuses a save before it writes more. The file stays as it was, and the session can be saved again.
+
+## [v0.7.2](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.2) — 2026-12-26
+
+Rely on five modules for good, and ask when something was observed. Files, saved sessions and all of the API stay compatible.
+
+- **Five modules are settled.** Code that uses `incident`, `outgoing`, `undo`, `rows` or `chain` keeps compiling and means the same in every 0.x release. They have not changed since they came out, and QLM runs on them. See [what you can count on](docs/adopting.md).
+- **Ask when something was observed.** `Session::observed` lists every tick at which an occurrence was observed, with the value and whether it still counts. That is what `withdraw` and `reinstate` need.
+- Bring the [list of what QLM needs](roadmap.md#what-qlm-needs-next) up to date.
+
 ## [v0.7.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.1) — 2026-12-26
 
 Try a change on a graph that edits itself, and name how single operations are carried out. Files, saved sessions and all of the API stay compatible.

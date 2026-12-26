@@ -62,6 +62,10 @@ impl Meter {
             false => Ok(()),
         }
     }
+    /// Whether logical work can end a call.
+    pub fn bounds_logical_work(&self) -> bool {
+        self.budget.logical != Work::UNLIMITED
+    }
     /// Whether physical reads can end a call.
     pub fn bounds_reads(&self) -> bool {
         self.budget.physical.reads != u64::MAX

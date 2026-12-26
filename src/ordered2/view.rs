@@ -188,6 +188,20 @@ impl<'a> Graph<'a> {
         })?;
         Ok(out)
     }
+    /// Visit declarations in ascending ID order without listing them first. An
+    /// error of the callback ends it.
+    #[cfg(feature = "compute")]
+    pub(crate) fn visit_nodes<E: From<Error>>(
+        &self,
+        mut each: impl FnMut(Occurrence<'a>) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let mut outcome = Ok(());
+        self.scan(Map::Nodes, &START, |key, bytes| {
+            outcome = each(Occurrence::decode(key, bytes)?);
+            Ok(outcome.is_ok())
+        })?;
+        outcome
+    }
     /// Stored uses of an owner that may not exist.
     pub(crate) fn uses(&self, owner: Id) -> Result<Vec<Outgoing<'a>>, Error> {
         self.uses_of(owner)

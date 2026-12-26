@@ -17,9 +17,13 @@ pub(super) struct Editors {
 }
 impl Editors {
     pub fn of<O: Evolve>(ops: &O, graph: &Graph<'_>) -> Result<Self, Error> {
-        let nodes = graph.nodes()?;
-        let editors = nodes.iter().filter(|node| ops.is_editor(node));
-        let now: BTreeSet<Id> = editors.map(|node| node.id).collect();
+        let mut now = BTreeSet::new();
+        graph.visit_nodes(|node| {
+            if ops.is_editor(&node) {
+                now.insert(node.id);
+            }
+            Ok::<_, Error>(())
+        })?;
         Ok(Self {
             graph: graph.commit(),
             ever: now.clone(),
