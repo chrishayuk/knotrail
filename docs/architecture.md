@@ -151,6 +151,14 @@ Experimental, without a feature or dependency. "Nothing refers to this node" hol
 - `restore` undoes any of these calls exactly if the change is taken back, the latest first. That includes `set` for a conclusion that did not hold before.
 - The application decides what a topic is and **has to report every change under it**. Too coarse a topic only costs work. A missing one leaves a wrong conclusion in place.
 
+**Many conclusions of one kind.** `Watches` stores each conclusion with its topics, in both directions. With a node number as conclusion and eight topics, that is about 2,000 bytes for each. Often the topics follow from the conclusion: "nothing refers to node 7" rests on uses of node 7. Then `watch::Ruled` needs a `Rule` that names, for a topic, the conclusions that could rest on it. It stores the conclusions alone, in about the memory of a set of them (some 20 bytes for a node number). `affects` asks without changing anything. The rest works as above, `restore` included. The [latest example](../examples/latest.rs) remembers which documents nothing replaces. Run it with `cargo run -p knotrail --example latest`.
+
+| | `Watches` | `Ruled` |
+|---|---|---|
+| What a conclusion rests on | Whatever it read, listed each time | Follows from the conclusion and its value |
+| If a dependency is forgotten | The list was incomplete once | The rule is wrong for all |
+| Memory | Grows with the topics | That of the conclusions |
+
 This is for structures that an application keeps itself. A [`compute`](compute.md) session finds what a changed graph affects on its own, but only along declared uses.
 
 ## One row of values per owner

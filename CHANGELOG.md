@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.7.4](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.4) — 2026-12-26
+
+Remember many conclusions that rest on something absent in the memory of a set, and hold a call to a ceiling on memory. Files, saved sessions and all of the API stay compatible.
+
+- **Conclusions under a rule.** `watch::Ruled` keeps conclusions of one kind and works out from a `Rule` which of them rest on a change. `watch::Watches` stores that for each, which takes far more. See [what a conclusion rests on](docs/architecture.md#what-a-conclusion-rests-on).
+- **A stop takes effect while the first tick is planned.** The engine listed all operations before it first asked `Budget::stop`. With a million of them that took over 100 MB. It now asks before each.
+- **A ceiling on memory.** An [example](examples/ceiling.rs) ends calls once the program holds more than allowed, and [measures](docs/performance.md#a-ceiling-on-memory) by how much they pass it.
+
 ## [v0.7.3](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.3) — 2026-12-26
 
 Know and limit what saving a session writes. Files, saved sessions and all of the API stay compatible.
