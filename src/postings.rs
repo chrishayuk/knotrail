@@ -30,14 +30,29 @@ use std::{
 /// whoever stores those reports each change.
 #[derive(Clone, Debug)]
 pub struct Postings<V: Eq + Hash, O: Ord> {
-    values: HashMap<V, Held<O>>,
+    values: HashMap<V, Bucket<O>>,
     /// Places given out so far. None is given twice.
     places: u64,
 }
+/// Read-only access to one value’s arrival position and current owners.
 #[derive(Clone, Debug)]
-struct Held<O: Ord> {
+pub struct Bucket<O: Ord> {
     place: u64,
     owners: BTreeSet<O>,
+}
+impl<O: Ord> Bucket<O> {
+    /// Arrival order within the index. Places may have gaps.
+    pub fn place(&self) -> u64 {
+        self.place
+    }
+
+    /// Owners in order, empty if the value still has a place but no owners.
+    pub fn owners(&self) -> impl ExactSizeIterator<Item = O> + '_
+    where
+        O: Copy,
+    {
+        self.owners.iter().copied()
+    }
 }
 /// One value.
 #[derive(Clone, Copy, Debug)]
@@ -72,7 +87,7 @@ impl<V: Eq + Hash, O: Ord + Copy> Postings<V, O> {
     pub fn insert(&mut self, value: V, owner: O) -> bool {
         let held = self.values.entry(value).or_insert_with(|| {
             self.places += 1;
-            Held {
+            Bucket {
                 place: self.places,
                 owners: BTreeSet::new(),
             }
@@ -96,9 +111,20 @@ impl<V: Eq + Hash, O: Ord + Copy> Postings<V, O> {
         V: Borrow<Q>,
         Q: Eq + Hash + ?Sized,
     {
-        let is_unheld = |held: &Held<O>| held.owners.is_empty();
+        let is_unheld = |held: &Bucket<O>| held.owners.is_empty();
         self.values.get(value).is_some_and(is_unheld) && self.values.remove(value).is_some()
     }
+    /// Borrow just the position and owners in one lookup. Keep the returned
+    /// reference beside a caller-owned input to sort hits without looking up
+    /// the same key again. A released or unknown key returns `None`.
+    pub fn bucket<Q>(&self, value: &Q) -> Option<&Bucket<O>>
+    where
+        V: Borrow<Q>,
+        Q: Eq + Hash + ?Sized,
+    {
+        self.values.get(value)
+    }
+
     /// A value that has a place. Other values are not looked at.
     pub fn get<Q>(&self, value: &Q) -> Option<Posting<'_, V, O>>
     where
