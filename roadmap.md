@@ -142,9 +142,9 @@ On 26 December 2026 QLM's [inventory](https://github.com/chrishayuk/qlm/blob/mai
 
 | QLM's name | Need | Knotrail today | Done when |
 |---|---|---|---|
-| W01 | A graph changed in place, all or nothing and within a budget | [`linked::Linked`](docs/architecture.md#both-directions-together) for uses, with [`undo`](docs/architecture.md#edits-in-place-that-can-be-taken-back), [`holders`](docs/architecture.md#owners-of-a-value) and [`names`](docs/architecture.md#numbers-for-names). Not tried on QLM. Open: attributes in the same structure, and handles that notice a reused number | QLM's typed writes run on it with equal orders, charges and refusals at every limit |
+| W01 | A graph changed in place, all or nothing and within a budget | [`linked::Linked`](docs/architecture.md#both-directions-together) for uses, with [`undo`](docs/architecture.md#edits-in-place-that-can-be-taken-back), [`holders`](docs/architecture.md#owners-of-a-value) and [`names`](docs/architecture.md#numbers-for-names). A trial QLM build on it passes all of its tests. Open: attributes in the same structure, and handles that notice a reused number | QLM's typed writes run on it with equal orders, charges and refusals at every limit |
 | W03 | Positions in a sequence that do not depend on when a node was made | [`chain::follow`](docs/architecture.md#one-line-in-the-order-of-its-links) checks a finished line. Nothing keeps one up to date | QLM deletes its successor slots and counters |
-| W16 | Closing a region with every index right afterwards | `Linked::close` for uses. Not tried on QLM. Open: attributes | QLM's region tests pass on it, nested regions included |
+| W16 | Closing a region with every index right afterwards | `Linked::close` for uses, in the same trial. Open: attributes, which QLM still indexes again itself | QLM's region tests pass on it, nested regions included |
 | W17 | Conclusions that rest on something absent, also after an edit is taken back | [`watch::Ruled`](docs/architecture.md#what-a-conclusion-rests-on) passed QLM's tests in a trial. Open: undo together with reused numbers | A conclusion holds after any edit, undo or reuse exactly if a cold check says so |
 
 After that come the 25 that both share, where only the structural part can move.
