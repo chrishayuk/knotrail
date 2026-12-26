@@ -10,6 +10,7 @@ use crate::{
     ordered2::{commit, Commit, Edit, Graph, Occurrence, Store},
     snapshot::{Error, Id, Pin},
 };
+use std::collections::BTreeSet;
 
 /// Operations that can propose edits to the graph.
 pub trait Evolve: Operations {
@@ -225,6 +226,7 @@ impl<O: Evolve> Evolution<O> {
             let edits = self.propose(&Graph::open(store, here)?, tick, &mut evolved.trace)?;
             let mut next = here;
             if !edits.is_empty() {
+                self.admit(&Graph::open(store, here)?, &edits)?;
                 let commit = commit(store, &[here], &edits)?;
                 next = commit.pin();
                 if Graph::open(store, next).is_err() {
@@ -244,6 +246,25 @@ impl<O: Evolve> Evolution<O> {
         }
         Ok(evolved)
     }
+    /// Count what building a commit looks at: every row it touches, once.
+    fn admit(&self, graph: &Graph<'_>, edits: &[Edit]) -> Outcome<(), O> {
+        let mut owners = BTreeSet::new();
+        for edit in edits {
+            owners.extend(match edit {
+                Edit::PutNode(..) => None,
+                Edit::RemoveNode(owner) | Edit::InsertEdge(owner, ..) | Edit::SetRow(owner, _) => {
+                    Some(*owner)
+                }
+                Edit::ReplaceEdge(edge) => graph.owner(edge.id)?,
+                Edit::RemoveEdge(id) => graph.owner(*id)?,
+            });
+        }
+        for owner in owners {
+            // An occurrence that is new has none yet.
+            self.session.meter().read(graph.uses(owner)?.len())?;
+        }
+        Ok(())
+    }
     /// Compute the editors at a tick and collect what they propose.
     fn propose(
         &mut self,
@@ -252,7 +273,9 @@ impl<O: Evolve> Evolution<O> {
         trace: &mut Trace,
     ) -> Outcome<Vec<Edit>, O> {
         let ops = self.session.operations();
-        self.editors.follow(ops, graph.store(), graph.commit())?;
+        let meter = self.session.meter();
+        self.editors
+            .follow(ops, meter, graph.store(), graph.commit())?;
         // Evidence can name an occurrence that no longer exists by then.
         for id in self.session.state().evidence.at(tick) {
             graph.get(id)?;

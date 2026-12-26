@@ -43,6 +43,8 @@ pub(crate) mod wire;
 pub use audit::{audit, verify_history};
 pub use commit::{commit, Commit};
 pub use convert::{export, import, load, Declared};
+#[cfg(feature = "compute")]
+pub(crate) use diff::diff_within;
 pub use diff::{diff, Change, Diff};
 pub use edge::{EdgeDecl, Incoming, Outgoing};
 pub use edit::Edit;

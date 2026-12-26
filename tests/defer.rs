@@ -717,6 +717,32 @@ fn random_history(seed: u64, steps: u64) -> (usize, usize) {
     }
     counts
 }
+/// A loop that swings between two states runs nothing either, so only equal
+/// values show that a loop is at rest.
+#[test]
+fn a_loop_that_runs_nothing_is_not_always_at_rest() {
+    const LOOP: u64 = 2;
+    for (weight, expected) in [(-1.0, [1.0, 0.0]), (0.0, [1.0, 1.0])] {
+        let mut store = Store::new();
+        let mut edits = given(A);
+        edits.push(node(LOOP, SUM, 0));
+        let own = wire(20, LOOP, READS, 1, weight);
+        edits.push(Edit::SetRow(LOOP, vec![reads(21, A), own]));
+        let pin = build(&mut store, &[], &edits);
+        let g = Graph::open(&store, pin).unwrap();
+        let ops = Office {
+            values: u64::MAX,
+            ..Office::default()
+        };
+        let mut s = Session::new(ops, &g, LIMITS).unwrap();
+        s.observe(&g, [(A, 1.0)]).unwrap();
+        for _ in 0..4 {
+            s.observe(&g, []).unwrap();
+        }
+        assert_eq!(s.observe(&g, []).unwrap().ran(), 0);
+        assert_eq!([4, 5].map(|tick| *s.value(tick, LOOP).unwrap()), expected);
+    }
+}
 #[test]
 fn random_waiting_histories_match_cold_runs_and_plain_recursion() {
     let counts = (1..=40).map(|seed| random_history(seed, 40));

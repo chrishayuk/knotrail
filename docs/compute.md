@@ -113,7 +113,7 @@ There are two measures, each with its own bound.
 |---|---|---|
 | Question | What does the answer take? | What was really done? |
 | `operations` | Every operation examined, at each tick | Operations that ran |
-| `reads` | Every use of those operations once, whether or not it was selected | Every look at a use, repeats and the search for what to wake included |
+| `reads` | Every use of those operations once, whether or not it was selected | Every look at a use, repeats, the search for what to wake and the comparison of two commits included |
 | `cost` | Units that `Operations::cost` declares, for reused results too | The same for operations that ran |
 | `bytes` | Size of the results | Size of those that ran or came from an archive |
 | `edits` | Edits proposed | The same |
@@ -123,9 +123,11 @@ There are two measures, each with its own bound.
 - Work is charged before it is done. Bytes are the exception, because a size is known only afterwards. They are charged before a result is kept.
 - `Budget::stop` is a function that returns true to end the call. Give it a flag, a deadline or both. It is asked before each row is read and each operation runs. A long operation should ask `call.is_stopped()` itself.
 - `spent` reports both measures for the last call, refused or not, and how many changes were taken back.
+- Following another commit compares it with the last one. That looks at the uses of whole chunks, up to 128 each, so a single edit counts a few hundred physical reads whatever the size of the graph. It adds nothing to the logical figures.
+- `Archive::with_budget` bounds what `resume_evolution` may take to derive the graphs again.
+- **Not covered:** creating a session, which looks at every use once, saving it, and memory used while a call runs.
 - `release` and resuming give results up. Computing them again counts as new work in both measures.
 - `Limits::operations` still bounds each pass. `remembered` and `retained` report the bytes held between calls.
-
 
 ## Dependencies chosen while running
 
@@ -152,6 +154,20 @@ cargo run --locked -p knotrail --example approvals --all-features
 `status` gives a value or what is missing, `pending` lists everything that waits at a tick, and `blockers` follows a wait to where it starts.
 
 Waiting costs nothing while nothing changes. With a million operations pending, a tick without news took 0.2 µs, and an observation that completed a chain of ten took 57 µs. These are medians of synthetic steps. [Measure it yourself](performance.md#waiting-and-learning).
+
+### Loops and absent things
+
+The [clinics example](../examples/clinics.rs) asks how far each of six towns is from the next clinic. The roads form a loop, and at first there is no clinic at all.
+
+```sh
+cargo run --example clinics --features compute
+```
+
+- **Wait for something that is nowhere yet.** Keep a register: one occurrence with a use for each member. Whatever needs any member reads the register, and the register waits while it is empty. The commit that declares a member also adds it to the register. That wakes everything that waited. The engine cannot notice a member that was left out.
+- **Let a loop come to rest.** Give the uses that close it a delay of one tick and [`Dependence::Value`](#values-and-evidence), then call `observe` without observations until every value equals the one at the tick before. Every later tick would be the same. With a longer delay, all ticks back to the longest delay have to be equal. That a tick ran nothing does not prove it, because a loop that swings between two states finds both remembered. `Dependence::History` gives the same values, but the loop runs at every tick, because each round adds to its history.
+- **Take back what a loop built on.** `revise` looks at every tick again from the start of the loop. So no member goes on supporting itself after the clinic it relied on has closed, which a loop that only continues from its last values would get wrong.
+
+A loop need not come to rest. Bound the number of ticks yourself, and [the work of each](#what-a-call-may-spend) with a budget.
 
 ## Operations that edit the graph
 
@@ -245,10 +261,10 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 
 ## Not done yet
 
-- A cycle without a delayed use is refused as a whole. Its members cannot wait for each other or settle on a fixed point.
-- An operation can wait only for what it declares: its own observation, uses and row. Something elsewhere in the graph has to be reached by a use.
+- A cycle without a delayed use is refused as a whole. A cycle with one can be followed until it [comes to rest](#loops-and-absent-things), one tick per step.
+- An operation can wait only for what it declares: its own observation, uses and row. Something elsewhere in the graph has to be reached by a use, for example [through a register](#loops-and-absent-things).
 - Alternatives with equal inputs run separately unless they share an occurrence, because the occurrence is part of the cause.
-- `pending` looks at every occurrence.
+- `pending` looks at every occurrence, and each step of a loop takes a tick, which is kept.
 - No trained model has learned through `Evolution` yet. Only small synthetic consumers have.
 - A correction that changes a graph derives every later graph again, one commit per tick, and holds the results it replaces until it succeeds. Nothing bounds that memory yet.
 - A change examines everything downstream, even where [only the evidence can have changed](#values-and-evidence).

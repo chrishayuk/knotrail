@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.5.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.1) — 2026-12-26
+
+Try a change before making it, and bound all of the work it takes. The supported API and files do not change.
+
+- Show how to [wait for something that is nowhere in the graph and let a loop come to rest](docs/compute.md#loops-and-absent-things), with the [clinics example](examples/clinics.rs).
+- Count and bound the rest of what a `compute` call does: comparing commits, searching for delays and building the commits of an evolution. A stop now ends those too. **Physical reads are higher than before**, so raise a tight physical bound. Logical figures are the same.
+- Bound what it takes to derive a saved evolution again with `Archive::with_budget`.
+- Try another plan on the history of a live graph with `knotrail live try` or **Try Another Plan…** in Workbench. It lists what would change and saves nothing. See [trying a plan](docs/cli.md#try-a-plan-first).
+
 ## [v0.5.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.0) — 2026-12-26
 
 Replace part of a graph, with evidence and a way back. The supported API and files do not change. Everything here is experimental.
