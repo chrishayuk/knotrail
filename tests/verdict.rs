@@ -230,17 +230,20 @@ fn every_small_trial_ends_as_a_plain_evaluation_says() {
                 .iter()
                 .all(|id| seen(old, *id) == seen(new, *id));
             let values = |id| seen(old, id).iter().flatten().count() as u64;
+            let mut panel = panel(&ticks, 0);
+            if values(OUTER) % 2 == 0 {
+                panel.scope = Scope::Readers;
+            }
+            let proposal = Proposal {
+                original: root,
+                region: &[INNER, OUTER].into(),
+                edits: &edits,
+            };
+            let done = trial(&mut store, proposal, &panel).unwrap();
             for needed in 0..3 {
-                let mut panel = panel(&ticks, needed);
-                if (values(OUTER) + needed) % 2 == 0 {
-                    panel.scope = Scope::Readers;
-                }
-                let proposal = Proposal {
-                    original: root,
-                    region: &[INNER, OUTER].into(),
-                    edits: &edits,
-                };
-                let done = trial(&mut store, proposal, &panel).unwrap();
+                panel.needed = needed;
+                let verdict = panel.judge(&done.original.evidence, &done.candidate.evidence);
+                assert!(needed > 0 || verdict == *done.verdict());
                 let (kind, expected) = if !is_equal {
                     (0, Verdict::Rejected)
                 } else if values(OUTER) < needed {
@@ -252,7 +255,7 @@ fn every_small_trial_ends_as_a_plain_evaluation_says() {
                 } else {
                     (2, Verdict::Accepted)
                 };
-                assert_eq!(*done.verdict(), expected, "{new:?} {ticks:?} {needed}");
+                assert_eq!(verdict, expected, "{new:?} {ticks:?} {needed}");
                 verdicts[kind] += 1;
             }
         }
@@ -311,6 +314,9 @@ fn a_panel_counts_values_at_uses_and_watched_occurrences_only() {
 fn what_is_demanded_is_part_of_the_contract() {
     let versions: BTreeSet<Pin> = (0..4).map(|n| panel(FULL, n).version()).collect();
     assert_eq!(versions.len(), 4);
+    // It is told apart from the panel that had no demands, whose version is
+    // otherwise made of the same bytes here.
+    assert_ne!(panel(&[], 0).version(), Earlier(&[[None; 2]]).version());
     let (_, root) = stored();
     let mut store = Store::new();
     let first = commit(&store, &[], &sheet()).unwrap();

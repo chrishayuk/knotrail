@@ -91,7 +91,7 @@ Knotrail deletes nothing by itself.
 - A branch that moves during a trial wins, and neither the commit nor the receipt is there.
 - On the graph of a trained QLM model with 28 positions, 36 operations were merged into 18, and every result outside them stayed the same to the bit over 5 ticks. The merged operations still use the model's weights.
 - On the same graph, each of 315 learned reads was removed on its own. **308 removals passed a panel of 2 ticks, and 87 of those failed one of 5 ticks.** One of the 87 was published, reproduced after reopening, rejected with the longer panel and taken back to the exact original state. This took one prompt and one later observation, so it says nothing about how many reads the model needs.
-- 3,888 small trials, with inputs that arrive or not in every combination, end as a plain recursive evaluation says. So does the panel's verdict on every pair of behaviours of up to two points and two ticks.
+- 1,296 small trials, with inputs that arrive or not in every combination, end as a plain recursive evaluation says under each of three demands. So does the panel's verdict on every pair of behaviours of up to two points and two ticks.
 - Evidence that is too short becomes enough with another tick, and one more observation then refutes the replacement.
 - Receipts written by v0.6.1 keep their verdict, and their evidence is reproduced byte for byte.
 - A receipt is refused when cut anywhere, when extended, with any single bit changed or with an unknown verdict. In format 1 a changed bit in the evidence shows only through the repository, which hashes every note.
