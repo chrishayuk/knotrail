@@ -22,7 +22,7 @@
 //! ```
 use std::{
     borrow::Borrow,
-    collections::{BTreeSet, HashMap},
+    collections::{hash_map::Entry, BTreeSet, HashMap},
     hash::Hash,
 };
 
@@ -104,6 +104,25 @@ impl<V: Eq + Hash, O: Ord + Copy> Postings<V, O> {
         let held = self.values.get_mut(value);
         held.is_some_and(|held| held.owners.remove(&owner))
     }
+    /// Remove an owner and release the value if this removes its last owner.
+    /// Returns true exactly when the owner was present. A miss leaves even
+    /// an already empty bucket in place. Uses one map entry lookup.
+    ///
+    /// Use [`Self::remove`] to retain the arrival position for later reuse.
+    pub fn remove_and_release(&mut self, value: V, owner: O) -> bool {
+        let Entry::Occupied(mut entry) = self.values.entry(value) else {
+            return false;
+        };
+        let owners = &mut entry.get_mut().owners;
+        if !owners.remove(&owner) {
+            return false;
+        }
+        if owners.is_empty() {
+            entry.remove();
+        }
+        true
+    }
+
     /// Give up the place of a value that nobody holds. If it comes back, it is
     /// last. Returns whether that happened.
     pub fn release<Q>(&mut self, value: &Q) -> bool
