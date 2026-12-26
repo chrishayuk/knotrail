@@ -61,3 +61,33 @@ fn values_keep_their_place_until_it_is_released() {
         "{kept_empty} {came_back}"
     );
 }
+
+#[test]
+fn borrowed_hits_keep_input_order_on_ties_and_need_no_second_lookup() {
+    use knotrail::postings::Bucket;
+    use std::mem::size_of;
+    type Pair = (&'static str, u32);
+    assert_eq!(size_of::<(&Bucket<u32>, &Pair)>(), 2 * size_of::<usize>());
+    let mut index = Postings::<String, u32>::new();
+    index.insert("z".into(), 3);
+    index.insert("z".into(), 1);
+    index.insert("a".into(), 2);
+    let inputs = [("a", 7), ("z", 5), ("missing", 4), ("z", 8)];
+    let mut hits: Vec<_> = inputs
+        .iter()
+        .filter_map(|p| Some((index.bucket(p.0)?, p)))
+        .collect();
+    hits.sort_by_key(|(bucket, _)| bucket.place());
+    let owners = hits
+        .iter()
+        .flat_map(|(bucket, p)| bucket.owners().map(move |o| (p.1, o)));
+    assert!(owners.eq([(5, 1), (5, 3), (8, 1), (8, 3), (7, 2)]));
+    let original = index.bucket("a").unwrap().place();
+    assert!(index.remove("a", 2));
+    assert_eq!(index.bucket("a").unwrap().owners().len(), 0);
+    assert_eq!(index.bucket("a").unwrap().place(), original);
+    assert!(index.release("a"));
+    assert!(index.bucket("a").is_none());
+    index.insert("a".into(), 2);
+    assert!(index.bucket("a").unwrap().place() > original);
+}

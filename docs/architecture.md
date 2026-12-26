@@ -147,6 +147,8 @@ Experimental, without a feature or dependency. `rows::Rows` keeps rows of equal 
 
 Experimental, without a feature or dependency. `postings::Postings` finds the owners of a value, like `holders::Holders`, and also keeps values in the order in which they arrived. Use it where that order can change an answer, such as the last bits of a sum of scores.
 
+When a caller already holds the input pair, keep `(index.bucket(key)?, &pair)` for each hit. Sort by `bucket.place()` and read `bucket.owners()` directly. Each pair of references to sized objects takes two pointer widths. Equal places need the caller’s tie order. The borrow prevents mutation while reading. An empty bucket retains its place until release.
+
 - A value keeps its place while nobody holds it. `release` gives the place up, and a value that comes back afterwards is last.
 - `get` finds one value without looking at others. Sort several by `place` to visit them in order.
 - `iter` sorts all values each time.
