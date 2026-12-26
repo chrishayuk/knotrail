@@ -255,10 +255,9 @@ fn value(
         .uses()
         .iter()
         .zip(&values)
-        .map(|(edge, value)| Input {
-            edge: *edge,
-            read: value.as_ref().map_or(Read::BeforeStart, Read::Value),
-            history: None,
+        .map(|(edge, value)| {
+            let read = value.as_ref().map_or(Read::BeforeStart, Read::Value);
+            Input::new(*edge, read, None)
         })
         .collect();
     let given = history.observations[tick as usize].iter().rev();

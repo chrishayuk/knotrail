@@ -28,7 +28,7 @@ A consumer implements `Operations`. Knotrail never interprets a label, a value o
 
 > Equal current outputs never imply equivalent future computation.
 
-Each result has a cause: a digest of the operation's version, occurrence and declaration, each ordered use, and the history of every input. Observations and replacements count too. A result is reused only while its cause is unchanged.
+Each result has a cause: a digest of the operation's version, occurrence and declaration, each ordered use, and the history of every input, or [only its value](#values-and-evidence) where the use says so. Observations and replacements count too. A result is reused only while its cause is unchanged.
 
 Two operations with equal outputs and different causes stay distinct. So do two identical uses of one target. This is stricter than comparing outputs and sometimes repeats work.
 
@@ -53,7 +53,7 @@ The [audit example](../examples/audit.rs) swaps the operands and goes back:
 cargo run --locked -p knotrail --example audit --all-features
 ```
 
-Four figures tell the kinds of work apart. `spent().invalidated` counts results put in doubt, `logical.operations` those examined and `physical.operations` those that ran. `Trace::reused` counts results that were found instead of computed.
+Four figures tell the kinds of work apart. `spent().invalidated` counts results newly put in doubt, `logical.operations` those examined and `physical.operations` those that ran. `Trace::reused` counts results that were found instead of computed.
 
 **Keeping a result is not free.** With cheap operations, examining costs nearly as much as running. A swap of two operands, with a chain of additions behind it, fastest of five on an M3 Max that was also doing other work:
 

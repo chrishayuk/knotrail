@@ -494,7 +494,7 @@ impl<O: Operations> Session<O> {
         let ids = difference.changed.iter().chain(&difference.removed);
         let mut affected = self.downstream(graph, ids.map(|id| (tick, *id)).collect())?;
         affected.retain(|(at, id)| *at > tick || !difference.removed.contains(id));
-        self.state.mark(affected);
+        self.mark(affected);
         Ok(difference)
     }
     /// Establish results at one tick, running only what they need.
@@ -553,8 +553,13 @@ impl<O: Operations> Session<O> {
         let graphs = self.graphs(graph);
         let ticks = self.ticks();
         let affected = downstream(&self.ops, &self.meter, &graphs, seeds, ticks, longest)?;
-        self.meter.invalidated(affected.len());
         Ok(affected)
+    }
+    /// Put results in doubt and return those that were not before.
+    fn mark(&mut self, places: impl IntoIterator<Item = Place>) -> Vec<Place> {
+        let marked = self.state.mark(places);
+        self.meter.invalidated(marked.len());
+        marked
     }
     /// Mark everything downstream as stale, and compute it now if eager.
     fn change(
@@ -563,7 +568,7 @@ impl<O: Operations> Session<O> {
         seeds: BTreeSet<Place>,
     ) -> Result<Trace, Refusal<O::Error>> {
         let affected = self.downstream(graph, seeds)?;
-        let marked = self.state.mark(affected.iter().copied());
+        let marked = self.mark(affected.iter().copied());
         if self.evaluation == Evaluation::OnDemand {
             return Ok(Trace::default());
         }
