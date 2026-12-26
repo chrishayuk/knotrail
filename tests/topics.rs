@@ -479,3 +479,30 @@ fn what_is_found_is_paid_for_before_it_is_read() {
     assert_eq!(refused, Refusal::Budget(Measure::Logical, Resource::Reads));
     assert_eq!(session.ticks(), 0);
 }
+/// Many are used by one occurrence and watch who uses them. Only those that
+/// gain or lose a use are asked again when its row changes.
+#[test]
+fn a_new_row_wakes_only_those_it_gains_or_loses() {
+    const MANY: u64 = 200;
+    let mut store = Store::new();
+    let watcher = |id| put(id, USES, id, 0);
+    let mut edits: Vec<Edit> = (1..=MANY + 1).map(watcher).collect();
+    let row = |targets: std::ops::Range<u64>| {
+        let uses = targets.map(|target| wire(1000 + target, target, 0));
+        Edit::SetRow(500, uses.collect())
+    };
+    edits.extend([put(500, "Sum", 0, 0), row(1..MANY + 1)]);
+    let before = build(&mut store, &[], &edits);
+    let after = build(&mut store, &[before], &[row(2..MANY + 2)]);
+    let (before, after) = (
+        Graph::open(&store, before).unwrap(),
+        Graph::open(&store, after).unwrap(),
+    );
+    let mut session = Session::new(Board, &before, LIMITS).unwrap();
+    session.observe(&before, []).unwrap();
+    session.revise(&after).unwrap();
+    // Both ends and the sum.
+    assert_eq!(session.spent().logical.operations, 3);
+    let uses = [1, 2, MANY + 1].map(|id| *session.value(0, id).unwrap());
+    assert_eq!(uses, [0, 1, 1]);
+}
