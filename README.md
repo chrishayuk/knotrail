@@ -64,6 +64,7 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `knotrail` | Ordered, fallible one- and two-hop expansion with per-use witnesses |
 | `incident` (experimental) | Uses of one target in order of arrival, by relationship, with undo. No feature needed |
 | `outgoing` (experimental) | Uses of one owner in slot order, by relationship, with undo. No feature needed |
+| `linked` (experimental) | Both of these for every node, changed, undone and renumbered together. No feature needed |
 | `holders` (experimental) | Owners of a value by attribute, with undo. No feature needed |
 | `undo` (experimental) | Edits in place that are taken back unless all succeed. No feature needed |
 | `replay` (experimental) | Steps that follow each other. After a correction only those that it reaches run again. No feature needed |
