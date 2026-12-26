@@ -260,6 +260,9 @@ impl Live {
             let today = today.filter(|edge| Role::of(edge) != Some(Role::Yesterday));
             let reads: Vec<_> = today.map(|edge| edge.target.to_string()).collect();
             let mut entry = json!({"id": node.id.to_string(), "name": name(&node), "reads": reads});
+            if is_input(&node) {
+                entry["is_input"] = json!(true);
+            }
             match tick.and_then(|tick| Some((tick, session.status(tick, node.id)?))) {
                 Some((_, Status::Value(value))) => entry["value"] = json!(value),
                 Some((tick, Status::Pending(_))) => {

@@ -1,17 +1,11 @@
 //! Local, bounded operations over immutable graph publications.
 #![forbid(unsafe_code)]
-mod live;
 
 use knotrail::{cypher, journal::Journal, snapshot::*, Projection};
+use knotrail_cli::{checked, hex, live, read, Result, CAP};
 use serde_json::{json, Value};
-use std::{
-    env,
-    fs::File,
-    io::{Read, Write},
-    path::Path,
-};
+use std::{env, fs::File, io::Write, path::Path};
 
-const CAP: usize = 64 << 20;
 const HELP: &str = r#"Knotrail · persistent computational graphs
 
   knotrail demo FILE
@@ -27,13 +21,6 @@ const HELP: &str = r#"Knotrail · persistent computational graphs
 
 Roots are 64 hex digits. Use genesis for the first parent. Slots start at zero.
 Files are capped at 64 MiB. Output files must be new. See docs/cli.md."#;
-type Result<T> = std::result::Result<T, String>;
-fn checked<T, E: std::fmt::Debug>(x: std::result::Result<T, E>) -> Result<T> {
-    x.map_err(|e| format!("{e:?}"))
-}
-fn hex(p: Pin) -> String {
-    p.iter().map(|b| format!("{b:02x}")).collect()
-}
 fn digest(text: &str) -> Result<Pin> {
     if text.len() != 64 || !text.bytes().all(|x| x.is_ascii_hexdigit()) {
         return Err("expected a 64-digit hex root".into());
@@ -43,19 +30,6 @@ fn digest(text: &str) -> Result<Pin> {
         *b = checked(u8::from_str_radix(&text[2 * i..2 * i + 2], 16))?;
     }
     Ok(pin)
-}
-fn read(path: &str) -> Result<Vec<u8>> {
-    let f = checked(File::open(path))?;
-    let info = checked(f.metadata())?;
-    if !info.is_file() || info.len() > CAP as u64 {
-        return Err("expected a regular file up to 64 MiB".into());
-    }
-    let mut bytes = vec![];
-    checked(f.take(CAP as u64 + 1).read_to_end(&mut bytes))?;
-    if bytes.len() > CAP {
-        return Err("file exceeds cap".into());
-    }
-    Ok(bytes)
 }
 fn save(path: &str, data: &[u8]) -> Result<()> {
     let mut f = checked(File::create_new(path))?;

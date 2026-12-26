@@ -102,7 +102,7 @@ knotrail live observe shop grace=1           # approval and payment complete
 knotrail live withdraw shop 1 grace          # payment waits again
 ```
 
-[Follow the whole story, or run your own plan →](docs/cli.md#run-a-graph-that-waits-and-changes) In Workbench, choose **Learn → Waiting and changing**. In Rust:
+[Follow the whole story, or run your own plan →](docs/cli.md#run-a-graph-that-waits-and-changes) In Workbench, choose **Learn → Waiting and changing** to watch it, or **Run → Live Graph…** to run it yourself. In Rust:
 
 ```sh
 cargo run --locked -p knotrail --example branches --all-features -- 1000

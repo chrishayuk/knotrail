@@ -10,6 +10,7 @@ import SwiftUI
     }
     .defaultSize(width: 1320, height: 850)
     .commands {
+      CommandGroup(after: .newItem) { OpenLiveGraph() }
       CommandGroup(replacing: .newItem) {
         Button("Open Snapshot…") { model.open() }.keyboardShortcut("o")
         Button("Open Journal…") { model.open(journal: true) }.keyboardShortcut(
@@ -24,8 +25,23 @@ import SwiftUI
         }.keyboardShortcut("t", modifiers: [.command, .shift])
       }
     }
+    Window("Live Graph", id: WindowName.live) {
+      LiveGraph().frame(minWidth: 980, minHeight: 620)
+    }
+    .defaultSize(width: 1100, height: 720)
   }
 }
+
+/// Opens the window for graphs that run.
+private struct OpenLiveGraph: View {
+  @Environment(\.openWindow) private var openWindow
+  var body: some View {
+    Button { openWindow(id: WindowName.live) } label: {
+      Label("Live Graph…", systemImage: "hourglass")
+    }.keyboardShortcut("l", modifiers: [.command, .shift])
+  }
+}
+private enum WindowName { static let live = "live" }
 
 private let accent = Color.blue
 
@@ -109,6 +125,7 @@ struct Workbench: View {
           Label("Same answer, different reason", systemImage: "checkmark.seal")
         }
       }
+      Section("Run") { OpenLiveGraph() }
       Section("Snapshots") {
         Button {
           m.perform("demo", title: "Power grid")

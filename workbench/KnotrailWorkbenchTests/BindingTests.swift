@@ -55,7 +55,7 @@ final class BindingTests: XCTestCase {
     XCTAssertEqual(stock.map(\.reads), [["8"], ["9", "8"], ["8"]])
 
     // No reader may stand left of what it reads, and no two cards may overlap.
-    let points = LiveLayout(frames).points
+    let points = LiveLayout(frames.map(\.operations)).points
     XCTAssertEqual(points.count, 11)
     for operation in frames.flatMap(\.operations) {
       let own = try XCTUnwrap(points[operation.id])
@@ -83,7 +83,7 @@ final class BindingTests: XCTestCase {
     XCTAssertEqual(frames[1].operation("3")?.reads, ["2", "1"])
     XCTAssertEqual(values[2], values[0])
     XCTAssertTrue(frames[2].ran.isEmpty)
-    XCTAssertEqual(LiveLayout(frames).points.count, 5)
+    XCTAssertEqual(LiveLayout(frames.map(\.operations)).points.count, 5)
   }
 
   func testPublicationOrderAndReplay() async throws {

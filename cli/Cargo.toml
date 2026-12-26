@@ -9,6 +9,10 @@ readme = "README.md"
 keywords = ["graph", "traversal", "visualization", "sqlite"]
 categories = ["command-line-utilities"]
 
+[lib]
+test = false
+doctest = false
+
 [[bin]]
 name = "knotrail"
 path = "src/main.rs"
