@@ -176,4 +176,6 @@ python3 scripts/ordered2_reader.py tests/data/ordered2-history.seg \
   6b9e098ca2565ae21aa03194d4131a57db1047a6e36df7f03ad53682d6c36001
 ```
 
-[A second script](../scripts/check-ordered2.py) damages the segment in more than 7,000 ways and makes 344 further histories, most of them with one rule broken and every digest right. **The Rust code and the Python reader give the same verdict on each of the 344.** Two forgeries found faults in the Rust code, which accepted a parent named twice and a row for occurrence zero. Both are refused now.
+[A second script](../scripts/check-ordered2.py) damages the segment in more than 7,000 ways and makes 344 further histories, most of them with one rule broken and every digest right. **The Rust code and the Python reader give the same verdict on each of the 344.** They also agree on 6,000 more, each with a flipped bit in one object and every digest above it corrected.
+
+These forgeries found three faults in the Rust code. It accepted a parent named twice and a row for occurrence zero. And replaying edits on a map whose link gave a higher last key than its chunk had never ended. All three are refused now.
