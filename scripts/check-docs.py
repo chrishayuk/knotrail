@@ -14,11 +14,30 @@ def blocks(path, language):
     return re.findall(r"^```" + language + r"\n(.*?)^```", text, re.M | re.S)
 
 
+def anchors(text):
+    """The names that GitHub gives to headings."""
+    text = re.sub(r"^```.*?^```", "", text, flags=re.M | re.S)
+    names, seen = set(), {}
+    for heading in re.findall(r"^#+ +(.*?) *$", text, re.M):
+        heading = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading).lower()
+        name = re.sub(r"[^\w\- ]", "", heading).replace(" ", "-")
+        count = seen.get(name, 0)
+        seen[name] = count + 1
+        names.add(f"{name}-{count}" if count else name)
+    return names
+
+
 for path in [*root.glob("*.md"), *(root / "docs").rglob("*.md"),
              root / "cli/README.md", root / "workbench/README.md"]:
     for target in re.findall(r"\]\(([^)]+)\)", path.read_text()):
-        if "://" not in target and not (path.parent / target.split("#")[0]).exists():
+        if "://" in target:
+            continue
+        name, _, anchor = target.partition("#")
+        linked = path.parent / name if name else path
+        if not linked.exists():
             raise ValueError(f"{path} links to missing {target}")
+        if anchor and linked.suffix == ".md" and anchor not in anchors(linked.read_text()):
+            raise ValueError(f"{path} links to missing heading {target}")
 
 guide = "docs/getting-started.md"
 subprocess.run(["cargo", "build", "--locked", "-p", "knotrail-cli"], cwd=root, check=True)
