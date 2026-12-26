@@ -26,6 +26,12 @@ pub struct Asked {
     pub graph: String,
     pub tick: Option<u64>,
 }
+/// A graph and nothing else.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Only {
+    pub graph: String,
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Named {

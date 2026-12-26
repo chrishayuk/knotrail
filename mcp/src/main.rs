@@ -40,8 +40,13 @@ fn serve(root: PathBuf) -> io::Result<()> {
             return Ok(());
         }
         if length as u64 > MAX_LINE {
-            // The rest of the line cannot be told apart from a new message.
-            return Err(io::Error::other("a message is too long"));
+            // Its rest is not a message of its own.
+            if line.last() != Some(&b'\n') {
+                input.skip_until(b'\n')?;
+            }
+            writeln!(output, "{}", server.too_long(MAX_LINE))?;
+            output.flush()?;
+            continue;
         }
         if line.trim_ascii().is_empty() {
             continue;

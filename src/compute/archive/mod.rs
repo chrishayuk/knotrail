@@ -114,9 +114,9 @@ impl<C: Codec> Archive<C> {
         })
     }
     /// Bound what each [`Archive::resume_evolution`] may take. Without this it
-    /// is unlimited. Creating the session is one call of those that the budget
-    /// bounds, and deriving the graphs again another. A refused one leaves the
-    /// archive as it was, and the evolution that comes back is not bounded.
+    /// is unlimited. Creating the session and deriving the graphs again count
+    /// together, as one call. A refused one leaves the archive as it was, and
+    /// the evolution that comes back is not bounded.
     pub fn with_budget(self, budget: Budget) -> Self {
         Self { budget, ..self }
     }
