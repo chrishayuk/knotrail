@@ -563,6 +563,15 @@ fn assert_true(
         history,
         known: BTreeMap::new(),
     };
+    for id in plain.g.nodes().unwrap().iter().map(|n| n.id) {
+        let ticks = (0u64..).zip(&history.observations);
+        let observed = ticks.filter_map(|(tick, values)| {
+            let counts = !history.withdrawn.contains(&(tick, id));
+            Some((tick, values.get(&id)?, counts))
+        });
+        let listed = warm.observed(id).map(|o| (o.tick, o.value, o.counts));
+        assert!(listed.eq(observed), "node {id}");
+    }
     let (mut done, mut waiting) = (0, 0);
     for tick in 0..warm.ticks() {
         for id in g.nodes().unwrap().iter().map(|n| n.id) {
