@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Import VINDEX3 containers without copying their weights, in crates of their own that are not published yet. An import is a catalogue, a declared program, executable or qualified, and each stage has to be shown. See the [guide](docs/importing.md).
+
 ## [v0.5.4](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.4) — 2026-12-26
 
 Stop large `compute` calls sooner. The supported API and files do not change.

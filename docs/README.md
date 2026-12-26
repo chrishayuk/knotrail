@@ -17,8 +17,9 @@ The review contract for the 0.3 development line covers ordered traversal, the o
 7. [Follow the next storage design](ordered2.md). Read [every byte of the experimental format](ordered2-format.md), its measurements, how to [carry a history over](ordered2.md#carry-a-history-over) and what remains open.
 8. [Run computation over a graph](compute.md). Supply operations, recompute only what changed, let operations wait or edit the graph, resume after a restart and see what the experimental engine has been checked against.
 9. [Replace part of a graph](substitution.md). Try a replacement on the same observations, keep the evidence and take it back if it fails later.
-10. [Publish the crates](releasing.md).
-11. [Check compatibility](conformance.md). Exercise refusal, malformed bytes, process interruption, causal edits and rollback.
+10. [Import computations from other formats](importing.md). Know what an imported model can and cannot do.
+11. [Publish the crates](releasing.md).
+12. [Check compatibility](conformance.md). Exercise refusal, malformed bytes, process interruption, causal edits and rollback.
 
 ## Design rules
 
