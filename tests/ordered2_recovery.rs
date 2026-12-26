@@ -92,12 +92,14 @@ fn killed_writers_leave_a_complete_acknowledged_history() {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        std::thread::sleep(Duration::from_millis(30 + round * 7 % 45));
-        child.kill().unwrap();
         let output = BufReader::new(child.stdout.take().unwrap());
         let steps = output.lines().map_while(Result::ok);
-        let steps = steps.filter_map(|l| l.split_once("step ")?.1.parse().ok());
-        acknowledged = steps.last().unwrap_or(acknowledged);
+        let mut steps = steps.filter_map(|l| l.split_once("step ")?.1.parse().ok());
+        // However long it takes to start, it is killed at work.
+        let first = steps.next().unwrap();
+        std::thread::sleep(Duration::from_millis(round * 7 % 45));
+        child.kill().unwrap();
+        acknowledged = steps.last().unwrap_or(first);
         child.wait().unwrap();
 
         let repo = Repository::open_with(&file, Durability::System).unwrap();
