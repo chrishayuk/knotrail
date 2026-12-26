@@ -35,6 +35,8 @@ pub(super) struct Context<'p, 'g, O: Operations> {
     /// Whether places with the same cause may share one result.
     pub shares: bool,
     pub schedule: Schedule,
+    /// Whether to work out provenance. If not, it is the same as the cause.
+    pub traces: bool,
 }
 /// Results established by the current pass.
 pub(super) type Fresh<V> = BTreeMap<Place, Box<Done<V>>>;
@@ -272,7 +274,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         };
         if let Some(kept) = self.results.at(place).filter(|k| k.cause == cause) {
             let before = self.results.origin(place).map(|o| o.provenance);
-            return match before == Some(provenance) {
+            return match !self.traces || before == Some(provenance) {
                 true => reuse(kept, Outcome::SameCause),
                 false => reuse(kept, Outcome::NewProvenance),
             };
@@ -379,7 +381,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         let method = Method::of(self.ops, &ready.node);
         ready.cause = ready.digest(&method, links.iter().map(Link::declared))?;
         // Without a use that depends on a value alone they are the same.
-        ready.provenance = match links.iter().any(Link::is_value_only) {
+        ready.provenance = match self.traces && links.iter().any(Link::is_value_only) {
             true => ready.digest(&method, links.iter().map(Link::complete))?,
             false => ready.cause,
         };

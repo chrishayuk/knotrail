@@ -85,13 +85,27 @@ fn graph(shape: Shape, last: Id) -> Outcome<Vec<Edit>> {
     ));
     Ok(edits)
 }
+/// How far to follow a change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Follow {
+    /// To the end, so that all provenance is known.
+    All,
+    /// As far as values change.
+    Values,
+}
 /// Swap the operands of the total again and again. No value ever changes.
-fn measure(shape: Shape, dependence: Dependence, behind: u64) -> Outcome<()> {
+fn measure(shape: Shape, dependence: Dependence, follow: Follow, behind: u64) -> Outcome<()> {
     let mut store = Store::new();
     let edits = graph(shape, TOTAL + behind)?;
     let mut tip = commit(&store, &[], &edits)?.admit(&mut store)?;
     let mut session = Session::new(Sums(dependence), &Graph::open(&store, tip)?, LIMITS)?;
     session.observe(&Graph::open(&store, tip)?, [])?;
+    if follow == Follow::Values {
+        let start = Instant::now();
+        let is_skipping = session.skip_provenance(&Graph::open(&store, tip)?)?;
+        assert!(is_skipping);
+        println!("setup_ms={:.1}", start.elapsed().as_secs_f64() * 1e3);
+    }
     let mut fastest = f64::INFINITY;
     let mut counts = String::new();
     for round in 0..ROUNDS {
@@ -113,15 +127,17 @@ fn measure(shape: Shape, dependence: Dependence, behind: u64) -> Outcome<()> {
             spent.physical.reads
         );
     }
-    println!("{shape:?} {dependence:?} behind={behind} {counts} best_ms={fastest:.4}");
+    println!(
+        "{shape:?} {dependence:?} follow={follow:?} behind={behind} {counts} best_ms={fastest:.4}"
+    );
     Ok(())
 }
 fn run() -> Outcome<()> {
     let behind = env::args().nth(1).map_or(Ok(1000), |n| n.parse())?;
     for shape in [Shape::Chain, Shape::Fan] {
-        for dependence in [Dependence::History, Dependence::Value] {
-            measure(shape, dependence, behind)?;
-        }
+        measure(shape, Dependence::History, Follow::All, behind)?;
+        measure(shape, Dependence::Value, Follow::All, behind)?;
+        measure(shape, Dependence::Value, Follow::Values, behind)?;
     }
     Ok(())
 }

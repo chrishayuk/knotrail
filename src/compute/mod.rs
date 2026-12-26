@@ -55,6 +55,7 @@ mod evolution_probe;
 mod memo;
 mod meter;
 mod operation;
+mod order;
 mod pass;
 mod probe;
 mod progress;

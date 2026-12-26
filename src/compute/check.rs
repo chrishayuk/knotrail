@@ -81,6 +81,7 @@ pub(super) fn run<O: Operations>(
         meter: context.meter,
         shares: false,
         schedule: context.schedule,
+        traces: context.traces,
     };
     let cold = pass::run(&nothing, limits, wanted)?;
     let comparison = Comparison {
@@ -104,7 +105,8 @@ impl<O: Operations> Comparison<'_, '_, '_, O> {
         let Some(((kept, origin), cold)) = held.zip(self.cold.get(&place)) else {
             return Verdict::Unknown;
         };
-        match is_same(kept, &cold.kept) && origin.provenance == cold.provenance {
+        let has_same_history = !self.held.traces || origin.provenance == cold.provenance;
+        match is_same(kept, &cold.kept) && has_same_history {
             true => Verdict::Same,
             false => Verdict::Differs,
         }
