@@ -75,6 +75,24 @@ Up to version 0.5.1 a refused observation looked at every operation, and so did 
 
 **Memory is what limits the size.** At its peak a million of these small operations took 2.7 GB, graph included. Changes here come after the first tick only. A change to a connection runs again at every tick so far, so its cost grows with them.
 
+### How soon a stop takes effect
+
+```sh
+cargo run --release --locked -p knotrail --example isolated --features compute -- 100000 stops
+```
+
+This stops the first tick, which runs everything, at 19 evenly spaced moments. Milliseconds from then until the engine notices and until the call returns with everything undone. Three rounds, worst case over all of them:
+
+| | 10,000 operations | 1,000,000 |
+|---|---:|---:|
+| The whole tick | 44 to 60 | 5,566 to 7,468 |
+| Noticed, median | < 0.001 | < 0.001 |
+| Noticed, worst | 0.4 | 184 |
+| Returned, median | 1.2 to 1.6 | 152 to 195 |
+| Returned, worst | 2.1 | 454 |
+
+Freeing what the call had finished takes most of the time to return. Up to version 0.5.3 a stop could go unnoticed for half a second with a million operations, because the engine did not ask while it sorted the results of a wave.
+
 ## Waiting and learning
 
 Experimental. The [rates example](../examples/rates.rs) takes a number of occurrences and ticks. Occurrences form chains of ten. In the first half every chain waits for an observation. In the second half one operation changes a weight at every tick.
