@@ -20,7 +20,7 @@ cargo run --locked -p knotrail --example incremental --all-features
 | Orders and schedules operations | Implements them as deterministic functions |
 | Reads a candidate dependency only when chosen | Chooses, from the inputs already known |
 | Decides what to run and what to keep | Names its implementation and outside resources in `version` |
-| Keeps, saves, evicts and explains results | Says which values are safe to compare by content alone, and how to encode them |
+| Keeps, saves, evicts and explains results | Says which uses need the value alone, and how to encode values |
 
 A consumer implements `Operations`. Knotrail never interprets a label, a value or a delay.
 
@@ -28,11 +28,58 @@ A consumer implements `Operations`. Knotrail never interprets a label, a value o
 
 > Equal current outputs never imply equivalent future computation.
 
-Each result has a cause: a digest of the operation's version, occurrence and declaration, each ordered use, and the cause of every input. Observations and replacements count too. A result is reused only while its cause is unchanged.
+Each result has a cause: a digest of the operation's version, occurrence and declaration, each ordered use, and the history of every input, or [only its value](#values-and-evidence) where the use says so. Observations and replacements count too. A result is reused only while its cause is unchanged.
 
 Two operations with equal outputs and different causes stay distinct. So do two identical uses of one target. This is stricter than comparing outputs and sometimes repeats work.
 
-A consumer can mark an operation as transparent. Its readers then depend on its value's identity and not on its history, so a change can stop there. **This is only safe if the identity covers everything a later operation could read**, hidden state included.
+## Values and evidence
+
+An edit can change the graph, a value and the reason for a value, each without the others. 4 + 3 is 7, just like 3 + 4. A bill that needs the 7 has nothing to do. An audit that records how the 7 came about does.
+
+So each use can say what its reader depends on, through `dependence`:
+
+| | `Dependence::History`, the default | `Dependence::Value` |
+|---|---|---|
+| The reader runs again when | Anything behind the input changes | The identity of the input's value changes |
+| The operation is given | The value and `Input::history` | The value only |
+
+**`Value` is only safe if the identity covers everything the reader could take from the value**, hidden state for later ticks included. Two uses of one target can differ.
+
+`Session::check` looks for mistakes. It computes everything from nothing, sharing nothing between ticks, and names the operations at which held results begin to differ, with their value-only uses. An input without a current result cannot be compared, and is listed as `unchecked`. This costs a whole run per tick, so call it in tests after some changes.
+
+An empty answer has limits:
+
+- Only current results are compared. Right after resuming on demand there are none.
+- A wrong declaration that never kept a wrong result goes unnoticed.
+- `Evolution::check` does not compare the edits that operations proposed.
+- After `release`, a wrong result may have been replaced by a right one while its readers kept theirs, so check before releasing.
+
+Values are compared by `identity`, so if that leaves something out, the operation named is the first whose own result shows it, not the one at fault.
+
+Every result also has a `provenance`, which covers all of its history whatever its uses depend on. When only the evidence changed, a kept result gets its new provenance without running, and the trace says `NewProvenance`. A use that depends on history sees this too, so an audit notices a change even behind results that were kept. If every use depends on history, provenance and cause are the same.
+
+The [audit example](../examples/audit.rs) swaps the operands and goes back:
+
+```sh
+cargo run --locked -p knotrail --example audit --all-features
+```
+
+Four figures tell the kinds of work apart. `spent().invalidated` counts results newly put in doubt, `logical.operations` those examined and `physical.operations` those that ran. `Trace::reused` counts results that were found instead of computed.
+
+**Keeping a result is not free.** With cheap operations, examining costs nearly as much as running. A swap of two operands, with a chain of additions behind it, fastest of five on an M3 Max that was also doing other work:
+
+| Operations behind | Examined | Ran, history | Ran, value | Time, history | Time, value |
+|---|---:|---:|---:|---:|---:|
+| 1,000 | 1,001 | 1,001 | 1 | 4.2 ms | 4.0 ms |
+| 10,000 | 10,001 | 10,001 | 1 | 51 ms | 48 ms |
+| 100,000 | 100,001 | 100,001 | 1 | 578 ms | 543 ms |
+| 1,000,000 | 1,000,001 | 1,000,001 | 1 | 7.1 s | 6.7 to 7.6 s |
+
+So depending on the value alone pays when operations are expensive. Measure it yourself:
+
+```sh
+cargo run --release --locked -p knotrail --example propagation --all-features -- 100000
+```
 
 ## Time
 
@@ -46,7 +93,7 @@ Each observation is one tick. A use can read an earlier tick, so state and delay
 | `revise` | Operations whose declaration or uses differ between two commits |
 | `intervene` | One operation at one tick |
 
-A change marks everything downstream as stale. Evaluation then works backwards from the results that are wanted and runs only what they need. The trace says whether each operation ran, kept its cause, was remembered in memory, was recalled from an archive, was replaced or was not examined, and how long each run took. Independent operations can run on several threads without changing results or outcomes.
+A change marks everything downstream as stale. Evaluation then works backwards from the results that are wanted and runs only what they need. The trace says whether each operation ran, kept its cause, was kept with new provenance, was remembered in memory, was recalled from an archive, was replaced or was not examined, and how long each run took. Independent operations can run on several threads without changing results or outcomes.
 
 By default a change is computed at once. With `Evaluation::OnDemand` it is only marked, and `demand` or `settle` computes later.
 
@@ -150,19 +197,27 @@ The last two shared the machine with other work. A correction that no editor rea
 - `release` drops results before a tick. They run again if something needs them.
 - `Archive` saves a session to SQLite. A new process resumes it by name against the same commit and continues.
 
-The archive keeps evidence in full and treats results as a cache with a byte limit. The least recently used go first. An evicted or damaged result runs again, so a loss costs time and never changes an answer. Damaged evidence is refused.
+Saving again writes only the new ticks and results. It adds about 5 ms after 1,000 or 10,000 ticks alike, most of it waiting for the drive. See [the measurements](performance.md#saving-a-session). Everything is written again on a first save under a name, where somebody else saved since, or where ticks are missing. If the file lost any result since, a save goes through all that hold and adds those back. Replacements and withdrawals are written in full each time.
+
+The archive keeps evidence in full and treats results as a cache with a byte limit. Over the limit, superseded results of the session being saved go first, then the least recently used. A save marks only what it writes as used, so a session that saves rarely can lose results to one that saves often. An evicted or damaged result runs again, so a loss costs time and never changes an answer. Damaged evidence is refused.
 
 ## Evidence
 
 - Twelve random histories of 40 steps mix graph edits, observations, replacements, refusals, evaluation modes, thread counts, released results, memory limits and restarts through a file. After each step the results equal a run from repacked storage and a separate evaluator that shares no engine code. Another 602 histories passed by hand.
 - Sixteen random histories let operations add, rewire and retype occurrences, new editors included, while the past is changed, refused and resumed. Results, causes and learned commits equal a cold run, and a separate evaluator gives the same values and commits. Another 300 longer histories passed by hand.
+- In all random histories below, uses depend on values, on history or on a mix of both. Whatever the mix, provenance equals the causes of a cold run in which every use depends on history.
 - Forty random histories mix waiting operations, partial inputs, missing and barring relationships, withdrawals, edits, refusals and restarts. Statuses and what each operation waits for equal a separate evaluator, and causes equal a cold run. Another 2,000 longer histories passed by hand.
 - Separate tests cover the four cases the [acceptance test](../roadmap.md#v04-acceptance-test) requires.
+- Ten random histories save after every step and mix in refusals, corrections, released results, restarts and a stranger who saves under the same name. The evidence on disk is each time byte for byte that of one complete save. A changed, missing, moved or added tick is refused, and files in the layouts up to version 0.4.1 continue. Another session in memory writes missing ticks again at its next save, but does not notice changed bytes.
+- An independent review of this change found five faults before release and a sixth that was there before. All are fixed, with a test for each: results that eviction or another save had dropped were not written again, a moved last tick was accepted, known damage was forgotten after a failed save, an evolution could be saved as a session, and a panic left an observation behind.
+- A process is killed 20 times while it saves after every tick. No saved tick is lost, nothing runs again after a restart, and causes equal a cold run.
 - A learning process was killed 40 times by hand while it saved after every tick. No acknowledged tick was lost, and each resumed evolution equalled a cold run. Power loss is untested.
 - Nine changes that wait, wake, learn and correct the past are stopped at every point where the engine asks, and refused at every smaller bound that can matter in both measures. No result, cause or graph changes, and the same change then gives the same results and logical figures.
 - Deliberate faults in accounting, invalidation, reuse, eviction, release, resuming and damage checks each fail at least one test.
 
 The acceptance sequence was also run by hand on a trained QLM model, with QLM's code as the operations. After every step a new process rebuilt all results from storage and compared each distribution with QLM's ordinary run. All matched bit for bit. Times are single runs on a busy machine and exclude loading.
+
+QLM's binding requests are operations that wait: a request waits until the slots it names have values. By hand, 1,000 random sessions with 25,744 steps ran each step through QLM's own code and through a `Session`, with 1,563 restarts through a file. **Both agreed on what waits after every step.** Of 279,660 operations 11% ran, and 8,306 requests woke. Slot contents were equal directly in 98% of steps. The rest is a difference in policy: QLM never uses an observation again once a later one replaced it or its slot was cleared, even if that change is undone. A session recomputes from the evidence that counts now, so the earlier observation returns. With that rule added, every slot agreed. Each consumer has to choose, and one that wants QLM's rule has to keep the ended observations itself.
 
 **Base block**, with 351 read weights fixed in the graph:
 
@@ -196,11 +251,14 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 - `pending` looks at every occurrence.
 - No trained model has learned through `Evolution` yet. Only small synthetic consumers have.
 - A correction that changes a graph derives every later graph again, one commit per tick, and holds the results it replaces until it succeeds. Nothing bounds that memory yet.
-- Marking visits everything downstream, even when a transparent value would stop the change early.
+- A change examines everything downstream, even where [only the evidence can have changed](#values-and-evidence).
+- Provenance does not say why a learned graph has the uses it has. A wrong `dependence` is found only by `check`, once it has had an effect.
+- With uses that depend on values, a result that stays the same over many ticks can still need a record per tick, because its history grows.
 - Observations are never trimmed, and a resumed session looks at every tick before it settles.
-- An archive saves a session as a whole. It does not append one tick at a time.
+- Replacements and withdrawals are saved in full each time, so a session with very many of them still saves slowly.
+- A save over the byte limit goes through all results that hold, to decide what to drop.
 - Operations run one at a time from the engine's view. A consumer whose runtime executes a whole subgraph at once must declare it as one operation.
-- A dependency the consumer forgets to declare cannot be detected.
+- A dependency the consumer forgets to declare is noticed only if `check` runs after it has changed a result.
 - Budgets do not count comparing two commits, looking for delays in what differs, building a commit or saving. Resuming an evolution derives its graphs without a budget.
 - A stop is noticed only between rows and operations. An operation that never asks runs to its end.
 - A call refused while it learned can leave unreferenced commits in the store in memory. Nothing is published.

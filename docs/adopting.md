@@ -1,0 +1,36 @@
+# Replace your own graph structures
+
+You can use parts of Knotrail inside an application that keeps its own graph, without storing anything in Knotrail. These modules have no dependencies and need no feature:
+
+```toml
+[dependencies]
+knotrail = { version = "0.5.0", default-features = false }
+```
+
+| You keep | Replace it with | What you still decide |
+|---|---|---|
+| Neighbours in order, in one array | `OrderedCsr` (supported) | What nodes and edges mean |
+| Who refers to a node, in order of arrival | [`incident::Incoming`](architecture.md#uses-in-order-of-arrival) | When a use arrives and leaves |
+| Outgoing uses by relationship | [`outgoing::Outgoing`](architecture.md#outgoing-uses-by-relationship) | What counts as a relationship |
+| Who holds a value | [`holders::Holders`](architecture.md#owners-of-a-value) | The attributes themselves |
+| A journal that takes edits back | [`undo::attempt`](architecture.md#edits-in-place-that-can-be-taken-back) | How to undo each kind of edit |
+| A check that links form one line | [`chain::follow`](architecture.md#one-line-in-the-order-of-its-links) | Which nodes belong to it |
+| Numeric features of nodes | [`rows::Rows`](architecture.md#one-row-of-values-per-owner) | Which values are valid |
+| Inverted index whose order of values matters | [`postings::Postings`](architecture.md#values-in-order-of-arrival) | Weights, and when a value gives up its place |
+| Interned names | [`names::Names`](architecture.md#numbers-for-names) | How wide a stored number is |
+| Closing a temporary region | [`compact::keep`](architecture.md#keep-part-of-the-newest-nodes) | What to keep, and moving the data |
+| A cycle check before writing | [`acyclic::closes_cycle`](architecture.md#would-a-plan-close-a-cycle) | What a dependency is, and the budget |
+| Caches that rest on something absent | [`watch::Watches`](architecture.md#what-a-conclusion-rests-on) | What a topic is, and reporting each change |
+
+All but `OrderedCsr` are experimental: their API can change in a minor release, so pin the version.
+
+## How to go about it
+
+1. **Write down the order your structure promises**, and test it, before you replace anything. Order of arrival, slot order and storage order are [different things](architecture.md#five-orders), and results can depend on them.
+2. Replace one structure at a time and delete the old one in the same change. Do not keep both.
+3. Compare more than results: errors, the order of reads, what is charged to a budget, and the state after an edit was refused.
+4. Undo is where structures drift apart. Refuse at every edit and at every limit, and compare everything with the state before.
+
+## Example: QLM
+
+QLM is a language model that works on its own graph. It uses `Incoming` and `Outgoing` and has deleted its own indexes. A trial copy also replaced its attribute index, journal, token order, region closing, cycle check, names and dense rows. All of its 1,850 tests pass on that, with 214 lines fewer. The trial is not adopted.

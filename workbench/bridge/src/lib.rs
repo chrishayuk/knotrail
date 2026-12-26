@@ -12,6 +12,8 @@ use std::{
 type Result<T> = std::result::Result<T, String>;
 const LIMIT: usize = 512 * 1024;
 const HISTORY: usize = 64;
+/// The operation that leaves the open snapshot alone.
+const LIVE: &str = "live";
 const DEMO: &[u8] = include_bytes!("../../Fixtures/grid.ktr");
 fn checked<T, E: std::fmt::Debug>(v: std::result::Result<T, E>) -> Result<T> {
     v.map_err(|e| format!("{e:?}"))
@@ -29,6 +31,15 @@ fn view(bytes: &[u8]) -> Result<Snapshot<'_>> {
 }
 fn string<'a>(q: &'a Value, name: &str) -> Result<&'a str> {
     q[name].as_str().ok_or_else(|| format!("Missing {name}"))
+}
+/// Run one command on a live graph. The directory holds all of its state, so
+/// the command line and this app can take turns on the same graph.
+fn live(q: &Value) -> Result<Value> {
+    let arguments: Vec<&str> = q["arguments"]
+        .as_array()
+        .and_then(|all| all.iter().map(Value::as_str).collect())
+        .ok_or("Missing arguments")?;
+    knotrail_cli::live::run(&arguments)
 }
 fn number(q: &Value, name: &str) -> Result<u64> {
     checked(string(q, name)?.parse())
@@ -178,6 +189,9 @@ impl KtSession {
         self.replace(history)
     }
     fn call(&mut self, q: &Value) -> Result<Value> {
+        if q["op"] == LIVE {
+            return live(q);
+        }
         let bytes = &self.history[self.active];
         let g = view(bytes)?;
         let op = string(q, "op")?;

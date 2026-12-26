@@ -1,0 +1,62 @@
+//! Statements and tables.
+pub const PRAGMAS: &str = "PRAGMA journal_mode=WAL;
+    PRAGMA synchronous=FULL;
+    PRAGMA fullfsync=1;";
+/// One row if the tables below are all there.
+pub const IS_READY: &str =
+    "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='compute_size'";
+/// The first two tables are those of version 0.2.
+pub const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS compute_session(
+      name TEXT PRIMARY KEY,
+      digest BLOB NOT NULL CHECK(length(digest)=32),
+      evidence BLOB NOT NULL) STRICT;
+    CREATE TABLE IF NOT EXISTS compute_result(
+      sequence INTEGER PRIMARY KEY,
+      cause BLOB NOT NULL UNIQUE CHECK(length(cause)=32),
+      digest BLOB NOT NULL CHECK(length(digest)=32),
+      identity BLOB NOT NULL CHECK(length(identity)=32),
+      used INTEGER NOT NULL,
+      value BLOB NOT NULL) STRICT;
+    CREATE INDEX IF NOT EXISTS compute_result_used ON compute_result(used);
+    CREATE TABLE IF NOT EXISTS compute_tick(
+      name TEXT NOT NULL,
+      tick INTEGER NOT NULL,
+      observations BLOB NOT NULL,
+      PRIMARY KEY(name,tick)) STRICT;
+    CREATE TABLE IF NOT EXISTS compute_size(
+      one INTEGER PRIMARY KEY CHECK(one=1),
+      bytes INTEGER NOT NULL,
+      lost INTEGER NOT NULL) STRICT;
+    INSERT OR IGNORE INTO compute_size
+      SELECT 1,coalesce(sum(length(value)),0),0 FROM compute_result;
+    CREATE TRIGGER IF NOT EXISTS compute_result_added AFTER INSERT ON compute_result
+      BEGIN UPDATE compute_size SET bytes=bytes+length(new.value); END;
+    CREATE TRIGGER IF NOT EXISTS compute_result_dropped AFTER DELETE ON compute_result
+      BEGIN UPDATE compute_size SET bytes=bytes-length(old.value),lost=lost+1; END;";
+
+pub const SAVE_SESSION: &str = "INSERT INTO compute_session(name,digest,evidence) VALUES(?1,?2,?3)
+     ON CONFLICT(name) DO UPDATE SET digest=excluded.digest,evidence=excluded.evidence";
+pub const SESSION: &str = "SELECT digest,evidence FROM compute_session WHERE name=?1";
+pub const HEAD: &str = "SELECT digest FROM compute_session WHERE name=?1";
+
+pub const ADD_TICK: &str = "INSERT INTO compute_tick(name,tick,observations) VALUES(?1,?2,?3)";
+pub const DROP_TICKS: &str = "DELETE FROM compute_tick WHERE name=?1";
+/// Ticks are numbered from zero, so with that many none is missing or extra.
+pub const HAS_TICKS: &str = "SELECT count(*)=?2 AND coalesce(min(tick)=0 AND max(tick)=?2-1,1)
+     FROM compute_tick WHERE name=?1";
+pub const TICKS: &str = "SELECT tick,observations FROM compute_tick WHERE name=?1 ORDER BY tick";
+
+pub const NEXT_USE: &str = "SELECT coalesce(max(used),0)+1 FROM compute_result";
+pub const TOUCH: &str = "UPDATE compute_result SET used=?2 WHERE cause=?1";
+pub const ADD: &str =
+    "INSERT INTO compute_result(cause,digest,identity,used,value) VALUES(?1,?2,?3,?4,?5)";
+pub const RESULT: &str = "SELECT digest,identity,value FROM compute_result WHERE cause=?1";
+pub const DROP: &str = "DELETE FROM compute_result WHERE cause=?1";
+/// Keep the most recently used results that fit.
+pub const EVICT: &str = "DELETE FROM compute_result WHERE sequence IN (
+    SELECT sequence FROM (SELECT sequence, sum(length(value))
+      OVER (ORDER BY used DESC, sequence DESC) AS held FROM compute_result)
+    WHERE held > ?1)";
+pub const HELD: &str = "SELECT bytes FROM compute_size";
+/// Counts every deletion, whoever did it.
+pub const LOST: &str = "SELECT lost FROM compute_size";

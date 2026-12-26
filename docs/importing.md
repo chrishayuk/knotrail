@@ -77,6 +77,7 @@ Opening reads metadata and headers. Only `verify` reads the weights. Matching di
 - Tests write small containers from scratch. They cover order, repeats, stable names, 42 kinds of contradiction or unknown declaration, and files cut at every length. 17 of 17 planted faults are caught.
 - By hand, 11 conformance containers of LARQL were imported and verified in full.
 - By hand, the metadata of Glimmer that QLM keeps gave a graph of 1,334 operations, 731 tensors and 1,645 dependencies in 12 ms. Every ordered operand list equals the source. The weights were not present, so nothing was verified or run.
+- By hand, the inspector read real catalogues of GPT-1 (194 tensors), Qwen3 0.6B and Qwen3 1.7B (311 each). All weights matched their digests. As catalogues they declare no operations.
 
 ## Not done yet
 

@@ -11,9 +11,18 @@ The deterministic grid snapshot contains 12 nodes and 16 uses. Its byte length i
 | Acknowledged publication, stale writes, interruption, damaged history | [Journal controls](../tests/storage.rs) |
 | Experimental: uses in order of arrival, by relationship, through edits and undo | [Incoming controls](../tests/incident.rs) and the [arrivals example](../examples/arrivals.rs) |
 | Experimental: outgoing uses by relationship, through edits and undo, reading only what a visit reports | [Outgoing controls](../tests/outgoing.rs) and the [round example](../examples/round.rs) |
+| Experimental: a check names the operation at which a wrong declaration or an outside change shows, and finds nothing in the random histories above | [Check controls](../tests/check.rs) |
+| Experimental: edits in place restore a graph and its indexes after stopping at every edit, at every limit and in a panic | [Undo controls](../tests/undo.rs) |
+| Experimental: a line is found exactly when trying every order finds one, and kept nodes take exactly what they reach | [Structure controls](../tests/structure.rs) |
+| Experimental: conclusions that still hold after a change are right, also those about absent things, and undo restores them | [Watch controls](../tests/watch.rs) |
+| Experimental: postings keep every value in its place until it is released | [Posting controls](../tests/postings.rs) |
+| Experimental: rows match a plain list and undo exactly, and a stamp is known exactly where its numbers kept their meaning | [Row and name controls](../tests/rows.rs) |
+| Experimental: owners of a value, and a cycle check that agrees with a forward walk and can be stopped at every charge | [Structure controls](../tests/structure.rs) |
 | Bounded paths, parallel slots, reverse traversal, retry | [Plan parity](../tests/query.rs) and [syntax](../src/cypher.rs) |
 | Causal edit, immutable history, root verification, browser export | [Fresh CLI processes](../cli/tests/lifecycle.rs) |
 | Experimental: ordered2 commits, branches, merges, damage | [ordered2 controls](../tests/ordered2.rs) and the [branching example](../examples/branches.rs) |
+| Experimental: uses that depend on a value or on its history, in any mix, keep results and provenance equal to a cold run | Random histories in the [execution](../tests/compute.rs), [waiting](../tests/defer.rs) and [learning](../tests/evolution.rs) controls, and the [audit example](../examples/audit.rs) |
+| Experimental: a session saved step by step is byte for byte that of one save, outlives a killed process, and continues from older layouts | [Archive controls](../tests/archive.rs) |
 | Experimental: imported programs keep order, repeats and names, run on the same engine and refuse what is unknown | [Import controls](../importers/vindex3/tests) and the [shared contract](../importers/contract/tests/model.rs) |
 | Experimental: budgets and stops at every point, equal whatever is cached | [Budget controls](../tests/budget.rs) and the [budgets example](../examples/budgets.rs) |
 | Experimental: waiting operations, what they wait for and what wakes them equal a cold run | [Deferral controls](../tests/defer.rs) and the [approvals example](../examples/approvals.rs) |

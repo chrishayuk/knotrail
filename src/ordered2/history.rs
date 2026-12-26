@@ -9,7 +9,7 @@ use super::{
 };
 use crate::snapshot::{Error, Pin};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
     io::Write,
 };
 
@@ -33,6 +33,28 @@ pub(crate) fn ancestry(
         out.insert(pin, header);
     }
     Ok(out)
+}
+/// Look for a commit in the history of another one, nearest first.
+pub(crate) fn find_ancestor(
+    store: &Store<'_>,
+    from: Pin,
+    wanted: Pin,
+    limit: usize,
+) -> Result<(), Error> {
+    let (mut seen, mut todo) = (BTreeSet::from([from]), VecDeque::from([from]));
+    let mut searched = 0;
+    while let Some(pin) = todo.pop_front() {
+        if searched == limit {
+            return Err(Error::Limit);
+        }
+        searched += 1;
+        if pin == wanted {
+            return Ok(());
+        }
+        let parents = Header::load(store, &pin)?.parents;
+        todo.extend(parents.into_iter().filter(|pin| seen.insert(*pin)));
+    }
+    Err(Error::Missing)
 }
 /// The single latest common ancestor. Criss-cross histories can have several.
 /// Refuse those as unsupported instead of choosing one.

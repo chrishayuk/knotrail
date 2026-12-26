@@ -114,6 +114,9 @@ pub struct Spent {
     pub logical: Work,
     /// See [`Measure::Physical`].
     pub physical: Work,
+    /// Results that the call put in doubt and that were not in doubt before,
+    /// whether or not it looked at them.
+    pub invalidated: u64,
     /// Changes to the session that were taken back.
     pub undone: u64,
 }

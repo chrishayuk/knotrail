@@ -3,6 +3,7 @@
 use super::evidence::Evidence;
 use super::{
     budget::{Budget, Spent},
+    check,
     evidence::{ByOccurrence, Correction},
     memo::{Memo, Recall},
     meter::Meter,
@@ -11,9 +12,10 @@ use super::{
     revisions::{Graphs, Revisions},
     state::{Delays, State},
     step::Context,
-    timeline::{Held, Kept},
+    timeline::{Held, Kept, Placed},
     trace::Trace,
-    Limits, Operations, Place, Refusal, Wait,
+    unwind::concluded,
+    Limits, Mismatch, Operations, Place, Refusal, Wait,
 };
 use crate::{
     ordered2::Graph,
@@ -143,6 +145,11 @@ impl<O: Operations> Session<O> {
     pub(super) fn drive(&mut self) {
         self.is_driven = true;
     }
+    /// Whether an evolution decides on which graph each tick runs.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn is_driven(&self) -> bool {
+        self.is_driven
+    }
     pub(super) fn restart(&mut self) {
         self.meter.restart();
     }
@@ -198,10 +205,10 @@ impl<O: Operations> Session<O> {
             }
         }
     }
-    /// Every result held, with its true cause. Repeats are possible.
+    /// Superseded results still remembered, with their true causes.
     #[cfg(feature = "sqlite")]
-    pub(super) fn held(&self) -> impl Iterator<Item = &Kept<O::Value>> {
-        self.memo.iter().chain(self.state.results.iter())
+    pub(super) fn superseded(&self) -> impl Iterator<Item = &Kept<O::Value>> {
+        self.memo.iter()
     }
     fn current(&self, tick: u64, node: Id) -> Option<&Kept<O::Value>> {
         let place = (tick, node);
@@ -273,6 +280,18 @@ impl<O: Operations> Session<O> {
     pub fn cause(&self, tick: u64, node: Id) -> Option<Pin> {
         self.current(tick, node).map(|k| k.cause)
     }
+    /// All of the history behind a result, also what its operation does not
+    /// depend on. It equals the cause unless some use upstream depends on a
+    /// value alone, and is the same whichever uses do. Equal provenance implies
+    /// an equal cause.
+    ///
+    /// It covers declarations, uses, versions, observations and replacements.
+    /// It does not say why a learned graph has the uses it has.
+    pub fn provenance(&self, tick: u64, node: Id) -> Option<Pin> {
+        self.current(tick, node)?;
+        let origin = self.state.results.origin((tick, node));
+        origin.map(|origin| origin.provenance)
+    }
     /// Note the uses that read earlier ticks in a graph some tick will run on.
     fn note_delays(&mut self, graph: &Graph<'_>, ids: &BTreeSet<Id>) -> Result<(), Error> {
         for id in ids {
@@ -328,12 +347,11 @@ impl<O: Operations> Session<O> {
         }
         let tick = self.ticks();
         self.state.evidence.observations.push(values);
-        let outcome = self.next_tick(graph, tick);
-        match outcome.is_ok() {
-            true => self.state.revisions.extend(),
-            false => self.state.truncate(tick),
-        }
-        outcome
+        let run = |session: &mut Self| session.next_tick(graph, tick);
+        concluded(self, run, |session, is_done| match is_done {
+            true => session.state.revisions.extend(),
+            false => session.state.truncate(tick),
+        })
     }
     fn next_tick(&mut self, graph: &Graph<'_>, tick: u64) -> Result<Trace, Refusal<O::Error>> {
         let seeds: BTreeSet<Id> = match tick.checked_sub(1) {
@@ -363,7 +381,7 @@ impl<O: Operations> Session<O> {
             self.keep((tick, *id), None);
         }
     }
-    fn keep(&mut self, place: Place, result: Option<Kept<O::Value>>) {
+    fn keep(&mut self, place: Place, result: Option<Placed<O::Value>>) {
         let old = self.state.set_result(place, result);
         // Finding out again that something waits costs next to nothing.
         if let Some((size, old)) = old.and_then(|old| Some((self.ops.size(old.value()?), old))) {
@@ -426,11 +444,12 @@ impl<O: Operations> Session<O> {
         }
         self.graphs(graph).at(place.0)?.get(place.1)?;
         let before = self.state.correct(place, correction);
-        let outcome = self.change(graph, BTreeSet::from([place]));
-        if outcome.is_err() {
-            self.state.correct(place, before);
-        }
-        outcome
+        let run = |session: &mut Self| session.change(graph, BTreeSet::from([place]));
+        concluded(self, run, |session, is_done| {
+            if !is_done {
+                session.state.correct(place, before);
+            }
+        })
     }
     /// Move to another revision in the same store. Only operations within
     /// reach of a difference are affected.
@@ -449,17 +468,18 @@ impl<O: Operations> Session<O> {
         let delays = self.state.delays.clone();
         self.follow_delays(graph, &difference)?;
         self.state.revisions = Revisions::fixed(graph.commit(), ticks);
-        let outcome = self.change(graph, places.collect());
-        if outcome.is_err() {
-            self.state.revisions = Revisions::fixed(before.commit(), ticks);
-            self.state.delays = delays;
-            return outcome;
-        }
-        for id in difference.removed {
-            self.state.results.forget(id);
-            self.state.stale.forget(id);
-        }
-        outcome
+        let run = |session: &mut Self| session.change(graph, places.collect());
+        concluded(self, run, |session, is_done| {
+            if !is_done {
+                session.state.revisions = Revisions::fixed(before.commit(), ticks);
+                session.state.delays = delays;
+                return;
+            }
+            for id in difference.removed {
+                session.state.results.forget(id);
+                session.state.stale.forget(id);
+            }
+        })
     }
     /// Run one tick on another commit, or the next one if it is still to
     /// come. This marks what that can affect and runs nothing.
@@ -482,7 +502,7 @@ impl<O: Operations> Session<O> {
         let ids = difference.changed.iter().chain(&difference.removed);
         let mut affected = self.downstream(graph, ids.map(|id| (tick, *id)).collect())?;
         affected.retain(|(at, id)| *at > tick || !difference.removed.contains(id));
-        self.state.mark(affected);
+        self.mark(affected);
         Ok(difference)
     }
     /// Establish results at one tick, running only what they need.
@@ -527,10 +547,47 @@ impl<O: Operations> Session<O> {
     pub fn release(&mut self, graph: &Graph<'_>, before: u64) -> Result<(), Error> {
         self.follow(graph)?;
         let before = before.min(self.ticks());
-        for (node, start, end) in self.state.results.release(before, self.ticks()) {
-            self.state.stale.insert(node, start, end);
-        }
+        self.state.release(before);
         Ok(())
+    }
+    /// Compute the results at some ticks from nothing, compare them with those
+    /// held and report where differences begin. This finds
+    /// [wrong declarations](super::Dependence::Value) and operations that are
+    /// not functions of their inputs. It is meant for tests and for an
+    /// occasional audit, as it runs everything behind those results once per
+    /// tick and holds all of that in memory meanwhile. The
+    /// [limit on operations](Limits::operations) covers all of it.
+    ///
+    /// No result changes. Results that are not current are not compared. A
+    /// wrong declaration shows only after a change has kept a result that
+    /// should have run, so check after changes. Values are compared by
+    /// [identity](Operations::identity), so what that leaves out shows only
+    /// where it changes another result.
+    pub fn check(
+        &mut self,
+        graph: &Graph<'_>,
+        ticks: impl IntoIterator<Item = u64>,
+    ) -> Result<Vec<Mismatch>, Refusal<O::Error>> {
+        self.start_call();
+        self.follow(graph)?;
+        let ticks: Vec<_> = ticks.into_iter().collect();
+        if ticks.iter().any(|tick| *tick >= self.ticks()) {
+            return Err(Error::Missing.into());
+        }
+        check::run(&self.context(graph), self.limits, ticks)
+    }
+    fn context<'c, 'g>(&'c self, graph: &Graph<'g>) -> Context<'c, 'g, O> {
+        Context {
+            ops: &self.ops,
+            graphs: self.graphs(graph),
+            evidence: &self.state.evidence,
+            results: &self.state.results,
+            stale: &self.state.stale,
+            memo: &self.memo,
+            archive: self.archive.as_deref(),
+            meter: &self.meter,
+            shares: true,
+        }
     }
     fn downstream(
         &self,
@@ -540,7 +597,14 @@ impl<O: Operations> Session<O> {
         let longest = self.state.delays.longest;
         let graphs = self.graphs(graph);
         let ticks = self.ticks();
-        downstream(&self.ops, &self.meter, &graphs, seeds, ticks, longest)
+        let affected = downstream(&self.ops, &self.meter, &graphs, seeds, ticks, longest)?;
+        Ok(affected)
+    }
+    /// Put results in doubt and return those that were not before.
+    fn mark(&mut self, places: impl IntoIterator<Item = Place>) -> Vec<Place> {
+        let marked = self.state.mark(places);
+        self.meter.invalidated(marked.len());
+        marked
     }
     /// Mark everything downstream as stale, and compute it now if eager.
     fn change(
@@ -549,7 +613,7 @@ impl<O: Operations> Session<O> {
         seeds: BTreeSet<Place>,
     ) -> Result<Trace, Refusal<O::Error>> {
         let affected = self.downstream(graph, seeds)?;
-        let marked = self.state.mark(affected.iter().copied());
+        let marked = self.mark(affected.iter().copied());
         if self.evaluation == Evaluation::OnDemand {
             return Ok(Trace::default());
         }
@@ -566,22 +630,13 @@ impl<O: Operations> Session<O> {
         graph: &Graph<'_>,
         wanted: BTreeSet<Place>,
     ) -> Result<Trace, Refusal<O::Error>> {
-        let context = Context {
-            ops: &self.ops,
-            graphs: self.graphs(graph),
-            evidence: &self.state.evidence,
-            results: &self.state.results,
-            stale: &self.state.stale,
-            memo: &self.memo,
-            archive: self.archive.as_deref(),
-            meter: &self.meter,
-        };
-        let fresh = pass::run(&context, self.limits, wanted)?;
+        let fresh = pass::run(&self.context(graph), self.limits, wanted)?;
         let mut trace = Trace::default();
         for (place, done) in fresh {
             trace.record(place, &done);
             self.state.unmark(place);
-            self.keep(place, Some(done.kept));
+            let (kept, provenance) = (done.kept, done.provenance);
+            self.keep(place, Some(Placed { kept, provenance }));
         }
         Ok(trace)
     }

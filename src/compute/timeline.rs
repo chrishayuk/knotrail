@@ -41,11 +41,34 @@ impl<V> Clone for Kept<V> {
         }
     }
 }
+/// Where the result at one place came from. The cause decides whether it can be
+/// reused. The provenance covers all of its history, also the part that no
+/// reader depends on. They are equal if every use depends on history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Origin {
+    pub cause: Pin,
+    pub provenance: Pin,
+}
+/// A result as it holds at one place. Results are shared by cause, and the
+/// same one can have a different provenance elsewhere.
+#[derive(Debug)]
+pub(super) struct Placed<V> {
+    pub kept: Kept<V>,
+    pub provenance: Pin,
+}
+impl<V> Placed<V> {
+    fn origin(&self) -> Origin {
+        Origin {
+            cause: self.kept.cause,
+            provenance: self.provenance,
+        }
+    }
+}
 /// Which result holds from which tick on. None means that the occurrence is
 /// absent. A result at a stale place is only a guess that its cause can
 /// confirm.
 pub(super) struct Timeline<V> {
-    runs: BTreeMap<Id, BTreeMap<u64, Option<Pin>>>,
+    runs: BTreeMap<Id, Runs>,
     live: Live<V>,
 }
 impl<V> Default for Timeline<V> {
@@ -67,9 +90,10 @@ impl<V> Clone for Timeline<V> {
 /// Results by cause, with the number of runs that hold each.
 struct Live<V>(HashMap<Pin, (usize, Kept<V>)>);
 impl<V> Live<V> {
-    fn hold(&mut self, kept: Option<Kept<V>>) {
+    fn hold(&mut self, kept: Option<&Kept<V>>) {
         if let Some(kept) = kept {
-            self.0.entry(kept.cause).or_insert((0, kept)).0 += 1;
+            let entry = self.0.entry(kept.cause);
+            entry.or_insert_with(|| (0, kept.clone())).0 += 1;
         }
     }
     /// Returns the result once nothing holds it.
@@ -81,13 +105,51 @@ impl<V> Live<V> {
         (entry.get().0 == 0).then(|| entry.remove().1)
     }
 }
+type Runs = BTreeMap<u64, Option<Stored>>;
+/// An origin in less space. Most results have a provenance that equals their
+/// cause, and there can be one of these per operation and tick.
+#[derive(Clone, PartialEq, Eq)]
+struct Stored {
+    cause: Pin,
+    /// The provenance, if it is a different one.
+    apart: Option<Box<Pin>>,
+}
+impl From<Origin> for Stored {
+    fn from(Origin { cause, provenance }: Origin) -> Self {
+        let apart = (provenance != cause).then(|| Box::new(provenance));
+        Self { cause, apart }
+    }
+}
+impl Stored {
+    fn origin(&self) -> Origin {
+        Origin {
+            cause: self.cause,
+            provenance: self.apart.as_deref().copied().unwrap_or(self.cause),
+        }
+    }
+}
 /// What a run that starts nowhere says: nothing is there.
-fn latest(runs: &BTreeMap<u64, Option<Pin>>, before: impl RangeBounds<u64>) -> Option<Pin> {
-    *runs.range(before).next_back()?.1
+fn latest(runs: &Runs, before: impl RangeBounds<u64>) -> Option<Origin> {
+    runs.range(before)
+        .next_back()?
+        .1
+        .as_ref()
+        .map(Stored::origin)
 }
 impl<V> Timeline<V> {
-    pub fn at(&self, (tick, node): Place) -> Option<&Kept<V>> {
-        self.find(&latest(self.runs.get(&node)?, ..=tick)?)
+    pub fn at(&self, place: Place) -> Option<&Kept<V>> {
+        self.find(&self.origin(place)?.cause)
+    }
+    pub fn origin(&self, (tick, node): Place) -> Option<Origin> {
+        latest(self.runs.get(&node)?, ..=tick)
+    }
+    /// A copy of what holds at a place.
+    pub fn placed(&self, place: Place) -> Option<Placed<V>> {
+        let origin = self.origin(place)?;
+        Some(Placed {
+            kept: self.find(&origin.cause)?.clone(),
+            provenance: origin.provenance,
+        })
     }
     /// A result that holds at any tick.
     pub fn find(&self, cause: &Pin) -> Option<&Kept<V>> {
@@ -104,33 +166,36 @@ impl<V> Timeline<V> {
         &mut self,
         (tick, node): Place,
         ticks: u64,
-        new: Option<Kept<V>>,
+        new: Option<Placed<V>>,
     ) -> Option<Kept<V>> {
-        let old = self.at((tick, node)).cloned();
-        let cause = new.as_ref().map(|new| new.cause);
-        let before = old.as_ref().map(|old| old.cause);
-        if before == cause {
+        let before = self.origin((tick, node));
+        let origin = new.as_ref().map(Placed::origin);
+        if before == origin {
             return None;
         }
+        let old = self.at((tick, node)).cloned();
+        let new = new.map(|new| new.kept);
+        let cause = origin.map(|origin| origin.cause);
+        let stored = origin.map(Stored::from);
         // Hold it throughout, so that joining runs cannot drop it.
-        self.live.hold(new.clone());
+        self.live.hold(new.as_ref());
         let runs = self.runs.entry(node).or_default();
         let next = tick + 1;
         let removed = runs.remove(&tick).flatten();
         if next < ticks && !runs.contains_key(&next) {
-            runs.insert(next, before);
-            self.live.hold(old);
+            runs.insert(next, before.map(Stored::from));
+            self.live.hold(old.as_ref());
         }
-        if runs.get(&next) == Some(&cause) {
+        if runs.get(&next) == Some(&stored) {
             runs.remove(&next);
             self.live.drop(cause);
         }
-        if latest(runs, ..tick) != cause {
-            runs.insert(tick, cause);
-            self.live.hold(new);
+        if latest(runs, ..tick) != origin {
+            runs.insert(tick, stored);
+            self.live.hold(new.as_ref());
         }
         self.live.drop(cause);
-        self.live.drop(removed)
+        self.live.drop(removed.map(|removed| removed.cause))
     }
     /// Drop results that only ticks before the given one use. Returns every
     /// range of ticks that lost its result.
@@ -139,7 +204,7 @@ impl<V> Timeline<V> {
         for (node, runs) in &mut self.runs {
             let mut rest = runs.split_off(&before);
             let mut end = before;
-            for (start, _) in runs.iter().rev().filter(|(_, cause)| cause.is_some()) {
+            for (start, _) in runs.iter().rev().filter(|(_, origin)| origin.is_some()) {
                 let next = runs.range(start + 1..).next();
                 end = next.map_or(end, |(next, _)| *next);
                 lost.push((*node, *start, end));
@@ -147,11 +212,11 @@ impl<V> Timeline<V> {
             if let Some((_, last)) = runs.pop_last() {
                 match before < ticks && !rest.contains_key(&before) {
                     true => _ = rest.insert(before, last),
-                    false => _ = self.live.drop(last),
+                    false => _ = self.live.drop(last.map(|last| last.cause)),
                 }
             }
-            for cause in std::mem::replace(runs, rest).into_values() {
-                self.live.drop(cause);
+            for origin in std::mem::replace(runs, rest).into_values() {
+                self.live.drop(origin.map(|origin| origin.cause));
             }
         }
         self.runs.retain(|_, runs| !runs.is_empty());
@@ -160,8 +225,8 @@ impl<V> Timeline<V> {
     /// Forget every tick from this one on.
     pub fn truncate(&mut self, ticks: u64) {
         for runs in self.runs.values_mut() {
-            for cause in runs.split_off(&ticks).into_values() {
-                self.live.drop(cause);
+            for origin in runs.split_off(&ticks).into_values() {
+                self.live.drop(origin.map(|origin| origin.cause));
             }
         }
         self.runs.retain(|_, runs| !runs.is_empty());
@@ -169,18 +234,19 @@ impl<V> Timeline<V> {
     /// What holds at a tick, by occurrence.
     pub fn during(&self, tick: u64) -> impl Iterator<Item = (Id, &Kept<V>)> {
         let runs = self.runs.iter();
-        runs.filter_map(move |(id, runs)| Some((*id, self.find(&latest(runs, ..=tick)?)?)))
+        runs.filter_map(move |(id, runs)| Some((*id, self.find(&latest(runs, ..=tick)?.cause)?)))
     }
     pub fn forget(&mut self, node: Id) {
-        for cause in self.runs.remove(&node).unwrap_or_default().into_values() {
-            self.live.drop(cause);
+        for origin in self.runs.remove(&node).unwrap_or_default().into_values() {
+            self.live.drop(origin.map(|origin| origin.cause));
         }
     }
-    /// Every result held, in a fixed order. Repeats are possible.
+    /// Every distinct result that holds at some tick, by cause.
     #[cfg(any(test, feature = "sqlite"))]
     pub fn iter(&self) -> impl Iterator<Item = &Kept<V>> {
-        let causes = self.runs.values().flat_map(BTreeMap::values).flatten();
-        causes.filter_map(|cause| self.find(cause))
+        let mut all: Vec<_> = self.live.0.values().map(|(_, kept)| kept).collect();
+        all.sort_unstable_by_key(|kept| kept.cause);
+        all.into_iter()
     }
 }
 
@@ -198,6 +264,12 @@ mod tests {
             },
         }
     }
+    fn placed((cause, provenance): (u8, u8)) -> Placed<u8> {
+        Placed {
+            kept: kept(cause),
+            provenance: [provenance; 32],
+        }
+    }
     #[test]
     fn a_displaced_result_is_always_returned() {
         let (mut line, mut plain) = (Timeline::default(), [None; TICKS as usize]);
@@ -208,13 +280,18 @@ mod tests {
                 .wrapping_add(1442695040888963407);
             let (tick, cause) = ((x >> 40) % TICKS, (x >> 50) as u8 % 6);
             // Zero stands for an occurrence that is absent.
-            let new = (cause > 0).then_some(cause);
+            let new = (cause > 0).then_some((cause, (x >> 60) as u8 % 3));
             let old = std::mem::replace(&mut plain[tick as usize], new);
+            let old = old.map(|(cause, _)| cause);
             let returned = line
-                .set((tick, 1), TICKS, new.map(kept))
+                .set((tick, 1), TICKS, new.map(placed))
                 .and_then(|k| k.value().copied());
-            for (t, cause) in (0..).zip(plain) {
-                assert_eq!(line.at((t, 1)).and_then(Kept::value).copied(), cause);
+            for (t, expected) in (0..).zip(plain) {
+                let origin = line.origin((t, 1));
+                let found = origin.map(|o| (o.cause[0], o.provenance[0]));
+                assert_eq!(found, expected);
+                let value = line.at((t, 1)).and_then(Kept::value).copied();
+                assert_eq!(value, expected.map(|(cause, _)| cause));
             }
             let is_lost = old.is_some_and(|old| line.iter().all(|k| k.value() != Some(&old)));
             assert_eq!(returned, old.filter(|_| is_lost));
@@ -230,7 +307,7 @@ mod tests {
         let mut line = Timeline::default();
         let plain = [Some(1), None, Some(2), Some(2), None, Some(3)];
         for (tick, cause) in (0..).zip(plain) {
-            line.set((tick, 1), TICKS, cause.map(kept));
+            line.set((tick, 1), TICKS, cause.map(|cause| placed((cause, 0))));
         }
         let mut lost = line.release(4, TICKS);
         lost.sort_unstable();

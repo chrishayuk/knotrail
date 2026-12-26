@@ -1,0 +1,61 @@
+//! Trials against a repository.
+use super::{trial, Contract, Proposal, Receipt, Refusal, Trial};
+use crate::{
+    ordered2::{commit, Failure, Note, Repository, Verify},
+    snapshot::{Error, Pin},
+};
+
+/// Names receipts among the notes of a repository.
+const KIND: &str = "substitution";
+
+/// Try a replacement of what a branch holds and publish it if the contract
+/// accepts. The commit and its receipt are published together or not at all.
+///
+/// A rejected or refused proposal writes nothing. So does one whose branch
+/// has moved, before or during the trial. No lock is held while the contract
+/// observes. After a database error, check where the head is.
+pub fn substitute<C: Contract>(
+    repository: &mut Repository,
+    branch: &str,
+    proposal: Proposal<'_>,
+    contract: &C,
+) -> Result<Trial<C::Evidence>, Refusal<C::Error>> {
+    if repository.head(branch)? != Some(proposal.original) {
+        return Err(Error::Stale.into());
+    }
+    let mut store = repository.load(Verify::Now)?;
+    // Prepared before the trial adds anything, so that it holds all that is new.
+    let commit = commit(&store, &[proposal.original], proposal.edits)?;
+    let done = trial(&mut store, proposal, contract)?;
+    if done.is_accepted() {
+        let note = done.receipt.note()?;
+        repository.publish_with(branch, &commit, &[note])?;
+    }
+    Ok(done)
+}
+/// Receipts about a commit, whether it was the original or the candidate, in
+/// the order they were kept.
+pub fn receipts(repository: &Repository, commit: Pin) -> Result<Vec<Receipt>, Failure> {
+    let notes = repository.notes(KIND)?;
+    let mut found = vec![];
+    for note in notes {
+        let receipt = Receipt::decode(&note)?;
+        if [receipt.original, receipt.candidate].contains(&commit) {
+            found.push(receipt);
+        }
+    }
+    Ok(found)
+}
+impl Receipt {
+    fn note(&self) -> Result<Note, Error> {
+        Ok(Note {
+            kind: KIND.into(),
+            data: self.encode()?,
+        })
+    }
+    /// Keep this receipt without publishing anything, for example that of a
+    /// rejected trial, so that nobody has to repeat it.
+    pub fn keep(&self, repository: &mut Repository) -> Result<(), Failure> {
+        repository.add_notes(&[self.note()?])
+    }
+}

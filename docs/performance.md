@@ -73,4 +73,23 @@ One million occurrences and 10,000 ticks, on an M3 Max with 128 GB shared with o
 
 Peak memory was 4.0 GB. These chains are synthetic and short, so a change reaches at most nine other operations. Cost follows what a change can reach, which on a densely connected graph can be everything. [Larger runs](compute.md#operations-that-edit-the-graph) used an earlier version of this program.
 
+## Saving a session
+
+Experimental. The [saving example](../examples/saving.rs) takes a number of occurrences and ticks. Each tick changes one occurrence. After a first save, the session is saved again after each of 50 more ticks.
+
+```sh
+cargo run --release --locked -p knotrail --example saving --features compute,sqlite -- 1000 10000
+```
+
+The same machine, shared with other work. Each figure is the median of three processes. Each later save is itself the median of 50.
+
+| Occurrences | Ticks | First save, ms | Later save, ms |
+|---:|---:|---:|---:|
+| 1,000 | 1,000 | 15 | 4.8 |
+| 1,000 | 10,000 | 79 | 5.2 |
+| 10,000 | 1,000 | 64 | 5.2 |
+| 100,000 | 100 | 3,541 | 6.9 |
+
+Version 0.4.0 took 833 and 977 ms per later save in two runs of the first row, and 9,197 ms in one of the second. Most of what is left is the time until the drive confirms the write.
+
 To compare builds, copy each `grid` executable aside and pass them together, as in `python3 scripts/benchmark.py ./before ./after --repeat 15`.

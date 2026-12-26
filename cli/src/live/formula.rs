@@ -1,7 +1,7 @@
 //! The calculations that a live graph can do. This is one consumer of the
 //! engine, and the engine knows nothing about it.
 use knotrail::{
-    compute::{Call, Codec, Evolve, Operations, Read, Wait},
+    compute::{Call, Codec, Dependence, Evolve, Operations, Read, Wait},
     ordered2::{Body, EdgeDecl, Edit, Occurrence, Outgoing, Record, Value},
     snapshot::{pin, Error, Id, Pin},
 };
@@ -17,6 +17,7 @@ mod label {
     pub const PRODUCT: &str = "Product";
     pub const AT_LEAST: &str = "AtLeast";
     pub const CONNECT: &str = "Connect";
+    pub const FINGERPRINT: &str = "Fingerprint";
 }
 mod property {
     pub const NAME: &str = "name";
@@ -35,15 +36,19 @@ pub enum Role {
     Needs,
     /// It can go on without a value.
     Counts,
+    /// It waits like [`Self::Needs`], and then looks at how the value came
+    /// about instead of the value.
+    Audits,
     /// The value one tick earlier.
     Yesterday,
 }
 impl Role {
-    const ALL: [Self; 3] = [Self::Needs, Self::Counts, Self::Yesterday];
+    const ALL: [Self; 4] = [Self::Needs, Self::Counts, Self::Audits, Self::Yesterday];
     const fn name(self) -> &'static str {
         match self {
             Self::Needs => "NEEDS",
             Self::Counts => "COUNTS",
+            Self::Audits => "AUDITS",
             Self::Yesterday => "YESTERDAY",
         }
     }
@@ -73,6 +78,9 @@ pub enum Does {
         #[serde(default = "unweighted")]
         weight: f64,
     },
+    /// A number that stands for everything behind what this reads. It changes
+    /// when the way there does, even if the values stay the same.
+    Fingerprint,
 }
 pub const fn unweighted() -> f64 {
     1.0
@@ -82,6 +90,7 @@ impl Does {
     pub const fn role(self) -> Role {
         match self {
             Self::AtLeast { .. } => Role::Counts,
+            Self::Fingerprint => Role::Audits,
             _ => Role::Needs,
         }
     }
@@ -97,6 +106,7 @@ impl Does {
             Self::Input => plain(label::INPUT),
             Self::Sum => plain(label::SUM),
             Self::Product => plain(label::PRODUCT),
+            Self::Fingerprint => plain(label::FINGERPRINT),
             Self::AtLeast { needed } => {
                 let needed = (property::NEEDED, Value::Uint(needed));
                 Body::new(label::AT_LEAST, ORIGIN, &[name, needed])
@@ -124,6 +134,7 @@ impl Does {
             label::INPUT => Self::Input,
             label::SUM => Self::Sum,
             label::PRODUCT => Self::Product,
+            label::FINGERPRINT => Self::Fingerprint,
             label::AT_LEAST => Self::AtLeast {
                 needed: whole(record, property::NEEDED)?,
             },
@@ -187,6 +198,12 @@ fn votes(call: &Call<'_, f64>) -> (u64, u64) {
         count(|read| matches!(read, Read::Pending)),
     )
 }
+/// The first bytes of a digest of every history read.
+fn fingerprint(call: &Call<'_, f64>) -> f64 {
+    let histories = call.inputs.iter().filter_map(|input| input.history);
+    let [a, b, c, d, ..] = pin(&histories.flatten().collect::<Vec<_>>());
+    u32::from_le_bytes([a, b, c, d]).into()
+}
 pub struct Formulas;
 impl Operations for Formulas {
     type Value = f64;
@@ -200,12 +217,15 @@ impl Operations for Formulas {
     fn delay(&self, edge: &Outgoing<'_>) -> u64 {
         (Role::of(edge) == Some(Role::Yesterday)).into()
     }
-    /// A number is everything its reader could see.
-    fn is_transparent(&self, _: &Occurrence<'_>) -> bool {
-        true
+    /// A number is everything its reader could see, unless that reader audits.
+    fn dependence(&self, edge: &Outgoing<'_>, _: &Occurrence<'_>) -> Dependence {
+        match Role::of(edge) {
+            Some(Role::Audits) => Dependence::History,
+            _ => Dependence::Value,
+        }
     }
     fn accepts_pending(&self, edge: &Outgoing<'_>) -> bool {
-        Role::of(edge) != Some(Role::Needs)
+        !matches!(Role::of(edge), Some(Role::Needs | Role::Audits))
     }
     fn waits(&self, call: &Call<'_, f64>) -> Vec<Wait> {
         let is_known = |input: &knotrail::compute::Input<'_, f64>| input.value().is_some();
@@ -238,6 +258,7 @@ impl Operations for Formulas {
             // Starts from +0 so that no inputs and all zero inputs agree.
             Does::Sum => of(Role::Needs).fold(0.0, |sum, value| sum + value),
             Does::Product => of(Role::Needs).product(),
+            Does::Fingerprint => fingerprint(&call),
             Does::AtLeast { needed } if votes(&call).0 >= needed => YES,
             Does::AtLeast { .. } => NO,
             Does::Connect { .. } if yesterday.is_some_and(|state| state != connection::OPEN) => {

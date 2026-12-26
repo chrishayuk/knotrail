@@ -1,0 +1,130 @@
+//! What it costs to find out how far a change goes, as more depends on it.
+//! Counts and time come apart: one operation can run while many are examined.
+//!
+//! cargo run --release --example propagation --features compute -- 1000000
+#[allow(dead_code)]
+mod support;
+
+use knotrail::{
+    compute::{Call, Dependence, Limits, Operations, Session},
+    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
+    snapshot::{pin, Error as GraphError, Id, Pin},
+};
+use std::{env, time::Instant};
+use support::{finish, Outcome};
+
+const ONE: Id = 1;
+const TWO: Id = 2;
+/// Adds the first two. Everything after it follows from it.
+const TOTAL: Id = 3;
+const LABEL: &str = "Sum";
+const ROLE: &str = "READS";
+const ROUNDS: usize = 5;
+const LIMITS: Limits = Limits {
+    operations: usize::MAX,
+    workers: 1,
+    remembered: 1 << 30,
+};
+
+#[derive(Clone, Copy, Debug)]
+enum Shape {
+    /// Each reads the one before.
+    Chain,
+    /// All read the total.
+    Fan,
+}
+impl Shape {
+    fn source(self, id: Id) -> Id {
+        match self {
+            Self::Chain => id - 1,
+            Self::Fan => TOTAL,
+        }
+    }
+}
+struct Sums(Dependence);
+impl Operations for Sums {
+    type Value = f64;
+    type Error = ();
+    fn version(&self) -> Pin {
+        [1; 32]
+    }
+    fn identity(&self, value: &f64) -> Pin {
+        pin(&value.to_bits().to_le_bytes())
+    }
+    fn dependence(&self, _: &Outgoing<'_>, _: &Occurrence<'_>) -> Dependence {
+        self.0
+    }
+    fn run(&self, call: Call<'_, f64>) -> Result<f64, ()> {
+        let inputs = call.inputs.iter().filter_map(|input| input.value());
+        Ok(match call.inputs.is_empty() {
+            true => call.node.id as f64,
+            false => inputs.sum(),
+        })
+    }
+}
+fn reads(id: Id, target: Id) -> Result<EdgeDecl, GraphError> {
+    Ok(EdgeDecl {
+        id,
+        target,
+        port: 0,
+        weight: 1.0,
+        body: Body::new(ROLE, 1, &[])?,
+    })
+}
+fn graph(shape: Shape, last: Id) -> Outcome<Vec<Edit>> {
+    let mut edits = vec![];
+    for id in ONE..=last {
+        edits.push(Edit::PutNode(id, Body::new(LABEL, 1, &[])?));
+        if id > TOTAL {
+            edits.push(Edit::SetRow(id, vec![reads(id, shape.source(id))?]));
+        }
+    }
+    edits.push(Edit::SetRow(
+        TOTAL,
+        vec![reads(ONE, ONE)?, reads(TWO, TWO)?],
+    ));
+    Ok(edits)
+}
+/// Swap the operands of the total again and again. No value ever changes.
+fn measure(shape: Shape, dependence: Dependence, behind: u64) -> Outcome<()> {
+    let mut store = Store::new();
+    let edits = graph(shape, TOTAL + behind)?;
+    let mut tip = commit(&store, &[], &edits)?.admit(&mut store)?;
+    let mut session = Session::new(Sums(dependence), &Graph::open(&store, tip)?, LIMITS)?;
+    session.observe(&Graph::open(&store, tip)?, [])?;
+    let mut fastest = f64::INFINITY;
+    let mut counts = String::new();
+    for round in 0..ROUNDS {
+        // A new weight for nothing would change values, so use a new edge ID.
+        let fresh = 2 * (TOTAL + behind + round as u64);
+        let row = vec![reads(fresh, TWO)?, reads(fresh + 1, ONE)?];
+        tip = commit(&store, &[tip], &[Edit::SetRow(TOTAL, row)])?.admit(&mut store)?;
+        let next = Graph::open(&store, tip)?;
+        let start = Instant::now();
+        let trace = session.revise(&next)?;
+        fastest = fastest.min(start.elapsed().as_secs_f64() * 1e3);
+        let spent = session.spent();
+        counts = format!(
+            "invalidated={} examined={} executed={} reused={} reads={}",
+            spent.invalidated,
+            spent.logical.operations,
+            spent.physical.operations,
+            trace.reused(),
+            spent.physical.reads
+        );
+    }
+    println!("{shape:?} {dependence:?} behind={behind} {counts} best_ms={fastest:.4}");
+    Ok(())
+}
+fn run() -> Outcome<()> {
+    let behind = env::args().nth(1).map_or(Ok(1000), |n| n.parse())?;
+    for shape in [Shape::Chain, Shape::Fan] {
+        for dependence in [Dependence::History, Dependence::Value] {
+            measure(shape, dependence, behind)?;
+        }
+    }
+    Ok(())
+}
+fn main() {
+    finish(run());
+}

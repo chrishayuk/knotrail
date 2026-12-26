@@ -76,6 +76,10 @@ Preparing a commit publishes nothing. The reference repository stores the new se
 
 A merge combines changes by occurrence and by complete ordered row. Two different changes to one row conflict, because the order of its uses matters. A history with several latest common ancestors is refused. **A clean merge is a valid graph, not a valid computation.** The consumer must requalify it.
 
+`revert` takes back one commit and keeps what came later, under the same rules for conflicts. The result is a new commit, and the history keeps the one that was taken back. A merge commit is taken back towards its first parent.
+
+A repository can also keep notes, such as why a commit was accepted. They are published together with a commit or on their own, belong to no graph and stay through compaction and backup. [Replacing part of a graph](substitution.md) uses them for its receipts.
+
 ## Repository, packs and recovery
 
 Small revisions go into SQLite. Compaction writes everything reachable from the branches into one pack file beside the database. A mapped load reads the pack in place and copies only the revisions made since. SQLite alone decides which packs count, so an unfinished or unnamed file is harmless.
