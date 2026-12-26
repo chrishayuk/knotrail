@@ -1,6 +1,8 @@
 //! What an importer fills in, and the graph it becomes.
 use crate::{
-    identity::{operand_use, segment_id, tensor_id, tensor_use, MAX_USES, PROGRAM, SOURCE},
+    identity::{
+        operand_use, segment_id, tensor_id, tensor_use, MAX_OPERATION, MAX_USES, PROGRAM, SOURCE,
+    },
     names::{label, property, role},
 };
 use knotrail::{
@@ -185,6 +187,9 @@ impl Model {
         };
         for operation in &steps.operations {
             let owner = operation.id;
+            if owner > MAX_OPERATION {
+                return Err(Defect::Identity(format!("operation {owner}")));
+            }
             if operation.operands.len().max(operation.tensors.len()) > MAX_USES {
                 return Err(Defect::Declaration(named(owner.into()), Error::Limit));
             }
@@ -215,6 +220,8 @@ fn named(id: Id) -> String {
 struct Declaring {
     nodes: BTreeMap<Id, Body>,
     rows: BTreeMap<Id, Vec<EdgeDecl>>,
+    /// Identities of all uses, which a graph does not take twice.
+    uses: BTreeSet<Id>,
 }
 impl Declaring {
     fn segment(&mut self, segment: &Segment) -> Result<(), Defect> {
@@ -274,6 +281,9 @@ impl Declaring {
     ) -> Result<(), Defect> {
         let body = Body::new(role, owner, properties);
         let body = body.map_err(|e| Defect::Declaration(named(owner), e))?;
+        if !self.uses.insert(id) {
+            return Err(Defect::Identity(format!("use {id}")));
+        }
         self.rows.entry(owner).or_default().push(EdgeDecl {
             id,
             target,
