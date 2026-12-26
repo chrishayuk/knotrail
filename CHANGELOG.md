@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.5.4](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.4) — 2026-12-26
+
+Stop large `compute` calls sooner. The supported API and files do not change.
+
+- Ask `Budget::stop` between the steps of the engine's own bookkeeping as well. With a million operations a stop could go unnoticed for 467 ms. Measurements show [how soon a stop takes effect](docs/performance.md#how-soon-a-stop-takes-effect).
+
 ## [v0.5.3](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.3) — 2026-12-26
 
 Make repeated ordered2 reads fast again. The supported API and files do not change.

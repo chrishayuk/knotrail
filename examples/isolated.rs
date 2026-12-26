@@ -2,6 +2,8 @@
 //! that do not touch each other, so a change can reach ten operations at most.
 //!
 //! cargo run --release --example isolated --features compute -- 100000
+//!
+//! Add `stops` to measure instead how soon a first tick ends once it is told to.
 #[allow(dead_code)]
 mod support;
 
@@ -10,7 +12,11 @@ use knotrail::{
     ordered2::{commit, load, Body, Declared, EdgeDecl, Edit, Graph, Store},
     snapshot::{pin, Error as GraphError, Id, Pin},
 };
-use std::{env, time::Instant};
+use std::{
+    env,
+    sync::{Arc, OnceLock},
+    time::{Duration, Instant},
+};
 use support::{finish, percentiles, scatter, Outcome};
 
 /// Operations in a block. Each reads the ones before it, three at most.
@@ -21,6 +27,9 @@ const SOURCE: Pin = [1; 32];
 const LABEL: &str = "Sum";
 const ROLE: &str = "READS";
 const ROUNDS: u64 = 50;
+/// Parts that a run is divided into, with a stop between each two.
+const STOPS: u32 = 20;
+const STOPS_ONLY: &str = "stops";
 const LIMITS: Limits = Limits {
     operations: usize::MAX,
     workers: 1,
@@ -75,13 +84,58 @@ fn timed<T>(work: impl FnOnce() -> T) -> (T, f64) {
     let out = work();
     (out, start.elapsed().as_secs_f64() * 1e3)
 }
+/// Stop the first tick at evenly spaced moments. The engine notices when it
+/// next asks, and returns once everything is undone.
+fn stops(graph: &Graph<'_>) -> Outcome<()> {
+    let whole = {
+        let mut session = Session::new(Sums, graph, LIMITS)?;
+        let (trace, ms) = timed(|| session.observe(graph, []));
+        println!("first_tick_ms={ms:.1} runs={}", trace?.ran());
+        Duration::from_secs_f64(ms / 1e3)
+    };
+    let (mut noticed, mut returned) = (vec![], vec![]);
+    for part in 1..STOPS {
+        let mut session = Session::new(Sums, graph, LIMITS)?;
+        let due = Instant::now() + whole * part / STOPS;
+        let seen = Arc::new(OnceLock::new());
+        let note = seen.clone();
+        let is_due = move || {
+            let now = Instant::now();
+            now >= due && *note.get_or_init(|| now) <= now
+        };
+        session.set_budget(Budget {
+            stop: Some(Arc::new(is_due)),
+            ..Budget::default()
+        });
+        let trace = session.observe(graph, []);
+        let end = Instant::now();
+        match trace {
+            Err(Refusal::Stopped) => assert_eq!(session.ticks(), 0),
+            // It was done before it was told to stop.
+            trace => _ = trace?,
+        }
+        if let Some(seen) = seen.get() {
+            noticed.push((*seen - due).as_secs_f64() * 1e3);
+            returned.push((end - due).as_secs_f64() * 1e3);
+        }
+    }
+    percentiles("noticed", noticed);
+    percentiles("returned", returned);
+    Ok(())
+}
 fn run() -> Outcome<()> {
-    let blocks: u64 = env::args().nth(1).map_or(Ok(1000), |n| n.parse())?;
+    let mut args = env::args().skip(1);
+    let blocks: u64 = args.next().map_or(Ok(1000), |n| n.parse())?;
     let mut store = Store::new();
     let built = load(&store, SOURCE, (1..=blocks * BLOCK).map(row))?;
     let mut tip = built.admit(&mut store)?;
     let graph = Graph::open(&store, tip)?;
     println!("operations={} uses={}", blocks * BLOCK, graph.counts()?.1);
+    match args.next().as_deref() {
+        None => {}
+        Some(STOPS_ONLY) => return stops(&graph),
+        Some(other) => return Err(format!("unknown task {other}").into()),
+    }
     let (session, ms) = timed(|| Session::new(Sums, &graph, LIMITS));
     let mut session = session?;
     println!("create_ms={ms:.1}");
