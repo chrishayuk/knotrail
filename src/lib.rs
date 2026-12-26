@@ -95,6 +95,8 @@ pub mod compact;
 pub mod cypher;
 pub mod holders;
 pub mod incident;
+pub mod names;
 pub mod outgoing;
+pub mod rows;
 pub mod undo;
 pub mod watch;

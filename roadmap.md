@@ -129,8 +129,8 @@ An audit of QLM on 25 December 2026 found 71 graph mechanisms in its own code. 2
 | 5 | One budget for a whole wake-up, checked before each read, and a caller that can cancel | Prototype. A [budget](docs/compute.md#what-a-call-may-spend) covers a whole call and is checked before each row. Not run on QLM's requests |
 | 6 | Reversible typed writes that restore every index | [`undo::attempt`](docs/architecture.md#edits-in-place-that-can-be-taken-back). A trial QLM build on it passes QLM's own journal tests, which refuse at every limit |
 | 7 | Order and cycle checks over proposed and existing edges together | Cycles: [`acyclic::closes_cycle`](docs/architecture.md#would-a-plan-close-a-cycle). A trial QLM build on it passes QLM's own cycle tests, charges included. Order: [`chain::follow`](docs/architecture.md#one-line-in-the-order-of-its-links), with the same result |
-| 8 | Stable typed names through branches, undo and reuse | Edge and occurrence IDs are stable in ordered2. Names are open |
-| 9 | Indexes by token, type, attribute and dense row | Attribute: [`holders::Holders`](docs/architecture.md#owners-of-a-value). A trial QLM build on it passes the tests of its graph crate. The others are open |
+| 8 | Stable typed names through branches, undo and reuse | Edge and occurrence IDs are stable in ordered2. [`names::Names`](docs/architecture.md#numbers-for-names) tells whether a number still means the same name |
+| 9 | Indexes by token, type, attribute and dense row | Attribute: [`holders::Holders`](docs/architecture.md#owners-of-a-value). A trial QLM build on it passes the tests of its graph crate. Dense rows: [`rows::Rows`](docs/architecture.md#one-row-of-values-per-owner), with the same result. Postings by token and type are open |
 
 Four needs cut across that list. Each is done when it is measured, not when an API exists.
 
