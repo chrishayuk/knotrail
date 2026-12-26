@@ -14,6 +14,7 @@
 - Begin an MCP server that gives a language model a graph that computes, also in a crate that is not published. The small local models that tried it did not get better. See its [measurements](mcp/README.md).
 - **Conclusions about absent things, through undo and reused numbers.** New tests cover `watch` together with `undo::attempt` and `compact::keep`. They found nothing to fix in the code. See [what the caller has to do](docs/architecture.md#what-a-conclusion-rests-on).
 - Say in the documentation of `forget` that conclusions which rest on the forgotten one have to be ended first.
+- Run the `evolve`, `outgrown`, `saving`, `scale` and `trials` examples in the check, which only compiled them before. Remove a step that ran no test, fail if the dependency listing itself fails, and check the declared minimum Rust version in CI.
 
 ## [v0.7.6](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.6) — 2026-12-26
 
