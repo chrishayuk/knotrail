@@ -164,6 +164,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "knotrail-import"
+version = "0.7.6"
+dependencies = [
+ "knotrail",
+]
+
+[[package]]
+name = "knotrail-mcp"
+version = "0.0.0"
+dependencies = [
+ "knotrail",
+ "knotrail-cli",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "knotrail-vindex3"
+version = "0.7.6"
+dependencies = [
+ "knotrail",
+ "knotrail-import",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
