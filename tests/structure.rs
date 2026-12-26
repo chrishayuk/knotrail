@@ -345,6 +345,22 @@ fn a_line_is_found_exactly_when_trying_every_order_finds_one() {
     assert_eq!(follow(&line, &[0], |_| ()), Ok(()));
     assert_eq!(follow(&line, &[], |_| ()), Ok(()));
     assert_eq!(follow(&line, &[0, 1], |_| ()), Err(Broken::Outside));
+    // Out to 5 and back, a loop beside a line, and nodes given twice.
+    let away = [(0, 5), (5, 1)];
+    let beside = [(0, 1), (2, 3), (3, 2)];
+    let plain = [(0, 1), (1, 2)];
+    for (links, nodes, expected) in [
+        (&away[..], &[0, 1][..], Broken::Starts),
+        (&beside, &[0, 1, 2, 3], Broken::Incomplete),
+        (&plain, &[0, 0, 1, 2], Broken::Starts),
+        (&plain, &[0, 1, 2, 2], Broken::Incomplete),
+    ] {
+        let line = Line {
+            links: links.to_vec(),
+            inside: 0b1111,
+        };
+        assert_eq!(follow(&line, nodes, |_| ()), Err(expected), "{links:?}");
+    }
 }
 
 #[test]

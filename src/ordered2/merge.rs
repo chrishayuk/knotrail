@@ -36,7 +36,11 @@ pub enum Merged {
 /// Rows are the unit because the order of uses is significant. A clean result
 /// is a structurally valid graph. It is not evidence that the combined
 /// computation is the one either side intended. Consumers must requalify it.
+/// A commit cannot be merged with itself.
 pub fn merge(store: &Store<'_>, ours: Pin, theirs: Pin, limit: usize) -> Result<Merged, Error> {
+    if ours == theirs {
+        return Err(Error::Invalid);
+    }
     let base = merge_base(store, ours, theirs, limit)?;
     bring(store, base, ours, theirs, &[ours, theirs])
 }

@@ -23,12 +23,18 @@ pub struct Operation {
 #[serde(untagged)]
 enum Reads {
     Name(String),
-    Weighted { name: String, weight: f64 },
+    Weighted(Weighted),
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Weighted {
+    name: String,
+    weight: f64,
 }
 impl Reads {
     fn name(&self) -> &str {
         match self {
-            Self::Name(name) | Self::Weighted { name, .. } => name,
+            Self::Name(name) | Self::Weighted(Weighted { name, .. }) => name,
         }
     }
 }
@@ -64,6 +70,15 @@ impl Operation {
         if self.does == Does::Input && !self.reads.is_empty() {
             return Err(format!(
                 "{name}: an input reads nothing, so leave out reads"
+            ));
+        }
+        // Anything else would ignore the weight and still give a result.
+        let takes_weights = matches!(self.does, Does::Sum | Does::Product);
+        let weighted = |read: &&Reads| matches!(read, Reads::Weighted(_));
+        if let Some(read) = self.reads.iter().find(weighted).filter(|_| !takes_weights) {
+            return Err(format!(
+                "{name}: only sum and product take a weight, so read {} by its name alone",
+                read.name()
             ));
         }
         let mut targets = self.reads.iter().map(Reads::name);
@@ -127,7 +142,9 @@ fn circle<'a>(known: &BTreeMap<&'a str, &'a Operation>) -> Option<Vec<&'a str>> 
 pub fn numbered(operations: &[Operation]) -> Result<Vec<u8>> {
     let reads = |read: &Reads| match read {
         Reads::Name(name) => json!({"from": number(name)}),
-        Reads::Weighted { name, weight } => json!({"from": number(name), "weight": weight}),
+        Reads::Weighted(Weighted { name, weight }) => {
+            json!({"from": number(name), "weight": weight})
+        }
     };
     let known: BTreeMap<&str, &Operation> =
         operations.iter().map(|o| (o.name.as_str(), o)).collect();
