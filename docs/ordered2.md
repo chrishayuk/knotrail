@@ -160,9 +160,9 @@ Against the targets:
 | Size under 20% above ordered1 | Met on both graphs |
 | Walks under 25% slower | Met on the synthetic graph. **Not met on the git graph**, where most uses lead to files, which have empty rows |
 | Exact historical reconstruction | Every state in the tests and in the [branch and merge example](../examples/branches.rs) |
-| Recovery from interrupted publication | All 25 process kills in a manual test, plus the interruption tests. Power loss is untested |
+| Recovery from interrupted publication | All process kills in two manual tests of 25 each, plus the interruption tests. Power loss is untested |
 
-**A graph larger than memory.** The [example](../examples/outgrown.rs) ran in a Linux virtual machine with 4 GB of memory on the graph of 100 million nodes, a file of 18.4 GB. It opened in 2.3 ms. A million scattered rows were read and compared with what the graph was made from, at 0.17 ms each on average. The process kept 3 MB of its own and at most 3.3 GB with mapped pages, which the system can take back. The file was shared from the host, which may have had it in its own memory, so the times are not those of a disk. The run was then stopped. Walks, edits and recovery have run only at one million nodes so far, where the file fits into memory.
+**A graph larger than memory.** The [example](../examples/outgrown.rs) ran in a Linux virtual machine with 4 GB of memory on the graph of 100 million nodes, a file of 18.4 GB. It opened in 2.3 ms. A million scattered rows were read and compared with what the graph was made from, at 0.17 ms each on average. The process kept 3 MB of its own and at most 3.3 GB with mapped pages, which the system can take back. The file was shared from the host, which may have had it in its own memory, so the times are not those of a disk. The run was then stopped. Walks, edits and recovery have run only at one million nodes so far, where the file fits into memory. There, on a Mac, an editing process was killed 25 times while it published with full disk flushes. Each time the last reported commit was there, or the one being published after it, with every edit up to it. The audit after the last of the 3,717 edits passed.
 
 Other costs:
 
