@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Presentation-only replay. Every value, wait and connection comes from the CLI.
-struct ShopRecording: Decodable {
+struct LiveRecording: Decodable {
   struct Operation: Decodable, Identifiable {
     let id, name: String
     let reads: [String]
@@ -14,8 +14,10 @@ struct ShopRecording: Decodable {
     let operations: [Operation]
     /// Names of the operations that ran for this step, at any tick.
     let ran: Set<String>
+    /// Names of those that were kept although something behind them changed.
+    let kept: Set<String>
 
-    private enum Key: CodingKey { case label, command, reason, root, tick, operations, ran }
+    private enum Key: CodingKey { case label, command, reason, root, tick, operations, ran, kept }
     private struct Run: Decodable {
       let id: String
       init(from decoder: Decoder) throws {
@@ -33,26 +35,27 @@ struct ShopRecording: Decodable {
       tick = try fields.decode(Int.self, forKey: .tick)
       operations = try fields.decode([Operation].self, forKey: .operations)
       ran = Set(try fields.decode([Run].self, forKey: .ran).map(\.id))
+      kept = Set(try fields.decode([Run].self, forKey: .kept).map(\.id))
     }
     func operation(_ id: String) -> Operation? { operations.first { $0.id == id } }
   }
   let frames: [Frame]
 
-  static func read() throws -> Self {
+  static func read(_ recording: String) throws -> Self {
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
-    return try decoder.decode(Self.self, from: Data(shopRecording.utf8))
+    return try decoder.decode(Self.self, from: Data(recording.utf8))
   }
 }
 
 /// Inputs on the left, then what reads them. Works for any small plan.
-struct ShopLayout {
+struct LiveLayout {
   static let size = CGSize(width: 640, height: 390)
   static let card = CGSize(width: 138, height: 50)
   let points: [String: CGPoint]
 
   /// Each operation stands one column after the last of those it ever reads.
-  init(_ frames: [ShopRecording.Frame]) {
+  init(_ frames: [LiveRecording.Frame]) {
     let operations = frames.first?.operations ?? []
     var reads: [String: Set<String>] = [:]
     for operation in frames.flatMap(\.operations) {
@@ -79,16 +82,23 @@ struct ShopLayout {
   }
 }
 
-struct ShopTour: View {
+struct LiveTour: View {
+  let title, symbol: String
   @Environment(\.dismiss) private var dismiss
   @State private var position = 0
   @State private var selected: String?
-  private let recording = try? ShopRecording.read()
+  private let recording: LiveRecording?
+
+  init(title: String, symbol: String, recording: String) {
+    self.title = title
+    self.symbol = symbol
+    self.recording = try? LiveRecording.read(recording)
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       HStack {
-        Label("Waiting and changing the past", systemImage: "hourglass").font(.title)
+        Label(title, systemImage: symbol).font(.title)
         Spacer()
         Text("Recorded CLI session").foregroundStyle(.secondary)
         Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -107,11 +117,11 @@ struct ShopTour: View {
                 .font(.system(.body, design: .monospaced))
             }
             Text(step.reason).frame(height: 40, alignment: .topLeading)
-            diagram(ShopLayout(frames), step)
+            diagram(LiveLayout(frames), step)
             Text(explain(step)).font(.callout).frame(height: 20, alignment: .leading)
             Text(step.command).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
               .padding(8).background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
-          }.frame(width: ShopLayout.size.width)
+          }.frame(width: LiveLayout.size.width)
         }
         Divider()
         HStack {
@@ -127,7 +137,7 @@ struct ShopTour: View {
     }.padding(24)
   }
 
-  private func steps(_ frames: [ShopRecording.Frame]) -> some View {
+  private func steps(_ frames: [LiveRecording.Frame]) -> some View {
     VStack(alignment: .leading, spacing: 6) {
       ForEach(frames.indices, id: \.self) { index in
         Button {
@@ -146,7 +156,7 @@ struct ShopTour: View {
     }
   }
 
-  private func explain(_ step: ShopRecording.Frame) -> String {
+  private func explain(_ step: LiveRecording.Frame) -> String {
     guard let id = selected, let operation = step.operation(id) else {
       return "Select an operation to see what it reads and what it waits for."
     }
@@ -156,7 +166,7 @@ struct ShopTour: View {
     return "\(operation.name) \(reads). It waits for \(waits.joined(separator: ", "))."
   }
 
-  private func diagram(_ layout: ShopLayout, _ step: ShopRecording.Frame) -> some View {
+  private func diagram(_ layout: LiveLayout, _ step: LiveRecording.Frame) -> some View {
     let first = recording?.frames.first
     return ZStack(alignment: .topLeading) {
       ForEach(step.operations) { reader in
@@ -165,8 +175,8 @@ struct ShopTour: View {
           if let a = layout.points[from], let b = layout.points[reader.id] {
             let isAdded = !declared.contains(from)
             Path { path in
-              path.move(to: CGPoint(x: a.x + ShopLayout.card.width / 2, y: a.y))
-              path.addLine(to: CGPoint(x: b.x - ShopLayout.card.width / 2, y: b.y))
+              path.move(to: CGPoint(x: a.x + LiveLayout.card.width / 2, y: a.y))
+              path.addLine(to: CGPoint(x: b.x - LiveLayout.card.width / 2, y: b.y))
             }.stroke(isAdded ? Color.purple : Color.secondary, lineWidth: isAdded ? 3 : 1.5)
             if isAdded {
               Text("Added by buyer").font(.caption).padding(3).background(.regularMaterial)
@@ -177,13 +187,15 @@ struct ShopTour: View {
       }
       ForEach(step.operations) { operation in
         if let point = layout.points[operation.id] {
-          card(operation, didRun: step.ran.contains(operation.id)).position(point)
+          card(operation, step).position(point)
         }
       }
-    }.frame(width: ShopLayout.size.width, height: ShopLayout.size.height)
+    }.frame(width: LiveLayout.size.width, height: LiveLayout.size.height)
   }
 
-  private func card(_ operation: ShopRecording.Operation, didRun: Bool) -> some View {
+  private func card(_ operation: LiveRecording.Operation, _ step: LiveRecording.Frame) -> some View {
+    let didRun = step.ran.contains(operation.id)
+    let wasKept = !didRun && step.kept.contains(operation.id)
     let isWaiting = operation.waitsFor != nil
     let state = isWaiting ? "Waiting" : operation.value.map { $0.formatted() } ?? "Not computed"
     return Button { selected = operation.id } label: {
@@ -193,13 +205,14 @@ struct ShopTour: View {
           if isWaiting { Image(systemName: "hourglass") }
           Text(state).monospacedDigit()
           if didRun { Text("· ran") }
+          if wasKept { Text("· kept") }
         }.font(.caption)
       }
-      .frame(width: ShopLayout.card.width, height: ShopLayout.card.height)
+      .frame(width: LiveLayout.card.width, height: LiveLayout.card.height)
       .background(.background, in: RoundedRectangle(cornerRadius: 8))
       .overlay(
         RoundedRectangle(cornerRadius: 8).stroke(
-          didRun ? Color.orange : .secondary,
+          didRun ? Color.orange : wasKept ? .green : .secondary,
           style: StrokeStyle(lineWidth: 2, dash: isWaiting ? [5, 4] : [])))
       .overlay(
         RoundedRectangle(cornerRadius: 11).inset(by: -4)

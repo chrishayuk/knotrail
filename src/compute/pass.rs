@@ -151,6 +151,8 @@ fn attempt<O: Operations>(
             Step::Ready(ready) => {
                 let index = indices[&ready.cause];
                 let mut done = established[index].clone();
+                // Places that share a cause can differ further back.
+                done.provenance = ready.provenance;
                 if std::mem::replace(&mut is_reported[index], true) {
                     done.outcome = Outcome::SameCause(ready.cause);
                     done.took = None;

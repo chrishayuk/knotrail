@@ -30,7 +30,7 @@ import SwiftUI
 private let accent = Color.blue
 
 private enum Lesson: String, Identifiable {
-  case grid, shop
+  case grid, shop, audit
   var id: Self { self }
 }
 
@@ -60,7 +60,13 @@ struct Workbench: View {
     .sheet(item: $lesson) { lesson in
       switch lesson {
       case .grid: GridTour()
-      case .shop: ShopTour()
+      case .shop:
+        LiveTour(
+          title: "Waiting and changing the past", symbol: "hourglass", recording: shopRecording)
+      case .audit:
+        LiveTour(
+          title: "Same answer, different reason", symbol: "checkmark.seal",
+          recording: auditRecording)
       }
     }
     .navigationTitle(m.title)
@@ -98,6 +104,9 @@ struct Workbench: View {
         }
         Button { lesson = .shop } label: {
           Label("Waiting and changing", systemImage: "hourglass")
+        }
+        Button { lesson = .audit } label: {
+          Label("Same answer, different reason", systemImage: "checkmark.seal")
         }
       }
       Section("Snapshots") {

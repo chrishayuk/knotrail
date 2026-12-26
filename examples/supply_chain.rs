@@ -7,7 +7,7 @@
 mod support;
 
 use knotrail::{
-    compute::{Call, Evolution, Evolve, Limits, Operations},
+    compute::{Call, Dependence, Evolution, Evolve, Limits, Operations},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
     snapshot::{pin, Error as GraphError, Id, Pin},
 };
@@ -63,8 +63,8 @@ impl Operations for Chain {
         (edge.record.label == YESTERDAY).into()
     }
     /// Safe here because a value is everything a reader could see.
-    fn is_transparent(&self, _: &Occurrence<'_>) -> bool {
-        true
+    fn dependence(&self, _: &Outgoing<'_>, _: &Occurrence<'_>) -> Dependence {
+        Dependence::Value
     }
     fn run(&self, call: Call<'_, f64>) -> Result<f64, String> {
         let units = match call.node.record.get(UNITS) {

@@ -10,6 +10,12 @@
 //! different causes are different results, because later computation can tell
 //! them apart.
 //!
+//! An edit can change the graph, a value and the evidence behind a value, each
+//! without the others. A use that needs only the value can say so with
+//! [`Dependence::Value`]. Its reader is then kept when only the evidence
+//! changed. The **provenance** of every result still covers all of its history,
+//! and is brought up to date without running anything.
+//!
 //! A change marks every result it can reach as stale. Evaluation then runs
 //! only what is wanted. Computation proceeds in ticks, one per observation. A
 //! use can read its target's result from an earlier tick, so state and delayed
@@ -60,7 +66,7 @@ mod trace;
 pub use archive::{Archive, Codec, Resumed, Unresumed};
 pub use budget::{Budget, Measure, Resource, Spent, Stop, Work};
 pub use evolution::{Evolution, Evolve, Evolved};
-pub use operation::{Call, Input, Operations, Read, Wait};
+pub use operation::{Call, Dependence, Input, Operations, Read, Wait};
 pub use refusal::{Limits, Refusal};
 pub use session::{Evaluation, Session, Status};
 pub use trace::{Outcome, Trace};

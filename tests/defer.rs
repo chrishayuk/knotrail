@@ -46,7 +46,8 @@ struct Blown;
 struct Office {
     runs: AtomicUsize,
     broken: AtomicU64,
-    transparent: bool,
+    /// Uses that depend on a value alone, by the low bits of their ID.
+    values: u64,
 }
 impl Office {
     fn ran(&self) -> usize {
@@ -74,8 +75,11 @@ impl Operations for Office {
     fn delay(&self, edge: &Outgoing<'_>) -> u64 {
         number(&edge.record, DELAY)
     }
-    fn is_transparent(&self, _: &Occurrence<'_>) -> bool {
-        self.transparent
+    fn dependence(&self, edge: &Outgoing<'_>, _: &Occurrence<'_>) -> Dependence {
+        match self.values >> (edge.id % 64) & 1 == 1 {
+            true => Dependence::Value,
+            false => Dependence::History,
+        }
     }
     fn is_candidate(&self, edge: &Outgoing<'_>) -> bool {
         edge.record.label == OFFERS
@@ -188,7 +192,7 @@ fn through_a_file(s: &Session<Office>, store: &Store<'_>, room: u64) -> Session<
     let open = || Arc::new(Archive::open(&dir.join("archive"), Bits, room).unwrap());
     open().save(NAME, s).unwrap();
     let ops = Office {
-        transparent: s.operations().transparent,
+        values: s.operations().values,
         ..Office::default()
     };
     let resumed = open().resume(NAME, ops, store, LIMITS).unwrap().unwrap();
@@ -263,6 +267,32 @@ fn a_formula_waits_through_a_restart_and_completes_by_itself() {
         s.withdraw(&g, 1, B),
         Err(Refusal::Graph(knotrail::snapshot::Error::Missing))
     ));
+}
+/// Whoever goes on without a value need not care why there is none.
+#[test]
+fn a_new_reason_to_wait_runs_only_readers_that_depend_on_it() {
+    for (values, ran) in [(0, 1), (u64::MAX, 0)] {
+        let mut store = Store::new();
+        let edits = [
+            node(1, GIVEN, 1),
+            node(2, SUM, 1),
+            Edit::SetRow(2, vec![wire(1, 1, PARTIAL, 0, 1.0)]),
+        ];
+        let first = build(&mut store, &[], &edits);
+        let next = build(&mut store, &[first], &[node(1, GIVEN, 2)]);
+        let [old, new] = [first, next].map(|pin| Graph::open(&store, pin).unwrap());
+        let ops = Office {
+            values,
+            ..Office::default()
+        };
+        let mut s = Session::new(ops, &old, LIMITS).unwrap();
+        s.observe(&old, []).unwrap();
+        let provenance = s.provenance(0, 2);
+        let trace = s.revise(&new).unwrap();
+        assert!(matches!(trace.outcome(0, 1), Outcome::Suspended(_)));
+        assert_eq!(trace.ran(), ran);
+        assert_ne!(s.provenance(0, 2), provenance);
+    }
 }
 #[test]
 fn one_arrival_wakes_a_long_chain() {
@@ -414,10 +444,10 @@ struct History {
     replaced: BTreeMap<(u64, u64), f64>,
     withdrawn: BTreeSet<(u64, u64)>,
 }
-fn cold(store: &Store<'_>, tip: Pin, history: &History, transparent: bool) -> Session<Office> {
+fn cold(store: &Store<'_>, tip: Pin, history: &History, values: u64) -> Session<Office> {
     let g = Graph::open(store, tip).unwrap();
     let ops = Office {
-        transparent,
+        values,
         ..Office::default()
     };
     let mut s = Session::new(ops, &g, LIMITS).unwrap();
@@ -490,6 +520,7 @@ impl Plain<'_> {
                         Some(Some(Ok(v))) => Read::Value(v),
                         Some(Some(Err(_))) => Read::Pending,
                     },
+                    history: None,
                 })
                 .collect();
             let call = Call::new(g.get(id).unwrap(), &inputs, observed.as_ref());
@@ -525,7 +556,8 @@ fn assert_true(
     history: &History,
 ) -> (usize, usize) {
     let g = Graph::open(store, tip).unwrap();
-    let cold = cold(store, tip, history, warm.operations().transparent);
+    let strict = cold(store, tip, history, 0);
+    let cold = cold(store, tip, history, warm.operations().values);
     let mut plain = Plain {
         g,
         ops: Office::default(),
@@ -543,6 +575,7 @@ fn assert_true(
             *[&mut waiting, &mut done][usize::from(is.is_ok())] += 1;
             assert_eq!(is, expected.map(f64::to_bits), "node {id} tick {tick}");
             assert_eq!(warm.cause(tick, id), cold.cause(tick, id));
+            assert_eq!(warm.provenance(tick, id), strict.cause(tick, id));
         }
         let waits = |s: &Session<Office>| {
             let pending = s.pending(tick).map(|(id, waits)| (id, waits.to_vec()));
@@ -551,6 +584,15 @@ fn assert_true(
         assert_eq!(waits(warm), waits(&cold));
     }
     (done, waiting)
+}
+/// Which uses depend on a value alone. Every fourth history has none and every
+/// fourth only such uses. The others mix them.
+fn mix(seed: u64) -> u64 {
+    match seed % 4 {
+        0 => 0,
+        1 => u64::MAX,
+        _ => seed.wrapping_mul(0x9E37_79B9_7F4A_7C15),
+    }
 }
 fn random_history(seed: u64, steps: u64) -> (usize, usize) {
     const NODES: u64 = 16;
@@ -581,7 +623,7 @@ fn random_history(seed: u64, steps: u64) -> (usize, usize) {
     let mut tip = build(&mut store, &[], &edits);
     let mut history = History::default();
     let ops = Office {
-        transparent: seed.is_multiple_of(2),
+        values: mix(seed),
         ..Office::default()
     };
     let mut warm = Session::new(ops, &Graph::open(&store, tip).unwrap(), LIMITS).unwrap();

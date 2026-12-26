@@ -196,6 +196,44 @@ fn a_plan_is_checked_before_anything_is_created() {
     assert_eq!(operation(&value, "double")["value"], 8.0);
 }
 #[test]
+fn swapping_operands_runs_the_audit_and_keeps_the_bill() {
+    let home = Home::new("audit");
+    let plan = |name: &str| format!("{}/plans/{name}.json", env!("CARGO_MANIFEST_DIR"));
+    let ids = |status: &Value, field: &str| -> Vec<String> {
+        let all = status[field].as_array().unwrap().iter();
+        all.map(|o| o["id"].as_str().unwrap().into()).collect()
+    };
+    let (first, swapped) = (plan("audit"), plan("audit-swapped"));
+    home.ok(&format!("start sales {first}"));
+    let before = home.ok("observe sales left=3 right=4");
+
+    let after = home.ok(&format!("revise sales {swapped}"));
+    let value = |status: &Value, name: &str| operation(status, name)["value"].clone();
+    assert_eq!(
+        (value(&after, "total"), value(&after, "bill")),
+        (json!(7.0), json!(70.0))
+    );
+    assert_ne!(value(&after, "audit"), value(&before, "audit"));
+    assert_ne!(after["root"], before["root"]);
+    assert_eq!(ids(&after, "ran"), ["3", "5"]);
+    assert_eq!(ids(&after, "kept_with_new_provenance"), ["4"]);
+    assert_eq!(after["spent"]["invalidated"], 3);
+
+    let back = home.ok(&format!("revise sales {first}"));
+    assert_eq!(
+        (&back["operations"], &back["root"]),
+        (&before["operations"], &before["root"])
+    );
+    assert_eq!(ids(&back, "ran"), [""; 0]);
+    home.ok("observe sales left=5");
+
+    // Observations name inputs that a plan without them cannot take.
+    home.plan(json!([{"id": 9, "name": "other", "does": "input"}]));
+    let kept = home.ok("status sales");
+    home.refuses("revise sales plan.json", "Missing");
+    assert_eq!(home.ok("status sales"), kept);
+}
+#[test]
 fn commands_at_the_same_time_lose_nothing() {
     const WRITERS: usize = 6;
     let home = Home::new("writers");

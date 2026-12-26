@@ -36,7 +36,7 @@ final class BindingTests: XCTestCase {
   }
 
   func testShopRecording() throws {
-    let frames = try ShopRecording.read().frames
+    let frames = try LiveRecording.read(shopRecording).frames
     XCTAssertEqual(frames.count, 8)
     let find = { (frame: Int, name: String) in
       try XCTUnwrap(frames[frame].operations.first { $0.name == name })
@@ -55,7 +55,7 @@ final class BindingTests: XCTestCase {
     XCTAssertEqual(stock.map(\.reads), [["8"], ["9", "8"], ["8"]])
 
     // No reader may stand left of what it reads, and no two cards may overlap.
-    let points = ShopLayout(frames).points
+    let points = LiveLayout(frames).points
     XCTAssertEqual(points.count, 11)
     for operation in frames.flatMap(\.operations) {
       let own = try XCTUnwrap(points[operation.id])
@@ -64,10 +64,26 @@ final class BindingTests: XCTestCase {
     for (a, p) in points {
       for (b, q) in points where a < b {
         XCTAssertTrue(
-          abs(p.x - q.x) >= ShopLayout.card.width || abs(p.y - q.y) >= ShopLayout.card.height,
+          abs(p.x - q.x) >= LiveLayout.card.width || abs(p.y - q.y) >= LiveLayout.card.height,
           "\(a) overlaps \(b)")
       }
     }
+  }
+
+  func testAuditRecording() throws {
+    let frames = try LiveRecording.read(auditRecording).frames
+    XCTAssertEqual(frames.count, 4)
+    let values = frames.map { frame in
+      Dictionary(uniqueKeysWithValues: frame.operations.map { ($0.name, $0.value) })
+    }
+    XCTAssertEqual(values[1]["bill"], values[0]["bill"])
+    XCTAssertNotEqual(values[1]["audit"], values[0]["audit"])
+    XCTAssertEqual(frames[1].ran, ["3", "5"])
+    XCTAssertEqual(frames[1].kept, ["4"])
+    XCTAssertEqual(frames[1].operation("3")?.reads, ["2", "1"])
+    XCTAssertEqual(values[2], values[0])
+    XCTAssertTrue(frames[2].ran.isEmpty)
+    XCTAssertEqual(LiveLayout(frames).points.count, 5)
   }
 
   func testPublicationOrderAndReplay() async throws {

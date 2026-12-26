@@ -42,7 +42,7 @@ QLM integration proceeds alongside these releases.
 | Release | Available as an experimental feature | Still open |
 |---|---|---|
 | **v0.3** | Everything listed below, with compaction run on request. The acceptance test passes at a million nodes | Power-loss tests, an independent reader and slower reads on some real graphs |
-| **v0.4** | Every capability listed below. Evolution and deferral came with v0.3.0. The acceptance sequence passes on a trained QLM model | Independent review, a stable API, learning on a trained model, [separate handling of values and evidence](#three-kinds-of-change), qualified caches and a second consumer that is fully qualified. Resource accounting is a prototype |
+| **v0.4** | Every capability listed below. Evolution and deferral came with v0.3.0. The acceptance sequence passes on a trained QLM model | Independent review, a stable API, learning on a trained model, [stopping early where only evidence changes](#three-kinds-of-change), qualified caches and a second consumer that is fully qualified. Resource accounting is a prototype |
 | **v0.5** | Nothing in this release | Design and qualification |
 
 Experimental means opt-in, with an API and bytes that will change. A release is done only when its own condition is met.
@@ -101,20 +101,20 @@ An edit can change the graph, a number and the evidence for that number, each wi
 | Computational | Operations that read a changed number run again |
 | Evidential | Provenance and whatever interprets it are brought up to date |
 
-A consumer can already mark an operation as [transparent](docs/compute.md#causes), so that its readers depend on its value and not on its history. On a [test chain](tests/compute.rs) of the same length, 15 runs become one. That run did not use it. The default stays strict, because **equal numbers do not mean equal future computation**.
+Each use now says whether its reader [depends on the value alone](docs/compute.md#values-and-evidence) or on its history as well. On a [test chain](tests/compute.rs) of the same length, 15 runs become one, and every kept result shows its new provenance. The Glimmer run predates this. The default stays strict, because **equal numbers do not mean equal future computation**.
 
-Three things are missing. The choice is made for all readers of an operation at once. A reader that keeps its result no longer shows that the evidence behind it changed. And every later operation is still looked at, though it does not run.
+What is missing most is speed. Every later operation is still looked at, though it does not run. With cheap operations that is nearly all of the time.
 
 | Step | Question | Done when | State |
 |---|---|---|---|
 | PROP-001 | Can values alone stop a change on real weights? | Glimmer's exchange reruns one operation, and every result equals a cold run | Works on a test chain. Open on Glimmer |
-| PROP-002 | Can each use say what it depends on: the value, or the history as well? | Two readers of one operation differ, and only the one that needs history runs | Open |
-| PROP-003 | Can evidence be brought up to date without computing? | A kept result reports its new provenance, equal to that of a cold run, with no operation run | Open |
-| PROP-004 | Do order, delay and waiting hold up? | Random histories with ordered, delayed and pending uses match a cold run under every mix of declarations | Open |
-| PROP-005 | Does the engine stop looking as early as it stops running? | Work after an unchanged value does not grow with what lies behind it | Open |
+| PROP-002 | Can each use say what it depends on: the value, or the history as well? | Two readers of one operation differ, and only the one that needs history runs | Prototype |
+| PROP-003 | Can evidence be brought up to date without computing? | A kept result reports its new provenance, equal to that of a cold run, with no operation run | Prototype |
+| PROP-004 | Do order, delay and waiting hold up? | Random histories with ordered, delayed and pending uses match a cold run under every mix of declarations | Prototype. Learning, restarts, refusals and stops are included |
+| PROP-005 | Does the engine stop looking as early as it stops running? | Work after an unchanged value does not grow with what lies behind it | Open. The [baseline](docs/compute.md#values-and-evidence) is measured |
 | PROP-006 | What does a wrong declaration do? | A check compares with strict propagation and names the use that was declared wrongly | Open |
 
-PROP-002 and PROP-003 come first. Without them a consumer has to choose between needless work and incomplete provenance.
+PROP-005 comes next. Bringing evidence up to date touches everything behind a change, so stopping early means doing that part only when somebody asks for it.
 
 ## What QLM needs next
 

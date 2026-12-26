@@ -63,6 +63,13 @@ impl Operations for Toy {
     fn accepts_pending(&self, edge: &Outgoing<'_>) -> bool {
         self.delay(edge) > 0
     }
+    /// Both kinds, so that some results keep their cause and not their record.
+    fn dependence(&self, edge: &Outgoing<'_>, _: &Occurrence<'_>) -> Dependence {
+        match edge.id.is_multiple_of(2) {
+            true => Dependence::Value,
+            false => Dependence::History,
+        }
+    }
     fn select(&self, call: &Call<'_, f64>) -> Result<Vec<u64>, ()> {
         let plain: f64 = values(call).sum();
         let edges = call.inputs.iter().map(|i| i.edge);
@@ -206,13 +213,16 @@ impl World {
         let places = (0..s.ticks()).flat_map(|t| (1..=NODES).map(move |id| (t, id)));
         let at = |(tick, id)| {
             let status = format!("{:?}", s.status(tick, id));
-            ((tick, id), (status, s.cause(tick, id)))
+            (
+                (tick, id),
+                (status, s.cause(tick, id), s.provenance(tick, id)),
+            )
         };
         let pins = (0..s.ticks()).map(|tick| s.revision_at(tick)).collect();
         (places.map(at).collect(), pins, s.revision(), s.retained())
     }
 }
-type Results = BTreeMap<(u64, u64), (String, Option<Pin>)>;
+type Results = BTreeMap<(u64, u64), (String, Option<Pin>, Option<Pin>)>;
 type Seen = (Results, Vec<Option<Pin>>, Pin, usize);
 
 /// Stops when it has been asked this many times before.
