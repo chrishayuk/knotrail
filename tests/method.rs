@@ -115,3 +115,19 @@ fn a_new_kernel_runs_its_own_operations_again_and_what_follows() {
     assert_eq!(resume("nameless", Some("layout 1")), [2, 3, 4]);
     fs::remove_dir_all(&dir).unwrap();
 }
+const EARLIER: [&str; 2] = [
+    "86b8d9fc402700e82299535bce552ecfda339e8f2412afbe756a265696c11a98",
+    "b953b7dd256529e5b30d53f7f6832ba6eb0a22c5e85bd3383c02900ed749e912",
+];
+#[test]
+fn causes_without_a_method_are_those_of_earlier_versions() {
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let g = Graph::open(&store, tip).unwrap();
+    let mut session = Session::new(Sums::new(None), &g, LIMITS).unwrap();
+    session.observe(&g, [(3, 1.0)]).unwrap();
+    let causes = [3, 4].map(|id| session.cause(0, id).unwrap());
+    let hex = causes.map(|pin| pin.iter().map(|b| format!("{b:02x}")).collect::<String>());
+    // As computed by v0.6.1. Archives find results by these.
+    assert_eq!(hex, EARLIER);
+}

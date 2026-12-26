@@ -133,6 +133,8 @@ Experimental, without a feature or dependency. `chain::follow` puts nodes in the
 
 Experimental, without a feature or dependency. `compact::keep` is for temporary work at the end of a graph that numbers nodes by position. Given the nodes to keep, it finds everything among the newest nodes that they reach, and closes the gaps without changing the order.
 
+If only so many may stay, `compact::keep_at_most` stops as soon as there are more, before it builds the table of new numbers. A refusal then takes one bit for each node of the range.
+
 It changes nothing itself. The caller checks the outcome, moves its nodes and rewrites references with the `Renumbering`:
 
 - `Outgoing::update` rewrites targets and keeps every slot.
