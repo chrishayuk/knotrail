@@ -159,12 +159,12 @@ An audit of QLM on 25 December 2026 found 71 graph mechanisms in its own code. 2
 |---|---|---|---|---|
 | Incoming and outgoing uses | Yes | Yes | Yes | Yes |
 | Directed order and typed undo | Yes | Yes | Yes | Yes |
-| Cycle check | Yes | Yes | Yes | Waits for QLM's pull request 384 |
+| Cycle check | Yes | Yes | Yes | Yes |
 | Posting indexes by token and type | Yes | Yes, with less memory | No | No |
 | Attribute index, names, dense rows, region closing | Yes | Yes, on 0.5.4 | No | No |
 | First-error scheduling, strictly in turn if wanted | Yes | No | No | No |
 | Waiting and waking | Experimental | Random sessions of its requests | No | No |
-| Something absent appears | Experimental | No | No | No |
+| Something absent appears | Experimental | No, a real case is still to be named | No | No |
 | Budgets and cancellation | Experimental | No | No | No |
 | Transactions and saved sessions | Experimental | No | No | No |
 
@@ -179,7 +179,27 @@ Four needs cut across that list. Each is done when it is measured, not when an A
 | Incremental persistence | The supported journal stores whole snapshots. ordered2 and saved sessions store changes and are experimental | The ordered2 qualification list, and QLM's own publication cost |
 | Deferral on real requests | QLM's requests in random sessions, beside synthetic controls and small examples | QLM's own deferral, addressing and acquired-program controls |
 
+**Waking in turn is not only a schedule.** When a mention in QLM changes, the requests that wait on it are taken up one after another, and each writes to the graph before the next one is read, within one transaction and one allowance. `Schedule::OneByOne` gives that order to operations that only compute. To retire QLM's version, an operation's edits must also be visible to the next one in the same call, and all of them must go together if one is refused. So this belongs to dependency-local reconstruction.
+
 QLM's own waiting requests are one of the shared mechanisms. Chained wake-ups without polling or new input, and the same wake-ups after a restart, are available. On random sessions of QLM's requests both sides agree on what waits.
+
+## What a change affects, and what may stand in for it
+
+Consumers ask four questions: what does a computation depend on, how does it change, what can be reused, and may another computation stand in for it? Knotrail manages the answers. What a value means stays with the consumer. This is where each capability stands after v0.6.1.
+
+| Capability | Today | Gap |
+|---|---|---|
+| Tell a changed value from a changed reason | [`Dependence`](docs/compute.md#values-and-evidence) for each use, and `provenance` for each result | Reasons are still passed on to everything behind a change, even if nobody reads them |
+| Tell eligibility from contribution | `is_candidate` and `select` decide what is read. The strength of a use is its weight. For the two to change apart, the choice needs an occurrence of its own | An example that shows both |
+| See what a change did | `Trace` lists what was examined, ran, was reused or got a new provenance, and `spent` its cost | It does not say which **values** changed. **First** |
+| Ask what would happen | The CLI's `try` compares another plan and saves nothing | The library has no call that applies any change, reports and takes it back. **First** |
+| See what a result rests on | `blockers` for what waits. The CLI's `explain` walks back from a result | The library does not say what each use really read, so every consumer walks by itself. **First** |
+| Let one computation stand in for another | [Contracts, trials and receipts](docs/substitution.md). Structure is judged by the engine, everything else by the consumer's contract | A contract can only accept or reject. It cannot say that the evidence is **insufficient**. **Second** |
+| Keep results of different numerical execution apart | `Operations::version` covers it, so a result from another layout is never reused | It covers all operations at once, so one changed kernel runs everything again. An identity for each operation is missing. **Second** |
+
+Two things stay outside. Distances between results, such as direction, magnitude or distribution, are measured by the consumer's contract. And if results depend on how operations are batched, the batch must be part of what a consumer declares, because Knotrail runs operations one at a time.
+
+Each gap is closed with an example that has nothing to do with language models: a vote with shared evidence, a spreadsheet and a logic circuit.
 
 ## Computational graph interoperability
 
