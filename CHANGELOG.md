@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **Fix a compaction that could lose data of an honest branch.** A commit made by hand could name the upper part of another map as a leaf, or as its list of changes. `compact` then left out what is below it, also for the branch it belongs to. `Repository::compact` drops the old segments after that.
+- An insertion into the row of occurrence zero is refused even if the same commit takes it back. The Python reader refused such commits already.
+- `merge` of a commit with itself is `Error::Invalid`, no longer a conflict.
 - **Fix publications that could not be read again.** `Repository::publish` left out what a commit shared with something in memory that was never published, such as a trial that was dropped. Publishing succeeded, and the branch could not be opened after a restart. Now that is written too. `verify_history` on a freshly loaded store tells whether an existing repository is affected.
 - A merge is refused as missing a parent unless all its parents are published.
 - A segment no longer holds chunks that its commit does not need. A removal that lowered a tree left some behind.
