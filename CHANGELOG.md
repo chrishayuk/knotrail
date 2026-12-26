@@ -1,8 +1,19 @@
 # Changelog
 
-## Unreleased
+## [v0.7.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.0) — 2026-12-26
 
+Correct an earlier step without running everything again, keep results whose operation had not looked at what changed, and try any change before making it. Files, saved sessions and the supported API do not change. The experimental `compute` API does.
+
+- **Correct an earlier step.** `replay::Replay` keeps a history of steps that share one state, and after a correction runs again only those that it reaches. All or nothing, with bounds, a stop and a trial. It needs no feature. See [correct an earlier step](docs/architecture.md#correct-an-earlier-step) and `cargo run --example correction`.
+- **Keep what was not looked at.** The engine notes which inputs an operation looks at. If only others change, the result stays, and the trace says `Outcome::Unread`. Nothing has to be declared. See [inputs that were not looked at](docs/compute.md#inputs-that-were-not-looked-at).
+- **See what a result rests on.** `Session::basis` lists every use, what it gave, whether it was looked at, and what was found under each topic.
+- **Walk with a bound.** `walk::walk` visits what some nodes reach in one of three orders, asks before each step and can end early. See [what some nodes reach](docs/architecture.md#what-some-nodes-reach).
 - **Try a change and take it back.** `Session::probe` applies any changes, lists every value that differs, and leaves the session as it was. See [trying a change](docs/compute.md#trying-a-change) and `cargo run --example vote --features compute`.
+- **Say that evidence is insufficient.** A trial of a replacement can now end in a third verdict besides accepted and rejected, with a reason in the consumer's words. It is never published. `Panel` reaches it when there was nothing to compare or when what reads the region had a value in too few ticks. See [contracts](docs/substitution.md#contracts).
+- **Changed:** `Input::read` and `Input::history` are methods now: write `input.read()` instead of `input.read`. A `match` on `Outcome` needs an arm for `Unread`.
+- **Changed:** the roadmap counts [Goals 1 to 10](roadmap.md#goals), apart from version numbers.
+- **Changed:** in `substitution`, `Contract::accepts` is now `judge` and returns a `Verdict`. `Trial::is_accepted()` is now `verdict()`, and `Receipt::is_accepted` is `verdict`. `Panel` has a new field, `needed`. With 1, agreement on nothing but waiting no longer accepts, and with 0 it does as before. A panel with nothing to compare returns a verdict instead of an error.
+- **Changed:** receipts have a new format, which ends with a digest. Those already stored are still read and mean the same. Earlier versions cannot read the new ones: once a repository holds one, they cannot list any of its receipts.
 - Fix `Session::spent` after a `withdraw` or `reinstate` that was refused at once. It told what the call before had spent.
 - **Handle failures with `?`.** Every failure type of the library now has a message and implements `std::error::Error`. That of a `compute` or substitution refusal needs a reason that can be displayed.
 - Start the [guide](docs/getting-started.md#write-a-program-that-recalculates) with a program that recalculates. Its versions are now checked.

@@ -81,6 +81,24 @@ So depending on the value alone pays when operations are expensive. Measure it y
 cargo run --release --locked -p knotrail --example propagation --all-features -- 100000
 ```
 
+## Inputs that were not looked at
+
+The engine notes which inputs an operation looks at while it runs. If only the others change, the result is kept. **Nothing has to be declared for this.** An operation is a function of what it looks at, so it would do the same again.
+
+| Changed | What happens |
+|---|---|
+| Only inputs that it did not look at | It does not run. Its result gets the new cause, and the trace says `Unread` |
+| An input that it looked at, its own declaration, its uses, its observation or a topic it watches | It runs |
+| What a reader of its history sees | A new cause, so that reader runs. A reader of the value does not |
+
+Looking means calling `Input::read`, `value` or `history`, in `waits`, `cost` or `run`, or printing the input. What `select` looks at counts apart: it is asked again when that changes, and the operation runs only if it now chooses something else. The use itself, with its weight and label, is always known and does not count. So read late: check the condition first, then only the input it leads to.
+
+A run that left something out keeps a note of about 50 bytes and one bit for each input, which counts towards `Limits::remembered`. For all other results this takes 8 bytes more. If an input that was left out starts to wait, the operation waits too and runs afterwards. Results read from an archive have none, so those operations run once more when an input changes. Budgets count a kept result like a run in logical work.
+
+## What a result rests on
+
+`Session::basis` lists what a current result, or the waiting for one, rests on directly: a replacement, an observation, every use with what it gave and whether the operation looked at it, to select others or in its run, and what was found under each topic. An empty topic is listed too, because the result rests on there being nothing. To go further back, ask the same about the uses. No operation runs for this.
+
 ## Time
 
 Each observation is one tick. A use can read an earlier tick, so state and delayed effects are ordinary dependencies. A cycle needs at least one delayed use. Observed values apply to their own tick only.
@@ -282,7 +300,7 @@ The archive keeps evidence in full and treats results as a cache with a byte lim
 - Sixteen random histories let operations add, rewire and retype occurrences, new editors included, while the past is changed, refused and resumed. Results, causes and learned commits equal a cold run, and a separate evaluator gives the same values and commits. Another 300 longer histories passed by hand.
 - In all random histories below, uses depend on values, on history or on a mix of both. Whatever the mix, provenance equals the causes of a cold run in which every use depends on history.
 - Forty random histories mix waiting operations, partial inputs, missing and barring relationships, withdrawals, edits, refusals and restarts. Statuses and what each operation waits for equal a separate evaluator, and causes equal a cold run. Another 2,000 longer histories passed by hand.
-- Separate tests cover the four cases the [acceptance test](../roadmap.md#v04-acceptance-test) requires.
+- Separate tests cover the four cases the [acceptance test](../roadmap.md#goal-4-acceptance-test) requires.
 - Ten random histories save after every step and mix in refusals, corrections, released results, restarts and a stranger who saves under the same name. The evidence on disk is each time byte for byte that of one complete save. A changed, missing, moved or added tick is refused, and files in the layouts up to version 0.4.1 continue. Another session in memory writes missing ticks again at its next save, but does not notice changed bytes.
 - An independent review of this change found five faults before release and a sixth that was there before. All are fixed, with a test for each: results that eviction or another save had dropped were not written again, a moved last tick was accepted, known damage was forgotten after a failed save, an evolution could be saved as a session, and a panic left an observation behind.
 - A process is killed 20 times while it saves after every tick. No saved tick is lost, nothing runs again after a restart, and causes equal a cold run.

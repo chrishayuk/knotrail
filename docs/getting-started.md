@@ -25,7 +25,7 @@ cargo install --locked knotrail-cli
 knotrail --version
 ```
 
-Expect `knotrail 0.6.1`. With an existing checkout, use `cargo install --locked --path cli` from the root instead.
+Expect `knotrail 0.7.0`. With an existing checkout, use `cargo install --locked --path cli` from the root instead.
 
 ## Follow two wires
 
@@ -67,7 +67,7 @@ After the second command `payment` names `grace` and `edsger` under `waits_for`.
 Create a Rust binary with `cargo new bill`. In its directory, run the following command.
 
 ```sh
-cargo add knotrail@0.6 --features compute
+cargo add knotrail@0.7 --features compute
 ```
 
 Replace `src/main.rs` with this program. It adds up a bill of three numbers and two steps.
@@ -192,7 +192,7 @@ The goods were not worked out again. Going back runs nothing, because the earlie
 
 ## Embed a traversal
 
-Without any feature the library has no dependencies and walks rows that you already have. Add it with `cargo add knotrail@0.6`. The first row supplies a direct weight of 0.5. The second hop contributes 0.5 × 0.5 × 0.25.
+Without any feature the library has no dependencies and walks rows that you already have. Add it with `cargo add knotrail@0.7`. The first row supplies a direct weight of 0.5. The second hop contributes 0.5 × 0.5 × 0.25.
 
 ```rust
 fn main() {

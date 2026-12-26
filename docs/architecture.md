@@ -104,6 +104,22 @@ Experimental, without a feature or dependency. `undo::attempt` makes edits to a 
 
 [The tests](../tests/undo.rs) build a graph with both directions and an index by colour, and compare all of it after stopping at every edit and at every limit.
 
+## Correct an earlier step
+
+Experimental, without a feature or dependency. `replay::Replay` is for state that is built by steps which follow each other: events, commands, sentences. It notes what each step read and wrote. When an earlier step is corrected or withdrawn, it runs a later one again only if something that it read is different now.
+
+- A step reads and writes values by key through a `View`. **A key without a value counts as read too**, and `under` asks which keys of a topic have one. So a step that found nothing runs again once there is something.
+- Each step sees what the steps before it wrote, also when it runs again. If it writes what it wrote before, nothing further is reached.
+- A correction, or several at once, is made completely or not at all, also after an error, a panic, a bound or a stop. `trial` shows what a correction would do and takes it back.
+- Name new things after `View::position`. A step then makes the same names whenever it runs. With the next free number, one step more or less would rename everything after it.
+- Two values that compare equal must be equal for every later step. Hidden state that a value leaves out makes later steps wrong.
+- All values that were ever written are kept, about 750 bytes per step in the [example](../examples/correction.rs). `settle` gives up the way back to old steps and frees what only they could find. Call it as often as you like.
+- Comparing and cloning keys must not panic. A panic in a step, a value or a topic leaves no trace.
+
+In a history of a million payments, correcting the first one ran 12 of them again. [The tests](../tests/replay.rs) compare more than 10,000 random corrections with running every step in order: each state in between, everything read, and the state after a refusal or a panic.
+
+Steps have an order and share one state. For values that depend on each other as a graph, use [`compute`](compute.md).
+
 ## One line in the order of its links
 
 Experimental, without a feature or dependency. `chain::follow` puts nodes in the order that their links give, or refuses. It is for sequences whose storage order means nothing.
@@ -181,6 +197,15 @@ Experimental, without a feature or dependency. `acyclic::closes_cycle` checks pl
 - `charge` is called before every step, with the number of links to be looked at and the number of node names held in memory. Links that turn out not to matter are charged as well. An error ends the check at that point.
 - The same graph and plan always give the same charges in the same order.
 - It answers yes or no. It does not name the cycle.
+
+## What some nodes reach
+
+Experimental, without a feature or dependency. `walk::walk` visits everything that some nodes reach, once each, without recursion. The graph stays yours: at each node you return its neighbours, or that the walk should not go beyond it, or that it is done.
+
+- Three orders, because results are often written down as they are found: `Breadth` takes the oldest find first, `Newest` the latest, and `Depth` goes deep, last neighbour first. The last two differ when a node is found twice.
+- `charge` is called before a node is compared with those seen, also for one seen before, and is told how much the walk holds. The first error ends it, and nothing is called after that.
+
+[The tests](../tests/walk.rs) compare each order with a plain version, call by call, and stop at every call. For a check on planned edges use [`acyclic`](#would-a-plan-close-a-cycle), and to close a range of numbers [`compact`](#keep-part-of-the-newest-nodes).
 
 ## Indexes, evidence and reuse
 

@@ -273,7 +273,8 @@ impl<O: Operations> Session<O> {
     fn remember(&mut self, old: Kept<O::Value>) {
         // Finding out again that something waits costs next to nothing.
         if let Some(size) = old.value().map(|value| self.ops.size(value)) {
-            self.memo.add(size, old);
+            let note = old.seen.as_ref().map_or(0, |seen| seen.size());
+            self.memo.add(size.saturating_add(note), old);
         }
     }
     /// The result of an operation at a tick, or None if it is pending or not
@@ -384,12 +385,12 @@ impl<O: Operations> Session<O> {
         }
         Ok(self.state.topics.watchers(&touched, ticks.start))
     }
-    fn follow(&self, graph: &Graph<'_>) -> Result<(), Error> {
+    pub(super) fn follow(&self, graph: &Graph<'_>) -> Result<(), Error> {
         (graph.commit() == self.revision())
             .then_some(())
             .ok_or(Error::Stale)
     }
-    fn graphs<'r, 'g>(&'r self, graph: &Graph<'g>) -> Graphs<'r, 'g> {
+    pub(super) fn graphs<'r, 'g>(&'r self, graph: &Graph<'g>) -> Graphs<'r, 'g> {
         Graphs::new(*graph, &self.state.revisions)
     }
     /// Start the next tick with the given values supplied to occurrences.
@@ -676,7 +677,7 @@ impl<O: Operations> Session<O> {
         }
         check::run(&self.context(&self.graphs(graph)), self.limits, ticks)
     }
-    fn context<'c, 'g>(&'c self, graphs: &'c Graphs<'c, 'g>) -> Context<'c, 'g, O> {
+    pub(super) fn context<'c, 'g>(&'c self, graphs: &'c Graphs<'c, 'g>) -> Context<'c, 'g, O> {
         Context {
             ops: &self.ops,
             graphs,

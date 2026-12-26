@@ -78,7 +78,7 @@ impl Operations for Office {
         match call.node.record.label {
             FACT if call.observed.is_none() && arrived == 0 => vec![Wait::Observation],
             ENOUGH if arrived < needed => {
-                let missing = call.inputs.iter().filter(|i| is_missing(&i.read));
+                let missing = call.inputs.iter().filter(|i| is_missing(&i.read()));
                 missing.map(|i| Wait::Use(i.edge.id)).collect()
             }
             _ => vec![],

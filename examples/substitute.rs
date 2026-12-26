@@ -13,6 +13,8 @@ type Outcome<T> = Result<T, String>;
 fn text(e: impl Debug) -> String {
     format!("{e:?}")
 }
+/// How many values each reader must have seen before agreement counts.
+const ENOUGH: u64 = 3;
 /// How many commits to search when something is taken back.
 const HISTORY: usize = 100;
 /// Labels of the formulas.
@@ -81,14 +83,15 @@ fn panel(ticks: &[(i64, i64)]) -> Panel<Sheet, impl Fn() -> Sheet> {
         observations: ticks.iter().map(observe).collect(),
         scope: Scope::Graph,
         watched: BTreeSet::new(),
+        needed: ENOUGH,
     }
 }
 fn report(name: &str, trial: &Trial<Behaviour>) {
     let (before, after) = (&trial.original, &trial.candidate);
-    let verdict = match before.evidence.first_difference(&after.evidence) {
-        None => "accepted".to_string(),
-        Some((tick, _)) => format!("rejected, differs at tick {tick}"),
-    };
+    let mut verdict = trial.verdict().to_string();
+    if let Some((tick, _)) = before.evidence.first_difference(&after.evidence) {
+        verdict += &format!(", differs at tick {tick}");
+    }
     println!(
         "{name}: {:?} for {:?}, {verdict}",
         after.part.region, before.part.region
@@ -129,6 +132,10 @@ fn run(repository: &mut Repository) -> Outcome<()> {
         edits,
     };
     let half = [put(DOUBLED, cell::FIRST)?];
+    // With an amount of zero, once looks like twice. One tick is not enough.
+    let single = panel(&[(0, 0)]);
+    let early = substitute(repository, MAIN, proposal(&half), &single).map_err(text)?;
+    report("only once, tried once", &early);
     let few = panel(&[(0, 0), (7, 0), (-4, 0)]);
     let bad = substitute(repository, MAIN, proposal(&half), &few).map_err(text)?;
     report("only once", &bad);

@@ -99,8 +99,10 @@ pub mod names;
 pub mod outgoing;
 mod owners;
 pub mod postings;
+pub mod replay;
 pub mod rows;
 #[cfg(feature = "compute")]
 pub mod substitution;
 pub mod undo;
+pub mod walk;
 pub mod watch;
