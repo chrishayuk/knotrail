@@ -60,10 +60,11 @@ pub enum Broken {
     /// More than one link leads to a node or away from it, equal ones
     /// included.
     Branch,
-    /// More than one node has nothing before it.
+    /// More than one node has nothing inside before it. That is also so where a
+    /// line leaves the nodes and comes back, or if the first was given twice.
     Starts,
     /// The line does not pass every node exactly once. Some nodes form a loop,
-    /// the line leaves the nodes and comes back, or a node was given twice.
+    /// or a node other than the first was given twice.
     Incomplete,
 }
 impl fmt::Display for Broken {

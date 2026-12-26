@@ -168,10 +168,16 @@ impl<V: Eq + Hash, O: Ord + Copy> Postings<V, O> {
     }
     /// Remove an owner and release the value if this removes its last owner.
     /// Returns true exactly when the owner was present. A miss leaves even
-    /// an already empty bucket in place. Uses one map entry lookup.
+    /// an already empty bucket in place. Uses one map entry lookup, and one
+    /// more while the map is full.
     ///
     /// Use [`Self::remove`] to retain the arrival position for later reuse.
     pub fn remove_and_release(&mut self, value: V, owner: O) -> bool {
+        // An entry makes room for itself in a full table even on a miss.
+        let is_full = self.values.len() == self.values.capacity();
+        if is_full && !self.values.contains_key(&value) {
+            return false;
+        }
         let Entry::Occupied(entry) = self.values.entry(value) else {
             return false;
         };
