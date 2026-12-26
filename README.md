@@ -32,7 +32,7 @@ Run `cargo run --locked -p knotrail --example incremental --all-features` from t
 Use current stable Rust, Git and a C compiler for bundled SQLite. Start in an empty parent directory.
 
 ```sh
-git clone --branch v0.7.1 https://github.com/chrishayuk/knotrail.git
+git clone --branch v0.7.6 https://github.com/chrishayuk/knotrail.git
 cd knotrail
 cargo build --locked -p knotrail-cli
 target/debug/knotrail demo grid.ktr
@@ -70,7 +70,7 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `walk` (experimental) | What some nodes reach, in one of three orders, charged step by step. No feature needed |
 | `chain` (experimental) | Nodes in the order of their links, or why they are not in one line. No feature needed |
 | `compact` (experimental) | Which of the newest nodes to keep, and their new numbers. No feature needed |
-| `watch` (experimental) | Which conclusions rest on a change, also on something absent. No feature needed |
+| `watch` (experimental) | Which conclusions rest on a change, also on something absent. Either each lists what it rests on, or a rule works it out. No feature needed |
 | `rows` (experimental) | One row of values per owner, in one array. No feature needed |
 | `postings` (experimental) | Owners of a value, with values in order of arrival. No feature needed |
 | `names` (experimental) | Numbers for names, and whether they still mean the same. No feature needed |
@@ -120,8 +120,12 @@ cargo run --locked -p knotrail --example substitute --all-features
 
 The [power grid](examples/incremental.rs) opens a reserve line when supply runs short, then resumes after a restart without rerunning anything. The [audit](examples/audit.rs) changes a computation without changing its answer, and only the operation that cares about the reason runs. The [order](examples/approvals.rs) waits for a price and two of three approvals. The [price list](examples/budgets.rs) limits how much work a change may take and can be stopped at any time. The [supply chain](examples/supply_chain.rs) signs a second supplier because of a report that later turns out to be wrong. The [vote](examples/vote.rs) asks what would change without one voice, and with other trust. The [spreadsheet](examples/substitute.rs) replaces two cells by one and finds out later what that one forgot.
 
+### Bring a model in
+
+[Importers](docs/importing.md) turn files in other formats into graphs and leave the weights where they are. The first one reads VINDEX3. It is experimental and only in this repository. An import tells you whether you got a list of arrays or a computation that can run. Most model files today are only the former.
+
 ## Status
 
-**v0.7.1 is an engineering preview.** The API and experimental bytes can change. The supported journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
+**v0.7.6 is an engineering preview.** The API and experimental bytes can change. The supported journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
 
 Knotrail grew out of QLM's working graph and storage experiments. This workspace builds independently. Licensed under [Apache-2.0](LICENSE).

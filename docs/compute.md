@@ -75,11 +75,34 @@ Four figures tell the kinds of work apart. `spent().invalidated` counts results 
 | 100,000 | 100,001 | 100,001 | 1 | 429 ms | 397 ms |
 | 1,000,000 | 1,000,001 | 1,000,001 | 1 | 4.9 s | 4.3 s |
 
-So depending on the value alone pays when operations are expensive. Measure it yourself:
+So depending on the value alone pays when operations are expensive, or when the engine may [stop early](#stopping-where-values-stay-the-same). Measure it yourself:
 
 ```sh
 cargo run --release --locked -p knotrail --example propagation --all-features -- 100000
 ```
+
+## Stopping where values stay the same
+
+To give every result its provenance, a change has to be followed to the end, even behind a value that did not change. `Session::skip_provenance` lets the engine stop there, unless something further on depends on history. The same swap as above with a chain behind it, without and with one audit of the total, fastest of five on the same busy machine:
+
+| Operations behind | Examined, all | Stopping early | With the audit | Time, all | Stopping early | With the audit |
+|---|---:|---:|---:|---:|---:|---:|
+| 1,000 | 1,001 | 1 | 2 | 4.9 ms | 0.02 ms | 0.03 ms |
+| 100,000 | 100,001 | 1 | 2 | 516 ms | 0.02 ms | 0.04 ms |
+| 1,000,000 | 1,000,001 | 1 | 2 | 5.5 s | 0.03 ms | 0.05 ms |
+
+Beginning looks at every use once, which took 0.8 s at a million operations. It keeps 34 bytes for each operation, and needs up to 61 for a while. Everything with a use that depends on history behind it takes some more.
+
+Values, causes and statuses are the same as without it. So is all provenance that a use depends on: a change of that alone is still followed, but only towards those who can tell. What differs:
+
+- **Other provenance is not kept.** `Session::provenance` returns None for it rather than an old answer. `Session::find_provenance` works out one from all that it rests on, without running anything. At the end of the chain of a million that took 2.8 s, each time. `Session::trace_provenance` goes back to keeping all of it.
+- **Undelayed uses must not form a cycle**, not even one that is never selected. Otherwise `skip_provenance` returns false and changes nothing. An edit that closes one ends it: that call looks at every result at every tick once. `Session::traces_provenance` tells whether that happened.
+- **Logical work counts what was reached**, which can be less than a cold run would count. A budget that bounds logical work must refuse the same calls whatever is held, so under one a change is still followed all the way.
+- The first tick, evaluation on demand and any call that finds results in doubt also follow everything. An `Evolution` always does.
+
+What it does not save is looking through the direct readers of a result whose provenance somebody needs. If the total has a million readers and one of them is the audit, 2 operations are examined, but 2 million uses are read, in 0.46 s. After an edit removes the last use that depends on history, the engine goes on as if it were there until `skip_provenance` is called again.
+
+The engine keeps a height for every operation, above those of its undelayed inputs, and computes lower ones first. So nothing runs with some inputs from before the change and some from after it.
 
 ## Inputs that were not looked at
 
@@ -166,8 +189,10 @@ There are two measures, each with its own bound.
 - `Budget::stop` is a function that returns true to end the call. Give it a flag, a deadline or both. It is asked before each row is read, before each operation runs and between the steps of the engine's own bookkeeping. A call that already has all results finishes. [Stopping takes effect](performance.md#how-soon-a-stop-takes-effect) at once in most cases. A long operation should ask `call.is_stopped()` itself.
 - `spent` reports both measures for the last call, refused or not, and how many changes were taken back. A wave is charged as a whole before it runs, so after an operation refused the figures include those behind it that never ran.
 - Following another commit compares it with the last one. That looks at the uses of whole chunks, up to 128 each, so a single edit counts a few hundred physical reads whatever the size of the graph. It adds nothing to the logical figures.
-- `Archive::with_budget` bounds what `resume_evolution` may take to derive the graphs again.
-- **Not covered:** creating a session, which looks at every use once, saving it, and memory used while a call runs.
+- `Archive::with_budget` bounds what `resume_evolution` may take to create the session and then to derive the graphs again.
+- **Not covered:** saving a session, which has [its own limit](#memory-and-restarts).
+- `Session::within` creates a session under a budget, and `Archive::resume_within` resumes one. That looks at every use once, which counts as physical reads. `Session::new` and `Archive::resume` are not bounded.
+- **Memory** has no field, because the engine cannot see what your values and your other data take. Your program can count what it allocates and let `Budget::stop` compare that with a ceiling. The call then ends with everything undone. See [a ceiling on memory](performance.md#a-ceiling-on-memory).
 - `release` and resuming give results up. Computing them again counts as new work in both measures.
 - `Limits::operations` still bounds each pass. `remembered` and `retained` report the bytes held between calls.
 
@@ -222,7 +247,7 @@ cargo run --locked -p knotrail --example approvals --all-features
 - **`waits` names what else is missing:** an observation, one of its uses, or an edit to its own declaration or row. The last covers a relationship that must appear and one that must go.
 - **Pending is a result with a cause.** Whatever the operation could read is part of that cause, so any change to it asks again, and so on down the chain in the same call. `waits` only explains. If it names the wrong thing, no wake-up is lost.
 - **Alternatives stand side by side** as separate occurrences. They can share the operations below them, and a conclusion that rests on two witnesses keeps its value and changes its cause when one goes. Which alternative is right is the consumer's decision.
-- **Evidence can be withdrawn** with `withdraw` and restored with `reinstate`. The record stays. An archive with withdrawals is refused by versions before 0.3, which would ignore them.
+- **Evidence can be withdrawn** with `withdraw` and restored with `reinstate`. The record stays, and `Session::observed` lists every tick at which something was observed, with the value and whether it still counts. An archive with withdrawals is refused by versions before 0.3, which would ignore them.
 
 `status` gives a value or what is missing, `pending` lists everything that waits at a tick, and `blockers` follows a wait to where it starts.
 
@@ -306,6 +331,8 @@ The last two shared the machine with other work. A correction that no editor rea
 
 Saving again writes only the new ticks and results. It adds about 5 ms after 1,000 or 10,000 ticks alike, most of it waiting for the drive. See [the measurements](performance.md#saving-a-session). Everything is written again on a first save under a name, where somebody else saved since, or where ticks are missing. If the file lost any result since, a save goes through all that hold and adds those back. Replacements and withdrawals are written in full each time.
 
+`Archive::written` tells what the latest save wrote: ticks, results and encoded bytes. `Archive::with_most_written` refuses a save before it writes more than so many bytes. The file then stays as it was, and the session can be saved again. What SQLite adds for its own pages and log is not in the count. A commit's size is known before it is published, from `Commit::segment`.
+
 The archive keeps evidence in full and treats results as a cache with a byte limit. Over the limit, superseded results of the session being saved go first, then the least recently used. A save marks only what it writes as used, so a session that saves rarely can lose results to one that saves often. An evicted or damaged result runs again, so a loss costs time and never changes an answer. Damaged evidence is refused.
 
 ## Evidence
@@ -319,12 +346,15 @@ The archive keeps evidence in full and treats results as a cache with a byte lim
 - An independent review of this change found five faults before release and a sixth that was there before. All are fixed, with a test for each: results that eviction or another save had dropped were not written again, a moved last tick was accepted, known damage was forgotten after a failed save, an evolution could be saved as a session, and a panic left an observation behind.
 - A process is killed 20 times while it saves after every tick. No saved tick is lost, nothing runs again after a restart, and causes equal a cold run.
 - A learning process was killed 40 times by hand while it saved after every tick. No acknowledged tick was lost, and each resumed evolution equalled a cold run. Power loss is untested.
+- 500 random sessions that skip provenance agree after every call with sessions that do not, all provenance included, through edits that turn uses around, refusals, corrections and results left in doubt.
 - Nine changes that wait, wake, learn and correct the past are stopped at every point where the engine asks, and refused at every smaller bound that can matter in both measures. No result, cause or graph changes, and the same change then gives the same results and logical figures.
 - Deliberate faults in accounting, invalidation, reuse, eviction, release, resuming and damage checks each fail at least one test.
 
 The acceptance sequence was also run by hand on a trained QLM model, with QLM's code as the operations. After every step a new process rebuilt all results from storage and compared each distribution with QLM's ordinary run. All matched bit for bit. Times are single runs on a busy machine and exclude loading.
 
-QLM's binding requests are operations that wait: a request waits until the slots it names have values. By hand, 1,000 random sessions with 25,744 steps ran each step through QLM's own code and through a `Session`, with 1,563 restarts through a file. **Both agreed on what waits after every step.** Of 279,660 operations 11% ran, and 8,306 requests woke. Slot contents were equal directly in 98% of steps. The rest is a difference in policy: QLM never uses an observation again once a later one replaced it or its slot was cleared, even if that change is undone. A session recomputes from the evidence that counts now, so the earlier observation returns. With that rule added, every slot agreed. Each consumer has to choose, and one that wants QLM's rule has to keep the ended observations itself.
+QLM's binding requests are operations that wait: a request waits until the slots it names have values. By hand, 1,000 random sessions with 25,744 steps ran each step through QLM's own code and through a `Session`, with 1,563 restarts through a file. **Both agreed on what waits after every step.** Of 279,660 operations 11% ran, and 8,306 requests woke. Slot contents were equal directly in 98% of steps. The rest is a difference in policy: QLM never uses an observation again once a later one replaced it or its slot was cleared, even if that change is undone. A session recomputes from the evidence that counts now, so the earlier observation returns. With that rule added from QLM's own records, every slot agreed.
+
+An operation can apply the rule itself: it reads its own result of one tick ago, which lists what had ended. In 400 random sessions with 10,448 steps on QLM of 26 December 2026, this gave QLM's slots at all but 34 steps in 5 sessions. In all 34, QLM had *retired* the observation instead of replacing it, and so kept it out after its holder was corrected. In the one session looked at closely, that came from an edit that pointed a word at what it already meant. Whether that is meant is for QLM to say.
 
 **Base block**, with 351 read weights fixed in the graph:
 
@@ -358,7 +388,7 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 - Each step of a loop takes a tick, which is kept.
 - No trained model has learned through `Evolution` yet. Only small synthetic consumers have.
 - A correction that changes a graph derives every later graph again, one commit per tick, and holds the results it replaces until it succeeds. Nothing bounds that memory yet.
-- A change examines everything downstream, even where [only the evidence can have changed](#values-and-evidence).
+- A change examines everything downstream, even where [only the evidence can have changed](#values-and-evidence), unless the session [skips provenance](#stopping-where-values-stay-the-same).
 - Provenance does not say why a learned graph has the uses it has. A wrong `dependence` is found only by `check`, once it has had an effect.
 - With uses that depend on values, a result that stays the same over many ticks can still need a record per tick, because its history grows.
 - Observations are never trimmed, and a resumed session looks at every tick before it settles.

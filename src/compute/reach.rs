@@ -2,10 +2,10 @@
 use super::{
     meter::Meter,
     revisions::{Graphs, Opened, Revisions},
-    Operations, Place, Refusal,
+    Dependence, Operations, Place, Refusal,
 };
 use crate::{
-    ordered2::{diff_within, Graph, Maps},
+    ordered2::{diff_within, Graph, Lookups, Maps},
     snapshot::{Id, Pin},
 };
 use std::{
@@ -48,6 +48,21 @@ pub(super) fn between<E>(
     difference.rewritten = changes.nodes.iter().map(|change| change.id).collect();
     Ok(difference)
 }
+/// Every occurrence of a graph, placed at a tick. Asks before each whether to
+/// go on, since this alone can take much memory.
+pub(super) fn everything<E>(
+    meter: &Meter,
+    graph: &Graph<'_>,
+    tick: u64,
+) -> Result<BTreeSet<Place>, Refusal<E>> {
+    let mut places = BTreeSet::new();
+    graph.visit_nodes(|node| {
+        meter.proceed()?;
+        places.insert((tick, node.id));
+        Ok::<_, Refusal<E>>(())
+    })?;
+    Ok(places)
+}
 /// Every place downstream of the seeds, the seeds included. Candidate uses
 /// count whether or not they were read, since a change can make them eligible.
 ///
@@ -70,8 +85,8 @@ pub(super) fn downstream<O: Operations>(
         // A use belongs to the graph of the tick that reads it.
         let end = tick.saturating_add(longest).saturating_add(1).min(ticks);
         for span in spans.covering(graphs.revisions, tick..end) {
-            for (reader, delay) in span.readers.of(ops, meter, graphs, id)? {
-                let place = (tick.saturating_add(*delay), *reader);
+            for reader in span.readers.of(ops, meter, graphs, id)? {
+                let place = (tick.saturating_add(reader.delay), reader.id);
                 if span.ticks.contains(&place.0) && reached.insert(place) {
                     todo.push(place);
                 }
@@ -117,23 +132,33 @@ impl<'r, 'g> Spans<'r, 'g> {
         &mut self.listed[first..last]
     }
 }
-/// Readers with their delays, found as they are asked for. Each row is read
-/// once however many of its targets are asked about.
 struct Readers<'r, 'g> {
     pin: Pin,
     graph: Option<Opened<'r, 'g>>,
+    listed: Listed,
+}
+/// Someone who reads an occurrence in one way.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Reader {
+    pub id: Id,
+    pub delay: u64,
+    /// Whether that use depends on history.
+    pub is_told: bool,
+}
+/// Readers of occurrences, found as they are asked for. Each row is read
+/// once however many of its targets are asked about.
+#[derive(Default)]
+pub(super) struct Listed {
     rows: BTreeSet<Id>,
     asked: BTreeSet<Id>,
-    by_target: BTreeMap<Id, BTreeSet<(Id, u64)>>,
+    by_target: BTreeMap<Id, BTreeSet<Reader>>,
 }
 impl<'r, 'g> Readers<'r, 'g> {
     fn new(pin: Pin) -> Self {
         Self {
             pin,
             graph: None,
-            rows: BTreeSet::new(),
-            asked: BTreeSet::new(),
-            by_target: BTreeMap::new(),
+            listed: Listed::default(),
         }
     }
     fn of<O: Operations>(
@@ -142,11 +167,22 @@ impl<'r, 'g> Readers<'r, 'g> {
         meter: &Meter,
         graphs: &'r Graphs<'_, 'g>,
         id: Id,
-    ) -> Result<&BTreeSet<(Id, u64)>, Refusal<O::Error>> {
+    ) -> Result<&BTreeSet<Reader>, Refusal<O::Error>> {
         let graph = match &self.graph {
             Some(graph) => graph,
             None => self.graph.insert(graphs.open(self.pin)?),
         };
+        self.listed.of(ops, meter, graph, id)
+    }
+}
+impl Listed {
+    pub fn of<O: Operations>(
+        &mut self,
+        ops: &O,
+        meter: &Meter,
+        graph: &Lookups<'_>,
+        id: Id,
+    ) -> Result<&BTreeSet<Reader>, Refusal<O::Error>> {
         if self.asked.insert(id) && graph.has_node(id)? {
             let readers = graph.consumers(id)?;
             meter.read(readers.len())?;
@@ -157,7 +193,12 @@ impl<'r, 'g> Readers<'r, 'g> {
                 let row = graph.complete_row(reader.owner)?;
                 meter.read(row.uses().len())?;
                 for edge in row.uses() {
-                    let reader = (reader.owner, ops.delay(edge));
+                    let target = graph.node(edge.target)?;
+                    let reader = Reader {
+                        id: reader.owner,
+                        delay: ops.delay(edge),
+                        is_told: ops.dependence(edge, &target) == Dependence::History,
+                    };
                     self.by_target
                         .entry(edge.target)
                         .or_default()
