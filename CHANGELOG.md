@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.6.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.6.0) — 2026-12-26
+
+Remove what kept QLM from giving up its scheduler, its cycle check and its posting indexes, and need less memory. Files and the supported API do not change. One experimental trait does.
+
+- **End a `compute` pass at the first refusal.** An operation that failed did not keep the rest of its wave from running. Now nothing is asked of the consumer after it with one worker, and nothing later in the order begins with several. The first refusal in the order is reported either way.
+- **Store owners compactly in `postings` and `holders`.** Building either needs no more memory at the peak than a table of trees in the sizes tested, and less than half with one owner for each value. [Figures](docs/architecture.md#values-in-order-of-arrival).
+- Add `Postings::bucket`, `remove_and_release`, `reserve` and `try_reserve`.
+- **Breaking, experimental:** `acyclic::Dependencies` has `resident` in place of `is_planned`. Return `None` where that was true, and otherwise a compact key for the node, which the check then stores instead of its full name.
+- Need less than half the memory for the first tick of a `compute` session: 731 bytes for each small operation instead of 1,584, graph included. What a session keeps besides the graph fell from 396 to 258. Runs take slightly less time. [Measurements](docs/performance.md#memory) and the new `memory` example show both, and how computing in parts lowers the peak further.
+
 ## [v0.5.4](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.4) — 2026-12-26
 
 Stop large `compute` calls sooner. The supported API and files do not change.

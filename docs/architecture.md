@@ -147,7 +147,20 @@ Experimental, without a feature or dependency. `rows::Rows` keeps rows of equal 
 
 Experimental, without a feature or dependency. `postings::Postings` finds the owners of a value, like `holders::Holders`, and also keeps values in the order in which they arrived. Use it where that order can change an answer, such as the last bits of a sum of scores.
 
-- A value keeps its place while nobody holds it. `release` gives the place up, and a value that comes back afterwards is last.
+**Memory.** A single owner takes no memory of its own, up to 64 are kept in a list and more in a tree. `holders::Holders` does the same. The table of values only points into a list, because a table is copied whenever it grows. Tests compare both indexes with a table of trees while they are built, at up to 52 sizes, most of them around those at which a table grows, with 1 to 70 owners for each value. There neither needs more at the peak. A value that passes 64 owners asks for memory up to five more times, and the list and its tree exist together for a moment. That can add about a kilobyte in a very small index. Lists give room back as owners leave. In one measurement 61,947 values had about one owner each:
+
+| | Index-ordered map of trees | `Postings` |
+|---|---:|---:|
+| Highest, MB | 12.2 | 5.6 |
+| Kept, MB | 12.2 | 4.5 |
+| Allocations | 61,979 | 2,045 |
+
+With 49,912 values and 6 owners each on average it was 8.5 and 7.7 MB, with 53,028 and 50,956 allocations.
+
+- `try_reserve(additional)` makes room for new values before a bulk insert, and fails before anything changed. Lists of owners still grow on their own.
+- `bucket` returns a single reference with the place and the owners. Keep it next to your own input to sort hits by place without looking anything up again.
+- `remove_and_release` removes an owner, and gives up the place if that was the last one, in one lookup. If the owner was not there nothing changes.
+- With `remove`, a value keeps its place while nobody holds it. `release` gives the place up, and a value that comes back afterwards is last.
 - `get` finds one value without looking at others. Sort several by `place` to visit them in order.
 - `iter` sorts all values each time.
 
@@ -161,6 +174,7 @@ A `Stamp` notes what all numbers mean at one time. `is_known` tells in one step 
 
 Experimental, without a feature or dependency. `acyclic::closes_cycle` checks planned dependencies together with the existing ones, before anything is written. The application says who depends on a node, and which of those links the plan is about to replace.
 
+- `resident` returns a compact key for an existing node and `None` for one that is only planned. The check remembers what it has read by these keys, so they must be distinct and stay the same. A plain index is enough where the full name of a node also covers planned ones.
 - The dependents of an existing node are read once for the whole plan.
 - `charge` is called before every step, with the number of links to be looked at and the number of node names held in memory. Links that turn out not to matter are charged as well. An error ends the check at that point.
 - The same graph and plan always give the same charges in the same order.

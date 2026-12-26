@@ -399,11 +399,14 @@ fn a_killed_process_loses_no_saved_tick() {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        thread::sleep(Duration::from_millis(60 + round * 7 % 45));
-        child.kill().unwrap();
         let lines = BufReader::new(child.stdout.take().unwrap()).lines();
         let ticks = lines.map_while(Result::ok);
-        let ticks = ticks.filter_map(|l| l.split_once(SAVED)?.1.parse().ok());
+        let mut ticks = ticks.filter_map(|l| l.split_once(SAVED)?.1.parse().ok());
+        // However slow the machine is, some saves come first. Then stop it at
+        // a moment that has nothing to do with them.
+        saved = ticks.nth(round as usize % 3).unwrap();
+        thread::sleep(Duration::from_millis(round * 7 % 45));
+        child.kill().unwrap();
         saved = ticks.last().unwrap_or(saved);
         child.wait().unwrap();
 

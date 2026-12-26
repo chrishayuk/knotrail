@@ -61,3 +61,104 @@ fn values_keep_their_place_until_it_is_released() {
         "{kept_empty} {came_back}"
     );
 }
+
+#[test]
+fn borrowed_hits_keep_input_order_on_ties_and_need_no_second_lookup() {
+    use knotrail::postings::Bucket;
+    use std::mem::size_of;
+    type Pair = (&'static str, u32);
+    assert_eq!(size_of::<(&Bucket<u32>, &Pair)>(), 2 * size_of::<usize>());
+    let mut index = Postings::<String, u32>::new();
+    index.insert("z".into(), 3);
+    index.insert("z".into(), 1);
+    index.insert("a".into(), 2);
+    let inputs = [("a", 7), ("z", 5), ("missing", 4), ("z", 8)];
+    let mut hits: Vec<_> = inputs
+        .iter()
+        .filter_map(|p| Some((index.bucket(p.0)?, p)))
+        .collect();
+    hits.sort_by_key(|(bucket, _)| bucket.place());
+    let owners = hits
+        .iter()
+        .flat_map(|(bucket, p)| bucket.owners().map(move |o| (p.1, o)));
+    assert!(owners.eq([(5, 1), (5, 3), (8, 1), (8, 3), (7, 2)]));
+    let original = index.bucket("a").unwrap().place();
+    assert!(index.remove("a", 2));
+    assert_eq!(index.bucket("a").unwrap().owners().len(), 0);
+    assert_eq!(index.bucket("a").unwrap().place(), original);
+    assert!(index.release("a"));
+    assert!(index.bucket("a").is_none());
+    index.insert("a".into(), 2);
+    assert!(index.bucket("a").unwrap().place() > original);
+}
+
+#[test]
+fn only_removing_the_last_owner_releases_a_place() {
+    let mut index = Postings::new();
+    assert!(!index.remove_and_release("a", 1));
+    index.insert("a", 1);
+    index.insert("a", 2);
+    index.insert("b", 3);
+    let first = index.bucket("a").unwrap().place();
+    assert!(index.remove_and_release("a", 1));
+    assert!(!index.remove_and_release("a", 1));
+    let held = index.bucket("a").unwrap();
+    assert_eq!(held.place(), first);
+    assert!(held.owners().eq([2]));
+    assert!(index.remove("a", 2));
+    assert!(!index.remove_and_release("a", 2));
+    assert_eq!(index.bucket("a").unwrap().place(), first);
+    index.insert("a", 2);
+    assert!(index.remove_and_release("a", 2));
+    assert!(index.bucket("a").is_none());
+    assert_eq!(index.len(), 1);
+    index.insert("a", 1);
+    assert!(index.iter().map(|p| *p.value).eq(["b", "a"]));
+}
+
+#[test]
+fn occupied_removal_hashes_the_key_once() {
+    use std::{
+        cell::Cell,
+        hash::{Hash, Hasher},
+    };
+    thread_local! {static HASHES: Cell<usize> = const {Cell::new(0)};}
+    #[derive(PartialEq, Eq)]
+    struct Key(u32);
+    impl Hash for Key {
+        fn hash<H: Hasher>(&self, state: &mut H) {
+            HASHES.set(HASHES.get() + 1);
+            self.0.hash(state);
+        }
+    }
+    let mut index = Postings::new();
+    index.insert(Key(7), 1);
+    index.insert(Key(7), 2);
+    for (owner, expected) in [(0, false), (1, true), (2, true)] {
+        HASHES.set(0);
+        assert_eq!(index.remove_and_release(Key(7), owner), expected);
+        assert_eq!(HASHES.get(), 1);
+    }
+}
+
+#[test]
+fn reservation_preserves_arrival_and_empty_buckets() {
+    let mut index = Postings::new();
+    index.try_reserve(4096).unwrap();
+    assert!(index.is_empty());
+    for i in (0..4096).rev() {
+        assert!(index.insert(i, 42));
+    }
+    assert!(index.remove(&4095, 42));
+    let before = index.bucket(&4095).unwrap().place();
+    index.reserve(4096);
+    assert!(index.try_reserve(usize::MAX).is_err());
+    assert_eq!(index.bucket(&4095).unwrap().owners().len(), 0);
+    assert_eq!(index.bucket(&4095).unwrap().place(), before);
+    assert!(index.insert(4095, 7));
+    assert!(index.insert(4096, 9));
+    assert!(index
+        .iter()
+        .map(|p| *p.value)
+        .eq((0..4096).rev().chain([4096])));
+}

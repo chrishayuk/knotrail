@@ -73,7 +73,29 @@ Median milliseconds of 50 changes in blocks far apart. The middle run of three, 
 
 Up to version 0.5.1 a refused observation looked at every operation, and so did listing what is pending. With a million operations they took 131 and 87 ms. A pass keeps the chunks of the graph open that it reads. That saves about 30% in every row that runs or examines something.
 
-**Memory is what limits the size.** At its peak a million of these small operations took 2.7 GB, graph included. Changes here come after the first tick only. A change to a connection runs again at every tick so far, so its cost grows with them.
+**Memory is what limits the size.** See [how much a session takes](#memory). Changes here come after the first tick only. A change to a connection runs again at every tick so far, so its cost grows with them.
+
+### Memory
+
+```sh
+cargo run --release --locked -p knotrail --example memory --features compute -- 100000
+cargo run --release --locked -p knotrail --example memory --features compute -- 100000 10
+```
+
+Bytes for each operation of a million, with one small value and 2.4 uses each. The peak falls in the first tick, which runs everything.
+
+| | Version 0.5.4 | Now | Now, in ten parts |
+|---|---:|---:|---:|
+| The graph | 227 | 227 | 227 |
+| Graph and session | 623 | 485 | 485 |
+| Highest during the first tick | 1,584 | 731 | 575 |
+| Memory of the whole process, GB | 1.83 | 1.24 | 0.80 |
+
+With 4.2 million operations the highest figure was 738 bytes and the process took 5.1 GB, before 8.5 GB. So it grows in proportion, and nothing bounds it as a whole.
+
+The third column computes the first tick with `Evaluation::OnDemand` and one `demand` for each tenth. Then little is needed at any one time beyond what the session keeps, and finding out what a change can reach becomes the peak. It takes about as long.
+
+Older notes give 2.7 GB for a million operations. That was the largest resident size, in which macOS also counts pages that were already freed.
 
 ### How soon a stop takes effect
 

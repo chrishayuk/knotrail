@@ -32,9 +32,9 @@ A version such as v0.3.0 opens a line of work. The milestone is reached only whe
 | **v0.3** | Storage qualification and graph evolution | ordered2 passes its [qualification list](docs/ordered2.md#before-this-can-replace-ordered1). ordered1 files still open |
 | **v0.4** | Production-quality incremental runtime | The [acceptance test](#v04-acceptance-test) passes under independent review, for more than one consumer on the same engine |
 | **v0.5** | [Computational substitution](docs/substitution.md) | A replaced region is accepted only with evidence that covers later edits and observations |
-| **v0.6** | Wider queries and graph algorithms | A consumer uses each one that is added |
-| **v0.7** | Language bindings | A consumer outside Rust runs the conformance fixture |
-| **v0.8** | Performance and hardware acceleration | Report complete costs and numerical contracts at 1, 10 and 100 million nodes |
+| **v0.6** | Scale and native persistence of computation | A consumer opens a model, learns, saves only what is new and goes on after a restart, without storage of its own. Costs are reported at 1, 10 and 100 million nodes |
+| **v0.7** | Wider queries and graph algorithms | A consumer uses each one that is added |
+| **v0.8** | Language bindings and hardware acceleration | A consumer outside Rust runs the conformance fixture. Accelerated operations state their numerical contract |
 | **v0.9** | Hardening and compatibility | Exercise upgrades, fault injection and independent readers |
 | **v1.0** | Stable engine and storage specification | Publish compatibility commitments backed by conformance fixtures |
 
@@ -197,6 +197,28 @@ Documentation, a tutorial, CLI and Workbench support belong to the milestone tha
 A model can be native, hybrid or a transformer, depending on how much of its graph is neural. A profile describes a graph. **It never selects another way to run it.** Consumers and importers assign it, and the core does not know it.
 
 A tool could show which operations still need neural weights, which were replaced, on what evidence, and what each costs. Moving in either direction is [substitution](#releases), so it needs the evidence that v0.5 asks for.
+
+## Beside the engine
+
+Separate crates on the public API. The engine knows none of them. None is published before it is qualified.
+
+| Crate | Purpose | First step |
+|---|---|---|
+| `knotrail-constraints` | Finite domains, all-different, equality, order and arithmetic, spread to a fixed point. Later guesses on a branch, and counting solutions | Sudoku as a consumer: a record of every step, a clue taken back completely and a contradiction that names its constraint |
+| `knotrail-mcp` | Lets a language model remember, compute, wait, revise, explore and explain, on this machine over standard input and output | Persistent facts with their evidence |
+
+This does not make Knotrail a general constraint solver, and a graph does not make a model's reasoning right. It makes it possible to repeat, question and correct it.
+
+**The server** comes in four steps, each only with what has been qualified:
+
+1. Create, observe, query, revise and explain.
+2. Compute, wait and compute again.
+3. Branch, constrain, check, compare and go back.
+4. Shared graphs for several agents, with separate hypotheses and controlled publication.
+
+A model cannot hand over Rust functions. The server therefore needs a small set of operations of its own, described as data: arithmetic, comparison, choice and aggregation, each with bounds. Everything a model sends is untrusted input, so every call has a budget.
+
+**To find out:** does a small model with a persistent graph do better on Sudoku, arithmetic, deduction and corrected evidence than alone, with a chain of thought or with ordinary tools? Measure accuracy, tokens, time and recovery from wrong assumptions.
 
 ## Throughout
 

@@ -1,9 +1,6 @@
 //! Which owners hold a value, by attribute.
-use std::{
-    borrow::Borrow,
-    collections::{BTreeSet, HashMap},
-    hash::Hash,
-};
+use crate::owners::Owners;
+use std::{borrow::Borrow, collections::HashMap, hash::Hash};
 
 /// An index from an attribute and a value to its owners, in owner order.
 ///
@@ -21,7 +18,7 @@ use std::{
 /// assert_eq!(colours.of(&"paint", "red").collect::<Vec<_>>(), [3]);
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Holders<A: Eq + Hash, V: Eq + Hash, O: Ord>(HashMap<A, HashMap<V, BTreeSet<O>>>);
+pub struct Holders<A: Eq + Hash, V: Eq + Hash, O: Ord>(HashMap<A, HashMap<V, Owners<O>>>);
 impl<A: Eq + Hash, V: Eq + Hash, O: Ord> Default for Holders<A, V, O> {
     fn default() -> Self {
         Self(HashMap::new())
@@ -50,7 +47,7 @@ impl<A: Eq + Hash, V: Eq + Hash, O: Ord + Copy> Holders<A, V, O> {
         let Some(owners) = values.get_mut(value) else {
             return false;
         };
-        let was_held = owners.remove(&owner);
+        let was_held = owners.remove(owner);
         if owners.is_empty() {
             values.remove(value);
         }
@@ -67,7 +64,7 @@ impl<A: Eq + Hash, V: Eq + Hash, O: Ord + Copy> Holders<A, V, O> {
         Q: Eq + Hash + ?Sized,
     {
         let owners = self.0.get(attribute).and_then(|values| values.get(value));
-        owners.into_iter().flatten().copied()
+        owners.into_iter().flat_map(Owners::iter).copied()
     }
     /// Whether nobody holds anything.
     pub fn is_empty(&self) -> bool {

@@ -63,11 +63,15 @@ struct Plain {
 }
 impl Dependencies for Plain {
     type Node = u64;
-    fn is_planned(&self, node: u64) -> bool {
-        node >= self.existing
+    type Resident = u64;
+    fn resident(&self, node: u64) -> Option<u64> {
+        (node < self.existing).then_some(node)
     }
     fn dependents(&self, node: u64) -> impl ExactSizeIterator<Item = Option<u64>> {
-        assert!(!self.is_planned(node), "planned nodes have no uses to read");
+        assert!(
+            self.resident(node).is_some(),
+            "planned nodes have no uses to read"
+        );
         let uses = self.uses.iter().filter(|u| u.1 == node);
         let uses: Vec<_> = uses.map(|u| u.2.then_some(u.0)).collect();
         uses.into_iter()
@@ -188,6 +192,52 @@ fn many_sources_of_one_node_share_what_they_read() {
     graph.uses.push((last, last - 1, true));
     let answer = closes_cycle(&graph, plan, &mut |_, _| Ok::<_, Infallible>(()));
     assert_eq!(answer, Ok(true));
+}
+
+#[test]
+fn compact_keys_preserve_planned_identity_and_charge_order() {
+    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+    enum Node {
+        Existing(u8),
+        Planned(u8),
+    }
+    use Node::*;
+    struct Chain;
+    impl Dependencies for Chain {
+        type Node = Node;
+        type Resident = u8;
+        fn resident(&self, node: Node) -> Option<u8> {
+            match node {
+                Existing(i) => Some(255 - i),
+                Planned(_) => None,
+            }
+        }
+        fn dependents(&self, node: Node) -> impl ExactSizeIterator<Item = Option<Node>> {
+            let Existing(i) = node else {
+                panic!("read of planned row")
+            };
+            (i == 0).then_some(Some(Existing(1))).into_iter()
+        }
+    }
+    // Existing 1 already depends on existing 0. The new node is distinct
+    // from existing 0, even though their local identifiers coincide.
+    for end in [0, 1, 2] {
+        let plain = Plain::new(3, vec![(1, 0, true)]);
+        let mut expected = Vec::new();
+        let result = closes_cycle(&plain, [(0, 3), (3, end)], &mut |v, h| {
+            expected.push((v, h));
+            Ok::<_, Infallible>(())
+        });
+        let mut actual = Vec::new();
+        let plan = [(Existing(0), Planned(0)), (Planned(0), Existing(end as u8))];
+        let got = closes_cycle(&Chain, plan, &mut |v, h| {
+            actual.push((v, h));
+            Ok::<_, Infallible>(())
+        });
+        assert_eq!(got, Ok(end != 2));
+        assert_eq!(got, result);
+        assert_eq!(actual, expected);
+    }
 }
 
 /// Links between nodes below eight, some of which are inside.

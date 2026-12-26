@@ -8,13 +8,15 @@ use super::{
 use crate::snapshot::Pin;
 use std::{
     collections::{btree_map::Entry, BTreeMap, BTreeSet},
+    panic::resume_unwind,
+    sync::atomic::{AtomicUsize, Ordering::Relaxed},
     thread,
 };
 
 /// What one wave found out about one operation.
 enum Found<V> {
-    Done(Done<V>),
-    Needs(BTreeSet<Place>),
+    Done(Box<Done<V>>),
+    Needs(Box<[Place]>),
 }
 /// Places that wait for results, and for how many.
 #[derive(Default)]
@@ -23,7 +25,7 @@ struct Waiting {
     readers: BTreeMap<Place, Vec<Place>>,
 }
 impl Waiting {
-    fn wait(&mut self, reader: Place, inputs: &BTreeSet<Place>) {
+    fn wait(&mut self, reader: Place, inputs: &[Place]) {
         self.left.insert(reader, inputs.len());
         for input in inputs {
             self.readers.entry(*input).or_default().push(reader);
@@ -68,8 +70,9 @@ pub(super) fn run<O: Operations>(
                     fresh.insert(*place, done);
                     ready.extend(waiting.arrive(*place));
                 }
-                Found::Needs(mut inputs) => {
+                Found::Needs(inputs) => {
                     // Some may have arrived earlier in this wave.
+                    let mut inputs = inputs.into_vec();
                     inputs.retain(|input| !fresh.contains_key(input));
                     if inputs.is_empty() {
                         ready.insert(*place);
@@ -88,10 +91,13 @@ pub(super) fn run<O: Operations>(
     }
 }
 /// Try a wave of operations. Each distinct cause is established once, however
-/// many ticks it holds at, unless the context shares nothing. The first refusal in place order is reported.
+/// many ticks it holds at, unless the context shares nothing. The first refusal
+/// in place order is reported.
 ///
 /// The wave is charged as a whole before any of it runs, so what a budget
-/// allows depends neither on reuse nor on the number of workers.
+/// allows depends neither on reuse nor on the number of workers. That takes
+/// three phases: resolve every operation, ask what each costs, run them. Each
+/// phase ends at its first refusal, and then no later one begins.
 fn attempt<O: Operations>(
     context: &Context<'_, '_, O>,
     limits: Limits,
@@ -99,9 +105,12 @@ fn attempt<O: Operations>(
     wave: &[Place],
 ) -> Result<Vec<Found<O::Value>>, Refusal<O::Error>> {
     let (meter, workers) = (context.meter, limits.workers);
+    // Only this phase reads. If that is bounded, one after another, or work that
+    // comes later in the order could use up what an earlier operation needs.
+    let readers = if meter.bounds_reads() { 1 } else { workers };
     let steps = finish(
         meter,
-        spread(workers, wave, |place| context.resolve(fresh, *place)),
+        spread(readers, wave, |place| context.resolve(fresh, *place)),
     )?;
     let mut unique = vec![];
     let mut indices: BTreeMap<(Pin, Option<Place>), usize> = BTreeMap::new();
@@ -142,7 +151,7 @@ fn attempt<O: Operations>(
         bytes: done.kept.value().map_or(0, |v| context.ops.size(v) as u64),
         ..Work::default()
     };
-    let physical = sum(established.iter().map(size));
+    let physical = sum(established.iter().map(|done| size(done)));
 
     let mut is_reported = vec![false; established.len()];
     let mut found = vec![];
@@ -157,7 +166,7 @@ fn attempt<O: Operations>(
                 // Places that share a cause can differ further back.
                 done.provenance = ready.provenance;
                 if std::mem::replace(&mut is_reported[index], true) {
-                    done.outcome = Outcome::SameCause(ready.cause);
+                    done.outcome = Outcome::SameCause;
                     done.took = None;
                 }
                 Found::Done(done)
@@ -171,29 +180,146 @@ fn attempt<O: Operations>(
     meter.charge(sum(logical), physical)?;
     Ok(found)
 }
-/// Collect one phase of a wave.
-fn finish<T, E>(meter: &Meter, phase: Vec<Result<T, Refusal<E>>>) -> Result<Vec<T>, Refusal<E>> {
+/// Conclude one phase of a wave.
+fn finish<T, E>(meter: &Meter, phase: Result<Vec<T>, Refusal<E>>) -> Result<Vec<T>, Refusal<E>> {
     meter.check()?;
-    phase.into_iter().collect()
+    phase
 }
 fn sum(work: impl Iterator<Item = Work>) -> Work {
     work.fold(Work::default(), Work::plus)
 }
-/// Map independent items in order, on several threads if that was allowed.
-fn spread<T: Sync, R: Send>(workers: usize, items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+/// Map independent items in order, on several threads if that was allowed, up to
+/// the first error in that order.
+///
+/// One worker calls nothing after an error. Several begin nothing that comes
+/// later in the order than an error they know of, and everything before it is
+/// still done. So all numbers of workers report the same error.
+fn spread<T: Sync, R: Send, E: Send>(
+    workers: usize,
+    items: &[T],
+    work: impl Fn(&T) -> Result<R, E> + Sync,
+) -> Result<Vec<R>, E> {
     let workers = workers.clamp(1, items.len().max(1));
     if workers == 1 {
         return items.iter().map(work).collect();
     }
-    let work = &work;
+    let size = items.len().div_ceil(workers);
+    let end = End(AtomicUsize::new(items.len()));
+    let (work, end) = (&work, &end);
+    let run = move |first: usize, part: &[T]| {
+        let mut done = Vec::with_capacity(part.len());
+        for (at, item) in (first..).zip(part) {
+            if end.is_before(at) {
+                break;
+            }
+            let guard = Failing { end, at };
+            done.push(work(item)?);
+            std::mem::forget(guard);
+        }
+        Ok(done)
+    };
     thread::scope(|scope| {
-        let parts = items.chunks(items.len().div_ceil(workers));
+        let parts = items.chunks(size).enumerate();
         let running: Vec<_> = parts
-            .map(|part| scope.spawn(move || part.iter().map(work).collect::<Vec<_>>()))
+            .map(|(index, part)| scope.spawn(move || run(index * size, part)))
             .collect();
-        running
+        // Join all of them, so that a panic is never lost behind an error.
+        let parts: Vec<_> = running
             .into_iter()
-            .flat_map(|r| r.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
-            .collect()
+            .map(|part| part.join().unwrap_or_else(|panic| resume_unwind(panic)))
+            .collect();
+        let mut all = Vec::with_capacity(items.len());
+        for part in parts {
+            all.extend(part?);
+        }
+        Ok(all)
     })
+}
+/// The first item known to have failed. Nothing after it needs to begin.
+struct End(AtomicUsize);
+impl End {
+    fn is_before(&self, at: usize) -> bool {
+        self.0.load(Relaxed) < at
+    }
+}
+/// Reports an item that ends in an error or a panic.
+struct Failing<'e> {
+    end: &'e End,
+    at: usize,
+}
+impl Drop for Failing<'_> {
+    fn drop(&mut self) {
+        self.end.0.fetch_min(self.at, Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    const ITEMS: usize = 128;
+    /// Which items began, and the outcome, if these fail with their number.
+    fn begun(workers: usize, failing: &[usize]) -> (Vec<usize>, Result<Vec<usize>, usize>) {
+        let begun = Mutex::new(vec![]);
+        let items: Vec<usize> = (0..ITEMS).collect();
+        let out = spread(workers, &items, |item| {
+            begun.lock().unwrap().push(*item);
+            match failing.contains(item) {
+                true => Err(*item),
+                false => Ok(item * 2),
+            }
+        });
+        (begun.into_inner().unwrap(), out)
+    }
+    #[test]
+    fn one_worker_begins_nothing_after_an_error() {
+        for first in [0, 1, 64, ITEMS - 1] {
+            let (begun, out) = begun(1, &[first, ITEMS - 1]);
+            assert_eq!(out, Err(first));
+            assert!(begun.into_iter().eq(0..=first));
+        }
+    }
+    #[test]
+    fn any_number_of_workers_reports_the_first_error_in_order() {
+        for workers in [2, 3, 8, ITEMS, 2 * ITEMS] {
+            for first in [0, 1, 40, 64, 100, ITEMS - 1] {
+                let failing = [first, 90, 110, ITEMS - 1].map(|f| f.max(first));
+                let (mut begun, out) = begun(workers, &failing);
+                assert_eq!(out, Err(first), "{workers} workers");
+                // Everything before it had to be done to know that.
+                begun.sort_unstable();
+                assert!(begun[..=first].iter().copied().eq(0..=first));
+            }
+            let (_, out) = begun(workers, &[]);
+            assert!(out.unwrap().into_iter().eq((0..ITEMS).map(|i| 2 * i)));
+        }
+    }
+    #[test]
+    fn a_worker_stops_once_an_earlier_item_has_failed() {
+        // The second worker waits in its first item until the first has failed.
+        let end = std::sync::Barrier::new(2);
+        let begun = Mutex::new(vec![]);
+        let items: Vec<usize> = (0..ITEMS).collect();
+        let out: Result<Vec<()>, usize> = spread(2, &items, |item| {
+            begun.lock().unwrap().push(*item);
+            match *item {
+                0 => {
+                    end.wait();
+                    Err(0)
+                }
+                64 => {
+                    end.wait();
+                    // Reported when the closure returns, a moment later.
+                    thread::sleep(std::time::Duration::from_millis(200));
+                    Ok(())
+                }
+                _ => Ok(()),
+            }
+        });
+        assert_eq!(out, Err(0));
+        let mut begun = begun.into_inner().unwrap();
+        begun.sort_unstable();
+        assert_eq!(begun, [0, 64]);
+    }
 }
