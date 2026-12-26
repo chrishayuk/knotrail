@@ -1,10 +1,8 @@
 //! Finds results that a run from nothing would not give.
 use super::{
-    memo::Memo,
     pass,
-    stale::Stale,
-    step::{Context, Fresh, Step},
-    timeline::{Held, Kept, Timeline},
+    step::{Context, Fresh, Nothing, Step},
+    timeline::{Held, Kept},
     Dependence, Limits, Operations, Place, Read, Refusal,
 };
 use crate::{ordered2::Maps, snapshot::Id};
@@ -69,19 +67,8 @@ pub(super) fn run<O: Operations>(
         let places = held.map(|(id, _)| (tick, id));
         wanted.extend(places.filter(|place| !context.stale.contains(*place)));
     }
-    let nothing = Context {
-        ops: context.ops,
-        graphs: context.graphs,
-        evidence: context.evidence,
-        results: &Timeline::default(),
-        stale: &Stale::default(),
-        topics: context.topics,
-        memo: &Memo::new(0),
-        archive: None,
-        meter: context.meter,
-        shares: false,
-        schedule: context.schedule,
-    };
+    let nothing = Nothing::default();
+    let nothing = context.without_results(&nothing);
     let cold = pass::run(&nothing, limits, wanted)?;
     let comparison = Comparison {
         held: context,
@@ -104,7 +91,9 @@ impl<O: Operations> Comparison<'_, '_, '_, O> {
         let Some(((kept, origin), cold)) = held.zip(self.cold.get(&place)) else {
             return Verdict::Unknown;
         };
-        match is_same(kept, &cold.kept) && origin.provenance == cold.provenance {
+        let is_traced = self.held.traces.covers(place.1);
+        let has_same_history = !is_traced || origin.provenance == cold.provenance;
+        match is_same(kept, &cold.kept) && has_same_history {
             true => Verdict::Same,
             false => Verdict::Differs,
         }

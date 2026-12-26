@@ -1,6 +1,7 @@
 //! What a session knows at one moment, and how to go back to it.
 use super::{
     evidence::{Correction, Evidence},
+    order::Order,
     progress::Progress,
     revisions::Revisions,
     stale::Stale,
@@ -21,6 +22,9 @@ pub(super) struct State<V> {
     pub results: Timeline<V>,
     pub stale: Stale,
     pub delays: Delays,
+    /// Kept only while changes may be followed less than all the way. See
+    /// [`super::Session::skip_provenance`].
+    pub order: Option<Order>,
     pub topics: Topics,
     pub progress: Progress,
     trial: Option<Trial<V>>,
@@ -74,6 +78,13 @@ struct Trial<V> {
     revisions: Vec<Redirected>,
     evidence: Vec<(Place, Correction<V>)>,
     topics: Vec<Before>,
+    order: Vec<Reordered>,
+}
+/// How the order was before.
+enum Reordered {
+    Height(Id, Option<u64>),
+    Heard(Id, bool),
+    All(Order),
 }
 /// Which commits ticks ran on before.
 enum Redirected {
@@ -89,6 +100,7 @@ impl<V> Trial<V> {
             revisions: vec![],
             evidence: vec![],
             topics: vec![],
+            order: vec![],
         }
     }
     fn changes(&self) -> usize {
@@ -97,6 +109,7 @@ impl<V> Trial<V> {
             + self.revisions.len()
             + self.evidence.len()
             + self.topics.len()
+            + self.order.len()
     }
 }
 impl<V> State<V> {
@@ -107,6 +120,7 @@ impl<V> State<V> {
             results: Timeline::default(),
             stale: Stale::default(),
             delays: Delays::default(),
+            order: None,
             topics: Topics::default(),
             progress: Progress::default(),
             trial: None,
@@ -213,6 +227,13 @@ impl<V> State<V> {
         for before in trial.topics.into_iter().rev() {
             self.topics.restore(before);
         }
+        for before in trial.order.into_iter().rev() {
+            match before {
+                Reordered::Height(id, height) => self.set_height(id, height),
+                Reordered::Heard(id, is_heard) => self.set_heard(id, is_heard),
+                Reordered::All(order) => self.order = Some(order),
+            }
+        }
         changes
     }
     /// See [`Timeline::set`].
@@ -252,6 +273,29 @@ impl<V> State<V> {
         let before = self.topics.set(id, ticks, declared);
         if let Some((trial, before)) = self.trial.as_mut().zip(before) {
             trial.topics.push(before);
+        }
+    }
+    /// Change the height of an occurrence, if there is an order.
+    pub fn set_height(&mut self, id: Id, height: Option<u64>) {
+        let Some(order) = &mut self.order else { return };
+        let old = order.set(id, height);
+        if let Some(trial) = &mut self.trial {
+            trial.order.push(Reordered::Height(id, old));
+        }
+    }
+    /// Change whether an occurrence is heard, if there is an order.
+    pub fn set_heard(&mut self, id: Id, is_heard: bool) {
+        let Some(order) = &mut self.order else { return };
+        let was_heard = order.set_heard(id, is_heard);
+        if let Some(trial) = &mut self.trial {
+            trial.order.push(Reordered::Heard(id, was_heard));
+        }
+    }
+    /// Give up the order.
+    pub fn drop_order(&mut self) {
+        let old = self.order.take();
+        if let Some((trial, old)) = self.trial.as_mut().zip(old) {
+            trial.order.push(Reordered::All(old));
         }
     }
     pub fn set_revision(&mut self, tick: u64, pin: Pin) {
