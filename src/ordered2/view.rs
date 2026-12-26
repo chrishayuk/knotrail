@@ -231,6 +231,7 @@ impl<'a> Graph<'a> {
 /// Making this reads nothing. It keeps the chunks that reads open, so many
 /// reads near each other cost little and a single one costs what it always did.
 pub(crate) struct Lookups<'a> {
+    #[cfg(feature = "compute")]
     graph: Graph<'a>,
     maps: [Opened<'a, Store<'a>>; Map::ALL.len()],
 }
@@ -239,9 +240,11 @@ impl<'a> Lookups<'a> {
         let open = |map: Map| Opened::new(graph.store, map.shape(), graph.roots[map]);
         Self {
             maps: Map::ALL.map(open),
+            #[cfg(feature = "compute")]
             graph,
         }
     }
+    #[cfg(feature = "compute")]
     pub fn graph(&self) -> &Graph<'a> {
         &self.graph
     }

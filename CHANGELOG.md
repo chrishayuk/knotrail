@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Handle failures with `?`.** Every failure type of the library now has a message and implements `std::error::Error`. That of a `compute` or substitution refusal needs a reason that can be displayed.
+- Start the [guide](docs/getting-started.md#write-a-program-that-recalculates) with a program that recalculates. Its versions are now checked.
+- Pack [Workbench for download](workbench/README.md#get-the-app), for Apple silicon and Intel. The first archive is on the v0.6.1 release page.
+
 ## [v0.6.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.6.1) — 2026-12-26
 
 Let a computation depend on something being absent, run operations strictly in turn, and need less memory when postings shrink. Files, saved sessions and the supported API do not change.

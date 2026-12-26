@@ -54,6 +54,10 @@ name = "approvals"
 required-features = ["compute", "sqlite"]
 
 [[example]]
+name = "bill"
+required-features = ["compute"]
+
+[[example]]
 name = "budgets"
 required-features = ["compute"]
 
