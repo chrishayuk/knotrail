@@ -93,7 +93,7 @@ Experimental, without a feature or dependency. `holders::Holders` finds every ow
 
 ## Both directions together
 
-Experimental, without a feature or dependency. `linked::Linked` holds an `Outgoing` and an `Incoming` for every node and changes them together. Use it if you need both directions, so that no place that writes can forget one of them. It has nodes and uses only. Attributes, names and limits stay with you, under the same node numbers.
+Experimental, without a feature or dependency. `linked::Linked` holds an `Outgoing` and an `Incoming` for every node and changes them together. Use it if you need both directions, so that no place that writes can forget one of them. It has nodes and uses only. [Attributes](#attributes-and-who-holds-a-value) and [ids](#ids-that-outlive-a-number) have structures of their own with the same node numbers. Names and limits stay with you.
 
 - `link`, `replace` and `unlink` each return a `Change`. Handing the latest one to `undo` restores both orders exactly, so a `Reversal` for [`undo::attempt`](#edits-in-place-that-can-be-taken-back) is a few lines.
 - A use that is replaced by one with the same target keeps its place among the arrivals there. With another target it arrives last.
@@ -105,6 +105,43 @@ Experimental, without a feature or dependency. `linked::Linked` holds an `Outgoi
 [The tests](../tests/linked.rs) compare random changes, their undoing and nested regions with two plain lists.
 
 **On a real graph.** A trial copy of QLM keeps its edges in `Linked` instead of its own code. All of its 1,894 Rust tests pass, with 62 lines fewer. Closing a region of 4,096 nodes takes 0.59 ms instead of 6.1 ms, and building 20,000 nodes with 60,000 edges needs 12% less memory at the peak. Taking back many small refused edits takes about 7% longer. QLM has not adopted it.
+
+## Attributes, and who holds a value
+
+Experimental, without a feature or dependency. `attributes::Attributes` keeps at most one value for each attribute of a node, and finds the nodes that hold a value. It keeps [`Holders`](#owners-of-a-value) in step by itself.
+
+- `set` and `clear` return a `Change`, and `undo` takes the latest one back exactly, the order of the attributes included.
+- A value can refer to a node. You say which do with `Refers`. `reaches` reports them, so that [`compact::keep`](#keep-part-of-the-newest-nodes) keeps those nodes too, and `close` gives them the new numbers.
+- `close` refuses if a value that stays refers to a released node, or an older node into the region.
+- A node looks through its attributes one by one. That suits a few, not hundreds.
+
+**Closing several structures together.** Each `close` can refuse. Ask `can_close` of all of them first, and then close them. Report the uses *and* the references when you call `keep`:
+
+```rust
+let new = keep(start..links.len(), &wanted, |node, reach| {
+    links.reaches(node, reach);
+    attributes.reaches(node, reach);
+})?;
+links.can_close(&new)?;
+attributes.can_close(&new)?;
+ids.can_close(&new)?;
+links.close(&new)?;
+attributes.close(&new)?;
+ids.close(&new)?;
+```
+
+**On a real graph.** The [trial copy of QLM](#both-directions-together) with its attributes here as well passes its Rust tests and has 95 lines fewer in production code. Peak memory for 20,000 nodes with three attributes each falls from 25.8 to 20.1 MB, and for closing a region of 4,096 nodes from 6.5 to 5.0 MB. QLM has not adopted it.
+
+## Ids that outlive a number
+
+Experimental, without a feature or dependency. A node number says where a node is. It changes when a region is closed, and it is given again after a node was released or an edit taken back. **Whoever holds on to a number can then read another node without noticing.** `identity::Identities` gives each node an `Id` that is never given again. `number` returns where the node is now, or None if it is gone.
+
+- An id takes eight bytes for each node. Ids ascend with the numbers, so `number` is a binary search and needs no table. It takes constant time while nothing before the node was released.
+- Taking nodes back does not take back how many ids were given. Store `given` together with the ids.
+- An id says that it is the same node, not that its content is unchanged.
+- **An id belongs to one graph with one history.** Two copies that both go on give the same ids to different nodes. Between graphs or machines, keep a name for the graph and its branch beside the id.
+
+[The tests](../tests/attributes.rs) compare both with a plain list that is searched in full, through changes, undoing and nested regions, and check that no released id is ever found again.
 
 ## Edits in place that can be taken back
 
