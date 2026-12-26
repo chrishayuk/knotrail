@@ -59,6 +59,8 @@ fn what_is_supposed_leaves_no_trace() {
     let changes = json!([{"does": "observe", "name": "alibi", "value": 1}]);
     let what_if = json!({"graph": "case", "changes": changes});
     let report = client.call("graph_suppose", what_if).unwrap();
+    // Nothing else, such as a number of ticks that are gone afterwards.
+    assert_eq!(report.as_object().unwrap().len(), 1);
     assert_eq!(
         names(&report["changed"]),
         ["alibi", "blamed", "unexplained"]

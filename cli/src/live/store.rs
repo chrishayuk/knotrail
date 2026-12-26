@@ -2,16 +2,14 @@
 //! something and saves.
 use super::{
     comparison,
-    formula::{is_input, name, Bits, Formulas, Role},
+    formula::{is_input, name, Bits, Formulas},
     plan,
+    view::View,
 };
 use crate::{checked, hex, Result};
 use knotrail::{
-    compute::{
-        Archive, Budget, Evaluation, Evolution, Evolved, Limits, Outcome, Spent, Status, Work,
-    },
+    compute::{Archive, Budget, Evaluation, Evolution, Evolved, Limits, Outcome, Spent, Work},
     ordered2::{commit, Commit, Graph, Occurrence, Repository, Store, Verify},
-    snapshot::Id,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -140,23 +138,6 @@ impl Live {
         let first = session.revision_at(0).unwrap_or(session.revision());
         checked(Graph::open(&self.store, first))
     }
-    pub(super) fn tip(&self) -> Result<Graph<'_>> {
-        checked(Graph::open(
-            &self.store,
-            self.evolution.session().revision(),
-        ))
-    }
-    /// Find an operation by its ID or its name.
-    pub(super) fn find(&self, text: &str) -> Result<Occurrence<'_>> {
-        let nodes = checked(self.tip()?.nodes())?;
-        let id = text.parse::<Id>().ok();
-        let is_meant = |node: &Occurrence<'_>| match id {
-            Some(id) => node.id == id,
-            None => name(node) == text,
-        };
-        let found = nodes.into_iter().find(is_meant);
-        found.ok_or_else(|| format!("there is no operation {text}"))
-    }
     /// Work everything out again from the same observations on another plan.
     fn follow(&mut self, plan: &[u8]) -> Result<Evolved> {
         let first = checked(prepare(plan)?.admit(&mut self.store))?;
@@ -183,7 +164,7 @@ impl Live {
     /// one, or at an operation that ignores them. An input that is gone is
     /// refused later, if it was ever observed.
     fn keeps_inputs(&self, next: &Graph<'_>) -> Result<()> {
-        let nodes = checked(self.tip()?.nodes())?;
+        let nodes = checked(self.view().tip()?.nodes())?;
         for input in nodes.iter().filter(|node| is_input(node)) {
             let is_kept = |node: Occurrence<'_>| is_input(&node) && name(&node) == name(input);
             if !next.get(input.id).map_or(true, is_kept) {
@@ -225,53 +206,16 @@ impl Live {
             json!(steps.iter().map(|step| step.commits.len()).sum::<usize>());
         Ok(status)
     }
-    pub(super) fn expect_tick(&self, tick: u64) -> Result<()> {
-        let ticks = self.evolution.session().ticks();
-        match tick < ticks {
-            true => Ok(()),
-            false => Err(format!("there are only {ticks} ticks")),
+    pub(super) fn view(&self) -> View<'_> {
+        View {
+            session: self.evolution.session(),
+            store: &self.store,
         }
     }
     /// Every operation at a tick, or at the last one: what it reads there, and
     /// either its value or where its waiting starts.
     pub fn status(&self, tick: Option<u64>) -> Result<Value> {
-        let session = self.evolution.session();
-        let tick = tick.or(session.ticks().checked_sub(1));
-        tick.map_or(Ok(()), |tick| self.expect_tick(tick))?;
-        let tip = self.tip()?;
-        let revision = tick.and_then(|tick| session.revision_at(tick));
-        let revision = revision.unwrap_or(session.revision());
-        let graph = checked(Graph::open(&self.store, revision))?;
-        let mut operations = vec![];
-        for node in checked(graph.nodes())? {
-            let row = checked(graph.row(node.id))?;
-            let today = row.uses().iter();
-            let today = today.filter(|edge| Role::of(edge) != Some(Role::Yesterday));
-            let reads: Vec<_> = today.map(|edge| edge.target.to_string()).collect();
-            let mut entry = json!({"id": node.id.to_string(), "name": name(&node), "reads": reads});
-            if is_input(&node) {
-                entry["is_input"] = json!(true);
-            }
-            match tick.and_then(|tick| Some((tick, session.status(tick, node.id)?))) {
-                Some((_, Status::Value(value))) => entry["value"] = json!(value),
-                Some((tick, Status::Pending(_))) => {
-                    let mut waits = vec![];
-                    for (tick, id) in checked(session.blockers(&tip, tick, node.id))? {
-                        let name = name(&checked(graph.get(id))?);
-                        waits.push(json!({"tick": tick, "id": id.to_string(), "name": name}));
-                    }
-                    entry["waits_for"] = json!(waits);
-                }
-                None => {}
-            }
-            operations.push(entry);
-        }
-        Ok(json!({
-            "tick": tick,
-            "ticks": session.ticks(),
-            "root": hex(revision),
-            "operations": operations,
-        }))
+        self.view().status(tick)
     }
 }
 fn those(steps: &[Evolved], is_meant: fn(&Outcome) -> bool) -> Value {
