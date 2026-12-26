@@ -2,7 +2,7 @@
 use super::{
     boundary::Part,
     fit::{fit, unused, Misfit},
-    Contract, Receipt,
+    Contract, Receipt, Verdict,
 };
 use crate::{
     ordered2::{commit, Edit, Failure, Graph, Store},
@@ -69,7 +69,7 @@ pub struct Side<T> {
     /// What the contract saw.
     pub evidence: T,
 }
-/// Both versions and the verdict. A rejected trial keeps everything too.
+/// Both versions and the verdict, whatever it is.
 #[derive(Clone, Debug)]
 pub struct Trial<T> {
     /// The version there was.
@@ -83,9 +83,9 @@ pub struct Trial<T> {
     pub receipt: Receipt,
 }
 impl<T> Trial<T> {
-    /// Whether the contract accepts the replacement.
-    pub fn is_accepted(&self) -> bool {
-        self.receipt.is_accepted
+    /// What the contract concluded.
+    pub fn verdict(&self) -> &Verdict {
+        &self.receipt.verdict
     }
 }
 /// Try a replacement in memory. This adds the candidate to the store, whatever
@@ -117,7 +117,7 @@ pub fn trial<C: Contract>(
         contract: contract.version(),
         before: contract.encode(&before.evidence),
         after: contract.encode(&after.evidence),
-        is_accepted: contract.accepts(&before.evidence, &after.evidence),
+        verdict: contract.judge(&before.evidence, &after.evidence),
     };
     Ok(Trial {
         original: before,
@@ -139,13 +139,14 @@ fn admit(store: &mut Store<'_>, commit: crate::ordered2::Commit) -> Result<Pin, 
 pub struct Requalified<T> {
     /// The new trial.
     pub trial: Trial<T>,
-    /// Whether the verdict and the evidence are those of the receipt, byte for
-    /// byte. None if the
-    /// contract is another one, as its evidence cannot be compared.
+    /// Whether the verdict, its reason and the evidence are those of the receipt,
+    /// byte for byte. None if the contract is another one, as its evidence cannot
+    /// be compared.
     pub is_reproduced: Option<bool>,
 }
 /// Repeat a recorded trial with the same contract, or with a stricter one that
-/// has learned something since. The store must hold the original.
+/// has learned something since. What was accepted can turn out rejected or lack
+/// evidence, and the receipt stays as it was. The store must hold the original.
 pub fn requalify<C: Contract>(
     store: &mut Store<'_>,
     receipt: &Receipt,
@@ -162,7 +163,7 @@ pub fn requalify<C: Contract>(
     }
     let is_reproduced = (trial.receipt.contract == receipt.contract).then(|| {
         let now = &trial.receipt;
-        let is_same_verdict = now.is_accepted == receipt.is_accepted;
+        let is_same_verdict = now.verdict == receipt.verdict;
         is_same_verdict && (&now.before, &now.after) == (&receipt.before, &receipt.after)
     });
     Ok(Requalified {
