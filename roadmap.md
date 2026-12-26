@@ -185,14 +185,14 @@ QLM's own waiting requests are one of the shared mechanisms. Chained wake-ups wi
 
 ## What a change affects, and what may stand in for it
 
-Consumers ask four questions: what does a computation depend on, how does it change, what can be reused, and may another computation stand in for it? Knotrail manages the answers. What a value means stays with the consumer. This is where each capability stands after v0.6.1.
+Consumers ask four questions: what does a computation depend on, how does it change, what can be reused, and may another computation stand in for it? Knotrail manages the answers. What a value means stays with the consumer. This is where each capability stands.
 
 | Capability | Today | Gap |
 |---|---|---|
 | Tell a changed value from a changed reason | [`Dependence`](docs/compute.md#values-and-evidence) for each use, and `provenance` for each result | Reasons are still passed on to everything behind a change, even if nobody reads them |
-| Tell eligibility from contribution | `is_candidate` and `select` decide what is read. The strength of a use is its weight. For the two to change apart, the choice needs an occurrence of its own | An example that shows both |
-| See what a change did | `Trace` lists what was examined, ran, was reused or got a new provenance, and `spent` its cost | It does not say which **values** changed. **First** |
-| Ask what would happen | The CLI's `try` compares another plan and saves nothing | The library has no call that applies any change, reports and takes it back. **First** |
+| Tell eligibility from contribution | `is_candidate` and `select` decide what is read. The strength of a use is its weight. For the two to change apart, the choice needs an occurrence of its own | Closed: the [vote example](examples/vote.rs) shows both |
+| See what a change did | `Trace` lists what was examined, ran, was reused or got a new provenance, and `spent` its cost | Closed for a [probe](docs/compute.md#trying-a-change), whose `effects` list every changed value |
+| Ask what would happen | The CLI's `try` compares another plan and saves nothing | Closed for sessions: `Session::probe` applies any changes, reports and takes them back. An `Evolution` has none yet |
 | See what a result rests on | `blockers` for what waits. The CLI's `explain` walks back from a result | The library does not say what each use really read, so every consumer walks by itself. **First** |
 | Let one computation stand in for another | [Contracts, trials and receipts](docs/substitution.md). Structure is judged by the engine, everything else by the consumer's contract | A contract can only accept or reject. It cannot say that the evidence is **insufficient**. **Second** |
 | Keep results of different numerical execution apart | `Operations::version` covers it, so a result from another layout is never reused | It covers all operations at once, so one changed kernel runs everything again. An identity for each operation is missing. **Second** |

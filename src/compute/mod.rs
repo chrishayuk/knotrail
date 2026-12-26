@@ -37,7 +37,7 @@
 //!
 //! | Layer | Modules |
 //! |---|---|
-//! | What a caller holds | `evolution`, `session`, `archive`, `trace` |
+//! | What a caller holds | `evolution`, `session`, `probe`, `archive`, `trace` |
 //! | What must run | `reach`, `pass`, `step` |
 //! | What is known | `state`, `revisions`, `editors`, `evidence`, `timeline`, `stale`, `memo` |
 //! | What a call may spend | `budget`, `meter` |
@@ -54,6 +54,7 @@ mod memo;
 mod meter;
 mod operation;
 mod pass;
+mod probe;
 mod progress;
 mod reach;
 mod refusal;
@@ -74,6 +75,7 @@ pub use budget::{Budget, Measure, Resource, Spent, Stop, Work};
 pub use check::Mismatch;
 pub use evolution::{Evolution, Evolve, Evolved};
 pub use operation::{Call, Dependence, Input, Operations, Read, Topic, Wait};
+pub use probe::{Effect, Probe};
 pub use refusal::{Limits, Refusal};
 pub use session::{Evaluation, Schedule, Session, Status};
 pub use trace::{Outcome, Trace};
