@@ -7,7 +7,7 @@ use super::{
     meter::Meter,
     revisions::Graphs,
     timeline::{Held, Kept, Timeline},
-    Call, Input, Operations, Outcome, Place, Read, Refusal, Wait,
+    Call, Dependence, Input, Operations, Outcome, Place, Read, Refusal, Wait,
 };
 use crate::{
     ordered2::{Occurrence, Outgoing},
@@ -35,6 +35,7 @@ pub(super) type Fresh<V> = BTreeMap<Place, Done<V>>;
 #[derive(Debug)]
 pub(super) struct Done<V> {
     pub kept: Kept<V>,
+    pub provenance: Pin,
     pub outcome: Outcome,
     /// Time spent in the consumer's operation, if it ran.
     pub took: Option<Duration>,
@@ -60,6 +61,7 @@ pub(super) enum Step<'k, V> {
 /// An operation with its complete inputs.
 pub(super) struct Ready<'k, V> {
     pub cause: Pin,
+    pub provenance: Pin,
     meter: &'k Meter,
     place: Place,
     node: Occurrence<'k>,
@@ -92,16 +94,53 @@ impl<V> Prepared<V> {
 }
 /// Where one use gets its input.
 enum Link<'k, V> {
-    Kept(&'k Kept<V>),
+    Kept {
+        kept: &'k Kept<V>,
+        provenance: Pin,
+        dependence: Dependence,
+    },
     BeforeStart,
     Blocked,
 }
 impl<'k, V> Link<'k, V> {
     fn read(&self) -> Read<'k, V> {
         match self {
-            Self::Kept(kept) => kept.value().map_or(Read::Pending, Read::Value),
+            Self::Kept { kept, .. } => kept.value().map_or(Read::Pending, Read::Value),
             Self::BeforeStart => Read::BeforeStart,
             Self::Blocked => Read::Blocked,
+        }
+    }
+    /// What the reader is told about the past of its input.
+    fn history(&self) -> Option<Pin> {
+        match self {
+            Self::Kept {
+                provenance,
+                dependence: Dependence::History,
+                ..
+            } => Some(*provenance),
+            _ => None,
+        }
+    }
+    fn is_value_only(&self) -> bool {
+        let of = |dependence: &Dependence| *dependence == Dependence::Value;
+        matches!(self, Self::Kept { dependence, .. } if of(dependence))
+    }
+    /// What the reader depends on.
+    fn declared(&self) -> Source {
+        match self {
+            Self::Kept { kept, .. } if self.is_value_only() => match &kept.held {
+                Held::Value { identity, .. } => Source::Identity(*identity),
+                Held::Pending(_) => Source::Pending,
+            },
+            _ => self.complete(),
+        }
+    }
+    /// Where the input came from, whatever the reader depends on.
+    fn complete(&self) -> Source {
+        match self {
+            Self::Kept { provenance, .. } => Source::Provenance(*provenance),
+            Self::BeforeStart => Source::BeforeStart,
+            Self::Blocked => Source::Blocked,
         }
     }
 }
@@ -112,7 +151,7 @@ fn awaited<O: Operations>(
     links: &[Link<'_, O::Value>],
 ) -> Vec<Wait> {
     let is_pending =
-        |link: &Link<'_, _>| matches!(link, Link::Kept(kept) if kept.value().is_none());
+        |link: &Link<'_, _>| matches!(link, Link::Kept { kept, .. } if kept.value().is_none());
     let pairs = uses.iter().zip(links);
     let waiting = pairs.filter(|(edge, link)| is_pending(link) && !ops.accepts_pending(edge));
     waiting.map(|(edge, _)| Wait::Use(edge.id)).collect()
@@ -125,13 +164,20 @@ pub(super) type Asked<O> =
     Result<Prepared<<O as Operations>::Value>, Refusal<<O as Operations>::Error>>;
 
 impl<'p, O: Operations> Context<'p, '_, O> {
-    fn known<'k>(&'k self, fresh: &'k Fresh<O::Value>, place: Place) -> Option<&'k Kept<O::Value>> {
-        let kept = || {
-            self.results
-                .at(place)
-                .filter(|_| !self.stale.contains(place))
-        };
-        fresh.get(&place).map(|done| &done.kept).or_else(kept)
+    /// A result that holds, with its provenance.
+    fn known<'k>(
+        &'k self,
+        fresh: &'k Fresh<O::Value>,
+        place: Place,
+    ) -> Option<(&'k Kept<O::Value>, Pin)> {
+        if let Some(done) = fresh.get(&place) {
+            return Some((&done.kept, done.provenance));
+        }
+        if self.stale.contains(place) {
+            return None;
+        }
+        let origin = self.results.origin(place)?;
+        Some((self.results.find(&origin.cause)?, origin.provenance))
     }
     /// Link the chosen uses, or list the results they still need.
     fn link<'k>(
@@ -152,12 +198,20 @@ impl<'p, O: Operations> Context<'p, '_, O> {
                 continue;
             };
             // The target may be newer than the tick this reads.
-            if at < tick && !self.graphs.at(at)?.contains(edge.target)? {
+            let graph = self.graphs.at(at)?;
+            if at < tick && !graph.contains(edge.target)? {
                 *link = Link::BeforeStart;
                 continue;
             }
             match self.known(fresh, (at, edge.target)) {
-                Some(kept) => *link = Link::Kept(kept),
+                Some((kept, provenance)) => {
+                    let target = graph.get(edge.target)?;
+                    *link = Link::Kept {
+                        kept,
+                        provenance,
+                        dependence: self.ops.dependence(edge, &target),
+                    };
+                }
                 None => _ = missing.insert((at, edge.target)),
             }
         }
@@ -170,9 +224,9 @@ impl<'p, O: Operations> Context<'p, '_, O> {
         let (tick, id) = place;
         let graph = self.graphs.at(tick)?;
         let node = graph.get(id)?;
-        let mut cause = Cause::operation(&self.ops.version(), &node);
         if let Some(value) = self.evidence.replacement(place) {
             let identity = self.ops.identity(value);
+            let cause = Cause::operation(&self.ops.version(), &node);
             let kept = Kept {
                 cause: cause.replaced(&identity),
                 held: Held::Value {
@@ -180,7 +234,8 @@ impl<'p, O: Operations> Context<'p, '_, O> {
                     value: value.clone(),
                 },
             };
-            return Ok(done(kept, Outcome::Replaced, one(0, 0)));
+            let provenance = kept.cause;
+            return Ok(done(kept, provenance, Outcome::Replaced, one(0, 0)));
         }
         let refuse = |error| Refusal::Operation {
             node: id,
@@ -224,30 +279,25 @@ impl<'p, O: Operations> Context<'p, '_, O> {
             }
             waits = awaited(self.ops, uses, &links);
         }
-        for (edge, link) in uses.iter().zip(&links) {
-            let source = match link {
-                Link::BeforeStart => Source::BeforeStart,
-                Link::Blocked => Source::Blocked,
-                Link::Kept(kept) => {
-                    let source = self.graphs.at(tick - self.ops.delay(edge))?;
-                    match (
-                        self.ops.is_transparent(&source.get(edge.target)?),
-                        &kept.held,
-                    ) {
-                        (true, Held::Value { identity, .. }) => Source::Identity(*identity),
-                        (true, Held::Pending(_)) => Source::Pending,
-                        (false, _) => Source::Cause(kept.cause),
-                    }
-                }
-            };
-            cause.input(edge, &source)?;
-        }
-        if let Some(value) = observed {
-            cause.observed(&self.ops.identity(value));
-        }
-        let cause = cause.finish();
+        let digest = |source: fn(&Link<'k, O::Value>) -> Source| {
+            let mut cause = Cause::operation(&self.ops.version(), &node);
+            for (edge, link) in uses.iter().zip(&links) {
+                cause.input(edge, &source(link))?;
+            }
+            if let Some(value) = observed {
+                cause.observed(&self.ops.identity(value));
+            }
+            Ok::<_, Error>(cause.finish())
+        };
+        let cause = digest(Link::declared)?;
+        // Without a use that depends on a value alone they are the same.
+        let provenance = match links.iter().any(Link::is_value_only) {
+            true => digest(Link::complete)?,
+            false => cause,
+        };
         let ready = Ready {
             cause,
+            provenance,
             meter,
             place,
             node,
@@ -257,16 +307,21 @@ impl<'p, O: Operations> Context<'p, '_, O> {
         // Reuse is charged like a run, so the cost is asked for as well.
         let reuse = |kept: &Kept<O::Value>, outcome| {
             let cost = kept.value().map_or(0, |_| self.ops.cost(&ready.call()));
-            Ok(done(kept.clone(), outcome, one(uses.len(), cost)))
+            let work = one(uses.len(), cost);
+            Ok(done(kept.clone(), provenance, outcome, work))
         };
         if let Some(kept) = self.results.at(place).filter(|k| k.cause == cause) {
-            return reuse(kept, Outcome::SameCause);
+            let before = self.results.origin(place).map(|o| o.provenance);
+            return match before == Some(provenance) {
+                true => reuse(kept, Outcome::SameCause),
+                false => reuse(kept, Outcome::NewProvenance),
+            };
         }
         if let Some(kept) = self.results.find(&cause).or_else(|| self.memo.get(&cause)) {
             return reuse(kept, Outcome::Remembered);
         }
         if !waits.is_empty() {
-            return Ok(Step::Done(suspended(cause, waits, uses.len())));
+            return Ok(Step::Done(suspended(&ready, waits)));
         }
         Ok(Step::Ready(ready))
     }
@@ -284,6 +339,7 @@ impl<'p, O: Operations> Context<'p, '_, O> {
         if let Some(kept) = archived.filter(is_true) {
             return Ok(Prepared::Done(Done {
                 kept,
+                provenance: ready.provenance,
                 outcome: Outcome::Recalled(ready.cause),
                 took: None,
                 work: one(reads, self.ops.cost(&ready.call())),
@@ -297,7 +353,7 @@ impl<'p, O: Operations> Context<'p, '_, O> {
                 Wait::Observation | Wait::Declaration => true,
             };
             return match waits.iter().all(is_own) {
-                true => Ok(Prepared::Done(suspended(ready.cause, waits, reads))),
+                true => Ok(Prepared::Done(suspended(ready, waits))),
                 false => Err(Error::Invalid.into()),
             };
         }
@@ -321,6 +377,7 @@ impl<'p, O: Operations> Context<'p, '_, O> {
         let outcome = Outcome::Ran(ready.cause);
         Ok(Done {
             kept,
+            provenance: ready.provenance,
             outcome,
             took,
             work,
@@ -336,19 +393,26 @@ fn one(reads: usize, cost: u64) -> Work {
         ..Work::default()
     }
 }
-fn suspended<V>(cause: Pin, waits: Vec<Wait>, reads: usize) -> Done<V> {
-    let held = Held::Pending(waits.into());
+fn suspended<V>(ready: &Ready<'_, V>, waits: Vec<Wait>) -> Done<V> {
+    let (cause, held) = (ready.cause, Held::Pending(waits.into()));
     Done {
         kept: Kept { cause, held },
+        provenance: ready.provenance,
         outcome: Outcome::Suspended(cause),
         took: None,
-        work: one(reads, 0),
+        work: one(ready.inputs.len(), 0),
     }
 }
-fn done<'k, V>(kept: Kept<V>, outcome: fn(Pin) -> Outcome, work: Work) -> Step<'k, V> {
+fn done<'k, V>(
+    kept: Kept<V>,
+    provenance: Pin,
+    outcome: fn(Pin) -> Outcome,
+    work: Work,
+) -> Step<'k, V> {
     let outcome = outcome(kept.cause);
     Step::Done(Done {
         kept,
+        provenance,
         outcome,
         took: None,
         work,
@@ -358,6 +422,7 @@ fn inputs<'c, V>(uses: &[Outgoing<'c>], links: &[Link<'c, V>]) -> Vec<Input<'c, 
     let pair = |(edge, link): (&Outgoing<'c>, &Link<'c, V>)| Input {
         edge: *edge,
         read: link.read(),
+        history: link.history(),
     };
     uses.iter().zip(links).map(pair).collect()
 }

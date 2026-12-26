@@ -58,6 +58,14 @@ name = "budgets"
 required-features = ["compute"]
 
 [[example]]
+name = "audit"
+required-features = ["compute"]
+
+[[example]]
+name = "propagation"
+required-features = ["compute"]
+
+[[example]]
 name = "rates"
 required-features = ["compute"]
 

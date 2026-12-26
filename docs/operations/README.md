@@ -112,6 +112,7 @@ This preview includes traversal, ordered1 snapshots, bounded queries and the jou
 
 ### Inspect
 
+- [Audit](audit.md) — Tell a reader that needs an answer from one that needs the reason for it.
 - [Trace](trace.md) — Read the operations that ran, grouped by tick and node ID.
 - [Explain](explain.md) — Identify why the standby line becomes active.
 - [Profile](profile.md) — Measure the work across every affected tick.

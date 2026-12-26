@@ -6,7 +6,7 @@
 mod support;
 
 use knotrail::{
-    compute::{Archive, Call, Codec, Evolution, Evolve, Input, Limits, Operations},
+    compute::{Archive, Call, Codec, Dependence, Evolution, Evolve, Input, Limits, Operations},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Repository, Verify},
     snapshot::{Error as GraphError, Id, Pin},
 };
@@ -65,8 +65,8 @@ impl Operations for Table {
         (edge.record.label == BEFORE).into()
     }
     /// Safe here because a value is everything a reader could see.
-    fn is_transparent(&self, _: &Occurrence<'_>) -> bool {
-        true
+    fn dependence(&self, _: &Outgoing<'_>, _: &Occurrence<'_>) -> Dependence {
+        Dependence::Value
     }
     /// Nothing ever reads through a count. It only has to be there.
     fn is_candidate(&self, edge: &Outgoing<'_>) -> bool {

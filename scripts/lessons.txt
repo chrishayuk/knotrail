@@ -51,6 +51,7 @@ replace|Try an alternative formula in a candidate revision.|Old formula|Candidat
 qualify|Check both formulas under the consumer’s acceptance rule.|Agreement at zero|Try another input|Testing n inputs requires evaluating both alternatives. Agreement on a finite panel leaves later divergence possible.|assert_eq!(repo.head("main")
 rollback|Restore a prior choice only if the expected head still matches.|Concurrent edit|Stale undo refused|Check the head before changing it. A blind undo could destroy another writer’s accepted edit.|assert!(rollback
 # Inspect
+audit|Tell a reader that needs an answer from one that needs the reason for it.|3 + 4 = 7|4 + 3 = 7, and only the audit runs|Every operation behind the change is still looked at. The rule that a value alone is enough comes from the consumer, and the engine cannot check it.|READS => Dependence::Value,
 trace|Read the operations that ran, grouped by tick and node ID.|One edited wire|Only t0 Town|The list has one entry per execution. It excludes cache lookup and opening costs.|let ran: Vec
 explain|Identify why the standby line becomes active.|9 below 50|East receives 39|East scans candidates after reading ordinary supply. A connected reserve alone does not prove it was selected.|let reserves =
 profile|Measure the work across every affected tick.|Three final runs|Five total runs|Count calls separately from elapsed time. A run count cannot establish speedup or memory consumption.|let ran: Vec

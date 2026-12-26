@@ -113,6 +113,10 @@ impl Meter {
         spent.physical = physical;
         Ok(())
     }
+    pub fn invalidated(&self, results: usize) {
+        let mut spent = self.spent.lock().unwrap_or_else(PoisonError::into_inner);
+        spent.invalidated += results as u64;
+    }
     pub fn undid(&mut self, changes: usize) {
         let spent = self.spent.get_mut();
         spent.unwrap_or_else(PoisonError::into_inner).undone += changes as u64;
