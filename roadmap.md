@@ -157,7 +157,7 @@ Four needs cut across that list. Each is done when it is measured, not when an A
 
 | Need | Today | Evidence wanted |
 |---|---|---|
-| Complete resource accounting | Operations, reads, declared cost, result bytes and edits are bounded, logically and physically. Changes taken back are counted | Peak memory, commit validation, publication and how fast a stop takes effect |
+| Complete resource accounting | Operations, reads, declared cost, result bytes and edits are bounded, logically and physically. Comparing commits and preparing learned ones count too. Changes taken back are counted | Peak memory, publication, saving and how fast a stop takes effect |
 | Work that depends only on what changed | Synthetic chains only. Later slots of a long row still move | Bounded work for an isolated change among ten million uses |
 | Incremental persistence | The supported journal stores whole snapshots. ordered2 and saved sessions store changes and are experimental | The ordered2 qualification list, and QLM's own publication cost |
 | Deferral on real requests | QLM's requests in random sessions, beside synthetic controls and small examples | QLM's own deferral, addressing and acquired-program controls |

@@ -18,7 +18,7 @@ use super::{
     Limits, Mismatch, Operations, Place, Refusal, Wait,
 };
 use crate::{
-    ordered2::Graph,
+    ordered2::{Graph, Row},
     snapshot::{Error, Id, Pin},
 };
 use std::{collections::BTreeSet, sync::Arc};
@@ -67,6 +67,10 @@ pub struct Session<O: Operations> {
     /// Whether an evolution decides where one call ends and the next begins.
     is_driven: bool,
 }
+fn longest_delay<O: Operations>(ops: &O, row: &Row<'_>) -> u64 {
+    let delays = row.uses().iter().map(|u| ops.delay(u));
+    delays.max().unwrap_or(0)
+}
 impl<O: Operations> Session<O> {
     /// Follow a graph from before its first tick. Nothing runs yet.
     pub fn new(ops: O, graph: &Graph<'_>, limits: Limits) -> Result<Self, Error> {
@@ -80,9 +84,10 @@ impl<O: Operations> Session<O> {
             meter: Meter::default(),
             is_driven: false,
         };
-        let changed = graph.nodes()?.iter().map(|n| n.id).collect();
-        let removed = BTreeSet::new();
-        session.follow_delays(graph, &Difference { changed, removed })?;
+        for node in graph.nodes()? {
+            let delay = longest_delay(&session.ops, &graph.row(node.id)?);
+            session.state.delays.note(node.id, delay);
+        }
         Ok(session)
     }
     /// Continue from saved evidence, on demand, with nothing computed yet.
@@ -129,8 +134,10 @@ impl<O: Operations> Session<O> {
     /// Bound each later call and everything it wakes. The default allows
     /// everything.
     ///
-    /// Following a commit also takes work that is not counted: comparing it
-    /// with the one before, and looking for delays in what differs.
+    /// Following a commit counts as well: physical reads include the uses
+    /// compared with the commit before and those searched for delays. What a
+    /// budget does not cover is creating a session, which looks at every use
+    /// once, and saving it.
     pub fn set_budget(&mut self, budget: Budget) {
         self.meter.set_budget(budget);
     }
@@ -293,31 +300,39 @@ impl<O: Operations> Session<O> {
         origin.map(|origin| origin.provenance)
     }
     /// Note the uses that read earlier ticks in a graph some tick will run on.
-    fn note_delays(&mut self, graph: &Graph<'_>, ids: &BTreeSet<Id>) -> Result<(), Error> {
+    fn note_delays(
+        &mut self,
+        graph: &Graph<'_>,
+        ids: &BTreeSet<Id>,
+    ) -> Result<(), Refusal<O::Error>> {
+        let mut longest = self.state.delays.longest;
         for id in ids {
-            let longest = self.delay(graph, *id)?.max(self.state.delays.longest);
-            self.state.delays.longest = longest;
+            longest = longest.max(self.delay(graph, *id)?);
         }
+        self.state.delays.longest = longest;
         Ok(())
     }
     /// Follow a change to the graph that the next tick will run on.
-    fn follow_delays(&mut self, graph: &Graph<'_>, difference: &Difference) -> Result<(), Error> {
-        self.note_delays(graph, &difference.changed)?;
-        let mut readers = &self.state.delays.readers - &difference.removed;
+    fn follow_delays(
+        &mut self,
+        graph: &Graph<'_>,
+        difference: &Difference,
+    ) -> Result<(), Refusal<O::Error>> {
+        let mut delays = Delays {
+            readers: &self.state.delays.readers - &difference.removed,
+            longest: self.state.delays.longest,
+        };
         for id in &difference.changed {
-            match self.delay(graph, *id)? > 0 {
-                true => readers.insert(*id),
-                false => readers.remove(id),
-            };
+            delays.note(*id, self.delay(graph, *id)?);
         }
-        self.state.delays.readers = readers;
+        self.state.delays = delays;
         Ok(())
     }
     /// The longest delay in a row.
-    fn delay(&self, graph: &Graph<'_>, id: Id) -> Result<u64, Error> {
+    fn delay(&self, graph: &Graph<'_>, id: Id) -> Result<u64, Refusal<O::Error>> {
         let row = graph.row(id)?;
-        let delays = row.uses().iter().map(|u| self.ops.delay(u));
-        Ok(delays.max().unwrap_or(0))
+        self.meter.read(row.uses().len())?;
+        Ok(longest_delay(&self.ops, &row))
     }
     fn follow(&self, graph: &Graph<'_>) -> Result<(), Error> {
         (graph.commit() == self.revision())
@@ -359,7 +374,7 @@ impl<O: Operations> Session<O> {
             // Anything else reads exactly what it read one tick ago, so it is
             // as current now as it was then.
             Some(last) => {
-                let difference = between(&self.graphs(graph).at(last)?, graph)?;
+                let difference = between(&self.meter, &self.graphs(graph).at(last)?, graph)?;
                 let evidence = &self.state.evidence;
                 let supplied = evidence.at(tick).chain(evidence.at(last));
                 let delayed = self.state.delays.readers.iter().copied();
@@ -456,7 +471,7 @@ impl<O: Operations> Session<O> {
     pub fn revise(&mut self, graph: &Graph<'_>) -> Result<Trace, Refusal<O::Error>> {
         self.start_call();
         let before = Graph::open(graph.store(), self.revision())?;
-        let difference = between(&before, graph)?;
+        let difference = between(&self.meter, &before, graph)?;
         // A cold run could not supply a value to an occurrence that is gone.
         let is_gone = |id| difference.removed.contains(&id);
         if self.state.evidence.occurrences().any(is_gone) {
@@ -489,7 +504,7 @@ impl<O: Operations> Session<O> {
         graph: &Graph<'_>,
     ) -> Result<Difference, Refusal<O::Error>> {
         let before = self.graphs(graph).at(tick)?;
-        let difference = between(&before, graph)?;
+        let difference = between(&self.meter, &before, graph)?;
         if tick == self.ticks() {
             self.follow_delays(graph, &difference)?;
             self.state.set_revision(tick, graph.commit());

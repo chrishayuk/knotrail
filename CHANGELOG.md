@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Count and bound the rest of what a `compute` call does: comparing commits, searching for delays and building the commits of an evolution. A stop now ends those too. **Physical reads are higher than before**, so raise a tight physical bound. Logical figures are the same.
+- Bound what it takes to derive a saved evolution again with `Archive::with_budget`.
 - Try another plan on the history of a live graph with `knotrail live try` or **Try Another Plan…** in Workbench. It lists what would change and saves nothing. See [trying a plan](docs/cli.md#try-a-plan-first).
 
 ## [v0.5.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.0) — 2026-12-26

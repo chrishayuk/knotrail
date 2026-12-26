@@ -113,7 +113,7 @@ There are two measures, each with its own bound.
 |---|---|---|
 | Question | What does the answer take? | What was really done? |
 | `operations` | Every operation examined, at each tick | Operations that ran |
-| `reads` | Every use of those operations once, whether or not it was selected | Every look at a use, repeats and the search for what to wake included |
+| `reads` | Every use of those operations once, whether or not it was selected | Every look at a use, repeats, the search for what to wake and the comparison of two commits included |
 | `cost` | Units that `Operations::cost` declares, for reused results too | The same for operations that ran |
 | `bytes` | Size of the results | Size of those that ran or came from an archive |
 | `edits` | Edits proposed | The same |
@@ -123,6 +123,9 @@ There are two measures, each with its own bound.
 - Work is charged before it is done. Bytes are the exception, because a size is known only afterwards. They are charged before a result is kept.
 - `Budget::stop` is a function that returns true to end the call. Give it a flag, a deadline or both. It is asked before each row is read and each operation runs. A long operation should ask `call.is_stopped()` itself.
 - `spent` reports both measures for the last call, refused or not, and how many changes were taken back.
+- Following another commit compares it with the last one. That looks at the uses of whole chunks, up to 128 each, so a single edit counts a few hundred physical reads whatever the size of the graph. It adds nothing to the logical figures.
+- `Archive::with_budget` bounds what `resume_evolution` may take to derive the graphs again.
+- **Not covered:** creating a session, which looks at every use once, saving it, and memory used while a call runs.
 - `release` and resuming give results up. Computing them again counts as new work in both measures.
 - `Limits::operations` still bounds each pass. `remembered` and `retained` report the bytes held between calls.
 
