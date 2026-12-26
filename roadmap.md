@@ -31,9 +31,12 @@ A version such as v0.3.0 opens a line of work. The milestone is reached only whe
 | **v0.2** | Faster hashing, native Workbench, experimental ordered2 storage and computation | Both crates are on crates.io |
 | **v0.3** | Storage qualification and graph evolution | ordered2 passes its [qualification list](docs/ordered2.md#before-this-can-replace-ordered1). ordered1 files still open |
 | **v0.4** | Production-quality incremental runtime | The [acceptance test](#v04-acceptance-test) passes under independent review, for more than one consumer on the same engine |
-| **v0.5** | Computational substitution | A replaced region is accepted only with evidence that covers later edits and observations |
+| **v0.5** | [Computational substitution](docs/substitution.md) | A replaced region is accepted only with evidence that covers later edits and observations |
 | **v0.6** | Wider queries and graph algorithms | A consumer uses each one that is added |
 | **v0.7** | Language bindings | A consumer outside Rust runs the conformance fixture |
+| **v0.8** | Performance and hardware acceleration | Report complete costs and numerical contracts at 1, 10 and 100 million nodes |
+| **v0.9** | Hardening and compatibility | Exercise upgrades, fault injection and independent readers |
+| **v1.0** | Stable engine and storage specification | Publish compatibility commitments backed by conformance fixtures |
 
 QLM integration proceeds alongside these releases.
 
@@ -43,7 +46,7 @@ QLM integration proceeds alongside these releases.
 |---|---|---|
 | **v0.3** | Everything listed below, with compaction run on request. The acceptance test passes at a million nodes | Power-loss tests, an independent reader and slower reads on some real graphs |
 | **v0.4** | Every capability listed below. Evolution and deferral came with v0.3.0. The acceptance sequence passes on a trained QLM model | Independent review, a stable API, learning on a trained model, [stopping early where only evidence changes](#three-kinds-of-change), qualified caches and a second consumer that is fully qualified. Resource accounting is a prototype |
-| **v0.5** | Nothing in this release | Design and qualification |
+| **v0.5** | [Replacing a region of any shape](docs/substitution.md) with a contract, a receipt, later requalification and a way back. Resources that kept commits still need can be listed | A program or smaller model in place of a neural part, panels that continue a live session, finding regions by behaviour, and CLI and Workbench views |
 
 Experimental means opt-in, with an API and bytes that will change. A release is done only when its own condition is met.
 
@@ -71,6 +74,19 @@ Typed node and edge properties, stable edge identities, incremental transactions
 | Deferral | Keep an operation pending until what it needs arrives, then complete it and everything that waited for it |
 
 The [acceptance test](#v04-acceptance-test) uses a real QLM graph. QLM and Glimmer supply the operations.
+
+### v0.5 — Computational substitution
+
+| Step | Question | State |
+|---|---|---|
+| Fit | Did a replacement touch only its region? | Prototype, for any number of occurrences on either side |
+| Evidence | Does whatever reads the region see the same? | Prototype. The consumer supplies the contract |
+| Publication | Are the change and its evidence kept together? | Prototype, in one transaction |
+| Requalification | Does the evidence still hold with observations made later? | Prototype |
+| Way back | Can a replacement be taken back without losing later work? | Prototype |
+| Release | When may the weights of the old part be deleted? | The references are listed. Deleting is the consumer's |
+| Discovery | Which parts could be replaced? | A region can be found between chosen results and inputs. Finding one by its behaviour is open |
+| Real use | Can a program take the place of a neural part? | Open. [On a trained QLM model](docs/substitution.md#evidence), operations were merged and learned reads removed |
 
 ### Deferral
 

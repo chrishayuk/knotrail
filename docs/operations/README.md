@@ -33,7 +33,7 @@ A tick records inputs. A commit records a graph revision. The same graph root ca
 
 ## Find an operation
 
-This preview includes traversal, ordered1 snapshots, bounded queries and the journal. The six-node execution example uses experimental ordered2 and compute features. Operations that wait or edit the graph use the same features and a different story, a [small shop](../cli.md#run-a-graph-that-waits-and-changes) that you can run from the command line. Substitution lives on a separate research branch. A general visual editor for these experiments is planned. This guide and its recordings require the tutorial checkout.
+This preview includes traversal, ordered1 snapshots, bounded queries and the journal. The six-node execution example uses experimental ordered2 and compute features. Operations that wait or edit the graph use the same features and a different story, a [small shop](../cli.md#run-a-graph-that-waits-and-changes) that you can run from the command line. Substitution has its own [guide](../substitution.md). A general visual editor for these experiments is planned. This guide and its recordings require the tutorial checkout.
 
 
 ### Create
@@ -105,10 +105,10 @@ This preview includes traversal, ordered1 snapshots, bounded queries and the jou
 
 ### Substitute
 
-- [Select](select.md) — Define which occurrences a candidate may replace.
-- [Replace](replace.md) — Try an alternative formula in a candidate revision.
-- [Qualify](qualify.md) — Check both formulas under the consumer’s acceptance rule.
-- [Rollback](rollback.md) — Restore a prior choice only if the expected head still matches.
+- [Select](select.md) — Find the occurrences that a replacement may change.
+- [Replace](replace.md) — Put one cell in the place of two, but only with evidence.
+- [Qualify](qualify.md) — Repeat a recorded trial when something new turns up.
+- [Rollback](rollback.md) — Take a replacement back and keep the work done since.
 
 ### Inspect
 
