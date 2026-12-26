@@ -12,6 +12,7 @@ The deterministic grid snapshot contains 12 nodes and 16 uses. Its byte length i
 | Experimental: uses in order of arrival, by relationship, through edits and undo | [Incoming controls](../tests/incident.rs) and the [arrivals example](../examples/arrivals.rs) |
 | Experimental: outgoing uses by relationship, through edits and undo, reading only what a visit reports | [Outgoing controls](../tests/outgoing.rs) and the [round example](../examples/round.rs) |
 | Experimental: both directions agree with two plain lists through changes, undoing and nested regions, and a refusal changes nothing | [Linked controls](../tests/linked.rs) |
+| Experimental: attributes and the holders of a value agree with a full search through changes, undoing and nested regions, and an id never means another node | [Attribute and id controls](../tests/attributes.rs) |
 | Experimental: a check names the operation at which a wrong declaration or an outside change shows, and finds nothing in the random histories above | [Check controls](../tests/check.rs) |
 | Experimental: edits in place restore a graph and its indexes after stopping at every edit, at every limit and in a panic | [Undo controls](../tests/undo.rs) |
 | Experimental: a line is found exactly when trying every order finds one, and kept nodes take exactly what they reach | [Structure controls](../tests/structure.rs) |
