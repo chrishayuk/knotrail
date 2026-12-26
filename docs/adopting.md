@@ -15,6 +15,7 @@ knotrail = { version = "0.7.0", default-features = false }
 | Who holds a value | [`holders::Holders`](architecture.md#owners-of-a-value) | The attributes themselves |
 | A journal that takes edits back | [`undo::attempt`](architecture.md#edits-in-place-that-can-be-taken-back) | How to undo each kind of edit |
 | A log that is run again from the start after a correction | [`replay::Replay`](architecture.md#correct-an-earlier-step) | What a step does, and names that do not depend on other steps |
+| A search for everything that some nodes reach | [`walk::walk`](architecture.md#what-some-nodes-reach) | Neighbours, where to stop, and the budget |
 | A check that links form one line | [`chain::follow`](architecture.md#one-line-in-the-order-of-its-links) | Which nodes belong to it |
 | Numeric features of nodes | [`rows::Rows`](architecture.md#one-row-of-values-per-owner) | Which values are valid |
 | Inverted index whose order of values matters | [`postings::Postings`](architecture.md#values-in-order-of-arrival) | Weights, and when a value gives up its place |

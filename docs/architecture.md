@@ -197,6 +197,15 @@ Experimental, without a feature or dependency. `acyclic::closes_cycle` checks pl
 - The same graph and plan always give the same charges in the same order.
 - It answers yes or no. It does not name the cycle.
 
+## What some nodes reach
+
+Experimental, without a feature or dependency. `walk::walk` visits everything that some nodes reach, once each, without recursion. The graph stays yours: at each node you return its neighbours, or that the walk should not go beyond it, or that it is done.
+
+- Three orders, because results are often written down as they are found: `Breadth` takes the oldest find first, `Newest` the latest, and `Depth` goes deep, last neighbour first. The last two differ when a node is found twice.
+- `charge` is called before a node is compared with those seen, also for one seen before, and is told how much the walk holds. The first error ends it, and nothing is called after that.
+
+[The tests](../tests/walk.rs) compare each order with a plain version, call by call, and stop at every call. For a check on planned edges use [`acyclic`](#would-a-plan-close-a-cycle), and to close a range of numbers [`compact`](#keep-part-of-the-newest-nodes).
+
 ## Indexes, evidence and reuse
 
 Physical positions are rebuildable. Binary search maps ascending logical IDs to row positions. A reverse entry points back to a specific owner and slot, allowing independent edits to parallel uses. Lookup costs logarithmic comparisons plus visited entries. Reverse membership is verified for the full graph before admission.
