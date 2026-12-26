@@ -70,6 +70,13 @@ fn row(id: Id) -> Result<Declared, GraphError> {
     let uses = uses.into_iter().collect::<Result<Vec<_>, GraphError>>()?;
     Ok((id, Body::new(LABEL, 1, &[])?, uses))
 }
+/// Ends a call once the program holds more bytes than this.
+fn up_to(ceiling: usize) -> Budget {
+    Budget {
+        stop: Some(Arc::new(move || counting::live() > ceiling)),
+        ..Budget::UNLIMITED
+    }
+}
 fn run() -> Outcome<()> {
     let mut args = env::args().skip(1).map(|n| n.parse::<usize>());
     let operations = args
@@ -87,7 +94,11 @@ fn run() -> Outcome<()> {
     let tip = load(&store, SOURCE, rows)?.admit(&mut store)?;
     let graph = Graph::open(&store, tip)?;
 
+    let start = counting::live();
+    counting::take_peak();
     let mut free = Session::new(Shift, &graph, limits)?;
+    let creating = counting::take_peak() - start;
+    println!("creating_kb={}", creating / 1024);
     let start = counting::live();
     counting::take_peak();
     free.observe(&graph, [])?;
@@ -103,10 +114,7 @@ fn run() -> Outcome<()> {
     let mut worst = 0;
     for part in CEILINGS {
         let ceiling = start + needed * part / 100;
-        session.set_budget(Budget {
-            stop: Some(Arc::new(move || counting::live() > ceiling)),
-            ..Budget::UNLIMITED
-        });
+        session.set_budget(up_to(ceiling));
         counting::take_peak();
         let refused = session.observe(&graph, []);
         let peak = counting::take_peak();
