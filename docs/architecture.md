@@ -121,6 +121,17 @@ It changes nothing itself. The caller checks the outcome, moves its nodes and re
 - `Outgoing::update` rewrites targets and keeps every slot.
 - Rebuild `Incoming` for the kept nodes once all of them are in place, owner by owner and slot by slot, because an early node can refer to a later one. Take links from released nodes out of older targets first.
 
+## What a conclusion rests on
+
+Experimental, without a feature or dependency. "Nothing refers to this node" holds until something does, and nothing the conclusion had read changes at that moment. `watch::Watches` lets a conclusion name the topics it rests on, whether or not there is anything under them yet.
+
+- `changed` returns the conclusions that rest on a topic, and they stop holding. `changed_through` follows conclusions that rest on other conclusions.
+- Only conclusions that rest on the change are looked at.
+- `restore` undoes this exactly if the change is taken back, the latest first.
+- The application decides what a topic is and **has to report every change under it**. Too coarse a topic only costs work. A missing one leaves a wrong conclusion in place.
+
+This is for structures that an application keeps itself. A [`compute`](compute.md) session finds what a changed graph affects on its own, but only along declared uses.
+
 ## Would a plan close a cycle?
 
 Experimental, without a feature or dependency. `acyclic::closes_cycle` checks planned dependencies together with the existing ones, before anything is written. The application says who depends on a node, and which of those links the plan is about to replace.
