@@ -20,14 +20,16 @@ pub const HELP: &str = r#"Experimental: a graph that computes, waits for what is
 
   knotrail live demo DIR
   knotrail live start DIR PLAN.json
+  knotrail live revise DIR PLAN.json
+  knotrail live check DIR
   knotrail live observe DIR [NAME=VALUE ...]
   knotrail live status DIR [TICK]
   knotrail live correct DIR TICK NAME VALUE|original
   knotrail live withdraw DIR TICK NAME
   knotrail live reinstate DIR TICK NAME
 
-Put --most N before observe, correct, withdraw or reinstate to refuse a change
-that would take more than N operations, everything it wakes included.
+Put --most N before revise, observe, correct, withdraw or reinstate to refuse a
+change that would take more than N operations, everything it wakes included.
 
 DIR must be new for demo and start. Each observe runs one tick. Ticks start at
 zero. A name can also be an ID. See docs/cli.md."#;
@@ -51,6 +53,8 @@ fn change(args: &[&str], most: u64) -> Result<Value> {
         Ok(live)
     };
     match args {
+        ["revise", dir, plan] => resume(dir)?.revise(Path::new(dir), &read(plan)?),
+        ["check", dir] => resume(dir)?.check(),
         ["observe", dir, values @ ..] => resume(dir)?.observe(values),
         ["correct", dir, at, node, value] => {
             let value = (*value != ORIGINAL).then_some(*value);

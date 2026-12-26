@@ -5,10 +5,17 @@
 //! decides what must run, in which order, and what can be kept.
 //!
 //! Every result is identified by its **cause**: a digest of the operation, its
-//! ordered uses, the causes of its inputs and anything supplied from outside.
+//! ordered uses, what it depends on in its inputs and anything supplied from
+//! outside.
 //! A result is reused only when its cause is unchanged. Two equal outputs with
 //! different causes are different results, because later computation can tell
 //! them apart.
+//!
+//! An edit can change the graph, a value and the evidence behind a value, each
+//! without the others. A use that needs only the value can say so with
+//! [`Dependence::Value`]. Its reader is then kept when only the evidence
+//! changed. The **provenance** of every result still covers all of its history,
+//! and is brought up to date without running anything.
 //!
 //! A change marks every result it can reach as stale. Evaluation then runs
 //! only what is wanted. Computation proceeds in ticks, one per observation. A
@@ -39,6 +46,7 @@
 mod archive;
 mod budget;
 mod cause;
+mod check;
 mod editors;
 mod evidence;
 mod evolution;
@@ -46,6 +54,7 @@ mod memo;
 mod meter;
 mod operation;
 mod pass;
+mod progress;
 mod reach;
 mod refusal;
 mod revisions;
@@ -55,12 +64,14 @@ mod state;
 mod step;
 mod timeline;
 mod trace;
+mod unwind;
 
 #[cfg(feature = "sqlite")]
 pub use archive::{Archive, Codec, Resumed, Unresumed};
 pub use budget::{Budget, Measure, Resource, Spent, Stop, Work};
+pub use check::Mismatch;
 pub use evolution::{Evolution, Evolve, Evolved};
-pub use operation::{Call, Input, Operations, Read, Wait};
+pub use operation::{Call, Dependence, Input, Operations, Read, Wait};
 pub use refusal::{Limits, Refusal};
 pub use session::{Evaluation, Session, Status};
 pub use trace::{Outcome, Trace};

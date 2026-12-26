@@ -19,12 +19,16 @@ cargo run --locked -p knotrail --example learning --all-features
 cargo run --locked -p knotrail --example supply_chain --all-features
 cargo run --locked -p knotrail --example approvals --all-features
 cargo run --locked -p knotrail --example budgets --all-features
+cargo run --locked -p knotrail --example audit --all-features
+cargo run --locked -p knotrail --example propagation --all-features -- 100
 cargo run --locked -p knotrail --example rates --all-features -- 1000 100
+cargo test --locked -p knotrail --all-features --example substitute
+cargo run --locked -p knotrail --all-features --example substitute
 test "$(cargo tree -p knotrail --locked --no-default-features --edges no-dev --prefix none | wc -l | tr -d ' ')" = 1
 if cargo tree --locked --workspace --all-features --prefix none | grep '^qlm-'; then exit 1; fi
 python3 scripts/check-ui.py
 python3 scripts/check-docs.py
 cargo run --locked -p knotrail --example recipes
 python3 scripts/grid-tour.py
-python3 scripts/shop-tour.py
+python3 scripts/live-tours.py
 python3 scripts/operations.py

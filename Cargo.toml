@@ -1,6 +1,6 @@
 [package]
 name = "knotrail"
-version = "0.4.0-dev"
+version = "0.5.0"
 edition = "2021"
 rust-version = "1.88"
 repository = "https://github.com/chrishayuk/knotrail"
@@ -58,8 +58,20 @@ name = "budgets"
 required-features = ["compute"]
 
 [[example]]
+name = "audit"
+required-features = ["compute"]
+
+[[example]]
+name = "propagation"
+required-features = ["compute"]
+
+[[example]]
 name = "rates"
 required-features = ["compute"]
+
+[[example]]
+name = "saving"
+required-features = ["compute", "sqlite"]
 
 [[example]]
 name = "supply_chain"
@@ -77,3 +89,7 @@ default-members = [".", "cli"]
 
 [package.metadata.docs.rs]
 all-features = true
+
+[[example]]
+name = "substitute"
+required-features = ["compute", "sqlite"]

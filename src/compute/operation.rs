@@ -55,13 +55,14 @@ pub trait Operations: Sync {
     fn accepts_pending(&self, _use: &Outgoing<'_>) -> bool {
         false
     }
-    /// Allow dependants to be kept when this operation runs again and gives a
-    /// value with the same identity.
+    /// What the reader takes from the target of a use. The default is
+    /// everything, so any change behind the target runs the reader again.
     ///
-    /// This is safe only if the identity covers everything that can affect
-    /// later computation. The default keeps causes apart.
-    fn is_transparent(&self, _node: &Occurrence<'_>) -> bool {
-        false
+    /// [`Dependence::Value`] is safe only if the identity of the target's
+    /// value covers everything that the reader could take from it, hidden
+    /// state for later ticks included.
+    fn dependence(&self, _use: &Outgoing<'_>, _target: &Occurrence<'_>) -> Dependence {
+        Dependence::History
     }
     /// How much a run costs, in units that the consumer chooses, for bounding
     /// it with a [`super::Budget`]. Asked before the run, and also when the
@@ -75,6 +76,16 @@ pub trait Operations: Sync {
     fn size(&self, value: &Self::Value) -> usize {
         size_of_val(value)
     }
+}
+/// What a use depends on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Dependence {
+    /// The value and how it came about, all the way back.
+    #[default]
+    History,
+    /// The value alone. The reader is kept while the value's identity stays
+    /// the same, and is not told how the value came about.
+    Value,
 }
 /// Something that a pending operation waits for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -119,13 +130,26 @@ impl<'c, V> Call<'c, V> {
 }
 /// One ordered input.
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct Input<'c, V> {
     /// The use, with its weight, port and properties.
     pub edge: Outgoing<'c>,
     /// What it reads.
     pub read: Read<'c, V>,
+    /// How the target got where it is, as in [`super::Session::provenance`].
+    /// Only for a use that depends on [`Dependence::History`] and reads a
+    /// value or something pending.
+    pub history: Option<Pin>,
 }
 impl<'c, V> Input<'c, V> {
+    /// An input outside any session, for example to test an operation.
+    pub fn new(edge: Outgoing<'c>, read: Read<'c, V>, history: Option<Pin>) -> Self {
+        Self {
+            edge,
+            read,
+            history,
+        }
+    }
     /// The result read, if there is one.
     pub fn value(&self) -> Option<&'c V> {
         match self.read {

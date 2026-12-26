@@ -83,6 +83,89 @@ Experimental, without a feature or dependency. `outgoing::Outgoing` keeps the us
 
 The two indexes are separate. An application that keeps both must edit both. The [round example](../examples/round.rs) plans a delivery van's stops. Run it with `cargo run -p knotrail --example round`.
 
+## Owners of a value
+
+Experimental, without a feature or dependency. `holders::Holders` finds every owner that holds a value under an attribute, in owner order. It copies no attributes: whoever stores them reports each change.
+
+- `of` reads owners one at a time and touches no other value.
+- `remove` undoes `insert` and the other way round, exactly. Nothing is left of a value that nobody holds.
+- An owner that changes its value has to be removed from the old one separately.
+
+## Edits in place that can be taken back
+
+Experimental, without a feature or dependency. `undo::attempt` makes edits to a structure where it lies and keeps them only if the whole attempt succeeds. If it returns an error or panics between edits, everything is as it was. It suits working graphs whose indexes must stay in step and that are too large to copy first. Stored graphs do not need it, because a [commit](ordered2.md) never changes an earlier one.
+
+- You say how to take back each kind of edit in a type that implements `Reversal`. It is separate from the structure, so keep it private and nobody else can take edits back. The engine keeps those records in order and applies them, the latest first.
+- A limit bounds what those records may hold. An edit without room for its record is refused before it runs.
+- Reads during the attempt see the edits so far. Edits can only be made through `Edits::apply`.
+- `Work` says how much was changed, restored and held, also after a refusal.
+- An edit that fails or panics must have changed nothing itself, and undoing must not panic. That is up to the structure.
+- An attempt that ignores a refused edit and still succeeds keeps the others.
+
+[The tests](../tests/undo.rs) build a graph with both directions and an index by colour, and compare all of it after stopping at every edit and at every limit.
+
+## One line in the order of its links
+
+Experimental, without a feature or dependency. `chain::follow` puts nodes in the order that their links give, or refuses. It is for sequences whose storage order means nothing.
+
+- It refuses a second link on either side, two starts, a loop and a line that leaves the given nodes and comes back.
+- `Links::is_inside` says which nodes belong to the line, such as one sentence of a document, and has to agree with the nodes that are passed in. A link across that border starts or ends the line.
+- It reads at most two links on each side of a node and holds nothing that grows with the line. Reads can refuse, for example when a budget runs out.
+- An error can come after some visits, so keep their effects apart until it succeeds.
+
+## Keep part of the newest nodes
+
+Experimental, without a feature or dependency. `compact::keep` is for temporary work at the end of a graph that numbers nodes by position. Given the nodes to keep, it finds everything among the newest nodes that they reach, and closes the gaps without changing the order.
+
+It changes nothing itself. The caller checks the outcome, moves its nodes and rewrites references with the `Renumbering`:
+
+- `Outgoing::update` rewrites targets and keeps every slot.
+- For `Incoming`, first take every link that comes from the range out of the older targets, kept or not, because its source gets a new number. Once all kept nodes are in place, put their links back, owner by owner and slot by slot. An early node can refer to a later one.
+
+Older nodes must not refer to a node that is released. If they can refer to the range at all, pass those nodes as ones to keep and rewrite the references.
+
+## What a conclusion rests on
+
+Experimental, without a feature or dependency. "Nothing refers to this node" holds until something does, and nothing the conclusion had read changes at that moment. `watch::Watches` lets a conclusion name the topics it rests on, whether or not there is anything under them yet.
+
+- `changed` returns the conclusions that rest on a topic, and they stop holding. `changed_through` follows conclusions that rest on other conclusions.
+- Only conclusions that rest on the change are looked at.
+- `restore` undoes any of these calls exactly if the change is taken back, the latest first. That includes `set` for a conclusion that did not hold before.
+- The application decides what a topic is and **has to report every change under it**. Too coarse a topic only costs work. A missing one leaves a wrong conclusion in place.
+
+This is for structures that an application keeps itself. A [`compute`](compute.md) session finds what a changed graph affects on its own, but only along declared uses.
+
+## One row of values per owner
+
+Experimental, without a feature or dependency. `rows::Rows` keeps rows of equal width in one array, in the order in which their owners first got one. It suits numeric features of nodes.
+
+- An owner without a row differs from one whose row is all zeros.
+- Replacing a row keeps its position. `pop` takes back a new row.
+- `rename_from` renames or removes the owners of the last rows, for example after [`compact::keep`](#keep-part-of-the-newest-nodes), and reads no other row.
+
+## Values in order of arrival
+
+Experimental, without a feature or dependency. `postings::Postings` finds the owners of a value, like `holders::Holders`, and also keeps values in the order in which they arrived. Use it where that order can change an answer, such as the last bits of a sum of scores.
+
+- A value keeps its place while nobody holds it. `release` gives the place up, and a value that comes back afterwards is last.
+- `get` finds one value without looking at others. Sort several by `place` to visit them in order.
+- `iter` sorts all values each time.
+
+## Numbers for names
+
+Experimental, without a feature or dependency. `names::Names` gives names small numbers in order of arrival, for relationships and attributes. Copies can go their own way, and new names can be taken back with `truncate`. The same number can then mean another name.
+
+A `Stamp` notes what all numbers mean at one time. `is_known` tells in one step whether they still mean the same in some copy. A name that was taken back and came again counts as another one.
+
+## Would a plan close a cycle?
+
+Experimental, without a feature or dependency. `acyclic::closes_cycle` checks planned dependencies together with the existing ones, before anything is written. The application says who depends on a node, and which of those links the plan is about to replace.
+
+- The dependents of an existing node are read once for the whole plan.
+- `charge` is called before every step, with the number of links to be looked at and the number of node names held in memory. Links that turn out not to matter are charged as well. An error ends the check at that point.
+- The same graph and plan always give the same charges in the same order.
+- It answers yes or no. It does not name the cycle.
+
 ## Indexes, evidence and reuse
 
 Physical positions are rebuildable. Binary search maps ascending logical IDs to row positions. A reverse entry points back to a specific owner and slot, allowing independent edits to parallel uses. Lookup costs logarithmic comparisons plus visited entries. Reverse membership is verified for the full graph before admission.

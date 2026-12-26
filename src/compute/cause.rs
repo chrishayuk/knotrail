@@ -1,4 +1,7 @@
 //! Identity of a result by how it came about.
+//!
+//! The same digest serves as cause and as provenance. They differ only in what
+//! they take from an input whose reader depends on the value alone.
 use crate::{
     ordered2::{Occurrence, Outgoing},
     snapshot::{Error, Pin},
@@ -42,7 +45,7 @@ impl Cause {
     pub fn input(&mut self, edge: &Outgoing<'_>, source: &Source) -> Result<(), Error> {
         self.field(Field::Use, &edge.declaration().encode()?);
         match source {
-            Source::Cause(pin) => self.field(Field::Caused, pin),
+            Source::Provenance(pin) => self.field(Field::Caused, pin),
             Source::Identity(pin) => self.field(Field::Identified, pin),
             Source::BeforeStart => self.field(Field::BeforeStart, &[]),
             Source::Blocked => self.field(Field::Blocked, &[]),
@@ -59,12 +62,13 @@ impl Cause {
 }
 /// What an input contributes to the cause of its reader.
 pub(super) enum Source {
-    Cause(Pin),
-    /// The consumer declared that the value alone matters.
+    /// All of its history.
+    Provenance(Pin),
+    /// The reader depends on the value alone.
     Identity(Pin),
     BeforeStart,
     /// A candidate that the operation did not select.
     Blocked,
-    /// A transparent operation that waits, for whatever reason.
+    /// It waits, and the reader does not depend on why.
     Pending,
 }

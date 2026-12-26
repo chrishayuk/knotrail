@@ -1,0 +1,9 @@
+{
+  "operations": [
+    { "id": 1, "name": "left", "does": "input" },
+    { "id": 2, "name": "right", "does": "input" },
+    { "id": 3, "name": "total", "does": "sum", "reads": [{ "from": 1 }, { "from": 2 }] },
+    { "id": 4, "name": "bill", "does": "sum", "reads": [{ "from": 3, "weight": 10 }] },
+    { "id": 5, "name": "audit", "does": "fingerprint", "reads": [{ "from": 3 }] }
+  ]
+}

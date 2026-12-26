@@ -87,7 +87,7 @@ pub(super) fn run<O: Operations>(
     }
 }
 /// Try a wave of operations. Each distinct cause is established once, however
-/// many ticks it holds at. The first refusal in place order is reported.
+/// many ticks it holds at, unless the context shares nothing. The first refusal in place order is reported.
 ///
 /// The wave is charged as a whole before any of it runs, so what a budget
 /// allows depends neither on reuse nor on the number of workers.
@@ -103,10 +103,10 @@ fn attempt<O: Operations>(
         spread(workers, wave, |place| context.resolve(fresh, *place)),
     )?;
     let mut unique = vec![];
-    let mut indices: BTreeMap<Pin, usize> = BTreeMap::new();
+    let mut indices: BTreeMap<(Pin, Option<Place>), usize> = BTreeMap::new();
     for step in &steps {
         if let Step::Ready(ready) = step {
-            if let Entry::Vacant(entry) = indices.entry(ready.cause) {
+            if let Entry::Vacant(entry) = indices.entry(context.share(ready)) {
                 entry.insert(unique.len());
                 unique.push(ready);
             }
@@ -119,7 +119,7 @@ fn attempt<O: Operations>(
     let logical = steps.iter().filter_map(|step| match step {
         Step::Done(done) => Some(done.work),
         Step::Needs(_) => None,
-        Step::Ready(ready) => Some(prepared[indices[&ready.cause]].work()),
+        Step::Ready(ready) => Some(prepared[indices[&context.share(ready)]].work()),
     });
     let physical = prepared.iter().filter_map(|prepared| match prepared {
         Prepared::Done(_) => None,
@@ -149,8 +149,10 @@ fn attempt<O: Operations>(
             Step::Done(done) => Found::Done(done),
             Step::Needs(inputs) => Found::Needs(inputs),
             Step::Ready(ready) => {
-                let index = indices[&ready.cause];
+                let index = indices[&context.share(&ready)];
                 let mut done = established[index].clone();
+                // Places that share a cause can differ further back.
+                done.provenance = ready.provenance;
                 if std::mem::replace(&mut is_reported[index], true) {
                     done.outcome = Outcome::SameCause(ready.cause);
                     done.took = None;

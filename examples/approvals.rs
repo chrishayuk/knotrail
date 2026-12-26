@@ -6,8 +6,8 @@
 mod support;
 
 use knotrail::{
-    compute::{Archive, Call, Codec, Limits, Operations, Read, Session, Status, Wait},
-    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Outgoing, Store, Value},
+    compute::{Archive, Call, Codec, Dependence, Limits, Operations, Read, Session, Status, Wait},
+    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
     snapshot::{pin, Error as GraphError, Id, Pin},
 };
 use std::{env, fs, path::Path, process, sync::Arc};
@@ -61,8 +61,8 @@ impl Operations for Office {
         (edge.record.label == YESTERDAY).into()
     }
     /// Safe here because a value is everything a reader could see.
-    fn is_transparent(&self, _: &knotrail::ordered2::Occurrence<'_>) -> bool {
-        true
+    fn dependence(&self, _: &Outgoing<'_>, _: &Occurrence<'_>) -> Dependence {
+        Dependence::Value
     }
     fn accepts_pending(&self, edge: &Outgoing<'_>) -> bool {
         edge.record.label != READS

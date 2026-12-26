@@ -3,9 +3,54 @@
 ## Unreleased
 
 - Import VINDEX3 containers without copying their weights, in crates of their own that are not published yet. An import is a catalogue, a declared program, executable or qualified, and each stage has to be shown. See the [guide](docs/importing.md).
+
+## [v0.5.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.0) — 2026-12-26
+
+Replace part of a graph, with evidence and a way back. The supported API and files do not change. Everything here is experimental.
+
+- Try a smaller or cheaper replacement for any region of a graph with `substitution`, under a contract that you supply. The verdict, the edits and what the contract saw are published with the commit. When something new turns up, repeat the trial. See [the guide](docs/substitution.md) and `cargo run --locked -p knotrail --example substitute --all-features`.
+- Take back one commit and keep what came later with `ordered2::revert`.
+- Keep notes beside commits in an ordered2 repository with `publish_with` and `notes`. Older repositories get the table when the first note is written. Versions before v0.5 ignore it.
+- List every resource that the commits you keep still need with `substitution::resources`.
+- Report a conflict in `ordered2::merge` when one side removed an occurrence with its row and the other declared it again with no uses. **The old row used to come back without a word.** Only occurrences that were removed and declared again are affected.
+
+## [v0.4.2](https://github.com/chrishayuk/knotrail/releases/tag/v0.4.2) — 2026-12-26
+
+Saving a session no longer slows down as it grows, and Workbench runs live graphs. Existing APIs and supported files do not change.
+
+- Run live graphs in Workbench: create the shop or open a directory from `knotrail live`, run ticks, change the past and see what waits. It uses the CLI's own code, so both can take turns on one graph. See [the walkthrough](workbench/README.md#run-a-graph-yourself).
+- `knotrail live` marks inputs with `is_input`.
+- Save a `compute` session by writing only what is new since the last save. After 10,000 ticks that took 5 ms where it took 9 seconds. **Files move to a new layout at the next save.** Sessions from earlier versions open, and earlier versions refuse the new layout. Copy the archive first if you may go back. See [saving](docs/compute.md#memory-and-restarts) and [the measurements](docs/performance.md#saving-a-session).
+- Drop superseded results before those that hold when an archive is full.
+- Leave a session or evolution as it was when an operation panics. An observation used to stay behind, and later ticks were refused.
+- Refuse to save the session of an evolution as a plain one. It resumed without the learned edits.
+- Replace a damaged result also after a save has failed.
+- Keep one row of values per owner in one array with `rows::Rows`. Experimental.
+- Find the owners of a value and keep values in the order of their arrival with `postings::Postings`. Experimental.
+- Give names numbers and tell whether they still mean the same in a copy with `names::Names`. Experimental.
+- Record how operations that wait compare with [QLM's own waiting requests](docs/compute.md#evidence).
+
+## [v0.4.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.4.1) — 2026-12-26
+
+Structures for applications that keep their own graph, without a feature or dependency. [The guide](docs/adopting.md) says which of your own code each replaces. Nothing that exists changes.
+
+- Put nodes in the order that their links give, or learn why they are not in one line, with `chain::follow`. Experimental.
+- Keep part of the newest nodes of a graph with everything they reach, and close the gaps in their numbers, with `compact::keep`. Experimental.
+- Find the conclusions that a change affects, including those that rest on something being absent, with `watch::Watches`. Experimental.
+- Make edits in place and take them all back after an error, a panic or a full journal with `undo::attempt`, for any structure that can undo its own edits. Experimental. See [edits that can be taken back](docs/architecture.md#edits-in-place-that-can-be-taken-back).
+
+## [v0.4.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.4.0) — 2026-12-26
+
+Controlled incremental execution. The supported API, ordered1 files and journals are those of v0.3. The experimental `compute` API changes in ways that need small edits, named below. Saved sessions from v0.3 still open.
+
+- Let each use say whether its reader depends on a value alone or also on how it came about, with `Operations::dependence`. It replaces `is_transparent`, which decided for all readers of an operation at once. **Go through every use when you upgrade.** A use that depends on history now also notices changes behind results that were kept, so returning `Dependence::Value` only where you returned true can run more than before. Return it wherever an operation needs nothing but the value. A kept result now shows its new `Session::provenance` when only the evidence changed. Add an arm for `Outcome::NewProvenance`, and build an `Input` with `Input::new`. See [values and evidence](docs/compute.md#values-and-evidence).
+- Move a live graph to another plan with `knotrail live revise`, and audit how a value came about with `"fingerprint"`.
 - Bound what a call to a `compute` session may take, everything it wakes included, and stop it at any time. Logical figures are the same whatever is cached, and physical ones show what was really done. A refused call changes no result. Build a `Call` with `Call::new` in your own tests, since it has a private field now, and add arms for `Refusal::Budget` and `Refusal::Stopped`. See [budgets](docs/compute.md#what-a-call-may-spend).
 - Refuse a `knotrail live` change that takes too much with `--most`, and see what each change `spent`.
 - Read the outgoing uses of an owner by relationship with `outgoing::Outgoing`, counting repeats and misses, from any slot and with exact undo. It needs no feature and no dependency, and is experimental. See [outgoing uses](docs/architecture.md#outgoing-uses-by-relationship).
+- Find operations whose held results a run from nothing would not give, such as after a wrong `Dependence::Value`, with `Session::check`, `Evolution::check` and `knotrail live check`.
+- Find the owners of a value by attribute with `holders::Holders`, with exact undo. Experimental. See [owners of a value](docs/architecture.md#owners-of-a-value).
+- Check before writing whether planned dependencies would close a cycle with `acyclic::closes_cycle`, paying for each step. Experimental. See [the check](docs/architecture.md#would-a-plan-close-a-cycle).
 
 ## [v0.3.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.3.1) — 2026-12-26
 

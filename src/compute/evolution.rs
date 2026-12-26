@@ -3,7 +3,8 @@ use super::{
     budget::{Budget, Work},
     editors::Editors,
     trace::Trace,
-    Evaluation, Limits, Operations, Refusal, Session,
+    unwind::concluded,
+    Evaluation, Limits, Mismatch, Operations, Refusal, Session,
 };
 use crate::{
     ordered2::{commit, Commit, Edit, Graph, Occurrence, Store},
@@ -105,11 +106,12 @@ impl<O: Evolve> Evolution<O> {
         let tick = self.session.ticks();
         let delays = self.session.state().delays.clone();
         self.session.observe(&self.tip(store)?, values)?;
-        let outcome = self.advance(store, tick);
-        if outcome.is_err() {
-            self.session.retract(tick, delays);
-        }
-        outcome
+        let run = |evolution: &mut Self| evolution.advance(store, tick);
+        concluded(self, run, |evolution, is_done| {
+            if !is_done {
+                evolution.session.retract(tick, delays);
+            }
+        })
     }
     /// Replace the result of an operation at one tick, or restore it with
     /// None, and derive again every graph that followed from it.
@@ -157,10 +159,13 @@ impl<O: Evolve> Evolution<O> {
     ) -> Outcome<Evolved, O> {
         self.session.restart();
         self.session.begin();
-        let changed = change(&mut self.session, store);
-        let outcome = changed.and_then(|()| self.advance(store, tick));
-        self.session.end(outcome.is_ok());
-        outcome
+        let run = |evolution: &mut Self| {
+            change(&mut evolution.session, store)?;
+            evolution.advance(store, tick)
+        };
+        concluded(self, run, |evolution, is_done| {
+            evolution.session.end(is_done)
+        })
     }
     /// Establish results at one tick, running only what they need.
     pub fn demand(
@@ -181,6 +186,16 @@ impl<O: Evolve> Evolution<O> {
     fn settle_rest(&mut self, store: &Store<'_>) -> Outcome<Trace, O> {
         let tip = self.tip(store)?;
         self.session.settle(&tip)
+    }
+    /// See [`Session::check`]. Proposed edits are not compared.
+    pub fn check(
+        &mut self,
+        store: &Store<'_>,
+        ticks: impl IntoIterator<Item = u64>,
+    ) -> Outcome<Vec<Mismatch>, O> {
+        self.session.restart();
+        let tip = self.tip(store)?;
+        self.session.check(&tip, ticks)
     }
     /// See [`Session::release`].
     pub fn release(&mut self, store: &Store<'_>, before: u64) -> Result<(), Error> {

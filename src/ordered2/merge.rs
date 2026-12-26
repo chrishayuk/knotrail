@@ -4,7 +4,7 @@ use super::{
     diff::changed,
     edge::{EdgeDecl, Outgoing},
     edit::Edit,
-    history::merge_base,
+    history::{find_ancestor, merge_base},
     record::Record,
     schema::{node_key, Map},
     store::Store,
@@ -37,9 +37,31 @@ pub enum Merged {
 /// is a structurally valid graph. It is not evidence that the combined
 /// computation is the one either side intended. Consumers must requalify it.
 pub fn merge(store: &Store<'_>, ours: Pin, theirs: Pin, limit: usize) -> Result<Merged, Error> {
-    let base = Graph::open(store, merge_base(store, ours, theirs, limit)?)?;
+    let base = merge_base(store, ours, theirs, limit)?;
+    bring(store, base, ours, theirs, &[ours, theirs])
+}
+/// Take back what one commit in the history of `ours` changed, and keep what
+/// came later. The result is a new commit, and all of the history stays.
+///
+/// It conflicts where later changes touched the same occurrence or row, or
+/// need what would go. Directly after the commit it restores the exact state of
+/// its first parent. The limit bounds how many commits are searched, nearest first.
+pub fn revert(store: &Store<'_>, ours: Pin, undone: Pin, limit: usize) -> Result<Merged, Error> {
+    find_ancestor(store, ours, undone, limit)?;
+    let parents = Graph::open(store, undone)?.parents()?;
+    let before = parents.first().ok_or(Error::Unsupported)?;
+    bring(store, undone, ours, *before, &[ours])
+}
+/// Apply to ours whatever leads from the base to theirs.
+fn bring(
+    store: &Store<'_>,
+    base: Pin,
+    ours: Pin,
+    theirs: Pin,
+    parents: &[Pin],
+) -> Result<Merged, Error> {
     let sides = Sides {
-        base,
+        base: Graph::open(store, base)?,
         ours: Graph::open(store, ours)?,
         theirs: Graph::open(store, theirs)?,
     };
@@ -53,7 +75,7 @@ pub fn merge(store: &Store<'_>, ours: Pin, theirs: Pin, limit: usize) -> Result<
     if !conflicts.is_empty() {
         return Ok(Merged::Conflicts(conflicts));
     }
-    match commit(store, &[ours, theirs], &edits) {
+    match commit(store, parents, &edits) {
         Ok(c) => Ok(Merged::Clean(c)),
         Err(e @ (Error::Missing | Error::Invalid)) => {
             Ok(Merged::Conflicts(vec![Conflict::Combined(e)]))
@@ -100,7 +122,10 @@ impl<'a> Sides<'a> {
             if encoded(&row(&self.ours, id)?)? == encoded(&theirs)? {
                 continue;
             }
-            out.push(if mine.contains(&id) {
+            // An absent row and an empty one look alike, so ask about the owner.
+            let is_mine =
+                mine.contains(&id) || self.base.contains(id)? != self.ours.contains(id)?;
+            out.push(if is_mine {
                 Err(Conflict::Row(id))
             } else {
                 Ok(Edit::SetRow(id, theirs))

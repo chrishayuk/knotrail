@@ -14,7 +14,23 @@ For free-form queries, open `workbench/Fixtures/supply.ktr` with **⌘O** and fo
 
 Choose **Learn → Waiting and changing**. A dashed card with an hourglass is waiting. Select one to see where its waiting starts. An orange outline marks an operation that ran in this step, and a purple line is a connection that the graph added to itself.
 
-Before **Grace approves**, predict how many operations one approval completes. Before **Correct the past**, predict what happens to the purple line. The recording comes from eight separate CLI commands, shown under the diagram. Copy them to repeat the session. It leaves the current document untouched. Workbench cannot run live graphs itself yet.
+Before **Grace approves**, predict how many operations one approval completes. Before **Correct the past**, predict what happens to the purple line. The recording comes from eight separate CLI commands, shown under the diagram. Copy them to repeat the session. It leaves the current document untouched.
+
+## Run a graph yourself
+
+Choose **Run → Live Graph…** (**⇧⌘L**), then **Create the Shop…** and name a new directory.
+
+1. Type 1 for ada, 3 for delivery and 4 for backup, and run tick 0. Select payment to see what it waits for.
+2. Run tick 1 with nothing typed. Why is stock 7 now? The purple line is a connection that the graph added to itself.
+3. Go back to tick 0 and correct delivery to 12. The line disappears, because the buyer never had a reason to act.
+4. Enter 1 under **Most operations per change** and run another tick. The refusal changes nothing.
+5. **Compare with a Run from Nothing** works everything out again and compares it with what is shown.
+
+The line at the bottom is the same command for a terminal. The window runs the CLI's own code on the same directory, so you can take turns between the two. Up to 120 operations appear as cards, more as a list. This is experimental, and the directory format will change.
+
+## Same answer, different reason
+
+Choose **Learn → Same answer, different reason**. Bill and audit read the same total. Before **Swap the operands**, predict which of them runs. A green outline marks a result that was kept although something behind it changed. This too is a recording of CLI commands.
 
 A native macOS 14+ SwiftUI graph explorer. Build from the repository root on a Mac with Xcode, stable Rust and a C compiler.
 
@@ -37,6 +53,6 @@ Opening a graph or loading the example replaces the window's in-memory timeline.
 
 ## Boundary
 
-Swift owns controls, document selection, display filters, positions, gestures and drawing. The [Rust adapter](bridge/src/lib.rs) owns graph admission, topological layers, incoming and outgoing uses, queries, traversal, revision changes, comparisons and persistence. The Swift actor serialises calls through a [small C ABI](Interop/knotrail.h). A session owns all live bytes. Replies are copied JSON display data, each returned allocation released exactly once. No HTTP, IPC, WebKit, command line subprocess or client-side query evaluator is involved. The CLI's separate HTML export remains available as a portable read-only report.
+Swift owns controls, document selection, display filters, positions, gestures and drawing. The [Rust adapter](bridge/src/lib.rs) owns graph admission, topological layers, incoming and outgoing uses, queries, traversal, revision changes, comparisons and persistence. The Swift actor serialises calls through a [small C ABI](Interop/knotrail.h). A session owns the bytes of the snapshots it shows. A [live graph](../cli/src/live/mod.rs) is read from its directory for every command. Replies are copied JSON display data, each returned allocation released exactly once. No HTTP, IPC, WebKit, command line subprocess or client-side query evaluator is involved. The CLI's separate HTML export remains available as a portable read-only report.
 
-The desktop adapter accepts 1–512 occurrences, 4,096 directed uses, 512 KiB per snapshot and 64 revisions. Query visits are bounded at 100,000. Traces refuse after 4,096 contributions. The Rust counter measures the request handler before encoding the reply, excluding rendering. It does not measure RSS or cache activity. Snapshot reads revalidate the bytes. The bridge currently serialises full node projections and uses full snapshot edits. Treat it as a small-graph tool. Model loading, QLM session decoding, numerical inference, mutable database history and full Cypher support are outside this preview.
+The desktop adapter accepts 1–512 occurrences, 4,096 directed uses, 512 KiB per snapshot and 64 revisions. Query visits are bounded at 100,000. Traces refuse after 4,096 contributions. The Rust counter measures the request handler before encoding the reply, excluding rendering. It does not measure RSS or cache activity. Snapshot reads revalidate the bytes. The bridge currently serialises full node projections and uses full snapshot edits. Treat it as a small-graph tool. These bounds do not apply to live graphs, which allow 4,096 operations. Model loading, QLM session decoding, numerical inference, mutable database history and full Cypher support are outside this preview.
