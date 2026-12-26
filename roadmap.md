@@ -87,7 +87,7 @@ ABSYS, Q-systems, Oz and concurrent constraint languages could suspend a computa
 | DEFER-007 | Cycles and quiescence | Open. A cycle without a delay is refused |
 | DEFER-008 | Correction and retraction | Prototype |
 | DEFER-009 | Cancellation and resource accounting | Prototype. One [budget](docs/compute.md#what-a-call-may-spend) covers a whole wake-up, and the caller can stop it |
-| DEFER-010 | Independent QLM qualification, then retiring its duplicate | Open |
+| DEFER-010 | Independent QLM qualification, then retiring its duplicate | [Requests that wait agree](docs/compute.md#evidence) in 1,000 random sessions. QLM's own review, and its rule for replaced observations, are open |
 
 Every step needs an example that has nothing to do with language models. Shared partial information, where several constraints narrow one value, is not planned as a separate mechanism yet. A consumer can represent it as values.
 
@@ -138,10 +138,10 @@ Four needs cut across that list. Each is done when it is measured, not when an A
 |---|---|---|
 | Complete resource accounting | Operations, reads, declared cost, result bytes and edits are bounded, logically and physically. Changes taken back are counted | Peak memory, commit validation, publication and how fast a stop takes effect |
 | Work that depends only on what changed | Synthetic chains only. Later slots of a long row still move | Bounded work for an isolated change among ten million uses |
-| Incremental persistence | The supported journal stores whole snapshots. ordered2 stores changes and is experimental | The ordered2 qualification list, and QLM's own publication cost |
-| Deferral on real requests | Synthetic controls and small examples | QLM's own deferral, addressing and acquired-program controls |
+| Incremental persistence | The supported journal stores whole snapshots. ordered2 and saved sessions store changes and are experimental | The ordered2 qualification list, and QLM's own publication cost |
+| Deferral on real requests | QLM's requests in random sessions, beside synthetic controls and small examples | QLM's own deferral, addressing and acquired-program controls |
 
-QLM's own waiting requests are one of the shared mechanisms. Chained wake-ups without polling or new input, and the same wake-ups after a restart, are available. They have not been run on QLM's requests.
+QLM's own waiting requests are one of the shared mechanisms. Chained wake-ups without polling or new input, and the same wake-ups after a restart, are available. On random sessions of QLM's requests both sides agree on what waits.
 
 ## Computational graph interoperability
 
