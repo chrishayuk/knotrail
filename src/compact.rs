@@ -47,6 +47,10 @@ impl Renumbering {
             Some(offset) => self.new.get(offset).copied().flatten(),
         }
     }
+    /// The nodes that it was made for, by their old numbers.
+    pub fn range(&self) -> Range<usize> {
+        self.start..self.start + self.new.len()
+    }
     /// Old and new numbers of the kept nodes in the range, in order.
     pub fn moves(&self) -> impl DoubleEndedIterator<Item = (usize, usize)> + '_ {
         let all = self.new.iter().enumerate();
