@@ -135,6 +135,28 @@ Experimental, without a feature or dependency. "Nothing refers to this node" hol
 
 This is for structures that an application keeps itself. A [`compute`](compute.md) session finds what a changed graph affects on its own, but only along declared uses.
 
+## One row of values per owner
+
+Experimental, without a feature or dependency. `rows::Rows` keeps rows of equal width in one array, in the order in which their owners first got one. It suits numeric features of nodes.
+
+- An owner without a row differs from one whose row is all zeros.
+- Replacing a row keeps its position. `pop` takes back a new row.
+- `rename_from` renames or removes the owners of the last rows, for example after [`compact::keep`](#keep-part-of-the-newest-nodes), and reads no other row.
+
+## Values in order of arrival
+
+Experimental, without a feature or dependency. `postings::Postings` finds the owners of a value, like `holders::Holders`, and also keeps values in the order in which they arrived. Use it where that order can change an answer, such as the last bits of a sum of scores.
+
+- A value keeps its place while nobody holds it. `release` gives the place up, and a value that comes back afterwards is last.
+- `get` finds one value without looking at others. Sort several by `place` to visit them in order.
+- `iter` sorts all values each time.
+
+## Numbers for names
+
+Experimental, without a feature or dependency. `names::Names` gives names small numbers in order of arrival, for relationships and attributes. Copies can go their own way, and new names can be taken back with `truncate`. The same number can then mean another name.
+
+A `Stamp` notes what all numbers mean at one time. `is_known` tells in one step whether they still mean the same in some copy. A name that was taken back and came again counts as another one.
+
 ## Would a plan close a cycle?
 
 Experimental, without a feature or dependency. `acyclic::closes_cycle` checks planned dependencies together with the existing ones, before anything is written. The application says who depends on a node, and which of those links the plan is about to replace.

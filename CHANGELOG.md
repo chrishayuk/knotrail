@@ -1,5 +1,21 @@
 # Changelog
 
+## [v0.4.2](https://github.com/chrishayuk/knotrail/releases/tag/v0.4.2) — 2026-12-26
+
+Saving a session no longer slows down as it grows, and Workbench runs live graphs. Existing APIs and supported files do not change.
+
+- Run live graphs in Workbench: create the shop or open a directory from `knotrail live`, run ticks, change the past and see what waits. It uses the CLI's own code, so both can take turns on one graph. See [the walkthrough](workbench/README.md#run-a-graph-yourself).
+- `knotrail live` marks inputs with `is_input`.
+- Save a `compute` session by writing only what is new since the last save. After 10,000 ticks that took 5 ms where it took 9 seconds. **Files move to a new layout at the next save.** Sessions from earlier versions open, and earlier versions refuse the new layout. Copy the archive first if you may go back. See [saving](docs/compute.md#memory-and-restarts) and [the measurements](docs/performance.md#saving-a-session).
+- Drop superseded results before those that hold when an archive is full.
+- Leave a session or evolution as it was when an operation panics. An observation used to stay behind, and later ticks were refused.
+- Refuse to save the session of an evolution as a plain one. It resumed without the learned edits.
+- Replace a damaged result also after a save has failed.
+- Keep one row of values per owner in one array with `rows::Rows`. Experimental.
+- Find the owners of a value and keep values in the order of their arrival with `postings::Postings`. Experimental.
+- Give names numbers and tell whether they still mean the same in a copy with `names::Names`. Experimental.
+- Record how operations that wait compare with [QLM's own waiting requests](docs/compute.md#evidence).
+
 ## [v0.4.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.4.1) — 2026-12-26
 
 Structures for applications that keep their own graph, without a feature or dependency. [The guide](docs/adopting.md) says which of your own code each replaces. Nothing that exists changes.

@@ -197,7 +197,9 @@ The last two shared the machine with other work. A correction that no editor rea
 - `release` drops results before a tick. They run again if something needs them.
 - `Archive` saves a session to SQLite. A new process resumes it by name against the same commit and continues.
 
-The archive keeps evidence in full and treats results as a cache with a byte limit. The least recently used go first. An evicted or damaged result runs again, so a loss costs time and never changes an answer. Damaged evidence is refused.
+Saving again writes only the new ticks and results. It adds about 5 ms after 1,000 or 10,000 ticks alike, most of it waiting for the drive. See [the measurements](performance.md#saving-a-session). Everything is written again on a first save under a name, where somebody else saved since, or where ticks are missing. If the file lost any result since, a save goes through all that hold and adds those back. Replacements and withdrawals are written in full each time.
+
+The archive keeps evidence in full and treats results as a cache with a byte limit. Over the limit, superseded results of the session being saved go first, then the least recently used. A save marks only what it writes as used, so a session that saves rarely can lose results to one that saves often. An evicted or damaged result runs again, so a loss costs time and never changes an answer. Damaged evidence is refused.
 
 ## Evidence
 
@@ -206,11 +208,16 @@ The archive keeps evidence in full and treats results as a cache with a byte lim
 - In all random histories below, uses depend on values, on history or on a mix of both. Whatever the mix, provenance equals the causes of a cold run in which every use depends on history.
 - Forty random histories mix waiting operations, partial inputs, missing and barring relationships, withdrawals, edits, refusals and restarts. Statuses and what each operation waits for equal a separate evaluator, and causes equal a cold run. Another 2,000 longer histories passed by hand.
 - Separate tests cover the four cases the [acceptance test](../roadmap.md#v04-acceptance-test) requires.
+- Ten random histories save after every step and mix in refusals, corrections, released results, restarts and a stranger who saves under the same name. The evidence on disk is each time byte for byte that of one complete save. A changed, missing, moved or added tick is refused, and files in the layouts up to version 0.4.1 continue. Another session in memory writes missing ticks again at its next save, but does not notice changed bytes.
+- An independent review of this change found five faults before release and a sixth that was there before. All are fixed, with a test for each: results that eviction or another save had dropped were not written again, a moved last tick was accepted, known damage was forgotten after a failed save, an evolution could be saved as a session, and a panic left an observation behind.
+- A process is killed 20 times while it saves after every tick. No saved tick is lost, nothing runs again after a restart, and causes equal a cold run.
 - A learning process was killed 40 times by hand while it saved after every tick. No acknowledged tick was lost, and each resumed evolution equalled a cold run. Power loss is untested.
 - Nine changes that wait, wake, learn and correct the past are stopped at every point where the engine asks, and refused at every smaller bound that can matter in both measures. No result, cause or graph changes, and the same change then gives the same results and logical figures.
 - Deliberate faults in accounting, invalidation, reuse, eviction, release, resuming and damage checks each fail at least one test.
 
 The acceptance sequence was also run by hand on a trained QLM model, with QLM's code as the operations. After every step a new process rebuilt all results from storage and compared each distribution with QLM's ordinary run. All matched bit for bit. Times are single runs on a busy machine and exclude loading.
+
+QLM's binding requests are operations that wait: a request waits until the slots it names have values. By hand, 1,000 random sessions with 25,744 steps ran each step through QLM's own code and through a `Session`, with 1,563 restarts through a file. **Both agreed on what waits after every step.** Of 279,660 operations 11% ran, and 8,306 requests woke. Slot contents were equal directly in 98% of steps. The rest is a difference in policy: QLM never uses an observation again once a later one replaced it or its slot was cleared, even if that change is undone. A session recomputes from the evidence that counts now, so the earlier observation returns. With that rule added, every slot agreed. Each consumer has to choose, and one that wants QLM's rule has to keep the ended observations itself.
 
 **Base block**, with 351 read weights fixed in the graph:
 
@@ -248,7 +255,8 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 - Provenance does not say why a learned graph has the uses it has. A wrong `dependence` is found only by `check`, once it has had an effect.
 - With uses that depend on values, a result that stays the same over many ticks can still need a record per tick, because its history grows.
 - Observations are never trimmed, and a resumed session looks at every tick before it settles.
-- An archive saves a session as a whole. It does not append one tick at a time.
+- Replacements and withdrawals are saved in full each time, so a session with very many of them still saves slowly.
+- A save over the byte limit goes through all results that hold, to decide what to drop.
 - Operations run one at a time from the engine's view. A consumer whose runtime executes a whole subgraph at once must declare it as one operation.
 - A dependency the consumer forgets to declare is noticed only if `check` runs after it has changed a result.
 - Budgets do not count comparing two commits, looking for delays in what differs, building a commit or saving. Resuming an evolution derives its graphs without a budget.

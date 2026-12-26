@@ -32,7 +32,7 @@ Run `cargo run --locked -p knotrail --example incremental --all-features` from t
 Use current stable Rust, Git and a C compiler for bundled SQLite. Start in an empty parent directory.
 
 ```sh
-git clone --branch v0.4.1 https://github.com/chrishayuk/knotrail.git
+git clone --branch v0.4.2 https://github.com/chrishayuk/knotrail.git
 cd knotrail
 cargo build --locked -p knotrail-cli
 target/debug/knotrail demo grid.ktr
@@ -69,6 +69,9 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `chain` (experimental) | Nodes in the order of their links, or why they are not in one line. No feature needed |
 | `compact` (experimental) | Which of the newest nodes to keep, and their new numbers. No feature needed |
 | `watch` (experimental) | Which conclusions rest on a change, also on something absent. No feature needed |
+| `rows` (experimental) | One row of values per owner, in one array. No feature needed |
+| `postings` (experimental) | Owners of a value, with values in order of arrival. No feature needed |
+| `names` (experimental) | Numbers for names, and whether they still mean the same. No feature needed |
 | `acyclic` (experimental) | Whether planned dependencies would close a cycle, charged step by step. No feature needed |
 | `snapshot` | Validated immutable bytes, exact ID lookup and inverse adjacency |
 | `query` | Read-only bounded pattern inspection through a Rust plan or a small Cypher subset |
@@ -99,7 +102,7 @@ knotrail live observe shop grace=1           # approval and payment complete
 knotrail live withdraw shop 1 grace          # payment waits again
 ```
 
-[Follow the whole story, or run your own plan →](docs/cli.md#run-a-graph-that-waits-and-changes) In Workbench, choose **Learn → Waiting and changing**. In Rust:
+[Follow the whole story, or run your own plan →](docs/cli.md#run-a-graph-that-waits-and-changes) In Workbench, choose **Learn → Waiting and changing** to watch it, or **Run → Live Graph…** to run it yourself. In Rust:
 
 ```sh
 cargo run --locked -p knotrail --example branches --all-features -- 1000
@@ -113,6 +116,6 @@ The [power grid](examples/incremental.rs) opens a reserve line when supply runs 
 
 ## Status
 
-**v0.4.1 is an engineering preview.** The API and experimental bytes can change. The supported journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
+**v0.4.2 is an engineering preview.** The API and experimental bytes can change. The supported journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
 
 Knotrail grew out of QLM's working graph and storage experiments. This workspace builds independently. Licensed under [Apache-2.0](LICENSE).

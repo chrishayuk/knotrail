@@ -34,20 +34,38 @@ struct EngineFailure: LocalizedError {
   var errorDescription: String? { reason }
 }
 
+private struct LiveRequest: Encodable {
+  var op = "live"
+  let arguments: [String]
+}
+private struct Refusal: Decodable { let error: String? }
+
 // All bridge calls and handle ownership are confined to one actor.
 actor Engine {
   private let handle = kt_new()
   deinit { kt_drop(handle) }
 
   func send(_ fields: [String: String]) throws -> Reply {
-    let data = try JSONEncoder().encode(fields)
-    let request = String(decoding: data, as: UTF8.self)
+    try JSONDecoder().decode(Reply.self, from: call(fields))
+  }
+
+  /// Run one `knotrail live` command on a graph on disk.
+  func live<Answer: Decodable & Sendable>(_ arguments: [String]) throws -> Answer {
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    return try decoder.decode(Answer.self, from: call(LiveRequest(arguments: arguments)))
+  }
+
+  private func call(_ request: some Encodable) throws -> Data {
+    let request = String(decoding: try JSONEncoder().encode(request), as: UTF8.self)
     guard let text = request.withCString({ kt_request(handle, $0) }) else {
       throw EngineFailure(reason: "No response from Knotrail")
     }
     defer { kt_free(text) }
-    let reply = try JSONDecoder().decode(Reply.self, from: Data(String(cString: text).utf8))
-    if let failure = reply.error { throw EngineFailure(reason: failure) }
+    let reply = Data(String(cString: text).utf8)
+    if let reason = try JSONDecoder().decode(Refusal.self, from: reply).error {
+      throw EngineFailure(reason: reason)
+    }
     return reply
   }
 }
