@@ -40,6 +40,19 @@ for path in [*root.glob("*.md"), *(root / "docs").rglob("*.md"),
             raise ValueError(f"{path} links to missing heading {target}")
 
 guide = "docs/getting-started.md"
+released = re.search(r'^version = "((\d+\.\d+)\.\d+)"', (root / "Cargo.toml").read_text(), re.M)
+version, line = released.groups()
+for name in ["README.md", "cli/README.md", guide]:
+    text = (root / name).read_text()
+    for pattern, expected in [(r"knotrail(?:-cli)?@=?([\d.]+)", {line, version}),
+                              (r"--branch v([\d.]+)", {version}),
+                              (r"`knotrail (\d[\d.]*)`", {version})]:
+        stale = set(re.findall(pattern, text)) - expected
+        if stale:
+            raise ValueError(f"{name} names version {stale}, but this is {version}")
+program, traversal = blocks(guide, "rust")
+if program not in (root / "examples/bill.rs").read_text():
+    raise ValueError(f"the first program in {guide} is not examples/bill.rs")
 subprocess.run(["cargo", "build", "--locked", "-p", "knotrail-cli"], cwd=root, check=True)
 target = root / os.environ.get("CARGO_TARGET_DIR", "target")
 with tempfile.TemporaryDirectory() as tmp:
@@ -64,9 +77,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert [r["revisions"] for r in history if "revisions" in r] == [2]
     assert [r["result"] for r in history if "result" in r] == [["4", "4", "5"], ["4", "5", "5"]]
     (work / "src").mkdir()
-    (work / "src/main.rs").write_text(blocks(guide, "rust")[0])
     (work / "Cargo.toml").write_text(
         '[package]\nname="guide"\nversion="0.0.0"\nedition="2021"\n[dependencies]\n'
-        'knotrail = { path = ' + json.dumps(str(root), ensure_ascii=False) + ' }\n')
-    subprocess.run(["cargo", "run", "--offline", "--target-dir", str(work / "build")],
-                   cwd=work, check=True)
+        'knotrail = { path = ' + json.dumps(str(root), ensure_ascii=False) + ', features = ["compute"] }\n')
+    for source, expected in [(program, blocks(guide, "text")[0]),
+                             (traversal, "[(1, 0.5), (2, 0.0625)]\n")]:
+        (work / "src/main.rs").write_text(source)
+        shown = subprocess.check_output(
+            ["cargo", "run", "--quiet", "--offline", "--target-dir", str(work / "build")],
+            cwd=work, text=True)
+        assert shown == expected, shown

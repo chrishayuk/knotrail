@@ -4,7 +4,7 @@ use crate::{
     ordered2::{diff, Change, Graph, Outgoing},
     snapshot::{Error, Id},
 };
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, error, fmt};
 
 /// Why a proposal is not a replacement of its region.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,6 +20,17 @@ pub enum Misfit {
     /// Another port of one that it did read is allowed.
     Input(Id),
 }
+impl fmt::Display for Misfit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unchanged => f.write_str("the proposal changes nothing"),
+            Self::Occurrence(id) => write!(f, "occurrence {id} outside the region would change"),
+            Self::Use(id) => write!(f, "use {id} outside the region would change"),
+            Self::Input(id) => write!(f, "use {id} reads something the region did not read"),
+        }
+    }
+}
+impl error::Error for Misfit {}
 /// How a replacement sits in the graph.
 pub(super) struct Placed {
     pub before: Part,
