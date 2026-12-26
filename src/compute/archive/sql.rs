@@ -46,17 +46,17 @@ pub const HAS_TICKS: &str = "SELECT count(*)=?2 AND coalesce(min(tick)=0 AND max
      FROM compute_tick WHERE name=?1";
 pub const TICKS: &str = "SELECT tick,observations FROM compute_tick WHERE name=?1 ORDER BY tick";
 
-pub const NEXT_USE: &str = "SELECT coalesce(max(used),0)+1 FROM compute_result";
-pub const TOUCH: &str = "UPDATE compute_result SET used=?2 WHERE cause=?1";
+pub const LAST_USE: &str = "SELECT coalesce(max(used),0) FROM compute_result";
+pub const FORGET_USE: &str = "UPDATE compute_result SET used=1";
+pub const TOUCH: &str = "UPDATE compute_result SET used=?2 WHERE cause=?1 RETURNING length(value)";
 pub const ADD: &str =
-    "INSERT INTO compute_result(cause,digest,identity,used,value) VALUES(?1,?2,?3,?4,?5)";
+    "INSERT INTO compute_result(cause,digest,identity,used,value) VALUES(?1,?2,?3,?4,?5)
+     ON CONFLICT(cause) DO NOTHING";
 pub const RESULT: &str = "SELECT digest,identity,value FROM compute_result WHERE cause=?1";
 pub const DROP: &str = "DELETE FROM compute_result WHERE cause=?1";
-/// Keep the most recently used results that fit.
-pub const EVICT: &str = "DELETE FROM compute_result WHERE sequence IN (
-    SELECT sequence FROM (SELECT sequence, sum(length(value))
-      OVER (ORDER BY used DESC, sequence DESC) AS held FROM compute_result)
-    WHERE held > ?1)";
+pub const DROP_OLDEST: &str = "DELETE FROM compute_result WHERE sequence=(
+    SELECT sequence FROM compute_result WHERE used<=?1 ORDER BY used,sequence LIMIT 1)
+    RETURNING cause";
 pub const HELD: &str = "SELECT bytes FROM compute_size";
 /// Counts every deletion, whoever did it.
 pub const LOST: &str = "SELECT lost FROM compute_size";
