@@ -26,6 +26,18 @@ pub trait Operations: Sync {
 
     /// Names the implementation and every outside resource it reads.
     fn version(&self) -> Pin;
+    /// Names how this one operation is carried out, if that can differ between
+    /// operations: a kernel, a memory layout, a precision or a batch size.
+    ///
+    /// Two methods that agree on paper can differ in the last bits. A result is
+    /// only ever used again under the method that made it, so after a change
+    /// here only the operations concerned run again, and what follows from
+    /// them. A new [`version`](Operations::version) makes all of them run.
+    ///
+    /// Like the version it must not change while a session is open.
+    fn method(&self, _node: &Occurrence<'_>) -> Option<Pin> {
+        None
+    }
     /// Compute one result. Everything in [`Operations::waits`] has arrived.
     fn run(&self, call: Call<'_, Self::Value>) -> Result<Self::Value, Self::Error>;
     /// Names every bit of a value that any operation could read.

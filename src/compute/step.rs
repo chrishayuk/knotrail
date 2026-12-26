@@ -1,7 +1,7 @@
 //! Resolves one operation against results that are already known.
 use super::{
     budget::Work,
-    cause::{Cause, Source},
+    cause::{Cause, Method, Source},
     evidence::Evidence,
     memo::{Memo, Recall},
     meter::Meter,
@@ -96,10 +96,10 @@ impl<'k, V> Ready<'k, V> {
     /// its inputs contributes.
     pub fn digest(
         &self,
-        version: &Pin,
+        method: &Method,
         sources: impl IntoIterator<Item = Source>,
     ) -> Result<Pin, Error> {
-        let mut cause = Cause::operation(version, &self.node);
+        let mut cause = Cause::operation(method, &self.node);
         for (input, source) in self.inputs.iter().zip(sources) {
             cause.input(&input.edge, &source)?;
         }
@@ -285,7 +285,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         }
         let before = self.results.at(place);
         if let Some((kept, seen)) = before.and_then(|kept| Some((kept, kept.seen.as_ref()?))) {
-            if seen.is_same(&self.ops.version(), &ready)? {
+            if seen.is_same(&Method::of(self.ops, &ready.node), &ready)? {
                 let kept = Kept {
                     cause,
                     ..kept.clone()
@@ -305,7 +305,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         let node = graph.node(id)?;
         if let Some(value) = self.evidence.replacement(place) {
             let identity = self.ops.identity(value);
-            let cause = Cause::operation(&self.ops.version(), &node);
+            let cause = Cause::operation(&Method::of(self.ops, &node), &node);
             let kept = Kept {
                 cause: cause.replaced(&identity),
                 held: Held::Value {
@@ -376,11 +376,11 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             waits,
             consulted,
         });
-        let version = self.ops.version();
-        ready.cause = ready.digest(&version, links.iter().map(Link::declared))?;
+        let method = Method::of(self.ops, &ready.node);
+        ready.cause = ready.digest(&method, links.iter().map(Link::declared))?;
         // Without a use that depends on a value alone they are the same.
         ready.provenance = match links.iter().any(Link::is_value_only) {
-            true => ready.digest(&version, links.iter().map(Link::complete))?,
+            true => ready.digest(&method, links.iter().map(Link::complete))?,
             false => ready.cause,
         };
         Ok(Step::Ready(ready))
@@ -449,7 +449,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
                 identity: self.ops.identity(&value),
                 value: Arc::new(value),
             },
-            seen: Seen::by(&self.ops.version(), ready)?.map(Arc::new),
+            seen: Seen::by(&Method::of(self.ops, &ready.node), ready)?.map(Arc::new),
         };
         Ok(Box::new(Done {
             kept,
