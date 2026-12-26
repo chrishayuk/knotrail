@@ -1,5 +1,5 @@
 //! What a consumer decides.
-use super::boundary::Boundary;
+use super::boundary::Part;
 use crate::{ordered2::Graph, snapshot::Pin};
 
 /// Says when one version of a region may stand in for another.
@@ -14,11 +14,11 @@ pub trait Contract {
     /// and the comparison. Change it whenever one of them changes.
     fn version(&self) -> Pin;
     /// Look at one version. Both get the same treatment, starting afresh.
-    fn observe(
-        &self,
-        graph: &Graph<'_>,
-        boundary: &Boundary,
-    ) -> Result<Self::Evidence, Self::Error>;
+    ///
+    /// A replacement can read what depends on the region, if the region did so
+    /// before, and so close a cycle through the outside. Only running the
+    /// graph shows that, because delays are the consumer's.
+    fn observe(&self, graph: &Graph<'_>, part: &Part) -> Result<Self::Evidence, Self::Error>;
     /// Whether the candidate may replace the original.
     fn accepts(&self, original: &Self::Evidence, candidate: &Self::Evidence) -> bool;
     /// Bytes to keep. Equal evidence must give equal bytes, so leave out

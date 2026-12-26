@@ -1,27 +1,27 @@
 # Qualify
 
-[Operations](README.md) · Substitute · Experimental branch · engine/substitution at 99aeb5f
+[Operations](README.md) · Substitute · Experimental · ordered2 and compute
 
-Check both formulas under the consumer’s acceptance rule.
+Repeat a recorded trial when something new turns up.
 
 | Before | After |
 |---|---|
-| Agreement at zero | Try another input |
+| Accepted without a discount | Rejected with one |
 
 ## Follow the Rust call
 
-In a separate checkout of that commit, run `cargo run --example substitute --all-features`. This excerpt comes from `examples/substitute.rs`. The branch is outside the grid checks.
+From the tutorial checkout run `cargo run --locked -p knotrail --example substitute --all-features`. Find this excerpt in [the full Rust example](../../examples/substitute.rs).
 
 ```rust
-assert_eq!(bad.after.values, [0, 7, -4]);
+let again = requalify(&mut store, receipt, &more).map_err(text)?;
 ```
 
 ## In Workbench
 
-Workbench has no substitution command. Compare the spreadsheet outputs by hand. For inputs 0, 7 and −4 the reference doubles each input. A pass-through formula agrees only at zero.
+Workbench has no view for this yet. The example prints the verdict of each trial and the first tick at which two versions differ. See [replacing part of a graph](../substitution.md).
 
 ## Cost and limits
 
-Testing n inputs requires evaluating both alternatives. Agreement on a finite panel leaves later divergence possible.
+Agreement covers the observations that were tried. Repeating the trial runs both versions again.
 
 [Return to the grid](README.md) · [Cookbook](../cookbook.md)

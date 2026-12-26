@@ -32,7 +32,7 @@ Run `cargo run --locked -p knotrail --example incremental --all-features` from t
 Use current stable Rust, Git and a C compiler for bundled SQLite. Start in an empty parent directory.
 
 ```sh
-git clone --branch v0.4.2 https://github.com/chrishayuk/knotrail.git
+git clone --branch v0.5.0 https://github.com/chrishayuk/knotrail.git
 cd knotrail
 cargo build --locked -p knotrail-cli
 target/debug/knotrail demo grid.ktr
@@ -54,7 +54,7 @@ Add the library to an existing Rust project. `cargo install --locked knotrail-cl
 
 ```toml
 [dependencies]
-knotrail = "0.4"
+knotrail = "0.5"
 ```
 
 The library has **no default dependencies**. Callers supply a row reader and an observer. The reader can borrow a resident adjacency list or a validated snapshot. The observer decides how to retain or combine contributions.
@@ -78,7 +78,7 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `sqlite` | Atomic publication, explicit predecessor checks and linear history audits |
 | `knotrail-cli` | Local commands, an offline HTML inspector and experimental live graphs |
 | `ordered2` (experimental) | Incremental commits, branches, merges, diffs, typed properties and stable edge identities |
-| `compute` (experimental) | Runs your operations over a graph and recomputes only what a change can reach |
+| `compute` (experimental) | Runs your operations over a graph and recomputes only what a change can reach. Includes `substitution`, which replaces part of a graph with evidence |
 
 Run `cargo run --locked -p knotrail --example circuit` for a dependency-free circuit, or see the [persistent grid](examples/grid.rs). Generate API documentation with `cargo doc --locked --all-features -p knotrail --no-deps --open`.
 
@@ -88,9 +88,10 @@ These features are off by default. Their API and stored bytes will change, so do
 
 [**ordered2**](docs/ordered2.md) stores only what a commit changed. A one-edge revision of a million-node graph takes about 0.12 ms without a full disk flush, or 4.6 ms with one. Branch a graph, change both sides, compare them, merge compatible changes and read any past state.
 
-[**compute**](docs/compute.md) runs operations that you supply. Change a weight, add an observation or replace a result, and only affected operations run. Operations can choose their inputs while running. Results can be computed on demand, and a saved session continues in a new process. Two more things set it apart:
+[**compute**](docs/compute.md) runs operations that you supply. Change a weight, add an observation or replace a result, and only affected operations run. Operations can choose their inputs while running. Results can be computed on demand, and a saved session continues in a new process. Three more things set it apart:
 
 - **It waits.** An operation can be [pending](docs/compute.md#operations-that-wait) until a price, an approval or a connection turns up, even after a restart. One arrival then completes it and everything that waited for it.
+- **It can be replaced piece by piece.** [Swap part of a graph](docs/substitution.md) for something smaller or cheaper. Both versions run on the same observations, and the evidence is kept with the change. If a later observation shows a difference, take the replacement back without losing newer work.
 - **It changes itself.** Operations can [edit the graph](docs/compute.md#operations-that-edit-the-graph) that later steps run on. Correct an old observation and the graphs that followed from it are derived again.
 
 Try both without writing code. Each command is a separate process:
@@ -110,12 +111,13 @@ cargo run --locked -p knotrail --example incremental --all-features
 cargo run --locked -p knotrail --example audit --all-features
 cargo run --locked -p knotrail --example approvals --all-features
 cargo run --locked -p knotrail --example supply_chain --all-features
+cargo run --locked -p knotrail --example substitute --all-features
 ```
 
-The [power grid](examples/incremental.rs) opens a reserve line when supply runs short, then resumes after a restart without rerunning anything. The [audit](examples/audit.rs) changes a computation without changing its answer, and only the operation that cares about the reason runs. The [order](examples/approvals.rs) waits for a price and two of three approvals. The [price list](examples/budgets.rs) limits how much work a change may take and can be stopped at any time. The [supply chain](examples/supply_chain.rs) signs a second supplier because of a report that later turns out to be wrong.
+The [power grid](examples/incremental.rs) opens a reserve line when supply runs short, then resumes after a restart without rerunning anything. The [audit](examples/audit.rs) changes a computation without changing its answer, and only the operation that cares about the reason runs. The [order](examples/approvals.rs) waits for a price and two of three approvals. The [price list](examples/budgets.rs) limits how much work a change may take and can be stopped at any time. The [supply chain](examples/supply_chain.rs) signs a second supplier because of a report that later turns out to be wrong. The [spreadsheet](examples/substitute.rs) replaces two cells by one and finds out later what that one forgot.
 
 ## Status
 
-**v0.4.2 is an engineering preview.** The API and experimental bytes can change. The supported journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
+**v0.5.0 is an engineering preview.** The API and experimental bytes can change. The supported journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
 
 Knotrail grew out of QLM's working graph and storage experiments. This workspace builds independently. Licensed under [Apache-2.0](LICENSE).

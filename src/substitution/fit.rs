@@ -1,5 +1,5 @@
 //! Whether an edited graph differs from the original only inside a region.
-use super::boundary::{boundary, Boundary};
+use super::boundary::{boundary, Boundary, Part};
 use crate::{
     ordered2::{diff, Change, Graph, Outgoing},
     snapshot::{Error, Id},
@@ -16,15 +16,15 @@ pub enum Misfit {
     /// It changes a use outside the region. Only the target and the port of a
     /// use that read the region may change, and it must still read the region.
     Use(Id),
-    /// This use reads something outside that the region did not read before.
+    /// This use reads an occurrence outside that the region did not read before.
+    /// Another port of one that it did read is allowed.
     Input(Id),
 }
 /// How a replacement sits in the graph.
 pub(super) struct Placed {
-    pub before: Boundary,
+    pub before: Part,
     /// What is left of the region, with everything that was added.
-    pub region: BTreeSet<Id>,
-    pub after: Boundary,
+    pub after: Part,
 }
 /// Judge a proposal by what it did, not by how its edits were phrased.
 pub(super) fn fit(
@@ -77,9 +77,14 @@ pub(super) fn fit(
         return Ok(Err(Misfit::Input(input.edge)));
     }
     Ok(Ok(Placed {
-        before,
-        region: left,
-        after,
+        before: Part {
+            region: region.clone(),
+            boundary: before,
+        },
+        after: Part {
+            region: left,
+            boundary: after,
+        },
     }))
 }
 /// Weights are compared by their bits, so signed zeros differ.
@@ -87,13 +92,9 @@ fn same(a: &Outgoing<'_>, b: &Outgoing<'_>) -> bool {
     a == b && a.weight.to_bits() == b.weight.to_bits()
 }
 /// Occurrences of a region that nothing outside depends on, even indirectly.
-pub(super) fn unused(
-    graph: &Graph<'_>,
-    region: &BTreeSet<Id>,
-    boundary: &Boundary,
-) -> Result<BTreeSet<Id>, Error> {
-    let mut unused = region.clone();
-    let mut todo: Vec<Id> = boundary.outputs.iter().map(|e| e.target).collect();
+pub(super) fn unused(graph: &Graph<'_>, part: &Part) -> Result<BTreeSet<Id>, Error> {
+    let mut unused = part.region.clone();
+    let mut todo: Vec<Id> = part.boundary.outputs.iter().map(|e| e.target).collect();
     while let Some(id) = todo.pop() {
         if unused.remove(&id) {
             todo.extend(graph.row(id)?.uses().iter().map(|e| e.target));
