@@ -11,6 +11,8 @@ use std::path::Path;
 use store::Live;
 
 const DEMO: &[u8] = include_bytes!("../../plans/shop.json");
+/// Leads a bound on the operations that a change may take.
+const MOST: &str = "--most";
 /// In place of a value, takes a correction back.
 const ORIGINAL: &str = "original";
 
@@ -24,18 +26,32 @@ pub const HELP: &str = r#"Experimental: a graph that computes, waits for what is
   knotrail live withdraw DIR TICK NAME
   knotrail live reinstate DIR TICK NAME
 
+Put --most N before observe, correct, withdraw or reinstate to refuse a change
+that would take more than N operations, everything it wakes included.
+
 DIR must be new for demo and start. Each observe runs one tick. Ticks start at
 zero. A name can also be an ID. See docs/cli.md."#;
 
 pub fn run(args: &[&str]) -> Result<Value> {
-    let tick = |text: &str| checked(text.parse::<u64>());
-    let resume = |dir: &str| Live::resume(Path::new(dir));
+    let number = |text: &str| checked(text.parse::<u64>());
     match args {
+        [MOST, most, rest @ ..] => change(rest, number(most)?),
         ["demo", dir] => Live::start(Path::new(dir), DEMO)?.status(None),
         ["start", dir, plan] => Live::start(Path::new(dir), &read(plan)?)?.status(None),
+        ["status", dir] => Live::resume(Path::new(dir))?.status(None),
+        ["status", dir, at] => Live::resume(Path::new(dir))?.status(Some(number(at)?)),
+        _ => change(args, u64::MAX),
+    }
+}
+fn change(args: &[&str], most: u64) -> Result<Value> {
+    let tick = |text: &str| checked(text.parse::<u64>());
+    let resume = |dir: &str| -> Result<Live> {
+        let mut live = Live::resume(Path::new(dir))?;
+        live.allow(most);
+        Ok(live)
+    };
+    match args {
         ["observe", dir, values @ ..] => resume(dir)?.observe(values),
-        ["status", dir] => resume(dir)?.status(None),
-        ["status", dir, at] => resume(dir)?.status(Some(tick(at)?)),
         ["correct", dir, at, node, value] => {
             let value = (*value != ORIGINAL).then_some(*value);
             resume(dir)?.correct(tick(at)?, node, value)

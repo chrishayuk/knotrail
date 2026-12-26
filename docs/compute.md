@@ -50,7 +50,35 @@ A change marks everything downstream as stale. Evaluation then works backwards f
 
 By default a change is computed at once. With `Evaluation::OnDemand` it is only marked, and `demand` or `settle` computes later.
 
-A refused or cancelled pass changes nothing. Its partial results are dropped. The operation limit counts reused operations too, so a refusal does not depend on what was kept.
+A refused or stopped call changes no result. What it had finished may still be remembered, which can only make a later call cheaper.
+
+## What a call may spend
+
+`set_budget` bounds each later call with everything it wakes: a chain of waiting operations, later graphs derived again and a whole `settle`. The [budgets example](../examples/budgets.rs) refuses a change, repeats it, goes back and runs into a deadline:
+
+```sh
+cargo run --example budgets --features compute
+```
+
+There are two measures, each with its own bound.
+
+| | Logical | Physical |
+|---|---|---|
+| Question | What does the answer take? | What was really done? |
+| `operations` | Every operation examined, at each tick | Operations that ran |
+| `reads` | Every use of those operations once, whether or not it was selected | Every look at a use, repeats and the search for what to wake included |
+| `cost` | Units that `Operations::cost` declares, for reused results too | The same for operations that ran |
+| `bytes` | Size of the results | Size of those that ran or came from an archive |
+| `edits` | Edits proposed | The same |
+
+**A full cache allows no more than an empty one.** Reuse lowers only the physical figures, so a logical bound refuses the same calls whatever is remembered or archived and however many threads run. Physical bounds protect the machine and do depend on it.
+
+- Work is charged before it is done. Bytes are the exception, because a size is known only afterwards. They are charged before a result is kept.
+- `Budget::stop` is a function that returns true to end the call. Give it a flag, a deadline or both. It is asked before each row is read and each operation runs. A long operation should ask `call.is_stopped()` itself.
+- `spent` reports both measures for the last call, refused or not, and how many changes were taken back.
+- `release` and resuming give results up. Computing them again counts as new work in both measures.
+- `Limits::operations` still bounds each pass. `remembered` and `retained` report the bytes held between calls.
+
 
 ## Dependencies chosen while running
 
@@ -131,7 +159,8 @@ The archive keeps evidence in full and treats results as a cache with a byte lim
 - Forty random histories mix waiting operations, partial inputs, missing and barring relationships, withdrawals, edits, refusals and restarts. Statuses and what each operation waits for equal a separate evaluator, and causes equal a cold run. Another 2,000 longer histories passed by hand.
 - Separate tests cover the four cases the [acceptance test](../roadmap.md#v04-acceptance-test) requires.
 - A learning process was killed 40 times by hand while it saved after every tick. No acknowledged tick was lost, and each resumed evolution equalled a cold run. Power loss is untested.
-- Deliberate faults in invalidation, reuse, eviction, release, resuming and damage checks each fail at least one test.
+- Nine changes that wait, wake, learn and correct the past are stopped at every point where the engine asks, and refused at every smaller bound that can matter in both measures. No result, cause or graph changes, and the same change then gives the same results and logical figures.
+- Deliberate faults in accounting, invalidation, reuse, eviction, release, resuming and damage checks each fail at least one test.
 
 The acceptance sequence was also run by hand on a trained QLM model, with QLM's code as the operations. After every step a new process rebuilt all results from storage and compared each distribution with QLM's ordinary run. All matched bit for bit. Times are single runs on a busy machine and exclude loading.
 
@@ -172,5 +201,6 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 - An archive saves a session as a whole. It does not append one tick at a time.
 - Operations run one at a time from the engine's view. A consumer whose runtime executes a whole subgraph at once must declare it as one operation.
 - A dependency the consumer forgets to declare cannot be detected.
-- Bytes and edges read are not reported, and `Limits::operations` is the only bound on a pass.
-- A caller cannot stop a pass that has started. An operation can refuse, which ends it.
+- Budgets do not count comparing two commits, looking for delays in what differs, building a commit or saving. Resuming an evolution derives its graphs without a budget.
+- A stop is noticed only between rows and operations. An operation that never asks runs to its end.
+- A call refused while it learned can leave unreferenced commits in the store in memory. Nothing is published.

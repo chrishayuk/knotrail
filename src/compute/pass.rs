@@ -1,6 +1,8 @@
 //! Runs wanted operations and whatever they turn out to need.
 use super::{
-    step::{Context, Done, Established, Fresh, Step},
+    budget::Work,
+    meter::Meter,
+    step::{Context, Done, Fresh, Prepared, Step},
     Limits, Operations, Outcome, Place, Refusal,
 };
 use crate::snapshot::Pin;
@@ -58,7 +60,8 @@ pub(super) fn run<O: Operations>(
             return Err(Refusal::Limit);
         }
         let wave: Vec<Place> = std::mem::take(&mut ready).into_iter().collect();
-        for (place, found) in wave.iter().zip(attempt(context, limits, &fresh, &wave)?) {
+        let found = attempt(context, limits, &fresh, &wave)?;
+        for (place, found) in wave.iter().zip(found) {
             match found {
                 Found::Done(done) => {
                     fresh.insert(*place, done);
@@ -85,17 +88,20 @@ pub(super) fn run<O: Operations>(
 }
 /// Try a wave of operations. Each distinct cause is established once, however
 /// many ticks it holds at. The first refusal in place order is reported.
+///
+/// The wave is charged as a whole before any of it runs, so what a budget
+/// allows depends neither on reuse nor on the number of workers.
 fn attempt<O: Operations>(
     context: &Context<'_, '_, O>,
     limits: Limits,
     fresh: &Fresh<O::Value>,
     wave: &[Place],
 ) -> Result<Vec<Found<O::Value>>, Refusal<O::Error>> {
-    let resolved = spread(limits.workers, wave, |place| context.resolve(fresh, *place));
-    let mut steps = vec![];
-    for step in resolved {
-        steps.push(step?);
-    }
+    let (meter, workers) = (context.meter, limits.workers);
+    let steps = finish(
+        meter,
+        spread(workers, wave, |place| context.resolve(fresh, *place)),
+    )?;
     let mut unique = vec![];
     let mut indices: BTreeMap<Pin, usize> = BTreeMap::new();
     for step in &steps {
@@ -106,28 +112,67 @@ fn attempt<O: Operations>(
             }
         }
     }
-    let established: Vec<Established<O>> =
-        spread(limits.workers, &unique, |ready| context.establish(ready));
-    let mut results = BTreeMap::new();
-    for done in established {
-        let done = done?;
-        results.insert(done.kept.cause, (false, done));
-    }
-    let find = |step| match step {
-        Step::Done(done) => Some(Found::Done(done)),
-        Step::Needs(inputs) => Some(Found::Needs(inputs)),
-        Step::Ready(ready) => {
-            let (is_reported, done) = results.get_mut(&ready.cause)?;
-            let mut done = done.clone();
-            if std::mem::replace(is_reported, true) {
-                done.outcome = Outcome::SameCause(ready.cause);
-                done.took = None;
-            }
-            Some(Found::Done(done))
-        }
+    let prepared = finish(
+        meter,
+        spread(workers, &unique, |ready| context.prepare(ready)),
+    )?;
+    let logical = steps.iter().filter_map(|step| match step {
+        Step::Done(done) => Some(done.work),
+        Step::Needs(_) => None,
+        Step::Ready(ready) => Some(prepared[indices[&ready.cause]].work()),
+    });
+    let physical = prepared.iter().filter_map(|prepared| match prepared {
+        Prepared::Done(_) => None,
+        // Its uses were counted when they were looked at.
+        Prepared::Run(work) => Some(Work { reads: 0, ..*work }),
+    });
+    meter.charge(sum(logical), sum(physical))?;
+
+    let todo: Vec<_> = unique.into_iter().zip(prepared).collect();
+    let established = finish(
+        meter,
+        spread(workers, &todo, |(ready, prepared)| match prepared {
+            Prepared::Done(done) => Ok(done.clone()),
+            Prepared::Run(work) => context.run(ready, *work),
+        }),
+    )?;
+    let size = |done: &Done<O::Value>| Work {
+        bytes: done.kept.value().map_or(0, |v| context.ops.size(v) as u64),
+        ..Work::default()
     };
-    let found: Option<Vec<_>> = steps.into_iter().map(find).collect();
-    Ok(found.expect("every cause was established"))
+    let physical = sum(established.iter().map(size));
+
+    let mut is_reported = vec![false; established.len()];
+    let mut found = vec![];
+    for step in steps {
+        found.push(match step {
+            Step::Done(done) => Found::Done(done),
+            Step::Needs(inputs) => Found::Needs(inputs),
+            Step::Ready(ready) => {
+                let index = indices[&ready.cause];
+                let mut done = established[index].clone();
+                if std::mem::replace(&mut is_reported[index], true) {
+                    done.outcome = Outcome::SameCause(ready.cause);
+                    done.took = None;
+                }
+                Found::Done(done)
+            }
+        });
+    }
+    let logical = found.iter().filter_map(|found| match found {
+        Found::Done(done) => Some(size(done)),
+        Found::Needs(_) => None,
+    });
+    meter.charge(sum(logical), physical)?;
+    Ok(found)
+}
+/// Collect one phase of a wave.
+fn finish<T, E>(meter: &Meter, phase: Vec<Result<T, Refusal<E>>>) -> Result<Vec<T>, Refusal<E>> {
+    meter.check()?;
+    phase.into_iter().collect()
+}
+fn sum(work: impl Iterator<Item = Work>) -> Work {
+    work.fold(Work::default(), Work::plus)
 }
 /// Map independent items in order, on several threads if that was allowed.
 fn spread<T: Sync, R: Send>(workers: usize, items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {

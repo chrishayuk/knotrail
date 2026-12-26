@@ -1,0 +1,120 @@
+//! Counts what a call spends and ends it in time.
+use super::{
+    budget::{Budget, Measure, Resource, Spent, Work},
+    Refusal,
+};
+use std::{
+    fmt,
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
+        Mutex, PoisonError,
+    },
+};
+
+/// Workers share it to count reads and to stop. Everything else is counted
+/// between their phases, so it does not depend on how many there are.
+#[derive(Default)]
+pub(super) struct Meter {
+    budget: Budget,
+    /// All but physical reads.
+    spent: Mutex<Spent>,
+    /// Physical reads.
+    reads: AtomicU64,
+    is_over: AtomicBool,
+    is_stopped: AtomicBool,
+}
+impl fmt::Debug for Meter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.spent().fmt(f)
+    }
+}
+impl Meter {
+    pub fn set_budget(&mut self, budget: Budget) {
+        self.budget = budget;
+    }
+    /// Start counting for another call.
+    pub fn restart(&mut self) {
+        let budget = std::mem::take(&mut self.budget);
+        *self = Self {
+            budget,
+            ..Self::default()
+        };
+    }
+    pub fn spent(&self) -> Spent {
+        let mut spent = *self.spent.lock().unwrap_or_else(PoisonError::into_inner);
+        spent.physical.reads = self.reads.load(Relaxed);
+        spent
+    }
+    /// Once stopped, a call stays stopped.
+    pub fn is_stopped(&self) -> bool {
+        if self.is_stopped.load(Relaxed) {
+            return true;
+        }
+        let is_stopped = self.budget.stop.as_ref().is_some_and(|stop| stop());
+        if is_stopped {
+            self.is_stopped.store(true, Relaxed);
+        }
+        is_stopped
+    }
+    pub fn proceed<E>(&self) -> Result<(), Refusal<E>> {
+        match self.is_stopped() {
+            true => Err(Refusal::Stopped),
+            false => Ok(()),
+        }
+    }
+    /// Ask to look at some uses. Call this before looking.
+    pub fn read<E>(&self, uses: usize) -> Result<(), Refusal<E>> {
+        self.proceed()?;
+        let most = self.budget.physical.reads;
+        let mut spent = self.reads.load(Relaxed);
+        loop {
+            let sum = spent.checked_add(uses as u64);
+            let Some(sum) = sum.filter(|sum| *sum <= most) else {
+                self.is_over.store(true, Relaxed);
+                break;
+            };
+            let swapped = self
+                .reads
+                .compare_exchange_weak(spent, sum, Relaxed, Relaxed);
+            match swapped {
+                Ok(_) => break,
+                Err(now) => spent = now,
+            }
+        }
+        self.within()
+    }
+    /// Whether every worker of a phase could go on. If not, this comes before
+    /// anything else they report, which can depend on their order.
+    pub fn check<E>(&self) -> Result<(), Refusal<E>> {
+        match self.is_stopped.load(Relaxed) {
+            true => Err(Refusal::Stopped),
+            false => self.within(),
+        }
+    }
+    fn within<E>(&self) -> Result<(), Refusal<E>> {
+        match self.is_over.load(Relaxed) {
+            true => Err(Refusal::Budget(Measure::Physical, Resource::Reads)),
+            false => Ok(()),
+        }
+    }
+    /// Count work before it is done. What does not fit is not counted.
+    /// Physical reads go through [`Meter::read`].
+    pub fn charge<E>(&self, logical: Work, physical: Work) -> Result<(), Refusal<E>> {
+        let mut spent = self.spent.lock().unwrap_or_else(PoisonError::into_inner);
+        let logical = spent.logical.plus(logical);
+        if let Some(resource) = logical.excess(&self.budget.logical) {
+            return Err(Refusal::Budget(Measure::Logical, resource));
+        }
+        let physical = spent.physical.plus(physical);
+        if let Some(resource) = physical.excess(&self.budget.physical) {
+            return Err(Refusal::Budget(Measure::Physical, resource));
+        }
+        spent.logical = logical;
+        spent.physical = physical;
+        Ok(())
+    }
+    pub fn undid(&mut self, changes: usize) {
+        let spent = self.spent.get_mut();
+        spent.unwrap_or_else(PoisonError::into_inner).undone += changes as u64;
+    }
+}

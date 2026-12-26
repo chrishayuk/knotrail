@@ -62,11 +62,13 @@ impl<V> State<V> {
     pub fn accept(&mut self) {
         self.trial = None;
     }
-    /// End the trial and take its changes back, the last one first.
-    pub fn undo(&mut self) {
+    /// End the trial and take its changes back, the last one first. Returns
+    /// how many there were.
+    pub fn undo(&mut self) -> usize {
         let Some(trial) = self.trial.take() else {
-            return;
+            return 0;
         };
+        let changes = trial.undo.len();
         self.delays = trial.delays;
         for change in trial.undo.into_iter().rev() {
             match change {
@@ -77,6 +79,7 @@ impl<V> State<V> {
                 Undo::Evidence(place, old) => _ = self.correct(place, old),
             }
         }
+        changes
     }
     fn note(&mut self, change: Undo<V>) {
         if let Some(trial) = &mut self.trial {
