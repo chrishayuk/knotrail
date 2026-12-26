@@ -127,10 +127,10 @@ What is missing most is speed. Every later operation is still looked at, though 
 | PROP-002 | Can each use say what it depends on: the value, or the history as well? | Two readers of one operation differ, and only the one that needs history runs | Prototype |
 | PROP-003 | Can evidence be brought up to date without computing? | A kept result reports its new provenance, equal to that of a cold run, with no operation run | Prototype |
 | PROP-004 | Do order, delay and waiting hold up? | Random histories with ordered, delayed and pending uses match a cold run under every mix of declarations | Prototype. Learning, restarts, refusals and stops are included |
-| PROP-005 | Does the engine stop looking as early as it stops running? | Work after an unchanged value does not grow with what lies behind it | Prototype. [`Session::skip_provenance`](docs/compute.md#stopping-where-values-stay-the-same) examines 1 operation instead of 1,000,001. It gives up provenance and needs every use to depend on the value alone |
+| PROP-005 | Does the engine stop looking as early as it stops running? | Work after an unchanged value does not grow with what lies behind it | Prototype. [`Session::skip_provenance`](docs/compute.md#stopping-where-values-stay-the-same) examines 1 operation instead of 1,000,001, or 2 with an audit. Direct readers of what is audited are still looked through |
 | PROP-006 | What does a wrong declaration do? | A check compares with strict propagation and names the use that was declared wrongly | Prototype. [`Session::check`](docs/compute.md#values-and-evidence) compares with a cold run. It names the operation and the value-only uses it read, not the single use |
 
-Two things keep PROP-005 from holding everywhere. A reader that depends on history must notice a change even behind a value that stayed the same. And a [budget](docs/compute.md#what-a-call-may-spend) on logical work refuses the same calls whatever is held, but the size of the full walk is not known without walking it. So stopping early is a choice for sessions without such readers, and a bound on logical work suspends it.
+A [budget](docs/compute.md#what-a-call-may-spend) on logical work keeps PROP-005 from holding everywhere. It refuses the same calls whatever is held, but the size of the full walk is not known without walking it. So stopping early is a choice, and a bound on logical work suspends it.
 
 ## What QLM needs next
 
