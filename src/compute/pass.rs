@@ -3,7 +3,7 @@ use super::{
     budget::Work,
     meter::Meter,
     step::{Context, Done, Fresh, Prepared, Step},
-    Limits, Operations, Outcome, Place, Refusal,
+    Limits, Operations, Outcome, Place, Refusal, Schedule,
 };
 use crate::snapshot::Pin;
 use std::{
@@ -42,12 +42,67 @@ impl Waiting {
         readers
     }
 }
-/// Establish every wanted result, in waves of operations that can run at the
-/// same time. Inputs are discovered as operations ask for them.
+/// Results of this pass by what identifies them, if later operations of the same
+/// pass can share them. A wave shares within itself.
+type Earlier<V> = BTreeMap<(Pin, Option<Place>), Done<V>>;
+
+/// Establish every wanted result. Nothing is kept unless the whole pass succeeds.
+pub(super) fn run<O: Operations>(
+    context: &Context<'_, '_, O>,
+    limits: Limits,
+    wanted: BTreeSet<Place>,
+) -> Result<Fresh<O::Value>, Refusal<O::Error>> {
+    match context.schedule {
+        Schedule::Waves => in_waves(context, limits, wanted),
+        Schedule::OneByOne => one_by_one(context, limits, wanted),
+    }
+}
+/// One operation after another. If one lacks inputs, those come first, and
+/// nothing else is looked at in between.
+fn one_by_one<O: Operations>(
+    context: &Context<'_, '_, O>,
+    limits: Limits,
+    wanted: BTreeSet<Place>,
+) -> Result<Fresh<O::Value>, Refusal<O::Error>> {
+    let mut fresh = Fresh::new();
+    let mut earlier = Earlier::new();
+    let mut known = wanted.clone();
+    // The next one is last. Those that wait for an input stay below it.
+    let mut next: Vec<Place> = wanted.into_iter().rev().collect();
+    let mut waiting = BTreeSet::new();
+    while let Some(place) = next.pop() {
+        if known.len() > limits.operations {
+            return Err(Refusal::Limit);
+        }
+        if fresh.contains_key(&place) {
+            continue;
+        }
+        for found in attempt(context, limits, &fresh, &mut earlier, &[place])? {
+            match found {
+                Found::Done(done) => {
+                    waiting.remove(&place);
+                    fresh.insert(place, done);
+                }
+                Found::Needs(inputs) => {
+                    waiting.insert(place);
+                    if inputs.iter().any(|input| waiting.contains(input)) {
+                        return Err(Refusal::Cycle);
+                    }
+                    known.extend(inputs.iter().copied());
+                    next.push(place);
+                    next.extend(inputs.iter().rev());
+                }
+            }
+        }
+    }
+    Ok(fresh)
+}
+/// In waves of operations that can run at the same time. Inputs are discovered
+/// as operations ask for them.
 ///
 /// The waves, the limit and the reported refusal do not depend on the number
-/// of workers. Nothing is kept unless the whole pass succeeds.
-pub(super) fn run<O: Operations>(
+/// of workers.
+fn in_waves<O: Operations>(
     context: &Context<'_, '_, O>,
     limits: Limits,
     wanted: BTreeSet<Place>,
@@ -62,7 +117,7 @@ pub(super) fn run<O: Operations>(
             return Err(Refusal::Limit);
         }
         let wave: Vec<Place> = std::mem::take(&mut ready).into_iter().collect();
-        let found = attempt(context, limits, &fresh, &wave)?;
+        let found = attempt(context, limits, &fresh, &mut Earlier::new(), &wave)?;
         for (place, found) in wave.iter().zip(found) {
             context.meter.proceed()?;
             match found {
@@ -102,6 +157,7 @@ fn attempt<O: Operations>(
     context: &Context<'_, '_, O>,
     limits: Limits,
     fresh: &Fresh<O::Value>,
+    earlier: &mut Earlier<O::Value>,
     wave: &[Place],
 ) -> Result<Vec<Found<O::Value>>, Refusal<O::Error>> {
     let (meter, workers) = (context.meter, limits.workers);
@@ -112,6 +168,19 @@ fn attempt<O: Operations>(
         meter,
         spread(readers, wave, |place| context.resolve(fresh, *place)),
     )?;
+    let again = |step| match step {
+        Step::Ready(ready) => match earlier.get(&context.share(&ready)) {
+            Some(done) => Step::Done(Box::new(Done {
+                provenance: ready.provenance,
+                outcome: Outcome::SameCause,
+                took: None,
+                ..done.clone()
+            })),
+            None => Step::Ready(ready),
+        },
+        step => step,
+    };
+    let steps: Vec<_> = steps.into_iter().map(again).collect();
     let mut unique = vec![];
     let mut indices: BTreeMap<(Pin, Option<Place>), usize> = BTreeMap::new();
     for step in &steps {
@@ -163,6 +232,9 @@ fn attempt<O: Operations>(
             Step::Ready(ready) => {
                 let index = indices[&context.share(&ready)];
                 let mut done = established[index].clone();
+                if context.schedule == Schedule::OneByOne {
+                    earlier.insert(context.share(&ready), Done::clone(&done));
+                }
                 // Places that share a cause can differ further back.
                 done.provenance = ready.provenance;
                 if std::mem::replace(&mut is_reported[index], true) {

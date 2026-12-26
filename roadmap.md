@@ -162,7 +162,7 @@ An audit of QLM on 25 December 2026 found 71 graph mechanisms in its own code. 2
 | Cycle check | Yes | Yes | Yes | Waits for QLM's pull request 384 |
 | Posting indexes by token and type | Yes | Yes, with less memory | No | No |
 | Attribute index, names, dense rows, region closing | Yes | Yes, on 0.5.4 | No | No |
-| First-error scheduling | Yes | No | No | No |
+| First-error scheduling, strictly in turn if wanted | Yes | No | No | No |
 | Waiting and waking | Experimental | Random sessions of its requests | No | No |
 | Something absent appears | Experimental | No | No | No |
 | Budgets and cancellation | Experimental | No | No | No |

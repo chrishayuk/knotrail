@@ -4,7 +4,7 @@ use super::{
     editors::Editors,
     trace::Trace,
     unwind::concluded,
-    Evaluation, Limits, Mismatch, Operations, Refusal, Session,
+    Evaluation, Limits, Mismatch, Operations, Refusal, Schedule, Session,
 };
 use crate::{
     ordered2::{commit, Commit, Edit, Graph, Occurrence, Store},
@@ -96,6 +96,10 @@ impl<O: Evolve> Evolution<O> {
     /// Choose when results other than those of editors are computed.
     pub fn set_evaluation(&mut self, evaluation: Evaluation) {
         self.evaluation = evaluation;
+    }
+    /// See [`Session::set_schedule`].
+    pub fn set_schedule(&mut self, schedule: Schedule) {
+        self.session.set_schedule(schedule);
     }
     /// Run the next tick and prepare the graph for the one after it.
     pub fn observe(

@@ -34,6 +34,23 @@ pub enum Evaluation {
     /// runs, so an operation that refuses does so later.
     OnDemand,
 }
+/// In which order a call runs what it needs. Results, causes and provenance do
+/// not depend on it, and neither does what a call that succeeds takes
+/// logically.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Schedule {
+    /// In waves of operations whose inputs are known, on as many threads as
+    /// allowed. Asks for the whole wave what it waits for and costs before the
+    /// first of it runs, so a budget is never spent on part of a wave.
+    #[default]
+    Waves,
+    /// One operation after another on the calling thread, in the order of ticks
+    /// and IDs, each right after the inputs it still needs. Nothing is asked
+    /// about an operation before the one ahead of it has its result, so after a
+    /// refusal nothing at all is called. If several would refuse, the one
+    /// reported can be another one than in waves.
+    OneByOne,
+}
 /// Where an operation stands at a tick.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Status<'s, V> {
@@ -61,6 +78,7 @@ pub struct Session<O: Operations> {
     ops: O,
     limits: Limits,
     evaluation: Evaluation,
+    schedule: Schedule,
     state: State<O::Value>,
     memo: Memo<O::Value>,
     archive: Option<Arc<dyn Recall<O::Value>>>,
@@ -85,6 +103,7 @@ impl<O: Operations> Session<O> {
             ops,
             limits,
             evaluation: Evaluation::default(),
+            schedule: Schedule::default(),
             state: State::new(graph.commit()),
             memo: Memo::new(limits.remembered),
             archive: None,
@@ -179,6 +198,10 @@ impl<O: Operations> Session<O> {
     /// Call [`Session::settle`] to catch up.
     pub fn set_evaluation(&mut self, evaluation: Evaluation) {
         self.evaluation = evaluation;
+    }
+    /// Change in which order operations run. Nothing is computed by this.
+    pub fn set_schedule(&mut self, schedule: Schedule) {
+        self.schedule = schedule;
     }
     /// Bytes of the results that hold at some tick, each counted once. This
     /// looks at all of them.
@@ -632,6 +655,7 @@ impl<O: Operations> Session<O> {
             archive: self.archive.as_deref(),
             meter: &self.meter,
             shares: true,
+            schedule: self.schedule,
         }
     }
     fn downstream(

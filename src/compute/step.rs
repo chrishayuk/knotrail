@@ -8,7 +8,7 @@ use super::{
     revisions::Graphs,
     timeline::{Held, Kept, Timeline},
     topics::{Found, Topics},
-    Call, Dependence, Input, Operations, Outcome, Place, Read, Refusal, Wait,
+    Call, Dependence, Input, Operations, Outcome, Place, Read, Refusal, Schedule, Wait,
 };
 use crate::{
     ordered2::{Lookups, Maps, Occurrence, Outgoing},
@@ -33,6 +33,7 @@ pub(super) struct Context<'p, 'g, O: Operations> {
     pub meter: &'p Meter,
     /// Whether places with the same cause may share one result.
     pub shares: bool,
+    pub schedule: Schedule,
 }
 /// Results established by the current pass.
 pub(super) type Fresh<V> = BTreeMap<Place, Box<Done<V>>>;
