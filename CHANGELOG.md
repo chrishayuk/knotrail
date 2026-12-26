@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Qualify incremental execution on a real model.** On TinyStories 1M, 8M and 33M, exchanging the operands of any addition runs one operation, and every result equals a cold run bit for bit. The plain loop is faster on 1M when a change reaches much of the model. See [the figures](docs/compute.md#on-a-real-model). The checks are in a crate of their own that is not published and works for any consumer. It has three cases that fail for now, on declarations that change what their readers depend on and on new uses of history.
 - **Both directions of a graph in one structure.** `linked::Linked` changes outgoing and incoming uses together, takes each change back exactly, and closes a temporary region with its new numbers. It needs no feature. See [both directions together](docs/architecture.md#both-directions-together).
 - **Attributes with their index.** `attributes::Attributes` keeps the values of nodes and finds the holders of a value. It takes changes back exactly and closes a region, with values that refer to other nodes. See [attributes](docs/architecture.md#attributes-and-who-holds-a-value).
 - **Ids that are never given again.** `identity::Identities` tells whether a node is still the same one after its number changed or was reused. See [ids](docs/architecture.md#ids-that-outlive-a-number).

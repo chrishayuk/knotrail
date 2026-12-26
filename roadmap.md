@@ -123,7 +123,7 @@ What is missing most is speed. Every later operation is still looked at, though 
 
 | Step | Question | Done when | State |
 |---|---|---|---|
-| PROP-001 | Can values alone stop a change on real weights? | Glimmer's exchange reruns one operation, and every result equals a cold run | Works on a test chain. Open on Glimmer |
+| PROP-001 | Can values alone stop a change on real weights? | Glimmer's exchange reruns one operation, and every result equals a cold run | Holds at [every addition of TinyStories](docs/compute.md#on-a-real-model) 1M, 8M and 33M. Open on Glimmer |
 | PROP-002 | Can each use say what it depends on: the value, or the history as well? | Two readers of one operation differ, and only the one that needs history runs | Prototype |
 | PROP-003 | Can evidence be brought up to date without computing? | A kept result reports its new provenance, equal to that of a cold run, with no operation run | Prototype |
 | PROP-004 | Do order, delay and waiting hold up? | Random histories with ordered, delayed and pending uses match a cold run under every mix of declarations | Prototype. Learning, restarts, refusals and stops are included |
