@@ -114,7 +114,12 @@ What is missing most is speed. Every later operation is still looked at, though 
 | PROP-005 | Does the engine stop looking as early as it stops running? | Work after an unchanged value does not grow with what lies behind it | Open. The [baseline](docs/compute.md#values-and-evidence) is measured |
 | PROP-006 | What does a wrong declaration do? | A check compares with strict propagation and names the use that was declared wrongly | Prototype. [`Session::check`](docs/compute.md#values-and-evidence) compares with a cold run. It names the operation and the value-only uses it read, not the single use |
 
-PROP-005 comes next. Bringing evidence up to date touches everything behind a change, so stopping early means doing that part only when somebody asks for it.
+PROP-005 needs a decision before code, because it conflicts with two things that hold today:
+
+- A reader that depends on history must notice a change even behind a value that stayed the same. The engine has to look past that value to find such readers, or keep an index of them.
+- A [budget](docs/compute.md#budgets-and-cancellation) refuses the same calls whatever is remembered. How far a change travels before it stops depends on what is held, so counting only the shorter walk would break that promise.
+
+One way out is to stop only in physical work and to keep counting the full walk in logical work, which needs its size without walking it. Until that is worked out, looking further than necessary is the correct behaviour and the slower one.
 
 ## What QLM needs next
 
