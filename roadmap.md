@@ -145,9 +145,34 @@ On 26 December 2026 QLM's [inventory](https://github.com/chrishayuk/qlm/blob/mai
 | W01 | A graph changed in place, all or nothing and within a budget | [`linked::Linked`](docs/architecture.md#both-directions-together) for uses, with [`undo`](docs/architecture.md#edits-in-place-that-can-be-taken-back), [`holders`](docs/architecture.md#owners-of-a-value) and [`names`](docs/architecture.md#numbers-for-names). [`Attributes`](docs/architecture.md#attributes-and-who-holds-a-value) hold values, and [`Identities`](docs/architecture.md#ids-that-outlive-a-number) notice a reused number. A trial QLM build on `Linked` and `Attributes` passes its Rust tests. Open: ids in QLM, and refused edits on a real session | QLM's typed writes run on it with equal orders, charges and refusals at every limit |
 | W03 | Positions in a sequence that do not depend on when a node was made | [`chain::follow`](docs/architecture.md#one-line-in-the-order-of-its-links) checks a finished line. Nothing keeps one up to date. QLM found that its stored successor is a stale copy after an edit, and wants to fix that itself without a general index | QLM reads the successor from the next token, and drops the copy |
 | W16 | Closing a region with every index right afterwards | `Linked::close` and `Attributes::close`, in the same trial. QLM still opens and closes regions and charges for them itself | QLM's region tests pass on it, nested regions included |
-| W17 | Conclusions that rest on something absent, also after an edit is taken back | [`watch::Ruled`](docs/architecture.md#what-a-conclusion-rests-on) passed QLM's tests in a trial. Open: undo together with reused numbers | A conclusion holds after any edit, undo or reuse exactly if a cold check says so |
+| W17 | Conclusions that rest on something absent, also after an edit is taken back | [`watch::Ruled`](docs/architecture.md#what-a-conclusion-rests-on) replaces QLM's rule in a trial, also through undo, panics, regions and reused numbers. [It gains QLM nothing](#a-trial-of-w17-on-qlm), so the advice is to keep QLM's own | A conclusion holds after any edit, undo or reuse exactly if a cold check says so |
 
 After that come the 25 that both share, where only the structural part can move.
+
+### A trial of W17 on QLM
+
+On 26 December 2026 an isolated copy of QLM's graph crate ran on `watch::Ruled` instead of its own rule for remembered proofs. **The advice is to keep QLM's own.** The meaning is the same, and nothing is gained.
+
+- **The same answers.** All 1,902 of QLM's Rust tests pass on both copies. New tests compare every proof with two plain checks of the whole graph, through 400 random histories of edits, refusals, panics, nested regions, reused numbers and forks. Both copies pass them too.
+- **38 more lines.** The file grows from 111 to 149 lines without comments and tests. The two rules say what QLM's five conditions said.
+- **What QLM still owns** is nearly all of it: the topics, its private markers, the exact edge, the comparison of type names, that all proofs end together, and how they come back after a refusal. `Ruled` only stores the nodes and answers `affects`.
+- **Why not `Watches`.** It would list every topic of every node, and has no place for the exact edge. It could end one proof and keep the others. In QLM's tests that would have kept 358 of the 1,885 calls that were lost in 923 ends, so there is little to win.
+- **13 planted faults were all caught**, such as a change that is not reported or an undo that does not restore. Three of them only by the new tests: either side of an edge that is renamed in place, and proofs reached in an open region. QLM can use those tests without the rest.
+
+| 1,000 roots, 3 inputs each | QLM's own | `Ruled` | `Watches` |
+|---|---:|---:|---:|
+| Bytes for each root, peak | 49 | 50 | |
+| Bytes for each input, peak | 20 | 20 | |
+| Bytes for each node of both kinds, peak | 27 | 27 | 1,690 |
+| Remember a root with its inputs | 337 ns | 420 ns | 2,700 ns |
+| Ask for a proof | 9 ns | 9 ns | |
+| Add a use, nothing remembered | 20 ns | 20 ns | |
+| Set an attribute, nothing remembered | 129 ns | 140 ns | |
+| Add a use of a watched kind elsewhere | 81 ns | 70 ns | |
+| Refuse 64 edits | 3.5 µs | 3.4 µs | |
+| Close a region of 512 nodes, half kept | 47 µs | 47 µs | |
+
+These are the best of 31 runs in turn on a busy machine, at a load of 19 to 84 on 16 cores. Medians vary by more than most of the differences. `Watches` was filled with the same topics outside QLM's graph, so only its first cost can be compared. Remembering takes longer, probably because `set` builds a record for undo each time, which QLM does not need. Not shown: time on a trained model.
 
 ### Keep distribution possible
 
@@ -165,7 +190,7 @@ Knotrail stays embedded. Running one graph on several machines is not planned be
 | 1 | Uses of a target in order of arrival | [`incident::Incoming`](docs/architecture.md#uses-in-order-of-arrival), **in use**. QLM deleted its own index |
 | 2 | Outgoing slots by relationship, counting repeats and misses | [`outgoing::Outgoing`](docs/architecture.md#outgoing-uses-by-relationship). **In use**. QLM deleted its own index |
 | 3 | A written contract for each order, and one for reindexing when a region closes | The [contract](docs/architecture.md#five-orders) is written. [`compact::keep`](docs/architecture.md#keep-part-of-the-newest-nodes) finds what a region keeps and its new numbers. A trial QLM build on it passes QLM's graph tests |
-| 4 | Invalidation when something absent appears | [Topics](docs/compute.md#conclusions-that-rest-on-absence) in `compute`, for what occurrences declare anywhere in the graph. [`watch::Watches`](docs/architecture.md#what-a-conclusion-rests-on) does it for structures an application keeps itself. QLM named a real case: proofs that rest on a node having no later version. In a trial build `Watches` answered every such question next to QLM's own rule through 1,410 tests, millions of times, without a difference. With QLM's six relations it takes about 2,000 bytes for each node, where QLM's set takes about 20. `watch::Ruled` stores the nodes alone, in the same kind of tree as QLM does. A trial build that runs on it instead of QLM's rule passes the same tests. It needs more lines than it replaces, since QLM's rule is one short file, so it is worth it only where several such rules exist |
+| 4 | Invalidation when something absent appears | [Topics](docs/compute.md#conclusions-that-rest-on-absence) in `compute`, for what occurrences declare anywhere in the graph. [`watch::Watches`](docs/architecture.md#what-a-conclusion-rests-on) does it for structures an application keeps itself. QLM named a real case: proofs that rest on a node having no later version. In a trial build `Watches` answered every such question next to QLM's own rule through 1,410 tests, millions of times, without a difference. With QLM's six relations it takes about 2,000 bytes for each node, where QLM's set takes about 20. `watch::Ruled` stores the nodes alone, in the same kind of tree as QLM does. A trial build that runs on it instead of QLM's rule passes the same tests. It needs more lines than it replaces, since QLM's rule is one short file, so it is worth it only where several such rules exist. The [second trial](#a-trial-of-w17-on-qlm) has the numbers |
 | 5 | One budget for a whole wake-up, checked before each read, and a caller that can cancel | Prototype. A [budget](docs/compute.md#what-a-call-may-spend) covers a whole call and is checked before each row. Not run on QLM's requests |
 | 6 | Reversible typed writes that restore every index | [`undo::attempt`](docs/architecture.md#edits-in-place-that-can-be-taken-back). A trial QLM build on it passes QLM's own journal tests, which refuse at every limit |
 | 7 | Order and cycle checks over proposed and existing edges together | Cycles: [`acyclic::closes_cycle`](docs/architecture.md#would-a-plan-close-a-cycle). A trial QLM build on it passes QLM's own cycle tests, charges included. Order: [`chain::follow`](docs/architecture.md#one-line-in-the-order-of-its-links), with the same result |
@@ -186,7 +211,7 @@ Knotrail stays embedded. Running one graph on several machines is not planned be
 | [Walks that start at some nodes](docs/architecture.md#what-some-nodes-reach) | Yes | Yes, the same order and charges on 4,000 random graphs | Looks sound, not finished | No, a change is open |
 | First-error scheduling, strictly in turn if wanted | Yes | No | No | No |
 | Waiting and waking | Experimental | Random sessions of its requests | No | No |
-| Something absent appears | Experimental | One real rule: `watch::Ruled` replaces it in a trial, in the same kind of tree, with more lines | No | No |
+| Something absent appears | Experimental | One real rule, twice: `watch::Ruled` replaces it with equal answers and memory, and [38 more lines](#a-trial-of-w17-on-qlm) | No | No |
 | Budgets and cancellation | Experimental | No | No | No |
 | Transactions and saved sessions | Experimental | No | No | No |
 | Correcting an earlier step without running all of them | [`replay::Replay`](docs/architecture.md#correct-an-earlier-step) | No | No | No |
