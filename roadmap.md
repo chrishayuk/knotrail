@@ -103,7 +103,7 @@ ABSYS, Q-systems, Oz and concurrent constraint languages could suspend a computa
 | DEFER-007 | Cycles and quiescence | Prototype for cycles with a delay, which [come to rest](docs/compute.md#loops-and-absent-things). Others are refused |
 | DEFER-008 | Correction and retraction | Prototype |
 | DEFER-009 | Cancellation and resource accounting | Prototype. One [budget](docs/compute.md#what-a-call-may-spend) covers a whole wake-up, and the caller can stop it |
-| DEFER-010 | Independent QLM qualification, then retiring its duplicate | [Requests that wait agree](docs/compute.md#evidence) in 1,000 random sessions. Its rule for replaced observations can run as an operation and agrees in all but 5 of 400 sessions, where QLM retires an observation after an edit that changes nothing. QLM's own review is open |
+| DEFER-010 | Independent QLM qualification, then retiring its duplicate | [Requests that wait agree](docs/compute.md#evidence) in 1,000 random sessions. Its rule for replaced observations can run as an operation and agrees in all but 5 of 400 sessions, where QLM had retired an observation for good. QLM's own review is open |
 
 Every step needs an example that has nothing to do with language models. Shared partial information, where several constraints narrow one value, is not planned as a separate mechanism yet. A consumer can represent it as values.
 
