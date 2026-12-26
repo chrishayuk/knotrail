@@ -213,26 +213,38 @@ impl<C: Codec> Archive<C> {
         let find = |cause: &Pin| results.find(cause);
         // Whatever somebody else dropped since then may be a result that holds
         // here, so all of them are looked at.
-        let waiting = match last.filter(|last| last.lost == lost) {
+        let last = last.filter(|last| last.lost == lost);
+        let is_next = last.is_some();
+        let (left, filled) = match last {
             Some(last) => {
                 // First, because what holds again is marked as used below.
                 cache.replaced(&last.replaced)?;
                 let mut left = cache.add(&mut quota, last.fresh.iter().filter_map(find))?;
-                left.extend(last.waiting.union(&damaged));
-                cache.fill(&mut quota, left.iter().filter_map(find))?
+                left.extend(&damaged);
+                let waiting = left.iter().chain(&last.waiting);
+                let filled = cache.fill(&mut quota, waiting, find)?;
+                (left, filled)
             }
             None => {
                 cache.replaced(session.superseded().map(|kept| &kept.cause))?;
                 let left = cache.add(&mut quota, results.iter())?;
-                let left = cache.fill(&mut quota, left.iter().filter_map(find))?;
+                let filled = cache.fill(&mut quota, &left, find)?;
                 cache.keep_replaced(&mut quota, session.superseded())?;
-                left
+                (left, filled)
             }
         };
         let lost = cache.lost()?;
         tx.commit()?;
         *lock(&self.written) = quota.written;
         lock(&self.damaged).retain(|cause| !damaged.contains(cause));
+        // Changed in place, since far more can wait than this save looked at.
+        let waiting = progress.take().filter(|_| is_next).map(|s| s.waiting);
+        let mut waiting = waiting.unwrap_or_default();
+        waiting.extend(left);
+        filled.settled.iter().for_each(|cause| {
+            waiting.remove(cause);
+        });
+        waiting.extend(filled.waiting);
         *progress = Some(Saved {
             archive: self.id.clone(),
             name: name.into(),

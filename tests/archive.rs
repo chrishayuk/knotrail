@@ -789,6 +789,45 @@ fn superseded_results_go_first() {
         assert!(held.contains(cause));
     }
 }
+/// Two sessions that often have the same causes. What one replaced can still
+/// hold in the other, which then has to write it again.
+#[test]
+fn sessions_that_share_results_get_all_of_theirs_if_they_fit() {
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let g = Graph::open(&store, tip).unwrap();
+    let (mut full, mut fits) = (0, 0);
+    for seed in 0..60 {
+        let mut r = Random(seed);
+        let room = [64, 96, 128][seed as usize % 3];
+        let file = File::new();
+        let archive = file.open(room);
+        let mut sessions = [NAME, OTHER].map(|name| (name, observed(&g, [1, 2])));
+        for _ in 0..40 {
+            let (name, s) = &mut sessions[r.next(2) as usize];
+            for _ in 0..r.next(3) {
+                let (tick, node) = (r.next(s.ticks()), 1 + r.next(NODES));
+                let value = [None, Some(1), Some(2)][r.next(3) as usize];
+                s.intervene(&g, tick, node, value).unwrap();
+            }
+            archive.save(name, s).unwrap();
+            let mine = live(s);
+            let mut all: Vec<_> = sessions.iter().flat_map(|(_, s)| live(s)).collect();
+            all.sort_by_key(|cause| format!("{cause:?}"));
+            all.dedup();
+            if all.len() as u64 * 8 > room {
+                full += 1;
+                continue;
+            }
+            fits += 1;
+            let held: Vec<Value> = file.causes().into_iter().map(|r| r[0].clone()).collect();
+            for cause in &mine {
+                assert!(held.contains(cause), "seed {seed}, room {room}");
+            }
+        }
+    }
+    assert!(full > 200 && fits > 200, "{full} {fits}");
+}
 /// Whatever fits is there, and the rest changes how much runs and nothing else.
 #[test]
 fn an_archive_of_any_size_holds_what_fits() {
