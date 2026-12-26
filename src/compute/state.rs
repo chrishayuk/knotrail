@@ -22,7 +22,7 @@ pub(super) struct State<V> {
     pub results: Timeline<V>,
     pub stale: Stale,
     pub delays: Delays,
-    /// Kept only while no use depends on history. See
+    /// Kept only while changes may be followed less than all the way. See
     /// [`super::Session::skip_provenance`].
     pub order: Option<Order>,
     pub topics: Topics,
@@ -83,6 +83,7 @@ struct Trial<V> {
 /// How the order was before.
 enum Reordered {
     Height(Id, Option<u64>),
+    Heard(Id, bool),
     All(Order),
 }
 /// Which commits ticks ran on before.
@@ -229,6 +230,7 @@ impl<V> State<V> {
         for before in trial.order.into_iter().rev() {
             match before {
                 Reordered::Height(id, height) => self.set_height(id, height),
+                Reordered::Heard(id, is_heard) => self.set_heard(id, is_heard),
                 Reordered::All(order) => self.order = Some(order),
             }
         }
@@ -279,6 +281,14 @@ impl<V> State<V> {
         let old = order.set(id, height);
         if let Some(trial) = &mut self.trial {
             trial.order.push(Reordered::Height(id, old));
+        }
+    }
+    /// Change whether an occurrence is heard, if there is an order.
+    pub fn set_heard(&mut self, id: Id, is_heard: bool) {
+        let Some(order) = &mut self.order else { return };
+        let was_heard = order.set_heard(id, is_heard);
+        if let Some(trial) = &mut self.trial {
+            trial.order.push(Reordered::Heard(id, was_heard));
         }
     }
     /// Give up the order.

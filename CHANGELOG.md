@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.7.6](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.6) — 2026-12-26
+
+Stop following a change where values stay the same. Files, saved sessions and all of the API stay compatible.
+
+- **Stop early.** After `Session::skip_provenance`, a change ends where it leaves a value as it was. With a million operations behind such a value the engine examines 1 instead of 1,000,001. Nothing changes for sessions that do not ask for it. See [when it applies and what it costs](docs/compute.md#stopping-where-values-stay-the-same).
+- **Those who depend on history are still told.** Provenance that a use depends on stays exact. `Session::find_provenance` works out any other when asked, and `Session::trace_provenance` goes back to keeping all of it.
+
 ## [v0.7.5](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.5) — 2026-12-26
 
 Create and resume a session under a budget. Files, saved sessions and all of the API stay compatible.

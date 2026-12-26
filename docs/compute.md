@@ -83,23 +83,24 @@ cargo run --release --locked -p knotrail --example propagation --all-features --
 
 ## Stopping where values stay the same
 
-To give every result its provenance, a change has to be followed to the end, even behind a value that did not change. If you do not need provenance, `Session::skip_provenance` lets the engine stop there. The same swap as above, fastest of five on the same busy machine:
+To give every result its provenance, a change has to be followed to the end, even behind a value that did not change. `Session::skip_provenance` lets the engine stop there, unless something further on depends on history. The same swap as above with a chain behind it, without and with one audit of the total, fastest of five on the same busy machine:
 
-| Operations behind | Examined, all | Examined, stopping early | Time, all | Time, stopping early | Once, to begin |
-|---|---:|---:|---:|---:|---:|
-| 1,000 | 1,001 | 1 | 3.9 ms | 0.01 ms | 0.6 ms |
-| 100,000 | 100,001 | 1 | 371 ms | 0.02 ms | 67 ms |
-| 1,000,000 | 1,000,001 | 1 | 4.6 s | 0.02 ms | 636 ms |
+| Operations behind | Examined, all | Stopping early | With the audit | Time, all | Stopping early | With the audit |
+|---|---:|---:|---:|---:|---:|---:|
+| 1,000 | 1,001 | 1 | 2 | 4.9 ms | 0.02 ms | 0.03 ms |
+| 100,000 | 100,001 | 1 | 2 | 516 ms | 0.02 ms | 0.04 ms |
+| 1,000,000 | 1,000,001 | 1 | 2 | 5.5 s | 0.03 ms | 0.05 ms |
 
-Values, causes and statuses are the same as without it. What differs:
+Beginning looks at every use once, which took 0.8 s at a million operations. It keeps 34 bytes for each operation, and needs up to 61 for a while. Everything with a use that depends on history behind it takes some more.
 
-- **It needs a graph in which every use depends on the value alone** and undelayed uses form no cycle, not even one that is never selected. Otherwise `skip_provenance` returns false and changes nothing.
-- **Provenance is unknown meanwhile.** `Session::provenance` returns None rather than an old answer. `Session::trace_provenance` works it out again, without running anything whose result is held.
-- **An edit can end it.** If it adds a use that depends on history, or such a cycle, that call goes back to following everything and finds all provenance again. That looks at every result at every tick once. `Session::traces_provenance` tells whether it did.
+Values, causes and statuses are the same as without it. So is all provenance that a use depends on: a change of that alone is still followed, but only towards those who can tell. What differs:
+
+- **Other provenance is not kept.** `Session::provenance` returns None for it rather than an old answer. `Session::find_provenance` works out one from all that it rests on, without running anything. At the end of the chain of a million that took 2.8 s, each time. `Session::trace_provenance` goes back to keeping all of it.
+- **Undelayed uses must not form a cycle**, not even one that is never selected. Otherwise `skip_provenance` returns false and changes nothing. An edit that closes one ends it: that call looks at every result at every tick once. `Session::traces_provenance` tells whether that happened.
 - **Logical work counts what was reached**, which can be less than a cold run would count. A budget that bounds logical work must refuse the same calls whatever is held, so under one a change is still followed all the way.
 - The first tick, evaluation on demand and any call that finds results in doubt also follow everything. An `Evolution` always does.
 
-This keeps 34 bytes more for each operation, and needs up to 61 while it begins, at 1,000 as at a million operations.
+What it does not save is looking through the direct readers of a result whose provenance somebody needs. If the total has a million readers and one of them is the audit, 2 operations are examined, but 2 million uses are read, in 0.46 s. After an edit removes the last use that depends on history, the engine goes on as if it were there until `skip_provenance` is called again.
 
 The engine keeps a height for every operation, above those of its undelayed inputs, and computes lower ones first. So nothing runs with some inputs from before the change and some from after it.
 
@@ -345,7 +346,7 @@ The archive keeps evidence in full and treats results as a cache with a byte lim
 - An independent review of this change found five faults before release and a sixth that was there before. All are fixed, with a test for each: results that eviction or another save had dropped were not written again, a moved last tick was accepted, known damage was forgotten after a failed save, an evolution could be saved as a session, and a panic left an observation behind.
 - A process is killed 20 times while it saves after every tick. No saved tick is lost, nothing runs again after a restart, and causes equal a cold run.
 - A learning process was killed 40 times by hand while it saved after every tick. No acknowledged tick was lost, and each resumed evolution equalled a cold run. Power loss is untested.
-- 500 random sessions that skip provenance agree after every call with sessions that do not, through edits that turn uses around, refusals, corrections and results left in doubt.
+- 500 random sessions that skip provenance agree after every call with sessions that do not, all provenance included, through edits that turn uses around, refusals, corrections and results left in doubt.
 - Nine changes that wait, wake, learn and correct the past are stopped at every point where the engine asks, and refused at every smaller bound that can matter in both measures. No result, cause or graph changes, and the same change then gives the same results and logical figures.
 - Deliberate faults in accounting, invalidation, reuse, eviction, release, resuming and damage checks each fail at least one test.
 

@@ -12,10 +12,11 @@ use super::{
     reach::{between, downstream, everything, Difference, Listed},
     revisions::Graphs,
     state::State,
-    step::Context,
+    step::{Context, Traces},
     timeline::{Held, Kept, Placed},
     topics::{moved, Declared, FOREVER},
     trace::Trace,
+    trail,
     unwind::concluded,
     Limits, Mismatch, Operations, Place, Refusal, Wait,
 };
@@ -38,6 +39,15 @@ pub enum Evaluation {
     /// When [`Session::demand`] asks. A change is accepted before anything
     /// runs, so an operation that refuses does so later.
     OnDemand,
+}
+/// What readers can see of a place.
+#[derive(PartialEq, Eq)]
+struct Shown {
+    /// All that a use sees which depends on the value alone: nothing, or a
+    /// pending result, or the identity of a value.
+    value: Option<Option<Pin>>,
+    /// None if nobody may look.
+    provenance: Option<Pin>,
 }
 /// In which order a call runs what it needs. Results, causes and provenance do
 /// not depend on it, and neither does what a call that succeeds takes
@@ -242,20 +252,23 @@ impl<O: Operations> Session<O> {
     pub fn set_schedule(&mut self, schedule: Schedule) {
         self.schedule = schedule;
     }
-    /// Stop following a change where it leaves a value as it was, and give up
-    /// provenance, which cannot be known without going on. This looks at every
-    /// use once. Returns false and changes nothing if a use depends on history
-    /// or undelayed uses form a cycle, even one that is never selected.
+    /// Stop following a change where it leaves a value as it was, and keep
+    /// provenance only where a use that depends on history can tell. There a
+    /// change of provenance alone is still followed. This looks at every use.
+    /// Returns false and changes nothing if undelayed uses form a cycle, even
+    /// one that is never selected.
     ///
     /// Results, causes and statuses are the same as without it. Until
-    /// [`Session::trace_provenance`], [`Session::provenance`] is None and a
-    /// trace leaves out what a change did not reach. Logical work then counts
+    /// [`Session::trace_provenance`], [`Session::provenance`] is None for all
+    /// others, which [`Session::find_provenance`] works out, and a trace leaves
+    /// out what a change did not reach. Logical work then counts
     /// only what was reached. So a change is still followed all the way
     /// while a [`Budget`] bounds logical work, and also on the first tick, on
     /// demand and while any result is in doubt.
     ///
-    /// An edit that adds such a use or cycle ends this by itself. That call
-    /// looks at every result again to find its provenance.
+    /// An edit that adds a use that depends on history finds the provenance
+    /// behind it in the same call. One that adds such a cycle ends this. That
+    /// call looks at every result again to find its provenance.
     pub fn skip_provenance(&mut self, graph: &Graph<'_>) -> Result<bool, Refusal<O::Error>> {
         self.start_call();
         self.follow(graph)?;
@@ -278,7 +291,24 @@ impl<O: Operations> Session<O> {
             session.change_everywhere(graph)
         })
     }
-    /// Whether provenance is kept. See [`Session::skip_provenance`].
+    /// The provenance of a result, worked out from all that it rests on if it is
+    /// not kept. Nothing runs and nothing is kept, so this takes as long each
+    /// time. None if the result or anything behind it is not current, for
+    /// example because it was [released](Session::release).
+    pub fn find_provenance(
+        &mut self,
+        graph: &Graph<'_>,
+        tick: u64,
+        node: Id,
+    ) -> Result<Option<Pin>, Refusal<O::Error>> {
+        self.start_call();
+        self.follow(graph)?;
+        if tick >= self.ticks() {
+            return Ok(None);
+        }
+        trail::provenance(&self.context(&self.graphs(graph)), (tick, node))
+    }
+    /// Whether all provenance is kept. See [`Session::skip_provenance`].
     pub fn traces_provenance(&self) -> bool {
         self.state.order.is_none()
     }
@@ -321,6 +351,7 @@ impl<O: Operations> Session<O> {
                 self.meter.undid(changes);
             }
         }
+        self.memo.trim();
     }
     /// End what [`Session::begin`] started before a new tick.
     pub(super) fn end_tick(&mut self, tick: u64, is_kept: bool) {
@@ -430,10 +461,10 @@ impl<O: Operations> Session<O> {
     /// It covers declarations, uses, versions, observations and replacements.
     /// It does not say why a learned graph has the uses it has.
     ///
-    /// None also while [it is skipped](Session::skip_provenance).
+    /// None also where [it is skipped](Session::skip_provenance).
     pub fn provenance(&self, tick: u64, node: Id) -> Option<Pin> {
         self.current(tick, node)
-            .filter(|_| self.traces_provenance())?;
+            .filter(|_| self.traces().covers(node))?;
         let origin = self.state.results.origin((tick, node));
         origin.map(|origin| origin.provenance)
     }
@@ -655,16 +686,16 @@ impl<O: Operations> Session<O> {
         let ticks = self.ticks();
         let trace = self.attempt(|session| {
             let watchers = session.follow_rows(graph, &difference, 0..FOREVER)?;
-            let changed = difference.changed.union(&watchers);
-            let places = changed.flat_map(|id| (0..ticks).map(|tick| (tick, *id)));
             session.state.fix_revision(graph.commit());
             if session.state.is_probe() {
                 // Their results have to come back when the probe ends.
                 (0..ticks).for_each(|tick| session.clear(tick, &difference.removed));
             }
-            if !session.reorder(graph, &difference)? {
+            let Some(heard) = session.reorder(graph, &difference)? else {
                 return session.change_everywhere(graph);
-            }
+            };
+            let changed = difference.changed.iter().chain(&watchers).chain(&heard);
+            let places = changed.flat_map(|id| (0..ticks).map(|tick| (tick, *id)));
             session.change(graph, places.collect())
         })?;
         for id in difference.removed {
@@ -782,30 +813,37 @@ impl<O: Operations> Session<O> {
             meter: &self.meter,
             shares: true,
             schedule: self.schedule,
-            traces: self.traces_provenance(),
+            traces: self.traces(),
         }
     }
-    /// Keep the order in step with an edited graph. Returns false if that ended
-    /// it.
+    fn traces(&self) -> Traces<'_> {
+        self.state.order.as_ref().map_or(Traces::All, Traces::Heard)
+    }
+    /// Keep the order in step with an edited graph. Returns the occurrences
+    /// whose provenance is needed from now on, or None if that ended it.
     fn reorder(
         &mut self,
         graph: &Graph<'_>,
         difference: &Difference,
-    ) -> Result<bool, Refusal<O::Error>> {
+    ) -> Result<Option<BTreeSet<Id>>, Refusal<O::Error>> {
         let Some(order) = &self.state.order else {
-            return Ok(true);
+            return Ok(Some(BTreeSet::new()));
         };
-        let Some(heights) = order.follow(&self.ops, &self.meter, graph, difference)? else {
+        let Some(plan) = order.follow(&self.ops, &self.meter, graph, difference)? else {
             self.state.drop_order();
-            return Ok(false);
+            return Ok(None);
         };
-        for (id, height) in heights {
+        for id in &plan.heard {
+            self.state.set_heard(*id, true);
+        }
+        for (id, height) in plan.heights {
             self.state.set_height(id, Some(height));
         }
         for id in &difference.removed {
             self.state.set_height(*id, None);
+            self.state.set_heard(*id, false);
         }
-        Ok(true)
+        Ok(Some(plan.heard))
     }
     /// Look at every result at every tick again.
     fn change_everywhere(&mut self, graph: &Graph<'_>) -> Result<Trace, Refusal<O::Error>> {
@@ -848,14 +886,16 @@ impl<O: Operations> Session<O> {
             false => self.change_fully(graph, seeds),
         }
     }
-    /// Compute what a change reaches, as far as it changes values. All of a
-    /// tick comes before the next, and within it lower operations come first,
+    /// Compute what a change reaches, as far as it changes values, or provenance
+    /// that something depends on. All of a tick comes before the next, and within it lower operations come first,
     /// so whatever is computed has all its inputs.
     fn change_values(
         &mut self,
         graph: &Graph<'_>,
         seeds: BTreeSet<Place>,
     ) -> Result<Trace, Refusal<O::Error>> {
+        // Something replaced in one wave may be needed in a later one.
+        self.memo.keep_all();
         let (lookups, ticks) = (Lookups::new(*graph), self.ticks());
         let height = |session: &Self, id| session.state.order.as_ref().map(|o| o.height(id));
         let mut todo: BTreeMap<_, BTreeSet<Place>> = BTreeMap::new();
@@ -875,27 +915,35 @@ impl<O: Operations> Session<O> {
             trace.extend(self.evaluate_within(graph, wave, limits)?);
             limits.operations = limits.operations.saturating_sub(size);
             for (place, before) in before {
-                if self.shown(place) == before {
+                let after = self.shown(place);
+                if after == before {
                     continue;
                 }
-                for (reader, delay) in listed.of(&self.ops, &self.meter, &lookups, place.1)? {
-                    let tick = place.0.saturating_add(*delay);
-                    if tick < ticks {
-                        let level = (tick, height(self, *reader));
-                        todo.entry(level).or_default().insert((tick, *reader));
+                let is_new_value = after.value != before.value;
+                for reader in listed.of(&self.ops, &self.meter, &lookups, place.1)? {
+                    let tick = place.0.saturating_add(reader.delay);
+                    let is_told = reader.is_told || self.traces().covers(reader.id);
+                    if tick < ticks && (is_new_value || is_told) {
+                        let level = (tick, height(self, reader.id));
+                        todo.entry(level).or_default().insert((tick, reader.id));
                     }
                 }
             }
         }
         Ok(trace)
     }
-    /// All that a use sees which depends on the value alone: nothing, or a
-    /// pending result, or the identity of a value.
-    fn shown(&self, place: Place) -> Option<Option<Pin>> {
-        self.state.results.at(place).map(|kept| match &kept.held {
-            Held::Value { identity, .. } => Some(*identity),
-            Held::Pending(_) => None,
-        })
+    fn shown(&self, place: Place) -> Shown {
+        let kept = self.state.results.at(place);
+        let origin = self.state.results.origin(place);
+        Shown {
+            value: kept.map(|kept| match &kept.held {
+                Held::Value { identity, .. } => Some(*identity),
+                Held::Pending(_) => None,
+            }),
+            provenance: origin
+                .filter(|_| self.traces().covers(place.1))
+                .map(|origin| origin.provenance),
+        }
     }
     /// Mark everything downstream as stale, and compute it now if eager.
     fn change_fully(

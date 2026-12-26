@@ -5,7 +5,9 @@ use super::{
     evidence::Evidence,
     memo::{Memo, Recall},
     meter::Meter,
+    order::Order,
     revisions::Graphs,
+    stale::Stale,
     timeline::{Held, Kept, Timeline},
     topics::{Found, Topics},
     unread::{Seen, Slots},
@@ -13,7 +15,7 @@ use super::{
 };
 use crate::{
     ordered2::{Lookups, Maps, Occurrence, Outgoing},
-    snapshot::{Error, Pin},
+    snapshot::{Error, Id, Pin},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -27,7 +29,7 @@ pub(super) struct Context<'p, 'g, O: Operations> {
     pub graphs: &'p Graphs<'p, 'g>,
     pub evidence: &'p Evidence<O::Value>,
     pub results: &'p Timeline<O::Value>,
-    pub stale: &'p super::stale::Stale,
+    pub stale: &'p Stale,
     pub topics: &'p Topics,
     pub memo: &'p Memo<O::Value>,
     pub archive: Option<&'p dyn Recall<O::Value>>,
@@ -35,8 +37,37 @@ pub(super) struct Context<'p, 'g, O: Operations> {
     /// Whether places with the same cause may share one result.
     pub shares: bool,
     pub schedule: Schedule,
-    /// Whether to work out provenance. If not, it is the same as the cause.
-    pub traces: bool,
+    pub traces: Traces<'p>,
+}
+/// Which occurrences to work out provenance for. For others it is the same as
+/// the cause, and nobody may look at it.
+#[derive(Clone, Copy)]
+pub(super) enum Traces<'p> {
+    All,
+    Heard(&'p Order),
+}
+impl Traces<'_> {
+    pub fn covers(&self, id: Id) -> bool {
+        match self {
+            Self::All => true,
+            Self::Heard(order) => order.is_heard(id),
+        }
+    }
+}
+/// No results at all, for a [`Context`] to refer to.
+pub(super) struct Nothing<V> {
+    results: Timeline<V>,
+    stale: Stale,
+    memo: Memo<V>,
+}
+impl<V> Default for Nothing<V> {
+    fn default() -> Self {
+        Self {
+            results: Timeline::default(),
+            stale: Stale::default(),
+            memo: Memo::new(0),
+        }
+    }
 }
 /// Results established by the current pass.
 pub(super) type Fresh<V> = BTreeMap<Place, Box<Done<V>>>;
@@ -202,6 +233,17 @@ pub(super) type Asked<O> =
     Result<Prepared<<O as Operations>::Value>, Refusal<<O as Operations>::Error>>;
 
 impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
+    /// The same evidence and graphs, but nothing to reuse or share.
+    pub fn without_results<'a>(&'a self, nothing: &'a Nothing<O::Value>) -> Context<'a, 'g, O> {
+        Context {
+            results: &nothing.results,
+            stale: &nothing.stale,
+            memo: &nothing.memo,
+            archive: None,
+            shares: false,
+            ..*self
+        }
+    }
     /// A result that holds, with its provenance.
     fn known<'k>(
         &'k self,
@@ -274,7 +316,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         };
         if let Some(kept) = self.results.at(place).filter(|k| k.cause == cause) {
             let before = self.results.origin(place).map(|o| o.provenance);
-            return match !self.traces || before == Some(provenance) {
+            return match !self.traces.covers(place.1) || before == Some(provenance) {
                 true => reuse(kept, Outcome::SameCause),
                 false => reuse(kept, Outcome::NewProvenance),
             };
@@ -381,7 +423,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         let method = Method::of(self.ops, &ready.node);
         ready.cause = ready.digest(&method, links.iter().map(Link::declared))?;
         // Without a use that depends on a value alone they are the same.
-        ready.provenance = match self.traces && links.iter().any(Link::is_value_only) {
+        ready.provenance = match self.traces.covers(id) && links.iter().any(Link::is_value_only) {
             true => ready.digest(&method, links.iter().map(Link::complete))?,
             false => ready.cause,
         };

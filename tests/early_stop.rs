@@ -109,8 +109,21 @@ impl Random {
         (self.0 >> 33) % n
     }
 }
+/// One in so many.
+struct Chances {
+    /// Uses that depend on history.
+    history: u64,
+    /// Offers that an edit may point the wrong way, which can close a cycle.
+    backward: u64,
+}
 /// Where an operation may read from. Ranks change, so edits turn uses around.
-fn declare(random: &mut Random, graph: Option<&Graph<'_>>, ranks: &[u64], id: Id) -> Vec<Edit> {
+fn declare(
+    random: &mut Random,
+    graph: Option<&Graph<'_>>,
+    ranks: &[u64],
+    chances: &Chances,
+    id: Id,
+) -> Vec<Edit> {
     if id <= GIVENS {
         return vec![put(id, GIVEN, 0)];
     }
@@ -121,11 +134,13 @@ fn declare(random: &mut Random, graph: Option<&Graph<'_>>, ranks: &[u64], id: Id
         let delay = random.below(5) / 3;
         let target = 1 + random.below(NODES);
         let is_there = graph.is_none_or(|graph| graph.get(target).is_ok());
-        if !is_there || delay == 0 && rank(target) >= rank(id) {
+        let kind = [READS, READS, OFFERS][random.below(3) as usize];
+        let is_backward = delay == 0 && rank(target) >= rank(id);
+        let is_allowed = graph.is_some() && kind == OFFERS && random.below(chances.backward) == 0;
+        if !is_there || is_backward && !is_allowed {
             continue;
         }
-        let kind = [READS, READS, OFFERS][random.below(3) as usize];
-        let is_history = random.below(60) == 0;
+        let is_history = random.below(chances.history) == 0;
         row.push(wire(kind, id * 100 + slot, target, delay, is_history));
     }
     vec![put(id, label, random.below(3)), Edit::SetRow(id, row)]
@@ -136,8 +151,10 @@ fn is_read(graph: &Graph<'_>, id: Id) -> bool {
     rows.any(|row| row.uses().iter().any(|edge| edge.target == id))
 }
 type Called = Result<Trace, Refusal<Id>>;
-/// The same results, causes and statuses, and provenance only where it is kept.
-fn alike(plain: &Session<Small>, early: &Session<Small>) {
+/// The same results, causes and statuses, and the same provenance, whether it is
+/// kept or has to be found. Returns how many are kept.
+fn alike(plain: &Session<Small>, early: &mut Session<Small>, graph: &Graph<'_>) -> usize {
+    let mut kept = 0;
     assert_eq!(plain.ticks(), early.ticks());
     for tick in 0..plain.ticks() {
         for id in 1..=NODES {
@@ -147,45 +164,65 @@ fn alike(plain: &Session<Small>, early: &Session<Small>) {
                 "{tick} {id}"
             );
             assert_eq!(plain.cause(tick, id), early.cause(tick, id), "{tick} {id}");
-            if early.traces_provenance() {
-                assert_eq!(plain.provenance(tick, id), early.provenance(tick, id));
-            } else {
-                assert_eq!(early.provenance(tick, id), None);
+            let provenance = plain.provenance(tick, id);
+            let found = early.find_provenance(graph, tick, id).unwrap();
+            assert_eq!(found, provenance, "{tick} {id}");
+            if let Some(pin) = early.provenance(tick, id) {
+                assert_eq!(Some(pin), provenance, "{tick} {id}");
+                kept += 1;
+            } else if early.traces_provenance() {
+                assert_eq!(provenance, None);
             }
         }
     }
+    kept
 }
-/// The two agree on everything but provenance and what was looked at.
-fn agree(plain: &Session<Small>, early: &Session<Small>, called: (&Called, &Called)) {
-    alike(plain, early);
+/// Two calls did the same, except for what was looked at.
+fn agree(early: &Session<Small>, called: (&Called, &Called), remembers: bool) {
     assert_eq!(called.0.is_ok(), called.1.is_ok(), "{called:?}");
     let is_skipping = !early.traces_provenance();
     if let (Ok(plain), Ok(early)) = called {
+        let all = plain.ran();
         // A cause that comes up in two waves of one pass runs in both. Here
         // the second finds the result of the first.
-        let causes = |trace: &Trace| {
+        let causes = |trace: &Trace, is_wanted: fn(Outcome) -> Option<Pin>| {
             let events = trace.events().map(|(.., outcome)| outcome);
-            let ran = events.filter_map(|outcome| match outcome {
-                Outcome::Ran(cause) => Some(cause),
-                _ => None,
-            });
-            ran.collect::<BTreeSet<Pin>>()
+            events.filter_map(is_wanted).collect::<BTreeSet<Pin>>()
         };
-        assert_eq!(causes(plain), causes(early));
+        let ran = |outcome| match outcome {
+            Outcome::Ran(cause) => Some(cause),
+            _ => None,
+        };
+        let recalled = |outcome| match outcome {
+            Outcome::Remembered(cause) => Some(cause),
+            _ => None,
+        };
+        // A call can be refused after some of its waves. Their results are
+        // taken back like superseded ones, so they are remembered if any are.
+        let (plain, early_ran) = (causes(plain, ran), causes(early, ran));
+        assert!(early_ran.is_subset(&plain));
+        let mut rest = plain.difference(&early_ran);
+        let recalled = causes(early, recalled);
+        assert!(rest.all(|cause| remembers && recalled.contains(cause)));
         if is_skipping {
-            assert!(early.ran() <= plain.ran());
+            assert!(early.ran() <= all);
         }
     }
 }
 #[test]
 fn stopping_early_changes_nothing_but_what_is_looked_at() {
     let (mut stopped, mut ended, mut refused, mut doubted) = (0, 0, 0, 0);
+    let mut heard = 0;
     for seed in 0..500 {
         let mut random = Random(seed);
+        let chances = Chances {
+            history: [6, 60][seed as usize % 2],
+            backward: [1, 40, 40, 40, 40][seed as usize % 5],
+        };
         let mut ranks: Vec<u64> = (0..=NODES).collect();
         let mut store = Store::new();
         let edits: Vec<Edit> = (1..=NODES)
-            .flat_map(|id| declare(&mut random, None, &ranks, id))
+            .flat_map(|id| declare(&mut random, None, &ranks, &chances, id))
             .collect();
         // Uses may point ahead only with a delay, so all nodes come first.
         let (nodes, rows): (Vec<_>, Vec<_>) = edits
@@ -193,7 +230,11 @@ fn stopping_early_changes_nothing_but_what_is_looked_at() {
             .partition(|e| matches!(e, Edit::PutNode(..)));
         let all: Vec<Edit> = [nodes, rows].concat();
         let mut tip = build(&mut store, &[], &all);
-        let new = |tip| Session::new(Small, &Graph::open(&store, tip).unwrap(), LIMITS).unwrap();
+        let limits = Limits {
+            remembered: [0, LIMITS.remembered][seed as usize % 3 % 2],
+            ..LIMITS
+        };
+        let new = |tip| Session::new(Small, &Graph::open(&store, tip).unwrap(), limits).unwrap();
         let (mut plain, mut early) = (new(tip), new(tip));
         early
             .skip_provenance(&Graph::open(&store, tip).unwrap())
@@ -230,7 +271,7 @@ fn stopping_early_changes_nothing_but_what_is_looked_at() {
                         }
                         edits
                     }
-                    _ => declare(&mut random, Some(&graph), &ranks, id),
+                    _ => declare(&mut random, Some(&graph), &ranks, &chances, id),
                 };
                 next = build(&mut store, &[tip], &edits);
             }
@@ -281,10 +322,10 @@ fn stopping_early_changes_nothing_but_what_is_looked_at() {
                 if !settled.0 {
                     break;
                 }
-                alike(&plain, &early);
+                alike(&plain, &mut early, &graph);
                 continue;
             }
-            agree(&plain, &early, (&called.0, &called.1));
+            agree(&early, (&called.0, &called.1), limits.remembered > 0);
             if called.0.is_ok() {
                 tip = next;
             } else {
@@ -296,6 +337,10 @@ fn stopping_early_changes_nothing_but_what_is_looked_at() {
             }
             ended += usize::from(was_skipping && early.traces_provenance());
             let graph = Graph::open(&store, tip).unwrap();
+            let kept = alike(&plain, &mut early, &graph);
+            if !early.traces_provenance() {
+                heard += kept;
+            }
             match random.below(12) {
                 0 => assert_eq!(early.trace_provenance(&graph).unwrap().ran(), 0),
                 1..=4 if early.traces_provenance() => {
@@ -312,16 +357,19 @@ fn stopping_early_changes_nothing_but_what_is_looked_at() {
             continue;
         }
         early.settle(&graph).unwrap();
+        if early.ticks() > 0 {
+            assert!(early.check(&graph, 0..early.ticks()).unwrap().is_empty());
+        }
         early.trace_provenance(&graph).unwrap();
-        alike(&plain, &early);
+        alike(&plain, &mut early, &graph);
         if early.ticks() > 0 {
             assert!(early.check(&graph, 0..early.ticks()).unwrap().is_empty());
         }
     }
-    println!("stopped {stopped} ended {ended} refused {refused} doubted {doubted}");
+    println!("stopped {stopped} ended {ended} refused {refused} doubted {doubted} heard {heard}");
     assert!(
-        stopped > 500 && ended > 25 && refused > 500 && doubted > 200,
-        "{stopped} {ended} {refused}"
+        stopped > 500 && ended > 0 && refused > 500 && doubted > 200 && heard > 10_000,
+        "{stopped} {ended} {refused} {doubted} {heard}"
     );
 }
 /// 1 and 2 are added by 3, and everything after it reads the one before.
@@ -366,34 +414,97 @@ fn what_lies_behind_an_unchanged_value_costs_nothing() {
     }
     assert_eq!(figures[0], figures[1]);
 }
+/// Swap the operands of 3, then put a use at the end that needs to know.
 #[test]
-fn an_edit_that_needs_history_ends_it_in_the_same_call() {
+fn an_edit_that_needs_history_finds_it_in_the_same_call() {
     let mut store = Store::new();
     let first = chain(&mut store, 20);
     let next = swapped(&mut store, first);
     let audit = Edit::SetRow(20, vec![wire(READS, 20, 19, 0, true)]);
     let audited = build(&mut store, &[next], &[audit]);
+    let back = {
+        let operands = vec![wire(READS, 1, 1, 0, false), wire(READS, 2, 2, 0, false)];
+        build(&mut store, &[audited], &[Edit::SetRow(3, operands)])
+    };
     // A cycle that is only offered runs, but has no order.
     let offered = vec![wire(READS, 4, 3, 0, false), wire(OFFERS, 99, 20, 0, false)];
-    let around = build(&mut store, &[next], &[Edit::SetRow(4, offered)]);
+    let around = build(&mut store, &[audited], &[Edit::SetRow(4, offered)]);
     let open = |pin| Graph::open(&store, pin).unwrap();
-    for end in [audited, around] {
-        let mut s = Session::new(Small, &open(first), LIMITS).unwrap();
-        // The sum of 3 is odd, so nothing is ever selected.
-        s.observe(&open(first), [(1, 1), (2, 0)]).unwrap();
-        assert!(s.skip_provenance(&open(first)).unwrap());
-        s.revise(&open(next)).unwrap();
-        assert_eq!(s.provenance(0, 19), None);
-        s.revise(&open(end)).unwrap();
-        assert!(s.traces_provenance());
-        assert!(!s.skip_provenance(&open(end)).unwrap());
-        let mut cold = Session::new(Small, &open(end), LIMITS).unwrap();
-        cold.observe(&open(end), [(1, 1), (2, 0)]).unwrap();
-        for id in 1..=20 {
-            assert_eq!(s.provenance(0, id), cold.provenance(0, id));
-            assert_eq!(s.cause(0, id), cold.cause(0, id));
-        }
-    }
+    let cold = |pin| {
+        let mut cold = Session::new(Small, &open(pin), LIMITS).unwrap();
+        cold.observe(&open(pin), [(1, 1), (2, 0)]).unwrap();
+        cold
+    };
+    let mut s = Session::new(Small, &open(first), LIMITS).unwrap();
+    // The sum of 3 is odd, so nothing is ever selected.
+    s.observe(&open(first), [(1, 1), (2, 0)]).unwrap();
+    assert!(s.skip_provenance(&open(first)).unwrap());
+    let kept = |s: &Session<Small>| (1..=20).filter(|id| s.provenance(0, *id).is_some()).count();
+
+    assert_eq!(s.revise(&open(next)).unwrap().events().count(), 1);
+    assert_eq!(kept(&s), 0);
+    alike(&cold(next), &mut s, &open(next));
+    // Everything lies behind the new use except its reader.
+    assert_eq!(s.revise(&open(audited)).unwrap().ran(), 1);
+    assert_eq!(kept(&s), 19);
+    alike(&cold(audited), &mut s, &open(audited));
+    // The values stay, but now somebody can tell, and only that one runs.
+    let trace = s.revise(&open(back)).unwrap();
+    assert_eq!((trace.events().count(), trace.ran()), (18, 1));
+    alike(&cold(back), &mut s, &open(back));
+    assert!(!s.traces_provenance());
+
+    s.revise(&open(around)).unwrap();
+    assert!(s.traces_provenance());
+    assert!(!s.skip_provenance(&open(around)).unwrap());
+    alike(&cold(around), &mut s, &open(around));
+}
+/// Somebody's number is looked up through who they are. Another person with the
+/// same number gives the same answer today, but not tomorrow.
+#[test]
+fn an_equal_answer_from_another_source_follows_that_source() {
+    const EMMA: Id = 1;
+    const JOHN: Id = 2;
+    const FOUND: Id = 3;
+    const ANSWER: Id = 4;
+    const AUDIT: Id = 5;
+    let mut store = Store::new();
+    let mut edits: Vec<Edit> = [EMMA, JOHN].map(|id| put(id, GIVEN, 0)).into();
+    edits.extend([FOUND, ANSWER, AUDIT].map(|id| put(id, SUM, 0)));
+    let bound = |person| Edit::SetRow(FOUND, vec![wire(READS, 1, person, 0, false)]);
+    edits.push(bound(EMMA));
+    edits.push(Edit::SetRow(ANSWER, vec![wire(READS, 2, FOUND, 0, false)]));
+    edits.push(Edit::SetRow(AUDIT, vec![wire(READS, 3, ANSWER, 0, true)]));
+    let first = build(&mut store, &[], &edits);
+    let rebound = build(&mut store, &[first], &[bound(JOHN)]);
+    let [emma, john] = [first, rebound].map(|pin| Graph::open(&store, pin).unwrap());
+
+    let mut s = Session::new(Small, &emma, LIMITS).unwrap();
+    s.observe(&emma, [(EMMA, 1), (JOHN, 1)]).unwrap();
+    assert!(s.skip_provenance(&emma).unwrap());
+    let before = [FOUND, ANSWER, AUDIT].map(|id| (s.cause(0, id), s.provenance(0, id)));
+    let ran = |trace: Trace| {
+        let events = trace.events();
+        let ran = events.filter(|(.., outcome)| matches!(outcome, Outcome::Ran(_)));
+        ran.map(|(_, id, _)| id).collect::<Vec<Id>>()
+    };
+    // The answer is reused, and those who ask where it is from are told.
+    assert_eq!(ran(s.revise(&john).unwrap()), [FOUND, AUDIT]);
+    assert_eq!(s.value(0, ANSWER), Some(&1));
+    assert_eq!(s.cause(0, ANSWER), before[1].0);
+    assert_ne!(s.provenance(0, ANSWER), before[1].1);
+    // The person who no longer counts changes nothing, the other one does.
+    assert_eq!(ran(s.intervene(&john, 0, EMMA, Some(2)).unwrap()), []);
+    assert_eq!(s.value(0, ANSWER), Some(&1));
+    let trace = s.intervene(&john, 0, JOHN, Some(2)).unwrap();
+    assert_eq!(ran(trace), [FOUND, ANSWER, AUDIT]);
+    assert_eq!(s.value(0, ANSWER), Some(&2));
+
+    let mut cold = Session::new(Small, &john, LIMITS).unwrap();
+    cold.observe(&john, [(EMMA, 1), (JOHN, 1)]).unwrap();
+    cold.intervene(&john, 0, EMMA, Some(2)).unwrap();
+    cold.intervene(&john, 0, JOHN, Some(2)).unwrap();
+    alike(&cold, &mut s, &john);
 }
 /// Refused anywhere, also while it is ended by an edit, nothing has changed.
 #[test]
@@ -408,8 +519,11 @@ fn a_call_that_is_stopped_leaves_the_order_as_it_was() {
     let turned = build(&mut store, &[first], &edits);
     let audit = Edit::SetRow(12, vec![wire(READS, 12, 11, 0, true)]);
     let audited = build(&mut store, &[first], &[audit]);
+    // Only offered, but this cycle ends the order.
+    let offered = vec![wire(READS, 4, 3, 0, false), wire(OFFERS, 99, 12, 0, false)];
+    let around = build(&mut store, &[first], &[Edit::SetRow(4, offered)]);
     let open = |pin| Graph::open(&store, pin).unwrap();
-    for next in [turned, audited] {
+    for next in [turned, audited, around] {
         let mut stops = 0;
         for at in 0.. {
             let mut s = Session::new(Small, &open(first), LIMITS).unwrap();
@@ -433,14 +547,12 @@ fn a_call_that_is_stopped_leaves_the_order_as_it_was() {
                 stops += 1;
                 assert!(!s.traces_provenance());
                 assert_eq!(s.revision(), first);
+                assert!((1..=12).all(|id| s.provenance(0, id).is_none()));
                 s.revise(&open(next)).unwrap();
             }
             let mut cold = Session::new(Small, &open(next), LIMITS).unwrap();
             cold.observe(&open(next), [(1, 1), (2, 0)]).unwrap();
-            for id in 1..=12 {
-                assert_eq!(s.value(0, id), cold.value(0, id));
-                assert_eq!(s.cause(0, id), cold.cause(0, id));
-            }
+            alike(&cold, &mut s, &open(next));
             if is_done {
                 break;
             }
