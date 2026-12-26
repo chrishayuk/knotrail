@@ -1,5 +1,5 @@
 //! Which operations can propose edits.
-use super::{reach::between, Evolve};
+use super::{meter::Meter, reach::between, Evolve, Refusal};
 use crate::{
     ordered2::{Graph, Store},
     snapshot::{Error, Id, Pin},
@@ -33,14 +33,20 @@ impl Editors {
     pub fn ever(&self) -> &BTreeSet<Id> {
         &self.ever
     }
-    pub fn follow<O: Evolve>(&mut self, ops: &O, store: &Store<'_>, to: Pin) -> Result<(), Error> {
+    pub fn follow<O: Evolve>(
+        &mut self,
+        ops: &O,
+        meter: &Meter,
+        store: &Store<'_>,
+        to: Pin,
+    ) -> Result<(), Refusal<O::Error>> {
         if to == self.graph {
             return Ok(());
         }
         let after = Graph::open(store, to)?;
         self.now = match self.seen.contains(&to) {
             true => self.known(ops, &after)?,
-            false => self.found(ops, store, &after)?,
+            false => self.found(ops, meter, store, &after)?,
         };
         self.ever.extend(&self.now);
         self.seen.insert(to);
@@ -60,14 +66,15 @@ impl Editors {
     fn found<O: Evolve>(
         &self,
         ops: &O,
+        meter: &Meter,
         store: &Store<'_>,
         after: &Graph<'_>,
-    ) -> Result<BTreeSet<Id>, Error> {
+    ) -> Result<BTreeSet<Id>, Refusal<O::Error>> {
         let Ok(before) = Graph::open(store, self.graph) else {
             // The caller went on with a store that lacks the last graph.
             return Ok(Self::of(ops, after)?.now);
         };
-        let difference = between(&before, after)?;
+        let difference = between(meter, &before, after)?;
         let mut now = &self.now - &difference.removed;
         for id in difference.changed {
             match ops.is_editor(&after.get(id)?) {

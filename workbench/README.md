@@ -24,7 +24,8 @@ Choose **Run → Live Graph…** (**⇧⌘L**), then **Create the Shop…** and 
 2. Run tick 1 with nothing typed. Why is stock 7 now? The purple line is a connection that the graph added to itself.
 3. Go back to tick 0 and correct delivery to 12. The line disappears, because the buyer never had a reason to act.
 4. Enter 1 under **Most operations per change** and run another tick. The refusal changes nothing.
-5. **Compare with a Run from Nothing** works everything out again and compares it with what is shown.
+5. **Try Another Plan…** runs a plan on everything observed so far, lists what would change and saves nothing. **Follow This Plan** then makes it real.
+6. **Compare with a Run from Nothing** works everything out again and compares it with what is shown.
 
 The line at the bottom is the same command for a terminal. The window runs the CLI's own code on the same directory, so you can take turns between the two. Up to 120 operations appear as cards, more as a list. This is experimental, and the directory format will change.
 

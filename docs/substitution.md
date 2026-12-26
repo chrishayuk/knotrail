@@ -82,4 +82,4 @@ Knotrail deletes nothing by itself.
 - A receipt stores all of its evidence.
 - Dependencies that a consumer keeps in its own code are invisible here.
 - Panels start from an empty history. They do not continue a live session.
-- There is no CLI or Workbench view of a trial.
+- In the CLI and Workbench you can [try another plan](cli.md#try-a-plan-first) on the history of a live graph. That keeps no receipt.

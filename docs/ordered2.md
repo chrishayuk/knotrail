@@ -30,6 +30,8 @@ An equal state is therefore not permission to reuse a result, and neither is an 
 
 ## Layout
 
+[The byte specification](ordered2-format.md) has every detail. This is an overview.
+
 All numbers are little endian. Digests are SHA-256 over the complete object. Every object starts with `KTR2`, a kind byte and three detail bytes, which are zero except in chunks.
 
 | Kind | Contents after the eight-byte header |
@@ -93,6 +95,20 @@ The database uses a write-ahead log. Do not copy its file alone: use `backup`, t
 
 The library has no unsafe code and does not create mappings. The caller supplies one and must keep its bytes unchanged.
 
+## Carry a history over
+
+`Migration` turns the revisions of an ordered1 journal into commits, oldest first. The first is stored whole and each later one as only what it changed. The command line does this for a journal and leaves the journal as it is:
+
+```sh
+knotrail migrate grid.db "$head" grid.commits
+```
+
+It turns every commit back into a snapshot before publishing it, and stops unless the bytes are the same. It lists the commit for each root, since anything that referred to a root must refer to the commit instead. Keep the journal until nothing needs it. 200 revisions of a graph with 10,000 nodes and 30,000 uses, each with one changed connection, went from 521 MB to 5.9 MB in 6 seconds.
+
+**Uses get IDs, which ordered1 does not have.** In a row that changed, the uses before the first difference and after the last one keep theirs. Those in between keep theirs if there are as many as before. Otherwise they get new ones. So of two equal connections it cannot say which one was removed. Whoever knows should publish that change as an ordered2 edit.
+
+**To go back,** call `export` with the root of the snapshot's parent. It gives the same bytes for every revision that was carried over. A later graph can hold more than ordered1 can express, such as properties on uses or other node properties than the value. `export` refuses those. Edge IDs are left out.
+
 ## Measurements
 
 ```sh
@@ -151,6 +167,16 @@ Other costs:
 - **An empty row costs two lookups.** The first finds no uses and the second tells an empty row from an unknown occurrence. ordered1 needs one. Uniformly long rows were not slower.
 - **Edge names are stored on every use.** That is why the git pack is much larger than the same graph without them.
 
+## A trained QLM graph
+
+The graph of a trained QLM block, 56 operations with 351 learned read weights, went through the whole list by hand on 26 December 2026. QLM's own code computed the results.
+
+1. Five revisions in an ordered1 journal, each with another weight changed, became ordered2 commits. Each came back byte for byte.
+2. Two branches changed different weights and were merged. One side was then taken back out.
+3. The repository was compacted, closed, opened again and replayed.
+
+At each of the nine commits, three ticks gave the same bits as before each step and as QLM's ordinary run. All edits changed results, and the merge computed neither of its two sides but both changes together. This is a small graph of operations. Larger graphs that QLM acquires while it works were not tried.
+
 ## Lessons carried over
 
 These come from the QLM storage experiments (FORMAT-004 to FORMAT-020) and VINDEX3.
@@ -174,12 +200,12 @@ These come from the QLM storage experiments (FORMAT-004 to FORMAT-020) and VINDE
 
 ## Before this can replace ordered1
 
-- [ ] An independent reader reproduces pinned fixtures and refusals.
+- [x] An independent reader [reproduces a pinned history and its refusals](ordered2-format.md#a-second-reader).
 - [x] A process killed while publishing or compacting recovers a complete history.
 - [ ] Power loss tests pass on real devices.
 - [x] A memory-mapped store opens and reads a large graph in place.
 - [ ] The same is shown on a graph larger than memory.
 - [ ] Chunk size is chosen from edit, walk and size measurements on real QLM graphs.
 - [ ] Scattered walks meet a target agreed with consumers.
-- [ ] A QLM graph survives import, edits, merge, compaction and historical replay with its behaviour checked.
-- [ ] Migration from ordered1 is documented and reversible where the content allows it.
+- [x] A QLM graph survives import, edits, merge, compaction and historical replay [with its behaviour checked](#a-trained-qlm-graph).
+- [x] [Migration from ordered1](#carry-a-history-over) is documented and reversible where the content allows it.

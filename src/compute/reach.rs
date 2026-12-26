@@ -1,12 +1,12 @@
 //! Which results a change can affect.
 use super::{
     meter::Meter,
-    revisions::{Graphs, Revisions},
+    revisions::{Graphs, Opened, Revisions},
     Operations, Place, Refusal,
 };
 use crate::{
-    ordered2::{diff, Graph},
-    snapshot::{Error, Id, Pin},
+    ordered2::{diff_within, Graph, Maps},
+    snapshot::{Id, Pin},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -20,12 +20,16 @@ pub(super) struct Difference {
     /// Absent from the second graph.
     pub removed: BTreeSet<Id>,
 }
-pub(super) fn between(before: &Graph<'_>, after: &Graph<'_>) -> Result<Difference, Error> {
+pub(super) fn between<E>(
+    meter: &Meter,
+    before: &Graph<'_>,
+    after: &Graph<'_>,
+) -> Result<Difference, Refusal<E>> {
     let (mut changed, mut removed) = (BTreeSet::new(), BTreeSet::new());
     if before.commit() == after.commit() {
         return Ok(Difference { changed, removed });
     }
-    let changes = diff(before, after)?;
+    let changes = diff_within(before, after, |uses| meter.read(uses))?;
     for change in &changes.nodes {
         match change.after {
             Some(_) => changed.insert(change.id),
@@ -71,23 +75,23 @@ pub(super) fn downstream<O: Operations>(
     Ok(reached)
 }
 /// Successive ticks that run on the same commit.
-struct Span<'g> {
+struct Span<'r, 'g> {
     ticks: Range<u64>,
-    readers: Readers<'g>,
+    readers: Readers<'r, 'g>,
 }
 /// Spans from one tick on, listed only as far as a change turns out to reach.
-struct Spans<'g> {
-    listed: Vec<Span<'g>>,
+struct Spans<'r, 'g> {
+    listed: Vec<Span<'r, 'g>>,
     next: u64,
 }
-impl<'g> Spans<'g> {
+impl<'r, 'g> Spans<'r, 'g> {
     fn from(tick: u64) -> Self {
         Self {
             listed: vec![],
             next: tick,
         }
     }
-    fn covering(&mut self, revisions: &Revisions, ticks: Range<u64>) -> &mut [Span<'g>] {
+    fn covering(&mut self, revisions: &Revisions, ticks: Range<u64>) -> &mut [Span<'r, 'g>] {
         while self.next < ticks.end {
             let Some(pin) = revisions.at(self.next) else {
                 break;
@@ -109,14 +113,14 @@ impl<'g> Spans<'g> {
 }
 /// Readers with their delays, found as they are asked for. Each row is read
 /// once however many of its targets are asked about.
-struct Readers<'g> {
+struct Readers<'r, 'g> {
     pin: Pin,
-    graph: Option<Graph<'g>>,
+    graph: Option<Opened<'r, 'g>>,
     rows: BTreeSet<Id>,
     asked: BTreeSet<Id>,
     by_target: BTreeMap<Id, BTreeSet<(Id, u64)>>,
 }
-impl<'g> Readers<'g> {
+impl<'r, 'g> Readers<'r, 'g> {
     fn new(pin: Pin) -> Self {
         Self {
             pin,
@@ -130,21 +134,21 @@ impl<'g> Readers<'g> {
         &mut self,
         ops: &O,
         meter: &Meter,
-        graphs: &Graphs<'_, 'g>,
+        graphs: &'r Graphs<'_, 'g>,
         id: Id,
     ) -> Result<&BTreeSet<(Id, u64)>, Refusal<O::Error>> {
-        let graph = match self.graph {
+        let graph = match &self.graph {
             Some(graph) => graph,
-            None => *self.graph.insert(graphs.open(self.pin)?),
+            None => self.graph.insert(graphs.open(self.pin)?),
         };
-        if self.asked.insert(id) && graph.contains(id)? {
-            let readers = graph.incoming(id)?;
+        if self.asked.insert(id) && graph.has_node(id)? {
+            let readers = graph.consumers(id)?;
             meter.read(readers.len())?;
             for reader in readers {
                 if !self.rows.insert(reader.owner) {
                     continue;
                 }
-                let row = graph.row(reader.owner)?;
+                let row = graph.complete_row(reader.owner)?;
                 meter.read(row.uses().len())?;
                 for edge in row.uses() {
                     let reader = (reader.owner, ops.delay(edge));

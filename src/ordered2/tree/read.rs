@@ -40,8 +40,7 @@ impl<'a, S: Objects> Cursor<'a, S> {
         Ok(())
     }
     fn descend(&mut self, i: usize) -> Result<(), Error> {
-        let (link, level) = (self.chunk.link(i)?, self.chunk.level - 1);
-        let child = Chunk::child(self.store, &link, self.shape, level)?;
+        let child = self.chunk.below(self.store, self.shape, i)?;
         self.path.push((self.chunk, i));
         self.chunk = child;
         Ok(())
@@ -87,7 +86,7 @@ pub(crate) fn get<'a>(
                 Ok(None)
             };
         }
-        c = Chunk::child(store, &c.link(i)?, shape, c.level - 1)?;
+        c = c.below(store, shape, i)?;
     }
 }
 /// Number of entries, read from the root alone.

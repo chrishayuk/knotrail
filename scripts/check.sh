@@ -20,7 +20,9 @@ cargo run --locked -p knotrail --example supply_chain --all-features
 cargo run --locked -p knotrail --example approvals --all-features
 cargo run --locked -p knotrail --example budgets --all-features
 cargo run --locked -p knotrail --example audit --all-features
+cargo run --locked -p knotrail --example clinics --all-features
 cargo run --locked -p knotrail --example propagation --all-features -- 100
+cargo run --locked -p knotrail --example isolated --all-features -- 100
 cargo run --locked -p knotrail --example rates --all-features -- 1000 100
 cargo test --locked -p knotrail --all-features --example substitute
 cargo run --locked -p knotrail --all-features --example substitute
@@ -28,6 +30,10 @@ test "$(cargo tree -p knotrail --locked --no-default-features --edges no-dev --p
 if cargo tree --locked --workspace --all-features --prefix none | grep '^qlm-'; then exit 1; fi
 python3 scripts/check-ui.py
 python3 scripts/check-docs.py
+forged=$(mktemp -d)
+KNOTRAIL_FORGED="$forged" python3 scripts/check-ordered2.py
+KNOTRAIL_FORGED="$forged" cargo test --locked -p knotrail --features ordered2 --test pinned -- --ignored
+rm -r "$forged"
 cargo run --locked -p knotrail --example recipes
 python3 scripts/grid-tour.py
 python3 scripts/live-tours.py

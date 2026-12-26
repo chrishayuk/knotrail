@@ -5,7 +5,7 @@ use super::{
     record::Record,
     schema::{edge_key, node_key, slot_key, use_key, Map, Roots, START},
     store::Store,
-    tree::{self, Fence, Key},
+    tree::{self, Key, Opened},
     wire::Reader,
 };
 use crate::{
@@ -55,6 +55,54 @@ impl<'s> ScoredRow<Outgoing<'s>> for Row<'s> {
         self.0.iter().map(|u| (*u, u.weight))
     }
 }
+/// Reads of one graph, the same however its maps are looked up.
+pub(crate) trait Maps<'a> {
+    fn find(&self, map: Map, key: &Key) -> Result<Option<&'a [u8]>, Error>;
+    /// Visit entries from a key in order until the callback returns false.
+    fn walk(
+        &self,
+        map: Map,
+        from: &Key,
+        each: impl FnMut(Key, &'a [u8]) -> Result<bool, Error>,
+    ) -> Result<(), Error>;
+
+    fn has_node(&self, id: Id) -> Result<bool, Error> {
+        Ok(self.find(Map::Nodes, &node_key(id))?.is_some())
+    }
+    fn node(&self, id: Id) -> Result<Occurrence<'a>, Error> {
+        let key = node_key(id);
+        let bytes = self.find(Map::Nodes, &key)?.ok_or(Error::Missing)?;
+        Occurrence::decode(key, bytes)
+    }
+    /// Stored uses of an owner that may not exist.
+    fn uses_of(&self, owner: Id) -> Result<Vec<Outgoing<'a>>, Error> {
+        let mut row = Collect::new(owner);
+        self.walk(Map::Forward, &row.start(), |key, bytes| {
+            row.push(key, bytes)
+        })?;
+        Ok(row.uses)
+    }
+    fn complete_row(&self, id: Id) -> Result<Row<'a>, Error> {
+        Row::complete(self.uses_of(id)?, || self.has_node(id))
+    }
+    /// Visit consumers until the callback returns false.
+    fn walk_incoming(&self, id: Id, mut each: impl FnMut(Incoming) -> bool) -> Result<(), Error> {
+        self.walk(
+            Map::Reverse,
+            &use_key(id, 0, 0),
+            |[target, owner, edge], _| Ok(target == id && each(Incoming { owner, edge })),
+        )
+    }
+    fn consumers(&self, id: Id) -> Result<Vec<Incoming>, Error> {
+        self.has_node(id)?.then_some(()).ok_or(Error::Missing)?;
+        let mut out = vec![];
+        self.walk_incoming(id, |i| {
+            out.push(i);
+            true
+        })?;
+        Ok(out)
+    }
+}
 /// A pinned, borrowed view of one commit.
 #[derive(Clone, Copy)]
 pub struct Graph<'a> {
@@ -62,6 +110,19 @@ pub struct Graph<'a> {
     commit: Pin,
     state: Pin,
     roots: Roots,
+}
+impl<'a> Maps<'a> for Graph<'a> {
+    fn find(&self, map: Map, key: &Key) -> Result<Option<&'a [u8]>, Error> {
+        tree::get(self.store, map.shape(), &self.roots[map], key)
+    }
+    fn walk(
+        &self,
+        map: Map,
+        from: &Key,
+        each: impl FnMut(Key, &'a [u8]) -> Result<bool, Error>,
+    ) -> Result<(), Error> {
+        tree::scan(self.store, map.shape(), &self.roots[map], from, each)
+    }
 }
 impl<'a> Graph<'a> {
     /// Open a commit. Cost does not depend on graph size. Object digests are
@@ -96,7 +157,7 @@ impl<'a> Graph<'a> {
         &self.roots
     }
     pub(crate) fn lookup(&self, map: Map, key: &Key) -> Result<Option<&'a [u8]>, Error> {
-        tree::get(self.store, map.shape(), &self.roots[map], key)
+        self.find(map, key)
     }
     pub(crate) fn scan(
         &self,
@@ -104,7 +165,7 @@ impl<'a> Graph<'a> {
         from: &Key,
         each: impl FnMut(Key, &'a [u8]) -> Result<bool, Error>,
     ) -> Result<(), Error> {
-        tree::scan(self.store, map.shape(), &self.roots[map], from, each)
+        self.walk(map, from, each)
     }
     /// Count occurrences and uses.
     pub fn counts(&self) -> Result<(u64, u64), Error> {
@@ -112,16 +173,11 @@ impl<'a> Graph<'a> {
         Ok((count(Map::Nodes)?, count(Map::Forward)?))
     }
     pub(crate) fn contains(&self, id: Id) -> Result<bool, Error> {
-        Ok(self.lookup(Map::Nodes, &node_key(id))?.is_some())
-    }
-    fn require(&self, id: Id) -> Result<(), Error> {
-        self.contains(id)?.then_some(()).ok_or(Error::Missing)
+        self.has_node(id)
     }
     /// One declaration by stable ID.
     pub fn get(&self, id: Id) -> Result<Occurrence<'a>, Error> {
-        let key = node_key(id);
-        let bytes = self.lookup(Map::Nodes, &key)?.ok_or(Error::Missing)?;
-        Occurrence::decode(key, bytes)
+        self.node(id)
     }
     /// Declarations in ascending ID order.
     pub fn nodes(&self) -> Result<Vec<Occurrence<'a>>, Error> {
@@ -134,26 +190,17 @@ impl<'a> Graph<'a> {
     }
     /// Stored uses of an owner that may not exist.
     pub(crate) fn uses(&self, owner: Id) -> Result<Vec<Outgoing<'a>>, Error> {
-        let mut row = Collect::new(owner);
-        self.scan(Map::Forward, &row.start(), |key, bytes| {
-            row.push(key, bytes)
-        })?;
-        Ok(row.uses)
+        self.uses_of(owner)
     }
-    /// Prepare for many row reads. This reads the upper parts of two maps,
-    /// about a thousandth of their entries, and keeps them resident.
+    /// Prepare for many row reads. What a read opens stays resident for the
+    /// next one.
     pub fn rows(&self) -> Result<Rows<'a>, Error> {
-        let fence = |map: Map| Fence::open(self.store, map.shape(), &self.roots[map]);
-        Ok(Rows {
-            store: self.store,
-            uses: fence(Map::Forward)?,
-            nodes: fence(Map::Nodes)?,
-        })
+        Ok(Rows(Lookups::new(*self)))
     }
     /// All uses of an existing occurrence in slot order. A present empty row
     /// differs from an unknown occurrence.
     pub fn row(&self, id: Id) -> Result<Row<'a>, Error> {
-        Row::complete(self.uses(id)?, || self.contains(id))
+        self.complete_row(id)
     }
     pub(crate) fn owner(&self, edge: Id) -> Result<Option<Id>, Error> {
         self.lookup(Map::Edges, &edge_key(edge))?
@@ -168,41 +215,56 @@ impl<'a> Graph<'a> {
     }
     /// Consumers in owner and edge ID order. Derived from the forward rows.
     pub fn incoming(&self, id: Id) -> Result<Vec<Incoming>, Error> {
-        self.require(id)?;
-        let mut out = vec![];
-        self.scan_incoming(id, |i| {
-            out.push(i);
-            true
-        })?;
-        Ok(out)
+        self.consumers(id)
     }
     /// Visit consumers until the callback returns false.
     pub(crate) fn scan_incoming(
         &self,
         id: Id,
-        mut each: impl FnMut(Incoming) -> bool,
+        each: impl FnMut(Incoming) -> bool,
     ) -> Result<(), Error> {
-        self.scan(
-            Map::Reverse,
-            &use_key(id, 0, 0),
-            |[target, owner, edge], _| Ok(target == id && each(Incoming { owner, edge })),
-        )
+        self.walk_incoming(id, each)
+    }
+}
+/// Repeated reads of one pinned graph. Results equal those of [`Graph`].
+///
+/// Making this reads nothing. It keeps the chunks that reads open, so many
+/// reads near each other cost little and a single one costs what it always did.
+pub(crate) struct Lookups<'a> {
+    graph: Graph<'a>,
+    maps: [Opened<'a, Store<'a>>; Map::ALL.len()],
+}
+impl<'a> Lookups<'a> {
+    pub fn new(graph: Graph<'a>) -> Self {
+        let open = |map: Map| Opened::new(graph.store, map.shape(), graph.roots[map]);
+        Self {
+            maps: Map::ALL.map(open),
+            graph,
+        }
+    }
+    pub fn graph(&self) -> &Graph<'a> {
+        &self.graph
+    }
+}
+impl<'a> Maps<'a> for Lookups<'a> {
+    fn find(&self, map: Map, key: &Key) -> Result<Option<&'a [u8]>, Error> {
+        self.maps[map as usize].get(key)
+    }
+    fn walk(
+        &self,
+        map: Map,
+        from: &Key,
+        each: impl FnMut(Key, &'a [u8]) -> Result<bool, Error>,
+    ) -> Result<(), Error> {
+        self.maps[map as usize].scan(from, each)
     }
 }
 /// Repeated row access to one pinned graph. Results equal [`Graph::row`].
-pub struct Rows<'a> {
-    store: &'a Store<'a>,
-    uses: Fence<'a>,
-    /// Graphs often point at many empty rows, so these are remembered too.
-    nodes: Fence<'a>,
-}
+pub struct Rows<'a>(Lookups<'a>);
 impl<'a> Rows<'a> {
     /// All uses of an existing occurrence in slot order.
     pub fn row(&self, id: Id) -> Result<Row<'a>, Error> {
-        let mut row = Collect::new(id);
-        self.uses
-            .scan(self.store, &row.start(), |key, bytes| row.push(key, bytes))?;
-        Row::complete(row.uses, || self.nodes.contains(self.store, &node_key(id)))
+        self.0.complete_row(id)
     }
 }
 /// Gathers one owner's row from an ordered scan.

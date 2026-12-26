@@ -36,6 +36,7 @@ Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered res
 | `publish DATABASE FILE PARENT` | Compare the expected head and append a snapshot. Use genesis only on an empty journal |
 | `audit DATABASE HEAD STEPS` | Verify the pinned head and the entire chain within the revision limit |
 | `restore DATABASE ROOT NEW_FILE` | Verify and copy a single immutable revision |
+| `migrate DATABASE HEAD NEW_REPOSITORY` | Experimental. Carry every revision up to HEAD over to [ordered2 commits](ordered2.md#carry-a-history-over). The journal is only read |
 
 Results are JSON on stdout. IDs and node values use decimal strings to preserve 64-bit precision in JavaScript. Errors use stderr and exit code 1. Only publish opens a writable SQLite connection. Use a private dedicated journal. Other output paths must be new. Discard incomplete files after failed writes. A computed root describes observed bytes. Verify independently pinned roots before relying on content and compare the returned root on each use.
 
@@ -76,6 +77,7 @@ Every command is a new process. It takes a lock, resumes, makes one change, save
 |---|---|
 | `live demo DIR` | Create the shop in a new directory |
 | `live start DIR PLAN.json` | Create your own graph |
+| `live try DIR PLAN.json` | Run another plan on the same observations, report what would change and save nothing |
 | `live revise DIR PLAN.json` | Follow another plan from the first tick on |
 | `live check DIR` | Compare every result with a run from nothing |
 | `live observe DIR [NAME=VALUE ...]` | Run one tick. Inputs without a value keep their last one |
@@ -95,6 +97,7 @@ A bill needs a total. An audit records how that total came about. Run this from 
 ```bash
 knotrail live start sales cli/plans/audit.json
 knotrail live observe sales left=3 right=4
+knotrail live try sales cli/plans/audit-swapped.json
 knotrail live revise sales cli/plans/audit-swapped.json
 knotrail live revise sales cli/plans/audit.json
 ```
@@ -102,10 +105,24 @@ knotrail live revise sales cli/plans/audit.json
 | Step | Look at | Why |
 |---|---|---|
 | Two numbers | `total` is 7, `bill` is 70 | `audit` is a fingerprint of everything behind the total |
+| The swap is tried | `replaced` lists `total` without a difference, `noticed` lists only `audit` | Nothing is saved. The bill would stay 70 |
 | The operands swap | `ran` lists the total and the audit. `bill` is under `kept_with_new_provenance` | The total is still 7, and the way to it is new |
 | They swap back | `ran` is empty, and the audit and the root are the first ones again | Every result was seen before |
 
 `revise` works everything out again from the same observations on another plan. A plan that lacks an observed input, or gives the ID of an input to something else, is refused, and nothing on disk changes. A correction made with `correct` stays with the ID of its operation, whatever the new plan does there.
+
+### Try a plan first
+
+`try` runs a plan on every tick so far and compares each operation that both plans have, to the last bit.
+
+| Field | Meaning |
+|---|---|
+| `is_noticed` | Whether anything that the new plan leaves alone gave another result. Null before the first tick, because there is nothing to compare |
+| `noticed` | Those operations, with the first tick at which they differ. A value of null means that it waits |
+| `replaced` | Operations that the plan declares differently or lacks, with their own first difference |
+| `new` | Operations that only the new plan has |
+
+If nothing is noticed, the new plan did as well as the old one **on this history**. An observation that nobody has made yet can still tell them apart. To keep the evidence with a change, use [substitution](substitution.md) in Rust.
 
 ### Write a plan
 
@@ -132,6 +149,7 @@ Use `knotrail --help` for syntax and `knotrail --version` for the build version.
 | Snapshot creation, inspection, verification, edit, publication, HTML export and restore | `root`, `parent`, `nodes`, `edges`, `profile` |
 | Query | `root`, `query`, `visits`, `result` (IDs, node objects or a numeric count) |
 | Audit | `root`, `revisions` |
+| Migrate | `branch`, `revisions` with the `commit` for each `root`, `journal_bytes`, `commit_bytes` |
 | Live status | `tick`, `ticks`, `root`, `operations` with `reads` and either `value` or `waits_for` |
 | Live change | Also `changed_tick`, `ran` and `graphs_derived` |
 

@@ -96,6 +96,35 @@ final class LiveTests: XCTestCase {
     XCTAssertEqual(other.directory, directory)
   }
 
+  @MainActor func testAPlanIsTriedWithoutFollowingIt() async throws {
+    let plans = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("cli/plans")
+    let swapped = plans.appendingPathComponent("audit-swapped.json")
+    let session = LiveSession()
+    await session.start(
+      place.appendingPathComponent("sales"), plan: plans.appendingPathComponent("audit.json"))
+    await session.attempt(swapped)
+    XCTAssertNil(session.tried?.found.isNoticed)
+    session.next = ["left": "3", "right": "4"]
+    await session.observe()
+    XCTAssertNil(session.tried)
+    let root = session.status?.root
+    await session.attempt(swapped)
+    XCTAssertNil(session.failure)
+    let found = try XCTUnwrap(session.tried?.found)
+    XCTAssertEqual(found.replaced.map(\.name), ["total"])
+    XCTAssertNil(found.replaced.first?.firstDifference)
+    XCTAssertEqual(found.noticed.map(\.name), ["audit"])
+    XCTAssertEqual(found.noticed.first?.firstDifference?.tick, 0)
+    await session.go(to: 0)
+    XCTAssertEqual(session.status?.root, root)
+    XCTAssertNotNil(session.tried)
+    await session.revise(swapped)
+    XCTAssertNotEqual(session.status?.root, root)
+    XCTAssertNil(session.tried)
+  }
+
   func testCommandsCanBePasted() {
     XCTAssertEqual(
       LiveSession.command(["observe", "/a b/it's", "price=2.5"]),
