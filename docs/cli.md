@@ -77,6 +77,7 @@ Every command is a new process. It takes a lock, resumes, makes one change, save
 | `live demo DIR` | Create the shop in a new directory |
 | `live start DIR PLAN.json` | Create your own graph |
 | `live revise DIR PLAN.json` | Follow another plan from the first tick on |
+| `live check DIR` | Compare every result with a run from nothing |
 | `live observe DIR [NAME=VALUE ...]` | Run one tick. Inputs without a value keep their last one |
 | `live status DIR [TICK]` | Show any tick on the graph it ran on |
 | `live correct DIR TICK NAME VALUE` | Replace a result at one tick. Use `original` as the value to undo it |

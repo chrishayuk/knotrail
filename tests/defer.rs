@@ -712,6 +712,7 @@ fn random_history(seed: u64, steps: u64) -> (usize, usize) {
             warm.settle(&g).unwrap();
             let (done, waiting) = assert_true(&store, tip, &warm, &history);
             counts = (counts.0 + done, counts.1 + waiting);
+            assert_eq!(warm.check(&g, 0..warm.ticks()).unwrap(), []);
         }
     }
     counts
