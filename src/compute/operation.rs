@@ -1,8 +1,10 @@
 //! What a consumer supplies.
+use super::meter::Meter;
 use crate::{
     ordered2::{Occurrence, Outgoing},
     snapshot::{Id, Pin},
 };
+use std::sync::LazyLock;
 
 /// Domain operations. Knotrail never interprets a value or a label.
 ///
@@ -61,6 +63,13 @@ pub trait Operations: Sync {
     fn is_transparent(&self, _node: &Occurrence<'_>) -> bool {
         false
     }
+    /// How much a run costs, in units that the consumer chooses, for bounding
+    /// it with a [`super::Budget`]. Asked before the run, and also when the
+    /// result is reused, so like a result this may depend only on what the
+    /// operation reads.
+    fn cost(&self, _call: &Call<'_, Self::Value>) -> u64 {
+        0
+    }
     /// Approximate bytes a value occupies, for bounding memory. Override this
     /// for values that own heap memory.
     fn size(&self, value: &Self::Value) -> usize {
@@ -87,6 +96,26 @@ pub struct Call<'c, V> {
     pub inputs: &'c [Input<'c, V>],
     /// A value supplied for this occurrence at this tick.
     pub observed: Option<&'c V>,
+    pub(super) meter: &'c Meter,
+}
+impl<'c, V> Call<'c, V> {
+    /// A call outside any session, for example to test an operation. Nothing
+    /// stops it.
+    pub fn new(node: Occurrence<'c>, inputs: &'c [Input<'c, V>], observed: Option<&'c V>) -> Self {
+        static UNLIMITED: LazyLock<Meter> = LazyLock::new(Meter::default);
+        Self {
+            node,
+            inputs,
+            observed,
+            meter: &UNLIMITED,
+        }
+    }
+    /// Whether the caller wants the whole call to end. A long operation should
+    /// ask now and then and return early, with any result or error. Nothing it
+    /// returns is used after this was true.
+    pub fn is_stopped(&self) -> bool {
+        self.meter.is_stopped()
+    }
 }
 /// One ordered input.
 #[derive(Debug)]

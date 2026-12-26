@@ -1,7 +1,8 @@
 //! Which results a change can affect.
 use super::{
+    meter::Meter,
     revisions::{Graphs, Revisions},
-    Operations, Place,
+    Operations, Place, Refusal,
 };
 use crate::{
     ordered2::{diff, Graph},
@@ -43,11 +44,12 @@ pub(super) fn between(before: &Graph<'_>, after: &Graph<'_>) -> Result<Differenc
 /// No use may read further back than the longest delay.
 pub(super) fn downstream<O: Operations>(
     ops: &O,
+    meter: &Meter,
     graphs: &Graphs<'_, '_>,
     seeds: BTreeSet<Place>,
     ticks: u64,
     longest: u64,
-) -> Result<BTreeSet<Place>, Error> {
+) -> Result<BTreeSet<Place>, Refusal<O::Error>> {
     let Some((first, _)) = seeds.first() else {
         return Ok(seeds);
     };
@@ -58,7 +60,7 @@ pub(super) fn downstream<O: Operations>(
         // A use belongs to the graph of the tick that reads it.
         let end = tick.saturating_add(longest).saturating_add(1).min(ticks);
         for span in spans.covering(graphs.revisions, tick..end) {
-            for (reader, delay) in span.readers.of(ops, graphs, id)? {
+            for (reader, delay) in span.readers.of(ops, meter, graphs, id)? {
                 let place = (tick.saturating_add(*delay), *reader);
                 if span.ticks.contains(&place.0) && reached.insert(place) {
                     todo.push(place);
@@ -127,19 +129,24 @@ impl<'g> Readers<'g> {
     fn of<O: Operations>(
         &mut self,
         ops: &O,
+        meter: &Meter,
         graphs: &Graphs<'_, 'g>,
         id: Id,
-    ) -> Result<&BTreeSet<(Id, u64)>, Error> {
+    ) -> Result<&BTreeSet<(Id, u64)>, Refusal<O::Error>> {
         let graph = match self.graph {
             Some(graph) => graph,
             None => *self.graph.insert(graphs.open(self.pin)?),
         };
         if self.asked.insert(id) && graph.contains(id)? {
-            for reader in graph.incoming(id)? {
+            let readers = graph.incoming(id)?;
+            meter.read(readers.len())?;
+            for reader in readers {
                 if !self.rows.insert(reader.owner) {
                     continue;
                 }
-                for edge in graph.row(reader.owner)?.uses() {
+                let row = graph.row(reader.owner)?;
+                meter.read(row.uses().len())?;
+                for edge in row.uses() {
                     let reader = (reader.owner, ops.delay(edge));
                     self.by_target
                         .entry(edge.target)

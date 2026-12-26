@@ -82,6 +82,8 @@ Every command is a new process. It takes a lock, resumes, makes one change, save
 | `live withdraw DIR TICK NAME` | Let an observation stop counting |
 | `live reinstate DIR TICK NAME` | Let it count again |
 
+Put `--most N` first, as in `live --most 20 observe DIR price=3`, to refuse a change that would take more than N operations, everything it wakes included. `spent` in the output shows what a change took. `logical` counts the same whatever was cached, and `physical` counts what ran. See [budgets](compute.md#what-a-call-may-spend).
+
 An input keeps the last value it was told. `correct` and `withdraw` at one tick therefore also reach later ticks, up to the next observation of that input.
 
 ### Write a plan

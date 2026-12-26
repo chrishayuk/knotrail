@@ -93,6 +93,10 @@ impl<V> Timeline<V> {
     pub fn find(&self, cause: &Pin) -> Option<&Kept<V>> {
         self.live.0.get(cause).map(|(_, kept)| kept)
     }
+    /// Every distinct result that holds at some tick, in no fixed order.
+    pub fn values(&self) -> impl Iterator<Item = &V> {
+        self.live.0.values().filter_map(|(_, kept)| kept.value())
+    }
     /// Set the result at one tick only, or None if the occurrence is absent.
     /// The last tick also speaks for ticks still to come. Returns the old
     /// result once no tick holds it.

@@ -260,11 +260,7 @@ fn value(
     let given = history.observations[tick as usize].iter().rev();
     let observed = given.clone().find(|(node, _)| *node == id).map(|(_, v)| v);
     let node = g.get(id).unwrap();
-    let call = Call {
-        node,
-        inputs: &inputs,
-        observed,
-    };
+    let call = Call::new(node, &inputs, observed);
     let v = ops.run(call).unwrap();
     now.insert(id, v);
     v

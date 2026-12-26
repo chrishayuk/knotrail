@@ -42,7 +42,7 @@ QLM integration proceeds alongside these releases.
 | Release | Available as an experimental feature | Still open |
 |---|---|---|
 | **v0.3** | Everything listed below, with compaction run on request. The acceptance test passes at a million nodes | Power-loss tests, an independent reader and slower reads on some real graphs |
-| **v0.4** | Every capability listed below. Evolution and deferral came with v0.3.0. The acceptance sequence passes on a trained QLM model | Independent review, a stable API, learning on a trained model, qualified caches, resource accounting and a second consumer |
+| **v0.4** | Every capability listed below. Evolution and deferral came with v0.3.0. The acceptance sequence passes on a trained QLM model | Independent review, a stable API, learning on a trained model, qualified caches and a second consumer. Resource accounting is a prototype |
 | **v0.5** | Nothing in this release | Design and qualification |
 
 Experimental means opt-in, with an API and bytes that will change. A release is done only when its own condition is met.
@@ -86,7 +86,7 @@ ABSYS, Q-systems, Oz and concurrent constraint languages could suspend a computa
 | DEFER-006 | Rival alternatives and independent witnesses | Prototype. Equal alternatives do not share runs |
 | DEFER-007 | Cycles and quiescence | Open. A cycle without a delay is refused |
 | DEFER-008 | Correction and retraction | Prototype |
-| DEFER-009 | Cancellation and resource accounting | A refused call leaves no trace. Accounting and stopping a running pass are open |
+| DEFER-009 | Cancellation and resource accounting | Prototype. One [budget](docs/compute.md#what-a-call-may-spend) covers a whole wake-up, and the caller can stop it |
 | DEFER-010 | Independent QLM qualification, then retiring its duplicate | Open |
 
 Every step needs an example that has nothing to do with language models. Shared partial information, where several constraints narrow one value, is not planned as a separate mechanism yet. A consumer can represent it as values.
@@ -101,7 +101,7 @@ An audit of QLM on 25 December 2026 found 71 graph mechanisms in its own code. 2
 | 2 | Outgoing slots by relationship, counting repeats and misses | [`outgoing::Outgoing`](docs/architecture.md#outgoing-uses-by-relationship). A trial QLM build without its own index passes. Independent review is open |
 | 3 | A written contract for each order, and one for reindexing when a region closes | The [contract](docs/architecture.md#five-orders) is written. `Outgoing::update` renumbers targets and keeps slots. The incoming side of a region is open |
 | 4 | Invalidation when something absent appears | [Waiting](docs/compute.md#operations-that-wait) covers an operation's own row. A new match elsewhere is open |
-| 5 | One budget for a whole wake-up, checked before each read, and a caller that can cancel | Open. Only the number of operations is bounded |
+| 5 | One budget for a whole wake-up, checked before each read, and a caller that can cancel | Prototype. A [budget](docs/compute.md#what-a-call-may-spend) covers a whole call and is checked before each row. Not run on QLM's requests |
 | 6 | Reversible typed writes that restore every index | Commits are atomic. An undo journal for a live, mutable graph is open |
 | 7 | Order and cycle checks over proposed and existing edges together | Open as a separate check. A session refuses a cycle when it runs |
 | 8 | Stable typed names through branches, undo and reuse | Edge and occurrence IDs are stable in ordered2. Names are open |
@@ -111,12 +111,42 @@ Four needs cut across that list. Each is done when it is measured, not when an A
 
 | Need | Today | Evidence wanted |
 |---|---|---|
-| Complete resource accounting | `Limits` bounds operations, threads and remembered bytes | Reads, visits, writes, temporary and peak memory, rollback and validation, each bounded and reported |
+| Complete resource accounting | Operations, reads, declared cost, result bytes and edits are bounded, logically and physically. Changes taken back are counted | Peak memory, commit validation, publication and how fast a stop takes effect |
 | Work that depends only on what changed | Synthetic chains only. Later slots of a long row still move | Bounded work for an isolated change among ten million uses |
 | Incremental persistence | The supported journal stores whole snapshots. ordered2 stores changes and is experimental | The ordered2 qualification list, and QLM's own publication cost |
 | Deferral on real requests | Synthetic controls and small examples | QLM's own deferral, addressing and acquired-program controls |
 
 QLM's own waiting requests are one of the shared mechanisms. Chained wake-ups without polling or new input, and the same wake-ups after a restart, are available. They have not been run on QLM's requests.
+
+## Computational graph interoperability
+
+Models and programs stored in other formats should be able to become Knotrail graphs. Each importer is its own crate that depends on Knotrail. **Nothing about transformers or any file format enters the core.** Importers for ONNX or SafeTensors could follow in the same way.
+
+| Milestone | Deliverable | State |
+|---|---|---|
+| GN-003 | VINDEX3 import that refers to tensors where they are | Experiment on a separate branch, built before v0.2. No importer in any release |
+| GN-004 | Direct GGUF import | Open. The file has no explicit graph, so the importer must rebuild it from the declared architecture |
+| GN-005 | The same model through both routes | Open |
+| GN-006 | Incremental execution, intervention and replay on this engine | Open. The experiment ran its numbers in LARQL's runtime, not through `compute` |
+| GN-007 | Conversion back, where the graph can be expressed | Open |
+
+The experiment imported Glimmer, with 1,334 operations and 1,645 ordered dependencies, as a 339 KB graph and copied no weights. GPT-2, Pythia 70M and Qwen3 0.6B were only listed as tensors, without operations, because their files declare no program. Running the compact format afresh did not finish in the time allowed.
+
+**Accepted when** equivalent graphs imported from different formats keep their declared behaviour, dependencies, provenance, interventions and replay under the same numerical contract. Qualify it on GPT-2, Pythia, Qwen3, Gemma 3 and Glimmer.
+
+- Refer to external tensors by digest, offset and layout. Copy nothing that can be mapped.
+- Refuse what an importer does not understand. Never guess an operation from a name.
+- Keep identities stable from one import to the next.
+- State the numerical method. Equal graphs can still differ in the last bits.
+- Test malformed and truncated files as well as good ones.
+
+Documentation, a tutorial, CLI and Workbench support belong to the milestone that makes each importer usable.
+
+### Profiles
+
+A model can be native, hybrid or a transformer, depending on how much of its graph is neural. A profile describes a graph. **It never selects another way to run it.** Consumers and importers assign it, and the core does not know it.
+
+A tool could show which operations still need neural weights, which were replaced, on what evidence, and what each costs. Moving in either direction is [substitution](#releases), so it needs the evidence that v0.5 asks for.
 
 ## Throughout
 

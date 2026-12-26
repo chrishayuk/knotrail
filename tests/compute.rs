@@ -207,21 +207,13 @@ impl Naive<'_> {
             .rev()
             .find(|(node, _)| *node == id)
             .map(|(_, v)| cell(*v));
-        let call = |inputs| Call {
-            node: self.g.get(id).unwrap(),
-            inputs,
-            observed: observed.as_ref(),
-        };
-        let chosen = self
-            .ops
-            .select(&call(&inputs(row.uses(), &values)))
-            .unwrap();
+        let node = self.g.get(id).unwrap();
+        let known = inputs(row.uses(), &values);
+        let call = Call::new(node, &known, observed.as_ref());
+        let chosen = self.ops.select(&call).unwrap();
         self.read(tick, row.uses(), &mut values, |_, e| chosen.contains(&e.id));
-        let call = Call {
-            node: self.g.get(id).unwrap(),
-            inputs: &inputs(row.uses(), &values),
-            observed: observed.as_ref(),
-        };
+        let known = inputs(row.uses(), &values);
+        let call = Call::new(node, &known, observed.as_ref());
         let value = self.ops.run(call).unwrap();
         self.known.insert((tick, id), value);
         value

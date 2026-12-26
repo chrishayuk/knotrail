@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{checked, hex, Result};
 use knotrail::{
-    compute::{Archive, Evaluation, Evolution, Evolved, Limits, Status, Trace},
+    compute::{Archive, Budget, Evaluation, Evolution, Evolved, Limits, Status, Trace, Work},
     ordered2::{commit, Graph, Occurrence, Repository, Store, Verify},
     snapshot::Id,
 };
@@ -31,6 +31,9 @@ const LIMITS: Limits = Limits {
     remembered: 1 << 20,
 };
 
+fn work(work: &Work) -> Value {
+    json!({"operations": work.operations, "reads": work.reads, "edits": work.edits})
+}
 pub struct Live {
     store: Store<'static>,
     archive: Arc<Archive<Bits>>,
@@ -89,6 +92,17 @@ impl Live {
             evolution,
             _lock: lock,
         })
+    }
+    /// Bound the operations that each later change may take.
+    pub fn allow(&mut self, operations: u64) {
+        let logical = Work {
+            operations,
+            ..Work::UNLIMITED
+        };
+        self.evolution.set_budget(Budget {
+            logical,
+            ..Budget::UNLIMITED
+        });
     }
     fn save(&self) -> Result<()> {
         checked(self.archive.save_evolution(SAVED, &self.evolution))
@@ -155,6 +169,11 @@ impl Live {
         let mut status = self.status(None)?;
         status["changed_tick"] = json!(changed);
         status["ran"] = ran(&evolved.trace);
+        let spent = self.evolution.session().spent();
+        status["spent"] = json!({
+            "logical": work(&spent.logical),
+            "physical": work(&spent.physical),
+        });
         status["graphs_derived"] = json!(evolved.commits.len());
         Ok(status)
     }
