@@ -75,11 +75,31 @@ Four figures tell the kinds of work apart. `spent().invalidated` counts results 
 | 100,000 | 100,001 | 100,001 | 1 | 429 ms | 397 ms |
 | 1,000,000 | 1,000,001 | 1,000,001 | 1 | 4.9 s | 4.3 s |
 
-So depending on the value alone pays when operations are expensive. Measure it yourself:
+So depending on the value alone pays when operations are expensive, or when the engine may [stop early](#stopping-where-values-stay-the-same). Measure it yourself:
 
 ```sh
 cargo run --release --locked -p knotrail --example propagation --all-features -- 100000
 ```
+
+## Stopping where values stay the same
+
+To give every result its provenance, a change has to be followed to the end, even behind a value that did not change. If you do not need provenance, `Session::skip_provenance` lets the engine stop there. The same swap as above, fastest of five on the same busy machine:
+
+| Operations behind | Examined, all | Examined, stopping early | Time, all | Time, stopping early | Once, to begin |
+|---|---:|---:|---:|---:|---:|
+| 1,000 | 1,001 | 1 | 3.9 ms | 0.01 ms | 0.6 ms |
+| 100,000 | 100,001 | 1 | 371 ms | 0.02 ms | 67 ms |
+| 1,000,000 | 1,000,001 | 1 | 4.6 s | 0.02 ms | 636 ms |
+
+Values, causes and statuses are the same as without it. What differs:
+
+- **It needs a graph in which every use depends on the value alone** and undelayed uses form no cycle, not even one that is never selected. Otherwise `skip_provenance` returns false and changes nothing.
+- **Provenance is unknown meanwhile.** `Session::provenance` returns None rather than an old answer. `Session::trace_provenance` works it out again, without running anything whose result is held.
+- **An edit can end it.** If it adds a use that depends on history, or such a cycle, that call goes back to following everything and finds all provenance again. That looks at every result at every tick once. `Session::traces_provenance` tells whether it did.
+- **Logical work counts what was reached**, which can be less than a cold run would count. A budget that bounds logical work must refuse the same calls whatever is held, so under one a change is still followed all the way.
+- The first tick, evaluation on demand and any call that finds results in doubt also follow everything. An `Evolution` always does.
+
+The engine keeps a height for every operation, above those of its undelayed inputs, and computes lower ones first. So nothing runs with some inputs from before the change and some from after it.
 
 ## Inputs that were not looked at
 
@@ -323,6 +343,7 @@ The archive keeps evidence in full and treats results as a cache with a byte lim
 - An independent review of this change found five faults before release and a sixth that was there before. All are fixed, with a test for each: results that eviction or another save had dropped were not written again, a moved last tick was accepted, known damage was forgotten after a failed save, an evolution could be saved as a session, and a panic left an observation behind.
 - A process is killed 20 times while it saves after every tick. No saved tick is lost, nothing runs again after a restart, and causes equal a cold run.
 - A learning process was killed 40 times by hand while it saved after every tick. No acknowledged tick was lost, and each resumed evolution equalled a cold run. Power loss is untested.
+- 500 random sessions that skip provenance agree after every call with sessions that do not, through edits that turn uses around, refusals, corrections and results left in doubt.
 - Nine changes that wait, wake, learn and correct the past are stopped at every point where the engine asks, and refused at every smaller bound that can matter in both measures. No result, cause or graph changes, and the same change then gives the same results and logical figures.
 - Deliberate faults in accounting, invalidation, reuse, eviction, release, resuming and damage checks each fail at least one test.
 
@@ -364,7 +385,7 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 - Each step of a loop takes a tick, which is kept.
 - No trained model has learned through `Evolution` yet. Only small synthetic consumers have.
 - A correction that changes a graph derives every later graph again, one commit per tick, and holds the results it replaces until it succeeds. Nothing bounds that memory yet.
-- A change examines everything downstream, even where [only the evidence can have changed](#values-and-evidence).
+- A change examines everything downstream, even where [only the evidence can have changed](#values-and-evidence), unless the session [skips provenance](#stopping-where-values-stay-the-same).
 - Provenance does not say why a learned graph has the uses it has. A wrong `dependence` is found only by `check`, once it has had an effect.
 - With uses that depend on values, a result that stays the same over many ticks can still need a record per tick, because its history grows.
 - Observations are never trimmed, and a resumed session looks at every tick before it settles.

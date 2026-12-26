@@ -5,7 +5,7 @@ use super::{
     Operations, Place, Refusal,
 };
 use crate::{
-    ordered2::{diff_within, Graph, Maps},
+    ordered2::{diff_within, Graph, Lookups, Maps},
     snapshot::{Id, Pin},
 };
 use std::{
@@ -132,11 +132,15 @@ impl<'r, 'g> Spans<'r, 'g> {
         &mut self.listed[first..last]
     }
 }
-/// Readers with their delays, found as they are asked for. Each row is read
-/// once however many of its targets are asked about.
 struct Readers<'r, 'g> {
     pin: Pin,
     graph: Option<Opened<'r, 'g>>,
+    listed: Listed,
+}
+/// Readers with their delays, found as they are asked for. Each row is read
+/// once however many of its targets are asked about.
+#[derive(Default)]
+pub(super) struct Listed {
     rows: BTreeSet<Id>,
     asked: BTreeSet<Id>,
     by_target: BTreeMap<Id, BTreeSet<(Id, u64)>>,
@@ -146,9 +150,7 @@ impl<'r, 'g> Readers<'r, 'g> {
         Self {
             pin,
             graph: None,
-            rows: BTreeSet::new(),
-            asked: BTreeSet::new(),
-            by_target: BTreeMap::new(),
+            listed: Listed::default(),
         }
     }
     fn of<O: Operations>(
@@ -162,6 +164,17 @@ impl<'r, 'g> Readers<'r, 'g> {
             Some(graph) => graph,
             None => self.graph.insert(graphs.open(self.pin)?),
         };
+        self.listed.of(ops, meter, graph, id)
+    }
+}
+impl Listed {
+    pub fn of<O: Operations>(
+        &mut self,
+        ops: &O,
+        meter: &Meter,
+        graph: &Lookups<'_>,
+        id: Id,
+    ) -> Result<&BTreeSet<(Id, u64)>, Refusal<O::Error>> {
         if self.asked.insert(id) && graph.has_node(id)? {
             let readers = graph.consumers(id)?;
             meter.read(readers.len())?;

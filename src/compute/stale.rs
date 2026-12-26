@@ -132,6 +132,9 @@ impl Stale {
     pub fn forget(&mut self, node: Id) {
         self.0.remove(&node);
     }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
     /// Occurrences marked at a tick.
     pub fn at(&self, tick: u64) -> impl Iterator<Item = Id> + '_ {
         self.0
