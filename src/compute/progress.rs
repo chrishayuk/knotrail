@@ -20,10 +20,14 @@ pub(super) struct Saved {
     pub ticks: u64,
     /// Digest of all ticks up to there.
     pub chain: Pin,
-    /// How many results the file had ever lost, before that save dropped any.
+    /// How many results the file had ever lost, including what that save dropped.
     pub lost: i64,
-    /// Causes of results that came to hold since then. Some may be gone again.
+    /// Causes of results that came to hold since then.
     pub fresh: BTreeSet<Pin>,
+    /// Causes of results that hold and had no room.
+    pub waiting: BTreeSet<Pin>,
+    /// Causes of results that ceased to hold since then. Some may hold again.
+    pub replaced: BTreeSet<Pin>,
 }
 impl Saved {
     pub fn is_in(&self, archive: &ArchiveId, name: &str) -> bool {
@@ -48,12 +52,15 @@ impl Progress {
     pub fn drop(&mut self, cause: &Pin) {
         if let Some(saved) = self.saved() {
             saved.fresh.remove(cause);
+            saved.waiting.remove(cause);
+            saved.replaced.insert(*cause);
         }
     }
     /// Keep only what still holds.
     pub fn retain(&mut self, holds: impl Fn(&Pin) -> bool) {
         if let Some(saved) = self.saved() {
-            saved.fresh.retain(holds);
+            saved.fresh.retain(&holds);
+            saved.waiting.retain(holds);
         }
     }
     /// Ticks from this one on are forgotten.
