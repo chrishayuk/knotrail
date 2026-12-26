@@ -9,7 +9,8 @@
 //!
 //! A step sees everything that the steps before it wrote, also when it runs
 //! again. **Either all of a correction is made or nothing**, also after an
-//! error or a panic in a step.
+//! error or a panic in a step. Comparing, cloning and dropping keys and topics
+//! must not panic, as for the collections of the standard library.
 //!
 //! That rests on the steps. A step must be a function of what it is told and
 //! what it reads through its [`View`], and two values that compare equal must
@@ -62,7 +63,7 @@ mod view;
 
 pub use view::View;
 
-use cells::{Cells, Record};
+use cells::{Cells, Record, Written};
 use std::{
     collections::{BTreeMap, BTreeSet},
     error, fmt,
@@ -83,7 +84,7 @@ pub trait Steps {
     type Value: Clone + PartialEq;
     /// Why a step refused.
     type Error: From<Refused>;
-    /// The group that a key is in.
+    /// The group that a key is in. This must depend on the key alone.
     fn topic(key: &Self::Key) -> Self::Topic;
     /// Do one step. This must be deterministic. If it refuses, nothing it wrote
     /// is kept.
@@ -121,7 +122,8 @@ pub struct Bounds<'b> {
     pub runs: u64,
     /// Keys that steps may look at, those that hold nothing included.
     pub reads: u64,
-    /// Asked before each step and each read. Once true, the call ends.
+    /// Asked before each step, each read, and for each step that a correction
+    /// reaches. Once true, the call ends.
     pub stop: Option<&'b dyn Fn() -> bool>,
 }
 impl Default for Bounds<'_> {
@@ -182,7 +184,7 @@ struct Attempt<'r, S: Steps> {
     next: u64,
     undo: Vec<Undo<S>>,
     /// The latest value of each key touched, before it was.
-    before: BTreeMap<S::Key, Option<S::Value>>,
+    before: BTreeMap<S::Key, Written<S::Value>>,
 }
 impl<S: Steps> Drop for Attempt<'_, S> {
     fn drop(&mut self) {
@@ -200,27 +202,35 @@ impl<S: Steps> Drop for Attempt<'_, S> {
     }
 }
 impl<S: Steps> Attempt<'_, S> {
-    /// Put a step in its place, and return the later ones that read something
-    /// that is different now.
-    fn place(&mut self, at: u64, step: Option<Arc<S::Step>>, record: Record<S>) -> BTreeSet<u64> {
+    /// Put a step in its place, and add the later ones that read something that
+    /// is different now to `affected`. See [`Cells::affected`].
+    fn place(
+        &mut self,
+        at: u64,
+        (step, record): (Option<Arc<S::Step>>, Record<S>),
+        affected: &mut BTreeSet<u64>,
+        found: impl Fn(usize) -> Result<(), Refused>,
+    ) -> Result<(), Refused> {
         let replay = &mut *self.replay;
         let none = Record::default();
         let old = replay.entries.get(&at).map_or(&none, |old| &old.record);
-        let affected = replay.cells.affected(at, old, &record);
+        let change = (old, &record);
+        replay.cells.affected(at, change, affected, found)?;
         for key in old.writes.keys().chain(record.writes.keys()) {
             if !self.before.contains_key(key) {
                 let latest = replay.cells.latest(key).cloned();
                 self.before.insert(key.clone(), latest);
             }
         }
-        let old = replay.entries.remove(&at);
-        if let Some(old) = &old {
+        // The way back is there before anything changes.
+        self.undo.push((at, replay.entries.remove(&at)));
+        if let Some((_, Some(old))) = self.undo.last() {
             replay.cells.remove(at, &old.record);
         }
-        replay.cells.insert(at, &record);
-        replay.entries.insert(at, Entry { step, record });
-        self.undo.push((at, old));
-        affected
+        let new = Entry { step, record };
+        let new = replay.entries.entry(at).or_insert(new);
+        replay.cells.insert(at, &new.record);
+        Ok(())
     }
     fn correct(
         &mut self,
@@ -230,13 +240,13 @@ impl<S: Steps> Attempt<'_, S> {
         let mut todo: BTreeSet<u64> = corrections.keys().copied().collect();
         let (mut ran, mut reads) = (vec![], 0);
         while let Some(at) = todo.pop_first() {
+            bounds.proceed()?;
             let step = match corrections.remove(&at) {
                 Some(step) => step.map(Arc::new),
                 None => self.replay.entries.get(&at).and_then(|e| e.step.clone()),
             };
             let record = match &step {
                 Some(step) => {
-                    bounds.proceed()?;
                     if ran.len() as u64 >= bounds.runs {
                         return Err(Refused::Runs.into());
                     }
@@ -245,7 +255,16 @@ impl<S: Steps> Attempt<'_, S> {
                 }
                 None => Record::default(),
             };
-            todo.extend(self.place(at, step, record));
+            // All of these will run, except for some that are to be corrected.
+            let room = bounds.runs - ran.len() as u64;
+            let room = room.saturating_add(corrections.len() as u64);
+            self.place(at, (step, record), &mut todo, |waiting| {
+                bounds.proceed()?;
+                match waiting as u64 > room {
+                    true => Err(Refused::Runs),
+                    false => Ok(()),
+                }
+            })?;
         }
         let changed = self.changed();
         Ok(Report {
@@ -258,11 +277,11 @@ impl<S: Steps> Attempt<'_, S> {
         let mut changed = vec![];
         for (key, before) in &self.before {
             let after = self.replay.cells.latest(key);
-            if before.as_ref() != after {
+            if before.as_deref() != after.map(|value| &**value) {
                 changed.push(Change {
                     key: key.clone(),
-                    before: before.clone(),
-                    after: after.cloned(),
+                    before: before.as_deref().cloned(),
+                    after: after.map(|value| S::Value::clone(value)),
                 });
             }
         }
@@ -315,7 +334,9 @@ impl<S: Steps> Replay<S> {
         let at = self.next;
         let record = self.run(at, &step, bounds, &mut 0)?;
         let mut attempt = self.attempt();
-        attempt.place(at, Some(Arc::new(step)), record);
+        // Nothing comes after it that could have read anything.
+        let new = (Some(Arc::new(step)), record);
+        attempt.place(at, new, &mut BTreeSet::new(), |_| Ok(()))?;
         attempt.replay.next += 1;
         attempt.keep();
         Ok(at)
@@ -381,12 +402,12 @@ impl<S: Steps> Replay<S> {
     }
     /// The latest value of a key.
     pub fn get(&self, key: &S::Key) -> Option<&S::Value> {
-        self.cells.latest(key)
+        self.cells.latest(key).map(|value| &**value)
     }
     /// The value of a key just before a step, as that step read it. Nothing is
     /// known about states before the oldest step that is not settled.
     pub fn get_before(&self, at: u64, key: &S::Key) -> Option<&S::Value> {
-        self.cells.before(at, key)
+        self.cells.before(at, key).map(|value| &**value)
     }
     /// The keys of a topic that have a value now, in order.
     pub fn under(&self, topic: &S::Topic) -> impl Iterator<Item = &S::Key> {
@@ -424,6 +445,16 @@ mod tests {
                 held => state.set(*key, held.unwrap_or(0) + 1),
             }
             Ok(())
+        }
+    }
+    #[test]
+    fn settling_again_and_again_frees_as_much_as_once() {
+        let mut replay = Replay::new(Counter);
+        for at in 0..1000 {
+            replay.push(at % 2, &Bounds::default()).unwrap();
+            replay.settle(at);
+            // One for each key, and one that the last step replaced.
+            assert!(replay.cells.values() <= 3);
         }
     }
     #[test]

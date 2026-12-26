@@ -37,13 +37,15 @@ pub struct Used {
     pub tick: Option<u64>,
     /// What was there.
     pub given: Given,
-    /// Whether the operation is known not to have looked at it. A change behind
-    /// such a use never runs the operation again. False if it is not known, as
-    /// for results from an archive and for operations that wait.
+    /// Whether the operation is known not to have looked at it, neither to
+    /// select others nor in its run. The result would be the same with any other
+    /// value there. False if it is not known, as for results from an archive
+    /// and for operations that wait.
     pub is_unread: bool,
 }
 /// What a use gave the operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Given {
     /// A result, and whether the operation depends on more than its value.
     Value(Dependence),
@@ -106,7 +108,8 @@ impl<O: Operations> Session<O> {
                 node: edge.target,
                 tick: at,
                 given,
-                is_unread: kept.seen.as_ref().is_some_and(|seen| seen.is_unread(slot)),
+                is_unread: !ready.is_consulted(slot)
+                    && kept.seen.as_ref().is_some_and(|seen| seen.is_unread(slot)),
             });
         }
         let ids = |nodes: &Vec<Occurrence<'_>>| nodes.iter().map(|n| n.id).collect();

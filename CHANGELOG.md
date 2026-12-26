@@ -13,7 +13,7 @@ Correct an earlier step without running everything again, keep results whose ope
 - **Changed:** `Input::read` and `Input::history` are methods now: write `input.read()` instead of `input.read`. A `match` on `Outcome` needs an arm for `Unread`.
 - **Changed:** the roadmap counts [Goals 1 to 10](roadmap.md#goals), apart from version numbers.
 - **Changed:** in `substitution`, `Contract::accepts` is now `judge` and returns a `Verdict`. `Trial::is_accepted()` is now `verdict()`, and `Receipt::is_accepted` is `verdict`. `Panel` has a new field, `needed`. With 1, agreement on nothing but waiting no longer accepts, and with 0 it does as before. A panel with nothing to compare returns a verdict instead of an error.
-- **Changed:** receipts have a new format, which ends with a digest. Those already stored are still read and mean the same. Earlier versions cannot read the new ones.
+- **Changed:** receipts have a new format, which ends with a digest. Those already stored are still read and mean the same. Earlier versions cannot read the new ones: once a repository holds one, they cannot list any of its receipts.
 - Fix `Session::spent` after a `withdraw` or `reinstate` that was refused at once. It told what the call before had spent.
 - **Handle failures with `?`.** Every failure type of the library now has a message and implements `std::error::Error`. That of a `compute` or substitution refusal needs a reason that can be displayed.
 - Start the [guide](docs/getting-started.md#write-a-program-that-recalculates) with a program that recalculates. Its versions are now checked.

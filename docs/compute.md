@@ -91,13 +91,13 @@ The engine notes which inputs an operation looks at while it runs. If only the o
 | An input that it looked at, its own declaration, its uses, its observation or a topic it watches | It runs |
 | What a reader of its history sees | A new cause, so that reader runs. A reader of the value does not |
 
-Looking means calling `Input::read`, `value` or `history`, in `waits`, `cost` or `run`, or printing the input. The use itself, with its weight and label, is always known and does not count. So read late: check the condition first, then only the input it leads to.
+Looking means calling `Input::read`, `value` or `history`, in `waits`, `cost` or `run`, or printing the input. What `select` looks at counts apart: it is asked again when that changes, and the operation runs only if it now chooses something else. The use itself, with its weight and label, is always known and does not count. So read late: check the condition first, then only the input it leads to.
 
-A run that left something out keeps a short note about it. For all other results this takes 8 bytes more. Results read from an archive have none, so those operations run once more when an input changes. Budgets count a kept result like a run in logical work.
+A run that left something out keeps a note of about 50 bytes and one bit for each input, which counts towards `Limits::remembered`. For all other results this takes 8 bytes more. If an input that was left out starts to wait, the operation waits too and runs afterwards. Results read from an archive have none, so those operations run once more when an input changes. Budgets count a kept result like a run in logical work.
 
 ## What a result rests on
 
-`Session::basis` lists what a current result, or the waiting for one, rests on directly: a replacement, an observation, every use with what it gave and whether the operation looked at it, and what was found under each topic. An empty topic is listed too, because the result rests on there being nothing. To go further back, ask the same about the uses. No operation runs for this.
+`Session::basis` lists what a current result, or the waiting for one, rests on directly: a replacement, an observation, every use with what it gave and whether the operation looked at it, to select others or in its run, and what was found under each topic. An empty topic is listed too, because the result rests on there being nothing. To go further back, ask the same about the uses. No operation runs for this.
 
 ## Time
 

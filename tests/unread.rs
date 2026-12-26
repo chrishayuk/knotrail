@@ -329,3 +329,98 @@ fn printing_an_input_counts_as_looking_at_it() {
     assert!(every(&all.basis(&graph, 0, 4).unwrap().unwrap().uses));
     assert!(every(&one.basis(&graph, 0, 4).unwrap().unwrap().uses));
 }
+/// Reads one of two candidates. The first input says which, and only the
+/// selection looks at it.
+struct Routes;
+impl Operations for Routes {
+    type Value = u64;
+    type Error = ();
+    fn version(&self) -> Pin {
+        pin(b"routes")
+    }
+    fn identity(&self, value: &u64) -> Pin {
+        pin(&value.to_le_bytes())
+    }
+    fn is_candidate(&self, edge: &Outgoing<'_>) -> bool {
+        edge.id == 11 || edge.id == 12
+    }
+    fn select(&self, call: &Call<'_, u64>) -> Result<Vec<Id>, ()> {
+        let route = call.inputs[0].value().copied().unwrap_or(0);
+        Ok(vec![11 + route % 2])
+    }
+    fn run(&self, call: Call<'_, u64>) -> Result<u64, ()> {
+        if let Some(given) = call.observed {
+            return Ok(*given);
+        }
+        let read = call.inputs.iter().skip(1);
+        Ok(read.filter_map(|input| input.value()).sum())
+    }
+}
+#[test]
+fn what_a_selection_looked_at_is_part_of_the_basis() {
+    let (store, tip, _) = choice(0);
+    let graph = Graph::open(&store, tip).unwrap();
+    let mut session = Session::new(Routes, &graph, LIMITS).unwrap();
+    session.observe(&graph, [(1, 0), (2, 20), (3, 30)]).unwrap();
+    let basis = session.basis(&graph, 0, 4).unwrap().unwrap();
+    let unread: Vec<_> = basis.uses.iter().map(|used| used.is_unread).collect();
+    assert_eq!(unread, [false, false, false]);
+    // It chooses the same, and the run had not looked.
+    let trace = session.intervene(&graph, 0, 1, Some(2)).unwrap();
+    assert!(matches!(trace.outcome(0, 4), Outcome::Unread(_)));
+    assert_eq!(session.value(0, 4), Some(&20));
+    let trace = session.intervene(&graph, 0, 1, Some(1)).unwrap();
+    assert!(matches!(trace.outcome(0, 4), Outcome::Ran(_)));
+    assert_eq!(session.value(0, 4), Some(&30));
+}
+#[test]
+fn notes_count_towards_what_may_be_remembered() {
+    /// Looks at the first of many inputs only.
+    struct First;
+    impl Operations for First {
+        type Value = u64;
+        type Error = ();
+        fn version(&self) -> Pin {
+            pin(b"first")
+        }
+        fn identity(&self, value: &u64) -> Pin {
+            pin(&value.to_le_bytes())
+        }
+        fn run(&self, call: Call<'_, u64>) -> Result<u64, ()> {
+            let first = call.inputs.first().and_then(|input| input.value());
+            Ok(*call.observed.or(first).unwrap_or(&0))
+        }
+    }
+    const INPUTS: u64 = 1000;
+    let mut store = Store::new();
+    let body = |label| Body::new(label, 1, &[]).unwrap();
+    let mut edits: Vec<_> = (1..=INPUTS + 1)
+        .map(|id| Edit::PutNode(id, body(GIVEN)))
+        .collect();
+    let uses = (1..=INPUTS).map(|id| EdgeDecl {
+        id,
+        target: id,
+        port: 0,
+        weight: 1.0,
+        body: body(PLAIN),
+    });
+    edits.push(Edit::SetRow(INPUTS + 1, uses.collect()));
+    let commit = commit(&store, &[], &edits).unwrap();
+    let tip = commit.admit(&mut store).unwrap();
+    let graph = Graph::open(&store, tip).unwrap();
+    let limits = Limits {
+        remembered: 1 << 20,
+        ..LIMITS
+    };
+    let mut session = Session::new(First, &graph, limits).unwrap();
+    session.observe(&graph, [(1, 1)]).unwrap();
+    let before = session.remembered();
+    session.intervene(&graph, 0, 1, Some(2)).unwrap();
+    // The source has no inputs. The reader leaves out all but one.
+    let values = 2 * std::mem::size_of::<u64>();
+    let held = session.remembered() - before - values;
+    assert!(
+        (INPUTS as usize / 8..INPUTS as usize / 8 + 64).contains(&held),
+        "{held}"
+    );
+}

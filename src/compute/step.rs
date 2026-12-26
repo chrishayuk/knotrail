@@ -8,7 +8,7 @@ use super::{
     revisions::Graphs,
     timeline::{Held, Kept, Timeline},
     topics::{Found, Topics},
-    unread::Seen,
+    unread::{Seen, Slots},
     Call, Dependence, Input, Operations, Outcome, Place, Read, Refusal, Schedule, Wait,
 };
 use crate::{
@@ -79,6 +79,8 @@ pub(super) struct Ready<'k, V> {
     found: Found<'k>,
     /// Uses that keep it from running.
     waits: Vec<Wait>,
+    /// Inputs that the operation looked at to select others.
+    consulted: Slots,
 }
 impl<'k, V> Ready<'k, V> {
     fn call(&self) -> Call<'_, V> {
@@ -111,6 +113,9 @@ impl<'k, V> Ready<'k, V> {
     }
     pub fn is_observed(&self) -> bool {
         self.observed.is_some()
+    }
+    pub fn is_consulted(&self, slot: usize) -> bool {
+        self.consulted.contains(slot)
     }
     pub fn found(&self) -> &Found<'k> {
         &self.found
@@ -330,6 +335,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         }
         let found = self.find(&graph, place)?;
         let mut waits = awaited(self.ops, uses, &links);
+        let mut consulted = Slots::default();
         if waits.is_empty() && uses.iter().any(is_candidate) {
             let inputs = inputs(uses, &links);
             let call = Call {
@@ -345,6 +351,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
                 .map_err(refuse)?
                 .into_iter()
                 .collect();
+            consulted = Slots::of(&inputs, |input| input.is_read());
             let is_chosen = |e: &Outgoing<'_>| is_candidate(e) && chosen.contains(&e.id);
             if uses.iter().filter(|e| is_chosen(e)).count() != chosen.len() {
                 return Err(Error::Invalid.into());
@@ -367,6 +374,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             witness: observed.map(|v| self.ops.identity(v)),
             found,
             waits,
+            consulted,
         });
         let version = self.ops.version();
         ready.cause = ready.digest(&version, links.iter().map(Link::declared))?;
