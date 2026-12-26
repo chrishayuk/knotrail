@@ -18,7 +18,7 @@ let Merged::Clean(back) = revert(&store, tip, accepted, HISTORY).map_err(text)? 
 
 ## In Workbench
 
-Workbench has no view for this yet. The example prints the verdict of each trial and the first tick at which two versions differ. See [replacing part of a graph](../substitution.md).
+In a live graph (**⇧⌘L**), **Try Another Plan…** runs a plan on the history so far and lists what would change. It keeps no receipt. The example prints the verdict of each trial and the first tick at which two versions differ. See [replacing part of a graph](../substitution.md).
 
 ## Cost and limits
 

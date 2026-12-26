@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Try another plan on the history of a live graph with `knotrail live try` or **Try Another Plan…** in Workbench. It lists what would change and saves nothing. See [trying a plan](docs/cli.md#try-a-plan-first).
+
 ## [v0.5.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.0) — 2026-12-26
 
 Replace part of a graph, with evidence and a way back. The supported API and files do not change. Everything here is experimental.
