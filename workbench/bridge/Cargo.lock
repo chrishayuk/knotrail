@@ -145,7 +145,7 @@ dependencies = [
 
 [[package]]
 name = "knotrail"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "rusqlite",
  "sha2",
@@ -162,7 +162,7 @@ dependencies = [
 
 [[package]]
 name = "knotrail-cli"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "knotrail",
  "rusqlite",
