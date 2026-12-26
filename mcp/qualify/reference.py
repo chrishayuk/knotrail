@@ -13,6 +13,20 @@ GRAPH = "case"
 VERDICT = {1: YES, 0: NO, None: OPEN}
 
 
+# What a model is told about the graph when it does not have to write it.
+MEANING = f"""The name of the graph is "{GRAPH}". For each suspect, here Ada, it has these inputs. \
+1 is yes and 0 is no:
+- "Ada {MOTIVE}": Ada has a motive.
+- "Ada {WITNESSES[0]}", "Ada {WITNESSES[1]}", "Ada {WITNESSES[2]}": that witness saw Ada.
+- "Ada {ALIBI}": somebody gave Ada an alibi.
+And it works out:
+- "Ada seen": enough witnesses saw Ada.
+- "Ada giver not accused": whoever would give the alibi is not accused. Only for Ben, Cleo and Dora.
+- "Ada alibi stands": there is an alibi and it stands.
+- "Ada uncleared": no alibi stands.
+- "Ada accused": the verdict. 1 is yes, 0 is no, and it is open while it waits."""
+
+
 def key(suspect, kind):
     return f"{suspect} {kind}"
 
@@ -50,6 +64,9 @@ class Player:
             raise RuntimeError(text)
         return json.loads(text)
 
+    def create(self):
+        self.call("graph_create", operations=operations())
+
     def observe(self, facts):
         self.call("graph_observe", values={key(*f): int(v) for f, v in facts.items()})
 
@@ -62,7 +79,7 @@ class Player:
         """What the tools say about a stage. The changes come with the stage."""
         given = stage.changes
         if stage.name == FACTS:
-            self.call("graph_create", operations=operations())
+            self.create()
             self.observe(given["facts"])
         elif stage.name == MISSING:
             name = key(given["suspect"], "accused")

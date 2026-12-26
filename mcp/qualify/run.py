@@ -11,10 +11,15 @@ import time
 
 import ollama
 import puzzle
-from reference import Player
+import reference
 from server import Server
 
-TOOLS, ALONE = "tools", "alone"
+ALONE, TOOLS, GIVEN = "alone", "tools", "given"
+# With a graph that is there already, a model only has to use it.
+USING = ("graph_observe", "graph_correct", "graph_withdraw", "graph_restore", "graph_suppose",
+         "graph_status", "graph_explain")
+# After these stages the graph should hold what the puzzle says. A what-if leaves it alone.
+RECORDED = (puzzle.FACTS, puzzle.NEWS, puzzle.CORRECTION, puzzle.BACK)
 ROUNDS = 10
 REQUEST_SECONDS = 180
 INTRODUCTION = "You are careful and answer in the form that is asked for."
@@ -22,6 +27,11 @@ WITH_TOOLS = (" You have tools that keep a graph of evidence and conclusions. Al
               "the rules and the evidence into one graph before you answer the first question, "
               "tell it whatever changes, and read the "
               "answers from it instead of working them out yourself.\n\n")
+WITH_GRAPH = (" You have tools that use a graph of evidence and conclusions. The graph is there "
+              "already and holds the rules, but no evidence. Always use it: put the evidence into "
+              "it before you answer the first question, tell it whatever changes, and read the "
+              "answers from it instead of working them out yourself.\n\n"
+              + reference.MEANING + "\n\n")
 
 
 class Late(Exception):
@@ -31,14 +41,18 @@ class Late(Exception):
 class Run:
     """One model on one puzzle."""
 
-    def __init__(self, model, think, server, log, deadline):
+    def __init__(self, model, mode, think, server, log, deadline):
         self.model, self.think, self.server = model, think, server
         self.log, self.deadline = log, deadline
         system = INTRODUCTION
         if server:
-            system += WITH_TOOLS + server.instructions
+            system += (WITH_GRAPH if mode == GIVEN else WITH_TOOLS) + server.instructions
         self.messages = [{"role": "system", "content": system}]
-        self.tools = ollama.as_functions(server.tools) if server else None
+        tools = server.tools if server else []
+        if mode == GIVEN:
+            tools = [tool for tool in tools if tool["name"] in USING]
+        self.tools = ollama.as_functions(tools)
+        self.note(system=system, tools=[tool["name"] for tool in tools])
 
     def note(self, **entry):
         self.log.write(json.dumps(entry) + "\n")
@@ -96,17 +110,22 @@ class Run:
 def play(options, model, mode, seed, deadline):
     results = []
     can = ollama.capabilities(model)
-    if mode == TOOLS and ollama.TOOLS not in can:
+    if mode != ALONE and ollama.TOOLS not in can:
         print(f"{model} cannot call tools", flush=True)
         return results
     think = options.think if ollama.THINKING in can else None
     name = f"{model.replace(':', '-')}-{mode}-{seed}.jsonl"
     with tempfile.TemporaryDirectory() as graphs, open(options.logs / name, "w") as log:
-        server = Server(options.server, graphs) if mode == TOOLS else None
+        server = Server(options.server, graphs) if mode != ALONE else None
         try:
-            run = Run(model, think, server, log, deadline)
+            player = reference.Player(server) if mode == GIVEN else None
+            if player:
+                player.create()
+            run = Run(model, mode, think, server, log, deadline)
             for stage in puzzle.make(seed):
                 result = run.stage(stage)
+                if player and stage.name in RECORDED:
+                    result["is_graph_right"] = player.verdict() == stage.answer
                 results.append({"model": model, "mode": mode, "seed": seed, **result})
                 print(json.dumps(results[-1]), flush=True)
         except Late:
@@ -141,7 +160,7 @@ def check(options):
         with tempfile.TemporaryDirectory() as graphs:
             server = Server(options.server, graphs)
             try:
-                player = Player(server)
+                player = reference.Player(server)
                 for stage in puzzle.make(seed):
                     answer = player.play(stage)
                     if not puzzle.is_right(stage, answer):

@@ -57,7 +57,7 @@ A trip costs three tickets and a hotel, and is booked once two of three people a
 
 ## With a real model
 
-`qualify/` gives a model that runs in [Ollama](https://ollama.com) a detective puzzle in six stages, once with the tools and once alone. It needs Python and nothing else, and talks only to `localhost`.
+`qualify/` gives a model that runs in [Ollama](https://ollama.com) a detective puzzle in six stages, alone, with the tools, or with a graph that is there already. It needs Python and nothing else, and talks only to `localhost`.
 
 ```sh
 cd mcp/qualify
@@ -93,3 +93,25 @@ What went wrong with `gpt-oss`:
 The tools, their descriptions and the instructions to the model were changed after trial runs on two other puzzles, 1001 and 1002. The changes between the rounds came from what went wrong on the five puzzles counted here, so the second round is not an independent test of them.
 
 Not shown: whether a larger model gains anything, whether it would with a graph that somebody else wrote, how `gpt-oss` does with more thinking, and whether five puzzles are enough to tell 8 from 6 or 13. The model `gemma3:4b` cannot call tools.
+
+### Writing a graph or using one
+
+Written before the run and not changed after it began.
+
+**Question.** Does `gpt-oss:20b` fail because it writes wrong graphs, or because it does not use a right one?
+
+**Runs.** Puzzles 11 to 15, which no model has seen and which nobody looked at. Only the script of `--check` played them. Each puzzle once per mode, with the settings, rounds and scoring from above:
+
+| Mode | The model gets |
+|---|---|
+| `alone` | No tools |
+| `tools` | All tools, and writes the graph itself |
+| `given` | A graph with the rules and no evidence, its name and what each node means, and only the tools to observe, correct, withdraw, restore, suppose and read |
+
+The graph is the one that the script uses. It solves all 60 puzzles when it is told the right things. The words for the model are in `WITH_GRAPH` in [run.py](qualify/run.py) and `MEANING` in [reference.py](qualify/reference.py). That the harness runs was tried once with `granite4.1:3b` on puzzle 1001. Nothing was changed after that.
+
+**Measured.** First, the stages that are right as a whole, `given` against `alone`. Second, for `given`, whether the graph itself holds the right verdicts after the facts, the news, the correction and the way back. That tells evidence entered wrongly from a right graph read wrongly.
+
+**Order.** All puzzles in `alone` and `given` first, then `tools` for as long as there is time. Unfinished puzzles do not count, and what is missing is said here.
+
+**What it cannot show.** Five puzzles only show a large difference. The person who gave the graph also made the puzzles, so it fits them as well as a graph can.
