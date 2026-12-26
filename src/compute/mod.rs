@@ -73,7 +73,7 @@ mod unread;
 mod unwind;
 
 #[cfg(feature = "sqlite")]
-pub use archive::{Archive, Codec, Resumed, Unresumed};
+pub use archive::{Archive, Codec, Resumed, Unresumed, Written};
 pub use basis::{Basis, Given, Used};
 pub use budget::{Budget, Measure, Resource, Spent, Stop, Work};
 pub use check::Mismatch;
