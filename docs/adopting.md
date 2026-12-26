@@ -30,4 +30,4 @@ All but `OrderedCsr` are experimental: their API can change in a minor release, 
 
 ## Example: QLM
 
-QLM is a language model that works on its own graph. It uses `Incoming` and `Outgoing` and has deleted its own indexes. A trial copy also replaced its attribute index, journal, token order, region closing and cycle check. All of its 1,850 tests pass on that, with 163 lines fewer. The trial is not adopted.
+QLM is a language model that works on its own graph. It uses `Incoming` and `Outgoing` and has deleted its own indexes. A trial copy also replaced its attribute index, journal, token order, region closing and cycle check. All of its 1,850 tests pass on that, with about 160 lines fewer. The trial is not adopted.
