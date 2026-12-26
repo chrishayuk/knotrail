@@ -147,6 +147,8 @@ Experimental, without a feature or dependency. `rows::Rows` keeps rows of equal 
 
 Experimental, without a feature or dependency. `postings::Postings` finds the owners of a value, like `holders::Holders`, and also keeps values in the order in which they arrived. Use it where that order can change an answer, such as the last bits of a sum of scores.
 
+Before a bulk insert, count the distinct values that need new places. Use `try_reserve(additional)` to handle table growth failure before changing the index. On an empty index this can avoid successive reallocations. An empty owner set still occupies a place until release. The map may round capacity up and each owner set allocates separately. This is no guarantee of a byte limit or atomic bulk updates.
+
 When a caller already holds the input pair, keep `(index.bucket(key)?, &pair)` for each hit. Sort by `bucket.place()` and read `bucket.owners()` directly. Each pair of references to sized objects takes two pointer widths. Equal places need the caller’s tie order. The borrow prevents mutation while reading. An empty bucket retains its place until release.
 
 - `remove_and_release(value, owner)` takes an owned key and looks up one map entry. Only removing the last owner releases the place. A missing owner leaves the index unchanged, including any deliberately retained empty bucket.
