@@ -15,6 +15,8 @@ knotrail = { version = "0.4.1", default-features = false }
 | Who holds a value | [`holders::Holders`](architecture.md#owners-of-a-value) | The attributes themselves |
 | A journal that takes edits back | [`undo::attempt`](architecture.md#edits-in-place-that-can-be-taken-back) | How to undo each kind of edit |
 | A check that links form one line | [`chain::follow`](architecture.md#one-line-in-the-order-of-its-links) | Which nodes belong to it |
+| Numeric features of nodes | [`rows::Rows`](architecture.md#one-row-of-values-per-owner) | Which values are valid |
+| Interned names | [`names::Names`](architecture.md#numbers-for-names) | How wide a stored number is |
 | Closing a temporary region | [`compact::keep`](architecture.md#keep-part-of-the-newest-nodes) | What to keep, and moving the data |
 | A cycle check before writing | [`acyclic::closes_cycle`](architecture.md#would-a-plan-close-a-cycle) | What a dependency is, and the budget |
 | Caches that rest on something absent | [`watch::Watches`](architecture.md#what-a-conclusion-rests-on) | What a topic is, and reporting each change |
@@ -30,4 +32,4 @@ All but `OrderedCsr` are experimental: their API can change in a minor release, 
 
 ## Example: QLM
 
-QLM is a language model that works on its own graph. It uses `Incoming` and `Outgoing` and has deleted its own indexes. A trial copy also replaced its attribute index, journal, token order, region closing and cycle check. All of its 1,850 tests pass on that, with about 160 lines fewer. The trial is not adopted.
+QLM is a language model that works on its own graph. It uses `Incoming` and `Outgoing` and has deleted its own indexes. A trial copy also replaced its attribute index, journal, token order, region closing, cycle check, names and dense rows. All of its 1,850 tests pass on that, with about 210 lines fewer. The trial is not adopted.

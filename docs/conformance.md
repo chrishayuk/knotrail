@@ -15,6 +15,7 @@ The deterministic grid snapshot contains 12 nodes and 16 uses. Its byte length i
 | Experimental: edits in place restore a graph and its indexes after stopping at every edit, at every limit and in a panic | [Undo controls](../tests/undo.rs) |
 | Experimental: a line is found exactly when trying every order finds one, and kept nodes take exactly what they reach | [Structure controls](../tests/structure.rs) |
 | Experimental: conclusions that still hold after a change are right, also those about absent things, and undo restores them | [Watch controls](../tests/watch.rs) |
+| Experimental: rows match a plain list and undo exactly, and a stamp is known exactly where its numbers kept their meaning | [Row and name controls](../tests/rows.rs) |
 | Experimental: owners of a value, and a cycle check that agrees with a forward walk and can be stopped at every charge | [Structure controls](../tests/structure.rs) |
 | Bounded paths, parallel slots, reverse traversal, retry | [Plan parity](../tests/query.rs) and [syntax](../src/cypher.rs) |
 | Causal edit, immutable history, root verification, browser export | [Fresh CLI processes](../cli/tests/lifecycle.rs) |

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Keep one row of values per owner in one array with `rows::Rows`. Experimental.
+- Give names numbers and tell whether they still mean the same in a copy with `names::Names`. Experimental.
+
 ## [v0.4.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.4.1) — 2026-12-26
 
 Structures for applications that keep their own graph, without a feature or dependency. [The guide](docs/adopting.md) says which of your own code each replaces. Nothing that exists changes.
