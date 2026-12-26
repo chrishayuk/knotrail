@@ -262,7 +262,10 @@ fn swapping_operands_runs_the_audit_and_keeps_the_bill() {
     let stored = fs::read(home.0.join("sales/graph.db")).unwrap();
     let sum = json!({"id": 1, "name": "left", "does": "sum", "reads": [{"from": 2}]});
     for (plan, why) in [
-        (json!([input(9, "other")]), "Missing"),
+        (
+            json!([input(9, "other")]),
+            "the plan lacks an operation that was observed",
+        ),
         (
             json!([input(1, "right"), input(2, "left")]),
             "must stay an input",
@@ -333,7 +336,7 @@ fn a_change_that_takes_too_much_is_refused() {
     let less = needed - 1;
     home.refuses(
         &format!("--most {less} observe shop price=2.5"),
-        "Budget(Logical, Operations)",
+        "too few logical operations, so nothing was changed",
     );
     assert_eq!(home.ok("status shop"), before);
     let again = home.ok(&format!("--most {needed} observe shop price=2.5"));
@@ -385,7 +388,7 @@ fn a_plan_is_tried_on_the_history_without_following_it() {
         other["noticed"],
         json!([{"id": "5", "name": "letter", "first_difference": first}])
     );
-    home.refuses("--most 1 try sales plan.json", "Budget");
+    home.refuses("--most 1 try sales plan.json", "too few logical operations");
     // Following it changes exactly what was announced.
     let after = home.ok("revise sales plan.json");
     assert_eq!(operation(&after, "letter")["value"], 20.0);
@@ -432,4 +435,58 @@ fn a_live_graph_goes_on_after_a_what_if_as_if_nobody_had_asked() {
     drop((asked, plain));
     assert_eq!(home.ok("status asked"), home.ok("status plain"));
     assert_eq!(home.ok("check asked")["mismatches"], json!([]));
+}
+fn input(id: u64, name: &str) -> Value {
+    json!({"id": id, "name": name, "does": "input"})
+}
+#[test]
+fn a_refusal_of_the_engine_is_said_in_words() {
+    let home = Home::new("words");
+    // A sum of two numbers that has no end.
+    home.plan(json!([
+        input(1, "a"),
+        input(2, "b"),
+        {"id": 3, "name": "both", "does": "sum", "reads": [{"from": 1}, {"from": 2}]}
+    ]));
+    home.ok("start sums plan.json");
+    let refused = home.output("observe sums a=1e308 b=1e308");
+    let reason = String::from_utf8_lossy(&refused.stderr).to_string();
+    assert_eq!(refused.status.code(), Some(1));
+    let said = "both refused at tick 0: the result is not a finite number";
+    assert!(reason.contains(said), "{reason}");
+    assert_eq!(home.ok("status sums")["ticks"], 0);
+
+    // A plan without an operation that carries a correction.
+    home.ok("observe sums a=1 b=2");
+    home.ok("correct sums 0 both 9");
+    home.plan(json!([input(1, "a"), input(2, "b")]));
+    for command in ["revise", "try"] {
+        home.refuses(
+            &format!("{command} sums plan.json"),
+            "the plan lacks an operation that was observed, corrected or withdrawn",
+        );
+    }
+    home.ok("correct sums 0 both original");
+    home.ok("revise sums plan.json");
+}
+#[test]
+fn a_long_chain_is_checked_as_fast_as_a_wide_plan() {
+    // As many operations as a plan may have, each reading the one before, and
+    // the last two reading each other. Only one operation at a time is free of
+    // needs, and looking through all of them for each took seconds.
+    const LENGTH: u64 = 4096;
+    let link = |id: u64| {
+        let reads: Vec<Value> = match id {
+            1 => vec![],
+            id if id == LENGTH - 1 => vec![json!({"from": id - 1}), json!({"from": LENGTH})],
+            id => vec![json!({"from": id - 1})],
+        };
+        json!({"id": id, "name": format!("n{id}"), "does": "sum", "reads": reads})
+    };
+    let home = Home::new("chain");
+    home.plan((1..=LENGTH).map(link).collect());
+    let began = std::time::Instant::now();
+    home.refuses("start chain plan.json", "a cycle runs through 4095, 4096");
+    assert!(began.elapsed().as_secs() < 4, "{:?}", began.elapsed());
+    assert!(!home.0.join("chain").exists());
 }
