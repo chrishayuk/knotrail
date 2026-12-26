@@ -348,6 +348,18 @@ fn refused_edits_name_the_reason_and_prepare_nothing() {
             "{edits:?}"
         );
     }
+    // What a commit records is read again by others, so an edit has to be valid
+    // even if a later one takes it back.
+    let nan = EdgeDecl {
+        weight: f64::NAN,
+        ..edge(30, 4)
+    };
+    for (owner, edge) in [(0, edge(30, 4)), (1, edge(0, 4)), (1, nan)] {
+        let id = edge.id;
+        let edits = [Edit::InsertEdge(owner, 0, edge), Edit::RemoveEdge(id)];
+        let refused = commit(&store, &[base], &edits).unwrap_err();
+        assert_eq!(refused, Error::Invalid, "{edits:?}");
+    }
     assert_eq!(commit(&store, &[[1; 32]], &[]).unwrap_err(), Error::Missing);
     assert_eq!(
         commit(&store, &[base, base], &[]).unwrap_err(),
@@ -393,6 +405,8 @@ fn merges_keep_both_parents_and_refuse_overlap() {
         Merged::Conflicts(c) => c,
         Merged::Clean(_) => vec![],
     };
+    // A mistake of the caller, not a place where both sides differ.
+    assert_eq!(merge(&store, a, a, 99).unwrap_err(), Error::Invalid);
     assert_eq!(conflicts(a, c), [Conflict::Row(1)]);
     // Valid alone, but one side removed what the other started to use.
     assert_eq!(conflicts(a, d), [Conflict::Combined(Error::Missing)]);

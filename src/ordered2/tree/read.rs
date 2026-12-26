@@ -7,7 +7,7 @@ use crate::{
     ordered2::store::Objects,
     snapshot::{Error, Pin},
 };
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 /// Position on one level of a tree, moving forward chunk by chunk.
 pub(super) struct Cursor<'a, S> {
@@ -116,16 +116,19 @@ pub(crate) fn scan<'a, S: Objects>(
         start = 0;
     }
 }
-/// Offer every chunk below a root to a callback, upper levels first and each
-/// level in key order. The callback returns false for a chunk it already has,
-/// which skips everything below it. Leaves are named without being read.
+/// Name every chunk below a root, upper levels first and each level in key
+/// order. Leaves are named without being read, so what is named as a leaf may
+/// be anything. Only chunks above the leaves count as walked, and whatever is
+/// below one of those is skipped the next time.
 pub(crate) fn reach(
     store: &impl Objects,
     shape: Shape,
     root: &Pin,
-    mut fresh: impl FnMut(Pin) -> bool,
+    walked: &mut HashSet<Pin>,
+    mut name: impl FnMut(Pin),
 ) -> Result<(), Error> {
-    if !fresh(*root) {
+    name(*root);
+    if !walked.insert(*root) {
         return Ok(());
     }
     let mut todo = VecDeque::from([Chunk::open(store.get(root)?, shape)?]);
@@ -135,7 +138,8 @@ pub(crate) fn reach(
         };
         for i in 0..c.len {
             let link = c.link(i)?;
-            if fresh(link.pin) && below > 0 {
+            name(link.pin);
+            if below > 0 && walked.insert(link.pin) {
                 todo.push_back(Chunk::child(store, &link, shape, below)?);
             }
         }
