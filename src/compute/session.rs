@@ -97,9 +97,30 @@ fn declared<O: Operations>(ops: &O, node: &Occurrence<'_>, row: &Row<'_>) -> Dec
     }
 }
 impl<O: Operations> Session<O> {
-    /// Follow a graph from before its first tick. Nothing runs yet.
+    /// Follow a graph from before its first tick. Nothing runs yet, but this
+    /// looks at every use once. See [`Session::within`] to bound that.
     pub fn new(ops: O, graph: &Graph<'_>, limits: Limits) -> Result<Self, Error> {
-        let mut session = Self {
+        let mut session = Self::before(ops, graph, limits);
+        session.declare(graph, |_, _| Ok::<_, Error>(()))?;
+        Ok(session)
+    }
+    /// Like [`Session::new`], under a budget from the start. Creating the
+    /// session is the first call that it bounds: every use counts as a physical
+    /// read, and [`Budget::stop`] is asked before each row. The budget stays
+    /// in force, as if passed to [`Session::set_budget`].
+    pub fn within(
+        ops: O,
+        graph: &Graph<'_>,
+        limits: Limits,
+        budget: Budget,
+    ) -> Result<Self, Refusal<O::Error>> {
+        let mut session = Self::before(ops, graph, limits);
+        session.set_budget(budget);
+        session.declare(graph, Meter::read)?;
+        Ok(session)
+    }
+    fn before(ops: O, graph: &Graph<'_>, limits: Limits) -> Self {
+        Self {
             ops,
             limits,
             evaluation: Evaluation::default(),
@@ -109,15 +130,24 @@ impl<O: Operations> Session<O> {
             archive: None,
             meter: Meter::default(),
             is_driven: false,
-        };
-        for node in graph.nodes()? {
-            let row = graph.row(node.id)?;
-            let delay = longest_delay(&session.ops, &row);
-            session.state.delays.note(node.id, delay);
-            let declared = declared(&session.ops, &node, &row);
-            session.state.set_topics(node.id, &(0..FOREVER), &declared);
         }
-        Ok(session)
+    }
+    /// Note what every occurrence declares. Asks before looking at a number of
+    /// uses.
+    fn declare<E: From<Error>>(
+        &mut self,
+        graph: &Graph<'_>,
+        read: impl Fn(&Meter, usize) -> Result<(), E>,
+    ) -> Result<(), E> {
+        graph.visit_nodes(|node| {
+            let row = graph.row(node.id)?;
+            read(&self.meter, row.uses().len())?;
+            let delay = longest_delay(&self.ops, &row);
+            self.state.delays.note(node.id, delay);
+            let declared = declared(&self.ops, &node, &row);
+            self.state.set_topics(node.id, &(0..FOREVER), &declared);
+            Ok(())
+        })
     }
     /// Continue from saved evidence, on demand, with nothing computed yet.
     #[cfg(feature = "sqlite")]
@@ -127,11 +157,14 @@ impl<O: Operations> Session<O> {
         limits: Limits,
         evidence: Evidence<O::Value>,
         archive: Arc<dyn Recall<O::Value>>,
-    ) -> Result<Self, Error> {
-        let mut session = Self::new(ops, graph, limits)?;
-        for node in graph.nodes()? {
+        budget: Budget,
+    ) -> Result<Self, Refusal<O::Error>> {
+        let mut session = Self::within(ops, graph, limits, budget)?;
+        graph.visit_nodes(|node| {
+            session.meter.proceed()?;
             session.state.stale.insert(node.id, 0, evidence.ticks());
-        }
+            Ok::<_, Refusal<O::Error>>(())
+        })?;
         session.state.revisions =
             super::revisions::Revisions::fixed(graph.commit(), evidence.ticks());
         session.state.evidence = evidence;

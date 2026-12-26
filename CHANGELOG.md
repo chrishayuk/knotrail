@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.7.5](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.5) — 2026-12-26
+
+Create and resume a session under a budget. Files, saved sessions and all of the API stay compatible.
+
+- **Bound the start as well.** `Session::within` and `Archive::resume_within` count every use that they look at and can be stopped before each row. `Session::new` and `Archive::resume` work as before, without a bound.
+- **Resuming an evolution is bounded from its first step.** `Archive::with_budget` now covers creating its session too, as a call of its own. A bound on physical reads that is lower than the number of uses is therefore refused where it was not before.
+- **Creating a session lists nothing first.** It takes no more memory than the session keeps.
+- Record [how QLM's rule for ended observations runs on the engine](docs/compute.md#evidence).
+
 ## [v0.7.4](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.4) — 2026-12-26
 
 Remember many conclusions that rest on something absent in the memory of a set, and hold a call to a ceiling on memory. Files, saved sessions and all of the API stay compatible.
