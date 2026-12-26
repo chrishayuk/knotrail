@@ -4,7 +4,7 @@ You can use parts of Knotrail inside an application that keeps its own graph, wi
 
 ```toml
 [dependencies]
-knotrail = { version = "0.7.3", default-features = false }
+knotrail = { version = "0.7.4", default-features = false }
 ```
 
 | You keep | Replace it with | What you still decide |
@@ -22,7 +22,7 @@ knotrail = { version = "0.7.3", default-features = false }
 | Interned names | [`names::Names`](architecture.md#numbers-for-names) | How wide a stored number is |
 | Closing a temporary region | [`compact::keep`](architecture.md#keep-part-of-the-newest-nodes) | What to keep, and moving the data |
 | A cycle check before writing | [`acyclic::closes_cycle`](architecture.md#would-a-plan-close-a-cycle) | What a dependency is, and the budget |
-| Caches that rest on something absent | [`watch::Watches`](architecture.md#what-a-conclusion-rests-on) | What a topic is, and reporting each change. In `compute` the engine [reports them itself](compute.md#conclusions-that-rest-on-absence) |
+| Caches that rest on something absent | [`watch::Watches`, or `watch::Ruled` for many of one kind](architecture.md#what-a-conclusion-rests-on) | What a topic is, and reporting each change. In `compute` the engine [reports them itself](compute.md#conclusions-that-rest-on-absence) |
 
 All but `OrderedCsr` are experimental. How far you can rely on them differs:
 

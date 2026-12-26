@@ -1,5 +1,5 @@
 //! Conclusions about a small graph, some of them about what is absent.
-use knotrail::watch::Watches;
+use knotrail::watch::{Rule, Ruled, Watches};
 use std::collections::BTreeSet;
 
 type Node = u64;
@@ -183,4 +183,105 @@ fn a_panic_in_the_callers_code_changes_nothing() {
     };
     fails(&mut |w| _ = w.changed_through(1, |_| -> [u64; 1] { panic!("no causes") }));
     fails(&mut |w| _ = w.set(10, (0..3).inspect(|t| assert!(*t < 2))));
+}
+
+/// A conclusion about a number rests on that number and, with a value, on
+/// `number + value` too.
+#[derive(Clone, Debug)]
+struct Sums;
+const TOPICS: u64 = 9;
+const NUMBERS: u64 = 6;
+impl Rule for Sums {
+    type Conclusion = u64;
+    type Value = Option<u64>;
+    type Topic = u64;
+    fn candidates(&self, topic: &u64) -> impl IntoIterator<Item = u64> {
+        // Too many, and the topic's own number twice.
+        (0..=*topic).chain([*topic])
+    }
+    fn rests_on(&self, number: &u64, value: &Option<u64>, topic: &u64) -> bool {
+        number == topic || value.is_some_and(|v| number + v == *topic)
+    }
+}
+/// The same conclusions, with their topics spelled out.
+fn topics(number: u64, value: Option<u64>) -> impl Iterator<Item = u64> {
+    [number].into_iter().chain(value.map(|v| number + v))
+}
+#[test]
+fn a_rule_finds_what_spelled_out_topics_would() {
+    let (mut lost, mut kept) = (0, 0);
+    for seed in 0..100 {
+        let mut r = Random(seed);
+        let (mut ruled, mut plain) = (Ruled::new(Sums), Watches::new());
+        let mut undo = vec![];
+        for _ in 0..200 {
+            let (number, topic) = (r.next(NUMBERS), r.next(TOPICS));
+            let states = (ruled.iter().map(|(c, v)| (*c, *v)).collect(), plain.clone());
+            let (a, b) = match r.next(6) {
+                0 => (ruled.changed(&topic), plain.changed(&topic)),
+                1 => {
+                    let causes = |c: &u64| [(c * 2 + 1) % TOPICS];
+                    let a = ruled.changed_through(topic, causes);
+                    (a, plain.changed_through(topic, causes))
+                }
+                2 => (ruled.forget(&number), plain.forget(&number)),
+                3 => {
+                    // Back by a few steps, the latest first.
+                    for _ in 0..r.next(4) {
+                        let Some((a, b, before)) = undo.pop() else {
+                            break;
+                        };
+                        ruled.restore(a);
+                        plain.restore(b);
+                        let now: Vec<_> = ruled.iter().map(|(c, v)| (*c, *v)).collect();
+                        assert_eq!((now, plain.clone()), before);
+                    }
+                    continue;
+                }
+                _ => {
+                    let value = (r.next(2) == 0).then(|| r.next(TOPICS - NUMBERS));
+                    let topics = topics(number, value);
+                    (ruled.set(number, value), plain.set(number, topics))
+                }
+            };
+            assert!(a.conclusions().eq(b.conclusions()));
+            assert_eq!(a.is_empty(), b.is_empty());
+            lost += a.conclusions().count();
+            undo.push((a, b, states));
+            for n in 0..NUMBERS {
+                assert_eq!(ruled.holds(&n), plain.holds(&n));
+                assert_eq!(ruled.get(&n).is_some(), plain.holds(&n));
+            }
+            for topic in 0..TOPICS {
+                let resting: BTreeSet<_> = ruled.resting_on(&topic).collect();
+                assert!(plain.resting_on(&topic).eq(&resting));
+                assert_eq!(ruled.affects(&topic), !resting.is_empty());
+            }
+            assert_eq!(ruled.is_empty(), plain.is_empty());
+            kept += ruled.len();
+        }
+    }
+    assert!(lost > 5_000 && kept > 20_000, "{lost} {kept}");
+}
+#[test]
+fn a_panic_in_a_rule_or_its_causes_changes_nothing() {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    struct Fails;
+    impl Rule for Fails {
+        type Conclusion = u64;
+        type Value = ();
+        type Topic = u64;
+        fn candidates(&self, _: &u64) -> impl IntoIterator<Item = u64> {
+            (0..5).inspect(|n| assert!(*n < 4))
+        }
+    }
+    let mut ruled = Ruled::new(Fails);
+    (0..3).for_each(|n| _ = ruled.set(n, ()));
+    for through in [false, true] {
+        let outcome = catch_unwind(AssertUnwindSafe(|| match through {
+            false => ruled.changed(&1),
+            true => ruled.changed_through(1, |c| [*c]),
+        }));
+        assert!(outcome.is_err() && ruled.len() == 3);
+    }
 }

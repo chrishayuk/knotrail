@@ -605,3 +605,20 @@ fn deriving_saved_graphs_again_can_be_bounded_and_repeated() {
     }
     fs::remove_dir_all(&dir).unwrap();
 }
+#[test]
+fn a_first_tick_can_stop_before_each_operation_that_it_lists() {
+    let mut store = Store::new();
+    let tip = build(&mut store, &edits());
+    let graph = Graph::open(&store, tip).unwrap();
+    let mut session = Session::new(Toy::default(), &graph, LIMITS).unwrap();
+    for asked in 0..NODES {
+        session.set_budget(Budget {
+            stop: Some(after(asked)),
+            ..Budget::UNLIMITED
+        });
+        let refusal = session.observe(&graph, []).unwrap_err();
+        assert_eq!(refusal, Refusal::Stopped);
+        // It had not gone on to look for what reads them.
+        assert_eq!(session.spent(), Spent::default(), "after {asked}");
+    }
+}

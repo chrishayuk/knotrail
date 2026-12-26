@@ -48,6 +48,22 @@ pub(super) fn between<E>(
     difference.rewritten = changes.nodes.iter().map(|change| change.id).collect();
     Ok(difference)
 }
+/// Every occurrence of a graph, placed at a tick. Asks before each whether to
+/// go on, since this alone can take much memory.
+pub(super) fn everything<E>(
+    meter: &Meter,
+    graph: &Graph<'_>,
+    tick: u64,
+) -> Result<BTreeSet<Place>, Refusal<E>> {
+    let mut places = BTreeSet::new();
+    let mut outcome = Ok(());
+    graph.visit_ids(|id| {
+        outcome = meter.proceed();
+        places.insert((tick, id));
+        outcome.is_ok()
+    })?;
+    outcome.map(|()| places)
+}
 /// Every place downstream of the seeds, the seeds included. Candidate uses
 /// count whether or not they were read, since a change can make them eligible.
 ///
