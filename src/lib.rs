@@ -91,3 +91,4 @@ pub use snapshot::Error;
 #[cfg(feature = "query")]
 pub mod cypher;
 pub mod incident;
+pub mod outgoing;

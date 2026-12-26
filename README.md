@@ -63,6 +63,7 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 |---|---|
 | `knotrail` | Ordered, fallible one- and two-hop expansion with per-use witnesses |
 | `incident` (experimental) | Uses of one target in order of arrival, by relationship, with undo. No feature needed |
+| `outgoing` (experimental) | Uses of one owner in slot order, by relationship, with undo. No feature needed |
 | `snapshot` | Validated immutable bytes, exact ID lookup and inverse adjacency |
 | `query` | Read-only bounded pattern inspection through a Rust plan or a small Cypher subset |
 | `sqlite` | Atomic publication, explicit predecessor checks and linear history audits |

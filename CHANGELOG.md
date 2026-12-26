@@ -1,10 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Read the outgoing uses of an owner by relationship with `outgoing::Outgoing`, counting repeats and misses, from any slot and with exact undo. It needs no feature and no dependency, and is experimental. See [outgoing uses](docs/architecture.md#outgoing-uses-by-relationship).
+
 ## [v0.3.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.3.1) — 2026-12-26
 
 - Draw the icons in `knotrail view` pages at their proper size in Chrome. Pages written by earlier versions keep the fault, so write them again.
 
 Nothing else changes. The API, file formats, journals and commands are those of v0.3.0.
+
 
 ## [v0.3.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.3.0) — 2026-12-26
 

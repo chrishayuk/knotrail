@@ -51,7 +51,7 @@ Code that treats these as one order can agree today and differ after the next ed
 | Order | Who decides it | How to get it back |
 |---|---|---|
 | Physical storage | Knotrail, and it may change at any time | Never needed. Compaction moves bytes and changes no answer |
-| Outgoing slots | Whoever edits the row | Stored in every snapshot and commit |
+| Outgoing slots | Whoever edits the row, for example through [`Outgoing`](../src/outgoing.rs) | Stored in every snapshot and commit |
 | Arrival at a target | The application, through [`Incoming`](../src/incident.rs) | **Not stored by either format.** Save a key of its own with each use |
 | Observation | The application, one tick at a time | Stored with the evidence. Values within one tick have no order |
 | Execution | Knotrail, and it may change at any time | Never needed. A refused pass may have run operations whose results were dropped |
@@ -69,6 +69,19 @@ Experimental, without a feature or dependency. `incident::Incoming` lists the us
 - Appending is cheap. Removing or restoring in the middle shifts every later place, so undoing many of them is quadratic. The caller must bound and charge that work.
 
 The [arrivals example](../examples/arrivals.rs) queues lorries at a warehouse. Run it with `cargo run -p knotrail --example arrivals`.
+
+## Outgoing uses by relationship
+
+Experimental, without a feature or dependency. `outgoing::Outgoing` keeps the uses of one owner in slot order with an index by relationship. The application supplies the type of a use and says which relationship it has.
+
+- `of` and `slots` read one relationship without looking at other uses. Equal uses stay separate.
+- `visits` starts at any slot and returns one entry for each later slot, with `None` for a filtered one. A use is looked at only when its entry is taken.
+- `remove` takes out one relationship and later slots close up. `restore` takes what `remove` reported and puts it back exactly.
+- `pop` undoes `push`, and `replace` undoes itself, even among equal uses.
+- `update` changes every use in place, for example to renumber targets. Slots stay as they are.
+- An edit costs up to the length of the row. The index is in memory only and can be rebuilt by pushing the uses in slot order.
+
+The two indexes are separate. An application that keeps both must edit both. The [round example](../examples/round.rs) plans a delivery van's stops. Run it with `cargo run -p knotrail --example round`.
 
 ## Indexes, evidence and reuse
 
