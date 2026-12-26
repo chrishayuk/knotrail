@@ -66,9 +66,20 @@ impl Meter {
     pub fn read<E>(&self, uses: usize) -> Result<(), Refusal<E>> {
         self.proceed()?;
         let most = self.budget.physical.reads;
-        let spend = |spent: u64| spent.checked_add(uses as u64).filter(|sum| *sum <= most);
-        if self.reads.fetch_update(Relaxed, Relaxed, spend).is_err() {
-            self.is_over.store(true, Relaxed);
+        let mut spent = self.reads.load(Relaxed);
+        loop {
+            let sum = spent.checked_add(uses as u64);
+            let Some(sum) = sum.filter(|sum| *sum <= most) else {
+                self.is_over.store(true, Relaxed);
+                break;
+            };
+            let swapped = self
+                .reads
+                .compare_exchange_weak(spent, sum, Relaxed, Relaxed);
+            match swapped {
+                Ok(_) => break,
+                Err(now) => spent = now,
+            }
         }
         self.within()
     }
