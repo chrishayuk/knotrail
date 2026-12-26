@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Files, saved sessions and all of the API stay compatible.
+
+- **Conclusions about absent things, through undo and reused numbers.** New tests cover `watch` together with `undo::attempt` and `compact::keep`. They found nothing to fix in the code. See [what the caller has to do](docs/architecture.md#what-a-conclusion-rests-on).
+- Say in the documentation of `forget` that conclusions which rest on the forgotten one have to be ended first.
+
 ## [v0.7.6](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.6) — 2026-12-26
 
 Stop following a change where values stay the same. Files, saved sessions and all of the API stay compatible.
