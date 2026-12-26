@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Put nodes in the order that their links give, or learn why they are not in one line, with `chain::follow`. Experimental.
+- Keep part of the newest nodes of a graph with everything they reach, and close the gaps in their numbers, with `compact::keep`. Experimental.
+- Make edits in place and take them all back after an error, a panic or a full journal with `undo::attempt`, for any structure that can undo its own edits. Experimental. See [edits that can be taken back](docs/architecture.md#edits-in-place-that-can-be-taken-back).
+
 ## [v0.4.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.4.0) — 2026-12-26
 
 Controlled incremental execution. The supported API, ordered1 files and journals are those of v0.3. The experimental `compute` API changes in ways that need small edits, named below. Saved sessions from v0.3 still open.

@@ -89,6 +89,8 @@ pub use query::{Filter, Output, Projection, Query, Report};
 #[cfg(feature = "query")]
 pub use snapshot::Error;
 pub mod acyclic;
+pub mod chain;
+pub mod compact;
 #[cfg(feature = "query")]
 pub mod cypher;
 pub mod holders;
