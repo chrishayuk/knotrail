@@ -1,9 +1,10 @@
 //! Plans as a model writes them, by name. The engine uses numbers, so each name
 //! gets one that it keeps in every later plan.
 use knotrail::snapshot::pin;
-use serde::Deserialize;
+use knotrail_cli::Result;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// JSON numbers are exact up to here.
 const EXACT: u64 = (1 << 53) - 1;
@@ -13,6 +14,8 @@ const EXACT: u64 = (1 << 53) - 1;
 pub struct Operation {
     name: String,
     does: Does,
+    /// Only for the operation that counts.
+    needed: Option<u64>,
     #[serde(default)]
     reads: Vec<Reads>,
 }
@@ -22,25 +25,57 @@ enum Reads {
     Name(String),
     Weighted { name: String, weight: f64 },
 }
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-enum Does {
+impl Reads {
+    fn name(&self) -> &str {
+        match self {
+            Self::Name(name) | Self::Weighted { name, .. } => name,
+        }
+    }
+}
+#[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Does {
     Input,
     Sum,
     Product,
-    AtLeast { needed: u64 },
+    AtLeast,
     None,
     Fingerprint,
 }
 impl Does {
-    fn plan(self) -> Value {
-        match self {
-            Self::Input => json!("input"),
-            Self::Sum => json!("sum"),
-            Self::Product => json!("product"),
-            Self::None => json!("none"),
-            Self::Fingerprint => json!("fingerprint"),
-            Self::AtLeast { needed } => json!({"at_least": {"needed": needed}}),
+    pub const ALL: [Self; 6] = [
+        Self::Input,
+        Self::Sum,
+        Self::Product,
+        Self::AtLeast,
+        Self::None,
+        Self::Fingerprint,
+    ];
+}
+impl Operation {
+    /// What a model often gets wrong, in terms that it can act on. The live
+    /// graph checks everything again.
+    fn check(&self, known: &BTreeSet<&str>) -> Result<()> {
+        let name = &self.name;
+        if self.does == Does::Input && !self.reads.is_empty() {
+            return Err(format!(
+                "{name}: an input reads nothing, so leave out reads"
+            ));
+        }
+        let mut targets = self.reads.iter().map(Reads::name);
+        match targets.find(|target| !known.contains(target)) {
+            Some(target) => Err(format!(
+                "{name} reads {target}, which is not among the operations"
+            )),
+            None => Ok(()),
+        }
+    }
+    fn does(&self) -> Result<Value> {
+        match (self.does, self.needed) {
+            (Does::AtLeast, Some(needed)) => Ok(json!({ "at_least": {"needed": needed} })),
+            (Does::AtLeast, None) => Err(format!("{}: at_least takes needed", self.name)),
+            (_, Some(_)) => Err(format!("{}: only at_least takes needed", self.name)),
+            (does, None) => Ok(json!(does)),
         }
     }
 }
@@ -49,21 +84,23 @@ fn number(name: &str) -> u64 {
     (u64::from_le_bytes([a, b, c, d, e, f, g, h]) & EXACT).max(1)
 }
 /// The plan in the form that live graphs take, which checks it.
-pub fn numbered(operations: &[Operation]) -> Vec<u8> {
+pub fn numbered(operations: &[Operation]) -> Result<Vec<u8>> {
     let reads = |read: &Reads| match read {
         Reads::Name(name) => json!({"from": number(name)}),
         Reads::Weighted { name, weight } => json!({"from": number(name), "weight": weight}),
     };
+    let known: BTreeSet<&str> = operations.iter().map(|o| o.name.as_str()).collect();
     let one = |operation: &Operation| {
-        json!({
+        operation.check(&known)?;
+        Ok(json!({
             "id": number(&operation.name),
             "name": operation.name,
-            "does": operation.does.plan(),
+            "does": operation.does()?,
             "reads": operation.reads.iter().map(reads).collect::<Vec<_>>(),
-        })
+        }))
     };
-    let all: Vec<Value> = operations.iter().map(one).collect();
-    json!({ "operations": all }).to_string().into_bytes()
+    let all: Vec<Value> = operations.iter().map(one).collect::<Result<_>>()?;
+    Ok(json!({ "operations": all }).to_string().into_bytes())
 }
 /// Names for the numbers in a report.
 pub struct Names(BTreeMap<String, String>);

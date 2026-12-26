@@ -1,6 +1,6 @@
 //! The server as a client sees it: a process that reads and writes lines.
 mod client;
-use client::{entry, names, Client, Scratch, LATEST, VERSION};
+use client::{names, Client, Scratch, LATEST, VERSION};
 use serde_json::{json, Value};
 use std::fs;
 
@@ -15,7 +15,7 @@ fn trip() -> Value {
         {"name": "ben", "does": "input"},
         {"name": "cleo", "does": "input"},
         {"name": "cost", "does": "sum", "reads": [{"name": "ticket", "weight": 3}, "hotel"]},
-        {"name": "agreed", "does": {"at_least": {"needed": 2}}, "reads": ["ada", "ben", "cleo"]},
+        {"name": "agreed", "does": "at_least", "needed": 2, "reads": ["ada", "ben", "cleo"]},
         {"name": "booking", "does": "product", "reads": ["cost", "agreed"]}
     ])
 }
@@ -35,26 +35,23 @@ fn a_correction_halfway_redoes_only_what_depends_on_it() {
         "graph_observe",
         json!({"graph": "trip", "values": values}),
     );
-    assert_eq!(entry(&status, "cost")["value"], 550.0);
-    assert_eq!(
-        names(&entry(&status, "booking")["waits_for"]),
-        ["ben", "cleo"]
-    );
+    assert_eq!(status["values"]["cost"], 550.0);
+    assert_eq!(status["waiting_for"]["booking"], json!(["ben", "cleo"]));
 
     // Another process goes on from what is on disk.
     client.close();
     let mut client = Client::new(&root);
     let values = json!({"graph": "trip", "values": {"ben": 1}});
     let status = call(&mut client, "graph_observe", values);
-    assert_eq!(entry(&status, "booking")["value"], 550.0);
+    assert_eq!(status["values"]["booking"], 550.0);
 
     // The hotel was wrong from the start. Nobody has to agree again.
     let wrong = json!({"graph": "trip", "name": "hotel", "tick": 0, "value": 300});
     let status = call(&mut client, "graph_correct", wrong);
-    assert_eq!(entry(&status, "booking")["value"], 600.0);
-    let ran = names(&status["ran"]);
+    assert_eq!(status["values"]["booking"], 600.0);
+    let ran = status["ran"].as_array().unwrap();
     assert!(
-        ran.contains(&"booking") && !ran.contains(&"agreed"),
+        ran.contains(&json!("booking")) && !ran.contains(&json!("agreed")),
         "{ran:?}"
     );
 
@@ -66,10 +63,7 @@ fn a_correction_halfway_redoes_only_what_depends_on_it() {
 
     let gone = json!({"graph": "trip", "name": "ada", "tick": 0});
     let status = call(&mut client, "graph_withdraw", gone);
-    assert_eq!(
-        names(&entry(&status, "booking")["waits_for"]),
-        ["ada", "cleo"]
-    );
+    assert_eq!(status["waiting_for"]["booking"], json!(["ada", "cleo"]));
     let check = call(&mut client, "graph_check", json!({"graph": "trip"}));
     assert_eq!(check["mismatches"], json!([]));
     client.close();
@@ -92,9 +86,9 @@ fn another_plan_is_tried_without_a_trace_and_then_followed() {
     assert_eq!(names(&tried["replaced"]), ["twice"]);
     assert_eq!(names(&tried["noticed"]), ["end"]);
     let status = client.call("graph_status", json!({"graph": "g"})).unwrap();
-    assert_eq!(entry(&status, "end")["value"], 10.0);
+    assert_eq!(status["values"]["end"], 10.0);
     let status = client.call("graph_revise", plan(3)).unwrap();
-    assert_eq!(entry(&status, "end")["value"], 15.0);
+    assert_eq!(status["values"]["end"], 15.0);
 }
 #[test]
 fn names_cannot_lead_out_of_the_directory() {
@@ -134,6 +128,27 @@ fn what_a_tool_refuses_changes_nothing_and_says_why() {
     client
         .call("graph_create", json!({"graph": "g", "operations": trip()}))
         .unwrap();
+    for (operation, expected) in [
+        (
+            json!({"name": "a", "does": "input", "reads": ["b"]}),
+            "a: an input reads nothing",
+        ),
+        (
+            json!({"name": "a", "does": "sum", "reads": ["b"]}),
+            "a reads b, which is not among",
+        ),
+    ] {
+        let plan = json!({"graph": "h", "operations": [operation]});
+        let reason = client.call("graph_create", plan).unwrap_err();
+        assert!(reason.contains(expected), "{reason}");
+    }
+    // Only the operation that counts says how many it needs.
+    for (does, needed) in [("at_least", json!(null)), ("sum", json!(1))] {
+        let plan = json!([{"name": "a", "does": does, "needed": needed}]);
+        let plan = json!({"graph": "h", "operations": plan});
+        let reason = client.call("graph_create", plan).unwrap_err();
+        assert!(reason.contains("at_least takes needed"), "{reason}");
+    }
     let before = client.call("graph_status", json!({"graph": "g"})).unwrap();
     for (tool, arguments) in [
         ("graph_create", json!({"graph": "g", "operations": trip()})),

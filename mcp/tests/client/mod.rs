@@ -88,10 +88,6 @@ impl Client {
         assert!(self.server.wait().unwrap().success());
     }
 }
-pub fn entry<'a>(status: &'a Value, name: &str) -> &'a Value {
-    let operations = status["operations"].as_array().unwrap();
-    operations.iter().find(|o| o["name"] == name).unwrap()
-}
 pub fn names(value: &Value) -> Vec<&str> {
     let mut names: Vec<_> = value
         .as_array()

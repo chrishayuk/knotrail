@@ -1,5 +1,8 @@
 //! The parts of what tools declare that they take.
-use crate::arguments::MOST_CHANGES;
+use crate::{
+    arguments::{Kind, MOST_CHANGES},
+    plan::Does,
+};
 use serde_json::{json, Value};
 
 pub fn text(about: &str) -> Value {
@@ -31,71 +34,54 @@ pub fn object(fields: Value, optional: &[&str]) -> Value {
         "additionalProperties": false,
     })
 }
-/// One change each, in the form of the tool that makes it for good.
+/// Many clients pass only the descriptions of nested fields on to the model, or
+/// not even those. So the description of a list says what an item looks like.
+fn list(about: &str, item: Value) -> Value {
+    json!({"type": "array", "minItems": 1, "description": about, "items": item})
+}
 pub fn changes() -> Value {
-    let one = |name: &str, takes: Value| object(json!({ name: takes }), &[]);
-    let place = || object(json!({"name": {"type": "string"}, "tick": tick()}), &[]);
-    let corrected = json!({"name": {"type": "string"}, "tick": tick(), "value": number()});
-    json!({
-        "type": "array",
-        "minItems": 1,
-        "maxItems": MOST_CHANGES,
-        "description": "Made one after another, each like the tool of that name",
-        "items": {"oneOf": [
-            one("observe", values()),
-            one("correct", object(corrected, &[])),
-            one("withdraw", place()),
-            one("restore", place()),
-        ]},
-    })
+    let item = json!({
+        "does": {"type": "string", "enum": Kind::ALL},
+        "name": text("Name of the input, or of any operation to correct"),
+        "value": number(),
+        "tick": tick(),
+    });
+    let about = "Made one after another, like the tools of the same names. Example: \
+                 [{\"does\": \"observe\", \"name\": \"rain\", \"value\": 1}, \
+                 {\"does\": \"correct\", \"name\": \"price\", \"tick\": 0, \"value\": 5}, \
+                 {\"does\": \"withdraw\", \"name\": \"vote\", \"tick\": 2}]";
+    let mut changes = list(about, object(item, &["value", "tick"]));
+    changes["maxItems"] = json!(MOST_CHANGES);
+    changes
 }
 pub fn operations() -> Value {
+    let about = "Every input and calculation, in any order. Example: \
+                 [{\"name\": \"ada\", \"does\": \"input\"}, \
+                 {\"name\": \"ben\", \"does\": \"input\"}, \
+                 {\"name\": \"veto\", \"does\": \"input\"}, \
+                 {\"name\": \"unopposed\", \"does\": \"none\", \"reads\": [\"veto\"]}, \
+                 {\"name\": \"approved\", \"does\": \"at_least\", \"needed\": 3, \
+                 \"reads\": [\"ada\", \"ben\", \"unopposed\"]}]. \
+                 input: the last value observed. \
+                 at_least: 1 once as many as needed of the values read are not zero, 0 once \
+                 that is impossible, and it waits in between. For 'and' let needed be the \
+                 number of reads, for 'or' 1. \
+                 none: 1 as long as no value read is known to be other than zero, else 0. It \
+                 never waits, so it suits 'not' and 'nobody said'. \
+                 sum, product: of each value read times its weight. A read with a weight is \
+                 {\"name\": \"ada\", \"weight\": 2}. \
+                 fingerprint: changes when the history behind the values read does";
     let named = json!({"type": "string"});
-    json!({
-        "type": "array",
-        "minItems": 1,
-        "description": "Inputs and calculations. The order does not matter, and none \
-                        may depend on itself",
-        "items": {
-            "type": "object",
-            "required": ["name", "does"],
-            "additionalProperties": false,
-            "properties": {
-                "name": {"type": "string", "description": "Unique, with a letter and no ="},
-                "does": {
-                    "description": "input: the last value observed. sum and product: of \
-                                    each value read times its weight. at_least: 1 once \
-                                    that many of the values read are not zero, 0 once \
-                                    that is impossible. none: 1 as long as no value \
-                                    read is known to be other than zero, 0 otherwise, \
-                                    and it never waits. fingerprint: changes when the \
-                                    history behind the values does, even if they do not",
-                    "oneOf": [
-                        {"enum": ["input", "sum", "product", "none", "fingerprint"]},
-                        {
-                            "type": "object",
-                            "required": ["at_least"],
-                            "additionalProperties": false,
-                            "properties": {"at_least": {
-                                "type": "object",
-                                "required": ["needed"],
-                                "additionalProperties": false,
-                                "properties": {"needed": {"type": "integer", "minimum": 1}},
-                            }},
-                        },
-                    ],
-                },
-                "reads": {
-                    "type": "array",
-                    "description": "Names to read. A weight is 1 unless given",
-                    "items": {"oneOf": [named, {
-                        "type": "object",
-                        "required": ["name", "weight"],
-                        "additionalProperties": false,
-                        "properties": {"name": named, "weight": {"type": "number"}},
-                    }]},
-                },
-            },
+    let weighted = object(json!({"name": named, "weight": number()}), &[]);
+    let item = json!({
+        "name": text("Unique, with a letter and no ="),
+        "does": {"type": "string", "enum": Does::ALL},
+        "needed": {"type": "integer", "minimum": 1, "description": "Only for at_least"},
+        "reads": {
+            "type": "array",
+            "description": "Names of what it reads",
+            "items": {"oneOf": [named, weighted]},
         },
-    })
+    });
+    list(about, object(item, &["needed", "reads"]))
 }

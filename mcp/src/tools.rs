@@ -3,6 +3,7 @@ use crate::{
     arguments::{given, Asked, Corrected, Named, Observed, Placed, Planned, Supposed},
     graphs::{self, Graphs},
     plan::{numbered, Names},
+    report::{brief, explain, named},
     schema,
 };
 use knotrail_cli::{
@@ -10,7 +11,6 @@ use knotrail_cli::{
     Result,
 };
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
 
 pub const ALL: [Tool; 11] = [
     Tool::Create,
@@ -65,8 +65,9 @@ impl Tool {
                  somebody deletes its directory. Fails if the name is taken."
             }
             Self::Observe => {
-                "Record what was learned as one new tick and work out what follows. Inputs \
-                 left out keep their last value. Ticks count from zero."
+                "Record what was learned as one new tick and work out what follows. Leave \
+                 out what is unknown: 0 says that it is known to be no. Inputs left out \
+                 keep their last value or go on waiting. Ticks count from zero."
             }
             Self::Status => {
                 "Show every value at a tick, by default the last one, or what it waits for."
@@ -88,8 +89,8 @@ impl Tool {
                  counts again."
             }
             Self::Suppose => {
-                "What if: make changes to the evidence, report which results would differ \
-                 at the last tick, and take everything back. Saves nothing."
+                "What if: make changes to the evidence, report every result that would \
+                 differ at the last tick, and take everything back. Saves nothing."
             }
             Self::Try => {
                 "Run other operations on everything observed so far and report what would \
@@ -149,36 +150,38 @@ impl Tool {
         match self {
             Self::Create => {
                 let Planned { graph, operations } = given(arguments)?;
-                let live = Live::start(&graphs.path(&graph)?, &numbered(&operations))?;
-                named(live.status(None)?)
+                let live = Live::start(&graphs.path(&graph)?, &numbered(&operations)?)?;
+                Ok(brief(live.status(None)?))
             }
             Self::Observe => {
                 let news: Observed = given(arguments)?;
-                named(graphs.open(&news.graph)?.change(&news.change())?)
+                Ok(brief(graphs.open(&news.graph)?.change(&news.change())?))
             }
             Self::Status => {
                 let Asked { graph, tick } = given(arguments)?;
-                named(graphs.open(&graph)?.status(tick)?)
+                Ok(brief(graphs.open(&graph)?.status(tick)?))
             }
             Self::Explain => {
                 let Named { graph, name, tick } = given(arguments)?;
-                explain(&named(graphs.open(&graph)?.status(tick)?)?, &name)
+                explain(&named(graphs.open(&graph)?.status(tick)?), &name)
             }
             Self::Correct => {
                 let news: Corrected = given(arguments)?;
-                named(graphs.open(&news.graph)?.change(&news.change())?)
+                Ok(brief(graphs.open(&news.graph)?.change(&news.change())?))
             }
             Self::Withdraw => {
                 let Placed { graph, name, tick } = given(arguments)?;
-                named(
+                Ok(brief(
                     graphs
                         .open(&graph)?
                         .change(&Change::Withdraw(tick, &name))?,
-                )
+                ))
             }
             Self::Restore => {
                 let Placed { graph, name, tick } = given(arguments)?;
-                named(graphs.open(&graph)?.change(&Change::Restore(tick, &name))?)
+                Ok(brief(
+                    graphs.open(&graph)?.change(&Change::Restore(tick, &name))?,
+                ))
             }
             Self::Suppose => {
                 let news: Supposed = given(arguments)?;
@@ -189,20 +192,18 @@ impl Tool {
                 let names = Names::of(&live.status(None)?);
                 Ok(names.put(live.suppose(&changes)?))
             }
-            Self::Try | Self::Revise => {
+            Self::Try => {
                 let Planned { graph, operations } = given(arguments)?;
                 let live = graphs.open(&graph)?;
                 let mut names = Names::of(&live.status(None)?);
                 names.learn(&operations);
-                let plan = numbered(&operations);
-                let report = match self {
-                    Self::Try => live.compare(&plan)?,
-                    _ => {
-                        let mut live = live;
-                        live.revise(&graphs.path(&graph)?, &plan)?
-                    }
-                };
-                Ok(names.put(report))
+                Ok(names.put(live.compare(&numbered(&operations)?)?))
+            }
+            Self::Revise => {
+                let Planned { graph, operations } = given(arguments)?;
+                let plan = numbered(&operations)?;
+                let path = graphs.path(&graph)?;
+                Ok(brief(graphs.open(&graph)?.revise(&path, &plan)?))
             }
             Self::Check => {
                 let Asked { graph, .. } = given(arguments)?;
@@ -212,28 +213,4 @@ impl Tool {
             }
         }
     }
-}
-fn named(status: Value) -> Result<Value> {
-    Ok(Names::of(&status).put(status))
-}
-/// One result and all it rests on, each once, nearest first.
-fn explain(status: &Value, name: &str) -> Result<Value> {
-    let operations = status["operations"].as_array().ok_or("no operations")?;
-    let entries = operations.iter();
-    let known: BTreeMap<&str, &Value> = entries
-        .filter_map(|o| Some((o["name"].as_str()?, o)))
-        .collect();
-    let mut order = vec![*known.get_key_value(name).ok_or("no such name")?.0];
-    let mut at = 0;
-    while let Some(next) = order.get(at) {
-        let reads = known[next]["reads"].as_array().into_iter().flatten();
-        for read in reads.filter_map(Value::as_str) {
-            if !order.contains(&read) {
-                order.push(read);
-            }
-        }
-        at += 1;
-    }
-    let steps: Vec<_> = order.iter().map(|name| known[name]).collect();
-    Ok(json!({"tick": status["tick"], "result": steps[0], "rests_on": steps[1..]}))
 }
