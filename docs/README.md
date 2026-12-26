@@ -9,7 +9,7 @@ Follow the six-station grid to learn how values change. Use the twelve-node CLI 
 The review contract for the 0.3 development line covers ordered traversal, the optional ordered1 storage profile and the journal. Only the named services carry these guarantees. A graph snapshot can be part of a larger model. A consumer must supply its operation definitions, admissible edits and continuation contract.
 
 1. [Start with a twelve-node power grid](cli.md). Read, query, revise, audit and recover it from a fresh process. Then [run a graph that waits and changes](cli.md#run-a-graph-that-waits-and-changes).
-2. [Embed the graph](architecture.md). Connect an application row provider and understand how order, identity and validation interact.
+2. [Embed the graph](architecture.md), or [replace structures that you keep yourself](adopting.md). Connect an application row provider and understand how order, identity and validation interact.
 3. [Read the storage specification](storage-format.md). Implement a compatible reader, including inverse checks.
 4. [Publish a revision](transactions-and-revisions.md). Know what a snapshot read checks and when a full audit is required.
 5. [Plan a structural query](query-planning.md). Inspect bounded paths without changing the computational graph.
