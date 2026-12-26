@@ -363,8 +363,12 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
     fn find(&self, graph: &Lookups<'g>, (tick, id): Place) -> Result<Found<'g>, Refusal<O::Error>> {
         let mut found = Found::new();
         for topic in self.topics.watched_by(id, tick) {
-            let ids: Vec<_> = self.topics.under(topic, tick).collect();
-            self.meter.read(ids.len())?;
+            let mut ids = vec![];
+            for id in self.topics.under(topic, tick) {
+                self.meter.read(1)?;
+                ids.push(id);
+            }
+            ids.sort_unstable();
             let nodes = ids.into_iter().map(|id| graph.node(id));
             found.insert(topic, nodes.collect::<Result<_, _>>()?);
         }

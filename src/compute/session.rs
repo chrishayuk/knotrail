@@ -13,7 +13,7 @@ use super::{
     state::State,
     step::Context,
     timeline::{Held, Kept, Placed},
-    topics::{Declared, FOREVER},
+    topics::{moved, Declared, FOREVER},
     trace::Trace,
     unwind::concluded,
     Limits, Mismatch, Operations, Place, Refusal, Wait,
@@ -334,10 +334,11 @@ impl<O: Operations> Session<O> {
                 // The next tick does not run on this graph.
                 false => self.state.delays.longest = self.state.delays.longest.max(delay),
             }
-            touched.extend(self.state.topics.of(*id, ticks.start));
+            let before = self.state.topics.of(*id, ticks.start).collect();
             let declared = declared(&self.ops, &graph.get(*id)?, &row);
             self.state.set_topics(*id, &ticks, &declared);
-            touched.extend(declared.topics);
+            let is_rewritten = difference.rewritten.contains(id);
+            touched.extend(moved(before, &declared.topics, is_rewritten));
         }
         Ok(self.state.topics.watchers(&touched, ticks.start))
     }
@@ -392,9 +393,13 @@ impl<O: Operations> Session<O> {
                 let supplied = evidence.at(tick).chain(evidence.at(last));
                 let delayed = self.state.delays.readers.iter().copied();
                 let topics = &self.state.topics;
-                let moved = difference.changed.iter().chain(&difference.removed);
-                let touched = moved
-                    .flat_map(|id| topics.of(*id, last).chain(topics.of(*id, tick)))
+                let others = difference.changed.iter().chain(&difference.removed);
+                let touched = others
+                    .flat_map(|id| {
+                        let (before, after) = (topics.of(*id, last), topics.of(*id, tick));
+                        let is_rewritten = difference.rewritten.contains(id);
+                        moved(before.collect(), &after.collect(), is_rewritten)
+                    })
                     .collect();
                 let seeds: BTreeSet<Id> = supplied
                     .chain(delayed)

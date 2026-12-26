@@ -5,15 +5,11 @@ use std::collections::{btree_map::Entry, BTreeMap};
 
 /// Ticks as disjoint half-open ranges, start to end. Most occurrences have one,
 /// which needs no tree.
-#[derive(Clone)]
-pub(super) enum Ranges {
+enum Ranges {
     One(u64, u64),
     Many(BTreeMap<u64, u64>),
 }
 impl Ranges {
-    pub fn contains(&self, tick: u64) -> bool {
-        self.before(tick).is_some_and(|(_, end)| tick < end)
-    }
     /// The last range that starts at a tick or before it.
     fn before(&self, tick: u64) -> Option<(u64, u64)> {
         match self {
@@ -32,7 +28,7 @@ impl Ranges {
         }
     }
     /// Add ticks, joining any range they touch.
-    pub fn insert(&mut self, start: u64, end: u64) {
+    fn insert(&mut self, start: u64, end: u64) {
         match self {
             Self::One(s, e) if *s <= end && start <= *e => {
                 (*s, *e) = (start.min(*s), end.max(*e));
@@ -51,22 +47,19 @@ impl Ranges {
             }
         }
     }
-    /// What is left without some ticks, or None if nothing is.
-    pub fn without(self, from: u64, to: u64) -> Option<Self> {
+    /// What is left without a tick that is in here, or None if nothing is.
+    fn without(self, tick: u64) -> Option<Self> {
+        let Some((start, end)) = self.before(tick) else {
+            return Some(self);
+        };
+        let left = (start < tick).then_some((start, tick));
+        let right = (tick + 1 < end).then_some((tick + 1, end));
         let mut ranges = match self {
-            Self::One(start, end) if from <= start && end <= to => return None,
-            Self::One(start, end) => BTreeMap::from([(start, end)]),
+            Self::One(..) => BTreeMap::new(),
             Self::Many(ranges) => ranges,
         };
-        while let Some((start, end)) = ranges.range(..to).next_back().map(|(s, e)| (*s, *e)) {
-            if end <= from {
-                break;
-            }
-            ranges.remove(&start);
-            let left = (start < from).then_some((start, from));
-            let right = (to < end).then_some((to, end));
-            ranges.extend(left.into_iter().chain(right));
-        }
+        ranges.remove(&start);
+        ranges.extend(left.into_iter().chain(right));
         match ranges.len() {
             0 => None,
             1 => ranges.pop_first().map(|(start, end)| Self::One(start, end)),
@@ -93,9 +86,8 @@ impl Ranges {
 pub(super) struct Stale(BTreeMap<Id, Ranges>);
 impl Stale {
     pub fn contains(&self, (tick, node): Place) -> bool {
-        self.0
-            .get(&node)
-            .is_some_and(|ranges| ranges.contains(tick))
+        let before = self.0.get(&node).and_then(|ranges| ranges.before(tick));
+        before.is_some_and(|(_, end)| tick < end)
     }
     /// The first tick from the given one on at which an occurrence is marked.
     pub fn next(&self, node: Id, tick: u64) -> Option<u64> {
@@ -129,7 +121,7 @@ impl Stale {
         if let Entry::Occupied(mut entry) = self.0.entry(node) {
             if was_marked {
                 let ranges = std::mem::replace(entry.get_mut(), Ranges::One(tick, tick));
-                match ranges.without(tick, tick + 1) {
+                match ranges.without(tick) {
                     Some(left) => _ = entry.insert(left),
                     None => _ = entry.remove(),
                 }

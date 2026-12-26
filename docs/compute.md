@@ -104,7 +104,7 @@ A pass goes in waves of operations whose inputs are all known. Each wave first s
 | What a consumer can rely on | |
 |---|---|
 | Purity | `select`, `waits`, `cost`, `run` and the descriptive methods depend only on their arguments and have no side effects. The engine may call them again, on any thread, or not at all |
-| Order of calls | Inputs before readers. Within a wave, selection for all, then waits and cost for all, then runs. With one worker each of these goes in ascending order of tick and occurrence |
+| Order of calls | Inputs before readers. Within a wave, selection for all, then waits and cost for all, then runs. For a result that is reused, the cost is asked right after its selection. With one worker each of these steps goes in ascending order of tick and occurrence |
 | Failure | The first refusal in that order is reported. Nothing later in the order begins once it is known. With one worker nothing at all is called after it |
 | Stopping | The caller's stop is asked before each row and each run. Between them only a running operation can delay it. What finishes after a stop is not used |
 | Afterwards | The session is as it was before the call. The same call then gives what it would have given at first |
