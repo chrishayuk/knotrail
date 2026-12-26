@@ -17,6 +17,7 @@ knotrail = { version = "0.7.6", default-features = false }
 | A log that is run again from the start after a correction | [`replay::Replay`](architecture.md#correct-an-earlier-step) | What a step does, and names that do not depend on other steps |
 | A search for everything that some nodes reach | [`walk::walk`](architecture.md#what-some-nodes-reach) | Neighbours, where to stop, and the budget |
 | A check that links form one line | [`chain::follow`](architecture.md#one-line-in-the-order-of-its-links) | Which nodes belong to it |
+| A list of nodes with positions, neighbours and counters | [`sequence::Sequence`](architecture.md#members-with-a-position) | When a group ends, and what a member means |
 | Numeric features of nodes | [`rows::Rows`](architecture.md#one-row-of-values-per-owner) | Which values are valid |
 | Inverted index whose order of values matters | [`postings::Postings`](architecture.md#values-in-order-of-arrival) | Weights, and when a value gives up its place |
 | Interned names | [`names::Names`](architecture.md#numbers-for-names) | How wide a stored number is |
@@ -29,7 +30,7 @@ All but `OrderedCsr` are experimental. How far you can rely on them differs:
 | | Modules | What you can count on |
 |---|---|---|
 | **Settled** | `incident`, `outgoing`, `undo`, `rows`, `chain` | Code that uses them keeps compiling and means the same in every 0.x release. New functions can be added |
-| **Moving** | `acyclic`, `compact`, `holders`, `names`, `postings`, `replay`, `walk`, `watch` | A minor release can change them, and the changelog says how. Pin the version |
+| **Moving** | `acyclic`, `compact`, `holders`, `names`, `postings`, `replay`, `sequence`, `walk`, `watch` | A minor release can change them, and the changelog says how. Pin the version |
 
 A module is settled once its interface has not changed since it was released, and an application has deleted its own version for it and runs on it. [A test](../tests/settled.rs) uses every function and type of the settled modules, so breaking one breaks the build. `compute`, `ordered2` and `substitution` are moving too.
 

@@ -101,6 +101,7 @@ mod owners;
 pub mod postings;
 pub mod replay;
 pub mod rows;
+pub mod sequence;
 #[cfg(feature = "compute")]
 pub mod substitution;
 pub mod undo;

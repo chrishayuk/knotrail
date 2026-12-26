@@ -4,6 +4,7 @@
 
 - Import VINDEX3 containers without copying their weights, in crates of their own that are not published yet. An import is a catalogue, a declared program, executable or qualified, and each stage has to be shown. See the [guide](docs/importing.md).
 - Begin an MCP server that gives a language model a graph that computes, also in a crate that is not published. The small local models that tried it did not get better. See its [measurements](mcp/README.md).
+- **Positions that do not depend on allocation.** `sequence::Sequence` keeps members in order, finds the position, neighbours and group of each, and keeps its counters up to date through undo. It needs no feature. It changes only at its end. No application runs on it yet. See [what it does and what it costs](docs/architecture.md#members-with-a-position).
 
 ## [v0.7.6](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.6) — 2026-12-26
 

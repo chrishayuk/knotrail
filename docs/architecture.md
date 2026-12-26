@@ -129,6 +129,28 @@ Experimental, without a feature or dependency. `chain::follow` puts nodes in the
 - It reads at most two links on each side of a node and holds nothing that grows with the line. Reads can refuse, for example when a budget runs out.
 - An error can come after some visits, so keep their effects apart until it succeeds.
 
+## Members with a position
+
+Experimental, without a feature or dependency. `sequence::Sequence` keeps members in the order in which they were appended and can cut them into groups, such as the orders of a day or the containers of a train. A position counts members only. It does not depend on when a node was allocated or on nodes of other kinds in between.
+
+- `position` finds a member, `before` and `after` its neighbours, `last` the end. Each takes one lookup and no search through the members.
+- `cuts` and `open` give the number of the open group and what is in it so far. They are kept up to date and never counted again. `place` finds the group of any member and its offset there.
+- `pop` undoes `push` and `undo_cut` undoes `cut`, the latest first. Each refuses if the other one was the latest, and `push` refuses a member that is already there. A refusal changes nothing.
+- **It only changes at its end.** Members cannot be inserted, moved or removed in the middle.
+- It holds the order that the application reports. If links between nodes decide the order, use [`chain::follow`](#one-line-in-the-order-of-its-links).
+
+**Cost.** The hash table for `position` is what it costs. On a busy Apple M3 Max, with 1,000 to 1,000,000 node numbers and a cut after every twelfth, a member kept 34 to 45 bytes, and 39 to 63 at the peak while the table grew. Next to it, a plain list with separate counters and a stored successor for each member:
+
+| | `Sequence` | Plain list |
+|---|---:|---:|
+| Append | 42 to 64 ns | 5 to 7 ns |
+| Position of a random member | 10 to 21 ns | 11 to 64 ns, by binary search |
+| Bytes kept for each member | 34 to 45 | 25 to 39 |
+
+The binary search only works while numbers ascend in the order of the list. If they always do and positions are rarely asked for, the plain list is the better choice.
+
+[The tests](../tests/sequence.rs) compare it with a plain list of groups after every random edit, take all edits back, and stop an [attempt](#edits-in-place-that-can-be-taken-back) at every limit. In an isolated trial, QLM's graph crate and the crate built on it pass their own tests with the token list, cursor, counters and stored successors replaced. QLM has not reviewed or adopted it. There, a successor is then read from the next node, so it follows a later edit of that node, where QLM's own kept the first value.
+
 ## Keep part of the newest nodes
 
 Experimental, without a feature or dependency. `compact::keep` is for temporary work at the end of a graph that numbers nodes by position. Given the nodes to keep, it finds everything among the newest nodes that they reach, and closes the gaps without changing the order.
