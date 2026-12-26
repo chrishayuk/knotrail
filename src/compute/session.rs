@@ -7,7 +7,7 @@ use super::{
     evidence::{ByOccurrence, Correction, Observed},
     memo::{Memo, Recall},
     meter::Meter,
-    order::Order,
+    order::{Order, Plan},
     pass,
     reach::{between, downstream, everything, Difference, Listed},
     revisions::Graphs,
@@ -158,7 +158,7 @@ impl<O: Operations> Session<O> {
             let row = graph.row(node.id)?;
             read(&self.meter, row.uses().len())?;
             let delay = longest_delay(&self.ops, &row);
-            self.state.delays.note(node.id, delay);
+            self.state.note_delay(node.id, delay);
             let declared = declared(&self.ops, &node, &row);
             self.state.set_topics(node.id, &(0..FOREVER), &declared);
             Ok(())
@@ -482,7 +482,7 @@ impl<O: Operations> Session<O> {
             touched.extend(self.state.topics.of(*id, ticks.start));
             self.state.set_topics(*id, &ticks, &Declared::default());
             if ticks.end == FOREVER {
-                self.state.delays.readers.remove(id);
+                self.state.set_delayed(*id, false);
             }
         }
         for id in &difference.changed {
@@ -490,9 +490,9 @@ impl<O: Operations> Session<O> {
             self.meter.read(row.uses().len())?;
             let delay = longest_delay(&self.ops, &row);
             match ticks.end == FOREVER {
-                true => self.state.delays.note(*id, delay),
+                true => self.state.note_delay(*id, delay),
                 // The next tick does not run on this graph.
-                false => self.state.delays.longest = self.state.delays.longest.max(delay),
+                false => self.state.lengthen(delay),
             }
             let before = self.state.topics.of(*id, ticks.start).collect();
             let declared = declared(&self.ops, &graph.get(*id)?, &row);
@@ -691,12 +691,23 @@ impl<O: Operations> Session<O> {
                 // Their results have to come back when the probe ends.
                 (0..ticks).for_each(|tick| session.clear(tick, &difference.removed));
             }
-            let Some(heard) = session.reorder(graph, &difference)? else {
+            let Some(plan) = session.reorder(&before, graph, &difference)? else {
                 return session.change_everywhere(graph);
             };
-            let changed = difference.changed.iter().chain(&watchers).chain(&heard);
-            let places = changed.flat_map(|id| (0..ticks).map(|tick| (tick, *id)));
-            session.change(graph, places.collect())
+            let everywhere = |ids: BTreeSet<Id>| -> BTreeSet<Place> {
+                let places = ids.into_iter();
+                places
+                    .flat_map(|id| (0..ticks).map(move |tick| (tick, id)))
+                    .collect()
+            };
+            let mut changed = difference.changed.clone();
+            changed.extend(&watchers);
+            if session.can_stop() {
+                // Otherwise all that follows from the target is looked at anyway.
+                changed.extend(&plan.told);
+            }
+            let changed = everywhere(changed);
+            session.change_and_hear(graph, changed, plan.heard, everywhere)
         })?;
         for id in difference.removed {
             self.state.results.forget(id);
@@ -819,31 +830,63 @@ impl<O: Operations> Session<O> {
     fn traces(&self) -> Traces<'_> {
         self.state.order.as_ref().map_or(Traces::All, Traces::Heard)
     }
-    /// Keep the order in step with an edited graph. Returns the occurrences
-    /// whose provenance is needed from now on, or None if that ended it.
+    /// Keep the order in step with an edited graph, except for what is heard
+    /// from now on. Returns what else follows, or None if that ended the order.
     fn reorder(
         &mut self,
+        before: &Graph<'_>,
         graph: &Graph<'_>,
         difference: &Difference,
-    ) -> Result<Option<BTreeSet<Id>>, Refusal<O::Error>> {
+    ) -> Result<Option<Plan>, Refusal<O::Error>> {
         let Some(order) = &self.state.order else {
-            return Ok(Some(BTreeSet::new()));
+            return Ok(Some(Plan::default()));
         };
-        let Some(plan) = order.follow(&self.ops, &self.meter, graph, difference)? else {
+        let plan = order.follow(&self.ops, &self.meter, before, graph, difference)?;
+        let Some(mut plan) = plan else {
             self.state.drop_order();
             return Ok(None);
         };
-        for id in &plan.heard {
-            self.state.set_heard(*id, true);
-        }
-        for (id, height) in plan.heights {
+        for (id, height) in std::mem::take(&mut plan.heights) {
             self.state.set_height(id, Some(height));
         }
         for id in &difference.removed {
             self.state.set_height(*id, None);
             self.state.set_heard(*id, false);
         }
-        Ok(Some(plan.heard))
+        Ok(Some(plan))
+    }
+    fn hear(&mut self, heard: &BTreeSet<Id>) {
+        heard.iter().for_each(|id| self.state.set_heard(*id, true));
+    }
+    /// Follow a change after which some provenance is needed that was not kept.
+    fn change_and_hear(
+        &mut self,
+        graph: &Graph<'_>,
+        mut seeds: BTreeSet<Place>,
+        heard: BTreeSet<Id>,
+        everywhere: impl Fn(BTreeSet<Id>) -> BTreeSet<Place>,
+    ) -> Result<Trace, Refusal<O::Error>> {
+        if heard.is_empty() {
+            return self.change(graph, seeds);
+        }
+        if self.can_stop() {
+            self.hear(&heard);
+            seeds.extend(everywhere(heard));
+            return self.change_values(graph, seeds);
+        }
+        // Whatever the change does not reach keeps its result. Only the
+        // provenance has to be found, before anything asks for it.
+        let mut affected = self.downstream(graph, seeds)?;
+        let places = &everywhere(heard.clone()) - &affected;
+        let graphs = self.graphs(graph);
+        let (found, missing) = trail::provenances(&self.context(&graphs), places)?;
+        self.hear(&heard);
+        for (place, placed) in found {
+            self.keep(place, Some(placed));
+        }
+        // Something behind these was released or is in doubt.
+        affected.extend(self.downstream(graph, missing)?);
+        self.change_affected(graph, affected)
     }
     /// Look at every result at every tick again.
     fn change_everywhere(&mut self, graph: &Graph<'_>) -> Result<Trace, Refusal<O::Error>> {
@@ -877,14 +920,17 @@ impl<O: Operations> Session<O> {
         graph: &Graph<'_>,
         seeds: BTreeSet<Place>,
     ) -> Result<Trace, Refusal<O::Error>> {
-        let can_stop = self.state.order.is_some()
-            && self.evaluation == Evaluation::Eager
-            && self.state.stale.is_empty()
-            && !self.meter.bounds_logical_work();
-        match can_stop {
+        match self.can_stop() {
             true => self.change_values(graph, seeds),
             false => self.change_fully(graph, seeds),
         }
+    }
+    /// Whether a change has to be followed only as far as it can be told.
+    fn can_stop(&self) -> bool {
+        self.state.order.is_some()
+            && self.evaluation == Evaluation::Eager
+            && self.state.stale.is_empty()
+            && !self.meter.bounds_logical_work()
     }
     /// Compute what a change reaches, as far as it changes values, or provenance
     /// that something depends on. All of a tick comes before the next, and within it lower operations come first,
@@ -952,6 +998,14 @@ impl<O: Operations> Session<O> {
         seeds: BTreeSet<Place>,
     ) -> Result<Trace, Refusal<O::Error>> {
         let affected = self.downstream(graph, seeds)?;
+        self.change_affected(graph, affected)
+    }
+    /// The same for a set that has everything downstream of it already.
+    fn change_affected(
+        &mut self,
+        graph: &Graph<'_>,
+        affected: BTreeSet<Place>,
+    ) -> Result<Trace, Refusal<O::Error>> {
         self.mark(affected.iter().copied());
         if self.evaluation == Evaluation::OnDemand {
             return Ok(Trace::default());
