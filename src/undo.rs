@@ -181,10 +181,12 @@ struct Guard<'a, R: Reversal> {
 impl<R: Reversal> Drop for Guard<'_, R> {
     fn drop(&mut self) {
         if let Some(mark) = self.mark.take() {
+            let mut restored = 0u64;
             while let Some(undo) = self.log.undo.pop() {
-                self.log.work.restored += R::undo(self.target, undo);
+                restored = restored.saturating_add(R::undo(self.target, undo));
             }
-            self.log.work.restored += R::reset(self.target, mark);
+            restored = restored.saturating_add(R::reset(self.target, mark));
+            self.log.work.restored = restored;
         }
         *self.work = self.log.work;
     }
