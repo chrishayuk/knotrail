@@ -85,10 +85,10 @@ The same machine, shared with other work. Each figure is the median of three pro
 
 | Occurrences | Ticks | First save, ms | Later save, ms |
 |---:|---:|---:|---:|
-| 1,000 | 1,000 | 15 | 4.7 |
-| 1,000 | 10,000 | 81 | 4.4 |
-| 10,000 | 1,000 | 58 | 4.6 |
-| 100,000 | 100 | 3,681 | 6.3 |
+| 1,000 | 1,000 | 15 | 4.8 |
+| 1,000 | 10,000 | 79 | 5.2 |
+| 10,000 | 1,000 | 64 | 5.2 |
+| 100,000 | 100 | 3,541 | 6.9 |
 
 Version 0.4.0 took 833 and 977 ms per later save in two runs of the first row, and 9,197 ms in one of the second. Most of what is left is the time until the drive confirms the write.
 

@@ -1,15 +1,12 @@
 # Changelog
 
-## Unreleased
+## [v0.4.2](https://github.com/chrishayuk/knotrail/releases/tag/v0.4.2) — 2026-12-26
+
+Saving a session no longer slows down as it grows, and Workbench runs live graphs. Existing APIs and supported files do not change.
 
 - Run live graphs in Workbench: create the shop or open a directory from `knotrail live`, run ticks, change the past and see what waits. It uses the CLI's own code, so both can take turns on one graph. See [the walkthrough](workbench/README.md#run-a-graph-yourself).
 - `knotrail live` marks inputs with `is_input`.
-
-## [v0.4.2](https://github.com/chrishayuk/knotrail/releases/tag/v0.4.2) — 2026-12-26
-
-Saving a session no longer slows down as it grows. Existing APIs and supported files do not change.
-
-- Save a `compute` session by writing only what is new since the last save. After 10,000 ticks that took 4 ms where it took 9 seconds. **Files move to a new layout at the next save.** Sessions from earlier versions open, and earlier versions refuse the new layout. Copy the archive first if you may go back. See [saving](docs/compute.md#memory-and-restarts) and [the measurements](docs/performance.md#saving-a-session).
+- Save a `compute` session by writing only what is new since the last save. After 10,000 ticks that took 5 ms where it took 9 seconds. **Files move to a new layout at the next save.** Sessions from earlier versions open, and earlier versions refuse the new layout. Copy the archive first if you may go back. See [saving](docs/compute.md#memory-and-restarts) and [the measurements](docs/performance.md#saving-a-session).
 - Drop superseded results before those that hold when an archive is full.
 - Leave a session or evolution as it was when an operation panics. An observation used to stay behind, and later ticks were refused.
 - Refuse to save the session of an evolution as a plain one. It resumed without the learned edits.
