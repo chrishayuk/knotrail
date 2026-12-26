@@ -5,7 +5,7 @@
 //! SQLite alone decides which files count, so a file that no row names is
 //! harmless whatever state it is in.
 use super::{history::compact_to, segment::Verify, Commit, Failure, Store};
-use crate::snapshot::{Error, Pin};
+use crate::snapshot::{pin, Error, Pin};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use std::{
     ffi::OsString,
@@ -33,6 +33,17 @@ mod sql {
         CREATE TABLE IF NOT EXISTS ordered2_head(
           branch TEXT PRIMARY KEY,
           tip BLOB NOT NULL CHECK(length(tip)=32)) STRICT;";
+    pub const NOTE_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS ordered2_note(
+          sequence INTEGER PRIMARY KEY,
+          kind TEXT NOT NULL,
+          pin BLOB NOT NULL CHECK(length(pin)=32),
+          data BLOB NOT NULL,
+          UNIQUE(kind,pin)) STRICT;";
+    pub const HAS_NOTES: &str =
+        "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='ordered2_note'";
+    pub const ADD_NOTE: &str =
+        "INSERT INTO ordered2_note(kind,pin,data) VALUES(?1,?2,?3) ON CONFLICT DO NOTHING";
+    pub const NOTES: &str = "SELECT pin,data FROM ordered2_note WHERE kind=?1 ORDER BY sequence";
     pub const FLUSH_DEVICE: &str = "fullfsync";
     pub const SEGMENTS: &str = "SELECT pin,data FROM ordered2_segment ORDER BY sequence";
     pub const SEGMENT_PINS: &str = "SELECT pin FROM ordered2_segment";
@@ -60,6 +71,15 @@ pub enum Durability {
     /// same as `System` elsewhere.
     Device,
 }
+/// Something to remember about commits, such as why one was accepted. It is no
+/// part of any graph, and backups and compaction keep it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Note {
+    /// Tells notes of different meaning apart.
+    pub kind: String,
+    /// Content in a form of the caller's choice.
+    pub data: Vec<u8>,
+}
 /// A packed file named by the repository.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pack {
@@ -81,6 +101,18 @@ fn pins(db: &Connection, query: &str) -> Result<Vec<Pin>, Failure> {
     let mut stmt = db.prepare(query)?;
     let rows = stmt.query_map([], |r| r.get(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+/// Older repositories have no notes, and only reading one must not change it.
+fn add_notes(tx: &Transaction<'_>, notes: &[Note]) -> rusqlite::Result<()> {
+    if notes.is_empty() {
+        return Ok(());
+    }
+    tx.execute_batch(sql::NOTE_SCHEMA)?;
+    let mut add = tx.prepare(sql::ADD_NOTE)?;
+    for note in notes {
+        add.execute(params![note.kind, pin(&note.data), note.data])?;
+    }
+    Ok(())
 }
 /// A head write that matched no row lost a race or named a taken branch.
 fn moved(rows: usize) -> Result<(), Failure> {
@@ -187,10 +219,47 @@ impl Repository {
     /// Other parents of a merge are not looked up here. Prepare merges from a
     /// store loaded from this repository.
     pub fn publish(&mut self, branch: &str, commit: &Commit) -> Result<Pin, Failure> {
+        self.publish_with(branch, commit, &[])
+    }
+    /// Publish a commit together with notes about it. All or nothing.
+    pub fn publish_with(
+        &mut self,
+        branch: &str,
+        commit: &Commit,
+        notes: &[Note],
+    ) -> Result<Pin, Failure> {
         let segment = commit.segment();
         self.advance(branch, commit, |tx| {
+            add_notes(tx, notes)?;
             tx.execute(sql::ADD_SEGMENT, params![segment.pin(), segment.bytes()])
         })
+    }
+    /// Keep notes without publishing a commit. An equal note is kept once.
+    pub fn add_notes(&mut self, notes: &[Note]) -> Result<(), Failure> {
+        let tx = self.write()?;
+        add_notes(&tx, notes)?;
+        Ok(tx.commit()?)
+    }
+    /// The content of all notes of one kind, oldest first. A damaged one is an
+    /// error.
+    pub fn notes(&self, kind: &str) -> Result<Vec<Vec<u8>>, Failure> {
+        let mut notes = vec![];
+        if self
+            .db
+            .query_row(sql::HAS_NOTES, [], |r| r.get::<_, i64>(0))?
+            == 0
+        {
+            return Ok(notes);
+        }
+        let mut stmt = self.db.prepare(sql::NOTES)?;
+        for row in stmt.query_map([kind], |r| Ok((r.get(0)?, r.get(1)?)))? {
+            let (expected, data): (Pin, Vec<u8>) = row?;
+            if pin(&data) != expected {
+                return Err(Error::Invalid.into());
+            }
+            notes.push(data);
+        }
+        Ok(notes)
     }
     /// Publish a commit too large for SQLite by writing its segment straight
     /// to a pack file.

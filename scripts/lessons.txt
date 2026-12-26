@@ -46,10 +46,10 @@ wait|Keep an operation open until what it needs arrives.|Payment has no price|Pa
 wake|Complete everything that waited for one arrival.|Two operations wait|Approval 1 and payment 30|Cost follows the chain that wakes. Nobody asks again and there is no list of sleepers to keep correct.|order.observe(&graph, [(grace, YES)])?;
 withdraw|Let an observation stop counting without erasing it.|Payment 30|Payment waits again|Withdrawal reaches later ticks that relied on the value. The record stays and can be reinstated.|order.withdraw(&graph, agreed, grace)?;
 # Substitute
-select|Define which occurrences a candidate may replace.|Sheet graph|Region contains 2|Inspect every crossing dependency. Omitting an external reader makes a local comparison insufficient.|let region = BTreeSet
-replace|Try an alternative formula in a candidate revision.|Old formula|Candidate staged|Building the candidate adds work. Failure must leave the published formula usable.|let result = substitute(
-qualify|Check both formulas under the consumer’s acceptance rule.|Agreement at zero|Try another input|Testing n inputs requires evaluating both alternatives. Agreement on a finite panel leaves later divergence possible.|assert_eq!(repo.head("main")
-rollback|Restore a prior choice only if the expected head still matches.|Concurrent edit|Stale undo refused|Check the head before changing it. A blind undo could destroy another writer’s accepted edit.|assert!(rollback
+select|Find the occurrences that a replacement may change.|Results and inputs known|Cells 3 and 4 lie between them|The walk opens every row of the region. A dependency kept in application code does not show up in it.|let region = between(
+replace|Put one cell in the place of two, but only with evidence.|Two cells|One cell and a receipt|Both versions run on the same observations. A rejected one leaves the branch as it was.|let good = substitute(
+qualify|Repeat a recorded trial when something new turns up.|Accepted without a discount|Rejected with one|Agreement covers the observations that were tried. Repeating the trial runs both versions again.|let again = requalify(
+rollback|Take a replacement back and keep the work done since.|Replacement and a later change|Old cells and the later change|A later change to the same row is a conflict and is never overwritten. The history keeps every commit.|let Merged::Clean(back) = revert(
 # Inspect
 audit|Tell a reader that needs an answer from one that needs the reason for it.|3 + 4 = 7|4 + 3 = 7, and only the audit runs|Every operation behind the change is still looked at. The rule that a value alone is enough comes from the consumer, and the engine cannot check it.|READS => Dependence::Value,
 trace|Read the operations that ran, grouped by tick and node ID.|One edited wire|Only t0 Town|The list has one entry per execution. It excludes cache lookup and opening costs.|let ran: Vec

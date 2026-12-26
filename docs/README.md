@@ -16,8 +16,9 @@ The review contract for the 0.3 development line covers ordered traversal, the o
 6. [Measure costs](performance.md). Separate admission, updates, traversal, waiting and learning from process memory.
 7. [Follow the next storage design](ordered2.md). Read the experimental format, its measurements and what remains open.
 8. [Run computation over a graph](compute.md). Supply operations, recompute only what changed, let operations wait or edit the graph, resume after a restart and see what the experimental engine has been checked against.
-9. [Publish the crates](releasing.md).
-10. [Check compatibility](conformance.md). Exercise refusal, malformed bytes, process interruption, causal edits and rollback.
+9. [Replace part of a graph](substitution.md). Try a replacement on the same observations, keep the evidence and take it back if it fails later.
+10. [Publish the crates](releasing.md).
+11. [Check compatibility](conformance.md). Exercise refusal, malformed bytes, process interruption, causal edits and rollback.
 
 ## Design rules
 

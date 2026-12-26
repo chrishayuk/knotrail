@@ -1,27 +1,27 @@
 # Select
 
-[Operations](README.md) · Substitute · Experimental branch · engine/substitution at 99aeb5f
+[Operations](README.md) · Substitute · Experimental · ordered2 and compute
 
-Define which occurrences a candidate may replace.
+Find the occurrences that a replacement may change.
 
 | Before | After |
 |---|---|
-| Sheet graph | Region contains 2 |
+| Results and inputs known | Cells 3 and 4 lie between them |
 
 ## Follow the Rust call
 
-In a separate checkout of that commit, run `cargo run --example substitute --all-features`. This excerpt comes from `examples/substitute.rs`. The branch is outside the grid checks.
+From the tutorial checkout run `cargo run --locked -p knotrail --example substitute --all-features`. Find this excerpt in [the full Rust example](../../examples/substitute.rs).
 
 ```rust
-let region = BTreeSet::from([2]);
+let region = between(&graph, [REDUCED], &[AMOUNT, DISCOUNT].into()).map_err(text)?;
 ```
 
 ## In Workbench
 
-Workbench has no substitution command. Compare the spreadsheet outputs by hand. For inputs 0, 7 and −4 the reference doubles each input. A pass-through formula agrees only at zero.
+Workbench has no view for this yet. The example prints the verdict of each trial and the first tick at which two versions differ. See [replacing part of a graph](../substitution.md).
 
 ## Cost and limits
 
-Inspect every crossing dependency. Omitting an external reader makes a local comparison insufficient.
+The walk opens every row of the region. A dependency kept in application code does not show up in it.
 
 [Return to the grid](README.md) · [Cookbook](../cookbook.md)
