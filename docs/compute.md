@@ -166,8 +166,9 @@ There are two measures, each with its own bound.
 - `Budget::stop` is a function that returns true to end the call. Give it a flag, a deadline or both. It is asked before each row is read, before each operation runs and between the steps of the engine's own bookkeeping. A call that already has all results finishes. [Stopping takes effect](performance.md#how-soon-a-stop-takes-effect) at once in most cases. A long operation should ask `call.is_stopped()` itself.
 - `spent` reports both measures for the last call, refused or not, and how many changes were taken back. A wave is charged as a whole before it runs, so after an operation refused the figures include those behind it that never ran.
 - Following another commit compares it with the last one. That looks at the uses of whole chunks, up to 128 each, so a single edit counts a few hundred physical reads whatever the size of the graph. It adds nothing to the logical figures.
-- `Archive::with_budget` bounds what `resume_evolution` may take to derive the graphs again.
-- **Not covered:** creating a session, which looks at every use once, and saving it, which has [its own limit](#memory-and-restarts).
+- `Archive::with_budget` bounds what `resume_evolution` may take to create the session and then to derive the graphs again.
+- **Not covered:** saving a session, which has [its own limit](#memory-and-restarts).
+- `Session::within` creates a session under a budget, and `Archive::resume_within` resumes one. That looks at every use once, which counts as physical reads. `Session::new` and `Archive::resume` are not bounded.
 - **Memory** has no field, because the engine cannot see what your values and your other data take. Your program can count what it allocates and let `Budget::stop` compare that with a ceiling. The call then ends with everything undone. See [a ceiling on memory](performance.md#a-ceiling-on-memory).
 - `release` and resuming give results up. Computing them again counts as new work in both measures.
 - `Limits::operations` still bounds each pass. `remembered` and `retained` report the bytes held between calls.

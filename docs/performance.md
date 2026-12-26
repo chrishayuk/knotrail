@@ -111,7 +111,7 @@ The [example](../examples/ceiling.rs) counts what its program allocates, and `Bu
 | Passed the ceiling by at most, version 0.7.3 | 86 KB | 11,308 KB | 45,226 KB |
 | Version 0.7.4 | 11 KB | 932 KB | 3,691 KB |
 
-After every stop the memory was back to what it was before the call. The most is passed while the engine lists what a change reaches, about 10 bytes for each operation. Later in the call it is about one result per thread. A single operation that allocates much has to ask `call.is_stopped()` itself. The count is of bytes that were asked for, so the process is larger.
+Creating the session takes no more than the session keeps. After every stop the memory was back to what it was before the call. The most is passed while the engine lists what a change reaches, about 10 bytes for each operation. Later in the call it is about one result per thread. A single operation that allocates much has to ask `call.is_stopped()` itself. The count is of bytes that were asked for, so the process is larger.
 
 ### How soon a stop takes effect
 

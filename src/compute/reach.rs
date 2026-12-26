@@ -56,13 +56,12 @@ pub(super) fn everything<E>(
     tick: u64,
 ) -> Result<BTreeSet<Place>, Refusal<E>> {
     let mut places = BTreeSet::new();
-    let mut outcome = Ok(());
-    graph.visit_ids(|id| {
-        outcome = meter.proceed();
-        places.insert((tick, id));
-        outcome.is_ok()
+    graph.visit_nodes(|node| {
+        meter.proceed()?;
+        places.insert((tick, node.id));
+        Ok::<_, Refusal<E>>(())
     })?;
-    outcome.map(|()| places)
+    Ok(places)
 }
 /// Every place downstream of the seeds, the seeds included. Candidate uses
 /// count whether or not they were read, since a change can make them eligible.
