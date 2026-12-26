@@ -124,7 +124,7 @@ Expect `{json.dumps(res)}` in {n} visits. Reduce the budget to {n-1} to see refu
             status='Preview · application-owned edit'
             ui='Use **Power grid → Repoint** on slot 1 of Generator 1. Choose 5 and compare the old revision. The build recipe also checks missing targets in Rust.'
         elif group=='Substitute':
-            ui='Workbench has no view for this yet. The example prints the verdict of each trial and the first tick at which two versions differ. See [replacing part of a graph](../substitution.md).'
+            ui='In a live graph (**⇧⌘L**), **Try Another Plan…** runs a plan on the history so far and lists what would change. It keeps no receipt. The example prints the verdict of each trial and the first tick at which two versions differ. See [replacing part of a graph](../substitution.md).'
         else:
             i=steps[name]
             f=frames[i-1]
