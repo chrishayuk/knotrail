@@ -20,6 +20,7 @@ cargo run --locked -p knotrail --example supply_chain --all-features
 cargo run --locked -p knotrail --example approvals --all-features
 cargo run --locked -p knotrail --example budgets --all-features
 cargo run --locked -p knotrail --example audit --all-features
+cargo run --locked -p knotrail --example clinics --all-features
 cargo run --locked -p knotrail --example propagation --all-features -- 100
 cargo run --locked -p knotrail --example rates --all-features -- 1000 100
 cargo test --locked -p knotrail --all-features --example substitute
