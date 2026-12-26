@@ -508,6 +508,8 @@ def edit_forgeries():
         insert(3, 0, use(20, 1)), insert(3, 0, use(21, 1))), "map F after the edits"
     yield "row of owner zero", *edited(
         NODES, ROWS, u8(5) + u64(0) + u64(0)), "zero"
+    yield ("insertion for owner zero that is taken back", *edited(
+        NODES, ROWS, insert(0, 0, use(13, 1)), remove_use(13)), "zero")
     yield "unknown edit", *edited(NODES, ROWS, u8(6) + u64(1)), "unknown edit"
     yield "bytes after the edits", *spoil_kind(reader.EDITS, lambda raw: raw + b"\0"), "after the end"
 

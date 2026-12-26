@@ -86,21 +86,22 @@ pub fn compact_to(
     limit: usize,
     out: &mut impl Write,
 ) -> Result<Pin, Failure> {
-    let (mut seen, mut order) = (HashSet::new(), vec![]);
-    let mut fresh = |pin| {
-        let is_new = seen.insert(pin);
-        if is_new {
+    let (mut named, mut order) = (HashSet::new(), vec![]);
+    let mut name = |pin| {
+        if named.insert(pin) {
             order.push(pin);
         }
-        is_new
     };
+    // Apart from what is only named. A forged commit can name the chunks of
+    // another one as something that has nothing below it.
+    let mut walked = HashSet::new();
     for (pin, header) in ancestry(store, tips, limit)? {
         for object in [pin, header.state, header.changes] {
-            fresh(object);
+            name(object);
         }
         let roots = Roots::load(store, &header.state)?;
         for map in Map::ALL {
-            tree::reach(store, map.shape(), &roots[map], &mut fresh)?;
+            tree::reach(store, map.shape(), &roots[map], &mut walked, &mut name)?;
         }
     }
     store.pack(&order, out)
