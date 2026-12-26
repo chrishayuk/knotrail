@@ -1,5 +1,9 @@
 //! What an operation saw, if it did not look at all of its inputs.
-use super::{cause::Source, step::Ready, Input};
+use super::{
+    cause::{Method, Source},
+    step::Ready,
+    Input,
+};
 use crate::snapshot::{Error, Pin};
 use std::mem::{size_of, size_of_val};
 
@@ -35,30 +39,30 @@ pub(super) struct Seen {
     /// Never empty.
     unread: Slots,
 }
-fn digest<V>(version: &Pin, ready: &Ready<'_, V>, unread: &Slots) -> Result<Pin, Error> {
+fn digest<V>(method: &Method, ready: &Ready<'_, V>, unread: &Slots) -> Result<Pin, Error> {
     let source = |(slot, input): (usize, &Input<'_, V>)| match unread.contains(slot) {
         true => Some(Source::Unread),
         false => input.source(),
     };
     let sources = ready.inputs.iter().enumerate().map(source);
     let sources = sources.collect::<Option<Vec<_>>>().ok_or(Error::Invalid)?;
-    ready.digest(version, sources)
+    ready.digest(method, sources)
 }
 impl Seen {
     /// None if the operation looked at every input.
-    pub fn by<V>(version: &Pin, ready: &Ready<'_, V>) -> Result<Option<Self>, Error> {
+    pub fn by<V>(method: &Method, ready: &Ready<'_, V>) -> Result<Option<Self>, Error> {
         let unread = Slots::of(&ready.inputs, |input| !input.is_read());
         if unread.is_empty() {
             return Ok(None);
         }
-        let digest = digest(version, ready, &unread)?;
+        let digest = digest(method, ready, &unread)?;
         Ok(Some(Self { digest, unread }))
     }
     /// Whether a run would see the same now.
-    pub fn is_same<V>(&self, version: &Pin, ready: &Ready<'_, V>) -> Result<bool, Error> {
+    pub fn is_same<V>(&self, method: &Method, ready: &Ready<'_, V>) -> Result<bool, Error> {
         // With other uses a slot would mean something else, and their
         // declarations are part of the digest.
-        Ok(digest(version, ready, &self.unread)? == self.digest)
+        Ok(digest(method, ready, &self.unread)? == self.digest)
     }
     pub fn is_unread(&self, slot: usize) -> bool {
         self.unread.contains(slot)
