@@ -1,5 +1,5 @@
 //! What one call may spend, and what it did spend.
-use std::sync::Arc;
+use std::{fmt, sync::Arc};
 
 /// Amounts of work. As a bound, each field is the most allowed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -60,6 +60,17 @@ pub enum Resource {
     /// See [`Work::edits`].
     Edits,
 }
+impl fmt::Display for Resource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Operations => "operations",
+            Self::Reads => "reads",
+            Self::Cost => "units of cost",
+            Self::Bytes => "bytes of results",
+            Self::Edits => "edits",
+        })
+    }
+}
 /// The two ways to measure a call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Measure {
@@ -70,6 +81,14 @@ pub enum Measure {
     /// What was really done. Each repeated look at a use counts again, and a
     /// result that was found costs no operation.
     Physical,
+}
+impl fmt::Display for Measure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Logical => "logical",
+            Self::Physical => "physical",
+        })
+    }
 }
 /// Asked again and again during a call. Once it returns true the call stops.
 ///

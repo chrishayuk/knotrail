@@ -9,4 +9,5 @@ Publishing is permanent. A version can be yanked but never replaced. Publish onl
 5. Merge, then tag the merge commit.
 6. Run `cargo publish --locked --workspace` from the tag. Cargo uploads the library before the CLI that depends on it.
 7. In an empty directory, check `cargo install --locked knotrail-cli` and `cargo add knotrail`.
-8. Ask consumers that pin a Git revision to move to the published version.
+8. On a Mac, run `workbench/package.sh` from the tag. Open the unpacked app once, upload the archive to the release with `gh release upload` and add its SHA-256 and the steps for the first launch to the release notes.
+9. Ask consumers that pin a Git revision to move to the published version.
