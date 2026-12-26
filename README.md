@@ -70,6 +70,7 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `compact` (experimental) | Which of the newest nodes to keep, and their new numbers. No feature needed |
 | `watch` (experimental) | Which conclusions rest on a change, also on something absent. No feature needed |
 | `rows` (experimental) | One row of values per owner, in one array. No feature needed |
+| `postings` (experimental) | Owners of a value, with values in order of arrival. No feature needed |
 | `names` (experimental) | Numbers for names, and whether they still mean the same. No feature needed |
 | `acyclic` (experimental) | Whether planned dependencies would close a cycle, charged step by step. No feature needed |
 | `snapshot` | Validated immutable bytes, exact ID lookup and inverse adjacency |

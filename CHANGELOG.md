@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Keep one row of values per owner in one array with `rows::Rows`. Experimental.
+- Find the owners of a value and keep values in the order of their arrival with `postings::Postings`. Experimental.
 - Give names numbers and tell whether they still mean the same in a copy with `names::Names`. Experimental.
 
 ## [v0.4.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.4.1) — 2026-12-26

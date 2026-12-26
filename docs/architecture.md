@@ -143,6 +143,14 @@ Experimental, without a feature or dependency. `rows::Rows` keeps rows of equal 
 - Replacing a row keeps its position. `pop` takes back a new row.
 - `rename_from` renames or removes the owners of the last rows, for example after [`compact::keep`](#keep-part-of-the-newest-nodes), and reads no other row.
 
+## Values in order of arrival
+
+Experimental, without a feature or dependency. `postings::Postings` finds the owners of a value, like `holders::Holders`, and also keeps values in the order in which they arrived. Use it where that order can change an answer, such as the last bits of a sum of scores.
+
+- A value keeps its place while nobody holds it. `release` gives the place up, and a value that comes back afterwards is last.
+- `get` finds one value without looking at others. Sort several by `place` to visit them in order.
+- `iter` sorts all values each time.
+
 ## Numbers for names
 
 Experimental, without a feature or dependency. `names::Names` gives names small numbers in order of arrival, for relationships and attributes. Copies can go their own way, and new names can be taken back with `truncate`. The same number can then mean another name.

@@ -97,6 +97,7 @@ pub mod holders;
 pub mod incident;
 pub mod names;
 pub mod outgoing;
+pub mod postings;
 pub mod rows;
 pub mod undo;
 pub mod watch;
