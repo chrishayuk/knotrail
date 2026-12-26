@@ -29,7 +29,7 @@ final class BindingTests: XCTestCase {
     }
     XCTAssertEqual(grid.frames[1].ran, [[0, 6]])
     XCTAssertNil(grid.frames[2].values[5])
-    XCTAssertEqual(grid.frames[3].outcomes[4], "same cause")
+    XCTAssertEqual(grid.frames[3].outcomes[4], "new provenance")
     XCTAssertEqual(grid.frames[4].ran, [])
     XCTAssertEqual(grid.frames[5].values[5], 99.9)
     XCTAssertEqual(grid.frames.first?.root, grid.frames.last?.root)
