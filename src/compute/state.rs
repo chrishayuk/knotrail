@@ -45,7 +45,7 @@ struct Step<V> {
     trial: Trial<V>,
 }
 /// Uses that read an earlier tick.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub(super) struct Delays {
     /// Occurrences with such a use at the next tick, which can always reach
     /// them.
@@ -54,13 +54,12 @@ pub(super) struct Delays {
     pub longest: u64,
 }
 impl Delays {
-    /// Note the longest delay in the row of an occurrence.
-    pub fn note(&mut self, id: Id, delay: u64) {
-        self.longest = self.longest.max(delay);
-        match delay > 0 {
-            true => self.readers.insert(id),
+    /// Returns whether it was there before.
+    fn set(&mut self, id: Id, is_reader: bool) -> bool {
+        match is_reader {
+            true => !self.readers.insert(id),
             false => self.readers.remove(&id),
-        };
+        }
     }
 }
 /// Everything needed to undo changes, so its size follows what changed and
@@ -70,7 +69,9 @@ impl Delays {
 /// another. A first tick notes several changes per operation, so entries are
 /// small.
 struct Trial<V> {
-    delays: Delays,
+    /// The longest delay when it began, and each reader that came or went.
+    longest: u64,
+    delayed: Vec<(Id, bool)>,
     /// What held at a place. Most often that was nothing.
     results: Vec<(Place, Option<Box<Placed<V>>>)>,
     /// Places, and whether they were stale.
@@ -92,9 +93,10 @@ enum Redirected {
     All(Revisions),
 }
 impl<V> Trial<V> {
-    fn new(delays: Delays) -> Self {
+    fn new(longest: u64) -> Self {
         Self {
-            delays,
+            longest,
+            delayed: vec![],
             results: vec![],
             marks: vec![],
             revisions: vec![],
@@ -105,6 +107,7 @@ impl<V> Trial<V> {
     }
     fn changes(&self) -> usize {
         self.results.len()
+            + self.delayed.len()
             + self.marks.len()
             + self.revisions.len()
             + self.evidence.len()
@@ -132,7 +135,7 @@ impl<V> State<V> {
     }
     /// Remember how to undo every change until the trial ends.
     pub fn begin(&mut self) {
-        self.trial = Some(Trial::new(self.delays.clone()));
+        self.trial = Some(Trial::new(self.delays.longest));
     }
     /// End the trial and keep its changes, at least until a probe ends.
     pub fn accept(&mut self, added: Option<u64>) {
@@ -204,7 +207,10 @@ impl<V> State<V> {
     }
     fn take_back(&mut self, trial: Trial<V>, mut dropped: impl FnMut(Kept<V>)) -> usize {
         let changes = trial.changes();
-        self.delays = trial.delays;
+        self.delays.longest = trial.longest;
+        for (id, was_reader) in trial.delayed.into_iter().rev() {
+            self.delays.set(id, was_reader);
+        }
         for (place, old) in trial.results.into_iter().rev() {
             let gone = self.set_result(place, old.map(|old| *old));
             gone.into_iter().for_each(&mut dropped);
@@ -235,6 +241,22 @@ impl<V> State<V> {
             }
         }
         changes
+    }
+    /// Whether an occurrence reads an earlier tick at the next one.
+    pub fn set_delayed(&mut self, id: Id, is_reader: bool) {
+        let was_reader = self.delays.set(id, is_reader);
+        if let Some(trial) = self.trial.as_mut().filter(|_| was_reader != is_reader) {
+            trial.delayed.push((id, was_reader));
+        }
+    }
+    /// Uses can read this far back.
+    pub fn lengthen(&mut self, delay: u64) {
+        self.delays.longest = self.delays.longest.max(delay);
+    }
+    /// Note the longest delay in the row of an occurrence.
+    pub fn note_delay(&mut self, id: Id, delay: u64) {
+        self.lengthen(delay);
+        self.set_delayed(id, delay > 0);
     }
     /// See [`Timeline::set`].
     pub fn set_result(&mut self, place: Place, new: Option<Placed<V>>) -> Option<Kept<V>> {
@@ -374,7 +396,7 @@ mod tests {
             (result, state.stale.contains(place), replaced, is_withdrawn)
         };
         let revisions = (0..=TICKS).map(|t| state.revisions.at(t)).collect();
-        let Delays { readers, longest } = state.delays.clone();
+        let (readers, longest) = (state.delays.readers.clone(), state.delays.longest);
         (places.map(at).collect(), revisions, readers, longest)
     }
     #[test]
@@ -403,8 +425,8 @@ mod tests {
                     2 => state.unmark(place),
                     3 => state.set_revision(place.0, [value; 32]),
                     4 => {
-                        state.delays.readers.insert(place.1);
-                        state.delays.longest = place.0;
+                        state.set_delayed(place.1, value > 2);
+                        state.lengthen(place.0);
                     }
                     5 => _ = state.correct(place, Correction::Withdraw(value > 2)),
                     6 => state.fix_revision([value; 32]),
