@@ -66,6 +66,10 @@ name = "clinics"
 required-features = ["compute"]
 
 [[example]]
+name = "isolated"
+required-features = ["compute"]
+
+[[example]]
 name = "propagation"
 required-features = ["compute"]
 

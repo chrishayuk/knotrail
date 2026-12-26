@@ -65,6 +65,9 @@ impl<V> State<V> {
             trial: None,
         }
     }
+    pub fn is_trial(&self) -> bool {
+        self.trial.is_some()
+    }
     /// Remember how to undo every change until the trial ends.
     pub fn begin(&mut self) {
         let delays = self.delays.clone();
@@ -148,13 +151,12 @@ impl<V> State<V> {
         let results = &self.results;
         self.progress.retain(|cause| results.find(cause).is_some());
     }
-    /// Forget every tick from this one on.
-    pub fn truncate(&mut self, ticks: u64) {
-        self.evidence.truncate(ticks);
-        self.revisions.truncate(ticks);
-        self.results.truncate(ticks);
-        self.stale.truncate(ticks);
-        self.progress.truncate(ticks);
+    /// Forget what was supplied at the newest tick, after everything that
+    /// followed from it was undone.
+    pub fn drop_tick(&mut self, tick: u64) {
+        self.evidence.truncate(tick);
+        self.revisions.truncate(tick);
+        self.progress.truncate(tick);
     }
 }
 

@@ -190,11 +190,6 @@ impl<O: Operations> Session<O> {
         let next = |id: &Id| self.state.stale.next(*id, tick);
         nodes.iter().filter_map(next).min()
     }
-    /// Take back every tick from this one on.
-    pub(super) fn retract(&mut self, ticks: u64, delays: Delays) {
-        self.state.truncate(ticks);
-        self.state.delays = delays;
-    }
     pub(super) fn state(&self) -> &State<O::Value> {
         &self.state
     }
@@ -210,6 +205,13 @@ impl<O: Operations> Session<O> {
                 let changes = self.state.undo();
                 self.meter.undid(changes);
             }
+        }
+    }
+    /// End what [`Session::begin`] started before a new tick.
+    pub(super) fn end_tick(&mut self, tick: u64, is_kept: bool) {
+        self.end(is_kept);
+        if !is_kept {
+            self.state.drop_tick(tick);
         }
     }
     /// Superseded results still remembered, with their true causes.
@@ -233,14 +235,11 @@ impl<O: Operations> Session<O> {
         self.current(tick, node).map(Kept::status)
     }
     /// Every operation known to be pending at a tick, with what it waits for.
-    /// This looks at every occurrence.
+    /// This looks at every occurrence that has been pending at any tick held.
     pub fn pending(&self, tick: u64) -> impl Iterator<Item = (Id, &[Wait])> {
         let is_known = tick < self.ticks();
-        let held = self.state.results.during(tick).filter(move |_| is_known);
-        held.filter_map(move |(id, kept)| match &kept.held {
-            Held::Pending(waits) if !self.state.stale.contains((tick, id)) => Some((id, &**waits)),
-            _ => None,
-        })
+        let pending = self.state.results.pending(tick);
+        pending.filter(move |(id, _)| is_known && !self.state.stale.contains((tick, *id)))
     }
     /// Where the waiting of a pending operation starts, as tick and occurrence:
     /// operations that wait for an observation or an edit, and candidates that
@@ -361,11 +360,20 @@ impl<O: Operations> Session<O> {
             graph.get(*id)?;
         }
         let tick = self.ticks();
+        // An evolution ends its own trial, after learning from this tick.
+        let is_outermost = !self.state.is_trial();
+        if is_outermost {
+            self.begin();
+        }
         self.state.evidence.observations.push(values);
         let run = |session: &mut Self| session.next_tick(graph, tick);
-        concluded(self, run, |session, is_done| match is_done {
-            true => session.state.revisions.extend(),
-            false => session.state.truncate(tick),
+        concluded(self, run, |session, is_done| {
+            if is_done {
+                session.state.revisions.extend();
+            }
+            if is_outermost {
+                session.end_tick(tick, is_done);
+            }
         })
     }
     fn next_tick(&mut self, graph: &Graph<'_>, tick: u64) -> Result<Trace, Refusal<O::Error>> {

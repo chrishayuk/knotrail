@@ -105,13 +105,14 @@ impl<O: Evolve> Evolution<O> {
     ) -> Outcome<Evolved, O> {
         self.session.restart();
         let tick = self.session.ticks();
-        let delays = self.session.state().delays.clone();
-        self.session.observe(&self.tip(store)?, values)?;
-        let run = |evolution: &mut Self| evolution.advance(store, tick);
+        self.session.begin();
+        let run = |evolution: &mut Self| {
+            let tip = Graph::open(store, evolution.session.revision())?;
+            evolution.session.observe(&tip, values)?;
+            evolution.advance(store, tick)
+        };
         concluded(self, run, |evolution, is_done| {
-            if !is_done {
-                evolution.session.retract(tick, delays);
-            }
+            evolution.session.end_tick(tick, is_done)
         })
     }
     /// Replace the result of an operation at one tick, or restore it with

@@ -264,7 +264,7 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 - A cycle without a delayed use is refused as a whole. A cycle with one can be followed until it [comes to rest](#loops-and-absent-things), one tick per step.
 - An operation can wait only for what it declares: its own observation, uses and row. Something elsewhere in the graph has to be reached by a use, for example [through a register](#loops-and-absent-things).
 - Alternatives with equal inputs run separately unless they share an occurrence, because the occurrence is part of the cause.
-- `pending` looks at every occurrence, and each step of a loop takes a tick, which is kept.
+- Each step of a loop takes a tick, which is kept.
 - No trained model has learned through `Evolution` yet. Only small synthetic consumers have.
 - A correction that changes a graph derives every later graph again, one commit per tick, and holds the results it replaces until it succeeds. Nothing bounds that memory yet.
 - A change examines everything downstream, even where [only the evidence can have changed](#values-and-evidence).
@@ -275,6 +275,6 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 - A save over the byte limit goes through all results that hold, to decide what to drop.
 - Operations run one at a time from the engine's view. A consumer whose runtime executes a whole subgraph at once must declare it as one operation.
 - A dependency the consumer forgets to declare is noticed only if `check` runs after it has changed a result.
-- Budgets do not count comparing two commits, looking for delays in what differs, building a commit or saving. Resuming an evolution derives its graphs without a budget.
+- Budgets do not count creating a session or saving it, nor the memory used while a call runs.
 - A stop is noticed only between rows and operations. An operation that never asks runs to its end.
 - A call refused while it learned can leave unreferenced commits in the store in memory. Nothing is published.

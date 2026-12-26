@@ -2,7 +2,7 @@
 use super::{Place, Wait};
 use crate::snapshot::{Id, Pin};
 use std::{
-    collections::{hash_map::Entry, BTreeMap, HashMap},
+    collections::{hash_map::Entry, BTreeMap, BTreeSet, HashMap},
     ops::RangeBounds,
     sync::Arc,
 };
@@ -23,6 +23,13 @@ impl<V> Kept<V> {
         match &self.held {
             Held::Value { value, .. } => Some(value),
             Held::Pending(_) => None,
+        }
+    }
+    /// What it waits for, if it is pending.
+    pub fn waits(&self) -> Option<&[Wait]> {
+        match &self.held {
+            Held::Value { .. } => None,
+            Held::Pending(waits) => Some(waits),
         }
     }
 }
@@ -70,12 +77,15 @@ impl<V> Placed<V> {
 pub(super) struct Timeline<V> {
     runs: BTreeMap<Id, Runs>,
     live: Live<V>,
+    /// Every occurrence with a pending result at some tick, and perhaps others.
+    waited: BTreeSet<Id>,
 }
 impl<V> Default for Timeline<V> {
     fn default() -> Self {
         Self {
             runs: BTreeMap::new(),
             live: Live(HashMap::new()),
+            waited: BTreeSet::new(),
         }
     }
 }
@@ -84,6 +94,7 @@ impl<V> Clone for Timeline<V> {
         Self {
             runs: self.runs.clone(),
             live: Live(self.live.0.clone()),
+            waited: self.waited.clone(),
         }
     }
 }
@@ -174,6 +185,9 @@ impl<V> Timeline<V> {
             return None;
         }
         let old = self.at((tick, node)).cloned();
+        if new.as_ref().is_some_and(|new| new.kept.waits().is_some()) {
+            self.waited.insert(node);
+        }
         let new = new.map(|new| new.kept);
         let cause = origin.map(|origin| origin.cause);
         let stored = origin.map(Stored::from);
@@ -193,6 +207,9 @@ impl<V> Timeline<V> {
         if latest(runs, ..tick) != origin {
             runs.insert(tick, stored);
             self.live.hold(new.as_ref());
+        }
+        if runs.is_empty() {
+            self.runs.remove(&node);
         }
         self.live.drop(cause);
         self.live.drop(removed.map(|removed| removed.cause))
@@ -220,16 +237,21 @@ impl<V> Timeline<V> {
             }
         }
         self.runs.retain(|_, runs| !runs.is_empty());
+        let mut waited = std::mem::take(&mut self.waited);
+        waited.retain(|node| self.has_waited(*node));
+        self.waited = waited;
         lost
     }
-    /// Forget every tick from this one on.
-    pub fn truncate(&mut self, ticks: u64) {
-        for runs in self.runs.values_mut() {
-            for origin in runs.split_off(&ticks).into_values() {
-                self.live.drop(origin.map(|origin| origin.cause));
-            }
-        }
-        self.runs.retain(|_, runs| !runs.is_empty());
+    fn has_waited(&self, node: Id) -> bool {
+        let runs = self.runs.get(&node).into_iter().flat_map(Runs::values);
+        let mut held = runs.flatten().filter_map(|run| self.find(&run.cause));
+        held.any(|kept| kept.waits().is_some())
+    }
+    /// What is pending at a tick, and what it waits for. This looks only at
+    /// occurrences that have been pending.
+    pub fn pending(&self, tick: u64) -> impl Iterator<Item = (Id, &[Wait])> {
+        let ids = self.waited.iter();
+        ids.filter_map(move |id| Some((*id, self.at((tick, *id))?.waits()?)))
     }
     /// What holds at a tick, by occurrence.
     pub fn during(&self, tick: u64) -> impl Iterator<Item = (Id, &Kept<V>)> {
@@ -237,6 +259,7 @@ impl<V> Timeline<V> {
         runs.filter_map(move |(id, runs)| Some((*id, self.find(&latest(runs, ..=tick)?.cause)?)))
     }
     pub fn forget(&mut self, node: Id) {
+        self.waited.remove(&node);
         for origin in self.runs.remove(&node).unwrap_or_default().into_values() {
             self.live.drop(origin.map(|origin| origin.cause));
         }
@@ -299,7 +322,7 @@ mod tests {
         }
         let held = line.live.0.len();
         assert!(held > 0);
-        line.truncate(0);
+        (0..TICKS).for_each(|tick| _ = line.set((tick, 1), TICKS, None));
         assert!(line.live.0.is_empty() && line.runs.is_empty());
     }
     #[test]
