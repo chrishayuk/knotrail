@@ -404,3 +404,40 @@ impl<S: Steps> Replay<S> {
         Some(&self.entries.get(&at)?.record.topics)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Counter;
+    impl Steps for Counter {
+        type Step = u64;
+        type Key = u64;
+        type Topic = ();
+        type Value = u64;
+        type Error = Refused;
+        fn topic(_: &u64) {}
+        fn run(&self, key: &u64, state: &mut View<'_, Self>) -> Result<(), Refused> {
+            let _ = state.under(&())?;
+            match state.get(key)? {
+                Some(2) => state.remove(*key),
+                held => state.set(*key, held.unwrap_or(0) + 1),
+            }
+            Ok(())
+        }
+    }
+    #[test]
+    fn settled_steps_leave_one_value_for_each_key_and_no_reads() {
+        const KEYS: u64 = 5;
+        let mut replay = Replay::new(Counter);
+        // The first key was removed last, the others have a value.
+        for at in 0..KEYS * 3 - 4 {
+            replay.push(at % KEYS, &Bounds::default()).unwrap();
+        }
+        replay.settle(replay.len());
+        let cells = &replay.cells;
+        assert_eq!(cells.values(), KEYS - 1);
+        assert_eq!(cells.reads(), 0);
+        assert_eq!(replay.under(&()).count() as u64, KEYS - 1);
+    }
+}
