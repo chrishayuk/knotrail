@@ -6,7 +6,9 @@
 mod support;
 
 use knotrail::{
-    compute::{Archive, Call, Codec, Evaluation, Input, Limits, Operations, Session, Trace},
+    compute::{
+        Archive, Call, Codec, Dependence, Evaluation, Input, Limits, Operations, Session, Trace,
+    },
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Repository, Verify},
     snapshot::{Error as GraphError, Id, Pin},
 };
@@ -63,8 +65,8 @@ impl Operations for Grid {
         (edge.record.label == KEEPS).into()
     }
     /// Safe here because a value is everything a reader could see.
-    fn is_transparent(&self, _: &Occurrence<'_>) -> bool {
-        true
+    fn dependence(&self, _: &Outgoing<'_>, _: &Occurrence<'_>) -> Dependence {
+        Dependence::Value
     }
     fn is_candidate(&self, edge: &Outgoing<'_>) -> bool {
         edge.record.label == RESERVE
@@ -153,6 +155,7 @@ fn show(step: &str, graph: &Graph<'_>, session: &Session<Grid>, trace: &Trace) -
             Event::Ran(_) => "ran",
             Event::NotExamined => "not examined",
             Event::SameCause(_) => "same cause",
+            Event::NewProvenance(_) => "new provenance",
             Event::Remembered(_) => "remembered",
             Event::Recalled(_) => "recalled",
             Event::Replaced(_) => "replaced",

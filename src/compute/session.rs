@@ -11,7 +11,7 @@ use super::{
     revisions::{Graphs, Revisions},
     state::{Delays, State},
     step::Context,
-    timeline::{Held, Kept},
+    timeline::{Held, Kept, Placed},
     trace::Trace,
     Limits, Operations, Place, Refusal, Wait,
 };
@@ -273,6 +273,18 @@ impl<O: Operations> Session<O> {
     pub fn cause(&self, tick: u64, node: Id) -> Option<Pin> {
         self.current(tick, node).map(|k| k.cause)
     }
+    /// All of the history behind a result, also what its operation does not
+    /// depend on. It equals the cause unless some use upstream depends on a
+    /// value alone, and is the same whichever uses do. Equal provenance implies
+    /// an equal cause.
+    ///
+    /// It covers declarations, uses, versions, observations and replacements.
+    /// It does not say why a learned graph has the uses it has.
+    pub fn provenance(&self, tick: u64, node: Id) -> Option<Pin> {
+        self.current(tick, node)?;
+        let origin = self.state.results.origin((tick, node));
+        origin.map(|origin| origin.provenance)
+    }
     /// Note the uses that read earlier ticks in a graph some tick will run on.
     fn note_delays(&mut self, graph: &Graph<'_>, ids: &BTreeSet<Id>) -> Result<(), Error> {
         for id in ids {
@@ -363,7 +375,7 @@ impl<O: Operations> Session<O> {
             self.keep((tick, *id), None);
         }
     }
-    fn keep(&mut self, place: Place, result: Option<Kept<O::Value>>) {
+    fn keep(&mut self, place: Place, result: Option<Placed<O::Value>>) {
         let old = self.state.set_result(place, result);
         // Finding out again that something waits costs next to nothing.
         if let Some((size, old)) = old.and_then(|old| Some((self.ops.size(old.value()?), old))) {
@@ -482,7 +494,7 @@ impl<O: Operations> Session<O> {
         let ids = difference.changed.iter().chain(&difference.removed);
         let mut affected = self.downstream(graph, ids.map(|id| (tick, *id)).collect())?;
         affected.retain(|(at, id)| *at > tick || !difference.removed.contains(id));
-        self.state.mark(affected);
+        self.mark(affected);
         Ok(difference)
     }
     /// Establish results at one tick, running only what they need.
@@ -540,7 +552,14 @@ impl<O: Operations> Session<O> {
         let longest = self.state.delays.longest;
         let graphs = self.graphs(graph);
         let ticks = self.ticks();
-        downstream(&self.ops, &self.meter, &graphs, seeds, ticks, longest)
+        let affected = downstream(&self.ops, &self.meter, &graphs, seeds, ticks, longest)?;
+        Ok(affected)
+    }
+    /// Put results in doubt and return those that were not before.
+    fn mark(&mut self, places: impl IntoIterator<Item = Place>) -> Vec<Place> {
+        let marked = self.state.mark(places);
+        self.meter.invalidated(marked.len());
+        marked
     }
     /// Mark everything downstream as stale, and compute it now if eager.
     fn change(
@@ -549,7 +568,7 @@ impl<O: Operations> Session<O> {
         seeds: BTreeSet<Place>,
     ) -> Result<Trace, Refusal<O::Error>> {
         let affected = self.downstream(graph, seeds)?;
-        let marked = self.state.mark(affected.iter().copied());
+        let marked = self.mark(affected.iter().copied());
         if self.evaluation == Evaluation::OnDemand {
             return Ok(Trace::default());
         }
@@ -581,7 +600,8 @@ impl<O: Operations> Session<O> {
         for (place, done) in fresh {
             trace.record(place, &done);
             self.state.unmark(place);
-            self.keep(place, Some(done.kept));
+            let (kept, provenance) = (done.kept, done.provenance);
+            self.keep(place, Some(Placed { kept, provenance }));
         }
         Ok(trace)
     }

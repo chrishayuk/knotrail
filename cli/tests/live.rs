@@ -196,6 +196,101 @@ fn a_plan_is_checked_before_anything_is_created() {
     assert_eq!(operation(&value, "double")["value"], 8.0);
 }
 #[test]
+fn swapping_operands_runs_the_audit_and_keeps_the_bill() {
+    let home = Home::new("audit");
+    let plan = |name: &str| format!("{}/plans/{name}.json", env!("CARGO_MANIFEST_DIR"));
+    let ids = |status: &Value, field: &str| -> Vec<String> {
+        let all = status[field].as_array().unwrap().iter();
+        all.map(|o| o["id"].as_str().unwrap().into()).collect()
+    };
+    let (first, swapped) = (plan("audit"), plan("audit-swapped"));
+    home.ok(&format!("start sales {first}"));
+    let before = home.ok("observe sales left=3 right=4");
+
+    let after = home.ok(&format!("revise sales {swapped}"));
+    let value = |status: &Value, name: &str| operation(status, name)["value"].clone();
+    assert_eq!(
+        (value(&after, "total"), value(&after, "bill")),
+        (json!(7.0), json!(70.0))
+    );
+    assert_ne!(value(&after, "audit"), value(&before, "audit"));
+    assert_ne!(after["root"], before["root"]);
+    assert_eq!(ids(&after, "ran"), ["3", "5"]);
+    assert_eq!(ids(&after, "kept_with_new_provenance"), ["4"]);
+    assert_eq!(after["spent"]["invalidated"], 3);
+
+    let back = home.ok(&format!("revise sales {first}"));
+    assert_eq!(
+        (&back["operations"], &back["root"]),
+        (&before["operations"], &before["root"])
+    );
+    assert_eq!(ids(&back, "ran"), [""; 0]);
+
+    // Another read elsewhere leaves the connections of the bill alone.
+    let input = |id: u64, name: &str| json!({"id": id, "name": name, "does": "input"});
+    let rest = [
+        json!({"id": 4, "name": "bill", "does": "sum", "reads": [{"from": 3, "weight": 10}]}),
+        json!({"id": 5, "name": "audit", "does": "fingerprint", "reads": [{"from": 3}]}),
+    ];
+    let total = json!({"id": 3, "name": "total", "does": "sum",
+        "reads": [{"from": 1}, {"from": 2}, {"from": 1, "weight": 0}]});
+    let [bill, audit] = rest;
+    home.plan(json!([
+        input(1, "left"),
+        input(2, "right"),
+        total,
+        bill,
+        audit
+    ]));
+    let wider = home.ok("revise sales plan.json");
+    assert_eq!(ids(&wider, "ran"), ["3", "5"]);
+    assert_eq!(ids(&wider, "kept_with_new_provenance"), ["4"]);
+
+    // Each result is put in doubt once, however many ticks are worked out.
+    home.ok("observe sales left=5");
+    home.ok("observe sales right=1");
+    let all = home.ok(&format!("revise sales {first}"));
+    assert_eq!(all["spent"]["invalidated"], 9);
+
+    // An observation must not end up at something else, and a refusal leaves
+    // nothing behind.
+    let kept = home.ok("status sales");
+    let stored = fs::read(home.0.join("sales/graph.db")).unwrap();
+    let sum = json!({"id": 1, "name": "left", "does": "sum", "reads": [{"from": 2}]});
+    for (plan, why) in [
+        (json!([input(9, "other")]), "Missing"),
+        (
+            json!([input(1, "right"), input(2, "left")]),
+            "must stay an input",
+        ),
+        (json!([sum, input(2, "right")]), "must stay an input"),
+    ] {
+        home.plan(plan);
+        home.refuses("revise sales plan.json", why);
+        assert_eq!(home.ok("status sales"), kept);
+        assert_eq!(fs::read(home.0.join("sales/graph.db")).unwrap(), stored);
+    }
+}
+#[test]
+fn a_plan_can_replace_a_graph_that_changed_itself() {
+    let home = Home::new("wired");
+    home.ok("demo shop");
+    let learned = home.ok("observe shop delivery=3 backup=20");
+    let plan = concat!(env!("CARGO_MANIFEST_DIR"), "/plans/shop.json");
+    let mut wired: Value = serde_json::from_slice(&fs::read(plan).unwrap()).unwrap();
+    let stock = &mut wired["operations"][9];
+    assert_eq!(stock["name"], "stock");
+    stock["reads"] = json!([{"from": 8}, {"from": 9}]);
+    home.plan(wired["operations"].take());
+    home.ok("revise shop plan.json");
+    // Later commands load everything from disk.
+    let status = home.ok("status shop");
+    let reads = |status: &Value| operation(status, "stock")["reads"].clone();
+    assert_eq!(reads(&status), json!(["8", "9"]));
+    home.ok(&format!("revise shop {plan}"));
+    assert_eq!(home.ok("status shop")["operations"], learned["operations"]);
+}
+#[test]
 fn commands_at_the_same_time_lose_nothing() {
     const WRITERS: usize = 6;
     let home = Home::new("writers");

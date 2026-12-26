@@ -67,8 +67,12 @@ else:
     assert (dest/'queries.json').read_text()==encoded
 steps = dict(node=1,edge=1,property=1,identity=2,update=2,remove=7,snapshot=1,commit=2,reopen=5,verify=5,branch=8,diff=2,merge=9,restore=10,evaluate=1,demand=4,schedule=1,cache=5,invalidate=3,recompute=2,observe=3,propose=4,apply=2,replay=6,trace=2,explain=4,profile=6,compare=10)
 sub = dict(select='let region = BTreeSet::from([2]);',replace='&[node(2, "Twice")],',qualify='assert_eq!(bad.after.values, [0, 7, -4]);',rollback='assert!(rollback(&mut repo, "main", root, next.pin()).is_err());')
-shop = json.loads((dest/"shop.json").read_text())["frames"]
-live = dict(learn=('supply_chain',7),wait=('approvals',1),wake=('approvals',3),withdraw=('approvals',4))
+tours = {
+ 'shop':('demo shop','Waiting and changing','run-a-graph-that-waits-and-changes'),
+ 'audit':('start sales cli/plans/audit.json','Same answer, different reason','change-the-computation-and-not-the-answer'),
+}
+recorded = {name:json.loads((dest/(name+".json")).read_text())["frames"] for name in tours}
+live = dict(learn=('shop','supply_chain',7),wait=('shop','approvals',1),wake=('shop','approvals',3),withdraw=('shop','approvals',4),audit=('audit','audit',2))
 for line in Path('scripts/lessons.txt').read_text().splitlines():
     if line.startswith('# '):
         group=line[2:]
@@ -86,21 +90,23 @@ for line in Path('scripts/lessons.txt').read_text().splitlines():
         run='In a separate checkout of that commit, run `cargo run --example substitute --all-features`. This excerpt comes from `examples/substitute.rs`. The branch is outside the grid checks.'
         ui='Workbench has no substitution command. Compare the spreadsheet outputs by hand. For inputs 0, 7 and −4 the reference doubles each input. A pass-through formula agrees only at zero.'
     elif name in live:
-        demo,step=live[name]
+        tour,demo,step=live[name]
+        start,lesson,walkthrough=tours[tour]
+        told=recorded[tour]
         excerpt=next(s.strip() for s in Path('examples/'+demo+'.rs').read_text().splitlines() if key in s)
         run=f'From the tutorial checkout run `cargo run --locked -p knotrail --example {demo} --all-features`. Find this excerpt in [the full Rust example](../../examples/{demo}.rs).'
-        commands='\n'.join(f['command'] for f in shop[:step])
+        commands='\n'.join(f['command'].replace(' audit',' cli/plans/audit') for f in told[:step])
         more=f"""
 ## Try the CLI
 
 ```bash
-knotrail live demo shop
+knotrail live {start}
 {commands}
 ```
 
-The [walkthrough](../cli.md#run-a-graph-that-waits-and-changes) says what to look for after each step.
+The [walkthrough](../cli.md#{walkthrough}) says what to look for after each step.
 """
-        ui=f'Choose **Learn → Waiting and changing → {shop[step-1]["label"]}** (step {step}). Select an operation to see what it reads and what it waits for. This replays the CLI session without editing your open file.'
+        ui=f'Choose **Learn → {lesson} → {told[step-1]["label"]}** (step {step}). Select an operation to see what it reads and what it waits for. This replays the CLI session without editing your open file.'
     elif key in queries:
         status='Preview · bounded inspection'
         q,n,res=queries[key]
