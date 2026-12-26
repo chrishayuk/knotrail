@@ -58,6 +58,10 @@ name = "bill"
 required-features = ["compute"]
 
 [[example]]
+name = "vote"
+required-features = ["compute"]
+
+[[example]]
 name = "budgets"
 required-features = ["compute"]
 

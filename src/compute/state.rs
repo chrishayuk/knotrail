@@ -9,7 +9,10 @@ use super::{
     Place,
 };
 use crate::snapshot::{Id, Pin};
-use std::{collections::BTreeSet, ops::Range};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+};
 
 /// Changes go through the methods, so that a trial can be taken back.
 pub(super) struct State<V> {
@@ -21,6 +24,21 @@ pub(super) struct State<V> {
     pub topics: Topics,
     pub progress: Progress,
     trial: Option<Trial<V>>,
+    probe: Option<Steps<V>>,
+}
+/// The calls made since a probe began, which all are taken back in the end.
+///
+/// They stay apart because a call can add a tick. What came before it has to be
+/// undone without that tick, since the last tick speaks for all later ones.
+struct Steps<V> {
+    /// Number of ticks when it began.
+    ticks: u64,
+    done: Vec<Step<V>>,
+}
+struct Step<V> {
+    /// The tick that the call added.
+    added: Option<u64>,
+    trial: Trial<V>,
 }
 /// Uses that read an earlier tick.
 #[derive(Clone, Default)]
@@ -92,6 +110,7 @@ impl<V> State<V> {
             topics: Topics::default(),
             progress: Progress::default(),
             trial: None,
+            probe: None,
         }
     }
     pub fn is_trial(&self) -> bool {
@@ -101,20 +120,80 @@ impl<V> State<V> {
     pub fn begin(&mut self) {
         self.trial = Some(Trial::new(self.delays.clone()));
     }
-    /// End the trial and keep its changes.
-    pub fn accept(&mut self) {
-        self.trial = None;
+    /// End the trial and keep its changes, at least until a probe ends.
+    pub fn accept(&mut self, added: Option<u64>) {
+        let trial = self.trial.take();
+        if let Some((probe, trial)) = self.probe.as_mut().zip(trial) {
+            probe.done.push(Step { added, trial });
+        }
     }
     /// End the trial and take its changes back, the last one first. Returns
     /// how many there were.
     pub fn undo(&mut self) -> usize {
-        let Some(trial) = self.trial.take() else {
-            return 0;
+        let trial = self.trial.take();
+        trial.map_or(0, |trial| self.take_back(trial, |_| ()))
+    }
+    /// Keep a way back from every call until the probe ends.
+    pub fn begin_probe(&mut self) {
+        self.probe = Some(Steps {
+            ticks: self.evidence.ticks(),
+            done: vec![],
+        });
+    }
+    pub fn is_probe(&self) -> bool {
+        self.probe.is_some()
+    }
+    /// Take back every call since the probe began. Hands over the results that
+    /// hold nowhere any more, and returns how many changes there were.
+    pub fn end_probe(&mut self, mut dropped: impl FnMut(Kept<V>)) -> usize {
+        let steps = self.probe.take().map_or(vec![], |probe| probe.done);
+        let mut changes = 0;
+        for Step { added, trial } in steps.into_iter().rev() {
+            changes += self.take_back(trial, &mut dropped);
+            if let Some(tick) = added {
+                self.drop_tick(tick);
+            }
+        }
+        changes
+    }
+    /// The result that is known to hold at a place.
+    pub fn current(&self, place: Place) -> Option<&Kept<V>> {
+        let is_current = place.0 < self.evidence.ticks() && !self.stale.contains(place);
+        self.results.at(place).filter(|_| is_current)
+    }
+    /// Every place that the probe touched, with what was known to hold there
+    /// before.
+    pub fn before_probe(&self) -> BTreeMap<Place, Option<&Kept<V>>> {
+        let Some(probe) = &self.probe else {
+            return BTreeMap::new();
         };
+        let (mut results, mut marks) = (BTreeMap::new(), BTreeMap::new());
+        // The first note about a place says how it was.
+        for Step { trial, .. } in &probe.done {
+            for (place, old) in &trial.results {
+                let old = old.as_ref().map(|old| &old.kept);
+                results.entry(*place).or_insert(old);
+            }
+            for (place, was_stale) in &trial.marks {
+                marks.entry(*place).or_insert(*was_stale);
+            }
+        }
+        let places: BTreeSet<Place> = results.keys().chain(marks.keys()).copied().collect();
+        let before = |place: Place| {
+            let was_stale = marks.get(&place).copied();
+            let was_stale = was_stale.unwrap_or_else(|| self.stale.contains(place));
+            let old = results.get(&place).copied();
+            let old = old.unwrap_or_else(|| self.results.at(place));
+            old.filter(|_| place.0 < probe.ticks && !was_stale)
+        };
+        places.into_iter().map(|p| (p, before(p))).collect()
+    }
+    fn take_back(&mut self, trial: Trial<V>, mut dropped: impl FnMut(Kept<V>)) -> usize {
         let changes = trial.changes();
         self.delays = trial.delays;
         for (place, old) in trial.results.into_iter().rev() {
-            self.set_result(place, old.map(|old| *old));
+            let gone = self.set_result(place, old.map(|old| *old));
+            gone.into_iter().for_each(&mut dropped);
         }
         for (place, was_stale) in trial.marks.into_iter().rev() {
             match was_stale {
@@ -291,7 +370,7 @@ mod tests {
                 }
             }
             match (x >> 33) & 1 {
-                0 => state.accept(),
+                0 => state.accept(None),
                 _ => {
                     state.undo();
                     assert_eq!(seen(&state), before);
