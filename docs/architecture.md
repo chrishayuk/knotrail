@@ -164,6 +164,8 @@ A `Stamp` notes what all numbers mean at one time. `is_known` tells in one step 
 
 Experimental, without a feature or dependency. `acyclic::closes_cycle` checks planned dependencies together with the existing ones, before anything is written. The application says who depends on a node, and which of those links the plan is about to replace.
 
+`Dependencies::resident` replaces the experimental `is_planned` predicate. Return `None` for new nodes and a stable, distinct key for each existing node throughout the check. The set of rows already read stores only these keys. Plans, dependent rows and walks keep full node identities. Logical charges still count one held name per read row. Byte savings depend on key width and allocator layout.
+
 - The dependents of an existing node are read once for the whole plan.
 - `charge` is called before every step, with the number of links to be looked at and the number of node names held in memory. Links that turn out not to matter are charged as well. An error ends the check at that point.
 - The same graph and plan always give the same charges in the same order.
