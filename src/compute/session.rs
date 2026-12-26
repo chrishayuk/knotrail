@@ -10,18 +10,19 @@ use super::{
     pass,
     reach::{between, downstream, Difference},
     revisions::{Graphs, Revisions},
-    state::{Delays, State},
+    state::State,
     step::Context,
     timeline::{Held, Kept, Placed},
+    topics::{moved, Declared, FOREVER},
     trace::Trace,
     unwind::concluded,
     Limits, Mismatch, Operations, Place, Refusal, Wait,
 };
 use crate::{
-    ordered2::{Graph, Maps, Row},
+    ordered2::{Graph, Maps, Occurrence, Row},
     snapshot::{Error, Id, Pin},
 };
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeSet, ops::Range, sync::Arc};
 
 /// When affected results are computed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -32,6 +33,23 @@ pub enum Evaluation {
     /// When [`Session::demand`] asks. A change is accepted before anything
     /// runs, so an operation that refuses does so later.
     OnDemand,
+}
+/// In which order a call runs what it needs. Results, causes and provenance do
+/// not depend on it, and neither does what a call that succeeds takes
+/// logically.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Schedule {
+    /// In waves of operations whose inputs are known, on as many threads as
+    /// allowed. Asks for the whole wave what it waits for and costs before the
+    /// first of it runs, so a budget is never spent on part of a wave.
+    #[default]
+    Waves,
+    /// One operation after another on the calling thread, in the order of ticks
+    /// and IDs, each right after the inputs it still needs. Nothing is asked
+    /// about an operation before the one ahead of it has its result, so after a
+    /// refusal nothing at all is called. If several would refuse, the one
+    /// reported can be another one than in waves.
+    OneByOne,
 }
 /// Where an operation stands at a tick.
 #[derive(Debug, PartialEq, Eq)]
@@ -60,6 +78,7 @@ pub struct Session<O: Operations> {
     ops: O,
     limits: Limits,
     evaluation: Evaluation,
+    schedule: Schedule,
     state: State<O::Value>,
     memo: Memo<O::Value>,
     archive: Option<Arc<dyn Recall<O::Value>>>,
@@ -71,6 +90,12 @@ fn longest_delay<O: Operations>(ops: &O, row: &Row<'_>) -> u64 {
     let delays = row.uses().iter().map(|u| ops.delay(u));
     delays.max().unwrap_or(0)
 }
+fn declared<O: Operations>(ops: &O, node: &Occurrence<'_>, row: &Row<'_>) -> Declared {
+    Declared {
+        topics: ops.topics(node, row.uses()).into_iter().collect(),
+        watches: ops.watches(node).into_iter().collect(),
+    }
+}
 impl<O: Operations> Session<O> {
     /// Follow a graph from before its first tick. Nothing runs yet.
     pub fn new(ops: O, graph: &Graph<'_>, limits: Limits) -> Result<Self, Error> {
@@ -78,6 +103,7 @@ impl<O: Operations> Session<O> {
             ops,
             limits,
             evaluation: Evaluation::default(),
+            schedule: Schedule::default(),
             state: State::new(graph.commit()),
             memo: Memo::new(limits.remembered),
             archive: None,
@@ -85,8 +111,11 @@ impl<O: Operations> Session<O> {
             is_driven: false,
         };
         for node in graph.nodes()? {
-            let delay = longest_delay(&session.ops, &graph.row(node.id)?);
+            let row = graph.row(node.id)?;
+            let delay = longest_delay(&session.ops, &row);
             session.state.delays.note(node.id, delay);
+            let declared = declared(&session.ops, &node, &row);
+            session.state.set_topics(node.id, &(0..FOREVER), &declared);
         }
         Ok(session)
     }
@@ -169,6 +198,10 @@ impl<O: Operations> Session<O> {
     /// Call [`Session::settle`] to catch up.
     pub fn set_evaluation(&mut self, evaluation: Evaluation) {
         self.evaluation = evaluation;
+    }
+    /// Change in which order operations run. Nothing is computed by this.
+    pub fn set_schedule(&mut self, schedule: Schedule) {
+        self.schedule = schedule;
     }
     /// Bytes of the results that hold at some tick, each counted once. This
     /// looks at all of them.
@@ -298,40 +331,39 @@ impl<O: Operations> Session<O> {
         let origin = self.state.results.origin((tick, node));
         origin.map(|origin| origin.provenance)
     }
-    /// Note the uses that read earlier ticks in a graph some tick will run on.
-    fn note_delays(
-        &mut self,
-        graph: &Graph<'_>,
-        ids: &BTreeSet<Id>,
-    ) -> Result<(), Refusal<O::Error>> {
-        let mut longest = self.state.delays.longest;
-        for id in ids {
-            longest = longest.max(self.delay(graph, *id)?);
-        }
-        self.state.delays.longest = longest;
-        Ok(())
-    }
-    /// Follow a change to the graph that the next tick will run on.
-    fn follow_delays(
+    /// Follow a change to the graph that some ticks run on: which uses read
+    /// earlier ticks, and what is found where. Returns everyone who watches a
+    /// topic that this touches.
+    fn follow_rows(
         &mut self,
         graph: &Graph<'_>,
         difference: &Difference,
-    ) -> Result<(), Refusal<O::Error>> {
-        let mut delays = Delays {
-            readers: &self.state.delays.readers - &difference.removed,
-            longest: self.state.delays.longest,
-        };
-        for id in &difference.changed {
-            delays.note(*id, self.delay(graph, *id)?);
+        ticks: Range<u64>,
+    ) -> Result<BTreeSet<Id>, Refusal<O::Error>> {
+        let mut touched = BTreeSet::new();
+        for id in &difference.removed {
+            touched.extend(self.state.topics.of(*id, ticks.start));
+            self.state.set_topics(*id, &ticks, &Declared::default());
+            if ticks.end == FOREVER {
+                self.state.delays.readers.remove(id);
+            }
         }
-        self.state.delays = delays;
-        Ok(())
-    }
-    /// The longest delay in a row.
-    fn delay(&self, graph: &Graph<'_>, id: Id) -> Result<u64, Refusal<O::Error>> {
-        let row = graph.row(id)?;
-        self.meter.read(row.uses().len())?;
-        Ok(longest_delay(&self.ops, &row))
+        for id in &difference.changed {
+            let row = graph.row(*id)?;
+            self.meter.read(row.uses().len())?;
+            let delay = longest_delay(&self.ops, &row);
+            match ticks.end == FOREVER {
+                true => self.state.delays.note(*id, delay),
+                // The next tick does not run on this graph.
+                false => self.state.delays.longest = self.state.delays.longest.max(delay),
+            }
+            let before = self.state.topics.of(*id, ticks.start).collect();
+            let declared = declared(&self.ops, &graph.get(*id)?, &row);
+            self.state.set_topics(*id, &ticks, &declared);
+            let is_rewritten = difference.rewritten.contains(id);
+            touched.extend(moved(before, &declared.topics, is_rewritten));
+        }
+        Ok(self.state.topics.watchers(&touched, ticks.start))
     }
     fn follow(&self, graph: &Graph<'_>) -> Result<(), Error> {
         (graph.commit() == self.revision())
@@ -383,9 +415,19 @@ impl<O: Operations> Session<O> {
                 let evidence = &self.state.evidence;
                 let supplied = evidence.at(tick).chain(evidence.at(last));
                 let delayed = self.state.delays.readers.iter().copied();
+                let topics = &self.state.topics;
+                let others = difference.changed.iter().chain(&difference.removed);
+                let touched = others
+                    .flat_map(|id| {
+                        let (before, after) = (topics.of(*id, last), topics.of(*id, tick));
+                        let is_rewritten = difference.rewritten.contains(id);
+                        moved(before.collect(), &after.collect(), is_rewritten)
+                    })
+                    .collect();
                 let seeds: BTreeSet<Id> = supplied
                     .chain(delayed)
                     .chain(self.state.stale.at(last))
+                    .chain(topics.watchers(&touched, tick))
                     .chain(difference.changed)
                     .collect();
                 self.clear(tick, &difference.removed);
@@ -492,10 +534,10 @@ impl<O: Operations> Session<O> {
             return Err(Error::Missing.into());
         }
         let ticks = self.ticks();
-        let changed = difference.changed.iter();
-        let places = changed.flat_map(|id| (0..ticks).map(|tick| (tick, *id)));
         let trace = self.attempt(|session| {
-            session.follow_delays(graph, &difference)?;
+            let watchers = session.follow_rows(graph, &difference, 0..FOREVER)?;
+            let changed = difference.changed.union(&watchers);
+            let places = changed.flat_map(|id| (0..ticks).map(|tick| (tick, *id)));
             session.state.fix_revision(graph.commit());
             session.change(graph, places.collect())
         })?;
@@ -515,15 +557,16 @@ impl<O: Operations> Session<O> {
         let before = *self.graphs(graph).at(tick)?.graph();
         let difference = between(&self.meter, &before, graph)?;
         if tick == self.ticks() {
-            self.follow_delays(graph, &difference)?;
+            self.follow_rows(graph, &difference, tick..FOREVER)?;
             self.state.set_revision(tick, graph.commit());
             return Ok(difference);
         }
-        self.note_delays(graph, &difference.changed)?;
+        let watchers = self.follow_rows(graph, &difference, tick..tick + 1)?;
         self.state.set_revision(tick, graph.commit());
         self.clear(tick, &difference.removed);
         // A later tick may have read a result that is gone now.
-        let ids = difference.changed.iter().chain(&difference.removed);
+        let changed = difference.changed.iter().chain(&difference.removed);
+        let ids = changed.chain(&watchers);
         let mut affected = self.downstream(graph, ids.map(|id| (tick, *id)).collect())?;
         affected.retain(|(at, id)| *at > tick || !difference.removed.contains(id));
         self.mark(affected);
@@ -607,10 +650,12 @@ impl<O: Operations> Session<O> {
             evidence: &self.state.evidence,
             results: &self.state.results,
             stale: &self.state.stale,
+            topics: &self.state.topics,
             memo: &self.memo,
             archive: self.archive.as_deref(),
             meter: &self.meter,
             shares: true,
+            schedule: self.schedule,
         }
     }
     fn downstream(

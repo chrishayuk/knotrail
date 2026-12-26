@@ -14,9 +14,12 @@ use std::{
 };
 
 /// Occurrences that two graphs declare differently.
+#[derive(Default)]
 pub(super) struct Difference {
     /// Present in the second graph, with a new declaration or row.
     pub changed: BTreeSet<Id>,
+    /// Those whose own declaration differs, or that only one graph has.
+    pub rewritten: BTreeSet<Id>,
     /// Absent from the second graph.
     pub removed: BTreeSet<Id>,
 }
@@ -25,10 +28,11 @@ pub(super) fn between<E>(
     before: &Graph<'_>,
     after: &Graph<'_>,
 ) -> Result<Difference, Refusal<E>> {
-    let (mut changed, mut removed) = (BTreeSet::new(), BTreeSet::new());
+    let mut difference = Difference::default();
     if before.commit() == after.commit() {
-        return Ok(Difference { changed, removed });
+        return Ok(difference);
     }
+    let (mut changed, mut removed) = (BTreeSet::new(), BTreeSet::new());
     let changes = diff_within(before, after, |uses| meter.read(uses))?;
     for change in &changes.nodes {
         match change.after {
@@ -39,8 +43,10 @@ pub(super) fn between<E>(
     for change in &changes.edges {
         changed.extend(change.before.iter().chain(&change.after).map(|u| u.owner));
     }
-    let changed = &changed - &removed;
-    Ok(Difference { changed, removed })
+    difference.changed = &changed - &removed;
+    difference.removed = removed;
+    difference.rewritten = changes.nodes.iter().map(|change| change.id).collect();
+    Ok(difference)
 }
 /// Every place downstream of the seeds, the seeds included. Candidate uses
 /// count whether or not they were read, since a change can make them eligible.

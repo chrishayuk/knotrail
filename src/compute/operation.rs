@@ -1,10 +1,10 @@
 //! What a consumer supplies.
-use super::meter::Meter;
+use super::{meter::Meter, topics::Found};
 use crate::{
     ordered2::{Occurrence, Outgoing},
-    snapshot::{Id, Pin},
+    snapshot::{pin, Id, Pin},
 };
-use std::sync::LazyLock;
+use std::{collections::BTreeMap, sync::LazyLock};
 
 /// Domain operations. Knotrail never interprets a value or a label.
 ///
@@ -64,6 +64,23 @@ pub trait Operations: Sync {
     fn dependence(&self, _use: &Outgoing<'_>, _target: &Occurrence<'_>) -> Dependence {
         Dependence::History
     }
+    /// Where an occurrence can be found, by its declaration and its uses. See
+    /// [`Operations::watches`].
+    fn topics(&self, _node: &Occurrence<'_>, _uses: &[Outgoing<'_>]) -> Vec<Topic> {
+        vec![]
+    }
+    /// Topics that this operation depends on, whether or not anything is found
+    /// there. [`Call::found`] shows what is.
+    ///
+    /// "Nothing blocks this release" holds until something does, and that need
+    /// not be connected to the release. When a commit adds, changes or removes
+    /// an occurrence under a topic, everyone who watches it is asked again.
+    ///
+    /// The operation sees which occurrences there are and what they declare,
+    /// not their results. Read those through a use.
+    fn watches(&self, _node: &Occurrence<'_>) -> Vec<Topic> {
+        vec![]
+    }
     /// How much a run costs, in units that the consumer chooses, for bounding
     /// it with a [`super::Budget`]. Asked before the run, and also when the
     /// result is reused, so like a result this may depend only on what the
@@ -87,6 +104,20 @@ pub enum Dependence {
     /// the same, and is not told how the value came about.
     Value,
 }
+/// A place to find occurrences without being connected to them, such as "blocks
+/// release 7" or "refers to node 3".
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Topic(Pin);
+impl Topic {
+    /// The same kind and key always name the same topic, and others never do.
+    pub fn new(kind: &str, key: &[u8]) -> Self {
+        let length = (kind.len() as u64).to_le_bytes();
+        Self(pin(&[&length[..], kind.as_bytes(), key].concat()))
+    }
+    pub(super) fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
 /// Something that a pending operation waits for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Wait {
@@ -97,6 +128,9 @@ pub enum Wait {
     /// An edit to its own declaration or row, such as a use that is missing or
     /// one that must go.
     Declaration,
+    /// Something to appear, change or go under a topic that it
+    /// [watches](Operations::watches).
+    Topic(Topic),
 }
 /// Everything an operation may read.
 #[derive(Debug)]
@@ -107,6 +141,7 @@ pub struct Call<'c, V> {
     pub inputs: &'c [Input<'c, V>],
     /// A value supplied for this occurrence at this tick.
     pub observed: Option<&'c V>,
+    pub(super) found: &'c Found<'c>,
     pub(super) meter: &'c Meter,
 }
 impl<'c, V> Call<'c, V> {
@@ -114,12 +149,24 @@ impl<'c, V> Call<'c, V> {
     /// stops it.
     pub fn new(node: Occurrence<'c>, inputs: &'c [Input<'c, V>], observed: Option<&'c V>) -> Self {
         static UNLIMITED: LazyLock<Meter> = LazyLock::new(Meter::default);
+        static NOTHING: Found<'static> = Found::new();
         Self {
             node,
             inputs,
             observed,
+            found: &NOTHING,
             meter: &UNLIMITED,
         }
+    }
+    /// The same call with these occurrences found under the topics it watches,
+    /// for example to test an operation.
+    pub fn with_found(self, found: &'c BTreeMap<Topic, Vec<Occurrence<'c>>>) -> Self {
+        Self { found, ..self }
+    }
+    /// The occurrences under a topic at this tick, by ascending ID. None if the
+    /// operation does not [watch](Operations::watches) it.
+    pub fn found(&self, topic: &Topic) -> Option<&'c [Occurrence<'c>]> {
+        self.found.get(topic).map(Vec::as_slice)
     }
     /// Whether the caller wants the whole call to end. A long operation should
     /// ask now and then and return early, with any result or error. Nothing it
