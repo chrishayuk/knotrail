@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Run live graphs in Workbench: create the shop or open a directory from `knotrail live`, run ticks, change the past and see what waits. It uses the CLI's own code, so both can take turns on one graph. See [the walkthrough](workbench/README.md#run-a-graph-yourself).
+- `knotrail live` marks inputs with `is_input`.
+
 ## [v0.4.2](https://github.com/chrishayuk/knotrail/releases/tag/v0.4.2) — 2026-12-26
 
 Saving a session no longer slows down as it grows. Existing APIs and supported files do not change.

@@ -159,7 +159,7 @@ The experiment imported Glimmer, with 1,334 operations and 1,645 ordered depende
 
 A later study in LARQL, DECOMPILE-007, ran the last 166 operations of Glimmer on Knotrail 0.3.0 with the original weights, starting from a recorded intermediate state. All 202,048 outputs matched the reference bit for bit. Changing one connection changed the predicted token, and going back ran nothing. Its notes call this a partial qualification. The whole model from input tokens, sustained generation and resuming from storage are open. It did not use the importer above.
 
-**Demonstration to aim for in Workbench:** open the model, change one connection, see which operations run and how the answer changes, then go back with none run. It needs the complete run first, and live graphs in Workbench.
+**Demonstration to aim for in Workbench:** open the model, change one connection, see which operations run and how the answer changes, then go back with none run. It needs the complete run first. Workbench already does this for [small live graphs](workbench/README.md#run-a-graph-yourself).
 
 **Accepted when** equivalent graphs imported from different formats keep their declared behaviour, dependencies, provenance, interventions and replay under the same numerical contract. Qualify it on GPT-2, Pythia, Qwen3, Gemma 3 and Glimmer.
 
