@@ -16,6 +16,7 @@ The deterministic grid snapshot contains 12 nodes and 16 uses. Its byte length i
 | Experimental: edits in place restore a graph and its indexes after stopping at every edit, at every limit and in a panic | [Undo controls](../tests/undo.rs) |
 | Experimental: a line is found exactly when trying every order finds one, and kept nodes take exactly what they reach | [Structure controls](../tests/structure.rs) |
 | Experimental: conclusions that still hold after a change are right, also those about absent things, and undo restores them | [Watch controls](../tests/watch.rs) |
+| Experimental: with every change reported and every conclusion recorded for undo, an error, a panic or any limit brings back exactly what held, and a number given to another node brings no conclusion along, also after a region is closed | [Watch and undo controls](../tests/watch_undo.rs) |
 | Experimental: in `compute`, what is found under a topic, or that nothing is, equals a cold run and a plain recursion, for edits, learned graphs, corrected pasts and refused calls | [Topic controls](../tests/topics.rs) and the [blockers example](../examples/blockers.rs) |
 | Experimental: a probed session never differs from one that was not probed, also after refusals and panics, and its effects are those of a look at everything | [Probe controls](../tests/probe.rs) |
 | Experimental: a result kept because its operation had not looked at what changed equals that of a cold run, with its cause and provenance | [Unread controls](../tests/unread.rs) |
