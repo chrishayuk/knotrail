@@ -2,7 +2,7 @@
 use knotrail::{
     acyclic::{closes_cycle, Dependencies},
     chain::{follow, Broken, Links},
-    compact::{keep, Outside},
+    compact::{keep, keep_at_most, NotKept, Outside},
     holders::Holders,
 };
 use std::{cell::Cell, collections::BTreeSet, convert::Infallible};
@@ -372,6 +372,19 @@ fn kept_nodes_take_all_they_reach_and_nothing_else() {
             uses.iter().filter(|u| u.0 == node).for_each(|u| reach(u.1));
         });
         let new = new.unwrap();
+        for most in 0..=wanted.len() + 1 {
+            let mut calls = 0;
+            let bounded = keep_at_most(most, start..end, &nodes, |node, reach| {
+                calls += 1;
+                uses.iter().filter(|u| u.0 == node).for_each(|u| reach(u.1));
+            });
+            let expected = match wanted.len() > most {
+                true => Err(NotKept::TooMany),
+                false => Ok(new.clone()),
+            };
+            assert_eq!(bounded, expected);
+            assert!(calls <= most);
+        }
         asked.sort();
         assert!(asked.iter().eq(&wanted));
         let expected = wanted.iter().copied().zip(start..);
@@ -384,4 +397,6 @@ fn kept_nodes_take_all_they_reach_and_nothing_else() {
     }
     assert_eq!(keep(2..4, &[2, 4], |_, _| ()), Err(Outside(4)));
     assert_eq!(keep(2..4, &[1], |_, _| ()), Err(Outside(1)));
+    let outside = keep_at_most(0, 2..4, &[1], |_, _| ());
+    assert_eq!(outside, Err(NotKept::Outside(1)));
 }
