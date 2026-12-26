@@ -41,7 +41,10 @@ pub const HEAD: &str = "SELECT digest FROM compute_session WHERE name=?1";
 
 pub const ADD_TICK: &str = "INSERT INTO compute_tick(name,tick,observations) VALUES(?1,?2,?3)";
 pub const DROP_TICKS: &str = "DELETE FROM compute_tick WHERE name=?1";
+/// Changes when another connection commits something, and never otherwise.
+pub const VERSION: &str = "PRAGMA data_version";
 /// Ticks are numbered from zero, so with that many none is missing or extra.
+/// This goes through all of them.
 pub const HAS_TICKS: &str = "SELECT count(*)=?2 AND coalesce(min(tick)=0 AND max(tick)=?2-1,1)
      FROM compute_tick WHERE name=?1";
 pub const TICKS: &str = "SELECT tick,observations FROM compute_tick WHERE name=?1 ORDER BY tick";

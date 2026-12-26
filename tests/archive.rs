@@ -690,6 +690,43 @@ fn a_session_in_memory_repairs_lost_and_added_ticks() {
         assert_eq!(reruns(&file, &store, &g, ROOMY), 0, "{damage}");
     }
 }
+/// The same after a restart, when the damage comes before the first save, and
+/// when the archive itself saved something else since.
+#[test]
+fn damage_is_noticed_whatever_was_saved_or_read_before() {
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let g = Graph::open(&store, tip).unwrap();
+    for is_resumed in [false, true] {
+        for saves_between in 0..3 {
+            let file = File::new();
+            let archive = file.open(ROOMY);
+            let mut s = observed(&g, [1, 2, 3]);
+            archive.save(NAME, &s).unwrap();
+            if is_resumed {
+                s = resume(&archive, &store);
+                s.settle(&g).unwrap();
+                s.set_evaluation(Default::default());
+            }
+            let mut other = observed(&g, [7]);
+            let mut save_other = || {
+                other.observe(&g, [(2, 8)]).unwrap();
+                archive.save(OTHER, &other).unwrap();
+            };
+            (0..saves_between).for_each(|_| save_other());
+            file.run("DELETE FROM compute_tick WHERE tick=1 AND name='main'");
+            (0..saves_between).for_each(|_| save_other());
+            s.observe(&g, [(1, 5)]).unwrap();
+            archive.save(NAME, &s).unwrap();
+            assert_eq!(archive.written().ticks, 4);
+            assert_eq!(reruns(&file, &store, &g, ROOMY), 0);
+            // Nobody else wrote since, so the next one adds a tick and no more.
+            s.observe(&g, [(1, 6)]).unwrap();
+            archive.save(NAME, &s).unwrap();
+            assert_eq!(archive.written().ticks, 1);
+        }
+    }
+}
 #[test]
 fn an_evolution_is_not_saved_as_a_session() {
     let mut store = Store::new();
