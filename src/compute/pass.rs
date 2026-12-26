@@ -13,8 +13,8 @@ use std::{
 
 /// What one wave found out about one operation.
 enum Found<V> {
-    Done(Done<V>),
-    Needs(BTreeSet<Place>),
+    Done(Box<Done<V>>),
+    Needs(Box<[Place]>),
 }
 /// Places that wait for results, and for how many.
 #[derive(Default)]
@@ -23,7 +23,7 @@ struct Waiting {
     readers: BTreeMap<Place, Vec<Place>>,
 }
 impl Waiting {
-    fn wait(&mut self, reader: Place, inputs: &BTreeSet<Place>) {
+    fn wait(&mut self, reader: Place, inputs: &[Place]) {
         self.left.insert(reader, inputs.len());
         for input in inputs {
             self.readers.entry(*input).or_default().push(reader);
@@ -68,8 +68,9 @@ pub(super) fn run<O: Operations>(
                     fresh.insert(*place, done);
                     ready.extend(waiting.arrive(*place));
                 }
-                Found::Needs(mut inputs) => {
+                Found::Needs(inputs) => {
                     // Some may have arrived earlier in this wave.
+                    let mut inputs = inputs.into_vec();
                     inputs.retain(|input| !fresh.contains_key(input));
                     if inputs.is_empty() {
                         ready.insert(*place);
@@ -142,7 +143,7 @@ fn attempt<O: Operations>(
         bytes: done.kept.value().map_or(0, |v| context.ops.size(v) as u64),
         ..Work::default()
     };
-    let physical = sum(established.iter().map(size));
+    let physical = sum(established.iter().map(|done| size(done)));
 
     let mut is_reported = vec![false; established.len()];
     let mut found = vec![];
@@ -157,7 +158,7 @@ fn attempt<O: Operations>(
                 // Places that share a cause can differ further back.
                 done.provenance = ready.provenance;
                 if std::mem::replace(&mut is_reported[index], true) {
-                    done.outcome = Outcome::SameCause(ready.cause);
+                    done.outcome = Outcome::SameCause;
                     done.took = None;
                 }
                 Found::Done(done)

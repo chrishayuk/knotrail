@@ -1,43 +1,108 @@
 //! Which results are not known to hold.
 use super::Place;
 use crate::snapshot::Id;
-use std::collections::BTreeMap;
+use std::collections::{btree_map::Entry, BTreeMap};
 
-/// Ticks as disjoint half-open ranges, start to end.
-type Ranges = BTreeMap<u64, u64>;
+/// Ticks as disjoint half-open ranges, start to end. Most occurrences have one,
+/// which needs no tree.
+enum Ranges {
+    One(u64, u64),
+    Many(BTreeMap<u64, u64>),
+}
+impl Ranges {
+    /// The last range that starts at a tick or before it.
+    fn before(&self, tick: u64) -> Option<(u64, u64)> {
+        match self {
+            Self::One(start, end) => (*start <= tick).then_some((*start, *end)),
+            Self::Many(ranges) => {
+                let range = ranges.range(..=tick).next_back();
+                range.map(|(start, end)| (*start, *end))
+            }
+        }
+    }
+    /// The first range that starts at a tick or after it.
+    fn after(&self, tick: u64) -> Option<u64> {
+        match self {
+            Self::One(start, _) => (*start >= tick).then_some(*start),
+            Self::Many(ranges) => ranges.range(tick..).next().map(|(start, _)| *start),
+        }
+    }
+    /// Add ticks, joining any range they touch.
+    fn insert(&mut self, start: u64, end: u64) {
+        match self {
+            Self::One(s, e) if *s <= end && start <= *e => {
+                (*s, *e) = (start.min(*s), end.max(*e));
+            }
+            Self::One(s, e) => *self = Self::Many(BTreeMap::from([(*s, *e), (start, end)])),
+            Self::Many(ranges) => {
+                let (mut low, mut high) = (start, end);
+                while let Some((s, e)) = ranges.range(..=high).next_back().map(|(s, e)| (*s, *e)) {
+                    if e < low {
+                        break;
+                    }
+                    ranges.remove(&s);
+                    (low, high) = (low.min(s), high.max(e));
+                }
+                ranges.insert(low, high);
+            }
+        }
+    }
+    /// What is left without a tick that is in here, or None if nothing is.
+    fn without(self, tick: u64) -> Option<Self> {
+        let Some((start, end)) = self.before(tick) else {
+            return Some(self);
+        };
+        let left = (start < tick).then_some((start, tick));
+        let right = (tick + 1 < end).then_some((tick + 1, end));
+        let mut ranges = match self {
+            Self::One(..) => BTreeMap::new(),
+            Self::Many(ranges) => ranges,
+        };
+        ranges.remove(&start);
+        ranges.extend(left.into_iter().chain(right));
+        match ranges.len() {
+            0 => None,
+            1 => ranges.pop_first().map(|(start, end)| Self::One(start, end)),
+            _ => Some(Self::Many(ranges)),
+        }
+    }
+    fn ticks(&self) -> impl Iterator<Item = u64> + '_ {
+        let (one, many) = match self {
+            Self::One(start, end) => (Some((*start, *end)), None),
+            Self::Many(ranges) => (None, Some(ranges)),
+        };
+        let many = many
+            .into_iter()
+            .flatten()
+            .map(|(start, end)| (*start, *end));
+        one.into_iter()
+            .chain(many)
+            .flat_map(|(start, end)| start..end)
+    }
+}
 
 /// Places whose result must be established again before use.
 #[derive(Default)]
 pub(super) struct Stale(BTreeMap<Id, Ranges>);
 impl Stale {
     pub fn contains(&self, (tick, node): Place) -> bool {
-        let ranges = self.0.get(&node);
-        let before = ranges.and_then(|r| r.range(..=tick).next_back());
-        before.is_some_and(|(_, end)| tick < *end)
+        let before = self.0.get(&node).and_then(|ranges| ranges.before(tick));
+        before.is_some_and(|(_, end)| tick < end)
     }
     /// The first tick from the given one on at which an occurrence is marked.
     pub fn next(&self, node: Id, tick: u64) -> Option<u64> {
         if self.contains((tick, node)) {
             return Some(tick);
         }
-        let (start, _) = self.0.get(&node)?.range(tick..).next()?;
-        Some(*start)
+        self.0.get(&node)?.after(tick)
     }
     /// Mark a range of ticks, joining any it touches.
     pub fn insert(&mut self, node: Id, start: u64, end: u64) {
         if start >= end {
             return;
         }
-        let ranges = self.0.entry(node).or_default();
-        let (mut low, mut high) = (start, end);
-        while let Some((s, e)) = ranges.range(..=high).next_back().map(|(s, e)| (*s, *e)) {
-            if e < low {
-                break;
-            }
-            ranges.remove(&s);
-            (low, high) = (low.min(s), high.max(e));
-        }
-        ranges.insert(low, high);
+        let ranges = self.0.entry(node).or_insert(Ranges::One(start, end));
+        ranges.insert(start, end);
     }
     /// Mark places and return those that were not marked before.
     pub fn mark(&mut self, places: impl IntoIterator<Item = Place>) -> Vec<Place> {
@@ -52,24 +117,17 @@ impl Stale {
     }
     /// Returns whether the place was marked.
     pub fn remove(&mut self, (tick, node): Place) -> bool {
-        let Some(ranges) = self.0.get_mut(&node) else {
-            return false;
-        };
-        let found = ranges.range(..=tick).next_back().map(|(s, e)| (*s, *e));
-        let found = found.filter(|(_, end)| tick < *end);
-        if let Some((start, end)) = found {
-            ranges.remove(&start);
-            if start < tick {
-                ranges.insert(start, tick);
-            }
-            if tick + 1 < end {
-                ranges.insert(tick + 1, end);
+        let was_marked = self.contains((tick, node));
+        if let Entry::Occupied(mut entry) = self.0.entry(node) {
+            if was_marked {
+                let ranges = std::mem::replace(entry.get_mut(), Ranges::One(tick, tick));
+                match ranges.without(tick) {
+                    Some(left) => _ = entry.insert(left),
+                    None => _ = entry.remove(),
+                }
             }
         }
-        if ranges.is_empty() {
-            self.0.remove(&node);
-        }
-        found.is_some()
+        was_marked
     }
     pub fn forget(&mut self, node: Id) {
         self.0.remove(&node);
@@ -82,10 +140,9 @@ impl Stale {
             .filter(move |id| self.contains((tick, *id)))
     }
     pub fn places(&self) -> impl Iterator<Item = Place> + '_ {
-        self.0.iter().flat_map(|(id, ranges)| {
-            let ticks = ranges.iter().flat_map(|(start, end)| *start..*end);
-            ticks.map(|tick| (tick, *id))
-        })
+        self.0
+            .iter()
+            .flat_map(|(id, ranges)| ranges.ticks().map(|tick| (tick, *id)))
     }
 }
 #[cfg(test)]
