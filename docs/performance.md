@@ -50,6 +50,31 @@ Compare builds within a session only. Absolute times differ between the two sess
 
 Construction and walks did not change beyond noise. The format did not change: old and new builds produce identical snapshots, and each audits, extends and restores journals written by the other. Processors without SHA-256 instructions use the portable implementation. Revision cost still grows with total state.
 
+## One small change in a graph of any size
+
+Experimental. The [isolated example](../examples/isolated.rs) builds blocks of ten operations that do not touch each other. A change can reach the ten in its block, and an observation also the ten that were observed a tick earlier.
+
+```sh
+cargo run --release --locked -p knotrail --example isolated --features compute -- 420000
+```
+
+Median milliseconds of 50 changes in blocks far apart. The middle run of three for the largest size, on the same machine as below, shared with other work.
+
+| | 10,000 operations | 1,000,000 | 4,200,000 |
+|---|---:|---:|---:|
+| Uses | 24,000 | 2,400,000 | 10,080,000 |
+| Change one connection | 0.073 | 0.096 | 0.105 |
+| Observe one value | 0.111 | 0.135 | 0.139 |
+| The same, refused by a budget | 0.064 | 0.079 | 0.081 |
+| Replace one result | 0.054 | 0.067 | 0.069 |
+| List what is pending, nothing being so | < 0.001 | < 0.001 | < 0.001 |
+| Create a session | 3.7 | 551 | 2,319 |
+| First tick, which runs everything | 60 | 8,145 | 35,822 |
+
+Up to version 0.5.1 a refused observation looked at every operation, and so did listing what is pending. With a million operations they took 131 and 87 ms.
+
+**Memory is what limits the size.** At its peak a million of these small operations took 2.6 GB, graph included. Changes here come after the first tick only. A change to a connection runs again at every tick so far, so its cost grows with them.
+
 ## Waiting and learning
 
 Experimental. The [rates example](../examples/rates.rs) takes a number of occurrences and ticks. Occurrences form chains of ten. In the first half every chain waits for an observation. In the second half one operation changes a weight at every tick.
