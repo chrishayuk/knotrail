@@ -18,6 +18,7 @@
 - **Both directions of a graph in one structure.** `linked::Linked` changes outgoing and incoming uses together, takes each change back exactly, and closes a temporary region with its new numbers. It needs no feature. See [both directions together](docs/architecture.md#both-directions-together).
 - **Attributes with their index.** `attributes::Attributes` keeps the values of nodes and finds the holders of a value. It takes changes back exactly and closes a region, with values that refer to other nodes. See [attributes](docs/architecture.md#attributes-and-who-holds-a-value).
 - **Ids that are never given again.** `identity::Identities` tells whether a node is still the same one after its number changed or was reused. See [ids](docs/architecture.md#ids-that-outlive-a-number).
+- **A save into a full archive writes only what is new.** Before, every save after the archive had reached its limit wrote all results again, and `Archive::with_most_written` refused them. Replaced results now go first, as the guide said. A result that found no room is written once there is some.
 - Add `Linked::can_close`, to ask everything that belongs to a region before changing any of it.
 - Add `Incoming::take`, `remove_where` and `any`, and `Renumbering::range`.
 - Import VINDEX3 containers without copying their weights, in crates of their own that are not published yet. An import is a catalogue, a declared program, executable or qualified, and each stage has to be shown. See the [guide](docs/importing.md).
