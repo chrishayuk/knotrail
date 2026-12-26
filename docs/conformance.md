@@ -17,6 +17,9 @@ The deterministic grid snapshot contains 12 nodes and 16 uses. Its byte length i
 | Experimental: conclusions that still hold after a change are right, also those about absent things, and undo restores them | [Watch controls](../tests/watch.rs) |
 | Experimental: in `compute`, what is found under a topic, or that nothing is, equals a cold run and a plain recursion, for edits, learned graphs, corrected pasts and refused calls | [Topic controls](../tests/topics.rs) and the [blockers example](../examples/blockers.rs) |
 | Experimental: a probed session never differs from one that was not probed, also after refusals and panics, and its effects are those of a look at everything | [Probe controls](../tests/probe.rs) |
+| Experimental: a result kept because its operation had not looked at what changed equals that of a cold run, with its cause and provenance | [Unread controls](../tests/unread.rs) |
+| Experimental: a corrected history equals running every step in order, and a refused, stopped or panicking correction leaves no trace | [Replay controls](../tests/replay.rs) and the [payments example](../examples/correction.rs) |
+| Experimental: a walk in each order makes the same calls as a plain one, and none after the first error | [Walk controls](../tests/walk.rs) |
 | Experimental: strictly in turn, a failure at any of 128 positions leaves nothing asked of a later operation, and both schedules give and charge the same | [First-error controls](../tests/first_error.rs) and the random histories in the [topic controls](../tests/topics.rs) |
 | Experimental: postings keep every value in its place until it is released | [Posting controls](../tests/postings.rs) |
 | Experimental: rows match a plain list and undo exactly, and a stamp is known exactly where its numbers kept their meaning | [Row and name controls](../tests/rows.rs) |
@@ -32,6 +35,7 @@ The deterministic grid snapshot contains 12 nodes and 16 uses. Its byte length i
 | Experimental: waiting operations, what they wait for and what wakes them equal a cold run | [Deferral controls](../tests/defer.rs) and the [approvals example](../examples/approvals.rs) |
 | Experimental: learned graphs, their results and commits equal cold ones | [Evolution controls](../tests/evolution.rs) and the [learning](../examples/learning.rs) and [supply chain](../examples/supply_chain.rs) examples |
 | Experimental: waiting, withdrawal and learned connections across processes and concurrent commands | [Live CLI controls](../cli/tests/live.rs) and the [recorded shop](operations/shop.json) |
+| Experimental: a replacement is accepted, rejected or left open as a plain evaluation says. Receipts of the first format keep their meaning, and damaged ones are refused | [Verdict controls](../tests/verdict.rs), [substitution controls](../tests/substitution.rs) and the [substitute example](../examples/substitute.rs) |
 | Experimental: warm results equal cold ones, choices, restarts, eviction | [Execution controls](../tests/compute.rs) and the [grid example](../examples/incremental.rs) |
 
 Run `scripts/check.sh` for the feature matrix, doctests, standalone examples, API docs, formatting, lint and embedded script checks and [offline documentation examples](../scripts/check-docs.py). The [format](storage-format.md) permits exact integer payloads and finite binary64 weights. Signed zeros must survive even though conventional floating equality treats them as equal. A structurally valid graph may still refer to an absent external resource or invalid domain operation. Validate those obligations independently.

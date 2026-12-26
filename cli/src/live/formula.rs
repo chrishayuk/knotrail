@@ -191,7 +191,7 @@ mod connection {
 fn votes(call: &Call<'_, f64>) -> (u64, u64) {
     let count = |is_counted: fn(&Read<'_, f64>) -> bool| {
         let inputs = call.inputs.iter();
-        inputs.filter(|input| is_counted(&input.read)).count() as u64
+        inputs.filter(|input| is_counted(&input.read())).count() as u64
     };
     (
         count(|read| matches!(read, Read::Value(vote) if **vote != NO)),
@@ -200,7 +200,7 @@ fn votes(call: &Call<'_, f64>) -> (u64, u64) {
 }
 /// The first bytes of a digest of every history read.
 fn fingerprint(call: &Call<'_, f64>) -> f64 {
-    let histories = call.inputs.iter().filter_map(|input| input.history);
+    let histories = call.inputs.iter().filter_map(|input| input.history());
     let [a, b, c, d, ..] = pin(&histories.flatten().collect::<Vec<_>>());
     u32::from_le_bytes([a, b, c, d]).into()
 }

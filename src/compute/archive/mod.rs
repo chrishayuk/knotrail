@@ -385,6 +385,7 @@ impl<C: Codec> Archive<C> {
         Ok(Some(Kept {
             cause: *cause,
             held: Held::Value { identity, value },
+            seen: None,
         }))
     }
 }

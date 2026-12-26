@@ -23,6 +23,7 @@ enum Field {
     Pending,
     Watched,
     Found,
+    Unread,
 }
 /// Accumulates one cause. Fields are tagged and length-prefixed.
 pub(super) struct Cause(Sha256);
@@ -53,6 +54,7 @@ impl Cause {
             Source::BeforeStart => self.field(Field::BeforeStart, &[]),
             Source::Blocked => self.field(Field::Blocked, &[]),
             Source::Pending => self.field(Field::Pending, &[]),
+            Source::Unread => self.field(Field::Unread, &[]),
         }
         Ok(())
     }
@@ -72,6 +74,7 @@ impl Cause {
     }
 }
 /// What an input contributes to the cause of its reader.
+#[derive(Clone, Copy)]
 pub(super) enum Source {
     /// All of its history.
     Provenance(Pin),
@@ -82,4 +85,7 @@ pub(super) enum Source {
     Blocked,
     /// It waits, and the reader does not depend on why.
     Pending,
+    /// The operation did not look. Never part of a cause, only of what
+    /// [`super::unread::Seen`] compares.
+    Unread,
 }
