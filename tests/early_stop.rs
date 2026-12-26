@@ -23,6 +23,8 @@ const GIVEN: &str = "Given";
 const SUM: &str = "Sum";
 /// Refuses some inputs.
 const PICKY: &str = "Picky";
+/// Whoever reads it depends on its history, whatever the use says.
+const LOUD: &str = "Loud";
 const GIVENS: u64 = 3;
 const NODES: u64 = 14;
 const LIMITS: Limits = Limits {
@@ -53,8 +55,9 @@ impl Operations for Small {
             _ => 0,
         }
     }
-    fn dependence(&self, edge: &Outgoing<'_>, _: &Occurrence<'_>) -> Dependence {
+    fn dependence(&self, edge: &Outgoing<'_>, target: &Occurrence<'_>) -> Dependence {
         match edge.record.get(HISTORY) {
+            _ if target.record.label == LOUD => Dependence::History,
             Some(Value::Bool(true)) => Dependence::History,
             _ => Dependence::Value,
         }
@@ -131,7 +134,10 @@ fn declare(
         return vec![put(id, GIVEN, 0)];
     }
     let rank = |id: Id| ranks[id as usize];
-    let label = [SUM, SUM, SUM, PICKY][(random.below(10) / 3) as usize];
+    let label = match random.below(chances.history * 2) {
+        0 => LOUD,
+        _ => [SUM, SUM, SUM, PICKY][(random.below(10) / 3) as usize],
+    };
     let mut row = vec![];
     for slot in 0..1 + random.below(3) {
         let delay = random.below(5) / 3;
@@ -220,7 +226,7 @@ fn stopping_early_changes_nothing_but_what_is_looked_at() {
         let mut random = Random(seed);
         let chances = Chances {
             history: [6, 60][seed as usize % 2],
-            backward: [1, 40, 40, 40, 40][seed as usize % 5],
+            backward: [1, 4, 40, 40, 40][seed as usize % 5],
         };
         let mut ranks: Vec<u64> = (0..=NODES).collect();
         let mut store = Store::new();
@@ -313,6 +319,7 @@ fn stopping_early_changes_nothing_but_what_is_looked_at() {
                 }
                 if called.0.is_ok() {
                     tip = next;
+                    ended += usize::from(has_ended);
                 }
                 in_doubt = is_later;
                 if is_later {
@@ -416,6 +423,167 @@ fn what_lies_behind_an_unchanged_value_costs_nothing() {
         assert_eq!(s.revision(), next);
     }
     assert_eq!(figures[0], figures[1]);
+}
+/// A declaration can decide what its readers depend on, so changing it can
+/// matter to them although their own rows and its value stay the same.
+#[test]
+fn a_target_that_says_something_else_to_its_readers_is_read_again() {
+    let mut store = Store::new();
+    let first = chain(&mut store, 8);
+    let loud = build(&mut store, &[first], &[put(5, LOUD, 0)]);
+    let back = build(&mut store, &[loud], &[put(5, SUM, 0)]);
+    let open = |pin| Graph::open(&store, pin).unwrap();
+    let mut s = Session::new(Small, &open(first), LIMITS).unwrap();
+    let mut plain = Session::new(Small, &open(first), LIMITS).unwrap();
+    for _ in 0..3 {
+        s.observe(&open(first), [(1, 1), (2, 0)]).unwrap();
+        plain.observe(&open(first), [(1, 1), (2, 0)]).unwrap();
+    }
+    assert!(s.skip_provenance(&open(first)).unwrap());
+    for pin in [loud, back, loud, first] {
+        s.revise(&open(pin)).unwrap();
+        plain.revise(&open(pin)).unwrap();
+        for (tick, id) in (0..3).flat_map(|tick| (1..=8).map(move |id| (tick, id))) {
+            assert_eq!(s.cause(tick, id), plain.cause(tick, id), "{tick} {id}");
+            let found = s.find_provenance(&open(pin), tick, id).unwrap();
+            assert_eq!(found, plain.provenance(tick, id), "{tick} {id}");
+        }
+        assert!(s.check(&open(pin), 0..3).unwrap().is_empty());
+        assert!(!s.traces_provenance());
+    }
+}
+/// A use that needs history makes the engine look for what lies behind it. That
+/// puts no result in doubt, and counts as no work that a plain session would
+/// not do.
+#[test]
+fn finding_history_for_a_new_use_is_not_a_change() {
+    let mut store = Store::new();
+    let first = chain(&mut store, 20);
+    let audit = Edit::SetRow(20, vec![wire(READS, 20, 19, 0, true)]);
+    let audited = build(&mut store, &[first], &[audit]);
+    let open = |pin| Graph::open(&store, pin).unwrap();
+    let start = |skips: bool| {
+        let mut s = Session::new(Small, &open(first), LIMITS).unwrap();
+        for _ in 0..3 {
+            s.observe(&open(first), [(1, 1), (2, 0)]).unwrap();
+        }
+        assert!(!skips || s.skip_provenance(&open(first)).unwrap());
+        s
+    };
+    for operations in 0..5 {
+        let refused = [false, true].map(|skips| {
+            let mut s = start(skips);
+            s.set_budget(Budget {
+                logical: Work {
+                    operations,
+                    ..Work::UNLIMITED
+                },
+                ..Budget::default()
+            });
+            s.revise(&open(audited)).is_err()
+        });
+        assert_eq!(refused, [operations < 3; 2]);
+    }
+    let [mut plain, mut early] = [false, true].map(|skips| {
+        let mut s = start(skips);
+        s.set_evaluation(Evaluation::OnDemand);
+        s.revise(&open(audited)).unwrap();
+        assert_eq!(s.spent().invalidated, 3);
+        let known = (0..3).flat_map(|tick| (1..=20).map(move |id| (tick, id)));
+        assert_eq!(known.filter(|p| s.value(p.0, p.1).is_some()).count(), 57);
+        s
+    });
+    assert!((1..20).all(|id| early.provenance(2, id) == plain.provenance(2, id)));
+    for s in [&mut plain, &mut early] {
+        assert_eq!(s.settle(&open(audited)).unwrap().events().count(), 3);
+    }
+    assert_eq!(early.provenance(2, 19), plain.provenance(2, 19));
+    assert_eq!(early.cause(2, 20), plain.cause(2, 20));
+}
+/// A reader that looks back takes nothing from a new declaration before its
+/// delay. Under a bound that has to cost the same as in a plain session.
+#[test]
+fn a_late_reader_of_a_new_declaration_needs_no_greater_budget() {
+    let mut store = Store::new();
+    let first = chain(&mut store, 4);
+    let late = Edit::SetRow(4, vec![wire(READS, 4, 3, 2, false)]);
+    let first = build(&mut store, &[first], &[late]);
+    let loud = build(&mut store, &[first], &[put(3, LOUD, 0)]);
+    let open = |pin| Graph::open(&store, pin).unwrap();
+    // Three ticks of the target, and one of the reader.
+    for operations in 0..8 {
+        let refused = [false, true].map(|skips| {
+            let mut s = Session::new(Small, &open(first), LIMITS).unwrap();
+            for _ in 0..3 {
+                s.observe(&open(first), [(1, 1), (2, 0)]).unwrap();
+            }
+            assert!(!skips || s.skip_provenance(&open(first)).unwrap());
+            s.set_budget(Budget {
+                logical: Work {
+                    operations,
+                    ..Work::UNLIMITED
+                },
+                ..Budget::default()
+            });
+            s.revise(&open(loud)).is_err()
+        });
+        assert_eq!(refused, [operations < 4; 2], "{operations}");
+    }
+}
+/// History can rest on results that were released. Then it is worked out from
+/// the beginning again, and never answered from before the last change.
+#[test]
+fn history_behind_released_results_is_found_again() {
+    let mut store = Store::new();
+    let row = |first, second| {
+        vec![
+            wire(READS, first, first, 0, false),
+            wire(READS, second, second, 0, false),
+            // What it was a tick ago.
+            wire(READS, 3, 3, 1, false),
+        ]
+    };
+    let mut edits: Vec<Edit> = (1..=2).map(|id| put(id, GIVEN, 0)).collect();
+    edits.extend((3..=5).map(|id| put(id, SUM, 0)));
+    edits.push(Edit::SetRow(3, row(1, 2)));
+    edits.push(Edit::SetRow(4, vec![wire(READS, 4, 3, 0, false)]));
+    edits.push(Edit::SetRow(5, vec![wire(READS, 5, 4, 0, false)]));
+    let first = build(&mut store, &[], &edits);
+    let turned = build(&mut store, &[first], &[Edit::SetRow(3, row(2, 1))]);
+    let audit = Edit::SetRow(5, vec![wire(READS, 5, 4, 0, true)]);
+    let audited = build(&mut store, &[turned], &[audit]);
+    let open = |pin| Graph::open(&store, pin).unwrap();
+    let start = |pin| {
+        let mut s = Session::new(Small, &open(pin), LIMITS).unwrap();
+        for _ in 0..4 {
+            s.observe(&open(pin), [(1, 1), (2, 1)]).unwrap();
+        }
+        s
+    };
+    for released in 0..=4 {
+        let mut s = start(first);
+        assert!(s.skip_provenance(&open(first)).unwrap());
+        s.revise(&open(turned)).unwrap();
+        s.release(&open(turned), released).unwrap();
+        s.revise(&open(audited)).unwrap();
+        let cold = start(audited);
+        for (tick, id) in (0..4).flat_map(|tick| (3..=5).map(move |id| (tick, id))) {
+            if let Some(found) = s.provenance(tick, id) {
+                assert_eq!(
+                    Some(found),
+                    cold.provenance(tick, id),
+                    "{released} {tick} {id}"
+                );
+            }
+            if let Some(cause) = s.cause(tick, id) {
+                assert_eq!(Some(cause), cold.cause(tick, id), "{released} {tick} {id}");
+            }
+        }
+        s.settle(&open(audited)).unwrap();
+        for (tick, id) in (0..4).flat_map(|tick| (3..=4).map(move |id| (tick, id))) {
+            assert_eq!(s.provenance(tick, id), cold.provenance(tick, id));
+        }
+    }
 }
 /// Swap the operands of 3, then put a use at the end that needs to know.
 #[test]

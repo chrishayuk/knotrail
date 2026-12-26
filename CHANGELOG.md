@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- **Qualify incremental execution on a real model.** On TinyStories 1M, 8M and 33M, exchanging the operands of any addition runs one operation, and every result equals a cold run bit for bit. The plain loop is faster on 1M when a change reaches much of the model. See [the figures](docs/compute.md#on-a-real-model). The checks are in a crate of their own that is not published and works for any consumer. It has three cases that fail for now, on declarations that change what their readers depend on and on new uses of history.
+- **Qualify incremental execution on a real model.** On TinyStories 1M, 8M and 33M, exchanging the operands of any addition runs one operation, and every result equals a cold run bit for bit. The plain loop is faster on 1M when a change reaches much of the model. See [the figures](docs/compute.md#on-a-real-model). The checks are in a crate of their own that is not published and works for any consumer.- **Fix wrong results after `Session::skip_provenance`.** What a use depends on can follow from the declaration of its target. After an edit changed only that declaration, readers kept the result from before. Now they are looked at again. Sessions that did not call `skip_provenance` were not affected.
+- Fix the work done when an edit adds a use that depends on history. With `skip_provenance` and either a bound on logical work or evaluation on demand, results behind the new use were computed again or put in doubt. Now only their provenance is looked up.
+- A change no longer looks through all remembered results, or copies the list of all operations that read an earlier tick. Both made small changes slow in large sessions.
 - **Both directions of a graph in one structure.** `linked::Linked` changes outgoing and incoming uses together, takes each change back exactly, and closes a temporary region with its new numbers. It needs no feature. See [both directions together](docs/architecture.md#both-directions-together).
 - **Attributes with their index.** `attributes::Attributes` keeps the values of nodes and finds the holders of a value. It takes changes back exactly and closes a region, with values that refer to other nodes. See [attributes](docs/architecture.md#attributes-and-who-holds-a-value).
 - **Ids that are never given again.** `identity::Identities` tells whether a node is still the same one after its number changed or was reused. See [ids](docs/architecture.md#ids-that-outlive-a-number).
@@ -12,6 +14,7 @@
 - Begin an MCP server that gives a language model a graph that computes, also in a crate that is not published. The small local models that tried it did not get better. See its [measurements](mcp/README.md).
 - **Conclusions about absent things, through undo and reused numbers.** New tests cover `watch` together with `undo::attempt` and `compact::keep`. They found nothing to fix in the code. See [what the caller has to do](docs/architecture.md#what-a-conclusion-rests-on).
 - Say in the documentation of `forget` that conclusions which rest on the forgotten one have to be ended first.
+- Run the `evolve`, `outgrown`, `saving`, `scale` and `trials` examples in the check, which only compiled them before. Remove a step that ran no test, fail if the dependency listing itself fails, and check the declared minimum Rust version in CI.
 
 ## [v0.7.6](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.6) — 2026-12-26
 

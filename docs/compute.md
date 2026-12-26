@@ -98,6 +98,7 @@ Values, causes and statuses are the same as without it. So is all provenance tha
 - **Other provenance is not kept.** `Session::provenance` returns None for it rather than an old answer. `Session::find_provenance` works out one from all that it rests on, without running anything. At the end of the chain of a million that took 2.8 s, each time. `Session::trace_provenance` goes back to keeping all of it.
 - **Undelayed uses must not form a cycle**, not even one that is never selected. Otherwise `skip_provenance` returns false and changes nothing. An edit that closes one ends it: that call looks at every result at every tick once. `Session::traces_provenance` tells whether that happened.
 - **Logical work counts what was reached**, which can be less than a cold run would count. A budget that bounds logical work must refuse the same calls whatever is held, so under one a change is still followed all the way.
+- An edit after which a use depends on history looks up the provenance of all that lies behind it. Its reads count as physical work. It puts no result in doubt and counts as no logical work, unless something it needs was released or is in doubt already.
 - The first tick, evaluation on demand and any call that finds results in doubt also follow everything. An `Evolution` always does.
 
 What it does not save is looking through the direct readers of a result whose provenance somebody needs. If the total has a million readers and one of them is the audit, 2 operations are examined, but 2 million uses are read, in 0.46 s. After an edit removes the last use that depends on history, the engine goes on as if it were there until `skip_provenance` is called again.
@@ -129,7 +130,7 @@ Time for one change, the fastest of 9, 5 and 3 runs, median over the changes of 
 
 - **On the smallest model, the plain loop is faster whenever a change reaches much of it.** Its operations take about 2 µs, less than keeping track of them.
 - **Stopping early takes more memory when values do change.** The highest peak was 2.9 MB instead of 2.2 MB on 1M, 4.5 instead of 3.8 on 8M and 4.9 instead of 4.5 on 33M. The loop took 0.7, 1.1 and 1.4 MB. Weights are in none of these figures.
-- **Asking for history later is not free.** Adding an audit of the scores on 1M examined 984 operations instead of 1.
+- **Asking for history later is not free.** Adding an audit of the scores on 1M examined 984 operations instead of 1, to find the history that nobody had kept. None of them ran again.
 
 After each of 682 steps on 1M, all results were compared byte for byte with a plain run, and causes and provenance with a new session. Nothing differed: 3.0 million values, then 0.2 million more after a restart in a new process. The steps include 300 probes, 89 refused or stopped calls, and differences that no value showed until a later edit. The 16 positions are far fewer than the window of 256 of local attention. Only the model with random weights in its test has a window short enough to cut anything off.
 
