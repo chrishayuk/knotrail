@@ -1,0 +1,20 @@
+# Not in the workspace. Building this fetches LARQL and all that it needs, which
+# nobody should have to do for Knotrail itself.
+[workspace]
+
+[package]
+name = "knotrail-qualify-larql"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Qualify Knotrail on small pretrained language models with LARQL's operations"
+repository = "https://github.com/chrishayuk/knotrail"
+publish = false
+
+[dependencies]
+knotrail = { path = "../..", features = ["compute", "sqlite"] }
+knotrail-qualify = { path = ".." }
+larql-models = { git = "https://github.com/chrishayuk/larql", rev = "927d6969524f7bcfad373ce66fe81fd5a05c918e" }
+larql-vindex = { git = "https://github.com/chrishayuk/larql", rev = "927d6969524f7bcfad373ce66fe81fd5a05c918e" }
+safetensors = "0.7"
+serde_json = "1"

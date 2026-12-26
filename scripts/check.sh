@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 cargo fmt --all --check
+cargo fmt --manifest-path qualify/larql/Cargo.toml --check
 cargo clippy --workspace --locked --all-targets --all-features -- -D warnings
 cargo test --locked -p knotrail --no-default-features
 for feature in snapshot query sqlite ordered2 compute; do
