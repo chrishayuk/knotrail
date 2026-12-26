@@ -700,8 +700,13 @@ impl<O: Operations> Session<O> {
                     .flat_map(|id| (0..ticks).map(move |tick| (tick, id)))
                     .collect()
             };
-            let changed = difference.changed.iter().chain(&watchers).chain(&plan.told);
-            let changed = everywhere(changed.copied().collect());
+            let mut changed = difference.changed.clone();
+            changed.extend(&watchers);
+            if session.can_stop() {
+                // Otherwise all that follows from the target is looked at anyway.
+                changed.extend(&plan.told);
+            }
+            let changed = everywhere(changed);
             session.change_and_hear(graph, changed, plan.heard, everywhere)
         })?;
         for id in difference.removed {

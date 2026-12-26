@@ -500,6 +500,36 @@ fn finding_history_for_a_new_use_is_not_a_change() {
     assert_eq!(early.provenance(2, 19), plain.provenance(2, 19));
     assert_eq!(early.cause(2, 20), plain.cause(2, 20));
 }
+/// A reader that looks back takes nothing from a new declaration before its
+/// delay. Under a bound that has to cost the same as in a plain session.
+#[test]
+fn a_late_reader_of_a_new_declaration_needs_no_greater_budget() {
+    let mut store = Store::new();
+    let first = chain(&mut store, 4);
+    let late = Edit::SetRow(4, vec![wire(READS, 4, 3, 2, false)]);
+    let first = build(&mut store, &[first], &[late]);
+    let loud = build(&mut store, &[first], &[put(3, LOUD, 0)]);
+    let open = |pin| Graph::open(&store, pin).unwrap();
+    // Three ticks of the target, and one of the reader.
+    for operations in 0..8 {
+        let refused = [false, true].map(|skips| {
+            let mut s = Session::new(Small, &open(first), LIMITS).unwrap();
+            for _ in 0..3 {
+                s.observe(&open(first), [(1, 1), (2, 0)]).unwrap();
+            }
+            assert!(!skips || s.skip_provenance(&open(first)).unwrap());
+            s.set_budget(Budget {
+                logical: Work {
+                    operations,
+                    ..Work::UNLIMITED
+                },
+                ..Budget::default()
+            });
+            s.revise(&open(loud)).is_err()
+        });
+        assert_eq!(refused, [operations < 4; 2], "{operations}");
+    }
+}
 /// History can rest on results that were released. Then it is worked out from
 /// the beginning again, and never answered from before the last change.
 #[test]
