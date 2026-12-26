@@ -4,10 +4,16 @@
 //! one immutable pack file beside the database, which can be memory mapped.
 //! SQLite alone decides which files count, so a file that no row names is
 //! harmless whatever state it is in.
-use super::{history::compact_to, segment::Verify, Commit, Failure, Store};
+use super::{
+    history::compact_to,
+    segment::{Segment, Verify},
+    store::Origin,
+    Commit, Failure, Store,
+};
 use crate::snapshot::{pin, Error, Pin};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use std::{
+    collections::BTreeMap,
     ffi::OsString,
     fs::{self, File},
     io::{self, BufWriter, Write},
@@ -49,6 +55,9 @@ mod sql {
     pub const SEGMENT_PINS: &str = "SELECT pin FROM ordered2_segment";
     pub const ADD_SEGMENT: &str =
         "INSERT INTO ordered2_segment(pin,data) VALUES(?1,?2) ON CONFLICT DO NOTHING";
+    pub const HAS_SEGMENT: &str = "SELECT EXISTS(SELECT 1 FROM ordered2_segment WHERE pin=?1)
+        OR EXISTS(SELECT 1 FROM ordered2_pack WHERE pin=?1)";
+    pub const HAS_TIP: &str = "SELECT EXISTS(SELECT 1 FROM ordered2_head WHERE tip=?1)";
     pub const DROP_SEGMENT: &str = "DELETE FROM ordered2_segment WHERE pin=?1";
     pub const PACKS: &str = "SELECT pin FROM ordered2_pack ORDER BY pin";
     pub const ADD_PACK: &str = "INSERT INTO ordered2_pack(pin) VALUES(?1) ON CONFLICT DO NOTHING";
@@ -169,7 +178,7 @@ impl Repository {
         B: AsRef<[u8]> + Send + Sync + 'static,
     {
         self.assemble(Verify::Now, |store, pack| {
-            Ok(store.mount(map(pack.path.clone())?)?)
+            Ok(store.mount_from(Some(pack.pin), map(pack.path.clone())?)?)
         })
     }
     fn assemble(
@@ -216,8 +225,10 @@ impl Repository {
     /// Append a commit's segment and advance the branch from the commit's
     /// first parent, or create it for a parentless commit. Both or neither.
     ///
-    /// Other parents of a merge are not looked up here. Prepare merges from a
-    /// store loaded from this repository.
+    /// Whatever the commit shares with something that was never published here,
+    /// such as a trial in the same store, is written as well. A merge is refused
+    /// as missing a parent unless its other parents are published. If they are,
+    /// but a compaction came since, load the store and merge again.
     pub fn publish(&mut self, branch: &str, commit: &Commit) -> Result<Pin, Failure> {
         self.publish_with(branch, commit, &[])
     }
@@ -229,10 +240,50 @@ impl Repository {
         notes: &[Note],
     ) -> Result<Pin, Failure> {
         let segment = commit.segment();
+        let lacking = self.lacking(commit)?;
         self.advance(branch, commit, |tx| {
             add_notes(tx, notes)?;
-            tx.execute(sql::ADD_SEGMENT, params![segment.pin(), segment.bytes()])
+            for segment in lacking.iter().chain([segment]) {
+                tx.execute(sql::ADD_SEGMENT, params![segment.pin(), segment.bytes()])?;
+            }
+            Ok(())
         })
+    }
+    /// What a commit needs beyond its segment and its first parent, and nobody
+    /// published here. Refuses a merge with a parent that is not published.
+    ///
+    /// Later writes cannot make the answer wrong. A branch only moves forward and
+    /// is never removed, so whatever was published stays reachable, and
+    /// compaction drops a segment only into a pack that has all of it. If
+    /// branches could be removed, this would have to run inside the write.
+    fn lacking(&self, commit: &Commit) -> Result<Option<Segment>, Failure> {
+        let has = |query: &str, pin: &Pin| -> Result<bool, Failure> {
+            Ok(self.db.query_row(query, [pin], |r| r.get(0))?)
+        };
+        let mut known: BTreeMap<Origin, bool> = BTreeMap::new();
+        let mut is_here = |origin: Origin| -> Result<bool, Failure> {
+            if let Some(is_here) = known.get(&origin) {
+                return Ok(*is_here);
+            }
+            let found = match origin {
+                Some(pin) => has(sql::HAS_SEGMENT, &pin)?,
+                None => false,
+            };
+            known.insert(origin, found);
+            Ok(found)
+        };
+        for (parent, origin) in commit.others() {
+            if !is_here(*origin)? && !has(sql::HAS_TIP, parent)? {
+                return Err(Error::Missing.into());
+            }
+        }
+        let mut lacking = vec![];
+        for shared in commit.shared() {
+            if !is_here(shared.origin)? {
+                lacking.push((shared.pin, shared.bytes.clone()));
+            }
+        }
+        Ok((!lacking.is_empty()).then(|| Segment::seal(lacking)))
     }
     /// Keep notes without publishing a commit. An equal note is kept once.
     pub fn add_notes(&mut self, notes: &[Note]) -> Result<(), Failure> {
@@ -264,18 +315,27 @@ impl Repository {
     /// Publish a commit too large for SQLite by writing its segment straight
     /// to a pack file.
     pub fn publish_packed(&mut self, branch: &str, commit: &Commit) -> Result<Pin, Failure> {
-        let segment = commit.segment();
-        let pack = self.install(|out| {
-            out.write_all(segment.bytes())?;
-            Ok(segment.pin())
-        })?;
-        self.advance(branch, commit, |tx| tx.execute(sql::ADD_PACK, [pack.pin]))
+        let lacking = self.lacking(commit)?;
+        let segments = lacking.iter().chain([commit.segment()]);
+        let packs = segments.map(|segment| {
+            self.install(|out| {
+                out.write_all(segment.bytes())?;
+                Ok(segment.pin())
+            })
+        });
+        let packs = packs.collect::<Result<Vec<_>, _>>()?;
+        self.advance(branch, commit, |tx| {
+            for pack in &packs {
+                tx.execute(sql::ADD_PACK, [pack.pin])?;
+            }
+            Ok(())
+        })
     }
     fn advance(
         &mut self,
         branch: &str,
         commit: &Commit,
-        add: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<usize>,
+        add: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<()>,
     ) -> Result<Pin, Failure> {
         let pin = commit.pin();
         let tx = self.write()?;
