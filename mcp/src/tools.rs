@@ -143,7 +143,7 @@ impl Tool {
             Self::Suppose => (json!({"changes": schema::changes()}), &[]),
             Self::Check => (json!({}), &[]),
         };
-        fields["graph"] = schema::text("Name of the graph");
+        fields["graph"] = schema::text("Name of the graph: lowercase letters, digits, - and _");
         schema::object(fields, optional)
     }
     pub fn run(self, graphs: &Graphs, arguments: Value) -> Result<Value> {

@@ -121,10 +121,11 @@ fn what_a_tool_refuses_changes_nothing_and_says_why() {
     let mut client = Client::new(&root);
     let circle = json!([
         {"name": "a", "does": "sum", "reads": ["b"]},
-        {"name": "b", "does": "sum", "reads": ["a"]}
+        {"name": "b", "does": "sum", "reads": ["a"]},
+        {"name": "after", "does": "sum", "reads": ["a"]}
     ]);
     let reason = client.call("graph_create", json!({"graph": "g", "operations": circle}));
-    assert!(reason.unwrap_err().contains("cycle"));
+    assert!(reason.unwrap_err().ends_with("a reads b reads a"));
     client
         .call("graph_create", json!({"graph": "g", "operations": trip()}))
         .unwrap();

@@ -16,11 +16,12 @@ impl Graphs {
     /// Where a graph is. A name can only lead to a place directly below the
     /// root, because it comes from a model that may have read anything.
     pub fn path(&self, name: &str) -> Result<PathBuf> {
-        let is_plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
+        let is_plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_".contains(&b);
         let is_fit = (1..=MAX_NAME).contains(&name.len()) && name.bytes().all(is_plain);
         if !is_fit {
             return Err(format!(
-                "the name of a graph has 1 to {MAX_NAME} lowercase letters, digits and hyphens"
+                "the name of a graph has 1 to {MAX_NAME} lowercase letters, digits, hyphens \
+                 and underscores"
             ));
         }
         Ok(self.root.join(name))
@@ -29,7 +30,10 @@ impl Graphs {
         let path = self.path(name)?;
         // A link could lead anywhere.
         if path.is_symlink() || !path.is_dir() {
-            return Err(format!("there is no graph {name}. Known: {}", self.list()));
+            return Err(format!(
+                "there is no graph {name}, so graph_create has not succeeded. Known: {}",
+                self.list()
+            ));
         }
         let mut live = Live::resume(&path)?;
         live.allow(MOST);
