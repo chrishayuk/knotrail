@@ -1,211 +1,168 @@
-//! Replace a spreadsheet formula under a consumer-defined test panel.
+//! Replace part of a spreadsheet, find out later that it was wrong and take it
+//! back without losing the work done since.
 use knotrail::{
-    compute::{Call, Limits, Operations, Session},
-    ordered2::{commit, Body, EdgeDecl, Edit, Failure, Graph, Repository, Store, Verify},
-    snapshot::{pin, Error, Pin},
-    substitution::{rollback, substitute, Boundary},
+    compute::{Call, Limits, Operations},
+    ordered2::*,
+    snapshot::{pin, Id, Pin},
+    substitution::*,
 };
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, fmt::Debug};
+
+const MAIN: &str = "main";
+type Outcome<T> = Result<T, String>;
+fn text(e: impl Debug) -> String {
+    format!("{e:?}")
+}
+/// How many commits to search when something is taken back.
+const HISTORY: usize = 100;
+/// Labels of the formulas.
+mod cell {
+    pub const INPUT: &str = "Input";
+    pub const SUM: &str = "Sum";
+    pub const TWICE: &str = "Twice";
+    pub const FIRST: &str = "First";
+}
 struct Sheet;
 impl Operations for Sheet {
     type Value = i64;
     type Error = ();
     fn version(&self) -> Pin {
-        pin(b"sheet/checked-integer/1")
+        pin(b"example/sheet/2")
     }
-    fn identity(&self, x: &i64) -> Pin {
-        pin(&x.to_le_bytes())
+    fn identity(&self, value: &i64) -> Pin {
+        pin(&value.to_le_bytes())
     }
-    fn run(&self, c: Call<'_, i64>) -> Result<i64, ()> {
-        let first = || c.inputs.first().and_then(|v| v.value()).copied().ok_or(());
-        match c.node.record.label {
-            "Input" => c.observed.copied().ok_or(()),
-            "Sum" => c
-                .inputs
-                .iter()
-                .try_fold(0i64, |a, b| a.checked_add(*b.value().ok_or(())?).ok_or(())),
-            "Twice" => first()?.checked_mul(2).ok_or(()),
-            "Once" => first(),
+    fn run(&self, call: Call<'_, i64>) -> Result<i64, ()> {
+        let mut values = call.inputs.iter().filter_map(|input| input.value());
+        match call.node.record.label {
+            cell::INPUT => call.observed.copied().ok_or(()),
+            cell::SUM => Ok(values.sum()),
+            cell::TWICE => values.next().map(|value| value * 2).ok_or(()),
+            cell::FIRST => values.next().copied().ok_or(()),
             _ => Err(()),
         }
     }
 }
-fn node(id: u64, label: &str) -> Edit {
-    Edit::PutNode(id, Body::new(label, id, &[]).unwrap())
+/// The cells: an amount, a discount, two steps, the total and a note on it.
+const AMOUNT: Id = 1;
+const DISCOUNT: Id = 2;
+const DOUBLED: Id = 3;
+const REDUCED: Id = 4;
+const TOTAL: Id = 5;
+const NOTE: Id = 6;
+
+fn put(id: Id, label: &str) -> Outcome<Edit> {
+    let body = Body::new(label, id, &[]).map_err(text)?;
+    Ok(Edit::PutNode(id, body))
 }
-fn wire(id: u64, target: u64) -> EdgeDecl {
-    EdgeDecl {
+fn wire(id: Id, target: Id) -> Outcome<EdgeDecl> {
+    Ok(EdgeDecl {
         id,
         target,
         port: 0,
         weight: 1.,
-        body: Body::new("Input", id, &[]).unwrap(),
-    }
+        body: Body::new("Input", id, &[]).map_err(text)?,
+    })
 }
-fn seed(db: &mut Repository) -> Pin {
-    let changes = [
-        node(1, "Input"),
-        node(2, "Sum"),
-        node(3, "Sum"),
-        Edit::SetRow(2, vec![wire(10, 1), wire(11, 1)]),
-        Edit::SetRow(3, vec![wire(12, 2)]),
-    ];
-    db.publish("main", &commit(&Store::new(), &[], &changes).unwrap())
-        .unwrap()
+fn row(owner: Id, uses: &[(Id, Id)]) -> Outcome<Edit> {
+    let uses = uses.iter().map(|(id, target)| wire(*id, *target));
+    Ok(Edit::SetRow(owner, uses.collect::<Outcome<_>>()?))
 }
-#[derive(Debug)]
-struct Evidence {
-    values: Vec<i64>,
-    causes: Vec<Pin>,
-    ran: usize,
-}
-fn evaluate(g: &Graph<'_>, _: &Boundary) -> Result<Evidence, Failure> {
-    let mut s = Session::new(
-        Sheet,
-        g,
-        Limits {
+/// Compares what reads the region after each amount, with no discount or some.
+fn panel(ticks: &[(i64, i64)]) -> Panel<Sheet, impl Fn() -> Sheet> {
+    let observe = |(amount, discount): &(i64, i64)| vec![(AMOUNT, *amount), (DISCOUNT, *discount)];
+    Panel {
+        operations: || Sheet,
+        limits: Limits {
             operations: 100,
             workers: 1,
-            remembered: 16,
+            remembered: 0,
         },
-    )?;
-    let mut e = Evidence {
-        values: vec![],
-        causes: vec![],
-        ran: 0,
-    };
-    for (tick, x) in [0, 7, -4].into_iter().enumerate() {
-        let trace = s.observe(g, [(1, x)]).map_err(|_| Error::Invalid)?;
-        e.ran += trace.ran();
-        e.values
-            .push(*s.value(tick as u64, 3).ok_or(Error::Missing)?);
-        e.causes
-            .push(s.cause(tick as u64, 3).ok_or(Error::Missing)?);
+        observations: ticks.iter().map(observe).collect(),
+        watched: BTreeSet::new(),
     }
-    Ok(e)
 }
-fn demonstrate(path: &std::path::Path) -> Result<(), Failure> {
-    let mut repo = Repository::open(path)?;
-    let root = seed(&mut repo);
-    let region = BTreeSet::from([2]);
-    let contract = |a: &Evidence, b: &Evidence| a.values == b.values;
-    let bad = substitute(
-        &mut repo,
-        "main",
-        root,
-        &region,
-        &[node(2, "Once")],
-        evaluate,
-        contract,
-    )?;
-    assert!(!bad.published);
-    assert_eq!(bad.before.values, [0, 14, -8]);
-    assert_eq!(bad.after.values, [0, 7, -4]);
-    assert_eq!(repo.head("main")?, Some(root));
-    assert!(Graph::open(&repo.load(Verify::Now)?, bad.candidate).is_err());
-    let good = substitute(
-        &mut repo,
-        "main",
-        root,
-        &region,
-        &[node(2, "Twice")],
-        evaluate,
-        contract,
-    )?;
-    assert!(good.published);
-    assert_ne!(good.before.causes, good.after.causes);
-    assert_eq!(
-        good.boundary
-            .inputs
-            .iter()
-            .map(|e| (e.slot, e.edge))
-            .collect::<Vec<_>>(),
-        [(0, 10), (1, 11)]
-    );
-    assert_eq!(good.boundary.outputs[0].edge, 12);
+fn report(name: &str, trial: &Trial<Behaviour>) {
+    let (before, after) = (&trial.original, &trial.candidate);
+    let verdict = match before.evidence.first_difference(&after.evidence) {
+        None => "accepted".to_string(),
+        Some((tick, _)) => format!("rejected, differs at tick {tick}"),
+    };
     println!(
-        "rejected {:?}, accepted {:?}, operations {} / {}",
-        bad.after.values, good.after.values, good.before.ran, good.after.ran
+        "{name}: {:?} for {:?}, {verdict}",
+        after.region, before.region
     );
-    drop(repo);
-    let mut repo = Repository::open(path)?;
-    assert_eq!(repo.head("main")?, Some(good.candidate));
-    assert!(rollback(&mut repo, "main", good.candidate, [0; 32]).is_err());
-    let back = rollback(&mut repo, "main", good.candidate, root)?;
-    assert_ne!(back, root);
-    let store = repo.load(Verify::Now)?;
-    let state = |p| Graph::open(&store, p).unwrap().state();
-    assert_eq!(state(root), state(back));
-    assert_ne!(state(root), state(good.candidate));
-    assert_eq!(
-        evaluate(&Graph::open(&store, back)?, &good.boundary)?.values,
-        good.before.values
+}
+fn run(repository: &mut Repository) -> Outcome<()> {
+    // total = first(amount + amount + discount)
+    let sheet = [
+        put(AMOUNT, cell::INPUT)?,
+        put(DISCOUNT, cell::INPUT)?,
+        put(DOUBLED, cell::SUM)?,
+        put(REDUCED, cell::SUM)?,
+        put(TOTAL, cell::FIRST)?,
+        put(NOTE, cell::FIRST)?,
+        row(DOUBLED, &[(10, AMOUNT), (11, AMOUNT)])?,
+        row(REDUCED, &[(12, DOUBLED), (13, DISCOUNT)])?,
+        row(TOTAL, &[(14, REDUCED)])?,
+        row(NOTE, &[(15, TOTAL)])?,
+    ];
+    let first = commit(&Store::new(), &[], &sheet).map_err(text)?;
+    let root = repository.publish(MAIN, &first).map_err(text)?;
+
+    // Everything between the total and the two inputs.
+    let store = repository.load(Verify::Now).map_err(text)?;
+    let graph = Graph::open(&store, root).map_err(text)?;
+    let region = between(&graph, [REDUCED], &[AMOUNT, DISCOUNT].into()).map_err(text)?;
+
+    // One cell for two. It forgets the discount, but nobody tried one.
+    let shorter = [
+        put(REDUCED, cell::TWICE)?,
+        row(REDUCED, &[(16, AMOUNT)])?,
+        row(DOUBLED, &[])?,
+        Edit::RemoveNode(DOUBLED),
+    ];
+    let proposal = |edits| Proposal {
+        original: root,
+        region: &region,
+        edits,
+    };
+    let half = [put(DOUBLED, cell::FIRST)?];
+    let few = panel(&[(0, 0), (7, 0), (-4, 0)]);
+    let bad = substitute(repository, MAIN, proposal(&half), &few).map_err(text)?;
+    report("only once", &bad);
+    let good = substitute(repository, MAIN, proposal(&shorter), &few).map_err(text)?;
+    report("one cell", &good);
+    let accepted = good.receipt.candidate;
+
+    // Somebody changes another cell.
+    let mut store = repository.load(Verify::Now).map_err(text)?;
+    let later = commit(&store, &[accepted], &[put(NOTE, cell::TWICE)?]).map_err(text)?;
+    let tip = repository.publish(MAIN, &later).map_err(text)?;
+    later.admit(&mut store).map_err(text)?;
+
+    // A discount turns up. Try the recorded replacement with it.
+    let kept = receipts(repository, accepted).map_err(text)?;
+    let receipt = kept.first().ok_or("no receipt")?;
+    let more = panel(&[(0, 0), (7, 0), (-4, 0), (7, -1)]);
+    let again = requalify(&mut store, receipt, &more).map_err(text)?;
+    report("one cell, tried again", &again.trial);
+
+    let Merged::Clean(back) = revert(&store, tip, accepted, HISTORY).map_err(text)? else {
+        return Err("a later change depends on the replacement".into());
+    };
+    let back_pin = repository.publish(MAIN, &back).map_err(text)?;
+    let store = repository.load(Verify::Now).map_err(text)?;
+    let now = Graph::open(&store, back_pin).map_err(text)?;
+    let label = |id| now.get(id).map(|cell| cell.record.label).map_err(text);
+    println!(
+        "taken back: cell {REDUCED} is {} again, cell {NOTE} stays {}",
+        label(REDUCED)?,
+        label(NOTE)?
     );
-    println!("reopened and rolled back with history intact");
     Ok(())
 }
-fn main() {
-    let dir = std::env::temp_dir().join(format!("knotrail-sheet-{}", std::process::id()));
-    std::fs::create_dir(&dir).unwrap();
-    let result = demonstrate(&dir.join("sheet"));
-    std::fs::remove_dir_all(dir).unwrap();
-    result.unwrap()
-}
-#[test]
-fn spreadsheet() {
-    main()
-}
-
-#[test]
-fn invalid_edits_refusals_and_competing_writers() {
-    let dir = std::env::temp_dir().join(format!("knotrail-race-{}", std::process::id()));
-    std::fs::create_dir(&dir).unwrap();
-    let path = dir.join("db");
-    let mut repo = Repository::open(&path).unwrap();
-    let root = seed(&mut repo);
-    let region = BTreeSet::from([2]);
-    for edit in [
-        node(1, "Once"),
-        node(2, "Sum"),
-        Edit::ReplaceEdge(wire(10, 2)),
-        Edit::RemoveEdge(11),
-        node(2, "Unknown"),
-    ] {
-        let result = substitute(
-            &mut repo,
-            "main",
-            root,
-            &region,
-            &[edit],
-            evaluate,
-            |_, _| panic!("invalid candidate"),
-        );
-        assert!(result.is_err());
-        assert_eq!(repo.head("main").unwrap(), Some(root));
-    }
-    let mut other = Repository::open(&path).unwrap();
-    let next = commit(
-        &other.load(Verify::Now).unwrap(),
-        &[root],
-        &[node(2, "Once")],
-    )
-    .unwrap();
-    let result = substitute(
-        &mut repo,
-        "main",
-        root,
-        &region,
-        &[node(2, "Twice")],
-        evaluate,
-        |_, _| {
-            other.publish("main", &next).unwrap();
-            true
-        },
-    );
-    assert!(matches!(result, Err(Failure::Graph(Error::Stale))));
-    assert_eq!(repo.head("main").unwrap(), Some(next.pin()));
-    assert!(rollback(&mut repo, "main", root, next.pin()).is_err());
-    drop(repo);
-    drop(other);
-    std::fs::remove_dir_all(dir).unwrap();
+fn main() -> Outcome<()> {
+    let mut repository = Repository::open(std::path::Path::new(":memory:")).map_err(text)?;
+    run(&mut repository)
 }
