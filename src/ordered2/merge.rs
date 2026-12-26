@@ -4,7 +4,7 @@ use super::{
     diff::changed,
     edge::{EdgeDecl, Outgoing},
     edit::Edit,
-    history::{ancestry, merge_base},
+    history::{find_ancestor, merge_base},
     record::Record,
     schema::{node_key, Map},
     store::Store,
@@ -45,11 +45,9 @@ pub fn merge(store: &Store<'_>, ours: Pin, theirs: Pin, limit: usize) -> Result<
 ///
 /// It conflicts where later changes touched the same occurrence or row, or
 /// need what would go. Directly after the commit it restores the exact state of
-/// its first parent. The limit bounds how many commits are searched.
+/// its first parent. The limit bounds how many commits are searched, nearest first.
 pub fn revert(store: &Store<'_>, ours: Pin, undone: Pin, limit: usize) -> Result<Merged, Error> {
-    if !ancestry(store, &[ours], limit)?.contains_key(&undone) {
-        return Err(Error::Missing);
-    }
+    find_ancestor(store, ours, undone, limit)?;
     let parents = Graph::open(store, undone)?.parents()?;
     let before = parents.first().ok_or(Error::Unsupported)?;
     bring(store, undone, ours, *before, &[ours])
@@ -124,7 +122,10 @@ impl<'a> Sides<'a> {
             if encoded(&row(&self.ours, id)?)? == encoded(&theirs)? {
                 continue;
             }
-            out.push(if mine.contains(&id) {
+            // An absent row and an empty one look alike, so ask about the owner.
+            let is_mine =
+                mine.contains(&id) || self.base.contains(id)? != self.ours.contains(id)?;
+            out.push(if is_mine {
                 Err(Conflict::Row(id))
             } else {
                 Ok(Edit::SetRow(id, theirs))

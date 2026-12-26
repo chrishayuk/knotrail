@@ -38,6 +38,13 @@ impl Operations for Sheet {
             "Sum" => values().sum(),
             "Twice" => values().sum::<i64>() * 2,
             "Negative" => -values().sum::<i64>(),
+            // Looks at how its input came about and not at the value.
+            "Audit" => {
+                let histories = call.inputs.iter().filter_map(|input| input.history);
+                histories
+                    .map(|h| i64::from(h[0]) << 8 | i64::from(h[1]))
+                    .sum()
+            }
             _ => return Err(()),
         };
         (result != UNLUCKY).then_some(result).ok_or(())
@@ -85,6 +92,7 @@ fn panel(ticks: &[(i64, i64)]) -> Panel<Sheet, impl Fn() -> Sheet> {
         operations: || Sheet,
         limits: LIMITS,
         observations: ticks.iter().map(|(a, b)| vec![(1, *a), (2, *b)]).collect(),
+        scope: Scope::Readers,
         watched: BTreeSet::new(),
     }
 }
@@ -125,10 +133,10 @@ fn one_occurrence_replaces_two_and_two_replace_one() {
     ];
     let one = propose(&mut db, root, &[3, 4], &merged).unwrap();
     assert!(one.is_accepted());
-    assert_eq!(one.candidate.region, [7].into());
+    assert_eq!(one.candidate.part.region, [7].into());
     assert!(one.unused.is_empty());
     let uses = |side: &Side<Behaviour>| -> Vec<_> {
-        let outputs = side.boundary.outputs.iter();
+        let outputs = side.part.boundary.outputs.iter();
         outputs.map(|e| (e.owner, e.edge, e.target)).collect()
     };
     assert_eq!(uses(&one.original), [(5, 14, 4), (6, 15, 4)]);
@@ -146,7 +154,7 @@ fn one_occurrence_replaces_two_and_two_replace_one() {
     ];
     let two = propose(&mut db, tip, &[7], &split).unwrap();
     assert!(two.is_accepted());
-    assert_eq!(two.candidate.region, [7, 8, 9].into());
+    assert_eq!(two.candidate.part.region, [7, 8, 9].into());
     assert_eq!(two.unused, [9].into());
 
     // Both versions of every step can still be run, and give the same.
@@ -341,7 +349,7 @@ impl Contract for Raced<'_> {
     fn version(&self) -> Pin {
         [1; 32]
     }
-    fn observe(&self, _: &Graph<'_>, _: &Boundary) -> Result<(), Failure> {
+    fn observe(&self, _: &Graph<'_>, _: &Part) -> Result<(), Failure> {
         let mut other = Repository::open(self.file)?;
         if other.head(MAIN)? != Some(self.next.pin()) {
             other.publish(MAIN, &self.next)?;
@@ -395,7 +403,10 @@ fn receipts_survive_a_copy_and_refuse_damage() {
     let dir = std::env::temp_dir().join(format!("knotrail-receipts-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
     let copy = db.backup(&dir.join("copy")).unwrap();
-    assert_eq!(receipts(&copy, root).unwrap(), [trial.receipt.clone()]);
+    assert_eq!(
+        receipts(&copy, root).unwrap(),
+        std::slice::from_ref(&trial.receipt)
+    );
     drop(copy);
     std::fs::remove_dir_all(dir).unwrap();
 
@@ -404,8 +415,32 @@ fn receipts_survive_a_copy_and_refuse_damage() {
     for len in 0..bytes.len() {
         assert!(Receipt::decode(&bytes[..len]).is_err());
     }
-    let more = [bytes, vec![0]].concat();
+    let more = [&bytes[..], &[0]].concat();
     assert_eq!(Receipt::decode(&more), Err(Error::Invalid));
+    // An occurrence that is listed twice.
+    let both = Receipt {
+        region: [3, 4].into(),
+        ..Receipt::decode(&bytes).unwrap()
+    };
+    let (three, four) = (3u64.to_le_bytes(), 4u64.to_le_bytes());
+    let listed = [three, four].concat();
+    let mut damaged = both.encode().unwrap();
+    let at = damaged.windows(16).position(|w| w == listed).unwrap();
+    damaged[at..at + 8].copy_from_slice(&four);
+    assert_eq!(Receipt::decode(&damaged), Err(Error::Invalid));
+
+    let mut store = db.load(Verify::Now).unwrap();
+    let kept = receipts(&db, root).unwrap().remove(0);
+    let mut again = |receipt| {
+        let again = requalify(&mut store, receipt, &panel(TICKS)).unwrap();
+        again.is_reproduced
+    };
+    assert_eq!(again(&kept), Some(true));
+    let opposite = Receipt {
+        is_accepted: false,
+        ..kept.clone()
+    };
+    assert_eq!(again(&opposite), Some(false));
 }
 #[test]
 fn a_panel_needs_something_to_compare() {
@@ -455,6 +490,10 @@ fn a_resource_is_needed_as_long_as_any_kept_commit_names_it() {
             .collect();
         Edit::PutNode(id, Body::new("Layer", id, &named).unwrap())
     };
+    let scaled = EdgeDecl {
+        body: Body::new("Input", 1, &[(WEIGHTS, Value::Text("d"))]).unwrap(),
+        ..wire(10, 1, "Input")
+    };
     let mut store = Store::new();
     let mut tips: Vec<Pin> = vec![];
     for edits in [
@@ -465,22 +504,26 @@ fn a_resource_is_needed_as_long_as_any_kept_commit_names_it() {
         ],
         vec![layer(2, None)],
         vec![layer(1, Some("c")), layer(3, None)],
+        vec![Edit::SetRow(3, vec![scaled])],
     ] {
         let parents: Vec<Pin> = tips.last().copied().into_iter().collect();
         let next = commit(&store, &parents, &edits).unwrap();
         tips.push(next.admit(&mut store).unwrap());
     }
     let needed = |commits: &[Pin]| {
-        let weights = |node: &Occurrence<'_>| match node.record.get(WEIGHTS) {
+        let weights = |record: &Record<'_>| match record.get(WEIGHTS) {
             Some(Value::Text(name)) => Some(name.to_string()),
             _ => None,
         };
         resources(&store, commits.to_vec(), weights)
     };
     let names = |names: &[&str]| Ok(names.iter().map(|n| n.to_string()).collect());
-    assert_eq!(needed(&tips[2..]), names(&["c"]));
+    assert_eq!(needed(&tips[2..3]), names(&["c"]));
+    // A use can name one too, whether it is read first or as a difference.
+    assert_eq!(needed(&tips[3..]), names(&["c", "d"]));
+    assert_eq!(needed(&tips[2..]), names(&["c", "d"]));
     // The second still needs b for another layer.
-    assert_eq!(needed(&tips[1..]), names(&["a", "b", "c"]));
+    assert_eq!(needed(&tips[1..3]), names(&["a", "b", "c"]));
     assert_eq!(needed(&[tips[2], tips[0]]), names(&["a", "b", "c"]));
     assert_eq!(needed(&[tips[2], [9; 32]]), Err(Error::Missing));
 }
@@ -587,7 +630,7 @@ impl Contract for Anything {
     fn version(&self) -> Pin {
         [2; 32]
     }
-    fn observe(&self, _: &Graph<'_>, _: &Boundary) -> Result<(), ()> {
+    fn observe(&self, _: &Graph<'_>, _: &Part) -> Result<(), ()> {
         Ok(())
     }
     fn accepts(&self, _: &(), _: &()) -> bool {
@@ -596,4 +639,95 @@ impl Contract for Anything {
     fn encode(&self, _: &()) -> Vec<u8> {
         vec![]
     }
+}
+#[test]
+fn a_panel_over_the_graph_notices_what_one_over_the_readers_cannot() {
+    let (db, root) = stored();
+    let mut store = db.load(Verify::Now).unwrap();
+    let audited = commit(&store, &[root], &[node(5, "Audit")]).unwrap();
+    let original = audited.admit(&mut store).unwrap();
+    let same_numbers = [node(3, "Twice"), row(3, &[(10, 1)])];
+    let broken_spare = [node(8, "Unknown")];
+    let spare_cycle = [
+        node(8, "Sum"),
+        node(9, "Sum"),
+        row(8, &[(30, 9)]),
+        row(9, &[(31, 8)]),
+    ];
+    let mut verdict = |edits: &[Edit], scope| {
+        let proposal = Proposal {
+            original,
+            region: &[3].into(),
+            edits,
+        };
+        let panel = Panel {
+            scope,
+            ..panel(TICKS)
+        };
+        trial(&mut store, proposal, &panel).map(|done| done.is_accepted())
+    };
+    assert!(matches!(verdict(&same_numbers, Scope::Readers), Ok(true)));
+    assert!(matches!(verdict(&same_numbers, Scope::Graph), Ok(false)));
+    for edits in [&broken_spare[..], &spare_cycle] {
+        assert!(matches!(verdict(edits, Scope::Readers), Ok(true)));
+        assert!(matches!(
+            verdict(edits, Scope::Graph),
+            Err(Refusal::Contract(_))
+        ));
+    }
+}
+#[test]
+fn a_tick_that_only_one_version_has_is_a_difference() {
+    let seen = Seen {
+        port: 0,
+        value: None,
+    };
+    let tick = std::collections::BTreeMap::from([(Point::Use(1), seen)]);
+    let (short, long) = (
+        Behaviour(vec![tick.clone()]),
+        Behaviour(vec![tick.clone(), tick]),
+    );
+    assert_eq!(short.first_difference(&long), Some((1, Point::Use(1))));
+    assert_eq!(long.first_difference(&short), Some((1, Point::Use(1))));
+    assert_eq!(long.first_difference(&long), None);
+}
+#[test]
+fn an_occurrence_declared_again_keeps_its_empty_row() {
+    let (db, root) = stored();
+    let mut store = db.load(Verify::Now).unwrap();
+    let mut put = |parent, edits: &[Edit]| {
+        let next = commit(&store, &[parent], edits).unwrap();
+        next.admit(&mut store).unwrap()
+    };
+    let gone = put(root, &[row(6, &[]), Edit::RemoveNode(6)]);
+    // The same declaration comes back and reads nothing.
+    let mut tip = put(gone, &[node(6, "Negative")]);
+    let again = tip;
+    // The newest commit is found at once, however long the history is.
+    for label in ["Sum", "Negative", "Sum"] {
+        tip = put(tip, &[node(5, label)]);
+    }
+    let taken_back = revert(&store, again, gone, 10).unwrap();
+    let Merged::Conflicts(conflicts) = taken_back else {
+        panic!("{taken_back:?}");
+    };
+    assert!(conflicts.contains(&Conflict::Row(6)), "{conflicts:?}");
+    assert!(matches!(revert(&store, tip, tip, 1), Ok(Merged::Clean(_))));
+    assert!(matches!(revert(&store, tip, gone, 2), Err(Error::Limit)));
+}
+#[test]
+fn a_repository_without_notes_can_still_be_read() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let file = std::env::temp_dir().join(format!("knotrail-old-{}", std::process::id()));
+    let _ = fs::remove_file(&file);
+    let mut db = Repository::open(&file).unwrap();
+    let first = commit(&Store::new(), &[], &sheet()).unwrap();
+    let root = db.publish(MAIN, &first).unwrap();
+    drop(db);
+    // As written before notes existed, by somebody else.
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o444)).unwrap();
+    let db = Repository::open(&file).unwrap();
+    assert_eq!(db.head(MAIN).unwrap(), Some(root));
+    assert!(receipts(&db, root).unwrap().is_empty());
+    fs::remove_file(&file).unwrap();
 }

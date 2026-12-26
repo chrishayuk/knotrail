@@ -20,10 +20,10 @@ mod receipt;
 mod resources;
 mod trial;
 
-pub use boundary::{between, boundary, Boundary, Connection};
+pub use boundary::{between, boundary, Boundary, Connection, Part};
 pub use contract::Contract;
 pub use fit::Misfit;
-pub use panel::{Behaviour, Panel, Point, Seen};
+pub use panel::{Behaviour, Panel, Point, Scope, Seen};
 #[cfg(feature = "sqlite")]
 pub use publish::{receipts, substitute};
 pub use receipt::Receipt;

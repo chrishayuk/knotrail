@@ -79,6 +79,7 @@ fn panel(ticks: &[(i64, i64)]) -> Panel<Sheet, impl Fn() -> Sheet> {
             remembered: 0,
         },
         observations: ticks.iter().map(observe).collect(),
+        scope: Scope::Graph,
         watched: BTreeSet::new(),
     }
 }
@@ -90,7 +91,7 @@ fn report(name: &str, trial: &Trial<Behaviour>) {
     };
     println!(
         "{name}: {:?} for {:?}, {verdict}",
-        after.region, before.region
+        after.part.region, before.part.region
     );
 }
 fn run(repository: &mut Repository) -> Outcome<()> {

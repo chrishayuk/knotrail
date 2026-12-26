@@ -32,13 +32,15 @@ mod sql {
           pin BLOB PRIMARY KEY CHECK(length(pin)=32)) STRICT;
         CREATE TABLE IF NOT EXISTS ordered2_head(
           branch TEXT PRIMARY KEY,
-          tip BLOB NOT NULL CHECK(length(tip)=32)) STRICT;
-        CREATE TABLE IF NOT EXISTS ordered2_note(
+          tip BLOB NOT NULL CHECK(length(tip)=32)) STRICT;";
+    pub const NOTE_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS ordered2_note(
           sequence INTEGER PRIMARY KEY,
           kind TEXT NOT NULL,
           pin BLOB NOT NULL CHECK(length(pin)=32),
           data BLOB NOT NULL,
           UNIQUE(kind,pin)) STRICT;";
+    pub const HAS_NOTES: &str =
+        "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='ordered2_note'";
     pub const ADD_NOTE: &str =
         "INSERT INTO ordered2_note(kind,pin,data) VALUES(?1,?2,?3) ON CONFLICT DO NOTHING";
     pub const NOTES: &str = "SELECT pin,data FROM ordered2_note WHERE kind=?1 ORDER BY sequence";
@@ -100,14 +102,19 @@ fn pins(db: &Connection, query: &str) -> Result<Vec<Pin>, Failure> {
     let rows = stmt.query_map([], |r| r.get(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
-/// A head write that matched no row lost a race or named a taken branch.
+/// Older repositories have no notes, and only reading one must not change it.
 fn add_notes(tx: &Transaction<'_>, notes: &[Note]) -> rusqlite::Result<()> {
+    if notes.is_empty() {
+        return Ok(());
+    }
+    tx.execute_batch(sql::NOTE_SCHEMA)?;
     let mut add = tx.prepare(sql::ADD_NOTE)?;
     for note in notes {
         add.execute(params![note.kind, pin(&note.data), note.data])?;
     }
     Ok(())
 }
+/// A head write that matched no row lost a race or named a taken branch.
 fn moved(rows: usize) -> Result<(), Failure> {
     match rows {
         1 => Ok(()),
@@ -236,8 +243,15 @@ impl Repository {
     /// The content of all notes of one kind, oldest first. A damaged one is an
     /// error.
     pub fn notes(&self, kind: &str) -> Result<Vec<Vec<u8>>, Failure> {
-        let mut stmt = self.db.prepare(sql::NOTES)?;
         let mut notes = vec![];
+        if self
+            .db
+            .query_row(sql::HAS_NOTES, [], |r| r.get::<_, i64>(0))?
+            == 0
+        {
+            return Ok(notes);
+        }
+        let mut stmt = self.db.prepare(sql::NOTES)?;
         for row in stmt.query_map([kind], |r| Ok((r.get(0)?, r.get(1)?)))? {
             let (expected, data): (Pin, Vec<u8>) = row?;
             if pin(&data) != expected {

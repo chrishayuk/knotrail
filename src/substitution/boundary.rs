@@ -40,6 +40,14 @@ pub struct Boundary {
     /// Something outside reads the region.
     pub outputs: Vec<Connection>,
 }
+/// A region and its boundary in one version of a graph.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Part {
+    /// Occurrences that belong to it.
+    pub region: BTreeSet<Id>,
+    /// Where it touches the rest.
+    pub boundary: Boundary,
+}
 /// Find the boundary of a region that is not empty.
 pub fn boundary(graph: &Graph<'_>, region: &BTreeSet<Id>) -> Result<Boundary, Error> {
     if region.is_empty() {

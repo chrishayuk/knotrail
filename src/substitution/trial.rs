@@ -1,6 +1,6 @@
 //! Showing two versions of a region to a contract.
 use super::{
-    boundary::Boundary,
+    boundary::Part,
     fit::{fit, unused, Misfit},
     Contract, Receipt,
 };
@@ -44,10 +44,8 @@ impl<E> From<Failure> for Refusal<E> {
 /// One version of the region.
 #[derive(Clone, Debug)]
 pub struct Side<T> {
-    /// Occurrences that belong to it.
-    pub region: BTreeSet<Id>,
-    /// Where it touches the rest.
-    pub boundary: Boundary,
+    /// Its occurrences and where they touch the rest.
+    pub part: Part,
     /// What the contract saw.
     pub evidence: T,
 }
@@ -81,17 +79,16 @@ pub fn trial<C: Contract>(
     let old = Graph::open(store, proposal.original)?;
     let new = Graph::open(store, candidate)?;
     let placed = fit(&old, &new, proposal.region)?.map_err(Refusal::Misfit)?;
-    let observe = |graph, region, boundary| {
-        let evidence = contract.observe(graph, &boundary);
+    let observe = |graph, part| {
+        let evidence = contract.observe(graph, &part);
         Ok::<_, Refusal<C::Error>>(Side {
-            region,
             evidence: evidence.map_err(Refusal::Contract)?,
-            boundary,
+            part,
         })
     };
-    let unused = unused(&new, &placed.region, &placed.after)?;
-    let before = observe(&old, proposal.region.clone(), placed.before)?;
-    let after = observe(&new, placed.region, placed.after)?;
+    let unused = unused(&new, &placed.after)?;
+    let before = observe(&old, placed.before)?;
+    let after = observe(&new, placed.after)?;
     let receipt = Receipt {
         original: proposal.original,
         candidate,
@@ -122,7 +119,8 @@ fn admit(store: &mut Store<'_>, commit: crate::ordered2::Commit) -> Result<Pin, 
 pub struct Requalified<T> {
     /// The new trial.
     pub trial: Trial<T>,
-    /// Whether the evidence is that of the receipt, byte for byte. None if the
+    /// Whether the verdict and the evidence are those of the receipt, byte for
+    /// byte. None if the
     /// contract is another one, as its evidence cannot be compared.
     pub is_reproduced: Option<bool>,
 }
@@ -144,7 +142,8 @@ pub fn requalify<C: Contract>(
     }
     let is_reproduced = (trial.receipt.contract == receipt.contract).then(|| {
         let now = &trial.receipt;
-        (&now.before, &now.after) == (&receipt.before, &receipt.after)
+        let is_same_verdict = now.is_accepted == receipt.is_accepted;
+        is_same_verdict && (&now.before, &now.after) == (&receipt.before, &receipt.after)
     });
     Ok(Requalified {
         trial,

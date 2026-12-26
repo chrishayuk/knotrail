@@ -39,7 +39,7 @@ A tick records inputs. A commit records a graph revision. The same graph root ca
 
 ## Find an operation
 
-This preview includes traversal, ordered1 snapshots, bounded queries and the journal. The six-node execution example uses experimental ordered2 and compute features. Operations that wait or edit the graph use the same features and a different story, a [small shop](../cli.md#run-a-graph-that-waits-and-changes) that you can run from the command line. Substitution lives on a separate research branch. A general visual editor for these experiments is planned. This guide and its recordings require the tutorial checkout.
+This preview includes traversal, ordered1 snapshots, bounded queries and the journal. The six-node execution example uses experimental ordered2 and compute features. Operations that wait or edit the graph use the same features and a different story, a [small shop](../cli.md#run-a-graph-that-waits-and-changes) that you can run from the command line. Substitution has its own [guide](../substitution.md). A general visual editor for these experiments is planned. This guide and its recordings require the tutorial checkout.
 
 """
 queries = {
@@ -66,7 +66,6 @@ if "--write" in sys.argv:
 else:
     assert (dest/'queries.json').read_text()==encoded
 steps = dict(node=1,edge=1,property=1,identity=2,update=2,remove=7,snapshot=1,commit=2,reopen=5,verify=5,branch=8,diff=2,merge=9,restore=10,evaluate=1,demand=4,schedule=1,cache=5,invalidate=3,recompute=2,observe=3,propose=4,apply=2,replay=6,trace=2,explain=4,profile=6,compare=10)
-sub = dict(select='let region = BTreeSet::from([2]);',replace='&[node(2, "Twice")],',qualify='assert_eq!(bad.after.values, [0, 7, -4]);',rollback='assert!(rollback(&mut repo, "main", root, next.pin()).is_err());')
 tours = {
  'shop':('demo shop','Waiting and changing','run-a-graph-that-waits-and-changes'),
  'audit':('start sales cli/plans/audit.json','Same answer, different reason','change-the-computation-and-not-the-answer'),
@@ -81,15 +80,10 @@ for line in Path('scripts/lessons.txt').read_text().splitlines():
     name,why,before,after,cost,key=line.split('|',5)
     title=name.capitalize()
     intro+=f'- [{title}]({name}.md) — {why}\n'
-    demo='recipes' if name in ('insert','repoint') else 'incremental'
+    demo='recipes' if name in ('insert','repoint') else 'substitute' if group=='Substitute' else 'incremental'
     status='Experimental · ordered2 and compute'
     more=''
-    if name in sub:
-        status='Experimental branch · engine/substitution at 99aeb5f'
-        excerpt=sub[name]
-        run='In a separate checkout of that commit, run `cargo run --example substitute --all-features`. This excerpt comes from `examples/substitute.rs`. The branch is outside the grid checks.'
-        ui='Workbench has no substitution command. Compare the spreadsheet outputs by hand. For inputs 0, 7 and −4 the reference doubles each input. A pass-through formula agrees only at zero.'
-    elif name in live:
+    if name in live:
         tour,demo,step=live[name]
         start,lesson,walkthrough=tours[tour]
         told=recorded[tour]
@@ -129,6 +123,8 @@ Expect `{json.dumps(res)}` in {n} visits. Reduce the budget to {n-1} to see refu
         if demo=='recipes':
             status='Preview · application-owned edit'
             ui='Use **Power grid → Repoint** on slot 1 of Generator 1. Choose 5 and compare the old revision. The build recipe also checks missing targets in Rust.'
+        elif group=='Substitute':
+            ui='Workbench has no view for this yet. The example prints the verdict of each trial and the first tick at which two versions differ. See [replacing part of a graph](../substitution.md).'
         else:
             i=steps[name]
             f=frames[i-1]

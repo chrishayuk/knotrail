@@ -56,10 +56,14 @@ impl Receipt {
             return Err(Error::Unsupported);
         }
         let (original, candidate, ids) = (r.pin()?, r.pin()?, r.u64()?);
+        let ids: Vec<Id> = (0..ids).map(|_| r.u64()).collect::<Result<_, _>>()?;
+        if !ids.is_sorted_by(|a, b| a < b) {
+            return Err(Error::Invalid);
+        }
         let receipt = Self {
             original,
             candidate,
-            region: (0..ids).map(|_| r.u64()).collect::<Result<_, _>>()?,
+            region: ids.into_iter().collect(),
             edits: edit::decode(r.blob()?)?,
             contract: r.pin()?,
             before: r.blob()?.to_vec(),

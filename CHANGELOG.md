@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.5.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.0) — 2026-12-26
+
+Replace part of a graph, with evidence and a way back. The supported API and files do not change. Everything here is experimental.
+
+- Try a smaller or cheaper replacement for any region of a graph with `substitution`, under a contract that you supply. The verdict, the edits and what the contract saw are published with the commit. When something new turns up, repeat the trial. See [the guide](docs/substitution.md) and `cargo run --locked -p knotrail --example substitute --all-features`.
+- Take back one commit and keep what came later with `ordered2::revert`.
+- Keep notes beside commits in an ordered2 repository with `publish_with` and `notes`. Older repositories get the table when the first note is written. Versions before v0.5 ignore it.
+- List every resource that the commits you keep still need with `substitution::resources`.
+- Report a conflict in `ordered2::merge` when one side removed an occurrence with its row and the other declared it again with no uses. **The old row used to come back without a word.** Only occurrences that were removed and declared again are affected.
+
 ## [v0.4.2](https://github.com/chrishayuk/knotrail/releases/tag/v0.4.2) — 2026-12-26
 
 Saving a session no longer slows down as it grows, and Workbench runs live graphs. Existing APIs and supported files do not change.
