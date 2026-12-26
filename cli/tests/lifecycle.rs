@@ -58,6 +58,14 @@ fn edit_verify_publish_restore_and_inspect() {
     ok(&["publish", "changes", "grid", "genesis"]);
     ok(&["publish", "changes", "new", a]);
     fail(&["publish", "changes", "new", a], "Stale");
+    // A refusal makes no journal, whether it never was one or cannot begin one.
+    fail(&["publish", "mistyped", "new", a], "missing journal");
+    fail(
+        &["publish", "mistyped", "new", "genesis"],
+        "parent mismatch",
+    );
+    fail(&["publish", "mistyped", "view.html", "genesis"], "");
+    assert!(!home.join("mistyped").exists());
     fail(&["audit", "changes", b, "1"], "Limit");
     assert_eq!(ok(&["audit", "changes", b, "2"])["revisions"], 2);
     let carried = ok(&["migrate", "changes", b, "commits"]);

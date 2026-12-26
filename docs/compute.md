@@ -105,6 +105,41 @@ What it does not save is looking through the direct readers of a result whose pr
 
 The engine keeps a height for every operation, above those of its undelayed inputs, and computes lower ones first. So nothing runs with some inputs from before the change and some from after it.
 
+### On a real model
+
+[`qualify/larql`](../qualify/larql/src/main.rs) runs TinyStories, a small pretrained language model, as a graph: one operation for each norm, projection, attention, feed-forward part and addition at each of 16 positions. The numbers come from [LARQL](https://github.com/chrishayuk/larql), called one operation at a time. Every row that a layer passes on, and the final scores, equal LARQL's own run of the checkpoint bit for bit.
+
+Exchanging the operands of an addition gives the same bits. This was done at every addition of the model. Each time one operation ran and one was examined:
+
+| Model | Operations | Additions | Ran and examined, stopping early | Examined, all | Would run if every use depended on history |
+|---|---:|---:|---:|---:|---:|
+| 1M | 1,089 | 272 | 272 | 67,202 | 67,202 |
+| 8M | 1,089 | 272 | 272 | 67,202 | 67,202 |
+| 33M | 577 | 144 | 144 | 16,322 | 16,322 |
+
+Time for one change, the fastest of 9, 5 and 3 runs, median over the changes of that kind. The loop computes the whole model again without a graph. The machine, an M3 Max with 16 cores, had a load between 50 and 104 from other work, so take the ratios as rough:
+
+| Change | Model | Following all | Stopping early | Loop | Peak, following all | Peak, early |
+|---|---|---:|---:|---:|---:|---:|
+| Exchange at the first addition of a position | 1M | 5.6 ms | 0.02 ms | 2.1 ms | 511 KB | 16 KB |
+| | 8M | 5.0 ms | 0.03 ms | 8.0 ms | 511 KB | 16 KB |
+| | 33M | 2.2 ms | 0.02 ms | 27 ms | 261 KB | 20 KB |
+| Another token | 1M | 6.5 ms | 5.5 ms | 2.1 ms | 1,337 KB | 1,726 KB |
+| | 8M | 10.9 ms | 8.8 ms | 8.0 ms | 2,103 KB | 2,492 KB |
+| | 33M | 13.1 ms | 14.7 ms | 27 ms | 2,326 KB | 2,523 KB |
+
+- **On the smallest model, the plain loop is faster whenever a change reaches much of it.** Its operations take about 2 µs, less than keeping track of them.
+- **Stopping early takes more memory when values do change.** The highest peak was 2.9 MB instead of 2.2 MB on 1M, 4.5 instead of 3.8 on 8M and 4.9 instead of 4.5 on 33M. The loop took 0.7, 1.1 and 1.4 MB. Weights are in none of these figures.
+- **Asking for history later is not free.** Adding an audit of the scores on 1M examined 984 operations instead of 1, to find the history that nobody had kept. None of them ran again.
+
+After each of 682 steps on 1M, all results were compared byte for byte with a plain run, and causes and provenance with a new session. Nothing differed: 3.0 million values, then 0.2 million more after a restart in a new process. The steps include 300 probes, 89 refused or stopped calls, and differences that no value showed until a later edit. The 16 positions are far fewer than the window of 256 of local attention. Only the model with random weights in its test has a window short enough to cut anything off.
+
+```sh
+cargo run --release --locked --manifest-path qualify/larql/Cargo.toml -- CHECKPOINT
+```
+
+`CHECKPOINT` is a directory with `config.json` and `model.safetensors`. Without one the program says `SKIPPED`. It is not in the workspace, so CI does not build it. The checks themselves are in [`qualify`](../qualify/src/lib.rs), which knows nothing of models. It takes a graph, operations and a list of changes, and CI runs it on a [building schedule](../qualify/tests/schedule.rs).
+
 ## Inputs that were not looked at
 
 The engine notes which inputs an operation looks at while it runs. If only the others change, the result is kept. **Nothing has to be declared for this.** An operation is a function of what it looks at, so it would do the same again.

@@ -10,6 +10,7 @@ mod view;
 
 use crate::{checked, read, Result};
 pub use change::Change;
+use knotrail::{compute::Refusal, snapshot::Error};
 use serde_json::Value;
 use std::path::Path;
 pub use store::Live;
@@ -19,6 +20,19 @@ const DEMO: &[u8] = include_bytes!("../../plans/shop.json");
 const MOST: &str = "--most";
 /// In place of a value, takes a correction back.
 const ORIGINAL: &str = "original";
+
+/// Why the engine refused, as a sentence. Its debug form names types of the
+/// library, which says little to whoever typed the command.
+fn told<T>(done: std::result::Result<T, Refusal<String>>) -> Result<T> {
+    done.map_err(|refusal| match refusal {
+        Refusal::Graph(reason) => unusable(reason),
+        Refusal::Budget(..) => format!("{refusal}, so nothing was changed. Allow more with {MOST}"),
+        other => other.to_string(),
+    })
+}
+fn unusable(reason: Error) -> String {
+    format!("the graph cannot be used: {reason}")
+}
 
 pub const HELP: &str = r#"Experimental: a graph that computes, waits for what is missing and edits itself
 
