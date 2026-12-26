@@ -19,6 +19,7 @@ The deterministic grid snapshot contains 12 nodes and 16 uses. Its byte length i
 | Experimental: a probed session never differs from one that was not probed, also after refusals and panics, and its effects are those of a look at everything | [Probe controls](../tests/probe.rs) |
 | Experimental: a result kept because its operation had not looked at what changed equals that of a cold run, with its cause and provenance | [Unread controls](../tests/unread.rs) |
 | Experimental: a corrected history equals running every step in order, and a refused, stopped or panicking correction leaves no trace | [Replay controls](../tests/replay.rs) and the [payments example](../examples/correction.rs) |
+| Experimental: a walk in each order makes the same calls as a plain one, and none after the first error | [Walk controls](../tests/walk.rs) |
 | Experimental: strictly in turn, a failure at any of 128 positions leaves nothing asked of a later operation, and both schedules give and charge the same | [First-error controls](../tests/first_error.rs) and the random histories in the [topic controls](../tests/topics.rs) |
 | Experimental: postings keep every value in its place until it is released | [Posting controls](../tests/postings.rs) |
 | Experimental: rows match a plain list and undo exactly, and a stamp is known exactly where its numbers kept their meaning | [Row and name controls](../tests/rows.rs) |

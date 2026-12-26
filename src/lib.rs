@@ -104,4 +104,5 @@ pub mod rows;
 #[cfg(feature = "compute")]
 pub mod substitution;
 pub mod undo;
+pub mod walk;
 pub mod watch;
