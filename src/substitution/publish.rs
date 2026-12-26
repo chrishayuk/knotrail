@@ -1,5 +1,5 @@
 //! Trials against a repository.
-use super::{trial, Contract, Proposal, Receipt, Refusal, Trial};
+use super::{trial, Contract, Proposal, Receipt, Refusal, Trial, Verdict};
 use crate::{
     ordered2::{commit, Failure, Note, Repository, Verify},
     snapshot::{Error, Pin},
@@ -11,7 +11,7 @@ const KIND: &str = "substitution";
 /// Try a replacement of what a branch holds and publish it if the contract
 /// accepts. The commit and its receipt are published together or not at all.
 ///
-/// A rejected or refused proposal writes nothing. So does one whose branch
+/// Any other verdict writes nothing. Neither does a refusal, or a branch that
 /// has moved, before or during the trial. No lock is held while the contract
 /// observes. After a database error, check where the head is.
 pub fn substitute<C: Contract>(
@@ -27,7 +27,7 @@ pub fn substitute<C: Contract>(
     // Prepared before the trial adds anything, so that it holds all that is new.
     let commit = commit(&store, &[proposal.original], proposal.edits)?;
     let done = trial(&mut store, proposal, contract)?;
-    if done.is_accepted() {
+    if *done.verdict() == Verdict::Accepted {
         let note = done.receipt.note()?;
         repository.publish_with(branch, &commit, &[note])?;
     }
@@ -54,7 +54,8 @@ impl Receipt {
         })
     }
     /// Keep this receipt without publishing anything, for example that of a
-    /// rejected trial, so that nobody has to repeat it.
+    /// rejected trial, so that nobody has to repeat it, or of one to ask again
+    /// when there is more evidence.
     pub fn keep(&self, repository: &mut Repository) -> Result<(), Failure> {
         repository.add_notes(&[self.note()?])
     }

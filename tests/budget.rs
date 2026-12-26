@@ -605,3 +605,87 @@ fn deriving_saved_graphs_again_can_be_bounded_and_repeated() {
     }
     fs::remove_dir_all(&dir).unwrap();
 }
+#[test]
+fn a_first_tick_can_stop_before_each_operation_that_it_lists() {
+    let mut store = Store::new();
+    let tip = build(&mut store, &edits());
+    let graph = Graph::open(&store, tip).unwrap();
+    let mut session = Session::new(Toy::default(), &graph, LIMITS).unwrap();
+    for asked in 0..NODES {
+        session.set_budget(Budget {
+            stop: Some(after(asked)),
+            ..Budget::UNLIMITED
+        });
+        let refusal = session.observe(&graph, []).unwrap_err();
+        assert_eq!(refusal, Refusal::Stopped);
+        // It had not gone on to look for what reads them.
+        assert_eq!(session.spent(), Spent::default(), "after {asked}");
+    }
+}
+#[test]
+fn creating_a_session_can_be_bounded_and_stopped() {
+    let mut store = Store::new();
+    let tip = build(&mut store, &edits());
+    let graph = Graph::open(&store, tip).unwrap();
+    let create = |budget| Session::within(Toy::default(), &graph, LIMITS, budget);
+    let (_, uses) = graph.counts().unwrap();
+    let whole = create(Budget::UNLIMITED).unwrap().spent().physical;
+    assert_eq!(whole.reads, uses);
+    for most in 0..uses {
+        let refusal = create(only(Measure::Physical, Resource::Reads, most)).err();
+        let expected = Refusal::Budget(Measure::Physical, Resource::Reads);
+        assert_eq!(refusal, Some(expected));
+    }
+    let exact = only(Measure::Physical, Resource::Reads, uses);
+    // The budget stays in force for the calls that follow.
+    let mut session = create(exact.clone()).unwrap();
+    session.observe(&graph, []).unwrap_err();
+    session.set_budget(Budget::UNLIMITED);
+    session.observe(&graph, []).unwrap();
+    for asked in 0..NODES {
+        let stop = Some(after(asked));
+        let stopped = create(Budget {
+            stop,
+            ..Budget::UNLIMITED
+        });
+        assert_eq!(stopped.err(), Some(Refusal::Stopped));
+    }
+}
+#[test]
+fn resuming_can_stop_at_every_point_and_then_be_repeated() {
+    const NAME: &str = "session";
+    const TICKS: u64 = 5;
+    let dir = env::temp_dir().join(format!("knotrail-resuming-{}", process::id()));
+    fs::create_dir(&dir).unwrap();
+    let mut store = Store::new();
+    let tip = build(&mut store, &edits());
+    let graph = Graph::open(&store, tip).unwrap();
+    let mut session = Session::new(Toy::default(), &graph, LIMITS).unwrap();
+    for tick in 0..TICKS {
+        session.observe(&graph, [(1, tick as f64)]).unwrap();
+    }
+    let archive = Arc::new(Archive::open(&dir.join("archive"), Bits, 1 << 20).unwrap());
+    archive.save(NAME, &session).unwrap();
+    let mut stops = 0;
+    let mut back = loop {
+        let budget = Budget {
+            stop: Some(after(stops)),
+            ..Budget::UNLIMITED
+        };
+        match archive.resume_within(NAME, Toy::default(), &store, LIMITS, budget) {
+            Ok(session) => break session.unwrap(),
+            Err(Unresumed::Refused(refusal)) => assert_eq!(refusal, Refusal::Stopped),
+            Err(other) => panic!("{other:?}"),
+        }
+        stops += 1;
+    };
+    // Before each tick, each row and each mark.
+    assert!(stops >= TICKS + 2 * NODES, "{stops}");
+    back.set_budget(Budget::UNLIMITED);
+    back.settle(&graph).unwrap();
+    assert_eq!(back.ticks(), TICKS);
+    for (tick, node) in (0..TICKS).flat_map(|t| (1..=NODES).map(move |n| (t, n))) {
+        assert_eq!(back.value(tick, node), session.value(tick, node));
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}

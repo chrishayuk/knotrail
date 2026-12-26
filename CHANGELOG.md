@@ -4,6 +4,94 @@
 
 - Import VINDEX3 containers without copying their weights, in crates of their own that are not published yet. An import is a catalogue, a declared program, executable or qualified, and each stage has to be shown. See the [guide](docs/importing.md).
 
+## [v0.7.6](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.6) — 2026-12-26
+
+Stop following a change where values stay the same. Files, saved sessions and all of the API stay compatible.
+
+- **Stop early.** After `Session::skip_provenance`, a change ends where it leaves a value as it was. With a million operations behind such a value the engine examines 1 instead of 1,000,001. Nothing changes for sessions that do not ask for it. See [when it applies and what it costs](docs/compute.md#stopping-where-values-stay-the-same).
+- **Those who depend on history are still told.** Provenance that a use depends on stays exact. `Session::find_provenance` works out any other when asked, and `Session::trace_provenance` goes back to keeping all of it.
+
+## [v0.7.5](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.5) — 2026-12-26
+
+Create and resume a session under a budget. Files, saved sessions and all of the API stay compatible.
+
+- **Bound the start as well.** `Session::within` and `Archive::resume_within` count every use that they look at and can be stopped before each row. `Session::new` and `Archive::resume` work as before, without a bound.
+- **Resuming an evolution is bounded from its first step.** `Archive::with_budget` now covers creating its session too, as a call of its own. A bound on physical reads that is lower than the number of uses is therefore refused where it was not before.
+- **Creating a session lists nothing first.** It takes no more memory than the session keeps.
+- Record [how QLM's rule for ended observations runs on the engine](docs/compute.md#evidence).
+
+## [v0.7.4](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.4) — 2026-12-26
+
+Remember many conclusions that rest on something absent in the memory of a set, and hold a call to a ceiling on memory. Files, saved sessions and all of the API stay compatible.
+
+- **Conclusions under a rule.** `watch::Ruled` keeps conclusions of one kind and works out from a `Rule` which of them rest on a change. `watch::Watches` stores that for each, which takes far more. See [what a conclusion rests on](docs/architecture.md#what-a-conclusion-rests-on).
+- **A stop takes effect while the first tick is planned.** The engine listed all operations before it first asked `Budget::stop`. With a million of them that took over 100 MB. It now asks before each.
+- **A ceiling on memory.** An [example](examples/ceiling.rs) ends calls once the program holds more than allowed, and [measures](docs/performance.md#a-ceiling-on-memory) by how much they pass it.
+
+## [v0.7.3](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.3) — 2026-12-26
+
+Know and limit what saving a session writes. Files, saved sessions and all of the API stay compatible.
+
+- **See what a save wrote.** `Archive::written` counts ticks, results and encoded bytes of the latest save.
+- **Limit it.** `Archive::with_most_written` refuses a save before it writes more. The file stays as it was, and the session can be saved again.
+
+## [v0.7.2](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.2) — 2026-12-26
+
+Rely on five modules for good, and ask when something was observed. Files, saved sessions and all of the API stay compatible.
+
+- **Five modules are settled.** Code that uses `incident`, `outgoing`, `undo`, `rows` or `chain` keeps compiling and means the same in every 0.x release. They have not changed since they came out, and QLM runs on them. See [what you can count on](docs/adopting.md).
+- **Ask when something was observed.** `Session::observed` lists every tick at which an occurrence was observed, with the value and whether it still counts. That is what `withdraw` and `reinstate` need.
+- Bring the [list of what QLM needs](roadmap.md#what-qlm-needs-next) up to date.
+
+## [v0.7.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.1) — 2026-12-26
+
+Try a change on a graph that edits itself, and name how single operations are carried out. Files, saved sessions and all of the API stay compatible.
+
+- **Try what would be learned.** `Evolution::probe` makes any changes, follows the graphs that operations would edit, lists every value that differs, and takes all of it back. See [trying a change](docs/compute.md#trying-a-change).
+- **Name the method of one operation.** With `Operations::method`, another kernel or memory layout runs only its own operations again, and what follows from them, instead of everything. See [which method made a result](docs/compute.md#which-method-made-a-result).
+- **Refuse early when too much would stay.** `compact::keep_at_most` stops once more nodes would have to be kept than allowed, before it builds its table.
+- [Measure what a trial costs](docs/performance.md#trying-a-change-and-taking-it-back): it follows what a change reaches and not the size of the graph.
+
+## [v0.7.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.0) — 2026-12-26
+
+Correct an earlier step without running everything again, keep results whose operation had not looked at what changed, and try any change before making it. Files, saved sessions and the supported API do not change. The experimental `compute` API does.
+
+- **Correct an earlier step.** `replay::Replay` keeps a history of steps that share one state, and after a correction runs again only those that it reaches. All or nothing, with bounds, a stop and a trial. It needs no feature. See [correct an earlier step](docs/architecture.md#correct-an-earlier-step) and `cargo run --example correction`.
+- **Keep what was not looked at.** The engine notes which inputs an operation looks at. If only others change, the result stays, and the trace says `Outcome::Unread`. Nothing has to be declared. See [inputs that were not looked at](docs/compute.md#inputs-that-were-not-looked-at).
+- **See what a result rests on.** `Session::basis` lists every use, what it gave, whether it was looked at, and what was found under each topic.
+- **Walk with a bound.** `walk::walk` visits what some nodes reach in one of three orders, asks before each step and can end early. See [what some nodes reach](docs/architecture.md#what-some-nodes-reach).
+- **Try a change and take it back.** `Session::probe` applies any changes, lists every value that differs, and leaves the session as it was. See [trying a change](docs/compute.md#trying-a-change) and `cargo run --example vote --features compute`.
+- **Say that evidence is insufficient.** A trial of a replacement can now end in a third verdict besides accepted and rejected, with a reason in the consumer's words. It is never published. `Panel` reaches it when there was nothing to compare or when what reads the region had a value in too few ticks. See [contracts](docs/substitution.md#contracts).
+- **Changed:** `Input::read` and `Input::history` are methods now: write `input.read()` instead of `input.read`. A `match` on `Outcome` needs an arm for `Unread`.
+- **Changed:** the roadmap counts [Goals 1 to 10](roadmap.md#goals), apart from version numbers.
+- **Changed:** in `substitution`, `Contract::accepts` is now `judge` and returns a `Verdict`. `Trial::is_accepted()` is now `verdict()`, and `Receipt::is_accepted` is `verdict`. `Panel` has a new field, `needed`. With 1, agreement on nothing but waiting no longer accepts, and with 0 it does as before. A panel with nothing to compare returns a verdict instead of an error.
+- **Changed:** receipts have a new format, which ends with a digest. Those already stored are still read and mean the same. Earlier versions cannot read the new ones: once a repository holds one, they cannot list any of its receipts.
+- Fix `Session::spent` after a `withdraw` or `reinstate` that was refused at once. It told what the call before had spent.
+- **Handle failures with `?`.** Every failure type of the library now has a message and implements `std::error::Error`. That of a `compute` or substitution refusal needs a reason that can be displayed.
+- Start the [guide](docs/getting-started.md#write-a-program-that-recalculates) with a program that recalculates. Its versions are now checked.
+- Pack [Workbench for download](workbench/README.md#get-the-app), for Apple silicon and Intel. The first archive is on the v0.6.1 release page.
+
+## [v0.6.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.6.1) — 2026-12-26
+
+Let a computation depend on something being absent, run operations strictly in turn, and need less memory when postings shrink. Files, saved sessions and the supported API do not change.
+
+- **Watch a topic.** An operation can depend on what is found under a topic anywhere in the graph, or on finding nothing. A commit that puts something there wakes it, without a use between them. See [conclusions that rest on absence](docs/compute.md#conclusions-that-rest-on-absence) and `cargo run --example blockers --features compute`.
+- **Run strictly in turn.** With `set_schedule(Schedule::OneByOne)` nothing is asked about an operation, not even its cost, before the one ahead of it has its result. Results and logical charges are the same as in waves. See [what a consumer can rely on](docs/compute.md#time).
+- **Shrink `postings` and `holders` without extra memory.** Pruning, and removing the last owners, could need up to 19% more than QLM's own index at the peak. Two owners now need no memory of their own, and freed places need no list.
+- Add `Postings::insert_all`, which makes room by itself.
+- Write down what a consumer can rely on about purity, order, failure and stopping.
+- **Experimental API:** `compute::Wait` has a new variant, `Topic`. A `match` on all variants needs another arm.
+
+## [v0.6.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.6.0) — 2026-12-26
+
+Remove what kept QLM from giving up its scheduler, its cycle check and its posting indexes, and need less memory. Files and the supported API do not change. One experimental trait does.
+
+- **End a `compute` pass at the first refusal.** An operation that failed did not keep the rest of its wave from running. Now nothing is asked of the consumer after it with one worker, and nothing later in the order begins with several. The first refusal in the order is reported either way.
+- **Store owners compactly in `postings` and `holders`.** Building either needs no more memory at the peak than a table of trees in the sizes tested, and less than half with one owner for each value. [Figures](docs/architecture.md#values-in-order-of-arrival).
+- Add `Postings::bucket`, `remove_and_release`, `reserve` and `try_reserve`.
+- **Breaking, experimental:** `acyclic::Dependencies` has `resident` in place of `is_planned`. Return `None` where that was true, and otherwise a compact key for the node, which the check then stores instead of its full name.
+- Need less than half the memory for the first tick of a `compute` session: 731 bytes for each small operation instead of 1,584, graph included. What a session keeps besides the graph fell from 396 to 258. Runs take slightly less time. [Measurements](docs/performance.md#memory) and the new `memory` example show both, and how computing in parts lowers the peak further.
+
 ## [v0.5.4](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.4) — 2026-12-26
 
 Stop large `compute` calls sooner. The supported API and files do not change.

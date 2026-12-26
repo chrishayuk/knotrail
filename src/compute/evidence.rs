@@ -15,6 +15,17 @@ pub(super) struct Evidence<V> {
     /// Observations that are kept but no longer count.
     pub withdrawn: BTreeSet<Place>,
 }
+/// One observation of an occurrence.
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Observed<'a, V> {
+    /// When it was observed.
+    pub tick: u64,
+    /// What was observed.
+    pub value: &'a V,
+    /// Whether it still counts, so has not been withdrawn.
+    pub counts: bool,
+}
 /// A change to what was supplied at one place.
 pub(super) enum Correction<V> {
     /// Put this in place of the result, or restore it with None.
@@ -51,6 +62,17 @@ impl<V> Evidence<V> {
     pub fn recorded(&self, (tick, node): Place) -> Option<&Arc<V>> {
         let tick = usize::try_from(tick).ok()?;
         self.observations.get(tick)?.get(&node)
+    }
+    /// Every observation of an occurrence, in order of ticks.
+    pub fn observed(&self, node: Id) -> impl Iterator<Item = Observed<'_, V>> {
+        let ticks = (0u64..).zip(&self.observations);
+        ticks.filter_map(move |(tick, observed)| {
+            Some(Observed {
+                tick,
+                value: observed.get(&node)?.as_ref(),
+                counts: !self.withdrawn.contains(&(tick, node)),
+            })
+        })
     }
     pub fn replacement(&self, place: Place) -> Option<&Arc<V>> {
         self.replacements.get(&place)

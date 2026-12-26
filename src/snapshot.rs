@@ -3,6 +3,7 @@
 //! every forward and reverse use before returning any row. No scoring policy.
 use crate::ScoredRow;
 use sha2::{Digest, Sha256};
+use std::{error, fmt};
 
 /// Expected SHA-256 of an entire immutable publication.
 pub type Pin = [u8; 32];
@@ -24,6 +25,19 @@ pub enum Error {
     /// Unsupported query syntax.
     Syntax,
 }
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Unsupported => "this representation or operation is not supported",
+            Self::Stale => "the content does not have the expected identity",
+            Self::Invalid => "a record, value or use is malformed",
+            Self::Missing => "something required is not there",
+            Self::Limit => "a declared bound is exceeded",
+            Self::Syntax => "the query syntax is not supported",
+        })
+    }
+}
+impl error::Error for Error {}
 /// A single directed relationship. Position within its owner's ordered
 /// list is significant, even when every field compares equal.
 #[derive(Clone, Copy, Debug, PartialEq)]

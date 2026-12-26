@@ -1,14 +1,19 @@
 //! What a session knows at one moment, and how to go back to it.
 use super::{
     evidence::{Correction, Evidence},
+    order::Order,
     progress::Progress,
     revisions::Revisions,
     stale::Stale,
     timeline::{Kept, Placed, Timeline},
+    topics::{Before, Declared, Topics},
     Place,
 };
 use crate::snapshot::{Id, Pin};
-use std::collections::BTreeSet;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+};
 
 /// Changes go through the methods, so that a trial can be taken back.
 pub(super) struct State<V> {
@@ -17,8 +22,27 @@ pub(super) struct State<V> {
     pub results: Timeline<V>,
     pub stale: Stale,
     pub delays: Delays,
+    /// Kept only while changes may be followed less than all the way. See
+    /// [`super::Session::skip_provenance`].
+    pub order: Option<Order>,
+    pub topics: Topics,
     pub progress: Progress,
     trial: Option<Trial<V>>,
+    probe: Option<Steps<V>>,
+}
+/// The calls made since a probe began, which all are taken back in the end.
+///
+/// They stay apart because a call can add a tick. What came before it has to be
+/// undone without that tick, since the last tick speaks for all later ones.
+struct Steps<V> {
+    /// Number of ticks when it began.
+    ticks: u64,
+    done: Vec<Step<V>>,
+}
+struct Step<V> {
+    /// The tick that the call added.
+    added: Option<u64>,
+    trial: Trial<V>,
 }
 /// Uses that read an earlier tick.
 #[derive(Clone, Default)]
@@ -41,18 +65,52 @@ impl Delays {
 }
 /// Everything needed to undo changes, so its size follows what changed and
 /// not what the session holds.
+///
+/// Each part of the state has its own list, because undoing one never looks at
+/// another. A first tick notes several changes per operation, so entries are
+/// small.
 struct Trial<V> {
     delays: Delays,
-    undo: Vec<Undo<V>>,
+    /// What held at a place. Most often that was nothing.
+    results: Vec<(Place, Option<Box<Placed<V>>>)>,
+    /// Places, and whether they were stale.
+    marks: Vec<(Place, bool)>,
+    revisions: Vec<Redirected>,
+    evidence: Vec<(Place, Correction<V>)>,
+    topics: Vec<Before>,
+    order: Vec<Reordered>,
 }
-/// What was there before one change.
-enum Undo<V> {
-    Result(Place, Option<Placed<V>>),
-    Marked(Place),
-    Unmarked(Place),
-    Revision(u64, Pin),
-    Revisions(Revisions),
-    Evidence(Place, Correction<V>),
+/// How the order was before.
+enum Reordered {
+    Height(Id, Option<u64>),
+    Heard(Id, bool),
+    All(Order),
+}
+/// Which commits ticks ran on before.
+enum Redirected {
+    One(u64, Pin),
+    All(Revisions),
+}
+impl<V> Trial<V> {
+    fn new(delays: Delays) -> Self {
+        Self {
+            delays,
+            results: vec![],
+            marks: vec![],
+            revisions: vec![],
+            evidence: vec![],
+            topics: vec![],
+            order: vec![],
+        }
+    }
+    fn changes(&self) -> usize {
+        self.results.len()
+            + self.marks.len()
+            + self.revisions.len()
+            + self.evidence.len()
+            + self.topics.len()
+            + self.order.len()
+    }
 }
 impl<V> State<V> {
     pub fn new(revision: Pin) -> Self {
@@ -62,8 +120,11 @@ impl<V> State<V> {
             results: Timeline::default(),
             stale: Stale::default(),
             delays: Delays::default(),
+            order: None,
+            topics: Topics::default(),
             progress: Progress::default(),
             trial: None,
+            probe: None,
         }
     }
     pub fn is_trial(&self) -> bool {
@@ -71,43 +132,115 @@ impl<V> State<V> {
     }
     /// Remember how to undo every change until the trial ends.
     pub fn begin(&mut self) {
-        let delays = self.delays.clone();
-        let undo = vec![];
-        self.trial = Some(Trial { delays, undo });
+        self.trial = Some(Trial::new(self.delays.clone()));
     }
-    /// End the trial and keep its changes.
-    pub fn accept(&mut self) {
-        self.trial = None;
+    /// End the trial and keep its changes, at least until a probe ends.
+    pub fn accept(&mut self, added: Option<u64>) {
+        let trial = self.trial.take();
+        if let Some((probe, trial)) = self.probe.as_mut().zip(trial) {
+            probe.done.push(Step { added, trial });
+        }
     }
     /// End the trial and take its changes back, the last one first. Returns
     /// how many there were.
     pub fn undo(&mut self) -> usize {
-        let Some(trial) = self.trial.take() else {
-            return 0;
-        };
-        let changes = trial.undo.len();
-        self.delays = trial.delays;
-        for change in trial.undo.into_iter().rev() {
-            match change {
-                Undo::Result(place, old) => _ = self.set_result(place, old),
-                Undo::Marked(place) => self.unmark(place),
-                Undo::Unmarked(place) => _ = self.mark([place]),
-                Undo::Revision(tick, pin) => self.set_revision(tick, pin),
-                Undo::Revisions(old) => self.revisions = old,
-                Undo::Evidence(place, old) => _ = self.correct(place, old),
+        let trial = self.trial.take();
+        trial.map_or(0, |trial| self.take_back(trial, |_| ()))
+    }
+    /// Keep a way back from every call until the probe ends.
+    pub fn begin_probe(&mut self) {
+        self.probe = Some(Steps {
+            ticks: self.evidence.ticks(),
+            done: vec![],
+        });
+    }
+    pub fn is_probe(&self) -> bool {
+        self.probe.is_some()
+    }
+    /// Take back every call since the probe began. Hands over the results that
+    /// hold nowhere any more, and returns how many changes there were.
+    pub fn end_probe(&mut self, mut dropped: impl FnMut(Kept<V>)) -> usize {
+        let steps = self.probe.take().map_or(vec![], |probe| probe.done);
+        let mut changes = 0;
+        for Step { added, trial } in steps.into_iter().rev() {
+            changes += self.take_back(trial, &mut dropped);
+            if let Some(tick) = added {
+                self.drop_tick(tick);
             }
         }
         changes
     }
-    fn note(&mut self, change: Undo<V>) {
-        if let Some(trial) = &mut self.trial {
-            trial.undo.push(change);
+    /// The result that is known to hold at a place.
+    pub fn current(&self, place: Place) -> Option<&Kept<V>> {
+        let is_current = place.0 < self.evidence.ticks() && !self.stale.contains(place);
+        self.results.at(place).filter(|_| is_current)
+    }
+    /// Every place that the probe touched, with what was known to hold there
+    /// before.
+    pub fn before_probe(&self) -> BTreeMap<Place, Option<&Kept<V>>> {
+        let Some(probe) = &self.probe else {
+            return BTreeMap::new();
+        };
+        let (mut results, mut marks) = (BTreeMap::new(), BTreeMap::new());
+        // The first note about a place says how it was.
+        for Step { trial, .. } in &probe.done {
+            for (place, old) in &trial.results {
+                let old = old.as_ref().map(|old| &old.kept);
+                results.entry(*place).or_insert(old);
+            }
+            for (place, was_stale) in &trial.marks {
+                marks.entry(*place).or_insert(*was_stale);
+            }
         }
+        let places: BTreeSet<Place> = results.keys().chain(marks.keys()).copied().collect();
+        let before = |place: Place| {
+            let was_stale = marks.get(&place).copied();
+            let was_stale = was_stale.unwrap_or_else(|| self.stale.contains(place));
+            let old = results.get(&place).copied();
+            let old = old.unwrap_or_else(|| self.results.at(place));
+            old.filter(|_| place.0 < probe.ticks && !was_stale)
+        };
+        places.into_iter().map(|p| (p, before(p))).collect()
+    }
+    fn take_back(&mut self, trial: Trial<V>, mut dropped: impl FnMut(Kept<V>)) -> usize {
+        let changes = trial.changes();
+        self.delays = trial.delays;
+        for (place, old) in trial.results.into_iter().rev() {
+            let gone = self.set_result(place, old.map(|old| *old));
+            gone.into_iter().for_each(&mut dropped);
+        }
+        for (place, was_stale) in trial.marks.into_iter().rev() {
+            match was_stale {
+                true => _ = self.mark([place]),
+                false => self.unmark(place),
+            }
+        }
+        for change in trial.revisions.into_iter().rev() {
+            match change {
+                Redirected::One(tick, pin) => self.set_revision(tick, pin),
+                Redirected::All(old) => self.revisions = old,
+            }
+        }
+        for (place, old) in trial.evidence.into_iter().rev() {
+            self.correct(place, old);
+        }
+        for before in trial.topics.into_iter().rev() {
+            self.topics.restore(before);
+        }
+        for before in trial.order.into_iter().rev() {
+            match before {
+                Reordered::Height(id, height) => self.set_height(id, height),
+                Reordered::Heard(id, is_heard) => self.set_heard(id, is_heard),
+                Reordered::All(order) => self.order = Some(order),
+            }
+        }
+        changes
     }
     /// See [`Timeline::set`].
     pub fn set_result(&mut self, place: Place, new: Option<Placed<V>>) -> Option<Kept<V>> {
-        if self.trial.is_some() {
-            self.note(Undo::Result(place, self.results.placed(place)));
+        if let Some(trial) = &mut self.trial {
+            let old = self.results.placed(place).map(Box::new);
+            trial.results.push((place, old));
         }
         let cause = new.as_ref().map(|new| new.kept.cause);
         if let Some(cause) = cause.filter(|cause| self.results.find(cause).is_none()) {
@@ -122,19 +255,53 @@ impl<V> State<V> {
     /// Mark places as stale and return those that were not marked before.
     pub fn mark(&mut self, places: impl IntoIterator<Item = Place>) -> Vec<Place> {
         let fresh = self.stale.mark(places);
-        for place in &fresh {
-            self.note(Undo::Marked(*place));
+        if let Some(trial) = &mut self.trial {
+            trial
+                .marks
+                .extend(fresh.iter().map(|place| (*place, false)));
         }
         fresh
     }
     pub fn unmark(&mut self, place: Place) {
-        if self.stale.remove(place) {
-            self.note(Undo::Unmarked(place));
+        let was_stale = self.stale.remove(place);
+        if let Some(trial) = self.trial.as_mut().filter(|_| was_stale) {
+            trial.marks.push((place, true));
+        }
+    }
+    /// Note what an occurrence declares in the commit of some ticks.
+    pub fn set_topics(&mut self, id: Id, ticks: &Range<u64>, declared: &Declared) {
+        let before = self.topics.set(id, ticks, declared);
+        if let Some((trial, before)) = self.trial.as_mut().zip(before) {
+            trial.topics.push(before);
+        }
+    }
+    /// Change the height of an occurrence, if there is an order.
+    pub fn set_height(&mut self, id: Id, height: Option<u64>) {
+        let Some(order) = &mut self.order else { return };
+        let old = order.set(id, height);
+        if let Some(trial) = &mut self.trial {
+            trial.order.push(Reordered::Height(id, old));
+        }
+    }
+    /// Change whether an occurrence is heard, if there is an order.
+    pub fn set_heard(&mut self, id: Id, is_heard: bool) {
+        let Some(order) = &mut self.order else { return };
+        let was_heard = order.set_heard(id, is_heard);
+        if let Some(trial) = &mut self.trial {
+            trial.order.push(Reordered::Heard(id, was_heard));
+        }
+    }
+    /// Give up the order.
+    pub fn drop_order(&mut self) {
+        let old = self.order.take();
+        if let Some((trial, old)) = self.trial.as_mut().zip(old) {
+            trial.order.push(Reordered::All(old));
         }
     }
     pub fn set_revision(&mut self, tick: u64, pin: Pin) {
-        if let Some(old) = self.revisions.at(tick) {
-            self.note(Undo::Revision(tick, old));
+        let old = self.revisions.at(tick);
+        if let Some((trial, old)) = self.trial.as_mut().zip(old) {
+            trial.revisions.push(Redirected::One(tick, old));
         }
         self.revisions.set(tick, pin);
     }
@@ -142,12 +309,16 @@ impl<V> State<V> {
     pub fn fix_revision(&mut self, pin: Pin) {
         let new = Revisions::fixed(pin, self.evidence.ticks());
         let old = std::mem::replace(&mut self.revisions, new);
-        self.note(Undo::Revisions(old));
+        if let Some(trial) = &mut self.trial {
+            trial.revisions.push(Redirected::All(old));
+        }
     }
     /// Returns the correction that undoes this one.
     pub fn correct(&mut self, place: Place, correction: Correction<V>) -> Correction<V> {
         let old = self.evidence.correct(place, correction);
-        self.note(Undo::Evidence(place, old.clone()));
+        if let Some(trial) = &mut self.trial {
+            trial.evidence.push((place, old.clone()));
+        }
         old
     }
     /// Give up results that only earlier ticks use.
@@ -187,6 +358,7 @@ mod tests {
             kept: Kept {
                 cause: [cause; 32],
                 held,
+                seen: None,
             },
             provenance: [provenance; 32],
         }
@@ -243,7 +415,7 @@ mod tests {
                 }
             }
             match (x >> 33) & 1 {
-                0 => state.accept(),
+                0 => state.accept(None),
                 _ => {
                     state.undo();
                     assert_eq!(seen(&state), before);

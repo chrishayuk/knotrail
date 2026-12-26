@@ -2,6 +2,7 @@
 //!
 //! The same digest serves as cause and as provenance. They differ only in what
 //! they take from an input whose reader depends on the value alone.
+use super::{Operations, Topic};
 use crate::{
     ordered2::{Occurrence, Outgoing},
     snapshot::{Error, Pin},
@@ -20,6 +21,24 @@ enum Field {
     Override,
     Blocked,
     Pending,
+    Watched,
+    Found,
+    Unread,
+    Method,
+}
+/// What carries out an operation, by the consumer's names for it.
+pub(super) struct Method {
+    version: Pin,
+    /// If this operation has a name of its own.
+    own: Option<Pin>,
+}
+impl Method {
+    pub fn of<O: Operations>(ops: &O, node: &Occurrence<'_>) -> Self {
+        Self {
+            version: ops.version(),
+            own: ops.method(node),
+        }
+    }
 }
 /// Accumulates one cause. Fields are tagged and length-prefixed.
 pub(super) struct Cause(Sha256);
@@ -30,11 +49,16 @@ impl Cause {
         self.0.update(bytes);
     }
     /// The occurrence is included, so equal siblings keep separate results.
-    pub fn operation(version: &Pin, node: &Occurrence<'_>) -> Self {
+    pub fn operation(method: &Method, node: &Occurrence<'_>) -> Self {
         let mut cause = Self(Sha256::new());
-        cause.field(Field::Operation, version);
+        cause.field(Field::Operation, &method.version);
         cause.field(Field::Operation, &node.id.to_le_bytes());
         cause.field(Field::Operation, node.record.as_bytes());
+        // Left out without one, so that causes stay what they were before
+        // there were any.
+        if let Some(own) = &method.own {
+            cause.field(Field::Method, own);
+        }
         cause
     }
     /// A result supplied in place of running the operation.
@@ -50,8 +74,17 @@ impl Cause {
             Source::BeforeStart => self.field(Field::BeforeStart, &[]),
             Source::Blocked => self.field(Field::Blocked, &[]),
             Source::Pending => self.field(Field::Pending, &[]),
+            Source::Unread => self.field(Field::Unread, &[]),
         }
         Ok(())
+    }
+    /// Everything found under a topic, which may be nothing.
+    pub fn found(&mut self, topic: &Topic, nodes: &[Occurrence<'_>]) {
+        self.field(Field::Watched, topic.as_bytes());
+        for node in nodes {
+            self.field(Field::Found, &node.id.to_le_bytes());
+            self.field(Field::Found, node.record.as_bytes());
+        }
     }
     pub fn observed(&mut self, identity: &Pin) {
         self.field(Field::Observed, identity);
@@ -61,6 +94,7 @@ impl Cause {
     }
 }
 /// What an input contributes to the cause of its reader.
+#[derive(Clone, Copy)]
 pub(super) enum Source {
     /// All of its history.
     Provenance(Pin),
@@ -71,4 +105,7 @@ pub(super) enum Source {
     Blocked,
     /// It waits, and the reader does not depend on why.
     Pending,
+    /// The operation did not look. Never part of a cause, only of what
+    /// [`super::unread::Seen`] compares.
+    Unread,
 }

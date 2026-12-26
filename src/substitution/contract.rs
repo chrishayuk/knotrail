@@ -1,5 +1,5 @@
 //! What a consumer decides.
-use super::boundary::Part;
+use super::{boundary::Part, Verdict};
 use crate::{ordered2::Graph, snapshot::Pin};
 
 /// Says when one version of a region may stand in for another.
@@ -19,8 +19,10 @@ pub trait Contract {
     /// before, and so close a cycle through the outside. Only running the
     /// graph shows that, because delays are the consumer's.
     fn observe(&self, graph: &Graph<'_>, part: &Part) -> Result<Self::Evidence, Self::Error>;
-    /// Whether the candidate may replace the original.
-    fn accepts(&self, original: &Self::Evidence, candidate: &Self::Evidence) -> bool;
+    /// Whether the candidate may replace the original, may not, or whether this
+    /// evidence cannot tell. Equal evidence must give an equal verdict, with the
+    /// same reason.
+    fn judge(&self, original: &Self::Evidence, candidate: &Self::Evidence) -> Verdict;
     /// Bytes to keep. Equal evidence must give equal bytes, so leave out
     /// anything that varies from run to run, such as time.
     fn encode(&self, evidence: &Self::Evidence) -> Vec<u8>;

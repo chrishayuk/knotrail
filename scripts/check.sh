@@ -5,6 +5,7 @@ cargo fmt --all --check
 cargo clippy --workspace --locked --all-targets --all-features -- -D warnings
 cargo test --locked -p knotrail --no-default-features
 for feature in snapshot query sqlite ordered2 compute; do
+  cargo clippy --locked -p knotrail --lib --features "$feature" -- -D warnings
   cargo test --locked -p knotrail --features "$feature"
 done
 cargo test --workspace --locked --all-features
@@ -18,12 +19,20 @@ cargo run --locked -p knotrail --example incremental --all-features
 cargo run --locked -p knotrail --example learning --all-features
 cargo run --locked -p knotrail --example supply_chain --all-features
 cargo run --locked -p knotrail --example approvals --all-features
+cargo run --locked -p knotrail --example bill --features compute
 cargo run --locked -p knotrail --example budgets --all-features
+cargo run --locked -p knotrail --example vote --all-features
+cargo run --locked -p knotrail --example correction
 cargo run --locked -p knotrail --example audit --all-features
 cargo run --locked -p knotrail --example clinics --all-features
+cargo run --locked -p knotrail --example blockers --all-features
 cargo run --locked -p knotrail --example propagation --all-features -- 100
 cargo run --locked -p knotrail --example isolated --all-features -- 100
 cargo run --locked -p knotrail --example isolated --all-features -- 100 stops
+cargo run --locked -p knotrail --example memory --all-features -- 1000
+cargo run --locked -p knotrail --example memory --all-features -- 1000 10
+cargo run --locked -p knotrail --example ceiling --all-features -- 10000 4
+cargo run --locked -p knotrail --example latest
 cargo run --locked -p knotrail --example rates --all-features -- 1000 100
 cargo test --locked -p knotrail --all-features --example substitute
 cargo run --locked -p knotrail --all-features --example substitute

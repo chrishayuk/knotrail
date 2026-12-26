@@ -37,23 +37,27 @@
 //!
 //! | Layer | Modules |
 //! |---|---|
-//! | What a caller holds | `evolution`, `session`, `archive`, `trace` |
-//! | What must run | `reach`, `pass`, `step` |
+//! | What a caller holds | `evolution`, `session`, `probe`, `archive`, `trace` |
+//! | What must run | `reach`, `order`, `pass`, `step`, `trail` |
 //! | What is known | `state`, `revisions`, `editors`, `evidence`, `timeline`, `stale`, `memo` |
 //! | What a call may spend | `budget`, `meter` |
 //! | Identity and the consumer's side | `cause`, `operation`, `refusal` |
 #[cfg(feature = "sqlite")]
 mod archive;
+mod basis;
 mod budget;
 mod cause;
 mod check;
 mod editors;
 mod evidence;
 mod evolution;
+mod evolution_probe;
 mod memo;
 mod meter;
 mod operation;
+mod order;
 mod pass;
+mod probe;
 mod progress;
 mod reach;
 mod refusal;
@@ -64,17 +68,24 @@ mod stale;
 mod state;
 mod step;
 mod timeline;
+mod topics;
 mod trace;
+mod trail;
+mod unread;
 mod unwind;
 
 #[cfg(feature = "sqlite")]
-pub use archive::{Archive, Codec, Resumed, Unresumed};
+pub use archive::{Archive, Codec, Resumed, Unresumed, Written};
+pub use basis::{Basis, Given, Used};
 pub use budget::{Budget, Measure, Resource, Spent, Stop, Work};
 pub use check::Mismatch;
+pub use evidence::Observed;
 pub use evolution::{Evolution, Evolve, Evolved};
-pub use operation::{Call, Dependence, Input, Operations, Read, Wait};
+pub use evolution_probe::EvolutionProbe;
+pub use operation::{Call, Dependence, Input, Operations, Read, Topic, Wait};
+pub use probe::{Effect, Probe};
 pub use refusal::{Limits, Refusal};
-pub use session::{Evaluation, Session, Status};
+pub use session::{Evaluation, Schedule, Session, Status};
 pub use trace::{Outcome, Trace};
 
 /// One operation at one tick, ordered by tick.

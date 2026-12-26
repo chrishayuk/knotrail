@@ -1,0 +1,409 @@
+#![cfg(feature = "compute")]
+//! A probe shows what a change does and leaves nothing behind.
+use knotrail::{
+    compute::{
+        Call, Dependence, Evaluation, Limits, Operations, Outcome, Probe, Refusal, Session, Status,
+        Topic, Trace, Wait,
+    },
+    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
+    snapshot::{pin, Error, Id, Pin},
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    panic::{catch_unwind, AssertUnwindSafe},
+};
+
+/// Shows what was observed, or waits for it.
+const GIVEN: &str = "Given";
+/// Adds up its inputs and its number, and is found under that number.
+const SUM: &str = "Sum";
+/// Counts what is found under its number.
+const COUNT: &str = "Count";
+/// Refuses if its input is a multiple of seven.
+const PICKY: &str = "Picky";
+
+const NUMBER: &str = "number";
+const DELAY: &str = "delay";
+const VALUE_ONLY: &str = "value_only";
+const LIMITS: Limits = Limits {
+    operations: 1 << 20,
+    workers: 1,
+    remembered: 1 << 12,
+};
+const NODES: u64 = 14;
+const GIVENS: u64 = 4;
+const NUMBERS: u64 = 3;
+
+#[derive(Clone, Copy)]
+struct Sheet;
+fn number(node: &Occurrence<'_>) -> u64 {
+    match node.record.get(NUMBER) {
+        Some(Value::Uint(n)) => n,
+        _ => 0,
+    }
+}
+fn numbered(n: u64) -> Topic {
+    Topic::new(NUMBER, &n.to_le_bytes())
+}
+impl Operations for Sheet {
+    type Value = u64;
+    type Error = Id;
+    fn version(&self) -> Pin {
+        [9; 32]
+    }
+    fn identity(&self, value: &u64) -> Pin {
+        pin(&value.to_le_bytes())
+    }
+    fn delay(&self, edge: &Outgoing<'_>) -> u64 {
+        match edge.record.get(DELAY) {
+            Some(Value::Uint(n)) => n,
+            _ => 0,
+        }
+    }
+    fn dependence(&self, edge: &Outgoing<'_>, _: &Occurrence<'_>) -> Dependence {
+        match edge.record.get(VALUE_ONLY) {
+            Some(Value::Bool(true)) => Dependence::Value,
+            _ => Dependence::History,
+        }
+    }
+    fn topics(&self, node: &Occurrence<'_>, _: &[Outgoing<'_>]) -> Vec<Topic> {
+        let is_sum = node.record.label == SUM;
+        is_sum.then(|| numbered(number(node))).into_iter().collect()
+    }
+    fn watches(&self, node: &Occurrence<'_>) -> Vec<Topic> {
+        let is_count = node.record.label == COUNT;
+        is_count
+            .then(|| numbered(number(node)))
+            .into_iter()
+            .collect()
+    }
+    fn waits(&self, call: &Call<'_, u64>) -> Vec<Wait> {
+        let is_open = call.node.record.label == GIVEN && call.observed.is_none();
+        is_open.then_some(Wait::Observation).into_iter().collect()
+    }
+    fn run(&self, call: Call<'_, u64>) -> Result<u64, Id> {
+        let sum: u64 = call.inputs.iter().filter_map(|i| i.value()).sum();
+        match call.node.record.label {
+            GIVEN => Ok(*call.observed.unwrap()),
+            COUNT => Ok(call.found(&numbered(number(&call.node))).unwrap().len() as u64),
+            PICKY if sum.is_multiple_of(7) => Err(call.node.id),
+            // Small, so that different inputs often give the same value.
+            _ => Ok((sum + number(&call.node)) % 5),
+        }
+    }
+}
+fn put(id: Id, label: &str, n: u64) -> Edit {
+    Edit::PutNode(
+        id,
+        Body::new(label, 1, &[(NUMBER, Value::Uint(n))]).unwrap(),
+    )
+}
+fn wire(id: Id, target: Id, delay: u64, value_only: bool) -> EdgeDecl {
+    let properties = [
+        (DELAY, Value::Uint(delay)),
+        (VALUE_ONLY, Value::Bool(value_only)),
+    ];
+    let body = Body::new("READS", 1, &properties).unwrap();
+    EdgeDecl {
+        id,
+        target,
+        port: 0,
+        weight: 1.0,
+        body,
+    }
+}
+fn build(store: &mut Store<'_>, parents: &[Pin], edits: &[Edit]) -> Pin {
+    commit(store, parents, edits).unwrap().admit(store).unwrap()
+}
+struct Random(u64);
+impl Random {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (self.0 >> 33) % n
+    }
+}
+/// A declaration and a row that reads lower IDs, or any earlier tick.
+fn declare(random: &mut Random, graph: Option<&Graph<'_>>, id: Id) -> Vec<Edit> {
+    if id <= GIVENS {
+        return vec![put(id, GIVEN, 0)];
+    }
+    let label = [SUM, SUM, SUM, COUNT, PICKY][random.below(5) as usize];
+    let mut row = vec![];
+    for slot in 0..1 + random.below(3) {
+        let delay = random.below(4) / 2;
+        let target = 1 + random.below(if delay > 0 { GIVENS } else { id - 1 });
+        if graph.is_none_or(|graph| graph.get(target).is_ok()) {
+            row.push(wire(id * 100 + slot, target, delay, random.below(2) == 0));
+        }
+    }
+    vec![put(id, label, random.below(NUMBERS)), Edit::SetRow(id, row)]
+}
+enum Act {
+    Observe(BTreeMap<Id, u64>),
+    Revise(Pin),
+    Intervene(u64, Id, Option<u64>),
+    Judge(u64, Id, bool),
+    Demand(u64, Id),
+}
+fn random_act(random: &mut Random, store: &mut Store<'_>, tip: Pin, ticks: u64) -> Act {
+    let kind = if ticks == 0 { 0 } else { random.below(8) };
+    let place = (random.below(ticks.max(1)), 1 + random.below(NODES));
+    match kind {
+        0 | 1 => {
+            let count = 1 + random.below(GIVENS);
+            Act::Observe(
+                (0..count)
+                    .map(|_| (1 + random.below(GIVENS), random.below(9)))
+                    .collect(),
+            )
+        }
+        2 | 3 => {
+            let id = GIVENS + 1 + random.below(NODES - GIVENS);
+            let graph = Graph::open(store, tip).unwrap();
+            let edits = declare(random, Some(&graph), id);
+            Act::Revise(build(store, &[tip], &edits))
+        }
+        4 => {
+            // The last one, so nothing else can lose what it reads.
+            let graph = Graph::open(store, tip).unwrap();
+            let edits = match graph.get(NODES).is_ok() {
+                true => vec![Edit::SetRow(NODES, vec![]), Edit::RemoveNode(NODES)],
+                false => declare(random, Some(&graph), NODES),
+            };
+            Act::Revise(build(store, &[tip], &edits))
+        }
+        5 => Act::Intervene(
+            place.0,
+            place.1,
+            (random.below(2) > 0).then(|| random.below(9)),
+        ),
+        6 => Act::Judge(place.0, 1 + random.below(GIVENS), random.below(2) > 0),
+        _ => Act::Demand(place.0, place.1),
+    }
+}
+/// The same calls on a session and on a probe.
+macro_rules! perform {
+    ($on:expr, $store:expr, $tip:expr, $act:expr) => {{
+        let graph = Graph::open($store, $tip).unwrap();
+        match $act {
+            Act::Observe(values) => $on.observe(&graph, values.clone()),
+            Act::Revise(next) => $on.revise(&Graph::open($store, *next).unwrap()),
+            Act::Intervene(tick, id, value) => $on.intervene(&graph, *tick, *id, *value),
+            Act::Judge(tick, id, true) => $on.withdraw(&graph, *tick, *id),
+            Act::Judge(tick, id, false) => $on.reinstate(&graph, *tick, *id),
+            Act::Demand(tick, id) => $on.demand(&graph, *tick, [*id]),
+        }
+    }};
+}
+type Seen = BTreeMap<(u64, Id), (Option<u64>, Vec<Wait>, Pin, Pin)>;
+macro_rules! seen {
+    ($on:expr) => {{
+        let places = (0..$on.ticks()).flat_map(|t| (1..=NODES).map(move |id| (t, id)));
+        let look = |(tick, id): (u64, Id)| {
+            let (value, waits) = match $on.status(tick, id)? {
+                Status::Value(value) => (Some(*value), vec![]),
+                Status::Pending(waits) => (None, waits.to_vec()),
+            };
+            let pins = ($on.cause(tick, id)?, $on.provenance(tick, id)?);
+            Some(((tick, id), (value, waits, pins.0, pins.1)))
+        };
+        places.filter_map(look).collect::<Seen>()
+    }};
+}
+fn told(status: Option<Status<'_, u64>>) -> Option<(Option<u64>, Vec<Wait>)> {
+    Some(match status? {
+        Status::Value(value) => (Some(*value), vec![]),
+        Status::Pending(waits) => (None, waits.to_vec()),
+    })
+}
+/// Compares what a probe reports with a look at everything.
+fn check_effects(probe: &Probe<'_, Sheet>, before: &Seen, old_ticks: u64) -> usize {
+    let after = seen!(probe);
+    let of = |seen: &Seen, place| {
+        seen.get(&place)
+            .map(|(value, waits, ..)| (*value, waits.clone()))
+    };
+    let effects = probe.effects();
+    let listed: BTreeSet<_> = effects.iter().map(|e| (e.tick, e.node)).collect();
+    assert_eq!(listed.len(), effects.len());
+    let count = effects.len();
+    for effect in effects {
+        let place = (effect.tick, effect.node);
+        assert_eq!(told(effect.before), of(before, place));
+        assert_eq!(told(effect.after), of(&after, place));
+    }
+    for tick in 0..probe.ticks() {
+        for id in 1..=NODES {
+            let place = (tick, id);
+            let differs = of(before, place) != of(&after, place);
+            // At an added tick, what was not looked at is left out.
+            if tick < old_ticks || !differs {
+                assert_eq!(differs, listed.contains(&place), "{place:?}");
+            }
+        }
+    }
+    count
+}
+#[test]
+fn a_probed_session_never_differs_from_one_that_was_not_probed() {
+    let (mut effects, mut refused, mut added, mut removed) = (0, 0, 0, 0);
+    for seed in 0..400 {
+        let random = &mut Random(seed);
+        let mut store = Store::new();
+        let edits: Vec<Edit> = (1..=NODES)
+            .flat_map(|id| declare(random, None, id))
+            .collect();
+        let mut tip = build(&mut store, &[], &edits);
+        let open = |store: &Store<'_>| {
+            Session::new(Sheet, &Graph::open(store, tip).unwrap(), LIMITS).unwrap()
+        };
+        let (mut probed, mut plain) = (open(&store), open(&store));
+        if seed % 3 == 0 {
+            probed.set_evaluation(Evaluation::OnDemand);
+            plain.set_evaluation(Evaluation::OnDemand);
+        }
+        for _ in 0..12 {
+            // Try a few things in a row, some of which are refused.
+            let before = seen!(probed);
+            let old_ticks = probed.ticks();
+            let count = random.below(5);
+            probed.probe(|probe| {
+                let mut at = tip;
+                for _ in 0..count {
+                    let act = random_act(random, &mut store, at, probe.ticks());
+                    let earlier = seen!(probe);
+                    match perform!(probe, &store, at, &act) {
+                        Ok(_) => {
+                            at = if let Act::Revise(next) = act {
+                                next
+                            } else {
+                                at
+                            }
+                        }
+                        Err(_) => {
+                            refused += 1;
+                            assert_eq!(seen!(probe), earlier);
+                        }
+                    }
+                    assert_eq!(probe.revision(), at);
+                    if Graph::open(&store, at).unwrap().get(NODES).is_err() {
+                        removed += 1;
+                        assert!((0..probe.ticks()).all(|t| probe.status(t, NODES).is_none()));
+                    }
+                    effects += check_effects(probe, &before, old_ticks);
+                }
+                added += probe.ticks() - old_ticks;
+            });
+            assert_eq!(seen!(probed), before);
+            assert_eq!((probed.ticks(), probed.revision()), (old_ticks, tip));
+
+            let act = random_act(random, &mut store, tip, plain.ticks());
+            let one = perform!(probed, &store, tip, &act);
+            let other = perform!(plain, &store, tip, &act);
+            assert_eq!(one.as_ref().err(), other.as_ref().err());
+            assert_eq!(probed.spent().logical, plain.spent().logical);
+            assert_eq!(probed.spent().invalidated, plain.spent().invalidated);
+            let places =
+                |trace: Trace| trace.events().map(|(t, id, _)| (t, id)).collect::<Vec<_>>();
+            assert_eq!(one.ok().map(places), other.ok().map(places));
+            assert_eq!(seen!(probed), seen!(plain));
+            tip = plain.revision();
+        }
+        let graph = Graph::open(&store, tip).unwrap();
+        let ticks = 0..probed.ticks();
+        match probed.check(&graph, ticks) {
+            Ok(found) => assert_eq!(found, []),
+            Err(refusal) => assert!(matches!(refusal, Refusal::Operation { .. })),
+        }
+    }
+    assert!(
+        effects > 5000 && refused > 300 && added > 500 && removed > 500,
+        "{effects} {refused} {added} {removed}"
+    );
+}
+/// Two givens, their sum, and a sum of that which only needs the value.
+fn small(store: &mut Store<'_>) -> Pin {
+    let mut edits = vec![
+        put(1, GIVEN, 0),
+        put(2, GIVEN, 0),
+        put(3, SUM, 0),
+        put(4, SUM, 1),
+    ];
+    edits.push(Edit::SetRow(
+        3,
+        vec![wire(1, 1, 0, false), wire(2, 2, 0, false)],
+    ));
+    edits.push(Edit::SetRow(4, vec![wire(3, 3, 0, true)]));
+    build(store, &[], &edits)
+}
+#[test]
+fn what_was_tried_runs_nothing_when_it_is_done_for_good() {
+    let mut store = Store::new();
+    let tip = small(&mut store);
+    let graph = Graph::open(&store, tip).unwrap();
+    let mut session = Session::new(Sheet, &graph, LIMITS).unwrap();
+    session.observe(&graph, [(1, 1), (2, 2)]).unwrap();
+    let ran = session.probe(|probe| {
+        let trace = probe.intervene(&graph, 0, 1, Some(2)).unwrap();
+        let effects: Vec<Id> = probe.effects().iter().map(|e| e.node).collect();
+        assert_eq!(effects, [1, 3, 4]);
+        trace.ran()
+    });
+    assert_eq!(ran, 2);
+    assert_eq!(session.value(0, 4), Some(&4));
+    let trace = session.intervene(&graph, 0, 1, Some(2)).unwrap();
+    assert_eq!(trace.ran(), 0);
+    assert!(matches!(trace.outcome(0, 3), Outcome::Remembered(_)));
+    assert_eq!(session.value(0, 4), Some(&0));
+}
+#[test]
+fn a_changed_reason_with_the_same_value_is_not_an_effect() {
+    let mut store = Store::new();
+    let tip = small(&mut store);
+    let swapped = [Edit::SetRow(
+        3,
+        vec![wire(2, 2, 0, false), wire(1, 1, 0, false)],
+    )];
+    let swapped = build(&mut store, &[tip], &swapped);
+    let graph = Graph::open(&store, tip).unwrap();
+    let mut session = Session::new(Sheet, &graph, LIMITS).unwrap();
+    session.observe(&graph, [(1, 1), (2, 2)]).unwrap();
+    let provenance = session.provenance(0, 4);
+    session.probe(|probe| {
+        let trace = probe
+            .revise(&Graph::open(&store, swapped).unwrap())
+            .unwrap();
+        assert_eq!(probe.effects(), []);
+        assert_eq!(trace.ran(), 1);
+        assert!(matches!(trace.outcome(0, 4), Outcome::NewProvenance(_)));
+        assert_ne!(probe.provenance(0, 4), provenance);
+    });
+    assert_eq!(session.provenance(0, 4), provenance);
+}
+#[test]
+fn a_panic_takes_everything_back_too() {
+    let mut store = Store::new();
+    let tip = small(&mut store);
+    let graph = Graph::open(&store, tip).unwrap();
+    let mut session = Session::new(Sheet, &graph, LIMITS).unwrap();
+    session.observe(&graph, [(1, 1), (2, 2)]).unwrap();
+    let before = seen!(session);
+    let run = || {
+        session.probe(|probe| {
+            probe.observe(&graph, [(1, 4)]).unwrap();
+            probe.intervene(&graph, 0, 2, Some(8)).unwrap();
+            panic!("the caller gives up");
+        })
+    };
+    assert!(catch_unwind(AssertUnwindSafe(run)).is_err());
+    assert_eq!(seen!(session), before);
+    assert_eq!(session.ticks(), 1);
+    // An unknown occurrence is refused, and the session still works.
+    let unknown = session.probe(|probe| probe.observe(&graph, [(99, 0)]).map(|_| ()));
+    assert_eq!(unknown, Err(Refusal::Graph(Error::Missing)));
+    session.observe(&graph, [(1, 4), (2, 1)]).unwrap();
+    assert_eq!(session.value(1, 3), Some(&0));
+}
