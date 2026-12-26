@@ -140,3 +140,25 @@ fn occupied_removal_hashes_the_key_once() {
         assert_eq!(HASHES.get(), 1);
     }
 }
+
+#[test]
+fn reservation_preserves_arrival_and_empty_buckets() {
+    let mut index = Postings::new();
+    index.try_reserve(4096).unwrap();
+    assert!(index.is_empty());
+    for i in (0..4096).rev() {
+        assert!(index.insert(i, 42));
+    }
+    assert!(index.remove(&4095, 42));
+    let before = index.bucket(&4095).unwrap().place();
+    index.reserve(4096);
+    assert!(index.try_reserve(usize::MAX).is_err());
+    assert_eq!(index.bucket(&4095).unwrap().owners().len(), 0);
+    assert_eq!(index.bucket(&4095).unwrap().place(), before);
+    assert!(index.insert(4095, 7));
+    assert!(index.insert(4096, 9));
+    assert!(index
+        .iter()
+        .map(|p| *p.value)
+        .eq((0..4096).rev().chain([4096])));
+}

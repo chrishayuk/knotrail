@@ -82,6 +82,23 @@ impl<V: Eq + Hash, O: Ord + Copy> Postings<V, O> {
     pub fn new() -> Self {
         Self::default()
     }
+    /// Reserve room for at least `additional` new distinct values. Existing
+    /// places, including empty ones, stay unchanged. Owner sets grow separately.
+    /// The table may allocate extra capacity. Panics on capacity overflow.
+    /// Use [`Self::try_reserve`] for fallible admission.
+    pub fn reserve(&mut self, additional: usize) {
+        self.values.reserve(additional);
+    }
+
+    /// Like [`Self::reserve`], returning an error on capacity overflow or
+    /// allocation failure without losing existing entries.
+    pub fn try_reserve(
+        &mut self,
+        additional: usize,
+    ) -> Result<(), std::collections::TryReserveError> {
+        self.values.try_reserve(additional)
+    }
+
     /// The owner now holds this value. A value without a place gets the last
     /// one. Returns whether the owner is new to it.
     pub fn insert(&mut self, value: V, owner: O) -> bool {
