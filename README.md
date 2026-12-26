@@ -32,7 +32,7 @@ Run `cargo run --locked -p knotrail --example incremental --all-features` from t
 Use current stable Rust, Git and a C compiler for bundled SQLite. Start in an empty parent directory.
 
 ```sh
-git clone --branch v0.3.1 https://github.com/chrishayuk/knotrail.git
+git clone --branch v0.4.0 https://github.com/chrishayuk/knotrail.git
 cd knotrail
 cargo build --locked -p knotrail-cli
 target/debug/knotrail demo grid.ktr
@@ -54,7 +54,7 @@ Add the library to an existing Rust project. `cargo install --locked knotrail-cl
 
 ```toml
 [dependencies]
-knotrail = "0.3"
+knotrail = "0.4"
 ```
 
 The library has **no default dependencies**. Callers supply a row reader and an observer. The reader can borrow a resident adjacency list or a validated snapshot. The observer decides how to retain or combine contributions.
@@ -64,6 +64,8 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `knotrail` | Ordered, fallible one- and two-hop expansion with per-use witnesses |
 | `incident` (experimental) | Uses of one target in order of arrival, by relationship, with undo. No feature needed |
 | `outgoing` (experimental) | Uses of one owner in slot order, by relationship, with undo. No feature needed |
+| `holders` (experimental) | Owners of a value by attribute, with undo. No feature needed |
+| `acyclic` (experimental) | Whether planned dependencies would close a cycle, charged step by step. No feature needed |
 | `snapshot` | Validated immutable bytes, exact ID lookup and inverse adjacency |
 | `query` | Read-only bounded pattern inspection through a Rust plan or a small Cypher subset |
 | `sqlite` | Atomic publication, explicit predecessor checks and linear history audits |
@@ -107,6 +109,6 @@ The [power grid](examples/incremental.rs) opens a reserve line when supply runs 
 
 ## Status
 
-**v0.3.1 is an engineering preview.** The API and experimental bytes can change. The supported journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
+**v0.4.0 is an engineering preview.** The API and experimental bytes can change. The supported journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
 
 Knotrail grew out of QLM's working graph and storage experiments. This workspace builds independently. Licensed under [Apache-2.0](LICENSE).

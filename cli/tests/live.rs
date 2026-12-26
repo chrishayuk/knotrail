@@ -288,7 +288,12 @@ fn a_plan_can_replace_a_graph_that_changed_itself() {
     let reads = |status: &Value| operation(status, "stock")["reads"].clone();
     assert_eq!(reads(&status), json!(["8", "9"]));
     home.ok(&format!("revise shop {plan}"));
-    assert_eq!(home.ok("status shop")["operations"], learned["operations"]);
+    let status = home.ok("status shop");
+    assert_eq!(status["operations"], learned["operations"]);
+    let checked = home.ok("check shop");
+    assert_eq!(checked["mismatches"], json!([]));
+    assert!(checked["spent"]["physical"]["operations"].as_u64() > Some(0));
+    assert_eq!(home.ok("status shop"), status);
 }
 #[test]
 fn commands_at_the_same_time_lose_nothing() {

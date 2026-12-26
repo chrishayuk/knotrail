@@ -21,6 +21,7 @@ pub const HELP: &str = r#"Experimental: a graph that computes, waits for what is
   knotrail live demo DIR
   knotrail live start DIR PLAN.json
   knotrail live revise DIR PLAN.json
+  knotrail live check DIR
   knotrail live observe DIR [NAME=VALUE ...]
   knotrail live status DIR [TICK]
   knotrail live correct DIR TICK NAME VALUE|original
@@ -53,6 +54,7 @@ fn change(args: &[&str], most: u64) -> Result<Value> {
     };
     match args {
         ["revise", dir, plan] => resume(dir)?.revise(Path::new(dir), &read(plan)?),
+        ["check", dir] => resume(dir)?.check(),
         ["observe", dir, values @ ..] => resume(dir)?.observe(values),
         ["correct", dir, at, node, value] => {
             let value = (*value != ORIGINAL).then_some(*value);

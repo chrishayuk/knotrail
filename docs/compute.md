@@ -43,7 +43,18 @@ So each use can say what its reader depends on, through `dependence`:
 | The reader runs again when | Anything behind the input changes | The identity of the input's value changes |
 | The operation is given | The value and `Input::history` | The value only |
 
-**`Value` is only safe if the identity covers everything the reader could take from the value**, hidden state for later ticks included. The engine cannot check that for you. Two uses of one target can differ.
+**`Value` is only safe if the identity covers everything the reader could take from the value**, hidden state for later ticks included. Two uses of one target can differ.
+
+`Session::check` looks for mistakes. It computes everything from nothing, sharing nothing between ticks, and names the operations at which held results begin to differ, with their value-only uses. An input without a current result cannot be compared, and is listed as `unchecked`. This costs a whole run per tick, so call it in tests after some changes.
+
+An empty answer has limits:
+
+- Only current results are compared. Right after resuming on demand there are none.
+- A wrong declaration that never kept a wrong result goes unnoticed.
+- `Evolution::check` does not compare the edits that operations proposed.
+- After `release`, a wrong result may have been replaced by a right one while its readers kept theirs, so check before releasing.
+
+Values are compared by `identity`, so if that leaves something out, the operation named is the first whose own result shows it, not the one at fault.
 
 Every result also has a `provenance`, which covers all of its history whatever its uses depend on. When only the evidence changed, a kept result gets its new provenance without running, and the trace says `NewProvenance`. A use that depends on history sees this too, so an audit notices a change even behind results that were kept. If every use depends on history, provenance and cause are the same.
 
@@ -234,12 +245,12 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 - No trained model has learned through `Evolution` yet. Only small synthetic consumers have.
 - A correction that changes a graph derives every later graph again, one commit per tick, and holds the results it replaces until it succeeds. Nothing bounds that memory yet.
 - A change examines everything downstream, even where [only the evidence can have changed](#values-and-evidence).
-- Provenance does not say why a learned graph has the uses it has. A wrong `dependence` is not detected.
+- Provenance does not say why a learned graph has the uses it has. A wrong `dependence` is found only by `check`, once it has had an effect.
 - With uses that depend on values, a result that stays the same over many ticks can still need a record per tick, because its history grows.
 - Observations are never trimmed, and a resumed session looks at every tick before it settles.
 - An archive saves a session as a whole. It does not append one tick at a time.
 - Operations run one at a time from the engine's view. A consumer whose runtime executes a whole subgraph at once must declare it as one operation.
-- A dependency the consumer forgets to declare cannot be detected.
+- A dependency the consumer forgets to declare is noticed only if `check` runs after it has changed a result.
 - Budgets do not count comparing two commits, looking for delays in what differs, building a commit or saving. Resuming an evolution derives its graphs without a budget.
 - A stop is noticed only between rows and operations. An operation that never asks runs to its end.
 - A call refused while it learned can leave unreferenced commits in the store in memory. Nothing is published.

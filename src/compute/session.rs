@@ -3,6 +3,7 @@
 use super::evidence::Evidence;
 use super::{
     budget::{Budget, Spent},
+    check,
     evidence::{ByOccurrence, Correction},
     memo::{Memo, Recall},
     meter::Meter,
@@ -13,7 +14,7 @@ use super::{
     step::Context,
     timeline::{Held, Kept, Placed},
     trace::Trace,
-    Limits, Operations, Place, Refusal, Wait,
+    Limits, Mismatch, Operations, Place, Refusal, Wait,
 };
 use crate::{
     ordered2::Graph,
@@ -544,6 +545,45 @@ impl<O: Operations> Session<O> {
         }
         Ok(())
     }
+    /// Compute the results at some ticks from nothing, compare them with those
+    /// held and report where differences begin. This finds
+    /// [wrong declarations](super::Dependence::Value) and operations that are
+    /// not functions of their inputs. It is meant for tests and for an
+    /// occasional audit, as it runs everything behind those results once per
+    /// tick and holds all of that in memory meanwhile. The
+    /// [limit on operations](Limits::operations) covers all of it.
+    ///
+    /// No result changes. Results that are not current are not compared. A
+    /// wrong declaration shows only after a change has kept a result that
+    /// should have run, so check after changes. Values are compared by
+    /// [identity](Operations::identity), so what that leaves out shows only
+    /// where it changes another result.
+    pub fn check(
+        &mut self,
+        graph: &Graph<'_>,
+        ticks: impl IntoIterator<Item = u64>,
+    ) -> Result<Vec<Mismatch>, Refusal<O::Error>> {
+        self.start_call();
+        self.follow(graph)?;
+        let ticks: Vec<_> = ticks.into_iter().collect();
+        if ticks.iter().any(|tick| *tick >= self.ticks()) {
+            return Err(Error::Missing.into());
+        }
+        check::run(&self.context(graph), self.limits, ticks)
+    }
+    fn context<'c, 'g>(&'c self, graph: &Graph<'g>) -> Context<'c, 'g, O> {
+        Context {
+            ops: &self.ops,
+            graphs: self.graphs(graph),
+            evidence: &self.state.evidence,
+            results: &self.state.results,
+            stale: &self.state.stale,
+            memo: &self.memo,
+            archive: self.archive.as_deref(),
+            meter: &self.meter,
+            shares: true,
+        }
+    }
     fn downstream(
         &self,
         graph: &Graph<'_>,
@@ -585,17 +625,7 @@ impl<O: Operations> Session<O> {
         graph: &Graph<'_>,
         wanted: BTreeSet<Place>,
     ) -> Result<Trace, Refusal<O::Error>> {
-        let context = Context {
-            ops: &self.ops,
-            graphs: self.graphs(graph),
-            evidence: &self.state.evidence,
-            results: &self.state.results,
-            stale: &self.state.stale,
-            memo: &self.memo,
-            archive: self.archive.as_deref(),
-            meter: &self.meter,
-        };
-        let fresh = pass::run(&context, self.limits, wanted)?;
+        let fresh = pass::run(&self.context(graph), self.limits, wanted)?;
         let mut trace = Trace::default();
         for (place, done) in fresh {
             trace.record(place, &done);

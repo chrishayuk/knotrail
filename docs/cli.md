@@ -77,6 +77,7 @@ Every command is a new process. It takes a lock, resumes, makes one change, save
 | `live demo DIR` | Create the shop in a new directory |
 | `live start DIR PLAN.json` | Create your own graph |
 | `live revise DIR PLAN.json` | Follow another plan from the first tick on |
+| `live check DIR` | Compare every result with a run from nothing |
 | `live observe DIR [NAME=VALUE ...]` | Run one tick. Inputs without a value keep their last one |
 | `live status DIR [TICK]` | Show any tick on the graph it ran on |
 | `live correct DIR TICK NAME VALUE` | Replace a result at one tick. Use `original` as the value to undo it |
@@ -104,7 +105,7 @@ knotrail live revise sales cli/plans/audit.json
 | The operands swap | `ran` lists the total and the audit. `bill` is under `kept_with_new_provenance` | The total is still 7, and the way to it is new |
 | They swap back | `ran` is empty, and the audit and the root are the first ones again | Every result was seen before |
 
-`revise` works everything out again from the same observations on another plan. A plan that lacks an observed input, or gives the ID of an input to something else, is refused, and nothing on disk changes.
+`revise` works everything out again from the same observations on another plan. A plan that lacks an observed input, or gives the ID of an input to something else, is refused, and nothing on disk changes. A correction made with `correct` stays with the ID of its operation, whatever the new plan does there.
 
 ### Write a plan
 

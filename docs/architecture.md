@@ -83,6 +83,23 @@ Experimental, without a feature or dependency. `outgoing::Outgoing` keeps the us
 
 The two indexes are separate. An application that keeps both must edit both. The [round example](../examples/round.rs) plans a delivery van's stops. Run it with `cargo run -p knotrail --example round`.
 
+## Owners of a value
+
+Experimental, without a feature or dependency. `holders::Holders` finds every owner that holds a value under an attribute, in owner order. It copies no attributes: whoever stores them reports each change.
+
+- `of` reads owners one at a time and touches no other value.
+- `remove` undoes `insert` and the other way round, exactly. Nothing is left of a value that nobody holds.
+- An owner that changes its value has to be removed from the old one separately.
+
+## Would a plan close a cycle?
+
+Experimental, without a feature or dependency. `acyclic::closes_cycle` checks planned dependencies together with the existing ones, before anything is written. The application says who depends on a node, and which of those links the plan is about to replace.
+
+- The dependents of an existing node are read once for the whole plan.
+- `charge` is called before every step, with the number of links to be looked at and the number of node names held in memory. Links that turn out not to matter are charged as well. An error ends the check at that point.
+- The same graph and plan always give the same charges in the same order.
+- It answers yes or no. It does not name the cycle.
+
 ## Indexes, evidence and reuse
 
 Physical positions are rebuildable. Binary search maps ascending logical IDs to row positions. A reverse entry points back to a specific owner and slot, allowing independent edits to parallel uses. Lookup costs logarithmic comparisons plus visited entries. Reverse membership is verified for the full graph before admission.

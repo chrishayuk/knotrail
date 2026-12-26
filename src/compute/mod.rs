@@ -46,6 +46,7 @@
 mod archive;
 mod budget;
 mod cause;
+mod check;
 mod editors;
 mod evidence;
 mod evolution;
@@ -66,6 +67,7 @@ mod trace;
 #[cfg(feature = "sqlite")]
 pub use archive::{Archive, Codec, Resumed, Unresumed};
 pub use budget::{Budget, Measure, Resource, Spent, Stop, Work};
+pub use check::Mismatch;
 pub use evolution::{Evolution, Evolve, Evolved};
 pub use operation::{Call, Dependence, Input, Operations, Read, Wait};
 pub use refusal::{Limits, Refusal};
