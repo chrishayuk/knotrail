@@ -32,7 +32,7 @@ Run `cargo run --locked -p knotrail --example incremental --all-features` from t
 Use current stable Rust, Git and a C compiler for bundled SQLite. Start in an empty parent directory.
 
 ```sh
-git clone --branch v0.5.4 https://github.com/chrishayuk/knotrail.git
+git clone --branch v0.6.0 https://github.com/chrishayuk/knotrail.git
 cd knotrail
 cargo build --locked -p knotrail-cli
 target/debug/knotrail demo grid.ktr
@@ -118,6 +118,6 @@ The [power grid](examples/incremental.rs) opens a reserve line when supply runs 
 
 ## Status
 
-**v0.5.4 is an engineering preview.** The API and experimental bytes can change. The supported journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
+**v0.6.0 is an engineering preview.** The API and experimental bytes can change. The supported journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
 
 Knotrail grew out of QLM's working graph and storage experiments. This workspace builds independently. Licensed under [Apache-2.0](LICENSE).

@@ -97,6 +97,10 @@ A change marks everything downstream as stale. Evaluation then works backwards f
 
 By default a change is computed at once. With `Evaluation::OnDemand` it is only marked, and `demand` or `settle` computes later.
 
+**The first refusal ends the pass.** With one worker nothing is asked of the consumer after it. Several workers begin nothing that comes later in the order than a refusal they know of, though what has begun runs to its end. The refusal reported is always the first in the order of places, however many work.
+
+A pass goes in waves of operations whose inputs are all known. Each wave first selects for every operation, then asks what each waits for and costs, and then runs them. So `select`, `waits` and `cost` of a whole wave come before its first run and must have no side effects.
+
 A refused or stopped call changes no result. What it had finished may still be remembered, which can only make a later call cheaper.
 
 ## What a call may spend
@@ -122,7 +126,7 @@ There are two measures, each with its own bound.
 
 - Work is charged before it is done. Bytes are the exception, because a size is known only afterwards. They are charged before a result is kept.
 - `Budget::stop` is a function that returns true to end the call. Give it a flag, a deadline or both. It is asked before each row is read, before each operation runs and between the steps of the engine's own bookkeeping. A call that already has all results finishes. [Stopping takes effect](performance.md#how-soon-a-stop-takes-effect) at once in most cases. A long operation should ask `call.is_stopped()` itself.
-- `spent` reports both measures for the last call, refused or not, and how many changes were taken back.
+- `spent` reports both measures for the last call, refused or not, and how many changes were taken back. A wave is charged as a whole before it runs, so after an operation refused the figures include those behind it that never ran.
 - Following another commit compares it with the last one. That looks at the uses of whole chunks, up to 128 each, so a single edit counts a few hundred physical reads whatever the size of the graph. It adds nothing to the logical figures.
 - `Archive::with_budget` bounds what `resume_evolution` may take to derive the graphs again.
 - **Not covered:** creating a session, which looks at every use once, saving it, and memory used while a call runs.
