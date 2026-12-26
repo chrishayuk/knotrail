@@ -99,8 +99,7 @@ pub mod names;
 pub mod outgoing;
 pub mod postings;
 pub mod rows;
+#[cfg(feature = "compute")]
+pub mod substitution;
 pub mod undo;
 pub mod watch;
-
-#[cfg(all(feature = "compute", feature = "sqlite"))]
-pub mod substitution;
