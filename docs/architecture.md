@@ -130,7 +130,7 @@ Experimental, without a feature or dependency. "Nothing refers to this node" hol
 
 - `changed` returns the conclusions that rest on a topic, and they stop holding. `changed_through` follows conclusions that rest on other conclusions.
 - Only conclusions that rest on the change are looked at.
-- `restore` undoes this exactly if the change is taken back, the latest first.
+- `restore` undoes any of these calls exactly if the change is taken back, the latest first. That includes `set` for a conclusion that did not hold before.
 - The application decides what a topic is and **has to report every change under it**. Too coarse a topic only costs work. A missing one leaves a wrong conclusion in place.
 
 This is for structures that an application keeps itself. A [`compute`](compute.md) session finds what a changed graph affects on its own, but only along declared uses.
