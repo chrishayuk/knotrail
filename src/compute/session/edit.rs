@@ -1,0 +1,253 @@
+//! What a caller changes: observations, corrections and revisions.
+use super::{declared, longest_delay, Session};
+use crate::{
+    compute::{
+        evidence::{ByOccurrence, Correction},
+        reach::{between, everything, Difference},
+        topics::{moved, Declared, FOREVER},
+        unwind::concluded,
+        Operations, Place, Refusal, Trace,
+    },
+    ordered2::{Graph, Maps},
+    snapshot::{Error, Id},
+};
+use std::{collections::BTreeSet, ops::Range, sync::Arc};
+
+impl<O: Operations> Session<O> {
+    /// Follow a change to the graph that some ticks run on: which uses read
+    /// earlier ticks, and what is found where. Returns everyone who watches a
+    /// topic that this touches.
+    fn follow_rows(
+        &mut self,
+        graph: &Graph<'_>,
+        difference: &Difference,
+        ticks: Range<u64>,
+    ) -> Result<BTreeSet<Id>, Refusal<O::Error>> {
+        let mut touched = BTreeSet::new();
+        for id in &difference.removed {
+            touched.extend(self.state.topics.of(*id, ticks.start));
+            self.state.set_topics(*id, &ticks, &Declared::default());
+            if ticks.end == FOREVER {
+                self.state.set_delayed(*id, false);
+            }
+        }
+        for id in &difference.changed {
+            let row = graph.row(*id)?;
+            self.meter.read(row.uses().len())?;
+            let delay = longest_delay(&self.ops, &row);
+            match ticks.end == FOREVER {
+                true => self.state.note_delay(*id, delay),
+                // The next tick does not run on this graph.
+                false => self.state.lengthen(delay),
+            }
+            let before = self.state.topics.of(*id, ticks.start).collect();
+            let declared = declared(&self.ops, &graph.get(*id)?, &row);
+            self.state.set_topics(*id, &ticks, &declared);
+            let is_rewritten = difference.rewritten.contains(id);
+            touched.extend(moved(before, &declared.topics, is_rewritten));
+        }
+        Ok(self.state.topics.watchers(&touched, ticks.start))
+    }
+    /// Start the next tick with the given values supplied to occurrences.
+    pub fn observe(
+        &mut self,
+        graph: &Graph<'_>,
+        values: impl IntoIterator<Item = (Id, O::Value)>,
+    ) -> Result<Trace, Refusal<O::Error>> {
+        self.start_call();
+        self.follow(graph)?;
+        let values: ByOccurrence<_> = values
+            .into_iter()
+            .map(|(id, v)| (id, Arc::new(v)))
+            .collect();
+        for id in values.keys() {
+            graph.get(*id)?;
+        }
+        let tick = self.ticks();
+        // An evolution ends its own trial, after learning from this tick.
+        let is_outermost = !self.state.is_trial();
+        if is_outermost {
+            self.begin();
+        }
+        self.state.evidence.observations.push(values);
+        let run = |session: &mut Self| session.next_tick(graph, tick);
+        concluded(self, run, |session, is_done| {
+            if is_done {
+                session.state.revisions.extend();
+            }
+            if is_outermost {
+                session.end_tick(tick, is_done);
+            }
+        })
+    }
+    fn next_tick(&mut self, graph: &Graph<'_>, tick: u64) -> Result<Trace, Refusal<O::Error>> {
+        let seeds: BTreeSet<Id> = match tick.checked_sub(1) {
+            None => {
+                let all = everything(&self.meter, graph, tick)?;
+                return self.change_fully(graph, all);
+            }
+            // Anything else reads exactly what it read one tick ago, so it is
+            // as current now as it was then.
+            Some(last) => {
+                let difference = between(&self.meter, self.graphs(graph).at(last)?.graph(), graph)?;
+                let evidence = &self.state.evidence;
+                let supplied = evidence.at(tick).chain(evidence.at(last));
+                let delayed = self.state.delays.readers.iter().copied();
+                let topics = &self.state.topics;
+                let others = difference.changed.iter().chain(&difference.removed);
+                let touched = others
+                    .flat_map(|id| {
+                        let (before, after) = (topics.of(*id, last), topics.of(*id, tick));
+                        let is_rewritten = difference.rewritten.contains(id);
+                        moved(before.collect(), &after.collect(), is_rewritten)
+                    })
+                    .collect();
+                let seeds: BTreeSet<Id> = supplied
+                    .chain(delayed)
+                    .chain(self.state.stale.at(last))
+                    .chain(topics.watchers(&touched, tick))
+                    .chain(difference.changed)
+                    .collect();
+                self.clear(tick, &difference.removed);
+                &seeds - &difference.removed
+            }
+        };
+        self.change(graph, seeds.into_iter().map(|id| (tick, id)).collect())
+    }
+    /// Record that occurrences are absent at a tick.
+    fn clear(&mut self, tick: u64, removed: &BTreeSet<Id>) {
+        for id in removed {
+            self.state.unmark((tick, *id));
+            self.keep((tick, *id), None);
+        }
+    }
+    /// Replace the result of an operation at one tick, or restore it with
+    /// None.
+    pub fn intervene(
+        &mut self,
+        graph: &Graph<'_>,
+        tick: u64,
+        node: Id,
+        value: Option<O::Value>,
+    ) -> Result<Trace, Refusal<O::Error>> {
+        let correction = Correction::Replace(value.map(Arc::new));
+        self.correct(graph, (tick, node), correction)
+    }
+    /// Let an observation no longer count. The operation is looked at as if
+    /// nothing had been observed there. The record stays, and
+    /// [`Session::reinstate`] makes it count again.
+    pub fn withdraw(
+        &mut self,
+        graph: &Graph<'_>,
+        tick: u64,
+        node: Id,
+    ) -> Result<Trace, Refusal<O::Error>> {
+        self.judge(graph, (tick, node), true)
+    }
+    /// Let a withdrawn observation count again.
+    pub fn reinstate(
+        &mut self,
+        graph: &Graph<'_>,
+        tick: u64,
+        node: Id,
+    ) -> Result<Trace, Refusal<O::Error>> {
+        self.judge(graph, (tick, node), false)
+    }
+    fn judge(
+        &mut self,
+        graph: &Graph<'_>,
+        place: Place,
+        is_withdrawn: bool,
+    ) -> Result<Trace, Refusal<O::Error>> {
+        self.start_call();
+        if self.state.evidence.recorded(place).is_none() {
+            return Err(Error::Missing.into());
+        }
+        self.correct(graph, place, Correction::Withdraw(is_withdrawn))
+    }
+    fn correct(
+        &mut self,
+        graph: &Graph<'_>,
+        place: Place,
+        correction: Correction<O::Value>,
+    ) -> Result<Trace, Refusal<O::Error>> {
+        self.start_call();
+        self.follow(graph)?;
+        if place.0 >= self.ticks() {
+            return Err(Error::Missing.into());
+        }
+        self.graphs(graph).at(place.0)?.node(place.1)?;
+        self.attempt(|session| {
+            session.state.correct(place, correction);
+            session.change(graph, BTreeSet::from([place]))
+        })
+    }
+    /// Move to another revision in the same store. Only operations within
+    /// reach of a difference are affected.
+    pub fn revise(&mut self, graph: &Graph<'_>) -> Result<Trace, Refusal<O::Error>> {
+        self.start_call();
+        let before = Graph::open(graph.store(), self.revision())?;
+        let difference = between(&self.meter, &before, graph)?;
+        // A cold run could not supply a value to an occurrence that is gone.
+        let is_gone = |id| difference.removed.contains(&id);
+        if self.state.evidence.occurrences().any(is_gone) {
+            return Err(Error::Missing.into());
+        }
+        let ticks = self.ticks();
+        let trace = self.attempt(|session| {
+            let watchers = session.follow_rows(graph, &difference, 0..FOREVER)?;
+            session.state.fix_revision(graph.commit());
+            if session.state.is_probe() {
+                // Their results have to come back when the probe ends.
+                (0..ticks).for_each(|tick| session.clear(tick, &difference.removed));
+            }
+            let Some(plan) = session.reorder(&before, graph, &difference)? else {
+                return session.change_everywhere(graph);
+            };
+            let everywhere = |ids: BTreeSet<Id>| -> BTreeSet<Place> {
+                let places = ids.into_iter();
+                places
+                    .flat_map(|id| (0..ticks).map(move |tick| (tick, id)))
+                    .collect()
+            };
+            let mut changed = difference.changed.clone();
+            changed.extend(&watchers);
+            if session.can_stop() {
+                // Otherwise all that follows from the target is looked at anyway.
+                changed.extend(&plan.told);
+            }
+            let changed = everywhere(changed);
+            session.change_and_hear(graph, changed, plan.heard, everywhere)
+        })?;
+        for id in difference.removed {
+            self.state.results.forget(id);
+            self.state.stale.forget(id);
+        }
+        Ok(trace)
+    }
+    /// Run one tick on another commit, or the next one if it is still to
+    /// come. This marks what that can affect and runs nothing.
+    pub(in crate::compute) fn redirect(
+        &mut self,
+        tick: u64,
+        graph: &Graph<'_>,
+    ) -> Result<Difference, Refusal<O::Error>> {
+        let before = *self.graphs(graph).at(tick)?.graph();
+        let difference = between(&self.meter, &before, graph)?;
+        if tick == self.ticks() {
+            self.follow_rows(graph, &difference, tick..FOREVER)?;
+            self.state.set_revision(tick, graph.commit());
+            return Ok(difference);
+        }
+        let watchers = self.follow_rows(graph, &difference, tick..tick + 1)?;
+        self.state.set_revision(tick, graph.commit());
+        self.clear(tick, &difference.removed);
+        // A later tick may have read a result that is gone now.
+        let changed = difference.changed.iter().chain(&difference.removed);
+        let ids = changed.chain(&watchers);
+        let mut affected = self.downstream(graph, ids.map(|id| (tick, *id)).collect())?;
+        affected.retain(|(at, id)| *at > tick || !difference.removed.contains(id));
+        self.mark(affected);
+        Ok(difference)
+    }
+}
