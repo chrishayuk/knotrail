@@ -1,6 +1,6 @@
 //! What a model can do with a graph.
 use crate::{
-    arguments::{given, Asked, Corrected, Named, Observed, Placed, Planned, Supposed},
+    arguments::{given, Asked, Corrected, Named, Observed, Only, Placed, Planned, Supposed},
     graphs::{self, Graphs},
     plan::{numbered, Names},
     report::{brief, explain, named},
@@ -62,7 +62,8 @@ impl Tool {
         match self {
             Self::Create => {
                 "Create a graph of named inputs and calculations. It stays on disk until \
-                 somebody deletes its directory. Fails if the name is taken."
+                 somebody deletes its directory. Fails if the name is taken, or if there \
+                 are too many graphs."
             }
             Self::Observe => {
                 "Record what was learned as one new tick and work out what follows. Leave \
@@ -150,12 +151,14 @@ impl Tool {
         match self {
             Self::Create => {
                 let Planned { graph, operations } = given(arguments)?;
-                let live = Live::start(&graphs.path(&graph)?, &numbered(&operations)?)?;
+                let live = Live::start(&graphs.room(&graph)?, &numbered(&operations)?)?;
                 Ok(brief(live.status(None)?))
             }
             Self::Observe => {
                 let news: Observed = given(arguments)?;
-                Ok(brief(graphs.open(&news.graph)?.change(&news.change())?))
+                let mut live = graphs.open(&news.graph)?;
+                graphs::can_grow(&live)?;
+                Ok(brief(live.change(&news.change())?))
             }
             Self::Status => {
                 let Asked { graph, tick } = given(arguments)?;
@@ -206,7 +209,7 @@ impl Tool {
                 Ok(brief(graphs.open(&graph)?.revise(&path, &plan)?))
             }
             Self::Check => {
-                let Asked { graph, .. } = given(arguments)?;
+                let Only { graph } = given(arguments)?;
                 let mut live = graphs.open(&graph)?;
                 let names = Names::of(&live.status(None)?);
                 Ok(names.put(live.check()?))

@@ -52,6 +52,10 @@ A trip costs three tickets and a hotel, and is booked once two of three people a
 
 - Values are numbers. There is no text, no search and no solver for constraints.
 - Calls run one after another, and one that has begun cannot be cancelled. Each may take up to about a million operations.
+- A graph holds up to 32,768 results, counted as ticks times operations, because every call reads all of them again. After that `graph_observe` is refused, and corrections still work. A plan has up to 4,096 operations, so such a graph takes 8 ticks, and one of 10 operations takes 3,276.
+- The directory holds up to 256 graphs. Nothing deletes one.
+- A message of more than 4 MiB is answered with an error and not read.
+- Only `sum` and `product` take a weight on what they read. Elsewhere a weight is refused, not ignored.
 - One call at a time can use a graph. Another waits up to five seconds.
 - The small local models measured below did not get better with these tools, nor with a graph that was written for them.
 

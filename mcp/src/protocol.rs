@@ -28,6 +28,11 @@ mod method {
     pub const LIST: &str = "tools/list";
     pub const CALL: &str = "tools/call";
 }
+mod field {
+    pub const METHOD: &str = "method";
+    pub const RESULT: &str = "result";
+    pub const ERROR: &str = "error";
+}
 mod meta {
     pub const VERSION: &str = "io.modelcontextprotocol/protocolVersion";
     pub const SERVER: &str = "io.modelcontextprotocol/serverInfo";
@@ -70,6 +75,11 @@ impl Server {
             is_open: false,
         }
     }
+    /// The answer to a message that was too long to read.
+    pub fn too_long(&self, most: u64) -> Value {
+        let fault = format!("a message is longer than {most} bytes");
+        reply(Value::Null, Err(Fault::new(Fault::NOT_A_REQUEST, fault)))
+    }
     /// The answer to one message. A notification has none.
     pub fn answer(&mut self, message: &[u8]) -> Option<Value> {
         let Ok(message) = serde_json::from_slice::<Value>(message) else {
@@ -77,7 +87,14 @@ impl Server {
             return Some(reply(Value::Null, Err(fault)));
         };
         let id = message.get("id").cloned();
-        let Some(method) = message.get("method").and_then(Value::as_str) else {
+        let is_response = [field::RESULT, field::ERROR]
+            .iter()
+            .any(|field| message.get(field).is_some());
+        if is_response && message.get(field::METHOD).is_none() {
+            // An answer to something this server never asked. Answers get none.
+            return None;
+        }
+        let Some(method) = message.get(field::METHOD).and_then(Value::as_str) else {
             let fault = Fault::new(Fault::NOT_A_REQUEST, "expected a method");
             return Some(reply(id.unwrap_or(Value::Null), Err(fault)));
         };

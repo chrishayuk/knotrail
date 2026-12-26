@@ -51,6 +51,7 @@ class Run:
         tools = server.tools if server else []
         if mode == GIVEN:
             tools = [tool for tool in tools if tool["name"] in USING]
+        self.allowed = {tool["name"] for tool in tools}
         self.tools = ollama.as_functions(tools)
         self.note(system=system, tools=[tool["name"] for tool in tools])
 
@@ -73,7 +74,11 @@ class Run:
 
     def use(self, call, count):
         function = call["function"]
-        text, is_done = self.server.call(function["name"], function["arguments"])
+        if function["name"] in self.allowed:
+            text, is_done = self.server.call(function["name"], function["arguments"])
+        else:
+            # Only what was offered, whatever the model has seen elsewhere.
+            text, is_done = f"no tool {function['name']}", False
         count["calls"] += 1
         count["failed"] += not is_done
         count["used"].append(function["name"])
@@ -114,7 +119,8 @@ def play(options, model, mode, seed, deadline):
         print(f"{model} cannot call tools", flush=True)
         return results
     think = options.think if ollama.THINKING in can else None
-    name = f"{model.replace(':', '-')}-{mode}-{seed}.jsonl"
+    # A model can be named like a path.
+    name = f"{model.replace(':', '-').replace('/', '-')}-{mode}-{seed}.jsonl"
     with tempfile.TemporaryDirectory() as graphs, open(options.logs / name, "w") as log:
         server = Server(options.server, graphs) if mode != ALONE else None
         try:
@@ -197,9 +203,13 @@ def main():
                     if time.monotonic() < deadline:
                         results += play(options, model, mode, seed, deadline)
     finally:
-        for model in options.models:
-            ollama.unload(model)
+        # First, so that a model that cannot be unloaded costs no results.
         (options.logs / "results.json").write_text(json.dumps(results, indent=1))
+        for model in options.models:
+            try:
+                ollama.unload(model)
+            except (OSError, RuntimeError) as reason:
+                print(f"{model} was not unloaded: {reason}", flush=True)
     print(table(results))
 
 

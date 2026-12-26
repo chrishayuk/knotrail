@@ -98,9 +98,13 @@ impl Live {
         live.save()?;
         Ok(live)
     }
+    /// Whether a graph was created in this directory.
+    pub fn is_at(dir: &Path) -> bool {
+        dir.join(files::SESSION).is_file()
+    }
     /// Continue where the last command stopped.
     pub fn resume(dir: &Path) -> Result<Self> {
-        if !dir.join(files::SESSION).is_file() {
+        if !Self::is_at(dir) {
             return Err("this is not a live graph, or creating it was interrupted".into());
         }
         let lock = lock(dir)?;
