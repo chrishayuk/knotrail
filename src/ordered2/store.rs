@@ -202,6 +202,10 @@ impl<'s> Stage<'s> {
     }
     /// Take back an object that nothing refers to after all. A segment holds
     /// only what its commit needs, so compaction never drops part of one.
+    ///
+    /// Only for what lies above the final root of a map. No other part of the
+    /// graph can refer to that: chunks name their map, and each map is updated
+    /// once.
     pub fn discard(&mut self, id: &Pin) {
         self.shared.remove(id);
         if let Some(i) = self.positions.remove(id) {

@@ -252,8 +252,10 @@ impl Repository {
     /// What a commit needs beyond its segment and its first parent, and nobody
     /// published here. Refuses a merge with a parent that is not published.
     ///
-    /// Later writes cannot make the answer wrong. Compaction drops a segment
-    /// only into a pack that has all of it.
+    /// Later writes cannot make the answer wrong. A branch only moves forward and
+    /// is never removed, so whatever was published stays reachable, and
+    /// compaction drops a segment only into a pack that has all of it. If
+    /// branches could be removed, this would have to run inside the write.
     fn lacking(&self, commit: &Commit) -> Result<Option<Segment>, Failure> {
         let has = |query: &str, pin: &Pin| -> Result<bool, Failure> {
             Ok(self.db.query_row(query, [pin], |r| r.get(0))?)
