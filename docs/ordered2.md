@@ -167,6 +167,16 @@ Other costs:
 - **An empty row costs two lookups.** The first finds no uses and the second tells an empty row from an unknown occurrence. ordered1 needs one. Uniformly long rows were not slower.
 - **Edge names are stored on every use.** That is why the git pack is much larger than the same graph without them.
 
+## A trained QLM graph
+
+The graph of a trained QLM block, 56 operations with 351 learned read weights, went through the whole list by hand on 26 December 2026. QLM's own code computed the results.
+
+1. Five revisions in an ordered1 journal, each with another weight changed, became ordered2 commits. Each came back byte for byte.
+2. Two branches changed different weights and were merged. One side was then taken back out.
+3. The repository was compacted, closed, opened again and replayed.
+
+At each of the nine commits, three ticks gave the same bits as before each step and as QLM's ordinary run. All edits changed results, and the merge computed neither of its two sides but both changes together. This is a small graph of operations. Larger graphs that QLM acquires while it works were not tried.
+
 ## Lessons carried over
 
 These come from the QLM storage experiments (FORMAT-004 to FORMAT-020) and VINDEX3.
@@ -197,5 +207,5 @@ These come from the QLM storage experiments (FORMAT-004 to FORMAT-020) and VINDE
 - [ ] The same is shown on a graph larger than memory.
 - [ ] Chunk size is chosen from edit, walk and size measurements on real QLM graphs.
 - [ ] Scattered walks meet a target agreed with consumers.
-- [ ] A QLM graph survives import, edits, merge, compaction and historical replay with its behaviour checked.
+- [x] A QLM graph survives import, edits, merge, compaction and historical replay [with its behaviour checked](#a-trained-qlm-graph).
 - [x] [Migration from ordered1](#carry-a-history-over) is documented and reversible where the content allows it.

@@ -116,7 +116,8 @@ fn run() -> Outcome<()> {
     });
     repeat("refused", blocks, |_, id| {
         let (trace, ms) = timed(|| session.observe(&graph, [(id, -2.0)]));
-        assert!(matches!(trace, Err(Refusal::Budget { .. })));
+        assert!(matches!(trace, Err(Refusal::Budget(..))));
+        assert!(session.spent().undone <= 4 * BLOCK);
         Ok(ms)
     })?;
     session.set_budget(Budget::default());

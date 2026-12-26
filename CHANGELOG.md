@@ -2,12 +2,15 @@
 
 ## [v0.5.2](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.2) — 2026-12-26
 
-Specify ordered2 in full and carry existing histories over to it. The supported API and files do not change.
+Specify ordered2 in full, carry existing histories over to it, and refuse a change without looking at the whole graph. The supported API and files do not change.
 
 - Carry an ordered1 history over to ordered2 commits with `Migration` or `knotrail migrate`. Every revision still gives back the same bytes. See [carrying a history over](docs/ordered2.md#carry-a-history-over). Experimental, like ordered2.
 - Describe [every byte of ordered2](docs/ordered2-format.md), with a pinned history and a second reader in Python that was written from that page. The bytes are the same as before and can still change.
 - Refuse an ordered2 commit that names a parent twice when reading it, and an edit that sets a row for occurrence zero. Preparing the first was refused before.
 - Refuse an ordered2 map whose link does not give the last key of its chunk. An update of such a forged map, for example in `verify_history`, went on without end and kept taking memory.
+- Take a refused `compute` tick back without looking at the whole graph. With a million operations that took 131 ms and now takes 0.08 ms. `Session::pending` looks only at occurrences that have waited, not at all of them. See [one small change in a graph of any size](docs/performance.md#one-small-change-in-a-graph-of-any-size).
+- `Spent::undone` also counts what a refused observation took back.
+- Hold results in less memory, about a fifth less at the peak with many small operations.
 
 ## [v0.5.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.1) — 2026-12-26
 
