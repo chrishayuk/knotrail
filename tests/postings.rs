@@ -1,0 +1,63 @@
+//! Postings against a plain list of values in order of arrival.
+use knotrail::postings::Postings;
+use std::collections::BTreeSet;
+
+struct Random(u64);
+impl Random {
+    fn next(&mut self, below: u64) -> u64 {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1);
+        (self.0 >> 33) % below
+    }
+}
+
+#[test]
+fn values_keep_their_place_until_it_is_released() {
+    let (mut kept_empty, mut came_back) = (0, 0);
+    for seed in 0..200 {
+        let mut r = Random(seed);
+        let mut postings = Postings::new();
+        let mut plain: Vec<(u64, BTreeSet<u64>)> = vec![];
+        let mut released = BTreeSet::new();
+        for _ in 0..80 {
+            let (value, owner) = (r.next(6), r.next(4));
+            let at = plain.iter().position(|p| p.0 == value);
+            match r.next(5) {
+                0 | 1 => {
+                    let at = at.unwrap_or_else(|| {
+                        came_back += usize::from(released.contains(&value));
+                        plain.push((value, BTreeSet::new()));
+                        plain.len() - 1
+                    });
+                    let is_new = plain[at].1.insert(owner);
+                    assert_eq!(postings.insert(value, owner), is_new);
+                }
+                2 | 3 => {
+                    let was_held = at.is_some_and(|at| plain[at].1.remove(&owner));
+                    assert_eq!(postings.remove(&value, owner), was_held);
+                }
+                _ => {
+                    let unheld = at.filter(|at| plain[*at].1.is_empty());
+                    assert_eq!(postings.release(&value), unheld.is_some());
+                    if let Some(at) = unheld {
+                        plain.remove(at);
+                        released.insert(value);
+                    }
+                }
+            }
+            kept_empty += plain.iter().filter(|p| p.1.is_empty()).count();
+            assert_eq!(postings.len(), plain.len());
+            let all = postings.iter().map(|p| (*p.value, p.owners().collect()));
+            assert!(all.eq(plain.iter().cloned()));
+            // Places alone give the same order.
+            let mut found: Vec<_> = (0..6).filter_map(|v| postings.get(&v)).collect();
+            found.sort_by_key(|p| p.place);
+            let order = found.iter().map(|p| *p.value);
+            assert!(order.eq(plain.iter().map(|p| p.0)));
+        }
+    }
+    // Both must be common, or this says little.
+    assert!(
+        kept_empty > 1_000 && came_back > 100,
+        "{kept_empty} {came_back}"
+    );
+}

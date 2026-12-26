@@ -2,12 +2,7 @@ import SwiftUI
 
 /// Presentation-only replay. Every value, wait and connection comes from the CLI.
 struct LiveRecording: Decodable {
-  struct Operation: Decodable, Identifiable {
-    let id, name: String
-    let reads: [String]
-    let value: Double?
-    let waitsFor: [String]?
-  }
+  typealias Operation = LiveOperation
   struct Frame: Decodable {
     let label, command, reason, root: String
     let tick: Int
@@ -48,40 +43,6 @@ struct LiveRecording: Decodable {
   }
 }
 
-/// Inputs on the left, then what reads them. Works for any small plan.
-struct LiveLayout {
-  static let size = CGSize(width: 640, height: 390)
-  static let card = CGSize(width: 138, height: 50)
-  let points: [String: CGPoint]
-
-  /// Each operation stands one column after the last of those it ever reads.
-  init(_ frames: [LiveRecording.Frame]) {
-    let operations = frames.first?.operations ?? []
-    var reads: [String: Set<String>] = [:]
-    for operation in frames.flatMap(\.operations) {
-      reads[operation.id, default: []].formUnion(operation.reads)
-    }
-    var column: [String: Int] = [:]
-    for _ in operations {
-      for (id, from) in reads {
-        column[id] = (from.map { column[$0, default: 0] }.max() ?? -1) + 1
-      }
-    }
-    let last = max(column.values.max() ?? 0, 1)
-    var points: [String: CGPoint] = [:]
-    for index in 0...last {
-      let ids = operations.map(\.id).filter { column[$0] == index }
-      for (row, id) in ids.enumerated() {
-        let span = Self.size.width - Self.card.width - 8
-        points[id] = CGPoint(
-          x: Self.card.width / 2 + 4 + span * CGFloat(index) / CGFloat(last),
-          y: Self.size.height * (CGFloat(row) + 0.5) / CGFloat(ids.count))
-      }
-    }
-    self.points = points
-  }
-}
-
 struct LiveTour: View {
   let title, symbol: String
   @Environment(\.dismiss) private var dismiss
@@ -117,11 +78,15 @@ struct LiveTour: View {
                 .font(.system(.body, design: .monospaced))
             }
             Text(step.reason).frame(height: 40, alignment: .topLeading)
-            diagram(LiveLayout(frames), step)
+            LiveDiagram(
+              layout: LiveLayout(frames.map(\.operations)), operations: step.operations,
+              declared: Dictionary(
+                uniqueKeysWithValues: frames[0].operations.map { ($0.id, $0.reads) }),
+              ran: step.ran, kept: step.kept, selected: $selected)
             Text(explain(step)).font(.callout).frame(height: 20, alignment: .leading)
             Text(step.command).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
               .padding(8).background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
-          }.frame(width: LiveLayout.size.width)
+          }.frame(width: 640)
         }
         Divider()
         HStack {
@@ -164,59 +129,5 @@ struct LiveTour: View {
     let reads = names.isEmpty ? "is told its value" : "reads " + names.joined(separator: ", ")
     guard let waits = operation.waitsFor else { return "\(operation.name) \(reads)." }
     return "\(operation.name) \(reads). It waits for \(waits.joined(separator: ", "))."
-  }
-
-  private func diagram(_ layout: LiveLayout, _ step: LiveRecording.Frame) -> some View {
-    let first = recording?.frames.first
-    return ZStack(alignment: .topLeading) {
-      ForEach(step.operations) { reader in
-        let declared = first?.operation(reader.id)?.reads ?? []
-        ForEach(reader.reads, id: \.self) { from in
-          if let a = layout.points[from], let b = layout.points[reader.id] {
-            let isAdded = !declared.contains(from)
-            Path { path in
-              path.move(to: CGPoint(x: a.x + LiveLayout.card.width / 2, y: a.y))
-              path.addLine(to: CGPoint(x: b.x - LiveLayout.card.width / 2, y: b.y))
-            }.stroke(isAdded ? Color.purple : Color.secondary, lineWidth: isAdded ? 3 : 1.5)
-            if isAdded {
-              Text("Added by buyer").font(.caption).padding(3).background(.regularMaterial)
-                .position(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
-            }
-          }
-        }
-      }
-      ForEach(step.operations) { operation in
-        if let point = layout.points[operation.id] {
-          card(operation, step).position(point)
-        }
-      }
-    }.frame(width: LiveLayout.size.width, height: LiveLayout.size.height)
-  }
-
-  private func card(_ operation: LiveRecording.Operation, _ step: LiveRecording.Frame) -> some View {
-    let didRun = step.ran.contains(operation.id)
-    let wasKept = !didRun && step.kept.contains(operation.id)
-    let isWaiting = operation.waitsFor != nil
-    let state = isWaiting ? "Waiting" : operation.value.map { $0.formatted() } ?? "Not computed"
-    return Button { selected = operation.id } label: {
-      VStack(spacing: 2) {
-        Text(operation.name).bold()
-        HStack(spacing: 4) {
-          if isWaiting { Image(systemName: "hourglass") }
-          Text(state).monospacedDigit()
-          if didRun { Text("· ran") }
-          if wasKept { Text("· kept") }
-        }.font(.caption)
-      }
-      .frame(width: LiveLayout.card.width, height: LiveLayout.card.height)
-      .background(.background, in: RoundedRectangle(cornerRadius: 8))
-      .overlay(
-        RoundedRectangle(cornerRadius: 8).stroke(
-          didRun ? Color.orange : wasKept ? .green : .secondary,
-          style: StrokeStyle(lineWidth: 2, dash: isWaiting ? [5, 4] : [])))
-      .overlay(
-        RoundedRectangle(cornerRadius: 11).inset(by: -4)
-          .stroke(selected == operation.id ? Color.blue : .clear, lineWidth: 2))
-    }.buttonStyle(.plain)
   }
 }
