@@ -142,6 +142,35 @@ There are two measures, each with its own bound.
 - `release` and resuming give results up. Computing them again counts as new work in both measures.
 - `Limits::operations` still bounds each pass. `remembered` and `retained` report the bytes held between calls.
 
+## Trying a change
+
+`Session::probe` makes any changes, shows what they do and takes them all back, even if your code panics. The session is then exactly as before.
+
+```rust,ignore
+let effects = session.probe(|probe| {
+    let trace = probe.intervene(&graph, tick, node, Some(value))?;
+    println!("{} ran, {} reused", trace.ran(), trace.reused());
+    Ok(probe.effects().len())
+})?;
+```
+
+| Question | Where the answer is |
+|---|---|
+| What was in reach, ran or was reused? | The `Trace` of each call |
+| Whose value or waiting is different now? | `Probe::effects`, with before and after |
+| Whose reason alone is different? | `NewProvenance` in the `Trace` |
+| What did it take? | `Probe::spent` |
+
+Several changes can follow each other, ticks included. One that is refused changes nothing, and the probe goes on. Results that were computed are remembered as far as `Limits::remembered` allows, so doing the same for good need not run them again.
+
+**Eligibility and contribution are different questions.** Taking away what an operation adds leaves the choice as it was. Taking away its right to be chosen lets another one take its place. The [vote example](../examples/vote.rs) tries both, by giving the choice an occurrence of its own:
+
+```sh
+cargo run --locked -p knotrail --example vote --all-features
+```
+
+An `Evolution`, whose operations edit the graph, has no probe yet.
+
 ## Dependencies chosen while running
 
 A consumer can mark a use as a candidate. Knotrail then asks `select` which candidates to read once the other inputs are known. A blocked candidate is never computed for that reader, and a change behind it does not rerun the reader. `select` is asked again whenever the other inputs change, so an observation can open a use that was blocked before. The reader then sees every edit made in the meantime.
