@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Find the owners of a value by attribute with `holders::Holders`, with exact undo. Experimental. See [owners of a value](docs/architecture.md#owners-of-a-value).
+- Check before writing whether planned dependencies would close a cycle with `acyclic::closes_cycle`, paying for each step. Experimental. See [the check](docs/architecture.md#would-a-plan-close-a-cycle).
+
 ## [v0.4.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.4.0) — 2026-12-26
 
 Controlled incremental execution. The supported API, ordered1 files and journals are those of v0.3. The experimental `compute` API changes in ways that need small edits, named below. Saved sessions from v0.3 still open.
