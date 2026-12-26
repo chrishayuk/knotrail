@@ -61,7 +61,7 @@ pub enum Status<'s, V> {
     Pending(&'s [Wait]),
 }
 impl<V> Kept<V> {
-    fn status(&self) -> Status<'_, V> {
+    pub(super) fn status(&self) -> Status<'_, V> {
         match &self.held {
             Held::Value { value, .. } => Status::Value(value),
             Held::Pending(waits) => Status::Pending(waits),
@@ -233,8 +233,11 @@ impl<O: Operations> Session<O> {
     }
     /// End what [`Session::begin`] started.
     pub(super) fn end(&mut self, is_kept: bool) {
+        self.conclude(None, is_kept);
+    }
+    fn conclude(&mut self, added: Option<u64>, is_kept: bool) {
         match is_kept {
-            true => self.state.accept(),
+            true => self.state.accept(added),
             false => {
                 let changes = self.state.undo();
                 self.meter.undid(changes);
@@ -243,7 +246,7 @@ impl<O: Operations> Session<O> {
     }
     /// End what [`Session::begin`] started before a new tick.
     pub(super) fn end_tick(&mut self, tick: u64, is_kept: bool) {
-        self.end(is_kept);
+        self.conclude(Some(tick), is_kept);
         if !is_kept {
             self.state.drop_tick(tick);
         }
@@ -254,9 +257,24 @@ impl<O: Operations> Session<O> {
         self.memo.iter()
     }
     fn current(&self, tick: u64, node: Id) -> Option<&Kept<O::Value>> {
-        let place = (tick, node);
-        let is_current = tick < self.ticks() && !self.state.stale.contains(place);
-        self.state.results.at(place).filter(|_| is_current)
+        self.state.current((tick, node))
+    }
+    pub(super) fn begin_probe(&mut self) {
+        self.state.begin_probe();
+    }
+    /// Take back what a probe did. Its results are remembered, since the caller
+    /// may well do the same thing for good.
+    pub(super) fn end_probe(&mut self) {
+        let mut dropped = vec![];
+        let changes = self.state.end_probe(|kept| dropped.push(kept));
+        dropped.into_iter().for_each(|kept| self.remember(kept));
+        self.meter.undid(changes);
+    }
+    fn remember(&mut self, old: Kept<O::Value>) {
+        // Finding out again that something waits costs next to nothing.
+        if let Some(size) = old.value().map(|value| self.ops.size(value)) {
+            self.memo.add(size, old);
+        }
     }
     /// The result of an operation at a tick, or None if it is pending or not
     /// computed.
@@ -445,10 +463,8 @@ impl<O: Operations> Session<O> {
         }
     }
     fn keep(&mut self, place: Place, result: Option<Placed<O::Value>>) {
-        let old = self.state.set_result(place, result);
-        // Finding out again that something waits costs next to nothing.
-        if let Some((size, old)) = old.and_then(|old| Some((self.ops.size(old.value()?), old))) {
-            self.memo.add(size, old);
+        if let Some(old) = self.state.set_result(place, result) {
+            self.remember(old);
         }
     }
     /// Replace the result of an operation at one tick, or restore it with
@@ -489,6 +505,7 @@ impl<O: Operations> Session<O> {
         place: Place,
         is_withdrawn: bool,
     ) -> Result<Trace, Refusal<O::Error>> {
+        self.start_call();
         if self.state.evidence.recorded(place).is_none() {
             return Err(Error::Missing.into());
         }
@@ -523,6 +540,17 @@ impl<O: Operations> Session<O> {
         self.begin();
         concluded(self, run, Self::end)
     }
+    /// Compute something. That needs a way back only within a probe, since a
+    /// pass that is refused has changed nothing.
+    fn noted<T>(
+        &mut self,
+        run: impl FnOnce(&mut Self) -> Result<T, Refusal<O::Error>>,
+    ) -> Result<T, Refusal<O::Error>> {
+        match self.state.is_probe() {
+            true => self.attempt(run),
+            false => run(self),
+        }
+    }
     /// Move to another revision in the same store. Only operations within
     /// reach of a difference are affected.
     pub fn revise(&mut self, graph: &Graph<'_>) -> Result<Trace, Refusal<O::Error>> {
@@ -540,6 +568,10 @@ impl<O: Operations> Session<O> {
             let changed = difference.changed.union(&watchers);
             let places = changed.flat_map(|id| (0..ticks).map(|tick| (tick, *id)));
             session.state.fix_revision(graph.commit());
+            if session.state.is_probe() {
+                // Their results have to come back when the probe ends.
+                (0..ticks).for_each(|tick| session.clear(tick, &difference.removed));
+            }
             session.change(graph, places.collect())
         })?;
         for id in difference.removed {
@@ -582,7 +614,7 @@ impl<O: Operations> Session<O> {
     ) -> Result<Trace, Refusal<O::Error>> {
         self.start_call();
         self.follow(graph)?;
-        self.establish(graph, tick, nodes)
+        self.noted(|session| session.establish(graph, tick, nodes))
     }
     /// Like [`Session::demand`], with any graph from the same store.
     pub(super) fn establish(
@@ -608,7 +640,7 @@ impl<O: Operations> Session<O> {
     pub fn settle(&mut self, graph: &Graph<'_>) -> Result<Trace, Refusal<O::Error>> {
         self.start_call();
         self.follow(graph)?;
-        self.evaluate(graph, self.state.stale.places().collect())
+        self.noted(|session| session.evaluate(graph, session.state.stale.places().collect()))
     }
     /// Give up results at ticks before the given one to save memory. They are
     /// computed again if something needs them. Evidence is always kept.

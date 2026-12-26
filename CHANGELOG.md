@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Try a change and take it back.** `Session::probe` applies any changes, lists every value that differs, and leaves the session as it was. See [trying a change](docs/compute.md#trying-a-change) and `cargo run --example vote --features compute`.
+- Fix `Session::spent` after a `withdraw` or `reinstate` that was refused at once. It told what the call before had spent.
 - **Handle failures with `?`.** Every failure type of the library now has a message and implements `std::error::Error`. That of a `compute` or substitution refusal needs a reason that can be displayed.
 - Start the [guide](docs/getting-started.md#write-a-program-that-recalculates) with a program that recalculates. Its versions are now checked.
 - Pack [Workbench for download](workbench/README.md#get-the-app), for Apple silicon and Intel. The first archive is on the v0.6.1 release page.
