@@ -1,5 +1,4 @@
 //! Shared by the measurement examples.
-use knotrail::snapshot::Pin;
 use std::{fmt::Debug, time::Instant};
 
 /// Any failure ends the measurement. Only its description is kept.
@@ -32,7 +31,7 @@ pub fn percentiles(phase: &str, mut millis: Vec<f64>) {
     );
 }
 #[allow(dead_code)]
-pub fn short(pin: Pin) -> String {
+pub fn short(pin: [u8; 32]) -> String {
     pin[..6].iter().map(|b| format!("{b:02x}")).collect()
 }
 pub fn finish(outcome: Outcome<()>) {
