@@ -55,7 +55,7 @@ impl Does {
 impl Operation {
     /// What a model often gets wrong, in terms that it can act on. The live
     /// graph checks everything again.
-    fn check(&self, known: &BTreeSet<&str>) -> Result<()> {
+    fn check(&self, known: &BTreeMap<&str, &Self>) -> Result<()> {
         let name = &self.name;
         if self.does == Does::Input && !self.reads.is_empty() {
             return Err(format!(
@@ -63,7 +63,7 @@ impl Operation {
             ));
         }
         let mut targets = self.reads.iter().map(Reads::name);
-        match targets.find(|target| !known.contains(target)) {
+        match targets.find(|target| !known.contains_key(target)) {
             Some(target) => Err(format!(
                 "{name} reads {target}, which is not among the operations"
             )),
@@ -83,15 +83,52 @@ fn number(name: &str) -> u64 {
     let [a, b, c, d, e, f, g, h, ..] = pin(name.as_bytes());
     (u64::from_le_bytes([a, b, c, d, e, f, g, h]) & EXACT).max(1)
 }
+/// Names that read each other in a circle, beginning and ending with the same.
+/// Looks at each read once, because the plan can be of any size here.
+fn circle<'a>(known: &BTreeMap<&'a str, &'a Operation>) -> Option<Vec<&'a str>> {
+    let mut done = BTreeSet::new();
+    for start in known.keys() {
+        // The way to where we are, and how many reads were followed from each.
+        let mut path = vec![(*start, 0)];
+        let mut open = BTreeSet::from([*start]);
+        while let Some((name, followed)) = path.last_mut() {
+            let (name, read) = (*name, known[*name].reads.get(*followed));
+            *followed += 1;
+            let Some(target) = read.map(Reads::name) else {
+                open.remove(name);
+                done.insert(name);
+                path.pop();
+                continue;
+            };
+            if open.contains(target) {
+                let names = path.iter().map(|(name, _)| *name);
+                let circle = names.skip_while(|name| *name != target);
+                return Some(circle.chain([target]).collect());
+            }
+            if !done.contains(target) {
+                open.insert(target);
+                path.push((target, 0));
+            }
+        }
+    }
+    None
+}
 /// The plan in the form that live graphs take, which checks it.
 pub fn numbered(operations: &[Operation]) -> Result<Vec<u8>> {
     let reads = |read: &Reads| match read {
         Reads::Name(name) => json!({"from": number(name)}),
         Reads::Weighted { name, weight } => json!({"from": number(name), "weight": weight}),
     };
-    let known: BTreeSet<&str> = operations.iter().map(|o| o.name.as_str()).collect();
-    let one = |operation: &Operation| {
+    let known: BTreeMap<&str, &Operation> =
+        operations.iter().map(|o| (o.name.as_str(), o)).collect();
+    for operation in operations {
         operation.check(&known)?;
+    }
+    if let Some(circle) = circle(&known) {
+        let circle = circle.join(" reads ");
+        return Err(format!("nothing may depend on itself, but {circle}"));
+    }
+    let one = |operation: &Operation| {
         Ok(json!({
             "id": number(&operation.name),
             "name": operation.name,
