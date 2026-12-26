@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.7.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.1) — 2026-12-26
+
+Try a change on a graph that edits itself, and name how single operations are carried out. Files, saved sessions and all of the API stay compatible.
+
+- **Try what would be learned.** `Evolution::probe` makes any changes, follows the graphs that operations would edit, lists every value that differs, and takes all of it back. See [trying a change](docs/compute.md#trying-a-change).
+- **Name the method of one operation.** With `Operations::method`, another kernel or memory layout runs only its own operations again, and what follows from them, instead of everything. See [which method made a result](docs/compute.md#which-method-made-a-result).
+- [Measure what a trial costs](docs/performance.md#trying-a-change-and-taking-it-back): it follows what a change reaches and not the size of the graph.
+
 ## [v0.7.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.0) — 2026-12-26
 
 Correct an earlier step without running everything again, keep results whose operation had not looked at what changed, and try any change before making it. Files, saved sessions and the supported API do not change. The experimental `compute` API does.

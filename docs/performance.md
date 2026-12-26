@@ -115,6 +115,22 @@ This stops the first tick, which runs everything, at 19 evenly spaced moments. M
 
 Freeing what the call had finished takes most of the time to return. Up to version 0.5.3 a stop could go unnoticed for half a second with a million operations, because the engine did not ask while it sorted the results of a wave.
 
+## Trying a change and taking it back
+
+Experimental. The [trials example](../examples/trials.rs) replaces the first of ten operations that read each other, looks at every value that differs, and takes all of it back. It does so at 200 places.
+
+```sh
+cargo run --release --locked -p knotrail --example trials --features compute -- 1000000
+```
+
+| Operations in the graph | Ran again | Changes undone | Median trial, ms | The same for good, ms |
+|---:|---:|---:|---:|---:|
+| 10,000 | 9 | 31 | 0.065 | 0.050 |
+| 100,000 | 9 | 31 | 0.073 | 0.055 |
+| 1,000,000 | 9 | 31 | 0.078 | 0.058 |
+
+Each time is the median of three processes, on an M3 Max that was busy with other work. Single processes ranged from 0.057 to 0.109 ms, without an order by size. The counts are exact. So a trial costs what the change reaches, whatever the size of the graph. The first tick, which computes everything, took 0.04, 0.43 and 5.1 s.
+
 ## Waiting and learning
 
 Experimental. The [rates example](../examples/rates.rs) takes a number of occurrences and ticks. Occurrences form chains of ten. In the first half every chain waits for an observation. In the second half one operation changes a weight at every tick.

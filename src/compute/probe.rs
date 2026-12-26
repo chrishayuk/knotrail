@@ -141,19 +141,22 @@ impl<O: Operations> Probe<'_, O> {
     /// not look at are missing. They stood as at the tick before when it was
     /// added.
     pub fn effects(&self) -> Vec<Effect<'_, O::Value>> {
-        let state = self.0.state();
-        let before = state.before_probe().into_iter();
-        let effects = before.filter_map(|(place, before)| {
-            let after = state.current(place);
-            (!is_same(before, after)).then(|| Effect {
-                tick: place.0,
-                node: place.1,
-                before: before.map(Kept::status),
-                after: after.map(Kept::status),
-            })
-        });
-        effects.collect()
+        effects(self.0)
     }
+}
+pub(super) fn effects<O: Operations>(session: &Session<O>) -> Vec<Effect<'_, O::Value>> {
+    let state = session.state();
+    let before = state.before_probe().into_iter();
+    let effects = before.filter_map(|(place, before)| {
+        let after = state.current(place);
+        (!is_same(before, after)).then(|| Effect {
+            tick: place.0,
+            node: place.1,
+            before: before.map(Kept::status),
+            after: after.map(Kept::status),
+        })
+    });
+    effects.collect()
 }
 fn is_same<V>(before: Option<&Kept<V>>, after: Option<&Kept<V>>) -> bool {
     match (before.map(|kept| &kept.held), after.map(|kept| &kept.held)) {
