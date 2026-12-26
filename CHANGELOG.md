@@ -1,6 +1,6 @@
 # Changelog
 
-## [v0.6.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.6.0) — unreleased
+## [v0.6.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.6.0) — 2026-12-26
 
 Remove what kept QLM from giving up its scheduler, its cycle check and its posting indexes, and need less memory. Files and the supported API do not change. One experimental trait does.
 
