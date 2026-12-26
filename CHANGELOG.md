@@ -4,6 +4,19 @@
 
 - Import VINDEX3 containers without copying their weights, in crates of their own that are not published yet. An import is a catalogue, a declared program, executable or qualified, and each stage has to be shown. See the [guide](docs/importing.md).
 
+## [v0.5.4](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.4) — 2026-12-26
+
+Stop large `compute` calls sooner. The supported API and files do not change.
+
+- Ask `Budget::stop` between the steps of the engine's own bookkeeping as well. With a million operations a stop could go unnoticed for 467 ms. Measurements show [how soon a stop takes effect](docs/performance.md#how-soon-a-stop-takes-effect).
+
+## [v0.5.3](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.3) — 2026-12-26
+
+Make repeated ordered2 reads fast again. The supported API and files do not change.
+
+- Walk through `Graph::rows` in 13 to 22% less time on a real graph. Version 0.5.2 had made such walks 14 to 22% slower there, which its notes did not say. They now take slightly less than in 0.5.1. On a synthetic graph with scattered uses they still take about 10% more.
+- Explain [why a chunk holds 32 entries on average](docs/ordered2.md#why-32-entries-per-chunk), with measurements of 16 to 128.
+
 ## [v0.5.2](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.2) — 2026-12-26
 
 Specify ordered2 in full, carry existing histories over to it, and refuse a change without looking at the whole graph. The supported API and files do not change.

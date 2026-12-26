@@ -121,7 +121,7 @@ There are two measures, each with its own bound.
 **A full cache allows no more than an empty one.** Reuse lowers only the physical figures, so a logical bound refuses the same calls whatever is remembered or archived and however many threads run. Physical bounds protect the machine and do depend on it.
 
 - Work is charged before it is done. Bytes are the exception, because a size is known only afterwards. They are charged before a result is kept.
-- `Budget::stop` is a function that returns true to end the call. Give it a flag, a deadline or both. It is asked before each row is read and each operation runs. A long operation should ask `call.is_stopped()` itself.
+- `Budget::stop` is a function that returns true to end the call. Give it a flag, a deadline or both. It is asked before each row is read, before each operation runs and between the steps of the engine's own bookkeeping. A call that already has all results finishes. [Stopping takes effect](performance.md#how-soon-a-stop-takes-effect) at once in most cases. A long operation should ask `call.is_stopped()` itself.
 - `spent` reports both measures for the last call, refused or not, and how many changes were taken back.
 - Following another commit compares it with the last one. That looks at the uses of whole chunks, up to 128 each, so a single edit counts a few hundred physical reads whatever the size of the graph. It adds nothing to the logical figures.
 - `Archive::with_budget` bounds what `resume_evolution` may take to derive the graphs again.
@@ -276,5 +276,5 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 - Operations run one at a time from the engine's view. A consumer whose runtime executes a whole subgraph at once must declare it as one operation.
 - A dependency the consumer forgets to declare is noticed only if `check` runs after it has changed a result.
 - Budgets do not count creating a session or saving it, nor the memory used while a call runs.
-- A stop is noticed only between rows and operations. An operation that never asks runs to its end.
+- A stop is noticed only when the engine asks. An operation that never asks runs to its end.
 - A call refused while it learned can leave unreferenced commits in the store in memory. Nothing is published.
