@@ -29,6 +29,7 @@ enum Does {
     Sum,
     Product,
     AtLeast { needed: u64 },
+    None,
     Fingerprint,
 }
 impl Does {
@@ -37,6 +38,7 @@ impl Does {
             Self::Input => json!("input"),
             Self::Sum => json!("sum"),
             Self::Product => json!("product"),
+            Self::None => json!("none"),
             Self::Fingerprint => json!("fingerprint"),
             Self::AtLeast { needed } => json!({"at_least": {"needed": needed}}),
         }

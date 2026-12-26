@@ -142,8 +142,11 @@ fn refusals_change_nothing() {
         ("observe shop total=2", "not an input"),
         ("observe shop nobody=2", "no operation nobody"),
         ("observe shop price=1e308", "finite"),
-        ("withdraw shop 0 ada", "Missing"),
-        ("correct shop 1 price 3", "Missing"),
+        (
+            "withdraw shop 0 ada",
+            "nothing was observed for ada at tick 0",
+        ),
+        ("correct shop 1 price 3", "there are only 1 ticks"),
         ("status shop 1", "only 1 ticks"),
         ("status elsewhere", "not a live graph"),
         ("dance shop", "knotrail live"),

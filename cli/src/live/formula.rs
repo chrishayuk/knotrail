@@ -16,6 +16,7 @@ mod label {
     pub const SUM: &str = "Sum";
     pub const PRODUCT: &str = "Product";
     pub const AT_LEAST: &str = "AtLeast";
+    pub const NONE: &str = "None";
     pub const CONNECT: &str = "Connect";
     pub const FINGERPRINT: &str = "Fingerprint";
 }
@@ -69,6 +70,9 @@ pub enum Does {
     Product,
     /// One if enough values are not zero, zero if that is out of reach.
     AtLeast { needed: u64 },
+    /// One as long as nothing it reads is known to be other than zero. What
+    /// has no value yet does not count, so this never waits.
+    None,
     /// The first time its weighted sum is below a bound, lets one operation
     /// read another from the next tick on.
     Connect {
@@ -89,7 +93,7 @@ impl Does {
     /// The role in which this reads the operations a plan names.
     pub const fn role(self) -> Role {
         match self {
-            Self::AtLeast { .. } => Role::Counts,
+            Self::AtLeast { .. } | Self::None => Role::Counts,
             Self::Fingerprint => Role::Audits,
             _ => Role::Needs,
         }
@@ -107,6 +111,7 @@ impl Does {
             Self::Sum => plain(label::SUM),
             Self::Product => plain(label::PRODUCT),
             Self::Fingerprint => plain(label::FINGERPRINT),
+            Self::None => plain(label::NONE),
             Self::AtLeast { needed } => {
                 let needed = (property::NEEDED, Value::Uint(needed));
                 Body::new(label::AT_LEAST, ORIGIN, &[name, needed])
@@ -135,6 +140,7 @@ impl Does {
             label::SUM => Self::Sum,
             label::PRODUCT => Self::Product,
             label::FINGERPRINT => Self::Fingerprint,
+            label::NONE => Self::None,
             label::AT_LEAST => Self::AtLeast {
                 needed: whole(record, property::NEEDED)?,
             },
@@ -260,7 +266,8 @@ impl Operations for Formulas {
             Does::Product => of(Role::Needs).product(),
             Does::Fingerprint => fingerprint(&call),
             Does::AtLeast { needed } if votes(&call).0 >= needed => YES,
-            Does::AtLeast { .. } => NO,
+            Does::None if votes(&call).0 == 0 => YES,
+            Does::AtLeast { .. } | Does::None => NO,
             Does::Connect { .. } if yesterday.is_some_and(|state| state != connection::OPEN) => {
                 connection::MADE
             }

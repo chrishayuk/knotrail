@@ -8,8 +8,7 @@ use super::{
 use crate::{checked, hex, Result};
 use knotrail::{
     compute::{
-        Archive, Budget, Evaluation, Evolution, Evolved, Limits, Outcome, Spent, Status, Trace,
-        Work,
+        Archive, Budget, Evaluation, Evolution, Evolved, Limits, Outcome, Spent, Status, Work,
     },
     ordered2::{commit, Commit, Graph, Occurrence, Repository, Store, Verify},
     snapshot::Id,
@@ -45,9 +44,9 @@ fn spent(spent: &Spent) -> Value {
     })
 }
 pub struct Live {
-    store: Store<'static>,
+    pub(super) store: Store<'static>,
     archive: Arc<Archive<Bits>>,
-    evolution: Evolution<Formulas>,
+    pub(super) evolution: Evolution<Formulas>,
     /// Held so that no other command can save in between.
     _lock: Connection,
 }
@@ -148,7 +147,7 @@ impl Live {
         ))
     }
     /// Find an operation by its ID or its name.
-    fn find(&self, text: &str) -> Result<Occurrence<'_>> {
+    pub(super) fn find(&self, text: &str) -> Result<Occurrence<'_>> {
         let nodes = checked(self.tip()?.nodes())?;
         let id = text.parse::<Id>().ok();
         let is_meant = |node: &Occurrence<'_>| match id {
@@ -157,26 +156,6 @@ impl Live {
         };
         let found = nodes.into_iter().find(is_meant);
         found.ok_or_else(|| format!("there is no operation {text}"))
-    }
-    /// Run the next tick with new values for some inputs.
-    pub fn observe(&mut self, values: &[&str]) -> Result<Value> {
-        let mut observed = std::collections::BTreeMap::new();
-        for value in values {
-            let (input, value) = value
-                .split_once(plan::ASSIGN)
-                .ok_or_else(|| format!("expected NAME=VALUE, not {value}"))?;
-            let node = self.find(input)?;
-            if !is_input(&node) {
-                return Err(format!(
-                    "{input} is not an input. Use correct to replace it"
-                ));
-            }
-            if observed.insert(node.id, number(value)?).is_some() {
-                return Err(format!("{input} has two values"));
-            }
-        }
-        let evolved = checked(self.evolution.observe(&mut self.store, observed))?;
-        self.finish(evolved, self.evolution.session().ticks() - 1)
     }
     /// Work everything out again from the same observations on another plan.
     fn follow(&mut self, plan: &[u8]) -> Result<Evolved> {
@@ -198,7 +177,7 @@ impl Live {
         let evolved = self.follow(plan)?;
         // Only now, so that a refusal changes nothing on disk.
         publish(dir, &prepare(plan)?)?;
-        self.finish(evolved, 0)
+        self.finish(&[evolved], 0)
     }
     /// Observations name an input by its ID. They must not end up at another
     /// one, or at an operation that ignores them. An input that is gone is
@@ -232,46 +211,33 @@ impl Live {
             "spent": spent(&self.evolution.session().spent()),
         }))
     }
-    /// Replace a result at a tick, or go back to the original one.
-    pub fn correct(&mut self, tick: u64, node: &str, value: Option<&str>) -> Result<Value> {
-        let node = self.find(node)?.id;
-        let value = value.map(number).transpose()?;
-        let evolved = self.evolution.intervene(&mut self.store, tick, node, value);
-        self.finish(checked(evolved)?, tick)
-    }
-    /// Let an observation stop counting.
-    pub fn withdraw(&mut self, tick: u64, node: &str) -> Result<Value> {
-        let node = self.find(node)?.id;
-        let evolved = self.evolution.withdraw(&mut self.store, tick, node);
-        self.finish(checked(evolved)?, tick)
-    }
-    /// Let a withdrawn observation count again.
-    pub fn reinstate(&mut self, tick: u64, node: &str) -> Result<Value> {
-        let node = self.find(node)?.id;
-        let evolved = self.evolution.reinstate(&mut self.store, tick, node);
-        self.finish(checked(evolved)?, tick)
-    }
     /// Save first, so that whatever is reported is also kept.
-    fn finish(&self, evolved: Evolved, changed: u64) -> Result<Value> {
+    pub(super) fn finish(&self, steps: &[Evolved], changed: u64) -> Result<Value> {
         self.save()?;
         let mut status = self.status(None)?;
         status["changed_tick"] = json!(changed);
-        status["ran"] = those(&evolved.trace, |o| matches!(o, Outcome::Ran(_)));
-        status["kept_with_new_provenance"] = those(&evolved.trace, |o| {
+        status["ran"] = those(steps, |o| matches!(o, Outcome::Ran(_)));
+        status["kept_with_new_provenance"] = those(steps, |o| {
             matches!(o, Outcome::NewProvenance(_) | Outcome::Unread(_))
         });
         status["spent"] = spent(&self.evolution.session().spent());
-        status["graphs_derived"] = json!(evolved.commits.len());
+        status["graphs_derived"] =
+            json!(steps.iter().map(|step| step.commits.len()).sum::<usize>());
         Ok(status)
+    }
+    pub(super) fn expect_tick(&self, tick: u64) -> Result<()> {
+        let ticks = self.evolution.session().ticks();
+        match tick < ticks {
+            true => Ok(()),
+            false => Err(format!("there are only {ticks} ticks")),
+        }
     }
     /// Every operation at a tick, or at the last one: what it reads there, and
     /// either its value or where its waiting starts.
     pub fn status(&self, tick: Option<u64>) -> Result<Value> {
         let session = self.evolution.session();
         let tick = tick.or(session.ticks().checked_sub(1));
-        if tick.is_some_and(|tick| tick >= session.ticks()) {
-            return Err(format!("there are only {} ticks", session.ticks()));
-        }
+        tick.map_or(Ok(()), |tick| self.expect_tick(tick))?;
         let tip = self.tip()?;
         let revision = tick.and_then(|tick| session.revision_at(tick));
         let revision = revision.unwrap_or(session.revision());
@@ -308,12 +274,9 @@ impl Live {
         }))
     }
 }
-fn those(trace: &Trace, is_meant: fn(&Outcome) -> bool) -> Value {
-    let events = trace.events().filter(|(_, _, outcome)| is_meant(outcome));
+fn those(steps: &[Evolved], is_meant: fn(&Outcome) -> bool) -> Value {
+    let events = steps.iter().flat_map(|step| step.trace.events());
+    let events = events.filter(|(_, _, outcome)| is_meant(outcome));
     let each = events.map(|(tick, id, _)| json!({"tick": tick, "id": id.to_string()}));
     each.collect()
-}
-fn number(text: &str) -> Result<f64> {
-    let value = text.parse::<f64>().ok().filter(|value| value.is_finite());
-    value.ok_or_else(|| format!("expected a number, not {text}"))
 }
