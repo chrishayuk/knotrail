@@ -13,6 +13,9 @@ pub enum Outcome {
     /// The cause is the same, so the result was kept, but something further back
     /// is different. Its provenance was brought up to date.
     NewProvenance(Pin),
+    /// The cause is new, but nothing changed that the operation had looked at.
+    /// Its result was kept with the new cause.
+    Unread(Pin),
     /// An earlier pass produced this cause and the result was still held.
     Remembered(Pin),
     /// An archive held the result of this cause.
@@ -59,6 +62,7 @@ impl Trace {
         let is_reused = |outcome: &Outcome| match outcome {
             Outcome::SameCause(_)
             | Outcome::NewProvenance(_)
+            | Outcome::Unread(_)
             | Outcome::Remembered(_)
             | Outcome::Recalled(_) => true,
             Outcome::Ran(_)

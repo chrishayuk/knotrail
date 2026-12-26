@@ -1,5 +1,5 @@
 //! Results of every operation at every tick, stored once per cause.
-use super::{runs::Runs, Place, Wait};
+use super::{runs::Runs, unread::Seen, Place, Wait};
 use crate::snapshot::{Id, Pin};
 use std::{
     borrow::Borrow,
@@ -16,6 +16,8 @@ use std::{
 pub(super) struct Kept<V> {
     pub cause: Pin,
     pub held: Held<V>,
+    /// What its operation saw, if it is known to have left something out.
+    pub seen: Option<Arc<Seen>>,
 }
 #[derive(Debug)]
 pub(super) enum Held<V> {
@@ -49,6 +51,7 @@ impl<V> Clone for Kept<V> {
         Self {
             cause: self.cause,
             held,
+            seen: self.seen.clone(),
         }
     }
 }
@@ -320,6 +323,7 @@ mod tests {
                 identity: [cause; 32],
                 value: Arc::new(cause),
             },
+            seen: None,
         }
     }
     fn placed((cause, provenance): (u8, u8)) -> Placed<u8> {

@@ -40,7 +40,7 @@ impl Operations for Sheet {
             "Negative" => -values().sum::<i64>(),
             // Looks at how its input came about and not at the value.
             "Audit" => {
-                let histories = call.inputs.iter().filter_map(|input| input.history);
+                let histories = call.inputs.iter().filter_map(|input| input.history());
                 histories
                     .map(|h| i64::from(h[0]) << 8 | i64::from(h[1]))
                     .sum()

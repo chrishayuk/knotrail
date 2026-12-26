@@ -62,7 +62,10 @@ impl Signals {
 }
 /// The number that a use contributes to a sum.
 fn seen(input: &Input<'_, Cell>) -> f64 {
-    match input.history.filter(|_| input.edge.record.label == AUDITS) {
+    match input
+        .history()
+        .filter(|_| input.edge.record.label == AUDITS)
+    {
         Some([a, b, c, d, ..]) => u32::from_le_bytes([a, b, c, d]).into(),
         None => input.value().map_or(0.0, |v| v.out),
     }
@@ -117,7 +120,7 @@ impl Operations for Signals {
             // A reader must not see what it said it does not depend on.
             let depends = self.dependence(&input.edge, &call.node) == Dependence::History;
             let is_told = depends && input.value().is_some();
-            assert_eq!(input.history.is_some(), is_told);
+            assert_eq!(input.history().is_some(), is_told);
         }
         let bias = match call.node.record.get("bias") {
             Some(Value::Float(bias)) => bias,

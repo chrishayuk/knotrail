@@ -96,7 +96,7 @@ impl Operations for Office {
     }
     fn waits(&self, call: &Call<'_, f64>) -> Vec<Wait> {
         let those = |is_wanted: fn(&Read<'_, f64>) -> bool| {
-            let inputs = call.inputs.iter().filter(|i| is_wanted(&i.read));
+            let inputs = call.inputs.iter().filter(|i| is_wanted(&i.read()));
             let waits: Vec<_> = inputs.map(|i| Wait::Use(i.edge.id)).collect();
             match waits.is_empty() {
                 true => vec![Wait::Declaration],

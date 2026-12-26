@@ -384,12 +384,12 @@ impl<O: Operations> Session<O> {
         }
         Ok(self.state.topics.watchers(&touched, ticks.start))
     }
-    fn follow(&self, graph: &Graph<'_>) -> Result<(), Error> {
+    pub(super) fn follow(&self, graph: &Graph<'_>) -> Result<(), Error> {
         (graph.commit() == self.revision())
             .then_some(())
             .ok_or(Error::Stale)
     }
-    fn graphs<'r, 'g>(&'r self, graph: &Graph<'g>) -> Graphs<'r, 'g> {
+    pub(super) fn graphs<'r, 'g>(&'r self, graph: &Graph<'g>) -> Graphs<'r, 'g> {
         Graphs::new(*graph, &self.state.revisions)
     }
     /// Start the next tick with the given values supplied to occurrences.
@@ -676,7 +676,7 @@ impl<O: Operations> Session<O> {
         }
         check::run(&self.context(&self.graphs(graph)), self.limits, ticks)
     }
-    fn context<'c, 'g>(&'c self, graphs: &'c Graphs<'c, 'g>) -> Context<'c, 'g, O> {
+    pub(super) fn context<'c, 'g>(&'c self, graphs: &'c Graphs<'c, 'g>) -> Context<'c, 'g, O> {
         Context {
             ops: &self.ops,
             graphs,

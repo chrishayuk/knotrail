@@ -314,6 +314,7 @@ mod tests {
             kept: Kept {
                 cause: [cause; 32],
                 held,
+                seen: None,
             },
             provenance: [provenance; 32],
         }
