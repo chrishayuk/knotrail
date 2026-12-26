@@ -91,6 +91,36 @@ Experimental, without a feature or dependency. `holders::Holders` finds every ow
 - `remove` undoes `insert` and the other way round, exactly. Nothing is left of a value that nobody holds.
 - An owner that changes its value has to be removed from the old one separately.
 
+## Edits in place that can be taken back
+
+Experimental, without a feature or dependency. `undo::attempt` makes edits to a structure where it lies and keeps them only if all succeed. After an error or a panic, everything is as it was. It suits working graphs whose indexes must stay in step and that are too large to copy first. Stored graphs do not need it, because a [commit](ordered2.md) never changes an earlier one.
+
+- The structure says how to take back each kind of edit, through `Reversible`. The engine keeps those records in order and applies them, the latest first.
+- A limit bounds what those records may hold. An edit without room for its record is refused before it runs.
+- Reads during the attempt see the edits so far. Edits can only be made through `Edits::apply`.
+- `Work` says how much was changed, restored and held, also after a refusal.
+- An edit that fails must have changed nothing itself. That is up to the structure.
+
+[The tests](../tests/undo.rs) build a graph with both directions and an index by colour, and compare all of it after stopping at every edit and at every limit.
+
+## One line in the order of its links
+
+Experimental, without a feature or dependency. `chain::follow` puts nodes in the order that their links give, or refuses. It is for sequences whose storage order means nothing.
+
+- It refuses a second link on either side, two starts, a loop and a line that leaves the given nodes and comes back.
+- `Links::is_inside` draws a border, such as one sentence of a document. A link across it starts or ends the line.
+- It reads at most two links on each side of a node and holds nothing that grows with the line. Reads can refuse, for example when a budget runs out.
+- An error can come after some visits, so keep their effects apart until it succeeds.
+
+## Keep part of the newest nodes
+
+Experimental, without a feature or dependency. `compact::keep` is for temporary work at the end of a graph that numbers nodes by position. Given the nodes to keep, it finds everything among the newest nodes that they reach, and closes the gaps without changing the order.
+
+It changes nothing itself. The caller checks the outcome, moves its nodes and rewrites references with the `Renumbering`:
+
+- `Outgoing::update` rewrites targets and keeps every slot.
+- Rebuild `Incoming` for the kept nodes once all of them are in place, owner by owner and slot by slot, because an early node can refer to a later one. Take links from released nodes out of older targets first.
+
 ## Would a plan close a cycle?
 
 Experimental, without a feature or dependency. `acyclic::closes_cycle` checks planned dependencies together with the existing ones, before anything is written. The application says who depends on a node, and which of those links the plan is about to replace.

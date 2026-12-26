@@ -65,6 +65,9 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `incident` (experimental) | Uses of one target in order of arrival, by relationship, with undo. No feature needed |
 | `outgoing` (experimental) | Uses of one owner in slot order, by relationship, with undo. No feature needed |
 | `holders` (experimental) | Owners of a value by attribute, with undo. No feature needed |
+| `undo` (experimental) | Edits in place that are taken back unless all succeed. No feature needed |
+| `chain` (experimental) | Nodes in the order of their links, or why they are not in one line. No feature needed |
+| `compact` (experimental) | Which of the newest nodes to keep, and their new numbers. No feature needed |
 | `acyclic` (experimental) | Whether planned dependencies would close a cycle, charged step by step. No feature needed |
 | `snapshot` | Validated immutable bytes, exact ID lookup and inverse adjacency |
 | `query` | Read-only bounded pattern inspection through a Rust plan or a small Cypher subset |
