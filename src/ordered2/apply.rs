@@ -49,7 +49,7 @@ impl<'g, 'a> Draft<'g, 'a> {
     }
     fn edit(&mut self, edit: &Edit) -> Result<(), Error> {
         match edit {
-            Edit::PutNode(0, _) => return Err(Error::Invalid),
+            Edit::PutNode(0, _) | Edit::SetRow(0, _) => return Err(Error::Invalid),
             Edit::PutNode(id, body) => {
                 self.nodes.insert(*id, Some(body.clone()));
             }

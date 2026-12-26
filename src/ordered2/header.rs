@@ -4,9 +4,14 @@ use super::{
     wire::{Kind, Reader, Writer},
 };
 use crate::snapshot::{Error, Pin};
+use std::collections::BTreeSet;
 
 pub(crate) const MAX_PARENTS: usize = 16;
 
+/// A commit continues each of its parents once.
+pub(crate) fn has_repeats(parents: &[Pin]) -> bool {
+    parents.iter().collect::<BTreeSet<_>>().len() != parents.len()
+}
 /// Ordered parents, the graph state and the changes that produced it.
 pub(crate) struct Header {
     pub parents: Vec<Pin>,
@@ -34,6 +39,8 @@ impl Header {
             changes: r.pin()?,
         };
         r.finish()?;
-        Ok(header)
+        (!has_repeats(&header.parents))
+            .then_some(header)
+            .ok_or(Error::Invalid)
     }
 }

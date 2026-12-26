@@ -151,14 +151,14 @@ An audit of QLM on 25 December 2026 found 71 graph mechanisms in its own code. 2
 | 6 | Reversible typed writes that restore every index | [`undo::attempt`](docs/architecture.md#edits-in-place-that-can-be-taken-back). A trial QLM build on it passes QLM's own journal tests, which refuse at every limit |
 | 7 | Order and cycle checks over proposed and existing edges together | Cycles: [`acyclic::closes_cycle`](docs/architecture.md#would-a-plan-close-a-cycle). A trial QLM build on it passes QLM's own cycle tests, charges included. Order: [`chain::follow`](docs/architecture.md#one-line-in-the-order-of-its-links), with the same result |
 | 8 | Stable typed names through branches, undo and reuse | Edge and occurrence IDs are stable in ordered2. [`names::Names`](docs/architecture.md#numbers-for-names) tells whether a number still means the same name |
-| 9 | Indexes by token, type, attribute and dense row | Attribute: [`holders::Holders`](docs/architecture.md#owners-of-a-value). A trial QLM build on it passes the tests of its graph crate. Dense rows: [`rows::Rows`](docs/architecture.md#one-row-of-values-per-owner), with the same result. Postings by token and type are open |
+| 9 | Indexes by token, type, attribute and dense row | Attribute: [`holders::Holders`](docs/architecture.md#owners-of-a-value). A trial QLM build on it passes the tests of its graph crate. Dense rows: [`rows::Rows`](docs/architecture.md#one-row-of-values-per-owner), with the same result. [`postings::Postings`](docs/architecture.md) keeps owners by token or type. No QLM build has tried it |
 
 Four needs cut across that list. Each is done when it is measured, not when an API exists.
 
 | Need | Today | Evidence wanted |
 |---|---|---|
 | Complete resource accounting | Operations, reads, declared cost, result bytes and edits are bounded, logically and physically. Comparing commits and preparing learned ones count too. Changes taken back are counted | Peak memory, publication, saving and how fast a stop takes effect |
-| Work that depends only on what changed | Synthetic chains only. Later slots of a long row still move | Bounded work for an isolated change among ten million uses |
+| Work that depends only on what changed | [Measured](docs/performance.md#one-small-change-in-a-graph-of-any-size) with synthetic blocks: a change among ten million uses takes about 0.1 ms, a refused one too. Later slots of a long row still move | The same on a graph of QLM |
 | Incremental persistence | The supported journal stores whole snapshots. ordered2 and saved sessions store changes and are experimental | The ordered2 qualification list, and QLM's own publication cost |
 | Deferral on real requests | QLM's requests in random sessions, beside synthetic controls and small examples | QLM's own deferral, addressing and acquired-program controls |
 

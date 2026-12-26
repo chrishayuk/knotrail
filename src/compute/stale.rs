@@ -74,17 +74,6 @@ impl Stale {
     pub fn forget(&mut self, node: Id) {
         self.0.remove(&node);
     }
-    /// Forget marks from this tick on.
-    pub fn truncate(&mut self, ticks: u64) {
-        self.0.retain(|_, ranges| {
-            ranges.split_off(&ticks);
-            if let Some(mut last) = ranges.last_entry() {
-                let end = last.get_mut();
-                *end = ticks.min(*end);
-            }
-            !ranges.is_empty()
-        });
-    }
     /// Occurrences marked at a tick.
     pub fn at(&self, tick: u64) -> impl Iterator<Item = Id> + '_ {
         self.0
@@ -114,8 +103,8 @@ mod tests {
                 .wrapping_add(1442695040888963407);
             let (tick, len) = ((x >> 40) % 30, (x >> 50) % 6);
             if (x >> 57) & 63 == 0 {
-                ranges.truncate(tick);
-                plain.retain(|(t, _)| *t < tick);
+                ranges.forget(1);
+                plain.clear();
             } else if (x >> 60) & 1 == 0 {
                 ranges.insert(1, tick, tick + len);
                 plain.extend((tick..tick + len).map(|t| (t, 1)));

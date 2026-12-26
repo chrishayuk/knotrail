@@ -145,7 +145,7 @@ dependencies = [
 
 [[package]]
 name = "knotrail"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "libc",
  "memmap2",
@@ -155,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "knotrail-cli"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "knotrail",
  "rusqlite",
