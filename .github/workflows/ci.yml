@@ -35,3 +35,11 @@ jobs:
           cargo clippy --locked --release --manifest-path workbench/bridge/Cargo.toml --all-targets -- -D warnings
           cargo test --locked --release --manifest-path workbench/bridge/Cargo.toml
           workbench/build.sh
+  minimum:
+    name: Declared minimum Rust version
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - run: cargo check --locked --workspace --all-features --all-targets
