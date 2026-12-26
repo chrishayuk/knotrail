@@ -34,10 +34,22 @@ cargo run --locked -p knotrail --example memory --all-features -- 1000 10
 cargo run --locked -p knotrail --example ceiling --all-features -- 10000 4
 cargo run --locked -p knotrail --example latest
 cargo run --locked -p knotrail --example rates --all-features -- 1000 100
-cargo test --locked -p knotrail --all-features --example substitute
+cargo run --locked -p knotrail --example evolve --all-features -- 1000
+cargo run --locked -p knotrail --example saving --all-features -- 100 10
+cargo run --locked -p knotrail --example scale --all-features -- synthetic 1000
+cargo run --locked -p knotrail --example trials --all-features -- 1000
+outgrown=$(mktemp -d)
+cargo run --locked -p knotrail --example outgrown --all-features -- build "$outgrown/graph" 2000
+cargo run --locked -p knotrail --example outgrown --all-features -- edit "$outgrown/graph" 20 >"$outgrown/published"
+cargo run --locked -p knotrail --example outgrown --all-features -- read "$outgrown/graph"
+cargo run --locked -p knotrail --example outgrown --all-features -- check "$outgrown/graph" "$(sed -n 's/^published 20 //p' "$outgrown/published")"
+cargo run --locked -p knotrail --example outgrown --all-features -- audit "$outgrown/graph"
+rm -r "$outgrown"
 cargo run --locked -p knotrail --all-features --example substitute
 test "$(cargo tree -p knotrail --locked --no-default-features --edges no-dev --prefix none | wc -l | tr -d ' ')" = 1
-if cargo tree --locked --workspace --all-features --prefix none | grep '^qlm-'; then exit 1; fi
+# In a variable, so that a failing cargo tree fails the check and is not read as no match.
+tree=$(cargo tree --locked --workspace --all-features --prefix none)
+if printf '%s\n' "$tree" | grep '^qlm-'; then exit 1; fi
 python3 scripts/check-ui.py
 python3 scripts/check-docs.py
 forged=$(mktemp -d)
