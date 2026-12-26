@@ -44,6 +44,7 @@
 //! | Identity and the consumer's side | `cause`, `operation`, `refusal` |
 #[cfg(feature = "sqlite")]
 mod archive;
+mod basis;
 mod budget;
 mod cause;
 mod check;
@@ -67,10 +68,12 @@ mod step;
 mod timeline;
 mod topics;
 mod trace;
+mod unread;
 mod unwind;
 
 #[cfg(feature = "sqlite")]
 pub use archive::{Archive, Codec, Resumed, Unresumed};
+pub use basis::{Basis, Given, Used};
 pub use budget::{Budget, Measure, Resource, Spent, Stop, Work};
 pub use check::Mismatch;
 pub use evolution::{Evolution, Evolve, Evolved};

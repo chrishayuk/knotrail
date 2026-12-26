@@ -8,6 +8,7 @@ use super::{
     revisions::Graphs,
     timeline::{Held, Kept, Timeline},
     topics::{Found, Topics},
+    unread::Seen,
     Call, Dependence, Input, Operations, Outcome, Place, Read, Refusal, Schedule, Wait,
 };
 use crate::{
@@ -73,6 +74,8 @@ pub(super) struct Ready<'k, V> {
     node: Occurrence<'k>,
     pub inputs: Vec<Input<'k, V>>,
     observed: Option<&'k V>,
+    /// The identity of what was observed.
+    witness: Option<Pin>,
     found: Found<'k>,
     /// Uses that keep it from running.
     waits: Vec<Wait>,
@@ -86,6 +89,31 @@ impl<'k, V> Ready<'k, V> {
             found: &self.found,
             meter: self.meter,
         }
+    }
+    /// Identify the operation with everything it may read, given what each of
+    /// its inputs contributes.
+    pub fn digest(
+        &self,
+        version: &Pin,
+        sources: impl IntoIterator<Item = Source>,
+    ) -> Result<Pin, Error> {
+        let mut cause = Cause::operation(version, &self.node);
+        for (input, source) in self.inputs.iter().zip(sources) {
+            cause.input(&input.edge, &source)?;
+        }
+        if let Some(witness) = &self.witness {
+            cause.observed(witness);
+        }
+        for (topic, nodes) in &self.found {
+            cause.found(topic, nodes);
+        }
+        Ok(cause.finish())
+    }
+    pub fn is_observed(&self) -> bool {
+        self.observed.is_some()
+    }
+    pub fn found(&self) -> &Found<'k> {
+        &self.found
     }
     /// Uses, and occurrences found under topics.
     fn reads(&self) -> usize {
@@ -122,17 +150,6 @@ impl<'k, V> Link<'k, V> {
             Self::Kept { kept, .. } => kept.value().map_or(Read::Pending, Read::Value),
             Self::BeforeStart => Read::BeforeStart,
             Self::Blocked => Read::Blocked,
-        }
-    }
-    /// What the reader is told about the past of its input.
-    fn history(&self) -> Option<Pin> {
-        match self {
-            Self::Kept {
-                provenance,
-                dependence: Dependence::History,
-                ..
-            } => Some(*provenance),
-            _ => None,
         }
     }
     fn is_value_only(&self) -> bool {
@@ -261,6 +278,16 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         if !ready.waits.is_empty() {
             return Ok(Step::Done(suspended(&ready, ready.waits.clone())));
         }
+        let before = self.results.at(place);
+        if let Some((kept, seen)) = before.and_then(|kept| Some((kept, kept.seen.as_ref()?))) {
+            if seen.is_same(&self.ops.version(), &ready)? {
+                let kept = Kept {
+                    cause,
+                    ..kept.clone()
+                };
+                return reuse(&kept, Outcome::Unread);
+            }
+        }
         Ok(Step::Ready(ready))
     }
     /// Find the inputs and the cause of a result, or what is still missing.
@@ -280,6 +307,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
                     identity,
                     value: value.clone(),
                 },
+                seen: None,
             };
             let provenance = kept.cause;
             return Ok(done(kept, provenance, Outcome::Replaced, one(0, 0)));
@@ -328,36 +356,25 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             }
             waits = awaited(self.ops, uses, &links);
         }
-        let digest = |source: fn(&Link<'k, O::Value>) -> Source| {
-            let mut cause = Cause::operation(&self.ops.version(), &node);
-            for (edge, link) in uses.iter().zip(&links) {
-                cause.input(edge, &source(link))?;
-            }
-            if let Some(value) = observed {
-                cause.observed(&self.ops.identity(value));
-            }
-            for (topic, nodes) in &found {
-                cause.found(topic, nodes);
-            }
-            Ok::<_, Error>(cause.finish())
-        };
-        let cause = digest(Link::declared)?;
-        // Without a use that depends on a value alone they are the same.
-        let provenance = match links.iter().any(Link::is_value_only) {
-            true => digest(Link::complete)?,
-            false => cause,
-        };
-        let ready = Box::new(Ready {
-            cause,
-            provenance,
+        let mut ready = Box::new(Ready {
+            cause: Pin::default(),
+            provenance: Pin::default(),
             meter,
             place,
             node,
             inputs: inputs(uses, &links),
             observed: observed.map(|v| &**v),
+            witness: observed.map(|v| self.ops.identity(v)),
             found,
             waits,
         });
+        let version = self.ops.version();
+        ready.cause = ready.digest(&version, links.iter().map(Link::declared))?;
+        // Without a use that depends on a value alone they are the same.
+        ready.provenance = match links.iter().any(Link::is_value_only) {
+            true => ready.digest(&version, links.iter().map(Link::complete))?,
+            false => ready.cause,
+        };
         Ok(Step::Ready(ready))
     }
     /// What there is under the topics that an operation watches.
@@ -424,6 +441,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
                 identity: self.ops.identity(&value),
                 value: Arc::new(value),
             },
+            seen: Seen::by(&self.ops.version(), ready)?.map(Arc::new),
         };
         Ok(Box::new(Done {
             kept,
@@ -446,7 +464,11 @@ fn one(reads: usize, cost: u64) -> Work {
 fn suspended<V>(ready: &Ready<'_, V>, waits: Vec<Wait>) -> Box<Done<V>> {
     let (cause, held) = (ready.cause, Held::Pending(waits.into()));
     Box::new(Done {
-        kept: Kept { cause, held },
+        kept: Kept {
+            cause,
+            held,
+            seen: None,
+        },
         provenance: ready.provenance,
         outcome: Outcome::Suspended,
         took: None,
@@ -468,10 +490,8 @@ fn done<'k, V>(
     }))
 }
 fn inputs<'c, V>(uses: &[Outgoing<'c>], links: &[Link<'c, V>]) -> Vec<Input<'c, V>> {
-    let pair = |(edge, link): (&Outgoing<'c>, &Link<'c, V>)| Input {
-        edge: *edge,
-        read: link.read(),
-        history: link.history(),
+    let pair = |(edge, link): (&Outgoing<'c>, &Link<'c, V>)| {
+        Input::told(*edge, link.read(), Some(link.declared()))
     };
     uses.iter().zip(links).map(pair).collect()
 }

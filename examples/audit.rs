@@ -62,7 +62,7 @@ impl Operations for Office {
         match call.node.record.label {
             NUMBER => Ok(Answer::Number(call.node.id as f64 + 2.0)),
             AUDIT => {
-                let history = first.and_then(|input| input.history);
+                let history = first.and_then(|input| input.history());
                 history.map(Answer::Record).ok_or("nothing to audit")
             }
             _ => {
@@ -109,6 +109,7 @@ fn show(step: &str, session: &Session<Office>, trace: &Trace) {
         let why = match trace.outcome(0, id) {
             Event::Ran(_) => "ran",
             Event::NewProvenance(_) => "kept, new provenance",
+            Event::Unread(_) => "looked away",
             Event::Remembered(_) => "remembered",
             Event::NotExamined => "not examined",
             _ => "kept",

@@ -93,7 +93,7 @@ impl Operations for Toy {
         let sum = call
             .inputs
             .iter()
-            .fold(bias, |sum, input| match input.read {
+            .fold(bias, |sum, input| match input.read() {
                 Read::Value(v) => sum + input.edge.weight * v,
                 // A tick before the target existed must be told apart from zero.
                 Read::BeforeStart => sum + 0.125,

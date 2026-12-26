@@ -118,7 +118,7 @@ impl<O: Operations> Comparison<'_, '_, '_, O> {
         if let Step::Ready(ready) = self.nothing.look(self.cold, place)? {
             for input in &ready.inputs {
                 let edge = &input.edge;
-                let is_read = matches!(input.read, Read::Value(_) | Read::Pending);
+                let is_read = matches!(input.given(), Read::Value(_) | Read::Pending);
                 let at = tick.checked_sub(self.held.ops.delay(edge));
                 let Some(at) = at.filter(|_| is_read) else {
                     continue;

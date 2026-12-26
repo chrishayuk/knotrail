@@ -156,6 +156,7 @@ fn show(step: &str, graph: &Graph<'_>, session: &Session<Grid>, trace: &Trace) -
             Event::NotExamined => "not examined",
             Event::SameCause(_) => "same cause",
             Event::NewProvenance(_) => "new provenance",
+            Event::Unread(_) => "looked away",
             Event::Remembered(_) => "remembered",
             Event::Recalled(_) => "recalled",
             Event::Replaced(_) => "replaced",

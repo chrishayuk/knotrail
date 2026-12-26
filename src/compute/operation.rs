@@ -1,10 +1,17 @@
 //! What a consumer supplies.
-use super::{meter::Meter, topics::Found};
+use super::{cause::Source, meter::Meter, topics::Found};
 use crate::{
     ordered2::{Occurrence, Outgoing},
     snapshot::{pin, Id, Pin},
 };
-use std::{collections::BTreeMap, sync::LazyLock};
+use std::{
+    collections::BTreeMap,
+    fmt,
+    sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
+        LazyLock,
+    },
+};
 
 /// Domain operations. Knotrail never interprets a value or a label.
 ///
@@ -176,33 +183,72 @@ impl<'c, V> Call<'c, V> {
     }
 }
 /// One ordered input.
-#[derive(Debug)]
+///
+/// The engine notes whether an operation looks at it. As long as only inputs
+/// that it did not look at change, its result is kept, because a deterministic
+/// operation would do the same again.
 #[non_exhaustive]
 pub struct Input<'c, V> {
     /// The use, with its weight, port and properties.
     pub edge: Outgoing<'c>,
-    /// What it reads.
-    pub read: Read<'c, V>,
-    /// How the target got where it is, as in [`super::Session::provenance`].
-    /// Only for a use that depends on [`Dependence::History`] and reads a
-    /// value or something pending.
-    pub history: Option<Pin>,
+    read: Read<'c, V>,
+    /// What the reader depends on. None outside a session.
+    source: Option<Source>,
+    is_read: AtomicBool,
+}
+impl<V: fmt::Debug> fmt::Debug for Input<'_, V> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Input")
+            .field("edge", &self.edge)
+            .field("read", &self.read())
+            .field("history", &self.history())
+            .finish_non_exhaustive()
+    }
 }
 impl<'c, V> Input<'c, V> {
     /// An input outside any session, for example to test an operation.
     pub fn new(edge: Outgoing<'c>, read: Read<'c, V>, history: Option<Pin>) -> Self {
+        Self::told(edge, read, history.map(Source::Provenance))
+    }
+    pub(super) fn told(edge: Outgoing<'c>, read: Read<'c, V>, source: Option<Source>) -> Self {
         Self {
             edge,
             read,
-            history,
+            source,
+            is_read: AtomicBool::new(false),
         }
+    }
+    /// What it reads.
+    pub fn read(&self) -> Read<'c, V> {
+        self.is_read.store(true, Relaxed);
+        self.read
     }
     /// The result read, if there is one.
     pub fn value(&self) -> Option<&'c V> {
-        match self.read {
+        match self.read() {
             Read::Value(value) => Some(value),
             Read::BeforeStart | Read::Blocked | Read::Pending => None,
         }
+    }
+    /// How the target got where it is, as in [`super::Session::provenance`].
+    /// Only for a use that depends on [`Dependence::History`] and reads a
+    /// value or something pending.
+    pub fn history(&self) -> Option<Pin> {
+        self.is_read.store(true, Relaxed);
+        match self.source {
+            Some(Source::Provenance(pin)) => Some(pin),
+            _ => None,
+        }
+    }
+    /// What it reads, without counting as a look by the operation.
+    pub(super) fn given(&self) -> Read<'c, V> {
+        self.read
+    }
+    pub(super) fn source(&self) -> Option<Source> {
+        self.source
+    }
+    pub(super) fn is_read(&self) -> bool {
+        self.is_read.load(Relaxed)
     }
 }
 /// What a use reads.
@@ -218,3 +264,9 @@ pub enum Read<'c, V> {
     /// [`Operations::accepts_pending`] holds ever read this.
     Pending,
 }
+impl<V> Clone for Read<'_, V> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<V> Copy for Read<'_, V> {}
