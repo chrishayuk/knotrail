@@ -13,9 +13,11 @@ const PER_REQUEST: [&str; 1] = ["2026-07-28"];
 /// Versions that begin with a handshake, latest first.
 const HANDSHAKE: [&str; 2] = ["2025-11-25", "2025-06-18"];
 const INSTRUCTIONS: &str = "A graph holds named inputs and the calculations that \
-depend on them. Create one, then observe inputs as you learn them. What lacks an \
-input waits and says for what. Correct or withdraw an earlier observation instead \
-of starting again: only what depends on it is worked out again.";
+depend on them. Create one, then observe inputs as you learn them. Leave out what you \
+do not know, because 0 says that it is known to be no. What lacks an input waits and \
+says for what. Correct an earlier observation that was wrong, and withdraw one that is \
+unknown after all, instead of starting again: only what depends on it is worked out \
+again.";
 /// How long a client may keep the list of tools, which never changes.
 const KEEP_MILLIS: u64 = 3_600_000;
 

@@ -6,6 +6,7 @@ mod arguments;
 mod graphs;
 mod plan;
 mod protocol;
+mod report;
 mod schema;
 mod tools;
 

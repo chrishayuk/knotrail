@@ -1,7 +1,7 @@
 //! What a model says when it calls a tool. None of it is trusted.
 use crate::plan::Operation;
 use knotrail_cli::{live::Change, Result};
-use serde::{de::DeserializeOwned, Deserialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -55,18 +55,30 @@ pub struct Supposed {
     pub graph: String,
     changes: Vec<News>,
 }
-/// The changes that can be supposed, as the tools of the same name take them.
+/// One change, flat, because clients often leave nested schemas out of what the
+/// model sees.
 #[derive(Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-enum News {
-    Observe(BTreeMap<String, f64>),
-    Correct { name: String, tick: u64, value: f64 },
-    Withdraw { name: String, tick: u64 },
-    Restore { name: String, tick: u64 },
+#[serde(deny_unknown_fields)]
+struct News {
+    does: Kind,
+    name: String,
+    value: Option<f64>,
+    tick: Option<u64>,
+}
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Observe,
+    Correct,
+    Withdraw,
+    Restore,
+}
+impl Kind {
+    pub const ALL: [Self; 4] = [Self::Observe, Self::Correct, Self::Withdraw, Self::Restore];
 }
 impl Observed {
     pub fn change(&self) -> Change<'_> {
-        observed(&self.values)
+        Change::Observe(self.values.iter().map(|(n, v)| (n.as_str(), *v)).collect())
     }
 }
 impl Corrected {
@@ -79,21 +91,25 @@ impl Supposed {
         if !(1..=MOST_CHANGES).contains(&self.changes.len()) {
             return Err(format!("expected 1 to {MOST_CHANGES} changes"));
         }
-        Ok(self.changes.iter().map(News::change).collect())
+        self.changes.iter().map(News::change).collect()
     }
 }
 impl News {
-    fn change(&self) -> Change<'_> {
-        match self {
-            Self::Observe(values) => observed(values),
-            Self::Correct { name, tick, value } => Change::Correct(*tick, name, *value),
-            Self::Withdraw { name, tick } => Change::Withdraw(*tick, name),
-            Self::Restore { name, tick } => Change::Restore(*tick, name),
-        }
+    fn change(&self) -> Result<Change<'_>> {
+        let name = self.name.as_str();
+        Ok(match (self.does, self.value, self.tick) {
+            (Kind::Observe, Some(value), None) => Change::Observe(vec![(name, value)]),
+            (Kind::Correct, Some(value), Some(tick)) => Change::Correct(tick, name, value),
+            (Kind::Withdraw, None, Some(tick)) => Change::Withdraw(tick, name),
+            (Kind::Restore, None, Some(tick)) => Change::Restore(tick, name),
+            _ => {
+                return Err(format!(
+                    "{name}: observe takes a value, correct a value and a tick, \
+                     withdraw and restore a tick"
+                ))
+            }
+        })
     }
-}
-fn observed(values: &BTreeMap<String, f64>) -> Change<'_> {
-    Change::Observe(values.iter().map(|(n, v)| (n.as_str(), *v)).collect())
 }
 pub fn given<T: DeserializeOwned>(arguments: Value) -> Result<T> {
     serde_json::from_value(arguments).map_err(|e| format!("arguments: {e}"))
