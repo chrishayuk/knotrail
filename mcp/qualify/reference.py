@@ -29,12 +29,11 @@ def operations():
         out += [
             {"name": key(suspect, "seen"), "does": "at_least", "needed": NEEDED,
              "reads": [key(suspect, w) for w in WITNESSES]},
-            {"name": key(suspect, "alibi stands"), "does": "at_least",
-             "needed": len(reads),
+            {"name": key(suspect, "alibi stands"), "does": "and",
              "reads": reads},
             {"name": key(suspect, "uncleared"), "does": "none",
              "reads": [key(suspect, "alibi stands")]},
-            {"name": key(suspect, "accused"), "does": "at_least", "needed": 3,
+            {"name": key(suspect, "accused"), "does": "and",
              "reads": [key(suspect, MOTIVE), key(suspect, "seen"), key(suspect, "uncleared")]},
         ]
     return out

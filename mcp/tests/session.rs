@@ -91,6 +91,34 @@ fn another_plan_is_tried_without_a_trace_and_then_followed() {
     assert_eq!(status["values"]["end"], 15.0);
 }
 #[test]
+fn and_and_or_are_decided_as_early_as_possible() {
+    let root = Scratch::new();
+    let mut client = Client::new(&root);
+    let plan = json!({"graph": "g", "operations": [
+        {"name": "a", "does": "input"},
+        {"name": "b", "does": "input"},
+        {"name": "both", "does": "and", "reads": ["a", "b"]},
+        {"name": "either", "does": "or", "reads": ["a", "b"]}
+    ]});
+    client.call("graph_create", plan).unwrap();
+    for (values, both, either) in [
+        (json!({"a": 1}), json!(null), json!(1.0)),
+        (json!({"a": 0}), json!(0.0), json!(null)),
+        (json!({"a": 1, "b": 1}), json!(1.0), json!(1.0)),
+        (json!({"a": 0, "b": 0}), json!(0.0), json!(0.0)),
+    ] {
+        let news = json!({"graph": "g", "values": values});
+        let status = client.call("graph_observe", news).unwrap();
+        assert_eq!(status["values"]["both"], both);
+        assert_eq!(status["values"]["either"], either);
+    }
+    for does in ["and", "or"] {
+        let plan = json!({"graph": "h", "operations": [{"name": "a", "does": does}]});
+        let reason = client.call("graph_create", plan).unwrap_err();
+        assert_eq!(reason, "a: and, or read something");
+    }
+}
+#[test]
 fn names_cannot_lead_out_of_the_directory() {
     let root = Scratch::new();
     let other = Scratch::new();

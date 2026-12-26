@@ -60,12 +60,14 @@ pub fn operations() -> Value {
                  {\"name\": \"ben\", \"does\": \"input\"}, \
                  {\"name\": \"veto\", \"does\": \"input\"}, \
                  {\"name\": \"unopposed\", \"does\": \"none\", \"reads\": [\"veto\"]}, \
-                 {\"name\": \"approved\", \"does\": \"at_least\", \"needed\": 3, \
-                 \"reads\": [\"ada\", \"ben\", \"unopposed\"]}]. \
+                 {\"name\": \"willing\", \"does\": \"at_least\", \"needed\": 1, \
+                 \"reads\": [\"ada\", \"ben\"]}, \
+                 {\"name\": \"approved\", \"does\": \"and\", \
+                 \"reads\": [\"willing\", \"unopposed\"]}]. \
                  input: the last value observed. \
                  at_least: 1 once as many as needed of the values read are not zero, 0 once \
-                 that is impossible, and it waits in between. For 'and' let needed be the \
-                 number of reads, for 'or' 1. \
+                 that is impossible, and it waits in between. and, or: the same with all of \
+                 them or one of them needed. \
                  none: 1 as long as no value read is known to be other than zero, else 0. It \
                  never waits, so it suits 'not' and 'nobody said'. \
                  sum, product: of each value read times its weight. A read with a weight is \
