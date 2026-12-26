@@ -74,7 +74,7 @@ Obtain commit and segment pins from a trusted place. An imported commit names it
 
 A batch of edits is judged by its final state. Every target must exist, and an edge ID cannot move to another owner. A refused batch prepares nothing.
 
-Preparing a commit publishes nothing. The reference repository stores the new segment and moves a branch in one SQLite transaction, only if the branch still points at the commit's first parent.
+Preparing a commit publishes nothing. The reference repository stores the new segment and moves a branch in one SQLite transaction, only if the branch still points at the commit's first parent. A store in memory can hold more than was published, such as a trial. Whatever a commit shares with that is stored with it, so a published branch never rests on something that only one process had. A merge is refused unless all its parents are published.
 
 A merge combines changes by occurrence and by complete ordered row. Two different changes to one row conflict, because the order of its uses matters. A history with several latest common ancestors is refused. **A clean merge is a valid graph, not a valid computation.** The consumer must requalify it.
 
@@ -212,10 +212,9 @@ These come from the QLM storage experiments (FORMAT-004 to FORMAT-020) and VINDE
 
 1. An edge ID must be unused in the parent state. Nothing checks that it was never used earlier in history, so publishers must not recycle IDs.
 2. Inserting a use early in a row rewrites every later slot. Long rows may need order keys in place of positions.
-3. Publishing a merge does not check that the second parent is stored in the repository.
-4. Can one lookup tell an empty row from an unknown occurrence?
-5. Can repeated strings, such as file names on edges, be stored once?
-6. Can an audit or compaction of a very large graph use less memory?
+3. Can one lookup tell an empty row from an unknown occurrence?
+4. Can repeated strings, such as file names on edges, be stored once?
+5. Can an audit or compaction of a very large graph use less memory?
 
 ## Before this can replace ordered1
 

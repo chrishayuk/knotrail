@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Fix publications that could not be read again.** `Repository::publish` left out what a commit shared with something in memory that was never published, such as a trial that was dropped. Publishing succeeded, and the branch could not be opened after a restart. Now that is written too. `verify_history` on a freshly loaded store tells whether an existing repository is affected.
+- A merge is refused as missing a parent unless all its parents are published.
+- A segment no longer holds chunks that its commit does not need. A removal that lowered a tree left some behind.
 - **Both directions of a graph in one structure.** `linked::Linked` changes outgoing and incoming uses together, takes each change back exactly, and closes a temporary region with its new numbers. It needs no feature. See [both directions together](docs/architecture.md#both-directions-together).
 - **Attributes with their index.** `attributes::Attributes` keeps the values of nodes and finds the holders of a value. It takes changes back exactly and closes a region, with values that refer to other nodes. See [attributes](docs/architecture.md#attributes-and-who-holds-a-value).
 - **Ids that are never given again.** `identity::Identities` tells whether a node is still the same one after its number changed or was reused. See [ids](docs/architecture.md#ids-that-outlive-a-number).
