@@ -37,8 +37,9 @@ pub struct Postings<V: Eq + Hash, O: Ord> {
     /// Where the bucket of each value is.
     values: HashMap<V, usize>,
     buckets: Vec<Bucket<O>>,
-    /// Buckets of released values, to be used again.
-    free: Vec<usize>,
+    /// One-based head of a free list, zero when empty. Each vacant bucket stores the next link in
+    /// its unused place field, so releasing a value never grows a vector.
+    free: usize,
     /// Places given out so far. None is given twice.
     places: u64,
 }
@@ -82,7 +83,7 @@ impl<V: Eq + Hash, O: Ord> Default for Postings<V, O> {
         Self {
             values: HashMap::new(),
             buckets: vec![],
-            free: vec![],
+            free: 0,
             places: 0,
         }
     }
@@ -94,6 +95,7 @@ impl<V: Eq + Hash, O: Ord + Copy> Postings<V, O> {
     }
     /// Reserve room for at least `additional` new distinct values. Existing
     /// places, including empty ones, stay unchanged. Owner sets grow separately.
+    /// Releasing the last place discards reserved bucket storage.
     /// The table may allocate extra capacity. Panics on capacity overflow.
     /// Use [`Self::try_reserve`] for fallible admission.
     pub fn reserve(&mut self, additional: usize) {
@@ -112,27 +114,32 @@ impl<V: Eq + Hash, O: Ord + Copy> Postings<V, O> {
     }
     /// How many buckets that many new values need besides the free ones.
     fn missing(&self, additional: usize) -> usize {
-        additional.saturating_sub(self.free.len())
+        additional.saturating_sub(self.buckets.len() - self.values.len())
     }
 
     /// The owner now holds this value. A value without a place gets the last
     /// one. Returns whether the owner is new to it.
     pub fn insert(&mut self, value: V, owner: O) -> bool {
+        // Entry may grow a full table even on a hit. An owner update
+        // does not require room for a new key.
+        if self.values.len() == self.values.capacity() {
+            if let Some(at) = self.values.get(&value) {
+                return self.buckets[*at].owners.insert(owner);
+            }
+        }
         let at = *self.values.entry(value).or_insert_with(|| {
             self.places += 1;
             let bucket = Bucket {
                 place: self.places,
                 owners: Owners::default(),
             };
-            match self.free.pop() {
-                Some(at) => {
-                    self.buckets[at] = bucket;
-                    at
-                }
-                None => {
-                    self.buckets.push(bucket);
-                    self.buckets.len() - 1
-                }
+            if let Some(at) = self.free.checked_sub(1) {
+                self.free = self.buckets[at].place as usize;
+                self.buckets[at] = bucket;
+                at
+            } else {
+                self.buckets.push(bucket);
+                self.buckets.len() - 1
             }
         });
         self.buckets[at].owners.insert(owner)
@@ -173,7 +180,8 @@ impl<V: Eq + Hash, O: Ord + Copy> Postings<V, O> {
             return false;
         }
         if owners.is_empty() {
-            self.free.push(entry.remove());
+            let at = entry.remove();
+            self.recycle(at);
         }
         true
     }
@@ -187,8 +195,20 @@ impl<V: Eq + Hash, O: Ord + Copy> Postings<V, O> {
     {
         let is_unheld = self.bucket(value).is_some_and(|b| b.owners.is_empty());
         let freed = is_unheld.then(|| self.values.remove(value)).flatten();
-        self.free.extend(freed);
+        if let Some(at) = freed {
+            self.recycle(at);
+        }
         freed.is_some()
+    }
+    fn recycle(&mut self, at: usize) {
+        if self.values.is_empty() {
+            // No remaining place needs its slot. Keep the hash table for reuse.
+            self.buckets = Vec::new();
+            self.free = 0;
+            return;
+        }
+        self.buckets[at].place = self.free as u64;
+        self.free = at + 1;
     }
     /// Borrow just the position and owners in one lookup. Keep the returned
     /// reference beside a caller-owned input to sort hits without looking up
