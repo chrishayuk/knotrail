@@ -288,3 +288,36 @@ fn shrinking_parallel_rows_does_not_allocate_at_nine_owners() {
     assert_eq!(measured.calls, 0);
     assert!(index.iter().all(|p| p.owners().eq(75..83)));
 }
+
+/// Removing a whole owner across the index should release excess capacity
+/// before the next removal. The largest peak can occur between edits.
+#[test]
+fn parallel_pruning_releases_spare_list_capacity_before_half_the_owners_leave() {
+    const KEYS: usize = 512;
+    let mut postings = Postings::new();
+    for owner in (0..45usize).rev() {
+        for key in 0..KEYS {
+            assert!(postings.insert(key, owner));
+        }
+    }
+    let full = LIVE.get();
+    for owner in 0..22 {
+        for key in 0..KEYS {
+            assert!(postings.remove(&key, owner));
+        }
+    }
+    // At least one word per removed owner and key is returned by this point.
+    let returned = full - LIVE.get();
+    assert!(
+        returned >= (KEYS * 22 * size_of::<usize>()) as isize,
+        "{returned}"
+    );
+    assert!(postings.iter().all(|p| p.owners().eq(22..45)));
+    for owner in 22..45 {
+        for key in 0..KEYS {
+            assert!(postings.remove(&key, owner));
+        }
+    }
+    assert_eq!(postings.len(), KEYS);
+    assert!(postings.iter().all(|p| p.owners().len() == 0));
+}
