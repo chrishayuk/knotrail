@@ -54,6 +54,7 @@ mod memo;
 mod meter;
 mod operation;
 mod pass;
+mod progress;
 mod reach;
 mod refusal;
 mod revisions;

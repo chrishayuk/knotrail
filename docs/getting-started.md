@@ -25,7 +25,7 @@ cargo install --locked knotrail-cli
 knotrail --version
 ```
 
-Expect `knotrail 0.4.1`. With an existing checkout, use `cargo install --locked --path cli` from the root instead.
+Expect `knotrail 0.4.2`. With an existing checkout, use `cargo install --locked --path cli` from the root instead.
 
 ## Follow two wires
 

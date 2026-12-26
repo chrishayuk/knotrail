@@ -1,10 +1,15 @@
 # Changelog
 
-## Unreleased
+## [v0.4.2](https://github.com/chrishayuk/knotrail/releases/tag/v0.4.2) — 2026-12-26
 
+Saving a session no longer slows down as it grows. Existing APIs and supported files do not change.
+
+- Save a `compute` session by writing only what is new since the last save. After 10,000 ticks that took 4 ms where it took 9 seconds. **Files move to a new layout at the next save.** Sessions from earlier versions open, and earlier versions refuse the new layout. Copy the archive first if you may go back. See [saving](docs/compute.md#memory-and-restarts) and [the measurements](docs/performance.md#saving-a-session).
+- Drop superseded results before those that hold when an archive is full.
 - Keep one row of values per owner in one array with `rows::Rows`. Experimental.
 - Find the owners of a value and keep values in the order of their arrival with `postings::Postings`. Experimental.
 - Give names numbers and tell whether they still mean the same in a copy with `names::Names`. Experimental.
+- Record how operations that wait compare with [QLM's own waiting requests](docs/compute.md#evidence).
 
 ## [v0.4.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.4.1) — 2026-12-26
 

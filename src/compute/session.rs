@@ -199,10 +199,10 @@ impl<O: Operations> Session<O> {
             }
         }
     }
-    /// Every result held, with its true cause. Repeats are possible.
+    /// Superseded results still remembered, with their true causes.
     #[cfg(feature = "sqlite")]
-    pub(super) fn held(&self) -> impl Iterator<Item = &Kept<O::Value>> {
-        self.memo.iter().chain(self.state.results.iter())
+    pub(super) fn superseded(&self) -> impl Iterator<Item = &Kept<O::Value>> {
+        self.memo.iter()
     }
     fn current(&self, tick: u64, node: Id) -> Option<&Kept<O::Value>> {
         let place = (tick, node);

@@ -241,11 +241,12 @@ impl<V> Timeline<V> {
             self.live.drop(origin.map(|origin| origin.cause));
         }
     }
-    /// Every result held, in a fixed order. Repeats are possible.
+    /// Every distinct result that holds at some tick, by cause.
     #[cfg(any(test, feature = "sqlite"))]
     pub fn iter(&self) -> impl Iterator<Item = &Kept<V>> {
-        let origins = self.runs.values().flat_map(BTreeMap::values).flatten();
-        origins.filter_map(|origin| self.find(&origin.cause))
+        let mut all: Vec<_> = self.live.0.values().map(|(_, kept)| kept).collect();
+        all.sort_unstable_by_key(|kept| kept.cause);
+        all.into_iter()
     }
 }
 

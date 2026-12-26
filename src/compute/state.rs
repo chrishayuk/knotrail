@@ -1,6 +1,7 @@
 //! What a session knows at one moment, and how to go back to it.
 use super::{
     evidence::{Correction, Evidence},
+    progress::Progress,
     revisions::Revisions,
     stale::Stale,
     timeline::{Kept, Placed, Timeline},
@@ -16,6 +17,7 @@ pub(super) struct State<V> {
     pub results: Timeline<V>,
     pub stale: Stale,
     pub delays: Delays,
+    pub progress: Progress,
     trial: Option<Trial<V>>,
 }
 /// Uses that read an earlier tick.
@@ -49,6 +51,7 @@ impl<V> State<V> {
             results: Timeline::default(),
             stale: Stale::default(),
             delays: Delays::default(),
+            progress: Progress::default(),
             trial: None,
         }
     }
@@ -91,7 +94,15 @@ impl<V> State<V> {
         if self.trial.is_some() {
             self.note(Undo::Result(place, self.results.placed(place)));
         }
-        self.results.set(place, self.evidence.ticks(), new)
+        let cause = new.as_ref().map(|new| new.kept.cause);
+        if let Some(cause) = cause.filter(|cause| self.results.find(cause).is_none()) {
+            self.progress.add(cause);
+        }
+        let dropped = self.results.set(place, self.evidence.ticks(), new);
+        if let Some(dropped) = &dropped {
+            self.progress.drop(&dropped.cause);
+        }
+        dropped
     }
     /// Mark places as stale and return those that were not marked before.
     pub fn mark(&mut self, places: impl IntoIterator<Item = Place>) -> Vec<Place> {
@@ -124,6 +135,7 @@ impl<V> State<V> {
         self.revisions.truncate(ticks);
         self.results.truncate(ticks);
         self.stale.truncate(ticks);
+        self.progress.truncate(ticks);
     }
 }
 

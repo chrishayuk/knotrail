@@ -4,7 +4,7 @@ You can use parts of Knotrail inside an application that keeps its own graph, wi
 
 ```toml
 [dependencies]
-knotrail = { version = "0.4.1", default-features = false }
+knotrail = { version = "0.4.2", default-features = false }
 ```
 
 | You keep | Replace it with | What you still decide |
@@ -33,4 +33,4 @@ All but `OrderedCsr` are experimental: their API can change in a minor release, 
 
 ## Example: QLM
 
-QLM is a language model that works on its own graph. It uses `Incoming` and `Outgoing` and has deleted its own indexes. A trial copy also replaced its attribute index, journal, token order, region closing, cycle check, names and dense rows. All of its 1,850 tests pass on that, with about 210 lines fewer. The trial is not adopted.
+QLM is a language model that works on its own graph. It uses `Incoming` and `Outgoing` and has deleted its own indexes. A trial copy also replaced its attribute index, journal, token order, region closing, cycle check, names and dense rows. All of its 1,850 tests pass on that, with 214 lines fewer. The trial is not adopted.
