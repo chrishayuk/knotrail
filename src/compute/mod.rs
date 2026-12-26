@@ -77,6 +77,7 @@ pub use archive::{Archive, Codec, Resumed, Unresumed};
 pub use basis::{Basis, Given, Used};
 pub use budget::{Budget, Measure, Resource, Spent, Stop, Work};
 pub use check::Mismatch;
+pub use evidence::Observed;
 pub use evolution::{Evolution, Evolve, Evolved};
 pub use evolution_probe::EvolutionProbe;
 pub use operation::{Call, Dependence, Input, Operations, Read, Topic, Wait};

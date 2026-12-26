@@ -4,7 +4,7 @@ use super::evidence::Evidence;
 use super::{
     budget::{Budget, Spent},
     check,
-    evidence::{ByOccurrence, Correction},
+    evidence::{ByOccurrence, Correction, Observed},
     memo::{Memo, Recall},
     meter::Meter,
     pass,
@@ -286,6 +286,11 @@ impl<O: Operations> Session<O> {
     /// computed.
     pub fn status(&self, tick: u64, node: Id) -> Option<Status<'_, O::Value>> {
         self.current(tick, node).map(Kept::status)
+    }
+    /// When an occurrence was observed, and what. Withdrawn observations are
+    /// listed too, as they can be reinstated. This looks at every tick once.
+    pub fn observed(&self, node: Id) -> impl Iterator<Item = Observed<'_, O::Value>> {
+        self.state.evidence.observed(node)
     }
     /// Every operation known to be pending at a tick, with what it waits for.
     /// This looks at every occurrence that has been pending at any tick held.
