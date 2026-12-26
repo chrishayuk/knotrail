@@ -73,7 +73,45 @@ Median milliseconds of 50 changes in blocks far apart. The middle run of three, 
 
 Up to version 0.5.1 a refused observation looked at every operation, and so did listing what is pending. With a million operations they took 131 and 87 ms. A pass keeps the chunks of the graph open that it reads. That saves about 30% in every row that runs or examines something.
 
-**Memory is what limits the size.** At its peak a million of these small operations took 2.7 GB, graph included. Changes here come after the first tick only. A change to a connection runs again at every tick so far, so its cost grows with them.
+**Memory is what limits the size.** See [how much a session takes](#memory). Changes here come after the first tick only. A change to a connection runs again at every tick so far, so its cost grows with them.
+
+### Memory
+
+```sh
+cargo run --release --locked -p knotrail --example memory --features compute -- 100000
+cargo run --release --locked -p knotrail --example memory --features compute -- 100000 10
+```
+
+Bytes for each operation of a million, with one small value and 2.4 uses each. The peak falls in the first tick, which runs everything.
+
+| | Version 0.5.4 | Version 0.6.0 | 0.6.0, in ten parts |
+|---|---:|---:|---:|
+| The graph | 227 | 227 | 227 |
+| Graph and session | 623 | 485 | 485 |
+| Highest during the first tick | 1,584 | 731 | 575 |
+| Memory of the whole process, GB | 1.83 | 1.24 | 0.80 |
+
+Version 0.7.0 notes what operations looked at. That takes 8 bytes more for the graph and session, and 12 more at the peak, measured with two million operations. With 4.2 million operations the highest figure of 0.6.0 was 738 bytes and the process took 5.1 GB, before 8.5 GB. So it grows in proportion, and a call can be held to [a ceiling](#a-ceiling-on-memory).
+
+The third column computes the first tick with `Evaluation::OnDemand` and one `demand` for each tenth. Then little is needed at any one time beyond what the session keeps, and finding out what a change can reach becomes the peak. It takes about as long.
+
+Older notes give 2.7 GB for a million operations. That was the largest resident size, in which macOS also counts pages that were already freed.
+
+### A ceiling on memory
+
+```sh
+cargo run --release --locked -p knotrail --example ceiling --features compute -- 100000 4
+```
+
+The [example](../examples/ceiling.rs) counts what its program allocates, and `Budget::stop` ends a call once that is over a ceiling. It stops the first tick, which runs everything, at 16 ceilings from 1% to 99% of what the call needs. Each operation has a result of 512 bytes.
+
+| | 1,000 operations | 100,000 | 400,000 |
+|---|---:|---:|---:|
+| Threads | 1 | 4 | 1 |
+| Passed the ceiling by at most, version 0.7.3 | 86 KB | 11,308 KB | 45,226 KB |
+| Version 0.7.4 | 11 KB | 932 KB | 3,691 KB |
+
+Creating the session takes no more than the session keeps. After every stop the memory was back to what it was before the call. The most is passed while the engine lists what a change reaches, about 10 bytes for each operation. Later in the call it is about one result per thread. A single operation that allocates much has to ask `call.is_stopped()` itself. The count is of bytes that were asked for, so the process is larger.
 
 ### How soon a stop takes effect
 
@@ -92,6 +130,22 @@ This stops the first tick, which runs everything, at 19 evenly spaced moments. M
 | Returned, worst | 2.1 | 454 |
 
 Freeing what the call had finished takes most of the time to return. Up to version 0.5.3 a stop could go unnoticed for half a second with a million operations, because the engine did not ask while it sorted the results of a wave.
+
+## Trying a change and taking it back
+
+Experimental. The [trials example](../examples/trials.rs) replaces the first of ten operations that read each other, looks at every value that differs, and takes all of it back. It does so at 200 places.
+
+```sh
+cargo run --release --locked -p knotrail --example trials --features compute -- 1000000
+```
+
+| Operations in the graph | Ran again | Changes undone | Median trial, ms | The same for good, ms |
+|---:|---:|---:|---:|---:|
+| 10,000 | 9 | 31 | 0.065 | 0.050 |
+| 100,000 | 9 | 31 | 0.073 | 0.055 |
+| 1,000,000 | 9 | 31 | 0.078 | 0.058 |
+
+Each time is the median of three processes, on an M3 Max that was busy with other work. Single processes ranged from 0.057 to 0.109 ms, without an order by size. The counts are exact. So a trial costs what the change reaches, whatever the size of the graph. The first tick, which computes everything, took 0.04, 0.43 and 5.1 s.
 
 ## Waiting and learning
 

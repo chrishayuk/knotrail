@@ -188,6 +188,20 @@ impl<'a> Graph<'a> {
         })?;
         Ok(out)
     }
+    /// Visit declarations in ascending ID order without listing them first. An
+    /// error of the callback ends it.
+    #[cfg(feature = "compute")]
+    pub(crate) fn visit_nodes<E: From<Error>>(
+        &self,
+        mut each: impl FnMut(Occurrence<'a>) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let mut outcome = Ok(());
+        self.scan(Map::Nodes, &START, |key, bytes| {
+            outcome = each(Occurrence::decode(key, bytes)?);
+            Ok(outcome.is_ok())
+        })?;
+        outcome
+    }
     /// Stored uses of an owner that may not exist.
     pub(crate) fn uses(&self, owner: Id) -> Result<Vec<Outgoing<'a>>, Error> {
         self.uses_of(owner)
@@ -231,6 +245,7 @@ impl<'a> Graph<'a> {
 /// Making this reads nothing. It keeps the chunks that reads open, so many
 /// reads near each other cost little and a single one costs what it always did.
 pub(crate) struct Lookups<'a> {
+    #[cfg(feature = "compute")]
     graph: Graph<'a>,
     maps: [Opened<'a, Store<'a>>; Map::ALL.len()],
 }
@@ -239,9 +254,11 @@ impl<'a> Lookups<'a> {
         let open = |map: Map| Opened::new(graph.store, map.shape(), graph.roots[map]);
         Self {
             maps: Map::ALL.map(open),
+            #[cfg(feature = "compute")]
             graph,
         }
     }
+    #[cfg(feature = "compute")]
     pub fn graph(&self) -> &Graph<'a> {
         &self.graph
     }

@@ -40,7 +40,7 @@ impl Operations for Sheet {
             "Negative" => -values().sum::<i64>(),
             // Looks at how its input came about and not at the value.
             "Audit" => {
-                let histories = call.inputs.iter().filter_map(|input| input.history);
+                let histories = call.inputs.iter().filter_map(|input| input.history());
                 histories
                     .map(|h| i64::from(h[0]) << 8 | i64::from(h[1]))
                     .sum()
@@ -94,6 +94,7 @@ fn panel(ticks: &[(i64, i64)]) -> Panel<Sheet, impl Fn() -> Sheet> {
         observations: ticks.iter().map(|(a, b)| vec![(1, *a), (2, *b)]).collect(),
         scope: Scope::Readers,
         watched: BTreeSet::new(),
+        needed: 1,
     }
 }
 const TICKS: &[(i64, i64)] = &[(0, 0), (7, 1), (-4, 2)];
@@ -132,7 +133,7 @@ fn one_occurrence_replaces_two_and_two_replace_one() {
         Edit::ReplaceEdge(wire(15, 7, "Input")),
     ];
     let one = propose(&mut db, root, &[3, 4], &merged).unwrap();
-    assert!(one.is_accepted());
+    assert_eq!(*one.verdict(), Verdict::Accepted);
     assert_eq!(one.candidate.part.region, [7].into());
     assert!(one.unused.is_empty());
     let uses = |side: &Side<Behaviour>| -> Vec<_> {
@@ -153,7 +154,7 @@ fn one_occurrence_replaces_two_and_two_replace_one() {
         row(7, &[(20, 8), (22, 2)]),
     ];
     let two = propose(&mut db, tip, &[7], &split).unwrap();
-    assert!(two.is_accepted());
+    assert_eq!(*two.verdict(), Verdict::Accepted);
     assert_eq!(two.candidate.part.region, [7, 8, 9].into());
     assert_eq!(two.unused, [9].into());
 
@@ -210,7 +211,7 @@ fn a_port_that_changes_is_a_difference_the_panel_cannot_judge() {
         ..wire(14, 4, "Input")
     };
     let trial = propose(&mut db, root, &[4], &[Edit::ReplaceEdge(other_port)]).unwrap();
-    assert!(!trial.is_accepted());
+    assert_eq!(*trial.verdict(), Verdict::Rejected);
     let (a, b) = (&trial.original.evidence, &trial.candidate.evidence);
     assert_eq!(a.first_difference(b), Some((0, Point::Use(14))));
 }
@@ -232,7 +233,7 @@ fn a_replacement_that_agreed_can_differ_later_and_be_taken_back() {
     };
     let short = [(0, 0), (0, 5)];
     let accepted = propose(&mut db, &short);
-    assert!(accepted.is_accepted());
+    assert_eq!(*accepted.verdict(), Verdict::Accepted);
     let bad = accepted.receipt.candidate;
 
     // Work goes on elsewhere.
@@ -249,7 +250,8 @@ fn a_replacement_that_agreed_can_differ_later_and_be_taken_back() {
     assert_eq!(same.is_reproduced, Some(true));
     let longer = [short[0], short[1], (7, 5)];
     let again = requalify(&mut store, &kept[0], &panel(&longer)).unwrap();
-    assert!(again.is_reproduced.is_none() && !again.trial.is_accepted());
+    assert_eq!(again.is_reproduced, None);
+    assert_eq!(*again.trial.verdict(), Verdict::Rejected);
     let (a, b) = (&again.trial.original, &again.trial.candidate);
     let difference = a.evidence.first_difference(&b.evidence);
     assert_eq!(difference, Some((2, Point::Use(12))));
@@ -308,7 +310,7 @@ fn a_verdict_and_its_receipt_are_published_together_or_not_at_all() {
     let (mut db, root) = stored();
     let count = |db: &Repository| receipts(db, root).unwrap().len();
     let rejected = propose(&mut db, root, &[3], &[node(3, "Negative")]).unwrap();
-    assert!(!rejected.is_accepted());
+    assert_eq!(*rejected.verdict(), Verdict::Rejected);
     assert_eq!((db.head(MAIN).unwrap(), count(&db)), (Some(root), 0));
 
     // A rejected trial can be kept, and its candidate built again.
@@ -356,8 +358,8 @@ impl Contract for Raced<'_> {
         }
         Ok(())
     }
-    fn accepts(&self, _: &(), _: &()) -> bool {
-        true
+    fn judge(&self, _: &(), _: &()) -> Verdict {
+        Verdict::Accepted
     }
     fn encode(&self, _: &()) -> Vec<u8> {
         vec![]
@@ -399,7 +401,7 @@ fn receipts_survive_a_copy_and_refuse_damage() {
     let (mut db, root) = stored();
     let split = [row(3, &[(10, 1)]), node(3, "Twice")];
     let trial = propose(&mut db, root, &[3], &split).unwrap();
-    assert!(trial.is_accepted());
+    assert_eq!(*trial.verdict(), Verdict::Accepted);
     let dir = std::env::temp_dir().join(format!("knotrail-receipts-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
     let copy = db.backup(&dir.join("copy")).unwrap();
@@ -427,6 +429,9 @@ fn receipts_survive_a_copy_and_refuse_damage() {
     let mut damaged = both.encode().unwrap();
     let at = damaged.windows(16).position(|w| w == listed).unwrap();
     damaged[at..at + 8].copy_from_slice(&four);
+    let content = damaged.len() - 32;
+    let digest = pin(&damaged[..content]);
+    damaged[content..].copy_from_slice(&digest);
     assert_eq!(Receipt::decode(&damaged), Err(Error::Invalid));
 
     let mut store = db.load(Verify::Now).unwrap();
@@ -437,7 +442,7 @@ fn receipts_survive_a_copy_and_refuse_damage() {
     };
     assert_eq!(again(&kept), Some(true));
     let opposite = Receipt {
-        is_accepted: false,
+        verdict: Verdict::Rejected,
         ..kept.clone()
     };
     assert_eq!(again(&opposite), Some(false));
@@ -455,13 +460,13 @@ fn a_panel_needs_something_to_compare() {
         region: &region,
         edits: &edits,
     };
-    let blind = trial(&mut store, proposal, &panel(TICKS)).unwrap_err();
-    let unsupported = Stopped::Graph(Error::Unsupported);
-    assert!(matches!(blind, Refusal::Contract(e) if e == unsupported));
+    let blind = trial(&mut store, proposal, &panel(TICKS)).unwrap();
+    let nothing = Verdict::Insufficient(Gap::Nothing.to_string());
+    assert_eq!(*blind.verdict(), nothing);
     let mut watching = panel(TICKS);
     watching.watched.insert(6);
     let seen = trial(&mut store, proposal, &watching).unwrap();
-    assert!(!seen.is_accepted());
+    assert_eq!(*seen.verdict(), Verdict::Rejected);
     let (a, b) = (&seen.original.evidence, &seen.candidate.evidence);
     assert_eq!(a.first_difference(b), Some((1, Point::Occurrence(6))));
     assert_ne!(watching.version(), panel(TICKS).version());
@@ -633,8 +638,8 @@ impl Contract for Anything {
     fn observe(&self, _: &Graph<'_>, _: &Part) -> Result<(), ()> {
         Ok(())
     }
-    fn accepts(&self, _: &(), _: &()) -> bool {
-        true
+    fn judge(&self, _: &(), _: &()) -> Verdict {
+        Verdict::Accepted
     }
     fn encode(&self, _: &()) -> Vec<u8> {
         vec![]
@@ -664,12 +669,21 @@ fn a_panel_over_the_graph_notices_what_one_over_the_readers_cannot() {
             scope,
             ..panel(TICKS)
         };
-        trial(&mut store, proposal, &panel).map(|done| done.is_accepted())
+        trial(&mut store, proposal, &panel).map(|done| done.receipt.verdict)
     };
-    assert!(matches!(verdict(&same_numbers, Scope::Readers), Ok(true)));
-    assert!(matches!(verdict(&same_numbers, Scope::Graph), Ok(false)));
+    assert!(matches!(
+        verdict(&same_numbers, Scope::Readers),
+        Ok(Verdict::Accepted)
+    ));
+    assert!(matches!(
+        verdict(&same_numbers, Scope::Graph),
+        Ok(Verdict::Rejected)
+    ));
     for edits in [&broken_spare[..], &spare_cycle] {
-        assert!(matches!(verdict(edits, Scope::Readers), Ok(true)));
+        assert!(matches!(
+            verdict(edits, Scope::Readers),
+            Ok(Verdict::Accepted)
+        ));
         assert!(matches!(
             verdict(edits, Scope::Graph),
             Err(Refusal::Contract(_))

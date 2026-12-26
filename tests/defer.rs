@@ -96,7 +96,7 @@ impl Operations for Office {
     }
     fn waits(&self, call: &Call<'_, f64>) -> Vec<Wait> {
         let those = |is_wanted: fn(&Read<'_, f64>) -> bool| {
-            let inputs = call.inputs.iter().filter(|i| is_wanted(&i.read));
+            let inputs = call.inputs.iter().filter(|i| is_wanted(&i.read()));
             let waits: Vec<_> = inputs.map(|i| Wait::Use(i.edge.id)).collect();
             match waits.is_empty() {
                 true => vec![Wait::Declaration],
@@ -563,6 +563,15 @@ fn assert_true(
         history,
         known: BTreeMap::new(),
     };
+    for id in plain.g.nodes().unwrap().iter().map(|n| n.id) {
+        let ticks = (0u64..).zip(&history.observations);
+        let observed = ticks.filter_map(|(tick, values)| {
+            let counts = !history.withdrawn.contains(&(tick, id));
+            Some((tick, values.get(&id)?, counts))
+        });
+        let listed = warm.observed(id).map(|o| (o.tick, o.value, o.counts));
+        assert!(listed.eq(observed), "node {id}");
+    }
     let (mut done, mut waiting) = (0, 0);
     for tick in 0..warm.ticks() {
         for id in g.nodes().unwrap().iter().map(|n| n.id) {

@@ -257,8 +257,9 @@ impl Live {
         let mut status = self.status(None)?;
         status["changed_tick"] = json!(changed);
         status["ran"] = those(&evolved.trace, |o| matches!(o, Outcome::Ran(_)));
-        status["kept_with_new_provenance"] =
-            those(&evolved.trace, |o| matches!(o, Outcome::NewProvenance(_)));
+        status["kept_with_new_provenance"] = those(&evolved.trace, |o| {
+            matches!(o, Outcome::NewProvenance(_) | Outcome::Unread(_))
+        });
         status["spent"] = spent(&self.evolution.session().spent());
         status["graphs_derived"] = json!(evolved.commits.len());
         Ok(status)

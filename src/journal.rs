@@ -3,7 +3,7 @@
 //! caller owns its trusted head pin and keeps the storage directory private.
 use crate::snapshot::{Error, Pin, Snapshot};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
-use std::path::Path;
+use std::{error, fmt, path::Path};
 
 /// A failed operation never yields a partially decoded view.
 #[derive(Debug)]
@@ -12,6 +12,22 @@ pub enum Failure {
     Database(rusqlite::Error),
     /// A missing or invalid snapshot, stale publication or exceeded limit.
     Graph(Error),
+}
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Database(_) => "the journal's database failed",
+            Self::Graph(_) => "the journal's content was refused",
+        })
+    }
+}
+impl error::Error for Failure {
+    fn source(&self) -> Option<&(dyn error::Error + 'static)> {
+        Some(match self {
+            Self::Database(e) => e,
+            Self::Graph(e) => e,
+        })
+    }
 }
 impl From<rusqlite::Error> for Failure {
     fn from(e: rusqlite::Error) -> Self {

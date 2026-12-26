@@ -104,6 +104,22 @@ Experimental, without a feature or dependency. `undo::attempt` makes edits to a 
 
 [The tests](../tests/undo.rs) build a graph with both directions and an index by colour, and compare all of it after stopping at every edit and at every limit.
 
+## Correct an earlier step
+
+Experimental, without a feature or dependency. `replay::Replay` is for state that is built by steps which follow each other: events, commands, sentences. It notes what each step read and wrote. When an earlier step is corrected or withdrawn, it runs a later one again only if something that it read is different now.
+
+- A step reads and writes values by key through a `View`. **A key without a value counts as read too**, and `under` asks which keys of a topic have one. So a step that found nothing runs again once there is something.
+- Each step sees what the steps before it wrote, also when it runs again. If it writes what it wrote before, nothing further is reached.
+- A correction, or several at once, is made completely or not at all, also after an error, a panic, a bound or a stop. `trial` shows what a correction would do and takes it back.
+- Name new things after `View::position`. A step then makes the same names whenever it runs. With the next free number, one step more or less would rename everything after it.
+- Two values that compare equal must be equal for every later step. Hidden state that a value leaves out makes later steps wrong.
+- All values that were ever written are kept, about 750 bytes per step in the [example](../examples/correction.rs). `settle` gives up the way back to old steps and frees what only they could find. Call it as often as you like.
+- Comparing and cloning keys must not panic. A panic in a step, a value or a topic leaves no trace.
+
+In a history of a million payments, correcting the first one ran 12 of them again. [The tests](../tests/replay.rs) compare more than 10,000 random corrections with running every step in order: each state in between, everything read, and the state after a refusal or a panic.
+
+Steps have an order and share one state. For values that depend on each other as a graph, use [`compute`](compute.md).
+
 ## One line in the order of its links
 
 Experimental, without a feature or dependency. `chain::follow` puts nodes in the order that their links give, or refuses. It is for sequences whose storage order means nothing.
@@ -116,6 +132,8 @@ Experimental, without a feature or dependency. `chain::follow` puts nodes in the
 ## Keep part of the newest nodes
 
 Experimental, without a feature or dependency. `compact::keep` is for temporary work at the end of a graph that numbers nodes by position. Given the nodes to keep, it finds everything among the newest nodes that they reach, and closes the gaps without changing the order.
+
+If only so many may stay, `compact::keep_at_most` stops as soon as there are more, before it builds the table of new numbers. A refusal then takes one bit for each node of the range.
 
 It changes nothing itself. The caller checks the outcome, moves its nodes and rewrites references with the `Renumbering`:
 
@@ -133,6 +151,14 @@ Experimental, without a feature or dependency. "Nothing refers to this node" hol
 - `restore` undoes any of these calls exactly if the change is taken back, the latest first. That includes `set` for a conclusion that did not hold before.
 - The application decides what a topic is and **has to report every change under it**. Too coarse a topic only costs work. A missing one leaves a wrong conclusion in place.
 
+**Many conclusions of one kind.** `Watches` stores each conclusion with its topics, in both directions. With a node number as conclusion and eight topics, that is about 2,000 bytes for each. Often the topics follow from the conclusion: "nothing refers to node 7" rests on uses of node 7. Then `watch::Ruled` needs a `Rule` that names, for a topic, the conclusions that could rest on it. It stores the conclusions alone, in about the memory of a set of them (some 20 bytes for a node number). `affects` asks without changing anything. The rest works as above, `restore` included. The [latest example](../examples/latest.rs) remembers which documents nothing replaces. Run it with `cargo run -p knotrail --example latest`.
+
+| | `Watches` | `Ruled` |
+|---|---|---|
+| What a conclusion rests on | Whatever it read, listed each time | Follows from the conclusion and its value |
+| If a dependency is forgotten | The list was incomplete once | The rule is wrong for all |
+| Memory | Grows with the topics | That of the conclusions |
+
 This is for structures that an application keeps itself. A [`compute`](compute.md) session finds what a changed graph affects on its own, but only along declared uses.
 
 ## One row of values per owner
@@ -147,7 +173,22 @@ Experimental, without a feature or dependency. `rows::Rows` keeps rows of equal 
 
 Experimental, without a feature or dependency. `postings::Postings` finds the owners of a value, like `holders::Holders`, and also keeps values in the order in which they arrived. Use it where that order can change an answer, such as the last bits of a sum of scores.
 
-- A value keeps its place while nobody holds it. `release` gives the place up, and a value that comes back afterwards is last.
+**Memory.** Up to two owners take no memory of their own, up to 64 are kept in a list and more in a tree. `holders::Holders` does the same. The table of values only points into a list, because a table is copied whenever it grows. Tests compare both indexes with a table of trees while they are built, at up to 52 sizes, most of them around those at which a table grows, with 1 to 70 owners for each value. There neither needs more at the peak. A value that passes 64 owners asks for memory up to five more times, and the list and its tree exist together for a moment. That can add about a kilobyte in a very small index.
+
+Lists give room back as owners leave, a released value leaves its place to the next new one without a list of free places, and an index that has released everything keeps only its table. In 1,216 edits that fill, prune and refill QLM's indexes, neither the peak nor what is kept is ever above that of its own index. It asks for memory more often in 58 of them. In a measurement of v0.6.0, 61,947 values had about one owner each:
+
+| | Index-ordered map of trees | `Postings` |
+|---|---:|---:|
+| Highest, MB | 12.2 | 5.6 |
+| Kept, MB | 12.2 | 4.5 |
+| Allocations | 61,979 | 2,045 |
+
+With 49,912 values and 6 owners each on average it was 8.5 and 7.7 MB, with 53,028 and 50,956 allocations.
+
+- `try_reserve(additional)` makes room for new values before a bulk insert, and fails before anything changed. Lists of owners still grow on their own.
+- `bucket` returns a single reference with the place and the owners. Keep it next to your own input to sort hits by place without looking anything up again.
+- `remove_and_release` removes an owner, and gives up the place if that was the last one, in one lookup. If the owner was not there nothing changes.
+- With `remove`, a value keeps its place while nobody holds it. `release` gives the place up, and a value that comes back afterwards is last.
 - `get` finds one value without looking at others. Sort several by `place` to visit them in order.
 - `iter` sorts all values each time.
 
@@ -161,10 +202,20 @@ A `Stamp` notes what all numbers mean at one time. `is_known` tells in one step 
 
 Experimental, without a feature or dependency. `acyclic::closes_cycle` checks planned dependencies together with the existing ones, before anything is written. The application says who depends on a node, and which of those links the plan is about to replace.
 
+- `resident` returns a compact key for an existing node and `None` for one that is only planned. The check remembers what it has read by these keys, so they must be distinct and stay the same. A plain index is enough where the full name of a node also covers planned ones.
 - The dependents of an existing node are read once for the whole plan.
 - `charge` is called before every step, with the number of links to be looked at and the number of node names held in memory. Links that turn out not to matter are charged as well. An error ends the check at that point.
 - The same graph and plan always give the same charges in the same order.
 - It answers yes or no. It does not name the cycle.
+
+## What some nodes reach
+
+Experimental, without a feature or dependency. `walk::walk` visits everything that some nodes reach, once each, without recursion. The graph stays yours: at each node you return its neighbours, or that the walk should not go beyond it, or that it is done.
+
+- Three orders, because results are often written down as they are found: `Breadth` takes the oldest find first, `Newest` the latest, and `Depth` goes deep, last neighbour first. The last two differ when a node is found twice.
+- `charge` is called before a node is compared with those seen, also for one seen before, and is told how much the walk holds. The first error ends it, and nothing is called after that.
+
+[The tests](../tests/walk.rs) compare each order with a plain version, call by call, and stop at every call. For a check on planned edges use [`acyclic`](#would-a-plan-close-a-cycle), and to close a range of numbers [`compact`](#keep-part-of-the-newest-nodes).
 
 ## Indexes, evidence and reuse
 

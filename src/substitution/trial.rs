@@ -2,13 +2,13 @@
 use super::{
     boundary::Part,
     fit::{fit, unused, Misfit},
-    Contract, Receipt,
+    Contract, Receipt, Verdict,
 };
 use crate::{
     ordered2::{commit, Edit, Failure, Graph, Store},
     snapshot::{Error, Id, Pin},
 };
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, error, fmt};
 
 /// A replacement to try.
 #[derive(Clone, Copy, Debug)]
@@ -31,6 +31,26 @@ pub enum Refusal<E> {
     /// Reading, building or publishing failed.
     Failed(Failure),
 }
+impl<E: fmt::Display> fmt::Display for Refusal<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Misfit(_) => f.write_str("the proposal does not replace just its region"),
+            Self::Contract(error) => write!(f, "the contract could not observe it: {error}"),
+            Self::Failed(_) => f.write_str("reading, building or publishing failed"),
+        }
+    }
+}
+/// The contract's reason is part of the message, since it need not be an error
+/// type itself.
+impl<E: fmt::Debug + fmt::Display> error::Error for Refusal<E> {
+    fn source(&self) -> Option<&(dyn error::Error + 'static)> {
+        match self {
+            Self::Misfit(e) => Some(e),
+            Self::Contract(_) => None,
+            Self::Failed(e) => Some(e),
+        }
+    }
+}
 impl<E> From<Error> for Refusal<E> {
     fn from(e: Error) -> Self {
         Self::Failed(e.into())
@@ -49,7 +69,7 @@ pub struct Side<T> {
     /// What the contract saw.
     pub evidence: T,
 }
-/// Both versions and the verdict. A rejected trial keeps everything too.
+/// Both versions and the verdict, whatever it is.
 #[derive(Clone, Debug)]
 pub struct Trial<T> {
     /// The version there was.
@@ -63,9 +83,9 @@ pub struct Trial<T> {
     pub receipt: Receipt,
 }
 impl<T> Trial<T> {
-    /// Whether the contract accepts the replacement.
-    pub fn is_accepted(&self) -> bool {
-        self.receipt.is_accepted
+    /// What the contract concluded.
+    pub fn verdict(&self) -> &Verdict {
+        &self.receipt.verdict
     }
 }
 /// Try a replacement in memory. This adds the candidate to the store, whatever
@@ -97,7 +117,7 @@ pub fn trial<C: Contract>(
         contract: contract.version(),
         before: contract.encode(&before.evidence),
         after: contract.encode(&after.evidence),
-        is_accepted: contract.accepts(&before.evidence, &after.evidence),
+        verdict: contract.judge(&before.evidence, &after.evidence),
     };
     Ok(Trial {
         original: before,
@@ -119,13 +139,14 @@ fn admit(store: &mut Store<'_>, commit: crate::ordered2::Commit) -> Result<Pin, 
 pub struct Requalified<T> {
     /// The new trial.
     pub trial: Trial<T>,
-    /// Whether the verdict and the evidence are those of the receipt, byte for
-    /// byte. None if the
-    /// contract is another one, as its evidence cannot be compared.
+    /// Whether the verdict, its reason and the evidence are those of the receipt,
+    /// byte for byte. None if the contract is another one, as its evidence cannot
+    /// be compared.
     pub is_reproduced: Option<bool>,
 }
 /// Repeat a recorded trial with the same contract, or with a stricter one that
-/// has learned something since. The store must hold the original.
+/// has learned something since. What was accepted can turn out rejected or lack
+/// evidence, and the receipt stays as it was. The store must hold the original.
 pub fn requalify<C: Contract>(
     store: &mut Store<'_>,
     receipt: &Receipt,
@@ -142,7 +163,7 @@ pub fn requalify<C: Contract>(
     }
     let is_reproduced = (trial.receipt.contract == receipt.contract).then(|| {
         let now = &trial.receipt;
-        let is_same_verdict = now.is_accepted == receipt.is_accepted;
+        let is_same_verdict = now.verdict == receipt.verdict;
         is_same_verdict && (&now.before, &now.after) == (&receipt.before, &receipt.after)
     });
     Ok(Requalified {

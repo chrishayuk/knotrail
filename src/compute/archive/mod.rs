@@ -5,6 +5,7 @@
 //! them changes how much runs and nothing else.
 mod layout;
 mod sql;
+mod written;
 
 use super::{
     budget::Budget,
@@ -28,6 +29,8 @@ use std::{
         Arc, Mutex, MutexGuard, PoisonError,
     },
 };
+use written::Quota;
+pub use written::Written;
 
 /// An evolution and what deriving it again took, or None if none was saved.
 pub type Resumed<O> = Result<Option<(Evolution<O>, Evolved)>, Unresumed<<O as Operations>::Error>>;
@@ -72,6 +75,9 @@ pub struct Archive<C> {
     db: Mutex<Connection>,
     codec: C,
     capacity: u64,
+    /// The most bytes that a save may write.
+    most: u64,
+    written: Mutex<Written>,
     /// For deriving the graphs of an evolution again.
     budget: Budget,
     /// Results found damaged, to be replaced by the next save.
@@ -98,16 +104,32 @@ impl<C: Codec> Archive<C> {
             db: Mutex::new(db),
             codec,
             capacity,
+            most: u64::MAX,
+            written: Mutex::default(),
             budget: Budget::UNLIMITED,
             damaged: Mutex::default(),
             rejected: AtomicU64::new(0),
         })
     }
     /// Bound what each [`Archive::resume_evolution`] may take. Without this it
-    /// is unlimited. A refused one leaves the archive as it was, and the
-    /// evolution that comes back is not bounded.
+    /// is unlimited. Creating the session is one call of those that the budget
+    /// bounds, and deriving the graphs again another. A refused one leaves the
+    /// archive as it was, and the evolution that comes back is not bounded.
     pub fn with_budget(self, budget: Budget) -> Self {
         Self { budget, ..self }
+    }
+    /// Refuse a save with [`Error::Limit`] before it writes more bytes than
+    /// this, as [`Written::bytes`] counts them. The file then stays as it was,
+    /// and the same save can be tried again.
+    pub fn with_most_written(self, bytes: u64) -> Self {
+        Self {
+            most: bytes,
+            ..self
+        }
+    }
+    /// What the latest save that succeeded here wrote.
+    pub fn written(&self) -> Written {
+        *lock(&self.written)
     }
     /// Save a session under a name, replacing any earlier one. Results shared
     /// with other sessions are stored once.
@@ -163,6 +185,7 @@ impl<C: Codec> Archive<C> {
         };
         let lost: i64 = tx.query_row(sql::LOST, [], |r| r.get(0))?;
 
+        let mut quota = Quota::new(self.most);
         let (first, mut chain) = last.map_or((0, layout::START), |s| (s.ticks, s.chain));
         if last.is_none() {
             tx.execute(sql::DROP_TICKS, [name])?;
@@ -172,11 +195,13 @@ impl<C: Codec> Archive<C> {
             for (tick, observations) in (first..).zip(&evidence.observations[first as usize..]) {
                 let bytes = layout::tick(&self.codec, observations);
                 chain = layout::chain(&chain, &bytes);
+                quota.tick(&bytes)?;
                 add.execute(params![name, tick as i64, bytes])?;
             }
         }
         let bytes = layout::head(&self.codec, session.pin(0)?, chain, evidence);
         let head = kind.head(name, &bytes);
+        quota.head(&bytes)?;
         tx.execute(sql::SAVE_SESSION, params![name, head, bytes])?;
 
         let damaged = lock(&self.damaged).clone();
@@ -191,16 +216,22 @@ impl<C: Codec> Archive<C> {
                 // What came and went since then would only be a guess at what
                 // may be needed again, so it is left out.
                 let causes = last.fresh.union(&damaged);
-                self.put(&tx, used, causes.filter_map(|cause| results.find(cause)))?;
+                self.put(
+                    &tx,
+                    &mut quota,
+                    used,
+                    causes.filter_map(|cause| results.find(cause)),
+                )?;
             }
-            None => self.put_all(&tx, used, session)?,
+            None => self.put_all(&tx, &mut quota, used, session)?,
         }
         let capacity = i64::try_from(self.capacity).unwrap_or(i64::MAX);
         if tx.query_row(sql::HELD, [], |r| r.get::<_, i64>(0))? > capacity {
-            self.put_all(&tx, used, session)?;
+            self.put_all(&tx, &mut quota, used, session)?;
             tx.execute(sql::EVICT, [capacity])?;
         }
         tx.commit()?;
+        *lock(&self.written) = quota.written;
         lock(&self.damaged).retain(|cause| !damaged.contains(cause));
         *progress = Some(Saved {
             archive: self.id.clone(),
@@ -217,19 +248,21 @@ impl<C: Codec> Archive<C> {
     fn put_all<O>(
         &self,
         tx: &Transaction<'_>,
+        quota: &mut Quota,
         used: i64,
         session: &Session<O>,
     ) -> Result<(), Failure>
     where
         O: Operations<Value = C::Value>,
     {
-        self.put(tx, used, session.superseded())?;
-        self.put(tx, used + 1, session.state().results.iter())
+        self.put(tx, quota, used, session.superseded())?;
+        self.put(tx, quota, used + 1, session.state().results.iter())
     }
     /// Add results, or note that they are in use.
     fn put<'k>(
         &self,
         tx: &Transaction<'_>,
+        quota: &mut Quota,
         used: i64,
         results: impl Iterator<Item = &'k Kept<C::Value>>,
     ) -> Result<(), Failure>
@@ -245,6 +278,7 @@ impl<C: Codec> Archive<C> {
             };
             if touch.execute(params![kept.cause, used])? == 0 {
                 let value = self.codec.encode(value);
+                quota.result(&value)?;
                 let id = digest(layout::RESULT, [&kept.cause, identity, &value]);
                 add.execute(params![kept.cause, id, identity, used, value])?;
             }
@@ -267,14 +301,40 @@ impl<C: Codec> Archive<C> {
         O: Operations<Value = C::Value>,
         C: 'static,
     {
-        let Some(found) = self.find_session(name, &layout::SESSION)? else {
+        let resumed = self.resume_within(name, ops, store, limits, Budget::UNLIMITED);
+        resumed.map_err(|unresumed| match unresumed {
+            Unresumed::Archive(failure) => failure,
+            Unresumed::Refused(Refusal::Graph(error)) => error.into(),
+            // Only a budget refuses in any other way.
+            Unresumed::Refused(_) => Error::Limit.into(),
+        })
+    }
+    /// Like [`Archive::resume`], under a budget from the start.
+    /// [`Budget::stop`] is asked before each saved tick is read, and the rest is
+    /// as with [`Session::within`]. The archive stays as it was if this is
+    /// refused.
+    pub fn resume_within<O>(
+        self: &Arc<Self>,
+        name: &str,
+        ops: O,
+        store: &Store<'_>,
+        limits: Limits,
+        budget: Budget,
+    ) -> Result<Option<Session<O>>, Unresumed<O::Error>>
+    where
+        O: Operations<Value = C::Value>,
+        C: 'static,
+    {
+        let Some(found) = self.find_session(name, &layout::SESSION, &budget)? else {
             return Ok(None);
         };
         let graph = Graph::open(store, found.revision)?;
         for id in found.evidence.occurrences() {
             graph.get(id)?;
         }
-        let session = Session::resume(ops, &graph, limits, found.evidence, self.clone())?;
+        let (evidence, archive) = (found.evidence, self.clone());
+        let session = Session::resume(ops, &graph, limits, evidence, archive, budget)
+            .map_err(Unresumed::Refused)?;
         *session.state().progress.lock() = found.saved;
         Ok(Some(session))
     }
@@ -294,18 +354,25 @@ impl<C: Codec> Archive<C> {
         O: Evolve<Value = C::Value>,
         C: 'static,
     {
-        let Some(found) = self.find_session(name, &layout::EVOLUTION)? else {
+        let budget = self.budget.clone();
+        let Some(found) = self.find_session(name, &layout::EVOLUTION, &budget)? else {
             return Ok(None);
         };
         let graph = Graph::open(store, found.revision)?;
-        let mut session = Session::resume(ops, &graph, limits, found.evidence, self.clone())?;
+        let (evidence, archive) = (found.evidence, self.clone());
+        let session = Session::resume(ops, &graph, limits, evidence, archive, budget)
+            .map_err(Unresumed::Refused)?;
         *session.state().progress.lock() = found.saved;
-        session.set_budget(self.budget.clone());
         let mut resumed = Evolution::resume(session, store).map_err(Unresumed::Refused)?;
         resumed.0.set_budget(Budget::UNLIMITED);
         Ok(Some(resumed))
     }
-    fn find_session(&self, name: &str, kind: &Kind) -> Result<Option<Found<C::Value>>, Failure> {
+    fn find_session<E>(
+        &self,
+        name: &str,
+        kind: &Kind,
+        budget: &Budget,
+    ) -> Result<Option<Found<C::Value>>, Unresumed<E>> {
         let mut db = lock(&self.db);
         // One transaction, so that the ticks belong to the head.
         let tx = db.transaction()?;
@@ -332,6 +399,9 @@ impl<C: Codec> Archive<C> {
         let mut ticks = tx.prepare(sql::TICKS)?;
         let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?));
         for tick in ticks.query_map([name], row)? {
+            if budget.stop.as_ref().is_some_and(|stop| stop()) {
+                return Err(Unresumed::Refused(Refusal::Stopped));
+            }
             let (number, tick): (i64, Vec<u8>) = tick?;
             // Later ticks go behind this one, so it must be where it belongs.
             if number != head.evidence.ticks() as i64 {
@@ -385,6 +455,7 @@ impl<C: Codec> Archive<C> {
         Ok(Some(Kept {
             cause: *cause,
             held: Held::Value { identity, value },
+            seen: None,
         }))
     }
 }

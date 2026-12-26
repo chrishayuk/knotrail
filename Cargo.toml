@@ -1,6 +1,6 @@
 [package]
 name = "knotrail"
-version = "0.5.4"
+version = "0.7.6"
 edition = "2021"
 rust-version = "1.88"
 repository = "https://github.com/chrishayuk/knotrail"
@@ -42,6 +42,10 @@ name = "scale"
 required-features = ["ordered2", "sqlite"]
 
 [[example]]
+name = "outgrown"
+required-features = ["ordered2", "sqlite"]
+
+[[example]]
 name = "incremental"
 required-features = ["compute", "sqlite"]
 
@@ -54,11 +58,23 @@ name = "approvals"
 required-features = ["compute", "sqlite"]
 
 [[example]]
+name = "bill"
+required-features = ["compute"]
+
+[[example]]
+name = "vote"
+required-features = ["compute"]
+
+[[example]]
 name = "budgets"
 required-features = ["compute"]
 
 [[example]]
 name = "audit"
+required-features = ["compute"]
+
+[[example]]
+name = "blockers"
 required-features = ["compute"]
 
 [[example]]
@@ -70,7 +86,19 @@ name = "isolated"
 required-features = ["compute"]
 
 [[example]]
+name = "ceiling"
+required-features = ["compute"]
+
+[[example]]
+name = "memory"
+required-features = ["compute"]
+
+[[example]]
 name = "propagation"
+required-features = ["compute"]
+
+[[example]]
+name = "trials"
 required-features = ["compute"]
 
 [[example]]

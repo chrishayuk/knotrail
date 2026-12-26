@@ -1,9 +1,9 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! Saving a session step by step against saving it at once.
 use knotrail::{
-    compute::{Archive, Call, Codec, Evolution, Evolve, Limits, Operations, Session},
-    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
-    snapshot::{pin, Id, Pin},
+    compute::{Archive, Call, Codec, Evolution, Evolve, Limits, Operations, Session, Written},
+    ordered2::{commit, Body, EdgeDecl, Edit, Failure, Graph, Occurrence, Outgoing, Store},
+    snapshot::{pin, Error, Id, Pin},
 };
 use rusqlite::{types::Value, Connection};
 use std::{
@@ -86,7 +86,10 @@ impl File {
         Self(dir)
     }
     fn open(&self, room: u64) -> Arc<Archive<Bytes>> {
-        Arc::new(Archive::open(&self.0.join("archive"), Bytes, room).unwrap())
+        Arc::new(self.open_plain(room))
+    }
+    fn open_plain(&self, room: u64) -> Archive<Bytes> {
+        Archive::open(&self.0.join("archive"), Bytes, room).unwrap()
     }
     fn db(&self) -> Connection {
         Connection::open(self.0.join("archive")).unwrap()
@@ -261,6 +264,103 @@ fn a_later_save_writes_only_what_is_new() {
     assert_eq!(writes, expected);
 }
 
+/// A database that notes the size of whatever is written to it.
+fn watched(file: &File) {
+    file.run("CREATE TABLE sizes(what TEXT, bytes INTEGER) STRICT");
+    for (table, column) in [
+        ("compute_tick", "observations"),
+        ("compute_result", "value"),
+        ("compute_session", "evidence"),
+    ] {
+        for event in ["INSERT", &format!("UPDATE OF {column}")] {
+            let name = event.split(' ').next().unwrap();
+            file.run(&format!(
+                "CREATE TRIGGER size_{table}_{name} AFTER {event} ON {table}
+                 BEGIN INSERT INTO sizes VALUES('{table}',length(NEW.{column})); END"
+            ));
+        }
+    }
+}
+fn sizes(file: &File) -> (u64, u64, u64) {
+    let rows = file.rows(
+        "SELECT ifnull(sum(what='compute_tick'),0),ifnull(sum(what='compute_result'),0),
+         ifnull(sum(bytes),0) FROM sizes",
+    );
+    let number = |v: &Value| match v {
+        Value::Integer(n) => *n as u64,
+        other => panic!("{other:?}"),
+    };
+    let found = (
+        number(&rows[0][0]),
+        number(&rows[0][1]),
+        number(&rows[0][2]),
+    );
+    file.run("DELETE FROM sizes");
+    found
+}
+#[test]
+fn a_save_counts_what_it_writes_and_is_refused_before_it_writes_too_much() {
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let g = Graph::open(&store, tip).unwrap();
+    let counted = |w: Written| (w.ticks, w.results, w.bytes);
+    let early = |s: &mut Session<Sums>| _ = s.observe(&g, [(1, 1)]).unwrap();
+    let late = |s: &mut Session<Sums>| {
+        (2..7).for_each(|n| _ = s.observe(&g, [(1, n), (3, n)]).unwrap());
+        s.intervene(&g, 1, 2, Some(9)).unwrap();
+    };
+    let start = |most| {
+        let file = File::new();
+        let archive = file.open_plain(ROOMY).with_most_written(most);
+        watched(&file);
+        let mut s = Session::new(Sums, &g, LIMITS).unwrap();
+        early(&mut s);
+        (file, archive, s)
+    };
+    let (file, archive, mut s) = start(u64::MAX);
+    assert_eq!(archive.written(), Written::default());
+    archive.save(NAME, &s).unwrap();
+    let first = archive.written();
+    assert_eq!(counted(first), sizes(&file));
+    late(&mut s);
+    archive.save(NAME, &s).unwrap();
+    let second = archive.written();
+    assert_eq!(counted(second), sizes(&file));
+    assert_eq!(second.ticks, 5);
+    assert!(second.bytes > first.bytes);
+    let expected = (file.evidence(), file.causes());
+
+    // All of them passed once. Each needs its own file, which is slow.
+    let near = [first.bytes, second.bytes].map(|bytes| bytes - 1..=bytes);
+    let limits = near.into_iter().flatten();
+    for most in limits.chain((0..second.bytes).step_by(37)) {
+        let (file, archive, mut s) = start(most);
+        let is_limit = |r: Result<(), Failure>| matches!(r, Err(Failure::Graph(Error::Limit)));
+        if most < first.bytes {
+            assert!(is_limit(archive.save(NAME, &s)));
+            assert_eq!(
+                (sizes(&file), archive.written()),
+                ((0, 0, 0), Written::default())
+            );
+            continue;
+        }
+        archive.save(NAME, &s).unwrap();
+        let before = (file.evidence(), file.causes());
+        late(&mut s);
+        if most < second.bytes {
+            // As often as one likes. Nothing is lost and nothing half written.
+            for _ in 0..2 {
+                assert!(is_limit(archive.save(NAME, &s)));
+                assert_eq!((file.evidence(), file.causes()), before);
+                assert_eq!(archive.written(), first);
+            }
+            continue;
+        }
+        archive.save(NAME, &s).unwrap();
+        assert_eq!((file.evidence(), file.causes()), expected);
+    }
+}
+
 #[test]
 fn what_is_still_held_outlives_what_is_not() {
     let mut store = Store::new();
@@ -399,11 +499,14 @@ fn a_killed_process_loses_no_saved_tick() {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        thread::sleep(Duration::from_millis(60 + round * 7 % 45));
-        child.kill().unwrap();
         let lines = BufReader::new(child.stdout.take().unwrap()).lines();
         let ticks = lines.map_while(Result::ok);
-        let ticks = ticks.filter_map(|l| l.split_once(SAVED)?.1.parse().ok());
+        let mut ticks = ticks.filter_map(|l| l.split_once(SAVED)?.1.parse().ok());
+        // However slow the machine is, some saves come first. Then stop it at
+        // a moment that has nothing to do with them.
+        saved = ticks.nth(round as usize % 3).unwrap();
+        thread::sleep(Duration::from_millis(round * 7 % 45));
+        child.kill().unwrap();
         saved = ticks.last().unwrap_or(saved);
         child.wait().unwrap();
 

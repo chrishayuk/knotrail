@@ -1,10 +1,17 @@
 //! What a consumer supplies.
-use super::meter::Meter;
+use super::{cause::Source, meter::Meter, topics::Found};
 use crate::{
     ordered2::{Occurrence, Outgoing},
-    snapshot::{Id, Pin},
+    snapshot::{pin, Id, Pin},
 };
-use std::sync::LazyLock;
+use std::{
+    collections::BTreeMap,
+    fmt,
+    sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
+        LazyLock,
+    },
+};
 
 /// Domain operations. Knotrail never interprets a value or a label.
 ///
@@ -19,6 +26,18 @@ pub trait Operations: Sync {
 
     /// Names the implementation and every outside resource it reads.
     fn version(&self) -> Pin;
+    /// Names how this one operation is carried out, if that can differ between
+    /// operations: a kernel, a memory layout, a precision or a batch size.
+    ///
+    /// Two methods that agree on paper can differ in the last bits. A result is
+    /// only ever used again under the method that made it, so after a change
+    /// here only the operations concerned run again, and what follows from
+    /// them. A new [`version`](Operations::version) makes all of them run.
+    ///
+    /// Like the version it must not change while a session is open.
+    fn method(&self, _node: &Occurrence<'_>) -> Option<Pin> {
+        None
+    }
     /// Compute one result. Everything in [`Operations::waits`] has arrived.
     fn run(&self, call: Call<'_, Self::Value>) -> Result<Self::Value, Self::Error>;
     /// Names every bit of a value that any operation could read.
@@ -64,6 +83,23 @@ pub trait Operations: Sync {
     fn dependence(&self, _use: &Outgoing<'_>, _target: &Occurrence<'_>) -> Dependence {
         Dependence::History
     }
+    /// Where an occurrence can be found, by its declaration and its uses. See
+    /// [`Operations::watches`].
+    fn topics(&self, _node: &Occurrence<'_>, _uses: &[Outgoing<'_>]) -> Vec<Topic> {
+        vec![]
+    }
+    /// Topics that this operation depends on, whether or not anything is found
+    /// there. [`Call::found`] shows what is.
+    ///
+    /// "Nothing blocks this release" holds until something does, and that need
+    /// not be connected to the release. When a commit adds, changes or removes
+    /// an occurrence under a topic, everyone who watches it is asked again.
+    ///
+    /// The operation sees which occurrences there are and what they declare,
+    /// not their results. Read those through a use.
+    fn watches(&self, _node: &Occurrence<'_>) -> Vec<Topic> {
+        vec![]
+    }
     /// How much a run costs, in units that the consumer chooses, for bounding
     /// it with a [`super::Budget`]. Asked before the run, and also when the
     /// result is reused, so like a result this may depend only on what the
@@ -87,6 +123,20 @@ pub enum Dependence {
     /// the same, and is not told how the value came about.
     Value,
 }
+/// A place to find occurrences without being connected to them, such as "blocks
+/// release 7" or "refers to node 3".
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Topic(Pin);
+impl Topic {
+    /// The same kind and key always name the same topic, and others never do.
+    pub fn new(kind: &str, key: &[u8]) -> Self {
+        let length = (kind.len() as u64).to_le_bytes();
+        Self(pin(&[&length[..], kind.as_bytes(), key].concat()))
+    }
+    pub(super) fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
 /// Something that a pending operation waits for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Wait {
@@ -97,6 +147,9 @@ pub enum Wait {
     /// An edit to its own declaration or row, such as a use that is missing or
     /// one that must go.
     Declaration,
+    /// Something to appear, change or go under a topic that it
+    /// [watches](Operations::watches).
+    Topic(Topic),
 }
 /// Everything an operation may read.
 #[derive(Debug)]
@@ -107,6 +160,7 @@ pub struct Call<'c, V> {
     pub inputs: &'c [Input<'c, V>],
     /// A value supplied for this occurrence at this tick.
     pub observed: Option<&'c V>,
+    pub(super) found: &'c Found<'c>,
     pub(super) meter: &'c Meter,
 }
 impl<'c, V> Call<'c, V> {
@@ -114,12 +168,24 @@ impl<'c, V> Call<'c, V> {
     /// stops it.
     pub fn new(node: Occurrence<'c>, inputs: &'c [Input<'c, V>], observed: Option<&'c V>) -> Self {
         static UNLIMITED: LazyLock<Meter> = LazyLock::new(Meter::default);
+        static NOTHING: Found<'static> = Found::new();
         Self {
             node,
             inputs,
             observed,
+            found: &NOTHING,
             meter: &UNLIMITED,
         }
+    }
+    /// The same call with these occurrences found under the topics it watches,
+    /// for example to test an operation.
+    pub fn with_found(self, found: &'c BTreeMap<Topic, Vec<Occurrence<'c>>>) -> Self {
+        Self { found, ..self }
+    }
+    /// The occurrences under a topic at this tick, by ascending ID. None if the
+    /// operation does not [watch](Operations::watches) it.
+    pub fn found(&self, topic: &Topic) -> Option<&'c [Occurrence<'c>]> {
+        self.found.get(topic).map(Vec::as_slice)
     }
     /// Whether the caller wants the whole call to end. A long operation should
     /// ask now and then and return early, with any result or error. Nothing it
@@ -129,33 +195,72 @@ impl<'c, V> Call<'c, V> {
     }
 }
 /// One ordered input.
-#[derive(Debug)]
+///
+/// The engine notes whether an operation looks at it. As long as only inputs
+/// that it did not look at change, its result is kept, because a deterministic
+/// operation would do the same again.
 #[non_exhaustive]
 pub struct Input<'c, V> {
     /// The use, with its weight, port and properties.
     pub edge: Outgoing<'c>,
-    /// What it reads.
-    pub read: Read<'c, V>,
-    /// How the target got where it is, as in [`super::Session::provenance`].
-    /// Only for a use that depends on [`Dependence::History`] and reads a
-    /// value or something pending.
-    pub history: Option<Pin>,
+    read: Read<'c, V>,
+    /// What the reader depends on. None outside a session.
+    source: Option<Source>,
+    is_read: AtomicBool,
+}
+impl<V: fmt::Debug> fmt::Debug for Input<'_, V> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Input")
+            .field("edge", &self.edge)
+            .field("read", &self.read())
+            .field("history", &self.history())
+            .finish_non_exhaustive()
+    }
 }
 impl<'c, V> Input<'c, V> {
     /// An input outside any session, for example to test an operation.
     pub fn new(edge: Outgoing<'c>, read: Read<'c, V>, history: Option<Pin>) -> Self {
+        Self::told(edge, read, history.map(Source::Provenance))
+    }
+    pub(super) fn told(edge: Outgoing<'c>, read: Read<'c, V>, source: Option<Source>) -> Self {
         Self {
             edge,
             read,
-            history,
+            source,
+            is_read: AtomicBool::new(false),
         }
+    }
+    /// What it reads.
+    pub fn read(&self) -> Read<'c, V> {
+        self.is_read.store(true, Relaxed);
+        self.read
     }
     /// The result read, if there is one.
     pub fn value(&self) -> Option<&'c V> {
-        match self.read {
+        match self.read() {
             Read::Value(value) => Some(value),
             Read::BeforeStart | Read::Blocked | Read::Pending => None,
         }
+    }
+    /// How the target got where it is, as in [`super::Session::provenance`].
+    /// Only for a use that depends on [`Dependence::History`] and reads a
+    /// value or something pending.
+    pub fn history(&self) -> Option<Pin> {
+        self.is_read.store(true, Relaxed);
+        match self.source {
+            Some(Source::Provenance(pin)) => Some(pin),
+            _ => None,
+        }
+    }
+    /// What it reads, without counting as a look by the operation.
+    pub(super) fn given(&self) -> Read<'c, V> {
+        self.read
+    }
+    pub(super) fn source(&self) -> Option<Source> {
+        self.source
+    }
+    pub(super) fn is_read(&self) -> bool {
+        self.is_read.load(Relaxed)
     }
 }
 /// What a use reads.
@@ -171,3 +276,9 @@ pub enum Read<'c, V> {
     /// [`Operations::accepts_pending`] holds ever read this.
     Pending,
 }
+impl<V> Clone for Read<'_, V> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<V> Copy for Read<'_, V> {}

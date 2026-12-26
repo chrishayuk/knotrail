@@ -15,6 +15,8 @@ pub(super) struct Memo<V> {
     held: usize,
     results: HashMap<Pin, (usize, Kept<V>)>,
     oldest: VecDeque<Pin>,
+    /// Whether nothing is given up for now.
+    keeps_all: bool,
 }
 impl<V> Memo<V> {
     pub fn new(capacity: usize) -> Self {
@@ -23,13 +25,14 @@ impl<V> Memo<V> {
             held: 0,
             results: HashMap::new(),
             oldest: VecDeque::new(),
+            keeps_all: false,
         }
     }
     pub fn get(&self, cause: &Pin) -> Option<&Kept<V>> {
         self.results.get(cause).map(|(_, kept)| kept)
     }
     pub fn add(&mut self, size: usize, kept: Kept<V>) {
-        if size > self.capacity || self.results.contains_key(&kept.cause) {
+        if !self.keeps_all && size > self.capacity || self.results.contains_key(&kept.cause) {
             return;
         }
         self.held += size;
@@ -37,12 +40,27 @@ impl<V> Memo<V> {
         self.results.insert(kept.cause, (size, kept));
         self.shrink();
     }
+    /// Give nothing up until [`Memo::trim`]. For a call that replaces results
+    /// before it has looked at everything, since it may need them again.
+    pub fn keep_all(&mut self) {
+        self.keeps_all = true;
+    }
+    /// Go back to what the capacity allows.
+    pub fn trim(&mut self) {
+        if std::mem::take(&mut self.keeps_all) {
+            let is_small = |size: usize| size <= self.capacity;
+            self.results.retain(|_, (size, _)| is_small(*size));
+            self.oldest.retain(|cause| self.results.contains_key(cause));
+            self.held = self.results.values().map(|(size, _)| size).sum();
+            self.shrink();
+        }
+    }
     pub fn resize(&mut self, capacity: usize) {
         self.capacity = capacity;
         self.shrink();
     }
     fn shrink(&mut self) {
-        while self.held > self.capacity {
+        while !self.keeps_all && self.held > self.capacity {
             let Some(cause) = self.oldest.pop_front() else {
                 return;
             };

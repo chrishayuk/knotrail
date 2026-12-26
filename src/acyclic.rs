@@ -10,8 +10,12 @@ use std::collections::{BTreeMap, BTreeSet};
 pub trait Dependencies {
     /// Names an existing or a planned node.
     type Node: Copy + Ord;
-    /// Whether this node is only planned. Nothing that exists depends on it.
-    fn is_planned(&self, node: Self::Node) -> bool;
+    /// Compact identity for an existing node in this check.
+    type Resident: Copy + Ord;
+    /// Return a unique, stable key for each existing node and `None` only for
+    /// planned nodes. No existing node depends on a planned one. This lookup
+    /// must be pure and must not inspect any uses. Aliases can hide cycles.
+    fn resident(&self, node: Self::Node) -> Option<Self::Resident>;
     /// One entry for each use of an existing node. An entry is `None` if the
     /// use is no dependency or the plan replaces it. It is charged for all the
     /// same, before it is read.
@@ -47,11 +51,12 @@ const LINK: u64 = 2;
 /// struct Steps(u32);
 /// impl Dependencies for Steps {
 ///     type Node = u32;
-///     fn is_planned(&self, step: u32) -> bool {
-///         step >= self.0
+///     type Resident = u32;
+///     fn resident(&self, step: u32) -> Option<u32> {
+///         (step < self.0).then_some(step)
 ///     }
 ///     fn dependents(&self, step: u32) -> impl ExactSizeIterator<Item = Option<u32>> {
-///         let next = Some(step + 1).filter(|next| !self.is_planned(*next));
+///         let next = Some(step + 1).filter(|next| self.resident(*next).is_some());
 ///         next.into_iter().map(Some)
 ///     }
 /// }
@@ -70,7 +75,7 @@ pub fn closes_cycle<G: Dependencies, S>(
     charge: &mut impl FnMut(u64, u64) -> Result<(), S>,
 ) -> Result<bool, S> {
     // Nothing that exists leads to a new node.
-    let is_safe = |(from, to)| graph.is_planned(from) && !graph.is_planned(to);
+    let is_safe = |(from, to)| graph.resident(from).is_none() && graph.resident(to).is_some();
     if planned.clone().into_iter().all(is_safe) {
         return Ok(false);
     }
@@ -96,7 +101,7 @@ pub fn closes_cycle<G: Dependencies, S>(
     let end = ends.next().copied().filter(|_| ends.next().is_none());
     search.has_one_end = end.is_some();
     if let (Some(to), 1, Some(from)) = (end, plan.len(), plan.keys().next()) {
-        let exist = !graph.is_planned(*from) && !graph.is_planned(to);
+        let exist = graph.resident(*from).is_some() && graph.resident(to).is_some();
         if exist && graph.is_leaf(to, &mut || charge(1, search.held))? {
             return Ok(false);
         }
@@ -108,41 +113,41 @@ pub fn closes_cycle<G: Dependencies, S>(
     }
     Ok(false)
 }
-struct Search<N> {
+struct Search<N, R> {
     /// Known dependents, planned and existing.
     dependents: BTreeMap<N, BTreeSet<N>>,
     /// Existing nodes whose uses have been read.
-    read: BTreeSet<N>,
+    read: BTreeSet<R>,
     held: u64,
     /// Every planned dependency leads to the same node. All walks then ask the
     /// same question, so one never repeats what an earlier one covered.
     has_one_end: bool,
 }
-impl<N: Copy + Ord> Search<N> {
+impl<N: Copy + Ord, R: Copy + Ord> Search<N, R> {
     /// Whether one of `ends` leads to `from`.
     fn leads_back<S>(
         &mut self,
-        graph: &impl Dependencies<Node = N>,
+        graph: &impl Dependencies<Node = N, Resident = R>,
         from: N,
         ends: &BTreeSet<N>,
         charge: &mut impl FnMut(u64, u64) -> Result<(), S>,
     ) -> Result<bool, S> {
-        let is_unreachable = graph.is_planned(from) && !self.dependents.contains_key(&from);
-        if is_unreachable || self.is_covered(from) {
+        let is_unreachable = graph.resident(from).is_none() && !self.dependents.contains_key(&from);
+        if is_unreachable || self.is_covered(graph, from) {
             return Ok(false);
         }
         charge(0, self.held + LINK)?;
         let mut seen = BTreeSet::from([from]);
         let mut todo = vec![from];
         while let Some(node) = todo.pop() {
-            if !graph.is_planned(node) && !self.read.contains(&node) {
-                self.read_dependents(graph, node, LINK * seen.len() as u64, charge)?;
+            if let Some(key) = graph.resident(node).filter(|k| !self.read.contains(k)) {
+                self.read_dependents(graph, node, key, LINK * seen.len() as u64, charge)?;
             }
             for &prior in self.dependents.get(&node).into_iter().flatten() {
                 if ends.contains(&prior) {
                     return Ok(true);
                 }
-                if !self.is_covered(prior) && !seen.contains(&prior) {
+                if !self.is_covered(graph, prior) && !seen.contains(&prior) {
                     charge(0, self.held + LINK * (seen.len() as u64 + 1))?;
                     seen.insert(prior);
                     todo.push(prior);
@@ -151,20 +156,24 @@ impl<N: Copy + Ord> Search<N> {
         }
         Ok(false)
     }
-    fn is_covered(&self, node: N) -> bool {
-        self.has_one_end && self.read.contains(&node)
+    fn is_covered(&self, graph: &impl Dependencies<Node = N, Resident = R>, node: N) -> bool {
+        self.has_one_end
+            && graph
+                .resident(node)
+                .is_some_and(|key| self.read.contains(&key))
     }
     /// Looking costs a visit even if there is nothing.
     fn read_dependents<S>(
         &mut self,
-        graph: &impl Dependencies<Node = N>,
+        graph: &impl Dependencies<Node = N, Resident = R>,
         node: N,
+        key: R,
         walk: u64,
         charge: &mut impl FnMut(u64, u64) -> Result<(), S>,
     ) -> Result<(), S> {
         charge(1, self.held + walk + 1)?;
         self.held += 1;
-        self.read.insert(node);
+        self.read.insert(key);
         let mut uses = graph.dependents(node);
         for at in 0..uses.len() {
             if at > 0 {
