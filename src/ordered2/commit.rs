@@ -6,7 +6,7 @@ use super::{
     header::{has_repeats, Header, MAX_PARENTS},
     schema::{Map, Roots},
     segment::Segment,
-    store::{Objects, Sink, Stage, Store},
+    store::{Objects, Origin, Shared, Sink, Stage, Store},
     view::Graph,
 };
 use crate::snapshot::{Error, Pin};
@@ -17,6 +17,13 @@ pub struct Commit {
     pin: Pin,
     parents: Vec<Pin>,
     segment: Segment,
+    // Only the repository asks for the next two.
+    /// Objects it needs that are in no parent for certain and not in the segment.
+    #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
+    shared: Vec<Shared>,
+    /// Where the store had the parents after the first.
+    #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
+    others: Vec<(Pin, Origin)>,
 }
 impl Commit {
     /// Record a finished state and everything staged for it.
@@ -31,10 +38,17 @@ impl Commit {
             state: stage.put(roots.encode()),
             changes: stage.put(changes),
         };
+        let store = stage.store();
+        let others = parents.iter().skip(1);
+        let others = others.map(|id| (*id, store.origin(id).flatten())).collect();
+        let pin = stage.put(header.encode());
+        let (segment, shared) = stage.seal();
         Self {
-            pin: stage.put(header.encode()),
+            pin,
             parents: header.parents,
-            segment: stage.seal(),
+            segment,
+            shared,
+            others,
         }
     }
     /// Publication identity.
@@ -45,9 +59,20 @@ impl Commit {
     pub fn parents(&self) -> &[Pin] {
         &self.parents
     }
-    /// Objects absent from the store this commit was prepared against.
+    /// Objects absent from the store this commit was prepared against. Whoever
+    /// keeps segments without a repository has to keep all that this store held.
     pub fn segment(&self) -> &Segment {
         &self.segment
+    }
+    /// Objects that were in the store, and that the first parent may not have.
+    #[cfg(feature = "sqlite")]
+    pub(crate) fn shared(&self) -> &[Shared] {
+        &self.shared
+    }
+    /// The parents after the first, and where the store had them.
+    #[cfg(feature = "sqlite")]
+    pub(crate) fn others(&self) -> &[(Pin, Origin)] {
+        &self.others
     }
     /// Add the new objects to the store that prepared this commit.
     pub fn admit(self, store: &mut Store<'_>) -> Result<Pin, Error> {
