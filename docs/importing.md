@@ -66,8 +66,10 @@ An operation keeps the number it has in the source. Segments and tensors are ide
 ## What VINDEX3 import refuses
 
 - Index versions other than 4, system graphs other than 6, and any requirement it does not know.
-- Next to a program: anything it did not interpret. In a catalogue the same things are listed as `uninterpreted`.
-- Fields it does not know in a program or segment header, names given twice, and parameters it cannot keep exactly.
+- Next to a program: anything it did not interpret, also what an object says besides its encodings. In a catalogue the same things are listed as `uninterpreted`, a field of an object as `objects.` and its name.
+- Fields it does not know in a program or segment header, names given twice at any depth, and parameters it cannot keep exactly. A number with a fraction or an exponent becomes the nearest binary64. A whole number is kept only if it fits 64 bits.
+- Operation numbers from 2^31 on, whose uses could not be told from derived identities.
+- A file name that is more than one plain name or holds a colon, and anything in place of a file that is not one, such as a pipe.
 - Operations that read a later one, names that fit two tensors, gaps in a segment, and lengths or digests that contradict each other.
 
 Opening reads metadata and headers. Only `verify` reads the weights. Matching digests show that a container agrees with itself, not who made it. Files must not change while they are in use.

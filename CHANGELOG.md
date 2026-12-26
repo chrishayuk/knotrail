@@ -15,6 +15,7 @@
 - **Conclusions about absent things, through undo and reused numbers.** New tests cover `watch` together with `undo::attempt` and `compact::keep`. They found nothing to fix in the code. See [what the caller has to do](docs/architecture.md#what-a-conclusion-rests-on).
 - Say in the documentation of `forget` that conclusions which rest on the forgotten one have to be ended first.
 - Run the `evolve`, `outgrown`, `saving`, `scale` and `trials` examples in the check, which only compiled them before. Remove a step that ran no test, fail if the dependency listing itself fails, and check the declared minimum Rust version in CI.
+- VINDEX3 import, found in review: numbers are read as the nearest binary64, where about one in ten was off by the last bit. It now refuses a whole number that fits neither `u64` nor `i64`, a name given twice at any depth, operation numbers from 2^31 on, a pipe in place of a file, and a colon in a file name. What an object says besides its encodings is refused next to a program and listed in a catalogue. An object and encoding are matched as two parts, not as a joined name.
 
 ## [v0.7.6](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.6) — 2026-12-26
 
