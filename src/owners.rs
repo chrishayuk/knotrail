@@ -7,15 +7,14 @@ use std::{
 /// More owners than this move into a tree. Up to here moving some along in a
 /// list costs less than a tree does, in time and in space.
 const FEW: usize = 64;
-/// Room that a list starts with, the same as in a node of a tree. So a list never
-/// needs more allocations than a tree, and takes less.
+/// Initial list capacity matches one tree node.
 const SOME: usize = 11;
 
-/// A set in ascending order. Most values of most indexes have one owner, which
-/// needs no memory of its own.
+/// The first two owners fit inline. Larger sets iterate in the same order.
 #[derive(Clone, Debug)]
 pub(crate) enum Owners<O> {
     One(O),
+    Pair([O; 2]),
     /// In ascending order.
     Few(Vec<O>),
     /// In a box, so that the common forms stay as small as a list.
@@ -39,6 +38,7 @@ impl<O> Owners<O> {
     pub fn iter(&self) -> Iter<'_, O> {
         match self {
             Self::One(one) => Iter::List(slice::from_ref(one).iter()),
+            Self::Pair(pair) => Iter::List(pair.iter()),
             Self::Few(few) => Iter::List(few.iter()),
             Self::Many(many) => Iter::Tree(many.iter()),
         }
@@ -54,8 +54,15 @@ impl<O: Ord + Copy> Owners<O> {
             Self::One(one) if *one == owner => return false,
             Self::One(one) => {
                 let one = *one;
+                *self = Self::Pair([one.min(owner), one.max(owner)]);
+            }
+            Self::Pair(pair) => {
+                let Err(at) = pair.binary_search(&owner) else {
+                    return false;
+                };
                 let mut few = Vec::with_capacity(SOME);
-                few.extend([one.min(owner), one.max(owner)]);
+                few.extend_from_slice(pair);
+                few.insert(at, owner);
                 *self = Self::Few(few);
             }
             Self::Few(few) if few.is_empty() => *self = Self::One(owner),
@@ -80,17 +87,32 @@ impl<O: Ord + Copy> Owners<O> {
         match self {
             Self::One(one) if *one == owner => *self = Self::default(),
             Self::One(_) => return false,
+            Self::Pair([a, b]) => {
+                if owner == *a {
+                    *self = Self::One(*b);
+                } else if owner == *b {
+                    *self = Self::One(*a);
+                } else {
+                    return false;
+                }
+            }
             Self::Few(few) => {
                 let Ok(at) = few.binary_search(&owner) else {
                     return false;
                 };
                 few.remove(at);
-                // A list stays one for a single owner, so that a second one who
-                // comes and goes does not ask for memory each time.
-                if few.is_empty() {
-                    *self = Self::default();
-                } else if few.len() <= few.capacity() / 4 {
-                    few.shrink_to((2 * few.len()).max(SOME));
+                // Keep a list at two after a spill to avoid reallocating
+                // on every oscillation across the inline boundary.
+                if few.len() == 1 {
+                    *self = Self::One(few[0]);
+                } else if (few.len() <= few.capacity() / 2 || few.len() == SOME)
+                    && few.capacity() > SOME
+                {
+                    few.shrink_to(if few.len() <= SOME {
+                        SOME
+                    } else {
+                        few.len() + few.len() / 4
+                    });
                 }
             }
             Self::Many(many) => {

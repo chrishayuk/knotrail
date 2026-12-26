@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.6.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.6.1) — 2026-12-26
+
+Let a computation depend on something being absent, run operations strictly in turn, and need less memory when postings shrink. Files, saved sessions and the supported API do not change.
+
+- **Watch a topic.** An operation can depend on what is found under a topic anywhere in the graph, or on finding nothing. A commit that puts something there wakes it, without a use between them. See [conclusions that rest on absence](docs/compute.md#conclusions-that-rest-on-absence) and `cargo run --example blockers --features compute`.
+- **Run strictly in turn.** With `set_schedule(Schedule::OneByOne)` nothing is asked about an operation, not even its cost, before the one ahead of it has its result. Results and logical charges are the same as in waves. See [what a consumer can rely on](docs/compute.md#time).
+- **Shrink `postings` and `holders` without extra memory.** Pruning, and removing the last owners, could need up to 19% more than QLM's own index at the peak. Two owners now need no memory of their own, and freed places need no list.
+- Add `Postings::insert_all`, which makes room by itself.
+- Write down what a consumer can rely on about purity, order, failure and stopping.
+- **Experimental API:** `compute::Wait` has a new variant, `Topic`. A `match` on all variants needs another arm.
+
 ## [v0.6.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.6.0) — 2026-12-26
 
 Remove what kept QLM from giving up its scheduler, its cycle check and its posting indexes, and need less memory. Files and the supported API do not change. One experimental trait does.

@@ -190,7 +190,7 @@ fn owners_that_leave_give_their_memory_back() {
     }
 }
 #[test]
-fn a_second_owner_who_comes_and_goes_asks_for_memory_once() {
+fn a_second_owner_who_comes_and_goes_needs_no_allocation() {
     let mut postings = Postings::new();
     postings.insert(7, 1);
     let cost = cost(|| {
@@ -199,7 +199,7 @@ fn a_second_owner_who_comes_and_goes_asks_for_memory_once() {
             assert!(postings.remove(&7, 2));
         }
     });
-    assert_eq!(cost.calls, 1);
+    assert_eq!(cost.calls, 0);
 }
 
 /// Names a node that exists or one that is only planned, so it takes twice the
@@ -250,4 +250,74 @@ fn a_cycle_check_remembers_only_compact_keys() {
     });
     assert!(full.peak - compact.peak >= SAVED, "{full:?} {compact:?}");
     assert!(compact.calls <= full.calls);
+}
+
+#[test]
+fn a_third_owner_can_come_and_go_without_repeated_spills() {
+    let mut index = Postings::new();
+    index.insert(7, 3usize);
+    index.insert(7, 1);
+    let measured = cost(|| {
+        for _ in 0..1000 {
+            assert!(index.insert(7, 2));
+            assert!(index.bucket(&7).unwrap().owners().eq([1, 2, 3]));
+            assert!(index.remove(&7, 2));
+        }
+    });
+    assert_eq!(measured.calls, 1);
+}
+
+#[test]
+fn shrinking_parallel_rows_does_not_allocate_at_nine_owners() {
+    let mut index = Postings::new();
+    for owner in (0..83usize).rev() {
+        for key in 0..257 {
+            index.insert(key, owner);
+        }
+    }
+    for owner in 0..74 {
+        for key in 0..257 {
+            assert!(index.remove(&key, owner));
+        }
+    }
+    let measured = cost(|| {
+        for key in 0..257 {
+            assert!(index.remove(&key, 74));
+        }
+    });
+    assert_eq!(measured.calls, 0);
+    assert!(index.iter().all(|p| p.owners().eq(75..83)));
+}
+
+/// Removing a whole owner across the index should release excess capacity
+/// before the next removal. The largest peak can occur between edits.
+#[test]
+fn parallel_pruning_releases_spare_list_capacity_before_half_the_owners_leave() {
+    const KEYS: usize = 512;
+    let mut postings = Postings::new();
+    for owner in (0..45usize).rev() {
+        for key in 0..KEYS {
+            assert!(postings.insert(key, owner));
+        }
+    }
+    let full = LIVE.get();
+    for owner in 0..22 {
+        for key in 0..KEYS {
+            assert!(postings.remove(&key, owner));
+        }
+    }
+    // At least one word per removed owner and key is returned by this point.
+    let returned = full - LIVE.get();
+    assert!(
+        returned >= (KEYS * 22 * size_of::<usize>()) as isize,
+        "{returned}"
+    );
+    assert!(postings.iter().all(|p| p.owners().eq(22..45)));
+    for owner in 22..45 {
+        for key in 0..KEYS {
+            assert!(postings.remove(&key, owner));
+        }
+    }
+    assert_eq!(postings.len(), KEYS);
+    assert!(postings.iter().all(|p| p.owners().len() == 0));
 }

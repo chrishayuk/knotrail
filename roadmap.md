@@ -98,7 +98,7 @@ ABSYS, Q-systems, Oz and concurrent constraint languages could suspend a computa
 | DEFER-002 | Wake-up when a dependency changes | Prototype |
 | DEFER-003 | Cascading wake-up without further input | Prototype |
 | DEFER-004 | Waiting across a restart | Prototype |
-| DEFER-005 | Missing and barring dependencies | Prototype for an operation's own row. Anything else is reached [through a register](docs/compute.md#loops-and-absent-things) |
+| DEFER-005 | Missing and barring dependencies | Prototype, for an operation's own row and for [topics anywhere in the graph](docs/compute.md#conclusions-that-rest-on-absence). Results of whatever is found there still need [a register](docs/compute.md#loops-and-absent-things) |
 | DEFER-006 | Rival alternatives and independent witnesses | Prototype. Equal alternatives do not share runs |
 | DEFER-007 | Cycles and quiescence | Prototype for cycles with a delay, which [come to rest](docs/compute.md#loops-and-absent-things). Others are refused |
 | DEFER-008 | Correction and retraction | Prototype |
@@ -146,12 +146,29 @@ An audit of QLM on 25 December 2026 found 71 graph mechanisms in its own code. 2
 | 1 | Uses of a target in order of arrival | [`incident::Incoming`](docs/architecture.md#uses-in-order-of-arrival), **in use**. QLM deleted its own index |
 | 2 | Outgoing slots by relationship, counting repeats and misses | [`outgoing::Outgoing`](docs/architecture.md#outgoing-uses-by-relationship). **In use**. QLM deleted its own index |
 | 3 | A written contract for each order, and one for reindexing when a region closes | The [contract](docs/architecture.md#five-orders) is written. [`compact::keep`](docs/architecture.md#keep-part-of-the-newest-nodes) finds what a region keeps and its new numbers. A trial QLM build on it passes QLM's graph tests |
-| 4 | Invalidation when something absent appears | [Waiting](docs/compute.md#operations-that-wait) covers an operation's own row. [`watch::Watches`](docs/architecture.md#what-a-conclusion-rests-on) finds conclusions that rest on an absent match anywhere, for structures an application keeps itself. In `compute` this is open |
+| 4 | Invalidation when something absent appears | [Topics](docs/compute.md#conclusions-that-rest-on-absence) in `compute`, for what occurrences declare anywhere in the graph. [`watch::Watches`](docs/architecture.md#what-a-conclusion-rests-on) does it for structures an application keeps itself. Not run on a QLM request, because none has been named yet |
 | 5 | One budget for a whole wake-up, checked before each read, and a caller that can cancel | Prototype. A [budget](docs/compute.md#what-a-call-may-spend) covers a whole call and is checked before each row. Not run on QLM's requests |
 | 6 | Reversible typed writes that restore every index | [`undo::attempt`](docs/architecture.md#edits-in-place-that-can-be-taken-back). A trial QLM build on it passes QLM's own journal tests, which refuse at every limit |
 | 7 | Order and cycle checks over proposed and existing edges together | Cycles: [`acyclic::closes_cycle`](docs/architecture.md#would-a-plan-close-a-cycle). A trial QLM build on it passes QLM's own cycle tests, charges included. Order: [`chain::follow`](docs/architecture.md#one-line-in-the-order-of-its-links), with the same result |
 | 8 | Stable typed names through branches, undo and reuse | Edge and occurrence IDs are stable in ordered2. [`names::Names`](docs/architecture.md#numbers-for-names) tells whether a number still means the same name |
-| 9 | Indexes by token, type, attribute and dense row | Attribute: [`holders::Holders`](docs/architecture.md#owners-of-a-value). A trial QLM build on it passes the tests of its graph crate. Dense rows: [`rows::Rows`](docs/architecture.md#one-row-of-values-per-owner), with the same result. [`postings::Postings`](docs/architecture.md) keeps owners by token or type. No QLM build has tried it |
+| 9 | Indexes by token, type, attribute and dense row | Attribute: [`holders::Holders`](docs/architecture.md#owners-of-a-value). A trial QLM build on it passes the tests of its graph crate. Dense rows: [`rows::Rows`](docs/architecture.md#one-row-of-values-per-owner), with the same result. [`postings::Postings`](docs/architecture.md) keeps owners by token or type. A trial QLM build on it passes all of QLM's tests and needs less memory |
+
+**Where each stands.** Available means published here. Trial means that all of QLM's tests pass on it in an isolated copy. Reviewed means that QLM's own review accepted it. Adopted means that QLM deleted its own.
+
+| Need | Available | Trial | Reviewed | Adopted |
+|---|---|---|---|---|
+| Incoming and outgoing uses | Yes | Yes | Yes | Yes |
+| Directed order and typed undo | Yes | Yes | Yes | Yes |
+| Cycle check | Yes | Yes | Yes | Waits for QLM's pull request 384 |
+| Posting indexes by token and type | Yes | Yes, with less memory | No | No |
+| Attribute index, names, dense rows, region closing | Yes | Yes, on 0.5.4 | No | No |
+| First-error scheduling, strictly in turn if wanted | Yes | No | No | No |
+| Waiting and waking | Experimental | Random sessions of its requests | No | No |
+| Something absent appears | Experimental | No | No | No |
+| Budgets and cancellation | Experimental | No | No | No |
+| Transactions and saved sessions | Experimental | No | No | No |
+
+Fewer implementations are not the aim by themselves. For each step, count the production lines that QLM loses, adapters included, next to memory, time and equal behaviour. Replacing both posting indexes saved none: they were a few lines over two library types already. The large gains can only come from whole subsystems, which are the last four rows.
 
 Four needs cut across that list. Each is done when it is measured, not when an API exists.
 

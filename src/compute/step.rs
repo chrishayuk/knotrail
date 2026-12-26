@@ -7,10 +7,11 @@ use super::{
     meter::Meter,
     revisions::Graphs,
     timeline::{Held, Kept, Timeline},
-    Call, Dependence, Input, Operations, Outcome, Place, Read, Refusal, Wait,
+    topics::{Found, Topics},
+    Call, Dependence, Input, Operations, Outcome, Place, Read, Refusal, Schedule, Wait,
 };
 use crate::{
-    ordered2::{Maps, Occurrence, Outgoing},
+    ordered2::{Lookups, Maps, Occurrence, Outgoing},
     snapshot::{Error, Pin},
 };
 use std::{
@@ -26,11 +27,13 @@ pub(super) struct Context<'p, 'g, O: Operations> {
     pub evidence: &'p Evidence<O::Value>,
     pub results: &'p Timeline<O::Value>,
     pub stale: &'p super::stale::Stale,
+    pub topics: &'p Topics,
     pub memo: &'p Memo<O::Value>,
     pub archive: Option<&'p dyn Recall<O::Value>>,
     pub meter: &'p Meter,
     /// Whether places with the same cause may share one result.
     pub shares: bool,
+    pub schedule: Schedule,
 }
 /// Results established by the current pass.
 pub(super) type Fresh<V> = BTreeMap<Place, Box<Done<V>>>;
@@ -70,6 +73,7 @@ pub(super) struct Ready<'k, V> {
     node: Occurrence<'k>,
     pub inputs: Vec<Input<'k, V>>,
     observed: Option<&'k V>,
+    found: Found<'k>,
     /// Uses that keep it from running.
     waits: Vec<Wait>,
 }
@@ -79,8 +83,13 @@ impl<'k, V> Ready<'k, V> {
             node: self.node,
             inputs: &self.inputs,
             observed: self.observed,
+            found: &self.found,
             meter: self.meter,
         }
+    }
+    /// Uses, and occurrences found under topics.
+    fn reads(&self) -> usize {
+        self.inputs.len() + self.found.values().map(Vec::len).sum::<usize>()
     }
 }
 /// A ready operation after asking whether it has to run.
@@ -168,7 +177,7 @@ pub(super) type Established<O> =
 pub(super) type Asked<O> =
     Result<Prepared<<O as Operations>::Value>, Refusal<<O as Operations>::Error>>;
 
-impl<'p, O: Operations> Context<'p, '_, O> {
+impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
     /// A result that holds, with its provenance.
     fn known<'k>(
         &'k self,
@@ -236,7 +245,7 @@ impl<'p, O: Operations> Context<'p, '_, O> {
         // Reuse is charged like a run, so the cost is asked for as well.
         let reuse = |kept: &Kept<O::Value>, outcome| {
             let cost = kept.value().map_or(0, |_| self.ops.cost(&ready.call()));
-            let work = one(ready.inputs.len(), cost);
+            let work = one(ready.reads(), cost);
             Ok(done(kept.clone(), provenance, outcome, work))
         };
         if let Some(kept) = self.results.at(place).filter(|k| k.cause == cause) {
@@ -291,6 +300,7 @@ impl<'p, O: Operations> Context<'p, '_, O> {
         if !missing.is_empty() {
             return Ok(Step::Needs(missing.into_iter().collect()));
         }
+        let found = self.find(&graph, place)?;
         let mut waits = awaited(self.ops, uses, &links);
         if waits.is_empty() && uses.iter().any(is_candidate) {
             let inputs = inputs(uses, &links);
@@ -298,6 +308,7 @@ impl<'p, O: Operations> Context<'p, '_, O> {
                 node,
                 inputs: &inputs,
                 observed: observed.map(|v| &**v),
+                found: &found,
                 meter,
             };
             let chosen: BTreeSet<_> = self
@@ -325,6 +336,9 @@ impl<'p, O: Operations> Context<'p, '_, O> {
             if let Some(value) = observed {
                 cause.observed(&self.ops.identity(value));
             }
+            for (topic, nodes) in &found {
+                cause.found(topic, nodes);
+            }
             Ok::<_, Error>(cause.finish())
         };
         let cause = digest(Link::declared)?;
@@ -341,15 +355,31 @@ impl<'p, O: Operations> Context<'p, '_, O> {
             node,
             inputs: inputs(uses, &links),
             observed: observed.map(|v| &**v),
+            found,
             waits,
         });
         Ok(Step::Ready(ready))
+    }
+    /// What there is under the topics that an operation watches.
+    fn find(&self, graph: &Lookups<'g>, (tick, id): Place) -> Result<Found<'g>, Refusal<O::Error>> {
+        let mut found = Found::new();
+        for topic in self.topics.watched_by(id, tick) {
+            let mut ids = vec![];
+            for id in self.topics.under(topic, tick) {
+                self.meter.read(1)?;
+                ids.push(id);
+            }
+            ids.sort_unstable();
+            let nodes = ids.into_iter().map(|id| graph.node(id));
+            found.insert(topic, nodes.collect::<Result<_, _>>()?);
+        }
+        Ok(found)
     }
     /// Read the result from the archive, or find out whether the operation
     /// waits and what it costs to run.
     pub fn prepare(&self, ready: &Ready<'_, O::Value>) -> Asked<O> {
         ready.meter.proceed()?;
-        let reads = ready.inputs.len();
+        let reads = ready.reads();
         let archived = self.archive.and_then(|a| a.recall(&ready.cause));
         // A changed decoder must not pass off another value under this cause.
         let is_true = |kept: &Kept<O::Value>| match &kept.held {
@@ -370,6 +400,7 @@ impl<'p, O: Operations> Context<'p, '_, O> {
         if !waits.is_empty() {
             let is_own = |wait: &Wait| match wait {
                 Wait::Use(id) => call.inputs.iter().any(|input| input.edge.id == *id),
+                Wait::Topic(topic) => call.found(topic).is_some(),
                 Wait::Observation | Wait::Declaration => true,
             };
             return match waits.iter().all(is_own) {
@@ -419,7 +450,7 @@ fn suspended<V>(ready: &Ready<'_, V>, waits: Vec<Wait>) -> Box<Done<V>> {
         provenance: ready.provenance,
         outcome: Outcome::Suspended,
         took: None,
-        work: one(ready.inputs.len(), 0),
+        work: one(ready.reads(), 0),
     })
 }
 fn done<'k, V>(
