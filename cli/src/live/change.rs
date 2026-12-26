@@ -3,9 +3,10 @@ use super::{
     formula::{is_input, Formulas},
     plan,
     store::Live,
+    told,
     view::View,
 };
-use crate::{checked, Result};
+use crate::Result;
 use knotrail::{
     compute::{Evolution, EvolutionProbe, Evolved, Refusal, Session},
     ordered2::Store,
@@ -133,6 +134,21 @@ impl<L: Learns> Subject<'_, L> {
             store: self.store,
         }
     }
+    /// A refusal in words, with the name of an operation that refused.
+    fn named(&self, outcome: Outcome) -> Result<Evolved> {
+        let name = |id: Id| {
+            let node = self.view().find(&id.to_string());
+            node.map_or(id.to_string(), |node| {
+                super::formula::name(&node).to_string()
+            })
+        };
+        outcome.or_else(|refusal| match refusal {
+            Refusal::Operation { node, tick, error } => {
+                Err(format!("{} refused at tick {tick}: {error}", name(node)))
+            }
+            other => told(Err(other)),
+        })
+    }
     fn apply(&mut self, change: &Change<'_>) -> Result<Done> {
         match change {
             Change::Observe(values) => self.observe(values),
@@ -158,14 +174,14 @@ impl<L: Learns> Subject<'_, L> {
         let id = self.view().find(node)?.id;
         match self.learner.count(self.store, (tick, id), counts) {
             Err(Refusal::Graph(Error::Missing)) => Ok(None),
-            evolved => checked(evolved).map(Some),
+            evolved => self.named(evolved).map(Some),
         }
     }
     fn correct(&mut self, tick: u64, node: &str, value: Option<f64>) -> Result<Done> {
         self.view().expect_tick(tick)?;
         let id = self.view().find(node)?.id;
         let evolved = self.learner.intervene(self.store, (tick, id), value);
-        Ok((vec![checked(evolved)?], tick))
+        Ok((vec![self.named(evolved)?], tick))
     }
     fn observe(&mut self, values: &[(&str, f64)]) -> Result<Done> {
         let mut observed: BTreeMap<Id, f64> = BTreeMap::new();
@@ -180,7 +196,8 @@ impl<L: Learns> Subject<'_, L> {
                 return Err(format!("{input} has two values"));
             }
         }
-        let evolved = checked(self.learner.observe(self.store, observed))?;
+        let evolved = self.learner.observe(self.store, observed);
+        let evolved = self.named(evolved)?;
         Ok((vec![evolved], self.learner.session().ticks() - 1))
     }
 }

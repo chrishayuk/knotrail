@@ -3,13 +3,16 @@
 use super::{
     comparison,
     formula::{is_input, name, Bits, Formulas},
-    plan,
+    plan, told,
     view::View,
 };
 use crate::{checked, hex, Result};
 use knotrail::{
-    compute::{Archive, Budget, Evaluation, Evolution, Evolved, Limits, Outcome, Spent, Work},
+    compute::{
+        Archive, Budget, Evaluation, Evolution, Evolved, Limits, Outcome, Refusal, Spent, Work,
+    },
     ordered2::{commit, Commit, Graph, Occurrence, Repository, Store, Verify},
+    snapshot::Error,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -106,7 +109,7 @@ impl Live {
         let archive = archive(dir)?;
         let resumed = archive.resume_evolution(SAVED, Formulas, &mut store, LIMITS);
         let (mut evolution, _) = checked(resumed)?.ok_or("nothing was saved here")?;
-        checked(evolution.settle(&store))?;
+        told(evolution.settle(&store))?;
         evolution.set_evaluation(Evaluation::Eager);
         Ok(Self {
             store,
@@ -142,7 +145,15 @@ impl Live {
     fn follow(&mut self, plan: &[u8]) -> Result<Evolved> {
         let first = checked(prepare(plan)?.admit(&mut self.store))?;
         self.keeps_inputs(&checked(Graph::open(&self.store, first))?)?;
-        checked(self.evolution.rebase(&mut self.store, first))
+        let followed = self.evolution.rebase(&mut self.store, first);
+        followed.or_else(|refusal| match refusal {
+            Refusal::Graph(Error::Missing) => Err(
+                "the plan lacks an operation that was observed, corrected or withdrawn. Keep \
+                 the operation, or take that back first"
+                    .into(),
+            ),
+            other => told(Err(other)),
+        })
     }
     /// What following another plan would change. Nothing is saved.
     pub fn compare(mut self, plan: &[u8]) -> Result<Value> {
@@ -180,7 +191,7 @@ impl Live {
     /// Compare every result with a run from nothing. Nothing is saved.
     pub fn check(&mut self) -> Result<Value> {
         let ticks = self.evolution.session().ticks();
-        let found = checked(self.evolution.check(&self.store, 0..ticks))?;
+        let found = told(self.evolution.check(&self.store, 0..ticks))?;
         let places = found.iter().map(|m| {
             // The difference may have begun in an input that was not checked.
             let is_certain = m.unchecked.is_empty();
