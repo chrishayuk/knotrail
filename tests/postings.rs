@@ -21,7 +21,7 @@ fn values_keep_their_place_until_it_is_released() {
         for _ in 0..80 {
             let (value, owner) = (r.next(6), r.next(4));
             let at = plain.iter().position(|p| p.0 == value);
-            match r.next(5) {
+            match r.next(6) {
                 0 | 1 => {
                     let at = at.unwrap_or_else(|| {
                         came_back += usize::from(released.contains(&value));
@@ -34,6 +34,14 @@ fn values_keep_their_place_until_it_is_released() {
                 2 | 3 => {
                     let was_held = at.is_some_and(|at| plain[at].1.remove(&owner));
                     assert_eq!(postings.remove(&value, owner), was_held);
+                }
+                4 => {
+                    let was_held = at.is_some_and(|at| plain[at].1.remove(&owner));
+                    assert_eq!(postings.remove_and_release(value, owner), was_held);
+                    if let Some(at) = at.filter(|at| was_held && plain[*at].1.is_empty()) {
+                        plain.remove(at);
+                        released.insert(value);
+                    }
                 }
                 _ => {
                     let unheld = at.filter(|at| plain[*at].1.is_empty());
@@ -180,5 +188,30 @@ fn many_values_at_once_equal_one_after_another() {
             postings.iter().map(one).collect()
         };
         assert_eq!(list(&at_once), list(&each));
+    }
+}
+/// Hashing again is how a table that grows shows.
+#[test]
+fn a_miss_does_not_grow_the_table() {
+    use std::{
+        cell::Cell,
+        hash::{Hash, Hasher},
+    };
+    thread_local! {static HASHES: Cell<usize> = const {Cell::new(0)};}
+    #[derive(PartialEq, Eq)]
+    struct Key(u32);
+    impl Hash for Key {
+        fn hash<H: Hasher>(&self, state: &mut H) {
+            HASHES.set(HASHES.get() + 1);
+            self.0.hash(state);
+        }
+    }
+    let mut index = Postings::new();
+    for n in 0..500 {
+        index.insert(Key(n), 1);
+        HASHES.set(0);
+        assert!(!index.remove_and_release(Key(1000), 1));
+        assert!(!index.remove_and_release(Key(n), 2));
+        assert!(HASHES.get() <= 4, "{} after {n}", HASHES.get());
     }
 }
