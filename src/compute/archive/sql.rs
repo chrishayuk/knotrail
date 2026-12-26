@@ -25,13 +25,14 @@ pub const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS compute_session(
       PRIMARY KEY(name,tick)) STRICT;
     CREATE TABLE IF NOT EXISTS compute_size(
       one INTEGER PRIMARY KEY CHECK(one=1),
-      bytes INTEGER NOT NULL) STRICT;
+      bytes INTEGER NOT NULL,
+      lost INTEGER NOT NULL) STRICT;
     INSERT OR IGNORE INTO compute_size
-      SELECT 1,coalesce(sum(length(value)),0) FROM compute_result;
+      SELECT 1,coalesce(sum(length(value)),0),0 FROM compute_result;
     CREATE TRIGGER IF NOT EXISTS compute_result_added AFTER INSERT ON compute_result
       BEGIN UPDATE compute_size SET bytes=bytes+length(new.value); END;
     CREATE TRIGGER IF NOT EXISTS compute_result_dropped AFTER DELETE ON compute_result
-      BEGIN UPDATE compute_size SET bytes=bytes-length(old.value); END;";
+      BEGIN UPDATE compute_size SET bytes=bytes-length(old.value),lost=lost+1; END;";
 
 pub const SAVE_SESSION: &str = "INSERT INTO compute_session(name,digest,evidence) VALUES(?1,?2,?3)
      ON CONFLICT(name) DO UPDATE SET digest=excluded.digest,evidence=excluded.evidence";
@@ -40,7 +41,10 @@ pub const HEAD: &str = "SELECT digest FROM compute_session WHERE name=?1";
 
 pub const ADD_TICK: &str = "INSERT INTO compute_tick(name,tick,observations) VALUES(?1,?2,?3)";
 pub const DROP_TICKS: &str = "DELETE FROM compute_tick WHERE name=?1";
-pub const TICKS: &str = "SELECT observations FROM compute_tick WHERE name=?1 ORDER BY tick";
+/// Ticks are numbered from zero, so with that many none is missing or extra.
+pub const HAS_TICKS: &str = "SELECT count(*)=?2 AND coalesce(min(tick)=0 AND max(tick)=?2-1,1)
+     FROM compute_tick WHERE name=?1";
+pub const TICKS: &str = "SELECT tick,observations FROM compute_tick WHERE name=?1 ORDER BY tick";
 
 pub const NEXT_USE: &str = "SELECT coalesce(max(used),0)+1 FROM compute_result";
 pub const TOUCH: &str = "UPDATE compute_result SET used=?2 WHERE cause=?1";
@@ -54,3 +58,5 @@ pub const EVICT: &str = "DELETE FROM compute_result WHERE sequence IN (
       OVER (ORDER BY used DESC, sequence DESC) AS held FROM compute_result)
     WHERE held > ?1)";
 pub const HELD: &str = "SELECT bytes FROM compute_size";
+/// Counts every deletion, whoever did it.
+pub const LOST: &str = "SELECT lost FROM compute_size";

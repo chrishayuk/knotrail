@@ -6,6 +6,9 @@ Saving a session no longer slows down as it grows. Existing APIs and supported f
 
 - Save a `compute` session by writing only what is new since the last save. After 10,000 ticks that took 4 ms where it took 9 seconds. **Files move to a new layout at the next save.** Sessions from earlier versions open, and earlier versions refuse the new layout. Copy the archive first if you may go back. See [saving](docs/compute.md#memory-and-restarts) and [the measurements](docs/performance.md#saving-a-session).
 - Drop superseded results before those that hold when an archive is full.
+- Leave a session or evolution as it was when an operation panics. An observation used to stay behind, and later ticks were refused.
+- Refuse to save the session of an evolution as a plain one. It resumed without the learned edits.
+- Replace a damaged result also after a save has failed.
 - Keep one row of values per owner in one array with `rows::Rows`. Experimental.
 - Find the owners of a value and keep values in the order of their arrival with `postings::Postings`. Experimental.
 - Give names numbers and tell whether they still mean the same in a copy with `names::Names`. Experimental.

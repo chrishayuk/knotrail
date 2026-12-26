@@ -14,6 +14,7 @@ use super::{
     step::Context,
     timeline::{Held, Kept, Placed},
     trace::Trace,
+    unwind::concluded,
     Limits, Mismatch, Operations, Place, Refusal, Wait,
 };
 use crate::{
@@ -143,6 +144,11 @@ impl<O: Operations> Session<O> {
     /// Let several calls count as one, until [`Session::restart`].
     pub(super) fn drive(&mut self) {
         self.is_driven = true;
+    }
+    /// Whether an evolution decides on which graph each tick runs.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn is_driven(&self) -> bool {
+        self.is_driven
     }
     pub(super) fn restart(&mut self) {
         self.meter.restart();
@@ -341,12 +347,11 @@ impl<O: Operations> Session<O> {
         }
         let tick = self.ticks();
         self.state.evidence.observations.push(values);
-        let outcome = self.next_tick(graph, tick);
-        match outcome.is_ok() {
-            true => self.state.revisions.extend(),
-            false => self.state.truncate(tick),
-        }
-        outcome
+        let run = |session: &mut Self| session.next_tick(graph, tick);
+        concluded(self, run, |session, is_done| match is_done {
+            true => session.state.revisions.extend(),
+            false => session.state.truncate(tick),
+        })
     }
     fn next_tick(&mut self, graph: &Graph<'_>, tick: u64) -> Result<Trace, Refusal<O::Error>> {
         let seeds: BTreeSet<Id> = match tick.checked_sub(1) {
@@ -439,11 +444,12 @@ impl<O: Operations> Session<O> {
         }
         self.graphs(graph).at(place.0)?.get(place.1)?;
         let before = self.state.correct(place, correction);
-        let outcome = self.change(graph, BTreeSet::from([place]));
-        if outcome.is_err() {
-            self.state.correct(place, before);
-        }
-        outcome
+        let run = |session: &mut Self| session.change(graph, BTreeSet::from([place]));
+        concluded(self, run, |session, is_done| {
+            if !is_done {
+                session.state.correct(place, before);
+            }
+        })
     }
     /// Move to another revision in the same store. Only operations within
     /// reach of a difference are affected.
@@ -462,17 +468,18 @@ impl<O: Operations> Session<O> {
         let delays = self.state.delays.clone();
         self.follow_delays(graph, &difference)?;
         self.state.revisions = Revisions::fixed(graph.commit(), ticks);
-        let outcome = self.change(graph, places.collect());
-        if outcome.is_err() {
-            self.state.revisions = Revisions::fixed(before.commit(), ticks);
-            self.state.delays = delays;
-            return outcome;
-        }
-        for id in difference.removed {
-            self.state.results.forget(id);
-            self.state.stale.forget(id);
-        }
-        outcome
+        let run = |session: &mut Self| session.change(graph, places.collect());
+        concluded(self, run, |session, is_done| {
+            if !is_done {
+                session.state.revisions = Revisions::fixed(before.commit(), ticks);
+                session.state.delays = delays;
+                return;
+            }
+            for id in difference.removed {
+                session.state.results.forget(id);
+                session.state.stale.forget(id);
+            }
+        })
     }
     /// Run one tick on another commit, or the next one if it is still to
     /// come. This marks what that can affect and runs nothing.
@@ -540,9 +547,7 @@ impl<O: Operations> Session<O> {
     pub fn release(&mut self, graph: &Graph<'_>, before: u64) -> Result<(), Error> {
         self.follow(graph)?;
         let before = before.min(self.ticks());
-        for (node, start, end) in self.state.results.release(before, self.ticks()) {
-            self.state.stale.insert(node, start, end);
-        }
+        self.state.release(before);
         Ok(())
     }
     /// Compute the results at some ticks from nothing, compare them with those

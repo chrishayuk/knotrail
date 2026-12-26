@@ -10,6 +10,7 @@ use std::{
 pub(super) type ArchiveId = Arc<()>;
 
 /// The last save, as long as everything it wrote still describes the session.
+/// Others can have changed the file since, which only the file can tell.
 pub(super) struct Saved {
     pub archive: ArchiveId,
     pub name: String,
@@ -19,6 +20,8 @@ pub(super) struct Saved {
     pub ticks: u64,
     /// Digest of all ticks up to there.
     pub chain: Pin,
+    /// How many results the file had ever lost, before that save dropped any.
+    pub lost: i64,
     /// Causes of results that came to hold since then. Some may be gone again.
     pub fresh: BTreeSet<Pin>,
 }
@@ -45,6 +48,12 @@ impl Progress {
     pub fn drop(&mut self, cause: &Pin) {
         if let Some(saved) = self.saved() {
             saved.fresh.remove(cause);
+        }
+    }
+    /// Keep only what still holds.
+    pub fn retain(&mut self, holds: impl Fn(&Pin) -> bool) {
+        if let Some(saved) = self.saved() {
+            saved.fresh.retain(holds);
         }
     }
     /// Ticks from this one on are forgotten.
