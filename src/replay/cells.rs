@@ -139,6 +139,20 @@ impl<S: Steps + ?Sized> Cells<S> {
         let topics = record.topics.iter();
         topics.for_each(|topic| leave(&mut self.topic_readers, topic, &at));
     }
+    /// Number of values held.
+    #[cfg(test)]
+    pub fn values(&self) -> u64 {
+        self.written
+            .values()
+            .map(|written| written.len() as u64)
+            .sum()
+    }
+    /// Number of reads held, by key and by topic.
+    #[cfg(test)]
+    pub fn reads(&self) -> usize {
+        let topics = self.topic_readers.values().map(BTreeSet::len);
+        self.readers.values().map(BTreeSet::len).chain(topics).sum()
+    }
     /// Forget what a step read, and what it wrote unless a step from `before`
     /// on can still find it.
     pub fn settle(&mut self, at: u64, before: u64, record: &Record<S>) {

@@ -93,7 +93,7 @@ The engine notes which inputs an operation looks at while it runs. If only the o
 
 Looking means calling `Input::read`, `value` or `history`, in `waits`, `cost` or `run`, or printing the input. The use itself, with its weight and label, is always known and does not count. So read late: check the condition first, then only the input it leads to.
 
-A run that left something out keeps a short note about it. Results read from an archive have none, so those operations run once more when an input changes. Budgets count a kept result like a run in logical work.
+A run that left something out keeps a short note about it. For all other results this takes 8 bytes more. Results read from an archive have none, so those operations run once more when an input changes. Budgets count a kept result like a run in logical work.
 
 ## What a result rests on
 

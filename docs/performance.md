@@ -84,14 +84,14 @@ cargo run --release --locked -p knotrail --example memory --features compute -- 
 
 Bytes for each operation of a million, with one small value and 2.4 uses each. The peak falls in the first tick, which runs everything.
 
-| | Version 0.5.4 | Now | Now, in ten parts |
+| | Version 0.5.4 | Version 0.6.0 | 0.6.0, in ten parts |
 |---|---:|---:|---:|
 | The graph | 227 | 227 | 227 |
 | Graph and session | 623 | 485 | 485 |
 | Highest during the first tick | 1,584 | 731 | 575 |
 | Memory of the whole process, GB | 1.83 | 1.24 | 0.80 |
 
-With 4.2 million operations the highest figure was 738 bytes and the process took 5.1 GB, before 8.5 GB. So it grows in proportion, and nothing bounds it as a whole.
+Version 0.7.0 notes what operations looked at. That takes 8 bytes more for the graph and session, and 12 more at the peak, measured with two million operations. With 4.2 million operations the highest figure of 0.6.0 was 738 bytes and the process took 5.1 GB, before 8.5 GB. So it grows in proportion, and nothing bounds it as a whole.
 
 The third column computes the first tick with `Evaluation::OnDemand` and one `demand` for each tenth. Then little is needed at any one time beyond what the session keeps, and finding out what a change can reach becomes the peak. It takes about as long.
 
