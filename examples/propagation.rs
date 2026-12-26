@@ -2,6 +2,8 @@
 //! Counts and time come apart: one operation can run while many are examined.
 //!
 //! cargo run --release --example propagation --features compute -- 1000000
+#[path = "support/counting.rs"]
+mod counting;
 #[allow(dead_code)]
 mod support;
 
@@ -101,10 +103,16 @@ fn measure(shape: Shape, dependence: Dependence, follow: Follow, behind: u64) ->
     let mut session = Session::new(Sums(dependence), &Graph::open(&store, tip)?, LIMITS)?;
     session.observe(&Graph::open(&store, tip)?, [])?;
     if follow == Follow::Values {
+        let kept = counting::live();
+        counting::take_peak();
         let start = Instant::now();
         let is_skipping = session.skip_provenance(&Graph::open(&store, tip)?)?;
         assert!(is_skipping);
-        println!("setup_ms={:.1}", start.elapsed().as_secs_f64() * 1e3);
+        let took = start.elapsed().as_secs_f64() * 1e3;
+        let operations = (TOTAL + behind) as usize;
+        let per = |bytes: usize| (bytes - kept) / operations;
+        let (live, peak) = (per(counting::live()), per(counting::take_peak()));
+        println!("setup_ms={took:.1} bytes for each: kept={live} peak={peak}");
     }
     let mut fastest = f64::INFINITY;
     let mut counts = String::new();
