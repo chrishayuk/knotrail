@@ -83,6 +83,9 @@ impl<O: Evolve> Evolution<O> {
     pub fn session(&self) -> &Session<O> {
         &self.session
     }
+    pub(super) fn session_mut(&mut self) -> &mut Session<O> {
+        &mut self.session
+    }
     /// See [`Session::set_limits`].
     pub fn set_limits(&mut self, limits: Limits) {
         self.session.set_limits(limits);

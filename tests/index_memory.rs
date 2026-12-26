@@ -4,6 +4,7 @@
 //! lose owners again.
 use knotrail::{
     acyclic::{closes_cycle, Dependencies},
+    compact::keep_at_most,
     holders::Holders,
     postings::Postings,
 };
@@ -320,4 +321,11 @@ fn parallel_pruning_releases_spare_list_capacity_before_half_the_owners_leave() 
     }
     assert_eq!(postings.len(), KEYS);
     assert!(postings.iter().all(|p| p.owners().len() == 0));
+}
+#[test]
+fn a_refusal_to_keep_more_builds_no_table() {
+    const RANGE: usize = 1 << 16;
+    let refused = cost(|| keep_at_most(0, 0..RANGE, &[7], |_, _| ()).unwrap_err());
+    // A bit for each node, and the list of nodes to follow.
+    assert!(refused.peak < RANGE as isize / 8 + 128, "{refused:?}");
 }

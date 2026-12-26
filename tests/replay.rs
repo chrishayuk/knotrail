@@ -195,9 +195,17 @@ fn random_corrections(random: &mut Random, len: u64) -> Corrections {
 }
 #[test]
 fn a_correction_equals_running_every_step_again() {
+    random_corrections_equal_cold_runs(1..=150);
+}
+#[test]
+#[ignore = "slow"]
+fn many_more_corrections_equal_running_every_step_again() {
+    random_corrections_equal_cold_runs(1_000..=4_000);
+}
+fn random_corrections_equal_cold_runs(seeds: std::ops::RangeInclusive<u64>) {
     std::panic::set_hook(Box::new(|_| ()));
     let (mut made, mut refused, mut panicked, mut spared, mut ran) = (0, 0, 0, 0, 0);
-    for seed in 1..=600u64 {
+    for seed in seeds {
         let random = &mut Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let mut steps: Vec<Option<Do>> = vec![];
         let mut warm = Replay::new(Machine::default());
@@ -263,7 +271,7 @@ fn a_correction_equals_running_every_step_again() {
     }
     let _ = std::panic::take_hook();
     assert!(
-        made > 5_000 && refused > 100 && panicked > 100 && spared > ran,
+        made > 1_000 && refused > 25 && panicked > 25 && spared > ran,
         "{made} {refused} {panicked} {spared} {ran}"
     );
 }

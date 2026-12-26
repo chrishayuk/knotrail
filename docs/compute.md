@@ -95,6 +95,17 @@ Looking means calling `Input::read`, `value` or `history`, in `waits`, `cost` or
 
 A run that left something out keeps a note of about 50 bytes and one bit for each input, which counts towards `Limits::remembered`. For all other results this takes 8 bytes more. If an input that was left out starts to wait, the operation waits too and runs afterwards. Results read from an archive have none, so those operations run once more when an input changes. Budgets count a kept result like a run in logical work.
 
+## Which method made a result
+
+`Operations::version` covers everything that all operations share. If single ones can be carried out in different ways, by another kernel, memory layout, precision or batch size, name that in `Operations::method`. The two names mean different things to a change:
+
+| Changed | Runs again after a restart |
+|---|---|
+| `version` | Everything |
+| `method` of some operations | Those, and what reads their history. A reader that [depends on the value alone](#values-and-evidence) runs only if the value differs |
+
+Methods that agree on paper can differ in the last bits, so a result is never used again under another one. Knotrail compares the names and does not interpret them.
+
 ## What a result rests on
 
 `Session::basis` lists what a current result, or the waiting for one, rests on directly: a replacement, an observation, every use with what it gave and whether the operation looked at it, to select others or in its run, and what was found under each topic. An empty topic is listed too, because the result rests on there being nothing. To go further back, ask the same about the uses. No operation runs for this.
@@ -187,7 +198,9 @@ Several changes can follow each other, ticks included. One that is refused chang
 cargo run --locked -p knotrail --example vote --all-features
 ```
 
-An `Evolution`, whose operations edit the graph, has no probe yet.
+`Evolution::probe` does the same for [operations that edit the graph](#operations-that-edit-the-graph). It follows every graph that would be learned, and afterwards the evolution runs on the ones it had. Commits prepared in a probe stay in the store without anything referring to them.
+
+What a trial costs follows from what the change reaches, not from the size of the graph. See the [measurements](performance.md#trying-a-change-and-taking-it-back).
 
 ## Dependencies chosen while running
 
@@ -267,6 +280,7 @@ cargo run --locked -p knotrail --example supply_chain --all-features
 - **Learned graphs are derived data.** The first commit and the evidence give the same commits every time. An archive saves only those, with results as a cache.
 - **All or nothing.** An edit that does not apply refuses the whole call, and the evolution stays as it was. Undoing costs time for what changed, not for what is held.
 - **Rivals have an order.** All edits of a tick form one commit, in ascending order of the occurrences that proposed them. If two replace the same row, the later one stands. A consumer that wants another policy lets one operation decide for both.
+- **Try it first.** `Evolution::probe` takes everything back at the end, later graphs included.
 - **Branches merge as graphs.** Two learned graphs can be merged like any commits, and an evolution can start from the result or be rebased onto it. Their evidence is not merged.
 
 `observe`, `intervene` and `rebase` return the commits they prepared. Publish them to a `Repository` to keep the learned graph itself. After a change to the past they belong on a new branch.
