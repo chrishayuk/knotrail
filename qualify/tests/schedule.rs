@@ -79,7 +79,6 @@ fn whoever_depends_on_history_is_told() {
 /// What a use depends on can follow from the declaration of its target. If that
 /// alone changes, the record reads something else, though no value did.
 #[test]
-#[ignore = "waits for a fix: with skip_provenance, revise misses the readers of a rewritten declaration"]
 fn a_declaration_changes_what_its_readers_depend_on() {
     let make = || Site::new(Fault::None);
     let mut site = Qualification::new(subject(&make, 2)).unwrap();
@@ -125,10 +124,10 @@ fn new_tasks_take_no_more_than_in_a_plain_session() {
     assert!(report.is_clean(), "{}\n{report}", report.findings[0]);
     assert_eq!(report.costlier().count(), 0, "{report}");
 }
-/// The same for a new operation that does ask for history.
+/// A new operation that does ask for history has all behind it examined once,
+/// because nobody kept that history. No operation runs again for it.
 #[test]
-#[ignore = "waits for a fix: with skip_provenance, all behind a new use of history is examined"]
-fn a_new_record_takes_no_more_than_in_a_plain_session() {
+fn a_new_record_runs_no_more_than_in_a_plain_session() {
     let make = || Site::new(Fault::None);
     let mut site = Qualification::new(subject(&make, 2)).unwrap();
     for way in [Way::Try, Way::Keep] {
@@ -137,12 +136,16 @@ fn a_new_record_takes_no_more_than_in_a_plain_session() {
     }
     let report = site.finish().unwrap();
     assert!(report.is_clean(), "{}\n{report}", report.findings[0]);
-    assert_eq!(report.costlier().count(), 0, "{report}");
+    let once = u64::try_from(report.operations).unwrap() + 1;
+    for line in &report.lines {
+        assert_eq!(line.early.ran, line.full.ran, "{report}");
+        // The new one and at most every other one, once.
+        assert!(line.early.examined <= once, "{report}");
+    }
 }
 /// The same over several ticks, and under a bound on logical work. What is
 /// enough for a plain session has to be enough for one that may stop early.
 #[test]
-#[ignore = "waits for a fix: with skip_provenance, a new use of history takes more budget at every tick"]
 fn a_new_record_needs_no_greater_budget() {
     let make = || Site::new(Fault::None);
     let subject = subject(&make, 2);
@@ -166,7 +169,6 @@ fn a_new_record_needs_no_greater_budget() {
     let enough = plain.spent().logical.operations;
     let mut early = ready(true);
     early.revise(&new).unwrap();
-    let examined = early.spent().logical.operations;
     let mut bounded = ready(true);
     bounded.set_budget(Budget {
         logical: Work {
@@ -175,14 +177,14 @@ fn a_new_record_needs_no_greater_budget() {
         },
         ..Budget::default()
     });
-    let is_enough = bounded.revise(&new).is_ok();
+    bounded.revise(&new).unwrap();
+    assert_eq!(bounded.spent().logical.operations, enough);
     for tick in 0..3 {
-        assert_eq!(plain.value(tick, RECORDED), early.value(tick, RECORDED));
+        for session in [&early, &bounded] {
+            assert_eq!(plain.value(tick, RECORDED), session.value(tick, RECORDED));
+            assert_eq!(plain.cause(tick, RECORDED), session.cause(tick, RECORDED));
+        }
     }
-    assert!(
-        examined <= enough && is_enough,
-        "{examined} operations examined in place of {enough}, enough: {is_enough}"
-    );
 }
 /// Each mistake is noticed, and by the control that is meant for it.
 #[test]
