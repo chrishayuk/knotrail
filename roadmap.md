@@ -45,7 +45,7 @@ QLM integration proceeds alongside these goals.
 | Goal | Available as an experimental feature | Still open |
 |---|---|---|
 | **3** | Everything listed below, with compaction run on request. The acceptance test passes at a million nodes | Power-loss tests, an independent reader and slower reads on some real graphs |
-| **4** | Every capability listed below. Evolution and deferral came with v0.3.0. The acceptance sequence passes on a trained QLM model | Independent review, a stable API, learning on a trained model, [stopping early where only evidence changes](#three-kinds-of-change), qualified caches and a second consumer that is fully qualified. Resource accounting is a prototype |
+| **4** | Every capability listed below. Evolution and deferral came with v0.3.0. The acceptance sequence passes on a trained QLM model | Independent review, a [settled API](docs/adopting.md), learning on a trained model, [stopping early where only evidence changes](#three-kinds-of-change), qualified caches and a second consumer that is fully qualified. Resource accounting is a prototype |
 | **5** | [Replacing a region of any shape](docs/substitution.md) with a contract, a receipt, later requalification and a way back. Resources that kept commits still need can be listed | A program or smaller model in place of a neural part, panels that continue a live session, finding regions by behaviour, and CLI and Workbench views |
 
 Experimental means opt-in, with an API and bytes that will change. 
@@ -153,16 +153,18 @@ An audit of QLM on 25 December 2026 found 71 graph mechanisms in its own code. 2
 | 8 | Stable typed names through branches, undo and reuse | Edge and occurrence IDs are stable in ordered2. [`names::Names`](docs/architecture.md#numbers-for-names) tells whether a number still means the same name |
 | 9 | Indexes by token, type, attribute and dense row | Attribute: [`holders::Holders`](docs/architecture.md#owners-of-a-value). A trial QLM build on it passes the tests of its graph crate. Dense rows: [`rows::Rows`](docs/architecture.md#one-row-of-values-per-owner), with the same result. [`postings::Postings`](docs/architecture.md) keeps owners by token or type. A trial QLM build on it passes all of QLM's tests and needs less memory |
 
-**Where each stands.** Available means published here. Trial means that all of QLM's tests pass on it in an isolated copy. Reviewed means that QLM's own review accepted it. Adopted means that QLM deleted its own.
+**Where each stands**, on 26 December 2026. Available means published here. Trial means that all of QLM's tests pass on it in an isolated copy. Reviewed means that QLM's own review accepted it. Adopted means that QLM deleted its own.
 
 | Need | Available | Trial | Reviewed | Adopted |
 |---|---|---|---|---|
 | Incoming and outgoing uses | Yes | Yes | Yes | Yes |
 | Directed order and typed undo | Yes | Yes | Yes | Yes |
 | Cycle check | Yes | Yes | Yes | Yes |
-| Posting indexes by token and type | Yes | Yes, with less memory | No | No |
+| Posting indexes by token and type | Yes | Yes, with less memory | Yes | No, the change waits for QLM's owner |
 | Dense rows | Yes | Yes | Yes | Yes |
-| Attribute index, names, region closing | Yes | Yes, on 0.5.4 | No | No |
+| Attribute index and names | Yes | Yes | Yes | No, in the same change |
+| Region closing | Yes | Yes | Looks sound, not finished | No, a change is open |
+| [Walks that start at some nodes](docs/architecture.md#what-some-nodes-reach) | Yes | Yes, the same order and charges on 4,000 random graphs | Looks sound, not finished | No, a change is open |
 | First-error scheduling, strictly in turn if wanted | Yes | No | No | No |
 | Waiting and waking | Experimental | Random sessions of its requests | No | No |
 | Something absent appears | Experimental | No, a real case is still to be named | No | No |
@@ -170,7 +172,7 @@ An audit of QLM on 25 December 2026 found 71 graph mechanisms in its own code. 2
 | Transactions and saved sessions | Experimental | No | No | No |
 | Correcting an earlier step without running all of them | [`replay::Replay`](docs/architecture.md#correct-an-earlier-step) | No | No | No |
 
-Fewer implementations are not the aim by themselves. For each step, count the production lines that QLM loses, adapters included, next to memory, time and equal behaviour. Replacing both posting indexes saved none: they were a few lines over two library types already. The large gains can only come from whole subsystems, which are the last four rows.
+Fewer implementations are not the aim by themselves. For each step, count the production lines that QLM loses, adapters included, next to memory, time and equal behaviour. Replacing both posting indexes saved none: they were a few lines over two library types already. The large gains can only come from whole subsystems, such as waiting, transactions and correcting an earlier step.
 
 Four needs cut across that list. Each is done when it is measured, not when an API exists.
 

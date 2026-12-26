@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.7.2](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.2) — 2026-12-26
+
+Rely on five modules for good, and ask when something was observed. Files, saved sessions and all of the API stay compatible.
+
+- **Five modules are settled.** Code that uses `incident`, `outgoing`, `undo`, `rows` or `chain` keeps compiling and means the same in every 0.x release. They have not changed since they came out, and QLM runs on them. See [what you can count on](docs/adopting.md).
+- **Ask when something was observed.** `Session::observed` lists every tick at which an occurrence was observed, with the value and whether it still counts. That is what `withdraw` and `reinstate` need.
+- Bring the [list of what QLM needs](roadmap.md#what-qlm-needs-next) up to date.
+
 ## [v0.7.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.1) — 2026-12-26
 
 Try a change on a graph that edits itself, and name how single operations are carried out. Files, saved sessions and all of the API stay compatible.

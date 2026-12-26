@@ -222,7 +222,7 @@ cargo run --locked -p knotrail --example approvals --all-features
 - **`waits` names what else is missing:** an observation, one of its uses, or an edit to its own declaration or row. The last covers a relationship that must appear and one that must go.
 - **Pending is a result with a cause.** Whatever the operation could read is part of that cause, so any change to it asks again, and so on down the chain in the same call. `waits` only explains. If it names the wrong thing, no wake-up is lost.
 - **Alternatives stand side by side** as separate occurrences. They can share the operations below them, and a conclusion that rests on two witnesses keeps its value and changes its cause when one goes. Which alternative is right is the consumer's decision.
-- **Evidence can be withdrawn** with `withdraw` and restored with `reinstate`. The record stays. An archive with withdrawals is refused by versions before 0.3, which would ignore them.
+- **Evidence can be withdrawn** with `withdraw` and restored with `reinstate`. The record stays, and `Session::observed` lists every tick at which something was observed, with the value and whether it still counts. An archive with withdrawals is refused by versions before 0.3, which would ignore them.
 
 `status` gives a value or what is missing, `pending` lists everything that waits at a tick, and `blockers` follows a wait to where it starts.
 

@@ -4,7 +4,7 @@ You can use parts of Knotrail inside an application that keeps its own graph, wi
 
 ```toml
 [dependencies]
-knotrail = { version = "0.7.1", default-features = false }
+knotrail = { version = "0.7.2", default-features = false }
 ```
 
 | You keep | Replace it with | What you still decide |
@@ -24,7 +24,14 @@ knotrail = { version = "0.7.1", default-features = false }
 | A cycle check before writing | [`acyclic::closes_cycle`](architecture.md#would-a-plan-close-a-cycle) | What a dependency is, and the budget |
 | Caches that rest on something absent | [`watch::Watches`](architecture.md#what-a-conclusion-rests-on) | What a topic is, and reporting each change. In `compute` the engine [reports them itself](compute.md#conclusions-that-rest-on-absence) |
 
-All but `OrderedCsr` are experimental: their API can change in a minor release, so pin the version.
+All but `OrderedCsr` are experimental. How far you can rely on them differs:
+
+| | Modules | What you can count on |
+|---|---|---|
+| **Settled** | `incident`, `outgoing`, `undo`, `rows`, `chain` | Code that uses them keeps compiling and means the same in every 0.x release. New functions can be added |
+| **Moving** | `acyclic`, `compact`, `holders`, `names`, `postings`, `replay`, `walk`, `watch` | A minor release can change them, and the changelog says how. Pin the version |
+
+A module is settled once its interface has not changed since it was released, and an application has deleted its own version for it and runs on it. [A test](../tests/settled.rs) uses every function and type of the settled modules, so breaking one breaks the build. `compute`, `ordered2` and `substitution` are moving too.
 
 ## How to go about it
 
