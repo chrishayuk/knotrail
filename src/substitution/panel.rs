@@ -1,14 +1,17 @@
 //! Running both versions on the same observations.
-use super::{boundary::Part, Contract};
+use super::{boundary::Part, Contract, Gap, Verdict};
 use crate::{
     compute::{Evaluation, Limits, Operations, Refusal, Session, Status},
     ordered2::{wire::Writer, Graph},
     snapshot::{pin, Error, Id, Pin},
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+};
 
 /// Leads what a version is the digest of.
-const VERSION: &[u8] = b"knotrail.substitution.panel.1";
+const VERSION: &[u8] = b"knotrail.substitution.panel.2";
 
 /// How much of the graph a [`Panel`] runs and compares.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -29,10 +32,14 @@ pub enum Scope {
 /// Accepts a replacement if nothing outside the region gives another result,
 /// and nothing that is watched does, after each of some observations.
 ///
-/// Values are compared by [identity](Operations::identity). Waiting at the
-/// same time counts as equal. A use that now reads another port counts as
-/// different, because only the consumer knows what a port gives. An operation
-/// that refuses in either version ends the trial without a verdict.
+/// Values are compared by [identity](Operations::identity). A use that now reads
+/// another port counts as different, because only the consumer knows what a port
+/// gives. An operation that refuses in either version ends the trial without a
+/// verdict.
+///
+/// One difference rejects, however little else was seen. Agreement accepts only
+/// without a [`Gap`]. Waiting at the same time is not a difference, but it shows
+/// no value either, so it does not count towards [`Panel::needed`].
 pub struct Panel<O: Operations, F> {
     /// Makes the operations for a run. Both versions get their own.
     pub operations: F,
@@ -45,6 +52,36 @@ pub struct Panel<O: Operations, F> {
     /// Occurrences to compare besides those of the scope, such as results in
     /// the region that nothing reads. Both versions must have them.
     pub watched: BTreeSet<Id>,
+    /// In how many ticks each use of the region, and each watched occurrence,
+    /// must have a value before agreement is enough. Results outside the region
+    /// do not count, since many of them cannot notice a replacement. With zero,
+    /// waiting at the same time is enough.
+    pub needed: u64,
+}
+impl<O: Operations, F> Panel<O, F> {
+    /// What this behaviour lacks, if both versions show it. This is the reason
+    /// in [`Verdict::Insufficient`], for a program to act on.
+    pub fn gap(&self, shared: &Behaviour) -> Option<Gap> {
+        let mut values = BTreeMap::<Point, u64>::new();
+        for (point, seen) in shared.0.iter().flatten() {
+            let counts = match point {
+                Point::Use(_) => true,
+                Point::Occurrence(id) => self.watched.contains(id),
+            };
+            if counts {
+                *values.entry(*point).or_default() += u64::from(seen.value.is_some());
+            }
+        }
+        if values.is_empty() {
+            return Some(Gap::Nothing);
+        }
+        let few = values.into_iter().find(|(_, seen)| *seen < self.needed);
+        few.map(|(point, seen)| Gap::Values {
+            point,
+            seen,
+            needed: self.needed,
+        })
+    }
 }
 /// Something that can look different.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -53,6 +90,14 @@ pub enum Point {
     Use(Id),
     /// The result of this occurrence.
     Occurrence(Id),
+}
+impl fmt::Display for Point {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Use(id) => write!(f, "use {id}"),
+            Self::Occurrence(id) => write!(f, "occurrence {id}"),
+        }
+    }
 }
 /// What there was to see at a point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,6 +136,7 @@ impl<O: Operations<Value: Clone>, F: Fn() -> O> Contract for Panel<O, F> {
             Scope::Graph => 0,
             Scope::Readers => 1,
         });
+        w.u64(self.needed);
         w.u64(self.watched.len() as u64);
         self.watched.iter().for_each(|id| w.u64(*id));
         for tick in &self.observations {
@@ -108,9 +154,9 @@ impl<O: Operations<Value: Clone>, F: Fn() -> O> Contract for Panel<O, F> {
             .map(|e| (Point::Use(e.edge), e.target, e.port))
             .collect();
         let mut others = self.watched.clone();
-        // Nothing depends on the region, so anything would pass.
+        // Nothing depends on the region, so running it would show nothing.
         if (points.is_empty() && others.is_empty()) || self.observations.is_empty() {
-            return Err(Error::Unsupported.into());
+            return Ok(Behaviour::default());
         }
         if self.scope == Scope::Graph {
             let all = graph.nodes()?.into_iter().map(|node| node.id);
@@ -137,8 +183,14 @@ impl<O: Operations<Value: Clone>, F: Fn() -> O> Contract for Panel<O, F> {
         }
         Ok(Behaviour(seen))
     }
-    fn accepts(&self, original: &Behaviour, candidate: &Behaviour) -> bool {
-        original == candidate
+    fn judge(&self, original: &Behaviour, candidate: &Behaviour) -> Verdict {
+        if original != candidate {
+            return Verdict::Rejected;
+        }
+        match self.gap(original) {
+            Some(gap) => Verdict::Insufficient(gap.to_string()),
+            None => Verdict::Accepted,
+        }
     }
     fn encode(&self, evidence: &Behaviour) -> Vec<u8> {
         let mut w = Writer::new();
