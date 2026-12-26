@@ -10,7 +10,7 @@ steps = [
  ('run','Run computation','Each plant reports its supply. Both hubs clear the threshold of 50. The reserve line stays closed.', '90 × 0.8 + 72 × 0.8',129.6,6),
  ('weight','Change a weight','Town reads East at 0.9 instead of 0.8 on the upgrade branch. Only Town owns the edited input. Five earlier results stay available.', '90 × 0.9 + 72 × 0.8',138.6,1),
  ('fail','Fail North','North reports 10 at tick 1. On-demand mode records the observation and waits for a request. A pending result has no numerical value yet.', 'Town pending',None,0),
- ('reserve','Demand Town','East receives only 9 from North. Below 50 it selects Reserve, adding 30. South and Reserve read their previous outputs. West keeps its cause.', '39 × 0.9 + 72 × 0.8',92.7,5),
+ ('reserve','Demand Town','East receives only 9 from North. Below 50 it selects Reserve, adding 30. South and Reserve read their previous outputs. West sees the same values, so it is kept and only its history grows.', '39 × 0.9 + 72 × 0.8',92.7,5),
  ('resume','Reopen','A separate process opens the repository and saved session. All six results come from the archive. Opening and verification still take work.', 'Same request, same output',92.7,0),
  ('correct','Correct the past','Override South at tick 0 with 90. West and Town rerun at tick 0, then South, West and Town at tick 1. The graph revision stays fixed.', '39 × 0.9 + 81 × 0.8',99.9,5),
  ('undo','Remove override','Remove the correction. Earlier causes are still in memory, so South, West and Town recover their previous results.', 'South returns to 80',92.7,0),
@@ -46,7 +46,7 @@ for frame,(step,label,reason,formula,value,count) in zip(frames,steps):
 assert frames[2]['values']==[None]*6
 assert frames[3]['values'][0]==10 and frames[3]['values'][3]==39
 assert frames[5]['ran']==[[0,5],[0,6],[1,2],[1,5],[1,6]]
-assert frames[1]['ran']==[[0,6]] and frames[3]['outcomes'][4]=='same cause'
+assert frames[1]['ran']==[[0,6]] and frames[3]['outcomes'][4]=='new provenance'
 assert frames[4]['outcomes']==['recalled']*6
 assert frames[0]['root']==frames[-1]['root'] and len(set(f['root'] for f in frames))==4
 data=json.dumps(dict(names=names,frames=frames),ensure_ascii=False,separators=(',',':'))

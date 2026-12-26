@@ -6,8 +6,10 @@ use super::{
 };
 use crate::{checked, hex, Result};
 use knotrail::{
-    compute::{Archive, Budget, Evaluation, Evolution, Evolved, Limits, Status, Trace, Work},
-    ordered2::{commit, Graph, Occurrence, Repository, Store, Verify},
+    compute::{
+        Archive, Budget, Evaluation, Evolution, Evolved, Limits, Outcome, Status, Trace, Work,
+    },
+    ordered2::{commit, Commit, Graph, Occurrence, Repository, Store, Verify},
     snapshot::Id,
 };
 use rusqlite::Connection;
@@ -21,7 +23,6 @@ mod files {
 }
 /// SQLite drops this when the process ends, however it ends.
 const TAKE_LOCK: &str = "BEGIN EXCLUSIVE";
-const BRANCH: &str = "main";
 const SAVED: &str = "live";
 /// Encoded results kept to avoid running operations again.
 const CACHE: u64 = 64 << 20;
@@ -47,6 +48,22 @@ fn lock(dir: &Path) -> Result<Connection> {
         .map_err(|e| format!("another command is using this graph: {e}"))?;
     Ok(lock)
 }
+/// The graph of a plan, complete in itself. A commit prepared on the store of a
+/// session would leave out whatever that session holds in memory only.
+fn prepare(plan: &[u8]) -> Result<Commit> {
+    checked(commit(&Store::new(), &[], &plan::edits(plan)?))
+}
+/// Make the graph of a plan durable. The same plan always gives the same
+/// commit, so each has a branch of its own, named after it. One that no session
+/// follows, because the process ended too early, does no harm.
+fn publish(dir: &Path, graph: &Commit) -> Result<()> {
+    let mut graphs = checked(Repository::open(&dir.join(files::GRAPH)))?;
+    let known = checked(graphs.branches())?;
+    if !known.iter().any(|(_, pin)| *pin == graph.pin()) {
+        checked(graphs.publish(&hex(graph.pin()), graph))?;
+    }
+    Ok(())
+}
 fn archive(dir: &Path) -> Result<Arc<Archive<Bits>>> {
     let archive = Archive::open(&dir.join(files::SESSION), Bits, CACHE);
     Ok(Arc::new(checked(archive)?))
@@ -54,13 +71,12 @@ fn archive(dir: &Path) -> Result<Arc<Archive<Bits>>> {
 impl Live {
     /// Create a graph in a new directory, before its first tick.
     pub fn start(dir: &Path, plan: &[u8]) -> Result<Self> {
-        let edits = plan::edits(plan)?;
+        // A wrong plan must not leave a directory behind.
+        let first = prepare(plan)?;
         checked(fs::create_dir(dir))?;
         let lock = lock(dir)?;
+        publish(dir, &first)?;
         let mut store = Store::new();
-        let first = checked(commit(&store, &[], &edits))?;
-        let mut graphs = checked(Repository::open(&dir.join(files::GRAPH)))?;
-        checked(graphs.publish(BRANCH, &first))?;
         let first = checked(first.admit(&mut store))?;
         let graph = checked(Graph::open(&store, first))?;
         let evolution = checked(Evolution::new(Formulas, &graph, LIMITS))?;
@@ -144,6 +160,33 @@ impl Live {
         let evolved = checked(self.evolution.observe(&mut self.store, observed))?;
         self.finish(evolved, self.evolution.session().ticks() - 1)
     }
+    /// Follow another plan and work everything out again from the same
+    /// observations.
+    pub fn revise(&mut self, dir: &Path, plan: &[u8]) -> Result<Value> {
+        let first = checked(prepare(plan)?.admit(&mut self.store))?;
+        self.keeps_inputs(&checked(Graph::open(&self.store, first))?)?;
+        let evolved = checked(self.evolution.rebase(&mut self.store, first))?;
+        // Only now, so that a refusal changes nothing on disk.
+        publish(dir, &prepare(plan)?)?;
+        self.finish(evolved, 0)
+    }
+    /// Observations name an input by its ID. They must not end up at another
+    /// one, or at an operation that ignores them. An input that is gone is
+    /// refused later, if it was ever observed.
+    fn keeps_inputs(&self, next: &Graph<'_>) -> Result<()> {
+        let nodes = checked(self.tip()?.nodes())?;
+        for input in nodes.iter().filter(|node| is_input(node)) {
+            let is_kept = |node: Occurrence<'_>| is_input(&node) && name(&node) == name(input);
+            if !next.get(input.id).map_or(true, is_kept) {
+                return Err(format!(
+                    "{} has ID {}, which must stay an input of that name",
+                    name(input),
+                    input.id
+                ));
+            }
+        }
+        Ok(())
+    }
     /// Replace a result at a tick, or go back to the original one.
     pub fn correct(&mut self, tick: u64, node: &str, value: Option<&str>) -> Result<Value> {
         let node = self.find(node)?.id;
@@ -168,11 +211,14 @@ impl Live {
         self.save()?;
         let mut status = self.status(None)?;
         status["changed_tick"] = json!(changed);
-        status["ran"] = ran(&evolved.trace);
+        status["ran"] = those(&evolved.trace, |o| matches!(o, Outcome::Ran(_)));
+        status["kept_with_new_provenance"] =
+            those(&evolved.trace, |o| matches!(o, Outcome::NewProvenance(_)));
         let spent = self.evolution.session().spent();
         status["spent"] = json!({
             "logical": work(&spent.logical),
             "physical": work(&spent.physical),
+            "invalidated": spent.invalidated,
         });
         status["graphs_derived"] = json!(evolved.commits.len());
         Ok(status)
@@ -218,10 +264,10 @@ impl Live {
         }))
     }
 }
-fn ran(trace: &Trace) -> Value {
-    let each = trace.costs();
-    each.map(|(tick, id, _)| json!({"tick": tick, "id": id.to_string()}))
-        .collect()
+fn those(trace: &Trace, is_meant: fn(&Outcome) -> bool) -> Value {
+    let events = trace.events().filter(|(_, _, outcome)| is_meant(outcome));
+    let each = events.map(|(tick, id, _)| json!({"tick": tick, "id": id.to_string()}));
+    each.collect()
 }
 fn number(text: &str) -> Result<f64> {
     let value = text.parse::<f64>().ok().filter(|value| value.is_finite());

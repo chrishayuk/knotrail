@@ -10,6 +10,9 @@ pub enum Outcome {
     Ran(Pin),
     /// A dependency was in reach of the change but the cause is the same.
     SameCause(Pin),
+    /// The cause is the same, so the result was kept, but something further back
+    /// is different. Its provenance was brought up to date.
+    NewProvenance(Pin),
     /// An earlier pass produced this cause and the result was still held.
     Remembered(Pin),
     /// An archive held the result of this cause.
@@ -49,6 +52,21 @@ impl Trace {
     /// Number of operations that ran.
     pub fn ran(&self) -> usize {
         self.costs().count()
+    }
+    /// Number of operations whose result was found instead of computed.
+    pub fn reused(&self) -> usize {
+        let is_reused = |outcome: &Outcome| match outcome {
+            Outcome::SameCause(_)
+            | Outcome::NewProvenance(_)
+            | Outcome::Remembered(_)
+            | Outcome::Recalled(_) => true,
+            Outcome::Ran(_)
+            | Outcome::Replaced(_)
+            | Outcome::Suspended(_)
+            | Outcome::NotExamined => false,
+        };
+        let outcomes = self.events.values().map(|(outcome, _)| outcome);
+        outcomes.filter(|outcome| is_reused(outcome)).count()
     }
     /// Time each operation that ran spent in the consumer's code, in place
     /// order. Times vary between runs. Everything else in a trace does not.

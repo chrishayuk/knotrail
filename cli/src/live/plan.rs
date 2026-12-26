@@ -1,7 +1,10 @@
 //! A live graph as its author writes it.
 use super::formula::{reads, unweighted, Does, Role};
 use crate::{checked, Result};
-use knotrail::{ordered2::Edit, snapshot::Id};
+use knotrail::{
+    ordered2::Edit,
+    snapshot::{pin, Id},
+};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -31,27 +34,42 @@ struct Reads {
     #[serde(default = "unweighted")]
     weight: f64,
 }
+/// Why an operation has a connection.
+enum Use {
+    Reads,
+    Yesterday,
+    /// One that it adds to another operation later.
+    Adds,
+}
+/// Name a connection after what it is, so that a change elsewhere in the plan
+/// leaves it alone. A clash is next to impossible, and the graph refuses it.
+fn connection(owner: Id, why: Use, target: Id, repeat: u64) -> Id {
+    let parts = [owner, why as u64, target, repeat].map(u64::to_le_bytes);
+    let [a, b, c, d, e, f, g, h, ..] = pin(parts.as_flattened());
+    Id::from_le_bytes([a, b, c, d, e, f, g, h]).max(1)
+}
 /// Check a plan and express it as edits to an empty graph.
 pub fn edits(json: &[u8]) -> Result<Vec<Edit>> {
     let plan: Plan = serde_json::from_slice(json).map_err(|e| format!("plan: {e}"))?;
     plan.check()?;
-    let mut last = 0;
-    let mut next = || {
-        last += 1;
-        last
-    };
     let mut edits = vec![];
     for operation in &plan.operations {
         let mut row = vec![];
+        let mut repeats: BTreeMap<Id, u64> = BTreeMap::new();
         for read in &operation.reads {
             let role = operation.does.role();
-            row.push(checked(reads(next(), read.from, read.weight, role))?);
+            let repeat = repeats.entry(read.from).or_default();
+            let id = connection(operation.id, Use::Reads, read.from, *repeat);
+            *repeat += 1;
+            row.push(checked(reads(id, read.from, read.weight, role))?);
         }
         if operation.does.remembers() {
-            let yesterday = reads(next(), operation.id, unweighted(), Role::Yesterday);
+            let id = connection(operation.id, Use::Yesterday, operation.id, 0);
+            let yesterday = reads(id, operation.id, unweighted(), Role::Yesterday);
             row.push(checked(yesterday)?);
         }
-        let body = checked(operation.does.body(&operation.name, next()))?;
+        let added = connection(operation.id, Use::Adds, operation.id, 0);
+        let body = checked(operation.does.body(&operation.name, added))?;
         edits.extend([
             Edit::PutNode(operation.id, body),
             Edit::SetRow(operation.id, row),

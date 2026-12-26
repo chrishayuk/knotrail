@@ -3,7 +3,7 @@ use super::{
     evidence::{Correction, Evidence},
     revisions::Revisions,
     stale::Stale,
-    timeline::{Kept, Timeline},
+    timeline::{Kept, Placed, Timeline},
     Place,
 };
 use crate::snapshot::{Id, Pin};
@@ -35,7 +35,7 @@ struct Trial<V> {
 }
 /// What was there before one change.
 enum Undo<V> {
-    Result(Place, Option<Kept<V>>),
+    Result(Place, Option<Placed<V>>),
     Marked(Place),
     Unmarked(Place),
     Revision(u64, Pin),
@@ -87,9 +87,9 @@ impl<V> State<V> {
         }
     }
     /// See [`Timeline::set`].
-    pub fn set_result(&mut self, place: Place, new: Option<Kept<V>>) -> Option<Kept<V>> {
+    pub fn set_result(&mut self, place: Place, new: Option<Placed<V>>) -> Option<Kept<V>> {
         if self.trial.is_some() {
-            self.note(Undo::Result(place, self.results.at(place).cloned()));
+            self.note(Undo::Result(place, self.results.placed(place)));
         }
         self.results.set(place, self.evidence.ticks(), new)
     }
@@ -129,25 +129,33 @@ impl<V> State<V> {
 
 #[cfg(test)]
 mod tests {
-    use super::{super::timeline::Held, *};
+    use super::{
+        super::timeline::{Held, Origin},
+        *,
+    };
     use std::sync::Arc;
 
     const TICKS: u64 = 5;
     const NODES: u64 = 4;
-    fn kept(cause: u8) -> Kept<u8> {
-        Kept {
-            cause: [cause; 32],
-            held: Held::Value {
-                identity: [cause; 32],
-                value: Arc::new(cause),
+    fn placed(cause: u8, provenance: u8) -> Placed<u8> {
+        let held = Held::Value {
+            identity: [cause; 32],
+            value: Arc::new(cause),
+        };
+        Placed {
+            kept: Kept {
+                cause: [cause; 32],
+                held,
             },
+            provenance: [provenance; 32],
         }
     }
-    type Seen = Vec<(Option<u8>, bool, Option<u8>, bool)>;
+    type Seen = Vec<(Option<(u8, Origin)>, bool, Option<u8>, bool)>;
     fn seen(state: &State<u8>) -> (Seen, Vec<Option<Pin>>, BTreeSet<Id>, u64) {
         let places = (0..TICKS).flat_map(|t| (0..NODES).map(move |id| (t, id)));
         let at = |place| {
-            let result = state.results.at(place).and_then(Kept::value).copied();
+            let value = state.results.at(place).and_then(Kept::value).copied();
+            let result = value.zip(state.results.origin(place));
             let replaced = state.evidence.replacement(place).map(|v| **v);
             let is_withdrawn = state.evidence.withdrawn.contains(&place);
             (result, state.stale.contains(place), replaced, is_withdrawn)
@@ -172,7 +180,12 @@ mod tests {
                 let place = ((x >> 40) % TICKS, (x >> 45) % NODES);
                 let value = (x >> 50) as u8 % 5;
                 match (x >> 58) % 7 {
-                    0 => _ = state.set_result(place, (value > 0).then(|| kept(value))),
+                    0 => {
+                        _ = state.set_result(
+                            place,
+                            (value > 0).then(|| placed(value, (x >> 61) as u8 % 3)),
+                        )
+                    }
                     1 => _ = state.mark([place]),
                     2 => state.unmark(place),
                     3 => state.set_revision(place.0, [value; 32]),

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Let each use say whether its reader depends on a value alone or also on how it came about, with `Operations::dependence`. It replaces `is_transparent`, which decided for all readers of an operation at once. Return `Dependence::Value` where you returned true. A kept result now shows its new `Session::provenance` when only the evidence changed. Add an arm for `Outcome::NewProvenance`, and `history` where you build an `Input`. See [values and evidence](docs/compute.md#values-and-evidence).
+- Move a live graph to another plan with `knotrail live revise`, and audit how a value came about with `"fingerprint"`.
 - Bound what a call to a `compute` session may take, everything it wakes included, and stop it at any time. Logical figures are the same whatever is cached, and physical ones show what was really done. A refused call changes no result. Build a `Call` with `Call::new` in your own tests, since it has a private field now, and add arms for `Refusal::Budget` and `Refusal::Stopped`. See [budgets](docs/compute.md#what-a-call-may-spend).
 - Refuse a `knotrail live` change that takes too much with `--most`, and see what each change `spent`.
 - Read the outgoing uses of an owner by relationship with `outgoing::Outgoing`, counting repeats and misses, from any slot and with exact undo. It needs no feature and no dependency, and is experimental. See [outgoing uses](docs/architecture.md#outgoing-uses-by-relationship).

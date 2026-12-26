@@ -76,6 +76,7 @@ Every command is a new process. It takes a lock, resumes, makes one change, save
 |---|---|
 | `live demo DIR` | Create the shop in a new directory |
 | `live start DIR PLAN.json` | Create your own graph |
+| `live revise DIR PLAN.json` | Follow another plan from the first tick on |
 | `live observe DIR [NAME=VALUE ...]` | Run one tick. Inputs without a value keep their last one |
 | `live status DIR [TICK]` | Show any tick on the graph it ran on |
 | `live correct DIR TICK NAME VALUE` | Replace a result at one tick. Use `original` as the value to undo it |
@@ -86,6 +87,25 @@ Put `--most N` first, as in `live --most 20 observe DIR price=3`, to refuse a ch
 
 An input keeps the last value it was told. `correct` and `withdraw` at one tick therefore also reach later ticks, up to the next observation of that input.
 
+### Change the computation and not the answer
+
+A bill needs a total. An audit records how that total came about. Run this from the repository root, where the two plans are:
+
+```bash
+knotrail live start sales cli/plans/audit.json
+knotrail live observe sales left=3 right=4
+knotrail live revise sales cli/plans/audit-swapped.json
+knotrail live revise sales cli/plans/audit.json
+```
+
+| Step | Look at | Why |
+|---|---|---|
+| Two numbers | `total` is 7, `bill` is 70 | `audit` is a fingerprint of everything behind the total |
+| The operands swap | `ran` lists the total and the audit. `bill` is under `kept_with_new_provenance` | The total is still 7, and the way to it is new |
+| They swap back | `ran` is empty, and the audit and the root are the first ones again | Every result was seen before |
+
+`revise` works everything out again from the same observations on another plan. A plan that lacks an observed input, or gives the ID of an input to something else, is refused, and nothing on disk changes.
+
 ### Write a plan
 
 A plan lists operations with an ID, a unique name, what they do and what they read. The [shop](../cli/plans/shop.json) is one. A weight defaults to 1.
@@ -94,6 +114,7 @@ A plan lists operations with an ID, a unique name, what they do and what they re
 |---|---|
 | `"input"` | The last value observed. Waits until there is one |
 | `"sum"`, `"product"` | Combines each value times its weight |
+| `"fingerprint"` | A number that stands for the whole history of what it reads. It changes when that does, even if the values stay the same, and so at every tick on which an input remembers its last value |
 | `{"at_least": {"needed": 2}}` | 1 once enough of what it reads is not zero, 0 once that is impossible. Waits in between |
 | `{"connect": {"below": 10, "from": 9, "to": 10}}` | The first time its weighted sum is below the bound, makes a sum or product read one more operation. Reports 0 before, 1 at that tick and 2 afterwards |
 

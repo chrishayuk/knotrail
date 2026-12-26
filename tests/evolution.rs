@@ -37,13 +37,13 @@ struct Blown;
 struct Toy {
     runs: AtomicUsize,
     broken: AtomicU64,
-    /// Let readers of most occurrences compare values and not causes.
-    transparent: bool,
+    /// Uses that depend on a value alone, by the low bits of their ID.
+    values: u64,
 }
 impl Toy {
-    fn new(transparent: bool) -> Self {
+    fn new(values: u64) -> Self {
         Self {
-            transparent,
+            values,
             ..Self::default()
         }
     }
@@ -73,8 +73,11 @@ impl Operations for Toy {
         }
     }
     /// Depends on the declaration, which learning can change between ticks.
-    fn is_transparent(&self, node: &Occurrence<'_>) -> bool {
-        self.transparent && node.record.label != COUNT
+    fn dependence(&self, edge: &Outgoing<'_>, node: &Occurrence<'_>) -> Dependence {
+        match self.values >> (edge.id % 64) & 1 == 1 && node.record.label != COUNT {
+            true => Dependence::Value,
+            false => Dependence::History,
+        }
     }
     fn identity(&self, v: &f64) -> Pin {
         Sha256::digest(v.to_bits().to_le_bytes()).into()
@@ -185,14 +188,14 @@ fn cold(
     store: &Store<'_>,
     base: Pin,
     history: &History,
-    transparent: bool,
+    values: u64,
 ) -> Result<Evolution<Toy>, Refused> {
     let packed = compact(store, &[base], 1 << 20).unwrap();
     let mut fresh = Store::new();
     fresh
         .attach(packed.bytes(), packed.pin(), Verify::Now)
         .unwrap();
-    let mut e = Evolution::new(Toy::new(transparent), &Graph::open(&fresh, base)?, LIMITS)?;
+    let mut e = Evolution::new(Toy::new(values), &Graph::open(&fresh, base)?, LIMITS)?;
     for (tick, values) in (0..).zip(&history.observations) {
         e.observe(&mut fresh, values.iter().copied())?;
         for ((_, id), v) in history.replaced.range((tick, 0)..(tick + 1, 0)) {
@@ -252,9 +255,9 @@ fn value(
         .uses()
         .iter()
         .zip(&values)
-        .map(|(edge, value)| Input {
-            edge: *edge,
-            read: value.as_ref().map_or(Read::BeforeStart, Read::Value),
+        .map(|(edge, value)| {
+            let read = value.as_ref().map_or(Read::BeforeStart, Read::Value);
+            Input::new(*edge, read, None)
         })
         .collect();
     let given = history.observations[tick as usize].iter().rev();
@@ -290,7 +293,27 @@ fn assert_same(a: &Evolution<Toy>, b: &Evolution<Toy>) {
                 b.cause(tick, id),
                 "node {id} tick {tick}"
             );
+            assert_eq!(a.provenance(tick, id), b.provenance(tick, id));
         }
+    }
+}
+/// Whatever uses depend on, the record is that of a run in which all of them
+/// depend on history.
+fn assert_recorded(e: &Evolution<Toy>, strict: &Evolution<Toy>) {
+    let (e, strict) = (e.session(), strict.session());
+    for tick in 0..e.ticks() {
+        for id in 0..=2 * LEARNED + NODES {
+            assert_eq!(e.provenance(tick, id), strict.cause(tick, id));
+        }
+    }
+}
+/// Which uses depend on a value alone. Every fourth history has none and every
+/// fourth only such uses. The others mix them.
+fn mix(seed: u64) -> u64 {
+    match seed % 4 {
+        0 => 0,
+        1 => u64::MAX,
+        _ => seed.wrapping_mul(0x9E37_79B9_7F4A_7C15),
     }
 }
 struct Random(u64);
@@ -325,7 +348,7 @@ fn through_a_file(store: &Store<'_>, e: &Evolution<Toy>, base: Pin, room: u64) -
     let open = || Arc::new(Archive::open(&dir.join("archive"), Bits, room).unwrap());
     open().save_evolution(NAME, e).unwrap();
     let mut fresh = only(store, base);
-    let ops = Toy::new(e.session().operations().transparent);
+    let ops = Toy::new(e.session().operations().values);
     let resumed = open().resume_evolution(NAME, ops, &mut fresh, LIMITS);
     let (resumed, _) = resumed.unwrap().unwrap();
     // A plain session must not pass for one that learns.
@@ -369,8 +392,7 @@ fn random_history(seed: u64, steps: u64) {
     let mut first = bases[0];
     let mut history = History::default();
     let g = Graph::open(&store, first).unwrap();
-    let transparent = seed.is_multiple_of(2);
-    let mut warm = Evolution::new(Toy::new(transparent), &g, LIMITS).unwrap();
+    let mut warm = Evolution::new(Toy::new(mix(seed)), &g, LIMITS).unwrap();
     for _ in 0..steps {
         warm.set_limits(Limits {
             workers: 1 + r.next(3) as usize,
@@ -421,7 +443,8 @@ fn random_history(seed: u64, steps: u64) {
         }
         warm.settle(&store).unwrap();
         assert_true(&mut store, &warm, first, &history);
-        assert_same(&warm, &cold(&store, first, &history, transparent).unwrap());
+        assert_same(&warm, &cold(&store, first, &history, mix(seed)).unwrap());
+        assert_recorded(&warm, &cold(&store, first, &history, 0).unwrap());
     }
 }
 fn base_edits(is_second: bool) -> Vec<Edit> {

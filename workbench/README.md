@@ -16,6 +16,10 @@ Choose **Learn → Waiting and changing**. A dashed card with an hourglass is wa
 
 Before **Grace approves**, predict how many operations one approval completes. Before **Correct the past**, predict what happens to the purple line. The recording comes from eight separate CLI commands, shown under the diagram. Copy them to repeat the session. It leaves the current document untouched. Workbench cannot run live graphs itself yet.
 
+## Same answer, different reason
+
+Choose **Learn → Same answer, different reason**. Bill and audit read the same total. Before **Swap the operands**, predict which of them runs. A green outline marks a result that was kept although something behind it changed. This too is a recording of CLI commands.
+
 A native macOS 14+ SwiftUI graph explorer. Build from the repository root on a Mac with Xcode, stable Rust and a C compiler.
 
 ```sh
