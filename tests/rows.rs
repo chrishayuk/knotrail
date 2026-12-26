@@ -118,3 +118,28 @@ fn a_stamp_is_known_exactly_where_its_numbers_kept_their_meaning() {
         }
     }
 }
+
+#[test]
+fn a_refused_rename_changes_nothing() {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    let mut rows = Rows::new(1);
+    for (owner, value) in [('a', 1), ('b', 2), ('c', 3)] {
+        rows.set(owner, &[value]).unwrap();
+    }
+    let before = rows.clone();
+    let names: [fn(char) -> Option<char>; 3] = [
+        // An owner before the given position.
+        |_| Some('a'),
+        // The same new owner twice.
+        |_| Some('d'),
+        |owner| (owner == 'b').then_some('d').or_else(|| panic!("no name")),
+    ];
+    for name in names {
+        let outcome = catch_unwind(AssertUnwindSafe(|| rows.rename_from(1, name)));
+        assert!(outcome.is_err());
+        assert_eq!(rows, before);
+    }
+    rows.rename_from(1, |owner| Some(if owner == 'b' { 'c' } else { 'b' }));
+    assert_eq!(rows.owners(), ['a', 'c', 'b']);
+    assert_eq!(rows.of(&'b'), Some(&[3][..]));
+}

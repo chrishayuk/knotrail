@@ -13,7 +13,11 @@
 //! assert_eq!(rows.of(&"c"), None);
 //! # Ok::<(), knotrail::rows::WrongWidth>(())
 //! ```
-use std::{collections::HashMap, error, fmt, hash::Hash};
+use std::{
+    collections::{HashMap, HashSet},
+    error, fmt,
+    hash::Hash,
+};
 
 /// A row of the wrong length was refused. Nothing changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,19 +115,25 @@ impl<O: Copy + Eq + Hash, V: Copy> Rows<O, V> {
     /// Rows before that position are not looked at. This suits owners renumbered
     /// by [`compact`](crate::compact), whose rows are the last ones.
     ///
-    /// Panics if two rows end up with the same owner.
-    pub fn rename_from(&mut self, position: usize, mut name: impl FnMut(O) -> Option<O>) {
+    /// Panics if two rows would end up with the same owner. Nothing changes
+    /// then, nor if `name` panics.
+    pub fn rename_from(&mut self, position: usize, name: impl FnMut(O) -> Option<O>) {
         let start = position.min(self.len());
+        let names: Vec<_> = self.owners[start..].iter().copied().map(name).collect();
+        let mut seen = HashSet::new();
+        for owner in names.iter().flatten() {
+            let is_before = self.position(owner).is_some_and(|at| at < start);
+            assert!(!is_before && seen.insert(owner), "two rows with one owner");
+        }
         for owner in &self.owners[start..] {
             self.positions.remove(owner);
         }
         let mut kept = start;
-        for at in start..self.len() {
-            let Some(owner) = name(self.owners[at]) else {
+        for (at, owner) in (start..).zip(names) {
+            let Some(owner) = owner else {
                 continue;
             };
-            let old = self.positions.insert(owner, kept);
-            assert!(old.is_none(), "two rows with the same owner");
+            self.positions.insert(owner, kept);
             self.owners[kept] = owner;
             let row = at * self.width..(at + 1) * self.width;
             self.values.copy_within(row, kept * self.width);
