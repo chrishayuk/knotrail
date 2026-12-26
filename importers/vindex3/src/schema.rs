@@ -2,10 +2,10 @@
 //! be reported.
 use knotrail::snapshot::Pin;
 use serde::{
-    de::{Error, IgnoredAny, MapAccess, Visitor},
+    de::{value::MapAccessDeserializer, Error, IgnoredAny, MapAccess, SeqAccess, Visitor},
     Deserialize, Deserializer,
 };
-use serde_json::Value;
+use serde_json::{value::RawValue, Number, Value};
 use std::{collections::BTreeMap, fmt, marker::PhantomData};
 
 /// A JSON object in which a repeated name is an error. Readers disagree on
@@ -32,6 +32,60 @@ impl<'de, V: Deserialize<'de>> Deserialize<'de> for Unique<V> {
             }
         }
         d.deserialize_map(Names(PhantomData))
+    }
+}
+/// Any JSON value in which no object repeats a name, however deep.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Strict(pub Value);
+impl<'de> Deserialize<'de> for Strict {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Any;
+        impl<'de> Visitor<'de> for Any {
+            type Value = Strict;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a value without repeated names")
+            }
+            fn visit_bool<E>(self, v: bool) -> Result<Strict, E> {
+                Ok(Strict(Value::Bool(v)))
+            }
+            fn visit_i64<E>(self, v: i64) -> Result<Strict, E> {
+                Ok(Strict(v.into()))
+            }
+            fn visit_u64<E>(self, v: u64) -> Result<Strict, E> {
+                Ok(Strict(v.into()))
+            }
+            fn visit_f64<E: Error>(self, v: f64) -> Result<Strict, E> {
+                let number = Number::from_f64(v).map(Value::Number);
+                number
+                    .map(Strict)
+                    .ok_or_else(|| E::custom("not a finite number"))
+            }
+            fn visit_str<E>(self, v: &str) -> Result<Strict, E> {
+                Ok(Strict(Value::String(v.into())))
+            }
+            fn visit_unit<E>(self) -> Result<Strict, E> {
+                Ok(Strict(Value::Null))
+            }
+            fn visit_none<E>(self) -> Result<Strict, E> {
+                Ok(Strict(Value::Null))
+            }
+            fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Strict, D::Error> {
+                Strict::deserialize(d)
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Strict, A::Error> {
+                let mut all = vec![];
+                while let Some(Strict(value)) = seq.next_element()? {
+                    all.push(value);
+                }
+                Ok(Strict(Value::Array(all)))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Strict, A::Error> {
+                let Unique(all) = Unique::<Strict>::deserialize(MapAccessDeserializer::new(map))?;
+                let all = all.into_iter().map(|(name, Strict(value))| (name, value));
+                Ok(Strict(Value::Object(all.collect())))
+            }
+        }
+        d.deserialize_any(Any)
     }
 }
 /// A digest written as 64 hexadecimal digits.
@@ -64,7 +118,7 @@ pub struct Index {
     pub representations: Unique<Representation>,
     /// Descriptions, and whatever a later version adds.
     #[serde(flatten)]
-    pub rest: BTreeMap<String, Value>,
+    pub rest: Unique<Strict>,
 }
 /// Where one encoding of one object is stored.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -79,10 +133,10 @@ pub struct Representation {
     pub segment_sha256: Digest,
     pub compiled_from: Option<String>,
     /// How to decode it.
-    pub codec: Option<Value>,
+    pub codec: Option<Strict>,
     pub source_representation_digest: Option<Digest>,
     /// How it was made.
-    pub encoder: Option<Value>,
+    pub encoder: Option<Strict>,
 }
 /// `system_graph.json`.
 #[derive(Deserialize)]
@@ -93,12 +147,15 @@ pub struct SystemGraph {
     pub required_semantics: Option<String>,
     pub admission: Option<Admission>,
     #[serde(flatten)]
-    pub rest: BTreeMap<String, Value>,
+    pub rest: Unique<Strict>,
 }
 #[derive(Deserialize)]
 pub struct Object {
     pub id: String,
     pub representations: Vec<Encoding>,
+    /// Whatever else is said about it, so that it can be reported.
+    #[serde(flatten)]
+    pub rest: Unique<Strict>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -155,7 +212,9 @@ pub struct Program {
 pub struct Node {
     pub id: u32,
     pub inputs: Vec<u32>,
-    pub op: Unique<Value>,
+    /// Each parameter as it is written, because a parsed number no longer
+    /// says whether it was a whole one.
+    pub op: Unique<Box<RawValue>>,
 }
 /// The start of a segment file.
 #[derive(Deserialize)]
