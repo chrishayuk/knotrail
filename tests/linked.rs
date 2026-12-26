@@ -129,8 +129,11 @@ fn change(
     let slots = plain.from[from].len();
     match random.below(8) {
         0 => {
+            let mut gone = plain.from[from].clone();
+            gone.retain(|wire| wire.kind == new.kind);
             plain.unlink(from, new.kind);
             let change = linked.unlink(from, new.kind).unwrap();
+            assert!(change.old().eq(&gone));
             assert_eq!(change.uses(), slots - plain.from[from].len());
             change
         }
@@ -142,12 +145,17 @@ fn change(
                 _ => new.to,
             };
             let new = Wire { to, ..new };
+            let old = plain.from[from][slot];
             plain.replace(from, slot, new);
-            linked.replace(from, slot, new).unwrap()
+            let change = linked.replace(from, slot, new).unwrap();
+            assert!(change.old().eq([&old]));
+            change
         }
         _ => {
             plain.link(from, new);
-            linked.link(from, new).unwrap()
+            let change = linked.link(from, new).unwrap();
+            assert_eq!(change.old().count(), 0);
+            change
         }
     }
 }

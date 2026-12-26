@@ -80,9 +80,9 @@ impl fmt::Display for Refused {
     }
 }
 impl error::Error for Refused {}
-/// One change of the uses of a node, for [`Linked::undo`].
+/// One change of the uses of a node, for [`Linked::undo`]. Drop it if the change
+/// is to stay.
 #[derive(Clone, Debug, PartialEq)]
-#[must_use = "without it the change cannot be taken back"]
 pub struct Change<E>(Kept<E>);
 #[derive(Clone, Debug, PartialEq)]
 enum Kept<E> {
@@ -111,7 +111,20 @@ impl<E> Change<E> {
             Kept::Unlinked(_, removed) => removed.len(),
         }
     }
+    /// The uses that it replaced or removed, as they were and in slot order, so
+    /// that an application can report them to what rests on them.
+    pub fn old(&self) -> impl Iterator<Item = &E> + '_ {
+        let (replaced, removed) = match &self.0 {
+            Kept::Linked(_) => (None, &[][..]),
+            Kept::Replaced { old, .. } => (Some(old), &[][..]),
+            Kept::Unlinked(_, removed) => (None, &removed[..]),
+        };
+        replaced
+            .into_iter()
+            .chain(removed.iter().map(|each| &each.old))
+    }
 }
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Node<E: Related> {
     outgoing: Outgoing<E>,
