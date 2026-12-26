@@ -112,7 +112,7 @@ What is missing most is speed. Every later operation is still looked at, though 
 | PROP-003 | Can evidence be brought up to date without computing? | A kept result reports its new provenance, equal to that of a cold run, with no operation run | Prototype |
 | PROP-004 | Do order, delay and waiting hold up? | Random histories with ordered, delayed and pending uses match a cold run under every mix of declarations | Prototype. Learning, restarts, refusals and stops are included |
 | PROP-005 | Does the engine stop looking as early as it stops running? | Work after an unchanged value does not grow with what lies behind it | Open. The [baseline](docs/compute.md#values-and-evidence) is measured |
-| PROP-006 | What does a wrong declaration do? | A check compares with strict propagation and names the use that was declared wrongly | Prototype. [`Session::check`](docs/compute.md#values-and-evidence) compares with a cold run. It names the operation and all its value-only uses, not the single use |
+| PROP-006 | What does a wrong declaration do? | A check compares with strict propagation and names the use that was declared wrongly | Prototype. [`Session::check`](docs/compute.md#values-and-evidence) compares with a cold run. It names the operation and the value-only uses it read, not the single use |
 
 PROP-005 comes next. Bringing evidence up to date touches everything behind a change, so stopping early means doing that part only when somebody asks for it.
 

@@ -549,12 +549,15 @@ impl<O: Operations> Session<O> {
     /// held and report where differences begin. This finds
     /// [wrong declarations](super::Dependence::Value) and operations that are
     /// not functions of their inputs. It is meant for tests and for an
-    /// occasional audit, as it costs a cold run of everything behind those
-    /// results and holds that in memory meanwhile.
+    /// occasional audit, as it runs everything behind those results once per
+    /// tick and holds all of that in memory meanwhile. The
+    /// [limit on operations](Limits::operations) covers all of it.
     ///
     /// No result changes. Results that are not current are not compared. A
     /// wrong declaration shows only after a change has kept a result that
-    /// should have run, so check after changes.
+    /// should have run, so check after changes. Values are compared by
+    /// [identity](Operations::identity), so what that leaves out shows only
+    /// where it changes another result.
     pub fn check(
         &mut self,
         graph: &Graph<'_>,
@@ -578,6 +581,7 @@ impl<O: Operations> Session<O> {
             memo: &self.memo,
             archive: self.archive.as_deref(),
             meter: &self.meter,
+            shares: true,
         }
     }
     fn downstream(
