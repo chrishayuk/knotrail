@@ -72,7 +72,7 @@ pub struct Archive<C> {
     codec: C,
     capacity: u64,
     /// Results found damaged, to be replaced by the next save.
-    damaged: Mutex<Vec<Pin>>,
+    damaged: Mutex<BTreeSet<Pin>>,
     rejected: AtomicU64,
 }
 /// Every write is a transaction, so a panic elsewhere leaves nothing torn.
@@ -108,10 +108,16 @@ impl<C: Codec> Archive<C> {
     /// Saving again under the same name writes only what is new, unless
     /// somebody else saved there. Replacements and withdrawals are written in
     /// full each time.
+    ///
+    /// The session of an evolution is refused, because its edits would be
+    /// missing. Use [`Archive::save_evolution`].
     pub fn save<O>(&self, name: &str, session: &Session<O>) -> Result<(), Failure>
     where
         O: Operations<Value = C::Value>,
     {
+        if session.is_driven() {
+            return Err(Error::Unsupported.into());
+        }
         self.store(name, &layout::SESSION, session)
     }
     /// Save an evolution under a name, replacing any session or evolution
@@ -136,6 +142,16 @@ impl<C: Codec> Archive<C> {
         let head: Option<Pin> = tx.query_row(sql::HEAD, [name], |r| r.get(0)).optional()?;
         let last = progress.as_ref();
         let last = last.filter(|s| s.is_in(&self.id, name) && head == Some(s.head));
+        // Written in full again if ticks were lost or added there.
+        let last = match last {
+            Some(last) => {
+                let expected = params![name, last.ticks as i64];
+                let is_complete: bool = tx.query_row(sql::HAS_TICKS, expected, |r| r.get(0))?;
+                is_complete.then_some(last)
+            }
+            None => None,
+        };
+        let lost: i64 = tx.query_row(sql::LOST, [], |r| r.get(0))?;
 
         let (first, mut chain) = last.map_or((0, layout::START), |s| (s.ticks, s.chain));
         if last.is_none() {
@@ -153,13 +169,13 @@ impl<C: Codec> Archive<C> {
         let head = kind.head(name, &bytes);
         tx.execute(sql::SAVE_SESSION, params![name, head, bytes])?;
 
-        let mut damaged = BTreeSet::new();
-        for cause in lock(&self.damaged).drain(..) {
+        let damaged = lock(&self.damaged).clone();
+        for cause in &damaged {
             tx.execute(sql::DROP, [cause])?;
-            damaged.insert(cause);
         }
         let used: i64 = tx.query_row(sql::NEXT_USE, [], |r| r.get(0))?;
-        match last {
+        // Whatever the file lost since then may be a result that holds here.
+        match last.filter(|last| last.lost == lost) {
             Some(last) => {
                 let results = &session.state().results;
                 // What came and went since then would only be a guess at what
@@ -175,11 +191,13 @@ impl<C: Codec> Archive<C> {
             tx.execute(sql::EVICT, [capacity])?;
         }
         tx.commit()?;
+        lock(&self.damaged).retain(|cause| !damaged.contains(cause));
         *progress = Some(Saved {
             archive: self.id.clone(),
             name: name.into(),
             head,
             ticks: evidence.ticks(),
+            lost,
             chain,
             fresh: BTreeSet::new(),
         });
@@ -301,8 +319,13 @@ impl<C: Codec> Archive<C> {
         let mut head = layout::read_head(&self.codec, &bytes)?;
         let mut chain = layout::START;
         let mut ticks = tx.prepare(sql::TICKS)?;
-        for tick in ticks.query_map([name], |r| r.get::<_, Vec<u8>>(0))? {
-            let tick = tick?;
+        let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?));
+        for tick in ticks.query_map([name], row)? {
+            let (number, tick): (i64, Vec<u8>) = tick?;
+            // Later ticks go behind this one, so it must be where it belongs.
+            if number != head.evidence.ticks() as i64 {
+                return Err(Error::Invalid.into());
+            }
             chain = layout::chain(&chain, &tick);
             let observations = layout::read_tick(&self.codec, &tick)?;
             head.evidence.observations.push(observations);
@@ -315,6 +338,7 @@ impl<C: Codec> Archive<C> {
             name: name.into(),
             head: id,
             ticks: head.ticks,
+            lost: tx.query_row(sql::LOST, [], |r| r.get(0))?,
             chain,
             fresh: BTreeSet::new(),
         };
@@ -357,7 +381,7 @@ impl<C: Codec> Recall<C::Value> for Archive<C> {
     fn recall(&self, cause: &Pin) -> Option<Kept<C::Value>> {
         self.find(cause).unwrap_or_else(|_| {
             self.rejected.fetch_add(1, Ordering::Relaxed);
-            lock(&self.damaged).push(*cause);
+            lock(&self.damaged).insert(*cause);
             None
         })
     }

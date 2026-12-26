@@ -129,6 +129,15 @@ impl<V> State<V> {
         self.note(Undo::Evidence(place, old.clone()));
         old
     }
+    /// Give up results that only earlier ticks use.
+    pub fn release(&mut self, before: u64) {
+        let ticks = self.evidence.ticks();
+        for (node, start, end) in self.results.release(before, ticks) {
+            self.stale.insert(node, start, end);
+        }
+        let results = &self.results;
+        self.progress.retain(|cause| results.find(cause).is_some());
+    }
     /// Forget every tick from this one on.
     pub fn truncate(&mut self, ticks: u64) {
         self.evidence.truncate(ticks);

@@ -1,8 +1,8 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! Saving a session step by step against saving it at once.
 use knotrail::{
-    compute::{Archive, Call, Codec, Limits, Operations, Session},
-    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Outgoing, Store},
+    compute::{Archive, Call, Codec, Evolution, Evolve, Limits, Operations, Session},
+    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
     snapshot::{pin, Id, Pin},
 };
 use rusqlite::{types::Value, Connection};
@@ -33,6 +33,8 @@ const LIMITS: Limits = Limits {
 /// Adds what is observed to its inputs. Refuses an unlucky number.
 struct Sums;
 const UNLUCKY: u64 = 13;
+/// Makes it panic.
+const BROKEN: u64 = 666;
 impl Operations for Sums {
     type Value = u64;
     type Error = ();
@@ -47,11 +49,21 @@ impl Operations for Sums {
         let inputs = call.inputs.iter().filter_map(|i| i.value());
         match observed {
             UNLUCKY => Err(()),
+            BROKEN => panic!("broken on purpose"),
             _ => Ok(inputs.fold(observed, |sum, x| sum.wrapping_mul(3).wrapping_add(*x))),
         }
     }
     fn identity(&self, value: &u64) -> Pin {
         pin(&value.to_le_bytes())
+    }
+}
+/// The first occurrence takes the last one out of its row.
+impl Evolve for Sums {
+    fn is_editor(&self, node: &Occurrence<'_>) -> bool {
+        node.id == 1
+    }
+    fn edits(&self, _: &Occurrence<'_>, _: &u64) -> Vec<Edit> {
+        vec![Edit::SetRow(NODES, vec![])]
     }
 }
 struct Bytes;
@@ -282,6 +294,7 @@ fn a_changed_or_missing_tick_is_refused() {
     for damage in [
         "DELETE FROM compute_tick WHERE tick=3",
         "DELETE FROM compute_tick WHERE tick=0",
+        "UPDATE compute_tick SET tick=9 WHERE tick=3",
         "UPDATE compute_tick SET tick=9 WHERE tick=1",
         "UPDATE compute_tick SET observations=(SELECT observations FROM compute_tick WHERE tick=1) WHERE tick=2",
         "INSERT INTO compute_tick SELECT name,4,observations FROM compute_tick WHERE tick=0",
@@ -407,4 +420,174 @@ fn a_killed_process_loses_no_saved_tick() {
         saved = resumed.ticks();
     }
     assert!(saved > 20, "{saved}");
+}
+
+fn observed(g: &Graph<'_>, values: impl IntoIterator<Item = u64>) -> Session<Sums> {
+    let mut s = Session::new(Sums, g, LIMITS).unwrap();
+    let values = values.into_iter();
+    values.for_each(|v| _ = s.observe(g, [(1, v)]).unwrap());
+    s
+}
+/// How much runs again after reading the file anew.
+fn reruns(file: &File, store: &Store<'_>, g: &Graph<'_>, room: u64) -> u64 {
+    let mut resumed = resume(&file.open(room), store);
+    resumed.settle(g).unwrap();
+    resumed.spent().physical.operations
+}
+#[test]
+fn a_save_brings_back_what_another_save_dropped() {
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let g = Graph::open(&store, tip).unwrap();
+    let ours = observed(&g, [1, 2]);
+
+    // Evicted to make room for somebody else.
+    let room = 2 * NODES * 8;
+    let file = File::new();
+    let archive = file.open(room);
+    archive.save(NAME, &ours).unwrap();
+    archive.save(OTHER, &observed(&g, [7])).unwrap();
+    archive.save(NAME, &ours).unwrap();
+    assert_eq!(archive.held().unwrap(), room);
+    assert_eq!(reruns(&file, &store, &g, room), 0);
+
+    // Dropped because somebody else found it damaged.
+    let file = File::new();
+    let archive = file.open(ROOMY);
+    archive.save(NAME, &ours).unwrap();
+    file.run("UPDATE compute_result SET value=zeroblob(8) WHERE sequence=1");
+    resume(&archive, &store).settle(&g).unwrap();
+    assert_eq!(archive.rejected(), 1);
+    archive.save(OTHER, &observed(&g, [7])).unwrap();
+    archive.save(NAME, &ours).unwrap();
+    assert_eq!(reruns(&file, &store, &g, ROOMY), 0);
+}
+/// Shows whatever it was told, however long.
+struct Texts;
+impl Operations for Texts {
+    type Value = Vec<u8>;
+    type Error = ();
+    fn version(&self) -> Pin {
+        [2; 32]
+    }
+    fn run(&self, call: Call<'_, Vec<u8>>) -> Result<Vec<u8>, ()> {
+        Ok(call.observed.cloned().unwrap_or_default())
+    }
+    fn identity(&self, value: &Vec<u8>) -> Pin {
+        pin(value)
+    }
+}
+struct Plain;
+impl Codec for Plain {
+    type Value = Vec<u8>;
+    fn encode(&self, value: &Vec<u8>) -> Vec<u8> {
+        value.clone()
+    }
+    fn decode(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        Some(bytes.to_vec())
+    }
+}
+#[test]
+fn a_result_is_saved_once_there_is_room_for_it() {
+    const ROOM: u64 = 100;
+    let mut store = Store::new();
+    let node = |id| Edit::PutNode(id, Body::new("Text", 1, &[]).unwrap());
+    let prepared = commit(&store, &[], &[node(1), node(2)]).unwrap();
+    let tip = prepared.admit(&mut store).unwrap();
+    let g = Graph::open(&store, tip).unwrap();
+    for shorter in [1, 2] {
+        let file = File::new();
+        let open = || Arc::new(Archive::open(&file.0.join("archive"), Plain, ROOM).unwrap());
+        let archive = open();
+        let mut s = Session::new(Texts, &g, LIMITS).unwrap();
+        s.observe(&g, [(1, vec![1; 60]), (2, vec![2; 60])]).unwrap();
+        archive.save(NAME, &s).unwrap();
+        assert_eq!(archive.held().unwrap(), 60);
+        s.intervene(&g, 0, shorter, Some(vec![9])).unwrap();
+        archive.save(NAME, &s).unwrap();
+        let resumed = open().resume(NAME, Texts, &store, LIMITS);
+        let mut resumed = resumed.unwrap().unwrap();
+        resumed.settle(&g).unwrap();
+        assert_eq!(resumed.spent().physical.operations, 0);
+    }
+}
+#[test]
+fn a_failed_save_does_not_forget_known_damage() {
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let g = Graph::open(&store, tip).unwrap();
+    let file = File::new();
+    let archive = file.open(ROOMY);
+    archive.save(NAME, &observed(&g, [1, 2])).unwrap();
+    file.run("UPDATE compute_result SET value=zeroblob(8) WHERE sequence=1");
+    let mut s = resume(&archive, &store);
+    s.settle(&g).unwrap();
+    file.run(
+        "CREATE TRIGGER full BEFORE INSERT ON compute_result BEGIN SELECT RAISE(ABORT,'full'); END",
+    );
+    assert!(archive.save(NAME, &s).is_err());
+    file.run("DROP TRIGGER full");
+    archive.save(NAME, &s).unwrap();
+    assert_eq!(reruns(&file, &store, &g, ROOMY), 0);
+}
+#[test]
+fn a_session_in_memory_repairs_lost_and_added_ticks() {
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let g = Graph::open(&store, tip).unwrap();
+    for damage in [
+        "DELETE FROM compute_tick WHERE tick=1",
+        "UPDATE compute_tick SET tick=9 WHERE tick=2",
+        "INSERT INTO compute_tick SELECT name,3,observations FROM compute_tick WHERE tick=0",
+    ] {
+        let file = File::new();
+        let archive = file.open(ROOMY);
+        let mut s = observed(&g, [1, 2, 3]);
+        archive.save(NAME, &s).unwrap();
+        file.run(damage);
+        s.observe(&g, [(1, 5)]).unwrap();
+        archive.save(NAME, &s).unwrap();
+        assert_eq!(live(&s).len(), 4 * NODES as usize);
+        assert_eq!(reruns(&file, &store, &g, ROOMY), 0, "{damage}");
+    }
+}
+#[test]
+fn an_evolution_is_not_saved_as_a_session() {
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let mut e = Evolution::new(Sums, &Graph::open(&store, tip).unwrap(), LIMITS).unwrap();
+    e.observe(&mut store, [(1, 4)]).unwrap();
+    let archive = File::new().open(ROOMY);
+    assert!(archive.save(NAME, e.session()).is_err());
+    archive.save_evolution(NAME, &e).unwrap();
+}
+/// Run something that breaks on purpose.
+fn broken(run: impl FnOnce()) {
+    let run = std::panic::AssertUnwindSafe(run);
+    assert!(std::panic::catch_unwind(run).is_err());
+}
+#[test]
+fn a_panic_leaves_a_session_and_an_evolution_as_they_were() {
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let mut e = Evolution::new(Sums, &Graph::open(&store, tip).unwrap(), LIMITS).unwrap();
+    (0..3).for_each(|v| _ = e.observe(&mut store, [(1, v)]).unwrap());
+    let file = File::new();
+    let archive = file.open(ROOMY);
+    archive.save_evolution(NAME, &e).unwrap();
+    let before = (file.evidence(), live(e.session()));
+    broken(|| _ = e.observe(&mut store, [(2, BROKEN)]));
+    e.settle(&store).unwrap();
+    archive.save_evolution(NAME, &e).unwrap();
+    assert!((file.evidence(), live(e.session())) == before);
+
+    let g = Graph::open(&store, tip).unwrap();
+    let mut s = observed(&g, [1, 2]);
+    let before = live(&s);
+    broken(|| _ = s.observe(&g, [(2, BROKEN)]));
+    assert_eq!((s.ticks(), live(&s)), (2, before));
+    s.observe(&g, [(2, 5)]).unwrap();
+    let mut cold = observed(&g, [1, 2]);
+    cold.observe(&g, [(2, 5)]).unwrap();
+    assert_eq!(live(&s), live(&cold));
 }

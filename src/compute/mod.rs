@@ -64,6 +64,7 @@ mod state;
 mod step;
 mod timeline;
 mod trace;
+mod unwind;
 
 #[cfg(feature = "sqlite")]
 pub use archive::{Archive, Codec, Resumed, Unresumed};
