@@ -109,7 +109,8 @@ impl<'a> Chunk<'a> {
         valid.then_some(c).ok_or(Error::Invalid)
     }
     /// Open the child of a chunk at a known level. Levels strictly decrease
-    /// and children are never empty, so every descent ends.
+    /// and children are never empty, so every descent ends. A child ends with
+    /// the key its parent gives, so a key that led here is not after its end.
     pub fn child(
         store: &'a impl Objects,
         link: &Link,
@@ -117,7 +118,7 @@ impl<'a> Chunk<'a> {
         level: u8,
     ) -> Result<Self, Error> {
         let c = Self::open(store.get(&link.pin)?, shape)?;
-        (c.level == level && c.len > 0)
+        (c.level == level && c.len > 0 && c.key(c.len - 1)? == link.last)
             .then_some(c)
             .ok_or(Error::Invalid)
     }
