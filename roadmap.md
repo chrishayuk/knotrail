@@ -198,6 +198,28 @@ A model can be native, hybrid or a transformer, depending on how much of its gra
 
 A tool could show which operations still need neural weights, which were replaced, on what evidence, and what each costs. Moving in either direction is [substitution](#releases), so it needs the evidence that v0.5 asks for.
 
+## Beside the engine
+
+Separate crates on the public API. The engine knows none of them. None is published before it is qualified.
+
+| Crate | Purpose | First step |
+|---|---|---|
+| `knotrail-constraints` | Finite domains, all-different, equality, order and arithmetic, spread to a fixed point. Later guesses on a branch, and counting solutions | Sudoku as a consumer: a record of every step, a clue taken back completely and a contradiction that names its constraint |
+| `knotrail-mcp` | Lets a language model remember, compute, wait, revise, explore and explain, on this machine over standard input and output | Persistent facts with their evidence |
+
+This does not make Knotrail a general constraint solver, and a graph does not make a model's reasoning right. It makes it possible to repeat, question and correct it.
+
+**The server** comes in four steps, each only with what has been qualified:
+
+1. Create, observe, query, revise and explain.
+2. Compute, wait and compute again.
+3. Branch, constrain, check, compare and go back.
+4. Shared graphs for several agents, with separate hypotheses and controlled publication.
+
+A model cannot hand over Rust functions. The server therefore needs a small set of operations of its own, described as data: arithmetic, comparison, choice and aggregation, each with bounds. Everything a model sends is untrusted input, so every call has a budget.
+
+**To find out:** does a small model with a persistent graph do better on Sudoku, arithmetic, deduction and corrected evidence than alone, with a chain of thought or with ordinary tools? Measure accuracy, tokens, time and recovery from wrong assumptions.
+
 ## Throughout
 
 Two obligations apply throughout. Backup and restore from a pinned head must detect an incomplete chain after interruption or damage. An independent reader must reproduce the fixtures before any layout is called stable.

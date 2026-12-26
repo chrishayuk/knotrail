@@ -62,6 +62,10 @@ impl Meter {
             false => Ok(()),
         }
     }
+    /// Whether physical reads can end a call.
+    pub fn bounds_reads(&self) -> bool {
+        self.budget.physical.reads != u64::MAX
+    }
     /// Ask to look at some uses. Call this before looking.
     pub fn read<E>(&self, uses: usize) -> Result<(), Refusal<E>> {
         self.proceed()?;

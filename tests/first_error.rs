@@ -1,7 +1,7 @@
 #![cfg(feature = "compute")]
 //! After an operation refuses, the consumer's code is not called again.
 use knotrail::{
-    compute::{Call, Limits, Operations, Refusal, Session, Wait},
+    compute::{Budget, Call, Limits, Operations, Refusal, Session, Wait},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Outgoing, Store},
     snapshot::{pin, Id, Pin},
 };
@@ -110,10 +110,8 @@ fn nothing_is_asked_after_the_first_refusal() {
         session.observe(&graph, []).unwrap();
         session.cause(0, TOTAL).unwrap()
     };
-    for (asked, fails) in [Asked::Run, Asked::Select]
-        .into_iter()
-        .flat_map(|asked| [1, 2, 70, WIDTH].map(|id| (asked, id)))
-    {
+    let positions = |asked| (1..=WIDTH).map(move |id| (asked, id));
+    for (asked, fails) in positions(Asked::Run).chain(positions(Asked::Select)) {
         for workers in [1, 2, 7] {
             let log = Arc::new(Log::default());
             let place = match asked {
@@ -153,4 +151,39 @@ fn nothing_is_asked_after_the_first_refusal() {
             assert_eq!(session.cause(0, TOTAL), Some(whole));
         }
     }
+}
+
+/// Reads by operations behind the first refusal must not decide what is reported.
+#[test]
+fn a_bound_on_reads_gives_the_same_answer_with_any_number_of_workers() {
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let graph = Graph::open(&store, tip).unwrap();
+    let mut kinds = BTreeSet::new();
+    for fails in [1, 20, 64, WIDTH] {
+        let mut enough = u64::MAX;
+        for behind in [0, 1, 2, 20, 64, WIDTH] {
+            let reads = enough - behind;
+            let mut refused = |workers| {
+                let log = Arc::new(Log::default());
+                let limits = Limits { workers, ..LIMITS };
+                let mut session = Session::new(Logged(log.clone()), &graph, limits).unwrap();
+                log.fails_to_select.store(fails, SeqCst);
+                let mut budget = Budget::UNLIMITED;
+                budget.physical.reads = reads;
+                session.set_budget(budget);
+                let refused = session.observe(&graph, []).unwrap_err();
+                enough = enough.min(session.spent().physical.reads);
+                refused
+            };
+            let alone = refused(1);
+            kinds.insert(matches!(alone, Refusal::Budget(..)));
+            for workers in [2, 4, 8] {
+                for _ in 0..10 {
+                    assert_eq!(refused(workers), alone, "{reads} reads, {fails}");
+                }
+            }
+        }
+    }
+    assert_eq!(kinds.len(), 2, "both refusals must occur");
 }
