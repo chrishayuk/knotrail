@@ -49,19 +49,22 @@ impl<C: Ord, T: Ord> Default for Watches<C, T> {
         }
     }
 }
-/// Conclusions that no longer hold, with what they rested on. Pass it to
-/// [`Watches::restore`] if the change is taken back.
+/// How things were before a call: conclusions that held, with what they rested
+/// on. Pass it to [`Watches::restore`] if the change is taken back.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[must_use = "these conclusions have to be reached again"]
-pub struct Gone<C: Ord, T: Ord>(BTreeMap<C, BTreeSet<T>>);
+#[must_use = "conclusions that a change took away have to be reached again"]
+pub struct Gone<C: Ord, T: Ord>(BTreeMap<C, Before<T>>);
+/// None if the conclusion did not hold.
+type Before<T> = Option<BTreeSet<T>>;
 impl<C: Ord, T: Ord> Gone<C, T> {
-    /// The conclusions, in order.
-    pub fn conclusions(&self) -> impl ExactSizeIterator<Item = &C> {
-        self.0.keys()
+    /// The conclusions that held, in order.
+    pub fn conclusions(&self) -> impl Iterator<Item = &C> {
+        let held = self.0.iter().filter(|(_, before)| before.is_some());
+        held.map(|(conclusion, _)| conclusion)
     }
-    /// Whether nothing rested on the change.
+    /// Whether none of them held.
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.conclusions().next().is_none()
     }
 }
 impl<C: Ord + Clone, T: Ord + Clone> Watches<C, T> {
@@ -73,9 +76,10 @@ impl<C: Ord + Clone, T: Ord + Clone> Watches<C, T> {
     /// rested on before, which is returned. Without topics it holds until it is
     /// [forgotten](Self::forget).
     pub fn set(&mut self, conclusion: C, topics: impl IntoIterator<Item = T>) -> Gone<C, T> {
-        let before = self.take([conclusion.clone()]);
+        // Collected first, so that a panic there changes nothing.
         let topics = topics.into_iter().collect();
-        self.restore(Gone(BTreeMap::from([(conclusion, topics)])));
+        let before = self.take([conclusion.clone()]);
+        self.put(conclusion, topics);
         before
     }
     /// Something changed under a topic. Every conclusion that rests on it stops
@@ -92,13 +96,16 @@ impl<C: Ord + Clone, T: Ord + Clone> Watches<C, T> {
         topic: T,
         mut causes: impl FnMut(&C) -> I,
     ) -> Gone<C, T> {
-        let (mut all, mut todo) = (BTreeMap::new(), vec![topic]);
+        // Nothing is taken until all are known, in case `causes` panics.
+        let (mut affected, mut todo) = (BTreeSet::new(), vec![topic]);
         while let Some(topic) = todo.pop() {
-            let Gone(gone) = self.changed(&topic);
-            todo.extend(gone.keys().flat_map(&mut causes));
-            all.extend(gone);
+            for conclusion in self.resting_on(&topic) {
+                if affected.insert(conclusion.clone()) {
+                    todo.extend(causes(conclusion));
+                }
+            }
         }
-        Gone(all)
+        self.take(affected)
     }
     /// A conclusion is no longer of interest. This says nothing about others.
     pub fn forget(&mut self, conclusion: &C) -> Gone<C, T> {
@@ -107,10 +114,8 @@ impl<C: Ord + Clone, T: Ord + Clone> Watches<C, T> {
     fn take(&mut self, conclusions: impl IntoIterator<Item = C>) -> Gone<C, T> {
         let mut gone = BTreeMap::new();
         for conclusion in conclusions {
-            let Some(topics) = self.topics.remove(&conclusion) else {
-                continue;
-            };
-            for topic in &topics {
+            let topics = self.topics.remove(&conclusion);
+            for topic in topics.iter().flatten() {
                 if let Some(watching) = self.conclusions.get_mut(topic) {
                     watching.remove(&conclusion);
                     if watching.is_empty() {
@@ -122,17 +127,22 @@ impl<C: Ord + Clone, T: Ord + Clone> Watches<C, T> {
         }
         Gone(gone)
     }
-    /// Let conclusions hold again. After a change is taken back, this undoes
-    /// the call that returned them exactly, if later calls were undone first.
-    /// A conclusion that was reached again meanwhile is replaced.
+    fn put(&mut self, conclusion: C, topics: BTreeSet<T>) {
+        for topic in &topics {
+            let watching = self.conclusions.entry(topic.clone()).or_default();
+            watching.insert(conclusion.clone());
+        }
+        self.topics.insert(conclusion, topics);
+    }
+    /// Undo the call that returned this, exactly if later calls were undone
+    /// first. Conclusions that it took away hold again, and one that it reached
+    /// for the first time no longer does.
     pub fn restore(&mut self, gone: Gone<C, T>) {
-        for (conclusion, topics) in gone.0 {
+        for (conclusion, before) in gone.0 {
             _ = self.take([conclusion.clone()]);
-            for topic in &topics {
-                let watching = self.conclusions.entry(topic.clone()).or_default();
-                watching.insert(conclusion.clone());
+            if let Some(topics) = before {
+                self.put(conclusion, topics);
             }
-            self.topics.insert(conclusion, topics);
         }
     }
     /// Whether a conclusion holds.
