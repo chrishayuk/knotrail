@@ -79,7 +79,7 @@ Every command is a new process. It takes a lock, resumes, makes one change, save
 | `live start DIR PLAN.json` | Create your own graph |
 | `live try DIR PLAN.json` | Run another plan on the same observations, report what would change and save nothing |
 | `live revise DIR PLAN.json` | Follow another plan from the first tick on |
-| `live check DIR` | Compare every result with a run from nothing |
+| `live check DIR` | Compare every result with a run from nothing. What differs is listed under `mismatches`, and the exit code is 0 either way |
 | `live observe DIR [NAME=VALUE ...]` | Run one tick. Inputs without a value keep their last one |
 | `live status DIR [TICK]` | Show any tick on the graph it ran on |
 | `live correct DIR TICK NAME VALUE` | Replace a result at one tick. Use `original` as the value to undo it |
@@ -109,7 +109,7 @@ knotrail live revise sales cli/plans/audit.json
 | The operands swap | `ran` lists the total and the audit. `bill` is under `kept_with_new_provenance` | The total is still 7, and the way to it is new |
 | They swap back | `ran` is empty, and the audit and the root are the first ones again | Every result was seen before |
 
-`revise` works everything out again from the same observations on another plan. A plan that lacks an observed input, or gives the ID of an input to something else, is refused, and nothing on disk changes. A correction made with `correct` stays with the ID of its operation, whatever the new plan does there.
+`revise` works everything out again from the same observations on another plan. A plan that lacks an observed input, or gives the ID of an input to something else, is refused, and nothing on disk changes. A correction made with `correct` stays with the ID of its operation as long as the new plan has that operation. A plan that lacks an operation that was corrected or withdrawn is refused as well, until that is taken back.
 
 ### Try a plan first
 

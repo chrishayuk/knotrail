@@ -181,6 +181,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "knotrail-qualify"
+version = "0.7.6"
+dependencies = [
+ "knotrail",
+]
+
+[[package]]
 name = "knotrail-vindex3"
 version = "0.7.6"
 dependencies = [

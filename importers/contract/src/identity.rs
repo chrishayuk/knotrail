@@ -43,5 +43,7 @@ pub(crate) fn operand_use(owner: u32, slot: u32) -> Id {
 pub(crate) fn tensor_use(owner: u32, slot: u32) -> Id {
     operand_use(owner, slot) | TENSOR_USE
 }
+/// A greater operation number would mark its uses as derived identities.
+pub(crate) const MAX_OPERATION: u32 = (1 << 31) - 1;
 /// More uses than this would run into those of tensors.
 pub(crate) const MAX_USES: usize = TENSOR_USE as usize - 1;

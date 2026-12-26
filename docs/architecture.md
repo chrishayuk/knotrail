@@ -211,6 +211,8 @@ Experimental, without a feature or dependency. "Nothing refers to this node" hol
 
 **Numbers that are given again.** Let every conclusion about a node rest on a topic for its number as well. When a [region is closed](#keep-part-of-the-newest-nodes), report the number of each node in the region, and each use that one of them has or that leads to one. This ends all conclusions about released and moved nodes, and those of older nodes that a released or moved one used. The other conclusions stay. Conclusions are not carried over to the new numbers: reach them again, because a kept node can have lost users.
 
+**Conclusions that end together.** If any change that matters ends all of them, no edit needs a record of its own. Keep them behind an `Arc`. Drop it when `affects` says yes, and let the mark of the attempt hold a clone, which is put back afterwards. An application can also refuse to reach conclusions while a region is open. Then none is about a number that the region gives back, and closing has nothing to report. A use from the region to an older node is still reported when it arrives. [QLM does both](../roadmap.md#a-trial-of-w17-on-qlm).
+
 **Conclusions that rest on others.** Reach the other one first. It has to hold for `changed_through` to pass through it. Before you `forget` one, end those that rest on it, or a later change does not find them.
 
 [The tests](../tests/watch_undo.rs) do this with `Watches` and `Ruled` side by side, and with conclusions that rest on others in `Watches`. After every step they work out again, from the whole graph, each conclusion that still holds, and compare which nodes it was about. They stop with an error and with a panic after each step, and at every limit, and compare everything with the state before.
