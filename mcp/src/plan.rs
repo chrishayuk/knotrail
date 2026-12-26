@@ -38,15 +38,19 @@ pub enum Does {
     Input,
     Sum,
     Product,
+    And,
+    Or,
     AtLeast,
     None,
     Fingerprint,
 }
 impl Does {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Input,
         Self::Sum,
         Self::Product,
+        Self::And,
+        Self::Or,
         Self::AtLeast,
         Self::None,
         Self::Fingerprint,
@@ -71,7 +75,13 @@ impl Operation {
         }
     }
     fn does(&self) -> Result<Value> {
+        let counted = |needed: usize| json!({ "at_least": {"needed": needed} });
         match (self.does, self.needed) {
+            (Does::And | Does::Or, None) if self.reads.is_empty() => {
+                Err(format!("{}: and, or read something", self.name))
+            }
+            (Does::And, None) => Ok(counted(self.reads.len())),
+            (Does::Or, None) => Ok(counted(1)),
             (Does::AtLeast, Some(needed)) => Ok(json!({ "at_least": {"needed": needed} })),
             (Does::AtLeast, None) => Err(format!("{}: at_least takes needed", self.name)),
             (_, Some(_)) => Err(format!("{}: only at_least takes needed", self.name)),
