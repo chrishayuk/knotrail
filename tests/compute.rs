@@ -281,13 +281,13 @@ impl Naive<'_> {
         values: &'c [Option<Cell>],
     ) -> Vec<Input<'c, Cell>> {
         let pair = uses.iter().zip(values);
-        pair.map(|(edge, value)| Input {
-            edge: *edge,
-            read: value.as_ref().map_or(Read::Blocked, Read::Value),
-            history: value.filter(|_| self.is_told(edge)).and_then(|_| {
+        pair.map(|(edge, value)| {
+            let read = value.as_ref().map_or(Read::Blocked, Read::Value);
+            let history = value.filter(|_| self.is_told(edge)).and_then(|_| {
                 let at = tick - self.ops.delay(edge);
                 self.strict.cause(at, edge.target)
-            }),
+            });
+            Input::new(*edge, read, history)
         })
         .collect()
     }

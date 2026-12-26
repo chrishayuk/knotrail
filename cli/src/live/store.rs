@@ -9,8 +9,8 @@ use knotrail::{
     compute::{
         Archive, Budget, Evaluation, Evolution, Evolved, Limits, Outcome, Status, Trace, Work,
     },
-    ordered2::{commit, Graph, Occurrence, Repository, Store, Verify},
-    snapshot::{Id, Pin},
+    ordered2::{commit, Commit, Graph, Occurrence, Repository, Store, Verify},
+    snapshot::Id,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -48,20 +48,21 @@ fn lock(dir: &Path) -> Result<Connection> {
         .map_err(|e| format!("another command is using this graph: {e}"))?;
     Ok(lock)
 }
-/// Make the graph of a plan available and durable. The same plan always gives
-/// the same commit, so each has a branch of its own, named after it. One that
-/// no session follows does no harm.
-fn publish(dir: &Path, store: &mut Store<'_>, plan: &[u8]) -> Result<Pin> {
-    let graph = checked(commit(store, &[], &plan::edits(plan)?))?;
+/// The graph of a plan, complete in itself. A commit prepared on the store of a
+/// session would leave out whatever that session holds in memory only.
+fn prepare(plan: &[u8]) -> Result<Commit> {
+    checked(commit(&Store::new(), &[], &plan::edits(plan)?))
+}
+/// Make the graph of a plan durable. The same plan always gives the same
+/// commit, so each has a branch of its own, named after it. One that no session
+/// follows, because the process ended too early, does no harm.
+fn publish(dir: &Path, graph: &Commit) -> Result<()> {
     let mut graphs = checked(Repository::open(&dir.join(files::GRAPH)))?;
     let known = checked(graphs.branches())?;
     if !known.iter().any(|(_, pin)| *pin == graph.pin()) {
-        checked(graphs.publish(&hex(graph.pin()), &graph))?;
+        checked(graphs.publish(&hex(graph.pin()), graph))?;
     }
-    match Graph::open(store, graph.pin()) {
-        Ok(_) => Ok(graph.pin()),
-        Err(_) => checked(graph.admit(store)),
-    }
+    Ok(())
 }
 fn archive(dir: &Path) -> Result<Arc<Archive<Bits>>> {
     let archive = Archive::open(&dir.join(files::SESSION), Bits, CACHE);
@@ -71,11 +72,12 @@ impl Live {
     /// Create a graph in a new directory, before its first tick.
     pub fn start(dir: &Path, plan: &[u8]) -> Result<Self> {
         // A wrong plan must not leave a directory behind.
-        plan::edits(plan)?;
+        let first = prepare(plan)?;
         checked(fs::create_dir(dir))?;
         let lock = lock(dir)?;
+        publish(dir, &first)?;
         let mut store = Store::new();
-        let first = publish(dir, &mut store, plan)?;
+        let first = checked(first.admit(&mut store))?;
         let graph = checked(Graph::open(&store, first))?;
         let evolution = checked(Evolution::new(Formulas, &graph, LIMITS))?;
         let live = Self {
@@ -161,9 +163,29 @@ impl Live {
     /// Follow another plan and work everything out again from the same
     /// observations.
     pub fn revise(&mut self, dir: &Path, plan: &[u8]) -> Result<Value> {
-        let first = publish(dir, &mut self.store, plan)?;
+        let first = checked(prepare(plan)?.admit(&mut self.store))?;
+        self.keeps_inputs(&checked(Graph::open(&self.store, first))?)?;
         let evolved = checked(self.evolution.rebase(&mut self.store, first))?;
+        // Only now, so that a refusal changes nothing on disk.
+        publish(dir, &prepare(plan)?)?;
         self.finish(evolved, 0)
+    }
+    /// Observations name an input by its ID. They must not end up at another
+    /// one, or at an operation that ignores them. An input that is gone is
+    /// refused later, if it was ever observed.
+    fn keeps_inputs(&self, next: &Graph<'_>) -> Result<()> {
+        let nodes = checked(self.tip()?.nodes())?;
+        for input in nodes.iter().filter(|node| is_input(node)) {
+            let is_kept = |node: Occurrence<'_>| is_input(&node) && name(&node) == name(input);
+            if !next.get(input.id).map_or(true, is_kept) {
+                return Err(format!(
+                    "{} has ID {}, which must stay an input of that name",
+                    name(input),
+                    input.id
+                ));
+            }
+        }
+        Ok(())
     }
     /// Replace a result at a tick, or go back to the original one.
     pub fn correct(&mut self, tick: u64, node: &str, value: Option<&str>) -> Result<Value> {

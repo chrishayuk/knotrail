@@ -25,7 +25,7 @@ cargo install --locked knotrail-cli
 knotrail --version
 ```
 
-Expect `knotrail 0.3.1`. With an existing checkout, use `cargo install --locked --path cli` from the root instead.
+Expect `knotrail 0.4.0`. With an existing checkout, use `cargo install --locked --path cli` from the root instead.
 
 ## Follow two wires
 
@@ -67,7 +67,7 @@ After the second command `payment` names `grace` and `edsger` under `waits_for`.
 Create a Rust binary with `cargo new circuit`. In its directory, run the following command.
 
 ```sh
-cargo add knotrail@0.3
+cargo add knotrail@0.4
 ```
 
 Replace `src/main.rs` with this program and run `cargo run`. The first row supplies a direct weight of 0.5. The second hop contributes 0.5 × 0.5 × 0.25.
