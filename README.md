@@ -23,7 +23,7 @@ flowchart LR
 
 Only Town runs again. Its input from East increases by 9 and its total rises from 129.6 to 138.6. Now drop North to 10. East opens its reserve line and Town gets 92.7. West keeps its earlier result.
 
-Run `cargo run --locked -p knotrail --example incremental --all-features` from this checkout or open **Learn → Grid operations** in a locally built Workbench. This six-node tutorial uses experimental execution. The released CLI demo below uses twelve nodes to teach parallel connections.
+Run `cargo run --locked -p knotrail --example incremental --all-features` from this checkout or open **Learn → Grid operations** in [Workbench](workbench/README.md#get-the-app), which you can download for macOS. This six-node tutorial uses experimental execution. The released CLI demo below uses twelve nodes to teach parallel connections.
 
 [Explore the operations](docs/operations/README.md) · [Try the cookbook](docs/cookbook.md)
 

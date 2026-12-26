@@ -8,7 +8,7 @@ use crate::{
     ordered2::{commit, Edit, Failure, Graph, Store},
     snapshot::{Error, Id, Pin},
 };
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, error, fmt};
 
 /// A replacement to try.
 #[derive(Clone, Copy, Debug)]
@@ -30,6 +30,26 @@ pub enum Refusal<E> {
     Contract(E),
     /// Reading, building or publishing failed.
     Failed(Failure),
+}
+impl<E: fmt::Display> fmt::Display for Refusal<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Misfit(_) => f.write_str("the proposal does not replace just its region"),
+            Self::Contract(error) => write!(f, "the contract could not observe it: {error}"),
+            Self::Failed(_) => f.write_str("reading, building or publishing failed"),
+        }
+    }
+}
+/// The contract's reason is part of the message, since it need not be an error
+/// type itself.
+impl<E: fmt::Debug + fmt::Display> error::Error for Refusal<E> {
+    fn source(&self) -> Option<&(dyn error::Error + 'static)> {
+        match self {
+            Self::Misfit(e) => Some(e),
+            Self::Contract(_) => None,
+            Self::Failed(e) => Some(e),
+        }
+    }
 }
 impl<E> From<Error> for Refusal<E> {
     fn from(e: Error) -> Self {

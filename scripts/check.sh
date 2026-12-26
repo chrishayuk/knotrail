@@ -5,6 +5,7 @@ cargo fmt --all --check
 cargo clippy --workspace --locked --all-targets --all-features -- -D warnings
 cargo test --locked -p knotrail --no-default-features
 for feature in snapshot query sqlite ordered2 compute; do
+  cargo clippy --locked -p knotrail --lib --features "$feature" -- -D warnings
   cargo test --locked -p knotrail --features "$feature"
 done
 cargo test --workspace --locked --all-features
@@ -18,6 +19,7 @@ cargo run --locked -p knotrail --example incremental --all-features
 cargo run --locked -p knotrail --example learning --all-features
 cargo run --locked -p knotrail --example supply_chain --all-features
 cargo run --locked -p knotrail --example approvals --all-features
+cargo run --locked -p knotrail --example bill --features compute
 cargo run --locked -p knotrail --example budgets --all-features
 cargo run --locked -p knotrail --example audit --all-features
 cargo run --locked -p knotrail --example clinics --all-features

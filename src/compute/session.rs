@@ -9,7 +9,7 @@ use super::{
     meter::Meter,
     pass,
     reach::{between, downstream, Difference},
-    revisions::{Graphs, Revisions},
+    revisions::Graphs,
     state::State,
     step::Context,
     timeline::{Held, Kept, Placed},
@@ -132,7 +132,8 @@ impl<O: Operations> Session<O> {
         for node in graph.nodes()? {
             session.state.stale.insert(node.id, 0, evidence.ticks());
         }
-        session.state.revisions = Revisions::fixed(graph.commit(), evidence.ticks());
+        session.state.revisions =
+            super::revisions::Revisions::fixed(graph.commit(), evidence.ticks());
         session.state.evidence = evidence;
         session.archive = Some(archive);
         session.evaluation = Evaluation::OnDemand;

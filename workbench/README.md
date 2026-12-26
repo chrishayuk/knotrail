@@ -1,5 +1,13 @@
 # Knotrail Workbench
 
+A native graph explorer for macOS 14 or later, on Apple silicon and Intel.
+
+## Get the app
+
+Download **Knotrail-Workbench-*version*-macos.zip** from the [latest release](https://github.com/chrishayuk/knotrail/releases/latest) that has it, unpack it and move the app to Applications. Neither Xcode nor Rust is needed.
+
+The app is not signed with an Apple developer account or notarised, so macOS refuses the first launch. If you trust the download, choose **Open Anyway** under **System Settings → Privacy & Security**. The release page gives the archive's SHA-256. You can also [build it yourself](#build-it).
+
 ## Predict the next step
 
 Choose **Learn → Grid operations** in the sidebar. The recording plays locally and leaves the current document untouched. Select East to see its ordered inputs, then use **Next** to change the weight. Select Town. Its output rose by 9 even though East did no work.
@@ -33,14 +41,16 @@ The line at the bottom is the same command for a terminal. The window runs the C
 
 Choose **Learn → Same answer, different reason**. Bill and audit read the same total. Before **Swap the operands**, predict which of them runs. A green outline marks a result that was kept although something behind it changed. This too is a recording of CLI commands.
 
-A native macOS 14+ SwiftUI graph explorer. Build from the repository root on a Mac with Xcode, stable Rust and a C compiler.
+## Build it
+
+Build from the repository root on a Mac with Xcode, stable Rust and a C compiler.
 
 ```sh
 workbench/build.sh
 open "target/Knotrail Workbench.app"
 ```
 
-The script builds a static Rust library, runs the Swift integration test, builds the app and applies a local ad hoc signature. It creates no service or network listener. Use the app locally on the build machine. Distribution signing and notarisation are outside this preview.
+The script builds a static Rust library, runs the Swift integration test, builds the app and applies a local ad hoc signature. It creates no service or network listener. `workbench/package.sh` packs an app for both processors for download. It needs both Rust targets, `aarch64-apple-darwin` and `x86_64-apple-darwin`, and refuses to pack an app that names a directory of the build machine.
 
 ## Follow one use
 
