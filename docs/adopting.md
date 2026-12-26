@@ -4,7 +4,7 @@ You can use parts of Knotrail inside an application that keeps its own graph, wi
 
 ```toml
 [dependencies]
-knotrail = { version = "0.5.4", default-features = false }
+knotrail = { version = "0.6.0", default-features = false }
 ```
 
 | You keep | Replace it with | What you still decide |

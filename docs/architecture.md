@@ -147,11 +147,19 @@ Experimental, without a feature or dependency. `rows::Rows` keeps rows of equal 
 
 Experimental, without a feature or dependency. `postings::Postings` finds the owners of a value, like `holders::Holders`, and also keeps values in the order in which they arrived. Use it where that order can change an answer, such as the last bits of a sum of scores.
 
-Before a bulk insert, count the distinct values that need new places. Use `try_reserve(additional)` to handle table growth failure before changing the index. On an empty index this can avoid successive reallocations. An empty owner set still occupies a place until release. The map may round capacity up and each owner set allocates separately. This is no guarantee of a byte limit or atomic bulk updates.
+**Memory.** A single owner takes no memory of its own, up to 64 are kept in a list and more in a tree. `holders::Holders` does the same. The table of values only points into a list, because a table is copied whenever it grows. A test compares both indexes with a table of trees at up to 52 sizes, most of them around those at which a table grows, with 1 to 70 owners for each value. Neither ever needs more at the peak. Neither allocates more often either, except for up to five more times for a value that passes 64 owners. In one measurement 61,947 values had about one owner each:
 
-When a caller already holds the input pair, keep `(index.bucket(key)?, &pair)` for each hit. Sort by `bucket.place()` and read `bucket.owners()` directly. Each pair of references to sized objects takes two pointer widths. Equal places need the caller’s tie order. The borrow prevents mutation while reading. An empty bucket retains its place until release.
+| | Index-ordered map of trees | `Postings` |
+|---|---:|---:|
+| Highest, MB | 12.2 | 5.6 |
+| Kept, MB | 12.2 | 4.5 |
+| Allocations | 61,979 | 2,045 |
 
-- `remove_and_release(value, owner)` takes an owned key and looks up one map entry. Only removing the last owner releases the place. A missing owner leaves the index unchanged, including any deliberately retained empty bucket.
+With 49,912 values and 6 owners each on average it was 8.5 and 7.7 MB, with 53,028 and 50,956 allocations.
+
+- `try_reserve(additional)` makes room for new values before a bulk insert, and fails before anything changed. Lists of owners still grow on their own.
+- `bucket` returns a single reference with the place and the owners. Keep it next to your own input to sort hits by place without looking anything up again.
+- `remove_and_release` removes an owner, and gives up the place if that was the last one, in one lookup. If the owner was not there nothing changes.
 - With `remove`, a value keeps its place while nobody holds it. `release` gives the place up, and a value that comes back afterwards is last.
 - `get` finds one value without looking at others. Sort several by `place` to visit them in order.
 - `iter` sorts all values each time.
@@ -166,8 +174,7 @@ A `Stamp` notes what all numbers mean at one time. `is_known` tells in one step 
 
 Experimental, without a feature or dependency. `acyclic::closes_cycle` checks planned dependencies together with the existing ones, before anything is written. The application says who depends on a node, and which of those links the plan is about to replace.
 
-`Dependencies::resident` replaces the experimental `is_planned` predicate. Return `None` for new nodes and a stable, distinct key for each existing node throughout the check. The set of rows already read stores only these keys. Plans, dependent rows and walks keep full node identities. Logical charges still count one held name per read row. Byte savings depend on key width and allocator layout.
-
+- `resident` returns a compact key for an existing node and `None` for one that is only planned. The check remembers what it has read by these keys, so they must be distinct and stay the same. A plain index is enough where the full name of a node also covers planned ones.
 - The dependents of an existing node are read once for the whole plan.
 - `charge` is called before every step, with the number of links to be looked at and the number of node names held in memory. Links that turn out not to matter are charged as well. An error ends the check at that point.
 - The same graph and plan always give the same charges in the same order.
