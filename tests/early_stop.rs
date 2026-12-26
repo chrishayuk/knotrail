@@ -8,7 +8,10 @@ use knotrail::{
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
     snapshot::{pin, Id, Pin},
 };
-use std::{cell::Cell, collections::BTreeSet};
+use std::{
+    collections::BTreeSet,
+    sync::atomic::{AtomicU64, Ordering::Relaxed},
+};
 
 const NUMBER: &str = "number";
 const DELAY: &str = "delay";
@@ -529,14 +532,8 @@ fn a_call_that_is_stopped_leaves_the_order_as_it_was() {
             let mut s = Session::new(Small, &open(first), LIMITS).unwrap();
             s.observe(&open(first), [(1, 1), (2, 0)]).unwrap();
             s.skip_provenance(&open(first)).unwrap();
-            let left = Cell::new(at);
-            let count = std::sync::atomic::AtomicU64::new(left.get());
-            let stop = move || {
-                use std::sync::atomic::Ordering::Relaxed;
-                count
-                    .fetch_update(Relaxed, Relaxed, |n| n.checked_sub(1))
-                    .is_err()
-            };
+            let asked = AtomicU64::new(0);
+            let stop = move || asked.fetch_add(1, Relaxed) >= at;
             s.set_budget(Budget {
                 stop: Some(std::sync::Arc::new(stop)),
                 ..Budget::default()
