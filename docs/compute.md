@@ -329,11 +329,11 @@ The last two shared the machine with other work. A correction that no editor rea
 - `release` drops results before a tick. They run again if something needs them.
 - `Archive` saves a session to SQLite. A new process resumes it by name against the same commit and continues.
 
-Saving again writes only the new ticks and results. It adds about 5 ms after 1,000 or 10,000 ticks alike, most of it waiting for the drive. See [the measurements](performance.md#saving-a-session). Everything is written again on a first save under a name, where somebody else saved since, or where ticks are missing. If the file lost any result since, a save goes through all that hold and adds those back. Replacements and withdrawals are written in full each time.
+Saving again writes only the new ticks and results. It adds about 5 ms after 1,000 or 10,000 ticks alike, most of it waiting for the drive. See [the measurements](performance.md#saving-a-session). Everything is written again on a first save under a name, where somebody else saved since, or where ticks are missing. If somebody else dropped any result since, a save goes through all that hold and adds those back. So two sessions that take turns in an archive too small for both do that at every save. Replacements and withdrawals are written in full each time.
 
 `Archive::written` tells what the latest save wrote: ticks, results and encoded bytes. `Archive::with_most_written` refuses a save before it writes more than so many bytes. The file then stays as it was, and the session can be saved again. What SQLite adds for its own pages and log is not in the count. A commit's size is known before it is published, from `Commit::segment`.
 
-The archive keeps evidence in full and treats results as a cache with a byte limit. Over the limit, superseded results of the session being saved go first, then the least recently used. A save marks only what it writes as used, so a session that saves rarely can lose results to one that saves often. An evicted or damaged result runs again, so a loss costs time and never changes an answer. Damaged evidence is refused.
+The archive keeps evidence in full and treats results as a cache with a byte limit. Over the limit, results that the session being saved has replaced go first, then the ones used longest ago. A save never writes more results than fit. Those without room are remembered, and are written once something replaced can go. A save marks only what it writes as used, so a session that saves rarely can lose results to one that saves often. An evicted or damaged result runs again, so a loss costs time and never changes an answer. Damaged evidence is refused.
 
 ## Evidence
 

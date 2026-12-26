@@ -187,6 +187,8 @@ The same machine, shared with other work. Each figure is the median of three pro
 | 10,000 | 1,000 | 64 | 5.2 |
 | 100,000 | 100 | 3,541 | 6.9 |
 
+A third number limits the bytes of results in the file. With 1,000 occurrences, 10,000 ticks and room for half of the results, a later save took 8 ms and wrote 2 results, in one run on a busy machine. Before the limit was handled in steps, it took 125 ms and wrote 16,596.
+
 Version 0.4.0 took 833 and 977 ms per later save in two runs of the first row, and 9,197 ms in one of the second. Most of what is left is the time until the drive confirms the write.
 
 To compare builds, copy each `grid` executable aside and pass them together, as in `python3 scripts/benchmark.py ./before ./after --repeat 15`.

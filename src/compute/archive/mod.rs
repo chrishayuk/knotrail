@@ -3,6 +3,7 @@
 //! Evidence and the graph revision define a session. Saved results only make
 //! it faster to continue: each is found by its cause, so losing any or all of
 //! them changes how much runs and nothing else.
+mod cache;
 mod layout;
 mod sql;
 mod written;
@@ -19,8 +20,9 @@ use crate::{
     ordered2::{Failure, Graph, Store},
     snapshot::{Error, Pin},
 };
+use cache::Cache;
 use layout::{digest, Kind, Layout};
-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use std::{
     collections::BTreeSet,
     path::Path,
@@ -183,7 +185,6 @@ impl<C: Codec> Archive<C> {
             }
             None => None,
         };
-        let lost: i64 = tx.query_row(sql::LOST, [], |r| r.get(0))?;
 
         let mut quota = Quota::new(self.most);
         let (first, mut chain) = last.map_or((0, layout::START), |s| (s.ticks, s.chain));
@@ -204,32 +205,31 @@ impl<C: Codec> Archive<C> {
         quota.head(&bytes)?;
         tx.execute(sql::SAVE_SESSION, params![name, head, bytes])?;
 
+        let mut cache = Cache::new(&tx, &self.codec, self.capacity)?;
+        let lost = cache.lost()?;
         let damaged = lock(&self.damaged).clone();
-        for cause in &damaged {
-            tx.execute(sql::DROP, [cause])?;
-        }
-        let used: i64 = tx.query_row(sql::NEXT_USE, [], |r| r.get(0))?;
-        // Whatever the file lost since then may be a result that holds here.
-        match last.filter(|last| last.lost == lost) {
+        damaged.iter().try_for_each(|cause| cache.drop(cause))?;
+        let results = &session.state().results;
+        let find = |cause: &Pin| results.find(cause);
+        // Whatever somebody else dropped since then may be a result that holds
+        // here, so all of them are looked at.
+        let waiting = match last.filter(|last| last.lost == lost) {
             Some(last) => {
-                let results = &session.state().results;
-                // What came and went since then would only be a guess at what
-                // may be needed again, so it is left out.
-                let causes = last.fresh.union(&damaged);
-                self.put(
-                    &tx,
-                    &mut quota,
-                    used,
-                    causes.filter_map(|cause| results.find(cause)),
-                )?;
+                // First, because what holds again is marked as used below.
+                cache.replaced(&last.replaced)?;
+                let mut left = cache.add(&mut quota, last.fresh.iter().filter_map(find))?;
+                left.extend(last.waiting.union(&damaged));
+                cache.fill(&mut quota, left.iter().filter_map(find))?
             }
-            None => self.put_all(&tx, &mut quota, used, session)?,
-        }
-        let capacity = i64::try_from(self.capacity).unwrap_or(i64::MAX);
-        if tx.query_row(sql::HELD, [], |r| r.get::<_, i64>(0))? > capacity {
-            self.put_all(&tx, &mut quota, used, session)?;
-            tx.execute(sql::EVICT, [capacity])?;
-        }
+            None => {
+                cache.replaced(session.superseded().map(|kept| &kept.cause))?;
+                let left = cache.add(&mut quota, results.iter())?;
+                let left = cache.fill(&mut quota, left.iter().filter_map(find))?;
+                cache.keep_replaced(&mut quota, session.superseded())?;
+                left
+            }
+        };
+        let lost = cache.lost()?;
         tx.commit()?;
         *lock(&self.written) = quota.written;
         lock(&self.damaged).retain(|cause| !damaged.contains(cause));
@@ -241,48 +241,9 @@ impl<C: Codec> Archive<C> {
             lost,
             chain,
             fresh: BTreeSet::new(),
+            waiting,
+            replaced: BTreeSet::new(),
         });
-        Ok(())
-    }
-    /// Results that hold rank above superseded ones, so that those go first.
-    fn put_all<O>(
-        &self,
-        tx: &Transaction<'_>,
-        quota: &mut Quota,
-        used: i64,
-        session: &Session<O>,
-    ) -> Result<(), Failure>
-    where
-        O: Operations<Value = C::Value>,
-    {
-        self.put(tx, quota, used, session.superseded())?;
-        self.put(tx, quota, used + 1, session.state().results.iter())
-    }
-    /// Add results, or note that they are in use.
-    fn put<'k>(
-        &self,
-        tx: &Transaction<'_>,
-        quota: &mut Quota,
-        used: i64,
-        results: impl Iterator<Item = &'k Kept<C::Value>>,
-    ) -> Result<(), Failure>
-    where
-        C::Value: 'k,
-    {
-        let mut touch = tx.prepare(sql::TOUCH)?;
-        let mut add = tx.prepare(sql::ADD)?;
-        for kept in results {
-            // What an operation waits for is found out again for free.
-            let Held::Value { identity, value } = &kept.held else {
-                continue;
-            };
-            if touch.execute(params![kept.cause, used])? == 0 {
-                let value = self.codec.encode(value);
-                quota.result(&value)?;
-                let id = digest(layout::RESULT, [&kept.cause, identity, &value]);
-                add.execute(params![kept.cause, id, identity, used, value])?;
-            }
-        }
         Ok(())
     }
     /// Continue a saved session from the graph revision it followed, or None
@@ -422,6 +383,8 @@ impl<C: Codec> Archive<C> {
             lost: tx.query_row(sql::LOST, [], |r| r.get(0))?,
             chain,
             fresh: BTreeSet::new(),
+            waiting: BTreeSet::new(),
+            replaced: BTreeSet::new(),
         };
         Ok(Some(Found {
             revision: head.revision,

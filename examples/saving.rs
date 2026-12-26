@@ -1,6 +1,8 @@
 //! How long it takes to save a session after one more tick.
 //!
 //! cargo run --release --example saving --features compute,sqlite -- 10000 1000
+//!
+//! A third number bounds the bytes of results in the file. Each has eight.
 #[allow(dead_code)]
 mod support;
 
@@ -56,7 +58,7 @@ impl Codec for Bytes {
         Some(u64::from_le_bytes(bytes.try_into().ok()?))
     }
 }
-fn run(dir: &Path, occurrences: u64, ticks: u64) -> Outcome<()> {
+fn run(dir: &Path, occurrences: u64, ticks: u64, cache: u64) -> Outcome<()> {
     let mut edits = vec![];
     for id in 1..=occurrences {
         let yesterday = EdgeDecl {
@@ -76,7 +78,7 @@ fn run(dir: &Path, occurrences: u64, ticks: u64) -> Outcome<()> {
     for tick in 0..ticks {
         session.observe(&graph, [(tick % occurrences + 1, 1)])?;
     }
-    let archive = Archive::open(&dir.join("totals"), Bytes, CACHE)?;
+    let archive = Archive::open(&dir.join("totals"), Bytes, cache)?;
     let start = Instant::now();
     archive.save(SAVED, &session)?;
     println!("first_save_ms={:.1}", start.elapsed().as_secs_f64() * 1e3);
@@ -88,6 +90,7 @@ fn run(dir: &Path, occurrences: u64, ticks: u64) -> Outcome<()> {
         millis.push(start.elapsed().as_secs_f64() * 1e3);
     }
     percentiles("later_save", millis);
+    println!("results_written_by_the_last={}", archive.written().results);
     Ok(())
 }
 fn main() {
@@ -95,9 +98,9 @@ fn main() {
     let mut size = |default| sizes.next().unwrap_or(Ok(default));
     let dir = env::temp_dir().join(format!("knotrail-saving-{}", process::id()));
     finish((|| {
-        let (occurrences, ticks) = (size(10_000)?, size(1_000)?);
+        let (occurrences, ticks, cache) = (size(10_000)?, size(1_000)?, size(CACHE)?);
         fs::create_dir(&dir)?;
-        let outcome = run(&dir, occurrences, ticks);
+        let outcome = run(&dir, occurrences, ticks, cache);
         fs::remove_dir_all(&dir)?;
         outcome
     })());
