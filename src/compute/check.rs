@@ -3,30 +3,44 @@ use super::{
     memo::Memo,
     pass,
     stale::Stale,
-    step::{Context, Fresh},
+    step::{Context, Fresh, Step},
     timeline::{Held, Kept, Timeline},
-    Dependence, Limits, Operations, Place, Refusal,
+    Dependence, Limits, Operations, Place, Read, Refusal,
 };
-use crate::snapshot::{Error, Id};
+use crate::snapshot::Id;
 use std::collections::BTreeSet;
 
 /// An operation at which held results begin to differ from a run from nothing.
-/// Nothing that it reads differs.
+/// None of the inputs that it read is known to differ.
 ///
-/// Either it takes more from an input than the value it declared to depend on,
-/// or the identity of an input leaves something out, or the operation is not a
-/// function of what the engine knows about.
+/// The cause can be a use that needs more than the value it declared to depend
+/// on, an operation that is not a function of what the engine knows about, a
+/// version that did not change with the operation, or an
+/// [identity](Operations::identity) that leaves something out. A value whose
+/// identity leaves something out counts as equal here too. The fault can then
+/// lie further back than the operation that is named.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Mismatch {
     /// The tick of the result.
     pub tick: u64,
     /// The operation.
     pub node: Id,
-    /// Its uses that [depend on a value alone](Dependence::Value), in row
-    /// order. With none, the operation itself or its version is wrong.
+    /// The uses it read that [depend on a value alone](Dependence::Value), in
+    /// row order.
     pub value_only: Vec<Id>,
+    /// The uses whose input had no current result to compare, in row order.
+    /// The difference may have begun there instead.
+    pub unchecked: Vec<Id>,
 }
-/// Whether two results are the same as far as anybody can tell.
+/// How a held result compares with one established from nothing.
+#[derive(PartialEq, Eq)]
+enum Verdict {
+    Same,
+    Differs,
+    /// No current result is held.
+    Unknown,
+}
 fn is_same<V>(held: &Kept<V>, cold: &Kept<V>) -> bool {
     held.cause == cold.cause
         && match (&held.held, &cold.held) {
@@ -35,8 +49,14 @@ fn is_same<V>(held: &Kept<V>, cold: &Kept<V>) -> bool {
             _ => false,
         }
 }
-/// Compute everything that current results at some ticks rest on, reusing
-/// nothing, and compare.
+struct Comparison<'a, 'p, 'g, O: Operations> {
+    held: &'a Context<'p, 'g, O>,
+    /// The same evidence and graphs, but no results.
+    nothing: &'a Context<'a, 'g, O>,
+    cold: &'a Fresh<O::Value>,
+}
+/// Compute everything that current results at some ticks rest on, reusing and
+/// sharing nothing, and compare.
 pub(super) fn run<O: Operations>(
     context: &Context<'_, '_, O>,
     limits: Limits,
@@ -57,52 +77,65 @@ pub(super) fn run<O: Operations>(
         memo: &Memo::new(0),
         archive: None,
         meter: context.meter,
+        shares: false,
     };
     let cold = pass::run(&nothing, limits, wanted)?;
+    let comparison = Comparison {
+        held: context,
+        nothing: &nothing,
+        cold: &cold,
+    };
     let mut found = vec![];
     for place in cold.keys() {
-        if differs(context, &cold, *place) {
-            found.extend(origin(context, &cold, *place)?);
+        if comparison.verdict(*place) == Verdict::Differs {
+            found.extend(comparison.origin(*place)?);
         }
     }
     Ok(found)
 }
-fn differs<O: Operations>(
-    context: &Context<'_, '_, O>,
-    cold: &Fresh<O::Value>,
-    place: Place,
-) -> bool {
-    let held = context.results.at(place);
-    let held = held.filter(|_| !context.stale.contains(place));
-    let pair = held.zip(cold.get(&place));
-    pair.is_some_and(|(held, cold)| !is_same(held, &cold.kept))
-}
-/// The mismatch at a place that differs, unless something it reads differs too.
-fn origin<O: Operations>(
-    context: &Context<'_, '_, O>,
-    cold: &Fresh<O::Value>,
-    (tick, node): Place,
-) -> Result<Option<Mismatch>, Error> {
-    let graph = context.graphs.at(tick)?;
-    let mut value_only = vec![];
-    for edge in graph.row(node)?.uses() {
-        let Some(at) = tick.checked_sub(context.ops.delay(edge)) else {
-            continue;
+impl<O: Operations> Comparison<'_, '_, '_, O> {
+    fn verdict(&self, place: Place) -> Verdict {
+        let results = self.held.results;
+        let held = results.at(place).zip(results.origin(place));
+        let held = held.filter(|_| !self.held.stale.contains(place));
+        let Some(((kept, origin), cold)) = held.zip(self.cold.get(&place)) else {
+            return Verdict::Unknown;
         };
-        if differs(context, cold, (at, edge.target)) {
-            return Ok(None);
-        }
-        // It may not have existed yet.
-        let Ok(target) = context.graphs.at(at)?.get(edge.target) else {
-            continue;
-        };
-        if context.ops.dependence(edge, &target) == Dependence::Value {
-            value_only.push(edge.id);
+        match is_same(kept, &cold.kept) && origin.provenance == cold.provenance {
+            true => Verdict::Same,
+            false => Verdict::Differs,
         }
     }
-    Ok(Some(Mismatch {
-        tick,
-        node,
-        value_only,
-    }))
+    /// The mismatch at a place that differs, unless something it read differs
+    /// too. What a run read has no loops, so one is found for any difference.
+    fn origin(&self, place: Place) -> Result<Option<Mismatch>, Refusal<O::Error>> {
+        let (tick, node) = place;
+        let (mut value_only, mut unchecked) = (vec![], vec![]);
+        // A replaced result reads nothing.
+        if let Step::Ready(ready) = self.nothing.look(self.cold, place)? {
+            for input in &ready.inputs {
+                let edge = &input.edge;
+                let is_read = matches!(input.read, Read::Value(_) | Read::Pending);
+                let at = tick.checked_sub(self.held.ops.delay(edge));
+                let Some(at) = at.filter(|_| is_read) else {
+                    continue;
+                };
+                match self.verdict((at, edge.target)) {
+                    Verdict::Same => {}
+                    Verdict::Differs => return Ok(None),
+                    Verdict::Unknown => unchecked.push(edge.id),
+                }
+                let target = self.held.graphs.at(at)?.get(edge.target)?;
+                if self.held.ops.dependence(edge, &target) == Dependence::Value {
+                    value_only.push(edge.id);
+                }
+            }
+        }
+        Ok(Some(Mismatch {
+            tick,
+            node,
+            value_only,
+            unchecked,
+        }))
+    }
 }

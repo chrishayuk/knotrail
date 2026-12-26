@@ -199,9 +199,11 @@ impl Live {
     pub fn check(&mut self) -> Result<Value> {
         let ticks = self.evolution.session().ticks();
         let found = checked(self.evolution.check(&self.store, 0..ticks))?;
-        let places = found
-            .iter()
-            .map(|m| json!({"tick": m.tick, "id": m.node.to_string()}));
+        let places = found.iter().map(|m| {
+            // The difference may have begun in an input that was not checked.
+            let is_certain = m.unchecked.is_empty();
+            json!({"tick": m.tick, "id": m.node.to_string(), "is_certain": is_certain})
+        });
         Ok(json!({
             "ticks": ticks,
             "mismatches": places.collect::<Vec<_>>(),

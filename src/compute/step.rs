@@ -29,6 +29,8 @@ pub(super) struct Context<'p, 'g, O: Operations> {
     pub memo: &'p Memo<O::Value>,
     pub archive: Option<&'p dyn Recall<O::Value>>,
     pub meter: &'p Meter,
+    /// Whether places with the same cause may share one result.
+    pub shares: bool,
 }
 /// Results established by the current pass.
 pub(super) type Fresh<V> = BTreeMap<Place, Done<V>>;
@@ -65,8 +67,10 @@ pub(super) struct Ready<'k, V> {
     meter: &'k Meter,
     place: Place,
     node: Occurrence<'k>,
-    inputs: Vec<Input<'k, V>>,
+    pub inputs: Vec<Input<'k, V>>,
     observed: Option<&'k V>,
+    /// Uses that keep it from running.
+    waits: Vec<Wait>,
 }
 impl<'k, V> Ready<'k, V> {
     fn call(&self) -> Call<'_, V> {
@@ -217,8 +221,41 @@ impl<'p, O: Operations> Context<'p, '_, O> {
         }
         Ok(missing)
     }
-    /// Find the cause of a result, or what is still missing.
+    /// Places for which this is the same establish one result together.
+    pub fn share(&self, ready: &Ready<'_, O::Value>) -> (Pin, Option<Place>) {
+        (ready.cause, (!self.shares).then_some(ready.place))
+    }
+    /// Find a result that can be reused, or everything needed to establish it.
     pub fn resolve<'k>(&'k self, fresh: &'k Fresh<O::Value>, place: Place) -> Resolved<'k, O> {
+        let ready = match self.look(fresh, place)? {
+            Step::Ready(ready) => ready,
+            step => return Ok(step),
+        };
+        let (cause, provenance) = (ready.cause, ready.provenance);
+        // Reuse is charged like a run, so the cost is asked for as well.
+        let reuse = |kept: &Kept<O::Value>, outcome| {
+            let cost = kept.value().map_or(0, |_| self.ops.cost(&ready.call()));
+            let work = one(ready.inputs.len(), cost);
+            Ok(done(kept.clone(), provenance, outcome, work))
+        };
+        if let Some(kept) = self.results.at(place).filter(|k| k.cause == cause) {
+            let before = self.results.origin(place).map(|o| o.provenance);
+            return match before == Some(provenance) {
+                true => reuse(kept, Outcome::SameCause),
+                false => reuse(kept, Outcome::NewProvenance),
+            };
+        }
+        if let Some(kept) = self.results.find(&cause).or_else(|| self.memo.get(&cause)) {
+            return reuse(kept, Outcome::Remembered);
+        }
+        if !ready.waits.is_empty() {
+            return Ok(Step::Done(suspended(&ready, ready.waits.clone())));
+        }
+        Ok(Step::Ready(ready))
+    }
+    /// Find the inputs and the cause of a result, or what is still missing.
+    /// Only a replaced result is done at once.
+    pub fn look<'k>(&'k self, fresh: &'k Fresh<O::Value>, place: Place) -> Resolved<'k, O> {
         let meter = self.meter;
         meter.proceed()?;
         let (tick, id) = place;
@@ -303,26 +340,8 @@ impl<'p, O: Operations> Context<'p, '_, O> {
             node,
             inputs: inputs(uses, &links),
             observed: observed.map(|v| &**v),
+            waits,
         };
-        // Reuse is charged like a run, so the cost is asked for as well.
-        let reuse = |kept: &Kept<O::Value>, outcome| {
-            let cost = kept.value().map_or(0, |_| self.ops.cost(&ready.call()));
-            let work = one(uses.len(), cost);
-            Ok(done(kept.clone(), provenance, outcome, work))
-        };
-        if let Some(kept) = self.results.at(place).filter(|k| k.cause == cause) {
-            let before = self.results.origin(place).map(|o| o.provenance);
-            return match before == Some(provenance) {
-                true => reuse(kept, Outcome::SameCause),
-                false => reuse(kept, Outcome::NewProvenance),
-            };
-        }
-        if let Some(kept) = self.results.find(&cause).or_else(|| self.memo.get(&cause)) {
-            return reuse(kept, Outcome::Remembered);
-        }
-        if !waits.is_empty() {
-            return Ok(Step::Done(suspended(&ready, waits)));
-        }
         Ok(Step::Ready(ready))
     }
     /// Read the result from the archive, or find out whether the operation
