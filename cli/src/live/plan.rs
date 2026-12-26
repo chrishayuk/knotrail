@@ -124,14 +124,31 @@ impl Plan {
                 needs.entry(to).or_default().insert(from);
             }
         }
-        while !needs.is_empty() {
-            let is_ready = |id: &Id| needs[id].iter().all(|from| !needs.contains_key(from));
-            let ready: Vec<_> = needs.keys().copied().filter(is_ready).collect();
-            if ready.is_empty() {
-                let left: Vec<_> = needs.keys().map(Id::to_string).collect();
-                return Err(format!("plan: a cycle runs through {}", left.join(", ")));
+        // Each operation is taken once all that it needs are, and each need is
+        // looked at once, so a long chain costs no more than a wide plan.
+        let mut needed_by: BTreeMap<Id, Vec<Id>> = BTreeMap::new();
+        let mut open: BTreeMap<Id, usize> = BTreeMap::new();
+        for (id, from) in &needs {
+            open.insert(*id, from.len());
+            for from in from {
+                needed_by.entry(*from).or_default().push(*id);
             }
-            needs.retain(|id, _| !ready.contains(id));
+        }
+        let is_ready = |(id, open): (&Id, &usize)| (*open == 0).then_some(*id);
+        let mut ready: Vec<Id> = open.iter().filter_map(is_ready).collect();
+        while let Some(done) = ready.pop() {
+            open.remove(&done);
+            for id in needed_by.get(&done).into_iter().flatten() {
+                let left = open.get_mut(id).expect("it still needed this one");
+                *left -= 1;
+                if *left == 0 {
+                    ready.push(*id);
+                }
+            }
+        }
+        if !open.is_empty() {
+            let left: Vec<_> = open.keys().map(Id::to_string).collect();
+            return Err(format!("plan: a cycle runs through {}", left.join(", ")));
         }
         Ok(())
     }
