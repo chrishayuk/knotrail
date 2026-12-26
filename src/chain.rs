@@ -12,6 +12,10 @@
 //! impl Links for Route {
 //!     type Node = u32;
 //!     type Error = Broken;
+//!     // Every stop is to be put in order.
+//!     fn is_inside(&self, _: u32) -> Result<bool, Broken> {
+//!         Ok(true)
+//!     }
 //!     fn before(&self, node: u32) -> impl Iterator<Item = u32> {
 //!         self.0.iter().filter(move |l| l.1 == node).map(|l| l.0)
 //!     }
@@ -37,15 +41,15 @@ pub trait Links {
     /// Why reading stopped. It can carry a caller's own refusals, such as a
     /// budget that ran out.
     type Error: From<Broken>;
+    /// Whether a node is one of those to be put in order. This has to agree
+    /// with the nodes given to [`follow`], or it can pass by one of them
+    /// unnoticed. A link to or from any other node starts or ends the line.
+    fn is_inside(&self, node: Self::Node) -> Result<bool, Self::Error>;
     /// Nodes that link to this one. At most two are taken.
     fn before(&self, node: Self::Node) -> impl Iterator<Item = Self::Node>;
-    /// Nodes that this one links to. At most two are taken.
+    /// Nodes that this one links to, which are the same links read the other
+    /// way. At most two are taken.
     fn after(&self, node: Self::Node) -> impl Iterator<Item = Self::Node>;
-    /// Whether a node is one of those to be put in order. A link that crosses
-    /// this border starts or ends the line. By default there is no border.
-    fn is_inside(&self, _node: Self::Node) -> Result<bool, Self::Error> {
-        Ok(true)
-    }
 }
 
 /// Why the nodes are not in one line.
@@ -59,7 +63,7 @@ pub enum Broken {
     /// More than one node has nothing before it.
     Starts,
     /// The line does not pass every node exactly once. Some nodes form a loop,
-    /// or it leads to a node that was not given.
+    /// the line leaves the nodes and comes back, or a node was given twice.
     Incomplete,
 }
 impl fmt::Display for Broken {

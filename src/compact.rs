@@ -62,8 +62,9 @@ impl Renumbering {
     }
 }
 
-/// Keep some nodes of a range at the end, with everything in it that they
-/// reach. `reaches` reports what one node refers to directly, repeats and older
+/// Keep some nodes of a range with everything in it that they reach. **The
+/// range has to run to the last node**, and `nodes` has to include every node in
+/// it that an older one refers to. `reaches` reports what one node refers to directly, repeats and older
 /// nodes included. It is called once for each kept node.
 ///
 /// Nothing is changed here, so the caller can still refuse the outcome.

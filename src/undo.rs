@@ -6,6 +6,9 @@
 //! in order, bounds what they may hold, and takes the edits back after an
 //! error or a panic.
 //!
+//! That rests on the structure. **An edit that returns an error or panics must
+//! have changed nothing yet**, and taking edits back must not panic.
+//!
 //! ```
 //! use knotrail::undo::{attempt, Edits, Full, Reversible, Work};
 //!
@@ -116,8 +119,8 @@ impl<T: Reversible> Edits<'_, T> {
     /// undone. Without room for them nothing runs.
     ///
     /// The edit returns how to take it back, or None if there is nothing to do
-    /// beyond [`Reversible::reset`]. **An edit that fails must have changed
-    /// nothing.**
+    /// beyond [`Reversible::reset`]. **An edit that fails or panics must have
+    /// changed nothing.** The two counts are taken as given.
     pub fn apply<R, E: From<Full>>(
         &mut self,
         held: u64,
@@ -130,7 +133,7 @@ impl<T: Reversible> Edits<'_, T> {
         let (outcome, undo) = edit(self.target)?;
         self.log.undo.extend(undo);
         self.log.work.held += held;
-        self.log.work.changes += changes;
+        self.log.work.changes = self.log.work.changes.saturating_add(changes);
         self.log.note_peak();
         Ok(outcome)
     }
@@ -178,8 +181,9 @@ impl<T: Reversible> Drop for Guard<'_, T> {
         *self.work = self.log.work;
     }
 }
-/// Make some edits and keep them only if all succeed. After an error or a
-/// panic, the structure is as it was before.
+/// Make some edits and keep them only if `body` succeeds. If it returns an
+/// error or panics, the structure is as it was before. An edit that was refused
+/// has to be passed on: if `body` succeeds in spite of it, the others stay.
 ///
 /// At most `limit` values are held to undo them. `work` is replaced by what
 /// this took in either case.

@@ -93,13 +93,14 @@ Experimental, without a feature or dependency. `holders::Holders` finds every ow
 
 ## Edits in place that can be taken back
 
-Experimental, without a feature or dependency. `undo::attempt` makes edits to a structure where it lies and keeps them only if all succeed. After an error or a panic, everything is as it was. It suits working graphs whose indexes must stay in step and that are too large to copy first. Stored graphs do not need it, because a [commit](ordered2.md) never changes an earlier one.
+Experimental, without a feature or dependency. `undo::attempt` makes edits to a structure where it lies and keeps them only if the whole attempt succeeds. If it returns an error or panics between edits, everything is as it was. It suits working graphs whose indexes must stay in step and that are too large to copy first. Stored graphs do not need it, because a [commit](ordered2.md) never changes an earlier one.
 
 - The structure says how to take back each kind of edit, through `Reversible`. The engine keeps those records in order and applies them, the latest first.
 - A limit bounds what those records may hold. An edit without room for its record is refused before it runs.
 - Reads during the attempt see the edits so far. Edits can only be made through `Edits::apply`.
 - `Work` says how much was changed, restored and held, also after a refusal.
-- An edit that fails must have changed nothing itself. That is up to the structure.
+- An edit that fails or panics must have changed nothing itself, and undoing must not panic. That is up to the structure.
+- An attempt that ignores a refused edit and still succeeds keeps the others.
 
 [The tests](../tests/undo.rs) build a graph with both directions and an index by colour, and compare all of it after stopping at every edit and at every limit.
 
@@ -108,7 +109,7 @@ Experimental, without a feature or dependency. `undo::attempt` makes edits to a 
 Experimental, without a feature or dependency. `chain::follow` puts nodes in the order that their links give, or refuses. It is for sequences whose storage order means nothing.
 
 - It refuses a second link on either side, two starts, a loop and a line that leaves the given nodes and comes back.
-- `Links::is_inside` draws a border, such as one sentence of a document. A link across it starts or ends the line.
+- `Links::is_inside` says which nodes belong to the line, such as one sentence of a document, and has to agree with the nodes that are passed in. A link across that border starts or ends the line.
 - It reads at most two links on each side of a node and holds nothing that grows with the line. Reads can refuse, for example when a budget runs out.
 - An error can come after some visits, so keep their effects apart until it succeeds.
 
@@ -119,7 +120,9 @@ Experimental, without a feature or dependency. `compact::keep` is for temporary 
 It changes nothing itself. The caller checks the outcome, moves its nodes and rewrites references with the `Renumbering`:
 
 - `Outgoing::update` rewrites targets and keeps every slot.
-- Rebuild `Incoming` for the kept nodes once all of them are in place, owner by owner and slot by slot, because an early node can refer to a later one. Take links from released nodes out of older targets first.
+- For `Incoming`, first take every link that comes from the range out of the older targets, kept or not, because its source gets a new number. Once all kept nodes are in place, put their links back, owner by owner and slot by slot. An early node can refer to a later one.
+
+Older nodes must not refer to a node that is released. If they can refer to the range at all, pass those nodes as ones to keep and rewrite the references.
 
 ## What a conclusion rests on
 
