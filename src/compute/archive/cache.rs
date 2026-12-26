@@ -5,13 +5,21 @@
 use super::{digest, layout, sql, Codec, Failure, Held, Kept, Quota};
 use crate::snapshot::Pin;
 use rusqlite::{params, OptionalExtension, Transaction};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 /// Marks what a session replaced. Everything else is used later than that.
 const REPLACED: i64 = 0;
 /// How many results that have no room are tried before giving up on the rest.
 const MISFITS: usize = 16;
 
+/// What became of results that had no room.
+#[derive(Default)]
+pub(super) struct Filled {
+    /// Those that need no room any more.
+    pub settled: Vec<Pin>,
+    /// Those that found none, and those that hold and had to go.
+    pub waiting: Vec<Pin>,
+}
 /// The results in the file during one save.
 pub(super) struct Cache<'t, C> {
     tx: &'t Transaction<'t>,
@@ -81,8 +89,12 @@ impl<'t, C: Codec> Cache<'t, C> {
     where
         C::Value: 'k,
     {
-        let mut absent = vec![];
+        let (mut absent, mut seen) = (vec![], HashSet::new());
         for kept in results {
+            // One result can hold at several places.
+            if !seen.insert(&kept.cause) {
+                continue;
+            }
             // What an operation waits for is found out again for free.
             if matches!(kept.held, Held::Value { .. }) && !self.touch(&kept.cause)? {
                 absent.push(kept);
@@ -112,38 +124,64 @@ impl<'t, C: Codec> Cache<'t, C> {
         Ok(left)
     }
     /// Add what holds where there is room, or where something replaced can go.
-    /// Returns what found none.
+    /// It gives up after a few that have none, so what is left costs nothing.
     pub fn fill<'k>(
         &mut self,
         quota: &mut Quota,
-        results: impl Iterator<Item = &'k Kept<C::Value>>,
-    ) -> Result<BTreeSet<Pin>, Failure>
+        causes: impl IntoIterator<Item = &'k Pin>,
+        find: impl Fn(&Pin) -> Option<&'k Kept<C::Value>>,
+    ) -> Result<Filled, Failure>
     where
         C::Value: 'k,
     {
-        let mut left = BTreeSet::new();
-        for kept in results {
-            if left.len() >= MISFITS {
-                left.insert(kept.cause);
-                continue;
-            }
-            if self.touch(&kept.cause)? {
-                continue;
-            }
-            let Some((identity, bytes)) = self.encoded(kept) else {
-                continue;
+        let (mut filled, mut misfits) = (Filled::default(), 0);
+        let (mut causes, mut again) = (causes.into_iter(), vec![]);
+        while misfits < MISFITS {
+            let Some(cause) = again.pop().or_else(|| causes.next().copied()) else {
+                break;
             };
-            let len = bytes.len() as u64;
-            if len > self.capacity {
-                continue;
+            let mut dropped = vec![];
+            if self.put(quota, find(&cause), &mut dropped)? {
+                filled.settled.push(cause);
+            } else {
+                filled.waiting.push(cause);
+                misfits += 1;
             }
-            while self.held()? + len > self.capacity && self.drop_oldest(REPLACED)?.is_some() {}
-            match self.held()? + len > self.capacity {
-                true => _ = left.insert(kept.cause),
-                false => self.insert(quota, &kept.cause, identity, &bytes, self.now)?,
-            }
+            // Another session can have replaced what still holds in this one.
+            // It comes back now, in place of something else that was replaced.
+            again.extend(dropped.into_iter().filter(|cause| find(cause).is_some()));
         }
-        Ok(left)
+        filled.waiting.extend(again);
+        Ok(filled)
+    }
+    /// Returns false if a result has no room now but could have later.
+    fn put(
+        &mut self,
+        quota: &mut Quota,
+        kept: Option<&Kept<C::Value>>,
+        dropped: &mut Vec<Pin>,
+    ) -> Result<bool, Failure> {
+        let Some(kept) = kept else {
+            return Ok(true);
+        };
+        if self.touch(&kept.cause)? {
+            return Ok(true);
+        }
+        let Some((identity, bytes)) = self.encoded(kept) else {
+            return Ok(true);
+        };
+        let len = bytes.len() as u64;
+        if len > self.capacity {
+            return Ok(true);
+        }
+        while self.held()? + len > self.capacity {
+            let Some(cause) = self.drop_oldest(REPLACED)? else {
+                return Ok(false);
+            };
+            dropped.push(cause);
+        }
+        self.insert(quota, &kept.cause, identity, &bytes, self.now)?;
+        Ok(true)
     }
     /// Keep what was replaced as well, as long as there is room.
     pub fn keep_replaced<'k>(
@@ -190,5 +228,50 @@ impl<'t, C: Codec> Cache<'t, C> {
     fn drop_oldest(&self, until: i64) -> Result<Option<Pin>, Failure> {
         let mut drop = self.tx.prepare_cached(sql::DROP_OLDEST)?;
         Ok(drop.query_row([until], |r| r.get(0)).optional()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::snapshot::pin;
+    use rusqlite::Connection;
+    use std::{cell::Cell, sync::Arc};
+
+    struct Plain;
+    impl Codec for Plain {
+        type Value = u64;
+        fn encode(&self, value: &u64) -> Vec<u8> {
+            value.to_le_bytes().to_vec()
+        }
+        fn decode(&self, _: &[u8]) -> Option<u64> {
+            None
+        }
+    }
+    /// However much waits, a save that has no room looks at a few of them.
+    #[test]
+    fn what_has_no_room_is_not_gone_through() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(sql::SCHEMA).unwrap();
+        let tx = db.transaction().unwrap();
+        let kept: Vec<_> = (0..1000u64)
+            .map(|value| Kept {
+                cause: pin(&value.to_le_bytes()),
+                held: Held::Value {
+                    identity: [0; 32],
+                    value: Arc::new(value),
+                },
+                seen: None,
+            })
+            .collect();
+        let find = |cause: &Pin| kept.iter().find(|k| k.cause == *cause);
+        let mut quota = Quota::new(u64::MAX);
+        let mut cache = Cache::new(&tx, &Plain, 3 * 8).unwrap();
+        let looked = Cell::new(0);
+        let causes = kept.iter().map(|k| &k.cause);
+        let causes = causes.inspect(|_| looked.set(looked.get() + 1));
+        let filled = cache.fill(&mut quota, causes, find).unwrap();
+        assert_eq!((filled.settled.len(), filled.waiting.len()), (3, MISFITS));
+        assert_eq!(looked.get(), 3 + MISFITS);
     }
 }
