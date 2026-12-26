@@ -58,6 +58,7 @@ mod progress;
 mod reach;
 mod refusal;
 mod revisions;
+mod runs;
 mod session;
 mod stale;
 mod state;
