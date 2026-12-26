@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Describe [every byte of ordered2](docs/ordered2-format.md), with a pinned history and a second reader in Python that was written from that page. The bytes are the same as before and can still change.
+- Refuse an ordered2 commit that names a parent twice when reading it, and an edit that sets a row for occurrence zero. Preparing the first was refused before.
+
 ## [v0.5.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.5.1) — 2026-12-26
 
 Try a change before making it, and bound all of the work it takes. The supported API and files do not change.

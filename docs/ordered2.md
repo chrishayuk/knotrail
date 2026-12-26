@@ -30,6 +30,8 @@ An equal state is therefore not permission to reuse a result, and neither is an 
 
 ## Layout
 
+[The byte specification](ordered2-format.md) has every detail. This is an overview.
+
 All numbers are little endian. Digests are SHA-256 over the complete object. Every object starts with `KTR2`, a kind byte and three detail bytes, which are zero except in chunks.
 
 | Kind | Contents after the eight-byte header |
@@ -174,7 +176,7 @@ These come from the QLM storage experiments (FORMAT-004 to FORMAT-020) and VINDE
 
 ## Before this can replace ordered1
 
-- [ ] An independent reader reproduces pinned fixtures and refusals.
+- [x] An independent reader [reproduces a pinned history and its refusals](ordered2-format.md#a-second-reader).
 - [x] A process killed while publishing or compacting recovers a complete history.
 - [ ] Power loss tests pass on real devices.
 - [x] A memory-mapped store opens and reads a large graph in place.

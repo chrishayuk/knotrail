@@ -20,6 +20,7 @@ The deterministic grid snapshot contains 12 nodes and 16 uses. Its byte length i
 | Experimental: owners of a value, and a cycle check that agrees with a forward walk and can be stopped at every charge | [Structure controls](../tests/structure.rs) |
 | Bounded paths, parallel slots, reverse traversal, retry | [Plan parity](../tests/query.rs) and [syntax](../src/cypher.rs) |
 | Causal edit, immutable history, root verification, browser export | [Fresh CLI processes](../cli/tests/lifecycle.rs) |
+| Experimental: ordered2 bytes stay the same, and a second reader gives the same verdict on forged histories | [Pinned history](../tests/pinned.rs) and the [byte specification](ordered2-format.md#a-second-reader) |
 | Experimental: ordered2 commits, branches, merges, damage | [ordered2 controls](../tests/ordered2.rs) and the [branching example](../examples/branches.rs) |
 | Experimental: uses that depend on a value or on its history, in any mix, keep results and provenance equal to a cold run | Random histories in the [execution](../tests/compute.rs), [waiting](../tests/defer.rs) and [learning](../tests/evolution.rs) controls, and the [audit example](../examples/audit.rs) |
 | Experimental: a session saved step by step is byte for byte that of one save, outlives a killed process, and continues from older layouts | [Archive controls](../tests/archive.rs) |
