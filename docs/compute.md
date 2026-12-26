@@ -47,7 +47,14 @@ So each use can say what its reader depends on, through `dependence`:
 
 `Session::check` looks for mistakes. It computes everything from nothing, sharing nothing between ticks, and names the operations at which held results begin to differ, with their value-only uses. An input without a current result cannot be compared, and is listed as `unchecked`. This costs a whole run per tick, so call it in tests after some changes.
 
-It has two limits. A wrong declaration that never kept a wrong result goes unnoticed. And values are compared by `identity`, so if that leaves something out, the operation named is the first whose own result shows it, not the one at fault.
+An empty answer has limits:
+
+- Only current results are compared. Right after resuming on demand there are none.
+- A wrong declaration that never kept a wrong result goes unnoticed.
+- `Evolution::check` does not compare the edits that operations proposed.
+- After `release`, a wrong result may have been replaced by a right one while its readers kept theirs, so check before releasing.
+
+Values are compared by `identity`, so if that leaves something out, the operation named is the first whose own result shows it, not the one at fault.
 
 Every result also has a `provenance`, which covers all of its history whatever its uses depend on. When only the evidence changed, a kept result gets its new provenance without running, and the trace says `NewProvenance`. A use that depends on history sees this too, so an audit notices a change even behind results that were kept. If every use depends on history, provenance and cause are the same.
 
