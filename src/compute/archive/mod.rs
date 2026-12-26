@@ -112,8 +112,9 @@ impl<C: Codec> Archive<C> {
         })
     }
     /// Bound what each [`Archive::resume_evolution`] may take. Without this it
-    /// is unlimited. A refused one leaves the archive as it was, and the
-    /// evolution that comes back is not bounded.
+    /// is unlimited. Creating the session is one call of those that the budget
+    /// bounds, and deriving the graphs again another. A refused one leaves the
+    /// archive as it was, and the evolution that comes back is not bounded.
     pub fn with_budget(self, budget: Budget) -> Self {
         Self { budget, ..self }
     }
@@ -300,14 +301,40 @@ impl<C: Codec> Archive<C> {
         O: Operations<Value = C::Value>,
         C: 'static,
     {
-        let Some(found) = self.find_session(name, &layout::SESSION)? else {
+        let resumed = self.resume_within(name, ops, store, limits, Budget::UNLIMITED);
+        resumed.map_err(|unresumed| match unresumed {
+            Unresumed::Archive(failure) => failure,
+            Unresumed::Refused(Refusal::Graph(error)) => error.into(),
+            // Only a budget refuses in any other way.
+            Unresumed::Refused(_) => Error::Limit.into(),
+        })
+    }
+    /// Like [`Archive::resume`], under a budget from the start.
+    /// [`Budget::stop`] is asked before each saved tick is read, and the rest is
+    /// as with [`Session::within`]. The archive stays as it was if this is
+    /// refused.
+    pub fn resume_within<O>(
+        self: &Arc<Self>,
+        name: &str,
+        ops: O,
+        store: &Store<'_>,
+        limits: Limits,
+        budget: Budget,
+    ) -> Result<Option<Session<O>>, Unresumed<O::Error>>
+    where
+        O: Operations<Value = C::Value>,
+        C: 'static,
+    {
+        let Some(found) = self.find_session(name, &layout::SESSION, &budget)? else {
             return Ok(None);
         };
         let graph = Graph::open(store, found.revision)?;
         for id in found.evidence.occurrences() {
             graph.get(id)?;
         }
-        let session = Session::resume(ops, &graph, limits, found.evidence, self.clone())?;
+        let (evidence, archive) = (found.evidence, self.clone());
+        let session = Session::resume(ops, &graph, limits, evidence, archive, budget)
+            .map_err(Unresumed::Refused)?;
         *session.state().progress.lock() = found.saved;
         Ok(Some(session))
     }
@@ -327,18 +354,25 @@ impl<C: Codec> Archive<C> {
         O: Evolve<Value = C::Value>,
         C: 'static,
     {
-        let Some(found) = self.find_session(name, &layout::EVOLUTION)? else {
+        let budget = self.budget.clone();
+        let Some(found) = self.find_session(name, &layout::EVOLUTION, &budget)? else {
             return Ok(None);
         };
         let graph = Graph::open(store, found.revision)?;
-        let mut session = Session::resume(ops, &graph, limits, found.evidence, self.clone())?;
+        let (evidence, archive) = (found.evidence, self.clone());
+        let session = Session::resume(ops, &graph, limits, evidence, archive, budget)
+            .map_err(Unresumed::Refused)?;
         *session.state().progress.lock() = found.saved;
-        session.set_budget(self.budget.clone());
         let mut resumed = Evolution::resume(session, store).map_err(Unresumed::Refused)?;
         resumed.0.set_budget(Budget::UNLIMITED);
         Ok(Some(resumed))
     }
-    fn find_session(&self, name: &str, kind: &Kind) -> Result<Option<Found<C::Value>>, Failure> {
+    fn find_session<E>(
+        &self,
+        name: &str,
+        kind: &Kind,
+        budget: &Budget,
+    ) -> Result<Option<Found<C::Value>>, Unresumed<E>> {
         let mut db = lock(&self.db);
         // One transaction, so that the ticks belong to the head.
         let tx = db.transaction()?;
@@ -365,6 +399,9 @@ impl<C: Codec> Archive<C> {
         let mut ticks = tx.prepare(sql::TICKS)?;
         let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?));
         for tick in ticks.query_map([name], row)? {
+            if budget.stop.as_ref().is_some_and(|stop| stop()) {
+                return Err(Unresumed::Refused(Refusal::Stopped));
+            }
             let (number, tick): (i64, Vec<u8>) = tick?;
             // Later ticks go behind this one, so it must be where it belongs.
             if number != head.evidence.ticks() as i64 {
