@@ -53,7 +53,7 @@ A trip costs three tickets and a hotel, and is booked once two of three people a
 - Values are numbers. There is no text, no search and no solver for constraints.
 - Calls run one after another, and one that has begun cannot be cancelled. Each may take up to about a million operations.
 - One call at a time can use a graph. Another waits up to five seconds.
-- The small local models measured below did not get better with these tools.
+- The small local models measured below did not get better with these tools, nor with a graph that was written for them.
 
 ## With a real model
 
@@ -92,7 +92,7 @@ What went wrong with `gpt-oss`:
 
 The tools, their descriptions and the instructions to the model were changed after trial runs on two other puzzles, 1001 and 1002. The changes between the rounds came from what went wrong on the five puzzles counted here, so the second round is not an independent test of them.
 
-Not shown: whether a larger model gains anything, whether it would with a graph that somebody else wrote, how `gpt-oss` does with more thinking, and whether five puzzles are enough to tell 8 from 6 or 13. The model `gemma3:4b` cannot call tools.
+Not shown: whether a larger model gains anything, how `gpt-oss` does with more thinking, and whether five puzzles are enough to tell 8 from 6 or 13. The model `gemma3:4b` cannot call tools.
 
 ### Writing a graph or using one
 
@@ -115,3 +115,24 @@ The graph is the one that the script uses. It solves all 60 puzzles when it is t
 **Order.** All puzzles in `alone` and `given` first, then `tools` for as long as there is time. Unfinished puzzles do not count, and what is missing is said here.
 
 **What it cannot show.** Five puzzles only show a large difference. The person who gave the graph also made the puzzles, so it fits them as well as a graph can.
+
+**Result.** `tools` ran out of time in puzzle 15, which therefore does not count for it. The lower rows compare all three on the four puzzles that it finished.
+
+| Puzzles | Mode | Facts | Missing | News | Correction | What-if | Back | All | Calls | Failed | Tokens in | Tokens out | Seconds |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 11–15 | `alone` | 1 | 4 | 1 | 1 | 1 | 1 | **9/30** |  |  | 22,858 | 11,504 | 384 |
+| 11–15 | `given` | 2 | 2 | 3 | 0 | 1 | 1 | **9/30** | 45 | 3 | 286,781 | 8,084 | 354 |
+| 11–14 | `alone` | 1 | 4 | 1 | 0 | 0 | 1 | **7/24** |  |  | 18,275 | 9,683 | 322 |
+| 11–14 | `given` | 1 | 2 | 2 | 0 | 1 | 1 | **7/24** | 33 | 3 | 207,900 | 6,974 | 296 |
+| 11–14 | `tools` | 0 | 3 | 1 | 0 | 1 | 0 | **5/24** | 34 | 8 | 291,732 | 11,949 | 476 |
+
+**A graph that is there already did not help either.** `given` got 9 of 30 stages right, the same as `alone`. Writing the graph is not the only thing that fails.
+
+The graph held the right verdicts after 6 of the 20 stages where that was looked at: 2 of 5 after the facts, 3 after the news, none after the correction, 1 after the way back. In 2 of those 6 the answer was wrong all the same. In 2 of the other 14 it was right.
+
+What follows was worked out from the logs after the run, not planned:
+
+- With the facts the model entered all 68 that were stated, each correctly. In four of the five puzzles it also entered 0 for things nobody had said, 12 in all. The server's instructions and the tool to observe both say not to. Such a 0 turns an open verdict into a no.
+- It corrected or withdrew things at a tick where they had not been observed, or put 0 where something had become unknown.
+
+So the model mostly fails at telling the graph what is unknown. Whether a tool that asks for that outright would help has not been tried.
