@@ -2,7 +2,7 @@
 
 [Roadmap](../roadmap.md#goals) · [Draft specification](specification.md) · [Conformance](conformance.md)
 
-This page takes the condition of each goal from the roadmap and says what shows it today, what is missing and who works on it. It was written on 27 December 2026 against v0.8 as it is on main, which is not released yet.
+This page takes the condition of each goal from the roadmap and says what shows it today, what is missing and who works on it. It was written on 27 December 2026 against v0.8.0, which was released on that day.
 
 - **Automatic** means that CI shows it at every change, on Linux and on macOS: a test that `cargo test` runs, or a step of the [check script](../scripts/check.sh). Where it is a step of the script and no test, the row says so. A test that is ignored, or that needs files of its own, is not automatic, and the row says who runs it.
 - **By hand** means that somebody ran it and wrote down the result. Unless the linked page gives the command and says how often it ran, it is one run whose output was not kept, and nobody else repeated it. The figures are quoted from the linked pages and were not repeated for this one.
@@ -35,7 +35,7 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 
 **Condition.** Both crates are on crates.io.
 
-**Evidence.** [knotrail](https://crates.io/crates/knotrail) and [knotrail-cli](https://crates.io/crates/knotrail-cli) are there. The newest version of both was 0.7.7 when this was written.
+**Evidence.** [knotrail](https://crates.io/crates/knotrail) and [knotrail-cli](https://crates.io/crates/knotrail-cli) are there, both as 0.8.0 since 27 December 2026.
 
 **Missing.** Nothing.
 
