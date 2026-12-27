@@ -767,8 +767,8 @@ fn resuming_can_stop_at_every_point_and_then_be_repeated() {
         }
         stops += 1;
     };
-    // Before each tick, each row and each mark.
-    assert!(stops >= TICKS + 2 * NODES, "{stops}");
+    // Before each tick and each row. Marking them all takes no walk of its own.
+    assert!(stops >= TICKS + NODES, "{stops}");
     back.change_options(|o| o.budget = Budget::UNLIMITED);
     back.settle(&graph).unwrap();
     assert_eq!(back.ticks(), TICKS);

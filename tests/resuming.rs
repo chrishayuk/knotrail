@@ -122,27 +122,30 @@ fn what_was_read_back_is_still_known_when_room_gets_short() {
 /// other, which still holds them, saves.
 #[test]
 fn what_a_saved_session_holds_is_in_use() {
-    let mut store = Store::new();
-    let tip = graph(&mut store);
-    let g = Graph::open(&store, tip).unwrap();
-    let file = File::new();
-    let archive = file.open(ROOMY);
-    archive.save(NAME, &observed(&g, [1, 2, 3])).unwrap();
-    archive.save(OTHER, &observed(&g, [1, 2, 3])).unwrap();
-    drop(archive);
+    // A correction of the first tick replaces all of them, one of the last few.
+    for (tick, kept) in [(0, 0), (2, 2 * NODES as usize)] {
+        let mut store = Store::new();
+        let tip = graph(&mut store);
+        let g = Graph::open(&store, tip).unwrap();
+        let file = File::new();
+        let archive = file.open(ROOMY);
+        archive.save(NAME, &observed(&g, [1, 2, 3])).unwrap();
+        archive.save(OTHER, &observed(&g, [1, 2, 3])).unwrap();
+        drop(archive);
 
-    let archive = file.open(ROOMY);
-    let mut one = resume(&archive, &store);
-    one.settle(&g).unwrap();
-    let mut other = archive
-        .resume(OTHER, Sums, &store, LIMITS)
-        .unwrap()
-        .unwrap();
-    other.settle(&g).unwrap();
-    other.intervene(&g, 0, 1, Some(99)).unwrap();
-    archive.save(OTHER, &other).unwrap();
-    archive.save(NAME, &one).unwrap();
-    assert!(!in_use(&file, &one).contains(&false));
+        let archive = file.open(ROOMY);
+        let mut one = resume(&archive, &store);
+        one.settle(&g).unwrap();
+        let resumed = archive.resume(OTHER, Sums, &store, LIMITS);
+        let mut other = resumed.unwrap().unwrap();
+        other.settle(&g).unwrap();
+        other.intervene(&g, tick, 1, Some(99)).unwrap();
+        archive.save(OTHER, &other).unwrap();
+        let still = in_use(&file, &one).into_iter().filter(|used| *used);
+        assert_eq!(still.count(), kept);
+        archive.save(NAME, &one).unwrap();
+        assert!(!in_use(&file, &one).contains(&false));
+    }
 }
 #[test]
 fn what_ceased_and_was_read_back_before_the_next_save_is_in_use() {
