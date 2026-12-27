@@ -90,7 +90,7 @@ This follows the [rule until version 1.0](../CONTRIBUTING.md#until-version-10-on
 | | Needed | State |
 |---|---|---|
 | ☐ | The command line and Workbench on ordered2 | [#126](https://github.com/chrishayuk/knotrail/pull/126) and [#133](https://github.com/chrishayuk/knotrail/pull/133), reviewed and not yet in main. Answers were compared with those of v0.8.0 |
-| ☐ | ordered1 gone from the engine, and only in the converter | Being prepared. About 980 lines: `snapshot`, `journal`, the queries over them, and the two modules that convert them. The C and Python interfaces import snapshots too, and `README.md` and `docs/README.md` still describe ordered1 as supported |
+| ☐ | ordered1 gone from the engine, and only in the converter | In [#141](https://github.com/chrishayuk/knotrail/pull/141), not reviewed yet. `snapshot`, `journal`, the queries over them and the two modules that convert them are gone. [`knotrail-convert`](cli.md#files-of-earlier-versions) reads ordered1 with v0.8.0 from crates.io, and the engine of this tree makes each commit again |
 | ☐ | `Archive` gone, and one way to save a session | Waits for [#118](https://github.com/chrishayuk/knotrail/pull/118). 1,113 lines. The converter has to do what is practical for old sessions first |
 | ☐ | Old layouts of receipts and checks gone from the engine | Not begun. `substitution` still reads those of v0.7 and v0.8. Whether the converter should rewrite them or they are refused is open |
 
@@ -154,7 +154,7 @@ Substitution inside a learning session, prepared execution and faster aggregatio
 
 ## Goal 3: Storage qualification and graph evolution
 
-**Condition.** ordered2 passes its [qualification list](ordered2.md#before-this-can-replace-ordered1). ordered1 files still open.
+**Condition.** ordered2 passes its [qualification list](ordered2.md#before-this-can-replace-ordered1). ordered1 is gone, and a converter of its own reads its files.
 
 | Evidence | How |
 |---|---|
@@ -163,8 +163,8 @@ Substitution inside a learning session, prepared execution and faster aggregatio
 | [A killed writer](../tests/ordered2_recovery.rs) leaves a complete history | Automatic with `System`. [By hand](ordered2.md#measurements) with `Device` |
 | [Seven defects](../tests/repository_faults.rs) in how a repository handled failed, lost and shared files are fixed. A [backup](../tests/repository_faults.rs) is complete or not there wherever the process stops | Automatic. Stopping at every step only on macOS with arm64 |
 | [A simulated loss of power](../tests/power_loss.rs) after every call leaves the old or the new state. With `Durability::System` and a device that has a cache, the newest publications can be gone. It says nothing about real devices | Automatic, on macOS with arm64 |
-| [Every revision of an ordered1 history](../tests/migrate.rs) comes back byte for byte | Automatic |
-| ordered1 bytes [stay the same](../convert/tests/convert.rs) and are still read | Automatic |
+| [Every revision of an ordered1 journal](../convert/tests/convert.rs) becomes a commit, and comes back byte for byte before it is published | Automatic, as a step of the check script |
+| Queries on ordered1 files that v0.8.0 wrote [answer as they did](../convert/tests/convert.rs) once the files are converted | Automatic, as a step of the check script |
 | [The acceptance test](../examples/branches.rs) of this goal | Automatic with 1,000 nodes, as a step of the check script. By hand with a million |
 | [A mapped graph of 100 million nodes](ordered2.md#measurements) is read in place | By hand |
 | [A graph larger than memory](ordered2.md#measurements), 7.4 GB within 2 GB, is walked and edited, and each of 25 killed writers left the last reported commit. What was compared after a kill are the rows that were edited: a full audit did not fit | By hand, one run of each step in a container. The page names the limit and the program, and no output was kept. The steps without the limit and without kills are automatic at 2,000 nodes, in the check script. The kills were repeated at a million nodes, where a full audit fits and passed |
@@ -174,7 +174,7 @@ Substitution inside a learning session, prepared execution and faster aggregatio
 |---|---|
 | Power loss on real devices. Only [a simulation](ordered2.md#a-simulated-loss-of-power) was tried | Engine |
 | The chunk size, measured on real graphs of QLM. The one that exists is too small to decide it | Engine and QLM |
-| A target for scattered walks, agreed with consumers. On git's own history they are 1.8 times slower than ordered1 | Engine and QLM |
+| A target for scattered walks, agreed with consumers. On git's own history they were 1.8 times slower than ordered1, measured with v0.5.1 | Engine and QLM |
 | A consumer that keeps its graph in a repository in its normal work. QLM's main uses no `ordered2` | QLM or another consumer |
 
 | Capability | Standing | Who uses it, or why not |
@@ -297,8 +297,7 @@ The runs on QLM and TinyStories in the table of evidence were made with programs
 
 | Evidence | How |
 |---|---|
-| [Bounded paths and a small Cypher subset](../tests/query.rs) for ordered1. Nothing but the library offers them | Automatic |
-| The same queries on ordered2 graphs, [compared with ordered1 on random graphs](../tests/query_graph.rs) and with [what v0.8.0 answered](../convert/tests/convert.rs), with a second limit on the [uses that are read](../tests/query_costs.rs), because one visit against the direction of the uses can read many. The CLI and Workbench use them through [one function](../cli/src/answer.rs) | Automatic |
+| [Bounded paths and a small Cypher subset](../src/cypher.rs) on ordered2 graphs, [compared with a plain search on random graphs](../tests/query_graph.rs) and with [what v0.8.0 answered](../convert/tests/convert.rs), with a second limit on the [uses that are read](../tests/query_costs.rs), because one visit against the direction of the uses can read many. The CLI and Workbench use them through [one function](../cli/src/answer.rs) | Automatic |
 | [What reaches what](ordered2.md#what-reaches-what) in an ordered2 graph, the shortest way and an order, [compared with plain searches](../tests/analysis.rs). The [CLI](../cli/tests/live.rs) uses each of the three | Automatic |
 
 | Missing | Who |
@@ -352,7 +351,7 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 
 | Missing | Who |
 |---|---|
-| An independent reader of ordered1, and of the tables of archives | Engine or independent review |
+| An independent reader of the tables of archives | Engine or independent review |
 | Power loss on real devices. Only [a simulation](ordered2.md#a-simulated-loss-of-power) was tried | Engine |
 
 | Capability | Standing | Who uses it, or why not |

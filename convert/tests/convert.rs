@@ -4,8 +4,8 @@ use knotrail::{
     ordered2::{audit, compact, Graph, Repository, Store, Verify},
     pin, Pin,
 };
-use knotrail_old::{journal::Journal, ordered2 as before, snapshot::Snapshot};
 use knotrail_cli::{answer, hex, CAP};
+use knotrail_old::{journal::Journal, ordered2 as before, snapshot::Snapshot};
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -171,6 +171,65 @@ fn a_journal_becomes_one_commit_for_each_revision() {
     home.refuses(&["alone.ktr", "other", &a], "not the one expected");
     home.refuses(&["journal", "other", "12ab"], "64 hexadecimal digits");
     assert_eq!(fs::read(&file).unwrap(), before);
+}
+/// Written by the released version 0.8.0 and by nothing of this tree. See
+/// data/journal-0.8.0.md.
+const WRITTEN: &[u8] = include_bytes!("data/journal-0.8.0.db");
+const ROOTS: [&str; 6] = [
+    "23c9fa7538d69c26b0606a3bcd3d741f8b8b09c7e913bf6611dae8a7529a101d",
+    "1f4114fe0a4154fef258e90117bac49528e44afefdbc083cd251a5471aff9a05",
+    "d6e96efd900b97df1cb0a73fcdd80c254c68a148fa97da4cbbaefb13d8971547",
+    "76836f9a40f4d856c5bf7b02bf3baf9d96802f1de842a7b4e94fc5450f88126e",
+    "6c6403af5f9df0360f5ff3d495ff9b05602db3874f0a04656943cd9b6d0ef483",
+    "a5375e585706b4b545bce2fe893b2c2588d8b6a765583adb6e167f19136bc74d",
+];
+fn digest(text: &str) -> Pin {
+    let mut pin = Pin::default();
+    for (at, byte) in pin.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[2 * at..2 * at + 2], 16).unwrap();
+    }
+    pin
+}
+#[test]
+fn a_journal_that_version_0_8_0_wrote_is_carried_over() {
+    let home = Home::new("written");
+    let file = home.0.join("journal");
+    fs::write(&file, WRITTEN).unwrap();
+    let made = home.ok(&["journal", NEW]);
+    let revisions = made["revisions"].as_array().unwrap();
+    let roots: Vec<_> = revisions
+        .iter()
+        .map(|r| r["root"].as_str().unwrap())
+        .collect();
+    assert_eq!(roots, ROOTS);
+    let (store, tip) = home.open(NEW);
+    assert_eq!(revisions[5]["commit"], hex(tip));
+    // Nodes 1, 2, 4, 5 and 9 are left, with seven uses.
+    assert_eq!(audit(&store, tip), Ok((5, 7)));
+    // Every commit gives the bytes that the journal holds for its revision.
+    let journal = Journal::read_only(&file, CAP).unwrap();
+    let mut parent = Pin::default();
+    for revision in revisions {
+        let root = digest(revision["root"].as_str().unwrap());
+        let commit = digest(revision["commit"].as_str().unwrap());
+        assert!(export(&store, commit, parent) == journal.read(root).unwrap());
+        parent = root;
+    }
+    drop(journal);
+    // The last use that is left of two equal ones is still told apart by its ID.
+    let graph = Graph::open(&store, tip).unwrap();
+    let ids = |owner| -> Vec<_> {
+        graph
+            .row(owner)
+            .unwrap()
+            .uses()
+            .iter()
+            .map(|u| u.id)
+            .collect()
+    };
+    assert_eq!(ids(9).len(), 2);
+    assert_ne!(ids(9)[0], ids(9)[1]);
+    assert_eq!(fs::read(&file).unwrap(), WRITTEN);
 }
 #[test]
 fn other_files_are_refused_and_nothing_is_left() {

@@ -87,18 +87,16 @@ def listing(store, commit):
 
 
 class Conformance(unittest.TestCase):
-    def test_the_grid_keeps_both_wires_to_one_station(self):
+    def test_a_digest_is_that_of_the_bytes_and_a_row_keeps_both_wires_to_one_station(self):
         grid = content("workbench/Fixtures/grid.ktr")
         self.assertEqual((len(grid), kt.pin(grid)), (1916, GRID))
         with kt.Store() as store:
-            commit = store.import_snapshot(grid, GRID)
+            stations = [declare(number, "Station") for number in (1, 4, 5)]
+            wires = kt.SetRow(1, [use(1, 4, 1.0), use(2, 4, 1.0), use(3, 5, 1.0)])
+            commit = store.commit(stations + [wires], [])
             graph = store.graph(commit)
-            self.assertEqual((graph.nodes, graph.uses), (12, 16))
+            self.assertEqual((graph.nodes, graph.uses), (3, 3))
             self.assertEqual([used.target for used in store.row(commit, 1)], [4, 4, 5])
-            with self.assertRaises(kt.Stale):
-                store.import_snapshot(grid, kt.pin(b"another"))
-            with self.assertRaises(kt.Refused):
-                store.import_snapshot(grid[:-1])
 
     def test_the_pinned_history_reads_and_builds_the_same(self):
         summary = content("tests/data/ordered2-history.txt").decode().splitlines()

@@ -1,6 +1,5 @@
 #![cfg(all(
     feature = "compute",
-    feature = "snapshot",
     feature = "sqlite",
     any(
         all(target_os = "macos", target_arch = "aarch64"),
@@ -38,7 +37,7 @@ use knotrail::ordered2::Durability;
 use power::{all_done, each_state, Device, State};
 use std::{collections::BTreeMap, fs};
 use stored::*;
-use works::{History, Ledger, Look, Saves, Saving, Step, Work};
+use works::{History, Look, Saves, Saving, Step, Work};
 
 /// Whether acknowledged work may be missing. An error is never allowed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,7 +96,7 @@ fn cut(
     more: usize,
 ) -> Result<Count, String> {
     let (mut count, last) = (Count::default(), work.steps());
-    each_state(trace, device, work.bears_old_bytes(), more, |state| {
+    each_state(trace, device, more, |state| {
         let scratch = found(&state, count.states % 2 == 1);
         count.states += 1;
         let (done, next) = (state.done, (state.done + 1).min(last));
@@ -225,16 +224,6 @@ fn a_saved_evolution_is_there_once_it_was_acknowledged() {
     keeps_all(&Saving::new(Saves::Evolutions, 2, 1), SOME);
     keeps_all(&Saving::new(Saves::Evolutions, 0, 3), SOME);
 }
-#[test]
-fn a_journal_keeps_what_it_acknowledged_if_the_device_keeps_what_was_synced() {
-    let device = Device::KeepsSynced;
-    try_all(&Ledger::new(4), device, Promise::KeepsAll, SOME);
-}
-#[test]
-fn a_journal_keeps_all_if_the_device_has_a_cache() {
-    let device = Device::HasCache;
-    try_all(&Ledger::new(4), device, Promise::KeepsAll, SOME);
-}
 /// What `Durability::System` may lose, and no more.
 fn system(more: usize) {
     for steps in [&[Step::Next][..], &COMPACT] {
@@ -267,7 +256,6 @@ fn the_same_with_many_more_states() {
         keeps_all(&Saving::new(what, 2, 1), MORE);
         keeps_all(&Saving::new(what, 0, 3), MORE);
     }
-    keeps_all(&Ledger::new(4), MORE);
     system(MORE);
 }
 /// The same work as if the engine had left out some syncs, or asked for less.
@@ -320,7 +308,7 @@ fn a_compaction_that_can_be_undone_is_noticed() {
     trace.ops.remove(last);
     let (mut unread, device) = (0, Device::HasCache);
     calls::without_syncs(|| {
-        each_state(&trace, device, true, SOME, |state| -> Result<(), ()> {
+        each_state(&trace, device, SOME, |state| -> Result<(), ()> {
             let look = work.look(&found(&state, false).0);
             let is_unread = matches!(&look, Look::Refused(why) if why.contains("a pack cannot be"));
             unread += usize::from(is_unread);
