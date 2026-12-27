@@ -7,12 +7,24 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+#[cfg(feature = "ordered2")]
+use std::{
+    fs::File,
+    io::{self, Seek, SeekFrom, Write},
+};
 
 /// How long to wait for others who open or create the same file.
 const PATIENCE: Duration = Duration::from_secs(5);
 /// The write-ahead log needs one flush per commit instead of several.
 #[cfg(feature = "ordered2")]
 const LOG: &str = "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;";
+/// Where the header of a SQLite file has the versions that writing and reading it
+/// take, one byte each, and the version with a log.
+/// See <https://www.sqlite.org/fileformat.html#file_format_version_numbers>.
+#[cfg(feature = "ordered2")]
+const FORMAT_VERSIONS: u64 = 18;
+#[cfg(feature = "ordered2")]
+const WITH_LOG: u8 = 2;
 /// What SQLite puts behind the name of a database for its journal, for its
 /// write-ahead log and for the index of that.
 #[cfg(feature = "ordered2")]
@@ -81,4 +93,12 @@ fn is_busy(error: &rusqlite::Error) -> bool {
 #[cfg(feature = "ordered2")]
 pub(crate) fn log_ahead(db: &Connection) -> rusqlite::Result<()> {
     patiently(|| db.execute_batch(LOG))
+}
+/// Say in the header of a closed database that it has a write-ahead log, as
+/// `PRAGMA journal_mode=WAL` does. Opening it for writing would do that later,
+/// under its name, and a process that is stopped then leaves a journal to undo.
+#[cfg(feature = "ordered2")]
+pub(crate) fn use_log(file: &mut File) -> io::Result<()> {
+    file.seek(SeekFrom::Start(FORMAT_VERSIONS))?;
+    file.write_all(&[WITH_LOG; 2])
 }

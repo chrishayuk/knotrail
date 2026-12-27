@@ -14,6 +14,10 @@ These were found by [simulating a loss of power](docs/ordered2.md#a-simulated-lo
 - Fix new repositories and archives that a loss of power could leave damaged while they were created. They are now created with a full flush at any durability. In v0.8.0. Older versions create them in another way.
 - **Fix a journal of ordered1 that a loss of power could damage or take back.** Its last publication could be undone although it had been acknowledged. On macOS all of it could be damaged, not always with an error. It now asks the device to empty its cache with each sync, and syncs the directory. **On macOS publishing takes longer.** For a graph of 1,000 nodes the median went from 14 to 15 ms to 41 to 42 ms on an M3 Max with a load of 140 to 210. In v0.1.0 to v0.8.0.
 
+Another defect was found by stopping a process at every call:
+
+- **Fix a backup that a reader refused.** If the process was stopped just after the backup got its name, `look` refused it until somebody opened it once for writing, which a disk that cannot be written does not allow. Nothing was lost. In v0.8.0, and in v0.7.8 by its source.
+
 ## [v0.8.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.8.0) — 2026-12-27
 
 **A smaller engine with one way to do each thing, and storage that was tested against failure.** Code for v0.7 needs changes. [The API of v0.8](docs/api-0.8.md) shows them side by side. Repositories, packs and sessions that v0.7.7 wrote continue without conversion, except packs of a repository that was opened through a `file:` URI.

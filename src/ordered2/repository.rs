@@ -12,7 +12,9 @@ use super::{
     Commit, Failure, Store,
 };
 use crate::{
-    database::{connect, has_table, is_empty, log_ahead, plain, sibling, JOURNAL, LOG_FILE},
+    database::{
+        connect, has_table, is_empty, log_ahead, plain, sibling, use_log, JOURNAL, LOG_FILE,
+    },
     pin, read_only, Error, Pin,
 };
 use rusqlite::{
@@ -749,7 +751,7 @@ impl Repository {
                 return Err(exists(&taken));
             }
         }
-        write_new(to, take, |partial, file| {
+        write_new(to, take, |partial, mut file| {
             has_links(partial, to)?;
             let name = plain(partial);
             let name = name.to_str().ok_or(io::ErrorKind::InvalidFilename)?;
@@ -762,6 +764,7 @@ impl Repository {
                     Ok((pack_of(to, pin), ()))
                 })?;
             }
+            use_log(&mut file)?;
             file.sync_all()?;
             // The packs keep their names before the database gets its own.
             File::open(directory(to))?.sync_all()?;
