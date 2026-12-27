@@ -13,8 +13,9 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 const RESULT: &[u8] = b"knotrail.result.4";
-/// What a result takes besides its value: number, kind, holders and three pins.
-const ENTRY: u64 = 2 * 8 + 1 + 3 * 32;
+/// What a result takes besides its value: number, codec, kind, holders and three
+/// pins.
+const ENTRY: u64 = 3 * 8 + 1 + 3 * 32;
 const VALUE: i64 = 0;
 const PENDING: i64 = 1;
 
@@ -114,10 +115,21 @@ fn read_waits(bytes: &[u8]) -> Result<Arc<[Wait]>, Error> {
     }
     Ok(waits.into())
 }
-pub(super) fn find(db: &Connection, cause: &Pin) -> rusqlite::Result<Option<(i64, Bytes)>> {
+/// A codec in the key of a result: the first eight bytes of its version. The cause
+/// says nothing of the codec, so two codecs have a result each. If two versions
+/// began alike, the digest, which covers all of the version, would tell them apart.
+fn number_of(codec: &Pin) -> i64 {
+    i64::from_le_bytes(*codec.first_chunk().expect("a pin has more"))
+}
+pub(super) fn find(
+    db: &Connection,
+    codec: &Pin,
+    cause: &Pin,
+) -> rusqlite::Result<Option<(i64, Bytes)>> {
     let mut find = db.prepare_cached(sql::RESULT_OF)?;
     let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, Bytes::columns(r, 1)?));
-    find.query_row([cause], row).optional()
+    find.query_row(params![cause, number_of(codec)], row)
+        .optional()
 }
 /// The result of a cause. None if there is none, and an error if it is damaged.
 pub(in crate::compute) fn recall<C: Codec>(
@@ -125,7 +137,7 @@ pub(in crate::compute) fn recall<C: Codec>(
     codec: &C,
     cause: &Pin,
 ) -> Result<Option<Kept<C::Value>>, crate::ordered2::Failure> {
-    let Some((_, bytes)) = find(db, cause)? else {
+    let Some((_, bytes)) = find(db, &codec.version(), cause)? else {
         return Ok(None);
     };
     Ok(Some(bytes.read(codec, *cause).ok_or(Error::Invalid)?))
@@ -141,10 +153,11 @@ pub(super) fn numbered<C: Codec>(
     let (cause, bytes): (Pin, Bytes) = find.query_row([number], row)?;
     Ok(bytes.read(codec, cause))
 }
-pub(super) fn add(db: &Connection, cause: &Pin, new: &Bytes) -> rusqlite::Result<i64> {
+pub(super) fn add(db: &Connection, codec: &Pin, cause: &Pin, new: &Bytes) -> rusqlite::Result<i64> {
     let mut add = db.prepare_cached(sql::ADD_RESULT)?;
     add.insert(params![
         cause,
+        number_of(codec),
         new.kind,
         new.identity,
         new.value,

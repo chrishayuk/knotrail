@@ -232,7 +232,7 @@ pub(super) fn audit(tx: &Transaction<'_>, known: &Known, codec: &Pin) -> Result<
     let mut rows = find.query([])?;
     while let Some(r) = rows.next()? {
         let (number, cause, bytes): (i64, Pin, _) = (r.get(0)?, r.get(1)?, Bytes::columns(r, 2)?);
-        // One of another codec belongs to another session.
+        // One that only another session names can be of another codec.
         if named.contains(&number) && !bytes.is_whole(codec, &cause) {
             return Err(Failed::Result(cause));
         }

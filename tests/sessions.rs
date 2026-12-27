@@ -66,9 +66,12 @@ impl Desk {
         self.db().query_row(sql, [], |r| r.get(0)).unwrap()
     }
     fn audit(&self) -> Result<(), Failed> {
+        self.audit_of(NAME)
+    }
+    fn audit_of(&self, name: &str) -> Result<(), Failed> {
         let mut db = self.db();
         let tx = db.transaction().unwrap();
-        tables::audit(&tx, &self.repo.lineage(), NAME)
+        tables::audit(&tx, &self.repo.lineage(), name)
     }
     fn open(&self, sessions: &Arc<Sessions<Bytes>>, options: Options) -> Session<Sums> {
         let opened = sessions.open(&self.repo, NAME, Sums, &self.store, options);
@@ -440,6 +443,41 @@ fn another_contract_is_refused_by_name() {
     };
     assert_eq!(*logged, ExecutionContract::of(&Sums, &Bytes));
     assert_eq!(*given, ExecutionContract::of(&Sums, &Halves));
+}
+/// The same numbers, the other way round.
+struct Backwards;
+impl Codec for Backwards {
+    type Value = u64;
+    fn version(&self) -> Pin {
+        pin(b"u64, big endian")
+    }
+    fn encode(&self, value: &u64) -> Vec<u8> {
+        value.to_be_bytes().to_vec()
+    }
+    fn decode(&self, bytes: &[u8]) -> Option<u64> {
+        Some(u64::from_be_bytes(bytes.try_into().ok()?))
+    }
+}
+/// The causes are the same, since they do not say how a value is written.
+#[test]
+fn two_codecs_have_a_result_each() {
+    let mut desk = Desk::new();
+    let one = desk.sessions(ROOMY);
+    let two = Arc::new(Sessions::of(&mut desk.repo, Backwards, ROOMY).unwrap());
+    let [mut s, mut t] = [0; 2].map(|_| observed(&desk.graph(), [1]));
+    for value in [2, 3] {
+        one.save(&mut desk.repo, NAME, &mut s).unwrap();
+        two.save(&mut desk.repo, OTHER, &mut t).unwrap();
+        desk.audit().unwrap();
+        desk.audit_of(OTHER).unwrap();
+        let again = desk.open(&one, LIMITS);
+        assert_eq!(live(&again), live(&s));
+        let other = two.open(&desk.repo, OTHER, Sums, &desk.store, LIMITS);
+        assert_eq!(live(&other.unwrap().unwrap()), live(&t));
+        assert_eq!((one.rejected(), two.rejected()), (0, 0));
+        s.observe(&desk.graph(), [(1, value)]).unwrap();
+        t.observe(&desk.graph(), [(1, value)]).unwrap();
+    }
 }
 /// However little may be held, that much is held at most, and only time is lost.
 #[test]
