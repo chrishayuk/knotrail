@@ -1,0 +1,237 @@
+# Storage for v0.9: proposal
+
+[Specification of today](specification.md) · [Bytes of ordered2](ordered2-format.md) · [Causes](causes.md) · [Acceptance register](acceptance.md)
+
+**Nothing of this is built.** It is written to be reviewed first. v0.8.0 stays the reference for what came before. Where this page and the code disagree, the code of today is right about today.
+
+## What it is for
+
+1. A saved session opens without reading the whole graph or its whole history.
+2. A graph and the session that goes with it are committed together.
+3. Every file says what it is, which version it has and what a reader must understand.
+4. There is one storage format. ordered1 goes, with a converter that stands alone.
+
+v0.9 may break the saved format once. After that, a change has to go through the versions and features below.
+
+## What stays as it is
+
+**The objects of a graph keep their bytes.** Segments (`KTSEG003`), objects (`KTR2`) and chunks (encoding 1) are not touched, so every commit keeps its pin and packs can be taken over without rewriting them. Opening a pack already reads only its header. The slow part is the session, so the session is what changes.
+
+## Contracts and their versions
+
+Each has its own version. A change of one leaves the others alone.
+
+| Contract | Says its version in | Now | v0.9 |
+|---|---|---|---|
+| Graph objects | The object and segment headers | 2, 3 | Unchanged |
+| Repository | `knotrail_meta` | None | 1 |
+| Saved session | `knotrail_session` | In a digest only | 4 |
+| Cause | The first field of the cause | None | 2 |
+| Receipt | Its first field | 2, 3 | 4, because it names causes |
+| CLI JSON | `"format"` in every output | None | 1 for each command |
+
+**Only the version of the cause is part of a cause.** A new repository layout, index or JSON field never makes a result unknown.
+
+### Cause 2
+
+One field comes before all others: tag 13, whose content is the text `knotrail.cause.2`. The [rules](causes.md) are otherwise the same. This changes every cause once, so results saved by v0.8 are not found again. They are a cache, and run again. A session also stores the version of its causes. If that is another one, opening says so instead of finding nothing silently.
+
+## One file for graph and session
+
+A repository is one SQLite database with its packs beside it. Saved sessions live in the same database. A separate archive file is no longer written.
+
+**One transaction moves a branch head and saves the session that rests on it.** So a head ahead of its session can no longer come from a process that stopped between two files. Either can still be saved alone. Then the session row names the commit it follows, and opening reports when the branch has moved on.
+
+### Who it is
+
+`knotrail_meta` has one row:
+
+| Column | Content |
+|---|---|
+| `format` | 1 |
+| `lineage` | 32 random bytes, made when the repository is created. A backup keeps it |
+| `copy` | 32 random bytes, made for each file. A backup gets its own |
+| `state` | 0 while it is being made, 1 when it is complete. Set last |
+
+SQLite's `application_id` is set too, so that another program's database is told apart before any table is read. A database with state 0 opens as **unfinished**. It is never presented as an empty or a shorter repository.
+
+Two copies of one lineage can go different ways. The engine does not merge or order them. It can only say that they are two copies.
+
+### Packs
+
+`knotrail_pack` lists each pack with its pin, its length in bytes and its number of objects. The file is named after the database, the first 16 hexadecimal digits of `copy`, and the pin:
+
+```text
+graph.db.0123456789abcdef.<pin>.pack
+```
+
+It is looked for beside the database file that is really open, never by the path as the caller wrote it. Opening compares the length. Listing files that nobody needs looks only at names with this `copy`, so the packs of `graph.v2` or of a lost database are never offered for deletion.
+
+### Heads
+
+A head row holds the branch, the pin of its tip and the number of commits that the tip reaches. An audit counts them again.
+
+## Features
+
+`knotrail_feature` has a name, a version and one of three needs:
+
+| Need | Whoever does not know it |
+|---|---|
+| `read` | Refuses to open, and names the feature |
+| `write` | May read, and refuses to write |
+| `none` | Ignores it |
+
+Something of the last kind must be able to go stale without harm. So it names the state it describes, and a reader uses it only if that is the state it has.
+
+Features of v0.9: `sessions` (write), `declared-index` (none). Reserved, and not built before a consumer needs it: `references` (read).
+
+## A saved session
+
+**The log is the truth. Everything else is derived from it and from the graphs,** and can be thrown away and made again.
+
+### The log
+
+`knotrail_log` holds what the consumer told the session, one entry for each accepted call, in order, never changed:
+
+| Kind | Content |
+|---|---|
+| Observe | The new tick and its observed values |
+| Observe late | A tick that exists, and a value for an occurrence that had none |
+| Replace | Tick, occurrence, value |
+| Withdraw, reinstate | Tick, occurrence |
+| Revise | The commit from here on |
+| Rebase | The commit an evolution starts from |
+
+Each entry has a sequence number that counts from zero, and a digest over the digest of the entry before it, its number, its kind and its content. Probes and refused calls leave no entry.
+
+- A save adds the new entries. Replacements are no longer written in full each time.
+- **What was believed at the time can be worked out again:** the entries up to a number give the session as it was then. No second log is needed. This costs a computation and is not a stored answer.
+- "Observe late" is for a target that arrives after its prediction. The call for it is a separate proposal. The format has room so that it need not change for it.
+- The log only grows. Dropping its beginning would lose the evidence, so that is no part of this proposal.
+
+### The session row
+
+Name, format, version of its causes, the consumer's contract, number of entries and digest of the last one, number of ticks, branch if it follows one, and the commit for the next tick.
+
+The **contract** is the digest of `Operations::version` and a new `Codec::version`. Today a value can be decoded by the wrong codec without anybody noticing. With another contract, the log can still be read if the codec is the same, and nothing derived is used.
+
+### Derived tables
+
+| Table | Key | Content |
+|---|---|---|
+| `knotrail_evidence` | Session, tick, occurrence | The log entry that counts now |
+| `knotrail_tick` | Session, tick | The commit it ran on, where that differs from the tick before |
+| `knotrail_placed` | Session, occurrence, first tick | Which result holds, see below |
+| `knotrail_result` | Number, and found by cause | Cause, identity, last use, digest, and the value unless it was dropped |
+
+A row of `knotrail_placed` says from which tick to which the same result holds: the first tick, the tick after the last one or "open", whether it is a value, pending or absent, the number of the result, its provenance if that differs from the cause, whether the occurrence reads an earlier tick, and a digest. The digest covers the cause as well, so a row that points at another whole result is noticed.
+
+Values are a cache with a limit, as today. Over the limit a value is dropped, while its cause and identity stay as long as a row points at them. So what reads it can still be checked without running it.
+
+**Where there is no row, the result is in doubt.** That is what makes it lazy and what makes loss harmless:
+
+- An occurrence nobody asked for needs no row, so the first tick of a graph marks nothing.
+- When a result changes, the row before is closed at that tick. If the new row is lost, there is a gap and not an old answer.
+- A row with a wrong digest counts as no row.
+
+An older version of the whole database, put back by hand, is not noticed by this. It is a complete earlier state.
+
+## The declared index
+
+After opening, a session has to know who reads an earlier tick, who can be found under a topic and who watches one. Today it asks the consumer about every occurrence. This index keeps the answers for one commit and one contract:
+
+| Map | Key | Value |
+|---|---|---|
+| `D` | Occurrence | Longest delay, topics, watched topics. Only for those that have any |
+| `T` | Topic (four words), had or watched, occurrence | Nothing |
+
+The two are trees of chunks like those of the graph, under a root object that names the state and the contract. Keys may have six words here. An edited graph shares all chunks that did not change, so the index of the next commit costs what was edited. It is a pure function of the commit and the contract, so an audit can make it again and compare the root.
+
+`Operations::version` therefore has to cover `delay`, `topics` and `watches`. The documents say so for the delay already. If it does not, a stale index gives wrong answers, exactly as a stale result does today. `Session::check` compares some of them.
+
+## What opening does
+
+1. Read `knotrail_meta` and the features. Refuse what is not understood.
+2. Open the packs by their headers and compare lengths.
+3. Read the session row and its last log entry. Compare the digest and the count.
+4. Open the index for the commit and the contract, if there is one.
+
+Then it is open. A result, an observation or a chunk is read when somebody asks, and checked then.
+
+| | Today | Proposed |
+|---|---|---|
+| Open | Every use of the graph, every tick | The rows above, whatever the size |
+| First demand for the last tick | All history behind it | Its own rows, if they were saved |
+| First tick after opening | What it touches | The same, and the rows it needs |
+| Save | New ticks and results, all replacements | New entries, results, rows, closed rows |
+| Memory | Something for every occurrence | What was asked for |
+
+Three costs remain:
+
+- **Without an index** for this commit and contract, everything is read once, and the index is saved. The result of opening says which of the two happened.
+- **A save writes more bytes for a tick than today,** since it also says where results hold. I expect about 60 bytes for each changed result, and again for the row it closes. The learner writes 624 bytes for about 25 results now, and would write a few thousand. This is an estimate, not a measurement.
+- **Stopping early** needs the height of every occurrence. That is not stored, so switching it on after opening reads the whole graph, as today.
+
+## What is checked when
+
+| Damage | Noticed by |
+|---|---|
+| Another program's file, an unknown format or feature, an unfinished repository | Opening |
+| A missing pack, or one of another length | Opening |
+| A pack of the same length with other content | The first read of each object. Comparing its directory at opening would read 48 bytes for every object |
+| An empty database, new or found, beside packs whose names begin with its own | Opening and creating. It is refused as lost, unless the caller says that it is meant |
+| A session of another lineage, contract or cause version | Opening |
+| The end of the log missing | Opening, by count and digest |
+| Damage in a chunk, log entry, row or result | The first read of it |
+| Damage in the middle of the log, wrong counts, rows that contradict the log, a wrong index | Audit |
+
+A damaged log or graph is refused. Damage in anything derived costs time and never changes an answer, if it is noticed: the audit compares a sample or all of it with a cold run.
+
+## Identity and references
+
+An ID names an occurrence or a use within one graph. The engine does not promise that an ID is never used again after it was removed.
+
+**Whatever leaves a graph is named by lineage, commit and ID.** The commit fixes which occurrence is meant, even if the ID was used again later. Whether two commits mean the same one can be answered by following the history between them. That costs the history and is a question to ask, not something stored in every occurrence: storing it would make equal graphs unequal.
+
+This is a type in the API and no change of bytes. The reserved feature `references` would add a property of type 7 with those three fields, so that a graph can name something in another repository. The engine would keep it and never follow it by itself. That is all this version prepares for partitions. Two consumers were asked, and neither needs more today.
+
+## From older files
+
+`knotrail-convert` is a crate of its own that the engine does not depend on.
+
+| From | To |
+|---|---|
+| ordered1 snapshot or journal | A repository, one commit for each revision. Slots and IDs stay |
+| v0.8 repository | The same commits with the same pins. Packs are copied, not rewritten |
+| v0.8 archive | The log. Values are taken over as bytes, so the consumer's codec is not needed. Results are left out and run again |
+
+It writes a new file, never changes the old one, and compares both before it marks the new one complete. The engine itself refuses older files and names the converter.
+
+A v0.8 archive holds the replacements that count, not the order in which they came. So the log it becomes gives today's answers, and not what was believed at the time.
+
+## Not part of this
+
+- Distributed execution, replication and merging of copies.
+- Several writers for one session. A save still refuses if somebody else saved since.
+- A stored order for stopping early.
+- Shortening the log.
+
+## What it must reach
+
+The reviewer wrote the conditions before seeing this page. They are counts printed by one program for v0.8.0 and for v0.9, at 1, 10 and 100 million occurrences and at 200, 2,000 and 20,000 ticks. In short:
+
+- Opening, the first demand, the first tick and the first save cost at most twice as much at the largest size as at the smallest: bytes read, instructions and memory of its own.
+- Opening together with the first useful result is what is compared, so that work cannot move from one into the other.
+- The same content takes at most 1.25 times the space of v0.8.0. **A session with small values in which everything is settled may miss this.** Then it is reported as missed.
+- Every kind of damage above has a test, for opening or for the audit.
+- Values, statuses and graphs equal those of v0.8.0 on the same random histories. Two places share a cause exactly where they did before.
+- Somebody else writes a reader from the specification alone.
+
+Not possible, and said before anything was measured: a complete older copy of a repository put back, or a write-ahead log cut at the end of a transaction, is a whole earlier state. Nothing inside the file can tell. A flipped bit in unused bytes may pass, since it changes no answer.
+
+## Questions for the review
+
+1. Is one file right for graph and results? The cache can grow to its limit inside the repository, and a backup has to leave it out or carry it.
+2. Is a closed row enough to make a lost row visible, or is there a loss that still shows an old answer?
+3. Can a reader for a small file be written from this page and its byte tables? Those tables follow once the layout is agreed.
+4. Can the conditions below be met by this layout?

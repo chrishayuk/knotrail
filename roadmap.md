@@ -29,7 +29,7 @@ Ten goals lead to a stable engine. **A goal is not a version.** Releases carry w
 |---|---|---|
 | **1** | Embedded foundation | Released as a source preview |
 | **2** | Faster hashing, native Workbench, experimental ordered2 storage and computation | Both crates are on crates.io |
-| **3** | Storage qualification and graph evolution | ordered2 passes its [qualification list](docs/ordered2.md#before-this-can-replace-ordered1). ordered1 files still open |
+| **3** | Storage qualification and graph evolution | ordered2 passes its [qualification list](docs/ordered2.md#before-this-can-replace-ordered1). ordered1 is gone, and a converter of its own reads its files |
 | **4** | Production-quality incremental runtime | The [acceptance test](#goal-4-acceptance-test) passes under independent review, for more than one consumer on the same engine |
 | **5** | [Computational substitution](docs/substitution.md) | A replaced region is accepted only with evidence that covers later edits and observations |
 | **6** | Scale and native persistence of computation | A consumer opens a model, learns, saves only what is new and goes on after a restart, without storage of its own. Costs are reported at 1, 10 and 100 million nodes |
@@ -56,6 +56,23 @@ In short. The [acceptance register](docs/acceptance.md) names the evidence for e
 | **10** | A draft [specification](docs/specification.md) that names the test behind each promise | The owner's decision on what is promised, and the promises that have no test yet |
 
 Experimental means opt-in, with an API and bytes that will change. 
+
+### Towards v1.0
+
+Planned contents, without dates.
+
+| Release | Focus |
+|---|---|
+| **v0.9** | One storage format, opening without reading everything, and computation that persists. See the [proposal](docs/storage-0.9.md) |
+| **v0.10** | Consumers that run on the engine, and computational substitution |
+| **v0.11** | Acceleration, interoperability and qualification |
+| **v1.0** | A stable specification, and guarantees that somebody else has verified |
+
+Decided on 27 December 2026:
+
+- **ordered1 goes before v1.0.** The CLI, the Workbench and Cypher queries first move to ordered2 and must answer as before. A converter that stands alone keeps old files readable.
+- **v0.9 may break the saved format once.** The specification is written and reviewed before any code.
+- **Power loss is simulated first.** Real power cuts need hardware that may break.
 
 ### Goal 3 — Graph evolution
 
