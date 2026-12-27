@@ -176,8 +176,11 @@ impl<C: Codec> Archive<C> {
         let head: Option<Pin> = tx.query_row(sql::HEAD, [name], |r| r.get(0)).optional()?;
         let last = progress.as_ref();
         let last = last.filter(|s| s.is_in(&self.id, name) && head == Some(s.head));
-        // Written in full again if ticks were lost or added there.
+        // Written in full again if ticks were lost or added there, which only
+        // somebody else can have done.
+        let version: i64 = tx.query_row(sql::VERSION, [], |r| r.get(0))?;
         let last = match last {
+            Some(last) if last.version == version => Some(last),
             Some(last) => {
                 let expected = params![name, last.ticks as i64];
                 let is_complete: bool = tx.query_row(sql::HAS_TICKS, expected, |r| r.get(0))?;
@@ -250,6 +253,7 @@ impl<C: Codec> Archive<C> {
             name: name.into(),
             head,
             ticks: evidence.ticks(),
+            version,
             lost,
             chain,
             fresh: BTreeSet::new(),
@@ -392,6 +396,7 @@ impl<C: Codec> Archive<C> {
             name: name.into(),
             head: id,
             ticks: head.ticks,
+            version: tx.query_row(sql::VERSION, [], |r| r.get(0))?,
             lost: tx.query_row(sql::LOST, [], |r| r.get(0))?,
             chain,
             fresh: BTreeSet::new(),

@@ -20,6 +20,9 @@ pub(super) struct Saved {
     pub ticks: u64,
     /// Digest of all ticks up to there.
     pub chain: Pin,
+    /// What the file said then about commits by others. While it says the same,
+    /// nobody else wrote anything.
+    pub version: i64,
     /// How many results the file had ever lost, including what that save dropped.
     pub lost: i64,
     /// Causes of results that came to hold since then.
