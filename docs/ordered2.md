@@ -165,7 +165,7 @@ let graph = Graph::open(&store, tip)?;
 
 Small revisions go into SQLite. Compaction writes everything reachable from the branches into one pack file beside the database. The database file does not shrink then. SQLite uses its space again. SQLite alone decides which packs count, so an unfinished or unnamed file is harmless.
 
-**Segments in the database are kept in levels.** The sixteenth of one level joins all of them into one of the next, in the transaction that adds it. So there are at most 15 of each level, and each object is written once for each level. A segment of more than 16 MiB becomes a pack.
+**Segments in the database are kept in levels.** The sixteenth of one level joins all of them into one of the next, in the transaction that adds it. So there are at most 15 of each level, and each object is written once for each level. Damage in one of them refuses the publication that would join it, as `Error::Damaged`, and every later one until it is repaired. A compaction from a store that still has everything does that. A segment of more than 16 MiB becomes a pack.
 
 **`load_mapped`, and `load` with `Verify::OnRead`, read one row for each segment.** An object is read when somebody asks for it, is checked then, and stays in memory with the store. So do the parts of the directories that were searched, 48 bytes for each object at most. The store keeps the database open and reads what the repository holds at that moment. What a compaction dropped is missing then, also for a store that was loaded before. If a file cannot be read, the answer is `Error::Unread` and not that something is missing. `Verify::Now` still reads everything, and so does every load inside `look`.
 
