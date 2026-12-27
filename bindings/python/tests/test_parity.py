@@ -104,8 +104,8 @@ class Random:
         self.do("commit")
         for _ in range(3):
             self.do("observe", *self.given("Input", "Parameter"))
-        while not self.graph.ticks:
-            self.do("observe")
+        if not self.graph.ticks:
+            return False  # Something divides by a zero in the graph, whatever is given.
         for _ in range(STEPS):
             kind = self.random.choices(
                 ["edit", "observe", "change", "restore", "probe", "limit", "lazy", "dump"],
