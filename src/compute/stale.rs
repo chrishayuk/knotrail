@@ -105,6 +105,13 @@ pub(super) struct Stale {
     open: BTreeSet<Id>,
 }
 impl Stale {
+    /// All ticks of these occurrences, which are named in ascending order.
+    #[cfg(feature = "sqlite")]
+    pub fn everywhere(nodes: impl Iterator<Item = Id>) -> Self {
+        let ranges: BTreeMap<_, _> = nodes.map(|id| (id, Ranges::One(0, OPEN))).collect();
+        let open = ranges.keys().copied().collect();
+        Self { ranges, open }
+    }
     pub fn contains(&self, (tick, node): Place) -> bool {
         let before = self
             .ranges

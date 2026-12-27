@@ -5,7 +5,7 @@ use super::{
     record::Record,
     schema::{edge_key, node_key, slot_key, use_key, Map, Roots, START},
     store::Store,
-    tree::{self, Key, Opened},
+    tree::{self, Entries, Key, Opened},
     wire::Reader,
 };
 use crate::{Error, Hex, Id, Pin, ScoredRow};
@@ -209,6 +209,29 @@ impl<'a> Graph<'a> {
         })?;
         outcome
     }
+    /// Visit every occurrence with its row, in ascending ID order. This reads both
+    /// maps side by side, where a [`Graph::row`] for each would find its way from
+    /// the root every time. An error of the callback ends it.
+    #[cfg(feature = "compute")]
+    pub(crate) fn visit_rows<E: From<Error>>(
+        &self,
+        mut each: impl FnMut(Occurrence<'a>, Row<'a>) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let map = Map::Forward;
+        let mut uses = Entries::new(self.store, map.shape(), &self.roots[map], &START)?;
+        let mut next = uses.next()?;
+        self.visit_nodes(|node| {
+            let mut row = Collect::new(node.id);
+            while let Some((key, bytes)) = next.filter(|([owner, ..], _)| *owner <= node.id) {
+                // What an owner that does not exist has is in no row.
+                if key[0] == node.id {
+                    row.push(key, bytes)?;
+                }
+                next = uses.next()?;
+            }
+            each(node, Row(row.uses))
+        })
+    }
     /// Stored uses of an owner that may not exist.
     pub(crate) fn uses(&self, owner: Id) -> Result<Vec<Outgoing<'a>>, Error> {
         self.uses_of(owner)
@@ -316,5 +339,59 @@ impl<'a> Collect<'a> {
         }
         self.uses.push(Outgoing::decode(key, bytes)?);
         Ok(true)
+    }
+}
+#[cfg(all(test, feature = "compute"))]
+mod tests {
+    use super::*;
+    use crate::ordered2::{commit, Body, EdgeDecl, Edit};
+
+    /// Over many chunks, with rows that are empty, short and long, also at both
+    /// ends.
+    #[test]
+    fn rows_side_by_side_are_those_of_each_occurrence() {
+        const NODES: u64 = 3_000;
+        let mut store = Store::new();
+        let body = || Body::new("Op", 1, &[]).unwrap();
+        let ids = (1..=NODES).map(|n| n * 3);
+        let mut edits: Vec<Edit> = ids.clone().map(|id| Edit::PutNode(id, body())).collect();
+        let mut edge = 0;
+        for id in ids {
+            let uses = [0, 1, 0, 4, 2, 40][(id / 3 % 6) as usize];
+            let row = (0..uses).map(|slot| {
+                edge += 1;
+                let target = ((id * 7 + slot) % NODES + 1) * 3;
+                EdgeDecl {
+                    id: edge,
+                    target,
+                    port: 0,
+                    weight: slot as f64,
+                    body: body(),
+                }
+            });
+            let row: Vec<_> = row.collect();
+            if !row.is_empty() {
+                edits.push(Edit::SetRow(id, row));
+            }
+        }
+        let first = commit(&store, &[], &edits).unwrap();
+        let first = first.admit(&mut store).unwrap();
+        let graph = Graph::open(&store, first).unwrap();
+        let mut seen = vec![];
+        let each = |node: Occurrence<'_>, row: Row<'_>| {
+            assert_eq!(node, graph.get(node.id)?);
+            assert_eq!(row, graph.row(node.id)?);
+            seen.push(node.id);
+            Ok::<_, Error>(())
+        };
+        graph.visit_rows(each).unwrap();
+        assert!(seen.into_iter().eq((1..=NODES).map(|n| n * 3)));
+        // An error of the callback ends it at once.
+        let mut visits = 0;
+        let ended = graph.visit_rows(|_, _| {
+            visits += 1;
+            Err(Error::Limit)
+        });
+        assert_eq!((ended, visits), (Err(Error::Limit), 1));
     }
 }
