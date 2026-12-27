@@ -167,7 +167,8 @@ impl<C: Codec> Archive<C> {
     /// full each time.
     ///
     /// The session of an evolution is refused, because its edits would be
-    /// missing. Use [`Archive::save_evolution`].
+    /// missing. Use [`Archive::save_evolution`]. A probe is refused too, because
+    /// nothing of it may remain.
     pub fn save<O>(&self, name: &str, session: &Session<O>) -> Result<(), Failure>
     where
         O: Operations<Value = C::Value>,
@@ -182,6 +183,8 @@ impl<C: Codec> Archive<C> {
     ///
     /// Only its first commit must be published. The learned graphs are derived
     /// again from the evidence.
+    ///
+    /// A probe is refused, because nothing of it may remain.
     pub fn save_evolution<O>(&self, name: &str, evolution: &Evolution<O>) -> Result<(), Failure>
     where
         O: Evolve<Value = C::Value>,
@@ -192,6 +195,9 @@ impl<C: Codec> Archive<C> {
     where
         O: Operations<Value = C::Value>,
     {
+        if session.state().is_probe() {
+            return Err(Error::Unsupported.into());
+        }
         let evidence = &session.state().evidence;
         let mut progress = session.state().progress.lock();
         let mut db = lock(&self.db);

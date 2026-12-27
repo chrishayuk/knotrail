@@ -194,6 +194,17 @@ impl Sample {
         assert!(is_after || heads == self.before(), "{heads:?}");
         is_after
     }
+    /// The same again, by somebody who first looks how far it came.
+    pub fn retry(&self, work: Work, dir: &Path, is_after: bool) {
+        let copy = backup_in(dir);
+        if !is_after && !(work == Work::Backup && copy.exists()) {
+            self.work(work, dir).unwrap();
+        }
+        if work == Work::Backup {
+            assert_eq!(complete(&copy), self.before());
+        }
+        assert_eq!(self.check(dir), work.shows());
+    }
     pub fn publish(&self, file: &Path) -> Repository {
         let mut repo = Repository::create(file, Durability::System).unwrap();
         repo.publish_packed(MAIN, &self.first, &[]).unwrap();
