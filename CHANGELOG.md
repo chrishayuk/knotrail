@@ -8,6 +8,7 @@
 - `Options` has a new field, `index`. Code that lists every field needs it, or `..Options::DEFAULT`.
 - The bytes of graphs, commits and packs are the same. The two indexes add [an object kind and four maps](docs/ordered2-format.md#indexes) that no commit names.
 - Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.
+- Say [what a consumer declares to be restored completely](docs/restorable.md).
 
 ## [v0.8.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.8.0) — 2026-12-27
 
