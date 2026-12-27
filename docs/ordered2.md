@@ -251,7 +251,7 @@ Two devices are simulated. One keeps whatever was synced. The other has a cache 
 
 **A journal needs a file system that never shows what a removed file held.** SQLite writes a file to undo each commit. If that file began with the bytes of the one before, the last acknowledged commit would be undone. ext4 with `data=writeback` can do that. The tests found it and leave this one case out for journals. Repositories and archives bear it.
 
-**How many states were opened.** One run of the default tests, with 2 threads on an M3 Max on 27 December 2026, at commit `03d80ab`. The states of both devices are added up. Every third one was also worked on until all steps were done.
+**How many states were opened.** One run of all but the last test, with 2 threads on an M3 Max on 27 December 2026, at commit `03d80ab`. The states of both devices are added up. Every third one was also worked on until all steps were done.
 
 | Work | Calls written down | States |
 |---|---:|---:|
@@ -267,13 +267,19 @@ Two devices are simulated. One keeps whatever was synced. The other has a cache 
 | `save_evolution`, in an old and in a new archive | 28 and 93 | 7,112 |
 | `Journal`, four publications | 100 | 1,975 |
 
-With `System` and the cache, 2,196 of 7,670 states had lost acknowledged steps, at most three. All of them were complete. **The calls of macOS are covered only by such a run on a Mac with Apple silicon.** CI runs the same tests on Linux with the calls that are made there. The Mac of CI would run them too, but it has seldom been available lately.
+With `System` and the cache, 2,196 of 7,670 states had lost acknowledged steps, at most three. All of them were complete. **The calls of macOS are covered only by such a run on a Mac with Apple silicon.** The same tests run on Linux with the calls that are made there. **They are run by hand** and not at every change, since 27 December 2026: [before each release](releasing.md) and after a change to what is written or synced.
 
 **The tests notice a missing sync.** They always run again without the syncs of files, without those of the directory, and with ordinary ones only. By hand, nine faults were planted in the engine, one at a time. Eight were noticed: a pack without a sync of its bytes or of its name, a row before its pack, `synchronous` at `OFF` and at `NORMAL`, no full flush for `Device` or for an archive, and a journal without its last sync. The ninth was a backup that does not sync its database before the hard link. It changed nothing, because SQLite has synced that file already.
 
 **Not checked:** a second loss of power while the first one is repaired, a device that says that its cache is empty when it is not, sectors that are torn or hold something that nobody wrote, damage to what was safe, bytes of a removed file with another name, several writers at once, and a full disk at the same time. Of more than six things that were not safe, only some combinations are tried, always with everything up to one moment and nothing after it. The [file with the model](../tests/stored/power.rs) lists the rest.
 
-Many more states, which takes long:
+All of them:
+
+```sh
+cargo test --release --locked --all-features --test power_loss -- --ignored --skip the_same_with_many_more_states
+```
+
+Many more states, which takes much longer:
 
 ```sh
 cargo test --release --all-features --test power_loss -- --ignored --nocapture the_same_with_many_more_states
