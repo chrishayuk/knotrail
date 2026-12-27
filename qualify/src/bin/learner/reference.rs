@@ -91,9 +91,9 @@ impl Course {
 /// gets. Returns a line for each course, or the first difference.
 ///
 /// Every tick and every graph up to the last must have been printed.
-pub fn compare(lines: impl Iterator<Item = String>) -> Result<Vec<String>, String> {
+pub fn compare(printed: &str) -> Result<Vec<String>, String> {
     let mut courses: BTreeMap<String, Course> = BTreeMap::new();
-    for line in lines {
+    for line in printed.lines() {
         let words: Vec<&str> = line.split(' ').collect();
         let number = |text: &str| text.parse::<u64>().map_err(|_| format!("bad line: {line}"));
         let (expected, found) = match words[..] {
