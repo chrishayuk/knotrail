@@ -281,6 +281,37 @@ fn a_later_input_can_expose_it_only_because_of_a_later_edit() {
     assert_eq!(verdict(before, &and_two), Verdict::Accepted);
 }
 #[test]
+fn an_input_added_later_counts_only_once_it_is_observed() {
+    let mut world = World::new(&[3], &capped());
+    // 1 now passes on 8, which this panel knows nothing about and which is zero.
+    world.edit(&[node(8, cell::INPUT), node(1, cell::SUM), row(1, &[(30, 8)])]);
+    assert_eq!(world.verdict(), Verdict::Accepted);
+    let mut wider = panel(TICKS);
+    wider.observations[2].push((8, CAP));
+    let (receipt, tip) = (world.receipt.clone(), world.tip);
+    let asked = requalify_at(&mut world.store, &receipt, tip, HISTORY, &wider).unwrap();
+    assert_eq!(asked.check.verdict, Verdict::Rejected);
+}
+#[test]
+fn a_replacement_can_be_asked_about_after_a_merge() {
+    for (edits, verdict) in [(twice(), Verdict::Accepted), (capped(), Verdict::Rejected)] {
+        let mut world = World::new(&[3], &edits);
+        let (root, made) = (world.root, world.tip);
+        let aside = commit(&world.store, &[root], &[node(1, cell::TENFOLD)]).unwrap();
+        let aside = aside.admit(&mut world.store).unwrap();
+        for (ours, theirs) in [(made, aside), (aside, made)] {
+            let merged = merge(&world.store, ours, theirs, HISTORY).unwrap();
+            let Merged::Clean(merged) = merged else {
+                panic!("{merged:?}");
+            };
+            let tip = merged.admit(&mut world.store).unwrap();
+            let asked = world.ask_at(tip, TICKS).unwrap();
+            assert_eq!(asked.check.verdict, verdict);
+            assert_eq!(world.state(asked.check.without), world.state(aside));
+        }
+    }
+}
+#[test]
 fn a_new_reader_of_an_inner_part_is_compared_too() {
     // 3 is half of what it was, and 4 adds it twice.
     let halved = [
