@@ -2,7 +2,7 @@
 use super::{cause::Source, meter::Meter, topics::Found};
 use crate::{
     ordered2::{Occurrence, Outgoing},
-    snapshot::{pin, Id, Pin},
+    pin, Id, Pin,
 };
 use std::{
     collections::BTreeMap,

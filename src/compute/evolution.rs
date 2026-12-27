@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     ordered2::{commit, Commit, Edit, Graph, Occurrence, Store},
-    snapshot::{Error, Id, Pin},
+    Error, Id, Pin,
 };
 use std::collections::BTreeSet;
 

@@ -1,7 +1,7 @@
 //! Which commit each tick runs on.
 use crate::{
     ordered2::{Graph, Lookups},
-    snapshot::{Error, Pin},
+    Error, Pin,
 };
 use std::ops::Deref;
 

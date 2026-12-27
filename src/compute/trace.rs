@@ -1,6 +1,6 @@
 //! Why each operation ran or did not, and what it cost.
 use super::{step::Done, Place};
-use crate::snapshot::{Id, Pin};
+use crate::{Id, Pin};
 use std::{collections::BTreeMap, time::Duration};
 
 /// What happened to one operation at one tick.

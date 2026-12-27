@@ -8,10 +8,7 @@ use super::{
     tree::{self, Key, Opened},
     wire::Reader,
 };
-use crate::{
-    snapshot::{Error, Id, Pin},
-    ScoredRow,
-};
+use crate::{Error, Id, Pin, ScoredRow};
 
 /// One occurrence in a pinned graph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

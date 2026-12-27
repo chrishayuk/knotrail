@@ -1,7 +1,7 @@
 //! Where a region touches the rest of a graph.
 use crate::{
     ordered2::{Graph, Outgoing},
-    snapshot::{Error, Id},
+    Error, Id,
 };
 use std::collections::BTreeSet;
 

@@ -1,6 +1,6 @@
 //! How much of a session an archive already holds.
 #![cfg_attr(not(feature = "sqlite"), allow(dead_code))]
-use crate::snapshot::Pin;
+use crate::Pin;
 use std::{
     collections::BTreeSet,
     sync::{Arc, Mutex, MutexGuard, PoisonError},

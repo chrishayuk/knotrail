@@ -3,7 +3,7 @@ use super::{
     store::{Objects, Store},
     wire::{Kind, Reader, Writer},
 };
-use crate::snapshot::{Error, Pin};
+use crate::{Error, Pin};
 use std::collections::BTreeSet;
 
 pub(crate) const MAX_PARENTS: usize = 16;

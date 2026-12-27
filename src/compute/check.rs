@@ -5,7 +5,7 @@ use super::{
     timeline::{Held, Kept},
     Dependence, Limits, Operations, Place, Read, Refusal,
 };
-use crate::{ordered2::Maps, snapshot::Id};
+use crate::{ordered2::Maps, Id};
 use std::collections::BTreeSet;
 
 /// An operation at which held results begin to differ from a run from nothing.

@@ -6,10 +6,7 @@ use super::{
     unwind::concluded,
     Operations, Refusal, Trace,
 };
-use crate::{
-    ordered2::Graph,
-    snapshot::{Id, Pin},
-};
+use crate::{ordered2::Graph, Id, Pin};
 use std::convert::Infallible;
 
 /// A session in which everything is taken back at the end. See

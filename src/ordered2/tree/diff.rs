@@ -1,9 +1,6 @@
 //! Comparison that never opens a chunk both maps contain.
 use super::{chunk::Chunk, Key, Shape};
-use crate::{
-    ordered2::store::Objects,
-    snapshot::{Error, Pin},
-};
+use crate::{ordered2::store::Objects, Error, Pin};
 use std::collections::BTreeMap;
 
 /// One key whose value differs. A side without the key is None.

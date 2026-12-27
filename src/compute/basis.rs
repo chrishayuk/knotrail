@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     ordered2::{Graph, Maps, Occurrence},
-    snapshot::{Error, Id},
+    Error, Id,
 };
 use std::collections::BTreeMap;
 

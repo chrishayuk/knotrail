@@ -70,6 +70,10 @@ pub fn visit<N: Copy, H: Copy, R: ScoredRow<H>, E>(
     Ok(())
 }
 
+mod basic;
+#[cfg(feature = "snapshot")]
+pub use basic::pin;
+pub use basic::{Error, Id, Pin};
 #[cfg(feature = "snapshot")]
 pub mod snapshot;
 
@@ -86,8 +90,6 @@ pub mod compute;
 mod query;
 #[cfg(feature = "query")]
 pub use query::{Filter, Output, Projection, Query, Report};
-#[cfg(feature = "query")]
-pub use snapshot::Error;
 pub mod acyclic;
 pub mod attributes;
 pub mod chain;

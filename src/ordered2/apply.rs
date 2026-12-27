@@ -8,7 +8,7 @@ use super::{
     tree::{self, Changes},
     view::Graph,
 };
-use crate::snapshot::{Error, Id};
+use crate::{Error, Id};
 use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 
 /// Apply edits in order, then judge only the final state. Every reference

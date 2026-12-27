@@ -2,7 +2,7 @@
 use super::{meter::Meter, reach::between, Evolve, Refusal};
 use crate::{
     ordered2::{Graph, Store},
-    snapshot::{Error, Id, Pin},
+    Error, Id, Pin,
 };
 use std::collections::{BTreeSet, HashSet};
 

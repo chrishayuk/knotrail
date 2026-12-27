@@ -1,6 +1,6 @@
 //! Bounds, and why a pass can end without a result.
 use super::budget::{Measure, Resource};
-use crate::snapshot::{Error, Id};
+use crate::{Error, Id};
 use std::{error, fmt};
 
 /// Why a pass produced nothing. The session is unchanged.
