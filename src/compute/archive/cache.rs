@@ -73,10 +73,23 @@ impl<'t, C: Codec> Cache<'t, C> {
         found: &'t BTreeMap<Pin, u64>,
         before: &'t BTreeMap<Pin, i64>,
     ) -> Result<(), Failure> {
-        let mut restore = self.tx.prepare_cached(sql::RESTORE)?;
-        for (cause, bytes) in found {
-            restore.execute(params![cause, self.now])?;
-            self.taken += bytes;
+        self.taken += found.values().sum::<u64>();
+        if !found.is_empty() {
+            // They were in use when they were read. A process that resumed has
+            // read back many, and few or none were replaced since, so it asks
+            // which. If that could be as many, it goes through its own instead.
+            let most = found.len();
+            let mut some = self.tx.prepare_cached(sql::SOME_REPLACED)?;
+            let replaced = some.query_map([most as i64], |r| r.get(0))?;
+            let mut replaced: Vec<Pin> = replaced.collect::<Result<_, _>>()?;
+            match replaced.len() < most {
+                true => replaced.retain(|cause| found.contains_key(cause)),
+                false => replaced = found.keys().copied().collect(),
+            }
+            let mut restore = self.tx.prepare_cached(sql::RESTORE)?;
+            for cause in replaced {
+                restore.execute(params![cause, self.now])?;
+            }
         }
         self.unmarked = Some((found, before));
         Ok(())

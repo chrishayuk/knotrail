@@ -90,6 +90,32 @@ pub(crate) fn get<'a>(
 pub(crate) fn count(store: &impl Objects, shape: Shape, root: &Pin) -> Result<u64, Error> {
     Chunk::open(store.get(root)?, shape)?.total()
 }
+/// Entries in order, one whenever the caller asks, so that two maps can be read
+/// side by side.
+pub(crate) struct Entries<'a, S> {
+    at: Cursor<'a, S>,
+    next: usize,
+}
+impl<'a, S: Objects> Entries<'a, S> {
+    pub fn new(store: &'a S, shape: Shape, root: &Pin, from: &Key) -> Result<Self, Error> {
+        let mut at = Cursor::new(store, shape, root, 0)?;
+        at.seek(from)?;
+        let next = at.chunk.lower(from)?;
+        Ok(Self { at, next })
+    }
+    /// None at the end, and again whenever asked after it.
+    pub fn next(&mut self) -> Result<Option<(Key, &'a [u8])>, Error> {
+        while self.next >= self.at.chunk.len {
+            if !self.at.advance()? {
+                return Ok(None);
+            }
+            self.next = 0;
+        }
+        let i = self.next;
+        self.next += 1;
+        Ok(Some((self.at.chunk.key(i)?, self.at.chunk.value(i)?)))
+    }
+}
 /// Visit entries from a key in order until the callback returns false.
 pub(crate) fn scan<'a, S: Objects>(
     store: &'a S,
@@ -98,20 +124,13 @@ pub(crate) fn scan<'a, S: Objects>(
     from: &Key,
     mut each: impl FnMut(Key, &'a [u8]) -> Result<bool, Error>,
 ) -> Result<(), Error> {
-    let mut at = Cursor::new(store, shape, root, 0)?;
-    at.seek(from)?;
-    let mut start = at.chunk.lower(from)?;
-    loop {
-        for i in start..at.chunk.len {
-            if !each(at.chunk.key(i)?, at.chunk.value(i)?)? {
-                return Ok(());
-            }
+    let mut entries = Entries::new(store, shape, root, from)?;
+    while let Some((key, value)) = entries.next()? {
+        if !each(key, value)? {
+            break;
         }
-        if !at.advance()? {
-            return Ok(());
-        }
-        start = 0;
     }
+    Ok(())
 }
 /// Name every chunk below a root, upper levels first and each level in key
 /// order. Leaves are named without being read, so what is named as a leaf may

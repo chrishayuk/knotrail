@@ -100,17 +100,64 @@ impl Ranges {
 /// tell the last tick, changes are told how many ticks there are.
 #[derive(Default)]
 pub(super) struct Stale {
+    whole: Whole,
+    /// Marks of all others.
     ranges: BTreeMap<Id, Ranges>,
-    /// Occurrences marked at the last tick.
+    /// Those of them that are marked at the last tick.
     open: BTreeSet<Id>,
 }
+/// Occurrences that are marked at every tick. After resuming that is all of
+/// them, and most are never asked for, so each takes no more than its ID.
+#[derive(Default)]
+struct Whole {
+    /// Ascending.
+    ids: Vec<Id>,
+    /// Those of them that are no longer marked everywhere.
+    left: BTreeSet<Id>,
+}
+impl Whole {
+    fn contains(&self, node: Id) -> bool {
+        self.ids.binary_search(&node).is_ok() && !self.left.contains(&node)
+    }
+    /// Returns whether it was there.
+    fn remove(&mut self, node: Id) -> bool {
+        let was_there = self.contains(node);
+        if was_there {
+            self.left.insert(node);
+            if self.left.len() == self.ids.len() {
+                *self = Self::default();
+            }
+        }
+        was_there
+    }
+    fn iter(&self) -> impl Iterator<Item = Id> + '_ {
+        let ids = self.ids.iter().copied();
+        ids.filter(|id| !self.left.contains(id))
+    }
+}
 impl Stale {
+    /// All ticks of these occurrences, which are in ascending order.
+    #[cfg(feature = "sqlite")]
+    pub fn everywhere(ids: Vec<Id>) -> Self {
+        let left = BTreeSet::new();
+        Self {
+            whole: Whole { ids, left },
+            ..Self::default()
+        }
+    }
+    /// Keep the marks of an occurrence one by one, before some of them change.
+    fn single_out(&mut self, node: Id) {
+        if self.whole.remove(node) {
+            self.ranges.insert(node, Ranges::One(0, OPEN));
+            self.open.insert(node);
+        }
+    }
     pub fn contains(&self, (tick, node): Place) -> bool {
         let before = self
             .ranges
             .get(&node)
             .and_then(|ranges| ranges.before(tick));
-        before.is_some_and(|(_, end)| tick < end)
+        before.is_some_and(|(_, end)| tick < end) || self.whole.contains(node)
     }
     /// The first tick from the given one on at which an occurrence is marked.
     pub fn next(&self, node: Id, tick: u64) -> Option<u64> {
@@ -121,7 +168,7 @@ impl Stale {
     }
     /// Mark a range of ticks, joining any it touches.
     pub fn insert(&mut self, node: Id, start: u64, end: u64, ticks: u64) {
-        if start >= end {
+        if start >= end || self.whole.contains(node) {
             return;
         }
         let end = if end < ticks { end } else { OPEN };
@@ -144,6 +191,7 @@ impl Stale {
     }
     /// Returns whether the place was marked.
     pub fn remove(&mut self, (tick, node): Place, ticks: u64) -> bool {
+        self.single_out(node);
         let was_marked = self.contains((tick, node));
         if let Entry::Occupied(mut entry) = self.ranges.entry(node) {
             if was_marked {
@@ -167,6 +215,7 @@ impl Stale {
     /// Unmark an occurrence from one tick on.
     #[cfg(any(feature = "sqlite", test))]
     pub fn cut(&mut self, node: Id, tick: u64) {
+        self.single_out(node);
         let Some(ranges) = self.ranges.remove(&node) else {
             return;
         };
@@ -181,25 +230,27 @@ impl Stale {
         }
     }
     pub fn forget(&mut self, node: Id) {
+        self.whole.remove(node);
         self.ranges.remove(&node);
         self.open.remove(&node);
     }
     pub fn is_empty(&self) -> bool {
-        self.ranges.is_empty()
+        self.ranges.is_empty() && self.whole.ids.is_empty()
     }
     /// Whether an occurrence is marked at the last tick.
     pub fn is_at_last(&self, node: Id) -> bool {
-        self.open.contains(&node)
+        self.open.contains(&node) || self.whole.contains(node)
     }
-    /// Occurrences marked at the last tick.
+    /// Occurrences marked at the last tick, in no particular order.
     pub fn at_last(&self) -> impl Iterator<Item = Id> + '_ {
-        self.open.iter().copied()
+        self.whole.iter().chain(self.open.iter().copied())
     }
     /// All that is marked in so many ticks.
     pub fn places(&self, ticks: u64) -> impl Iterator<Item = Place> + '_ {
-        self.ranges
-            .iter()
-            .flat_map(move |(id, ranges)| ranges.within(ticks).map(|tick| (tick, *id)))
+        let whole = self.whole.iter();
+        let whole = whole.flat_map(move |id| (0..ticks).map(move |tick| (tick, id)));
+        let ranges = self.ranges.iter();
+        whole.chain(ranges.flat_map(move |(id, r)| r.within(ticks).map(|tick| (tick, *id))))
     }
 }
 #[cfg(test)]
@@ -210,10 +261,26 @@ mod tests {
     /// number of ticks.
     #[test]
     fn ranges_match_a_plain_set() {
-        const NODES: u64 = 3;
-        let (mut ranges, mut plain) = (Stale::default(), BTreeSet::new());
-        let (mut ticks, mut x) = (1u64, 1u64);
-        for _ in 0..20_000 {
+        compare(Stale::default(), BTreeSet::new(), 1);
+    }
+    /// The same from where resuming begins.
+    #[cfg(feature = "sqlite")]
+    #[test]
+    fn marks_everywhere_match_a_plain_set() {
+        for ticks in 1..200 {
+            let plain = (0..ticks % 9 + 1).flat_map(|tick| (0..NODES).map(move |id| (tick, id)));
+            compare(
+                Stale::everywhere((0..NODES).collect()),
+                plain.collect(),
+                ticks,
+            );
+        }
+    }
+    const NODES: u64 = 3;
+    fn compare(mut ranges: Stale, mut plain: BTreeSet<Place>, seed: u64) {
+        let (mut ticks, mut x) = (plain.last().map_or(1, |(tick, _)| tick + 1), seed);
+        let steps = if plain.is_empty() { 20_000 } else { 300 };
+        for _ in 0..steps {
             x = x
                 .wrapping_mul(6364136223846793005)
                 .wrapping_add(1442695040888963407);
@@ -260,8 +327,12 @@ mod tests {
             listed.sort();
             assert!(listed.iter().eq(&plain));
             let last = (0..NODES).filter(|id| plain.contains(&(ticks - 1, *id)));
-            assert!(ranges.at_last().eq(last));
+            let mut listed: Vec<Id> = ranges.at_last().collect();
+            listed.sort();
+            assert!(listed.into_iter().eq(last));
             assert_eq!(ranges.is_empty(), plain.is_empty());
+            let is_last = |id: u64| plain.contains(&(ticks - 1, id));
+            assert!((0..NODES).all(|id| ranges.is_at_last(id) == is_last(id)));
             for id in 0..NODES {
                 let next = (tick..ticks).find(|tick| plain.contains(&(*tick, id)));
                 assert_eq!(ranges.next(id, tick).filter(|tick| *tick < ticks), next);
