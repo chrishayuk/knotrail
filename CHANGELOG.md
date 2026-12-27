@@ -4,6 +4,8 @@
 
 Fix what a review of the whole engine found. Anyone who uses `Session::skip_provenance`, `Repository::publish`, `Repository::compact` or a full `Archive` should upgrade. Files and saved sessions go from v0.7.6 to this version and back. The API only gains, but `merge` of a commit with itself is a different error.
 
+The five settled modules are now promised for every 0.7 release, no longer for every 0.x. v0.8 will remove what something newer replaces. See [what you can count on](docs/adopting.md#replace-your-own-graph-structures).
+
 - **Fix wrong results after `Session::skip_provenance`.** What a use depends on can follow from the declaration of its target. After an edit changed only that declaration, readers kept the result from before. Now they are looked at again. Sessions that did not call `skip_provenance` were not affected.
 - Fix the work done when an edit adds a use that depends on history. With `skip_provenance` and either a bound on logical work or evaluation on demand, results behind the new use were computed again or put in doubt. Now only their provenance is looked up.
 - **Fix publications that could not be read again.** `Repository::publish` left out what a commit shared with something in memory that was never published, such as a trial that was dropped. Publishing succeeded, and the branch could not be opened after a restart. Now that is written too. `verify_history` on a freshly loaded store tells whether an existing repository is affected.
