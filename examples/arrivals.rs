@@ -2,7 +2,7 @@
 //! the order must survive a change of cargo type and a cancelled departure.
 //!
 //! cargo run --example arrivals
-use knotrail::incident::Incoming;
+use knotrail::linked::Incoming;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Cargo {

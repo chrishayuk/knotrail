@@ -3,13 +3,14 @@
 mod random;
 
 use knotrail::{
-    holders::Holders,
-    incident::Incoming,
-    outgoing::{Outgoing, Related},
+    linked::{Incoming, Outgoing, Related},
     undo::{attempt, Edits, Full, Reversal, Work},
 };
 use random::Random;
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::{
+    collections::BTreeSet,
+    panic::{catch_unwind, AssertUnwindSafe},
+};
 
 type Node = usize;
 type Kind = u64;
@@ -30,7 +31,7 @@ struct Network {
     from: Vec<Outgoing<Link>>,
     to: Vec<Incoming<Kind, Node>>,
     colours: Vec<Option<u64>>,
-    by_colour: Holders<(), u64, Node>,
+    by_colour: BTreeSet<(u64, Node)>,
 }
 enum Undo {
     Unlink(Node),
@@ -42,10 +43,10 @@ impl Network {
     fn colour(&mut self, node: Node, new: Option<u64>) -> Option<u64> {
         let old = std::mem::replace(&mut self.colours[node], new);
         if let Some(old) = old {
-            self.by_colour.remove(&(), &old, node);
+            self.by_colour.remove(&(old, node));
         }
         if let Some(new) = new {
-            self.by_colour.insert((), new, node);
+            self.by_colour.insert((new, node));
         }
         old
     }

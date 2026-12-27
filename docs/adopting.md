@@ -9,10 +9,10 @@ knotrail = { version = "0.7.7", default-features = false }
 
 | You keep | Replace it with | What you still decide |
 |---|---|---|
-| Who refers to a node, in order of arrival | [`incident::Incoming`](architecture.md#uses-in-order-of-arrival) | When a use arrives and leaves |
-| Outgoing uses by relationship | [`outgoing::Outgoing`](architecture.md#outgoing-uses-by-relationship) | What counts as a relationship |
+| Who refers to a node, in order of arrival | [`linked::Incoming`](architecture.md#uses-in-order-of-arrival) | When a use arrives and leaves |
+| Outgoing uses by relationship | [`linked::Outgoing`](architecture.md#outgoing-uses-by-relationship) | What counts as a relationship |
 | Both of these, kept in step by hand | [`linked::Linked`](architecture.md#both-directions-together) | Everything else that belongs to a node, and the limits |
-| Who holds a value | [`holders::Holders`](architecture.md#owners-of-a-value) | The attributes themselves |
+| Attributes, and who holds a value | [`attributes::Attributes`](architecture.md#attributes-and-who-holds-a-value) | What an attribute and a value are |
 | A journal that takes edits back | [`undo::attempt`](architecture.md#edits-in-place-that-can-be-taken-back) | How to undo each kind of edit |
 | A search for everything that some nodes reach | [`walk::walk`](architecture.md#what-some-nodes-reach) | Neighbours, where to stop, and the budget |
 | A check that links form one line | [`chain::follow`](architecture.md#one-line-in-the-order-of-its-links) | Which nodes belong to it |
@@ -26,12 +26,12 @@ How far you can rely on them differs. **This is the only place that says so. Oth
 
 | | Modules | What you can count on |
 |---|---|---|
-| **Settled, for 0.7 only** | `incident`, `outgoing`, `undo`, `rows`, `chain` | Code that uses them keeps compiling and means the same in every 0.7 release. New functions can be added, and are settled only once an application runs on them. For `Incoming` that is still open for `take`, `remove_where` and `any` |
-| **Experimental** | Everything else: `acyclic`, `attributes`, `compact`, `holders`, `identity`, `linked`, `names`, `postings`, `walk`, and also `compute`, `ordered2` and `substitution` | A minor release can change them, and the changelog says how. Pin the version |
+| **Settled, for 0.8** | `undo`, `rows`, `chain`, and `Incoming`, `Outgoing` and `Related` in `linked` | Code that uses them keeps compiling and means the same in every 0.8 release. New functions can be added, and are settled only once an application runs on them. For `Incoming` that is still open for `take`, `remove_where` and `any` |
+| **Experimental** | Everything else: `acyclic`, `attributes`, `compact`, `identity`, the rest of `linked`, `names`, `postings`, `walk`, and also `compute`, `ordered2` and `substitution` | A minor release can change them, and the changelog says how. Pin the version |
 
 A module is settled once its interface has not changed since it was released, and an application has deleted its own version for it and runs on it in production. [A test](../tests/settled.rs) uses every function and type of the settled modules, so breaking one breaks the build.
 
-**v0.8 makes `holders`, `incident` and `outgoing` private** once QLM has moved to `linked` and `attributes`, which replace them. See the [API for v0.8](api-0.8.md#everything-around-them).
+v0.8 made `holders`, `incident` and `outgoing` private. `linked` and `attributes` replace them. See the [API for v0.8](api-0.8.md#everything-around-them).
 
 The visitor and the [ordered1 format](storage-format.md) with its journal are supported. They are not structures to replace your own with, so they are not in this table.
 
@@ -44,4 +44,4 @@ The visitor and the [ordered1 format](storage-format.md) with its journal are su
 
 ## Example: QLM
 
-QLM is a language model that works on its own graph. Its main branch of 27 December 2026 builds on v0.7.3. It uses `Incoming` and `Outgoing` for its connections, `undo` for its journal, `chain` for token order, `rows` for numeric features, `holders` and `postings` as indexes, and `acyclic`, `compact`, `names` and `walk`. It does not use `linked`, `attributes` or `identity` yet. [Trial copies](architecture.md#both-directions-together) do.
+QLM is a language model that works on its own graph. Its main branch of 27 December 2026 builds on v0.7.7. It uses `linked` for its connections, `attributes` for its attributes and who holds them, `undo` for its journal, `chain` for token order, `rows` for numeric features, `postings` as an index, and `acyclic`, `compact`, `names` and `walk`. It does not use `identity` yet.

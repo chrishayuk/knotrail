@@ -4,8 +4,7 @@ mod random;
 
 use knotrail::{
     compact::keep,
-    linked::{Change, Link, Linked, Refused},
-    outgoing::Related,
+    linked::{Change, Link, Linked, Refused, Related},
     undo::{attempt, Edits, Full, Reversal, Work},
 };
 use random::Random;
