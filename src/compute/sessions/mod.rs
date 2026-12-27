@@ -12,7 +12,7 @@ mod refused;
 pub use refused::Unopened;
 
 use super::{
-    log::tables::{self, Failed, Ledger},
+    log::tables::{self, Failed, Ledger, SessionRow},
     memo::{Recall, Recalled},
     timeline::Kept,
     Codec, Evolution, Evolve, Operations, Session,
@@ -123,6 +123,13 @@ impl<C: Codec> Sessions<C> {
     pub fn held(&self, repository: &Repository) -> Result<u64, Failed> {
         self.belongs(repository)?;
         repository.read(tables::held)
+    }
+    /// What the latest save under a name wrote, among it the number of entries and
+    /// the digest of the last one. None if there is no such session. This reads the
+    /// row of the session and the two ends of its log.
+    pub fn look(&self, repository: &Repository, name: &str) -> Result<Option<SessionRow>, Failed> {
+        self.belongs(repository)?;
+        repository.read(|tx| tables::look(tx, &repository.lineage(), name))
     }
     fn belongs(&self, repository: &Repository) -> Result<(), Error> {
         match repository.copy() == self.copy {
