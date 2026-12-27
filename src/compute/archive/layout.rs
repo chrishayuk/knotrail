@@ -17,45 +17,37 @@ pub const START: Pin = [0; 32];
 
 /// A session or an evolution. Neither passes for the other.
 pub struct Kind {
-    /// Everything in one piece, up to version 0.4.
-    whole: &'static [u8],
-    /// The same, ending with withdrawals. Versions before 0.3 would ignore
-    /// those and give wrong results, so they have to refuse it.
-    withdrawn: &'static [u8],
-    /// Ticks in rows of their own. Older versions refuse this.
-    ticks: &'static [u8],
+    domain: &'static [u8],
+    /// Everything in one piece, as versions before 0.4.2 wrote it. It is no longer
+    /// read, but told apart from damage.
+    older: [&'static [u8]; 2],
 }
 pub const SESSION: Kind = Kind {
-    whole: b"knotrail.compute.evidence.1",
-    withdrawn: b"knotrail.compute.evidence.2",
-    ticks: b"knotrail.compute.evidence.3",
+    domain: b"knotrail.compute.evidence.3",
+    older: [
+        b"knotrail.compute.evidence.1",
+        b"knotrail.compute.evidence.2",
+    ],
 };
 pub const EVOLUTION: Kind = Kind {
-    whole: b"knotrail.compute.evolution.1",
-    withdrawn: b"knotrail.compute.evolution.2",
-    ticks: b"knotrail.compute.evolution.3",
+    domain: b"knotrail.compute.evolution.3",
+    older: [
+        b"knotrail.compute.evolution.1",
+        b"knotrail.compute.evolution.2",
+    ],
 };
-/// What is stored under a name.
-#[derive(Clone, Copy)]
-pub enum Layout {
-    Whole,
-    Withdrawn,
-    Ticks,
-}
 impl Kind {
     pub fn head(&self, name: &str, bytes: &[u8]) -> Pin {
-        digest(self.ticks, [name.as_bytes(), bytes])
+        digest(self.domain, [name.as_bytes(), bytes])
     }
-    /// None if the digest fits no layout of this kind.
-    pub fn layout(&self, name: &str, bytes: &[u8], id: Pin) -> Option<Layout> {
-        let layouts = [
-            (self.whole, Layout::Whole),
-            (self.withdrawn, Layout::Withdrawn),
-            (self.ticks, Layout::Ticks),
-        ];
+    /// Refuses what is damaged or of another kind as invalid.
+    pub fn check(&self, name: &str, bytes: &[u8], id: Pin) -> Result<(), Error> {
         let is_of = |domain: &[u8]| digest(domain, [name.as_bytes(), bytes]) == id;
-        let found = layouts.into_iter().find(|(domain, _)| is_of(domain));
-        found.map(|(_, layout)| layout)
+        match (is_of(self.domain), self.older.into_iter().any(is_of)) {
+            (true, _) => Ok(()),
+            (false, true) => Err(Error::Unsupported),
+            (false, false) => Err(Error::Invalid),
+        }
     }
 }
 pub fn digest<const N: usize>(domain: &[u8], fields: [&[u8]; N]) -> Pin {
@@ -169,23 +161,4 @@ pub fn read_head<C: Codec>(codec: &C, bytes: &[u8]) -> Result<Head<C::Value>, Er
         chain,
         evidence,
     })
-}
-/// Evidence as versions up to 0.4 saved it, with the first commit.
-pub fn read_whole<C: Codec>(
-    codec: &C,
-    bytes: &[u8],
-    has_withdrawn: bool,
-) -> Result<(Pin, Evidence<C::Value>), Error> {
-    let mut d = decoder(codec, bytes);
-    let (revision, ticks) = (d.r.pin()?, d.r.u64()?);
-    let mut evidence = Evidence::default();
-    for _ in 0..ticks {
-        evidence.observations.push(d.observations()?);
-    }
-    d.replacements(&mut evidence)?;
-    if has_withdrawn {
-        d.withdrawn(&mut evidence)?;
-    }
-    d.r.finish()?;
-    Ok((revision, evidence))
 }

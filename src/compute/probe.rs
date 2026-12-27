@@ -1,19 +1,19 @@
 //! Finding out what a change would do, without doing it.
 use super::{
-    budget::Spent,
     session::{Session, Status},
     timeline::{Held, Kept},
     unwind::concluded,
     Operations, Refusal, Trace,
 };
-use crate::{ordered2::Graph, Id, Pin};
-use std::convert::Infallible;
+use crate::{ordered2::Graph, Id};
+use std::{convert::Infallible, ops::Deref};
 
 /// A session in which everything is taken back at the end. See
 /// [`Session::probe`].
 ///
 /// Each call does what the one of the same name does in a [`Session`]. One that
-/// is refused changes nothing, and the probe can go on.
+/// is refused changes nothing, and the probe can go on. Whatever reads a session
+/// can be called on the probe too, and answers for the state it has reached.
 pub struct Probe<'s, O: Operations>(&'s mut Session<O>);
 
 /// An operation that stands differently since the probe began.
@@ -26,7 +26,7 @@ pub struct Effect<'s, V> {
     pub node: Id,
     /// What [`Session::status`] said before.
     pub before: Option<Status<'s, V>>,
-    /// What [`Probe::status`] says now.
+    /// What [`Session::status`] says in the probe.
     pub after: Option<Status<'s, V>>,
 }
 
@@ -44,6 +44,12 @@ impl<O: Operations> Session<O> {
         let run = |session: &mut Self| Ok::<_, Infallible>(run(&mut Probe(session)));
         let Ok(out) = concluded(self, run, |session, _| session.end_probe());
         out
+    }
+}
+impl<O: Operations> Deref for Probe<'_, O> {
+    type Target = Session<O>;
+    fn deref(&self) -> &Session<O> {
+        self.0
     }
 }
 impl<O: Operations> Probe<'_, O> {
@@ -99,34 +105,6 @@ impl<O: Operations> Probe<'_, O> {
     /// See [`Session::settle`].
     pub fn settle(&mut self, graph: &Graph<'_>) -> Result<Trace, Refusal<O::Error>> {
         self.0.settle(graph)
-    }
-    /// See [`Session::ticks`].
-    pub fn ticks(&self) -> u64 {
-        self.0.ticks()
-    }
-    /// See [`Session::revision`].
-    pub fn revision(&self) -> Pin {
-        self.0.revision()
-    }
-    /// See [`Session::value`].
-    pub fn value(&self, tick: u64, node: Id) -> Option<&O::Value> {
-        self.0.value(tick, node)
-    }
-    /// See [`Session::status`].
-    pub fn status(&self, tick: u64, node: Id) -> Option<Status<'_, O::Value>> {
-        self.0.status(tick, node)
-    }
-    /// See [`Session::cause`].
-    pub fn cause(&self, tick: u64, node: Id) -> Option<Pin> {
-        self.0.cause(tick, node)
-    }
-    /// See [`Session::provenance`].
-    pub fn provenance(&self, tick: u64, node: Id) -> Option<Pin> {
-        self.0.provenance(tick, node)
-    }
-    /// See [`Session::spent`].
-    pub fn spent(&self) -> Spent {
-        self.0.spent()
     }
     /// Operations whose value or waiting differs from before the probe, by tick
     /// and occurrence. This looks only at what the probe touched.
