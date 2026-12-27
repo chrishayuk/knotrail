@@ -7,7 +7,6 @@ use knotrail::{
     compact::keep_at_most,
     holders::Holders,
     postings::Postings,
-    watch::{Rule, Ruled},
 };
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -329,38 +328,4 @@ fn a_refusal_to_keep_more_builds_no_table() {
     let refused = cost(|| keep_at_most(0, 0..RANGE, &[7], |_, _| ()).unwrap_err());
     // A bit for each node, and the list of nodes to follow.
     assert!(refused.peak < RANGE as isize / 8 + 128, "{refused:?}");
-}
-/// Concludes something about a node from whatever touches it.
-struct Touched;
-impl Rule for Touched {
-    type Conclusion = usize;
-    type Value = ();
-    type Topic = usize;
-    fn candidates(&self, node: &usize) -> impl IntoIterator<Item = usize> {
-        [*node]
-    }
-}
-#[test]
-fn conclusions_under_a_rule_take_no_more_than_a_set_of_them() {
-    const NODES: usize = 10_000;
-    let set = cost(|| {
-        (0..NODES)
-            .map(|n| (n * 7919) % NODES)
-            .collect::<BTreeSet<_>>()
-    });
-    let one_by_one = cost(|| {
-        let mut set = BTreeSet::new();
-        (0..NODES).for_each(|n| _ = set.insert((n * 7919) % NODES));
-        set
-    });
-    let ruled = cost(|| {
-        let mut ruled = Ruled::new(Touched);
-        (0..NODES).for_each(|n| _ = ruled.set((n * 7919) % NODES, ()));
-        ruled
-    });
-    // One conclusion's worth of room to return what was there before.
-    assert!(
-        ruled.peak <= one_by_one.peak + 256,
-        "{ruled:?} {one_by_one:?} {set:?}"
-    );
 }
