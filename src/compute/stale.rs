@@ -171,6 +171,10 @@ impl Stale {
     pub fn is_empty(&self) -> bool {
         self.ranges.is_empty()
     }
+    /// Whether an occurrence is marked at the last tick.
+    pub fn is_at_last(&self, node: Id) -> bool {
+        self.open.contains(&node)
+    }
     /// Occurrences marked at the last tick.
     pub fn at_last(&self) -> impl Iterator<Item = Id> + '_ {
         self.open.iter().copied()
