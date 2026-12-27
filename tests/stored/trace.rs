@@ -186,7 +186,13 @@ pub fn is_there(path: *const c_char) -> bool {
 }
 pub fn opened(path: *const c_char, flags: c_int, was_there: bool) {
     note(|tape| {
-        let name = tape.name(path)?;
+        let Some(name) = tape.name(path) else {
+            // It can have the number of a file that is gone.
+            if let Some(new) = fs::metadata(path_of(path)).ok().filter(|_| !was_there) {
+                tape.known.remove(&new.ino());
+            }
+            return None;
+        };
         if !was_there {
             let inode = tape.create(&name);
             return Some(Op::Create { name, inode });
