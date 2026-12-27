@@ -69,20 +69,37 @@ pub struct Plain<'a> {
 }
 impl<'a> Plain<'a> {
     pub fn new(model: &'a Model, evidence: &'a Evidence, histories: Histories<'a>) -> Self {
+        Self::after(model, evidence, histories, BTreeMap::new())
+    }
+    /// Go on from what earlier ticks gave, which may have had another graph.
+    pub fn after(
+        model: &'a Model,
+        evidence: &'a Evidence,
+        histories: Histories<'a>,
+        done: BTreeMap<Place, Stand>,
+    ) -> Self {
         Self {
             model,
             evidence,
             histories,
-            done: BTreeMap::new(),
+            done,
         }
     }
     /// Every occurrence at every tick.
     pub fn all(mut self) -> BTreeMap<Place, Stand> {
         for tick in 0..self.evidence.ticks() {
-            for node in self.model.nodes.keys() {
-                self.stand((tick, *node));
-            }
+            self = self.tick(tick);
         }
+        self.done()
+    }
+    /// Every occurrence at one tick.
+    pub fn tick(mut self, tick: u64) -> Self {
+        for node in self.model.nodes.keys() {
+            self.stand((tick, *node));
+        }
+        self
+    }
+    pub fn done(self) -> BTreeMap<Place, Stand> {
         self.done
     }
     /// What a use reads when its owner is computed at a tick.

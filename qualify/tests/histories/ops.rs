@@ -71,8 +71,8 @@ impl Operations for Ops {
     fn accepts_pending(&self, edge: &Outgoing<'_>) -> bool {
         edge.record.label == MAYBE
     }
-    fn waits(&self, call: &Call<'_, u64>) -> Vec<Wait> {
-        match Kind::of(call.node.record.label) {
+    fn waits(&self, call: &Call<'_, u64>) -> Result<Vec<Wait>, &'static str> {
+        Ok(match Kind::of(call.node.record.label) {
             Some(Kind::Needs) if call.observed.is_none() => vec![Wait::Observation],
             Some(Kind::Quorum) => {
                 let arrived = call.inputs.iter().filter(|i| i.value().is_some()).count();
@@ -84,7 +84,7 @@ impl Operations for Ops {
                 }
             }
             _ => vec![],
-        }
+        })
     }
     fn cost(&self, _: &Call<'_, u64>) -> u64 {
         1
