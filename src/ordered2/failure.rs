@@ -4,6 +4,7 @@ use std::{error, fmt, io};
 
 /// Why reading from or writing to an outside place did not complete.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Failure {
     /// Missing, invalid, stale or oversized graph content.
     Graph(Error),

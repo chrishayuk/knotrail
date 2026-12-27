@@ -32,6 +32,7 @@ pub enum Direction {
 }
 /// Why there is no order.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Unordered {
     /// The graph cannot be read, or the limit is reached.
     Graph(Error),

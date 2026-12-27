@@ -52,7 +52,9 @@ pub struct Live {
     _lock: Connection,
 }
 fn lock(dir: &Path) -> Result<Connection> {
-    let lock = checked(Connection::open(dir.join(files::LOCK)))?;
+    // A path that begins with `file:` would be read as a URI.
+    let file = Path::new(".").join(dir).join(files::LOCK);
+    let lock = checked(Connection::open(file))?;
     lock.execute_batch(TAKE_LOCK)
         .map_err(|e| format!("another command is using this graph: {e}"))?;
     Ok(lock)

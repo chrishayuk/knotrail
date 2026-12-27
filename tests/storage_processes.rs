@@ -18,6 +18,10 @@ const PUBLISHERS: u64 = 2;
 const COUNTERS: u64 = 1000;
 const PUBLISHED: &str = "published ";
 const WORKER: &str = "a_process_among_others";
+/// Files that say what has happened, for the publishers to go on until then.
+const LATE: &str = "late";
+const PACKED: &str = "packed";
+const ENOUGH_PACKS: u64 = 2;
 
 /// Something lost can look like something that is not there yet.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -34,10 +38,19 @@ fn load(repo: &Repository) -> Store<'static> {
         }
     }
 }
-/// Publish so many times to the same branch as others, saying so each time.
-fn publish(repo: &mut Repository, who: u64, times: u64) {
-    let mut late = 0;
-    for n in 1..=times {
+/// Publish at least so many times to the same branch as others, saying so each
+/// time, and go on until one publisher came late and there were some packs.
+/// Otherwise a fast one could end before anybody was in its way.
+fn publish(repo: &mut Repository, dir: &Path, who: u64, times: u64) {
+    let (mut late, mut n) = (0, 0);
+    let is_there = |name| dir.join(name).exists();
+    let begun = Instant::now();
+    while n < times || !(is_there(LATE) && is_there(PACKED)) {
+        assert!(
+            n < times || begun.elapsed() < 10 * PATIENCE,
+            "nobody came in the way"
+        );
+        n += 1;
         let start = Instant::now();
         loop {
             assert!(start.elapsed() < PATIENCE, "the head cannot be read");
@@ -56,7 +69,10 @@ fn publish(repo: &mut Repository, who: u64, times: u64) {
                     println!("{PUBLISHED}{pin}");
                     break;
                 }
-                Err(Failure::Graph(Error::Stale)) => late += 1,
+                Err(Failure::Graph(Error::Stale)) => {
+                    late += 1;
+                    fs::write(dir.join(LATE), "").unwrap();
+                }
                 Err(e) => panic!("{e:?}"),
             }
         }
@@ -70,7 +86,12 @@ fn pack(repo: &mut Repository, dir: &Path) {
     while !dir.join("stop").exists() {
         let store = load(repo);
         match repo.compact(&store, LIMIT) {
-            Ok(_) => packed += 1,
+            Ok(_) => {
+                packed += 1;
+                if packed == ENOUGH_PACKS {
+                    fs::write(dir.join(PACKED), "").unwrap();
+                }
+            }
             // Somebody published after the store was read.
             Err(Failure::Graph(Error::Missing)) => {}
             Err(e) => panic!("{e:?}"),
@@ -88,7 +109,12 @@ fn a_process_among_others() {
     let mut repo = quick(&dir.join("graph")).unwrap();
     match &told[1][..] {
         "pack" => pack(&mut repo, dir),
-        who => publish(&mut repo, who.parse().unwrap(), told[2].parse().unwrap()),
+        who => publish(
+            &mut repo,
+            dir,
+            who.parse().unwrap(),
+            told[2].parse().unwrap(),
+        ),
     }
 }
 struct Worker {
@@ -145,22 +171,28 @@ fn no_reported_publication_is_lost_among_processes() {
     let pins = said.iter().flatten();
     let pins = pins.filter_map(|l| Some(l.split_once(PUBLISHED)?.1.to_string()));
     let pins: BTreeSet<String> = pins.collect();
-    assert_eq!(pins.len() as u64, PUBLISHERS * times);
+    let each = said.iter().map(|lines| {
+        let published = lines.iter().filter(|l| l.contains(PUBLISHED));
+        published.count() as u64
+    });
+    let each: Vec<u64> = each.collect();
+    assert!(each.iter().all(|count| *count >= times));
+    assert_eq!(pins.len() as u64, each.iter().sum::<u64>());
     assert!(pins.is_subset(&after));
     // And nothing that nobody reported.
     assert_eq!(after.len(), before.len() + pins.len());
     let repo = quick(&scratch.file()).unwrap();
     let store = repo.load(Verify::Now).unwrap();
     let graph = Graph::open(&store, repo.head(MAIN).unwrap().unwrap()).unwrap();
-    for who in 0..PUBLISHERS {
+    for (who, count) in (0..).zip(each) {
         let node = graph.get(COUNTERS + who).unwrap();
-        assert_eq!(node.record.get("value"), Some(Value::Int(times as i64)));
+        assert_eq!(node.record.get("value"), Some(Value::Int(count as i64)));
     }
     println!(
         "{} publications, {late} came late, {packed} packs",
         pins.len()
     );
-    assert!(late > 0 && packed > 1, "{late} {packed}");
+    assert!(late > 0 && packed >= ENOUGH_PACKS, "{late} {packed}");
 }
 /// Check everything and name each commit of the main branch.
 fn verify(scratch: &Scratch) -> BTreeSet<String> {

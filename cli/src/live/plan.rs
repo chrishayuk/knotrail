@@ -137,11 +137,11 @@ impl Plan {
         let is_today = |edge: &Outgoing<'_>| Role::of(edge) != Some(Role::Yesterday);
         match order(&graph, is_today, MOST_USES) {
             Ok(_) => Ok(()),
-            Err(Unordered::Graph(error)) => checked(Err(error)),
             Err(Unordered::Cycle(ids)) => {
                 let ids: Vec<_> = ids.iter().map(Id::to_string).collect();
                 Err(format!("plan: a cycle runs through {}", ids.join(", ")))
             }
+            Err(other) => checked(Err(other)),
         }
     }
 }

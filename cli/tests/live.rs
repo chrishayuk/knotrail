@@ -322,6 +322,14 @@ fn commands_at_the_same_time_lose_nothing() {
     assert_eq!(home.ok("status shop")["ticks"], done);
 }
 
+/// SQLite would read the path of the lock as a URI and look somewhere else.
+#[test]
+fn a_directory_that_looks_like_a_uri_is_a_path() {
+    let home = Home::new("uri");
+    home.ok("demo file:shop");
+    assert_eq!(home.ok("observe file:shop price=1")["ticks"], 1);
+    assert!(home.0.join("file:shop/lock.db").is_file());
+}
 #[test]
 fn a_change_that_takes_too_much_is_refused() {
     let home = Home::new("most");

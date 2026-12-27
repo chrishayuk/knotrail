@@ -276,7 +276,22 @@ Against the targets:
 | Exact historical reconstruction | Every state in the tests and in the [branch and merge example](../examples/branches.rs) |
 | Recovery from interrupted publication | All process kills in two manual tests of 25 each, plus the interruption tests. Power loss is untested |
 
-**A graph larger than memory.** The [example](../examples/outgrown.rs) ran in a Linux virtual machine with 4 GB of memory on the graph of 100 million nodes, a file of 18.4 GB. It opened in 2.3 ms. A million scattered rows were read and compared with what the graph was made from, at 0.17 ms each on average. The process kept 3 MB of its own and at most 3.3 GB with mapped pages, which the system can take back. The file was shared from the host, which may have had it in its own memory, so the times are not those of a disk. The run was then stopped. Walks, edits and recovery have run only at one million nodes so far, where the file fits into memory. There, on a Mac, an editing process was killed 25 times while it published with full disk flushes. Each time the last reported commit was there, or the one being published after it, with every edit up to it. The audit after the last of the 3,717 edits passed.
+**A graph larger than memory.** The [example](../examples/outgrown.rs) ran in a Linux virtual machine with 4 GB of memory on the graph of 100 million nodes, a file of 18.4 GB. It opened in 2.3 ms. A million scattered rows were read and compared with what the graph was made from, at 0.17 ms each on average. The process kept 3 MB of its own and at most 3.3 GB with mapped pages, which the system can take back. The file was shared from the host, which may have had it in its own memory, so the times are not those of a disk. 
+
+**Edits, walks and recovery beyond memory.** On 27 December 2026 the same program ran on 40 million nodes with 80 million uses, a file of 7.4 GB, in a Linux container that may use 2 GB, file pages included. The file lay on the disk of the virtual machine. The kernel had to make room 1.6 million times, and nothing was stopped for memory.
+
+| | Time | Memory |
+|---|---:|---|
+| Open | 41 ms | 1 MB of its own |
+| A row after opening, median and slowest of 100 | 1.5 and 35.5 ms | |
+| A million scattered rows, each compared | 0.33 ms each | 1 MB of its own |
+| From a row to both its targets, a million times | 1.2 ms, then 0.33 ms | 357 MB of its own |
+| 1,000 edits, each one commit | 12 ms, slowest of 100 32 ms | 17 MB of its own |
+| Open again, with all 1,000 edits checked | 17 ms to open | |
+
+Then an editing process was killed 25 times at random moments within the same 2 GB. **Each time the last reported commit was there,** or the one being published after it, with every edit up to it, 2,136 in the end. The host was busy and may have kept part of the virtual disk in its own memory, so on a bare disk these times would differ. **A full audit does not fit.** It needs 3.2 GB of its own for this file, 80 bytes for each node, and was stopped by the system within 2 GB. On the Mac it took 72 s and passed.
+
+At one million nodes, where the file fits into memory, the same was done on a Mac with full disk flushes, and the audit after the last of 3,717 edits passed.
 
 Other costs:
 
@@ -336,7 +351,7 @@ These come from the QLM storage experiments (FORMAT-004 to FORMAT-020) and VINDE
 - [x] A process killed while publishing or compacting recovers a complete history.
 - [ ] Power loss tests pass on real devices.
 - [x] A memory-mapped store opens and reads a large graph in place.
-- [ ] The same is shown on a graph larger than memory.
+- [x] The same is shown on a graph [larger than memory](#measurements), and edits, walks and recovery too.
 - [ ] Chunk size is chosen from edit, walk and size measurements on real QLM graphs.
 - [ ] Scattered walks meet a target agreed with consumers.
 - [x] A QLM graph survives import, edits, merge, compaction and historical replay [with its behaviour checked](#a-trained-qlm-graph).

@@ -6,8 +6,8 @@
 //! cargo run --release -p knotrail-qualify --bin learner -- measure NEW_DIR 1000000 20
 //!
 //! That creates a graph and learns in several processes. `demonstrate` checks
-//! the ten steps that goal 6 asks for, one by one, and kills processes on the
-//! way. The commands are also there for themselves, for example:
+//! the ten steps that goal 6 asks for, one by one, with processes that die in the
+//! middle of a save. `kills` kills many at random moments. The commands are also there for themselves, for example:
 //!
 //! learner create DIR 1000000
 //! learner learn DIR main 200 1
@@ -19,6 +19,7 @@
 //! With `all`, `learn` first asks for every result there is. Without, nothing
 //! that the learner does not need is computed. With 0 ticks per save it saves
 //! nothing. Measurements go to standard error.
+mod death;
 mod demonstration;
 mod feed;
 mod graph;
@@ -27,7 +28,7 @@ mod operations;
 mod processes;
 mod reference;
 
-use keeper::{print_all, print_graph, print_step, revision, Keeper, Save, GRAPH};
+use keeper::{print_all, print_graph, print_step, revision, Keeper, Save, GRAPH, RESULTS};
 use knotrail::{
     ordered2::{diff, Graph},
     Id,
@@ -46,6 +47,8 @@ const USAGE: &str = "usage: learner create DIR SIZE
        learner what-if DIR TICK truth|SENSOR VALUE NEW_COURSE
        learner fork DIR truth|SENSOR VALUE NEW_COURSE
        learner compare < PRINTED
+       learner die DIR TICKS value|graph NUMBER
+       learner kills NEW_DIR SIZE COUNT
        learner demonstrate NEW_DIR SIZE
        learner measure NEW_DIR SIZE TICKS [all]";
 
@@ -88,6 +91,9 @@ fn learn(directory: &Path, course: &str, ticks: u64, per_save: u64, all: bool) -
         let is_due = (tick + 1 - before).is_multiple_of(per_save) || tick + 1 == before + ticks;
         if is_due && per_save > 0 {
             saves.push(keeper.save()?);
+            if saves.len() == 1 {
+                print_logs(directory);
+            }
         }
     }
     if let Some(first) = steps.first() {
@@ -95,6 +101,9 @@ fn learn(directory: &Path, course: &str, ticks: u64, per_save: u64, all: bool) -
     }
     percentiles("step_ms", steps.split_off(1.min(steps.len())));
     percentiles("step_doubted", doubted);
+    if let Some(first) = saves.first() {
+        eprintln!("first_save_ms={:.3}", first.millis);
+    }
     let each = |figure: fn(&Save) -> f64| saves.iter().map(figure).collect();
     percentiles("save_ms", each(|save| save.millis));
     percentiles("save_results_bytes", each(|save| save.results as f64));
@@ -209,6 +218,15 @@ fn fork(directory: &Path, what: &str, value: f64, name: &str) -> Outcome<()> {
     keeper.save()?;
     Ok(())
 }
+/// All that SQLite wrote, whole pages with their journal, since the files were
+/// opened. That is only so if they were closed before.
+fn print_logs(directory: &Path) {
+    let [graphs, results] = [GRAPH, RESULTS].map(|name| {
+        let log = directory.join(format!("{name}-wal"));
+        fs::metadata(log).map_or(0, |log| log.len())
+    });
+    eprintln!("first_save_log graphs={graphs} results={results}");
+}
 fn print_sizes(directory: &Path) -> Outcome<()> {
     let (mut first, mut later, mut results) = (0, 0, 0);
     for entry in fs::read_dir(directory)? {
@@ -245,6 +263,14 @@ fn run() -> Outcome<()> {
                 println!("{line}");
             }
             return Ok(());
+        }
+        ["die", dir, ticks, point, number] => {
+            death::choose(point, number.parse()?)?;
+            learn(Path::new(dir), MAIN, ticks.parse()?, u64::MAX, false)?;
+            Err("the process should have died".into())
+        }
+        ["kills", dir, size, count] => {
+            return demonstration::random_kills(Path::new(dir), size, count.parse()?);
         }
         ["demonstrate", dir, size] => {
             return demonstration::run(Path::new(dir), size.parse()?);
