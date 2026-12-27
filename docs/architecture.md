@@ -60,7 +60,9 @@ Code that treats these as one order can agree today and differ after the next ed
 
 ## Uses in order of arrival
 
-Experimental, without a feature or dependency. `incident::Incoming` lists the uses of one target in the order in which they arrived, split by relationship. Neither format can answer that: ordered2 returns consumers by owner and edge ID.
+This section and those up to [what some nodes reach](#what-some-nodes-reach) describe structures for an application that keeps its own graph. [What you can count on](adopting.md#replace-your-own-graph-structures) says which are settled and which are experimental.
+
+Needs no feature or dependency. `incident::Incoming` lists the uses of one target in the order in which they arrived, split by relationship. Neither format can answer that: ordered2 returns consumers by owner and edge ID.
 
 - Changing the relationship keeps the place. Moving a use to another target appends it there.
 - `visits` returns one entry for each arrival, with `None` for a filtered one, so an application can charge for what it looked at and stop at any point.
@@ -72,7 +74,7 @@ The [arrivals example](../examples/arrivals.rs) queues lorries at a warehouse. R
 
 ## Outgoing uses by relationship
 
-Experimental, without a feature or dependency. `outgoing::Outgoing` keeps the uses of one owner in slot order with an index by relationship. The application supplies the type of a use and says which relationship it has.
+Needs no feature or dependency. `outgoing::Outgoing` keeps the uses of one owner in slot order with an index by relationship. The application supplies the type of a use and says which relationship it has.
 
 - `of` and `slots` read one relationship without looking at other uses. Equal uses stay separate.
 - `visits` starts at any slot and returns one entry for each later slot, with `None` for a filtered one. A use is looked at only when its entry is taken.
@@ -85,7 +87,7 @@ The two indexes are separate. An application that keeps both must edit both. The
 
 ## Owners of a value
 
-Experimental, without a feature or dependency. `holders::Holders` finds every owner that holds a value under an attribute, in owner order. It copies no attributes: whoever stores them reports each change.
+Needs no feature or dependency. `holders::Holders` finds every owner that holds a value under an attribute, in owner order. It copies no attributes: whoever stores them reports each change.
 
 - `of` reads owners one at a time and touches no other value.
 - `remove` undoes `insert` and the other way round, exactly. Nothing is left of a value that nobody holds.
@@ -93,7 +95,7 @@ Experimental, without a feature or dependency. `holders::Holders` finds every ow
 
 ## Both directions together
 
-Experimental, without a feature or dependency. `linked::Linked` holds an `Outgoing` and an `Incoming` for every node and changes them together. Use it if you need both directions, so that no place that writes can forget one of them. It has nodes and uses only. [Attributes](#attributes-and-who-holds-a-value) and [ids](#ids-that-outlive-a-number) have structures of their own with the same node numbers. Names and limits stay with you.
+Needs no feature or dependency. `linked::Linked` holds an `Outgoing` and an `Incoming` for every node and changes them together. Use it if you need both directions, so that no place that writes can forget one of them. It has nodes and uses only. [Attributes](#attributes-and-who-holds-a-value) and [ids](#ids-that-outlive-a-number) have structures of their own with the same node numbers. Names and limits stay with you.
 
 - `link`, `replace` and `unlink` each return a `Change`. Handing the latest one to `undo` restores both orders exactly, so a `Reversal` for [`undo::attempt`](#edits-in-place-that-can-be-taken-back) is a few lines.
 - A use that is replaced by one with the same target keeps its place among the arrivals there. With another target it arrives last.
@@ -108,7 +110,7 @@ Experimental, without a feature or dependency. `linked::Linked` holds an `Outgoi
 
 ## Attributes, and who holds a value
 
-Experimental, without a feature or dependency. `attributes::Attributes` keeps at most one value for each attribute of a node, and finds the nodes that hold a value. It keeps [`Holders`](#owners-of-a-value) in step by itself.
+Needs no feature or dependency. `attributes::Attributes` keeps at most one value for each attribute of a node, and finds the nodes that hold a value. It keeps [`Holders`](#owners-of-a-value) in step by itself.
 
 - `set` and `clear` return a `Change`, and `undo` takes the latest one back exactly, the order of the attributes included.
 - A value can refer to a node. You say which do with `Refers`. `reaches` reports them, so that [`compact::keep`](#keep-part-of-the-newest-nodes) keeps those nodes too, and `close` gives them the new numbers.
@@ -134,7 +136,7 @@ ids.close(&new)?;
 
 ## Ids that outlive a number
 
-Experimental, without a feature or dependency. A node number says where a node is. It changes when a region is closed, and it is given again after a node was released or an edit taken back. **Whoever holds on to a number can then read another node without noticing.** `identity::Identities` gives each node a `Handle` that is never given again. `number` returns where the node is now, or None if it is gone.
+Needs no feature or dependency. A node number says where a node is. It changes when a region is closed, and it is given again after a node was released or an edit taken back. **Whoever holds on to a number can then read another node without noticing.** `identity::Identities` gives each node a `Handle` that is never given again. `number` returns where the node is now, or None if it is gone.
 
 - A handle takes eight bytes for each node. Handles ascend with the numbers, so `number` is a binary search and needs no table. It takes constant time while nothing before the node was released.
 - Taking nodes back does not take back how many handles were given. Store `given` together with the handles.
@@ -145,7 +147,7 @@ Experimental, without a feature or dependency. A node number says where a node i
 
 ## Edits in place that can be taken back
 
-Experimental, without a feature or dependency. `undo::attempt` makes edits to a structure where it lies and keeps them only if the whole attempt succeeds. If it returns an error or panics between edits, everything is as it was. It suits working graphs whose indexes must stay in step and that are too large to copy first. Stored graphs do not need it, because a [commit](ordered2.md) never changes an earlier one.
+Needs no feature or dependency. `undo::attempt` makes edits to a structure where it lies and keeps them only if the whole attempt succeeds. If it returns an error or panics between edits, everything is as it was. It suits working graphs whose indexes must stay in step and that are too large to copy first. Stored graphs do not need it, because a [commit](ordered2.md) never changes an earlier one.
 
 - You say how to take back each kind of edit in a type that implements `Reversal`. It is separate from the structure, so keep it private and nobody else can take edits back. The engine keeps those records in order and applies them, the latest first.
 - A limit bounds what those records may hold. An edit without room for its record is refused before it runs.
@@ -158,7 +160,7 @@ Experimental, without a feature or dependency. `undo::attempt` makes edits to a 
 
 ## One line in the order of its links
 
-Experimental, without a feature or dependency. `chain::follow` puts nodes in the order that their links give, or refuses. It is for sequences whose storage order means nothing.
+Needs no feature or dependency. `chain::follow` puts nodes in the order that their links give, or refuses. It is for sequences whose storage order means nothing.
 
 - It refuses a second link on either side, two starts, a loop and a line that leaves the given nodes and comes back.
 - `Links::is_inside` says which nodes belong to the line, such as one sentence of a document, and has to agree with the nodes that are passed in. A link across that border starts or ends the line.
@@ -167,7 +169,7 @@ Experimental, without a feature or dependency. `chain::follow` puts nodes in the
 
 ## Keep part of the newest nodes
 
-Experimental, without a feature or dependency. `compact::keep` is for temporary work at the end of a graph that numbers nodes by position. Given the nodes to keep, it finds everything among the newest nodes that they reach, and closes the gaps without changing the order.
+Needs no feature or dependency. `compact::keep` is for temporary work at the end of a graph that numbers nodes by position. Given the nodes to keep, it finds everything among the newest nodes that they reach, and closes the gaps without changing the order.
 
 If only so many may stay, `compact::keep_at_most` stops as soon as there are more, before it builds the table of new numbers. A refusal then takes one bit for each node of the range.
 
@@ -180,7 +182,7 @@ Older nodes must not refer to a node that is released. If they can refer to the 
 
 ## One row of values per owner
 
-Experimental, without a feature or dependency. `rows::Rows` keeps rows of equal width in one array, in the order in which their owners first got one. It suits numeric features of nodes.
+Needs no feature or dependency. `rows::Rows` keeps rows of equal width in one array, in the order in which their owners first got one. It suits numeric features of nodes.
 
 - An owner without a row differs from one whose row is all zeros.
 - Replacing a row keeps its position. `pop` takes back a new row.
@@ -188,7 +190,7 @@ Experimental, without a feature or dependency. `rows::Rows` keeps rows of equal 
 
 ## Values in order of arrival
 
-Experimental, without a feature or dependency. `postings::Postings` finds the owners of a value, like `holders::Holders`, and also keeps values in the order in which they arrived. Use it where that order can change an answer, such as the last bits of a sum of scores.
+Needs no feature or dependency. `postings::Postings` finds the owners of a value, like `holders::Holders`, and also keeps values in the order in which they arrived. Use it where that order can change an answer, such as the last bits of a sum of scores.
 
 **Memory.** Up to two owners take no memory of their own, up to 64 are kept in a list and more in a tree. `holders::Holders` does the same. The table of values only points into a list, because a table is copied whenever it grows. Tests compare both indexes with a table of trees while they are built, at up to 52 sizes, most of them around those at which a table grows, with 1 to 70 owners for each value. There neither needs more at the peak. A value that passes 64 owners asks for memory up to five more times, and the list and its tree exist together for a moment. That can add about a kilobyte in a very small index.
 
@@ -211,13 +213,13 @@ With 49,912 values and 6 owners each on average it was 8.5 and 7.7 MB, with 53,0
 
 ## Numbers for names
 
-Experimental, without a feature or dependency. `names::Names` gives names small numbers in order of arrival, for relationships and attributes. Copies can go their own way, and new names can be taken back with `truncate`. The same number can then mean another name.
+Needs no feature or dependency. `names::Names` gives names small numbers in order of arrival, for relationships and attributes. Copies can go their own way, and new names can be taken back with `truncate`. The same number can then mean another name.
 
 A `Stamp` notes what all numbers mean at one time. `is_known` tells in one step whether they still mean the same in some copy. A name that was taken back and came again counts as another one.
 
 ## Would a plan close a cycle?
 
-Experimental, without a feature or dependency. `acyclic::closes_cycle` checks planned dependencies together with the existing ones, before anything is written. The application says who depends on a node, and which of those links the plan is about to replace.
+Needs no feature or dependency. `acyclic::closes_cycle` checks planned dependencies together with the existing ones, before anything is written. The application says who depends on a node, and which of those links the plan is about to replace.
 
 - `resident` returns a compact key for an existing node and `None` for one that is only planned. The check remembers what it has read by these keys, so they must be distinct and stay the same. A plain index is enough where the full name of a node also covers planned ones.
 - The dependents of an existing node are read once for the whole plan.
@@ -227,7 +229,7 @@ Experimental, without a feature or dependency. `acyclic::closes_cycle` checks pl
 
 ## What some nodes reach
 
-Experimental, without a feature or dependency. `walk::walk` visits everything that some nodes reach, once each, without recursion. The graph stays yours: at each node you return its neighbours, or that the walk should not go beyond it, or that it is done.
+Needs no feature or dependency. `walk::walk` visits everything that some nodes reach, once each, without recursion. The graph stays yours: at each node you return its neighbours, or that the walk should not go beyond it, or that it is done.
 
 - Three orders, because results are often written down as they are found: `Breadth` takes the oldest find first, `Newest` the latest, and `Depth` goes deep, last neighbour first. The last two differ when a node is found twice.
 - `charge` is called before a node is compared with those seen, also for one seen before, and is told how much the walk holds. The first error ends it, and nothing is called after that.
