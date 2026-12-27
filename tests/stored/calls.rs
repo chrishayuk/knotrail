@@ -3,6 +3,10 @@
 //! The linker prefers these functions to those of the system, for SQLite and for
 //! the standard library alike. So the engine that is tested is not changed. Only
 //! the thread that asks for a fault gets one.
+#![allow(unknown_lints)]
+// `open` below takes its last argument where a variadic call puts it on this
+// target. Newer compilers refuse any definition that is not variadic itself.
+#![allow(invalid_runtime_symbol_definitions)]
 use libc::{c_char, c_int, c_uint, c_void, off_t, size_t, ssize_t};
 use std::cell::{Cell, RefCell};
 
