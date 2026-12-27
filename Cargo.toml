@@ -106,6 +106,10 @@ name = "trials"
 required-features = ["compute"]
 
 [[example]]
+name = "tries"
+required-features = ["compute"]
+
+[[example]]
 name = "rates"
 required-features = ["compute"]
 
