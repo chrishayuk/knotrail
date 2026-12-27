@@ -1,6 +1,6 @@
 //! Everything that came from outside the graph.
 use super::Place;
-use crate::snapshot::Id;
+use crate::Id;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,

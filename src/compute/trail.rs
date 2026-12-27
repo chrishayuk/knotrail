@@ -5,7 +5,7 @@ use super::{
     timeline::Placed,
     Operations, Outcome, Place, Refusal,
 };
-use crate::snapshot::Pin;
+use crate::Pin;
 use std::collections::BTreeSet;
 
 /// The provenance of the result at a place, from what it rests on. No operation

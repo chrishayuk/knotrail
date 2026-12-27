@@ -4,7 +4,7 @@ use super::{
     step::Ready,
     Input,
 };
-use crate::snapshot::{Error, Pin};
+use crate::{Error, Pin};
 use std::mem::{size_of, size_of_val};
 
 /// Slots of inputs, one bit for each.

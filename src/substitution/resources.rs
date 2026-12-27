@@ -1,7 +1,7 @@
 //! What retained commits still need.
 use crate::{
     ordered2::{diff, Graph, Record, Store},
-    snapshot::{Error, Pin},
+    Error, Pin,
 };
 use std::collections::BTreeSet;
 

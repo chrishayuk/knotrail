@@ -9,7 +9,10 @@ use super::{
     view::{Graph, Occurrence},
     wire::{Kind, Reader, Writer},
 };
-use crate::snapshot::{encode, Edge, Error, Id, Node, Pin, Snapshot, Use};
+use crate::{
+    snapshot::{encode, Edge, Node, Snapshot, Use},
+    Error, Id, Pin,
+};
 
 /// Property holding the integer that every `ordered1` node carries.
 const NODE_VALUE: &str = "value";

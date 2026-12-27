@@ -10,7 +10,7 @@ use super::{
     store::Origin,
     Commit, Failure, Store,
 };
-use crate::snapshot::{pin, Error, Pin};
+use crate::{pin, Error, Pin};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use std::{
     collections::BTreeMap,

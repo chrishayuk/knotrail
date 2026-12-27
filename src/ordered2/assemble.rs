@@ -6,7 +6,7 @@ use super::{
     store::Sink,
     tree::{Key, MapBuilder},
 };
-use crate::snapshot::{Error, Id};
+use crate::{Error, Id};
 
 /// Validates declarations and forward rows as they stream past and derives
 /// both indexes from them. Only identifiers are held until the end.

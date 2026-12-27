@@ -1,6 +1,6 @@
 //! Results found by cause.
 use super::timeline::Kept;
-use crate::snapshot::Pin;
+use crate::Pin;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Somewhere outside the session that may still hold a result. Returning

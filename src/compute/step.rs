@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     ordered2::{Lookups, Maps, Occurrence, Outgoing},
-    snapshot::{Error, Id, Pin},
+    Error, Id, Pin,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},

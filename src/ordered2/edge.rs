@@ -4,7 +4,7 @@ use super::{
     tree::Key,
     wire::{Reader, Writer},
 };
-use crate::snapshot::{Error, Id};
+use crate::{Error, Id};
 
 /// A directed use to store. The ID names this use for as long as it exists,
 /// including when its slot, target or properties change.

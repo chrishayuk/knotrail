@@ -1,9 +1,6 @@
 //! Remembers the chunks of one pinned map that lookups opened.
 use super::{chunk::Chunk, Key, Shape};
-use crate::{
-    ordered2::store::Objects,
-    snapshot::{Error, Pin},
-};
+use crate::{ordered2::store::Objects, Error, Pin};
 use std::sync::OnceLock;
 
 /// One pinned map for repeated lookups. Every chunk is opened and checked

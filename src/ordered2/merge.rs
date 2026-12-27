@@ -10,7 +10,7 @@ use super::{
     store::Store,
     view::Graph,
 };
-use crate::snapshot::{Error, Id, Pin};
+use crate::{Error, Id, Pin};
 use std::collections::BTreeSet;
 
 /// A place where both sides made different changes.
