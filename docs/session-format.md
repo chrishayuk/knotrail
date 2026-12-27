@@ -21,6 +21,8 @@ A reader that meets something this page does not allow must stop instead of gues
 | `knotrail_log` | `session`, `number`, `entry`, `digest` | One for each entry. `session` is the `id` |
 | `knotrail_tick` | `session`, `tick`, `content`, `digest` | One for each tick, without gaps |
 
+`name` is TEXT. `entry`, `content` and `digest` are BLOB, and a digest has 32 bytes. All others are INTEGER. No column is ever NULL. A database of this library has other tables beside these, which a reader leaves alone.
+
 The log has authority. The other two follow from it and from the graphs, except for the branch.
 
 ## The log
@@ -65,11 +67,11 @@ Calls that were refused, probes, and calls that only compute leave no entry.
 
 A blob, and in it a blob with `"knotrail.contract.1"`, the pin of the operations, the pin of the codec and the optional pin of the numerical rules. These are `Operations::version`, `Codec::version` and `Operations::numerics`. A reader refuses any other text at the front as another format.
 
-**A reader compares every contract in the log with its own before it decodes any value,** also one that a later entry names, and refuses another one by the part that differs. The bytes of 5 as a little-endian number are 360287970189639680 to a big-endian codec, and nothing in the bytes shows it.
+**A reader compares every contract in the log with its own before it decodes any value,** also one that a later entry names, and refuses another one by the part that differs. The bytes of 5 as a little-endian number are 360287970189639680 to a big-endian codec, and nothing in the bytes shows it. The versions are the only protection: a codec that reads the same bytes as other values and keeps its version is not noticed.
 
 ## The row of a session
 
-`format` is 4. A reader refuses any other number before it reads the rest. The digest is that of `"knotrail.session.4"`, the text of the name and the content.
+`format` is 4. A reader refuses any other number before it reads the rest. The digest is that of `"knotrail.session.4"`, then the name as a text, so with its length, and then the content as it is, without a length.
 
 | Content | Must be |
 |---|---|
@@ -78,7 +80,7 @@ A blob, and in it a blob with `"knotrail.contract.1"`, the pin of the operations
 | u64 number of entries | That of the log, at least 1 |
 | Pin | The digest of the last entry |
 | u64 number of ticks | The number of Observe entries |
-| u64 longest delay | At least the longest delay of any use at any tick |
+| u64 longest delay | At least the longest delay of any use at any tick. A reader without the graphs cannot check it and skips it |
 | Optional text | The branch that the session follows |
 | Pin | The commit of the last entry |
 | 4 u64 | Sum of the digests of all rows of ticks. Each digest counts as four u64, and each of the four is added up by itself and wraps around |
@@ -96,7 +98,9 @@ The digest is that of `"knotrail.tick.4"`, the digest of the first entry of the 
 
 Corrections are in strictly ascending order of occurrence and then of the u8. For each place the last Replace counts if it has a value, and the last Withdraw if no Reinstate came later. A result with a replacement can be withdrawn too.
 
-For a session the commit of a tick follows from the log: it is the one in force when the tick was observed, or that of the last Revise since then that reaches it. For an evolution it follows from the operations. A reader without them can check only that the tick to come has the commit of the last entry and that tick 0 has the commit the evolution began with, or that of its last Rebase.
+For a session the commit of a tick follows from the log. It is the commit of the entry **before** the Observe of that tick, because an entry names the commit for the next tick. A later Revise that reaches the tick puts its own commit in place of that. For an evolution it follows from the operations. A reader without them can check only that the tick to come has the commit of the last entry and that tick 0 has the commit the evolution began with, or that of its last Rebase.
+
+**The log does not say outright whether it is that of a session or of an evolution.** A Revise is only in that of a session. A Rebase is only in that of an evolution, and so is any other entry that is no Revise and names another commit than the entry before it, because only an evolution learns. If a log has none of these, a reader takes the rule for sessions as long as no entry corrects anything, and leaves the commits in between unchecked otherwise. Whoever makes the session again knows which of the two it is, and gives its own code.
 
 ## What a complete check does
 
