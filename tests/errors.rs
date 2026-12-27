@@ -27,6 +27,12 @@ fn a_question_mark_turns_every_failure_into_a_boxed_error() {
     let misfit = substitution::Refusal::<String>::Misfit(Misfit::Unchanged);
     assert!(boxed(misfit).is::<substitution::Refusal<String>>());
 }
+/// What SQLite says of a file that is no database.
+#[cfg(feature = "sqlite")]
+fn database() -> rusqlite::Error {
+    let code = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_NOTADB);
+    rusqlite::Error::SqliteFailure(code, None)
+}
 #[test]
 fn a_failure_names_its_cause_once() {
     let missing = Error::Missing.to_string();
@@ -42,6 +48,11 @@ fn a_failure_names_its_cause_once() {
             &not_found,
         ),
         (told(Failure::from(Error::Missing)), &missing),
+        #[cfg(feature = "sqlite")]
+        (
+            told(knotrail::ordered2::Failure::Database(database())),
+            &database().to_string(),
+        ),
         (
             told(substitution::Refusal::<String>::from(Error::Missing)),
             &missing,
