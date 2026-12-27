@@ -54,6 +54,7 @@
 - CLI: a plan that is refused for a cycle now names the operations of one cycle, in order. Before, the message also listed operations that only depend on the cycle.
 - Measure whether a step of a session costs what it affects or what the session holds. The [example](qualify/examples/held.rs) counts operations examined, uses read and operations run next to the time, for a session of any size.
 - **Show a learner that goes on after it was killed.** It keeps everything in Knotrail, changes weights and adds inputs, and every tick and graph equals a reference without the engine bit for bit, across processes, branches and corrections. Saving costs what is new. A tick after a restart still costs the whole graph. See [the figures](docs/performance.md#a-learner-that-is-stopped-and-goes-on).
+- **Test what storage does when things fail.** The process is killed, or fails, at every system call of publishing, compaction, backup and saving. Files are damaged, lost or locked, and a disk is full. Random histories are compared with a plain model after each step, and the Python reader reads the same repositories. See [what faults do](docs/ordered2.md#what-faults-do).
 
 ## [v0.7.7](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.7) — 2026-12-27
 
