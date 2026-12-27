@@ -65,6 +65,7 @@
 - **Show a learner that goes on after it was killed.** It keeps everything in Knotrail, changes weights and adds inputs, and every tick and graph equals a reference without the engine bit for bit, across processes, branches and corrections. A tick and a save cost what is new. Opening costs the whole graph and every tick before. See [the ten steps and the figures](docs/performance.md#a-learner-that-is-stopped-and-goes-on).
 - Read, walk, edit and recover a graph larger than memory: 40 million nodes in a file of 7.4 GB, within 2 GB. See [the figures](docs/ordered2.md#measurements).
 - **Test what storage does when things fail.** The process is killed, or fails, at every system call of publishing, compaction, backup and saving. Files are damaged, lost or locked, and a disk is full. Random histories are compared with a plain model after each step, and the Python reader reads the same repositories. See [what faults do](docs/ordered2.md#what-faults-do).
+- Test four promises that no test held, or only by chance, among them that a stale writer is refused and that a change is followed no further than needed.
 
 ## [v0.7.7](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.7) — 2026-12-27
 
