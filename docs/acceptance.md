@@ -8,6 +8,8 @@ This page takes the condition of each goal from the roadmap and says what shows 
 - **By hand** means that somebody ran it and wrote down the result. Unless the linked page gives the command and says how often it ran, it is one run whose output was not kept, and nobody else repeated it. The figures are quoted from the linked pages and were not repeated for this one.
 - **Open** means a pull request or branch that is not part of this one. What it says about itself is quoted and was not checked here.
 
+**What counts as shown.** Since the evening of 27 December 2026 a capability counts as demonstrated only when an independent consumer uses it through the documented public API: without private access to the engine, without machinery of its own that does the same, and without a path that exists only for research. Tests in this repository stay necessary, and are not enough. The rows below were written before this rule and have not been judged by it yet.
+
 Work falls to three sides: the **engine**, which is this repository, an **independent review**, and **QLM**, the first consumer.
 
 | Goal | Condition met? | What decides it next |
@@ -25,17 +27,58 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 
 ## What stands before v0.9
 
-The [storage of v0.9](storage-0.9.md) is coming in part by part. **Main cannot be released in this state.** It refuses files that v0.8.0 wrote, by name and without touching them.
+This is the one list of what has to be done before v0.9 is released. The [storage of v0.9](storage-0.9.md) is coming in part by part. **Main cannot be released in this state.** It refuses files that v0.8.0 wrote, by name and without touching them.
 
-| Needed before a tag | State on 27 December 2026 |
-|---|---|
-| **A program that converts repositories of v0.4 to v0.8, and sessions saved in an archive,** with the result compared with what the old version reads | Not there. Until then, keep v0.8.0 for files that matter, and do not point a consumer at main |
-| Graph and session saved together in one repository, and `Archive` removed | In review as [#118](https://github.com/chrishayuk/knotrail/pull/118). `Archive` is still there |
-| Checkpoints that are verified and continue as if nothing had stopped | Begun as [#127](https://github.com/chrishayuk/knotrail/pull/127). Removing old evidence is designed and not built |
-| **A check of the names of branches in a repository,** since the format changes only once | Not there, in v0.8.0 neither. The review changed single bits of a file with one commit. One of 321 changed the name of a branch, and audit accepted it. With the last byte of the file cut off, `main` was gone and audit accepted that as well. Commits and graphs are not concerned, they have their digests. Until then, keep the commit you trust outside the repository, as before |
-| [The conditions](format-0.9-conditions.md) measured by the reviewer, against v0.8.0 | Measured for v0.8.0. For v0.9, at `8b860c3`: resuming with an index asks about no use of the graph, where v0.8.0 asks about 2.95 for each occurrence. A new session's first tick on demand asks about none, where v0.8.0 asks about 5.9 for each. Making the index costs more than half of the old resume. Opening still reads the whole pack. At `61863f6`, what was settled at a save read the same right after opening in all 476,074 reads of 600 continued histories. **C4, the first tick after a restart, is not met at `8b860c3`.** With 100,000 occurrences, a restart after tick 100 and results that come back from `Archive`, demanding the results of tick 101 asked about 1,216,898 uses, where a session that never stopped asks about 11,766. The author and the reviewer measured the same number. The tick after it costs the same as without a restart. Whether [#118](https://github.com/chrishayuk/knotrail/pull/118) removes this, since it brings results back as settled, has not been measured. Not measured for v0.9: C2, C3, C5, C7, C8, C10 and C11 |
-| The command line and Workbench on ordered2, and ordered1 gone from the engine | The command line is in review as [#126](https://github.com/chrishayuk/knotrail/pull/126). Workbench and its bridge still read ordered1 |
-| All tests on macOS at the commit that is released | By hand. CI gets no Mac most of the time |
+**The list is closed.** The owner fixed the scope of v0.9 on 27 December 2026. Only a wrong answer, lost work or a silent failure can add to it. A gain in speed is a change of its own and waits if it would hold up a correction.
+
+An item is done when its change is in main, and somebody who did not write it has checked it. A release then still needs the word of the owner.
+
+**Where the figures come from.** Those with a link can be followed there. The others were found by reviewers who did not write the change, in reports that are not published. Each was measured once unless the row says more, and a reader cannot check them yet.
+
+**Beside the list.** A cheaper way to compute causes in [#136](https://github.com/chrishayuk/knotrail/pull/136) is reviewed and goes into v0.9. The Python interface in [#134](https://github.com/chrishayuk/knotrail/pull/134) and its packages in [#135](https://github.com/chrishayuk/knotrail/pull/135) come in when they are ready and do not hold up v0.9. [#128](https://github.com/chrishayuk/knotrail/pull/128) is for a possible v0.8.1 and never goes into main.
+
+### No wrong answer and no lost work
+
+| | Needed | State on the evening of 27 December 2026 |
+|---|---|---|
+| ☐ | **Missing, damaged or inconsistent derived data never silently changes an answer.** It may cost time, or lead to a refusal by name. The same history has to give the same values, graphs, causes and later predictions with results without a limit, exactly enough room, too little, room for one, none, results left out at random, and a restart after every tick. With delayed uses, learning, corrections, substitution and checkpoints | **Broken in [#118](https://github.com/chrishayuk/knotrail/pull/118), which is not in main.** After opening a session with one lost result, the next tick could give wrong values, and they were saved. A limit that is too small is enough. A first repair gave no wrong value in about 210 random histories, where the state before it fails 28 of 120. It is not accepted, see the next item |
+| ☐ | **The same holds for what says whether a result can be trusted.** Each such mark can be checked by itself, can be made again from the evidence, or is taken as doubt when neither is possible. Tests damage each, alone and together with missing results, and every planted fault that changes a meaning is noticed | **Not yet.** The repair keeps a mark of what is missing without protection. Set wrongly it gave wrong answers in 4 of 60 histories, and the audit did not notice. The tests of the repair missed 6 of 13 planted faults |
+| ☑ | Whether v0.8.0 has the same fault | No wrong answer in 330 random histories of 25 ticks, with 32,943 reopenings and results lost in nine ways. The same test notices the fault when it is planted. That is evidence and not a proof, and longer histories are being run |
+| ☐ | Graph and session saved together in one repository, and `Archive` removed | [#118](https://github.com/chrishayuk/knotrail/pull/118), blocked by the first item. Saving both or neither, refusing an outdated save and several processes at once held in the review. `Archive` is still there |
+| ☐ | **A program that converts repositories of v0.4 to v0.8,** compared with what the old version reads | [#131](https://github.com/chrishayuk/knotrail/pull/131), blocked. The 2,591 commits that branches reach came through equal from each of four old versions. Through a symbolic link the newest commits could be lost without a word. That and other parts that were left out silently are being repaired |
+| ☐ | Sessions that an older version saved are refused by name, the original file stays as it is, and a tool carries over what is practical | The owner decided for a clean break: no code that runs old sessions stays in the engine, and results may be computed again. How much a tool can carry over is not studied. The refusal exists for repositories |
+| ☐ | Checkpoints that are verified and go on as if nothing had stopped | [#127](https://github.com/chrishayuk/knotrail/pull/127), not reviewed. It has to pass the first item too. Removing old evidence is designed and not built, and whether v0.9 needs it is open |
+| ☐ | **A check of the names of branches in a repository,** since the format changes only once | Not there, in v0.8.0 neither. One changed bit of 321 changed the name of a branch, and audit accepted it. With the last byte of the file cut off, `main` was gone and audit accepted that as well. Commits and graphs are not concerned, they have their digests. Until then, keep the commit you trust outside the repository |
+
+### One format, and nothing kept twice
+
+This follows the [rule until version 1.0](../CONTRIBUTING.md#until-version-10-one-way-for-each-thing).
+
+| | Needed | State |
+|---|---|---|
+| ☐ | The command line and Workbench on ordered2 | [#126](https://github.com/chrishayuk/knotrail/pull/126) and [#133](https://github.com/chrishayuk/knotrail/pull/133), reviewed and not yet in main. Answers were compared with those of v0.8.0 |
+| ☐ | ordered1 gone from the engine, and only in the converter | Being prepared. About 980 lines: `snapshot`, `journal`, the queries over them, and the two modules that convert them. The C and Python interfaces import snapshots too, and `README.md` and `docs/README.md` still describe ordered1 as supported |
+| ☐ | `Archive` gone, and one way to save a session | Waits for [#118](https://github.com/chrishayuk/knotrail/pull/118). 1,113 lines. The converter has to do what is practical for old sessions first |
+| ☐ | Old layouts of receipts and checks gone from the engine | Not begun. `substitution` still reads those of v0.7 and v0.8. Whether the converter should rewrite them or they are refused is open |
+
+### Cost
+
+| | Needed | State |
+|---|---|---|
+| ☐ | [The conditions](format-0.9-conditions.md) measured by the reviewer against v0.8.0, **opening without reading everything** first among them. Done when each is met, or the owner has accepted that it is not | Measured for v0.8.0. For v0.9, at `8b860c3`: resuming with an index asks about no use of the graph, where v0.8.0 asks about 2.95 for each occurrence. A new session's first tick on demand asks about none, where v0.8.0 asks about 5.9 for each. Making the index costs more than half of the old resume. Opening still reads the whole pack. At `61863f6`, what was settled at a save read the same right after opening in all 476,074 reads of 600 continued histories. **C4, the first tick after a restart, is not met at `8b860c3`.** With 100,000 occurrences, a restart after tick 100 and results that come back from `Archive`, demanding the results of tick 101 asked about 1,216,898 uses, where a session that never stopped asks about 11,766. The author and the reviewer measured the same number. The tick after it costs the same as without a restart. Whether [#118](https://github.com/chrishayuk/knotrail/pull/118) removes this, since it brings results back as settled, has not been measured. Not measured for v0.9: C2, C3, C5, C7, C8, C10 and C11 |
+| ☐ | The first save after a restart does not read the repository again | The cause is known: the page cache of SQLite is too small. One case read 463,385 pages, and 5,318 with 64 MB. The size will be chosen from measurements of memory and of several repositories at once |
+| ☐ | What a saved result takes is known and can be limited | The owner decided against one fixed number of bytes for all, as condition C5 had it. Needed instead: the measured bytes for each result, with values, identities and provenance apart, a limit that the consumer sets, results dropped safely when it is reached, and growth that stays bounded on representative work. A limit exists. The rest is open |
+
+### The release itself
+
+| | Needed | State |
+|---|---|---|
+| ☐ | All checks on macOS at the commit that is released | By hand if CI gets no Mac, which is most of the time |
+| ☐ | A review of the whole, after the last part is in | Not begun |
+| ☐ | Consumers do on the candidate what they do on v0.8.0, with equal results: QLM, the other two programs in [the plan](consumer-qualification.md), and the Python examples | Not begun. The rest of that plan has to be reached before v0.10 and does not hold up v0.9 |
+| ☐ | One version number everywhere | Still 0.8.0 in the library, the command line and the C interface, which asks for exactly that version |
+
+Substitution inside a learning session, prepared execution and faster aggregation are not on this list. They belong to [v0.10](../roadmap.md#towards-v10).
 
 ## Goal 1: Embedded foundation
 

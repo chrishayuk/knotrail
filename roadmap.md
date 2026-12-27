@@ -66,7 +66,7 @@ Planned contents, without dates.
 | Release | Focus |
 |---|---|
 | **v0.9** | One storage format, opening without reading everything, and computation that persists. See the [proposal](docs/storage-0.9.md) |
-| **v0.10** | Consumers that run on the engine, and computational substitution |
+| **v0.10** | Consumers that run on the engine, computational substitution, and speed where a consumer needs it |
 | **v0.11** | Acceleration, interoperability and qualification |
 | **v1.0** | A stable specification, and guarantees that somebody else has verified |
 
@@ -75,6 +75,18 @@ Decided on 27 December 2026:
 - **ordered1 goes before v1.0.** The CLI, the Workbench and Cypher queries first move to ordered2 and must answer as before. A converter that stands alone keeps old files readable.
 - **v0.9 may break the saved format once.** The specification is written and reviewed before any code.
 - **Power loss is simulated first.** Real power cuts need hardware that may break.
+
+Each release before v1.0 also has to leave less behind than it found, by the [rule of one way for each thing](CONTRIBUTING.md#until-version-10-one-way-for-each-thing): v0.9 for how things are stored, v0.10 for how a computation is changed and revised, v0.11 for how it is made faster. Consumers move with it and delete what was replaced.
+
+What stands before v0.9 is in [one list](docs/acceptance.md#what-stands-before-v09). Its scope is closed. Then three programs [do their own work on the engine](docs/consumer-qualification.md), which has to be reached before v0.10. After it come these, in this order. The first three are about cost and come before anything new about replacing computations. Each needs a consumer that uses it through the public API:
+
+| For v0.10 | Who needs it | What is known |
+|---|---|---|
+| Executions that are prepared once and repeated | A program that tries many changes and keeps few | A study found that most of the cost of such a trial can go with every guarantee kept. No second consumer gained enough from a mode of its own |
+| The cause of an operation with many inputs built from what changed | QLM | Today it is built over all inputs. In a synthetic test with 360 inputs and one that changed, following the change took about 0.8 ms |
+| Changes in memory that are published at chosen points, and not one commit for each step | QLM, for training | About 45 of 50 KB for each step were the steps between, in a synthetic test. A session can move to a copy of the present graph without parents today, at a price that follows the size of the graph. A study recommends one call that lets go of every commit in memory that the named ones do not need. As a trial of 36 lines, not reviewed, it kept 100,000 steps in 296 MB and not 7,171 MB, for 8% more instructions, with equal results. It changes no format |
+| One replacement after another inside a session that learns | QLM and a program that changes its own graph | A session can take up one replacement in [a pull request](https://github.com/chrishayuk/knotrail/pull/132), and a session that learns none |
+| A consumer that learns, saves, stops, goes on and uses what it learned, through the public API alone | A program that changes its own graph | It needs the storage of v0.9 |
 
 ### Goal 3 — Graph evolution
 
