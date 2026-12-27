@@ -49,7 +49,7 @@ impl Refused {
             Conflict::Node(id) => json!(["node", id]),
             Conflict::Row(id) => json!(["row", id]),
             Conflict::Combined(error) => json!(["combined", error.to_string()]),
-            other => json!([OTHER, other.to_string()]),
+            other => json!([OTHER, format!("{other:?}")]),
         };
         let mut refused = Self::new("conflict", "both sides changed the same place");
         refused.0["places"] = conflicts.iter().map(place).collect();
