@@ -1,12 +1,10 @@
 //! Old files against what the converter makes of them, and against what version
 //! 0.8.0 of the command line answered about them.
 use knotrail::{
-    journal::Journal,
-    ordered2::{audit, export, Graph, Repository, Store, Verify},
-    pin,
-    snapshot::Snapshot,
-    Pin,
+    ordered2::{audit, compact, Graph, Repository, Store, Verify},
+    pin, Pin,
 };
+use knotrail_old::{journal::Journal, ordered2 as before, snapshot::Snapshot};
 use knotrail_cli::{answer, hex, CAP};
 use serde_json::{json, Value};
 use std::{
@@ -70,6 +68,16 @@ impl Home {
         let (store, tip) = read.unwrap();
         (store, tip.unwrap())
     }
+}
+/// The snapshot that the version which wrote ordered1 makes of a commit, from
+/// the bytes of the commits as this version stores them.
+fn export(store: &Store<'_>, commit: Pin, parent: Pin) -> Vec<u8> {
+    let packed = compact(store, &[commit], 9).unwrap();
+    let mut old = before::Store::new();
+    old.attach(packed.bytes(), packed.pin(), before::Verify::Now)
+        .unwrap();
+    let graph = before::Graph::open(&old, commit).unwrap();
+    before::export(&graph, parent, CAP).unwrap()
 }
 fn fixture(name: &str) -> Vec<u8> {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../workbench/Fixtures");
@@ -135,14 +143,13 @@ fn a_journal_becomes_one_commit_for_each_revision() {
     assert_eq!(roots[1]["commit"], hex(tip));
     audit(&store, tip).unwrap();
     let graph = Graph::open(&store, tip).unwrap();
-    assert!(export(&graph, root, CAP).unwrap() == second);
+    assert!(export(&store, tip, root) == second);
     let earlier = graph.parents().unwrap()[0];
     // The old roots are kept beside the commits.
     let notes = Repository::look(&home.0.join(NEW), |repository| repository.notes(CONVERTED));
     let became = [[root, earlier].concat(), [pin(&second), tip].concat()];
     assert_eq!(notes.unwrap(), became);
-    let earlier = Graph::open(&store, earlier).unwrap();
-    assert!(export(&earlier, Pin::default(), CAP).unwrap() == first);
+    assert!(export(&store, earlier, Pin::default()) == first);
 
     // Up to an earlier root, which may be written in upper case.
     let made = home.ok(&["journal", "earlier", &a.to_uppercase()]);
