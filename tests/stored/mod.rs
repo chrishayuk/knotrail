@@ -136,8 +136,8 @@ pub fn backup_in(dir: &Path) -> PathBuf {
 pub struct Sample {
     pub store: Store<'static>,
     pub first: Commit,
-    main: Commit,
-    side: Commit,
+    pub main: Commit,
+    pub side: Commit,
     pub next: Commit,
 }
 impl Sample {
