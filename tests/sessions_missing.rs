@@ -301,18 +301,23 @@ impl Saves<'_> {
             .query_row(sql, [node as i64, i64::MAX], |r| r.get(0));
         found.map(|n: i64| n > 0).unwrap()
     }
-    /// Save with ever less room, until there is none for a result of 3. Those above
-    /// it still have a row.
+    /// Save with ever less room, until there is none for a result of the first. The
+    /// others, which are above it, still have a row.
     /// `most` is where to begin, and afterwards how much it was.
-    fn save_short(&mut self, runs: &mut Runs, name: &str, most: &mut u64) -> Arc<Sessions<Bits>> {
+    fn save_short(
+        &mut self,
+        runs: &mut Runs,
+        (name, nodes): (&str, &[u64]),
+        most: &mut u64,
+    ) -> Arc<Sessions<Bits>> {
         for room in (0..=*most).rev().step_by(64) {
             let sessions = Arc::new(Sessions::of(&mut self.repo, Bits, room).unwrap());
             match runs {
                 Runs::Session(s) => sessions.save(&mut self.repo, name, s).unwrap(),
                 Runs::Evolution(e) => sessions.save_evolution(&mut self.repo, name, e).unwrap(),
             }
-            if !self.is_open(3) {
-                assert!(self.is_open(9) && self.is_open(10));
+            if !self.is_open(nodes[0]) {
+                assert!(nodes[1..].iter().all(|node| self.is_open(*node)));
                 *most = room;
                 return sessions;
             }
@@ -322,10 +327,10 @@ impl Saves<'_> {
     fn take(&mut self, path: Path, one: &mut Runs, most: &mut u64) -> Arc<Sessions<Bits>> {
         if path == Path::Crowded {
             let (mut other, _) = self.history.begin_again(&self.repo);
-            self.save_short(&mut other, "other", most);
+            self.save_short(&mut other, ("other", &[3, 9, 10]), most);
             return self.save(one);
         }
-        let sessions = self.save_short(one, NAME, most);
+        let sessions = self.save_short(one, (NAME, &[3, 9, 10]), most);
         match path {
             Path::Short | Path::Crowded => sessions,
             Path::ShortTwice => self.save(one),
@@ -359,7 +364,7 @@ fn a_tick_after_a_dropped_result_is_right_whatever_the_file_says_of_it() {
             seed,
             calls: 0,
             evolves,
-            evaluation: Evaluation::Eager,
+            evaluation: Evaluation::OnDemand,
             extra: &[],
         };
         // The room that is too little, alone and with somebody else in it.
@@ -402,6 +407,11 @@ fn a_tick_after_a_dropped_result_is_right_whatever_the_file_says_of_it() {
                 assert!(is_noticed, "{at} {refused:?}");
             }
             let (mut other, mut left) = way.open(&sessions);
+            // A call that adds no tick leaves in doubt what it was not about.
+            for (runs, store) in [(&mut one, &mut store), (&mut other, &mut left)] {
+                runs.intervene(store, (3, 14), Some(5.0)).unwrap();
+            }
+            assert_eq!(other.session().value(3, 3), None);
             for _ in 0..2 {
                 one.observe(&mut store, vec![]).unwrap();
                 other.observe(&mut left, vec![]).unwrap();
@@ -423,6 +433,47 @@ fn a_tick_after_a_dropped_result_is_right_whatever_the_file_says_of_it() {
             assert!(seen(way.open(&sessions).0.session()) == right, "{at}");
         }
     }
+}
+/// Only the result of 14 is left, which the last edit changed. So the session knows
+/// what it declares, and nothing tells yet that 13, which it reads, reads an earlier
+/// tick. An index has to say it before the next one.
+#[test]
+fn who_reads_an_earlier_tick_is_asked_for_if_only_an_edited_one_is_left() {
+    let history = History {
+        seed: 1,
+        calls: 0,
+        evolves: false,
+        evaluation: Evaluation::OnDemand,
+        extra: &[],
+    };
+    let mut way = Saves::new(&history, Room::Is(ROOMY), 1, false);
+    let (mut one, mut store) = history.begin(&mut way);
+    for _ in 0..9 {
+        one.observe(&mut store, vec![]).unwrap();
+    }
+    let tip = one.session().revision();
+    let edit = Edit::PutNode(14, learning::body("Sum", 1.0));
+    let next = commit(&store, &[tip], &[edit]).unwrap();
+    let branch = way.repo.branches().unwrap().into_iter();
+    let (branch, _) = branch.into_iter().find(|(_, pin)| *pin == tip).unwrap();
+    way.repo.publish(&branch, &next, &[]).unwrap();
+    let next = next.admit(&mut store).unwrap();
+    let Runs::Session(s) = &mut one else {
+        unreachable!()
+    };
+    s.revise_from(&Graph::open(&store, next).unwrap(), 5, None)
+        .unwrap();
+    one.settle(&store);
+    way.save(&mut one);
+    let sessions = way.save_short(&mut one, (NAME, &[13, 14]), &mut (1 << 14));
+    let (mut other, mut left) = way.open(&sessions);
+    assert!(other.session().is_indexed());
+    assert!(other.session().value(8, 14).is_some());
+    one.observe(&mut store, vec![]).unwrap();
+    other.observe(&mut left, vec![]).unwrap();
+    one.settle(&store);
+    other.settle(&left);
+    assert!(seen(other.session()) == seen(one.session()));
 }
 /// 3 reads itself one tick ago, 9 reads 3 and 10 reads 9. Only the result of 3 is
 /// lost. The other two still hold, and they change with the next tick all the same.
