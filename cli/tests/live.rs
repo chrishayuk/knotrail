@@ -537,3 +537,13 @@ fn a_way_through_the_graph_explains_a_dependency() {
     home.refuses("why shop stock nothing", "there is no operation nothing");
     home.refuses("reach shop nothing", "there is no operation nothing");
 }
+/// Programs read this output, so a field that goes, moves or changes its type
+/// breaks them. Whoever changes this file on purpose has to say so.
+#[test]
+fn a_whole_status_stays_as_it_was() {
+    let home = Home::new("whole");
+    home.ok("demo shop");
+    home.ok("observe shop ada=1 price=2.5");
+    let expected: Value = serde_json::from_str(include_str!("data/live-status.json")).unwrap();
+    assert_eq!(home.ok("status shop"), expected);
+}
