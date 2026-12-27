@@ -120,8 +120,13 @@ memmap2 = "0.9"
 
 [workspace]
 resolver = "2"
-members = ["cli", "importers/contract", "importers/vindex3", "mcp", "qualify"]
+members = ["bindings/c", "cli", "importers/contract", "importers/vindex3", "mcp", "qualify"]
 default-members = [".", "cli"]
+
+# The tests run long random histories. A little optimisation saves more time than
+# it costs, and checks for overflow and debug assertions stay on.
+[profile.dev]
+opt-level = 1
 
 [package.metadata.docs.rs]
 all-features = true

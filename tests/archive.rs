@@ -5,7 +5,7 @@ mod random;
 mod saved;
 
 use knotrail::{
-    compute::{Evolution, Session, Written},
+    compute::{Evolution, Session, Unresumed, Written},
     ordered2::{Failure, Graph, Store},
     snapshot::{pin, Error, Pin},
 };
@@ -292,46 +292,23 @@ fn old(name: &str, domain: &str, body: &[u8]) -> Pin {
     pin(&bytes)
 }
 #[test]
-fn a_session_saved_by_an_older_version_continues() {
+fn what_versions_before_0_4_2_saved_is_refused_as_unsupported() {
     let mut store = Store::new();
     let tip = graph(&mut store);
-    let g = Graph::open(&store, tip).unwrap();
-    let mut s = Session::new(Sums, &g, LIMITS).unwrap();
-    (0..3).for_each(|n| _ = s.observe(&g, [(1, n), (2, 7)]).unwrap());
-    s.intervene(&g, 1, 3, Some(40)).unwrap();
-    for withdrawn in [false, true] {
-        if withdrawn {
-            s.withdraw(&g, 2, 2).unwrap();
-        }
-        let mut body = tip.to_vec();
-        let mut number = |n: u64| body.extend(n.to_le_bytes());
-        number(3);
-        for n in 0..3 {
-            [2, 1, 8, n, 2, 8, 7].into_iter().for_each(&mut number);
-        }
-        [1, 1, 3, 8, 40].into_iter().for_each(&mut number);
-        let domain = match withdrawn {
-            true => {
-                [1, 2, 2].into_iter().for_each(&mut number);
-                "knotrail.compute.evidence.2"
-            }
-            false => "knotrail.compute.evidence.1",
-        };
+    for domain in ["knotrail.compute.evidence.1", "knotrail.compute.evidence.2"] {
+        let body = [&tip[..], &[0; 24]].concat();
         let file = File::new();
         let archive = file.open(ROOMY);
         let row = (NAME, old(NAME, domain, &body), &body);
         let insert = "INSERT INTO compute_session VALUES(?1,?2,?3)";
         file.db().execute(insert, row).unwrap();
-
-        let mut resumed = resume(&archive, &store);
-        resumed.settle(&g).unwrap();
-        for (tick, node) in (0..3).flat_map(|t| (1..=NODES).map(move |n| (t, n))) {
-            assert_eq!(resumed.cause(tick, node), s.cause(tick, node));
-        }
-        // The next save moves it to the new layout.
-        archive.save(NAME, &resumed).unwrap();
-        assert_eq!(file.evidence()[1].len(), 3);
-        assert_eq!(resume(&archive, &store).ticks(), 3);
+        let resumed = archive.resume(NAME, Sums, &store, LIMITS);
+        assert!(matches!(
+            resumed.err().unwrap(),
+            Unresumed::Archive(Failure::Graph(Error::Unsupported))
+        ));
+        // It is still there for a version that reads it.
+        assert_eq!(file.evidence()[0].len(), 1);
     }
 }
 
@@ -481,7 +458,8 @@ fn an_evolution_is_not_saved_as_a_session() {
     let tip = graph(&mut store);
     let mut e = Evolution::new(Sums, &Graph::open(&store, tip).unwrap(), LIMITS).unwrap();
     e.observe(&mut store, [(1, 4)]).unwrap();
-    let archive = File::new().open(ROOMY);
+    let file = File::new();
+    let archive = file.open(ROOMY);
     assert!(archive.save(NAME, e.session()).is_err());
     archive.save_evolution(NAME, &e).unwrap();
 }

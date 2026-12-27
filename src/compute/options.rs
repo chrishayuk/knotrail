@@ -13,7 +13,7 @@ use super::{Budget, Evaluation, Schedule};
 /// };
 /// # assert_eq!((OPTIONS.workers, OPTIONS.remembered), (4, 0));
 /// ```
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Options {
     /// The most operations examined in one pass, whether run or reused. Beyond
     /// it a call ends with [`super::Refusal::Limit`].

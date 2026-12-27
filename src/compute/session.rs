@@ -19,14 +19,24 @@ use super::{
 };
 use crate::{
     ordered2::{Graph, Occurrence, Row},
-    Error, Id, Pin,
+    Error, Hex, Id, Pin,
 };
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeSet, fmt, sync::Arc};
 
 mod change;
 mod edit;
 mod read;
 
+/// Where it stands. Results are read with its methods.
+impl<O: Operations> fmt::Debug for Session<O> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Session")
+            .field("revision", &Hex(&self.revision()))
+            .field("ticks", &self.ticks())
+            .field("options", &self.options)
+            .finish_non_exhaustive()
+    }
+}
 /// When affected results are computed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Evaluation {
@@ -144,6 +154,7 @@ impl<O: Operations> Session<O> {
             session.meter.proceed()?;
             let ticks = evidence.ticks();
             session.state.stale.insert(node.id, 0, ticks, ticks);
+            session.state.sort_reader(node.id);
             Ok::<_, Refusal<O::Error>>(())
         })?;
         session.state.revisions =
