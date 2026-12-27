@@ -390,6 +390,8 @@ Saving again writes only the new ticks and results. It adds about 5 ms after 1,0
 
 The archive keeps evidence in full and treats results as a cache with a byte limit. Over the limit, results that the session being saved has replaced go first, then the ones used longest ago. A save never writes more results than fit. Those without room are remembered, and are written once something replaced can go. A save marks only what it writes as used, so a session that saves rarely can lose results to one that saves often. An evicted or damaged result runs again, so a loss costs time and never changes an answer. Damaged evidence is refused.
 
+**For very cheap operations, reading results back can take longer than running them.** Settling 4.7 million sums after a restart took 75 s from the archive and 28 s by running them, with the [shapes example](../qualify/examples/shapes.rs) on a busy M3 Max. An archive that keeps no results holds the evidence all the same, and everything then runs again.
+
 ## Evidence
 
 - Sixteen random histories of 40 steps mix graph edits, observations, replacements, refusals, evaluation modes, thread counts, released results, memory limits and restarts through a file. After each step the results equal a run from repacked storage and a separate evaluator that shares no engine code. Another 602 histories passed by hand.
