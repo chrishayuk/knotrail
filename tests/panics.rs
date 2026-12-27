@@ -6,8 +6,13 @@ use knotrail::{
     snapshot::{pin, Id, Pin},
 };
 use std::{
+    collections::HashSet,
     panic::{catch_unwind, AssertUnwindSafe},
-    sync::atomic::{AtomicU64, Ordering::Relaxed},
+    sync::{
+        atomic::{AtomicU64, Ordering::Relaxed},
+        Mutex,
+    },
+    thread::{self, ThreadId},
 };
 
 const SUM: &str = "Sum";
@@ -15,16 +20,30 @@ const READS: &str = "READS";
 /// Reads one tick back.
 const LAGS: &str = "LAGS";
 const TICKS: u64 = 3;
+/// A chain.
 const NODES: Id = 5;
+/// These all read the first occurrence, so they can run at the same time.
+const SIDE_BY_SIDE: std::ops::RangeInclusive<Id> = 21..=28;
 const NEVER: u64 = u64::MAX;
 
 /// Adds everything up, and panics after a number of calls of any kind.
-struct Fuse(AtomicU64);
+struct Fuse {
+    left: AtomicU64,
+    /// Where calls were made.
+    threads: Mutex<HashSet<ThreadId>>,
+}
 impl Fuse {
     fn burn(&self) {
-        let left = self.0.load(Relaxed);
-        assert!(left > 0, "burnt");
-        self.0.store(left - u64::from(left != NEVER), Relaxed);
+        self.threads.lock().unwrap().insert(thread::current().id());
+        let mut left = self.left.load(Relaxed);
+        while left != NEVER {
+            assert!(left > 0, "burnt");
+            let less = self.left.compare_exchange(left, left - 1, Relaxed, Relaxed);
+            match less {
+                Ok(_) => break,
+                Err(now) => left = now,
+            }
+        }
     }
 }
 impl Operations for Fuse {
@@ -64,11 +83,11 @@ fn link(id: Id, target: Id, label: &str) -> EdgeDecl {
         body: Body::new(label, 1, &[]).unwrap(),
     }
 }
-/// A chain in which every other link also reads the tick before, and a second
-/// commit that drops the last occurrence and turns one link around.
+/// A chain in which every other link also reads the tick before, occurrences
+/// beside it, and a second commit that drops the last link and turns one around.
 fn build(store: &mut Store<'_>) -> [Pin; 2] {
     let mut edits = vec![];
-    for id in 1..=NODES {
+    for id in (1..=NODES).chain(SIDE_BY_SIDE) {
         edits.push(Edit::PutNode(id, Body::new(SUM, 1, &[]).unwrap()));
     }
     for id in 2..=NODES {
@@ -77,30 +96,38 @@ fn build(store: &mut Store<'_>) -> [Pin; 2] {
             edits.push(Edit::InsertEdge(id, 1, link(10 + id, id, LAGS)));
         }
     }
+    for id in SIDE_BY_SIDE {
+        edits.push(Edit::InsertEdge(id, 0, link(id, 1, READS)));
+    }
     let first = commit(store, &[], &edits).unwrap().admit(store).unwrap();
     let edits = [
         Edit::SetRow(NODES, vec![]),
         Edit::RemoveNode(NODES),
-        Edit::InsertEdge(3, 1, link(20, 1, LAGS)),
+        Edit::InsertEdge(3, 1, link(40, 1, LAGS)),
     ];
     let second = commit(store, &[first], &edits).unwrap();
     [first, second.admit(store).unwrap()]
 }
-fn session(graph: &Graph<'_>) -> Session<Fuse> {
+fn session(graph: &Graph<'_>, workers: usize) -> Session<Fuse> {
     let limits = Options {
         operations: 100,
-        workers: 1,
+        workers,
         remembered: 100,
         ..Options::DEFAULT
     };
-    let mut session = Session::new(Fuse(AtomicU64::new(NEVER)), graph, limits).unwrap();
+    let fuse = Fuse {
+        left: AtomicU64::new(NEVER),
+        threads: Mutex::default(),
+    };
+    let mut session = Session::new(fuse, graph, limits).unwrap();
     for tick in 0..TICKS {
         session.observe(graph, [(1, 10 * tick)]).unwrap();
     }
     session
 }
 fn everything(session: &Session<Fuse>) -> Vec<(Option<u64>, Option<Pin>)> {
-    let places = (0..=TICKS).flat_map(|tick| (1..=NODES).map(move |id| (tick, id)));
+    let nodes = || (1..=NODES).chain(SIDE_BY_SIDE);
+    let places = (0..=TICKS).flat_map(|tick| nodes().map(move |id| (tick, id)));
     let at = |(tick, id)| {
         let value = session.value(tick, id).copied();
         (value, session.provenance(tick, id))
@@ -111,6 +138,16 @@ type Change = fn(&mut Session<Fuse>, &[Graph<'_>; 2]) -> Result<Trace, Refusal<(
 
 #[test]
 fn a_panic_anywhere_leaves_a_session_as_it_was() {
+    assert_eq!(panicking_everywhere(1), 1);
+}
+/// Which call panics then differs from run to run.
+#[test]
+fn a_panic_on_any_of_several_workers_leaves_a_session_as_it_was() {
+    assert!(panicking_everywhere(4) > 4);
+}
+/// Returns how many threads made calls.
+fn panicking_everywhere(workers: usize) -> usize {
+    let mut threads: HashSet<ThreadId> = HashSet::new();
     let mut store = Store::new();
     let graphs = build(&mut store).map(|pin| Graph::open(&store, pin).unwrap());
     let changes: [Change; 5] = [
@@ -121,16 +158,16 @@ fn a_panic_anywhere_leaves_a_session_as_it_was() {
         |s, [g, _]| s.intervene(g, 1, 3, Some(1)),
     ];
     for change in changes {
-        let mut wanted = session(&graphs[0]);
+        let mut wanted = session(&graphs[0], workers);
         change(&mut wanted, &graphs).unwrap();
         let wanted = everything(&wanted);
-        let mut held = session(&graphs[0]);
+        let mut held = session(&graphs[0], workers);
         let before = everything(&held);
         let mut panics = 0;
         loop {
-            held.operations().0.store(panics, Relaxed);
+            held.operations().left.store(panics, Relaxed);
             let outcome = catch_unwind(AssertUnwindSafe(|| change(&mut held, &graphs)));
-            held.operations().0.store(NEVER, Relaxed);
+            held.operations().left.store(NEVER, Relaxed);
             if let Ok(outcome) = outcome {
                 outcome.unwrap();
                 break;
@@ -140,5 +177,7 @@ fn a_panic_anywhere_leaves_a_session_as_it_was() {
         }
         assert!(panics > 10);
         assert!(everything(&held) == wanted);
+        threads.extend(held.operations().threads.lock().unwrap().iter());
     }
+    threads.len()
 }

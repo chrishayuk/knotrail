@@ -1,0 +1,150 @@
+{
+  "operations": [
+    {
+      "id": "1",
+      "is_input": true,
+      "name": "price",
+      "reads": [],
+      "value": 2.5
+    },
+    {
+      "id": "2",
+      "is_input": true,
+      "name": "ada",
+      "reads": [],
+      "value": 1.0
+    },
+    {
+      "id": "3",
+      "is_input": true,
+      "name": "grace",
+      "reads": [],
+      "waits_for": [
+        {
+          "id": "3",
+          "name": "grace",
+          "tick": 0
+        }
+      ]
+    },
+    {
+      "id": "4",
+      "is_input": true,
+      "name": "edsger",
+      "reads": [],
+      "waits_for": [
+        {
+          "id": "4",
+          "name": "edsger",
+          "tick": 0
+        }
+      ]
+    },
+    {
+      "id": "5",
+      "name": "approval",
+      "reads": [
+        "2",
+        "3",
+        "4"
+      ],
+      "waits_for": [
+        {
+          "id": "3",
+          "name": "grace",
+          "tick": 0
+        },
+        {
+          "id": "4",
+          "name": "edsger",
+          "tick": 0
+        }
+      ]
+    },
+    {
+      "id": "6",
+      "name": "total",
+      "reads": [
+        "1"
+      ],
+      "value": 30.0
+    },
+    {
+      "id": "7",
+      "name": "payment",
+      "reads": [
+        "6",
+        "5"
+      ],
+      "waits_for": [
+        {
+          "id": "3",
+          "name": "grace",
+          "tick": 0
+        },
+        {
+          "id": "4",
+          "name": "edsger",
+          "tick": 0
+        }
+      ]
+    },
+    {
+      "id": "8",
+      "is_input": true,
+      "name": "delivery",
+      "reads": [],
+      "waits_for": [
+        {
+          "id": "8",
+          "name": "delivery",
+          "tick": 0
+        }
+      ]
+    },
+    {
+      "id": "9",
+      "is_input": true,
+      "name": "backup",
+      "reads": [],
+      "waits_for": [
+        {
+          "id": "9",
+          "name": "backup",
+          "tick": 0
+        }
+      ]
+    },
+    {
+      "id": "10",
+      "name": "stock",
+      "reads": [
+        "8"
+      ],
+      "waits_for": [
+        {
+          "id": "8",
+          "name": "delivery",
+          "tick": 0
+        }
+      ]
+    },
+    {
+      "id": "11",
+      "name": "buyer",
+      "reads": [
+        "8"
+      ],
+      "waits_for": [
+        {
+          "id": "8",
+          "name": "delivery",
+          "tick": 0
+        }
+      ]
+    }
+  ],
+  "root": "eaded89d28cdcba36e652f1e13c433a7438269267685fd864669e9217e8081fb",
+  "tick": 0,
+  "ticks": 1
+}

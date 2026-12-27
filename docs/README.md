@@ -6,7 +6,7 @@ Follow the six-station grid to learn how values change. Use the twelve-node CLI 
 
 [Getting started](getting-started.md) · [Native Mac app](../workbench/README.md) · [Roadmap](../roadmap.md) · [Release history](../CHANGELOG.md)
 
-The review contract for the 0.3 development line covers ordered traversal, the optional ordered1 storage profile and the journal. Only the named services carry these guarantees. A graph snapshot can be part of a larger model. A consumer must supply its operation definitions, admissible edits and continuation contract.
+Three things are supported: ordered traversal, the optional ordered1 storage profile and its journal. For the rest, see [what you can count on](adopting.md#replace-your-own-graph-structures). A graph snapshot can be part of a larger model. A consumer must supply its operation definitions, admissible edits and continuation contract.
 
 1. [Start with a twelve-node power grid](cli.md). Read, query, revise, audit and recover it from a fresh process. Then [run a graph that waits and changes](cli.md#run-a-graph-that-waits-and-changes).
 2. [Embed the graph](architecture.md), or [replace structures that you keep yourself](adopting.md). Connect an application row provider and understand how order, identity and validation interact.
@@ -20,6 +20,8 @@ The review contract for the 0.3 development line covers ordered traversal, the o
 10. [Import computations from other formats](importing.md). Know what an imported model can and cannot do.
 11. [Publish the crates](releasing.md).
 12. [Check compatibility](conformance.md). Exercise refusal, malformed bytes, process interruption, causal edits and rollback.
+13. [Read the draft specification](specification.md). See what v1.0 could promise, and which of it is shown today.
+14. [See where the ten goals stand](acceptance.md). For each, its condition, the evidence, what is missing and who works on it.
 
 ## Design rules
 
