@@ -66,7 +66,8 @@ pub(super) fn everything<E>(
 /// Every place downstream of the seeds, the seeds included. Candidate uses
 /// count whether or not they were read, since a change can make them eligible.
 ///
-/// No use may read further back than the longest delay.
+/// No use may read further back than the longest delay. Nothing is followed
+/// beyond a place that is known, and it is not returned, unless it is a seed.
 pub(super) fn downstream<O: Operations>(
     ops: &O,
     meter: &Meter,
@@ -74,6 +75,7 @@ pub(super) fn downstream<O: Operations>(
     seeds: BTreeSet<Place>,
     ticks: u64,
     longest: u64,
+    is_known: impl Fn(Place) -> bool,
 ) -> Result<BTreeSet<Place>, Refusal<O::Error>> {
     let Some((first, _)) = seeds.first() else {
         return Ok(seeds);
@@ -87,7 +89,7 @@ pub(super) fn downstream<O: Operations>(
         for span in spans.covering(graphs.revisions, tick..end) {
             for reader in span.readers.of(ops, meter, graphs, id)? {
                 let place = (tick.saturating_add(reader.delay), reader.id);
-                if span.ticks.contains(&place.0) && reached.insert(place) {
+                if span.ticks.contains(&place.0) && !is_known(place) && reached.insert(place) {
                     todo.push(place);
                 }
             }
