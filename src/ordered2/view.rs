@@ -197,7 +197,7 @@ impl<'a> Graph<'a> {
     }
     /// Visit declarations in ascending ID order without listing them first. An
     /// error of the callback ends it.
-    #[cfg(feature = "compute")]
+    #[cfg(any(feature = "compute", feature = "query"))]
     pub(crate) fn visit_nodes<E: From<Error>>(
         &self,
         mut each: impl FnMut(Occurrence<'a>) -> Result<(), E>,

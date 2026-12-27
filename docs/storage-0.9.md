@@ -73,6 +73,8 @@ Today every commit adds a segment to the database, and opening reads all of them
 
 **What counts as named:** branch heads, the commits of every session and of every checkpoint. So a learned commit that is on no branch survives compaction.
 
+**Compaction decides what goes inside its last write transaction.** Another writer can begin to use an old commit, or an object with the same content as garbage, while the pack is written. So heads, sessions and checkpoints are read again there, and nothing is dropped that they need.
+
 ### Heads
 
 A head row holds the branch, the pin of its tip and the number of commits that the tip reaches. An audit counts them again.
@@ -109,7 +111,7 @@ Features of v0.9: `sessions` (write), `declared-index` and `order-index` (none).
 
 | Kind | Content |
 |---|---|
-| Begin | Lineage, name of the session, contract and commit. Always the first |
+| Begin | Lineage, name of the session, whether it is a session or an evolution, contract and commit. Always the first |
 | Observe | The new tick and its observed values |
 | Observe late | A tick that exists, and a value for an occurrence that had none |
 | Replace | Tick, occurrence, value |
@@ -130,7 +132,7 @@ Each entry has a sequence number that counts from zero, the commit that the call
 
 ### The session row
 
-Name, format, version of its causes, the consumer's contract, number of entries and digest of the last one, number of ticks, longest delay at any tick, branch if it follows one, the commit for the next tick, and for each derived table the number of rows that count and their combined digest.
+Name, format, version of its causes, the consumer's contract, number of entries and digest of the last one, number of ticks, longest delay at any tick, branch if it follows one, the commit for the next tick, and for each derived table the number of rows that count and their combined digest. A consumer can ask for the number of entries and the digest of the last save, so that after a process died while saving it knows which of its calls count.
 
 The combined digest is a sum of the digests of the rows, so a save changes it by what it adds and takes away. It finds damage. It is no protection against somebody who forges rows.
 
@@ -212,17 +214,19 @@ One test finds most omissions: end the process, continue in a new one that is gi
 **A session that goes on from a checkpoint must behave from then on as the one that never stopped, in its results and in its refusals.** It may refuse where the other one answers for four reasons only, each with an error of its own:
 
 1. The evidence that is needed was cut on purpose.
-2. The contract is another one, and the caller has not chosen how to go on.
-3. Damage was detected.
+2. The contract is another one, and the caller has not chosen how to go on, or has chosen to go on from here and the call needs a tick from before the change.
+3. Damage was detected in the log, the row of the session, the graphs, or a checkpoint whose entries were cut. Only the call that needs it is refused. A damaged derived row never refuses anything, because it counts as missing.
 4. Making lost state again would exceed the limit that the caller set for exactly that.
 
-Any other difference is a fault of the engine, also a refusal that the uninterrupted session does not give.
+Any other difference is a fault of the engine, also a refusal that the uninterrupted session does not give. "Never stopped" is meant literally: the other session is not one that was resumed in another way.
+
+**Right after opening, before anything is settled, whatever was settled at the save reads the same.** The only exception is a value that the limit in bytes dropped, and it says so.
 
 **Limits.** Logical work does not depend on what is kept, so a limit on it refuses the same calls. Physical reads, operations that run, their cost and their bytes do depend on it, today as well: a session with an empty cache reaches such a limit earlier. The test compares refusals with limits on logical work and without the others. A trace is compared by its answers and logical counts, not by what ran and what was reused.
 
-**Making state again** is work of its own kind: computing results from the log because their rows were dropped or lost, or lie before a checkpoint. It is counted in full, has a limit of its own, and is never left out of the account, because it is exactly what a budget has to protect against. A call that needs more is refused by that name before it changes anything.
+**Making state again** is work of its own kind: computing results from the log because their rows were dropped or lost, or lie before a checkpoint. It is counted in full, has a limit of its own, and is never left out of the account, because it is exactly what a budget has to protect against. A call that needs more is refused by that name before it changes anything. The limit is an option of its own beside the budget, counts logical work, and holds for each call. It is never counted as the logical work of the call that needed it. Opening runs no operation. If it has to make the rows of ticks from the log, it counts the entries it reads.
 
-**Reading without computing.** `value`, `cause`, `provenance`, `status` and `revision_at` return nothing today if a result is not known. They will say why: never computed, dropped, or cut. "Dropped" and "cut" are no answer, so nobody can take them for one.
+**Reading without computing.** `value`, `cause`, `provenance`, `status` and `revision_at` return nothing today if a result is not known. They will say why: never computed, dropped, or cut. These are cases of the returned value and no errors. "Dropped" and "cut" are no answer, so nobody can take them for one. A call that has to compute is refused instead. Two sessions may differ in what was dropped, and never in a value.
 
 The hard case is a later edit that reads something outside the reach, for example through a longer delay than there was before:
 
@@ -232,23 +236,27 @@ The hard case is a later edit that reads something outside the reach, for exampl
 | A read outside it | Computed from the log | Refused, naming the tick and the cut |
 | A change to an earlier tick | Computed from the log. This checkpoint and later ones are void | Refused in the same way |
 
-An empty history is never put in the place of one that was cut. **After a cut, the first tick that can be changed is the one after the checkpoint.** The tick of the checkpoint and its whole reach are fixed, so that no withdrawal can ask for an observation that is gone.
+An empty history is never put in the place of one that was cut. **After a cut, the first tick that can be changed is the one after the checkpoint.** The tick of the checkpoint and its whole reach are fixed, so that no withdrawal can ask for an observation that is gone. An older tick inside the reach can still be read.
+
+An evolution can learn a longer delay after a cut. The edit is accepted, and the first call that has to read behind the cut is refused as cut, which is the first reason above. The way out is to replace or withdraw the result that proposed the edit, whose tick lies after the checkpoint. A rebase is no way out: it starts every tick again, so after a cut it is refused itself. An edit that was proposed at the checkpoint's own tick is covered, because the reach is taken from the commit for the next tick.
 
 This is a permanent condition with a test. Random sessions are continued from a checkpoint and beside it without one, and compared after every call: observations, edits, learned edits, pending results that arrive, corrections on both sides of the checkpoint, refusals, probes and rollback. Checkpoints are set right before and right after an edit that a result proposed. In some runs another process verifies an earlier checkpoint while the session learns, corrects its past or is killed.
 
 ### Verifying it
 
-Making a checkpoint takes the results that hold, so it costs its reach and never a replay. Verifying it is a call of its own, which can run in another process **while the session goes on learning**:
+Making a checkpoint settles what is in doubt and takes the results that hold, so it costs its reach and never a replay. It has the budget of `settle` and can be refused by it. Verifying it is a call of its own, which can run in another process **while the session goes on learning**:
 
 - It computes from the last checkpoint before it that has authority, or from the start, with nothing taken from the cache, and compares every field.
 - It reads only what never changes: log entries up to a number, commits by their pins, and the checkpoint by its digest. What the session does meanwhile is not seen.
 - It ends in a receipt that names the digest of the checkpoint, the digest of the log up to there, the contract, the range it covered and the verdict. It says nothing about any later state.
-- A session has one writer, so the verifier does not write into the log. The session admits the receipt with its next save, after comparing these digests with its own. Only then has the checkpoint authority.
+- A session has one writer, so the verifier does not write into the log. The session admits the receipt: it compares these digests with its own at once and adds an entry. **The checkpoint has authority once that entry is saved,** so a cut needs a saved one. The same receipt a second time changes nothing. If the process ends before the save, the receipt is offered again.
+- A verifier sees a checkpoint only after it was saved. A receipt for one that no log has is refused as unknown.
 - The receipt is compared with the contract of the checkpoint, not with that of the session now.
-- **Void is a fact of its own, and final.** A correction of an earlier tick comes after the checkpoint in the log, so the digest up to the checkpoint stays the same and cannot show it. So the entry of the correction names the checkpoints it makes void. They stay void when the correction is taken back, and no receipt is admitted for them.
-- **A receipt is a claim.** Whoever can write the file can write one. It guards against faults and not against forgery, and names the program and version that made it. If two receipts disagree, the checkpoint is not used and both are reported.
+- **Void is a fact of its own, and final.** A correction of an earlier tick comes after the checkpoint in the log, so the digest up to the checkpoint stays the same and cannot show it. So the entry of the correction names the checkpoints it makes void. They stay void when the correction is taken back, and a receipt for them is refused as void.
+- **What makes a checkpoint void:** every accepted entry that touches a tick up to and including its own. That is a late observation, a replacement, a withdrawal, a reinstatement, a revise whose first tick is not after it, and every rebase. It does not matter whether the occurrence is in the reach or whether the value is the same, since the evidence is no longer what was verified. An entry that names another contract does not.
+- **A receipt is a claim.** Whoever can write the file can write one. It guards against faults and not against forgery, and names the program and version that made it. If a second receipt disagrees, that is recorded and the checkpoint loses its authority. What needs it is then refused as damage that names both receipts, until the entries are attached and it is verified again.
 - If a field differs, the receipt names it, and the checkpoint is never used. The log stands as it is. The finding is reported, because a wrong value was being served, and all derived state of that stretch is dropped.
-- Compaction and a cut keep what a running verification needs, or it ends without a verdict. It never ends with a wrong one.
+- Compaction and a cut keep what a running verification needs, or it ends without a verdict and can be tried again. It never ends with a wrong one.
 
 Verifying costs a cold run of the stretch since the checkpoint before. The distance between two checkpoints therefore sets three costs: verifying, the longest replay, and an old tick. I start with 1,000 ticks as the recommendation, and the measurements decide.
 
@@ -265,16 +273,16 @@ These have two names, and the audit reports them apart:
 | Happens | At a limit that the consumer sets | Only when called, and only behind a verified checkpoint |
 | Leaves | Nothing | An entry with the digest, the number of entries and the ticks that went, and the sealed entries themselves in their packs |
 
-**A cut destroys nothing by itself.** It detaches the sealed entries, and lists their packs as detached. They can be attached again. Before a cut, the checkpoint it relies on is made whole, so that it refers to no earlier one. Deleting these files is a second call that names them. So nobody loses the beginning of an experiment by saving space in a session.
+**A cut destroys nothing by itself.** It detaches the sealed entries, and lists their packs as detached. They can be attached again. Before a cut, the checkpoint it relies on is made whole, so that it refers to no earlier one. Deleting these files is a second call that names them. **After that, one verification is all the authority the past has:** a receipt that disagrees later is recorded and every audit names the checkpoint as disputed, but the session goes on from it, because nothing better exists. The call says so, and with how many receipts. So nobody loses the beginning of an experiment by saving space in a session.
 
 ## When the consumer's code changes
 
-Opening with another contract than the saved one is refused, and names both. The caller then chooses:
+Opening with another contract than the saved one is refused, and names both. The caller then chooses, by an argument of opening:
 
 | Choice | Meaning |
 |---|---|
-| Compute again | The new code runs over the whole log. Old results are not used. It becomes a new session, and the old one stays until the new one is complete, so a failure half-way loses neither, nor what the old code had learned. This is what a new `version` does today, but silently |
-| Go on from here | Needs a checkpoint at the last tick, verified with the old code, so **before** the change. Without one the refusal says that the old program has to make it. Its values stand as the old code made them, and the new code computes what follows. The log says at which entry the contract changed. Ticks before are read only |
+| Compute again | The new code runs over the whole log. Old results are not used. It becomes a new session under a name that the caller gives, and the old one stays under its own until the caller removes it, so a failure half-way loses neither, nor what the old code had learned. This is what a new `version` does today, but silently |
+| Go on from here | Needs, in the last save, a checkpoint at the last tick that was verified with the old code, so **before** the change, and that is admitted and not void. Without one the refusal says that the old program has to make it. Its values stand as the old code made them, and the new code computes what follows. The log says at which entry the contract changed. Ticks before are read only |
 
 "Go on from here" is for a learner whose code is improved while its past stays what it was. There is no third choice that takes over unverified values.
 
