@@ -11,7 +11,7 @@ use std::sync::Arc;
 /// Leads the digest of a tick.
 const TICK: &[u8] = b"knotrail.compute.tick.1";
 /// Leads the digest of a result.
-pub const RESULT: &[u8] = b"knotrail.compute.result.1";
+const RESULT: &[u8] = b"knotrail.compute.result.2";
 /// The digest of no ticks.
 pub const START: Pin = [0; 32];
 
@@ -61,6 +61,11 @@ pub fn digest<const N: usize>(domain: &[u8], fields: [&[u8]; N]) -> Pin {
 /// The digest of all ticks up to one, from that of the ticks before it.
 pub fn chain(before: &Pin, tick: &[u8]) -> Pin {
     digest(TICK, [before, tick])
+}
+
+/// The digest of a result. It covers the codec, so that no other one reads it.
+pub fn result<C: Codec>(codec: &C, cause: &Pin, identity: &Pin, bytes: &[u8]) -> Pin {
+    digest(RESULT, [&codec.version(), cause, identity, bytes])
 }
 
 /// What is known without the ticks.

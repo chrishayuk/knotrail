@@ -216,6 +216,9 @@ mod tag {
 }
 impl Codec for Bytes {
     type Value = Value;
+    fn version(&self) -> Pin {
+        pin(b"tagged words, little endian")
+    }
     fn encode(&self, value: &Value) -> Vec<u8> {
         death::encoding();
         let words = match value {

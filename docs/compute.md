@@ -164,11 +164,11 @@ A run that left something out keeps a note of about 50 bytes and one bit for eac
 
 ## Which method made a result
 
-`Operations::version` covers everything that all operations share. If single ones can be carried out in different ways, by another kernel, memory layout, precision or batch size, name that in `Operations::method`. The two names mean different things to a change:
+`Operations::version` covers everything that all operations share. Numerical rules that hold for all of them, such as the rounding, can be named apart in `Operations::numerics`. They are part of every cause, so other rules make everything run again. If single ones can be carried out in different ways, by another kernel, memory layout, precision or batch size, name that in `Operations::method`. A change of each means something else:
 
 | Changed | Runs again after a restart |
 |---|---|
-| `version` | Everything |
+| `version` or `numerics` | Everything |
 | `method` of some operations | Those, and what reads their history. A reader that [depends on the value alone](#values-and-evidence) runs only if the value differs |
 
 Methods that agree on paper can differ in the last bits, so a result is never used again under another one. Knotrail compares the names and does not interpret them.
