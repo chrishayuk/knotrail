@@ -169,6 +169,19 @@ def a_receipt_that_found_another_commit(db, s):
     sealed(db, s, change)
 
 
+# The checkpoint of entry 15 builds on that of entry 12. Once a receipt at entry 13
+# finds that one different, it did not count when the later one was made, which is
+# refused. Without the row of the later one, nothing is left to refuse.
+def a_difference_and_the_later_checkpoint_lost(db, s):
+    a_receipt_that_found_a_difference(db, s)
+    db.execute("delete from knotrail_checkpoint where session=? and number=15", (s,))
+
+
+def another_commit_and_the_later_checkpoint_lost(db, s):
+    a_receipt_that_found_another_commit(db, s)
+    db.execute("delete from knotrail_checkpoint where session=? and number=15", (s,))
+
+
 def a_receipt_with_its_finding_behind_its_name(db, s):
     def change(log, rows): log[13][90] = 2; log[13] += u64(4) + u64(1)
     sealed(db, s, change)
@@ -269,6 +282,21 @@ def a_checkpoint_that_follows_a_void_one(db, s):
     sealed(db, s, change)
 
 
+def a_checkpoint_that_builds_on_none_and_lacks_the_first_ticks(db, s):
+    def change(log, rows): rows[15][40:73] = b"\0"
+    sealed(db, s, change)
+
+
+def a_checkpoint_that_builds_on_one_that_no_entry_names(db, s):
+    def change(log, rows): rows[15][41] ^= 1
+    sealed(db, s, change)
+
+
+def a_checkpoint_that_builds_on_a_later_one(db, s):
+    def change(log, rows): rows[12][40:41] = b"\1" + log[15][42:74]
+    sealed(db, s, change)
+
+
 def a_checkpoint_of_another_contract(db, s):
     def change(log, rows): rows[12][runs_of(rows[12]) - 2] ^= 1
     sealed(db, s, change)
@@ -306,8 +334,8 @@ def a_wait_of_an_unknown_kind(db, s):
 
 # What read-log.py has to accept, and what it has to say about it.
 FINE = [(untouched, "goes on from checkpoint 12"), (only_sealed_again, "goes on from checkpoint 12"),
-        (a_receipt_that_found_a_difference, "goes on from the beginning"),
-        (a_receipt_that_found_another_commit, "goes on from the beginning"),
+        (a_difference_and_the_later_checkpoint_lost, "goes on from the beginning"),
+        (another_commit_and_the_later_checkpoint_lost, "goes on from the beginning"),
         (a_checkpoint_lost, "NOT CHECKED: the content of checkpoint 12")]
 CHECKPOINTS = [
     (a_byte_of_a_checkpoint, "digest is not that of its entry"),
@@ -323,7 +351,12 @@ CHECKPOINTS = [
     (a_checkpoint_of_a_tick_less, "a checkpoint of 4 ticks, the log has 5"),
     (a_checkpoint_on_another_entry, "stands on another entry"),
     (a_checkpoint_on_another_log, "stands on another entry"),
-    (a_checkpoint_that_follows_a_void_one, "names another checkpoint before it"),
+    (a_checkpoint_that_follows_a_void_one, "which did not count when this one was made"),
+    (a_receipt_that_found_a_difference, "builds on checkpoint 12, which did not count"),
+    (a_receipt_that_found_another_commit, "builds on checkpoint 12, which did not count"),
+    (a_checkpoint_that_builds_on_none_and_lacks_the_first_ticks, "its runs begin at tick"),
+    (a_checkpoint_that_builds_on_one_that_no_entry_names, "builds on a checkpoint that no earlier entry names"),
+    (a_checkpoint_that_builds_on_a_later_one, "builds on a checkpoint that no earlier entry names"),
     (a_checkpoint_of_another_contract, "is of another contract"),
     (a_receipt_for_a_void_checkpoint, "which is void"),
     (a_receipt_for_another_checkpoint, "verifies another checkpoint"),
