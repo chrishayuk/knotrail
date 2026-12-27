@@ -242,3 +242,74 @@ fn what_is_accepted_from_the_first_tick_serves_other_values_when_taken_up_later(
     let again = requalify(&mut store, &done.receipt, &panel()).unwrap();
     assert_eq!(again.is_reproduced, Some(true));
 }
+/// The bytes with another span and a digest that fits.
+fn with_span(bytes: &[u8], old: &Span, new: &Span) -> Vec<u8> {
+    let stored = |span: &Span| {
+        let numbers = [span.from, span.judged.start, span.judged.end];
+        numbers.map(u64::to_le_bytes).concat()
+    };
+    let (old, mut bytes) = (stored(old), bytes[..bytes.len() - 32].to_vec());
+    let found = bytes.windows(old.len()).position(|part| part == old);
+    let at = found.unwrap();
+    bytes.splice(at..at + old.len(), stored(new));
+    bytes.extend(pin(&bytes));
+    bytes
+}
+#[test]
+fn a_span_that_cannot_be_is_neither_written_nor_read() {
+    let mut store = Store::new();
+    let (root, edits) = (stored(&mut store), moved());
+    let proposal = Proposal {
+        original: root,
+        region: &[TOTAL].into(),
+        edits: &edits,
+    };
+    let receipt = trial(&mut store, proposal, &panel()).unwrap().receipt;
+    let asked = requalify_at(&mut store, &receipt, receipt.candidate, 100, &panel());
+    let check = asked.unwrap().check;
+    let old = receipt.span.clone().unwrap();
+    let bytes = [receipt.encode().unwrap(), check.encode().unwrap()];
+    for (from, start, end, is_possible) in [
+        (0, 0, 0, true),
+        (3, 3, 6, true),
+        (5, 0, 6, true),
+        (3, 3, 3, true),
+        (0, 5, 2, false),
+        (6, 0, 6, false),
+        (7, 0, 6, false),
+        (4, 3, 3, false),
+        (u64::MAX, 0, 6, false),
+    ] {
+        let span = Span {
+            from,
+            judged: start..end,
+        };
+        let said = format!("{span:?}");
+        let (mut receipt, mut check) = (receipt.clone(), check.clone());
+        receipt.span = Some(span.clone());
+        check.span = Some(span.clone());
+        let other = [0, 1].map(|n| with_span(&bytes[n], &old, &span));
+        if is_possible {
+            assert_eq!(Receipt::decode(&other[0]).unwrap(), receipt, "{said}");
+            assert_eq!(Check::decode(&other[1]).unwrap(), check, "{said}");
+            assert_eq!([receipt.encode().unwrap(), check.encode().unwrap()], other);
+            continue;
+        }
+        assert!(
+            matches!(Receipt::decode(&other[0]), Err(knotrail::Error::Invalid)),
+            "{said}"
+        );
+        assert!(
+            matches!(Check::decode(&other[1]), Err(knotrail::Error::Invalid)),
+            "{said}"
+        );
+        assert!(
+            matches!(receipt.encode(), Err(knotrail::Error::Invalid)),
+            "{said}"
+        );
+        assert!(
+            matches!(check.encode(), Err(knotrail::Error::Invalid)),
+            "{said}"
+        );
+    }
+}
