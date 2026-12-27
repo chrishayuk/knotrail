@@ -1,12 +1,18 @@
-//! Looks into an ordered2 repository and never writes to it.
+//! Looks into a repository and never writes to it.
+use crate::kind::Kind;
+use crate::{
+    answer::{declaration, number, summary, unreadable, usage},
+    hex,
+    reach::Reach,
+    Result,
+};
 use knotrail::{
     ordered2::{
-        diff as differences, verify_history, Failure, Graph, Occurrence, Outgoing, Pack, Record,
-        Repository, Store, Value as Property, Verify,
+        audit, diff as differences, verify_history, Failure, Graph, Occurrence, Outgoing, Pack,
+        Repository, Store, Verify,
     },
     Error, Id, Pin,
 };
-use knotrail_cli::{hex, reach::Reach, Result};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -18,6 +24,8 @@ use std::{
 const LISTED: usize = 100;
 /// The fewest digits that can stand for a commit.
 const DIGITS: usize = 4;
+/// All digits of a commit.
+const WHOLE: usize = 2 * size_of::<Pin>();
 
 /// Commits with their parents.
 type History = BTreeMap<Pin, Vec<Pin>>;
@@ -26,13 +34,11 @@ type History = BTreeMap<Pin, Vec<Pin>>;
 pub struct Opened {
     store: Store<'static>,
     branches: Vec<(String, Pin)>,
+    /// How many commits each branch has, as it is written down.
+    commits: Vec<Option<u64>>,
     packs: usize,
 }
-fn number<T: std::str::FromStr>(text: &str, what: &str) -> Result<T> {
-    text.parse()
-        .map_err(|_| format!("expected {what}, not {text}"))
-}
-fn id(text: &str) -> Result<Id> {
+pub fn id(text: &str) -> Result<Id> {
     number(text, "an ID")
 }
 pub fn count(text: &str) -> Result<usize> {
@@ -58,15 +64,19 @@ fn unsound(pack: &Pack) -> Option<Failure> {
 impl Opened {
     /// Read everything.
     pub fn read(file: &str) -> Result<Self> {
+        Kind::expect_repository(file)?;
         let read = Repository::look(Path::new(file), |repository| {
             let packs = repository.packs()?;
             // Loading does not say which pack it is.
             let store = repository
                 .load(Verify::Now)
                 .map_err(|e| packs.iter().find_map(unsound).unwrap_or(e))?;
+            let branches = repository.branches()?;
+            let commits = branches.iter().map(|(name, _)| repository.commits(name));
             Ok(Self {
                 store,
-                branches: repository.branches()?,
+                commits: commits.collect::<std::result::Result<_, _>>()?,
+                branches,
                 packs: packs.len(),
             })
         });
@@ -121,11 +131,44 @@ impl Opened {
         self.branches.iter().map(|(_, tip)| *tip)
     }
     fn summary(&self, commit: Pin) -> Result<Value> {
-        let graph = self.graph(commit)?;
-        let (nodes, edges) = graph.counts().map_err(unreadable(commit))?;
-        Ok(
-            json!({"commit": hex(commit), "state": hex(graph.state()), "nodes": nodes, "edges": edges}),
-        )
+        summary(&self.graph(commit)?)
+    }
+    /// The graph of a commit that is named as on the command line.
+    pub fn at(&self, at: &str) -> Result<Graph<'_>> {
+        self.graph(self.commit(at)?)
+    }
+    /// The names of all branches.
+    pub fn branches(&self) -> impl Iterator<Item = &str> {
+        self.branches.iter().map(|(name, _)| name.as_str())
+    }
+    pub fn into_store(self) -> Store<'static> {
+        self.store
+    }
+    pub fn store(&self) -> &Store<'static> {
+        &self.store
+    }
+    /// The last commit of a branch, if there is that branch.
+    pub fn tip(&self, branch: &str) -> Option<Pin> {
+        let found = self.branches.iter().find(|(name, _)| name == branch);
+        found.map(|(_, tip)| *tip)
+    }
+    /// One commit, whose graph is built again from its rows. It has to be named
+    /// in full, because whatever a branch or a few digits lead to would hold.
+    pub fn verify_one(&self, whole: &str) -> Result<Value> {
+        let is_whole = whole.len() == WHOLE && whole.bytes().all(|b| b.is_ascii_hexdigit());
+        if !is_whole {
+            return Err(format!(
+                "verify compares with a commit that you kept, so it needs all {WHOLE} digits and not {whole}"
+            ));
+        }
+        let commit = self.commit(whole)?;
+        // A branch can have a name that looks like a commit.
+        if !hex(commit).eq_ignore_ascii_case(whole) {
+            return Err(format!("there is no commit {whole}"));
+        }
+        let refused = |e| format!("commit {} does not hold: {e}", hex(commit));
+        audit(&self.store, commit).map_err(refused)?;
+        self.summary(commit)
     }
     /// All branches with their tips.
     pub fn inspect(&self) -> Result<Value> {
@@ -135,7 +178,14 @@ impl Opened {
             Ok(branch)
         };
         let branches: Vec<Value> = self.branches.iter().map(one).collect::<Result<_>>()?;
-        Ok(json!({"profile": "ordered2", "branches": branches, "packs": self.packs}))
+        let (objects, bytes) = self.store.size();
+        Ok(json!({
+            "profile": "ordered2",
+            "branches": branches,
+            "packs": self.packs,
+            "objects": objects,
+            "bytes": bytes,
+        }))
     }
     /// A commit and those before it, each after all that continue it.
     pub fn log(&self, at: &str, most: Option<usize>) -> Result<Value> {
@@ -150,11 +200,8 @@ impl Opened {
             if log.len() == most.unwrap_or(LISTED) {
                 break;
             }
-            let parents = &history[&commit];
-            let mut entry = self.summary(commit)?;
-            entry["parents"] = parents.iter().map(|parent| hex(*parent)).collect();
-            log.push(entry);
-            for parent in parents {
+            log.push(self.summary(commit)?);
+            for parent in &history[&commit] {
                 let left = open.entry(*parent).or_default();
                 *left -= 1;
                 if *left == 0 {
@@ -232,6 +279,7 @@ impl Opened {
         let tip = self.commit(at)?;
         let revisions = self.history([tip], most)?.len();
         self.verify(tip, revisions)?;
+        self.counted(tip, revisions)?;
         Ok(json!({"commit": hex(tip), "revisions": revisions}))
     }
     /// The same for every branch.
@@ -243,8 +291,21 @@ impl Opened {
             if !all.values().flatten().any(|parent| *parent == tip) {
                 self.verify(tip, all.len())?;
             }
+            self.counted(tip, self.history([tip], most)?.len())?;
         }
         Ok(json!({"branches": self.branches.len(), "revisions": all.len()}))
+    }
+    /// Compare the number of commits with what is written down for branches.
+    fn counted(&self, tip: Pin, revisions: usize) -> Result<()> {
+        for ((branch, at), commits) in self.branches.iter().zip(&self.commits) {
+            if *at == tip && *commits != Some(revisions as u64) {
+                let said = commits.unwrap_or_default();
+                return Err(format!(
+                    "branch {branch} has {revisions} commits, and the repository says {said}"
+                ));
+            }
+        }
+        Ok(())
     }
     fn verify(&self, tip: Pin, most: usize) -> Result<()> {
         let refused = |e| format!("the history of commit {} does not hold: {e}", hex(tip));
@@ -252,10 +313,7 @@ impl Opened {
         Ok(())
     }
 }
-fn unreadable(commit: Pin) -> impl Fn(Error) -> String {
-    move |e| format!("commit {} cannot be read: {e}", hex(commit))
-}
-fn present<'a>(graph: &Graph<'a>, id: Id) -> Result<Occurrence<'a>> {
+pub fn present<'a>(graph: &Graph<'a>, id: Id) -> Result<Occurrence<'a>> {
     graph.get(id).map_err(|e| match e {
         Error::Missing => {
             let commit = hex(graph.commit());
@@ -272,40 +330,4 @@ fn within<'g, 'a>(graph: &'g Graph<'a>) -> Result<Reach<'g, 'a>> {
         named: |node| json!({"id": node.id.to_string(), "label": node.record.label}),
         limit: edges.saturating_mul(2),
     })
-}
-/// Numbers of 64 bits are text, because JavaScript would round them.
-fn declaration(record: Record<'_>) -> Value {
-    let properties = record.properties().map(|(name, value)| {
-        let (kind, value) = match value {
-            Property::Bool(value) => ("bool", json!(value)),
-            Property::Int(value) => ("int", json!(value.to_string())),
-            Property::Uint(value) => ("uint", json!(value.to_string())),
-            Property::Float(value) => ("float", json!(value.to_string())),
-            Property::Text(value) => ("text", json!(value)),
-            Property::Bytes(value) => ("bytes", json!(digits(value))),
-            Property::Resource(pin, length) => (
-                "resource",
-                json!({"pin": hex(pin), "length": length.to_string()}),
-            ),
-        };
-        json!({"name": name, "type": kind, "value": value})
-    });
-    json!({
-        "label": record.label,
-        "origin": record.origin.to_string(),
-        "properties": properties.collect::<Vec<_>>(),
-    })
-}
-fn digits(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-fn usage(edge: &Outgoing<'_>) -> Value {
-    let mut found = declaration(edge.record);
-    found["id"] = json!(edge.id.to_string());
-    found["owner"] = json!(edge.owner.to_string());
-    found["slot"] = json!(edge.slot);
-    found["target"] = json!(edge.target.to_string());
-    found["port"] = json!(edge.port);
-    found["weight"] = json!(edge.weight.to_string());
-    found
 }

@@ -88,7 +88,7 @@ fn publishing_and_compacting_in_one_process_do_not_mix_their_files() {
                 publisher.publish_packed(LEFT, &next, &[])
             });
             start.wait();
-            let compacted = packer.compact(&store, LIMIT);
+            let compacted = packer.compact(&store, &[], LIMIT);
             (publish.join().unwrap(), compacted)
         });
         let repo = quick(&scratch.file()).unwrap();
@@ -182,14 +182,19 @@ fn a_backup_is_complete_or_not_there_wherever_the_process_stops() {
         }
         assert_eq!(complete(&copy), sample.before(), "stopped at {at}");
         // Whatever the first attempt left is named and does no harm.
-        for path in quick(&copy).unwrap().unreferenced().unwrap() {
+        let made = quick(&copy).unwrap();
+        for path in made.unreferenced().unwrap() {
             fs::remove_file(path).unwrap();
             leftovers += 1;
         }
-        let ours = |name: &str| name.starts_with("copy");
+        // What a stopped backup left has a number that no repository has.
+        let number = named(&made, "").replace("graph", "copy");
         let files = fs::read_dir(&scratch.0).unwrap();
         let names = files.map(|e| e.unwrap().file_name().into_string().unwrap());
-        assert_eq!(names.filter(|name| ours(name)).count(), 2, "{at}");
+        let names: Vec<_> = names.filter(|name| name.starts_with("copy")).collect();
+        let is_ours = |name: &&String| *name == "copy" || name.starts_with(&number);
+        assert_eq!(names.iter().filter(is_ours).count(), 2, "{at}: {names:?}");
+        leftovers += names.len() - 2;
         if is_done {
             break;
         }
@@ -225,7 +230,7 @@ fn a_write_that_nobody_can_find_is_no_success() {
         ("publish_packed", |s, r| {
             r.publish_packed(MAIN, &s.next, &[]).map(drop)
         }),
-        ("compact", |s, r| r.compact(&s.store, LIMIT).map(drop)),
+        ("compact", |s, r| r.compact(&s.store, &[], LIMIT).map(drop)),
         ("branch", |_, r| r.branch("new", MAIN).map(drop)),
         ("branch_at", |s, r| {
             let tip = r.head(MAIN)?.unwrap();
@@ -340,6 +345,7 @@ fn a_repository_leaves_the_files_of_its_neighbours_alone() {
         "graph.7-.partial".into(),
         "graph.7-0-0.partial".into(),
         "graph.partial".into(),
+        "graph.7-0.partial".into(),
     ];
     let next = sample.publish(&scratch.0.join("graph.v2"));
     let packs = next.packs().unwrap();
@@ -348,13 +354,10 @@ fn a_repository_leaves_the_files_of_its_neighbours_alone() {
     }
     let repo = sample.publish(&scratch.file());
     assert_eq!(repo.unreferenced().unwrap(), Vec::<PathBuf>::new());
-    // The second is how versions before 0.8 named theirs.
     let ours = [
-        "graph.7-0.partial".into(),
-        "graph.7.partial".into(),
-        "graph.7-0.partial-journal".into(),
-        // A file system may not tell capitals apart.
-        format!("graph.{}.pack", "cd".repeat(32)),
+        named(&repo, "7-0.partial"),
+        named(&repo, "7-0.partial-journal"),
+        named(&repo, &format!("{}.pack", "cd".repeat(32))),
     ];
     let dir = fs::canonicalize(&scratch.0).unwrap();
     let ours: BTreeSet<_> = ours.map(|name: String| dir.join(name)).into();
@@ -377,19 +380,19 @@ fn a_process_whose_names_are_taken() {
     };
     // As if another process with this number wrote them on the same volume.
     let mut others = vec![];
-    for name in ["graph", "copy"] {
-        for n in 0..20 {
-            others.push(taken(name, n, "partial"));
-            others.push(taken(name, 20 + n, "partial-journal"));
-        }
+    let mut repo = quick(&dir.join("graph")).unwrap();
+    let name = named(&repo, "");
+    let name = name.trim_end_matches('.');
+    for n in 0..20 {
+        others.push(taken(name, n, "partial"));
+        others.push(taken(name, 20 + n, "partial-journal"));
     }
     for path in &others {
         fs::write(path, "of somebody else").unwrap();
     }
-    let mut repo = quick(&dir.join("graph")).unwrap();
     repo.publish_packed(MAIN, &sample.next, &[]).unwrap();
     let store = repo.load(Verify::Now).unwrap();
-    repo.compact(&store, LIMIT).unwrap();
+    repo.compact(&store, &[], LIMIT).unwrap();
     repo.backup(&backup_in(dir)).unwrap();
     for path in &others {
         assert_eq!(fs::read(path).unwrap(), b"of somebody else", "{path:?}");
@@ -405,10 +408,10 @@ fn nobody_writes_to_an_unfinished_file_of_somebody_else() {
     assert_eq!(complete(&scratch.file()), sample.after());
     assert_eq!(complete(&backup_in(&scratch.0)), sample.after());
 }
-/// A stopped backup can leave part of a pack. The next one replaces the file
-/// and does not write into it, since somebody can have it open.
+/// A stopped backup can leave part of a pack. The next one has other names and
+/// does not write into it, since somebody can have it open.
 #[test]
-fn a_backup_replaces_the_packs_of_a_stopped_one() {
+fn a_backup_leaves_the_packs_of_a_stopped_one_alone() {
     let sample = Sample::new();
     let scratch = Scratch::new("leftover");
     let repo = sample.publish(&scratch.file());

@@ -104,6 +104,7 @@ fn panel(ticks: &[Tick], needed: u64) -> Panel<Sheet, impl Fn() -> Sheet> {
             ..Options::DEFAULT
         },
         observations: ticks.iter().map(|tick| observe(tick).collect()).collect(),
+        from: 0,
         scope: Scope::Graph,
         watched: BTreeSet::new(),
         needed,
@@ -386,8 +387,8 @@ impl Contract for Earlier<'_> {
     fn span(&self) -> Span {
         panel(self.0, 0).span()
     }
-    fn observe(&self, graph: &Graph<'_>, part: &Part) -> Result<Behaviour, Stopped<()>> {
-        panel(self.0, 0).observe(graph, part)
+    fn observe(&self, version: &mut Version<'_>) -> Result<Behaviour, Stopped<()>> {
+        panel(self.0, 0).observe(version)
     }
     fn judge(&self, original: &Behaviour, candidate: &Behaviour) -> Verdict {
         match original == candidate {
