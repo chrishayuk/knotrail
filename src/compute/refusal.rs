@@ -70,6 +70,15 @@ pub enum Refusal<E> {
         /// The tick it was asked about.
         tick: u64,
     },
+    /// An operation declares another delay, topic or watch than the index says
+    /// that the session opened with. So the operations changed and
+    /// [their version](super::Operations::version) did not.
+    Redeclared {
+        /// The occurrence that was asked.
+        node: Id,
+        /// The tick it was to run at.
+        tick: u64,
+    },
     /// Undelayed uses form a cycle.
     Cycle,
     /// The pass would examine more operations than [`super::Options::operations`].
@@ -103,6 +112,11 @@ impl<E: fmt::Display> fmt::Display for Refusal<E> {
                     "operation {node} named a use at tick {tick} that it does not have"
                 )
             }
+            Self::Redeclared { node, tick } => write!(
+                f,
+                "operation {node} declares something else at tick {tick} than its index says: \
+                the operations changed and their version did not"
+            ),
             Self::Cycle => f.write_str("undelayed uses form a cycle"),
             Self::Limit => f.write_str("the pass would examine too many operations"),
             Self::Budget(measure, resource) => {

@@ -4,7 +4,6 @@
 //! it faster to continue: each is found by its cause, so losing any or all of
 //! them changes how much runs and nothing else.
 mod cache;
-mod contract;
 mod layout;
 mod sql;
 mod written;
@@ -15,7 +14,7 @@ use super::{
     memo::{Recall, Recalled},
     progress::{ArchiveId, Saved, SavedIn},
     timeline::{Held, Kept},
-    Evolution, Evolve, Evolved, Operations, Options, Refusal, Session,
+    Codec, Evolution, Evolve, Evolved, Operations, Options, Refusal, Session,
 };
 use crate::{
     database::{connect, create, has_table, log_ahead, patiently},
@@ -26,7 +25,6 @@ use crate::{
     Error, Pin,
 };
 use cache::Cache;
-pub use contract::ExecutionContract;
 use layout::Kind;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use std::{
@@ -84,22 +82,6 @@ struct Found<V> {
     saved: Option<Saved>,
 }
 
-/// Converts a consumer's values to and from bytes.
-pub trait Codec: Send + Sync {
-    /// The same type as [`Operations::Value`].
-    type Value;
-    /// Names how values are written. Change it whenever [`decode`](Codec::decode)
-    /// would read bytes of the earlier codec as something else. A codec that
-    /// still reads them rightly keeps its version.
-    ///
-    /// Saved results of another version are not used. Saved evidence does not
-    /// say yet which codec wrote it.
-    fn version(&self) -> Pin;
-    /// Every bit that [`Operations::identity`] covers.
-    fn encode(&self, value: &Self::Value) -> Vec<u8>;
-    /// None for bytes this codec does not understand.
-    fn decode(&self, bytes: &[u8]) -> Option<Self::Value>;
-}
 /// Experimental store for sessions and their results, in a private file.
 ///
 /// Digests catch accidental damage. They do not protect against someone who
@@ -178,13 +160,16 @@ impl<C: Codec> Archive<C> {
     /// full each time.
     ///
     /// The session of an evolution is refused, because its edits would be
-    /// missing. Use [`Archive::save_evolution`]. A probe is refused too, because
+    /// missing. Use [`Archive::save_evolution`]. So is one whose ticks ran on
+    /// different commits, after [`Session::revise_from`]. A probe is refused too, because
     /// nothing of it may remain.
     pub fn save<O>(&self, name: &str, session: &Session<O>) -> Result<(), Failure>
     where
         O: Operations<Value = C::Value>,
     {
-        if session.is_driven() {
+        // It keeps one commit, and that of an evolution or of a session that
+        // moved on at a later tick is not all there is to know.
+        if session.is_driven() || !session.state().revisions.is_fixed() {
             return Err(Error::Unsupported.into());
         }
         self.store(name, &layout::SESSION, session)

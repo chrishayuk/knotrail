@@ -17,6 +17,17 @@ pub enum Verdict {
         /// cannot be stored.
         furthest: Option<f64>,
     },
+    /// The candidate behaves otherwise, and may replace the original because the
+    /// consumer's own objective prefers it. Published too. **It says nothing
+    /// about being the same**, and no contract of this crate concludes it.
+    Preferred {
+        /// What the consumer compared them by.
+        objective: Objective,
+        /// The score of the original, in the consumer's own form.
+        original: String,
+        /// The score of the candidate, in the consumer's own form.
+        candidate: String,
+    },
     /// The evidence speaks against the candidate.
     Rejected,
     /// The evidence decides neither way. The text says what is missing, in the
@@ -34,9 +45,30 @@ impl fmt::Display for Verdict {
                     None => Ok(()),
                 }
             }
+            Self::Preferred {
+                objective,
+                original,
+                candidate,
+            } => write!(
+                f,
+                "not the same, preferred by {objective}: {candidate:?} over {original:?}"
+            ),
             Self::Rejected => f.write_str("rejected"),
             Self::Insufficient(missing) => write!(f, "insufficient evidence: {missing}"),
         }
+    }
+}
+/// How a consumer names what it prefers by. Knotrail keeps it and never reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Objective {
+    /// What is better, in the consumer's words.
+    pub name: String,
+    /// Changes whenever what is better does.
+    pub version: u64,
+}
+impl fmt::Display for Objective {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:?}, version {}", self.name, self.version)
     }
 }
 /// How a consumer names a tolerance. Knotrail keeps it and never reads it.

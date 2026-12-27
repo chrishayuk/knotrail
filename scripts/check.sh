@@ -52,6 +52,9 @@ if printf '%s\n' "$tree" | grep '^qlm-'; then exit 1; fi
 python3 scripts/check-ui.py
 python3 scripts/check-docs.py
 python3 scripts/check-causes.py
+python3 scripts/check-log.py
+python3 scripts/read-log.py tests/data/session-4.db > /dev/null
+python3 scripts/read-log-refuses.py tests/data/session-4.db
 forged=$(mktemp -d)
 KNOTRAIL_FORGED="$forged" python3 scripts/check-ordered2.py
 KNOTRAIL_FORGED="$forged" cargo test --locked -p knotrail --features ordered2,snapshot --test pinned -- --ignored

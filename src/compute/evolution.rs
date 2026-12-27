@@ -1,7 +1,7 @@
 //! A computation whose operations edit the graph they run on.
 use super::{
-    budget::Work, editors::Editors, trace::Trace, unwind::concluded, Evaluation, Mismatch,
-    Operations, Options, Refusal, Session,
+    budget::Work, editors::Editors, log::Note, trace::Trace, unwind::concluded, Evaluation,
+    Mismatch, Operations, Options, Refusal, Saved, Session,
 };
 use crate::{
     ordered2::{commit, Commit, Edit, Graph, Occurrence, Store},
@@ -85,6 +85,10 @@ impl<O: Evolve> Evolution<O> {
     pub(super) fn session_mut(&mut self) -> &mut Session<O> {
         &mut self.session
     }
+    /// See [`Session::hand_over`].
+    pub fn hand_over(&mut self, saved: Saved) -> Result<(), Error> {
+        self.session.hand_over(saved)
+    }
     /// How this evolution works.
     pub fn options(&self) -> &Options {
         self.session.options()
@@ -148,6 +152,9 @@ impl<O: Evolve> Evolution<O> {
     pub fn rebase(&mut self, store: &mut Store<'_>, base: Pin) -> Outcome<Evolved, O> {
         self.rewrite(store, 0, |session, store| {
             session.redirect(0, &Graph::open(store, base)?)?;
+            session.tell(Note::Rebase {
+                base: Box::new(base),
+            });
             Ok(())
         })
     }
