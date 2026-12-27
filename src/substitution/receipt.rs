@@ -1,5 +1,5 @@
 //! What is kept of a trial.
-use super::{stored, Span, Verdict};
+use super::{stored, Rules, Span, Verdict};
 use crate::{
     compute::CAUSE_VERSION,
     ordered2::{
@@ -54,6 +54,9 @@ pub struct Receipt {
     ///
     /// [`Panel`]: super::Panel
     pub span: Option<Span>,
+    /// What the versions ran with, as [the contract said](super::Contract::rules).
+    /// None if it said nothing, and for a receipt from before v0.9.
+    pub rules: Option<Rules>,
     /// See [`super::Contract::version`].
     pub contract: Pin,
     /// Encoded evidence about the original.
@@ -66,6 +69,10 @@ pub struct Receipt {
 impl Receipt {
     /// Bytes to store. [`Receipt::decode`] reads them.
     pub fn encode(&self) -> Result<Vec<u8>, Error> {
+        if self.span.is_none() && self.rules.is_some() {
+            // The older formats have no place for them.
+            return Err(Error::Invalid);
+        }
         let mut w = Writer::new();
         w.blob(match (self.causes, &self.span, &self.verdict) {
             (CAUSE_VERSION, Some(_), _) => MAGIC,
@@ -84,6 +91,7 @@ impl Receipt {
         w.raw(&self.contract);
         if let Some(span) = &self.span {
             stored::write_span(&mut w, span)?;
+            stored::write_rules(&mut w, self.rules.as_ref());
         }
         w.blob(&self.before);
         w.blob(&self.after);
@@ -116,6 +124,10 @@ impl Receipt {
             contract: r.pin()?,
             span: match format == MAGIC {
                 true => Some(stored::read_span(&mut r)?),
+                false => None,
+            },
+            rules: match format == MAGIC {
+                true => stored::read_rules(&mut r)?,
                 false => None,
             },
             before: r.blob()?.to_vec(),

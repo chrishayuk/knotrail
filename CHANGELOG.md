@@ -45,6 +45,8 @@ These were found by [simulating a loss of power](docs/ordered2.md#a-simulated-lo
 - **`compute::ExecutionContract`** holds the version of the operations, that of the codec and the numerical rules, with bytes that can be stored. The log of a session stores it, and an `Archive` does not.
 - **`Verdict::Preferred`** is for a replacement that behaves otherwise on purpose, because [the consumer's own objective](docs/substitution.md#a-preference) prefers it. It names the objective and both scores, is published, and never looks like an accepted one. `Panel` and `Tolerant` do not return it. A `match` on `Verdict` needs an arm for it.
 - **`Panel::from` judges a replacement from the tick at which it is taken up.** Up to there both versions run on the original, and then the candidate is taken up as an evolution would do it. This finds the wrong values that a trial from the first tick cannot see. `Tolerant` works on top of it. An evolution still does not look at receipts, and nothing checks that [enough ticks were judged](docs/substitution.md#taken-up-at-a-later-tick).
+- **`Session::take_up` moves the ticks to come to a replacement with its receipt,** and refuses by name if the receipt is about another first tick, commit, past, set of operations or numerical rules, or has a verdict that is not published. The log names the receipt. An evolution [cannot do this yet](docs/substitution.md#taking-it-up-with-its-receipt).
+- **`Contract::rules` and `Receipt::rules`** say what a trial ran with. By default a contract says nothing. Format 4 of receipts has room for it, so receipts that a development version wrote in that format are not read.
 - **A trial reports the work of both versions,** as `Side::effort`: operations examined, run and reused.
 
 ### Documents

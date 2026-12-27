@@ -1,5 +1,5 @@
 //! What the stored forms of receipts and checks share.
-use super::{Objective, Span, Terms, Verdict};
+use super::{Objective, Rules, Span, Terms, Verdict};
 use crate::{
     ordered2::wire::{Reader, Writer},
     pin, Error,
@@ -103,6 +103,33 @@ fn is_possible(span: &Span) -> bool {
             true => span.from <= judged.end,
             false => span.from < judged.end,
         }
+}
+pub(super) fn write_rules(w: &mut Writer, rules: Option<&Rules>) {
+    w.byte(rules.is_some().into());
+    if let Some(rules) = rules {
+        w.raw(&rules.operations);
+        w.byte(rules.numerics.is_some().into());
+        rules.numerics.iter().for_each(|pin| w.raw(pin));
+    }
+}
+pub(super) fn read_rules(r: &mut Reader<'_>) -> Result<Option<Rules>, Error> {
+    Ok(match is_there(r)? {
+        true => Some(Rules {
+            operations: r.pin()?,
+            numerics: match is_there(r)? {
+                true => Some(r.pin()?),
+                false => None,
+            },
+        }),
+        false => None,
+    })
+}
+fn is_there(r: &mut Reader<'_>) -> Result<bool, Error> {
+    match r.byte()? {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(Error::Invalid),
+    }
 }
 fn text(r: &mut Reader<'_>) -> Result<String, Error> {
     String::from_utf8(r.blob()?.to_vec()).map_err(|_| Error::Invalid)

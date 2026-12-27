@@ -131,6 +131,7 @@ At tick 3 the reader asks for tick 2, when the new part was not there. That tick
 **What to do:** judge a replacement on the history that it will really have.
 
 - **Publish and run anew.** A new session or evolution on the new commit computes every tick with it, which is what the panel judged. So does `Session::revise`, because a session has one graph for all ticks.
+- **If a session is to take it up later,** judge it from its next tick on and use [`Session::take_up`](#taking-it-up-with-its-receipt).
 - **If an evolution is to take it up later,** set `from` to the first tick that will run on it, and give the panel the real history up to there. The verdict is about that tick and that history. Another first tick needs another trial.
 - **Keep the IDs of what has a past.** An occurrence that stays in the graph under its ID keeps its earlier results. That is no proof: what it reads can still be new.
 
@@ -139,6 +140,38 @@ At tick 3 the reader asks for tick 2, when the new part was not there. That tick
 **Judge enough ticks after the first one.** What a delayed use lacks shows only once something reads it. Judged at one tick, a wrong replacement with a delay of two is accepted, and differs soon after. Judge at least as many ticks as the longest delay plus one. Where delayed uses follow one another, down to the reader, add their delays first. **Nothing checks this:** the verdict rests on the evidence, and that does not hold the delays. **For a running total no number of ticks is enough.** It can agree for as long as you look and differ at the next tick.
 
 An accepted trial never says that two computations are the same. It says that they agreed on what was judged.
+
+### Taking it up with its receipt
+
+`Session::take_up(&mut store, &receipt)` lets the ticks to come run on a replacement, if the receipt is about exactly that. It is refused as `NotTaken`, before anything changes:
+
+| `NotTaken` | The receipt |
+|---|---|
+| `Verdict` | has a verdict that `substitute` does not publish either |
+| `Undeclared` | does not say what it was judged with, as all from before v0.9 |
+| `OtherOperations`, `OtherNumerics` | was judged with another `Operations::version` or `numerics` than the session has |
+| `OtherCommit` | starts from another commit than the session follows |
+| `OtherStart` | is about another first tick than the next one |
+| `OtherPast` | knows only the original, and an earlier tick of the session ran on another commit |
+
+The identity of the receipt goes into [the log](compute.md#the-log) as the reason of the move, and a session that is made again from the log moves again. `Session::revise_from` still moves without evidence, and writes the reason that you give it, or none. Making a session again does not look for the receipt, so keep it if somebody is to read why.
+
+**A contract says what it ran with** in `Contract::rules`, and the receipt keeps it. `Panel` and `Tolerant` do. By default a contract says nothing, and then a session does not take its replacements up. A codec is not among the rules, because a trial writes no values. The log refuses another codec by itself.
+
+**What it does not check:**
+
+- **Whether the session was told what the panel was told.** The version of the contract covers the observations, but only as one digest with everything else. Give the panel the real history.
+- **Later corrections.** Whoever corrects an earlier tick changes the history that was judged.
+- **A second replacement in one session** is refused as `OtherPast`, because a panel runs everything before the first tick on one commit. It would have to be told which commit each earlier tick ran on.
+
+**An `Evolution` cannot do this yet.** It finds each graph from the one before it and what its editors propose, and nothing else. Correct an earlier tick, or make it again from the log, and every later graph is found anew, without a replacement that came from outside. It would need:
+
+1. **A new kind of entry in the log,** with the tick, the edits and the identity of the receipt. The commit is not enough, because a learned edit before it leads to another one. This is a change of the [session format](session-format.md).
+2. **The replacements by tick in its state,** applied each time that the graph of that tick is found, in a fixed order with what the editors propose there.
+3. **A rule for a graph that is no longer the original.** After a correction the evidence is about another commit. The choices are to refuse the correction, to drop the replacement, or to keep it and say so. Asking again needs the contract, which the engine does not have.
+4. **Trials on a past with several commits.** An evolution that has learned anything ran its earlier ticks on others, so today every receipt would be `OtherPast`.
+
+Until then an editor can propose the replacement, as in [the tests](../tests/trial_from_tick.rs). Nothing looks at a receipt there.
 
 ## Publishing
 

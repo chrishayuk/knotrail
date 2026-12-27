@@ -133,6 +133,7 @@ pub fn trial<C: Contract>(
         causes: CAUSE_VERSION,
         contract: contract.version(),
         span: Some(contract.span()),
+        rules: contract.rules(),
         before: contract.encode(&before.evidence),
         after: contract.encode(&after.evidence),
         verdict: contract.judge(&before.evidence, &after.evidence),

@@ -2,11 +2,11 @@
 //! Replacements that are taken up at a later tick, judged as an evolution would
 //! run them. The evolution itself says what is right.
 use knotrail::{
-    compute::{Call, Evolution, Evolve, Operations, Options},
+    compute::{Budget, Call, Codec, Evolution, Evolve, Fact, Log, Operations, Options, Session},
     ordered2::*,
     pin,
     substitution::*,
-    Id, Pin,
+    Error, Id, Pin,
 };
 use std::collections::BTreeSet;
 
@@ -425,4 +425,248 @@ fn it_is_published_with_a_receipt_that_names_the_later_tick() {
         let start = requalify(&mut store, &kept, &panel(0, Scope::Graph));
         assert!(matches!(start, Err(Refusal::OtherStart { .. })));
     }
+}
+struct Bytes;
+impl Codec for Bytes {
+    type Value = i64;
+    fn version(&self) -> Pin {
+        pin(b"test/little endian")
+    }
+    fn encode(&self, value: &i64) -> Vec<u8> {
+        value.to_le_bytes().to_vec()
+    }
+    fn decode(&self, bytes: &[u8]) -> Option<i64> {
+        Some(i64::from_le_bytes(bytes.try_into().ok()?))
+    }
+}
+fn log_of(session: &Session<Sheet>) -> Log {
+    Log::of([7; 32], "sheet", &Bytes, session).unwrap().0
+}
+/// A session on one commit that was told these ticks.
+fn told(store: &Store<'_>, commit: Pin, ticks: u64) -> Session<Sheet> {
+    let graph = Graph::open(store, commit).unwrap();
+    let mut session = Session::new(Sheet(vec![]), &graph, Options::DEFAULT).unwrap();
+    tell(&mut session, store, 0..ticks);
+    session
+}
+fn tell(session: &mut Session<Sheet>, store: &Store<'_>, ticks: std::ops::Range<u64>) {
+    let graph = Graph::open(store, session.revision()).unwrap();
+    for tick in ticks {
+        session.observe(&graph, [(GIVEN, given(tick))]).unwrap();
+    }
+}
+fn gave(session: &Session<Sheet>) -> Vec<i64> {
+    let ticks = 0..session.ticks();
+    ticks.map(|t| *session.value(t, READER).unwrap()).collect()
+}
+impl Case {
+    fn receipt(&self, store: &mut Store<'_>, root: Pin, from: u64) -> Receipt {
+        let proposal = Proposal {
+            original: root,
+            region: &[PART].into(),
+            edits: &self.edits,
+        };
+        let done = trial(store, proposal, &panel(from, Scope::Graph));
+        done.unwrap().receipt
+    }
+}
+#[test]
+fn a_session_takes_up_what_was_judged_from_its_next_tick() {
+    for case in cases() {
+        let mut store = Store::new();
+        let root = case.stored(&mut store);
+        let right = gave(&told(&store, root, TICKS));
+
+        // Evidence from the start is refused, though all four are accepted there.
+        let mut session = told(&store, root, FROM);
+        let start = case.receipt(&mut store, root, 0);
+        assert_eq!(start.verdict, Verdict::Accepted);
+        let refused = session.take_up(&mut store, &start).unwrap_err();
+        let other = NotTaken::OtherStart {
+            receipt: 0,
+            session: FROM,
+        };
+        assert_eq!(refused, other, "{}", case.name);
+
+        // By hand it is possible, and the log has no reason for it.
+        let candidate = Graph::open(&store, start.candidate).unwrap();
+        let mut by_hand = told(&store, root, FROM);
+        by_hand.revise_from(&candidate, FROM, None).unwrap();
+        tell(&mut by_hand, &store, FROM..TICKS);
+        assert_eq!(gave(&by_hand) == right, case.is_same_later);
+
+        let later = case.receipt(&mut store, root, FROM);
+        let taken = session.take_up(&mut store, &later);
+        if !case.is_same_later {
+            assert_eq!(taken.unwrap_err(), NotTaken::Verdict(Verdict::Rejected));
+            assert_eq!(
+                (session.revision(), session.unsaved()),
+                (root, FROM as usize)
+            );
+            continue;
+        }
+        taken.unwrap();
+        assert_eq!(session.revision_at(FROM - 1), Some(root));
+        assert_eq!(session.revision(), later.candidate);
+        tell(&mut session, &store, FROM..TICKS);
+        assert_eq!(gave(&session), right);
+
+        let log = log_of(&session);
+        let reason = |log: &Log| {
+            log.entries()[FROM as usize + 1].fact().map(|f| match f {
+                Fact::Revise { from, reason } => (from, reason),
+                other => panic!("{other:?}"),
+            })
+        };
+        let receipt = later.identity().unwrap();
+        assert_eq!(reason(&log).unwrap(), (FROM, Some(receipt)));
+        assert_eq!(reason(&log_of(&by_hand)).unwrap(), (FROM, None));
+
+        // Made again from the log it stands where it stood.
+        let ops = Sheet(vec![]);
+        let made = log.session(ops, &Bytes, &store, Options::DEFAULT, Budget::UNLIMITED);
+        let mut made = made.unwrap();
+        let tip = Graph::open(&store, made.revision()).unwrap();
+        made.settle(&tip).unwrap();
+        assert_eq!(gave(&made), right);
+        for tick in 0..TICKS {
+            assert_eq!(made.revision_at(tick), session.revision_at(tick));
+            assert_eq!(made.cause(tick, READER), session.cause(tick, READER));
+        }
+    }
+}
+#[test]
+fn a_receipt_about_anything_else_is_refused_before_anything_changes() {
+    let case = &cases()[3];
+    let mut judged = Store::new();
+    let root = case.stored(&mut judged);
+    let receipt = case.receipt(&mut judged, root, FROM);
+    let rules = receipt.rules.unwrap();
+    assert_eq!(rules, Rules::of(&Sheet(vec![])));
+
+    // This store has never seen the candidate.
+    let mut store = Store::new();
+    assert_eq!(case.stored(&mut store), root);
+    let extra = commit(&store, &[root], &[node(9, cell::SUM)]).unwrap();
+    let extra = extra.admit(&mut store).unwrap();
+    let mut refuses = |session: &mut Session<Sheet>, receipt: &Receipt| {
+        let state = |s: &Session<Sheet>| (s.revision(), s.unsaved(), gave(s));
+        let before = state(session);
+        let refused = session.take_up(&mut store, receipt).unwrap_err();
+        assert_eq!(state(session), before);
+        assert!(Graph::open(&store, receipt.candidate).is_err());
+        refused
+    };
+    let mut session = told(&judged, root, FROM);
+    for verdict in [Verdict::Rejected, Verdict::Insufficient("little".into())] {
+        let unfit = Receipt {
+            verdict: verdict.clone(),
+            ..receipt.clone()
+        };
+        assert_eq!(refuses(&mut session, &unfit), NotTaken::Verdict(verdict));
+    }
+    let with = |rules| Receipt {
+        rules,
+        ..receipt.clone()
+    };
+    assert_eq!(refuses(&mut session, &with(None)), NotTaken::Undeclared);
+    let older = Rules {
+        operations: [9; 32],
+        ..rules
+    };
+    let other_operations = NotTaken::OtherOperations {
+        receipt: [9; 32],
+        session: rules.operations,
+    };
+    assert_eq!(refuses(&mut session, &with(Some(older))), other_operations);
+    let rounded = Rules {
+        numerics: Some([9; 32]),
+        ..rules
+    };
+    let other_numerics = NotTaken::OtherNumerics {
+        receipt: Some([9; 32]),
+        session: None,
+    };
+    assert_eq!(refuses(&mut session, &with(Some(rounded))), other_numerics);
+    for ticks in [0, FROM - 1, FROM + 1] {
+        let other_start = NotTaken::OtherStart {
+            receipt: FROM,
+            session: ticks,
+        };
+        assert_eq!(
+            refuses(&mut told(&judged, root, ticks), &receipt),
+            other_start
+        );
+    }
+    // Another candidate than the edits lead to.
+    let mixed = Receipt {
+        candidate: [9; 32],
+        ..receipt.clone()
+    };
+    assert_eq!(
+        refuses(&mut session, &mixed),
+        NotTaken::Failed(Error::Invalid)
+    );
+
+    let on = |session: &mut Session<Sheet>, store: &Store<'_>, commit| {
+        let graph = Graph::open(store, commit).unwrap();
+        let next = session.ticks();
+        session.revise_from(&graph, next, None).unwrap();
+    };
+    // It stands on another commit, or did for a while.
+    let mut elsewhere = told(&judged, root, FROM);
+    let extra_too = commit(&judged, &[root], &[node(9, cell::SUM)]).unwrap();
+    assert_eq!(extra_too.admit(&mut judged).unwrap(), extra);
+    on(&mut elsewhere, &judged, extra);
+    let other_commit = NotTaken::OtherCommit {
+        receipt: root,
+        session: extra,
+    };
+    assert_eq!(refuses(&mut elsewhere, &receipt), other_commit);
+    let mut wandered = told(&judged, root, 5);
+    on(&mut wandered, &judged, extra);
+    tell(&mut wandered, &judged, 5..8);
+    on(&mut wandered, &judged, root);
+    tell(&mut wandered, &judged, 8..FROM);
+    assert_eq!(refuses(&mut wandered, &receipt), NotTaken::OtherPast(5));
+
+    // Nothing of that was in the way of the right one.
+    session.take_up(&mut store, &receipt).unwrap();
+    assert_eq!(session.revision(), receipt.candidate);
+}
+#[test]
+fn a_receipt_keeps_what_it_was_judged_with() {
+    let case = &cases()[3];
+    let mut store = Store::new();
+    let root = case.stored(&mut store);
+    let receipt = case.receipt(&mut store, root, FROM);
+    let mut identities = BTreeSet::new();
+    let operations = [1; 32];
+    for rules in [
+        receipt.rules,
+        None,
+        Some(Rules {
+            operations,
+            numerics: None,
+        }),
+        Some(Rules {
+            operations,
+            numerics: Some([2; 32]),
+        }),
+    ] {
+        let kept = Receipt {
+            rules,
+            ..receipt.clone()
+        };
+        assert_eq!(Receipt::decode(&kept.encode().unwrap()), Ok(kept.clone()));
+        identities.insert(kept.identity().unwrap());
+        // The older formats have no place for them.
+        let older = Receipt {
+            causes: 1,
+            span: None,
+            ..kept
+        };
+        assert_eq!(older.encode().is_err(), rules.is_some());
+    }
+    assert_eq!(identities.len(), 4);
 }

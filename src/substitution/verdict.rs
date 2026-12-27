@@ -84,3 +84,13 @@ impl fmt::Display for Terms {
         write!(f, "{:?}, version {}", self.name, self.version)
     }
 }
+impl Verdict {
+    /// Whether [`substitute`](super::substitute) publishes it. Private, because
+    /// either answer would be wrong for evidence that is not enough.
+    pub(super) fn is_published(&self) -> bool {
+        match self {
+            Self::Accepted | Self::Within { .. } | Self::Preferred { .. } => true,
+            Self::Rejected | Self::Insufficient(_) => false,
+        }
+    }
+}

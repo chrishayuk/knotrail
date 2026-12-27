@@ -1,5 +1,5 @@
 //! Running both versions on the same observations.
-use super::{Contract, Gap, Span, Verdict, Version};
+use super::{Contract, Gap, Rules, Span, Verdict, Version};
 use crate::{
     compute::{Evaluation, Operations, Options, Refusal, Session, Status, Trace},
     ordered2::wire::Writer,
@@ -260,6 +260,9 @@ impl<O: Operations<Value: Clone>, F: Fn() -> O> Contract for Panel<O, F> {
             from: self.from,
             judged: self.from..ticks.max(self.from),
         }
+    }
+    fn rules(&self) -> Option<Rules> {
+        Some(Rules::of(&(self.operations)()))
     }
     fn observe(&self, version: &mut Version<'_>) -> Result<Behaviour, Refusal<O::Error>> {
         self.look(version, |_, _, _| {})

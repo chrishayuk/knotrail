@@ -1,6 +1,10 @@
 //! What a consumer decides.
 use super::{boundary::Part, Verdict};
-use crate::{compute::Trace, ordered2::Graph, Pin};
+use crate::{
+    compute::{Operations, Trace},
+    ordered2::Graph,
+    Pin,
+};
 use std::ops::Range;
 
 /// The history that a contract judges a replacement on.
@@ -15,6 +19,27 @@ pub struct Span {
     pub from: u64,
     /// The ticks whose results were compared.
     pub judged: Range<u64>,
+}
+
+/// What the values of a trial were computed with.
+///
+/// There is no codec here, because a trial compares values and writes none. A
+/// log of a session refuses another one by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rules {
+    /// See [`Operations::version`](crate::compute::Operations::version).
+    pub operations: Pin,
+    /// See [`Operations::numerics`](crate::compute::Operations::numerics).
+    pub numerics: Option<Pin>,
+}
+impl Rules {
+    /// Those that operations declare.
+    pub fn of<O: Operations>(operations: &O) -> Self {
+        Self {
+            operations: operations.version(),
+            numerics: operations.numerics(),
+        }
+    }
 }
 
 /// One of two versions, as a contract gets to see it.
@@ -67,6 +92,13 @@ pub trait Contract {
     /// The engine keeps this and does not check it, so it is your word.
     /// [`Panel`](super::Panel) says what it really does.
     fn span(&self) -> Span;
+    /// What it runs the versions with. None says nothing, and then no session
+    /// [takes the replacement up](crate::compute::Session::take_up).
+    ///
+    /// The engine keeps this and does not check it either.
+    fn rules(&self) -> Option<Rules> {
+        None
+    }
     /// Look at one version. Both get the same treatment, starting afresh.
     ///
     /// A replacement can read what depends on the region, if the region did so

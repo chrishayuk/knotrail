@@ -1,5 +1,5 @@
 //! A panel whose consumer says when two values agree.
-use super::{Behaviour, Contract, Panel, Point, Span, Terms, Verdict, Version};
+use super::{Behaviour, Contract, Panel, Point, Rules, Span, Terms, Verdict, Version};
 use crate::{
     compute::{Operations, Refusal},
     ordered2::wire::Writer,
@@ -111,6 +111,9 @@ where
     }
     fn span(&self) -> Span {
         self.panel.span()
+    }
+    fn rules(&self) -> Option<Rules> {
+        self.panel.rules()
     }
     fn observe(&self, version: &mut Version<'_>) -> Result<Values<O::Value>, Refusal<O::Error>> {
         let mut held = BTreeMap::new();

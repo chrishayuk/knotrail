@@ -1,5 +1,5 @@
 //! Trials against a repository.
-use super::{trial, Check, Contract, Proposal, Receipt, Refusal, Trial, Verdict};
+use super::{trial, Check, Contract, Proposal, Receipt, Refusal, Trial};
 use crate::{
     ordered2::{commit, Failure, Note, Repository, Verify},
     Error, Pin,
@@ -31,11 +31,7 @@ pub fn substitute<C: Contract>(
     // Prepared before the trial adds anything, so that it holds all that is new.
     let commit = commit(&store, &[proposal.original], proposal.edits)?;
     let done = trial(&mut store, proposal, contract)?;
-    let is_wanted = match done.verdict() {
-        Verdict::Accepted | Verdict::Within { .. } | Verdict::Preferred { .. } => true,
-        Verdict::Rejected | Verdict::Insufficient(_) => false,
-    };
-    if is_wanted {
+    if done.verdict().is_published() {
         let note = done.receipt.note()?;
         repository.publish(branch, &commit, &[note])?;
     }

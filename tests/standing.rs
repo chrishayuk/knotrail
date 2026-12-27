@@ -154,6 +154,7 @@ impl World {
                 edits: vec![],
                 contract: root,
                 span: None,
+                rules: None,
                 before: vec![],
                 after: vec![],
                 verdict: Verdict::Rejected,
