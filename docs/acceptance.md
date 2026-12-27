@@ -2,7 +2,7 @@
 
 [Roadmap](../roadmap.md#goals) · [Draft specification](specification.md) · [Conformance](conformance.md)
 
-This page takes the condition of each goal from the roadmap and says what shows it today, what is missing and who works on it. It was written on 27 December 2026 against the v0.8 work in progress, which is not all merged yet.
+This page takes the condition of each goal from the roadmap and says what shows it today, what is missing and who works on it. It was written on 27 December 2026 against the v0.8 work in progress, which is not on main yet.
 
 - **Automatic** means that a test or the [check script](../scripts/check.sh) shows it at every change.
 - **By hand** means that somebody ran it once and wrote down the result. The figures are quoted from the linked pages and were not repeated for this one.
@@ -16,11 +16,11 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | [2](#goal-2-faster-hashing-workbench-and-the-first-experiments) | Yes | Nothing |
 | [3](#goal-3-storage-qualification-and-graph-evolution) | No | Power loss, and a graph larger than memory |
 | [4](#goal-4-incremental-runtime) | No | An independent review, and a second consumer |
-| [5](#goal-5-computational-substitution) | No | Evidence that covers later edits |
-| [6](#goal-6-scale-and-native-persistence) | No | Merging the learner, and a run at 100 million |
+| [5](#goal-5-computational-substitution) | No | An independent review, and a new input that needs no new observation |
+| [6](#goal-6-scale-and-native-persistence) | No | A run at 100 million, and a real model |
 | [7](#goal-7-wider-queries-and-algorithms) | Only by the tools of this repository | A consumer outside it |
-| [8](#goal-8-other-languages-and-accelerators) | No | Merging the C boundary, and a real accelerator |
-| [9](#goal-9-hardening-and-compatibility) | No | The storage faults, and files of more releases |
+| [8](#goal-8-other-languages-and-accelerators) | Only its first half | A real accelerator |
+| [9](#goal-9-hardening-and-compatibility) | No | The rest of the storage faults, and files of more releases |
 | [10](#goal-10-stable-specification) | No | A decision on compatibility |
 
 ## Goal 1: Embedded foundation
@@ -48,6 +48,7 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | Five of the nine points on the list are ticked | See the list |
 | An independent reader gives the same verdict on forged histories | Automatic, in the [check script](../scripts/check-ordered2.py) |
 | [A killed writer](../tests/ordered2_recovery.rs) leaves a complete history | Automatic with `System`. [By hand](ordered2.md#measurements) with `Device` |
+| [Seven defects](../tests/repository_faults.rs) in how a repository handled failed, lost and shared files are fixed. A [backup](../tests/repository_faults.rs) is complete or not there wherever the process stops | Automatic. Stopping at every step only on macOS with arm64 |
 | [Every revision of an ordered1 history](../tests/migrate.rs) comes back byte for byte | Automatic |
 | ordered1 bytes [stay the same](../cli/tests/lifecycle.rs) and are still read | Automatic |
 | [The acceptance test](../examples/branches.rs) of this goal | Automatic with 1,000 nodes. By hand with a million |
@@ -90,13 +91,16 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | [Too little evidence publishes nothing](../tests/verdict.rs), one more tick makes it enough, and a later observation refutes it | Automatic |
 | [A replacement that agreed and differs later](../tests/substitution.rs) is found and taken back without losing newer work | Automatic |
 | A commit and its receipt are [published together or not at all](../tests/substitution.rs) | Automatic |
+| **Later edits.** `requalify_at` compares a later commit with the same commit without the replacement. [A later edit can expose a wrong one](../tests/standing.rs), and random series of edits are judged as the two graphs say | Automatic |
+| **Close enough.** Under [a tolerance](../tests/tolerance.rs) the verdict is `Within` and never `Accepted` | Automatic |
 | [On a trained QLM model](substitution.md#evidence), 36 operations became 18, and of 308 removals that passed a short panel a longer one refuted 87 | By hand |
 
 | Missing | Who |
 |---|---|
-| Evidence for later **edits**. `requalify` takes more observations or higher demands, on the two graphs of the receipt. No ready contract tries edits | Engine |
+| An independent review of `requalify_at` and of tolerances | Independent review |
+| Evidence that covers a new input. It [needs a new observation](substitution.md#a-new-input-needs-a-new-observation) | Engine |
 | A panel that continues a live session. Panels start from an empty history | Engine |
-| A program or a smaller model in place of a neural part. A trial on TinyStories is being written and is not merged | Engine |
+| A program that is not made of the model's own weights and holds in place of a neural part. [On TinyStories](substitution.md#evidence), tried by hand, none has | Engine |
 
 ## Goal 6: Scale and native persistence
 
@@ -105,14 +109,15 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | Evidence | How |
 |---|---|
 | [A later save writes only what is new](../tests/archive.rs), and [a killed process loses no saved tick](../tests/archive.rs) | Automatic |
-| A learner that is killed while it saves, goes on and equals a reference without the engine | Open, [#67](https://github.com/chrishayuk/knotrail/pull/67). Its test runs with 2,000 occurrences |
-| Costs of that learner with up to 10 million occurrences | Open, [#67](https://github.com/chrishayuk/knotrail/pull/67). By hand, from before [a tick on demand](../CHANGELOG.md) stopped costing the whole graph |
+| [A learner](../qualify/tests/learner.rs) that is killed while it saves, goes on, branches from its past and equals a reference without the engine | Automatic, with 500 and 5,000 occurrences |
+| [After a restart](../tests/resuming.rs) a save writes only what is new, and [a tick](../tests/unasked.rs) costs nothing for what was never asked for | Automatic |
+| [Costs of that learner](performance.md#a-learner-that-is-stopped-and-goes-on) with up to 10 million occurrences | By hand, from before the row above held |
 | Costs of [storage alone](ordered2.md#measurements) at 1 and 100 million nodes | By hand |
 | Costs of [small changes](performance.md#one-small-change-in-a-graph-of-any-size) with up to 4.2 million operations | By hand |
 
 | Missing | Who |
 |---|---|
-| The learner merged, and measured again on v0.8 | Engine |
+| The learner measured again on v0.8 | Engine |
 | Any learning at 100 million nodes | Engine |
 | A consumer that opens a real model. The learner is synthetic | Engine and QLM |
 
@@ -138,13 +143,12 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 
 | Evidence | How |
 |---|---|
-| Python reads the grid and the pinned ordered2 history through two C functions, builds that history again with the same digests, and runs the sequence of goal 4 on a small example | Open, [#61](https://github.com/chrishayuk/knotrail/pull/61) |
-| A written contract for accelerated operations, tried with two ways to add numbers on the processor | Open, [#61](https://github.com/chrishayuk/knotrail/pull/61) |
+| Python reads the grid and the pinned ordered2 history through two C functions, builds that history again with the same digests, and runs the [sequence of goal 4](../bindings/python/tests/test_acceptance.py) on a small example | Automatic, by [a script of its own](../bindings/check.sh) that CI runs |
+| [A written contract](bindings.md#a-contract-for-accelerated-operations) for accelerated operations, tried with [two ways to add numbers](../bindings/python/tests/test_methods.py) on the processor | Automatic, by the same script |
 | [A changed method runs only its own operations again](../tests/method.rs), and what follows from them | Automatic |
 
 | Missing | Who |
 |---|---|
-| The C boundary merged | Engine |
 | An operation on a real accelerator | Engine or a consumer |
 | Windows | Engine |
 
@@ -157,12 +161,14 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 | **Upgrades.** A [session saved by v0.7.7](../tests/saved_by.rs) continues with every result, and [receipts of v0.6.1](../tests/verdict.rs) keep their meaning | Automatic |
 | **Upgrades.** The [bytes of an ordered2 history](../tests/pinned.rs) stay the same | Automatic |
 | **Faults.** Killed processes in a [repository](../tests/ordered2_recovery.rs) and an [archive](../tests/archive.rs), [every changed byte of a segment](../tests/ordered2.rs), [panics](../tests/panics.rs) and [stops at every point](../tests/budget.rs) | Automatic |
-| **Faults.** Storage that fails, is full, locked, damaged or lost | Open, on the branch `goal9/storage-faults`. It found six defects, which are being fixed |
-| **Readers.** A [Python reader](../scripts/ordered2_reader.py) of ordered2 | Automatic |
+| **Faults.** [Files that are lost, shared or half written](../tests/repository_faults.rs), and a full disk. Seven defects were found and fixed | Automatic, some of it only on macOS |
+| **Faults.** More kinds of failing storage, and a reader of whole repositories | Open, on the branch `goal9/storage-faults` |
+| **Readers.** A [Python reader](../scripts/ordered2_reader.py) of ordered2, and one of [causes](causes.md) | Automatic |
 
 | Missing | Who |
 |---|---|
-| The six defects fixed, and their tests merged | Engine |
+| `Archive::open` and `Journal::open` that leave files of others alone, on the branch `fix/archive-open` | Engine |
+| The tests of `goal9/storage-faults` merged | Engine |
 | A repository file and saved sessions of more than one release | Engine |
 | An independent reader of ordered1, and of the tables of repositories and archives | Engine or independent review |
 | Power loss | Engine |
@@ -173,11 +179,13 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 
 | Evidence | How |
 |---|---|
-| A [draft specification](specification.md) that names the test behind each promise, or says that there is none | Written, not reviewed |
-| Fixtures for [ordered1](../workbench/Fixtures/grid.ktr), [ordered2](../tests/data/ordered2-history.seg), a [saved session](../tests/data/saved-0.7.7.db) and one [output of the CLI](../cli/tests/data/live-status.json) | Automatic |
+| A [draft specification](specification.md) that names the test behind each promise, or says that there is none | Written and reviewed once. The changes made after the review were not reviewed |
+| [Every byte of a cause](causes.md), with a fixture and a reader in Python that uses the page alone | Automatic |
+| Fixtures for [ordered1](../workbench/Fixtures/grid.ktr), [ordered2](../tests/data/ordered2-history.seg), a [saved session](../tests/data/saved-0.7.7.db), [causes](../tests/data/causes.json) and one [output of the CLI](../cli/tests/data/live-status.json) | Automatic |
 
 | Missing | Who |
 |---|---|
 | A decision on the [compatibility](specification.md#10-compatibility-policy) and [migration](specification.md#11-migration-policy) policies. Both are proposals | The owner of the project |
+| A version for repositories, causes and the JSON of the CLI, or a decision to go without | The owner of the project |
 | Every row of the [conformance table](specification.md#13-conformance) that says partly or not yet | Engine |
-| A review of the specification | Independent review |
+| A second review of the specification | Independent review |
