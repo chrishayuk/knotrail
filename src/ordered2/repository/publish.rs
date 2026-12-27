@@ -23,7 +23,7 @@ use std::{
     io::Write,
 };
 
-fn add_notes(tx: &Transaction<'_>, notes: &[Note]) -> rusqlite::Result<()> {
+pub(super) fn add_notes(tx: &Transaction<'_>, notes: &[Note]) -> rusqlite::Result<()> {
     if notes.is_empty() {
         return Ok(());
     }
