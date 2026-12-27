@@ -67,7 +67,14 @@ fn a_change_does_not_compute_again_what_was_released() {
         .unwrap();
     assert!(runs(&evolution) < FEW);
     assert!(holds(&evolution, &store, KEPT));
+    // A change in what was given up brings back all that it affects.
     assert_eq!(evolution.session().value(1, UNREAD), None);
+    evolution
+        .intervene(&mut store, 1, NUMBER, Some(3.0))
+        .unwrap();
+    assert_eq!(evolution.session().value(1, UNREAD), Some(&3.0));
+    assert_eq!(evolution.session().value(2, UNREAD), None);
+    runs(&evolution);
 
     evolution.settle(&store).unwrap();
     assert!(runs(&evolution) > FEW);
