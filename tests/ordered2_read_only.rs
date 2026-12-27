@@ -5,6 +5,10 @@
 #[path = "stored/calls.rs"]
 #[allow(dead_code)]
 mod calls;
+#[cfg(target_os = "macos")]
+#[path = "stored/disk.rs"]
+#[allow(dead_code)]
+mod disk;
 mod stored;
 
 use knotrail::{
@@ -37,7 +41,9 @@ fn beside(file: &Path, suffix: &str) -> PathBuf {
     file.with_file_name(format!("graph{suffix}"))
 }
 fn log_len(file: &Path) -> Option<u64> {
-    Some(fs::metadata(beside(file, "-wal")).ok()?.len())
+    let mut log = file.as_os_str().to_os_string();
+    log.push("-wal");
+    Some(fs::metadata(log).ok()?.len())
 }
 fn is_a(failure: &Failure, kind: io::ErrorKind) -> bool {
     matches!(failure, Failure::Io(e) if e.kind() == kind)
@@ -183,6 +189,50 @@ fn a_pack_that_goes_meanwhile_is_not_taken_for_lost() {
     let (found, runs) = look(true);
     assert!(is_missing(&found.unwrap_err()));
     assert_eq!(runs, 3);
+}
+/// Somebody opens the repository, adds a branch and closes it while the closure
+/// runs. That leaves no log and a file of the same length. Returns what was
+/// found and how often the closure ran.
+fn look_beside_a_branch(file: &Path, after: impl Fn()) -> (Heads, usize) {
+    let mut runs = 0;
+    let found = Repository::look(file, |repository| {
+        runs += 1;
+        let before = fs::metadata(file)?.len();
+        repository.load(Verify::Now)?;
+        if runs == 1 {
+            quick(file)?.branch("later", MAIN)?;
+            after();
+        }
+        assert_eq!((log_len(file), fs::metadata(file)?.len()), (None, before));
+        Ok(heads(repository))
+    });
+    (found.unwrap(), runs)
+}
+#[cfg(unix)]
+#[test]
+fn a_time_that_is_set_back_hides_nothing() {
+    let sample = Sample::new();
+    let dir = Scratch::new("look-set-back");
+    drop(sample.publish(&dir.file()));
+    let time = fs::metadata(dir.file()).unwrap().modified().unwrap();
+    let (found, runs) = look_beside_a_branch(&dir.file(), || {
+        let file = fs::File::options().write(true).open(dir.file()).unwrap();
+        file.set_modified(time).unwrap();
+    });
+    assert_eq!((found.contains_key("later"), runs), (true, 2));
+}
+/// FAT keeps times in steps of two seconds.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_file_system_with_coarse_times_hides_nothing() {
+    let sample = Sample::new();
+    let disk = disk::Disk::of("MS-DOS FAT12");
+    for round in 0..3 {
+        let file = disk.path().join(format!("graph{round}"));
+        drop(sample.publish(&file));
+        let (found, runs) = look_beside_a_branch(&file, || ());
+        assert_eq!((found.contains_key("later"), runs), (true, 2));
+    }
 }
 #[test]
 fn a_file_that_keeps_changing_is_given_up() {

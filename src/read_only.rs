@@ -27,6 +27,11 @@ const PAUSE: Duration = Duration::from_millis(50);
 const SURE: usize = 3;
 /// A log that is no longer than its header has nothing in it.
 const LOG_HEADER: u64 = 32;
+/// Steps in which file systems keep times: two seconds on FAT and one on some
+/// others, which shows as a time in whole seconds, and up to ten milliseconds
+/// on the rest.
+const COARSE: Duration = Duration::from_secs(2);
+const FINE: Duration = Duration::from_millis(20);
 
 /// What SQLite takes behind the name of a file.
 mod option {
@@ -50,29 +55,59 @@ pub(crate) trait Refusal: From<rusqlite::Error> {
     /// Whether a file that the database names is not there.
     fn is_missing(&self) -> bool;
 }
-/// Length and time of a file.
-type Stamp = Option<(u64, SystemTime)>;
-
-fn stamp(file: &Path) -> io::Result<Stamp> {
-    match fs::metadata(file) {
-        Ok(info) => Ok(Some((info.len(), info.modified()?))),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e),
+/// What tells whether a file was written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    len: u64,
+    written: SystemTime,
+    /// Unlike the time before, nobody can set this one back.
+    changed: (i64, i64),
+}
+impl Stamp {
+    fn of(file: &Path) -> io::Result<Option<Self>> {
+        match fs::metadata(file) {
+            Ok(info) => Ok(Some(Self {
+                len: info.len(),
+                written: info.modified()?,
+                changed: changed(&info),
+            })),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
     }
+    /// How long to wait until the next write must give another time. Until then
+    /// it can fall into the same step of the clock.
+    fn is_too_new(&self) -> Option<Duration> {
+        let since = self.written.duration_since(SystemTime::UNIX_EPOCH);
+        let is_whole = since.is_ok_and(|since| since.subsec_nanos() == 0);
+        let step = if is_whole { COARSE } else { FINE };
+        // A time to come is that of another clock. One step is all to be done.
+        let age = self.written.elapsed().unwrap_or_default();
+        step.checked_sub(age).filter(|rest| !rest.is_zero())
+    }
+}
+#[cfg(unix)]
+fn changed(info: &fs::Metadata) -> (i64, i64) {
+    use std::os::unix::fs::MetadataExt;
+    (info.ctime(), info.ctime_nsec())
+}
+#[cfg(not(unix))]
+fn changed(_: &fs::Metadata) -> (i64, i64) {
+    (0, 0)
 }
 /// What changes with every publication.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct State {
-    main: Stamp,
+    main: Option<Stamp>,
     /// None if nothing is in it.
-    log: Stamp,
+    log: Option<Stamp>,
 }
 impl State {
     fn of(file: &Path) -> io::Result<Self> {
-        let log = stamp(&sibling(file, LOG_FILE))?;
+        let log = Stamp::of(&sibling(file, LOG_FILE))?;
         Ok(Self {
-            main: stamp(file)?,
-            log: log.filter(|(len, _)| *len > LOG_HEADER),
+            main: Stamp::of(file)?,
+            log: log.filter(|log| log.len > LOG_HEADER),
         })
     }
 }
@@ -96,7 +131,7 @@ impl Way {
             return Self::WithLog;
         }
         // SQLite removes a journal beside an empty file if it has no locks.
-        if state.main.is_none_or(|(len, _)| len == 0) {
+        if state.main.is_none_or(|main| main.len == 0) {
             return Self::Plain;
         }
         // Reading the header without SQLite would end the locks that this
@@ -151,6 +186,13 @@ pub(crate) fn look<T, E: Refusal>(
     for _ in 0..TRIES {
         let before = State::of(&real).map_err(unread)?;
         let way = Way::of(&real, before);
+        let too_new = before.main.and_then(|main| main.is_too_new());
+        if let Some(rest) = too_new.filter(|_| way == Way::Alone) {
+            thread::sleep(rest);
+            if State::of(&real).map_err(unread)? != before {
+                continue;
+            }
+        }
         let found = way.open(&real).map_err(E::from).and_then(&mut read);
         let is_same = State::of(&real).map_err(unread)? == before;
         last = match found {
