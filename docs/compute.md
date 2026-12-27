@@ -401,7 +401,7 @@ let session = Session::new(ops, &graph, options)?; // asks about no occurrence
 - An index that is missing, or that describes another graph or another `version`, is not used. Then opening asks about everything, as without one. `Session::is_indexed` tells which it was.
 - **`version` has to cover `delay`, `topics` and `watches`.** Before an operation runs, the engine asks for them again and compares. A difference is refused as `Redeclared`: the operations changed and their version did not. A result that is found and does not run is not compared. `check` compares it.
 - The index holds the longest delay of an occurrence. If two of its uses exchange their delays without a new `version`, that is not noticed here.
-- If a part of the index is damaged, a call that needs it is refused and changes nothing. `Session::forget_index` goes on without the index.
+- If a part of the index is damaged, a call that needs it is refused and changes nothing. `Session::forget_index` goes on without the index. An `Evolution` has no such call: resume it without one.
 - For an `Evolution` the index is that of the commit it starts from. The engine still asks `is_editor` about every occurrence.
 - Resuming still lists the ID of every occurrence, eight bytes each, because all of them are in doubt.
 

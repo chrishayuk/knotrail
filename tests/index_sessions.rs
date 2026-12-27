@@ -461,36 +461,24 @@ fn a_damaged_index_refuses_and_can_be_given_up() {
     }
     assert!(refused > 100, "{refused}");
 }
-/// What an edit changed was so only until then, also after giving up the index.
+/// Whatever an edit changed was asked about then, and not again.
 #[test]
-fn giving_up_an_index_keeps_what_was_declared_before_an_edit() {
+fn giving_up_an_index_asks_only_about_what_is_not_known() {
     let mut store = Store::new();
     let tip = small(&mut store);
     let index = index_of(&mut store, tip);
     let next = build(&mut store, &[tip], &[put(5, [2, 0], 0, false)]);
     let graph = Graph::open(&store, tip).unwrap();
     let after = Graph::open(&store, next).unwrap();
-    let ids: BTreeSet<Id> = (1..=5).collect();
-    let [good, other] = [None, Some(index)].map(|index| {
-        let options = with(index, Evaluation::OnDemand);
-        let mut session = Session::new(Desk::default(), &graph, options).unwrap();
-        session.observe(&graph, []).unwrap();
-        session.observe(&graph, []).unwrap();
-        // This counts from the last tick on.
-        session.revise(&after).unwrap();
-        if index.is_some() {
-            assert!(session.is_indexed());
-            session.forget_index(&after).unwrap();
-            assert!(!session.is_indexed());
-        }
-        // 4 finds 5 at the first tick and nobody at the second.
-        for tick in 0..2 {
-            session.demand(&after, tick, [4]).unwrap();
-        }
-        session
-    });
-    assert_ne!(good.value(0, 4), good.value(1, 4));
-    assert_eq!(seen(&other, &ids), seen(&good, &ids));
+    let ops = Desk::default();
+    let options = with(Some(index), Evaluation::Eager);
+    let mut session = Session::new(ops.clone(), &graph, options).unwrap();
+    session.revise(&after).unwrap();
+    let before = ops.asked();
+    session.forget_index(&after).unwrap();
+    assert_eq!((session.is_indexed(), ops.asked() - before), (false, 4));
+    session.observe(&after, []).unwrap();
+    assert_eq!(session.check(&after, [0]), Ok(vec![]));
 }
 /// Opening reads the root of the index, whatever the graph holds.
 #[test]
