@@ -84,7 +84,7 @@ impl<'b> Store<'b> {
     pub fn mount(&mut self, bytes: impl AsRef<[u8]> + Send + Sync + 'b) -> Result<(), Error> {
         self.mount_from(None, bytes)
     }
-    /// Mount a segment that the caller knows by a pin. That is not checked.
+    /// Mount a segment that should have this pin. [`Store::segment_of`] checks it.
     pub(crate) fn mount_from(
         &mut self,
         origin: Origin,
@@ -117,13 +117,22 @@ impl<'b> Store<'b> {
         let objects = in_mounted + self.index.len();
         (objects, attached + mounted)
     }
-    /// Where an object is held, or None if it is not.
-    pub(crate) fn origin(&self, id: &Pin) -> Option<Origin> {
+    /// Where an object is held, or None if it is not. Of a mounted segment
+    /// nobody has proved which one it is, so it is no known place.
+    fn origin(&self, id: &Pin) -> Option<Origin> {
         if let Some((segment, _)) = self.index.get(id) {
             return Some(Some(self.segments[*segment].pin));
         }
-        let mut mounted = self.mounted.iter();
-        mounted.find_map(|(origin, m)| m.find(id).map(|_| *origin))
+        let is_mounted = self.mounted.iter().any(|(_, m)| m.find(id).is_some());
+        is_mounted.then_some(None)
+    }
+    /// The segment that holds an object. For a mounted one this reads its whole
+    /// directory once, to see that it is the one it was mounted as.
+    pub(crate) fn segment_of(&self, id: &Pin) -> Origin {
+        self.origin(id)?.or_else(|| {
+            let mut holding = self.mounted.iter().filter(|(_, m)| m.find(id).is_some());
+            holding.find_map(|(origin, m)| origin.filter(|pin| m.is(pin)))
+        })
     }
     fn length(&self, id: &Pin) -> Result<usize, Error> {
         if let Some((_, entry)) = self.index.get(id) {

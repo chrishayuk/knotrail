@@ -40,7 +40,7 @@ impl Commit {
         };
         let store = stage.store();
         let others = parents.iter().skip(1);
-        let others = others.map(|id| (*id, store.origin(id).flatten())).collect();
+        let others = others.map(|id| (*id, store.segment_of(id))).collect();
         let pin = stage.put(header.encode());
         let (segment, shared) = stage.seal();
         Self {
