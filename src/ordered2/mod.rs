@@ -65,8 +65,10 @@ pub use migrate::Migration;
 pub use record::{Body, Record, Value};
 #[cfg(feature = "sqlite")]
 pub use repository::{Durability, Note, Pack, Repository};
+#[cfg(feature = "query")]
+pub(crate) use schema::{node_key, slot_key, use_key, Map, START};
 pub use segment::{Segment, Verify};
 pub use store::Store;
 pub use view::{Graph, Occurrence, Row, Rows};
-#[cfg(feature = "compute")]
+#[cfg(any(feature = "compute", feature = "query"))]
 pub(crate) use view::{Lookups, Maps};

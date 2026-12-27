@@ -95,7 +95,9 @@ pub mod compute;
 #[cfg(feature = "query")]
 mod query;
 #[cfg(feature = "query")]
-pub use query::{Filter, Output, Projection, Query, Report};
+pub use query::{Answer, Filter, Found, Output, Query};
+#[cfg(all(feature = "query", feature = "snapshot"))]
+pub use query::{Projection, Report};
 pub mod acyclic;
 pub mod attributes;
 pub mod chain;
