@@ -2,13 +2,16 @@
 //!
 //! cargo run --release --example saving --features compute,sqlite -- 10000 1000
 //!
-//! A third number bounds the bytes of results in the file. Each has eight.
+//! A third number bounds the bytes of results in the file, with all that is
+//! written about each.
 #[allow(dead_code)]
 mod support;
 
 use knotrail::{
-    compute::{Archive, Call, Codec, Dependence, Operations, Options, Session},
-    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
+    compute::{Call, Codec, Dependence, Operations, Options, Session, Sessions},
+    ordered2::{
+        commit, Body, Durability, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Repository, Store,
+    },
     pin, Pin,
 };
 use std::{env, fs, path::Path, process, time::Instant};
@@ -76,25 +79,28 @@ fn run(dir: &Path, occurrences: u64, ticks: u64, cache: u64) -> Outcome<()> {
         edits.extend([Edit::PutNode(id, body), Edit::SetRow(id, vec![yesterday])]);
     }
     let mut store = Store::new();
-    let tip = commit(&store, &[], &edits)?.admit(&mut store)?;
+    let mut repo = Repository::create(&dir.join("graph"), Durability::Device)?;
+    let first = commit(&store, &[], &edits)?;
+    repo.publish("main", &first, &[])?;
+    let tip = first.admit(&mut store)?;
     let graph = Graph::open(&store, tip)?;
     let mut session = Session::new(Totals, &graph, LIMITS)?;
     for tick in 0..ticks {
         session.observe(&graph, [(tick % occurrences + 1, 1)])?;
     }
-    let archive = Archive::open(&dir.join("totals"), Bytes, cache)?;
+    let sessions = Sessions::of(&mut repo, Bytes, cache)?;
     let start = Instant::now();
-    archive.save(SAVED, &session)?;
+    sessions.save(&mut repo, SAVED, &mut session)?;
     println!("first_save_ms={:.1}", start.elapsed().as_secs_f64() * 1e3);
     let mut millis = vec![];
     for tick in 0..SAVES {
         session.observe(&graph, [(tick % occurrences + 1, 1)])?;
         let start = Instant::now();
-        archive.save(SAVED, &session)?;
+        sessions.save(&mut repo, SAVED, &mut session)?;
         millis.push(start.elapsed().as_secs_f64() * 1e3);
     }
     percentiles("later_save", millis);
-    println!("results_written_by_the_last={}", archive.written().results);
+    println!("results_written_by_the_last={}", sessions.written().results);
     Ok(())
 }
 fn main() {

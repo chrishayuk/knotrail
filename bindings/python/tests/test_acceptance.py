@@ -47,16 +47,14 @@ class Acceptance(unittest.TestCase):
     def test_python_and_rust_print_the_same_and_so_does_a_cold_run(self):
         warm = output(PYTHON, "warm", self.python)
         self.assertEqual(warm, output(RUST, "warm", self.rust))
-        # Each goes on from what the other one saved, on its own copy.
-        os.rename(os.path.join(self.python, "saved"), os.path.join(self.python, "swap"))
-        os.rename(os.path.join(self.rust, "saved"), os.path.join(self.python, "saved"))
-        os.rename(os.path.join(self.python, "swap"), os.path.join(self.rust, "saved"))
+        # Each goes on from what the other one saved.
+        self.python, self.rust = self.rust, self.python
         resumed = output(PYTHON, "resume", self.python)
         self.assertEqual(resumed, output(RUST, "resume", self.rust))
 
         before = resumed[:resumed.index("step ")]
-        self.assertIn(" recalled", before)
-        self.assertNotIn(" ran", before)
+        # Every result was saved with the session and holds at once.
+        self.assertNotIn("trace ", before)
         steps = {**by_step(warm), **by_step(resumed)}
         self.assertEqual(sorted(steps), list(range(15)))
         restarted = [line for line in before.splitlines() if not line.startswith("trace ")]

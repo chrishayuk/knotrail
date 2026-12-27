@@ -205,8 +205,7 @@ impl Tool {
             Self::Revise => {
                 let Planned { graph, operations } = given(arguments)?;
                 let plan = numbered(&operations)?;
-                let path = graphs.path(&graph)?;
-                Ok(brief(graphs.open(&graph)?.revise(&path, &plan)?))
+                Ok(brief(graphs.open(&graph)?.revise(&plan)?))
             }
             Self::Check => {
                 let Only { graph } = given(arguments)?;

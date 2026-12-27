@@ -167,15 +167,14 @@ def show(session):
 
 def main(mode, directory, *rest):
     global running
-    saved = os.path.join(directory, "saved")
     program = Program(directory, mode)
     if mode == "warm":
         running = session = kt.Session(program.store, program.first, OPERATIONS)
         for number, step in enumerate(STEPS[:FIRST]):
             program.take(session, number, step)
-        session.save(saved, "supply")
+        session.save("supply")
     elif mode == "resume":
-        running = session = kt.Session.resume(program.store, saved, "supply", OPERATIONS)
+        running = session = kt.Session.resume(program.store, "supply", OPERATIONS)
         trace(session.settle())
         show(session)
         for number, step in enumerate(STEPS[FIRST:], FIRST):

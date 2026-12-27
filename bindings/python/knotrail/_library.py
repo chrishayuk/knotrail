@@ -11,7 +11,7 @@ import weakref
 from .errors import BadRequest, WrongFormat, refused
 
 # The format of requests and replies that this package speaks.
-FORMAT = 1
+FORMAT = 2
 
 # Names the library file if it is not beside this package.
 VARIABLE = "KNOTRAIL_LIBRARY"

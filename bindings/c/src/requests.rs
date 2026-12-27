@@ -66,7 +66,7 @@ fn perform(request: Option<&[u8]>, host: Option<Host>) -> Result<Value, Refused>
             &sessions::open,
         ),
         "resume" => with(
-            &["store", "path", "name", "operations", "capacity", "limits"],
+            &["store", "name", "operations", "capacity", "limits"],
             &sessions::resume,
         ),
         "observe" => with(&["session", "values"], &|r| sessions::observe(r, host)),
@@ -77,7 +77,7 @@ fn perform(request: Option<&[u8]>, host: Option<Host>) -> Result<Value, Refused>
         "settle" => with(&["session"], &|r| sessions::settle(r, host)),
         "describe_session" => with(&["session"], &sessions::describe),
         "results" => with(&["session", "tick", "nodes"], &sessions::results),
-        "save" => with(&["session", "path", "name", "capacity"], &sessions::save),
+        "save" => with(&["session", "name", "capacity"], &sessions::save),
         "stop" => with(&["session"], &sessions::stop),
         "is_stopped" => with(&["session"], &sessions::is_stopped),
         "close" => with(&["handle"], &|request| {
@@ -93,7 +93,7 @@ fn perform(request: Option<&[u8]>, host: Option<Host>) -> Result<Value, Refused>
 }
 /// The format of requests and replies. Raise it, here and in every package, when
 /// a caller of the last one would be misunderstood.
-const FORMAT: u64 = 1;
+const FORMAT: u64 = 2;
 
 /// Agree on the format before anything else. Both sides compare.
 fn format(request: &Value) -> Result<Value, Refused> {

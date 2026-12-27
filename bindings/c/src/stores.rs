@@ -81,13 +81,15 @@ impl Shelf {
         })?;
         let commit = prepare(&store)?;
         if let Some(branch) = branch {
-            waited(self.repository()?.lock())?.publish(branch, &commit, &[])?;
+            self.repository()?.publish(branch, &commit, &[])?;
         }
         Ok(hex(&commit.admit(&mut store)?).into())
     }
-    fn repository(&self) -> Result<&Mutex<Repository>> {
+    /// Whoever needs the store too takes that first.
+    pub fn repository(&self) -> Result<MutexGuard<'_, Repository>> {
         let repository = self.repository.as_ref();
-        repository.ok_or_else(|| Refused::request("a store in memory has no branches"))
+        let what = "a store in memory has no branches and keeps no sessions";
+        waited(repository.ok_or_else(|| Refused::request(what))?.lock())
     }
 }
 pub(crate) fn find(request: &Value) -> Result<Arc<Shelf>> {
@@ -123,13 +125,13 @@ fn shelve(repository: Option<Repository>) -> Result<Value> {
 }
 pub(crate) fn heads(request: &Value) -> Result<Value> {
     let shelf = find(request)?;
-    let heads = waited(shelf.repository()?.lock())?.branches()?;
+    let heads = shelf.repository()?.branches()?;
     let head = |(name, tip): (String, Pin)| json!([name, hex(&tip)]);
     Ok(heads.into_iter().map(head).collect())
 }
 pub(crate) fn branch(request: &Value) -> Result<Value> {
     let shelf = find(request)?;
-    let mut repository = waited(shelf.repository()?.lock())?;
+    let mut repository = shelf.repository()?;
     let tip = repository.branch(text(request, "name")?, text(request, "from")?)?;
     Ok(hex(&tip).into())
 }

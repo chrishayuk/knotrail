@@ -77,6 +77,19 @@ class Committed(Refused):
     meanwhile. Do not write it again. Open the repository where it is now."""
 
 
+class Unpublished(Refused):
+    """The session follows or followed `commit`, which is not in the repository.
+    Nothing was saved, and the session goes on. Publish it and save again."""
+
+    def __init__(self, details):
+        super().__init__(details)
+        self.commit = bytes.fromhex(details["commit"])
+
+
+class OtherContract(Refused):
+    """The session was saved with operations of another version."""
+
+
 class OtherGraph(Refused):
     """The session follows another graph."""
 
@@ -157,13 +170,13 @@ class Panicked(Refused):
 
 KINDS = {
     "absent": Absent, "budget": OutOfBudget, "busy": Busy, "closed": Closed,
-    "committed": Committed, "conflict": Conflict, "cycle": Cycle, "damaged": Damaged,
-    "database": DatabaseFailed, "file": FileFailed,
+    "committed": Committed, "conflict": Conflict, "contract": OtherContract, "cycle": Cycle,
+    "damaged": Damaged, "database": DatabaseFailed, "file": FileFailed,
     "file_exists": FileExists, "foreign": Foreign, "format": WrongFormat, "invalid": Invalid,
     "limit": LimitExceeded, "missing": Missing, "no_file": NoFile, "operation": OperationRefused,
     "operations": TooManyOperations, "other": Refused, "other_graph": OtherGraph,
     "panicked": Panicked, "request": BadRequest, "stale": Stale, "stopped": Stopped,
-    "stranded": Stranded, "unread": Unread, "unsupported": Unsupported}
+    "stranded": Stranded, "unpublished": Unpublished, "unread": Unread, "unsupported": Unsupported}
 
 
 def refused(details):
