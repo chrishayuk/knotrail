@@ -2,11 +2,6 @@
 
 ## Unreleased
 
-- **Open a session without asking the consumer about every occurrence.** `DeclaredIndex` keeps who reads an earlier tick, who has a topic and who watches one, beside the graph and in the same kind of segment. Following an edit costs what was edited and gives the index that making it again gives. Name one in `Options::index`. See [the guide](docs/compute.md#opening-without-asking-the-consumer).
-- **`Operations::version` has to cover `delay`, `topics` and `watches`.** With an index they are compared before each run, and `Refusal::Redeclared` says that the operations changed and their version did not. Without an index nothing changes.
-- `OrderIndex` keeps the heights that stopping early needs. Sessions do not read it yet.
-- `Options` has a new field, `index`. Code that lists every field needs it, or `..Options::DEFAULT`.
-- The bytes of graphs, commits and packs are the same. The two indexes add [an object kind and four maps](docs/ordered2-format.md#indexes) that no commit names.
 ### Changed
 
 - **Every cause and provenance is another one.** Each begins with the version of [the rules](docs/causes.md), `knotrail.cause.2`. So a session saved by v0.7.7 or v0.8 keeps its evidence and does not find its results. They run again, once, to the same values and learned commits. The old results stay in the file, and go as the limit in bytes needs their room. `compute::CAUSE_VERSION` is that version.
@@ -16,6 +11,11 @@
 
 - **`Operations::numerics`** names the numerical rules that all results are made under. It is part of every cause and of the version of a `Panel`. By default nothing is declared, and then `version` has to cover them.
 - **`compute::ExecutionContract`** holds the version of the operations, that of the codec and the numerical rules, with bytes that can be stored. No saved session stores it yet.
+- **Open a session without asking the consumer about every occurrence.** `DeclaredIndex` keeps who reads an earlier tick, who has a topic and who watches one, beside the graph and in the same kind of segment. Following an edit costs what was edited and gives the index that making it again gives. Name one in `Options::index`. See [the guide](docs/compute.md#opening-without-asking-the-consumer).
+- **`Operations::version` has to cover `delay`, `topics` and `watches`.** With an index they are compared before each run, and `Refusal::Redeclared` says that the operations changed and their version did not. Without an index nothing changes.
+- `OrderIndex` keeps the heights that stopping early needs. Sessions do not read it yet.
+- `Options` has a new field, `index`. Code that lists every field needs it, or `..Options::DEFAULT`.
+- The bytes of graphs, commits and packs are the same. The two indexes add [an object kind and four maps](docs/ordered2-format.md#indexes) that no commit names.
 - Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.
 - Say [what a consumer declares to be restored completely](docs/restorable.md).
 
