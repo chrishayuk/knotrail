@@ -14,6 +14,10 @@ These were found by [simulating a loss of power](docs/ordered2.md#a-simulated-lo
 - Fix new repositories and archives that a loss of power could leave damaged while they were created. They are now created with a full flush at any durability. In v0.8.0. Older versions create them in another way.
 - **Fix a journal of ordered1 that a loss of power could damage or take back.** Its last publication could be undone although it had been acknowledged. On macOS all of it could be damaged, not always with an error. It now asks the device to empty its cache with each sync, and syncs the directory. **On macOS publishing takes longer.** For a graph of 1,000 nodes the median went from 14 to 15 ms to 41 to 42 ms on an M3 Max with a load of 140 to 210. In v0.1.0 to v0.8.0.
 
+Another defect was found by stopping a process at every call:
+
+- **Fix a backup that a reader refused.** If the process was stopped just after the backup got its name, `look` refused it until somebody opened it once for writing, which a disk that cannot be written does not allow. Nothing was lost. v0.8.0 has this too, and v0.7.8 by its source.
+
 ### Changed
 
 - **Breaking: repositories have a new format.** One written by v0.4 to v0.8 is refused by name and stays as it was. `knotrail-convert OLD NEW` makes a new one of it, with the same branches and notes and every commit that a branch reaches. The report names [what stays in the old file](docs/cli.md#files-of-earlier-versions): saved sessions, commits that no branch reaches, and tables of others. A file that holds a journal and a repository is converted in two calls, with `--journal` and `--repository`. A file with several hard links, and one that a stopped process left unfinished, are refused with what to do. [Every table](docs/ordered2-format.md#repositories) is described. A repository now has a format, a lineage, a number of its own for each copy, a state, features with what they need, the length of every pack and the number of commits of every branch.

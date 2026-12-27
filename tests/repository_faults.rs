@@ -17,6 +17,7 @@ use std::{
     collections::BTreeSet,
     fmt::Debug,
     fs, io,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     sync::Barrier,
     thread,
@@ -168,6 +169,7 @@ fn a_backup_is_complete_or_not_there_wherever_the_process_stops() {
     let sample = Sample::new();
     let files = sample.left_behind("stopped");
     let (mut without, mut with, mut leftovers) = (0, 0, 0);
+    let mut unreadable = vec![];
     for at in 0.. {
         let scratch = files.copy("stopped");
         let tell = [&at.to_string(), scratch.0.to_str().unwrap()];
@@ -179,6 +181,15 @@ fn a_backup_is_complete_or_not_there_wherever_the_process_stops() {
         } else {
             without += 1;
             sample.work(Work::Backup, &scratch.0).unwrap();
+        }
+        // Whoever restores it can have it on a disk that cannot be written.
+        let was = fs::metadata(&scratch.0).unwrap().permissions();
+        fs::set_permissions(&scratch.0, fs::Permissions::from_mode(0o555)).unwrap();
+        let read = Repository::look(&copy, check_all);
+        fs::set_permissions(&scratch.0, was).unwrap();
+        match read {
+            Ok(heads) => assert_eq!(heads, sample.before(), "stopped at {at}"),
+            Err(e) => unreadable.push(format!("{at}: {e}")),
         }
         assert_eq!(complete(&copy), sample.before(), "stopped at {at}");
         // Whatever the first attempt left is named and does no harm.
@@ -201,6 +212,7 @@ fn a_backup_is_complete_or_not_there_wherever_the_process_stops() {
     }
     println!("{without} without a backup, {with} with one, {leftovers} files left");
     assert!(without > 0 && with > 1 && leftovers > 0);
+    assert!(unreadable.is_empty(), "{unreadable:#?}");
 }
 
 // ---- Lost files ----
