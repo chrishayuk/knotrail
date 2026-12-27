@@ -11,6 +11,8 @@ These were found by [simulating a loss of power](docs/ordered2.md#a-simulated-lo
 - **Fix a compaction with `Durability::System` that could be undone after the old packs had been deleted.** Then the history was lost. `compact` now returns only after a full flush.
 - Fix new repositories and archives that a loss of power could leave damaged while they were created. They are now created with a full flush at any durability.
 - Fix a journal that could take back the last publication after a loss of power, although it had been acknowledged. It now also syncs the directory. **On macOS a journal can still be lost or damaged,** since it asks for ordinary syncs only.
+- Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.
+- Say [what a consumer declares to be restored completely](docs/restorable.md).
 
 ## [v0.8.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.8.0) — 2026-12-27
 
