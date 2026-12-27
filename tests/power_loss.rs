@@ -21,6 +21,9 @@
 //! and for archives. With `Durability::System` the newest steps may be lost there,
 //! and only those since the log was last moved to the database. What is found must
 //! then be an earlier state, complete and without an error.
+//!
+//! These tests open tens of thousands of files and are run by hand, before a
+//! release and after a change to what is written or synced. See `docs/releasing.md`.
 #[allow(dead_code)]
 #[cfg_attr(target_os = "macos", path = "stored/calls.rs")]
 #[cfg_attr(target_os = "linux", path = "stored/calls_linux.rs")]
@@ -175,62 +178,75 @@ const LIFE: [Step; 11] = [
 ];
 
 #[test]
+#[ignore = "by hand, before a release"]
 fn a_publication_is_there_once_it_was_acknowledged() {
     keeps_all(&on_device(&[Step::Next]), SOME);
 }
 #[test]
+#[ignore = "by hand, before a release"]
 fn a_packed_publication_is_there_once_it_was_acknowledged() {
     keeps_all(&on_device(&[Step::NextPacked]), SOME);
 }
 #[test]
+#[ignore = "by hand, before a release"]
 fn sixteen_segments_are_joined_or_all_there() {
     let work = on_device(&[Step::Join]);
     assert!(work.has_joined());
     keeps_all(&work, SOME);
 }
 #[test]
+#[ignore = "by hand, before a release"]
 fn rows_of_the_caller_are_there_with_the_head_or_not_at_all() {
     keeps_all(&on_device(&[Step::Rows]), SOME);
 }
 #[test]
+#[ignore = "by hand, before a release"]
 fn a_store_that_closes_the_database_last_loses_nothing() {
     keeps_all(&on_device(&[Step::Next, Step::Lend]), SOME);
 }
 #[test]
+#[ignore = "by hand, before a release"]
 fn a_compaction_loses_nothing() {
     keeps_all(&on_device(&COMPACT), SOME);
 }
 #[test]
+#[ignore = "by hand, before a release"]
 fn a_backup_is_complete_or_has_no_name() {
     // It is safe whatever the durability of what is copied.
     keeps_all(&on_device(&[Step::Backup]), SOME);
     keeps_all(&on_system(&[Step::Backup]), SOME);
 }
 #[test]
+#[ignore = "by hand, before a release"]
 fn a_new_repository_is_there_with_all_that_was_published() {
     keeps_all(&on_device(&CREATE), SOME);
 }
 #[test]
+#[ignore = "by hand, before a release"]
 fn a_whole_history_keeps_every_step() {
     keeps_all(&on_device(&LIFE), SOME);
 }
 /// In an archive that has some already, and in a new one.
 #[test]
+#[ignore = "by hand, before a release"]
 fn a_saved_session_is_there_once_it_was_acknowledged() {
     keeps_all(&Saving::new(Saves::Sessions, 2, 1), SOME);
     keeps_all(&Saving::new(Saves::Sessions, 0, 3), SOME);
 }
 #[test]
+#[ignore = "by hand, before a release"]
 fn a_saved_evolution_is_there_once_it_was_acknowledged() {
     keeps_all(&Saving::new(Saves::Evolutions, 2, 1), SOME);
     keeps_all(&Saving::new(Saves::Evolutions, 0, 3), SOME);
 }
 #[test]
+#[ignore = "by hand, before a release"]
 fn a_journal_keeps_what_it_acknowledged_if_the_device_keeps_what_was_synced() {
     let device = Device::KeepsSynced;
     try_all(&Ledger::new(4), device, Promise::KeepsAll, SOME);
 }
 #[test]
+#[ignore = "by hand, before a release"]
 fn a_journal_keeps_all_if_the_device_has_a_cache() {
     let device = Device::HasCache;
     try_all(&Ledger::new(4), device, Promise::KeepsAll, SOME);
@@ -253,6 +269,7 @@ fn system(more: usize) {
     }
 }
 #[test]
+#[ignore = "by hand, before a release"]
 fn a_system_repository_only_goes_back_and_only_if_the_device_has_a_cache() {
     system(SOME);
 }
@@ -272,6 +289,7 @@ fn the_same_with_many_more_states() {
 }
 /// The same work as if the engine had left out some syncs, or asked for less.
 #[test]
+#[ignore = "by hand, before a release"]
 fn a_sync_that_is_missing_is_noticed() {
     let works: [Box<dyn Work>; 3] = [
         Box::new(on_device(&[Step::NextPacked])),
@@ -311,6 +329,7 @@ fn a_sync_that_is_missing_is_noticed() {
 /// read. On Linux the commit itself is safe.
 #[cfg(target_os = "macos")]
 #[test]
+#[ignore = "by hand, before a release"]
 fn a_compaction_that_can_be_undone_is_noticed() {
     let work = on_system(&COMPACT);
     let mut trace = traced(&work);
