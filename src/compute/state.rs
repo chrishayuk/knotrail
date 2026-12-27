@@ -364,9 +364,10 @@ impl<V> State<V> {
         // What is in doubt at the last tick goes on being so until there is another.
         for id in difference.removed.iter().filter(|_| tick < ticks) {
             self.stale.cut(*id, tick);
+            self.sort_reader(*id);
         }
         for id in &difference.changed {
-            self.stale.insert(*id, tick, ticks, ticks);
+            self.doubt(*id, tick, ticks);
         }
         self.revisions.set_from(tick, pin);
     }
