@@ -209,6 +209,28 @@ It writes a new file, never changes the old one, and compares both before it mar
 
 A v0.8 archive holds the replacements that count, not the order in which they came. So the log it becomes gives today's answers, and not what was believed at the time.
 
+### How ordered1 leaves
+
+The engine loses about 840 lines. Another 420, the queries, are carried over. Each step leaves everything working:
+
+1. Digests no longer belong to the `snapshot` feature, so ordered2 stands without it.
+2. Queries and Cypher run on an ordered2 graph, compared with the old ones on random graphs.
+3. The CLI gets its commands on ordered2, then the Workbench, its fixtures and the generated pages.
+4. The converter, with old files kept as tests.
+5. The old commands go. The CLI still recognises an old file and names the converter.
+6. The modules, features and tests of ordered1 go.
+
+Steps 1 and 2 touch no saved bytes. The converter is released only when the new layout is fixed.
+
+What changes for users, and what does not:
+
+- **A small graph stays one file.** A repository without packs is a single database. Its bytes are not canonical, so "the same graph" is shown by the commit and no longer by comparing files.
+- **`root` becomes `commit`** in the output, and a commit can have several parents.
+- **Readers of a target keep their order,** by owner and then by slot. ordered2 stores them by owner and ID of the use, so a query reads the owner's row to sort them. That costs more than today for owners with long rows.
+- **Visits are charged as today,** so the same limit refuses the same query.
+- **The object kind `I` stays.** It names the digest of whatever a graph was imported from.
+- **A root of an old revision** is kept as a note beside the commit it became.
+
 ## Not part of this
 
 - Distributed execution, replication and merging of copies.
