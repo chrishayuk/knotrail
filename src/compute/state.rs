@@ -538,6 +538,10 @@ impl<V> State<V> {
     }
     /// A save vouches for the results of an occurrence at these ticks, outside any
     /// trial.
+    ///
+    /// **What it read can still be in doubt.** The limit in bytes drops the results
+    /// of the oldest ticks first, and those of later ticks that rest on them hold all
+    /// the same. So a reader in doubt does not follow from an input in doubt here.
     #[cfg(any(feature = "sqlite", test))]
     pub fn settle_between(&mut self, node: Id, start: u64, end: u64) {
         debug_assert!(self.trial.is_none());

@@ -14,7 +14,7 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 |---|---|---|
 | [1](#goal-1-embedded-foundation) | Yes | Nothing |
 | [2](#goal-2-faster-hashing-workbench-and-the-first-experiments) | Yes | Nothing |
-| [3](#goal-3-storage-qualification-and-graph-evolution) | No | Power loss, and the chunk size on real graphs of QLM |
+| [3](#goal-3-storage-qualification-and-graph-evolution) | No | Power loss on real devices, and the chunk size on real graphs of QLM |
 | [4](#goal-4-incremental-runtime) | No | An independent review, and a second consumer that goes through the whole test |
 | [5](#goal-5-computational-substitution) | No | An independent review, and a new input that needs no new observation |
 | [6](#goal-6-scale-and-native-persistence) | No | A consumer outside this repository, and an opening that does not go through the whole graph |
@@ -22,6 +22,20 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | [8](#goal-8-other-languages-and-accelerators) | Only its first half | A real accelerator |
 | [9](#goal-9-hardening-and-compatibility) | No | The rest of the storage faults, and files of more releases |
 | [10](#goal-10-stable-specification) | No | A decision on compatibility |
+
+## What stands before v0.9
+
+The [storage of v0.9](storage-0.9.md) is coming in part by part. **Main cannot be released in this state.** It refuses files that v0.8.0 wrote, by name and without touching them.
+
+| Needed before a tag | State on 27 December 2026 |
+|---|---|
+| **A program that converts repositories of v0.4 to v0.8, and sessions saved in an archive,** with the result compared with what the old version reads | Not there. Until then, keep v0.8.0 for files that matter, and do not point a consumer at main |
+| Graph and session saved together in one repository, and `Archive` removed | In review as [#118](https://github.com/chrishayuk/knotrail/pull/118). `Archive` is still there |
+| Checkpoints that are verified and continue as if nothing had stopped | Begun as [#127](https://github.com/chrishayuk/knotrail/pull/127). Removing old evidence is designed and not built |
+| **A check of the names of branches in a repository,** since the format changes only once | Not there, in v0.8.0 neither. The review changed single bits of a file with one commit. One of 321 changed the name of a branch, and audit accepted it. With the last byte of the file cut off, `main` was gone and audit accepted that as well. Commits and graphs are not concerned, they have their digests. Until then, keep the commit you trust outside the repository, as before |
+| [The conditions](format-0.9-conditions.md) measured by the reviewer, against v0.8.0 | Measured for v0.8.0. For v0.9, at `8b860c3`: resuming with an index asks about no use of the graph, where v0.8.0 asks about 2.95 for each occurrence. A new session's first tick on demand asks about none, where v0.8.0 asks about 5.9 for each. Making the index costs more than half of the old resume. Opening still reads the whole pack. At `61863f6`, what was settled at a save read the same right after opening in all 476,074 reads of 600 continued histories. **C4, the first tick after a restart, is not met at `8b860c3`.** With 100,000 occurrences, a restart after tick 100 and results that come back from `Archive`, demanding the results of tick 101 asked about 1,216,898 uses, where a session that never stopped asks about 11,766. The author and the reviewer measured the same number. The tick after it costs the same as without a restart. Whether [#118](https://github.com/chrishayuk/knotrail/pull/118) removes this, since it brings results back as settled, has not been measured. Not measured for v0.9: C2, C3, C5, C7, C8, C10 and C11 |
+| The command line and Workbench on ordered2, and ordered1 gone from the engine | The command line is in review as [#126](https://github.com/chrishayuk/knotrail/pull/126). Workbench and its bridge still read ordered1 |
+| All tests on macOS at the commit that is released | By hand. CI gets no Mac most of the time |
 
 ## Goal 1: Embedded foundation
 
@@ -49,6 +63,7 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | An independent reader gives the same verdict on forged histories | Automatic, in the [check script](../scripts/check-ordered2.py) |
 | [A killed writer](../tests/ordered2_recovery.rs) leaves a complete history | Automatic with `System`. [By hand](ordered2.md#measurements) with `Device` |
 | [Seven defects](../tests/repository_faults.rs) in how a repository handled failed, lost and shared files are fixed. A [backup](../tests/repository_faults.rs) is complete or not there wherever the process stops | Automatic. Stopping at every step only on macOS with arm64 |
+| [A simulated loss of power](../tests/power_loss.rs) after every call leaves the old or the new state. With `Durability::System` and a device that has a cache, the newest publications can be gone. It says nothing about real devices | Automatic, on macOS with arm64 |
 | [Every revision of an ordered1 history](../tests/migrate.rs) comes back byte for byte | Automatic |
 | ordered1 bytes [stay the same](../cli/tests/lifecycle.rs) and are still read | Automatic |
 | [The acceptance test](../examples/branches.rs) of this goal | Automatic with 1,000 nodes, as a step of the check script. By hand with a million |
@@ -58,7 +73,7 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 
 | Missing | Who |
 |---|---|
-| Power loss on real devices. Nothing was tried | Engine |
+| Power loss on real devices. Only [a simulation](ordered2.md#a-simulated-loss-of-power) was tried | Engine |
 | The chunk size, measured on real graphs of QLM. The one that exists is too small to decide it | Engine and QLM |
 | A target for scattered walks, agreed with consumers. On git's own history they are 1.8 times slower than ordered1 | Engine and QLM |
 
@@ -94,13 +109,14 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | A commit and its receipt are [published together or not at all](../tests/substitution.rs) | Automatic |
 | **Later edits.** `requalify_at` compares a later commit with the same commit without the replacement. [A later edit can expose a wrong one](../tests/standing.rs), and random series of edits are judged as the two graphs say | Automatic |
 | **Close enough.** Under [a tolerance](../tests/tolerance.rs) the verdict is `Within` and never `Accepted` | Automatic |
+| **Taken up later.** The independent review found on v0.8.0 that a replacement which a panel accepted from the start [can give wrong values](../tests/late_start.rs) when a session takes it up at a later tick. [A trial from that tick](../tests/trial_from_tick.rs) finds them. The review tried 252 cases of it, by hand, and nothing wrong was accepted within the ticks that were judged | Automatic |
 | [On a trained QLM model](substitution.md#evidence), 36 operations became 18, and of 308 removals that passed a short panel a longer one refuted 87 | By hand |
 
 | Missing | Who |
 |---|---|
 | An independent review of `requalify_at` and of tolerances | Independent review |
 | Evidence that covers a new input. It [needs a new observation](substitution.md#a-new-input-needs-a-new-observation) | Engine |
-| A panel that starts at a tick of a given history. **A replacement that a panel accepted from the start can give wrong values when a session takes it up at a later tick.** The independent review found this on v0.8.0: a delayed read of the new part is then "before the start", and neither the panel nor `requalify` notices | Engine, in [#122](https://github.com/chrishayuk/knotrail/pull/122) |
+| Something that stops a session from taking a replacement up at a tick that no receipt covers. An evolution does not look at receipts | Engine |
 | A program that is not made of the model's own weights and holds in place of a neural part. [On TinyStories](substitution.md#evidence), tried by hand, none has | Engine |
 
 ## Goal 6: Scale and native persistence
@@ -175,7 +191,7 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 | Missing | Who |
 |---|---|
 | An independent reader of ordered1, and of the tables of archives | Engine or independent review |
-| Power loss. A simulation is in review as [#115](https://github.com/chrishayuk/knotrail/pull/115) and found defects | Engine |
+| Power loss on real devices. Only [a simulation](ordered2.md#a-simulated-loss-of-power) was tried | Engine |
 
 ## Goal 10: Stable specification
 

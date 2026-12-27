@@ -470,15 +470,18 @@ impl Repository {
     /// The same with commits that other tables of the database name. `roots`
     /// reads them at the moment for which the branches are read too. It is asked
     /// twice: before the pack is written, and in the transaction that drops the
-    /// rest.
+    /// rest. **It must only read.** The second walk goes through another
+    /// connection, which does not see what this transaction wrote.
     ///
     /// Meanwhile somebody can name what only the segments to be dropped hold: a
     /// commit without a branch, or an object that a new commit has in common with
     /// one. So the second time everything is walked that is named by then, on
     /// from where the first walk ended, and what the pack lacks is written beside
-    /// it. No other writer comes in between. Afterwards the repository has exactly
-    /// what is reachable. So whatever it has, it has with everything below, and
-    /// that is why a publication need not write an object that it finds there.
+    /// it. No other writer comes in between. Afterwards the repository has at least
+    /// what is reachable. A root that was named only the first time stays in the
+    /// pack until the next compaction, with everything below it. So whatever the
+    /// repository has, it has with everything below, and that is why a publication
+    /// need not write an object that it finds there.
     pub(crate) fn compact_with(
         &mut self,
         store: &Store<'_>,

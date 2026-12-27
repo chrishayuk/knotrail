@@ -126,6 +126,39 @@ fn who_reads_an_earlier_tick_is_looked_at_after_opening() {
         assert_ne!(cold.value(1, NODES), cold.value(2, NODES));
     }
 }
+/// It is found without being named, a compaction keeps it, and opening does
+/// without a lost one.
+#[test]
+fn losing_the_index_of_a_session_only_costs_time() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let index = DeclaredIndex::build(&Sums, &desk.graph()).unwrap();
+    let missing = sessions.save_index(&mut desk.repo, NAME, &index);
+    assert!(missing.is_err(), "there is no such session");
+    let mut s = observed(&desk.graph(), [1, 2]);
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+    sessions.save_index(&mut desk.repo, NAME, &index).unwrap();
+    // A later save keeps the name of it.
+    s.observe(&desk.graph(), [(1, 3)]).unwrap();
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+    desk.repo.compact(&desk.store, &[], 9).unwrap();
+
+    let needs = Options {
+        needs_index: true,
+        ..LIMITS
+    };
+    // The store of the test never had it.
+    let lost = sessions.open(&desk.repo, NAME, Sums, &desk.store, needs.clone());
+    assert!(lost.is_err());
+    let without = desk.open(&sessions, LIMITS);
+    assert!(!without.is_indexed());
+    assert_eq!(live(&without), live(&s));
+
+    desk.store = desk.repo.load(Verify::Now).unwrap();
+    let with = desk.open(&sessions, needs);
+    assert!(with.is_indexed());
+    assert_eq!(live(&with), live(&s));
+}
 /// Without this a result that a correction put in doubt would hold again.
 #[test]
 fn what_a_save_puts_in_doubt_is_closed_with_it() {
