@@ -29,7 +29,7 @@ A consumer implements `Operations`. Knotrail never interprets a label, a value o
 - **By default an equal value stops nothing.** A use depends on the whole [history](#values-and-evidence) of its target unless `dependence` says otherwise. So every operation behind a change runs again if it looks at an input whose history changed, though all values are as before. An occurrence that reads its own last value has a new history at every tick, and so has whatever looks at it. If the value says all that its readers need, answer `Dependence::Value`.
 - **Examined is not ran.** `spent().logical.operations` counts what was looked at, `trace.ran()` what ran.
 - **Take each change back with its own call.** `withdraw` is for an observation. A replacement goes with `intervene` and `None`.
-- **After resuming, nothing is computed yet,** except for the editors of an evolution, without which it has no graph. Ask with `demand` or `settle`.
+- **After opening, what was settled holds, and the rest is in doubt.** Nothing runs, unless an evolution has to derive its graphs again. Ask with `demand` or `settle`. After `Archive::resume` nothing is computed yet, except for the editors of an evolution.
 - **Who holds what.** A session owns its operations and borrows no graph. You pass the graph to each call. An archive is shared through an `Arc`, because a resumed session reads saved results from it later. It holds no graph, so publish the commit as well.
 
 ## Causes
@@ -164,14 +164,21 @@ A run that left something out keeps a note of about 50 bytes and one bit for eac
 
 ## Which method made a result
 
-`Operations::version` covers everything that all operations share. Numerical rules that hold for all of them, such as the rounding, can be named apart in `Operations::numerics`. They are part of every cause, so other rules make everything run again. If single ones can be carried out in different ways, by another kernel, memory layout, precision or batch size, name that in `Operations::method`. A change of each means something else:
+`Operations::version` covers everything that all operations share. Numerical rules that hold for all of them, such as the rounding, can be named apart in `Operations::numerics`. They are part of every cause, so nothing is used again under other rules. If single ones can be carried out in different ways, by another kernel, memory layout, precision or batch size, name that in `Operations::methods`. A change of each means something else:
 
-| Changed | Runs again after a restart |
+| Changed | After a restart |
 |---|---|
-| `version` or `numerics` | Everything |
-| `method` of some operations | Those, and what reads their history. A reader that [depends on the value alone](#values-and-evidence) runs only if the value differs |
+| `version` or `numerics`, or the version of the codec | `Sessions` refuses to open and names what differs. Nothing runs. An `Archive` refuses nothing and finds nothing, so everything runs again |
+| The method of some operations | Those run again, and what reads their history. A reader that [depends on the value alone](#values-and-evidence) runs only if the value differs |
+| The method of some operations, in an evolution | The same, if every tick learns the same commit as before. **Otherwise opening is refused** as `Unmade::OtherCommit`, with the first tick that differs and both commits. The saved evolution stays as it is |
 
 Methods that agree on paper can differ in the last bits, so a result is never used again under another one. Knotrail compares the names and does not interpret them.
+
+**`Methods` gives two answers:** `of` names the method of one occurrence, and `name` names all of them together. `name` has to change whenever `of` answers differently for any occurrence, also for one that the graph no longer has. A saved session holds it. Under another name, or with methods on one side only, no result is taken to hold where it held. Each is found by its cause, which has the method in it, or computed. So opening asks about no occurrence. The name is trusted like `version`: if it stays the same by mistake, old results go on.
+
+An evolution opened under other methods derives every graph again and compares each tick, because the same edits can be learned at another tick and end in the same commit. After a refusal, open it with the methods that it was saved with, or begin a new evolution. If a row of a tick is lost, nothing says what was learned, and only its own methods open it.
+
+**`version` covers every other answer of the consumer:** `run`, `delay`, `dependence`, `is_candidate`, `select`, `waits`, `accepts_pending`, `topics`, `watches`, `identity`, `cost` and `size`, and `is_editor` and `edits` of an evolution. If one of them changes under the same version, the engine cannot notice it, and saved results are used as they are.
 
 ## What a result rests on
 

@@ -47,9 +47,12 @@ pub enum Unmade<E> {
     OtherCommit {
         /// The number of the entry.
         entry: u64,
-        /// The commit that the entry names.
+        /// The first tick that runs on another commit than it did, or the one that
+        /// would come next.
+        tick: u64,
+        /// The commit that it ran on then.
         logged: Pin,
-        /// The commit that came out now.
+        /// The one that came out now.
         made: Pin,
     },
     /// A call is refused that was accepted then, for example because the budget
@@ -89,11 +92,12 @@ impl<E: fmt::Display> fmt::Display for Unmade<E> {
             }
             Self::OtherCommit {
                 entry,
+                tick,
                 logged,
                 made,
             } => write!(
                 f,
-                "entry {entry} of the log led to commit {:?} and now to {:?}",
+                "after entry {entry} of the log tick {tick} ran on commit {:?} and now on {:?}",
                 Hex(logged),
                 Hex(made)
             ),
@@ -278,8 +282,10 @@ impl Log {
         codec: &C,
         mut call: impl FnMut(&Entry, Fact<C::Value>) -> Result<Pin, Unmade<E>>,
     ) -> Result<(), Unmade<E>> {
+        let mut ticks = 0;
         for entry in &self.entries[1..] {
             let number = entry.number();
+            ticks += u64::from(entry.kind() == Kind::Observe);
             let fact = entry.fact()?.with(|bytes| codec.decode(bytes));
             let fact = fact.ok_or(Unmade::Value { entry: number })?;
             // Its contract was compared before anything was decoded.
@@ -290,6 +296,7 @@ impl Log {
             if made != entry.commit() {
                 return Err(Unmade::OtherCommit {
                     entry: number,
+                    tick: ticks,
                     logged: entry.commit(),
                     made,
                 });

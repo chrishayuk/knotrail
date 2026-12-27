@@ -87,6 +87,7 @@ A blob, and in it a blob with `"knotrail.contract.1"`, the pin of the operations
 | u8 | 1 for an evolution, 0 for any other session |
 | u64 version of the rules for [causes](causes.md) | 2 |
 | Contract | The one that the log names last |
+| Optional pin | The name of all methods that the results were made under, from `Methods::name`. Under another one, or if only one side has one, a reader uses no row of `knotrail_placed`, and derives the graphs of an evolution again |
 | u64 number of entries | That of the log, at least 1 |
 | Pin | The digest of the last entry |
 | u64 number of ticks | The number of Observe entries |
@@ -150,12 +151,31 @@ If the rows are right, every result that rests on an occurrence that reads an ea
 | `holders` | Who needs a result | Made again by counting. Only what goes first when room is short rests on it | A result goes too early, or too late |
 | The rows of ticks | On which commit a tick ran, and what counts there | Checked by digest and by the sum in the row of the session. Made again from the log | They are written anew. An evolution learns again, and until then a compaction is refused |
 | The row of a session | Where the log ends, and that sum | Checked by its digest and against the log | The session is refused by name |
+| The name of the methods in it | Which methods made all these results, and the graphs of an evolution | Checked by the digest of the row, compared at opening. That it names what the consumer does is trusted | No row is used. An evolution whose ticks then ran on other commits is refused |
 | `delay` in it | How far back a use reaches | Nobody relies on it | Nothing |
 | `index` in it | Who reads what in that graph | Checked: it is found by its pin and names the graph and the version of the operations | The graph is read instead |
 
 A log that ends too early together with an older row of its session is an older file, and nothing in it says otherwise.
 
 **The repair** for derived data that the audit refuses is `Sessions::forget_results`. It drops the last three tables, and the next save of each session writes again what it knows. Opening and saving a session repairs its own rows as well.
+
+### What a cause has in it, and who notices a change
+
+A row that is taken over is not compared with a cause made anew. This is what stands in for that, for each part of [a cause](causes.md):
+
+| Part of the cause | A change between saving and opening |
+|---|---|
+| Version of the operations, numerical rules | Refused by name: the contract in the row of the session and in the log |
+| Version of the codec | The same. It is not in a cause, but in the digest of each result |
+| Rules for causes | The version in the row of the session. No row is used |
+| Method of an operation | The name of all methods in the row of the session. No row is used |
+| Occurrence, its declaration, its uses, their order and weights | The commit of each tick. For a session the log names it. For an evolution its row does, under the digest and the sum |
+| What each use reads: delay, dependence, candidates and the choice among them, whether it accepts what is pending | The answers are under the version of the operations. **If they change and it does not, nobody notices** |
+| Provenance or identity of an input | A session that changes an input puts what follows in doubt, and its save ends those rows in the same transaction. The sum notices an older row. **If `identity` changes under the same version, nobody notices** |
+| Observation, replacement, withdrawal | Only the log says them, with a digest over all entries before. The digest of the count covers the last entry |
+| Topics that were watched and what was found | As for uses: the commit of the tick, and the version for the answers |
+
+`run`, `waits`, `cost` and `size` are no part of a cause and are under the version too, and so are `is_editor` and `edits` of an evolution.
 
 ## What a complete check does
 

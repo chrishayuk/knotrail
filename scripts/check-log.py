@@ -210,7 +210,9 @@ def check_session(tables, row):
     reader = Reader(content)
     is_evolution = reader.number(1)
     require(is_evolution <= 1, "neither a session nor an evolution")
-    causes, contract, entries = reader.number(), reader.contract(), reader.number()
+    causes, contract = reader.number(), reader.contract()
+    reader.optional(reader.pin)  # the name of all methods
+    entries = reader.number()
     last, ticks, delay = reader.pin(), reader.number(), reader.number()
     branch, commit = reader.optional(reader.text), reader.pin()
     reader.optional(reader.pin)  # an index, which can be lost

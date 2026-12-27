@@ -48,14 +48,23 @@ fn weighted(call: &Call<'_, f64>) -> f64 {
     let inputs = inputs.filter_map(|i| i.value().map(|value| value * i.edge.weight));
     inputs.fold(0.0, |sum, value| sum + value)
 }
+const METHOD: &[u8] = b"left to right, binary64";
+impl Methods for Supply {
+    fn name(&self) -> Pin {
+        pin(METHOD)
+    }
+    fn of(&self, node: &Occurrence<'_>) -> Option<Pin> {
+        (node.record.label == "Sum").then(|| pin(METHOD))
+    }
+}
 impl Operations for Supply {
     type Value = f64;
     type Error = &'static str;
     fn version(&self) -> Pin {
         pin(b"water supply 1")
     }
-    fn method(&self, node: &Occurrence<'_>) -> Option<Pin> {
-        (node.record.label == "Sum").then(|| pin(b"left to right, binary64"))
+    fn methods(&self) -> Option<&dyn Methods> {
+        Some(self)
     }
     fn identity(&self, value: &f64) -> Pin {
         pin(&value.to_le_bytes())
