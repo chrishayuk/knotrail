@@ -133,8 +133,9 @@ fn kill_and_go_on(shown: &mut Demonstration<'_>) -> Outcome<(u64, u64, u64)> {
     }
     Err("no process died in the middle of saving".into())
 }
-/// Three changes to the past and one to the present, each compared and taken
-/// back, and kept as a course of its own.
+/// Three changes to the past and one to the present, each kept as a
+/// course on a branch from where it was made. Those to the past are compared
+/// and taken back first.
 fn branch(shown: &mut Demonstration<'_>) -> Outcome<usize> {
     let ticks = shown.ticks;
     let changes = [
@@ -151,11 +152,20 @@ fn branch(shown: &mut Demonstration<'_>) -> Outcome<usize> {
             line.starts_with("compared ") && !is_none
         });
         ensure(differs, "the change made no difference")?;
+        let start = format!("branched {} at {}", change[3], change[0]);
+        let is_there = compared.lines().any(|line| line == start);
+        ensure(
+            is_there,
+            "the branch does not start where the change was made",
+        )?;
         let read = shown.run("history", &[change[3]])?;
         ensure(opened(&read)?.0 == ticks, "the other course is not whole")?;
         shown.run("learn", &[change[3], "5", "2"])?;
     }
-    shown.run("fork", &["truth", "-4", "trial"])?;
+    let fork = shown.run("fork", &["truth", "-4", "trial"])?;
+    let start = format!("branched trial at {ticks}");
+    let is_there = fork.lines().any(|line| line == start);
+    ensure(is_there, "the branch does not start at the last graph")?;
     shown.run("learn", &["trial", "8", "3"])?;
     let main = shown.run("learn", &[MAIN, "8", "3"])?;
     ensure(opened(&main)?.0 == ticks, "another course moved the first")?;
@@ -229,9 +239,9 @@ pub fn run(directory: &Path, size: u64) -> Outcome<()> {
 
     let changes = branch(&mut shown)?;
     println!(
-        "9 branch, intervene, compare, roll back: partly shown, {changes} changes to the past \
-         were compared, taken back and kept as evidence, and one course has a branch. A branch \
-         of graphs that starts at an earlier revision is not shown"
+        "9 branch, intervene, compare, roll back: shown, {changes} changes to the past \
+         compared, taken back and kept on branches from the graphs they were made at, and one \
+         more branch from the last graph. Merging two courses is no part of this"
     );
 
     for course in [MAIN, "trial", "other", "sunless", "sunny"] {

@@ -6,8 +6,8 @@ use super::{
 };
 use knotrail::{
     compute::{Archive, Evaluation, Evolution, Options, Session},
-    ordered2::{Commit, Durability, Graph, Repository, Store},
-    Id, Pin,
+    ordered2::{Commit, Durability, Failure, Graph, Repository, Store},
+    Error, Id, Pin,
 };
 use knotrail_qualify::Outcome;
 use std::{fs, path::Path, sync::Arc, time::Instant};
@@ -39,8 +39,7 @@ pub fn create(directory: &Path, course: &str, first: &Commit) -> Outcome<()> {
     Ok(())
 }
 /// One course of learning. Its evidence and results are in the archive under
-/// its name, and its graphs in the repository on the branch of that name. A
-/// course that starts from the past has no branch.
+/// its name, and its graphs in the repository on the branch of that name.
 pub struct Keeper {
     pub name: String,
     pub repository: Repository,
@@ -48,14 +47,33 @@ pub struct Keeper {
     pub store: Store<'static>,
     pub evolution: Evolution<Rules>,
     sensors: Vec<Id>,
-    has_branch: bool,
     /// Learned since the last save.
     unpublished: Vec<Commit>,
+}
+/// Give a course that so far is only evidence a branch. It starts at the last
+/// of its graphs that another course published.
+fn start_branch(
+    repository: &mut Repository,
+    name: &str,
+    session: &Learned,
+    store: &Store<'_>,
+) -> Outcome<Pin> {
+    for ticks in (0..=session.ticks()).rev() {
+        match repository.branch_at(name, revision(session, ticks), store) {
+            Ok(start) => {
+                println!("branched {name} at {ticks}");
+                return Ok(start);
+            }
+            Err(Failure::Graph(Error::Missing)) => {}
+            Err(failure) => return Err(failure.into()),
+        }
+    }
+    Err("no graph of this course was ever published".into())
 }
 impl Keeper {
     pub fn open(directory: &Path, name: &str) -> Outcome<Self> {
         let start = Instant::now();
-        let repository = Repository::open(&directory.join(GRAPH), Durability::Device)?;
+        let mut repository = Repository::open(&directory.join(GRAPH), Durability::Device)?;
         // The pack is checked where it is read.
         let mut store = repository.load_mapped(fs::read)?;
         let loaded = start.elapsed();
@@ -77,13 +95,15 @@ impl Keeper {
         let first = session.revision_at(0).unwrap_or(session.revision());
         // The evidence is saved first, so it can be ahead of the graphs. It is
         // never behind.
-        let unpublished = match head {
-            None => vec![],
-            Some(head) if head == first => commits,
-            Some(head) => {
-                let last = commits.iter().position(|commit| commit.pin() == head);
-                commits.split_off(last.ok_or("a graph without evidence")? + 1)
-            }
+        let head = match head {
+            Some(head) => head,
+            None => start_branch(&mut repository, name, session, &store)?,
+        };
+        let unpublished = if head == first {
+            commits
+        } else {
+            let last = commits.iter().position(|commit| commit.pin() == head);
+            commits.split_off(last.ok_or("a graph without evidence")? + 1)
         };
         let sensors = sensors(&Graph::open(&store, first)?)?;
         let mut keeper = Self {
@@ -93,7 +113,6 @@ impl Keeper {
             store,
             evolution,
             sensors,
-            has_branch: head.is_some(),
             unpublished,
         };
         println!(
@@ -180,12 +199,13 @@ impl Keeper {
         Ok(save)
     }
     fn publish(&mut self) -> Outcome<()> {
-        for commit in self.unpublished.drain(..).filter(|_| self.has_branch) {
+        for commit in self.unpublished.drain(..) {
             self.repository.publish(&self.name, &commit, &[])?;
         }
         Ok(())
     }
-    /// Save this course under another name as well.
+    /// Save this course under another name as well. It gets a branch once it is
+    /// opened.
     pub fn save_as(&self, name: &str) -> Outcome<()> {
         Ok(self.archive.save_evolution(name, &self.evolution)?)
     }

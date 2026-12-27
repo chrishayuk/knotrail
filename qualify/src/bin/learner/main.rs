@@ -16,7 +16,8 @@
 //! Every tick and graph is printed. `compare` reads that and computes the same
 //! with ordinary vectors.
 //!
-//! Measurements go to standard error. With `all`, `learn` first asks for every
+//! With 0 ticks per save, `learn` saves nothing. Measurements go to standard
+//! error. With `all`, `learn` first asks for every
 //! result there is. Without, nothing that the learner does not need is computed.
 mod demonstration;
 mod feed;
@@ -84,7 +85,8 @@ fn learn(directory: &Path, course: &str, ticks: u64, per_save: u64, all: bool) -
         print_step(course, keeper.session(), tick)?;
         let tip = keeper.session().revision();
         print_graph(course, &keeper.store, tip, tick + 1)?;
-        if (tick + 1 - before).is_multiple_of(per_save) || tick + 1 == before + ticks {
+        let is_due = (tick + 1 - before).is_multiple_of(per_save) || tick + 1 == before + ticks;
+        if is_due && per_save > 0 {
             saves.push(keeper.save()?);
         }
     }
@@ -106,14 +108,12 @@ fn history(directory: &Path, course: &str) -> Outcome<()> {
     let session = keeper.session();
     print_all(course, session, &keeper.store)?;
     let published = keeper.published()?;
-    if !published.is_empty() {
-        for (ticks, found) in (0..).zip(&published) {
-            print_graph(course, &keeper.store, *found, ticks)?;
-        }
-        let learned = (0..=session.ticks()).map(|ticks| revision(session, ticks));
-        if !learned.eq(published) {
-            return Err("the branch is not what was learned".into());
-        }
+    for (ticks, found) in (0..).zip(&published) {
+        print_graph(course, &keeper.store, *found, ticks)?;
+    }
+    let learned = (0..=session.ticks()).map(|ticks| revision(session, ticks));
+    if !learned.eq(published) {
+        return Err("the branch is not what was learned".into());
     }
     Ok(())
 }
@@ -133,7 +133,8 @@ fn change(keeper: &Keeper, tick: u64, what: &str, value: f64) -> Outcome<(Id, Va
     };
     Ok((node, replaced))
 }
-/// Change the past, compare, and take it back. The other course is kept.
+/// Change the past, compare, and take it back. The other course is kept on a
+/// branch of its own.
 fn what_if(directory: &Path, tick: u64, what: &str, value: f64, name: &str) -> Outcome<()> {
     let mut keeper = Keeper::open(directory, MAIN)?;
     keeper.recall()?;
@@ -186,6 +187,9 @@ fn what_if(directory: &Path, tick: u64, what: &str, value: f64, name: &str) -> O
     if keeper.session().revision() != tip {
         return Err("taking it back gave another graph".into());
     }
+    // Opening it publishes its graphs, on a branch from where it went apart.
+    drop(keeper);
+    Keeper::open(directory, name)?;
     Ok(())
 }
 /// A branch from the last graph, on which the next tick goes differently.
@@ -193,7 +197,6 @@ fn fork(directory: &Path, what: &str, value: f64, name: &str) -> Outcome<()> {
     let mut keeper = Keeper::open(directory, MAIN)?;
     keeper.recall()?;
     keeper.save_as(name)?;
-    keeper.repository.branch(name, MAIN)?;
     drop(keeper);
     let mut keeper = Keeper::open(directory, name)?;
     let tick = keeper.ticks();
