@@ -3,17 +3,14 @@ use super::wire::{Reader, Writer, PIN, WORD};
 use crate::{pin, Error, Pin};
 use std::{
     io::{self, Write},
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        OnceLock,
-    },
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 const MAGIC: &[u8; 8] = b"KTSEG003";
 /// Magic, object count, total length and one reserved word.
-const HEADER: usize = MAGIC.len() + 3 * WORD;
+pub(crate) const HEADER: usize = MAGIC.len() + 3 * WORD;
 /// Digest, offset and length.
-const ENTRY: usize = PIN + 2 * WORD;
+pub(crate) const ENTRY: usize = PIN + 2 * WORD;
 /// Probes guided by the digest value before plain bisection takes over.
 const INTERPOLATIONS: usize = 8;
 
@@ -33,7 +30,7 @@ pub(crate) struct Entry {
     pub len: usize,
 }
 impl Entry {
-    fn read(r: &mut Reader<'_>) -> Result<Self, Error> {
+    pub fn read(r: &mut Reader<'_>) -> Result<Self, Error> {
         Ok(Self {
             pin: r.pin()?,
             offset: r.size()?,
@@ -112,19 +109,8 @@ pub(crate) fn append(out: &mut impl Write, body: &[u8]) -> io::Result<()> {
 /// Check a segment against its pin and return its directory. Bodies must
 /// fill the segment exactly, without gaps or overlaps.
 pub(crate) fn open(bytes: &[u8], expected: Pin, verify: Verify) -> Result<Vec<Entry>, Error> {
-    let mut r = Reader::new(bytes);
-    let (count, start) = header(&mut r, bytes.len())?;
-    if pin(&bytes[..start]) != expected {
-        return Err(Error::Stale);
-    }
-    let mut entries: Vec<Entry> = Vec::with_capacity(count);
-    for _ in 0..count {
-        let entry = Entry::read(&mut r)?;
-        if entries.last().is_some_and(|e| e.pin >= entry.pin) {
-            return Err(Error::Invalid);
-        }
-        entries.push(entry);
-    }
+    let (_, start) = measure(bytes, bytes.len())?;
+    let entries = entries(&bytes[..start], bytes.len(), expected)?;
     let mut placed: Vec<_> = entries.iter().map(|e| (e.offset, e.len)).collect();
     placed.sort_unstable();
     let mut next = start;
@@ -145,8 +131,58 @@ pub(crate) fn open(bytes: &[u8], expected: Pin, verify: Verify) -> Result<Vec<En
     }
     Ok(entries)
 }
-/// Object count and the position of the first body.
-fn header(r: &mut Reader<'_>, size: usize) -> Result<(usize, usize), Error> {
+/// The directory of a segment of this size, from the bytes before its bodies.
+pub(crate) fn entries(head: &[u8], size: usize, expected: Pin) -> Result<Vec<Entry>, Error> {
+    let (count, start) = measure(head, size)?;
+    if head.len() != start {
+        return Err(Error::Invalid);
+    }
+    if pin(head) != expected {
+        return Err(Error::Stale);
+    }
+    let mut r = Reader::new(&head[HEADER..]);
+    let mut entries: Vec<Entry> = Vec::with_capacity(count);
+    for _ in 0..count {
+        let entry = Entry::read(&mut r)?;
+        if entries.last().is_some_and(|e| e.pin >= entry.pin) {
+            return Err(Error::Invalid);
+        }
+        entries.push(entry);
+    }
+    Ok(entries)
+}
+/// Find an object in a directory of so many entries. Digests are uniform, so
+/// interpolation finds one in very few probes. A directory that defeats it
+/// falls back to bisection.
+pub(crate) fn search<E>(
+    count: usize,
+    id: &Pin,
+    mut entry: impl FnMut(usize) -> Result<Entry, E>,
+) -> Result<Option<(usize, Entry)>, E> {
+    let wanted = prefix(id);
+    let (mut lo, mut hi) = (0, count);
+    let (mut low, mut high) = (0, u64::MAX);
+    let mut probes = 0;
+    while lo < hi {
+        let share = match probes < INTERPOLATIONS {
+            true => wanted.saturating_sub(low) as f64 / high.saturating_sub(low).max(1) as f64,
+            false => 0.5,
+        };
+        probes += 1;
+        let at = (lo + (share * (hi - lo) as f64) as usize).min(hi - 1);
+        let found = entry(at)?;
+        match found.pin.cmp(id) {
+            std::cmp::Ordering::Equal => return Ok(Some((at, found))),
+            std::cmp::Ordering::Less => (lo, low) = (at + 1, prefix(&found.pin)),
+            std::cmp::Ordering::Greater => (hi, high) = (at, prefix(&found.pin)),
+        }
+    }
+    Ok(None)
+}
+/// Object count and the position of the first body, from the first bytes of a
+/// segment of this size.
+pub(crate) fn measure(head: &[u8], size: usize) -> Result<(usize, usize), Error> {
+    let r = &mut Reader::new(head);
     if r.raw(MAGIC.len()).ok() != Some(MAGIC) {
         return Err(Error::Unsupported);
     }
@@ -170,20 +206,17 @@ type Backing<'b> = Box<dyn AsRef<[u8]> + Send + Sync + 'b>;
 pub(crate) struct Mounted<'b> {
     backing: Backing<'b>,
     count: usize,
-    /// Digest of the directory, once somebody has asked.
-    pin: OnceLock<Pin>,
     /// One bit per object whose body has been hashed.
     checked: Vec<AtomicU64>,
 }
 impl<'b> Mounted<'b> {
     pub fn open(backing: Backing<'b>) -> Result<Self, Error> {
         let bytes = (*backing).as_ref();
-        let (count, _) = header(&mut Reader::new(bytes), bytes.len())?;
+        let (count, _) = measure(bytes, bytes.len())?;
         let words = count.div_ceil(u64::BITS as usize);
         Ok(Self {
             backing,
             count,
-            pin: OnceLock::new(),
             checked: std::iter::repeat_with(AtomicU64::default)
                 .take(words)
                 .collect(),
@@ -191,12 +224,6 @@ impl<'b> Mounted<'b> {
     }
     fn bytes(&self) -> &[u8] {
         (*self.backing).as_ref()
-    }
-    /// Whether these bytes are the segment of this pin. The first call reads the
-    /// whole directory.
-    pub fn is(&self, expected: &Pin) -> bool {
-        let directory = || pin(&self.bytes()[..HEADER + ENTRY * self.count]);
-        self.pin.get_or_init(directory) == expected
     }
     pub fn len(&self) -> usize {
         self.count
@@ -207,28 +234,8 @@ impl<'b> Mounted<'b> {
     fn entry(&self, i: usize) -> Result<Entry, Error> {
         Entry::read(&mut Reader::new(&self.bytes()[HEADER + ENTRY * i..]))
     }
-    /// Digests are uniform, so interpolation finds one in very few probes.
-    /// A directory that defeats it falls back to bisection.
     pub fn find(&self, id: &Pin) -> Option<(usize, Entry)> {
-        let wanted = prefix(id);
-        let (mut lo, mut hi) = (0, self.count);
-        let (mut low, mut high) = (0, u64::MAX);
-        let mut probes = 0;
-        while lo < hi {
-            let share = match probes < INTERPOLATIONS {
-                true => wanted.saturating_sub(low) as f64 / high.saturating_sub(low).max(1) as f64,
-                false => 0.5,
-            };
-            probes += 1;
-            let at = (lo + (share * (hi - lo) as f64) as usize).min(hi - 1);
-            let entry = self.entry(at).ok()?;
-            match entry.pin.cmp(id) {
-                std::cmp::Ordering::Equal => return Some((at, entry)),
-                std::cmp::Ordering::Less => (lo, low) = (at + 1, prefix(&entry.pin)),
-                std::cmp::Ordering::Greater => (hi, high) = (at, prefix(&entry.pin)),
-            }
-        }
-        None
+        search(self.count, id, |i| self.entry(i)).ok()?
     }
     /// The body at a found position, hashed unless that was done before.
     pub fn body(&self, i: usize, entry: &Entry) -> Result<&[u8], Error> {

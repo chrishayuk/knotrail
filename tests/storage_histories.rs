@@ -348,7 +348,7 @@ impl World {
             9..=12 => self.merge(branch, head),
             13..=14 => self.revert(branch, head),
             15 => {
-                self.repo.compact(&self.store, LIMIT).unwrap();
+                self.repo.compact(&self.store, &[], LIMIT).unwrap();
                 self.count("compact");
             }
             16 => {

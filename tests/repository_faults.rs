@@ -88,7 +88,7 @@ fn publishing_and_compacting_in_one_process_do_not_mix_their_files() {
                 publisher.publish_packed(LEFT, &next, &[])
             });
             start.wait();
-            let compacted = packer.compact(&store, LIMIT);
+            let compacted = packer.compact(&store, &[], LIMIT);
             (publish.join().unwrap(), compacted)
         });
         let repo = quick(&scratch.file()).unwrap();
@@ -225,7 +225,7 @@ fn a_write_that_nobody_can_find_is_no_success() {
         ("publish_packed", |s, r| {
             r.publish_packed(MAIN, &s.next, &[]).map(drop)
         }),
-        ("compact", |s, r| r.compact(&s.store, LIMIT).map(drop)),
+        ("compact", |s, r| r.compact(&s.store, &[], LIMIT).map(drop)),
         ("branch", |_, r| r.branch("new", MAIN).map(drop)),
         ("branch_at", |s, r| {
             let tip = r.head(MAIN)?.unwrap();
@@ -389,7 +389,7 @@ fn a_process_whose_names_are_taken() {
     let mut repo = quick(&dir.join("graph")).unwrap();
     repo.publish_packed(MAIN, &sample.next, &[]).unwrap();
     let store = repo.load(Verify::Now).unwrap();
-    repo.compact(&store, LIMIT).unwrap();
+    repo.compact(&store, &[], LIMIT).unwrap();
     repo.backup(&backup_in(dir)).unwrap();
     for path in &others {
         assert_eq!(fs::read(path).unwrap(), b"of somebody else", "{path:?}");

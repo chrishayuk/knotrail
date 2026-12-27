@@ -357,7 +357,7 @@ fn evolve(file: &Path, tip: Pin, n: u64, edges: u64) -> Outcome<()> {
     let store = repository.load_mapped(map)?;
     report("reopen_with_history", start, 1);
     let start = Instant::now();
-    let pack = repository.compact(&store, usize::MAX)?;
+    let pack = repository.compact(&store, &[], usize::MAX)?;
     report("compact", start, 1);
     println!("compacted_bytes={}", fs::metadata(&pack.path)?.len());
     drop(store);

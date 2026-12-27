@@ -64,7 +64,7 @@ fn write_forever(file: &Path) -> ! {
         println!("step {n}");
         next.admit(&mut store).unwrap();
         if n % COMPACT_EVERY == 0 {
-            repo.compact(&store, LIMIT).unwrap();
+            repo.compact(&store, &[], LIMIT).unwrap();
             store = repo.load_mapped(fs::read).unwrap();
         }
     }
@@ -134,7 +134,7 @@ fn compaction_keeps_identities_branches_and_later_publications() {
     let b = commit(&store, &[first], &[put(2, 2)]).unwrap();
     repo.publish(MAIN, &a, &[]).unwrap();
     // The store must hold every head before anything can be dropped.
-    assert!(repo.compact(&store, LIMIT).is_err());
+    assert!(repo.compact(&store, &[], LIMIT).is_err());
     assert!(repo.packs().unwrap().is_empty());
     repo.publish("side", &b, &[]).unwrap();
     let tips = [a.pin(), b.pin()];
@@ -143,7 +143,7 @@ fn compaction_keeps_identities_branches_and_later_publications() {
     let expected = compact(&store, &tips, LIMIT).unwrap();
 
     // Leftovers of interrupted work are never read.
-    let pack = repo.compact(&store, LIMIT).unwrap();
+    let pack = repo.compact(&store, &[], LIMIT).unwrap();
     assert_eq!(fs::read(&pack.path).unwrap(), expected.bytes());
     assert_eq!(pack.pin, expected.pin());
     assert_eq!(repo.packs().unwrap(), std::slice::from_ref(&pack));
@@ -166,7 +166,7 @@ fn compaction_keeps_identities_branches_and_later_publications() {
         assert_eq!(verify_history(store, tip, LIMIT), Ok(3));
         assert_eq!(verify_history(store, tips[1], LIMIT), Ok(2));
     }
-    let next = repo.compact(&packed, LIMIT).unwrap();
+    let next = repo.compact(&packed, &[], LIMIT).unwrap();
     assert!(repo.unreferenced().unwrap().contains(&pack.path));
     assert_eq!(repo.packs().unwrap(), std::slice::from_ref(&next));
 

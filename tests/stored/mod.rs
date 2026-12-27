@@ -172,7 +172,7 @@ impl Sample {
         match work {
             Work::Publish => _ = repo.publish(MAIN, &self.next, &[])?,
             Work::PublishPacked => _ = repo.publish_packed(MAIN, &self.next, &[])?,
-            Work::Compact => _ = repo.compact(&self.store, LIMIT)?,
+            Work::Compact => _ = repo.compact(&self.store, &[], LIMIT)?,
             Work::Backup => _ = repo.backup(&backup_in(dir))?,
             Work::Save => unreachable!("it has a file of its own"),
         }

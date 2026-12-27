@@ -17,7 +17,7 @@
 //! | Histories | `merge`, `history`, `audit`, `migrate`, `convert`, `repository` |
 //! | Graph | `commit`, `apply`, `diff`, `view`, `assemble`, `edit`, `header`, `schema` |
 //! | Declarations | `edge`, `record` |
-//! | Storage | `tree`, `store`, `segment`, `failure`, `place`, `wire` |
+//! | Storage | `tree`, `store`, `outside`, `segment`, `failure`, `place`, `wire` |
 pub mod analysis;
 mod apply;
 mod assemble;
@@ -32,6 +32,7 @@ mod header;
 mod history;
 mod merge;
 mod migrate;
+mod outside;
 #[cfg(feature = "sqlite")]
 pub(crate) mod place;
 mod record;

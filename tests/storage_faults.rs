@@ -51,7 +51,7 @@ fn is_whole_when_mapped(sample: &Sample, file: &Path) -> bool {
         }
         tips.iter()
             .for_each(|tip| reads_nothing_wrong(sample, &store, *tip));
-        assert!(repo.compact(&store, LIMIT).is_err());
+        assert!(repo.compact(&store, &[], LIMIT).is_err());
     }
     assert_eq!(repo.packs().unwrap(), packs);
     assert_eq!(heads(&repo), sample.before());
