@@ -2,8 +2,10 @@
 #[cfg(feature = "sqlite")]
 use super::reach::Difference;
 use super::{
+    budget::Work,
     evidence::{Correction, Evidence},
     index::{Base, Side},
+    log::{Note, Notes},
     order::Order,
     progress::Progress,
     revisions::Revisions,
@@ -33,6 +35,9 @@ pub(super) struct State<V> {
     pub order: Option<Order>,
     pub topics: Topics,
     pub progress: Progress,
+    pub notes: Notes<V>,
+    /// What the call under way was told. It becomes a note if that succeeds.
+    told: Option<Note<V>>,
     trial: Option<Trial<V>>,
     probe: Option<Steps<V>>,
 }
@@ -129,7 +134,7 @@ impl<V> Trial<V> {
     }
 }
 impl<V> State<V> {
-    pub fn new(revision: Pin) -> Self {
+    pub fn new(revision: Pin, limit: Work) -> Self {
         Self {
             base: None,
             revisions: Revisions::fixed(revision, 0),
@@ -140,6 +145,8 @@ impl<V> State<V> {
             order: None,
             topics: Topics::default(),
             progress: Progress::default(),
+            notes: Notes::new(revision, limit),
+            told: None,
             trial: None,
             probe: None,
         }
@@ -149,18 +156,38 @@ impl<V> State<V> {
     }
     /// Remember how to undo every change until the trial ends.
     pub fn begin(&mut self) {
+        self.told = None;
         self.trial = Some(Trial::new(self.delays.longest));
     }
-    /// End the trial and keep its changes, at least until a probe ends.
-    pub fn accept(&mut self, added: Option<u64>) {
-        let trial = self.trial.take();
-        if let Some((probe, trial)) = self.probe.as_mut().zip(trial) {
+    /// Say what the call under way was told, for the log.
+    pub fn tell(&mut self, note: Note<V>) {
+        debug_assert!(self.trial.is_some());
+        self.told = Some(note);
+    }
+    /// End the trial and keep its changes, at least until a probe ends. Only
+    /// what is kept for good is noted, with the logical work it was allowed.
+    pub fn accept(&mut self, added: Option<u64>, limit: Work) {
+        let (trial, told) = (self.trial.take(), self.told.take());
+        let Some(trial) = trial else { return };
+        if let Some(probe) = &mut self.probe {
             probe.done.push(Step { added, trial });
+            return;
+        }
+        for change in &trial.revisions {
+            match change {
+                Redirected::One(tick, old) if self.revisions.at(*tick) == Some(*old) => {}
+                Redirected::One(tick, _) => self.notes.moved(*tick),
+                Redirected::All(_) => self.notes.moved_all(),
+            }
+        }
+        if let Some(note) = told {
+            self.notes.add(note, self.revisions.tip(), limit);
         }
     }
     /// End the trial and take its changes back, the last one first. Returns
     /// how many there were.
     pub fn undo(&mut self) -> usize {
+        self.told = None;
         let trial = self.trial.take();
         trial.map_or(0, |trial| self.take_back(trial, |_| ()))
     }
@@ -499,7 +526,7 @@ mod tests {
     }
     #[test]
     fn undoing_any_changes_gives_back_the_state_before_them() {
-        let mut state = State::new([0; 32]);
+        let mut state = State::new([0; 32], Work::UNLIMITED);
         state.evidence.observations = (0..TICKS).map(|_| Default::default()).collect();
         state.revisions = Revisions::fixed([0; 32], TICKS);
         let mut x = 1u64;
@@ -535,7 +562,7 @@ mod tests {
                 }
             }
             match (x >> 33) & 1 {
-                0 => state.accept(None),
+                0 => state.accept(None, Work::UNLIMITED),
                 _ => {
                     state.undo();
                     assert_eq!(seen(&state), before);

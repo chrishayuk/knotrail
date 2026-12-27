@@ -267,7 +267,7 @@ The tables are `ordered2_segment` (`sequence`, `pin`, `data`), `ordered2_pack` (
 | Check of a receipt | Format 2 is written. Format 1 is read |
 | Request to the C library | Format 1 |
 | Cause and provenance | The first field: `knotrail.cause.2` |
-| Contract of a consumer | Its first field: `knotrail.contract.1`. Nothing stores it yet |
+| Contract of a consumer | Its first field: `knotrail.contract.1`. The [log of a session](session-format.md) stores it |
 | **Repository, JSON of the CLI** | **None. This is an open point** |
 
 An unknown version is refused as `Unsupported`. Nothing guesses. If the bytes of ordered2 change before v1.0, the number in question changes with them. A repository and the JSON cannot do this today: a change of their layout would not be recognised as one. That has to be decided before v1.0.
@@ -481,7 +481,7 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 | Source code keeps compiling | [The settled interface](../tests/settled.rs) | Partly. Five modules, of which two become private |
 | A repository written by an earlier release can be read | [`the_bytes_of_a_history_stay_the_same`](../tests/pinned.rs) | Partly. A segment is kept, but no repository file |
 | A session saved by v0.7.7 or v0.8 resumes with its evidence. Its results are not found and are computed again, to the same values and commits | [`what_0_7_7_saved_continues_and_computes_its_results_again`, `so_does_what_0_4_2_saved`](../tests/saved_by.rs) | Proven for v0.7.7 and v0.4.2. No file of another release is kept |
-| A result is used only under the numerical rules and the codec that made it | [`a_result_is_used_only_under_the_numerics_and_the_codec_that_made_it`](../tests/contract.rs) | Proven for results. Saved evidence does not say which codec wrote it |
+| A result is used only under the numerical rules and the codec that made it | [`a_result_is_used_only_under_the_numerics_and_the_codec_that_made_it`](../tests/contract.rs) | Proven for results, and [for the log](../tests/log_evolutions.rs). Evidence in an `Archive` does not say which codec wrote it |
 | A layout that is no longer read is refused and left in place | [`what_versions_before_0_4_2_saved_is_refused_as_unsupported`](../tests/archive.rs) | Partly. This test writes an old row into a file of the present layout, and [another](../tests/archive_open.rs) makes the old tables by hand. No file of such a release is kept |
 | The CLI's JSON keeps its fields | [`a_whole_status_stays_as_it_was`](../cli/tests/live.rs), [`edit_verify_publish_restore_and_inspect`](../cli/tests/lifecycle.rs) | Partly. One output is compared whole, `live status`. Of the others only some fields are checked |
 | An ordered1 history survives migration | [`every_revision_of_a_random_history_comes_back_byte_for_byte`](../tests/migrate.rs), [the CLI](../cli/tests/lifecycle.rs) | Proven |
