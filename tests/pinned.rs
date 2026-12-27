@@ -1,4 +1,4 @@
-#![cfg(feature = "ordered2")]
+#![cfg(all(feature = "ordered2", feature = "snapshot"))]
 //! Pins the bytes of a small history, so that they cannot change unnoticed
 //! and other readers have something to agree with.
 mod listing;
