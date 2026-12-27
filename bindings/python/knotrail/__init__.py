@@ -7,8 +7,7 @@ from ._library import CAPACITY, pin
 from .errors import (
     Absent, BadRequest, Busy, Closed, Conflict, Cycle, DatabaseFailed, FileExists, FileFailed,
     Foreign, Invalid, LimitExceeded, Missing, NoFile, OperationRefused, OtherGraph, OutOfBudget,
-    Panicked, Refused, Stale, Stopped, Stranded, TooManyOperations, Unsupported, WrongFormat,
-    WrongSyntax)
+    Panicked, Refused, Stale, Stopped, Stranded, TooManyOperations, Unsupported, WrongFormat)
 from .graph import (
     Declaration, Graph, InsertUse, Occurrence, PutNode, RemoveNode, RemoveUse, ReplaceUse,
     Resource, SetRow, Store, Uint, Use)
@@ -21,4 +20,4 @@ __all__ = [
     "Occurrence", "OperationRefused", "Operations", "OtherGraph", "OutOfBudget", "Panicked",
     "PutNode", "Refused", "RemoveNode", "RemoveUse", "ReplaceUse", "Resource", "Result", "Role",
     "Session", "SetRow", "Stale", "Stopped", "Store", "Stranded", "TooManyOperations", "Uint",
-    "Unsupported", "Use", "WrongFormat", "WrongSyntax", "pin"]
+    "Unsupported", "Use", "WrongFormat", "pin"]

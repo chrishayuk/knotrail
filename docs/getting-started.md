@@ -6,13 +6,14 @@ In a source checkout containing the [grid tour](operations/README.md), run these
 
 ```bash
 cargo run --locked -p knotrail --example incremental --all-features
-cargo build --locked -p knotrail-cli
-target/debug/knotrail query workbench/Fixtures/supply.ktr 3 'MATCH (s {id:1})-[:FEEDS*2..2]->(t) RETURN t.id'
+cargo build --locked -p knotrail-cli -p knotrail-convert
+target/debug/knotrail-convert workbench/Fixtures/supply.ktr supply.db
+target/debug/knotrail query supply.db main 3 'MATCH (s {id:1})-[:FEEDS*2..2]->(t) RETURN t.id'
 ```
 
 Follow North (1) through East (4) to Town (6). The query returns `["6"]` in three visits. Try two visits and watch the query refuse. Now find the one-run weight change in the Rust output. A query follows the **supply** arrows. An operation reads **inputs** in the other direction.
 
-This six-node tutorial includes a read-only inspection snapshot with values in tenths. The released CLI commands below create a different, twelve-node grid. [Try three more applications](cookbook.md).
+This six-node tutorial includes a graph for inspection with values in tenths. The commands below create a different, twelve-node grid. [Try three more applications](cookbook.md).
 
 Choose the CLI to explore a graph, the Rust library for [a program of your own](#write-a-program-that-recalculates) or [Workbench](../workbench/README.md) for a visual trace. The first build downloads dependencies. Once built, the example runs offline.
 
@@ -25,22 +26,22 @@ cargo install --locked knotrail-cli
 knotrail --version
 ```
 
-Expect `knotrail 0.8.0`. With an existing checkout, use `cargo install --locked --path cli` from the root instead.
+Expect `knotrail 0.8.0`. With an existing checkout, use `cargo install --locked --path cli` from the root instead. **This page describes the checkout.** The commands for graphs changed since v0.8.0, whose [own guide](https://github.com/chrishayuk/knotrail/blob/v0.8.0/docs/getting-started.md) has the earlier ones.
 
 ## Follow two wires
 
-Run these commands in an empty directory. Knotrail refuses to overwrite existing snapshot or HTML files.
+Run these commands in an empty directory. Knotrail refuses to overwrite existing files.
 
 ```sh
-knotrail demo grid.ktr
-knotrail inspect grid.ktr
-knotrail query grid.ktr 4 'MATCH (s {id:1})-[:FEEDS]->(t) RETURN t.id'
-knotrail query grid.ktr 4 'MATCH (s {id:4})<-[:FEEDS]-(t) RETURN t.id'
-knotrail query grid.ktr 10 'MATCH (s {id:1})-[:FEEDS*2..2]->(t) RETURN t.id'
-knotrail view grid.ktr grid.html
+knotrail demo grid.db
+knotrail inspect grid.db
+knotrail query grid.db main 4 'MATCH (s {id:1})-[:FEEDS]->(t) RETURN t.id'
+knotrail query grid.db main 4 'MATCH (s {id:4})<-[:FEEDS]-(t) RETURN t.id'
+knotrail query grid.db main 10 'MATCH (s {id:1})-[:FEEDS*2..2]->(t) RETURN t.id'
+knotrail view grid.db main grid.html
 ```
 
-The graph contains 12 nodes and 16 uses. Each query includes a root, visit count and result array.
+The graph contains 12 occurrences and 16 uses, and `main` is its branch. Each query says which commit it asked, how many visits it took and the result.
 
 | Direction | Expected IDs in order | Visits |
 |---|---|---:|
@@ -48,7 +49,7 @@ The graph contains 12 nodes and 16 uses. Each query includes a root, visit count
 | Into Switch 4 | 1, 1, 3 | 4 |
 | Exactly two hops from Generator 1 | 6, 7, 6, 7, 7, 8 | 10 |
 
-Open `grid.html` locally. Select Generator 1 and compare its first two slots. Their targets match but their weights differ. The CLI's [revision tutorial](cli.md) changes only the middle slot and recovers the original graph byte for byte.
+Open `grid.html` locally. Select Generator 1 and compare its first two slots. Their targets match but their weights differ. The CLI's [revision tutorial](cli.md) changes only the middle slot and then asks the graph as it was before.
 
 ## Run a graph that waits
 

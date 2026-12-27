@@ -1,6 +1,6 @@
 """Render the operation cards. Run after grid-tour.py, pass --write to update."""
 from pathlib import Path
-import json, subprocess, sys, os
+import json, subprocess, sys, os, tempfile
 os.chdir(Path(__file__).resolve().parents[1])
 dest = Path("docs/operations")
 frames = json.loads((dest/"grid.json").read_text())["frames"]
@@ -50,10 +50,14 @@ queries = {
  'reserve':('MATCH (s {id:3})-[:FEEDS]->(t) RETURN t.id',2,[]),
  'count':('MATCH (s {id:6})<-[:FEEDS]-(t) RETURN count(t)',3,2)
 }
-cli = Path(os.environ.get("CARGO_TARGET_DIR","target"))/"debug/knotrail"
+subprocess.run(['cargo','build','--locked','-p','knotrail-cli','-p','knotrail-convert'],check=True)
+built = Path(os.environ.get("CARGO_TARGET_DIR","target"))/"debug"
+kept = tempfile.TemporaryDirectory()
+supply = Path(kept.name)/"supply.db"
+subprocess.run([built/'knotrail-convert','workbench/Fixtures/supply.ktr',supply],check=True,stdout=subprocess.DEVNULL)
 receipts=[]
 for q,budget,result in queries.values():
-    cmd = [cli,'query','workbench/Fixtures/supply.ktr',str(budget),q]
+    cmd = [built/'knotrail','query',supply,'main',str(budget),q]
     got=json.loads(subprocess.check_output(cmd))
     assert (got['visits'],got['result'])==(budget,result)
     cmd[-2]=str(budget-1)
@@ -104,14 +108,15 @@ The [walkthrough](../cli.md#{walkthrough}) says what to look for after each step
     elif key in queries:
         status='Preview · bounded inspection'
         q,n,res=queries[key]
-        excerpt=next(s.strip() for s in Path('cli/src/main.rs').read_text().splitlines() if 'cypher::parse(text)' in s)
-        run='The [CLI](../../cli/src/main.rs) runs this Rust statement with a checked snapshot, query text and visit budget.'
+        excerpt=next(s.strip() for s in Path('cli/src/answer.rs').read_text().splitlines() if 'cypher::parse(text)' in s)
+        run='The [CLI](../../cli/src/answer.rs) runs this Rust statement with the graph of a commit, query text and limits.'
         more=f"""
 ## Try the CLI
 
 ```bash
-cargo build --locked -p knotrail-cli
-target/debug/knotrail query workbench/Fixtures/supply.ktr {n} '{q}'
+cargo build --locked -p knotrail-cli -p knotrail-convert
+target/debug/knotrail-convert workbench/Fixtures/supply.ktr supply.db
+target/debug/knotrail query supply.db main {n} '{q}'
 ```
 
 Expect `{json.dumps(res)}` in {n} visits. Reduce the budget to {n-1} to see refusal without partial output.
@@ -130,7 +135,7 @@ Expect `{json.dumps(res)}` in {n} visits. Reduce the budget to {n-1} to see refu
             f=frames[i-1]
             ui=f'Choose **Learn → Grid operations → {f["label"]}** (step {i}). Select a node to inspect its declared inputs and outcome. This replays the example without editing your open file.'
         if name in ('repoint','restore','verify','snapshot','commit'):
-            more='\nFor the ordered1 snapshot equivalent follow the [CLI journal walkthrough](../cli.md). It uses the twelve-node fixture and a separate storage profile.\n'
+            more='\nTo do this from the command line follow the [CLI walkthrough](../cli.md). It uses the twelve-node grid.\n'
         if name=='propose':
             more+='\nTo propose a new connection instead of choosing a declared one, see [learn](learn.md). The grid tests selection only.\n'
     if name in ('traverse','expand','reverse'):

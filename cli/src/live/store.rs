@@ -89,7 +89,7 @@ impl Live {
     pub fn start(dir: &Path, plan: &[u8]) -> Result<Self> {
         // A wrong plan must not leave a directory behind.
         let first = prepare(plan)?;
-        checked(fs::create_dir(dir))?;
+        fs::create_dir(dir).map_err(|e| format!("{} cannot be made: {e}", dir.display()))?;
         let lock = lock(dir)?;
         publish(dir, &first)?;
         let mut store = Store::new();
