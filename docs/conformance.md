@@ -2,7 +2,7 @@
 
 The package version identifies the Rust API. The byte profile uses the pair `QLMCSR01` and `ordered1` inherited from the original graph experiments. Keep both identifiers for compatible storage. An incompatible representation needs explicit negotiation. Reject unknown mandatory semantics before execution. Never infer application support from a successful structural check.
 
-The deterministic grid snapshot contains 12 nodes and 16 uses. Its byte length is 1,916. The expected SHA-256 is `7a39d372347530a61260636f63fe9b30c648cd2ba425171c66274313d4657a77`. Generate it with the [CLI](cli.md). A compatible reader must retain both slots from node 1 to node 4 and the third slot to node 5.
+The deterministic grid snapshot contains 12 nodes and 16 uses. Its byte length is 1,916. The expected SHA-256 is `7a39d372347530a61260636f63fe9b30c648cd2ba425171c66274313d4657a77`. It is kept as [grid.ktr](../workbench/Fixtures/grid.ktr). A compatible reader must retain both slots from node 1 to node 4 and the third slot to node 5.
 
 | Obligation | Executable control |
 |---|---|
@@ -26,11 +26,11 @@ The deterministic grid snapshot contains 12 nodes and 16 uses. Its byte length i
 | Owners of a value, and a cycle check that agrees with a forward walk and can be stopped at every charge | [Structure controls](../tests/structure.rs) |
 | Bounded paths, parallel slots, reverse traversal, retry | [Plan parity](../tests/query.rs) and [syntax](../src/cypher.rs) |
 | Experimental: queries on ordered2 graphs give the results, order and visits of ordered1, refuse one visit short, and give no partial answer after damage | [Query controls](../tests/query_graph.rs) |
-| Causal edit, immutable history, root verification, browser export | [Fresh CLI processes](../cli/tests/lifecycle.rs) |
+| A change as a commit, earlier commits, branches, verification, browser export | [Fresh CLI processes](../cli/tests/lifecycle.rs) |
 | Experimental: ordered2 bytes stay the same, and a second reader gives the same verdict on forged histories | [Pinned history](../tests/pinned.rs) and the [byte specification](ordered2-format.md#a-second-reader) |
 | Experimental: what an ordered2 graph reaches, the shortest way, the order and a cycle equal plain searches on random graphs, and one use fewer than needed is refused | [Analysis controls](../tests/analysis.rs) |
-| Experimental: what the command line tool says about an ordered2 repository is what the library says, and looking changes no byte beside it, also while another process writes | [Repository controls](../cli/tests/repository.rs) and [reading without a trace](../tests/ordered2_read_only.rs) |
-| Experimental: every revision of an ordered1 history comes back from ordered2 commits | [Migration controls](../tests/migrate.rs) and the [CLI](../cli/tests/lifecycle.rs) |
+| Experimental: what the command line tool says about a repository is what the library says, and looking changes no byte beside it, also while another process writes | [Repository controls](../cli/tests/repository.rs) and [reading without a trace](../tests/ordered2_read_only.rs) |
+| Experimental: every revision of an ordered1 history comes back from ordered2 commits | [Migration controls](../tests/migrate.rs) and the [converter](../convert/tests/convert.rs) |
 | Experimental: ordered2 commits, branches, merges, damage | [ordered2 controls](../tests/ordered2.rs) and the [branching example](../examples/branches.rs) |
 | Experimental: uses that depend on a value or on its history, in any mix, keep results and provenance equal to a cold run | Random histories in the [execution](../tests/compute.rs), [waiting](../tests/defer.rs) and [learning](../tests/evolution.rs) controls, and the [audit example](../examples/audit.rs) |
 | Experimental: with early stopping, every result, cause and provenance equals a plain and a cold run after each of many changes, also in a new process. That includes a declaration that changes what its readers depend on, and new uses of history, which need no greater budget than in a plain session | [Qualification controls](../qualify/tests/schedule.rs), and by hand on [pretrained models](compute.md#on-a-real-model) |

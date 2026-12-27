@@ -1,4 +1,4 @@
-//! What the tool says about an ordered2 repository, against what the library
+//! What the tool says about a repository, against what the library
 //! says, and that looking changes nothing.
 use knotrail::{
     journal::Journal,
@@ -9,7 +9,7 @@ use knotrail::{
     },
     Id, Pin,
 };
-use knotrail_cli::hex;
+use knotrail_cli::{hex, CAP, FORMAT};
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -46,11 +46,15 @@ impl Home {
         let mut command = Command::new(env!("CARGO_BIN_EXE_knotrail"));
         command.current_dir(&self.0).args(args).output().unwrap()
     }
+    /// What it says, without the version that every output has.
     fn ok(&self, args: &[&str]) -> Value {
         let out = self.run(args);
         let reason = String::from_utf8_lossy(&out.stderr);
         assert!(out.status.success(), "{args:?}: {reason}");
-        serde_json::from_slice(&out.stdout).unwrap()
+        let mut said: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let format = said.as_object_mut().unwrap().remove("format");
+        assert_eq!(format, Some(json!(FORMAT)));
+        said
     }
     fn refuses(&self, args: &[&str], reason: &str) {
         let out = self.run(args);
@@ -258,10 +262,23 @@ fn branches_and_commits_are_those_of_the_library() {
         (&said["profile"], &said["packs"]),
         (&json!("ordered2"), &json!(1))
     );
-    let one = |(name, tip): (String, Pin)| {
-        let graph = Graph::open(&made.store, tip).unwrap();
+    let summary = |pin: &Pin| {
+        let graph = Graph::open(&made.store, *pin).unwrap();
         let (nodes, edges) = graph.counts().unwrap();
-        json!({"name": name, "commit": hex(tip), "state": hex(graph.state()), "nodes": nodes, "edges": edges})
+        let parents: Vec<_> = graph.parents().unwrap().into_iter().map(hex).collect();
+        json!({"commit": hex(*pin), "state": hex(graph.state()), "parents": parents, "occurrences": nodes, "uses": edges})
+    };
+    let (objects, bytes) = made.repository.load(Verify::Now).unwrap().size();
+    assert_eq!(
+        (&said["objects"], &said["bytes"]),
+        (&json!(objects), &json!(bytes))
+    );
+    let one = |(name, tip): (String, Pin)| {
+        let mut one = summary(&tip);
+        assert_eq!(home.ok(&["inspect", FILE, &name]), one);
+        assert_eq!(home.ok(&["verify", FILE, &hex(tip).to_uppercase()]), one);
+        one["name"] = json!(name);
+        one
     };
     let branches = made.repository.branches().unwrap();
     assert_eq!(
@@ -273,13 +290,7 @@ fn branches_and_commits_are_those_of_the_library() {
 
     let said = home.ok(&["log", FILE, MAIN]);
     let order = [made.last, made.merged, made.second, made.side, made.first];
-    let one = |pin: &Pin| {
-        let graph = Graph::open(&made.store, *pin).unwrap();
-        let (nodes, edges) = graph.counts().unwrap();
-        let parents: Vec<_> = graph.parents().unwrap().into_iter().map(hex).collect();
-        json!({"commit": hex(*pin), "state": hex(graph.state()), "parents": parents, "nodes": nodes, "edges": edges})
-    };
-    let log: Vec<Value> = order.iter().map(one).collect();
+    let log: Vec<Value> = order.iter().map(summary).collect();
     assert_eq!(
         said,
         json!({"commit": hex(made.last), "revisions": 5, "log": log})
@@ -475,10 +486,19 @@ fn a_commit_is_named_by_a_branch_or_by_its_first_digits() {
     made.repository.branch(&hex(made.side), SIDE).unwrap();
     assert_eq!(commit(&hex(made.side)), hex(made.side));
 }
-/// Everything that can be asked, and some things that cannot.
+/// Everything that can be asked without writing.
 fn ask_everything(home: &Home, file: &str) {
     for args in [
         &["inspect", file][..],
+        &["inspect", file, SIDE],
+        &["verify", file, MAIN],
+        &[
+            "query",
+            file,
+            MAIN,
+            "99",
+            "MATCH (a)<-[:USES*1..3]-(b) RETURN b",
+        ],
         &["log", file, MAIN],
         &["show", file, MAIN, "1"],
         &["diff", file, MAIN, SIDE],
@@ -489,37 +509,11 @@ fn ask_everything(home: &Home, file: &str) {
     ] {
         home.ok(args);
     }
-    let pin = "0".repeat(64);
-    for (args, tool) in [
-        (&["verify", file, &pin][..], "verify"),
-        (
-            &[
-                "query",
-                file,
-                "4",
-                "MATCH (s {id:1})-[:FEEDS]->(t) RETURN t.id",
-            ],
-            "query",
-        ),
-        (&["view", file, "new"], "view"),
-        (&["repoint", file, &pin, "1", "1", "5", "new"], "repoint"),
-        (&["publish", file, "snapshot", "genesis"], "publish"),
-        (&["publish", "new", file, "genesis"], "publish"),
-        (&["restore", file, &pin, "new"], "restore"),
-        (&["migrate", file, &pin, "new"], "migrate"),
-    ] {
-        home.refuses(
-            args,
-            &format!("{file} is an ordered2 repository, and {tool} "),
-        );
-        home.refuses(args, "Use inspect, log, show, diff, audit, reach or why");
-    }
 }
 #[test]
 fn looking_changes_no_byte_and_creates_no_file() {
     let home = Home::new("untouched");
     let made = made(&home.file(FILE));
-    home.ok(&["demo", "snapshot"]);
     // While another process has it open, with commits in the write-ahead log.
     let before = home.everything();
     assert!(before[&home.file("graph.commits-wal")].0.len() > 1000);
@@ -580,8 +574,15 @@ fn a_missing_file_is_named_and_not_created() {
         &["audit", "typo", "9"],
         &["audit", "typo", MAIN, "9"],
         &["verify", "typo", &pin],
-        &["restore", "typo", &pin, "new"],
-        &["migrate", "typo", &pin, "new"],
+        &[
+            "query",
+            "typo",
+            MAIN,
+            "9",
+            "MATCH (a)-[:USES]->(b) RETURN b",
+        ],
+        &["view", "typo", MAIN, "new"],
+        &["repoint", "typo", MAIN, "1", "0", "2", MAIN],
     ] {
         home.refuses(args, "there is no file typo");
     }
@@ -593,8 +594,15 @@ fn other_files_are_refused_by_what_they_are() {
     let made = made(&home.file(FILE));
     let pack = made.repository.packs().unwrap().remove(0).path;
     let pack = pack.file_name().unwrap().to_str().unwrap();
-    let root = home.ok(&["demo", "snapshot"])["root"].clone();
-    home.ok(&["publish", "journal", "snapshot", "genesis"]);
+    let grid = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../workbench/Fixtures/grid.ktr"
+    );
+    let grid = fs::read(grid).unwrap();
+    fs::write(home.file("snapshot"), &grid).unwrap();
+    let mut journal = Journal::open(&home.file("journal"), CAP).unwrap();
+    journal.publish(Pin::default(), &grid).unwrap();
+    drop(journal);
     home.ok(&["live", "demo", "shop"]);
     let database = rusqlite::Connection::open(home.file("database")).unwrap();
     database
@@ -606,30 +614,32 @@ fn other_files_are_refused_by_what_they_are() {
     let live = format!("shop{}graph.db", std::path::MAIN_SEPARATOR);
     let before = home.everything();
     for (file, what) in [
-        ("snapshot", "snapshot is an ordered1 snapshot"),
-        ("journal", "journal is an ordered1 journal"),
+        (
+            "snapshot",
+            "ordered1 snapshot and not a repository. Turn it into one with knotrail-convert",
+        ),
+        (
+            "journal",
+            "ordered1 journal and not a repository. Turn it into one with knotrail-convert",
+        ),
         ("database", "database is a SQLite database"),
-        (pack, "is a pack of an ordered2 repository"),
+        (pack, "is a pack of a repository"),
         ("text", "text is nothing that knotrail knows"),
         ("empty", "empty is nothing that knotrail knows"),
         ("shop", "shop is a directory"),
     ] {
         for args in [
-            &["log", file, MAIN][..],
+            &["inspect", file][..],
+            &["verify", file, MAIN],
+            &["query", file, MAIN, "9", "MATCH (a)-[:FEEDS]->(b) RETURN b"],
+            &["view", file, MAIN, "new"],
+            &["repoint", file, MAIN, "1", "0", "5", MAIN],
+            &["log", file, MAIN],
             &["show", file, MAIN, "1"],
             &["audit", file, "3"],
+            &["audit", file, MAIN, "3"],
         ] {
             home.refuses(args, what);
-        }
-        if file != "snapshot" {
-            home.refuses(&["inspect", file], what);
-        }
-        if file != "journal" {
-            home.refuses(&["audit", file, text(&root), "3"], what);
-        }
-        // A journal can begin in an empty file.
-        if file != "journal" && file != "empty" {
-            home.refuses(&["publish", file, "snapshot", "genesis"], what);
         }
     }
     assert!(home.everything() == before);
@@ -637,7 +647,7 @@ fn other_files_are_refused_by_what_they_are() {
     fs::write(home.file("older"), older).unwrap();
     for args in [&["log", "older", MAIN][..], &["audit", "older", "3"]] {
         home.refuses(args, "written by v0.4 to v0.8");
-        home.refuses(args, "v0.8.0 reads it");
+        home.refuses(args, "knotrail-convert");
     }
     // A live graph keeps a repository, which can be looked into.
     assert_eq!(home.ok(&["inspect", &live])["profile"], "ordered2");
@@ -646,18 +656,7 @@ fn other_files_are_refused_by_what_they_are() {
     let older = rusqlite::Connection::open(home.file("journal")).unwrap();
     older.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE ordered2_head(branch TEXT PRIMARY KEY, tip BLOB NOT NULL) STRICT;").unwrap();
     drop(older);
-    assert_eq!(
-        home.ok(&["audit", "journal", text(&root), "3"])["revisions"],
-        1
-    );
-    assert_eq!(
-        home.ok(&["restore", "journal", text(&root), "again"])["root"],
-        root
-    );
-    assert!(Journal::read_only(&home.file("journal"), 1 << 20)
-        .unwrap()
-        .head()
-        .is_ok());
+    home.refuses(&["inspect", "journal"], "ordered1 journal");
 }
 #[test]
 fn damage_is_refused_in_words() {

@@ -1,12 +1,18 @@
-//! Looks into an ordered2 repository and never writes to it.
+//! Looks into a repository and never writes to it.
+use crate::kind::Kind;
 use knotrail::{
     ordered2::{
-        diff as differences, verify_history, Failure, Graph, Occurrence, Outgoing, Pack, Record,
-        Repository, Store, Value as Property, Verify,
+        audit, diff as differences, verify_history, Failure, Graph, Occurrence, Outgoing, Pack,
+        Repository, Store, Verify,
     },
     Error, Id, Pin,
 };
-use knotrail_cli::{hex, reach::Reach, Result};
+use knotrail_cli::{
+    answer::{declaration, number, summary, unreadable, usage},
+    hex,
+    reach::Reach,
+    Result,
+};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -30,11 +36,7 @@ pub struct Opened {
     commits: Vec<Option<u64>>,
     packs: usize,
 }
-fn number<T: std::str::FromStr>(text: &str, what: &str) -> Result<T> {
-    text.parse()
-        .map_err(|_| format!("expected {what}, not {text}"))
-}
-fn id(text: &str) -> Result<Id> {
+pub fn id(text: &str) -> Result<Id> {
     number(text, "an ID")
 }
 pub fn count(text: &str) -> Result<usize> {
@@ -60,6 +62,7 @@ fn unsound(pack: &Pack) -> Option<Failure> {
 impl Opened {
     /// Read everything.
     pub fn read(file: &str) -> Result<Self> {
+        Kind::expect_repository(file)?;
         let read = Repository::look(Path::new(file), |repository| {
             let packs = repository.packs()?;
             // Loading does not say which pack it is.
@@ -126,11 +129,26 @@ impl Opened {
         self.branches.iter().map(|(_, tip)| *tip)
     }
     fn summary(&self, commit: Pin) -> Result<Value> {
-        let graph = self.graph(commit)?;
-        let (nodes, edges) = graph.counts().map_err(unreadable(commit))?;
-        Ok(
-            json!({"commit": hex(commit), "state": hex(graph.state()), "nodes": nodes, "edges": edges}),
-        )
+        summary(&self.graph(commit)?)
+    }
+    /// The graph of a commit that is named as on the command line.
+    pub fn at(&self, at: &str) -> Result<Graph<'_>> {
+        self.graph(self.commit(at)?)
+    }
+    pub fn store(&self) -> &Store<'static> {
+        &self.store
+    }
+    /// The last commit of a branch, if there is that branch.
+    pub fn tip(&self, branch: &str) -> Option<Pin> {
+        let found = self.branches.iter().find(|(name, _)| name == branch);
+        found.map(|(_, tip)| *tip)
+    }
+    /// One commit, whose graph is built again from its rows.
+    pub fn verify_one(&self, at: &str) -> Result<Value> {
+        let commit = self.commit(at)?;
+        let refused = |e| format!("commit {} does not hold: {e}", hex(commit));
+        audit(&self.store, commit).map_err(refused)?;
+        self.summary(commit)
     }
     /// All branches with their tips.
     pub fn inspect(&self) -> Result<Value> {
@@ -140,7 +158,14 @@ impl Opened {
             Ok(branch)
         };
         let branches: Vec<Value> = self.branches.iter().map(one).collect::<Result<_>>()?;
-        Ok(json!({"profile": "ordered2", "branches": branches, "packs": self.packs}))
+        let (objects, bytes) = self.store.size();
+        Ok(json!({
+            "profile": "ordered2",
+            "branches": branches,
+            "packs": self.packs,
+            "objects": objects,
+            "bytes": bytes,
+        }))
     }
     /// A commit and those before it, each after all that continue it.
     pub fn log(&self, at: &str, most: Option<usize>) -> Result<Value> {
@@ -155,11 +180,8 @@ impl Opened {
             if log.len() == most.unwrap_or(LISTED) {
                 break;
             }
-            let parents = &history[&commit];
-            let mut entry = self.summary(commit)?;
-            entry["parents"] = parents.iter().map(|parent| hex(*parent)).collect();
-            log.push(entry);
-            for parent in parents {
+            log.push(self.summary(commit)?);
+            for parent in &history[&commit] {
                 let left = open.entry(*parent).or_default();
                 *left -= 1;
                 if *left == 0 {
@@ -271,10 +293,7 @@ impl Opened {
         Ok(())
     }
 }
-fn unreadable(commit: Pin) -> impl Fn(Error) -> String {
-    move |e| format!("commit {} cannot be read: {e}", hex(commit))
-}
-fn present<'a>(graph: &Graph<'a>, id: Id) -> Result<Occurrence<'a>> {
+pub fn present<'a>(graph: &Graph<'a>, id: Id) -> Result<Occurrence<'a>> {
     graph.get(id).map_err(|e| match e {
         Error::Missing => {
             let commit = hex(graph.commit());
@@ -291,40 +310,4 @@ fn within<'g, 'a>(graph: &'g Graph<'a>) -> Result<Reach<'g, 'a>> {
         named: |node| json!({"id": node.id.to_string(), "label": node.record.label}),
         limit: edges.saturating_mul(2),
     })
-}
-/// Numbers of 64 bits are text, because JavaScript would round them.
-fn declaration(record: Record<'_>) -> Value {
-    let properties = record.properties().map(|(name, value)| {
-        let (kind, value) = match value {
-            Property::Bool(value) => ("bool", json!(value)),
-            Property::Int(value) => ("int", json!(value.to_string())),
-            Property::Uint(value) => ("uint", json!(value.to_string())),
-            Property::Float(value) => ("float", json!(value.to_string())),
-            Property::Text(value) => ("text", json!(value)),
-            Property::Bytes(value) => ("bytes", json!(digits(value))),
-            Property::Resource(pin, length) => (
-                "resource",
-                json!({"pin": hex(pin), "length": length.to_string()}),
-            ),
-        };
-        json!({"name": name, "type": kind, "value": value})
-    });
-    json!({
-        "label": record.label,
-        "origin": record.origin.to_string(),
-        "properties": properties.collect::<Vec<_>>(),
-    })
-}
-fn digits(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-fn usage(edge: &Outgoing<'_>) -> Value {
-    let mut found = declaration(edge.record);
-    found["id"] = json!(edge.id.to_string());
-    found["owner"] = json!(edge.owner.to_string());
-    found["slot"] = json!(edge.slot);
-    found["target"] = json!(edge.target.to_string());
-    found["port"] = json!(edge.port);
-    found["weight"] = json!(edge.weight.to_string());
-    found
 }

@@ -1,0 +1,125 @@
+//! Commands that publish.
+use crate::repository::{id, present, Opened};
+use knotrail::{
+    ordered2::{
+        commit, Body, Durability, EdgeDecl, Edit, Graph, Repository, Store, Value as Property,
+    },
+    Id,
+};
+use knotrail_cli::{
+    answer::{number, summary, unreadable},
+    checked, hex, Result,
+};
+use serde_json::{json, Value};
+use std::path::Path;
+
+/// The branch of a new repository.
+const MAIN: &str = "main";
+const FEEDS: &str = "FEEDS";
+const VALUE: &str = "value";
+
+/// The grid of the guides, in a new repository. Uses have IDs in the order of
+/// their owners and slots, from one.
+pub fn demo(file: &str) -> Result<Value> {
+    let wiring: &[(&str, i64, &[Id])] = &[
+        ("Generator", 120, &[4, 4, 5]),
+        ("Generator", 80, &[5]),
+        ("Battery", 45, &[4, 5]),
+        ("Switch", 60, &[6, 7]),
+        ("Switch", 50, &[7, 8]),
+        ("Relay", 40, &[9, 10]),
+        ("Relay", 35, &[10, 11]),
+        ("Relay", 30, &[11, 12]),
+        ("Meter", 18, &[]),
+        ("Meter", 22, &[]),
+        ("Meter", 12, &[]),
+        ("Meter", 9, &[]),
+    ];
+    let (mut edits, mut last) = (vec![], 0);
+    for (owner, (label, value, targets)) in (1..).zip(wiring) {
+        let value = [(VALUE, Property::Int(*value))];
+        edits.push(Edit::PutNode(
+            owner,
+            checked(Body::new(label, owner, &value))?,
+        ));
+        let mut row = vec![];
+        for (slot, target) in targets.iter().enumerate() {
+            last += 1;
+            row.push(EdgeDecl {
+                id: last,
+                target: *target,
+                port: slot as u32,
+                weight: if slot % 2 == 0 { 1.0 } else { 0.5 },
+                body: checked(Body::new(FEEDS, owner, &[]))?,
+            });
+        }
+        edits.push(Edit::SetRow(owner, row));
+    }
+    let mut store = Store::new();
+    let first = checked(commit(&store, &[], &edits))?;
+    let mut repository = checked(Repository::create(Path::new(file), Durability::Device))?;
+    checked(repository.publish(MAIN, &first, &[]))?;
+    let first = checked(first.admit(&mut store))?;
+    published(&checked(Graph::open(&store, first))?, MAIN)
+}
+/// One use that gets another target.
+pub struct Repoint<'a> {
+    pub source: &'a str,
+    pub slot: &'a str,
+    pub target: &'a str,
+}
+impl Repoint<'_> {
+    /// Publish it as a commit after another one, on a branch that ends there or
+    /// on a new one.
+    pub fn publish(&self, file: &str, at: &str, branch: &str) -> Result<Value> {
+        let opened = Opened::read(file)?;
+        let graph = opened.at(at)?;
+        let parent = graph.commit();
+        let tip = opened.tip(branch);
+        if let Some(tip) = tip.filter(|tip| *tip != parent) {
+            return Err(format!(
+                "branch {branch} is at commit {} and not at {}. Continue from there, or name a new branch",
+                hex(tip),
+                hex(parent)
+            ));
+        }
+        let made = checked(commit(opened.store(), &[parent], &[self.edit(&graph)?]))?;
+        let mut repository = checked(Repository::open(Path::new(file), Durability::Device))?;
+        if tip.is_none() {
+            checked(repository.branch_at(branch, parent, opened.store()))?;
+        }
+        checked(repository.publish(branch, &made, &[]))?;
+        drop(repository);
+        published(&Opened::read(file)?.at(&hex(made.pin()))?, branch)
+    }
+    fn edit(&self, graph: &Graph<'_>) -> Result<Edit> {
+        let (source, target) = (id(self.source)?, id(self.target)?);
+        let slot: usize = number(self.slot, "a slot")?;
+        present(graph, source)?;
+        present(graph, target)?;
+        let row = graph.row(source).map_err(unreadable(graph.commit()))?;
+        let Some(edge) = row.uses().get(slot) else {
+            let uses = row.uses().len();
+            return Err(format!(
+                "occurrence {source} has {uses} uses, so there is no slot {slot}"
+            ));
+        };
+        if edge.target == target {
+            return Err(format!(
+                "nothing would change, because slot {slot} of {source} already leads to {target}"
+            ));
+        }
+        Ok(Edit::ReplaceEdge(EdgeDecl {
+            id: edge.id,
+            target,
+            port: edge.port,
+            weight: edge.weight,
+            body: edge.record.into(),
+        }))
+    }
+}
+fn published(graph: &Graph<'_>, branch: &str) -> Result<Value> {
+    let mut found = summary(graph)?;
+    found["branch"] = json!(branch);
+    Ok(found)
+}

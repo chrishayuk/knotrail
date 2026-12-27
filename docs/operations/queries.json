@@ -1,47 +1,59 @@
 [
   {
+    "commit": "e4fb0cd8e6788a11ff62142b96c05e0cda26e14d175aa56d36c56e7295a23851",
+    "format": 1,
     "query": "MATCH (s {id:1})-[:FEEDS]->(t) RETURN t.id",
+    "reads": 1,
     "result": [
       "4"
     ],
-    "root": "9908e75c979db2ebd43f4a9ef439ff9802f25512cdfef131448f193e3a10ed24",
     "visits": 2
   },
   {
+    "commit": "e4fb0cd8e6788a11ff62142b96c05e0cda26e14d175aa56d36c56e7295a23851",
+    "format": 1,
     "query": "MATCH (s {id:1})-[:FEEDS*2..2]->(t) RETURN t.id",
+    "reads": 2,
     "result": [
       "6"
     ],
-    "root": "9908e75c979db2ebd43f4a9ef439ff9802f25512cdfef131448f193e3a10ed24",
     "visits": 3
   },
   {
+    "commit": "e4fb0cd8e6788a11ff62142b96c05e0cda26e14d175aa56d36c56e7295a23851",
+    "format": 1,
     "query": "MATCH (s {id:6})<-[:FEEDS]-(t) RETURN t.id",
+    "reads": 2,
     "result": [
       "4",
       "5"
     ],
-    "root": "9908e75c979db2ebd43f4a9ef439ff9802f25512cdfef131448f193e3a10ed24",
     "visits": 3
   },
   {
+    "commit": "e4fb0cd8e6788a11ff62142b96c05e0cda26e14d175aa56d36c56e7295a23851",
+    "format": 1,
     "query": "MATCH (s {id:6})<-[:FEEDS]-(t) WHERE t.id = 4 RETURN t.id",
+    "reads": 2,
     "result": [
       "4"
     ],
-    "root": "9908e75c979db2ebd43f4a9ef439ff9802f25512cdfef131448f193e3a10ed24",
     "visits": 3
   },
   {
+    "commit": "e4fb0cd8e6788a11ff62142b96c05e0cda26e14d175aa56d36c56e7295a23851",
+    "format": 1,
     "query": "MATCH (s {id:3})-[:FEEDS]->(t) RETURN t.id",
+    "reads": 1,
     "result": [],
-    "root": "9908e75c979db2ebd43f4a9ef439ff9802f25512cdfef131448f193e3a10ed24",
     "visits": 2
   },
   {
+    "commit": "e4fb0cd8e6788a11ff62142b96c05e0cda26e14d175aa56d36c56e7295a23851",
+    "format": 1,
     "query": "MATCH (s {id:6})<-[:FEEDS]-(t) RETURN count(t)",
+    "reads": 2,
     "result": 2,
-    "root": "9908e75c979db2ebd43f4a9ef439ff9802f25512cdfef131448f193e3a10ed24",
     "visits": 3
   }
 ]
