@@ -95,7 +95,7 @@ fn perform(request: Option<&[u8]>, host: Option<Host>) -> Result<Value, Refused>
         "describe_session" => with(&["session"], &sessions::describe),
         "results" => with(&["session", "tick", "nodes"], &sessions::results),
         "save" => with(&["session", "path", "name", "capacity"], &sessions::save),
-        "saved" => with(&["path", "name"], &sessions::saved),
+        "saved" => with(&["path", "name", "session"], &sessions::saved),
         "stop" => with(&["session"], &sessions::stop),
         "is_stopped" => with(&["session"], &sessions::is_stopped),
         "close" => with(&["handle"], &|request| {

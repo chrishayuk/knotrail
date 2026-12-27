@@ -10,7 +10,7 @@ use crate::{
 };
 use knotrail::{
     compute::{
-        Archive, Budget, Evaluation, Options, Outcome, Refusal, Session, Status, Trace, Work,
+        Archive, Budget, Evaluation, Options, Outcome, Refusal, Session, Spent, Status, Trace, Work,
     },
     ordered2::{Failure, Graph, Store},
     Error, Id, Pin,
@@ -18,8 +18,9 @@ use knotrail::{
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::{json, Value};
 use std::{
+    collections::BTreeMap,
     io::ErrorKind,
-    path::{Path, PathBuf},
+    path::{absolute, Path, PathBuf},
     sync::{atomic::Ordering::Relaxed, Arc, Mutex},
     time::Duration,
 };
@@ -40,7 +41,41 @@ pub(crate) struct Running {
 struct Active {
     session: Session<Hosted>,
     /// Where it was last saved. Saving there again writes only what is new.
-    archive: Option<(PathBuf, u64, Arc<Archive<Raw>>)>,
+    archive: Option<Kept>,
+    /// What the last change took, if it was several for the engine.
+    spent: Option<Spent>,
+    /// The digest of what was last saved, by file and name.
+    saved: BTreeMap<(PathBuf, String), Pin>,
+}
+impl Active {
+    fn new(session: Session<Hosted>, archive: Option<Kept>) -> Self {
+        Self {
+            session,
+            archive,
+            spent: None,
+            saved: BTreeMap::new(),
+        }
+    }
+}
+/// An archive that is open.
+struct Kept {
+    path: PathBuf,
+    capacity: u64,
+    archive: Arc<Archive<Raw>>,
+}
+impl Kept {
+    fn open(path: PathBuf, capacity: u64) -> Result<Self> {
+        let archive = Arc::new(Archive::open(&path, Raw, capacity)?);
+        Ok(Self {
+            path,
+            capacity,
+            archive,
+        })
+    }
+}
+/// A path as it is meant now, whatever directory the process goes to later.
+fn located(request: &Value) -> Result<PathBuf> {
+    Ok(absolute(text(request, "path")?).map_err(Failure::Io)?)
 }
 #[cfg(test)]
 impl Running {
@@ -75,27 +110,26 @@ pub(crate) fn open(request: &Value) -> Result<Value> {
         let store = shelf.read()?;
         Session::new(operations, &Graph::open(&store, commit)?, options)?
     };
-    let archive = None;
-    Ok(start(shelf, stop, Active { session, archive }))
+    Ok(start(shelf, stop, Active::new(session, None)))
 }
 pub(crate) fn resume(request: &Value) -> Result<Value> {
     let (shelf, stop) = (stores::find(request)?, Flag::default());
     let operations = Hosted::new(&request["operations"])?;
     let options = bounds::options(request, &stop)?;
-    let path = PathBuf::from(text(request, "path")?);
+    let path = located(request)?;
     // Opening an archive would create it.
     if !path.try_exists().map_err(Failure::Io)? {
         return Err(Failure::Io(ErrorKind::NotFound.into()).into());
     }
     let capacity = bounds::capacity(request)?;
-    let archive = Arc::new(Archive::open(&path, Raw, capacity)?);
+    let kept = Kept::open(path, capacity)?;
     let session = {
         let store = shelf.read()?;
-        archive.resume(text(request, "name")?, operations, &store, options)?
+        kept.archive
+            .resume(text(request, "name")?, operations, &store, options)?
     };
     let session = session.ok_or(Error::Missing)?;
-    let archive = Some((path, capacity, archive));
-    Ok(start(shelf, stop, Active { session, archive }))
+    Ok(start(shelf, stop, Active::new(session, Some(kept))))
 }
 /// Change a session with the host at hand, and say what happened.
 fn change(
@@ -110,21 +144,42 @@ fn change(
     Ok(trace.events().map(event).collect())
 }
 type Changed<T> = std::result::Result<T, Refusal<String>>;
+/// What a change has besides the session and its graph.
+struct Lent<'l> {
+    store: &'l Store<'static>,
+    /// For a change that is several for the engine: what they took together.
+    spent: &'l mut Option<Spent>,
+}
+/// Add what the last call took.
+fn add(total: &mut Option<Spent>, spent: Spent) {
+    let total = total.get_or_insert_default();
+    let work = |total: &mut Work, new: Work| {
+        total.operations = total.operations.saturating_add(new.operations);
+        total.reads = total.reads.saturating_add(new.reads);
+        total.bytes = total.bytes.saturating_add(new.bytes);
+    };
+    work(&mut total.logical, spent.logical);
+    work(&mut total.physical, spent.physical);
+    total.invalidated += spent.invalidated;
+    total.undone += spent.undone;
+}
 /// Lend a session the host for as long as this runs.
 fn attached<T>(
     request: &Value,
     host: Option<Host>,
     commit: Option<Pin>,
-    run: impl FnOnce(&mut Session<Hosted>, &Graph<'_>, &Store<'static>) -> Changed<T>,
+    run: impl FnOnce(&mut Session<Hosted>, &Graph<'_>, Lent<'_>) -> Changed<T>,
 ) -> Result<T> {
     let running = find(request)?;
-    let mut active = taken(running.active.try_lock())?;
+    let active = &mut *taken(running.active.try_lock())?;
     let computing = running.shelf.compute()?;
-    let session = &mut active.session;
+    let Active { session, spent, .. } = active;
     let graph = Graph::open(&computing.store, commit.unwrap_or(session.revision()))?;
     running.stop.store(false, Relaxed);
+    *spent = None;
     session.operations().attach(host);
-    let outcome = run(session, &graph, &computing.store);
+    let store = &computing.store;
+    let outcome = run(session, &graph, Lent { store, spent });
     session.operations().attach(None);
     Ok(outcome?)
 }
@@ -235,6 +290,7 @@ fn mark(
     session: &mut Session<Hosted>,
     graph: &Graph<'_>,
     values: Vec<Replacement>,
+    spent: &mut Option<Spent>,
 ) -> Changed<Trace> {
     session.probe(|probe| {
         values.iter().try_for_each(|new| {
@@ -245,6 +301,7 @@ fn mark(
     unbounded(session, |session| {
         for new in values {
             session.intervene(graph, new.tick, new.node, new.value)?;
+            add(spent, session.spent());
         }
         Ok(Trace::default())
     })
@@ -254,9 +311,9 @@ fn mark(
 /// before is computed first, whatever comes of the change.
 pub(crate) fn replace(request: &Value, host: Option<Host>) -> Result<Value> {
     let values = replacements(request)?;
-    change(request, host, None, |session, graph| {
+    let trace = attached(request, host, None, |session, graph, lent| {
         if session.options().evaluation == Evaluation::OnDemand {
-            return mark(session, graph, values);
+            return mark(session, graph, values, lent.spent);
         }
         session.settle(graph)?;
         let mut before = vec![];
@@ -272,23 +329,28 @@ pub(crate) fn replace(request: &Value, host: Option<Host>) -> Result<Value> {
             });
         }
         on_demand(session, |session| {
-            let put = |session: &mut Session<Hosted>, values: Vec<Replacement>| {
+            let put = |session: &mut Session<Hosted>, values: Vec<Replacement>, spent: &mut _| {
                 for new in values {
-                    session.intervene(graph, new.tick, new.node, new.value)?;
+                    let marked = session.intervene(graph, new.tick, new.node, new.value);
+                    add(spent, session.spent());
+                    marked?;
                 }
-                session.settle(graph)
+                let settled = session.settle(graph);
+                add(spent, session.spent());
+                settled
             };
-            let refusal = match put(session, values) {
+            let refusal = match put(session, values, lent.spent) {
                 Ok(trace) => return Ok(trace),
                 Err(refusal) => refusal,
             };
             // Every result has its old cause again, so this runs nothing. If it is
             // refused all the same, results stay in doubt until something needs
             // them, and none is wrong.
-            let _ = unbounded(session, |session| put(session, before));
+            let _ = unbounded(session, |session| put(session, before, &mut None));
             Err(refusal)
         })
-    })
+    })?;
+    Ok(trace.events().map(event).collect())
 }
 /// Lend a session, and its store to change. Nobody else can use either meanwhile.
 pub(crate) fn trying(
@@ -328,11 +390,11 @@ pub(crate) fn probe(request: &Value, host: Option<Host>) -> Result<Value> {
         })
     });
     let steps = read.collect::<Result<Vec<_>>>()?;
-    attached(request, host, None, |session, graph, store| {
+    attached(request, host, None, |session, graph, lent| {
         session.settle(graph)?;
         on_demand(session, |session| {
             session.probe(|probe| {
-                let mut graph = *graph;
+                let (mut graph, mut spent) = (*graph, None);
                 for step in steps {
                     match step {
                         Tried::Observe(values) => probe.observe(&graph, values)?,
@@ -340,12 +402,14 @@ pub(crate) fn probe(request: &Value, host: Option<Host>) -> Result<Value> {
                             probe.intervene(&graph, new.tick, new.node, new.value)?
                         }
                         Tried::Revise(commit) => {
-                            graph = Graph::open(store, commit)?;
+                            graph = Graph::open(lent.store, commit)?;
                             probe.revise(&graph)?
                         }
                     };
+                    add(&mut spent, probe.spent());
                 }
                 let trace = probe.settle(&graph)?;
+                add(&mut spent, probe.spent());
                 let tick = tick.unwrap_or(probe.ticks().saturating_sub(1));
                 let effects = probe.effects();
                 let effects = effects.iter().map(|effect| {
@@ -360,7 +424,7 @@ pub(crate) fn probe(request: &Value, host: Option<Host>) -> Result<Value> {
                     "events": trace.events().map(event).collect::<Vec<_>>(),
                     "effects": effects.collect::<Vec<_>>(),
                     "results": nodes.iter().map(|node| result(probe, tick, *node)).collect::<Vec<_>>(),
-                    "spent": amounts(probe),
+                    "spent": amounts(spent.unwrap_or_default()),
                 }))
             })
         })
@@ -370,10 +434,9 @@ pub(crate) fn probe(request: &Value, host: Option<Host>) -> Result<Value> {
 pub(crate) fn spent(request: &Value) -> Result<Value> {
     let running = find(request)?;
     let active = taken(running.active.try_lock())?;
-    Ok(amounts(&active.session))
+    Ok(amounts(active.spent.unwrap_or(active.session.spent())))
 }
-fn amounts(session: &Session<Hosted>) -> Value {
-    let spent = session.spent();
+fn amounts(spent: Spent) -> Value {
     let work = |work: Work| json!({"operations": work.operations, "reads": work.reads, "bytes": work.bytes});
     json!({
         "logical": work(spent.logical),
@@ -438,31 +501,47 @@ fn result(session: &Session<Hosted>, tick: u64, node: Id) -> Value {
     result
 }
 pub(crate) fn save(request: &Value) -> Result<Value> {
-    let (path, name) = (Path::new(text(request, "path")?), text(request, "name")?);
+    let (path, name) = (located(request)?, text(request, "name")?);
     let capacity = bounds::capacity(request)?;
     let running = find(request)?;
     let active = &mut *taken(running.active.try_lock())?;
-    let held = active.archive.take();
-    let held = held.filter(|(at, most, _)| at == path && *most == capacity);
-    let (_, _, archive) = active.archive.insert(match held {
-        Some(held) => held,
-        None => {
-            let archive = Archive::open(path, Raw, capacity)?;
-            (path.to_path_buf(), capacity, Arc::new(archive))
-        }
+    // A file that was moved or deleted meanwhile is opened anew, and so is one that
+    // refused the last save.
+    let held = active.archive.take().filter(|kept| {
+        (&kept.path, kept.capacity) == (&path, capacity) && path.try_exists().unwrap_or(false)
     });
-    archive.save(name, &active.session)?;
+    let kept = match held {
+        Some(kept) => kept,
+        None => Kept::open(path.clone(), capacity)?,
+    };
+    kept.archive.save(name, &active.session)?;
+    active.archive = Some(kept);
+    // Noted here, because the caller can be interrupted before it notes anything.
+    if let Some(digest) = digest(&path, name)? {
+        active.saved.insert((path, name.into()), digest);
+    }
     Ok(Value::Null)
 }
 /// The digest of all that is saved under a name, or null. It is another one once
-/// something else was saved there.
-///
+/// something else was saved there. With a session, that of what this session
+/// saved there last, or null if it did not.
+pub(crate) fn saved(request: &Value) -> Result<Value> {
+    let (path, name) = (located(request)?, text(request, "name")?);
+    let found = match request["session"] {
+        Value::Null => digest(&path, name)?,
+        _ => {
+            let running = find(request)?;
+            let active = taken(running.active.try_lock())?;
+            active.saved.get(&(path, name.into())).copied()
+        }
+    };
+    Ok(found.map(|digest| hex(&digest)).into())
+}
 /// The archive has no request for this, so it is read from its table. A save
 /// cannot be made to depend on it: somebody may save in between.
-pub(crate) fn saved(request: &Value) -> Result<Value> {
-    let (path, name) = (Path::new(text(request, "path")?), text(request, "name")?);
+fn digest(path: &Path, name: &str) -> Result<Option<Pin>> {
     if !path.try_exists().map_err(Failure::Io)? {
-        return Ok(Value::Null);
+        return Ok(None);
     }
     let path = path.canonicalize().map_err(Failure::Io)?;
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
@@ -470,8 +549,7 @@ pub(crate) fn saved(request: &Value) -> Result<Value> {
         db.busy_timeout(PATIENCE)?;
         db.query_row(SAVED, [name], |row| row.get(0)).optional()
     });
-    let digest: Option<Pin> = digest.map_err(Failure::Database)?;
-    Ok(digest.map(|digest| hex(&digest)).into())
+    Ok(digest.map_err(Failure::Database)?)
 }
 /// End the change that is running. Without one this does nothing.
 pub(crate) fn stop(request: &Value) -> Result<Value> {

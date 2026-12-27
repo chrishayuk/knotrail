@@ -355,8 +355,12 @@ class Session(Handle):
     def saved(path, name):
         """The digest of all that is saved under a name, or None if nothing is.
         `save` does not look at it and replaces whatever is there."""
-        digest = call("saved", path=os.fspath(path), name=name)
-        return digest and bytes.fromhex(digest)
+        return optional(call("saved", path=os.fspath(path), name=name))
+
+    def last_saved(self, path, name):
+        """The digest of what this session saved under a name last, or None if it did
+        not. If `saved` gives another one, somebody else has saved there."""
+        return optional(self._call("saved", path=os.fspath(path), name=name))
 
     def stop(self):
         """End the change that is running, from another thread or an operation.
