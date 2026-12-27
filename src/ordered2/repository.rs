@@ -373,6 +373,29 @@ impl Repository {
         self.place.check()?;
         Ok(start)
     }
+    /// Start a branch at any commit that was published here, however long ago.
+    /// Editing the past goes this way, since a branch only moves forward.
+    ///
+    /// The store tells where the commit is kept. A commit that is only in the
+    /// store, such as a trial, is refused as missing. So is one that a
+    /// compaction moved since the store was loaded. Load it again then.
+    pub fn branch_at(
+        &mut self,
+        name: &str,
+        commit: Pin,
+        store: &Store<'_>,
+    ) -> Result<Pin, Failure> {
+        // The identity of something else in the store is no commit.
+        crate::ordered2::Graph::open(store, commit)?;
+        let origin = store.origin(&commit).flatten().ok_or(Error::Missing)?;
+        let tx = self.write()?;
+        if !tx.query_row(sql::HAS_SEGMENT, [origin], |r| r.get(0))? {
+            return Err(Error::Missing.into());
+        }
+        moved(tx.execute(sql::CREATE_HEAD, params![name, commit])?)?;
+        tx.commit()?;
+        Ok(commit)
+    }
     /// Append a commit's segment and advance the branch from the commit's
     /// first parent, or create it for a parentless commit. Both or neither.
     ///
