@@ -1,7 +1,7 @@
 //! Finding out where a contender is wrong.
 use crate::truth::Truth;
 use knotrail::{
-    compute::{Operations, Probe, Session},
+    compute::{Operations, Session},
     snapshot::{Id, Pin},
 };
 use std::{collections::BTreeSet, fmt};
@@ -63,30 +63,6 @@ impl fmt::Display for Finding {
     }
 }
 
-/// What can be seen of a result.
-pub(crate) trait Look<O: Operations> {
-    fn value(&self, id: Id) -> Option<&O::Value>;
-    fn cause(&self, id: Id) -> Option<Pin>;
-    fn provenance(&self, id: Id) -> Option<Pin>;
-}
-macro_rules! look {
-    ($engine:ty) => {
-        impl<O: Operations> Look<O> for $engine {
-            fn value(&self, id: Id) -> Option<&O::Value> {
-                self.value(0, id)
-            }
-            fn cause(&self, id: Id) -> Option<Pin> {
-                self.cause(0, id)
-            }
-            fn provenance(&self, id: Id) -> Option<Pin> {
-                self.provenance(0, id)
-            }
-        }
-    };
-}
-look!(Session<O>);
-look!(Probe<'_, O>);
-
 /// Differences from the truth, and how many results were compared.
 #[derive(Default)]
 pub(crate) struct Compared {
@@ -98,7 +74,7 @@ pub(crate) struct Compared {
 /// Compare every result. `gone` lists operations that may have gone away.
 /// Provenance that is not kept is left out, if that is allowed.
 pub(crate) fn compare<O: Operations>(
-    seen: &impl Look<O>,
+    seen: &Session<O>,
     truth: &Truth<O>,
     gone: impl IntoIterator<Item = Id>,
     may_skip: bool,
@@ -108,14 +84,14 @@ pub(crate) fn compare<O: Operations>(
     for (id, bytes) in &truth.bytes {
         let id = *id;
         out.values += 1;
-        if seen.value(id).map(&encode).as_ref() != Some(bytes) {
+        if seen.value(0, id).map(&encode).as_ref() != Some(bytes) {
             out.wrong.push((id, What::Value));
         }
         out.causes += 1;
-        if seen.cause(id) != truth.cold.cause(0, id) {
+        if seen.cause(0, id) != truth.cold.cause(0, id) {
             out.wrong.push((id, What::Cause));
         }
-        match seen.provenance(id) {
+        match seen.provenance(0, id) {
             None if may_skip => {}
             provenance => {
                 out.provenances += 1;
@@ -126,7 +102,7 @@ pub(crate) fn compare<O: Operations>(
         }
     }
     for id in gone {
-        if !truth.bytes.contains_key(&id) && seen.value(id).is_some() {
+        if !truth.bytes.contains_key(&id) && seen.value(0, id).is_some() {
             out.wrong.push((id, What::Value));
         }
     }

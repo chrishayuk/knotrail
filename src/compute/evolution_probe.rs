@@ -1,16 +1,17 @@
 //! Finding out what a change would teach, without learning it.
 use super::{
     evolution::Evolved, probe::effects, unwind::concluded, Effect, Evolution, Evolve, Refusal,
-    Session, Trace,
+    Trace,
 };
 use crate::{ordered2::Store, Id, Pin};
-use std::convert::Infallible;
+use std::{convert::Infallible, ops::Deref};
 
 /// An evolution in which everything is taken back at the end. See
 /// [`Evolution::probe`].
 ///
 /// Each call does what the one of the same name does in an [`Evolution`]. One
-/// that is refused changes nothing, and the probe can go on.
+/// that is refused changes nothing, and the probe can go on. Whatever reads an
+/// evolution, such as [`Evolution::session`], answers for the state the probe has.
 pub struct EvolutionProbe<'e, O: Evolve>(&'e mut Evolution<O>);
 
 impl<O: Evolve> Evolution<O> {
@@ -30,11 +31,13 @@ impl<O: Evolve> Evolution<O> {
         out
     }
 }
-impl<O: Evolve> EvolutionProbe<'_, O> {
-    /// Results, causes and the graph at each tick, as the probe has them.
-    pub fn session(&self) -> &Session<O> {
-        self.0.session()
+impl<O: Evolve> Deref for EvolutionProbe<'_, O> {
+    type Target = Evolution<O>;
+    fn deref(&self) -> &Evolution<O> {
+        self.0
     }
+}
+impl<O: Evolve> EvolutionProbe<'_, O> {
     /// See [`Evolution::observe`].
     pub fn observe(
         &mut self,
