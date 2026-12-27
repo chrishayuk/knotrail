@@ -386,13 +386,22 @@ The last two shared the machine with other work. A correction that no editor rea
 - **Resuming and releasing leave results in doubt, and a change does not make up for that.** With `Evaluation::Eager` a session or an evolution computes what the change affects, and at a new tick also what is still in doubt there. Whatever else is in doubt in the past waits until something needs it, or for `settle`.
 - `Archive` saves a session to SQLite. A new process resumes it by name against the same commit and continues.
 
+**A repository and an archive are two files, and a process can stop between them.** Which one to write first depends on where the graph comes from:
+
+| | Write first | After a stop in between |
+|---|---|---|
+| `Session` | Publish the commit, then save the session. A session names the commit that it follows and cannot be resumed without it: `Unresumed::Archive(Failure::Graph(Error::Missing))` | The head is ahead of the session. Resume, then `revise` to the head |
+| `Evolution` | Publish the commit that it starts from, once. Then save, and publish the learned graphs after that | Learned graphs are missing from the repository. Resuming derives the same ones again, so publish those that come after the head |
+
+So ask `Session::revision` after resuming and compare it with the head. **Ticks that were observed after the last save are gone,** also where the commit at the head was decided from them. Observe them again from `Session::ticks` on. [A test](../tests/resuming.rs) holds the first row, and [the learner](performance.md#a-learner-that-is-stopped-and-goes-on) does the second while it is killed.
+
 Saving again writes only the new ticks and results. It adds about 5 ms after 1,000 or 10,000 ticks alike, most of it waiting for the drive. See [the measurements](performance.md#saving-a-session). Everything is written again on a first save under a name, where somebody else saved since, or where ticks are missing. If somebody else dropped any result since, a save goes through all that hold and adds those back. So two sessions that take turns in an archive too small for both do that at every save. Replacements and withdrawals are written in full each time.
 
 `Archive::written` tells what the latest save wrote: ticks, results and encoded bytes. `Archive::with_most_written` refuses a save before it writes more than so many bytes. The file then stays as it was, and the session can be saved again. What SQLite adds for its own pages and log is not in the count. A commit's size is known before it is published, from `Commit::segment`.
 
 The archive keeps evidence in full and treats results as a cache with a byte limit. Over the limit, results that the session being saved has replaced go first, then the ones saved or read back longest ago. A save never writes more results than fit. Those without room are remembered, and are written once something replaced can go. A save marks only what it writes as used, so a session that saves rarely can lose results to one that saves often. An evicted or damaged result runs again, so a loss costs time and never changes an answer. Damaged evidence is refused.
 
-**For very cheap operations, reading results back can take longer than running them.** Settling 4.7 million sums after a restart took 75 s from the archive and 28 s by running them, with the [shapes example](../qualify/examples/shapes.rs) on a busy M3 Max. An archive that keeps no results holds the evidence all the same, and everything then runs again.
+**For very cheap operations, reading results back can take longer than running them.** Settling 4.7 million sums after a restart took 75 s from the archive and 28 s by running them, in one run by hand of the [shapes example](../qualify/examples/shapes.rs) on a busy M3 Max. Measured again at commit `c2f9782` on the same kind of machine, with `shapes resumed 100000 4` four times and `shapes on-demand 100000 4` three times, the line `settle everything` took 25.9 to 34.3 s from the archive and 15.3 to 15.5 s by running them. The whole process took 339 billion instructions for the first and 203 to 205 billion for the second. The first settles 4.70 million sums and runs none, the second runs 4.60 million. An archive that keeps no results holds the evidence all the same, and everything then runs again.
 
 ## Evidence
 

@@ -39,6 +39,7 @@ mod keeper;
 mod plan;
 mod reference;
 mod rules;
+mod witness;
 
 use knotrail_qualify::Outcome;
 use model::Model;
