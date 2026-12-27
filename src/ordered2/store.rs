@@ -7,6 +7,7 @@ use crate::{pin, Error, Pin};
 use std::{
     borrow::Cow,
     collections::HashMap,
+    fmt,
     hash::{BuildHasherDefault, Hasher},
     io::Write,
 };
@@ -58,6 +59,15 @@ pub struct Store<'b> {
     segments: Vec<Attached<'b>>,
     index: ByPin<(usize, Entry)>,
     mounted: Vec<(Origin, Mounted<'b>)>,
+}
+impl fmt::Debug for Store<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (objects, bytes) = self.size();
+        f.debug_struct("Store")
+            .field("objects", &objects)
+            .field("bytes", &bytes)
+            .finish_non_exhaustive()
+    }
 }
 impl<'b> Store<'b> {
     /// An empty store.

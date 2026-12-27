@@ -82,8 +82,12 @@ pub(crate) fn source(changes: &[u8]) -> Result<Pin, Error> {
     r.finish()?;
     Ok(root)
 }
-/// Encode a graph as an `ordered1` snapshot. Refuses any content that profile
-/// cannot express. Edge IDs are not part of `ordered1`.
+/// Encode a graph as an `ordered1` snapshot. Edge IDs are not part of it.
+///
+/// That profile gives each occurrence one number and a use nothing but its
+/// weight. So every occurrence must have the property `value` as
+/// [`Value::Int`] and no other, and no use may have any. Everything else is
+/// refused as unsupported.
 pub fn export(graph: &Graph<'_>, parent: Pin, limit: usize) -> Result<Vec<u8>, Error> {
     let nodes = graph.nodes()?;
     let rows = nodes

@@ -7,7 +7,7 @@ use crate::{
     ordered2::{commit, Commit, Edit, Graph, Occurrence, Store},
     Error, Id, Pin,
 };
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, fmt};
 
 /// Operations that can propose edits to the graph.
 pub trait Evolve: Operations {
@@ -46,6 +46,11 @@ pub struct Evolved {
 pub struct Evolution<O: Evolve> {
     session: Session<O>,
     editors: Editors,
+}
+impl<O: Evolve> fmt::Debug for Evolution<O> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Evolution").field(&self.session).finish()
+    }
 }
 type Outcome<T, O> = Result<T, Refusal<<O as Operations>::Error>>;
 impl<O: Evolve> Evolution<O> {
