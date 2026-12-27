@@ -1,12 +1,12 @@
 //! What is kept of a trial.
-use super::Verdict;
+use super::{stored, Verdict};
 use crate::{
     ordered2::{
         commit, edit,
         wire::{Reader, Writer},
         Commit, Edit, Store,
     },
-    pin, Error, Id, Pin,
+    Error, Id, Pin,
 };
 use std::collections::BTreeSet;
 
@@ -15,13 +15,6 @@ use std::collections::BTreeSet;
 const FIRST: &[u8] = b"knotrail.substitution.receipt.1";
 /// Leads the bytes of a receipt.
 const MAGIC: &[u8] = b"knotrail.substitution.receipt.2";
-/// Verdicts as they are stored.
-mod code {
-    pub const REJECTED: u8 = 0;
-    pub const ACCEPTED: u8 = 1;
-    /// The reason follows. Not in the first format.
-    pub const INSUFFICIENT: u8 = 2;
-}
 
 /// A trial and its verdict. It is enough to build the candidate again, also
 /// one that was never published.
@@ -57,17 +50,8 @@ impl Receipt {
         w.raw(&self.contract);
         w.blob(&self.before);
         w.blob(&self.after);
-        match &self.verdict {
-            Verdict::Rejected => w.byte(code::REJECTED),
-            Verdict::Accepted => w.byte(code::ACCEPTED),
-            Verdict::Insufficient(missing) => {
-                w.byte(code::INSUFFICIENT);
-                w.blob(missing.as_bytes());
-            }
-        }
-        let mut bytes = w.finish();
-        bytes.extend(pin(&bytes));
-        Ok(bytes)
+        stored::write(&mut w, &self.verdict)?;
+        Ok(stored::seal(w))
     }
     /// Read what [`Receipt::encode`] wrote, in this version or an earlier one.
     /// A digest at the end shows damage. The first format had none, so there
@@ -92,21 +76,14 @@ impl Receipt {
             contract: r.pin()?,
             before: r.blob()?.to_vec(),
             after: r.blob()?.to_vec(),
-            verdict: match r.byte()? {
-                code::REJECTED => Verdict::Rejected,
-                code::ACCEPTED => Verdict::Accepted,
-                code::INSUFFICIENT if !is_first => {
-                    let missing = String::from_utf8(r.blob()?.to_vec());
-                    Verdict::Insufficient(missing.map_err(|_| Error::Invalid)?)
-                }
-                _ => return Err(Error::Invalid),
-            },
+            verdict: stored::read(&mut r)?,
         };
         if !is_first {
-            let content = &bytes[..bytes.len() - r.rest().len()];
-            if r.pin()? != pin(content) {
-                return Err(Error::Invalid);
-            }
+            stored::unseal(bytes, r)?;
+            return Ok(receipt);
+        }
+        if matches!(receipt.verdict, Verdict::Insufficient(_)) {
+            return Err(Error::Invalid);
         }
         r.finish()?;
         Ok(receipt)
