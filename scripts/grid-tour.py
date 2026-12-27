@@ -29,9 +29,12 @@ with tempfile.TemporaryDirectory() as tmp:
     view=Path(tmp)/'supply.ktr'
     run=subprocess.check_output(['cargo','run','--locked','-p','knotrail','--example','incremental','--all-features'],
         env=dict(os.environ,KNOTRAIL_GRID_TRACE='1',KNOTRAIL_GRID_VIEW=str(view)),text=True)
-    cli=Path(os.getenv('CARGO_TARGET_DIR','target'))/'debug'/'knotrail'
+    subprocess.run(['cargo','build','--locked','-p','knotrail-cli','-p','knotrail-convert'],check=True)
+    built=Path(os.getenv('CARGO_TARGET_DIR','target'))/'debug'
+    graph=Path(tmp)/'supply.db'
+    subprocess.run([built/'knotrail-convert',view,graph],check=True,stdout=subprocess.DEVNULL)
     query="MATCH (s {id:1})-[:FEEDS*2..2]->(t) RETURN t.id"
-    result=json.loads(subprocess.check_output([cli,'query',view,'3',query]))
+    result=json.loads(subprocess.check_output([built/'knotrail','query',graph,'main','3',query]))
     assert result['visits']==3 and result['result']==['6']
     emit('workbench/Fixtures/supply.ktr',view.read_bytes())
 
