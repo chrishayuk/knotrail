@@ -46,7 +46,7 @@ QLM integration proceeds alongside these goals.
 |---|---|---|
 | **3** | Everything listed below, with compaction run on request. The acceptance test passes at a million nodes | Power-loss tests, an independent reader and slower reads on some real graphs |
 | **4** | Every capability listed below. Evolution and deferral came with v0.3.0. The acceptance sequence passes on a trained QLM model | Independent review, a [settled API](docs/adopting.md), learning on a trained model, [stopping early where only evidence changes](#three-kinds-of-change), qualified caches and a second consumer that is fully qualified. Resource accounting is a prototype |
-| **5** | [Replacing a region of any shape](docs/substitution.md) with a contract, a receipt, later requalification and a way back. Resources that kept commits still need can be listed | A program or smaller model in place of a neural part, panels that continue a live session, finding regions by behaviour, and CLI and Workbench views |
+| **5** | [Replacing a region of any shape](docs/substitution.md) with a contract, a receipt and a way back. A replacement can be asked again with later observations and [in a later commit](docs/substitution.md#after-later-edits), exactly or within a declared tolerance. Resources that kept commits still need can be listed | Independent review of the later checks, a program in place of a neural part, panels that continue a live session, finding regions by behaviour, and CLI and Workbench views |
 
 Experimental means opt-in, with an API and bytes that will change. 
 
@@ -83,10 +83,12 @@ The [acceptance test](#goal-4-acceptance-test) uses a real QLM graph. QLM and Gl
 | Evidence | Does whatever reads the region see the same? | Prototype. The consumer supplies the contract |
 | Publication | Are the change and its evidence kept together? | Prototype, in one transaction |
 | Requalification | Does the evidence still hold with observations made later? | Prototype |
+| Later edits | Does it still hold in the graph as others have changed it since? | Prototype. A check names its receipt and its commit. A replacement that was itself changed is refused, not judged |
+| Tolerance | Is it close enough, in the consumer's terms? | Prototype. A receipt names the terms and never looks exact. How far several such replacements add up is not tracked |
 | Way back | Can a replacement be taken back without losing later work? | Prototype |
 | Release | When may the weights of the old part be deleted? | The references are listed. Deleting is the consumer's |
 | Discovery | Which parts could be replaced? | A region can be found between chosen results and inputs. Finding one by its behaviour is open |
-| Real use | Can a program take the place of a neural part? | Open. [On a trained QLM model](docs/substitution.md#evidence), operations were merged and learned reads removed |
+| Real use | Can a program take the place of a neural part? | Open. [On trained models](docs/substitution.md#evidence), operations were merged, learned reads removed, and one feed-forward block of TinyStories-1M replaced by itself in 16 bits within a tolerance. A table in its place was found out |
 
 ### Deferral
 
