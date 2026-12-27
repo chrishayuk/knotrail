@@ -1,5 +1,5 @@
 //! What the stored forms of receipts and checks share.
-use super::{Objective, Terms, Verdict};
+use super::{Objective, Span, Terms, Verdict};
 use crate::{
     ordered2::wire::{Reader, Writer},
     pin, Error,
@@ -76,6 +76,17 @@ pub(super) fn read(r: &mut Reader<'_>) -> Result<Verdict, Error> {
             candidate: text(r)?,
         },
         _ => return Err(Error::Invalid),
+    })
+}
+pub(super) fn write_span(w: &mut Writer, span: &Span) {
+    w.u64(span.from);
+    w.u64(span.judged.start);
+    w.u64(span.judged.end);
+}
+pub(super) fn read_span(r: &mut Reader<'_>) -> Result<Span, Error> {
+    Ok(Span {
+        from: r.u64()?,
+        judged: r.u64()?..r.u64()?,
     })
 }
 fn text(r: &mut Reader<'_>) -> Result<String, Error> {

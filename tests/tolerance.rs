@@ -359,6 +359,7 @@ fn a_receipt_within_terms_never_passes_for_an_exact_one() {
     ] {
         let receipt = Receipt {
             causes: 1,
+            span: None,
             ..with(verdict)
         };
         let bytes = receipt.encode().unwrap();

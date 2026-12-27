@@ -31,7 +31,7 @@ mod verdict;
 
 pub use boundary::{between, boundary, Boundary, Connection, Part};
 pub use check::Check;
-pub use contract::Contract;
+pub use contract::{Contract, Span};
 pub use fit::Misfit;
 pub use gap::Gap;
 pub use panel::{Behaviour, Panel, Point, Scope, Seen};

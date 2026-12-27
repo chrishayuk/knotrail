@@ -36,7 +36,7 @@ Anything else is a `Misfit` that names the occurrence or use. The trial also lis
 
 ## Contracts
 
-A `Contract` observes one version at a time and compares what it saw. Its version must identify everything that decides, because a receipt is only comparable with evidence from the same contract.
+A `Contract` observes one version at a time and compares what it saw. Its span says from which tick the candidate runs and which ticks are judged. Its version must identify everything that decides, because a receipt is only comparable with evidence from the same contract.
 
 It reaches one of these verdicts:
 
@@ -114,6 +114,8 @@ From then on the replacement reads its own past. At ticks before it was taken up
 
 It stays wrong for as long as the sum runs. The panel accepts, `requalify` reproduces the receipt, and `Evolution::check` finds no fault, because this is what the graphs give. [A test](../tests/late_start.rs) shows all of that.
 
+**A receipt says which history was judged.** `Receipt::span` holds the tick from which the replacement ran and the ticks that were compared. For `Panel` that is always from tick 0. `requalify` and `requalify_at` refuse a contract for another first tick as `Refusal::OtherStart`, before anything runs. **An evolution does not look at receipts,** so nothing stops it from taking up a replacement at a tick that no receipt is about.
+
 **What to do today:** judge a replacement on the history that it will really have.
 
 - **Publish and run anew.** A new session or evolution on the new commit computes every tick with it, which is what the panel judged. So does `Session::revise`, because a session has one graph for all ticks.
@@ -130,7 +132,9 @@ New receipts are written in format 4, which ends with a digest that shows damage
 
 Receipts in formats 1, 2 and 3 are still read. Commits, region, edits, contract and verdict mean what they meant, and one in format 2 or 3 is written again byte for byte, so its checks are still found. **One thing can no longer be told.** [Causes](causes.md) are built by other rules since v0.9. The engine puts none into a receipt, but a value can hold one if an operation reads the history of its input, and so can the evidence of your own contract. So `Receipt::causes` says under which rules the evidence was made. If `requalify` finds other evidence than an older receipt has, `is_reproduced` is `None` and not `false`.
 
-A check has format 1, and format 2 if it found a preference.
+They name no first tick, and count as from the start.
+
+A check is written in format 2, which also names the span. Format 1 is still read.
 
 What counts is in the evidence in full: each use of the region and each watched occurrence, for every tick. Of the other results that `Scope::Graph` compares there is one digest for each tick. It shows that one of them differs and not which. To see which, run the trial again. Up to v0.7.7 all of them were listed. `Panel` has another version since, so requalifying an old receipt with it is a new judgement and not a reproduction.
 
