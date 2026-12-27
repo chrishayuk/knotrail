@@ -9,6 +9,12 @@ use crate::{
 };
 use sha2::{Digest, Sha256};
 
+/// Which rules causes and provenances are built by. Another version gives every
+/// result another cause, so results saved under it are not found.
+pub const CAUSE_VERSION: u64 = 2;
+/// Leads every cause, so that one of other rules is never the same.
+const LEAD: &[u8] = b"knotrail.cause.2";
+
 /// Separates the kinds of field in a cause.
 #[repr(u8)]
 enum Field {
@@ -25,10 +31,14 @@ enum Field {
     Found,
     Unread,
     Method,
+    Version,
+    Numerics,
 }
 /// What carries out an operation, by the consumer's names for it.
 pub(super) struct Method {
     version: Pin,
+    /// The numerical rules, if they are declared.
+    numerics: Option<Pin>,
     /// If this operation has a name of its own.
     own: Option<Pin>,
 }
@@ -36,6 +46,7 @@ impl Method {
     pub fn of<O: Operations>(ops: &O, node: &Occurrence<'_>) -> Self {
         Self {
             version: ops.version(),
+            numerics: ops.numerics(),
             own: ops.method(node),
         }
     }
@@ -51,11 +62,13 @@ impl Cause {
     /// The occurrence is included, so equal siblings keep separate results.
     pub fn operation(method: &Method, node: &Occurrence<'_>) -> Self {
         let mut cause = Self(Sha256::new());
+        cause.field(Field::Version, LEAD);
         cause.field(Field::Operation, &method.version);
+        if let Some(numerics) = &method.numerics {
+            cause.field(Field::Numerics, numerics);
+        }
         cause.field(Field::Operation, &node.id.to_le_bytes());
         cause.field(Field::Operation, node.record.as_bytes());
-        // Left out without one, so that causes stay what they were before
-        // there were any.
         if let Some(own) = &method.own {
             cause.field(Field::Method, own);
         }
