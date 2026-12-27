@@ -19,13 +19,22 @@ pub(crate) fn ancestry(
     tips: &[Pin],
     limit: usize,
 ) -> Result<BTreeMap<Pin, Header>, Error> {
+    beyond(store, &HashSet::new(), tips, limit)
+}
+/// The same without what is known already, which has to have all its ancestors.
+fn beyond(
+    store: &Store<'_>,
+    known: &HashSet<Pin>,
+    tips: &[Pin],
+    limit: usize,
+) -> Result<BTreeMap<Pin, Header>, Error> {
     let mut out = BTreeMap::new();
     let mut todo = tips.to_vec();
     while let Some(pin) = todo.pop() {
-        if out.contains_key(&pin) {
+        if known.contains(&pin) || out.contains_key(&pin) {
             continue;
         }
-        if out.len() == limit {
+        if known.len() + out.len() >= limit {
             return Err(Error::Limit);
         }
         let header = Header::load(store, &pin)?;
@@ -86,23 +95,48 @@ pub fn compact_to(
     limit: usize,
     out: &mut impl Write,
 ) -> Result<Pin, Failure> {
-    let (mut named, mut order) = (HashSet::new(), vec![]);
-    let mut name = |pin| {
-        if named.insert(pin) {
-            order.push(pin);
-        }
-    };
-    // Apart from what is only named. A forged commit can name the chunks of
-    // another one as something that has nothing below it.
-    let mut walked = HashSet::new();
-    for (pin, header) in ancestry(store, tips, limit)? {
-        for object in [pin, header.state, header.changes] {
-            name(object);
-        }
-        let roots = Roots::load(store, &header.state)?;
-        for map in Map::ALL {
-            tree::reach(store, map.shape(), &roots[map], &mut walked, &mut name)?;
-        }
-    }
+    let order = Walk::default().add(store, tips, limit)?;
     store.pack(&order, out)
+}
+/// What some commits need, and what further ones need besides.
+#[derive(Default)]
+pub(crate) struct Walk {
+    commits: HashSet<Pin>,
+    named: HashSet<Pin>,
+    /// Apart from what is only named. A forged commit can name the chunks of
+    /// another one as something that has nothing below it.
+    walked: HashSet<Pin>,
+}
+impl Walk {
+    /// Whether all of these commits were added.
+    #[cfg(feature = "sqlite")]
+    pub fn has(&self, commits: &[Pin]) -> bool {
+        commits.iter().all(|pin| self.commits.contains(pin))
+    }
+    /// Every object that these commits and their ancestors need and that was not
+    /// given before, each once.
+    pub fn add(
+        &mut self,
+        store: &Store<'_>,
+        tips: &[Pin],
+        limit: usize,
+    ) -> Result<Vec<Pin>, Error> {
+        let mut order = vec![];
+        let mut name = |pin| {
+            if self.named.insert(pin) {
+                order.push(pin);
+            }
+        };
+        for (pin, header) in beyond(store, &self.commits, tips, limit)? {
+            for object in [pin, header.state, header.changes] {
+                name(object);
+            }
+            let roots = Roots::load(store, &header.state)?;
+            for map in Map::ALL {
+                tree::reach(store, map.shape(), &roots[map], &mut self.walked, &mut name)?;
+            }
+            self.commits.insert(pin);
+        }
+        Ok(order)
+    }
 }

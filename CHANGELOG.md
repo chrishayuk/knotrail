@@ -36,6 +36,9 @@ These were found by [simulating a loss of power](docs/ordered2.md#a-simulated-lo
 
 ### Documents
 
+- **Breaking: repositories have a new format.** One written by v0.4 to v0.8 is refused by name and stays as it was. `knotrail-convert` is to convert it and does not exist yet. [Every table](docs/ordered2-format.md#repositories) is described. A repository now has a format, a lineage, a number of its own for each copy, a state, features with what they need, the length of every pack and the number of commits of every branch.
+- **Loading no longer reads every small segment.** They are joined in levels of 16, and `load_mapped` and `Verify::OnRead` read an object when it is asked for. After 20,000 small commits `load_mapped` read 16 KB in place of 50.5 MB. Publishing them wrote 1.38 times as many bytes.
+- **Breaking:** `Repository::compact` takes further commits to keep. A store that reads on use no longer finds what a compaction dropped. New: `Error::Unread`, `Repository::recognise`, `lineage`, `copy`, `commits` and `check_heads`, and `length` and `objects` of a `Pack`. Packs that versions before v0.8 named after a link are no longer looked for.
 - Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.
 - Say [what a consumer declares to be restored completely](docs/restorable.md).
 

@@ -71,10 +71,17 @@ pub enum Step {
     Side,
     Next,
     NextPacked,
+    /// The sixteenth small segment, which joins all of them.
+    Join,
+    /// A commit, with a row in a table of the caller in the same transaction.
+    Rows,
     Compact,
     Backup,
     /// Delete the packs that a compaction replaced, as its caller may.
     Sweep,
+    /// Close, while a store that reads on use still has the database open. When it
+    /// goes, it is the last one and moves the log to the database.
+    Lend,
     /// Close and open. Nobody is told that anything was kept.
     Reopen,
     /// What SQLite does by itself once the log has a thousand pages: move them to
@@ -83,7 +90,10 @@ pub enum Step {
 }
 impl Step {
     fn is_told(&self) -> bool {
-        !matches!(self, Step::Sweep | Step::Reopen | Step::Checkpoint)
+        !matches!(
+            self,
+            Step::Sweep | Step::Lend | Step::Reopen | Step::Checkpoint
+        )
     }
 }
 /// Everything that a repository shows, all of it verified.
@@ -92,12 +102,18 @@ struct Seen {
     heads: Heads,
     notes: Vec<Vec<u8>>,
     packs: BTreeSet<Pin>,
+    /// The level of each segment in the database.
+    levels: Vec<i64>,
+    /// How many rows the table of the caller has.
+    rows: i64,
     backup: Option<Heads>,
 }
 pub struct History {
     name: String,
     durability: Durability,
     sample: Sample,
+    /// A branch of its own with many small commits. The last is not published.
+    small: Vec<Commit>,
     files: Scratch,
     steps: Vec<Step>,
     /// What each step leaves. None is no repository at all.
@@ -112,16 +128,27 @@ impl History {
             Step::Create => Scratch::new("power"),
             _ => sample.left_behind("power"),
         };
+        let small = small();
+        let files = match steps[0] {
+            Step::Join | Step::Rows => prepared(&files, &small),
+            _ => files,
+        };
         let mut history = Self {
             name: format!("{steps:?} with {durability:?}"),
             durability,
             sample,
+            small,
             files,
             steps: steps.into(),
             states: vec![],
         };
         history.states = history.states_of_all_steps();
         history
+    }
+    /// Whether the first step left one segment of the next level.
+    pub fn has_joined(&self) -> bool {
+        let levels = |n: usize| self.states[n].as_ref().map(|seen| seen.levels.clone());
+        levels(0) == Some(vec![0; 15]) && levels(1) == Some(vec![1])
     }
     fn is_new(&self) -> bool {
         self.steps[0] == Step::Create
@@ -156,6 +183,12 @@ impl History {
             *repo = None;
             *repo = Some(self.open(dir)?);
         }
+        if step == Step::Lend {
+            let store = repo.as_ref().unwrap().load(Verify::OnRead)?;
+            *repo = None;
+            drop(store);
+            return Ok(());
+        }
         let repo = repo.as_mut().unwrap();
         let sample = &self.sample;
         let note = Note {
@@ -163,14 +196,16 @@ impl History {
             data: WHY.into(),
         };
         match step {
-            Step::Create | Step::Reopen => {}
+            Step::Create | Step::Lend | Step::Reopen => {}
             Step::Import => _ = repo.publish_packed(MAIN, &sample.first, &[])?,
             Step::Branch => _ = repo.branch(SIDE, MAIN)?,
             Step::Main => _ = repo.publish(MAIN, &sample.main, &[])?,
             Step::Side => _ = repo.publish(SIDE, &sample.side, &[])?,
             Step::Next => _ = repo.publish(MAIN, &sample.next, &[note])?,
             Step::NextPacked => _ = repo.publish_packed(MAIN, &sample.next, &[note])?,
-            Step::Compact => _ = repo.compact(&repo.load(Verify::Now)?, LIMIT)?,
+            Step::Join => _ = repo.publish(SMALL, self.small.last().unwrap(), &[])?,
+            Step::Rows => _ = repo.publish(MAIN, &sample.next, &[note])?,
+            Step::Compact => _ = repo.compact(&repo.load(Verify::Now)?, &[], LIMIT)?,
             Step::Backup => _ = repo.backup(&backup_in(dir))?,
             Step::Sweep => {
                 for path in repo.unreferenced()? {
@@ -194,7 +229,19 @@ impl History {
             repo => repo?,
         };
         let copy = backup_in(dir);
+        let db = Connection::open(dir.join("graph"))?;
+        let mut levels = db.prepare("SELECT level FROM knotrail_segment ORDER BY sequence")?;
+        let levels = levels
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        let has_rows = "SELECT count(*) FROM sqlite_schema WHERE name='caller'";
+        let rows = match db.query_row(has_rows, [], |r| r.get(0))? {
+            0 => 0,
+            _ => db.query_row("SELECT count(*) FROM caller", [], |r| r.get(0))?,
+        };
         Ok(Some(Seen {
+            levels,
+            rows,
             heads: check_all(&repo)?,
             notes: repo.notes(WHY)?,
             packs: repo.packs()?.into_iter().map(|pack| pack.pin).collect(),
@@ -204,6 +251,37 @@ impl History {
             },
         }))
     }
+}
+const SMALL: &str = "small";
+/// With the two of the sample they are sixteen.
+fn small() -> Vec<Commit> {
+    let (mut store, mut tip, mut out) = (Store::new(), None, vec![]);
+    for n in 0..14 {
+        let next = commit(&store, tip.as_slice(), &[put(1, 100 + n)]).unwrap();
+        tip = Some(next.clone().admit(&mut store).unwrap());
+        out.push(next);
+    }
+    out
+}
+/// All small commits but the last, and a table of the caller. The transaction
+/// that moves the main branch writes a row there. The hook for that is private
+/// to the crate, so a trigger stands in for it here.
+fn prepared(files: &Scratch, small: &[Commit]) -> Scratch {
+    let live = files.copy("power");
+    let mut repo = quick(&live.file()).unwrap();
+    for commit in &small[..small.len() - 1] {
+        repo.publish(SMALL, commit, &[]).unwrap();
+    }
+    let db = Connection::open(live.file()).unwrap();
+    db.execute_batch(
+        "CREATE TABLE caller(tip BLOB) STRICT;
+         CREATE TRIGGER caller_writes AFTER UPDATE OF tip ON knotrail_head
+         WHEN new.branch='main' BEGIN INSERT INTO caller VALUES(new.tip); END;",
+    )
+    .unwrap();
+    let left = live.copy("power");
+    drop((db, repo));
+    left
 }
 /// The file is not there, or it is there and never became a repository.
 fn is_absent(e: &io::Error) -> bool {
@@ -231,8 +309,8 @@ impl Work for History {
                 break;
             }
             told += usize::from(step.is_told());
-            use Step::{Checkpoint, Compact, Create, Reopen};
-            if matches!(step, Create | Compact | Checkpoint | Reopen) {
+            use Step::{Checkpoint, Compact, Create, Lend, Reopen};
+            if matches!(step, Create | Compact | Checkpoint | Lend | Reopen) {
                 safe = told;
             }
         }

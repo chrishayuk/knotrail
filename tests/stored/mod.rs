@@ -172,7 +172,7 @@ impl Sample {
         match work {
             Work::Publish => _ = repo.publish(MAIN, &self.next, &[])?,
             Work::PublishPacked => _ = repo.publish_packed(MAIN, &self.next, &[])?,
-            Work::Compact => _ = repo.compact(&self.store, LIMIT)?,
+            Work::Compact => _ = repo.compact(&self.store, &[], LIMIT)?,
             Work::Backup => _ = repo.backup(&backup_in(dir))?,
             Work::Save => unreachable!("it has a file of its own"),
         }
@@ -223,6 +223,14 @@ impl Sample {
         drop(repo);
         left
     }
+}
+/// The name of a file that lies beside a repository and belongs to it.
+pub fn named(repo: &Repository, rest: &str) -> String {
+    let copy: String = repo.copy()[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("graph.{copy}.{rest}")
 }
 pub fn is_missing(failure: &Failure) -> bool {
     matches!(failure, Failure::Io(e) if e.kind() == io::ErrorKind::NotFound)

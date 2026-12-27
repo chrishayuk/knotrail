@@ -158,7 +158,9 @@ The errors of every layer:
 | Error | Given for |
 |---|---|
 | `Unsupported` | An unknown format, layout or type of property. A merge with more than one best common ancestor. An export of what ordered1 cannot hold |
-| `Stale` | Something is not what was expected: another digest, so also a changed bit in an object or in the directory of a segment, a branch that has moved, a name that is taken |
+| `Stale` | Something is not what was expected: a branch that has moved, a name that is taken, another ordered1 graph than the pin says. Look again before trying again |
+| `Damaged` | Content that does not have its digest: a changed bit in an object, in the directory of a segment or in a note, or a segment under the pin of another one. Trying again does not help |
+| `Unread` | A file or database behind a store could not be read. This says nothing about what is in it |
 | `Invalid` | Values or bytes that no valid graph has: an id of zero, NaN, a use id given twice, a slot beyond the row, malformed bytes |
 | `Missing` | An occurrence, target or commit that is not there, or a commit that was never published where a published one is needed |
 | `Limit` | A limit of the caller or of the format |
@@ -250,10 +252,10 @@ For a database `F`:
 |---|---|
 | `F` | The tables below |
 | `F-wal`, `F-shm` | Files of SQLite. The newest commits can be only here |
-| `F.<64 hexadecimal digits>.pack` | One segment, named after its pin in lower case, with nothing before or after it. `F` is the name of the file, not of a link to it. Before v0.8 it could be that of the link |
-| `F.<process>-<n>.partial`, also with `-journal` | Unfinished work. Before v0.8 `F.<process>.partial` |
+| `F.<copy>.<64 hexadecimal digits>.pack` | One segment, named after its pin in lower case. `<copy>` is 16 hexadecimal digits of the random number of this copy. `F` is the name of the file, not of a link to it |
+| `F.<copy>.<process>-<n>.partial`, also with `-journal` | Unfinished work |
 
-The tables are `ordered2_segment` (`sequence`, `pin`, `data`), `ordered2_pack` (`pin`), `ordered2_head` (`branch`, `tip`) and, from the first note on, `ordered2_note` (`sequence`, `kind`, `pin`, `data`). The pin of a note is the SHA-256 digest of its data.
+[The format](ordered2-format.md#repositories) describes every table and column. The pin of a note is the SHA-256 digest of its data.
 
 ### Versions and format numbers
 
@@ -268,9 +270,10 @@ The tables are `ordered2_segment` (`sequence`, `pin`, `data`), `ordered2_pack` (
 | Request to the C library | Format 1 |
 | Cause and provenance | The first field: `knotrail.cause.2` |
 | Contract of a consumer | Its first field: `knotrail.contract.1`. The [log of a session](session-format.md) stores it |
-| **Repository, JSON of the CLI** | **None. This is an open point** |
+| Repository | Format 1, in `knotrail_meta`, and a version for each feature |
+| **JSON of the CLI** | **None. This is an open point** |
 
-An unknown version is refused as `Unsupported`. Nothing guesses. If the bytes of ordered2 change before v1.0, the number in question changes with them. A repository and the JSON cannot do this today: a change of their layout would not be recognised as one. That has to be decided before v1.0.
+An unknown version is refused as `Unsupported`. Nothing guesses. If the bytes of ordered2 change before v1.0, the number in question changes with them. The JSON cannot do this today: a change of its layout would not be recognised as one. That has to be decided before v1.0.
 
 ### Trust
 
