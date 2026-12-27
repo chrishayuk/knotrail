@@ -12,7 +12,6 @@
 //! KNOTRAIL_COMMITS=200,2000,20000 cargo test --release --all-features \
 //!   --test opening_cost -- --ignored --nocapture
 //! ```
-#[allow(dead_code)]
 mod stored;
 
 use knotrail::{ordered2::*, Pin};

@@ -149,7 +149,11 @@ fn compaction_keeps_identities_branches_and_later_publications() {
     assert_eq!(repo.packs().unwrap(), std::slice::from_ref(&pack));
     assert!(repo.unreferenced().unwrap().is_empty());
     for rest in ["1-0.partial", &format!("{}.pack", "00".repeat(32))] {
-        let name = named(&repo, rest);
+        let copy: String = repo.copy()[..8]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let name = format!("graph.{copy}.{rest}");
         fs::write(scratch.0.join(name), b"torn").unwrap();
     }
     assert_eq!(repo.unreferenced().unwrap().len(), 2);
@@ -175,7 +179,7 @@ fn compaction_keeps_identities_branches_and_later_publications() {
     assert!(repo.load(Verify::Now).is_err());
     assert!(repo.load_mapped(fs::read).is_err());
     assert!(repo.load(Verify::OnRead).is_err());
-    assert!(quick(&file).is_err());
+    assert!(Repository::open(&file, Durability::System).is_err());
 }
 #[test]
 fn a_backup_is_complete_and_independent() {

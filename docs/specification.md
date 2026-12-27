@@ -249,10 +249,10 @@ For a database `F`:
 |---|---|
 | `F` | The tables below |
 | `F-wal`, `F-shm` | Files of SQLite. The newest commits can be only here |
-| `F.<64 hexadecimal digits>.pack` | One segment, named after its pin in lower case, with nothing before or after it. `F` is the name of the file, not of a link to it. Before v0.8 it could be that of the link |
-| `F.<process>-<n>.partial`, also with `-journal` | Unfinished work. Before v0.8 `F.<process>.partial` |
+| `F.<copy>.<64 hexadecimal digits>.pack` | One segment, named after its pin in lower case. `<copy>` is 16 hexadecimal digits of the random number of this copy. `F` is the name of the file, not of a link to it |
+| `F.<copy>.<process>-<n>.partial`, also with `-journal` | Unfinished work |
 
-The tables are `ordered2_segment` (`sequence`, `pin`, `data`), `ordered2_pack` (`pin`), `ordered2_head` (`branch`, `tip`) and, from the first note on, `ordered2_note` (`sequence`, `kind`, `pin`, `data`). The pin of a note is the SHA-256 digest of its data.
+[The format](ordered2-format.md#repositories) describes every table and column. The pin of a note is the SHA-256 digest of its data.
 
 ### Versions and format numbers
 
@@ -264,9 +264,10 @@ The tables are `ordered2_segment` (`sequence`, `pin`, `data`), `ordered2_pack` (
 | Saved session | The name in its digest: `knotrail.compute.evidence.3`, or `evolution.3` |
 | Receipt of a replacement | Format 1 is read, 2 is written, and 3 for a verdict within a tolerance |
 | Request to the C library | Format 1 |
-| **Repository, cause, JSON of the CLI** | **None. This is an open point** |
+| Repository | Format 1, in `knotrail_meta`, and a version for each feature |
+| **Cause, JSON of the CLI** | **None. This is an open point** |
 
-An unknown version is refused as `Unsupported`. Nothing guesses. If the bytes of ordered2 change before v1.0, the number in question changes with them. A repository, a cause and the JSON cannot do this today: a change of their layout or rules would not be recognised as one. That has to be decided before v1.0, since adding a version to a cause changes every cause.
+An unknown version is refused as `Unsupported`. Nothing guesses. If the bytes of ordered2 change before v1.0, the number in question changes with them. A cause and the JSON cannot do this today: a change of their layout or rules would not be recognised as one. That has to be decided before v1.0, since adding a version to a cause changes every cause.
 
 ### Trust
 
