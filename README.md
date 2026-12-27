@@ -79,7 +79,7 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `snapshot` | Validated immutable bytes, exact ID lookup and inverse adjacency |
 | `query` | Read-only bounded pattern inspection through a Rust plan or a small Cypher subset |
 | `sqlite` | Files. The journal of ordered1, `ordered2::Repository` with branches, and `compute::Archive` for saved sessions. Needs a C compiler |
-| `knotrail-cli` | Local commands, an offline HTML inspector and experimental live graphs |
+| `knotrail-cli` | Local commands for ordered1 snapshots and journals, an offline HTML inspector, a read-only look into `ordered2` repositories and experimental live graphs |
 | `ordered2` (experimental) | Incremental commits, branches, merges, diffs, typed properties and stable edge identities |
 | `compute` (experimental) | Runs your operations over a graph and recomputes only what a change can reach. Includes `substitution`, which replaces part of a graph with evidence |
 
@@ -91,7 +91,7 @@ Run `cargo run --locked -p knotrail --example circuit` for a dependency-free cir
 
 These features are off by default. Their API and stored bytes will change, so do not keep data in them that must survive an upgrade.
 
-[**ordered2**](docs/ordered2.md) stores only what a commit changed. A one-edge revision of a million-node graph takes about 0.12 ms without a full disk flush, or 4.6 ms with one. Branch a graph, change both sides, compare them, merge compatible changes and read any past state.
+[**ordered2**](docs/ordered2.md) stores only what a commit changed. A one-edge revision of a million-node graph takes about 0.12 ms without a full disk flush, or 4.6 ms with one. Branch a graph, change both sides, compare them, merge compatible changes and read any past state. The command line tool [shows what a repository holds](docs/cli.md#look-into-an-ordered2-repository).
 
 [**compute**](docs/compute.md) runs operations that you supply. Change a weight, add an observation or replace a result, and only affected operations run. Operations can choose their inputs while running. Results can be computed on demand, and a saved session continues in a new process. Four more things set it apart:
 

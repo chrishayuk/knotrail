@@ -3,6 +3,8 @@
 #![forbid(unsafe_code)]
 #[doc(hidden)]
 pub mod live;
+#[doc(hidden)]
+pub mod reach;
 
 use knotrail::snapshot::Pin;
 use std::{fs::File, io::Read};
