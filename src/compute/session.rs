@@ -164,10 +164,7 @@ impl<O: Operations> Session<O> {
         let mut nodes = vec![];
         session.declare(graph, |id| nodes.push(id))?;
         if evidence.ticks() > 0 {
-            let meter = &session.meter;
-            let nodes = nodes.into_iter().take_while(|_| !meter.is_stopped());
             session.state.stale = Stale::everywhere(nodes);
-            session.meter.proceed()?;
             // No result at the last tick is known.
             session.state.delays.settled.clear();
         }
