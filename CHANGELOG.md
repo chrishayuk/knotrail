@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Refusals of `compute` say what was wrong and where.** `Refusal::Graph(Missing)` stood for five mistakes. Now `Absent` names the tick, the occurrence, the observation or the released result that is not there. `Stranded` names the occurrence that was given a value and that the new graph lacks, `OtherGraph` means that the session follows another one, and `Foreign` names an operation that asked for a use it does not have.
+- **`Operations::waits` can fail,** like `select` and `run`. It returns a `Result`, so wrap what it returned in `Ok`.
 - **A new tick on demand no longer costs the size of the graph.** Each tick marked again every result that was never asked for, which after resuming is all of them. A mark at the last tick now holds for the next ones.
 - **One `Options` in place of `Limits`, four setters and two extra constructors.** `Session::new`, `Evolution::new`, `Archive::resume` and `Archive::resume_evolution` take it, and `change_options` changes any part of it later. A budget now holds from the start in all four, so an evolution can be created under one. `Session::within`, `Archive::resume_within` and `Archive::with_budget` are gone.
 - **A resumed session keeps the evaluation that its options name.** Before, it was always on demand. Resuming still computes nothing by itself, except what editors need.

@@ -398,7 +398,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             consulted = Slots::of(&inputs, |input| input.is_read());
             let is_chosen = |e: &Outgoing<'_>| is_candidate(e) && chosen.contains(&e.id);
             if uses.iter().filter(|e| is_chosen(e)).count() != chosen.len() {
-                return Err(Error::Invalid.into());
+                return Err(Refusal::Foreign { node: id, tick });
             }
             meter.read(chosen.len())?;
             let missing = self.link(fresh, tick, uses, &mut links, is_chosen)?;
@@ -465,7 +465,9 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             })));
         }
         let call = ready.call();
-        let waits = self.ops.waits(&call);
+        let (tick, node) = ready.place;
+        let refuse = |error| Refusal::Operation { node, tick, error };
+        let waits = self.ops.waits(&call).map_err(refuse)?;
         if !waits.is_empty() {
             let is_own = |wait: &Wait| match wait {
                 Wait::Use(id) => call.inputs.iter().any(|input| input.edge.id == *id),
@@ -474,7 +476,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             };
             return match waits.iter().all(is_own) {
                 true => Ok(Prepared::Done(suspended(ready, waits))),
-                false => Err(Error::Invalid.into()),
+                false => Err(Refusal::Foreign { node, tick }),
             };
         }
         Ok(Prepared::Run(one(reads, self.ops.cost(&call))))

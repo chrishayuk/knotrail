@@ -296,7 +296,8 @@ impl<C: Codec> Archive<C> {
         if let Some(session) = &found {
             let graph = Graph::open(store, session.revision())?;
             for id in session.state().evidence.occurrences() {
-                graph.get(id)?;
+                Refusal::unless(graph.get(id), Refusal::Stranded(id))
+                    .map_err(Unresumed::Refused)?;
             }
         }
         Ok(found)

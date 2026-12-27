@@ -6,10 +6,10 @@ use crate::{
         reach::{between, everything, Difference},
         topics::{moved, Declared, FOREVER},
         unwind::concluded,
-        Evaluation, Operations, Place, Refusal, Trace,
+        Absent, Evaluation, Operations, Place, Refusal, Trace,
     },
     ordered2::{Graph, Maps},
-    Error, Id,
+    Id,
 };
 use std::{collections::BTreeSet, ops::Range, sync::Arc};
 
@@ -56,14 +56,15 @@ impl<O: Operations> Session<O> {
     ) -> Result<Trace, Refusal<O::Error>> {
         self.start_call();
         self.follow(graph)?;
+        let tick = self.ticks();
         let values: ByOccurrence<_> = values
             .into_iter()
             .map(|(id, v)| (id, Arc::new(v)))
             .collect();
         for id in values.keys() {
-            graph.get(*id)?;
+            let unknown = Absent::Occurrence { node: *id, tick };
+            Refusal::unless(graph.get(*id), unknown.into())?;
         }
-        let tick = self.ticks();
         // An evolution ends its own trial, after learning from this tick.
         let is_outermost = !self.state.is_trial();
         if is_outermost {
@@ -165,7 +166,8 @@ impl<O: Operations> Session<O> {
     ) -> Result<Trace, Refusal<O::Error>> {
         self.start_call();
         if self.state.evidence.recorded(place).is_none() {
-            return Err(Error::Missing.into());
+            let (tick, node) = place;
+            return Err(Absent::Observation { node, tick }.into());
         }
         self.correct(graph, place, Correction::Withdraw(is_withdrawn))
     }
@@ -178,9 +180,11 @@ impl<O: Operations> Session<O> {
         self.start_call();
         self.follow(graph)?;
         if place.0 >= self.ticks() {
-            return Err(Error::Missing.into());
+            return Err(Absent::Tick(place.0).into());
         }
-        self.graphs(graph).at(place.0)?.node(place.1)?;
+        let (tick, node) = place;
+        let unknown = Absent::Occurrence { node, tick };
+        Refusal::unless(self.graphs(graph).at(tick)?.node(node), unknown.into())?;
         self.attempt(|session| {
             session.state.correct(place, correction);
             session.change(graph, BTreeSet::from([place]))
@@ -193,9 +197,9 @@ impl<O: Operations> Session<O> {
         let before = Graph::open(graph.store(), self.revision())?;
         let difference = between(&self.meter, &before, graph)?;
         // A cold run could not supply a value to an occurrence that is gone.
-        let is_gone = |id| difference.removed.contains(&id);
-        if self.state.evidence.occurrences().any(is_gone) {
-            return Err(Error::Missing.into());
+        let is_gone = |id: &Id| difference.removed.contains(id);
+        if let Some(node) = self.state.evidence.occurrences().find(is_gone) {
+            return Err(Refusal::Stranded(node));
         }
         let ticks = self.ticks();
         let trace = self.attempt(|session| {

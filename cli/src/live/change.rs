@@ -8,9 +8,9 @@ use super::{
 };
 use crate::Result;
 use knotrail::{
-    compute::{Evolution, EvolutionProbe, Evolved, Refusal, Session},
+    compute::{Absent, Evolution, EvolutionProbe, Evolved, Refusal, Session},
     ordered2::Store,
-    snapshot::{Error, Id},
+    snapshot::Id,
 };
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -173,7 +173,7 @@ impl<L: Learns> Subject<'_, L> {
     fn count(&mut self, tick: u64, node: &str, counts: bool) -> Result<Option<Evolved>> {
         let id = self.view().find(node)?.id;
         match self.learner.count(self.store, (tick, id), counts) {
-            Err(Refusal::Graph(Error::Missing)) => Ok(None),
+            Err(Refusal::Absent(Absent::Observation { .. })) => Ok(None),
             evolved => self.named(evolved).map(Some),
         }
     }

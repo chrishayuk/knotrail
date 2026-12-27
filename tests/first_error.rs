@@ -63,9 +63,9 @@ impl Operations for Logged {
             false => Ok(call.inputs.iter().map(|input| input.edge.id).collect()),
         }
     }
-    fn waits(&self, call: &Call<'_, u64>) -> Vec<Wait> {
+    fn waits(&self, call: &Call<'_, u64>) -> Result<Vec<Wait>, Self::Error> {
         self.note(Asked::Waits, call.node.id);
-        vec![]
+        Ok(vec![])
     }
     fn cost(&self, call: &Call<'_, u64>) -> u64 {
         self.note(Asked::Cost, call.node.id);

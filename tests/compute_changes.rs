@@ -110,8 +110,7 @@ fn a_refused_pass_changes_nothing_and_can_be_retried() {
     assert!(matches!(trace.outcome(0, 1), Outcome::Ran(_)));
     assert!(matches!(trace.outcome(0, 3), Outcome::Ran(_)));
     // The session refuses a graph it does not follow.
-    let stale = knotrail::snapshot::Error::Stale;
-    assert_eq!(s.observe(&old, []).unwrap_err(), Refusal::Graph(stale));
+    assert_eq!(s.observe(&old, []).unwrap_err(), Refusal::OtherGraph);
 }
 #[test]
 fn undelayed_cycles_are_refused_and_delayed_ones_run() {
