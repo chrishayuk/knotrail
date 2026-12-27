@@ -65,6 +65,8 @@ Calls that were refused, probes, and calls that only compute leave no entry.
 
 A blob, and in it a blob with `"knotrail.contract.1"`, the pin of the operations, the pin of the codec and the optional pin of the numerical rules. These are `Operations::version`, `Codec::version` and `Operations::numerics`. A reader refuses any other text at the front as another format.
 
+**A reader compares every contract in the log with its own before it decodes any value,** also one that a later entry names, and refuses another one by the part that differs. The bytes of 5 as a little-endian number are 360287970189639680 to a big-endian codec, and nothing in the bytes shows it.
+
 ## The row of a session
 
 `format` is 4. A reader refuses any other number before it reads the rest. The digest is that of `"knotrail.session.4"`, the text of the name and the content.
