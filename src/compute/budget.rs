@@ -46,8 +46,10 @@ impl Work {
         over.map(|(resource, ..)| resource)
     }
 }
-/// A field of [`Work`].
+/// A field of [`Work`]. Later versions can count more, so a `match` needs an
+/// arm for the rest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Resource {
     /// See [`Work::operations`].
     Operations,
@@ -71,8 +73,9 @@ impl fmt::Display for Resource {
         })
     }
 }
-/// The two ways to measure a call.
+/// The ways to measure a call, two today. A `match` needs an arm for the rest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Measure {
     /// What the answer takes. Every result that the call establishes counts in
     /// full, once at each tick, whether it ran or was found in memory or in an
