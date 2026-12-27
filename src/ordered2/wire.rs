@@ -1,5 +1,5 @@
 //! Byte-level encoding shared by every stored object. Little endian.
-use crate::snapshot::{Error, Pin};
+use crate::{Error, Pin};
 
 /// Leads every hashed object, so no object can be mistaken for other data.
 const MAGIC: &[u8; 4] = b"KTR2";

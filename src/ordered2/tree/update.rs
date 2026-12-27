@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     ordered2::store::{Objects, Stage},
-    snapshot::{Error, Pin},
+    Error, Pin,
 };
 use std::collections::BTreeMap;
 

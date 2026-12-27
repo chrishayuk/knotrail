@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The names that every layer shares are at the crate root:** `knotrail::{Id, Pin, Error}`, without any feature, and `knotrail::pin` with `snapshot`. The old paths in `snapshot` still work. `identity::Id` is now `identity::Handle` and `Identities::id` is `handle`, because it is not the number of a node.
 - Measure whether a step of a session costs what it affects or what the session holds. The [example](qualify/examples/held.rs) counts operations examined, uses read and operations run next to the time, for a session of any size.
 
 ## [v0.7.7](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.7) — 2026-12-27

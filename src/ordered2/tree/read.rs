@@ -3,10 +3,7 @@ use super::{
     chunk::{Chunk, Link},
     Key, Shape,
 };
-use crate::{
-    ordered2::store::Objects,
-    snapshot::{Error, Pin},
-};
+use crate::{ordered2::store::Objects, Error, Pin};
 use std::collections::{HashSet, VecDeque};
 
 /// Position on one level of a tree, moving forward chunk by chunk.

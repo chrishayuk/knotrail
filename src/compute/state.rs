@@ -9,7 +9,7 @@ use super::{
     topics::{Before, Declared, Topics},
     Place,
 };
-use crate::snapshot::{Id, Pin};
+use crate::{Id, Pin};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Range,

@@ -3,7 +3,7 @@ use super::{Session, Status};
 use crate::{
     compute::{evidence::Observed, timeline::Kept, Operations, Wait},
     ordered2::{Graph, Maps},
-    snapshot::{Error, Id, Pin},
+    Error, Id, Pin,
 };
 use std::collections::BTreeSet;
 

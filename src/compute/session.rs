@@ -19,7 +19,7 @@ use super::{
 };
 use crate::{
     ordered2::{Graph, Occurrence, Row},
-    snapshot::{Error, Id, Pin},
+    Error, Id, Pin,
 };
 use std::{collections::BTreeSet, sync::Arc};
 

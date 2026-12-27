@@ -3,7 +3,7 @@ use super::{boundary::Part, Contract, Gap, Verdict};
 use crate::{
     compute::{Evaluation, Limits, Operations, Refusal, Session, Status},
     ordered2::{wire::Writer, Graph},
-    snapshot::{pin, Error, Id, Pin},
+    pin, Error, Id, Pin,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},

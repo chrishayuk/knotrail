@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     ordered2::{diff_within, Graph, Lookups, Maps},
-    snapshot::{Id, Pin},
+    Id, Pin,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},

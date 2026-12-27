@@ -2,7 +2,7 @@
 use super::{trial, Contract, Proposal, Receipt, Refusal, Trial, Verdict};
 use crate::{
     ordered2::{commit, Failure, Note, Repository, Verify},
-    snapshot::{Error, Pin},
+    Error, Pin,
 };
 
 /// Names receipts among the notes of a repository.

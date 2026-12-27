@@ -5,7 +5,7 @@
 use super::{Operations, Topic};
 use crate::{
     ordered2::{Occurrence, Outgoing},
-    snapshot::{Error, Pin},
+    Error, Pin,
 };
 use sha2::{Digest, Sha256};
 
