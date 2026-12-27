@@ -2,6 +2,8 @@
 
 [Computation](compute.md) · [Storage](ordered2.md) · [Conformance](conformance.md)
 
+To use Knotrail from Python, begin with [its guide](python.md). This page is about what is underneath: the boundary itself and the engine's own calls.
+
 **Prototype. The requests will change.** [`bindings/c`](../bindings/c/src/lib.rs) builds a shared library with two C functions. [`bindings/python`](../bindings/python/knotrail/__init__.py) is a Python package on top of it that needs only the standard library. Neither is published.
 
 ```sh
@@ -142,7 +144,8 @@ So the boundary suits operations that take much longer than 125 µs and have sma
 
 ## What is missing
 
-- Notes on commits, topics, budgets, probes, evolution, `skip_provenance`, demanding single results, withdrawing observations, replacing regions and compaction.
+- Notes on commits, topics, evolution, `skip_provenance`, withdrawing observations, replacing regions and compaction.
+- A save that depends on what is there. `saved` reads a private table of the archive, since v0.8.0 has no request for it. Both are to go with the store of v0.9.
 - An operation gets all its inputs at once, so every one counts as looked at. A result is never kept because an input [was not looked at](compute.md#inputs-that-were-not-looked-at).
 - Values cross as hex inside JSON. For large ones, let the value name a resource that the consumer keeps.
 - An installable Python package, Windows, and other languages.
