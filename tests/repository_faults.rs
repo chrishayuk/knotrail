@@ -368,10 +368,10 @@ fn a_process_whose_names_are_taken() {
     // As if another process with this number wrote them on the same volume.
     let mut others = vec![];
     for name in ["graph", "copy"] {
-        for n in 0..9 {
+        for n in 0..20 {
             others.push(taken(name, n, "partial"));
+            others.push(taken(name, 20 + n, "partial-journal"));
         }
-        others.push(taken(name, 9, "partial-journal"));
     }
     for path in &others {
         fs::write(path, "of somebody else").unwrap();
