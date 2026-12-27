@@ -1,7 +1,7 @@
 #![cfg(all(feature = "ordered2", feature = "sqlite"))]
 //! Opening never creates or changes a file that is not a repository, and
 //! creating never touches one that holds something.
-use knotrail::{journal::Journal, ordered2::*, Error};
+use knotrail::{journal::Journal, ordered2::*};
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
@@ -70,7 +70,10 @@ fn other_files_are_refused_and_stay_as_they_were() {
         let before = fs::read(path).unwrap();
         let refused = Repository::open(path, HOW).err().unwrap();
         match refused {
-            Failure::Graph(e) => assert_eq!(e, Error::Unsupported),
+            Failure::Io(e) => {
+                assert_eq!(e.kind(), io::ErrorKind::Unsupported);
+                assert!(e.to_string().contains(path.to_str().unwrap()), "{e}");
+            }
             Failure::Database(_) => assert_eq!(path, &text),
             other => panic!("{other:?}"),
         }
@@ -84,6 +87,22 @@ fn other_files_are_refused_and_stay_as_they_were() {
     // What an interrupted creation can leave behind.
     Repository::create(&empty, HOW).unwrap();
     Repository::open(&empty, HOW).unwrap();
+}
+/// Whoever creates it says so, however many try at the same moment.
+#[test]
+fn many_can_try_to_create_one_repository() {
+    let scratch = Scratch::new("many");
+    for round in 0..100 {
+        let file = scratch.file(&round.to_string());
+        let created = thread::scope(|scope| {
+            let tries: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| kind(Repository::create(&file, HOW)).is_none()))
+                .collect();
+            let ends = tries.into_iter().map(|t| t.join().unwrap());
+            ends.filter(|is_created| *is_created).count()
+        });
+        assert_eq!(created, 1, "round {round}");
+    }
 }
 #[test]
 fn a_repository_is_created_once_and_its_content_outlives_a_second_try() {

@@ -12,7 +12,8 @@ use super::{
 };
 use crate::{pin, Error, Pin};
 use rusqlite::{
-    params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, MAIN_DB,
+    params, Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
+    MAIN_DB,
 };
 use std::{
     collections::BTreeMap,
@@ -20,13 +21,16 @@ use std::{
     fs::{self, File},
     io::{self, BufWriter, Write},
     path::{Path, PathBuf},
-    process,
+    process, thread,
+    time::{Duration, Instant},
 };
 
 const PACK: &str = "pack";
 /// Packs still being written.
 const PARTIAL: &str = "partial";
 const WRITE_BUFFER: usize = 1 << 20;
+/// How long to wait for others who open or create the same file.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 mod sql {
     /// The write-ahead log needs one flush per commit instead of several.
@@ -128,7 +132,33 @@ fn add_notes(tx: &Transaction<'_>, notes: &[Note]) -> rusqlite::Result<()> {
     Ok(())
 }
 fn at(kind: io::ErrorKind, file: &Path) -> Failure {
-    io::Error::new(kind, format!("{kind}: {}", file.display())).into()
+    let what = match kind {
+        io::ErrorKind::Unsupported => "not a repository",
+        io::ErrorKind::AlreadyExists => "there is something already",
+        _ => "no such file",
+    };
+    io::Error::new(kind, format!("{what}: {}", file.display())).into()
+}
+/// A path is only ever a path, never a URI.
+fn connect(file: &Path, more: OpenFlags) -> rusqlite::Result<Connection> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX | more;
+    Connection::open_with_flags(file, flags)
+}
+fn is_busy(error: &rusqlite::Error) -> bool {
+    error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy)
+}
+/// Turning on the write-ahead log needs the file for a moment without anybody
+/// else, and SQLite does not wait for that.
+fn log_ahead(db: &Connection) -> rusqlite::Result<()> {
+    let start = Instant::now();
+    loop {
+        match db.execute_batch(sql::LOG) {
+            Err(e) if is_busy(&e) && start.elapsed() < PATIENCE => {
+                thread::sleep(Duration::from_millis(1));
+            }
+            done => return done,
+        }
+    }
 }
 /// A head write that matched no row lost a race or named a taken branch.
 fn moved(rows: usize) -> Result<(), Failure> {
@@ -143,7 +173,7 @@ impl Repository {
     /// Refuses a file that holds anything as [`io::ErrorKind::AlreadyExists`].
     /// An empty one is taken, since creating may have been interrupted there.
     pub fn create(file: &Path, durability: Durability) -> Result<Self, Failure> {
-        let mut db = Connection::open(file)?;
+        let mut db = connect(file, OpenFlags::SQLITE_OPEN_CREATE)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if !tx.query_row(sql::IS_EMPTY, [], |r| r.get(0))? {
             return Err(at(io::ErrorKind::AlreadyExists, file));
@@ -153,19 +183,19 @@ impl Repository {
         Self::ready(db, file, durability)
     }
     /// Open a repository that is there. This never creates one, so a mistyped
-    /// path is [`io::ErrorKind::NotFound`], and any other database is
-    /// [`Error::Unsupported`] and stays as it was.
+    /// path is [`io::ErrorKind::NotFound`]. Any other database is
+    /// [`io::ErrorKind::Unsupported`] and keeps its content.
     pub fn open(file: &Path, durability: Durability) -> Result<Self, Failure> {
         if !file.try_exists()? {
             return Err(at(io::ErrorKind::NotFound, file));
         }
-        let flags = OpenFlags::default() - OpenFlags::SQLITE_OPEN_CREATE;
-        let db = Connection::open_with_flags(file, flags)?;
-        Self::expect(&db)?;
+        let db = connect(file, OpenFlags::empty())?;
+        Self::expect(&db, file)?;
         Self::ready(db, file, durability)
     }
     /// Open a repository only to read it. No file is created or changed, not even
-    /// for a moment, and everything that would write is refused.
+    /// for a moment, and everything that would write is refused. A missing or
+    /// foreign file is refused as by [`Self::open`].
     ///
     /// Another process may have it open. What that one writes later may be
     /// missed or spoil a read. A commit that was read still matches its pin. If
@@ -176,21 +206,21 @@ impl Repository {
             return Err(at(io::ErrorKind::NotFound, file));
         }
         let db = crate::read_only::open(file)?;
-        Self::expect(&db)?;
+        Self::expect(&db, file)?;
         Ok(Self {
             db,
             file: file.to_path_buf(),
         })
     }
-    fn expect(db: &Connection) -> Result<(), Failure> {
+    fn expect(db: &Connection, file: &Path) -> Result<(), Failure> {
         match db.query_row(sql::HAS_HEADS, [], |r| r.get(0))? {
             true => Ok(()),
-            false => Err(Error::Unsupported.into()),
+            false => Err(at(io::ErrorKind::Unsupported, file)),
         }
     }
     fn ready(db: Connection, file: &Path, durability: Durability) -> Result<Self, Failure> {
         db.pragma_update(None, sql::FLUSH_DEVICE, durability == Durability::Device)?;
-        db.execute_batch(sql::LOG)?;
+        log_ahead(&db)?;
         Ok(Self {
             db,
             file: file.to_path_buf(),

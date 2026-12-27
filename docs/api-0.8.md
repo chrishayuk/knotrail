@@ -107,7 +107,7 @@ let resumed = archive.resume_evolution("name", ops, &mut store, options)?; // Op
 
 | Today | v0.8 |
 |---|---|
-| `Repository::open`, `open_with` | `open(file, durability)`. The choice between surviving a crash and surviving power loss is worth seeing. `read_only(file)` is new, for whoever only looks |
+| `Repository::open`, `open_with` | `create(file, durability)` for a new one and `open(file, durability)` for one that is there. The choice between surviving a crash and surviving power loss is worth seeing. `read_only(file)` is new, for whoever only looks |
 | `publish`, `publish_with`, `publish_packed` | `publish(branch, &commit, &notes)` and `publish_packed` with the same arguments. Which one to use stays the caller's choice, because only the caller knows what comes next |
 | `load`, `load_mapped` | Both stay. One owns its bytes, the other borrows a mapping |
 | `commit`, `merge`, `revert`, `diff`, `audit`, `compact` and the other functions | They stay as they are. Turning them into methods would change every caller and gain nothing |
@@ -145,10 +145,11 @@ Nothing here is built for them. What must not be lost is in the [roadmap](../roa
 |---|---|
 | `Limits { operations, workers, remembered }` | `Options { operations, workers, remembered, ..Options::DEFAULT }` |
 | `Session::within(ops, &graph, limits, budget)` | `Session::new(ops, &graph, options)` |
+| `Session::new` and `Evolution::new` fail with `Error` | They fail with `Refusal`, since a budget can stop them |
 | `set_limits`, `set_budget`, `set_evaluation`, `set_schedule` | `change_options` |
 | `Archive::resume_within`, `with_budget` | `resume` and `resume_evolution` with options. The budget then stays in force. To bound only the resuming, call `change_options` afterwards |
 | Relying on `OnDemand` after resuming | Say so in the options |
-| `Repository::open(file)` | `open(file, Durability::Device)` |
+| `Repository::open(file)` | `create(file, Durability::Device)` if there is none yet, otherwise `open(file, Durability::Device)`. A path is never read as a URI |
 | `publish(branch, &commit)`, `publish_with` | `publish(branch, &commit, &notes)`, with `&[]` for none |
 | `identity::Id` | `identity::Handle` |
 | `snapshot::{Id, Pin, Error}` | `knotrail::{Id, Pin, Error}`. The old paths still work |

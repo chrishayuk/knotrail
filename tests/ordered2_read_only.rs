@@ -3,7 +3,7 @@
 use knotrail::{
     journal::Journal,
     ordered2::{commit, Body, Commit, Durability, Edit, Failure, Note, Repository, Store, Verify},
-    Error, Pin,
+    Pin,
 };
 use std::{collections::BTreeMap, env, fs, io, path::PathBuf, process};
 
@@ -120,7 +120,7 @@ fn nothing_else_is_opened_and_nothing_is_created() {
     drop(Journal::open(&dir.file(), LIMIT).unwrap());
     let before = dir.content();
     let refused = Repository::read_only(&dir.file()).err().unwrap();
-    assert!(matches!(refused, Failure::Graph(Error::Unsupported)));
+    assert!(matches!(refused, Failure::Io(e) if e.kind() == io::ErrorKind::Unsupported));
     assert!(dir.content() == before);
 }
 #[test]
