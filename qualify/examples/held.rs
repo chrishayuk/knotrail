@@ -2,6 +2,9 @@
 //!
 //! cargo run --release -p knotrail-qualify --example held -- 1000 10
 //!
+//! A third number says how many of the occurrences read their own value of
+//! one tick ago. By default all of them do.
+//!
 //! The two numbers are how many occurrences there are and how many ticks are
 //! held, so the session holds their product in results. Every step below
 //! touches one occurrence. Run it at several sizes and compare the lines: a
@@ -148,14 +151,15 @@ fn steps(session: &mut Session<Totals>, graph: &Graph<'_>) -> Outcome<()> {
     })?;
     Ok(())
 }
-fn run(width: u64, ticks: u64) -> Outcome<()> {
+fn run(width: u64, ticks: u64, remembering: u64) -> Outcome<()> {
     let mut edits = vec![];
     for id in 1..=width {
-        let body = Body::new(TOTAL, 1, &[])?;
-        edits.extend([
-            Edit::PutNode(id, body),
-            Edit::SetRow(id, vec![yesterday(id, id)?]),
-        ]);
+        edits.push(Edit::PutNode(id, Body::new(TOTAL, 1, &[])?));
+        // The first ones read their own total of yesterday. The others only
+        // have what is observed at them.
+        if id <= remembering {
+            edits.push(Edit::SetRow(id, vec![yesterday(id, id)?]));
+        }
     }
     let mut store = Store::new();
     let first = commit(&store, &[], &edits)?.admit(&mut store)?;
@@ -201,7 +205,10 @@ fn run(width: u64, ticks: u64) -> Outcome<()> {
 fn main() {
     let mut sizes = env::args().skip(1).map(|n| n.parse::<u64>());
     let mut size = |default| sizes.next().unwrap_or(Ok(default));
-    let outcome = (|| run(size(1_000)?, size(10)?))();
+    let outcome = (|| {
+        let (width, ticks) = (size(1_000)?, size(10)?);
+        run(width, ticks, size(width)?)
+    })();
     if let Err(reason) = outcome {
         eprintln!("{reason}");
         std::process::exit(1);
