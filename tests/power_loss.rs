@@ -1,8 +1,10 @@
 #![cfg(all(
     feature = "compute",
     feature = "sqlite",
-    target_os = "macos",
-    target_arch = "aarch64"
+    any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "linux", target_env = "gnu")
+    )
 ))]
 //! What is left after a **simulated** loss of power. No power is cut here, and
 //! nothing is said about a real device. Each test does some work, writes down
@@ -19,7 +21,8 @@
 //! and only those since the log was last moved to the database. What is found must
 //! then be an earlier state, complete and without an error.
 #[allow(dead_code)]
-#[path = "stored/calls.rs"]
+#[cfg_attr(target_os = "macos", path = "stored/calls.rs")]
+#[cfg_attr(target_os = "linux", path = "stored/calls_linux.rs")]
 mod calls;
 #[path = "stored/power.rs"]
 mod power;
@@ -31,7 +34,7 @@ mod works;
 
 use calls::trace::{self, Op, Reach, Synced, Trace};
 use knotrail::ordered2::Durability;
-use power::{all_done, each_state, Device};
+use power::{all_done, each_state, Device, State};
 use std::{collections::BTreeMap, fs};
 use stored::*;
 use works::{History, Ledger, Look, Saves, Saving, Step, Work};
@@ -72,6 +75,18 @@ fn traced(work: &dyn Work) -> Trace {
     assert_eq!(done, work.steps());
     trace
 }
+/// Put the files of a state into a directory, some with a useless index.
+fn found(state: &State, has_index: bool) -> Scratch {
+    let scratch = Scratch::new("power");
+    for (name, bytes) in state.files.content() {
+        fs::write(scratch.0.join(name), bytes).unwrap();
+        if has_index && name.ends_with("-wal") {
+            let index = name.replace("-wal", "-shm");
+            fs::write(scratch.0.join(index), LOST_INDEX).unwrap();
+        }
+    }
+    scratch
+}
 /// Open every state that this device could be in.
 fn cut(
     work: &dyn Work,
@@ -81,15 +96,8 @@ fn cut(
     more: usize,
 ) -> Result<Count, String> {
     let (mut count, last) = (Count::default(), work.steps());
-    each_state(trace, device, more, |state| {
-        let scratch = Scratch::new("power");
-        for (name, bytes) in state.files.content() {
-            fs::write(scratch.0.join(name), bytes).unwrap();
-            if count.states % 2 == 1 && name.ends_with("-wal") {
-                let index = name.replace("-wal", "-shm");
-                fs::write(scratch.0.join(index), LOST_INDEX).unwrap();
-            }
-        }
+    each_state(trace, device, work.bears_old_bytes(), more, |state| {
+        let scratch = found(&state, count.states % 2 == 1);
         count.states += 1;
         let (done, next) = (state.done, (state.done + 1).min(last));
         let bad = |what: String| Err(format!("{what}, with {done} done: {}", state.story));
@@ -205,11 +213,8 @@ fn a_journal_keeps_what_it_acknowledged_if_the_device_keeps_what_was_synced() {
     let device = Device::KeepsSynced;
     try_all(&Ledger::new(4), device, Promise::KeepsAll, SOME);
 }
-/// An open defect. A journal asks for ordinary syncs only, so on such a device the
-/// pages can be there without the journal that could restore them.
 #[test]
-#[ignore = "fails: a loss of power can damage a journal if the device has a cache"]
-fn a_journal_is_not_damaged_if_the_device_has_a_cache() {
+fn a_journal_keeps_all_if_the_device_has_a_cache() {
     let device = Device::HasCache;
     try_all(&Ledger::new(4), device, Promise::KeepsAll, SOME);
 }
@@ -238,8 +243,7 @@ fn the_same_with_many_more_states() {
         keeps_all(&Saving::new(what, 2, 1), MORE);
         keeps_all(&Saving::new(what, 0, 3), MORE);
     }
-    let device = Device::KeepsSynced;
-    try_all(&Ledger::new(4), device, Promise::KeepsAll, MORE);
+    keeps_all(&Ledger::new(4), MORE);
     system(MORE);
 }
 /// The same work as if the engine had left out some syncs, or asked for less.
@@ -276,4 +280,30 @@ fn a_sync_that_is_missing_is_noticed() {
             assert!(out.is_err(), "{} with {name}: {out:?}", work.name());
         }
     }
+}
+/// A caller may delete the old packs once `compact` returns. So with
+/// `Durability::System` too the compaction must not be lost afterwards. Without the
+/// last sync before it returns, it can be, and then the earlier state cannot be
+/// read. On Linux the commit itself is safe.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_compaction_that_can_be_undone_is_noticed() {
+    let work = on_system(&COMPACT);
+    let mut trace = traced(&work);
+    let done = trace.ops.iter().position(|op| *op == Op::Done).unwrap();
+    let is_sync = |op: &Op| matches!(op, Op::Sync { .. });
+    let last = trace.ops[..done].iter().rposition(is_sync).unwrap();
+    trace.ops.remove(last);
+    let (mut unread, device) = (0, Device::HasCache);
+    calls::without_syncs(|| {
+        each_state(&trace, device, true, SOME, |state| -> Result<(), ()> {
+            let look = work.look(&found(&state, false).0);
+            let is_unread = matches!(&look, Look::Refused(why) if why.contains("a pack cannot be"));
+            unread += usize::from(is_unread);
+            Ok(())
+        })
+    })
+    .unwrap();
+    println!("{unread} states without the old packs and without the compaction");
+    assert!(unread > 0);
 }
