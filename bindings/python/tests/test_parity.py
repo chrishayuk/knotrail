@@ -162,7 +162,7 @@ class Random:
                  for id, bits in (one.split("=") for one in case)}
         try:
             outcome = self.script.instead(fork, node.id, new, given)
-        except (kt.Misfit, kt.OperationRefused):
+        except (kt.Misfit, kt.OperationRefused, kt.Cycle):
             return
         except ValueError:
             # An operation that reads itself, while a value at each tick hides that.
