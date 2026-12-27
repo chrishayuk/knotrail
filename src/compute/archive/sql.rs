@@ -2,40 +2,36 @@
 /// The cache is in KiB and takes only what is touched. Results are found by a
 /// digest, so a save of very many goes all over the index. Once that outgrows the
 /// cache, SQLite writes pages out and reads them again for nearly every row.
-pub const PRAGMAS: &str = "PRAGMA journal_mode=WAL;
-    PRAGMA synchronous=FULL;
-    PRAGMA fullfsync=1;
-    PRAGMA cache_size=-65536;";
-/// One row if the tables below are all there.
-pub const IS_READY: &str =
-    "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='compute_size'";
-/// The first two tables are those of version 0.2.
-pub const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS compute_session(
+pub const PRAGMAS: &str = "PRAGMA fullfsync=1; PRAGMA cache_size=-65536;";
+/// Every archive has it since version 0.4.2.
+pub const SIZE: &str = "compute_size";
+/// Every archive has it, also one of an earlier version.
+pub const SESSIONS: &str = "compute_session";
+pub const SCHEMA: &str = "CREATE TABLE compute_session(
       name TEXT PRIMARY KEY,
       digest BLOB NOT NULL CHECK(length(digest)=32),
       evidence BLOB NOT NULL) STRICT;
-    CREATE TABLE IF NOT EXISTS compute_result(
+    CREATE TABLE compute_result(
       sequence INTEGER PRIMARY KEY,
       cause BLOB NOT NULL UNIQUE CHECK(length(cause)=32),
       digest BLOB NOT NULL CHECK(length(digest)=32),
       identity BLOB NOT NULL CHECK(length(identity)=32),
       used INTEGER NOT NULL,
       value BLOB NOT NULL) STRICT;
-    CREATE INDEX IF NOT EXISTS compute_result_used ON compute_result(used);
-    CREATE TABLE IF NOT EXISTS compute_tick(
+    CREATE INDEX compute_result_used ON compute_result(used);
+    CREATE TABLE compute_tick(
       name TEXT NOT NULL,
       tick INTEGER NOT NULL,
       observations BLOB NOT NULL,
       PRIMARY KEY(name,tick)) STRICT;
-    CREATE TABLE IF NOT EXISTS compute_size(
+    CREATE TABLE compute_size(
       one INTEGER PRIMARY KEY CHECK(one=1),
       bytes INTEGER NOT NULL,
       lost INTEGER NOT NULL) STRICT;
-    INSERT OR IGNORE INTO compute_size
-      SELECT 1,coalesce(sum(length(value)),0),0 FROM compute_result;
-    CREATE TRIGGER IF NOT EXISTS compute_result_added AFTER INSERT ON compute_result
+    INSERT INTO compute_size VALUES(1,0,0);
+    CREATE TRIGGER compute_result_added AFTER INSERT ON compute_result
       BEGIN UPDATE compute_size SET bytes=bytes+length(new.value); END;
-    CREATE TRIGGER IF NOT EXISTS compute_result_dropped AFTER DELETE ON compute_result
+    CREATE TRIGGER compute_result_dropped AFTER DELETE ON compute_result
       BEGIN UPDATE compute_size SET bytes=bytes-length(old.value),lost=lost+1; END;";
 
 pub const SAVE_SESSION: &str = "INSERT INTO compute_session(name,digest,evidence) VALUES(?1,?2,?3)

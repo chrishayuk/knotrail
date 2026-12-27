@@ -93,7 +93,9 @@ impl<O: Operations> Session<O> {
                 let difference = between(&self.meter, self.graphs(graph).at(last)?.graph(), graph)?;
                 let evidence = &self.state.evidence;
                 let supplied = evidence.at(tick).chain(evidence.at(last));
-                let delayed = self.state.delays.readers.iter().copied();
+                // A reader of an earlier tick that is in doubt at the last one
+                // is in doubt here by itself, like anything else.
+                let delayed = self.state.delays.settled.iter().copied();
                 let topics = &self.state.topics;
                 let others = difference.changed.iter().chain(&difference.removed);
                 let touched = others
@@ -164,11 +166,6 @@ impl<O: Operations> Session<O> {
         place: Place,
         is_withdrawn: bool,
     ) -> Result<Trace, Refusal<O::Error>> {
-        self.start_call();
-        if self.state.evidence.recorded(place).is_none() {
-            let (tick, node) = place;
-            return Err(Absent::Observation { node, tick }.into());
-        }
         self.correct(graph, place, Correction::Withdraw(is_withdrawn))
     }
     fn correct(
@@ -185,6 +182,10 @@ impl<O: Operations> Session<O> {
         let (tick, node) = place;
         let unknown = Absent::Occurrence { node, tick };
         Refusal::unless(self.graphs(graph).at(tick)?.node(node), unknown.into())?;
+        let is_judged = matches!(correction, Correction::Withdraw(_));
+        if is_judged && self.state.evidence.recorded(place).is_none() {
+            return Err(Absent::Observation { node, tick }.into());
+        }
         self.attempt(|session| {
             session.state.correct(place, correction);
             session.change(graph, BTreeSet::from([place]))
@@ -229,7 +230,7 @@ impl<O: Operations> Session<O> {
         })?;
         for id in difference.removed {
             self.state.results.forget(id);
-            self.state.stale.forget(id);
+            self.state.forget_marks(id);
         }
         Ok(trace)
     }

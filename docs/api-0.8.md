@@ -85,7 +85,8 @@ let session = Session::new(ops, &graph, OPTIONS)?;
 
 - **These keep their names and meaning.** They are what consumers already use.
 - **A probe reads as a session.** `Probe` gives read access to its `Session`, and `EvolutionProbe` to its `Evolution`, in place of the copied methods. The changes stay written out, so a probe still cannot save, release or change options.
-- **`Operations` does not change.** Three methods are required, and the others have safe defaults.
+- **`Operations` changes in one place.** `waits` returns a `Result`, like `select` and `run`, so an operation that cannot say what it waits for refuses the change. Three methods are required, and the others have safe defaults.
+- **Refusals say what was wrong and where.** `Refusal::Graph` stood for several mistakes. `Absent` names the tick, occurrence, observation or released result that is not there. `Stranded` names an occurrence that was given a value and that the new graph lacks. `OtherGraph` means that the session follows another graph. `Foreign` names an operation that asked for something it does not have.
 
 ### Saving and resuming
 
@@ -107,7 +108,7 @@ let resumed = archive.resume_evolution("name", ops, &mut store, options)?; // Op
 
 | Today | v0.8 |
 |---|---|
-| `Repository::open`, `open_with` | `create(file, durability)` for a new one and `open(file, durability)` for one that is there. The choice between surviving a crash and surviving power loss is worth seeing |
+| `Repository::open`, `open_with` | `create(file, durability)` for a new one and `open(file, durability)` for one that is there. The choice between surviving a crash and surviving power loss is worth seeing. `read_only(file)` is new, for whoever only looks |
 | `publish`, `publish_with`, `publish_packed` | `publish(branch, &commit, &notes)` and `publish_packed` with the same arguments. Which one to use stays the caller's choice, because only the caller knows what comes next |
 | `load`, `load_mapped` | Both stay. One owns its bytes, the other borrows a mapping |
 | `commit`, `merge`, `revert`, `diff`, `audit`, `compact` and the other functions | They stay as they are. Turning them into methods would change every caller and gain nothing |
@@ -153,6 +154,13 @@ Nothing here is built for them. What must not be lost is in the [roadmap](../roa
 | `publish(branch, &commit)`, `publish_with` | `publish(branch, &commit, &notes)`, with `&[]` for none |
 | `identity::Id` | `identity::Handle` |
 | `snapshot::{Id, Pin, Error}` | `knotrail::{Id, Pin, Error}`. The old paths still work |
+| `Operations::waits` returns a list | It returns a `Result`, so wrap that in `Ok` |
+| `Refusal::Graph` with `Missing`, `Stale` or `Invalid` for a mistake in the call | `Absent`, `OtherGraph`, `Stranded` and `Foreign` name the mistake and the place. **The old patterns still compile and no longer match** |
+| Printing an error and all its sources | `{error}` alone tells everything. `source` goes on behind it |
+| A `match` on `Verdict` or on `substitution::Refusal` | One arm more each, `Within` and `Displaced` |
+| `replay`, `watch` | Copy the module from v0.7.7, or use [topics](compute.md#conclusions-that-rest-on-absence) |
+| A session saved before v0.4.2 | Resume it with v0.7.7 and save it again |
+| Branching from the past by making a branch at each step | `branch_at` starts one at any published commit |
 
 QLM uses neither `compute` nor `ordered2`, so only the private modules concern it. The command line tool, the importers, the qualification programs and the examples change with each step.
 

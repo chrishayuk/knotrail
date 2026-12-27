@@ -6,13 +6,17 @@
 //! harmless whatever state it is in.
 use super::{
     history::compact_to,
+    place::{at, Place},
     segment::{Segment, Verify},
     store::Origin,
     Commit, Failure, Store,
 };
-use crate::{pin, Error, Pin};
+use crate::{
+    database::{connect, has_table, is_empty, log_ahead, plain},
+    pin, Error, Pin,
+};
 use rusqlite::{
-    params, Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
+    params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, MAIN_DB,
 };
 use std::{
     collections::BTreeMap,
@@ -20,23 +24,21 @@ use std::{
     fs::{self, File},
     io::{self, BufWriter, Write},
     path::{Path, PathBuf},
-    process, thread,
-    time::{Duration, Instant},
+    process,
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 const PACK: &str = "pack";
 /// Packs still being written.
 const PARTIAL: &str = "partial";
+/// What SQLite puts behind the name of a database for its journal.
+const JOURNAL: &str = "-journal";
+const PARTIAL_JOURNAL: &str = "partial-journal";
 const WRITE_BUFFER: usize = 1 << 20;
-/// How long to wait for others who open or create the same file.
-const PATIENCE: Duration = Duration::from_secs(5);
+/// Every repository has it, also one of an earlier version.
+const HEADS: &str = "ordered2_head";
 
 mod sql {
-    /// The write-ahead log needs one flush per commit instead of several.
-    pub const LOG: &str = "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;";
-    pub const IS_EMPTY: &str = "SELECT NOT EXISTS(SELECT 1 FROM sqlite_schema)";
-    pub const HAS_HEADS: &str = "SELECT EXISTS(SELECT 1 FROM sqlite_schema
-        WHERE type='table' AND name='ordered2_head')";
     pub const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS ordered2_segment(
           sequence INTEGER PRIMARY KEY,
           pin BLOB NOT NULL UNIQUE CHECK(length(pin)=32),
@@ -106,9 +108,11 @@ pub struct Pack {
 }
 /// Experimental reference repository in a dedicated private directory.
 /// Heads are discovery aids. Keep trusted commit pins elsewhere.
+#[derive(Debug)]
 pub struct Repository {
     db: Connection,
     file: PathBuf,
+    place: Place,
 }
 fn tip(db: &Connection, branch: &str) -> Result<Option<Pin>, Failure> {
     Ok(db.query_row(sql::HEAD, [branch], |r| r.get(0)).optional()?)
@@ -130,34 +134,103 @@ fn add_notes(tx: &Transaction<'_>, notes: &[Note]) -> rusqlite::Result<()> {
     }
     Ok(())
 }
-fn at(kind: io::ErrorKind, file: &Path) -> Failure {
-    let what = match kind {
-        io::ErrorKind::Unsupported => "not a repository",
-        io::ErrorKind::AlreadyExists => "there is something already",
-        _ => "no such file",
-    };
-    io::Error::new(kind, format!("{what}: {}", file.display())).into()
+fn directory(file: &Path) -> &Path {
+    match file.parent() {
+        Some(parent) if parent != Path::new("") => parent,
+        _ => Path::new("."),
+    }
 }
-/// A path is only ever a path, never a URI.
-fn connect(file: &Path, more: OpenFlags) -> rusqlite::Result<Connection> {
-    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX | more;
-    Connection::open_with_flags(file, flags)
+fn with_suffix(file: &Path, suffix: &str) -> PathBuf {
+    let mut name = OsString::from(file);
+    name.push(suffix);
+    name.into()
 }
-fn is_busy(error: &rusqlite::Error) -> bool {
-    error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy)
+fn pack_of(file: &Path, pin: Pin) -> PathBuf {
+    let stem: String = pin.iter().map(|b| format!("{b:02x}")).collect();
+    with_suffix(file, &format!(".{stem}.{PACK}"))
 }
-/// Turning on the write-ahead log needs the file for a moment without anybody
-/// else, and SQLite does not wait for that.
-fn log_ahead(db: &Connection) -> rusqlite::Result<()> {
-    let start = Instant::now();
+/// Give a file its name when it is complete. `write` gets a new file that
+/// nobody else uses and says which name it is to have.
+fn write_new<T>(
+    beside: &Path,
+    write: impl FnOnce(&Path, File) -> Result<(PathBuf, T), Failure>,
+) -> Result<T, Failure> {
+    let (partial, file) = unfinished(beside)?;
+    let done = write(&partial, file).and_then(|(name, out)| {
+        fs::rename(&partial, name)?;
+        Ok(out)
+    });
+    done.inspect_err(|_| {
+        // Best effort. A leftover is harmless and is listed as unreferenced.
+        let _ = fs::remove_file(&partial);
+        let _ = fs::remove_file(with_suffix(&partial, JOURNAL));
+    })
+}
+/// Processes on several machines can have the same number and share a volume,
+/// so a name that is taken is left alone.
+fn unfinished(file: &Path) -> io::Result<(PathBuf, File)> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     loop {
-        match db.execute_batch(sql::LOG) {
-            Err(e) if is_busy(&e) && start.elapsed() < PATIENCE => {
-                thread::sleep(Duration::from_millis(1));
-            }
-            done => return done,
+        let next = NEXT.fetch_add(1, Ordering::Relaxed);
+        let partial = with_suffix(file, &format!(".{}-{next}.{PARTIAL}", process::id()));
+        // SQLite would take an old journal for that of the new file.
+        if with_suffix(&partial, JOURNAL).try_exists()? {
+            continue;
+        }
+        match File::create_new(&partial) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            made => return Ok((partial, made?)),
         }
     }
+}
+fn is_pin(stem: &str) -> bool {
+    let is_digit = |b: u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
+    stem.len() == 2 * size_of::<Pin>() && stem.bytes().all(is_digit)
+}
+/// Versions before 0.8 used only the number of the process.
+fn is_unfinished(stem: &str) -> bool {
+    let is_number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let (process, next) = stem.split_once('-').unwrap_or((stem, "0"));
+    is_number(process) && is_number(next)
+}
+/// Files of a repository, chosen by what is between its name and the extension
+/// and by the extension. The name of another one can begin with the same name.
+fn files_of(file: &Path, is_wanted: impl Fn(&str, &str) -> bool) -> io::Result<Vec<PathBuf>> {
+    let mut prefix = file.file_name().unwrap_or_default().to_os_string();
+    prefix.push(".");
+    let mut out = vec![];
+    for entry in fs::read_dir(directory(file))? {
+        let name = entry?.file_name();
+        let rest = name.as_encoded_bytes();
+        let rest = rest.strip_prefix(prefix.as_encoded_bytes());
+        let rest = rest.and_then(|rest| str::from_utf8(rest).ok());
+        let parts = rest.and_then(|rest| rest.rsplit_once('.'));
+        if parts.is_some_and(|(stem, extension)| is_wanted(stem, extension)) {
+            out.push(file.with_file_name(name));
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+/// Whether the packs of a lost database may lie there.
+fn has_packs(file: &Path) -> io::Result<bool> {
+    let packs = files_of(file, |stem, extension| extension == PACK && is_pin(stem))?;
+    Ok(!packs.is_empty())
+}
+fn exists(file: &Path) -> Failure {
+    let kind = io::ErrorKind::AlreadyExists;
+    at(kind, "there is something already", file).into()
+}
+/// Refuse a path where nothing is.
+fn found(file: &Path) -> Result<(), Failure> {
+    if file.try_exists()? {
+        return Ok(());
+    }
+    let what = match directory(file).try_exists()? && has_packs(file)? {
+        true => "the database is lost and its packs are there",
+        false => "no such file",
+    };
+    Err(at(io::ErrorKind::NotFound, what, file).into())
 }
 /// A head write that matched no row lost a race or named a taken branch.
 fn moved(rows: usize) -> Result<(), Failure> {
@@ -171,11 +244,20 @@ impl Repository {
     ///
     /// Refuses a file that holds anything as [`io::ErrorKind::AlreadyExists`].
     /// An empty one is taken, since creating may have been interrupted there.
+    /// Refuses in the same way while packs of that name lie there. They can be
+    /// all that is left of a repository whose database was lost.
+    ///
+    /// If somebody else reads the new file for more than five seconds just then,
+    /// this fails as busy, and the repository is there. Open it.
     pub fn create(file: &Path, durability: Durability) -> Result<Self, Failure> {
+        if directory(file).try_exists()? && has_packs(file)? {
+            let what = "there are packs of a repository with this name";
+            return Err(at(io::ErrorKind::AlreadyExists, what, file).into());
+        }
         let mut db = connect(file, OpenFlags::SQLITE_OPEN_CREATE)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if !tx.query_row(sql::IS_EMPTY, [], |r| r.get(0))? {
-            return Err(at(io::ErrorKind::AlreadyExists, file));
+        if !is_empty(&tx)? {
+            return Err(exists(file));
         }
         tx.execute_batch(sql::SCHEMA)?;
         tx.commit()?;
@@ -185,19 +267,40 @@ impl Repository {
     /// path is [`io::ErrorKind::NotFound`]. Any other database is
     /// [`io::ErrorKind::Unsupported`] and keeps its content.
     pub fn open(file: &Path, durability: Durability) -> Result<Self, Failure> {
-        if !file.try_exists()? {
-            return Err(at(io::ErrorKind::NotFound, file));
-        }
+        found(file)?;
         let db = connect(file, OpenFlags::empty())?;
-        if !db.query_row(sql::HAS_HEADS, [], |r| r.get(0))? {
-            return Err(at(io::ErrorKind::Unsupported, file));
-        }
+        Self::expect(&db, file)?;
         Self::ready(db, file, durability)
+    }
+    /// Open a repository only to read it. No file is created or changed, not even
+    /// for a moment, and everything that would write is refused. A missing or
+    /// foreign file is refused as by [`Self::open`].
+    ///
+    /// Another process may have it open. What that one writes later may be
+    /// missed or spoil a read. A commit that was read still matches its pin. If
+    /// it is this process that has it open, SQLite shares the index of its log
+    /// between both, and notes there what is being read.
+    pub fn read_only(file: &Path) -> Result<Self, Failure> {
+        found(file)?;
+        let db = crate::read_only::open(file)?;
+        Self::expect(&db, file)?;
+        Ok(Self {
+            place: Place::of(&db)?,
+            db,
+            file: file.to_path_buf(),
+        })
+    }
+    fn expect(db: &Connection, file: &Path) -> Result<(), Failure> {
+        match has_table(db, HEADS)? {
+            true => Ok(()),
+            false => Err(at(io::ErrorKind::Unsupported, "not a repository", file).into()),
+        }
     }
     fn ready(db: Connection, file: &Path, durability: Durability) -> Result<Self, Failure> {
         db.pragma_update(None, sql::FLUSH_DEVICE, durability == Durability::Device)?;
         log_ahead(&db)?;
         Ok(Self {
+            place: Place::of(&db)?,
             db,
             file: file.to_path_buf(),
         })
@@ -206,14 +309,8 @@ impl Repository {
         let mode = TransactionBehavior::Immediate;
         Ok(self.db.transaction_with_behavior(mode)?)
     }
-    fn beside(&self, stem: &str, extension: &str) -> PathBuf {
-        let mut name = OsString::from(&self.file);
-        name.push(format!(".{stem}.{extension}"));
-        name.into()
-    }
     fn pack(&self, pin: Pin) -> Pack {
-        let stem: String = pin.iter().map(|b| format!("{b:02x}")).collect();
-        let path = self.beside(&stem, PACK);
+        let path = pack_of(&self.file, pin);
         Pack { pin, path }
     }
     /// Read everything into memory under one verification policy.
@@ -277,6 +374,7 @@ impl Repository {
         let start = tip(&tx, from)?.ok_or(Error::Missing)?;
         moved(tx.execute(sql::CREATE_HEAD, params![name, start])?)?;
         tx.commit()?;
+        self.place.check()?;
         Ok(start)
     }
     /// Start a branch at any commit that was published here, however long ago.
@@ -300,6 +398,7 @@ impl Repository {
         }
         moved(tx.execute(sql::CREATE_HEAD, params![name, commit])?)?;
         tx.commit()?;
+        self.place.check()?;
         Ok(commit)
     }
     /// Append a commit's segment and advance the branch from the commit's
@@ -368,7 +467,8 @@ impl Repository {
     pub fn add_notes(&mut self, notes: &[Note]) -> Result<(), Failure> {
         let tx = self.write()?;
         add_notes(&tx, notes)?;
-        Ok(tx.commit()?)
+        tx.commit()?;
+        Ok(self.place.check()?)
     }
     /// The content of all notes of one kind, oldest first. A damaged one is an
     /// error.
@@ -431,6 +531,7 @@ impl Repository {
             None => tx.execute(sql::CREATE_HEAD, params![branch, pin])?,
         })?;
         tx.commit()?;
+        self.place.check()?;
         Ok(pin)
     }
     /// Write a complete pack under its final name before any row names it.
@@ -438,31 +539,25 @@ impl Repository {
         &self,
         fill: impl FnOnce(&mut BufWriter<File>) -> Result<Pin, Failure>,
     ) -> Result<Pack, Failure> {
-        let partial = self.beside(&process::id().to_string(), PARTIAL);
-        let mut out = BufWriter::with_capacity(WRITE_BUFFER, File::create(&partial)?);
-        let filled = fill(&mut out).inspect_err(|_| {
-            // Best effort. A leftover is harmless and is listed as unreferenced.
-            let _ = fs::remove_file(&partial);
-        });
-        let pack = self.pack(filled?);
-        out.into_inner()
-            .map_err(io::IntoInnerError::into_error)?
-            .sync_all()?;
-        fs::rename(&partial, &pack.path)?;
-        File::open(self.directory())?.sync_all()?;
-        Ok(pack)
-    }
-    fn directory(&self) -> &Path {
-        match self.file.parent() {
-            Some(parent) if parent != Path::new("") => parent,
-            _ => Path::new("."),
+        if self.db.is_readonly(MAIN_DB)? {
+            return Err(Error::Unsupported.into());
         }
+        let pack = write_new(&self.file, |_, file| {
+            let mut out = BufWriter::with_capacity(WRITE_BUFFER, file);
+            let pack = self.pack(fill(&mut out)?);
+            out.into_inner()
+                .map_err(io::IntoInnerError::into_error)?
+                .sync_all()?;
+            Ok((pack.path.clone(), pack))
+        })?;
+        File::open(directory(&self.file))?.sync_all()?;
+        Ok(pack)
     }
     /// Pack all history reachable from every branch and drop what it covers.
     ///
     /// Publications may continue meanwhile. They stay in SQLite until the
-    /// next compaction. Commit identities do not change. Run one compaction
-    /// per process at a time. The store must hold every current head.
+    /// next compaction. Commit identities do not change. The store must hold
+    /// every current head.
     ///
     /// The database file does not shrink. SQLite uses the space again.
     pub fn compact(&mut self, store: &Store<'_>, limit: usize) -> Result<Pack, Failure> {
@@ -484,6 +579,7 @@ impl Repository {
         }
         tx.execute(sql::ADD_PACK, [pack.pin])?;
         tx.commit()?;
+        self.place.check()?;
         Ok(pack)
     }
     /// Copy a consistent snapshot to a new file, with its packs beside it.
@@ -491,15 +587,35 @@ impl Repository {
     /// Do not copy the database file alone. Recent commits can still be in
     /// its write-ahead log. Check a backup by loading it with
     /// [`Verify::Now`] and comparing its heads with trusted pins.
+    ///
+    /// The database gets its name last, so an interrupted backup is no backup
+    /// and the same call makes it again. It can leave packs of the new name and
+    /// files that end in `.partial` or `.partial-journal`, all of them safe to
+    /// delete while there is no database of that name. Refuses a name that is
+    /// taken as [`io::ErrorKind::AlreadyExists`].
     pub fn backup(&self, to: &Path) -> Result<Repository, Failure> {
-        let name = to.to_str().ok_or(io::ErrorKind::InvalidFilename)?;
-        self.db.execute(sql::COPY, [name])?;
-        let copy = Self::open(to, Durability::Device)?;
-        for pack in copy.packs()? {
-            fs::copy(self.pack(pack.pin).path, &pack.path)?;
-            File::open(&pack.path)?.sync_all()?;
+        // SQLite would take an old log for that of the new file.
+        for taken in ["", "-wal", JOURNAL].map(|suffix| with_suffix(to, suffix)) {
+            if taken.try_exists()? {
+                return Err(exists(&taken));
+            }
         }
-        File::open(copy.directory())?.sync_all()?;
+        write_new(to, |partial, file| {
+            let name = plain(partial);
+            let name = name.to_str().ok_or(io::ErrorKind::InvalidFilename)?;
+            self.db.execute(sql::COPY, [name])?;
+            for pin in pins(&connect(partial, OpenFlags::empty())?, sql::PACKS)? {
+                write_new(to, |partial, file| {
+                    fs::copy(self.pack(pin).path, partial)?;
+                    file.sync_all()?;
+                    Ok((pack_of(to, pin), ()))
+                })?;
+            }
+            file.sync_all()?;
+            Ok((to.to_path_buf(), ()))
+        })?;
+        let copy = Self::open(to, Durability::Device)?;
+        File::open(directory(to))?.sync_all()?;
         Ok(copy)
     }
     /// Pack files beside the database that no row names: superseded packs and
@@ -507,21 +623,12 @@ impl Repository {
     /// packing. Existing mappings of a deleted file stay valid on Unix.
     pub fn unreferenced(&self) -> Result<Vec<PathBuf>, Failure> {
         let named: Vec<_> = self.packs()?.into_iter().map(|p| p.path).collect();
-        let mut prefix = self.file.file_name().unwrap_or_default().to_os_string();
-        prefix.push(".");
-        let mut out = vec![];
-        for entry in fs::read_dir(self.directory())? {
-            let path = self.file.with_file_name(entry?.file_name());
-            let ours = path.file_name().is_some_and(|name| {
-                name.as_encoded_bytes()
-                    .starts_with(prefix.as_encoded_bytes())
-            });
-            let packed = path.extension().is_some_and(|e| e == PACK || e == PARTIAL);
-            if ours && packed && !named.contains(&path) {
-                out.push(path);
-            }
-        }
-        out.sort();
+        let mut out = files_of(&self.file, |stem, extension| match extension {
+            PACK => is_pin(stem),
+            PARTIAL | PARTIAL_JOURNAL => is_unfinished(stem),
+            _ => false,
+        })?;
+        out.retain(|path| !named.contains(path));
         Ok(out)
     }
 }
