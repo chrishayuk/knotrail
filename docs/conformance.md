@@ -25,6 +25,7 @@ The deterministic grid snapshot contains 12 nodes and 16 uses. Its byte length i
 | Rows match a plain list and undo exactly, and a stamp is known exactly where its numbers kept their meaning | [Row and name controls](../tests/rows.rs) |
 | Owners of a value, and a cycle check that agrees with a forward walk and can be stopped at every charge | [Structure controls](../tests/structure.rs) |
 | Bounded paths, parallel slots, reverse traversal, retry | [Plan parity](../tests/query.rs) and [syntax](../src/cypher.rs) |
+| Experimental: queries on ordered2 graphs give the results, order and visits of ordered1, refuse one visit short, and give no partial answer after damage | [Query controls](../tests/query_graph.rs) |
 | Causal edit, immutable history, root verification, browser export | [Fresh CLI processes](../cli/tests/lifecycle.rs) |
 | Experimental: ordered2 bytes stay the same, and a second reader gives the same verdict on forged histories | [Pinned history](../tests/pinned.rs) and the [byte specification](ordered2-format.md#a-second-reader) |
 | Experimental: what an ordered2 graph reaches, the shortest way, the order and a cycle equal plain searches on random graphs, and one use fewer than needed is refused | [Analysis controls](../tests/analysis.rs) |

@@ -14,7 +14,7 @@ path = "src/main.rs"
 doc = false
 
 [dependencies]
-knotrail = { path = "..", features = ["snapshot"] }
+knotrail = { path = "..", features = ["digest"] }
 knotrail-cli = { path = "../cli" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

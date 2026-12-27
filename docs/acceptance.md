@@ -131,11 +131,12 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | Evidence | How |
 |---|---|
 | [Bounded paths and a small Cypher subset](../tests/query.rs) for ordered1. The [CLI](../cli/src/main.rs) and [Workbench](../workbench/bridge/src/lib.rs) use them | Automatic |
+| The same queries on ordered2 graphs, [compared with ordered1 on random graphs](../tests/query_graph.rs) | Automatic |
 | [What reaches what](ordered2.md#what-reaches-what) in an ordered2 graph, the shortest way and an order, [compared with plain searches](../tests/analysis.rs). The [CLI](../cli/tests/live.rs) uses each of the three | Automatic |
 
 | Missing | Who |
 |---|---|
-| Pattern queries on ordered2. They work on ordered1 only. No consumer needs them yet | Engine |
+| A consumer of pattern queries on ordered2. The CLI and Workbench still ask ordered1 | Engine |
 | A consumer outside this repository | QLM, once it needs one |
 
 The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) before this goal.

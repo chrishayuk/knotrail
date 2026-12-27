@@ -1,5 +1,7 @@
 //! Commits made by hand, to mislead whoever reads them next to honest ones.
 #![cfg(feature = "ordered2")]
+#[cfg(feature = "query")]
+use knotrail::{ordered2::EdgeDecl, Error};
 use knotrail::{
     ordered2::{audit, commit, compact, Body, Edit, Graph, Store, Value, Verify},
     pin, Pin,
@@ -76,6 +78,53 @@ fn forge(nodes: Vec<u8>, changes: Pin) -> (Pin, Vec<Vec<u8>>) {
     let mut objects = maps.to_vec();
     objects.extend([state, header.clone()]);
     (pin(&header), objects)
+}
+/// Both rows are right, but the list of readers is that of another graph.
+#[cfg(feature = "query")]
+#[test]
+fn readers_that_the_rows_do_not_have_are_refused() {
+    let mut store = Store::new();
+    let body = || Body::new("Op", 1, &[]).unwrap();
+    let mut states = vec![];
+    for (edge, target) in [(1, 2), (2, 2), (1, 3)] {
+        let weight = 1.0;
+        let edge = EdgeDecl {
+            id: edge,
+            target,
+            port: 0,
+            weight,
+            body: body(),
+        };
+        let mut edits: Vec<_> = (1..=3).map(|id| Edit::PutNode(id, body())).collect();
+        edits.push(Edit::SetRow(1, vec![edge]));
+        let made = commit(&store, &[], &edits).unwrap();
+        let tip = made.admit(&mut store).unwrap();
+        let alone = compact(&store, &[tip], 1).unwrap();
+        let state: Pin = object(alone.bytes(), &tip)[16..48].try_into().unwrap();
+        states.push(object(alone.bytes(), &state));
+    }
+    // The third of four roots, behind a head of eight bytes.
+    let readers = 8 + 2 * 32..8 + 3 * 32;
+    let ask = |store: &Store<'_>, tip| {
+        let query = knotrail::cypher::parse("MATCH (a {id:2})<-[:Op]-(b) RETURN b.id").unwrap();
+        let graph = Graph::open(store, tip).unwrap();
+        query.run(&graph, 10).map(|answer| answer.visits)
+    };
+    for (other, expected) in [
+        (0, Ok(2)),
+        // Another use of the same owner, and none at all.
+        (1, Err(Error::Invalid)),
+        (2, Ok(1)),
+    ] {
+        let mut state = states[0].clone();
+        state[readers.clone()].copy_from_slice(&states[other][readers.clone()]);
+        let head = [&b"KTR2C\0\0\0"[..], &0u64.to_le_bytes()].concat();
+        let header = [head, pin(&state).to_vec(), pin(&unchanged()).to_vec()].concat();
+        let (id, bytes) = seal(&[state, header.clone(), unchanged()]);
+        store.attach(bytes, id, Verify::Now).unwrap();
+        assert_eq!(ask(&store, pin(&header)), expected);
+        assert_eq!(audit(&store, pin(&header)).is_ok(), other == 0);
+    }
 }
 /// Both orders of the two commits, because each is walked in the order of pins.
 fn beside(make: impl Fn(Pin, u64) -> (Pin, Vec<Vec<u8>>)) {
