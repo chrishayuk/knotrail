@@ -142,7 +142,8 @@ impl<O: Operations> Session<O> {
         let mut session = Self::new(ops, graph, options)?;
         graph.visit_nodes(|node| {
             session.meter.proceed()?;
-            session.state.stale.insert(node.id, 0, evidence.ticks());
+            let ticks = evidence.ticks();
+            session.state.stale.insert(node.id, 0, ticks, ticks);
             Ok::<_, Refusal<O::Error>>(())
         })?;
         session.state.revisions =
@@ -423,7 +424,10 @@ impl<O: Operations> Session<O> {
     pub fn settle(&mut self, graph: &Graph<'_>) -> Result<Trace, Refusal<O::Error>> {
         self.start_call();
         self.follow(graph)?;
-        self.noted(|session| session.evaluate(graph, session.state.stale.places().collect()))
+        self.noted(|session| {
+            let stale = session.state.stale.places(session.ticks());
+            session.evaluate(graph, stale.collect())
+        })
     }
     /// Give up results at ticks before the given one to save memory. They are
     /// computed again if something needs them. Evidence is always kept.
