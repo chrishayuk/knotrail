@@ -30,7 +30,7 @@ impl error::Error for Failure {
             Self::Graph(e) => e.source(),
             Self::Io(e) => e.source(),
             #[cfg(feature = "sqlite")]
-            Self::Database(e) => e.source(),
+            Self::Database(_) => None,
         }
     }
 }

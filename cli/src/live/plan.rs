@@ -2,7 +2,10 @@
 use super::formula::{reads, unweighted, Does, Role};
 use crate::{checked, Result};
 use knotrail::{
-    ordered2::Edit,
+    ordered2::{
+        analysis::{order, Unordered},
+        commit, Edit, Graph, Outgoing, Store,
+    },
     snapshot::{pin, Id},
 };
 use serde::Deserialize;
@@ -10,6 +13,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_OPERATIONS: usize = 4096;
 const MAX_READS: usize = 1 << 16;
+/// More uses than a search in a live graph can read. Each operation can add one
+/// for its last value and one connection, and a search towards the readers
+/// reads each use twice.
+pub const MOST_USES: u64 = 2 * (MAX_READS + 2 * MAX_OPERATIONS) as u64;
 /// Joins a name and a value on the command line.
 pub const ASSIGN: char = '=';
 
@@ -68,13 +75,13 @@ pub fn edits(json: &[u8]) -> Result<Vec<Edit>> {
             let yesterday = reads(id, operation.id, unweighted(), Role::Yesterday);
             row.push(checked(yesterday)?);
         }
-        let added = connection(operation.id, Use::Adds, operation.id, 0);
-        let body = checked(operation.does.body(&operation.name, added))?;
+        let body = checked(operation.does.body(&operation.name, operation.added()))?;
         edits.extend([
             Edit::PutNode(operation.id, body),
             Edit::SetRow(operation.id, row),
         ]);
     }
+    plan.order(edits.clone())?;
     Ok(edits)
 }
 impl Plan {
@@ -95,8 +102,7 @@ impl Plan {
                 .check(&ids)
                 .map_err(|e| format!("plan: {}: {e}", operation.name))?;
         }
-        self.connections()?;
-        self.order()
+        self.connections()
     }
     /// Only an operation that takes any number of values can get another one.
     fn connections(&self) -> Result<()> {
@@ -115,45 +121,35 @@ impl Plan {
         }
     }
     /// Refuse a graph that could ever wait for itself, connections included.
-    fn order(&self) -> Result<()> {
-        let mut needs: BTreeMap<Id, BTreeSet<Id>> = BTreeMap::new();
+    fn order(&self, mut edits: Vec<Edit>) -> Result<()> {
         for operation in &self.operations {
-            let from = operation.reads.iter().map(|read| read.from);
-            needs.entry(operation.id).or_default().extend(from);
-            if let Does::Connect { from, to, .. } = operation.does {
-                needs.entry(to).or_default().insert(from);
+            if let Does::Connect {
+                from, to, weight, ..
+            } = operation.does
+            {
+                let edge = reads(operation.added(), from, weight, Role::Needs);
+                edits.push(Edit::InsertEdge(to, 0, checked(edge)?));
             }
         }
-        // Each operation is taken once all that it needs are, and each need is
-        // looked at once, so a long chain costs no more than a wide plan.
-        let mut needed_by: BTreeMap<Id, Vec<Id>> = BTreeMap::new();
-        let mut open: BTreeMap<Id, usize> = BTreeMap::new();
-        for (id, from) in &needs {
-            open.insert(*id, from.len());
-            for from in from {
-                needed_by.entry(*from).or_default().push(*id);
+        let mut store = Store::new();
+        let all = checked(checked(commit(&store, &[], &edits))?.admit(&mut store))?;
+        let graph = checked(Graph::open(&store, all))?;
+        let is_today = |edge: &Outgoing<'_>| Role::of(edge) != Some(Role::Yesterday);
+        match order(&graph, is_today, MOST_USES) {
+            Ok(_) => Ok(()),
+            Err(Unordered::Graph(error)) => checked(Err(error)),
+            Err(Unordered::Cycle(ids)) => {
+                let ids: Vec<_> = ids.iter().map(Id::to_string).collect();
+                Err(format!("plan: a cycle runs through {}", ids.join(", ")))
             }
         }
-        let is_ready = |(id, open): (&Id, &usize)| (*open == 0).then_some(*id);
-        let mut ready: Vec<Id> = open.iter().filter_map(is_ready).collect();
-        while let Some(done) = ready.pop() {
-            open.remove(&done);
-            for id in needed_by.get(&done).into_iter().flatten() {
-                let left = open.get_mut(id).expect("it still needed this one");
-                *left -= 1;
-                if *left == 0 {
-                    ready.push(*id);
-                }
-            }
-        }
-        if !open.is_empty() {
-            let left: Vec<_> = open.keys().map(Id::to_string).collect();
-            return Err(format!("plan: a cycle runs through {}", left.join(", ")));
-        }
-        Ok(())
     }
 }
 impl Operation {
+    /// The use that a connection will get.
+    fn added(&self) -> Id {
+        connection(self.id, Use::Adds, self.id, 0)
+    }
     fn check(&self, ids: &BTreeSet<Id>) -> Result<()> {
         let is_number = self.name.parse::<Id>().is_ok();
         if self.name.is_empty() || is_number || self.name.contains(ASSIGN) {
