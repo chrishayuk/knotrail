@@ -70,6 +70,7 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 |---|---|
 | The four cases that the test must include, each [by itself](../tests/compute_changes.rs) | Automatic |
 | Random histories of [changes](../tests/compute.rs), [waiting](../tests/defer.rs) and [learning](../tests/evolution.rs) equal a cold run and a plain recursion | Automatic |
+| A panic in any call to the consumer leaves [a session](../tests/panics.rs) and [an evolution](../tests/evolution_panics.rs) as they were | Automatic |
 | The [qualification suite](../qualify/tests/schedule.rs) on a building schedule, with mistakes of a consumer that it must notice | Automatic |
 | [The whole sequence on a trained QLM model](compute.md#evidence), compared with QLM's own run after each step | By hand |
 | [TinyStories](compute.md#on-a-real-model) at three sizes, bit for bit against a plain run | By hand |
@@ -80,7 +81,6 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | QLM's own review, and QLM running on `compute`. Its main branch does not use it | QLM |
 | A second consumer that goes through the whole sequence | Engine |
 | Learning on a trained model | Engine and QLM |
-| A panic at every place in an evolution. A session is covered | Engine |
 
 ## Goal 5: Computational substitution
 
