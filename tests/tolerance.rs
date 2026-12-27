@@ -90,7 +90,7 @@ fn agree(a: &f64, b: &f64) -> Agreement {
     let difference = (a - b).abs();
     Agreement {
         // Says yes to what is not a number, as a careless consumer would.
-        is_within: !(difference > ALLOWED),
+        is_within: difference <= ALLOWED || difference.is_nan(),
         difference: Some(difference),
     }
 }
