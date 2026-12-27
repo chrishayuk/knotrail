@@ -69,7 +69,8 @@ impl<O: Evolve> Evolution<O> {
     ) -> Outcome<(Self, Evolved), O> {
         let base = Graph::open(store, session.pin(0)?)?;
         let mut evolution = Self::follow(session, &base)?;
-        let evolved = evolution.derive(store, 0)?;
+        // Nothing is known of any tick, so each graph holds until the next one.
+        let evolved = evolution.derive(store, 0, Session::redirect_rest)?;
         Ok((evolution, evolved))
     }
     /// Results, causes and the commit at each tick.
@@ -201,7 +202,9 @@ impl<O: Evolve> Evolution<O> {
         Graph::open(store, self.session.revision())
     }
     fn advance(&mut self, store: &mut Store<'_>, from: u64) -> Outcome<Evolved, O> {
-        let mut evolved = self.derive(store, from)?;
+        let mut evolved = self.derive(store, from, |session, tick, graph| {
+            session.redirect(tick, graph).map(|_| ())
+        })?;
         if self.options().evaluation == Evaluation::Eager {
             evolved.trace.extend(self.settle_rest(store)?);
         }
@@ -211,7 +214,12 @@ impl<O: Evolve> Evolution<O> {
     ///
     /// A recorded graph still follows from the one before it, unless that one
     /// or a result of an editor has changed. Other ticks are not visited.
-    fn derive(&mut self, store: &mut Store<'_>, from: u64) -> Outcome<Evolved, O> {
+    fn derive(
+        &mut self,
+        store: &mut Store<'_>,
+        from: u64,
+        redirect: fn(&mut Session<O>, u64, &Graph<'_>) -> Outcome<(), O>,
+    ) -> Outcome<Evolved, O> {
         let mut evolved = Evolved::default();
         let mut next_tick = Some(from);
         while let Some(tick) = next_tick.filter(|tick| *tick < self.session.ticks()) {
@@ -235,7 +243,7 @@ impl<O: Evolve> Evolution<O> {
                 next_tick = self.session.next_stale(tick + 1, self.editors.ever());
             } else {
                 let after = Graph::open(store, next)?;
-                self.session.redirect(tick + 1, &after)?;
+                redirect(&mut self.session, tick + 1, &after)?;
             }
         }
         Ok(evolved)

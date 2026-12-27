@@ -164,6 +164,22 @@ impl Stale {
         }
         was_marked
     }
+    /// Unmark an occurrence from one tick on.
+    #[cfg(any(feature = "sqlite", test))]
+    pub fn cut(&mut self, node: Id, tick: u64) {
+        let Some(ranges) = self.ranges.remove(&node) else {
+            return;
+        };
+        self.open.remove(&node);
+        let all = match ranges {
+            Ranges::One(start, end) => BTreeMap::from([(start, end)]),
+            Ranges::Many(ranges) => ranges,
+        };
+        for (start, end) in all.range(..tick) {
+            // It ends before a later tick, so it does not reach the last one.
+            self.insert(node, *start, tick.min(*end), OPEN);
+        }
+    }
     pub fn forget(&mut self, node: Id) {
         self.ranges.remove(&node);
         self.open.remove(&node);
@@ -222,7 +238,11 @@ mod tests {
                         plain.remove(&(ticks, id));
                     }
                 }
-                6..=17 => {
+                6 => {
+                    ranges.cut(id, tick);
+                    plain.retain(|(at, other)| *other != id || *at < tick);
+                }
+                7..=17 => {
                     let end = (tick + len).min(ticks);
                     ranges.insert(id, tick, end, ticks);
                     plain.extend((tick..end).map(|tick| (tick, id)));

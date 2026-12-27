@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Going on after a restart costs what is new.** The first save of a resumed session or evolution marked every result that it had read back as used, which rewrote most of the file. Now it writes only what is new. Resuming an evolution compared each learned graph with the very first one, and now with the one before. For a learner with 2,000 occurrences and 20,000 ticks that is 36 instead of 296 billion instructions to open and save once, 13.7 instead of 57 s to open and 37 instead of 3,106 ms for that save, on a busy M3 Max. Opening still takes time for every tick, since each learned graph is derived again.
 - **A branch can start at any published commit.** `Repository::branch_at` takes the commit and the store that holds it. Before, a branch could only start at the tip of another one, so the guide told you to put a changed past on a branch that nothing could make.
 - **Saving very many new results takes half as long.** A first save of 500,000 took 29 s and now takes 14 s. SQLite kept a journal for each row, in a file once it had been large, and its cache of 2 MB was too small for the index. An archive can now use up to 64 MB for that cache, as far as a save or a resumption touches so much.
 - **`Repository::open` no longer creates a file.** A mistyped path gave an empty repository, and any other SQLite file got three more tables, an ordered1 journal included. Now both are refused, and `Repository::create` makes a new one. Both take the durability, so `open_with` is gone.
