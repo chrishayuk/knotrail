@@ -17,15 +17,19 @@ use super::{
     Evolution, Evolve, Evolved, Operations, Options, Refusal, Session,
 };
 use crate::{
-    ordered2::{place::Place, Failure, Graph, Store},
+    database::{connect, create, has_table, log_ahead, patiently},
+    ordered2::{
+        place::{at, Place},
+        Failure, Graph, Store,
+    },
     Error, Pin,
 };
 use cache::Cache;
 use layout::{digest, Kind};
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use std::{
     collections::BTreeSet,
-    error, fmt,
+    error, fmt, io,
     path::Path,
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -110,14 +114,23 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl<C: Codec> Archive<C> {
     /// Create or open an archive that keeps at most this many bytes of
     /// encoded results. Evidence is kept in full and does not count.
+    ///
+    /// A file that holds anything else is refused as
+    /// [`io::ErrorKind::Unsupported`] and stays as it was. So is an archive
+    /// from before v0.4.2. A file that is not there is created, so a mistyped
+    /// path gives an archive in which nothing is saved.
     pub fn open(file: &Path, codec: C, capacity: u64) -> Result<Self, Failure> {
-        let mut db = Connection::open(file)?;
-        db.execute_batch(sql::PRAGMAS)?;
-        if db.query_row(sql::IS_READY, [], |r| r.get::<_, i64>(0))? == 0 {
-            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            tx.execute_batch(sql::SCHEMA)?;
-            tx.commit()?;
+        let mut db = connect(file, OpenFlags::SQLITE_OPEN_CREATE)?;
+        create(&mut db, sql::SCHEMA)?;
+        if !patiently(|| has_table(&db, sql::SIZE))? {
+            let what = match patiently(|| has_table(&db, sql::SESSIONS))? {
+                true => "an archive from before v0.4.2, to be saved again with v0.7.7",
+                false => "not an archive",
+            };
+            return Err(at(io::ErrorKind::Unsupported, what, file).into());
         }
+        log_ahead(&db)?;
+        db.execute_batch(sql::PRAGMAS)?;
         Ok(Self {
             id: ArchiveId::default(),
             place: Place::of(&db)?,
