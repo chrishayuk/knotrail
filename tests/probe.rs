@@ -410,3 +410,39 @@ fn a_panic_takes_everything_back_too() {
     session.observe(&graph, [(1, 4), (2, 1)]).unwrap();
     assert_eq!(session.value(1, 3), Some(&0));
 }
+/// Everything that a session tells about a place.
+fn told_of(session: &Session<Sheet>, graph: &Graph<'_>) -> Vec<String> {
+    let ticks = 0..=session.ticks();
+    let places = ticks.flat_map(|tick| (1..=5).map(move |id| (tick, id)));
+    let tell = |(tick, id)| {
+        let given: Vec<_> = session.observed(id).collect();
+        let waits: Vec<_> = session.pending(tick).collect();
+        let value = (session.value(tick, id), session.status(tick, id));
+        let why = (
+            session.blockers(graph, tick, id),
+            session.basis(graph, tick, id),
+        );
+        format!("{tick} {id}: {given:?} {waits:?} {value:?} {why:?}")
+    };
+    places.map(tell).collect()
+}
+#[test]
+fn a_probe_tells_what_the_session_would_after_the_same_changes() {
+    let mut store = Store::new();
+    let tip = small(&mut store);
+    let graph = Graph::open(&store, tip).unwrap();
+    let mut session = Session::new(Sheet, &graph, LIMITS).unwrap();
+    session.observe(&graph, [(1, 1), (2, 2)]).unwrap();
+    let before = told_of(&session, &graph);
+    let tried = session.probe(|probe| {
+        probe.observe(&graph, [(1, 4)]).unwrap();
+        probe.withdraw(&graph, 0, 2).unwrap();
+        told_of(probe, &graph)
+    });
+    assert_eq!(told_of(&session, &graph), before);
+    session.observe(&graph, [(1, 4)]).unwrap();
+    session.withdraw(&graph, 0, 2).unwrap();
+    assert_eq!(told_of(&session, &graph), tried);
+    // Something waits, or half of it would not be told.
+    assert!(session.pending(1).next().is_some());
+}
