@@ -16,7 +16,8 @@ default = []
 # Names content by its SHA-256. The features that store graphs bring it along.
 digest = ["dep:sha2"]
 snapshot = ["digest"]
-query = ["snapshot"]
+# Runs over ordered2 graphs, and with `snapshot` over ordered1 snapshots too.
+query = ["ordered2", "snapshot"]
 # Files for ordered2 and compute, and with `snapshot` the journal of ordered1.
 sqlite = ["ordered2", "dep:rusqlite"]
 # Experimental. The bytes and API will change without notice.
