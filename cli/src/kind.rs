@@ -9,13 +9,7 @@ use std::{
     fs::{self, File},
     io::{ErrorKind, Read},
     path::Path,
-    thread,
-    time::{Duration, SystemTime},
 };
-
-/// How often to begin again if somebody writes meanwhile, and after how long.
-const TRIES: usize = 10;
-const PAUSE: Duration = Duration::from_millis(20);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -70,13 +64,14 @@ impl Kind {
         Ok(match () {
             () if is(start::SNAPSHOT) => Self::Snapshot,
             () if is(start::PACK) => Self::Pack,
-            () if is(start::DATABASE) => return steady(file, || Self::of_database(file)),
+            () if is(start::DATABASE) => return Self::of_database(file),
             () => Self::Unknown,
         })
     }
     fn of_database(file: &str) -> Result<Self> {
-        let is_empty = Repository::read_only(Path::new(file))
-            .and_then(|repository| Ok(repository.branches()?.is_empty()));
+        let is_empty = Repository::look(Path::new(file), |repository| {
+            Ok(repository.branches()?.is_empty())
+        });
         match is_empty {
             Ok(false) => Ok(Self::Repository),
             // Before 0.8 the library could add its tables to a journal.
@@ -117,28 +112,4 @@ impl Kind {
 /// Asks for the first thing that every journal has.
 fn is_journal(file: &str) -> bool {
     Journal::read_only(Path::new(file), CAP).is_ok_and(|journal| journal.head().is_ok())
-}
-/// Length and time of the files that a publication changes.
-fn stamp(file: &str) -> [Option<(u64, SystemTime)>; 2] {
-    ["", "-wal"].map(|suffix| {
-        let info = fs::metadata(format!("{file}{suffix}")).ok()?;
-        Some((info.len(), info.modified().ok()?))
-    })
-}
-/// Read a database, and again if another process spoiled that. With a log there
-/// before and after, SQLite has kept both apart, and only a failure counts.
-pub fn steady<T>(file: &str, read: impl Fn() -> Result<T>) -> Result<T> {
-    for _ in 0..TRIES {
-        let before = stamp(file);
-        let found = read();
-        let after = stamp(file);
-        let has_log = [&before, &after]
-            .iter()
-            .all(|[_, log]| log.is_some_and(|log| log.0 > 0));
-        if before == after || found.is_ok() && has_log {
-            return found;
-        }
-        thread::sleep(PAUSE);
-    }
-    Err(format!("{file} keeps changing. Try again"))
 }
