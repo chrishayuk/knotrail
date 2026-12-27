@@ -156,6 +156,7 @@ Nothing here is built for them. What must not be lost is in the [roadmap](../roa
 | `snapshot::{Id, Pin, Error}` | `knotrail::{Id, Pin, Error}`. The old paths still work |
 | `Operations::waits` returns a list | It returns a `Result`, so wrap that in `Ok` |
 | `Refusal::Graph` with `Missing`, `Stale` or `Invalid` for a mistake in the call | `Absent`, `OtherGraph`, `Stranded` and `Foreign` name the mistake and the place. **The old patterns still compile and no longer match** |
+| A `match` that names every variant of an error | One more arm for the rest. The types that say why something was refused are `#[non_exhaustive]`, so a new reason breaks nothing later |
 | Printing an error and all its sources | `{error}` alone tells everything. `source` goes on behind it |
 | A `match` on `Verdict` or on `substitution::Refusal` | One arm more each, `Within` and `Displaced` |
 | `replay`, `watch` | Copy the module from v0.7.7, or use [topics](compute.md#conclusions-that-rest-on-absence) |

@@ -16,6 +16,7 @@ const FLUSH: &str = "PRAGMA synchronous=FULL;";
 
 /// A failed operation never yields a partially decoded view.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Failure {
     /// A storage failure. Reopen and check the head before retrying a commit.
     Database(rusqlite::Error),

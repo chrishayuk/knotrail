@@ -5,6 +5,7 @@ use std::{error, fmt};
 
 /// Something that a call names and that is not there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Absent {
     /// This tick is still to come.
     Tick(u64),
@@ -49,6 +50,7 @@ impl fmt::Display for Absent {
 }
 /// Why a pass produced nothing. The session is unchanged.
 #[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Refusal<E> {
     /// The graph could not be read, or a commit is refused.
     Graph(Error),

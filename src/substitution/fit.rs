@@ -8,6 +8,7 @@ use std::{collections::BTreeSet, error, fmt};
 
 /// Why a proposal is not a replacement of its region.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Misfit {
     /// It changes nothing.
     Unchanged,
