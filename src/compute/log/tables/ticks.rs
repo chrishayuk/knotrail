@@ -5,7 +5,7 @@ use crate::{
     ordered2::wire::{Reader, Writer},
     Error, Id, Pin,
 };
-use rusqlite::{params, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
@@ -52,7 +52,7 @@ impl TickRow {
         }
         w.finish()
     }
-    fn read(bytes: &[u8]) -> Result<Self, Error> {
+    pub(super) fn read(bytes: &[u8]) -> Result<Self, Error> {
         let mut r = Reader::new(bytes);
         let mut row = Self::new(r.pin()?, r.u64()?);
         for _ in 0..r.u64()? {
@@ -95,6 +95,19 @@ impl Sum {
             *sum = change(*sum, u64::from_le_bytes(*word));
         }
     }
+    /// Its words behind each other.
+    pub fn write(&self) -> Pin {
+        let mut bytes = [0; 32];
+        for (into, word) in bytes.as_chunks_mut().0.iter_mut().zip(self.0) {
+            *into = word.to_le_bytes();
+        }
+        bytes
+    }
+    pub fn read(bytes: &Pin) -> Self {
+        let mut sum = Self::default();
+        sum.add(bytes);
+        sum
+    }
     pub fn add(&mut self, digest: &Pin) {
         self.each(digest, u64::wrapping_add);
     }
@@ -111,7 +124,7 @@ fn digest(begin: &Pin, tick: u64, content: &[u8]) -> Pin {
 }
 /// What a row says and its digest. None if there is none or it is damaged.
 pub(super) fn find(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     known: &Known,
     tick: u64,
 ) -> Result<Option<(TickRow, Pin)>, Failed> {
@@ -122,28 +135,6 @@ pub(super) fn find(
         .optional()?;
     let whole = found.filter(|(bytes, is)| digest(&known.begin, tick, bytes) == *is);
     Ok(whole.and_then(|(bytes, is)| Some((TickRow::read(&bytes).ok()?, is))))
-}
-/// The commit of every tick, or nothing unless every row is there and all of them
-/// add up to what the row of the session says. One row does not say whether it is
-/// from an earlier save, so none counts by itself.
-pub(super) fn ran(
-    tx: &Transaction<'_>,
-    known: &Known,
-    (ticks, sum): (u64, Sum),
-) -> Result<BTreeMap<u64, Pin>, Failed> {
-    let mut statement = tx.prepare_cached(sql::TICKS)?;
-    let columns = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
-    let (mut ran, mut added) = (BTreeMap::new(), Sum::default());
-    for found in statement.query_map([known.id], columns)? {
-        let (tick, bytes, is): (i64, Vec<u8>, Pin) = found?;
-        let tick = tick as u64;
-        if digest(&known.begin, tick, &bytes) == is {
-            ran.extend(TickRow::read(&bytes).ok().map(|row| (tick, row.commit)));
-        }
-        added.add(&is);
-    }
-    let is_whole = added == sum && ran.len() as u64 == ticks && ran.keys().copied().eq(0..ticks);
-    Ok(if is_whole { ran } else { BTreeMap::new() })
 }
 fn put(tx: &Transaction<'_>, known: &Known, tick: u64, row: &TickRow) -> Result<Pin, Failed> {
     let bytes = row.write();

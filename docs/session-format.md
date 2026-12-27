@@ -21,10 +21,15 @@ A reader that meets something this page does not allow must stop instead of gues
 | `knotrail_log` | `session`, `number`, `entry`, `digest` | One for each entry. `session` is the `id` |
 | `knotrail_tick` | `session`, `tick`, `content`, `digest` | One for each tick, without gaps |
 | `knotrail_checkpoint` | `session`, `number`, `content` | At most one for each Checkpoint entry. `number` is that of the entry |
+| `knotrail_placed` | `session`, `node`, `first`, `until`, `provenance`, `digest`, `result` | One for each occurrence and span of ticks at which one result holds |
+| `knotrail_result` | `number`, `cause`, `codec`, `kind`, `identity`, `value`, `digest`, `holders` | One for each result of a codec, whichever sessions use it. `cause` and `codec` together are unique |
+| `knotrail_derived` | `session`, `turn`, `rows`, `sum`, `bytes`, `gaps`, `digest` | One for each session, and one with `session` 0 for all results |
 
-`name` is TEXT. `entry`, `content` and `digest` are BLOB, and a digest has 32 bytes. All others are INTEGER. No column is ever NULL. A database of this library has other tables beside these, which a reader leaves alone.
+`name` is TEXT. `entry`, `content` and `digest` are BLOB, and a digest has 32 bytes. `provenance`, `cause`, `identity` and `sum` are BLOB with 32 bytes, and `value` is a BLOB. All others are INTEGER. Only `provenance` can be NULL. A database of this library has other tables beside these, which a reader leaves alone.
 
-The log has authority. The others follow from it and from the graphs, except for the branch. The row of a checkpoint may be missing, since a session can always be made again without it.
+The log has authority. The rows of the session and its ticks follow from it and from the graphs, except for the branch and the index. The row of a checkpoint may be missing, since a session can always be made again without it. **The last three tables are [derived](#results-and-where-they-hold).** Losing any row of them costs time and nothing else.
+
+These tables stand in the repository of the graphs, whose table of features then has `sessions` with version 1. Whoever does not know them can read the repository and must not write to it, because a compaction has to keep every commit that a session names. The log names all of them for a session. For an evolution those that its ticks ran on are only in `knotrail_tick`, so **a compaction has to refuse unless all these rows are whole and add up to the sum in the row of the session.**
 
 ## The log
 
@@ -66,7 +71,11 @@ Its digest is that of `"knotrail.log.4"`, the digest of the entry before it and 
 
 **The logical limit** is `Budget::logical` as it was when the call was accepted, and that of the first entry the one that the session began under. It is there so that a later correction does not buy more work for an old call than its caller allowed. **For now it is only stored and read back.** Making a session again from its log does not hold any call to it. That is a later step. Physical limits are not recorded, because what they refuse depends on what is cached. Neither is `Options::operations`.
 
+For now each accepted call is one entry. **Nothing may rely on that.** A later version can write one entry for several revisions of a session that were published as one. It has to give that entry a kind of its own, the row of the session another `format` or the repository a feature with the need `read`, so that whoever does not know it refuses it by name.
+
 Calls that were refused, probes, and calls that only compute leave no entry.
+
+An entry names only commits that are in the repository. A session that followed one which is not there cannot be saved until it is.
 
 ### A contract
 
@@ -145,6 +154,8 @@ Three things that a reader may ask:
 | u64 longest delay | At least the longest delay of any use at any tick. A reader without the graphs cannot check it and skips it |
 | Optional text | The branch that the session follows |
 | Pin | The commit of the last entry |
+| u64 | How many Verified entries of the log have a finding other than 0. See [refuted results](#when-a-result-was-found-wrong) |
+| Optional pin | An [index](ordered2-format.md#indexes) to open with. It can be lost, or describe another commit, and is not used then |
 | 4 u64 | Sum of the digests of all rows of ticks. Each digest counts as four u64, and each of the four is added up by itself and wraps around |
 
 ## The row of a tick
@@ -170,13 +181,64 @@ What then remains follows from the operations alone.
 
 **Begin says which of the two it is,** and any other number there is refused. Only an evolution learns. So in the log of a session every entry apart from a Revise names the commit of the entry before it, and there is no Rebase. In that of an evolution there is no Revise.
 
+## Results and where they hold
+
+A row of `knotrail_placed` says that one result holds for the occurrence `node` from the tick `first` up to and without `until`. The largest signed number as `until` means that it also holds at the ticks to come, until something puts it in doubt. Spans of one occurrence do not overlap. **Where no row says anything, the result is in doubt.** It is looked for by its cause, and computed if it is not there.
+
+`result` is the `number` of a row in `knotrail_result`. `provenance` is NULL if it is the same as the cause. The digest is that of `"knotrail.placed.4"`, the digest of the first entry of the log, the u64 occurrence, `first` and `until` as 8 bytes each, the cause of the result and the provenance. So neither a row of another session nor one that names another result passes.
+
+A result has `kind` 0 if it is a value: `value` is what the codec wrote, and `identity` what `Operations::identity` gives for it. Its `kind` is 1 if the operation waits. `identity` is zero then, and `value` holds what it waits for, one after the other: a u8 0 for an observation, 1 and a u64 for a use, 2 for a declaration, 3 and a pin for a topic. The digest is that of `"knotrail.result.4"`, the pin of the codec, the cause, `kind` as 8 bytes, the identity and the value. `codec` is the first eight bytes of the pin of the codec as a signed number, little endian. The cause does not depend on how a value is written, so sessions with two codecs have a result each. `holders` is how many rows of `knotrail_placed` name it.
+
+A row whose digest does not match says nothing, and neither does one that names a result that is gone. The next save writes all rows of that session anew.
+
+**What a save does to them.** In the transaction that adds the entries of the log, every row that speaks for a place that changed is ended or dropped. Only then are new ones added, as far as there is room. A program that adds entries and knows nothing of results has to do the first part too, or drop all rows of the session.
+
+`knotrail_derived` counts: `rows`, their `bytes` and in `sum` their digests added up as for the ticks, four u64 one after the other. A row of `knotrail_placed` counts as 72 bytes, or 104 with a provenance, and a result as 121 bytes and its value. `turn` goes up with each save of the session that wrote results. Whoever finds another number than after his own last save writes all rows anew. The digest is that of `"knotrail.derived.4"`, `session` as 8 bytes, the digest of the last entry of the log of that session, or 32 zero bytes for the row of the results, and `turn`, `rows`, `sum`, `bytes` and `gaps`, each number as 8 bytes. All `bytes` together stay below the limit that the consumer sets. The results that no row names go first, then the rows whose span ends earliest.
+
+**`gaps` says whether something that held has no row.** It is zero only if every result that held when the session was saved still has its row, and the session that saved it had lost none. Then a place without a row was in doubt when the session was saved. Each row that is dropped for room adds one, in the row of the session it belonged to. Its value means nothing else.
+
+**Whoever opens a session must not use any of its rows unless all of them together are what `knotrail_derived` says of them,** in number, bytes and sum, and that row is there with a right digest. A row can be whole and still be wrong: an older one can speak for a tick at which it was closed since. Without the rows every result is in doubt, and can still be found by its cause. That is always right, because a cause names all that a result follows from.
+
+**If `gaps` is not zero, if the rows are not used, or if a single row or its result is missing or damaged, every place without a whole row is lost.** That is more than being in doubt. A result that holds at the last tick can rest on one that is lost, and an occurrence that reads an earlier tick has a new result at each tick. So at the next tick everything above such an occurrence is in doubt, also if that occurrence itself is lost. A program that ends or drops rows without adding all new ones has to raise `gaps`.
+
+### When a result was found wrong
+
+A Verified entry with a finding other than 0 says that the log leads to something else than a session once had. The receipt names the first difference only, others can rest on it, and other sessions share results by their cause. So **the transaction that adds such an entry drops all rows of `knotrail_placed` and `knotrail_result`**, of every session, and leaves a new row of `knotrail_derived` for each with `turn` 0 and `gaps` 1. There is no moment at which the entry is there and the results are too.
+
+A session that was open then can still hold such a result. The sum of the numbers of refuted checkpoints in the rows of all sessions tells it: **whoever finds another sum than when it was opened or last saved writes no result,** gives up all that it holds and computes it again. If the row of a session is damaged the sum is not known, and nobody who counted before writes a result.
+
+## What says that something can be used
+
+**No missing, damaged or inconsistent derived state may change a result without a refusal, and that includes what tells whether it is valid.** **A result is used at a place only if that place is not in doubt.** At opening every place is, and only these take that away, in this order: the row of the place and its result, a checkpoint that counts with all it builds on, a result found by its cause, computing it. Each later one is asked only about what is still in doubt. [What a checkpoint rests on](#a-checkpoint) is above. Everything that says that something is complete, current or absent is one of three. It can be **checked** by itself, it can be **made again** from what has authority, or it is **doubted**, which means that whoever cannot establish it takes the more expensive way.
+
+| What | Says that | Which | If it is wrong |
+|---|---|---|---|
+| No row in `knotrail_placed` | A result is not known to hold | Doubted | It is looked for by its cause or computed |
+| `first`, `until` and `result` of a row | A result holds at these ticks | Checked by the digest of the row, and against older rows by `sum` | One damaged row says nothing. If the sum differs, no row does |
+| `rows`, `bytes`, `sum` | These are all rows, and no older ones | Checked against the rows, and by the digest of their row | No row is used |
+| `gaps` | What has no row was in doubt, and not lost | Checked by the digest, which covers the last entry of the log. Else doubted | No row is used |
+| `turn` | Nobody else saved results since | Checked by the same digest. Else doubted | The next save writes all rows anew |
+| No row in `knotrail_derived` | Nothing | Doubted | No row is used |
+| The row of the results there | How much room they take | Made again by counting them | A save counts again. No answer rests on it |
+| `cause`, `codec` and `digest` of a result | This is the result of that cause | Checked by the digest, with the whole pin of the codec. The value is named again and compared with `identity` | It is damaged, and as good as missing |
+| `holders` | Who needs a result | Made again by counting. Only what goes first when room is short rests on it | A result goes too early, or too late |
+| The rows of ticks | On which commit a tick ran, and what counts there | Checked by digest and by the sum in the row of the session. Made again from the log | They are written anew. An evolution learns again, and until then a compaction is refused |
+| The row of a session | Where the log ends, and that sum | Checked by its digest and against the log | The session is refused by name |
+| The number of refuted checkpoints in it | Results from before are not shared | Checked by the digest of the row and against the log | The audit refuses the session. A result that nobody trusts any more could come back only if the number were too low |
+| `delay` in it | How far back a use reaches | Nobody relies on it | Nothing |
+| `index` in it | Who reads what in that graph | Checked: it is found by its pin and names the graph and the version of the operations | The graph is read instead |
+
+A log that ends too early together with an older row of its session is an older file, and nothing in it says otherwise.
+
+**The repair** for derived data that the audit refuses is `Sessions::forget_results`. It drops the last three tables, and the next save of each session writes again what it knows. Opening and saving a session repairs its own rows as well.
+
 ## What a complete check does
 
 1. Read the row of the session. Check the format, then the digest.
 2. Read every entry in order. Check number, digest, kind and content. Compare the last one with the row.
 3. Work out which corrections count at each tick. Compare with the rows of the ticks, of which there must be one for each and no other.
 4. Compare the digest of each checkpoint with its entry, and the content with the entry before that, with the checkpoint before, with the commits and replacements in the log, and with the other checkpoints. Refuse a row that no Checkpoint entry names. Report a missing one as not checked. Whether a result is right, only the operations can tell.
-5. Add up the digests of these rows and compare with the row of the session. This notices a whole row from an earlier time.
+5. Add up the digests of these rows and compare with the row of the session. This notices a whole row from an earlier time. Rows and results are counted and added up in the same way, and a difference there costs time only.
 
 A reader that follows the calls once more with the consumer's operations compares the commit after each with that of the entry.
 

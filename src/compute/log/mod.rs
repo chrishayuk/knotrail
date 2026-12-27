@@ -150,7 +150,7 @@ impl Log {
         Ok(self.known()?.serving())
     }
     /// The same as [`Log::standings`], and which of them came with the log.
-    fn known(&self) -> Result<Standings, Unread> {
+    pub(in crate::compute) fn known(&self) -> Result<Standings, Unread> {
         let mut known = Standings::of(&self.entries)?;
         for (entry, checkpoint) in &self.checkpoints {
             let is_it = |s: &&Standing| Some(s.checkpoint) == checkpoint.before;
@@ -203,11 +203,34 @@ impl Log {
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
+    /// The commit of every tick of a session, last the one for the next tick. For
+    /// an evolution the log does not say it.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn followed(&self) -> Vec<Pin> {
+        let mut commits = vec![self.entries[0].commit()];
+        for entry in &self.entries[1..] {
+            match entry.fact() {
+                Ok(Fact::Observe { .. }) => commits.push(entry.commit()),
+                Ok(Fact::Revise { from, .. }) => {
+                    let rest = commits.iter_mut().skip(from as usize);
+                    rest.for_each(|commit| *commit = entry.commit());
+                }
+                _ => {}
+            }
+        }
+        commits
+    }
+    /// How many receipts found a difference in a checkpoint.
+    #[cfg(feature = "sqlite")]
+    fn refuted(&self) -> Result<u64, Unread> {
+        let mut entries = self.entries.iter();
+        entries.try_fold(0, |sum, entry| Ok(sum + u64::from(entry.is_refuting()?)))
+    }
     /// The commit and the limit that the session began with.
     fn base(&self) -> (Pin, Option<Work>) {
         (self.entries[0].commit(), self.entries[0].limit())
     }
-    fn last(&self) -> &Entry {
+    pub(super) fn last(&self) -> &Entry {
         self.entries.last().expect("never empty")
     }
     /// The log as it was when the entry of this number was its last one. None if

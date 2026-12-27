@@ -22,7 +22,8 @@ pub enum Found<'a> {
     /// How many paths there are. Parallel uses make paths of their own.
     Count(usize),
 }
-/// How much a query may do.
+/// How much a query may do. Where one use is over both limits, the visits win
+/// and the refusal is [`Error::Limit`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// Starts that are probed and uses that are inspected.

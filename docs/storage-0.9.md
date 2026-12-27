@@ -162,6 +162,14 @@ The number of a result is never given out twice.
 
 **One loss still shows an old answer:** a page of the file that kept an older content, because the drive reported a write that it did not make. A row can then be back as it was while it was open, whole and with a right digest. A read cannot notice that. The audit can, in one pass over the table and without running anything, because count and combined digest no longer fit.
 
+### A missing result never changes an answer
+
+**A missing result may raise the cost of a run. It never changes an answer.** This is a permanent condition for v0.9. Values, learned graphs, uses, causes, provenances and later predictions are those of a session that never stopped, if both have enough budget.
+
+It has to hold without a limit in bytes, with exactly the room that is needed, with less, with room for one result, with none, if results are left out at random, if the session is opened again after every tick, and if results are dropped, saved and opened again and again. Histories have uses with delays, learning that changes the graph, corrections and replacements of results. A wrong value must not get into a later save either. The tests are in `tests/sessions_missing.rs`. **The condition counts as not met until they pass and somebody else has reviewed them.** Replacing a computation and going on from a checkpoint are to be added to the same histories.
+
+A row alone cannot say it. If the result of an occurrence that reads an earlier tick is lost, the one above it still holds at the last tick and is wrong at the next. So the counts of a session also say whether a result that held has no row, and [the first tick after opening](session-format.md#results-and-where-they-hold) depends on that.
+
 ### Made again from the log
 
 **With every derived table deleted, the log, the graphs and the consumer's code give the same session:** the same statuses, values, causes and provenances, and for an evolution the same commit at each tick. This is a condition with a test: delete the tables, open, settle, and compare with the session that was never cut.

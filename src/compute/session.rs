@@ -9,7 +9,6 @@ use super::{
     meter::Meter,
     order::Order,
     revisions::Graphs,
-    stale::Stale,
     state::State,
     step::{Context, Traces},
     timeline::{Held, Kept, Placed},
@@ -17,7 +16,7 @@ use super::{
     trace::Trace,
     trail,
     unwind::concluded,
-    Absent, Checked, Operations, Options, Place, Refusal, Wait,
+    Absent, Checked, Operations, Options, Place, Refusal, Unindexed, Wait,
 };
 use crate::{ordered2::Graph, Error, Hex, Id, Pin};
 use std::{
@@ -28,8 +27,14 @@ use std::{
 
 mod change;
 mod checkpoint;
+#[cfg(all(test, feature = "sqlite"))]
+mod cost;
 mod edit;
+#[cfg(feature = "sqlite")]
+mod opened;
 mod read;
+#[cfg(test)]
+mod settled;
 
 /// Where it stands. Results are read with its methods.
 impl<O: Operations> fmt::Debug for Session<O> {
@@ -120,21 +125,21 @@ impl<O: Operations> Session<O> {
     /// asked before each row.
     pub fn new(ops: O, graph: &Graph<'_>, options: Options) -> Result<Self, Refusal<O::Error>> {
         let mut session = Self::blank(ops, graph, options);
-        if !session.open_index(graph) {
-            session.declare(graph, |_| ())?;
+        if let Err(why) = session.open_index(graph) {
+            if session.options.needs_index {
+                return Err(Refusal::Unindexed(why));
+            }
+            session.declare(graph)?;
         }
         Ok(session)
     }
     /// Use the index that the options name, if it fits.
-    fn open_index(&mut self, graph: &Graph<'_>) -> bool {
-        let pin = self.options.index;
-        let base = pin.and_then(|pin| Base::open(&self.ops, graph, pin));
-        let Some((base, longest)) = base else {
-            return false;
-        };
+    fn open_index(&mut self, graph: &Graph<'_>) -> Result<(), Unindexed> {
+        let pin = self.options.index.ok_or(Unindexed::Unnamed)?;
+        let (base, longest) = Base::open(&self.ops, graph, pin)?;
         self.state.base = Some(base);
         self.state.lengthen(longest);
-        true
+        Ok(())
     }
     /// Whether this rests on an [index](Options::index) and so has not asked the
     /// consumer about every occurrence.
@@ -152,7 +157,7 @@ impl<O: Operations> Session<O> {
     /// Ask about every occurrence that only an index knows, and go on without it.
     fn know_everything(&mut self, graph: &Graph<'_>) -> Result<(), Refusal<O::Error>> {
         if self.state.base.is_some() {
-            self.declare(graph, |_| ())?;
+            self.declare(graph)?;
             self.state.base = None;
         }
         Ok(())
@@ -173,16 +178,11 @@ impl<O: Operations> Session<O> {
             options,
         }
     }
-    /// Note what every occurrence declares, and name each. Asks before looking at
-    /// a number of uses.
-    fn declare(
-        &mut self,
-        graph: &Graph<'_>,
-        mut name: impl FnMut(Id),
-    ) -> Result<(), Refusal<O::Error>> {
+    /// Note what every occurrence declares. Asks before looking at a number of
+    /// uses.
+    fn declare(&mut self, graph: &Graph<'_>) -> Result<(), Refusal<O::Error>> {
         graph.visit_rows(|node, row| {
             self.meter.read(row.uses().len())?;
-            name(node.id);
             // Whatever an edit changed has been asked about since.
             let is_known = |base: &Base| base.is_known(node.id);
             if !self.state.base.as_ref().is_some_and(is_known) {
@@ -200,27 +200,28 @@ impl<O: Operations> Session<O> {
         evidence: Evidence<O::Value>,
         archive: Option<Arc<dyn Recall<O::Value>>>,
     ) -> Result<Self, Refusal<O::Error>> {
-        let mut session = Self::blank(ops, graph, options);
-        let mut nodes = vec![];
-        match session.open_index(graph) {
-            // This asks nobody.
-            true => graph.visit_nodes(|node| {
-                session.meter.proceed()?;
-                nodes.push(node.id);
-                Ok::<_, Refusal<O::Error>>(())
-            })?,
-            false => session.declare(graph, |id| nodes.push(id))?,
-        }
+        let mut session = Self::new(ops, graph, options)?;
         if evidence.ticks() > 0 {
-            session.state.stale = Stale::everywhere(nodes);
-            // No result at the last tick is known.
-            session.state.delays.settled.clear();
+            let (count, _) = graph.counts()?;
+            session.state.doubt_everything(graph.commit(), count);
         }
         session.state.revisions =
             super::revisions::Revisions::fixed(graph.commit(), evidence.ticks());
         session.state.evidence = evidence;
         session.archive = archive;
         Ok(session)
+    }
+    /// Run the ticks on these commits, each from its tick on, while nothing is known
+    /// of any. This compares each commit with the one before it.
+    pub(super) fn run_on(
+        &mut self,
+        store: &crate::ordered2::Store<'_>,
+        commits: &[(u64, Pin)],
+    ) -> Result<(), Refusal<O::Error>> {
+        for (tick, pin) in &commits[1..] {
+            self.redirect_rest(*tick, &Graph::open(store, *pin)?)?;
+        }
+        Ok(())
     }
     /// The consumer's operations.
     pub fn operations(&self) -> &O {
@@ -321,6 +322,7 @@ impl<O: Operations> Session<O> {
             return Ok(false);
         }
         self.state.order = Order::of(&self.ops, &self.meter, graph)?;
+        self.state.dirty.everything();
         Ok(self.state.order.is_some())
     }
     /// Work out all provenance again and keep it from now on. No operation runs
@@ -396,9 +398,32 @@ impl<O: Operations> Session<O> {
     /// so after its transaction is committed. Until then every entry stays here,
     /// and the next save is refused if this was left out.
     ///
+    /// If another session of the repository found since that a checkpoint of its own
+    /// was wrong, every result here is given up too, since both share results by
+    /// their cause. The next call that needs one computes it again.
+    ///
     /// Refused as [`Error::Stale`] if it is not the next save of this session.
     pub fn hand_over(&mut self, saved: Saved) -> Result<(), Error> {
-        self.state.notes.hand_over(saved)
+        #[cfg(feature = "sqlite")]
+        let (derived, (refuted, is_sound)) = (saved.derived(), saved.sound());
+        self.state.notes.hand_over(saved)?;
+        #[cfg(feature = "sqlite")]
+        if let Some(written) = derived {
+            self.state.dirty.saved(written);
+            self.state.is_lent = true;
+            if refuted.is_some() {
+                if !is_sound {
+                    self.give_up();
+                }
+                self.state.sound = refuted;
+            }
+        }
+        Ok(())
+    }
+    /// Give up every result, wherever it is remembered.
+    fn give_up(&mut self) {
+        self.state.give_up();
+        self.memo.clear();
     }
     /// The number of entries and the digest of the last one in the last save that
     /// was handed over, or in the log that this was made from.
@@ -570,8 +595,10 @@ impl<O: Operations> Session<O> {
         let mut wanted = std::mem::take(&mut self.affected);
         // What an earlier graph had and the final one lacks is not in doubt.
         wanted.retain(|place| self.state.stale.contains(*place));
-        let in_doubt = added.map(|tick| self.state.stale.at_last().map(move |id| (tick, id)));
-        wanted.extend(in_doubt.into_iter().flatten());
+        if let Some(tick) = added {
+            let in_doubt = self.in_doubt_at_last(graph)?;
+            wanted.extend(in_doubt.into_iter().map(|id| (tick, id)));
+        }
         self.evaluate(graph, wanted)
     }
     /// Establish every result at every tick. If this is refused or panics, what
@@ -590,7 +617,8 @@ impl<O: Operations> Session<O> {
         self.noted(|session| {
             let mut lost: BTreeMap<u64, BTreeSet<Place>> = BTreeMap::new();
             let mut in_doubt = BTreeSet::new();
-            for place in session.state.stale.places(session.ticks()) {
+            let whole = session.in_doubt_everywhere(graph)?;
+            for place in session.state.stale.places(session.ticks(), &whole) {
                 match session.state.is_lost(place) {
                     true if place.0 < session.went_on_from => {}
                     true => _ = lost.entry(place.0).or_default().insert(place),
@@ -603,6 +631,28 @@ impl<O: Operations> Session<O> {
             }
             Ok(trace)
         })
+    }
+    /// Every occurrence that is in doubt at each tick because nobody asked for
+    /// it yet. The graph lists them, so only a call that really goes through all
+    /// of them asks this.
+    fn in_doubt_everywhere(&self, graph: &Graph<'_>) -> Result<Vec<Id>, Refusal<O::Error>> {
+        let mut nodes = vec![];
+        let Some(commit) = self.state.stale.listed_in() else {
+            return Ok(nodes);
+        };
+        Graph::open(graph.store(), commit)?.visit_nodes(|node| {
+            self.meter.proceed()?;
+            nodes.extend(Some(node.id).filter(|id| self.state.stale.is_everywhere(*id)));
+            Ok::<_, Refusal<O::Error>>(())
+        })?;
+        Ok(nodes)
+    }
+    /// Every occurrence that is in doubt at the last tick, in no particular
+    /// order.
+    fn in_doubt_at_last(&self, graph: &Graph<'_>) -> Result<Vec<Id>, Refusal<O::Error>> {
+        let mut nodes = self.in_doubt_everywhere(graph)?;
+        nodes.extend(self.state.stale.at_last());
+        Ok(nodes)
     }
     /// Give up results at ticks before the given one to save memory. They are
     /// computed again if something needs them. Evidence is always kept.
@@ -644,11 +694,9 @@ impl<O: Operations> Session<O> {
         if let Some(tick) = ticks.iter().find(|tick| **tick >= self.ticks()) {
             return Err(Absent::Tick(*tick).into());
         }
-        check::run(
-            &self.context(&self.graphs(graph)),
-            self.options.limits(),
-            ticks,
-        )
+        let whole = self.in_doubt_everywhere(graph)?;
+        let graphs = self.graphs(graph);
+        check::run(&self.context(&graphs), self.options.limits(), ticks, &whole)
     }
     pub(super) fn context<'c, 'g>(&'c self, graphs: &'c Graphs<'c, 'g>) -> Context<'c, 'g, O> {
         Context {
@@ -660,7 +708,7 @@ impl<O: Operations> Session<O> {
             lost: Some(&self.state.lost),
             topics: &self.state.topics,
             memo: &self.memo,
-            archive: self.archive.as_deref(),
+            archive: self.archive.as_deref().filter(|_| self.state.is_lent),
             meter: &self.meter,
             shares: true,
             schedule: self.options.schedule,

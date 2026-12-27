@@ -73,7 +73,7 @@ impl<'a> View<'a> {
         Ok(json!({
             "tick": tick,
             "ticks": session.ticks(),
-            "root": hex(revision),
+            "commit": hex(revision),
             "operations": operations,
         }))
     }

@@ -92,6 +92,8 @@ fn told(failure: Failure) -> Error {
     match failure {
         Failure::Graph(e) => e,
         Failure::Io(_) | Failure::Database(_) => Error::Unread,
+        // Only a write says these.
+        Failure::Committed(_) | Failure::Unnamed { .. } => Error::Unread,
     }
 }
 impl Source for Shelf {

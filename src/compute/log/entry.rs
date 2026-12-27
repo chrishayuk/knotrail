@@ -488,6 +488,11 @@ impl Entry {
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
+    /// Whether it says that a checkpoint was wrong.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn is_refuting(&self) -> Result<bool, Unread> {
+        Ok(matches!(self.fact()?, Fact::Verified(receipt) if receipt.finding.is_some()))
+    }
     /// What it says, with values as the codec wrote them.
     pub fn fact(&self) -> Result<Fact<&[u8]>, Unread> {
         let entry = self.number;

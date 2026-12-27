@@ -12,10 +12,8 @@ import SwiftUI
     .commands {
       CommandGroup(after: .newItem) { OpenLiveGraph() }
       CommandGroup(replacing: .newItem) {
-        Button("Open Snapshot…") { model.open() }.keyboardShortcut("o")
-        Button("Open Journal…") { model.open(journal: true) }.keyboardShortcut(
-          "o", modifiers: [.command, .shift])
-        Button("Save Snapshot As…") { model.save() }.keyboardShortcut("s")
+        Button("Open Repository…") { model.open() }.keyboardShortcut("o")
+        Button("Save Repository As…") { model.save() }.keyboardShortcut("s")
       }
       CommandMenu("Graph") {
         Button("Run Query") { model.execute() }.keyboardShortcut(.return, modifiers: .command)
@@ -61,10 +59,10 @@ struct Workbench: View {
         VStack(spacing: 0) {
           if let g = m.graph {
             GraphCanvas(graph: g, selection: $m.selection)
-              .id(g.root).frame(minHeight: 260)
+              .id(g.commit).frame(minHeight: 260)
           } else {
             ContentUnavailableView(
-              "No snapshot", systemImage: "point.3.connected.trianglepath.dotted")
+              "No repository", systemImage: "point.3.connected.trianglepath.dotted")
           }
           Divider()
           console
@@ -91,8 +89,7 @@ struct Workbench: View {
     .toolbar {
       ToolbarItemGroup(placement: .primaryAction) {
         Menu {
-          Button("Open Snapshot…") { m.open() }
-          Button("Open Journal…") { m.open(journal: true) }
+          Button("Open Repository…") { m.open() }
           Button("Load Example") { m.perform("demo", title: "Power grid") }
         } label: {
           Label("Open", systemImage: "folder")
@@ -100,12 +97,12 @@ struct Workbench: View {
         Button {
           m.save()
         } label: {
-          Label("Save Snapshot As", systemImage: "square.and.arrow.down")
+          Label("Save Repository As", systemImage: "square.and.arrow.down")
         }
         if let graph = m.graph {
-          Text("\(graph.nodes.count) nodes   ·   \(graph.edges) uses").font(.callout)
+          Text("\(graph.nodes.count) nodes   ·   \(graph.uses) uses").font(.callout)
             .foregroundStyle(.secondary)
-          Text(String(graph.root.prefix(9))).font(.system(.caption, design: .monospaced))
+          Text(String(graph.commit.prefix(9))).font(.system(.caption, design: .monospaced))
             .textSelection(.enabled)
         }
         if m.busy { ProgressView().controlSize(.small) }
@@ -126,7 +123,7 @@ struct Workbench: View {
         }
       }
       Section("Run") { OpenLiveGraph() }
-      Section("Snapshots") {
+      Section("Repositories") {
         Button {
           m.perform("demo", title: "Power grid")
         } label: {
@@ -135,22 +132,29 @@ struct Workbench: View {
         Button {
           m.open()
         } label: {
-          Label("Open snapshot…", systemImage: "folder")
+          Label("Open repository…", systemImage: "folder")
         }
-        Button {
-          m.open(journal: true)
-        } label: {
-          Label("Open journal…", systemImage: "clock.arrow.circlepath")
+      }
+      if m.branches.count > 1 {
+        Section("Branches") {
+          ForEach(m.branches, id: \.self) { name in
+            Button {
+              m.perform("branch", ["name": name])
+            } label: {
+              Label(name, systemImage: "arrow.triangle.branch")
+                .foregroundStyle(name == m.branch ? accent : .secondary)
+            }.help("Show this branch. Edits that are not saved are lost")
+          }
         }
       }
       Section("Timeline") {
-        ForEach(m.roots.indices, id: \.self) { i in
+        ForEach(m.commits.indices, id: \.self) { i in
           HStack {
             Button {
               m.perform("select", ["index": String(i)])
             } label: {
               Label(
-                "\(i+1)   " + m.roots[i].prefix(9),
+                "\(i+1)   " + m.commits[i].prefix(9),
                 systemImage: i == m.active ? "checkmark.circle.fill" : "circle"
               )
               .foregroundStyle(i == m.active ? accent : .secondary)
@@ -163,7 +167,7 @@ struct Workbench: View {
                 Image(systemName: "arrow.left.arrow.right")
               }
               .tint(.purple)
-              .help("Compare this revision to the active revision")
+              .help("Compare this commit with the one shown")
             }
           }
         }
