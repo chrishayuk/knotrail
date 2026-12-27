@@ -152,6 +152,38 @@ fn a_publication_meanwhile_is_not_missed() {
     assert_eq!((found.unwrap(), runs), (sample.after(), 1));
     assert_eq!(look(&dir.file()).unwrap().len(), 3);
 }
+/// A compaction shows its commit to readers a moment after it wrote the log. A
+/// look that begins in between reads what was before, and then the pack goes.
+/// Length and time of the files are the same all the while.
+#[test]
+fn a_pack_that_goes_meanwhile_is_not_taken_for_lost() {
+    let sample = Sample::new();
+    let dir = Scratch::new("look-pack");
+    let mut writer = sample.publish(&dir.file());
+    let store = writer.load(Verify::Now).unwrap();
+    let pack = writer.compact(&store, LIMIT).unwrap().path;
+    let away = dir.0.join("away");
+    let look = |is_lost: bool| {
+        let mut runs = 0;
+        let found = Repository::look(&dir.file(), |repository| {
+            runs += 1;
+            if runs > 1 && !is_lost {
+                return check_all(repository);
+            }
+            fs::rename(&pack, &away)?;
+            let found = check_all(repository);
+            fs::rename(&away, &pack)?;
+            found
+        });
+        (found, runs)
+    };
+    let (found, runs) = look(false);
+    assert_eq!((found.unwrap(), runs), (sample.before(), 2));
+    // One that stays away is reported soon.
+    let (found, runs) = look(true);
+    assert!(is_missing(&found.unwrap_err()));
+    assert_eq!(runs, 3);
+}
 #[test]
 fn a_file_that_keeps_changing_is_given_up() {
     let sample = Sample::new();

@@ -624,11 +624,23 @@ fn deriving_saved_graphs_again_can_be_bounded_and_repeated() {
     let (mut back, _) = resume(exact).unwrap().unwrap();
     assert_eq!(back.session().revision(), world.e.session().revision());
     let mut store = world.store;
-    // The bound holds from then on, until it is lifted.
-    let refusal = back.observe(&mut store, []).unwrap_err();
+    // The bound stays until it is changed. A tick runs only what is new, so it
+    // needs less than resuming did.
+    assert_eq!(back.options().budget.physical.operations, whole);
+    back.observe(&mut store, []).unwrap();
+    // A tick is refused under every bound below what it needs.
     let expected = Refusal::Budget(Measure::Physical, Resource::Operations);
-    assert_eq!(refusal, expected);
+    let needed = (0..=whole).find(|most| {
+        let bound = only(Measure::Physical, Resource::Operations, *most);
+        back.change_options(|o| o.budget = bound);
+        let refused = back.observe(&mut store, []).err();
+        assert!(refused.as_ref().is_none_or(|refusal| *refusal == expected));
+        refused.is_none()
+    });
+    let run = back.session().spent().physical.operations;
+    assert!(run > 0 && needed == Some(run), "{needed:?}, {run}");
     back.change_options(|o| o.budget = Budget::UNLIMITED);
+    back.settle(&store).unwrap();
     for _ in 0..3 {
         back.observe(&mut store, []).unwrap();
     }
