@@ -115,7 +115,8 @@ impl<E: fmt::Display> fmt::Display for Refusal<E> {
 impl<E: fmt::Debug + fmt::Display> error::Error for Refusal<E> {
     fn source(&self) -> Option<&(dyn error::Error + 'static)> {
         match self {
-            Self::Graph(e) => Some(e),
+            // The message has told this error already.
+            Self::Graph(e) => e.source(),
             _ => None,
         }
     }
