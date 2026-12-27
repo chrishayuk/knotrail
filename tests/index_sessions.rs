@@ -464,6 +464,25 @@ fn a_damaged_index_refuses_and_can_be_given_up() {
     }
     assert!(refused > 100, "{refused}");
 }
+/// Whatever an edit changed was asked about then, and not again.
+#[test]
+fn giving_up_an_index_asks_only_about_what_is_not_known() {
+    let mut store = Store::new();
+    let tip = small(&mut store);
+    let index = index_of(&mut store, tip);
+    let next = build(&mut store, &[tip], &[put(5, [2, 0], 0, false)]);
+    let graph = Graph::open(&store, tip).unwrap();
+    let after = Graph::open(&store, next).unwrap();
+    let ops = Desk::default();
+    let options = with(Some(index), Evaluation::Eager);
+    let mut session = Session::new(ops.clone(), &graph, options).unwrap();
+    session.revise(&after).unwrap();
+    let before = ops.asked();
+    session.forget_index(&after).unwrap();
+    assert_eq!((session.is_indexed(), ops.asked() - before), (false, 4));
+    session.observe(&after, []).unwrap();
+    assert_eq!(session.check(&after, [0]), Ok(vec![]));
+}
 /// Opening reads the root of the index, whatever the graph holds.
 #[test]
 fn opening_a_large_session_asks_nobody() {

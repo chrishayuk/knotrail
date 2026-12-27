@@ -6,7 +6,7 @@ mod indexed;
 use indexed::*;
 use knotrail::{
     compute::{DeclaredIndex, Index, Operations, OrderIndex, Refusal},
-    ordered2::{audit, compact, verify_history, Graph, Store, Verify},
+    ordered2::{audit, compact, verify_history, Edit, Graph, Store, Verify},
     Error, Id, Pin,
 };
 use std::collections::BTreeSet;
@@ -192,6 +192,32 @@ fn an_audit_finds_operations_that_changed_without_a_version() {
         assert_eq!(found, Err(Refusal::Graph(Error::Invalid)), "{slip:?}");
     }
 }
+/// The longest delay can go with one edit, and the next one takes its place.
+#[test]
+fn the_longest_delay_falls_when_its_only_reader_goes() {
+    let ops = Desk::default();
+    let mut store = Store::new();
+    let nodes = (1..=4).map(|id| put(id, [0, 0], 0, false));
+    let reads = |id: Id, delay| Edit::SetRow(id, vec![wire(10 * id, 1, delay, false)]);
+    let edits: Vec<_> = nodes.chain([reads(2, 9), reads(3, 4)]).collect();
+    let mut tip = build(&mut store, &[], &edits);
+    let graph = Graph::open(&store, tip).unwrap();
+    let index = DeclaredIndex::build(&ops, &graph).unwrap();
+    let mut index = index.admit(&mut store).unwrap();
+    for (edit, longest) in [(reads(2, 1), 4), (reads(3, 0), 1), (reads(2, 0), 0)] {
+        let next = build(&mut store, &[tip], &[edit]);
+        let before = Graph::open(&store, tip).unwrap();
+        let after = Graph::open(&store, next).unwrap();
+        let opened = DeclaredIndex::open(&store, index).unwrap();
+        let followed = opened.follow(&ops, &before, &after).unwrap();
+        let made = DeclaredIndex::build(&ops, &after).unwrap();
+        assert_eq!(followed.pin(), made.pin());
+        index = followed.admit(&mut store).unwrap();
+        tip = next;
+        let opened = DeclaredIndex::open(&store, index).unwrap();
+        assert_eq!(opened.longest(), longest);
+    }
+}
 /// An edit of a large graph makes few new objects.
 #[test]
 fn following_an_edit_costs_what_was_edited() {
@@ -200,7 +226,7 @@ fn following_an_edit_costs_what_was_edited() {
     let nodes = (1..=20_000).map(|id| put(id, [id % 7, 0], id % 5, false));
     let rows = (2..=20_000).map(|id| {
         let row = vec![wire(id, id - 1, id % 2, false)];
-        knotrail::ordered2::Edit::SetRow(id, row)
+        Edit::SetRow(id, row)
     });
     let edits: Vec<_> = nodes.chain(rows).collect();
     let tip = build(&mut store, &[], &edits);

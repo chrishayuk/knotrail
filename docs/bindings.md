@@ -89,7 +89,7 @@ Knotrail has no kernels. A consumer that uses a GPU, SIMD or a library states th
 |---|---|
 | **Precision** | The number format of inputs, intermediate results and output, the rounding, and what happens to subnormal numbers, NaN and signed zero. "Close enough" is not a contract. Equal means equal bytes |
 | **Determinism** | The same method gives the same bytes for the same inputs, on every machine that uses its name. If the order of a reduction, the number of threads or the batch changes a bit, it is fixed or part of the name. A method that cannot promise this may not be used |
-| **Version** | Covers the code that all operations share and every table, weight file or seed they read. A new one makes everything run again |
+| **Version** | Covers the code that all operations share and every table, weight file or seed they read. **Also how the host writes a value as bytes,** because the library sees only bytes. A new one makes everything run again |
 | **Method** | Covers how one operation is carried out: kernel and its version, device family, precision, layout, batch size. A new one runs only the operations concerned again, and what follows from them. Both names are fixed while a session is open |
 | **Memory** | Inputs belong to the engine and are only valid during the call. Device memory belongs to the consumer. The result is complete and copied out before the operation returns. Nothing writes to it later |
 | **Cancellation** | A long operation asks `is_stopped` between pieces of work. Once it is true, the consumer ends or waits for what it started on the device and returns anything. That is thrown away |
