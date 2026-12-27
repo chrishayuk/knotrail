@@ -2,7 +2,7 @@
 
 A layer over `Store` and `Session`, which stay reachable as `Graph.store` and
 `Graph.session`. It decides nothing about running: every count, refusal and result
-is the engine's.
+is the engine's. A change made through those two is not seen by the `Graph`.
 """
 
 import contextlib
@@ -38,8 +38,9 @@ class Graph(Files):
 
     def _begin(self, store, limit, remembered):
         self.store, self.session = store, None
-        #: What the last call that changed or computed something did.
-        self.work = Work(self)
+        #: What the last call that changed or computed something did. A read that has
+        #: to compute is one too. A read that finds its result leaves this as it is.
+        self._begin_work()
         self._limits = {"limit": limit, "remembered": remembered}
         self._bounds = None
         self._is_on_demand = self._has_doubt = False
@@ -94,9 +95,7 @@ class Graph(Files):
 
     # Changing the graph
 
-    def name(self, node, name):
-        """Name an operation, to find it as `graph[name]`. The name is part of the
-        graph, so the operation runs again if it had run."""
+    def _name(self, node, name):
         self._new_name(name)
         self._redeclare(node, NAME, name)
 
@@ -187,7 +186,7 @@ class Graph(Files):
         """Apply the edits to all ticks, and run what they affect. If that is refused
         the edits stay as they are, to be changed or discarded, and results stay those
         of the last commit. Returns the digest of the graph."""
-        self.work = Work(self)
+        self._begin_work()
         self._commit()
         return self._tip
 
@@ -223,6 +222,10 @@ class Graph(Files):
 
     # Running
 
+    def _begin_work(self):
+        self.work = Work(self)
+        self._is_read = False
+
     def run(self, node, values=None, /, **named):
         """The value of an operation at the last tick, with these inputs and
         parameters given there. The first call starts the first tick. A later one
@@ -230,7 +233,7 @@ class Graph(Files):
         depends on them."""
         given = self._given(values, named)
         self._own(node)
-        self.work = Work(self)
+        self._begin_work()
         self._commit()
         if not self.session.ticks:
             self._took(self.session.observe(given))
@@ -242,7 +245,7 @@ class Graph(Files):
         """Start the next tick with these inputs and parameters, and return its
         number. Inputs that are left out are waited for. Parameters stay."""
         given = self._given(values, named)
-        self.work = Work(self)
+        self._begin_work()
         self._commit()
         tick = self.session.ticks
         self._took(self.session.observe(given))
@@ -252,24 +255,24 @@ class Graph(Files):
         """Put values in place of what was given or computed at a tick, past ones
         too, all of them or none. What follows from them runs again."""
         given = self._given(values, named, is_any=True)
-        self.work = Work(self)
+        self._begin_work()
         self._commit()
         self._replace(tick, given)
 
     def restore(self, tick, *nodes):
         """Take back what `change` or `run` put in place at a tick."""
-        self.work = Work(self)
+        self._begin_work()
         self._commit()
         self._replace(tick, {self._own(node).id: None for node in nodes})
 
     def _replace(self, tick, given):
-        if len(given) == 1 or self._is_on_demand:
-            # On demand nothing runs in between, so one by one is the same.
-            for node, value in given.items():
-                self._took(self.session.intervene(tick, node, value) if value is not None
-                           else self.session.restore(tick, node))
+        if len(given) == 1:
+            [(node, value)] = given.items()
+            self._took(self.session.intervene(tick, node, value) if value is not None
+                       else self.session.restore(tick, node))
         elif given:
-            self._clear_doubt()
+            if not self._is_on_demand:
+                self._clear_doubt()
             self._took(self.session.replace([(tick, *pair) for pair in given.items()]))
 
     def _clear_doubt(self):
@@ -324,8 +327,10 @@ class Graph(Files):
 
     def _ready(self):
         if self._tip is None or self._before:
-            self.work = Work(self)
+            self._begin_work()
             self._commit()
+        else:
+            self._is_read = True
 
     def _last(self, tick):
         return max(self.session.ticks - 1, 0) if tick is None else tick
@@ -333,6 +338,8 @@ class Graph(Files):
     def _result(self, node, tick):
         result = self.session.result(tick, node.id)
         if result is None:
+            if self._is_read:
+                self._begin_work()
             self._took(self.session.demand(tick, [node.id]))
             result = self.session.result(tick, node.id)
         return result
@@ -362,7 +369,7 @@ class Graph(Files):
         number of the next tick, it is as if that were observed."""
         given = self._given(values, named, is_any=True)
         self._own(node)
-        self.work = Work(self)
+        self._begin_work()
         self._commit()
         self._clear_doubt()
         ticks = self.session.ticks
@@ -404,7 +411,7 @@ class Graph(Files):
 
     def settle(self):
         """Compute everything that is not known yet, at every tick."""
-        self.work = Work(self)
+        self._begin_work()
         self._commit()
         self._took(self.session.settle())
         self._has_doubt = False

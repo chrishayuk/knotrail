@@ -15,14 +15,20 @@ use knotrail::{
     ordered2::{Failure, Graph, Store},
     Error, Id, Pin,
 };
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::{json, Value};
 use std::{
     io::ErrorKind,
     path::{Path, PathBuf},
     sync::{atomic::Ordering::Relaxed, Arc, Mutex},
+    time::Duration,
 };
 
 type Result<T> = std::result::Result<T, Refused>;
+
+const SAVED: &str = "SELECT digest FROM compute_session WHERE name=?1";
+/// How long to wait for somebody who is saving.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 /// A session that is open.
 pub(crate) struct Running {
@@ -211,12 +217,47 @@ fn on_demand<T>(session: &mut Session<Hosted>, run: impl FnOnce(&mut Session<Hos
     compute(session, before);
     out
 }
+/// Run something that is no part of what a call may take, so nothing bounds or
+/// stops it.
+fn unbounded<T>(session: &mut Session<Hosted>, run: impl FnOnce(&mut Session<Hosted>) -> T) -> T {
+    let bounded = session.options().clone();
+    session.change_options(|options| {
+        (options.budget, options.operations) = (Budget::UNLIMITED, usize::MAX);
+    });
+    let out = run(session);
+    session.change_options(|options| *options = bounded);
+    out
+}
+/// Mark several results on demand, all or none. They are tried first, because a
+/// result in doubt does not tell whether it was replaced before, which taking
+/// back would need. What was allowed then is done without asking again.
+fn mark(
+    session: &mut Session<Hosted>,
+    graph: &Graph<'_>,
+    values: Vec<Replacement>,
+) -> Changed<Trace> {
+    session.probe(|probe| {
+        values.iter().try_for_each(|new| {
+            let marked = probe.intervene(graph, new.tick, new.node, new.value.clone());
+            marked.map(|_| ())
+        })
+    })?;
+    unbounded(session, |session| {
+        for new in values {
+            session.intervene(graph, new.tick, new.node, new.value)?;
+        }
+        Ok(Trace::default())
+    })
+}
 /// Replace several results as one change: nothing is computed with only some
-/// of them, and a refusal puts all of them back. What was in doubt before is
-/// computed first, whatever comes of the change.
+/// of them, and a refusal leaves none. If this computes at once, what was in doubt
+/// before is computed first, whatever comes of the change.
 pub(crate) fn replace(request: &Value, host: Option<Host>) -> Result<Value> {
     let values = replacements(request)?;
     change(request, host, None, |session, graph| {
+        if session.options().evaluation == Evaluation::OnDemand {
+            return mark(session, graph, values);
+        }
         session.settle(graph)?;
         let mut before = vec![];
         for new in &values {
@@ -241,16 +282,10 @@ pub(crate) fn replace(request: &Value, host: Option<Host>) -> Result<Value> {
                 Ok(trace) => return Ok(trace),
                 Err(refusal) => refusal,
             };
-            // Every result has its old cause again, so this runs nothing. It is no
-            // part of what the change may take, so nothing bounds or stops it. If it
-            // is refused all the same, results stay in doubt until something needs
+            // Every result has its old cause again, so this runs nothing. If it is
+            // refused all the same, results stay in doubt until something needs
             // them, and none is wrong.
-            let bounded = session.options().clone();
-            session.change_options(|options| {
-                (options.budget, options.operations) = (Budget::UNLIMITED, usize::MAX);
-            });
-            let _ = put(session, before);
-            session.change_options(|options| *options = bounded);
+            let _ = unbounded(session, |session| put(session, before));
             Err(refusal)
         })
     })
@@ -407,6 +442,25 @@ pub(crate) fn save(request: &Value) -> Result<Value> {
     });
     archive.save(name, &active.session)?;
     Ok(Value::Null)
+}
+/// The digest of all that is saved under a name, or null. It is another one once
+/// something else was saved there.
+///
+/// The archive has no request for this, so it is read from its table. A save
+/// cannot be made to depend on it: somebody may save in between.
+pub(crate) fn saved(request: &Value) -> Result<Value> {
+    let (path, name) = (Path::new(text(request, "path")?), text(request, "name")?);
+    if !path.try_exists().map_err(Failure::Io)? {
+        return Ok(Value::Null);
+    }
+    let path = path.canonicalize().map_err(Failure::Io)?;
+    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let digest = Connection::open_with_flags(path, flags).and_then(|db| {
+        db.busy_timeout(PATIENCE)?;
+        db.query_row(SAVED, [name], |row| row.get(0)).optional()
+    });
+    let digest: Option<Pin> = digest.map_err(Failure::Database)?;
+    Ok(digest.map(|digest| hex(&digest)).into())
 }
 /// End the change that is running. Without one this does nothing.
 pub(crate) fn stop(request: &Value) -> Result<Value> {

@@ -227,7 +227,8 @@ class Session(Handle):
     def replace(self, values):
         """Put several values in place of results as one change, given as (tick,
         node, value). None takes one back. Nothing is computed with only some of
-        them, and a refusal leaves none. Whatever is in doubt is computed first."""
+        them, and a refusal leaves none. Unless this session computes on demand,
+        whatever is in doubt is computed first."""
         return self._change("replace", values=[self._replaced(*value) for value in values])
 
     def restore(self, tick, node):
@@ -310,6 +311,13 @@ class Session(Handle):
     def save(self, path, name, capacity=CAPACITY):
         """Save under a name. Publish the commit as well, since resuming needs it."""
         self._call("save", path=os.fspath(path), name=name, capacity=capacity)
+
+    @staticmethod
+    def saved(path, name):
+        """The digest of all that is saved under a name, or None if nothing is.
+        `save` does not look at it and replaces whatever is there."""
+        digest = call("saved", path=os.fspath(path), name=name)
+        return digest and bytes.fromhex(digest)
 
     def stop(self):
         """End the change that is running, from another thread or an operation.

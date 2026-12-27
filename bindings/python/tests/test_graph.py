@@ -2,6 +2,8 @@
 
 import math
 import struct
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -289,7 +291,115 @@ class Histories(unittest.TestCase):
         self.assertEqual(other.values(other.nodes[4]), [22, 13, 16])
 
 
+class Shared(unittest.TestCase):
+    """Two graphs that have opened one history."""
+
+    def setUp(self):
+        made = tempfile.TemporaryDirectory()
+        self.addCleanup(made.cleanup)
+        self.path = made.name
+        graph, _, y = line()
+        y.named("y")
+        graph.run(y, x=1)
+        graph.save(self.path)
+        self.first, self.second = Graph.open(self.path), Graph.open(self.path)
+
+    def kept(self, name="main"):
+        graph = Graph.open(self.path, name)
+        return graph.ticks, graph.value(graph["y"])
+
+    def test_one_graph_can_save_again_and_again(self):
+        for x in range(4):
+            self.first.observe(x=x)
+            self.first.save(self.path)
+            self.first.save(self.path)
+        self.first.swap(self.first["y"])
+        self.first.save(self.path)
+        self.first.change(0, x=9)
+        self.first.save(self.path)
+        self.assertEqual(self.kept(), (5, 16))
+
+    def test_ticks_that_somebody_else_saved_are_not_lost(self):
+        for x in range(5):
+            self.first.observe(x=x)
+        self.first.save(self.path)
+        self.second.observe(x=100)
+        with self.assertRaisesRegex(kt.HistoryChanged, "somebody else saved main"):
+            self.second.save(self.path)
+        self.assertEqual(self.kept(), (6, 19))
+        # Refused again, and under another name it is kept.
+        with self.assertRaises(kt.HistoryChanged):
+            self.second.save(self.path)
+        self.second.save(self.path, "mine")
+        self.assertEqual((self.kept(), self.kept("mine")), ((6, 19), (2, 307)))
+        self.second.save(self.path, replace=True)
+        self.assertEqual(self.kept(), (2, 307))
+        with self.assertRaises(kt.HistoryChanged):
+            self.first.save(self.path)
+
+    def test_a_value_changed_by_somebody_else_counts_too(self):
+        self.first.run(self.first["y"], x=5)
+        self.first.save(self.path)
+        with self.assertRaises(kt.HistoryChanged):
+            self.second.save(self.path)
+        self.assertEqual(self.kept(), (1, 22))
+
+    def test_a_graph_changed_by_somebody_else_stays(self):
+        self.first.swap(self.first["y"])
+        self.first.observe(x=2)
+        self.first.save(self.path)
+        for replace in (False, True):
+            # Without a change of its graph, and then with one.
+            for _ in range(2):
+                self.second.observe(x=3)
+                with self.assertRaisesRegex(kt.HistoryChanged, "does not come from it"):
+                    self.second.save(self.path, replace=replace)
+                self.second.set_number(self.second["y"].operands[1], 8)
+        self.assertEqual(self.kept(), (2, 13))
+        self.assertEqual(str(Graph.open(self.path)["y"]), "7 + 3 * x")
+
+    def test_another_process_counts_too(self):
+        program = ("import sys, knotrail\n"
+                   "graph = knotrail.Graph.open(sys.argv[1])\n"
+                   "if sys.argv[2] == 'graph': graph.swap(graph['y'])\n"
+                   "graph.observe(x=2)\n"
+                   "graph.save(sys.argv[1])\n")
+        for what, said in [("ticks", "somebody else saved"), ("graph", "does not come from")]:
+            mine = Graph.open(self.path)
+            subprocess.run([sys.executable, "-c", program, self.path, what], check=True)
+            before = self.kept()
+            mine.observe(x=50)
+            with self.assertRaisesRegex(kt.HistoryChanged, said):
+                mine.save(self.path)
+            self.assertEqual(self.kept(), before)
+
+
 class Finding(unittest.TestCase):
+    def test_a_read_that_computes_is_a_call_of_its_own(self):
+        graph, x, y = line()
+        z = y * 2
+        with graph.on_demand():
+            graph.observe(x=1)
+            graph.observe(x=2)
+            self.assertEqual(counts(graph), (0, 0))
+            seen = []
+            for node, tick in [(y, 0), (z, 0), (z, 0), (y, 0), (z, 1)]:
+                graph.value(node, tick)
+                seen.append(counts(graph))
+            # The third and the fourth find what is there.
+            self.assertEqual(seen[1:4], [seen[1]] * 3)
+            self.assertEqual(seen[1][1], 2)
+            self.assertNotEqual(seen[0], seen[1])
+            work = graph.work
+            graph.value(z, 1)
+            self.assertIs(graph.work, work)
+            # Reading belongs to the call that began it.
+            graph.observe(x=3)
+            graph.values(z)
+            self.assertEqual(graph.work.ran, 4)
+            graph.run(z, x=4)
+            self.assertEqual(graph.work.ran, 3)
+
     def test_a_name_is_given_where_the_expression_is_made(self):
         graph, x, y = line()
         z = (y - x).named("z")
@@ -355,6 +465,65 @@ class Finding(unittest.TestCase):
 
 
 class Limits(unittest.TestCase):
+    def test_values_marked_on_demand_are_all_there_or_none(self):
+        graph, x, y = line()
+        z = graph.input("z")
+        total = y + z
+        for _ in range(300):
+            graph.observe(x=0, z=0)
+        session, places = graph.session, [(0, x.id), (0, z.id)]
+
+        def given():
+            return [graph.value(node, 0) for node in (x, z, total)]
+
+        with graph.on_demand():
+            # The engine refuses the second one.
+            for second, refusal in [((0, 999, 5.0), kt.Absent), ((300, z.id, 5.0), kt.Absent)]:
+                with self.assertRaises(refusal):
+                    session.replace([(0, x.id, 5.0), second])
+                self.assertEqual(given(), [0, 0, 7])
+            # What was replaced before stays so.
+            graph.change(0, {x: 1, z: 1})
+            with self.assertRaises(kt.Absent):
+                session.replace([(0, x.id, 5.0), (0, 999, 5.0)])
+            self.assertEqual(given(), [1, 1, 11])
+            # Whatever a bound allows.
+            for reads in range(20):
+                session.configure(physical=kt.Amounts(reads=reads))
+                try:
+                    session.replace([(*place, 2.0) for place in places])
+                    expected = [2, 2, 15]
+                except kt.OutOfBudget:
+                    expected = [1, 1, 11]
+                session.configure(physical=kt.Amounts())
+                self.assertEqual(given(), expected)
+                graph.change(0, {x: 1, z: 1})
+            self.assertGreater(self.stopped(graph, {x: 3, z: 3}, {x: 1, z: 1}, given), 0)
+
+    def stopped(self, graph, new, old, given):
+        """Stop at any moment, many times. Returns how many changes were stopped."""
+        is_done, count = threading.Event(), 0
+
+        def stop():
+            while not is_done.is_set():
+                graph.stop()
+
+        for _ in range(300):
+            thread = threading.Thread(target=stop)
+            is_done.clear()
+            thread.start()
+            try:
+                graph.change(0, new)
+                expected = [3, 3, 19]
+            except kt.Stopped:
+                count += 1
+                expected = [1, 1, 11]
+            is_done.set()
+            thread.join()
+            self.assertEqual(given(), expected)
+            graph.change(0, old)
+        return count
+
     def test_a_change_beyond_a_limit_is_refused_whole(self):
         graph, x, y = line()
         graph.run(y, x=1)

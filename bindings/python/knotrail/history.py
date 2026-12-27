@@ -5,6 +5,7 @@ A directory has two files: `graph`, a repository with a branch for each history,
 """
 
 import os
+import shutil
 import tempfile
 import weakref
 
@@ -16,6 +17,11 @@ from .session import Session
 GRAPH, RESULTS = "graph", "results"
 
 
+class HistoryChanged(Exception):
+    """A history on file is not where this graph opened it or left it, so somebody
+    else has saved there. Nothing was written."""
+
+
 class Files:
     """Saving, opening and forking, as part of `Graph`."""
 
@@ -23,10 +29,9 @@ class Files:
         # Every commit since this graph began here, oldest first, with the edits
         # that made it. None for the one that it was opened at.
         self._line = []
-        # Directory and name of each history that this graph may write to.
-        self._homes = set()
-        # Keeps the files that a fork reads old results from.
-        self._kept = None
+        # Where each history was that this graph opened or saved: the tip of its
+        # graph and the digest of its ticks, by directory and name.
+        self._homes = {}
         # The graph that this is a fork of, and how the operations were then.
         self._source, self._forked = None, {}
 
@@ -41,34 +46,50 @@ class Files:
         """Keep the graph and every tick in a directory, under the name of a history.
 
         Nothing is written before this. A history that this graph did not open or
-        save itself is refused, unless `replace` is true and its graph is one that
-        this one comes from."""
-        self.work = type(self.work)(self)
+        save itself raises `FileExistsError`, and one that somebody else has saved
+        since then `HistoryChanged`. `replace` insists, and throws away every tick
+        and value that is there. It cannot take back a change of the graph: if there
+        is one that this graph does not come from, that is refused all the same."""
+        self._begin_work()
         self._commit()
         os.makedirs(path, exist_ok=True)
         home = (os.path.realpath(path), history)
-        file = os.path.join(path, GRAPH)
+        file, results = os.path.join(path, GRAPH), os.path.join(path, RESULTS)
         with Store(file) if os.path.exists(file) else Store.create(file) as repository:
-            head = repository.heads().get(history)
-            if head is not None and home not in self._homes and not replace:
-                raise FileExistsError(f"there is a history {history} in {path} already")
+            there = (repository.heads().get(history), Session.saved(results, history))
+            if there != (None, None):
+                self._check(home, there, replace)
             # The graph first: a session without its commit cannot be opened.
-            self._publish(repository, history, head)
-        self.session.save(os.path.join(path, RESULTS), history)
-        self._homes.add(home)
+            self._publish(repository, home, there)
+        self.session.save(results, history)
+        self._homes[home] = (self._tip, Session.saved(results, history))
 
-    def _publish(self, repository, history, head):
+    def _check(self, home, there, replace):
+        path, history = home
+        head = there[0]
+        if head is not None and all(head != commit for commit, _ in self._line):
+            raise HistoryChanged(f"the graph of {history} in {path} was changed by somebody "
+                                 "else, and this one does not come from it. Save under "
+                                 "another name")
+        if replace:
+            return
+        if home not in self._homes:
+            raise FileExistsError(f"there is a history {history} in {path} already")
+        if there != self._homes[home]:
+            raise HistoryChanged(f"somebody else saved {history} in {path}. Save under another "
+                                 "name, open it again, or replace what they saved")
+
+    def _publish(self, repository, home, there):
         line = [commit for commit, _ in self._line]
-        if head is not None:
-            # If it is not in line, the first commit is refused as stale.
-            start = line.index(head) + 1 if head in line else 1
-        else:
-            start = self._branch(repository, history, line)
+        history, (head, saved) = home[1], there
+        start = self._branch(repository, history, line) if head is None else line.index(head) + 1
         for at in range(start, len(line)):
             commit, edits = self._line[at]
             parents = line[at - 1:at] if at else []
             if repository.commit(edits, parents, history) != commit:
                 raise RuntimeError("the same edits gave another commit")
+        # Before the ticks, so that this can be tried again if they cannot be saved.
+        self._homes[home] = (line[-1], saved)
 
     @staticmethod
     def _branch(repository, history, line):
@@ -92,13 +113,17 @@ class Files:
             raise LookupError(f"no history is called {history}. In {path} there are: {known}")
         graph = cls(**limits)
         graph.store = store
-        graph._resume(os.path.join(path, RESULTS), history)
+        file = os.path.join(path, RESULTS)
+        # Before the ticks are read: if somebody saves meanwhile, a save of this
+        # graph is refused, although it could have been allowed.
+        saved = Session.saved(file, history)
+        graph._resume(file, history)
         if graph.session.commit != heads[history]:
             # The graph was saved and its results were not, as after a crash.
             graph._took(graph.session.revise(heads[history]))
         graph._read(heads[history])
         graph._line = [(heads[history], None)]
-        graph._homes = {(os.path.realpath(path), history)}
+        graph._homes = {(os.path.realpath(path), history): (heads[history], saved)}
         return graph
 
     @staticmethod
@@ -114,8 +139,9 @@ class Files:
         self._commit()
         other = type(self)(**self._limits)
         other.store = self.store
-        other._kept = tempfile.TemporaryDirectory(prefix="knotrail-")
-        file = os.path.join(other._kept.name, RESULTS)
+        kept = tempfile.mkdtemp(prefix="knotrail-")
+        weakref.finalize(other, shutil.rmtree, kept, ignore_errors=True)
+        file = os.path.join(kept, RESULTS)
         self.session.save(file, "fork")
         other._bounds = self._bounds
         other._resume(file, "fork")

@@ -64,9 +64,10 @@ class Expression:
         return self.graph._operation(label, *operands)
 
     def named(self, name):
-        """Name this and return it: `error = (y - prediction).named("error")`. A name
-        that is taken is refused. See `Graph.name`."""
-        self.graph.name(self, name)
+        """Name this and return it: `error = (y - prediction).named("error")`. It is
+        then found as `graph["error"]`. A name that is taken is refused. The name is
+        part of the graph, so the operation runs again if it had run."""
+        self.graph._name(self, name)
         return self
 
     @property
