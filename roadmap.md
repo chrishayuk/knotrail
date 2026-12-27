@@ -21,6 +21,8 @@ An operation is supplied by the consumer and called by Knotrail. The library nev
 
 **Equal current outputs never imply equivalent future computation.** Every release must hold to this. Knotrail reuses a result only when the consumer's validity requirements are met.
 
+**Whatever changes later computation or learning is represented, versioned and recoverable.** A cache may disappear. Anything whose loss would change what a consumer learns next belongs in the graph, in the evidence or in a result.
+
 ## Goals
 
 Ten goals lead to a stable engine. **A goal is not a version.** Releases carry whatever is ready, and a goal is reached only when its condition is met.

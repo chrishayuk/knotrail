@@ -181,11 +181,21 @@ Going on after a restart never replays the log, because the derived tables are s
 - Each of those results with status, value, cause and provenance. What is pending is stored as pending, with what it waits for. What is in doubt is settled first.
 - The digest of the checkpoint before it, if there is one.
 
-What a consumer has learned is in the graph or in results. If it keeps state anywhere else, no checkpoint knows of it.
+**Whatever changes later computation or learning must be in the graph, in the log or in a result.** That is the consumer's part of the contract, since the engine cannot see what is kept elsewhere. It includes learned relationships and weights, new operations, the conditions under which something applies, statistics that steer later decisions, work that is pending, and the state of a random generator. A cache whose loss changes only the time may stay outside.
+
+One test finds most omissions: end the process, continue in a new one that is given only the repository and the code, and compare with the session that went on.
 
 ### Equal today is not enough
 
-**A session that goes on from a checkpoint must behave from then on as the one that never stopped,** or refuse. It may never answer differently. The hard case is a later edit that reads something outside the reach, for example through a longer delay than there was before:
+**A session that goes on from a checkpoint must behave from then on as the one that never stopped, in its results and in its refusals.** It may refuse where the other one answers for three reasons only, each with an error of its own:
+
+1. The evidence that is needed was cut on purpose.
+2. The contract is another one, and the caller has not chosen how to go on.
+3. Damage was detected.
+
+Any other difference is a fault of the engine, also a refusal that the uninterrupted session does not give. A budget counts here too: work that a checkpoint makes necessary, such as computing from the log, may exceed a budget that was enough before. So that work is reported apart, and the test compares refusals without a limit and with one that leaves this work out.
+
+The hard case is a later edit that reads something outside the reach, for example through a longer delay than there was before:
 
 | | Entries before it are there | They were cut |
 |---|---|---|
@@ -195,15 +205,18 @@ What a consumer has learned is in the graph or in results. If it keeps state any
 
 An empty history is never put in the place of one that was cut.
 
-This is a permanent condition with a test. Random sessions are continued from a checkpoint and beside it without one, and compared after every call: observations, edits, learned edits, pending results that arrive, corrections on both sides of the checkpoint, refusals, probes and rollback. Checkpoints are set right before and right after an edit that a result proposed.
+This is a permanent condition with a test. Random sessions are continued from a checkpoint and beside it without one, and compared after every call: observations, edits, learned edits, pending results that arrive, corrections on both sides of the checkpoint, refusals, probes and rollback. Checkpoints are set right before and right after an edit that a result proposed. In some runs another process verifies an earlier checkpoint while the session learns, corrects its past or is killed.
 
 ### Verifying it
 
-Making a checkpoint takes the results that hold, so it costs its reach and never a replay. Verifying it is a call of its own, which can run in another process:
+Making a checkpoint takes the results that hold, so it costs its reach and never a replay. Verifying it is a call of its own, which can run in another process **while the session goes on learning**:
 
 - It computes from the checkpoint before, or from the start, with nothing taken from the cache, and compares every field.
-- If all are equal, an entry in the log says so, with the contract and the range it covered. Only then has the checkpoint authority.
-- If one differs, the entry names it, and the checkpoint is never used.
+- It reads only what never changes: log entries up to a number, commits by their pins, and the checkpoint by its digest. What the session does meanwhile is not seen.
+- It ends in a receipt that names the digest of the checkpoint, the digest of the log up to there, the contract, the range it covered and the verdict. It says nothing about any later state.
+- A session has one writer, so the verifier does not write into the log. The session admits the receipt with its next save, after comparing these digests with its own. Only then has the checkpoint authority. If a correction made the checkpoint void in the meantime, the receipt is refused.
+- If a field differs, the receipt names it, and the checkpoint is never used.
+- Compaction and a cut keep what a running verification needs, or it ends without a verdict. It never ends with a wrong one.
 
 Running each operation once on its saved inputs would be cheaper, but a wrong input would pass. So that does not count as verified.
 
