@@ -1,0 +1,424 @@
+//! One entry of a log as bytes.
+use super::contract::{flag, optional, put_optional, Contract};
+use crate::{
+    ordered2::wire::{Reader, Writer},
+    Error, Hex, Id, Pin,
+};
+use sha2::{Digest, Sha256};
+use std::{error, fmt};
+
+/// Leads the digest of every entry. The number is that of the session format.
+const DOMAIN: &[u8] = b"knotrail.log.4";
+/// Stands for the digest before the first entry.
+const START: Pin = [0; 32];
+
+/// What an entry says. The numbers are those in the bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+#[non_exhaustive]
+pub enum Kind {
+    /// See [`Fact::Begin`].
+    Begin = 1,
+    /// See [`Fact::Observe`].
+    Observe = 2,
+    /// See [`Fact::ObserveLate`].
+    ObserveLate = 3,
+    /// See [`Fact::Replace`].
+    Replace = 4,
+    /// See [`Fact::Withdraw`].
+    Withdraw = 5,
+    /// See [`Fact::Reinstate`].
+    Reinstate = 6,
+    /// See [`Fact::Revise`].
+    Revise = 7,
+    /// See [`Fact::Rebase`].
+    Rebase = 8,
+    /// See [`Fact::Contract`].
+    Contract = 9,
+    /// Reserved. Nothing writes it yet, and its content is not defined.
+    Checkpoint = 10,
+    /// Reserved, like the one before.
+    Verified = 11,
+    /// Reserved, like the one before.
+    Cut = 12,
+}
+impl Kind {
+    const ALL: [Self; 12] = [
+        Self::Begin,
+        Self::Observe,
+        Self::ObserveLate,
+        Self::Replace,
+        Self::Withdraw,
+        Self::Reinstate,
+        Self::Revise,
+        Self::Rebase,
+        Self::Contract,
+        Self::Checkpoint,
+        Self::Verified,
+        Self::Cut,
+    ];
+    fn of(byte: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| *kind as u8 == byte)
+    }
+}
+/// Whose log it is. The commit of the first entry is where the session began.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Begin {
+    /// Names the repository and its copies.
+    pub lineage: Pin,
+    /// The name of the session.
+    pub name: String,
+    /// The consumer's code.
+    pub contract: Contract,
+}
+/// What one entry says, with values as `T`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Fact<T> {
+    /// Always the first, and only there.
+    Begin(Begin),
+    /// The next tick and what was observed at it.
+    Observe {
+        /// Its number, which counts from zero.
+        tick: u64,
+        /// By ascending occurrence, each at most once.
+        values: Vec<(Id, T)>,
+    },
+    /// A value for an occurrence that had none at a tick that was there. No
+    /// call makes this yet.
+    ObserveLate {
+        /// The tick.
+        tick: u64,
+        /// The occurrence.
+        node: Id,
+        /// What was observed.
+        value: T,
+    },
+    /// A value in place of a result, or None to restore the result.
+    Replace {
+        /// The tick.
+        tick: u64,
+        /// The occurrence.
+        node: Id,
+        /// What stands there from now on.
+        value: Option<T>,
+    },
+    /// An observation that no longer counts.
+    Withdraw {
+        /// The tick.
+        tick: u64,
+        /// The occurrence.
+        node: Id,
+    },
+    /// An observation that counts again.
+    Reinstate {
+        /// The tick.
+        tick: u64,
+        /// The occurrence.
+        node: Id,
+    },
+    /// Another commit for the ticks of a session, which is the one that the
+    /// entry names.
+    Revise {
+        /// The first tick that runs on it. Zero means all of them.
+        from: u64,
+        /// Something that the caller keeps and that explains it.
+        reason: Option<Pin>,
+    },
+    /// Another commit for an evolution to start from. The entry names what was
+    /// learned from it.
+    Rebase {
+        /// That commit.
+        base: Pin,
+    },
+    /// The contract that holds from here on. No call makes this yet.
+    Contract(Contract),
+}
+impl<T> Fact<T> {
+    pub(super) fn kind(&self) -> Kind {
+        match self {
+            Self::Begin(_) => Kind::Begin,
+            Self::Observe { .. } => Kind::Observe,
+            Self::ObserveLate { .. } => Kind::ObserveLate,
+            Self::Replace { .. } => Kind::Replace,
+            Self::Withdraw { .. } => Kind::Withdraw,
+            Self::Reinstate { .. } => Kind::Reinstate,
+            Self::Revise { .. } => Kind::Revise,
+            Self::Rebase { .. } => Kind::Rebase,
+            Self::Contract(_) => Kind::Contract,
+        }
+    }
+    /// The same with other values, or None if one of them has no counterpart.
+    pub(super) fn with<U>(self, mut other: impl FnMut(T) -> Option<U>) -> Option<Fact<U>> {
+        Some(match self {
+            Self::Begin(begin) => Fact::Begin(begin),
+            Self::Observe { tick, values } => {
+                let values = values.into_iter().map(|(id, v)| Some((id, other(v)?)));
+                let values = values.collect::<Option<_>>()?;
+                Fact::Observe { tick, values }
+            }
+            Self::ObserveLate { tick, node, value } => Fact::ObserveLate {
+                tick,
+                node,
+                value: other(value)?,
+            },
+            Self::Replace { tick, node, value } => Fact::Replace {
+                tick,
+                node,
+                value: match value {
+                    Some(value) => Some(other(value)?),
+                    None => None,
+                },
+            },
+            Self::Withdraw { tick, node } => Fact::Withdraw { tick, node },
+            Self::Reinstate { tick, node } => Fact::Reinstate { tick, node },
+            Self::Revise { from, reason } => Fact::Revise { from, reason },
+            Self::Rebase { base } => Fact::Rebase { base },
+            Self::Contract(contract) => Fact::Contract(contract),
+        })
+    }
+}
+impl<T: AsRef<[u8]>> Fact<T> {
+    fn write(&self, w: &mut Writer) {
+        match self {
+            Self::Begin(begin) => {
+                w.raw(&begin.lineage);
+                w.blob(begin.name.as_bytes());
+                begin.contract.write(w);
+            }
+            Self::Observe { tick, values } => {
+                w.u64(*tick);
+                w.u64(values.len() as u64);
+                for (id, value) in values {
+                    w.u64(*id);
+                    w.blob(value.as_ref());
+                }
+            }
+            Self::ObserveLate { tick, node, value } => {
+                w.u64(*tick);
+                w.u64(*node);
+                w.blob(value.as_ref());
+            }
+            Self::Replace { tick, node, value } => {
+                w.u64(*tick);
+                w.u64(*node);
+                w.byte(value.is_some().into());
+                value.iter().for_each(|value| w.blob(value.as_ref()));
+            }
+            Self::Withdraw { tick, node } | Self::Reinstate { tick, node } => {
+                w.u64(*tick);
+                w.u64(*node);
+            }
+            Self::Revise { from, reason } => {
+                w.u64(*from);
+                put_optional(w, reason.as_ref());
+            }
+            Self::Rebase { base } => w.raw(base),
+            Self::Contract(contract) => contract.write(w),
+        }
+    }
+}
+impl<'a> Fact<&'a [u8]> {
+    /// None if the content of this kind is not defined yet.
+    fn read(kind: Kind, r: &mut Reader<'a>) -> Result<Option<Self>, Error> {
+        Ok(Some(match kind {
+            Kind::Begin => Self::Begin(Begin {
+                lineage: r.pin()?,
+                name: String::from_utf8(r.blob()?.into()).map_err(|_| Error::Invalid)?,
+                contract: Contract::read(r)?,
+            }),
+            Kind::Observe => {
+                let (tick, count) = (r.u64()?, r.u64()?);
+                let mut values: Vec<(Id, &[u8])> = vec![];
+                for _ in 0..count {
+                    let id = r.u64()?;
+                    if values.last().is_some_and(|(before, _)| *before >= id) {
+                        return Err(Error::Invalid);
+                    }
+                    values.push((id, r.blob()?));
+                }
+                Self::Observe { tick, values }
+            }
+            Kind::ObserveLate => Self::ObserveLate {
+                tick: r.u64()?,
+                node: r.u64()?,
+                value: r.blob()?,
+            },
+            Kind::Replace => Self::Replace {
+                tick: r.u64()?,
+                node: r.u64()?,
+                value: flag(r)?.then(|| r.blob()).transpose()?,
+            },
+            Kind::Withdraw => Self::Withdraw {
+                tick: r.u64()?,
+                node: r.u64()?,
+            },
+            Kind::Reinstate => Self::Reinstate {
+                tick: r.u64()?,
+                node: r.u64()?,
+            },
+            Kind::Revise => Self::Revise {
+                from: r.u64()?,
+                reason: optional(r)?,
+            },
+            Kind::Rebase => Self::Rebase { base: r.pin()? },
+            Kind::Contract => Self::Contract(Contract::read(r)?),
+            Kind::Checkpoint | Kind::Verified | Kind::Cut => return Ok(None),
+        }))
+    }
+}
+/// One entry, whole and with the right digest.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Entry {
+    number: u64,
+    kind: Kind,
+    commit: Pin,
+    digest: Pin,
+    bytes: Vec<u8>,
+}
+impl fmt::Debug for Entry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Entry")
+            .field("number", &self.number)
+            .field("kind", &self.kind)
+            .field("commit", &Hex(&self.commit))
+            .field("digest", &Hex(&self.digest))
+            .finish_non_exhaustive()
+    }
+}
+/// Bytes before the content: number, kind and commit.
+const HEAD: usize = 8 + 1 + 32;
+
+fn digest(before: &Pin, bytes: &[u8]) -> Pin {
+    let h = Sha256::new_with_prefix(DOMAIN);
+    h.chain_update(before).chain_update(bytes).finalize().into()
+}
+impl Entry {
+    /// The entry behind this one, or the first.
+    pub(super) fn seal<T: AsRef<[u8]>>(before: Option<&Self>, commit: Pin, fact: &Fact<T>) -> Self {
+        let number = before.map_or(0, |before| before.number + 1);
+        let kind = fact.kind();
+        let mut w = Writer::new();
+        w.u64(number);
+        w.byte(kind as u8);
+        w.raw(&commit);
+        fact.write(&mut w);
+        let bytes = w.finish();
+        Self {
+            number,
+            kind,
+            commit,
+            digest: digest(&before.map_or(START, |before| before.digest), &bytes),
+            bytes,
+        }
+    }
+    /// Check bytes that should stand behind this entry, or be the first.
+    pub fn read(before: Option<&Self>, bytes: Vec<u8>, digest: Pin) -> Result<Self, Unread> {
+        let number = before.map_or(0, |before| before.number + 1);
+        Self::read_behind(&before.map_or(START, |b| b.digest), number, bytes, digest)
+    }
+    /// The same if only the digest of the one before is known.
+    pub(super) fn read_behind(
+        before: &Pin,
+        number: u64,
+        bytes: Vec<u8>,
+        expected: Pin,
+    ) -> Result<Self, Unread> {
+        let damaged = |_| Unread::Damaged { entry: number };
+        if digest(before, &bytes) != expected {
+            return Err(damaged(Error::Invalid));
+        }
+        let mut r = Reader::new(&bytes);
+        let mut head = || Ok::<_, Error>((r.u64()?, r.byte()?, r.pin()?));
+        let (is, kind, commit) = head().map_err(damaged)?;
+        let known = Kind::of(kind).ok_or(Unread::Unknown {
+            entry: number,
+            kind,
+        })?;
+        if is != number || (known == Kind::Begin) != (number == 0) {
+            return Err(damaged(Error::Invalid));
+        }
+        let entry = Self {
+            number,
+            kind: known,
+            commit,
+            digest: expected,
+            bytes,
+        };
+        entry.fact()?;
+        Ok(entry)
+    }
+    /// Its place in the log. The beginning is zero.
+    pub fn number(&self) -> u64 {
+        self.number
+    }
+    /// What it says, in one word.
+    pub fn kind(&self) -> Kind {
+        self.kind
+    }
+    /// The commit for the next tick after this call.
+    pub fn commit(&self) -> Pin {
+        self.commit
+    }
+    /// Covers this entry and every one before it.
+    pub fn digest(&self) -> Pin {
+        self.digest
+    }
+    /// All of it but the digest.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+    /// What it says, with values as the codec wrote them.
+    pub fn fact(&self) -> Result<Fact<&[u8]>, Unread> {
+        let entry = self.number;
+        let damaged = |_| Unread::Damaged { entry };
+        let mut r = Reader::new(&self.bytes);
+        r.raw(HEAD).map_err(damaged)?;
+        let fact = Fact::read(self.kind, &mut r).map_err(damaged)?;
+        let kind = self.kind;
+        let fact = fact.ok_or(Unread::Unsupported { entry, kind })?;
+        r.finish().map_err(damaged)?;
+        Ok(fact)
+    }
+}
+/// Why a log cannot be read. Nothing behind the entry that it names was used.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Unread {
+    /// The entry is missing, or is not what its digest says.
+    Damaged {
+        /// Its number.
+        entry: u64,
+    },
+    /// A kind that this version has never heard of.
+    Unknown {
+        /// The number of the entry.
+        entry: u64,
+        /// The number of the kind.
+        kind: u8,
+    },
+    /// A kind that has a number and that this version cannot follow.
+    Unsupported {
+        /// The number of the entry.
+        entry: u64,
+        /// The kind.
+        kind: Kind,
+    },
+}
+impl fmt::Display for Unread {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Damaged { entry } => write!(f, "entry {entry} of the log is missing or damaged"),
+            Self::Unknown { entry, kind } => {
+                write!(f, "entry {entry} of the log is of the unknown kind {kind}")
+            }
+            Self::Unsupported { entry, kind } => {
+                write!(
+                    f,
+                    "entry {entry} of the log is a {kind:?}, which this version cannot follow"
+                )
+            }
+        }
+    }
+}
+impl error::Error for Unread {}
