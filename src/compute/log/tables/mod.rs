@@ -9,7 +9,7 @@ mod ticks;
 
 pub use ticks::{Counts, TickRow};
 
-use super::{entry::flag, following, Begin, Entry, Log, Saved, Unread};
+use super::{entry::flag, following, Begin, Checkpoint, Entry, Log, Saved, Unread};
 use crate::{
     compute::{Codec, ExecutionContract, Operations, Session, CAUSE_VERSION},
     ordered2::{
@@ -217,6 +217,7 @@ where
 {
     let begin = Begin {
         lineage: *lineage,
+        subject: session.subject(),
         name: name.into(),
         contract: ExecutionContract::of(session.operations(), codec),
     };
@@ -271,12 +272,11 @@ where
 
     let commit = |tick| session.revision_at(tick);
     let moves = state.notes.moves();
-    let all = 0..if moves.is_all {
-        state.notes.saved_ticks()
-    } else {
-        0
-    };
-    let moved = all.chain(moves.ticks.iter().copied());
+    let saved = state.notes.saved_ticks();
+    let all = 0..moves.all.map_or(0, |_| saved);
+    // New ticks get their rows from their entries.
+    let one_by_one = moves.ticks.keys().copied().filter(|tick| *tick < saved);
+    let moved = all.chain(one_by_one);
     row.sum = match changes.put(tx, &known, sum, moved, commit)? {
         Some(sum) => sum,
         // A row is lost, and with it which corrections count there. The log
@@ -368,12 +368,58 @@ fn known(
 pub fn look(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<Option<SessionRow>, Failed> {
     Ok(known(tx, lineage, name)?.map(|(_, row)| row))
 }
-/// The whole log of a session, or None if there is no session of that name.
+/// Keep a checkpoint with a saved log. Its entry has to be saved already, in this
+/// transaction or an earlier one.
+///
+/// Refused as [`Error::Missing`] if no entry names it.
+pub fn keep(
+    tx: &Transaction<'_>,
+    lineage: &Pin,
+    name: &str,
+    checkpoint: &Checkpoint,
+) -> Result<(), Failed> {
+    let (known, row) = known(tx, lineage, name)?.ok_or(Error::Missing)?;
+    // It stands on the entry before the one that names it.
+    let number = checkpoint.on.0 + 1;
+    if number >= row.entries {
+        return Err(Error::Missing.into());
+    }
+    let entry = entry(tx, known.id, &row, number)?;
+    match entry.fact()? {
+        super::Fact::Checkpoint { checkpoint: is, .. } if is == checkpoint.digest() => {}
+        _ => return Err(Error::Missing.into()),
+    }
+    let columns = params![known.id, number as i64, checkpoint.as_bytes()];
+    tx.prepare_cached(sql::ADD_CHECKPOINT)?.execute(columns)?;
+    Ok(())
+}
+/// The whole log of a session with its checkpoints, or None if there is no
+/// session of that name.
+///
+/// A checkpoint that is lost or damaged is left out, since a session can go on
+/// from an earlier one. What is made from this log is compared with the commit in
+/// each whole row of a tick.
 pub fn load(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<Option<Log>, Failed> {
     let Some((known, row)) = known(tx, lineage, name)? else {
         return Ok(None);
     };
-    Ok(Some(whole(tx, known.id, &row)?.0))
+    let mut log = whole(tx, known.id, &row)?.0;
+    log.ran = ticks::ran(tx, &known)?;
+    let mut statement = tx.prepare_cached(sql::CHECKPOINTS)?;
+    let columns = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?));
+    for found in statement.query_map([known.id], columns)? {
+        let (number, bytes): (i64, Vec<u8>) = found?;
+        let entry = usize::try_from(number).ok();
+        let entry = entry.and_then(|number| log.entries.get(number));
+        let Some(Ok(super::Fact::Checkpoint { checkpoint, .. })) = entry.map(Entry::fact) else {
+            continue;
+        };
+        if let Ok(checkpoint) = Checkpoint::read(bytes, checkpoint) {
+            // One that does not belong here is as good as lost.
+            _ = log.attach(checkpoint);
+        }
+    }
+    Ok(Some(log))
 }
 /// The row of one tick. None if there is no such session or tick. A row that
 /// is missing or damaged is refused as [`Failed::Tick`], and the next save of a

@@ -145,6 +145,10 @@ impl Topic {
         let length = (kind.len() as u64).to_le_bytes();
         Self(pin(&[&length[..], kind.as_bytes(), key].concat()))
     }
+    /// The topic with these bytes, for saved state.
+    pub(super) fn of(bytes: Pin) -> Self {
+        Self(bytes)
+    }
     pub(super) fn as_bytes(&self) -> &[u8] {
         &self.0
     }

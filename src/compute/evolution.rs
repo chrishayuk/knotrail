@@ -1,7 +1,7 @@
 //! A computation whose operations edit the graph they run on.
 use super::{
-    budget::Work, editors::Editors, log::Note, trace::Trace, unwind::concluded, Evaluation,
-    Mismatch, Operations, Options, Refusal, Saved, Session,
+    budget::Work, editors::Editors, log::Note, trace::Trace, unwind::concluded, Checkpoint, Codec,
+    Evaluation, Mismatch, Operations, Options, Receipt, Refusal, Saved, Session, Unadmitted,
 };
 use crate::{
     ordered2::{commit, Commit, Edit, Graph, Occurrence, Store},
@@ -77,6 +77,34 @@ impl<O: Evolve> Evolution<O> {
         // Nothing is known of any tick, so each graph holds until the next one.
         let evolved = evolution.derive(store, 0, Session::redirect_rest)?;
         Ok((evolution, evolved))
+    }
+    /// Go on from saved evidence with the commit of every tick known. Nothing
+    /// runs, and editors are looked for in what each commit changed.
+    pub(super) fn with_commits(
+        session: Session<O>,
+        store: &Store<'_>,
+        commits: &[(u64, Pin)],
+    ) -> Outcome<Self, O> {
+        let (first, rest) = commits.split_first().ok_or(Error::Missing)?;
+        let mut evolution = Self::follow(session, &Graph::open(store, first.1)?)?;
+        for (_, pin) in rest {
+            let (ops, meter) = (evolution.session.operations(), evolution.session.meter());
+            evolution.editors.follow(ops, meter, store, *pin)?;
+        }
+        Ok(evolution)
+    }
+    /// See [`Session::checkpoint`].
+    pub fn checkpoint<C>(&mut self, store: &Store<'_>, codec: &C) -> Outcome<Checkpoint, O>
+    where
+        C: Codec<Value = O::Value>,
+    {
+        self.session.restart();
+        let tip = self.tip(store)?;
+        self.session.checkpoint(&tip, codec)
+    }
+    /// See [`Session::admit`].
+    pub fn admit(&mut self, receipt: &Receipt) -> Result<bool, Unadmitted> {
+        self.session.admit(receipt)
     }
     /// Results, causes and the commit at each tick.
     pub fn session(&self) -> &Session<O> {
@@ -246,7 +274,7 @@ impl<O: Evolve> Evolution<O> {
             let edits = self.propose(&Graph::open(store, here)?, tick, &mut evolved.trace)?;
             let mut next = here;
             if !edits.is_empty() {
-                self.admit(&Graph::open(store, here)?, &edits)?;
+                self.count(&Graph::open(store, here)?, &edits)?;
                 let commit = commit(store, &[here], &edits)?;
                 next = commit.pin();
                 if Graph::open(store, next).is_err() {
@@ -267,7 +295,7 @@ impl<O: Evolve> Evolution<O> {
         Ok(evolved)
     }
     /// Count what building a commit looks at: every row it touches, once.
-    fn admit(&self, graph: &Graph<'_>, edits: &[Edit]) -> Outcome<(), O> {
+    fn count(&self, graph: &Graph<'_>, edits: &[Edit]) -> Outcome<(), O> {
         let mut owners = BTreeSet::new();
         for edit in edits {
             owners.extend(match edit {

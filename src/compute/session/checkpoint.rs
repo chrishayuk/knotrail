@@ -1,0 +1,211 @@
+//! Making a checkpoint, and going on from one.
+use super::Session;
+use crate::{
+    compute::{
+        evidence::Evidence,
+        log::{Checkpoint, Content, Note, Receipt, Standing, Stored, StoredAs, Unadmitted},
+        reach::everything,
+        timeline::{Held, Kept, Placed},
+        Codec, ExecutionContract, Operations, Options, Place, Refusal,
+    },
+    ordered2::{Graph, Maps, Store},
+    Error, Id, Pin,
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+impl<O: Operations> Session<O> {
+    /// Make a checkpoint of where this stands, and note it in the log. Save the
+    /// log and keep the checkpoint with it.
+    ///
+    /// It holds the commits since the checkpoint before it, every result of the
+    /// last tick, and those further back that a use with a delay can read from the
+    /// next tick on. Results of these that are in doubt are computed first, as part of this call and its budget.
+    /// Nothing else runs, and no entry of the log is read.
+    ///
+    /// Nobody goes on from it before a [receipt](Session::admit) says that it was
+    /// verified.
+    ///
+    /// Refused as [`Error::Stale`] unless a save of all that the session was told
+    /// was handed over, and as [`Error::Unsupported`] in a probe, before the first
+    /// tick or while [provenance is skipped](Session::skip_provenance).
+    pub fn checkpoint<C>(
+        &mut self,
+        graph: &Graph<'_>,
+        codec: &C,
+    ) -> Result<Checkpoint, Refusal<O::Error>>
+    where
+        C: Codec<Value = O::Value>,
+    {
+        self.start_call();
+        self.follow(graph)?;
+        let ticks = self.ticks();
+        if self.state.is_probe() || ticks == 0 || !self.traces_provenance() {
+            return Err(Error::Unsupported.into());
+        }
+        let notes = &self.state.notes;
+        let end = notes.end().filter(|_| notes.unsaved().is_empty());
+        let (_, entries, last) = end.ok_or(Error::Stale)?;
+        let before = notes.standings().last().copied();
+        let start = before.map_or(0, |before| before.ticks);
+        let content = self.content(graph, codec, start)?;
+        let on = (entries - 1, last);
+        let checkpoint = Checkpoint::new(on, before.map(|before| before.checkpoint), content);
+        let note = Note::Checkpoint {
+            checkpoint: Box::new(checkpoint.digest()),
+            ticks,
+        };
+        let (tip, limit) = (self.revision(), self.options.budget.logical);
+        self.state.notes.add(note, tip, limit);
+        Ok(checkpoint)
+    }
+    /// Take what came of verifying a checkpoint into the log. If it found a
+    /// difference, the checkpoint is never used, and every result before it is
+    /// given up here and computed again when something needs it.
+    ///
+    /// The session can have gone on since. If a tick before the checkpoint has
+    /// changed meanwhile, this is refused. Returns false, and leaves no entry, if
+    /// it says nothing that is not in the log already.
+    ///
+    /// Others go on from the checkpoint once the entry is saved. If that never
+    /// happens, offer the receipt again.
+    pub fn admit(&mut self, receipt: &Receipt) -> Result<bool, Unadmitted> {
+        if self.state.is_probe() {
+            return Err(Unadmitted::Unknown);
+        }
+        let ticks = self.state.notes.standings().find(receipt)?.ticks;
+        let note = Note::Verified(Box::new(receipt.clone()));
+        let (tip, limit) = (self.revision(), self.options.budget.logical);
+        if !self.state.notes.admit(receipt)? {
+            return Ok(false);
+        }
+        self.state.notes.add(note, tip, limit);
+        if receipt.finding.is_some() {
+            self.state.release(ticks);
+        }
+        Ok(true)
+    }
+    /// Every checkpoint of this session, the oldest first.
+    pub fn checkpoints(&self) -> &[Standing] {
+        &self.state.notes.standings().0
+    }
+    /// The commits from a tick on and what later ticks can read, computed where it
+    /// is in doubt.
+    pub(in crate::compute) fn content<C>(
+        &mut self,
+        graph: &Graph<'_>,
+        codec: &C,
+        start: u64,
+    ) -> Result<Content, Refusal<O::Error>>
+    where
+        C: Codec<Value = O::Value>,
+    {
+        let reach = self.reach(graph)?;
+        let in_doubt = reach
+            .iter()
+            .filter(|place| self.state.stale.contains(**place));
+        let in_doubt: BTreeSet<Place> = in_doubt.copied().collect();
+        self.evaluate(graph, in_doubt)?;
+        let mut results = BTreeMap::new();
+        for place in reach {
+            let placed = self.state.results.placed(place).ok_or(Error::Missing)?;
+            let held = match &placed.kept.held {
+                Held::Value { identity, value } => StoredAs::Value {
+                    identity: *identity,
+                    value: codec.encode(value),
+                },
+                Held::Pending(waits) => StoredAs::Pending(waits.to_vec()),
+            };
+            let saved = Stored {
+                cause: placed.kept.cause,
+                provenance: placed.provenance,
+                held,
+            };
+            results.insert(place, saved);
+        }
+        let ticks = self.ticks();
+        Ok(Content {
+            contract: ExecutionContract::of(&self.ops, codec),
+            ticks,
+            commits: self.state.revisions.runs(start),
+            results,
+        })
+    }
+    /// The last tick, because the next one is compared with it, and what uses with
+    /// a delay can read of those before it from then on.
+    fn reach(&self, graph: &Graph<'_>) -> Result<BTreeSet<Place>, Refusal<O::Error>> {
+        let ticks = self.ticks();
+        let last = ticks - 1;
+        let graphs = self.graphs(graph);
+        let mut reach = everything(&self.meter, graphs.at(last)?.graph(), last)?;
+        let mut wanted: BTreeMap<u64, BTreeSet<Id>> = BTreeMap::new();
+        for id in &self.state.delays.readers {
+            let row = graph.row(*id)?;
+            self.meter.read(row.uses().len())?;
+            for edge in row.uses() {
+                for tick in ticks.saturating_sub(self.ops.delay(edge))..last {
+                    wanted.entry(tick).or_default().insert(edge.target);
+                }
+            }
+        }
+        for (tick, nodes) in wanted {
+            let at = graphs.at(tick)?;
+            for id in nodes {
+                // What was not there yet needs no result to say so.
+                if at.has_node(id)? {
+                    reach.insert((tick, id));
+                }
+            }
+        }
+        Ok(reach)
+    }
+    /// A session with this evidence and these commits, and every result in doubt.
+    /// Nothing runs. This compares each commit with the one before it.
+    pub(in crate::compute) fn with_evidence(
+        ops: O,
+        store: &Store<'_>,
+        options: Options,
+        evidence: Evidence<O::Value>,
+        commits: &[(u64, Pin)],
+    ) -> Result<Self, Refusal<O::Error>> {
+        let (first, rest) = commits.split_first().ok_or(Error::Missing)?;
+        let graph = Graph::open(store, first.1)?;
+        let mut session = Self::resume(ops, &graph, options, evidence, None)?;
+        for (tick, pin) in rest {
+            session.redirect_rest(*tick, &Graph::open(store, *pin)?)?;
+        }
+        Ok(session)
+    }
+    /// Take results over as they are. False if the codec cannot read one of them,
+    /// or reads another value than it was.
+    pub(in crate::compute) fn hold<C>(&mut self, codec: &C, content: &Content) -> bool
+    where
+        C: Codec<Value = O::Value>,
+    {
+        for (place, saved) in &content.results {
+            let held = match &saved.held {
+                StoredAs::Pending(waits) => Held::Pending(waits.clone().into()),
+                StoredAs::Value { identity, value } => {
+                    let value = codec.decode(value);
+                    let value = value.filter(|value| self.ops.identity(value) == *identity);
+                    let Some(value) = value else { return false };
+                    Held::Value {
+                        identity: *identity,
+                        value: Arc::new(value),
+                    }
+                }
+            };
+            let kept = Kept {
+                cause: saved.cause,
+                held,
+                seen: None,
+            };
+            let provenance = saved.provenance;
+            self.state.unmark(*place);
+            self.keep(*place, Some(Placed { kept, provenance }));
+        }
+        true
+    }
+}

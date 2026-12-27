@@ -2,11 +2,13 @@
 use super::{
     budget::{Spent, Work},
     check,
-    log::{Note, Saved},
+    evidence::Evidence,
+    log::{Note, Saved, Standings, Subject},
     memo::{Memo, Recall},
     meter::Meter,
     order::Order,
     revisions::Graphs,
+    stale::Stale,
     state::State,
     step::{Context, Traces},
     timeline::{Held, Kept, Placed},
@@ -16,8 +18,6 @@ use super::{
     unwind::concluded,
     Absent, Mismatch, Operations, Options, Place, Refusal, Wait,
 };
-#[cfg(feature = "sqlite")]
-use super::{evidence::Evidence, stale::Stale};
 use crate::{
     ordered2::{Graph, Occurrence, Row},
     Error, Hex, Id, Pin,
@@ -25,6 +25,7 @@ use crate::{
 use std::{collections::BTreeSet, fmt, sync::Arc};
 
 mod change;
+mod checkpoint;
 mod edit;
 mod read;
 
@@ -157,13 +158,12 @@ impl<O: Operations> Session<O> {
         })
     }
     /// Continue from saved evidence, with nothing computed yet.
-    #[cfg(feature = "sqlite")]
     pub(super) fn resume(
         ops: O,
         graph: &Graph<'_>,
         options: Options,
         evidence: Evidence<O::Value>,
-        archive: Arc<dyn Recall<O::Value>>,
+        archive: Option<Arc<dyn Recall<O::Value>>>,
     ) -> Result<Self, Refusal<O::Error>> {
         let mut session = Self::blank(ops, graph, options);
         let mut nodes = vec![];
@@ -176,7 +176,7 @@ impl<O: Operations> Session<O> {
         session.state.revisions =
             super::revisions::Revisions::fixed(graph.commit(), evidence.ticks());
         session.state.evidence = evidence;
-        session.archive = Some(archive);
+        session.archive = archive;
         Ok(session)
     }
     /// The consumer's operations.
@@ -237,9 +237,11 @@ impl<O: Operations> Session<O> {
         self.is_driven = true;
     }
     /// Whether an evolution decides on which graph each tick runs.
-    #[cfg(feature = "sqlite")]
-    pub(super) fn is_driven(&self) -> bool {
-        self.is_driven
+    pub(super) fn subject(&self) -> Subject {
+        match self.is_driven {
+            true => Subject::Evolution,
+            false => Subject::Session,
+        }
     }
     pub(super) fn restart(&mut self) {
         if !self.is_remaking {
@@ -343,6 +345,12 @@ impl<O: Operations> Session<O> {
     pub fn hand_over(&mut self, saved: Saved) -> Result<(), Error> {
         self.state.notes.hand_over(saved)
     }
+    /// The number of entries and the digest of the last one in the last save that
+    /// was handed over, or in the log that this was made from.
+    pub fn last_save(&self) -> Option<(u64, Pin)> {
+        let (_, entries, last) = self.state.notes.end()?;
+        Some((entries, last))
+    }
     /// Entries that no save has taken yet, without the first one.
     pub fn unsaved(&self) -> usize {
         self.state.notes.unsaved().len()
@@ -356,10 +364,16 @@ impl<O: Operations> Session<O> {
         self.state.notes.clear();
     }
     /// End what [`Session::make`] began, and work as the caller wants.
-    pub(super) fn made(&mut self, options: Options, saved: Saved, base: (Pin, Option<Work>)) {
+    pub(super) fn made(
+        &mut self,
+        options: Options,
+        saved: Saved,
+        base: (Pin, Option<Work>),
+        standings: Standings,
+    ) {
         self.is_remaking = false;
         self.affected.clear();
-        self.state.notes.made(saved, base);
+        self.state.notes.made(saved, base, standings);
         self.change_options(|now| *now = options);
     }
     pub(super) fn tell(&mut self, note: Note<O::Value>) {

@@ -1,12 +1,11 @@
 //! What a session knows at one moment, and how to go back to it.
-#[cfg(feature = "sqlite")]
-use super::reach::Difference;
 use super::{
     budget::Work,
     evidence::{Correction, Evidence},
     log::{Note, Notes},
     order::Order,
     progress::Progress,
+    reach::Difference,
     revisions::Revisions,
     stale::Stale,
     timeline::{Kept, Placed, Timeline},
@@ -384,7 +383,6 @@ impl<V> State<V> {
     }
     /// Run this tick and all after it on another commit. There can be no trial
     /// and no result from there on, so everything stays in doubt.
-    #[cfg(feature = "sqlite")]
     pub fn redirect_rest(&mut self, tick: u64, pin: Pin, difference: &Difference) {
         debug_assert!(self.trial.is_none());
         let ticks = self.evidence.ticks();

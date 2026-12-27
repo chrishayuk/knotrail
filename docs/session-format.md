@@ -20,10 +20,11 @@ A reader that meets something this page does not allow must stop instead of gues
 | `knotrail_session` | `id`, `name`, `format`, `content`, `digest` | One for each session. Names are unique |
 | `knotrail_log` | `session`, `number`, `entry`, `digest` | One for each entry. `session` is the `id` |
 | `knotrail_tick` | `session`, `tick`, `content`, `digest` | One for each tick, without gaps |
+| `knotrail_checkpoint` | `session`, `number`, `content` | At most one for each Checkpoint entry. `number` is that of the entry |
 
 `name` is TEXT. `entry`, `content` and `digest` are BLOB, and a digest has 32 bytes. All others are INTEGER. No column is ever NULL. A database of this library has other tables beside these, which a reader leaves alone.
 
-The log has authority. The other two follow from it and from the graphs, except for the branch.
+The log has authority. The others follow from it and from the graphs, except for the branch. The row of a checkpoint may be missing, since a session can always be made again without it.
 
 ## The log
 
@@ -41,7 +42,7 @@ Its digest is that of `"knotrail.log.4"`, the digest of the entry before it and 
 
 | Kind | Entry | Content |
 |---|---|---|
-| 1 | Begin | Pin of the lineage, text with the name of the session, a [contract](#a-contract). The commit of the entry is where the session began |
+| 1 | Begin | Pin of the lineage, a u8 that is 0 for the log of a session and 1 for that of an evolution, text with the name of the session, a [contract](#a-contract). The commit of the entry is where the session began |
 | 2 | Observe | u64 tick, u64 number of values, and for each the u64 occurrence and a blob |
 | 3 | Observe late | u64 tick, u64 occurrence, a blob. Nothing writes this yet |
 | 4 | Replace | u64 tick, u64 occurrence, an optional blob. Without one the result is restored |
@@ -50,7 +51,9 @@ Its digest is that of `"knotrail.log.4"`, the digest of the entry before it and 
 | 7 | Revise | u64 first tick that runs on the commit of the entry, an optional pin. Zero means every tick, and the number of ticks only those to come |
 | 8 | Rebase | Pin of the commit that an evolution starts from now. The commit of the entry is what it learned from there |
 | 9 | Contract | The contract that holds from here on. Nothing writes this yet |
-| 10, 11, 12 | Checkpoint, verified, cut | Reserved. Their content is not defined, so a reader refuses them by name |
+| 10 | Checkpoint | Pin of a [checkpoint](#a-checkpoint), u64 number of ticks. The checkpoint stands on the entry directly before this one |
+| 11 | Verified | u64 number of the entry of a checkpoint, the pin of that checkpoint, u64 number of the entry it was made again from, u8 finding, text with who compared. The finding is 0 if both agree. It is 1 if a tick ran on another commit, and then follow u64 tick, the pin in the checkpoint and the pin that came out. It is 2 if a result differs, and then follow u64 tick and u64 occurrence |
+| 12 | Cut | Reserved. Its content is not defined, so a reader refuses it by name |
 
 - The first entry is a Begin, and no other is.
 - The ticks of Observe count from zero without gaps. Its occurrences are in strictly ascending order.
@@ -68,6 +71,33 @@ Calls that were refused, probes, and calls that only compute leave no entry.
 A blob, and in it a blob with `"knotrail.contract.1"`, the pin of the operations, the pin of the codec and the optional pin of the numerical rules. These are `Operations::version`, `Codec::version` and `Operations::numerics`. A reader refuses any other text at the front as another format.
 
 **A reader compares every contract in the log with its own before it decodes any value,** also one that a later entry names, and refuses another one by the part that differs. The bytes of 5 as a little-endian number are 360287970189639680 to a big-endian codec, and nothing in the bytes shows it. The versions are the only protection: a codec that reads the same bytes as other values and keeps its version is not noticed.
+
+### A checkpoint
+
+What the session was after so many ticks. Its digest is that of `"knotrail.checkpoint.4"` and the content, and stands in the entry that names it.
+
+| Content | Must be |
+|---|---|
+| u64 number, Pin | The entry directly before the one that names this checkpoint, and its digest |
+| Optional pin | The digest of the last checkpoint before this one that is not void, or nothing if there is none |
+| u64 version of the rules for causes | 2 |
+| Contract | The one of the log |
+| u64 number of ticks | That of the entry |
+| u64 number of runs, and for each a u64 tick and a pin | The commit from this tick on, until the next one. In ascending order of ticks. The first is the number of ticks of the checkpoint named above, or 0 without one. The last holds for the tick to come |
+| u64 number of results, and for each: | In ascending order of tick and then of occurrence |
+| u64 tick, u64 occurrence, pin | Where it stands and its cause |
+| Optional pin | Its provenance, if that is not its cause |
+| u8 | 1 for a value or 0 for one that waits |
+| With 1: pin, blob | The identity of the value, and the value as the codec wrote it |
+| With 0: u64 count, and for each wait: | u8 0 for an observation. 1 for the result behind a use, with the u64 id of the use. 2 for a declaration. 3 for a topic, with its pin |
+
+The results are all of the last tick, and of the ticks before it those that a use with a delay can still read from the tick to come on.
+
+**Whether a checkpoint counts** is not in it but follows from the entries behind it:
+
+- It is **void** for good as soon as a tick before its number of ticks is corrected or revised, or the evolution is rebased.
+- A Verified entry names a checkpoint that is not void at that point. Its finding says whether the log led to the same.
+- A session may go on only from a checkpoint that is not void, that was found equal at least once and never found different. If it was made again from another checkpoint and that one is found different later, this no longer counts as found equal, until it is verified again. No checkpoint takes the place of the entries before it.
 
 ## The row of a session
 
@@ -100,14 +130,15 @@ Corrections are in strictly ascending order of occurrence and then of the u8. Fo
 
 For a session the commit of a tick follows from the log. It is the commit of the entry **before** the Observe of that tick, because an entry names the commit for the next tick. A later Revise that reaches the tick puts its own commit in place of that. For an evolution it follows from the operations. A reader without them can check only that the tick to come has the commit of the last entry and that tick 0 has the commit the evolution began with, or that of its last Rebase.
 
-**The log does not say outright whether it is that of a session or of an evolution.** A Revise is only in that of a session. A Rebase is only in that of an evolution, and so is any other entry that is no Revise and names another commit than the entry before it, because only an evolution learns. If a log has none of these, a reader takes the rule for sessions as long as no entry corrects anything, and leaves the commits in between unchecked otherwise. Whoever makes the session again knows which of the two it is, and gives its own code.
+**Begin says which of the two it is,** and any other number there is refused. Only an evolution learns. So in the log of a session every entry apart from a Revise names the commit of the entry before it, and there is no Rebase. In that of an evolution there is no Revise.
 
 ## What a complete check does
 
 1. Read the row of the session. Check the format, then the digest.
 2. Read every entry in order. Check number, digest, kind and content. Compare the last one with the row.
 3. Work out which corrections count at each tick. Compare with the rows of the ticks, of which there must be one for each and no other.
-4. Add up the digests of these rows and compare with the row of the session. This notices a whole row from an earlier time.
+4. Compare the digest of each checkpoint with its entry, and the content with the entry before that.
+5. Add up the digests of these rows and compare with the row of the session. This notices a whole row from an earlier time.
 
 A reader that follows the calls once more with the consumer's operations compares the commit after each with that of the entry.
 

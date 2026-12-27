@@ -18,7 +18,12 @@ pub const SCHEMA: &str = "CREATE TABLE knotrail_session(
       tick INTEGER NOT NULL,
       content BLOB NOT NULL,
       digest BLOB NOT NULL CHECK(length(digest)=32),
-      PRIMARY KEY(session,tick)) STRICT, WITHOUT ROWID;";
+      PRIMARY KEY(session,tick)) STRICT, WITHOUT ROWID;
+    CREATE TABLE knotrail_checkpoint(
+      session INTEGER NOT NULL,
+      number INTEGER NOT NULL,
+      content BLOB NOT NULL,
+      PRIMARY KEY(session,number)) STRICT;";
 
 pub const SESSION: &str = "SELECT id,format,content,digest FROM knotrail_session WHERE name=?1";
 pub const ADD_SESSION: &str =
@@ -38,3 +43,10 @@ pub const TICK: &str = "SELECT content,digest FROM knotrail_tick WHERE session=?
 /// Rows of ticks that there are not.
 pub const DROP_TICKS: &str = "DELETE FROM knotrail_tick WHERE session=?1 AND (tick<0 OR tick>=?2)";
 pub const COUNT_TICKS: &str = "SELECT count(*) FROM knotrail_tick WHERE session=?1";
+
+pub const TICKS: &str = "SELECT tick,content,digest FROM knotrail_tick WHERE session=?1";
+
+pub const ADD_CHECKPOINT: &str = "INSERT INTO knotrail_checkpoint(session,number,content)
+     VALUES(?1,?2,?3) ON CONFLICT(session,number) DO UPDATE SET content=excluded.content";
+pub const CHECKPOINTS: &str =
+    "SELECT number,content FROM knotrail_checkpoint WHERE session=?1 ORDER BY number";
