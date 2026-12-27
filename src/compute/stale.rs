@@ -331,6 +331,8 @@ mod tests {
             listed.sort();
             assert!(listed.into_iter().eq(last));
             assert_eq!(ranges.is_empty(), plain.is_empty());
+            let is_last = |id: u64| plain.contains(&(ticks - 1, id));
+            assert!((0..NODES).all(|id| ranges.is_at_last(id) == is_last(id)));
             for id in 0..NODES {
                 let next = (tick..ticks).find(|tick| plain.contains(&(*tick, id)));
                 assert_eq!(ranges.next(id, tick).filter(|tick| *tick < ticks), next);
