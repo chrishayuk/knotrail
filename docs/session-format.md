@@ -66,7 +66,11 @@ Its digest is that of `"knotrail.log.4"`, the digest of the entry before it and 
 
 **The logical limit** is `Budget::logical` as it was when the call was accepted, and that of the first entry the one that the session began under. It is there so that a later correction does not buy more work for an old call than its caller allowed. **For now it is only stored and read back.** Making a session again from its log does not hold any call to it. That is a later step. Physical limits are not recorded, because what they refuse depends on what is cached. Neither is `Options::operations`.
 
+For now each accepted call is one entry. **Nothing may rely on that.** A later version can write one entry for several revisions of a session that were published as one. It has to give that entry a kind of its own, the row of the session another `format` or the repository a feature with the need `read`, so that whoever does not know it refuses it by name.
+
 Calls that were refused, probes, and calls that only compute leave no entry.
+
+An entry names only commits that are in the repository. A session that followed one which is not there cannot be saved until it is.
 
 ### A contract
 

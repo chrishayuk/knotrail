@@ -132,6 +132,7 @@ fn indexes(db: &Connection, store: &Store<'_>) -> Result<Vec<Segment>, Failure> 
 fn indexes(_: &Connection, _: &Store<'_>) -> Result<Vec<Segment>, Failure> {
     Ok(vec![])
 }
+/// Returns a commit of `named` that is neither here nor among these.
 #[cfg(feature = "compute")]
 fn write_commits(
     tx: &Transaction<'_>,
@@ -139,7 +140,7 @@ fn write_commits(
     commits: &[&Commit],
     named: &[Pin],
     made: &mut Vec<Pack>,
-) -> Result<(), Failure> {
+) -> Result<Option<Pin>, Failure> {
     let mut here = Contents::of(tx, files)?;
     let mut added = HashSet::new();
     for commit in commits {
@@ -154,13 +155,13 @@ fn write_commits(
     }
     for pin in named {
         if !added.contains(pin) && !here.has(pin)? {
-            return Err(Error::Missing.into());
+            return Ok(Some(*pin));
         }
     }
     if !added.is_empty() {
         settle(tx, files, made)?;
     }
-    Ok(())
+    Ok(None)
 }
 /// Move a branch to a commit that is here and descends from its tip through first
 /// parents, or make it there.
@@ -216,21 +217,23 @@ impl Repository {
     /// tables, all in one transaction. The commits come in the order in which
     /// they were made. Those that are here already are left out.
     ///
-    /// Everything in `named` has to be here afterwards, or this is refused as
-    /// [`Error::Missing`]. The branch moves to a commit that descends from its tip,
+    /// Everything in `named` has to be here afterwards, or this is refused by what
+    /// comes with it. The branch moves to a commit that descends from its tip,
     /// or is made there. If the tip is elsewhere, this is refused as
     /// [`Error::Stale`].
     #[cfg(feature = "compute")]
     pub(crate) fn save_with<T, E: From<Failure>>(
         &mut self,
         commits: &[&Commit],
-        named: &[Pin],
+        (named, absent): (&[Pin], impl FnOnce(Pin) -> E),
         branch: Option<(&str, Pin)>,
         more: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
         let (files, mut made) = (self.files.clone(), vec![]);
         let out = self.transact_as(|tx| {
-            write_commits(tx, &files, commits, named, &mut made)?;
+            if let Some(pin) = write_commits(tx, &files, commits, named, &mut made)? {
+                return Err(absent(pin));
+            }
             if let Some((branch, to)) = branch {
                 advance(tx, &files, branch, to)?;
             }

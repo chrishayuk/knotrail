@@ -9,7 +9,7 @@ use knotrail::{
     compute::{
         tables::{self, Failed},
         Codec, DeclaredIndex, Evaluation, Evolution, ExecutionContract, Options, Refusal, Session,
-        Sessions, Unmade, Unopened,
+        Sessions, Unmade, Unopened, Unread,
     },
     ordered2::{commit, Body, Commit, Durability, Edit, Failure, Graph, Repository, Store, Verify},
     pin, Error, Pin,
@@ -294,8 +294,20 @@ fn a_session_names_only_commits_that_are_there() {
     s.revise_from(&Graph::open(&desk.store, to).unwrap(), 1, None)
         .unwrap();
     let missing = sessions.save(&mut desk.repo, NAME, &mut s);
-    let is_missing = matches!(missing, Err(Failed::Store(Failure::Graph(Error::Missing))));
-    assert!(is_missing && s.unsaved() == 3);
+    let Err(refused) = missing else {
+        panic!("it names a commit that is not there");
+    };
+    assert!(matches!(refused, Failed::Unpublished(pin) if pin == to));
+    let hex: String = to.iter().map(|byte| format!("{byte:02x}")).collect();
+    let told = refused.to_string();
+    assert!(told.contains(&hex) && told.contains("Publish it"), "{told}");
+    // Nothing was written, and the session goes on.
+    assert_eq!(desk.count("SELECT count(*) FROM knotrail_session"), 0);
+    assert_eq!(desk.count("SELECT count(*) FROM knotrail_log"), 0);
+    assert_eq!(s.unsaved(), 3);
+    s.observe(&Graph::open(&desk.store, to).unwrap(), [(1, 3)])
+        .unwrap();
+    assert_eq!(s.unsaved(), 4);
     desk.repo.branch_at("graph", desk.tip, &desk.store).unwrap();
     desk.repo.publish("graph", &next, &[]).unwrap();
     sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
@@ -518,6 +530,51 @@ fn a_result_that_cannot_be_read_now_is_not_counted_as_damaged() {
     again.settle(&desk.graph()).unwrap();
     assert_eq!(live(&again), live(&s));
     assert_eq!(sessions.rejected(), 0);
+}
+/// A later version can write another format of a session or another kind of entry,
+/// and name a feature that whoever reads has to know. This one says which it is, and
+/// no compaction drops what such a session needs.
+#[test]
+fn what_a_later_version_writes_is_refused_by_name() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let mut s = observed(&desk.graph(), [1, 2]);
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+    let whole = desk.repo.load(Verify::Now).unwrap();
+    let refused = |desk: &mut Desk| {
+        let opened = sessions.open(&desk.repo, NAME, Sums, &desk.store, LIMITS);
+        let compacted = desk.repo.compact(&whole, &[], 1 << 20);
+        assert!(matches!(compacted, Err(Failure::Unnamed { session, .. }) if session == NAME));
+        let Err(Unopened::Saved(failed)) = opened.map(|_| ()) else {
+            panic!("it was opened");
+        };
+        failed
+    };
+    desk.run("UPDATE knotrail_session SET format=5");
+    let failed = refused(&mut desk);
+    assert!(matches!(failed, Failed::Format(5)));
+    assert!(failed.to_string().contains("format 5"));
+    desk.run("UPDATE knotrail_session SET format=4");
+
+    let db = desk.db();
+    let read = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?));
+    let entry = "SELECT entry,digest FROM knotrail_log WHERE number=?1";
+    let (_, before): (Vec<u8>, Pin) = db.query_row(entry, [1], read).unwrap();
+    let (mut bytes, _): (Vec<u8>, Pin) = db.query_row(entry, [2], read).unwrap();
+    bytes[8] = 13;
+    let digest = pin(&[&b"knotrail.log.4"[..], &before, &bytes].concat());
+    let set = "UPDATE knotrail_log SET entry=?1,digest=?2 WHERE number=2";
+    db.execute(set, rusqlite::params![bytes, digest]).unwrap();
+    let failed = refused(&mut desk);
+    let expected = Unread::Unknown { entry: 2, kind: 13 };
+    assert!(matches!(&failed, Failed::Unread(unread) if *unread == expected));
+    assert!(failed.to_string().contains("kind 13"));
+
+    let feature = "INSERT INTO knotrail_feature(name,version,need) VALUES('spans',1,'read')";
+    desk.run(feature);
+    let opened = Repository::open(&desk.scratch.0.join("graph"), Durability::System);
+    let told = opened.map(|_| ()).unwrap_err().to_string();
+    assert!(told.contains("spans") && told.contains("read"), "{told}");
 }
 /// It is whole and from an earlier time. So it names an entry that is no longer the
 /// last one.
