@@ -21,6 +21,8 @@
 - Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.
 - **Open a session without asking the consumer about every occurrence.** `DeclaredIndex` keeps who reads an earlier tick, who has a topic and who watches one, beside the graph and in the same kind of segment. Following an edit costs what was edited and gives the index that making it again gives. Name one in `Options::index`. See [the guide](docs/compute.md#opening-without-asking-the-consumer).
 - **`Operations::version` has to cover `delay`, `topics` and `watches`.** With an index they are compared before each run, and `Refusal::Redeclared` says that the operations changed and their version did not. Without an index nothing changes.
+- **Resuming and a first tick on demand cost nothing for each occurrence.** Everything is in doubt without a list of it, and the graph is asked once a call goes through all. With an index, resuming, the first demand, tick and correction look at what they concern: the same uses, calls and entries in memory with 1,000 and 100,000 occurrences. The first tick on demand therefore counts no physical reads any more.
+- `Options::needs_index` refuses to open without a usable index, and `Refusal::Unindexed` says why.
 - `OrderIndex` keeps the heights that stopping early needs. Sessions do not read it yet.
 - `Options` has a new field, `index`. Code that lists every field needs it, or `..Options::DEFAULT`.
 - The bytes of graphs, commits and packs are the same. The two indexes add [an object kind and four maps](docs/ordered2-format.md#indexes) that no commit names.

@@ -53,7 +53,7 @@ impl<C: Codec + 'static> Sessions<C> {
         let is_right = found.commits.as_deref() == commits.split_last().map(|(_, ticks)| ticks);
         let mut session = self.begin(ops, store, options, &found, commits[0], is_right)?;
         session.run_on(store, &commits).map_err(Unopened::Refused)?;
-        self.fill(&mut session, store, found)?;
+        self.fill(&mut session, found);
         Ok(Some(session))
     }
     /// Go on with a saved evolution, or None if there is none of that name. See
@@ -104,7 +104,7 @@ impl<C: Codec + 'static> Sessions<C> {
                 evolution
             }
         };
-        self.fill(evolution.session_mut(), store, found)?;
+        self.fill(evolution.session_mut(), found);
         Ok(Some(evolution))
     }
     fn find<O>(
@@ -160,12 +160,7 @@ impl<C: Codec + 'static> Sessions<C> {
         Ok(session)
     }
     /// Take over every result whose row is whole.
-    fn fill<O>(
-        &self,
-        session: &mut Session<O>,
-        store: &Store<'_>,
-        found: Opened<C::Value>,
-    ) -> Outcome<(), O>
+    fn fill<O>(&self, session: &mut Session<O>, found: Opened<C::Value>)
     where
         O: Operations<Value = C::Value>,
     {
@@ -173,11 +168,7 @@ impl<C: Codec + 'static> Sessions<C> {
         let damaged = spans.filter(|span| matches!(span.held, Err(Lost::Damaged)));
         self.rejected
             .fetch_add(damaged.count() as u64, Ordering::Relaxed);
-        let refused = |e: crate::Error| Unopened::Refused(e.into());
-        let graph = Graph::open(store, session.revision()).map_err(refused)?;
-        session
-            .restore(&graph, found.turn, found.spans)
-            .map_err(refused)
+        session.restore(found.turn, found.spans);
     }
 }
 /// The commit of every tick of a session, last the one for the next tick.

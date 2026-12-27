@@ -97,6 +97,8 @@ struct Trial<V> {
     results: Vec<(Place, Option<Box<Placed<V>>>)>,
     /// Places, and whether they were stale.
     marks: Vec<(Place, bool)>,
+    /// How many occurrences were put in doubt at once, where nothing was before.
+    whole: Option<u64>,
     revisions: Vec<Redirected>,
     evidence: Vec<(Place, Correction<V>)>,
     topics: Vec<Before>,
@@ -120,6 +122,7 @@ impl<V> Trial<V> {
             delayed: vec![],
             results: vec![],
             marks: vec![],
+            whole: None,
             revisions: vec![],
             evidence: vec![],
             topics: vec![],
@@ -130,6 +133,7 @@ impl<V> Trial<V> {
         self.results.len()
             + self.delayed.len()
             + self.marks.len()
+            + self.whole.unwrap_or(0) as usize
             + self.revisions.len()
             + self.evidence.len()
             + self.topics.len()
@@ -267,6 +271,10 @@ impl<V> State<V> {
                 false => self.unmark(place),
             }
         }
+        if trial.whole.is_some() {
+            self.stale = Stale::default();
+            self.delays.settled = self.delays.readers.clone();
+        }
         for change in trial.revisions.into_iter().rev() {
             match change {
                 Redirected::One(tick, pin) => self.set_revision(tick, pin),
@@ -304,6 +312,22 @@ impl<V> State<V> {
         };
         for (id, declared) in base.learn(graph, ids)? {
             self.know(id, &declared);
+        }
+        Ok(())
+    }
+    /// Learn who reads an earlier tick, before the next one starts from those
+    /// whose result is not in doubt. While whoever was never asked about is in
+    /// doubt, nobody is missing. Otherwise this costs all readers, once.
+    pub fn learn_readers(&mut self, graph: &Graph<'_>) -> Result<(), Error> {
+        let are_in_doubt = self.stale.listed_in().is_some();
+        let is_needed = |base: &&Base| !base.has_readers && (base.has_strangers || !are_in_doubt);
+        let Some(base) = self.base.as_ref().filter(is_needed) else {
+            return Ok(());
+        };
+        let readers = base.readers(graph)?;
+        self.learn(graph, readers)?;
+        if let Some(base) = &mut self.base {
+            base.has_readers = true;
         }
         Ok(())
     }
@@ -402,7 +426,7 @@ impl<V> State<V> {
         self.touch(place);
         let was_stale = self.stale.remove(place, ticks);
         if was_stale && is_last(place.0, ticks) {
-            self.sort_reader(place.1);
+            self.meet(place.1);
         }
         if let Some(trial) = self.trial.as_mut().filter(|_| was_stale) {
             trial.marks.push((place, true));
@@ -491,6 +515,36 @@ impl<V> State<V> {
         self.stale.insert(node, start, end, ticks);
         self.dirty.note(node, start, end, ticks);
         self.sort_reader(node);
+    }
+    /// Something has a result at the last tick that is not in doubt. If nobody was
+    /// asked about it, the next tick first has to find out who reads this one.
+    fn meet(&mut self, node: Id) {
+        self.sort_reader(node);
+        let base = self.base.as_mut();
+        if let Some(base) = base.filter(|base| !base.is_known(node)) {
+            base.has_strangers = true;
+        }
+    }
+    /// A save vouches for the results of an occurrence at these ticks, outside any
+    /// trial.
+    #[cfg(feature = "sqlite")]
+    pub fn settle_between(&mut self, node: Id, start: u64, end: u64) {
+        debug_assert!(self.trial.is_none());
+        self.stale.clear(node, start, end);
+        if end >= self.evidence.ticks() {
+            self.meet(node);
+        }
+    }
+    /// Put every occurrence of a commit in doubt at every tick, before anything
+    /// is known of any. This costs nothing for each of them.
+    pub fn doubt_everything(&mut self, commit: Pin, count: u64) {
+        debug_assert!(self.stale.is_empty());
+        self.stale = Stale::everywhere(commit, count);
+        // No result at the last tick is known.
+        self.delays.settled.clear();
+        if let Some(trial) = &mut self.trial {
+            trial.whole = Some(count);
+        }
     }
     /// Forget the marks of an occurrence that is gone from every tick.
     pub fn forget_marks(&mut self, node: Id) {
