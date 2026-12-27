@@ -2,10 +2,10 @@
 
 [Roadmap](../roadmap.md#goals) · [Draft specification](specification.md) · [Conformance](conformance.md)
 
-This page takes the condition of each goal from the roadmap and says what shows it today, what is missing and who works on it. It was written on 27 December 2026 against the v0.8 work in progress, which is not on main yet.
+This page takes the condition of each goal from the roadmap and says what shows it today, what is missing and who works on it. It was written on 27 December 2026 against v0.8 as it is on main, which is not released yet.
 
-- **Automatic** means that a test or the [check script](../scripts/check.sh) shows it at every change.
-- **By hand** means that somebody ran it once and wrote down the result. The figures are quoted from the linked pages and were not repeated for this one.
+- **Automatic** means that CI shows it at every change, on Linux and on macOS: a test that `cargo test` runs, or a step of the [check script](../scripts/check.sh). Where it is a step of the script and no test, the row says so. A test that is ignored, or that needs files of its own, is not automatic, and the row says who runs it.
+- **By hand** means that somebody ran it and wrote down the result. Unless the linked page gives the command and says how often it ran, it is one run whose output was not kept, and nobody else repeated it. The figures are quoted from the linked pages and were not repeated for this one.
 - **Open** means a pull request or branch that is not part of this one. What it says about itself is quoted and was not checked here.
 
 Work falls to three sides: the **engine**, which is this repository, an **independent review**, and **QLM**, the first consumer.
@@ -51,9 +51,9 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | [Seven defects](../tests/repository_faults.rs) in how a repository handled failed, lost and shared files are fixed. A [backup](../tests/repository_faults.rs) is complete or not there wherever the process stops | Automatic. Stopping at every step only on macOS with arm64 |
 | [Every revision of an ordered1 history](../tests/migrate.rs) comes back byte for byte | Automatic |
 | ordered1 bytes [stay the same](../cli/tests/lifecycle.rs) and are still read | Automatic |
-| [The acceptance test](../examples/branches.rs) of this goal | Automatic with 1,000 nodes. By hand with a million |
+| [The acceptance test](../examples/branches.rs) of this goal | Automatic with 1,000 nodes, as a step of the check script. By hand with a million |
 | [A mapped graph of 100 million nodes](ordered2.md#measurements) is read in place | By hand |
-| [A graph larger than memory](ordered2.md#measurements), 7.4 GB within 2 GB, is walked and edited, and each of 25 killed writers left every reported commit | By hand |
+| [A graph larger than memory](ordered2.md#measurements), 7.4 GB within 2 GB, is walked and edited, and each of 25 killed writers left the last reported commit. What was compared after a kill are the rows that were edited: a full audit did not fit | By hand, one run of each step in a container. The page names the limit and the program, and no output was kept. The steps without the limit and without kills are automatic at 2,000 nodes, in the check script. The kills were repeated at a million nodes, where a full audit fits and passed |
 | [A graph of QLM](ordered2.md#a-trained-qlm-graph) keeps its behaviour through edits, a merge and compaction | By hand, with 56 operations |
 
 | Missing | Who |
@@ -167,7 +167,8 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 | **Faults.** [Files that are lost, shared or half written](../tests/repository_faults.rs), and a full disk. Seven defects were found and fixed | Automatic, some of it only on macOS |
 | **Faults.** [Files that hold something else](../tests/archive_open.rs) are refused and stay as they were | Automatic |
 | **Faults.** A process that is killed or [fails at every system call](../tests/storage_steps.rs) that changes a file, [damaged, lost and locked files](../tests/storage_faults.rs), [random histories](../tests/storage_histories.rs) and [several processes](../tests/storage_processes.rs) | Automatic. The system calls and the full disk only on macOS |
-| **Readers.** A [Python reader](../scripts/ordered2_reader.py) of ordered2, one of [whole repositories](ordered2-format.md#repositories) and one of [causes](causes.md) | Automatic |
+| **Readers.** A [Python reader](../scripts/ordered2_reader.py) of ordered2, one of [whole repositories](ordered2-format.md#repositories) and one of [causes](causes.md) | Automatic, as steps of the check script |
+| **Upgrades.** Random histories of sessions and evolutions that v0.7.7 saved [are continued](../qualify/tests/upgrade.rs) | By hand. Both tests are ignored and need files that a checkout of v0.7.7 writes |
 
 | Missing | Who |
 |---|---|
@@ -181,7 +182,7 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 | Evidence | How |
 |---|---|
 | A [draft specification](specification.md) that names the test behind each promise, or says that there is none | Written and reviewed once. The changes made after the review were not reviewed |
-| [Every byte of a cause](causes.md), with a fixture and a reader in Python that uses the page alone | Automatic |
+| [Every byte of a cause](causes.md), with a fixture and a reader in Python that uses the page alone | Automatic, as a step of the check script |
 | Fixtures for [ordered1](../workbench/Fixtures/grid.ktr), [ordered2](../tests/data/ordered2-history.seg), a [saved session](../tests/data/saved-0.7.7.db), [causes](../tests/data/causes.json) and one [output of the CLI](../cli/tests/data/live-status.json) | Automatic |
 
 | Missing | Who |
