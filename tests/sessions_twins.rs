@@ -15,7 +15,7 @@ mod scratch;
 use history::mix;
 use knotrail::{compute::*, ordered2::*, Pin};
 use learning::{base, LEARNED, LIMITS};
-use logged::{seen, Bits, Pupil, PROMPT, WAITS};
+use logged::{seen, Bits, Pupil, Seen, PROMPT, WAITS};
 use random::Random;
 use rusqlite::Connection;
 use scratch::Scratch;
@@ -188,12 +188,37 @@ fn history_of(seed: u64, room: u64, calls: usize, is_indexed: bool, met: &mut Me
     assert_eq!(made.session().is_indexed(), is_indexed);
     made.settle(&other).unwrap();
     assert!(last == seen(made.session()), "seed {seed}");
+    if room == ROOMY {
+        assert!(
+            last == written_back(&mut repo, &mut db, values),
+            "seed {seed}"
+        );
+    }
     met.learned += last
         .graphs
         .windows(2)
         .filter(|two| two[0] != two[1])
         .count();
     met.pending += last.pending();
+}
+/// Remove everything derived, open, settle, save and open again. What that shows
+/// before anything is settled.
+fn written_back(repo: &mut Repository, db: &mut Connection, values: u64) -> Seen {
+    let lost = "DELETE FROM knotrail_tick; DELETE FROM knotrail_placed;
+        DELETE FROM knotrail_result;";
+    db.execute_batch(lost).unwrap();
+    let open = |repo: &Repository, sessions: &Arc<Sessions<Bits>>| {
+        let mut store = repo.load(Verify::OnRead).unwrap();
+        let ops = Pupil::new(values);
+        let opened = sessions.open_evolution(repo, NAME, ops, &mut store, LIMITS);
+        (opened.unwrap().unwrap(), store)
+    };
+    let sessions = Arc::new(Sessions::of(repo, Bits, ROOMY).unwrap());
+    let (mut e, store) = open(repo, &sessions);
+    e.settle(&store).unwrap();
+    sessions.save_evolution(repo, NAME, &mut e).unwrap();
+    let (e, _) = open(repo, &sessions);
+    seen(e.session())
 }
 #[test]
 fn an_evolution_that_is_opened_after_every_call_is_the_one_that_never_stopped() {
