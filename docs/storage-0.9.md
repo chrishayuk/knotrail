@@ -48,10 +48,11 @@ A repository is one SQLite database with its packs beside it. Saved sessions liv
 
 | Column | Content |
 |---|---|
-| `format` | 1 |
+| `format` | 2. Format 1 was only in development versions |
 | `lineage` | 32 random bytes, made when the repository is created. A backup keeps it |
 | `copy` | 32 random bytes, made for each file. A backup gets its own |
 | `state` | 0 while it is being made, 1 when it is complete. Set last |
+| `digest` | Covers all of this, the features, the packs and `knotrail_sum`, which says what the tables that name things have to hold. See [the seal](ordered2-format.md#the-seal) |
 
 SQLite's `application_id` is set too, so that another program's database is told apart before any table is read. A database with state 0 opens as **unfinished**. It is never presented as an empty or a shorter repository.
 
