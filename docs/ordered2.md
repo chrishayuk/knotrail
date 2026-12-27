@@ -233,7 +233,7 @@ KNOTRAIL_LONG=1 cargo test --release --all-features --test repository_faults --t
 knotrail-convert grid.journal grid.db
 ```
 
-It turns every commit back into a snapshot before publishing it, and stops unless the bytes are the same. It lists the commit for each root, since anything that referred to a root must refer to the commit instead. Keep the journal until nothing needs it. 200 revisions of a graph with 10,000 nodes and 30,000 uses, each with one changed connection, went from 521 MB to 5.9 MB in 6 seconds.
+It turns every commit back into a snapshot before publishing it, and stops unless the bytes are the same. It lists the commit for each root, since anything that referred to a root must refer to the commit instead. The repository keeps this too, one note for each commit. `Repository::notes("converted.ordered1")` gives them in order, each as the 32 bytes of the old root and then the 32 bytes of the commit. Keep the journal until nothing needs it. 200 revisions of a graph with 10,000 nodes and 30,000 uses, each with one changed connection, went from 521 MB to 5.9 MB in 6 seconds.
 
 **Uses get IDs, which ordered1 does not have.** In a row that changed, the uses before the first difference and after the last one keep theirs. Those in between keep theirs if there are as many as before. Otherwise they get new ones. So of two equal connections it cannot say which one was removed. Whoever knows should publish that change as an ordered2 edit.
 

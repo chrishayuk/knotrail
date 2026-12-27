@@ -1,7 +1,7 @@
 //! Carries ordered1 revisions over to commits.
 use crate::old::Old;
 use knotrail::{
-    ordered2::{export, Durability, Graph, Migration, Repository, Store},
+    ordered2::{export, Durability, Graph, Migration, Note, Repository, Store},
     snapshot::Snapshot,
     Pin,
 };
@@ -10,6 +10,10 @@ use serde_json::{json, Value};
 use std::{fs, io::ErrorKind, path::Path};
 
 const BRANCH: &str = "main";
+
+/// Notes of this kind say which commit an ordered1 revision became. The content
+/// is the 32 bytes of the old root and then the 32 bytes of the commit.
+const CONVERTED: &str = "converted.ordered1";
 
 const EXISTS: &str = "the new repository must not exist yet";
 
@@ -58,7 +62,11 @@ fn carry(old: &Old, roots: Vec<Pin>, to: &Path) -> Result<Value> {
         if checked(export(&graph, parent, CAP))? != bytes {
             return Err(format!("revision {} does not come back", hex(root)));
         }
-        checked(repository.publish(BRANCH, &commit, &[]))?;
+        let became = Note {
+            kind: CONVERTED.into(),
+            data: [root, commit.pin()].concat(),
+        };
+        checked(repository.publish(BRANCH, &commit, &[became]))?;
         carried.push(json!({"root": hex(root), "commit": hex(commit.pin())}));
     }
     Ok(json!({

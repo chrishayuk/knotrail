@@ -73,7 +73,7 @@ knotrail-convert changes.journal changes.db
 knotrail-convert changes.journal earlier.db ROOT
 ```
 
-Each revision becomes a commit on `main`, up to the head of the journal or to ROOT. It turns every commit back into a snapshot and stops unless the bytes are the same. The old file is only read. The report lists the commit for each root. The one number that each node had is its property `value`. See [what is carried over](ordered2.md#carry-a-history-over).
+Each revision becomes a commit on `main`, up to the head of the journal or to ROOT. It turns every commit back into a snapshot and stops unless the bytes are the same. The old file is only read. The report lists the commit for each root, and the repository keeps the same list as [notes](ordered2.md#carry-a-history-over). The one number that each node had is its property `value`. See [what is carried over](ordered2.md#carry-a-history-over).
 
 | Before | Now |
 |---|---|

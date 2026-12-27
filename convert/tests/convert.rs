@@ -17,6 +17,8 @@ use std::{
 
 const MAIN: &str = "main";
 const NEW: &str = "graph.commits";
+/// The kind of the notes, which others look up by this name.
+const CONVERTED: &str = "converted.ordered1";
 /// Written by v0.8.0 from the same files.
 const RECORDED: &str = include_str!("data/ordered1-0.8.0.json");
 
@@ -135,6 +137,10 @@ fn a_journal_becomes_one_commit_for_each_revision() {
     let graph = Graph::open(&store, tip).unwrap();
     assert!(export(&graph, root, CAP).unwrap() == second);
     let earlier = graph.parents().unwrap()[0];
+    // The old roots are kept beside the commits.
+    let notes = Repository::look(&home.0.join(NEW), |repository| repository.notes(CONVERTED));
+    let became = [[root, earlier].concat(), [pin(&second), tip].concat()];
+    assert_eq!(notes.unwrap(), became);
     let earlier = Graph::open(&store, earlier).unwrap();
     assert!(export(&earlier, Pin::default(), CAP).unwrap() == first);
 
