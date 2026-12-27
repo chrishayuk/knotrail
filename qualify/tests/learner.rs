@@ -57,10 +57,9 @@ fn all_ten_steps_of_goal_six() {
     let steps: Vec<&str> = printed.lines().filter(|l| !l.starts_with(' ')).collect();
     assert_eq!(steps.len(), 10);
     for (number, step) in (1..).zip(steps) {
-        let state = if number == 9 { "partly shown" } else { "shown" };
         let (name, found) = step.split_once(": ").unwrap();
         assert!(name.starts_with(&format!("{number} ")), "{step}");
-        assert!(found.starts_with(state), "{step}");
+        assert!(found.starts_with("shown"), "{step}");
     }
 }
 #[test]
