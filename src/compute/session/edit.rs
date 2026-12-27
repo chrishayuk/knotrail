@@ -24,6 +24,14 @@ impl<O: Operations> Session<O> {
         difference: &Difference,
         ticks: Range<u64>,
     ) -> Result<BTreeSet<Id>, Refusal<O::Error>> {
+        if let Some(listed) = self.state.stale.listed_in() {
+            let listed = Graph::open(graph.store(), listed)?;
+            for id in &difference.rewritten - &difference.removed {
+                if !listed.contains(id)? {
+                    self.state.stale.announce(id);
+                }
+            }
+        }
         let mut touched = BTreeSet::new();
         let edited = || difference.changed.iter().chain(&difference.removed);
         self.state.learn(graph, edited().copied())?;
@@ -89,6 +97,15 @@ impl<O: Operations> Session<O> {
     }
     fn next_tick(&mut self, graph: &Graph<'_>, tick: u64) -> Result<Trace, Refusal<O::Error>> {
         let seeds: BTreeSet<Id> = match tick.checked_sub(1) {
+            // Nothing is known of any occurrence yet, and nobody asks for one. A
+            // probe has to name what it touches.
+            None if self.options.evaluation == Evaluation::OnDemand && !self.state.is_probe() => {
+                self.meter.proceed()?;
+                let (count, _) = graph.counts()?;
+                self.state.doubt_everything(graph.commit(), count);
+                self.meter.invalidated(count as usize);
+                return Ok(Trace::default());
+            }
             None => {
                 let all = everything(&self.meter, graph, tick)?;
                 return self.change_fully(graph, all);
@@ -97,6 +114,7 @@ impl<O: Operations> Session<O> {
             // as current now as it was then.
             Some(last) => {
                 let difference = between(&self.meter, self.graphs(graph).at(last)?.graph(), graph)?;
+                self.state.learn_readers(graph)?;
                 let evidence = &self.state.evidence;
                 let supplied = evidence.at(tick).chain(evidence.at(last));
                 // A reader of an earlier tick that is in doubt at the last one
@@ -114,10 +132,13 @@ impl<O: Operations> Session<O> {
                 // What was in doubt stays so by itself. Only a change that is
                 // computed at once has to go through it.
                 let is_eager = self.evaluation() == Evaluation::Eager;
-                let in_doubt = is_eager.then(|| self.state.stale.at_last());
+                let in_doubt = match is_eager {
+                    true => self.in_doubt_at_last(graph)?,
+                    false => vec![],
+                };
                 let seeds: BTreeSet<Id> = supplied
                     .chain(delayed)
-                    .chain(in_doubt.into_iter().flatten())
+                    .chain(in_doubt)
                     .chain(self.state.watchers(graph, &touched, tick)?)
                     .chain(difference.changed)
                     .collect();
@@ -311,6 +332,9 @@ impl<O: Operations> Session<O> {
         for id in difference.removed {
             self.state.results.forget(id);
             self.state.forget_marks(id);
+        }
+        if !self.state.is_probe() {
+            self.state.stale.list_in(graph.commit());
         }
         Ok(trace)
     }
