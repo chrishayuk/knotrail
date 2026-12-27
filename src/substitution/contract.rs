@@ -31,6 +31,9 @@ pub trait Contract {
     /// From which tick the candidate runs, and which ticks are judged. A receipt
     /// names both, and is never asked again under a contract with another first
     /// tick. A contract that runs nothing says zero and no ticks.
+    ///
+    /// The engine keeps this and does not check it, so it is your word.
+    /// [`Panel`](super::Panel) says what it really does.
     fn span(&self) -> Span;
     /// Look at one version. Both get the same treatment, starting afresh.
     ///

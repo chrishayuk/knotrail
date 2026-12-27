@@ -9,7 +9,8 @@
 
 - **New receipts have format 4,** and `Receipt` has a new field, `causes`. Formats 1 to 3 are still read and keep their meaning. If such an older receipt has other evidence than a repeated trial, `is_reproduced` is now `None`, because other causes can be the reason. Versions before v0.9 cannot read format 4: once a repository holds one, they cannot list any of its receipts.
 
-- **`Contract::span` is required.** It says from which tick the candidate runs and which ticks are judged. Receipts and checks hold it, and `requalify` and `requalify_at` refuse a contract for another first tick as `Refusal::OtherStart`. **A replacement that `Panel` accepts can serve other values if an evolution takes it up later.** [What to do](docs/substitution.md#taken-up-at-a-later-tick) is described, and nothing prevents it yet.
+- **`Contract::span` is required.** It says from which tick the candidate runs and which ticks are judged. Receipts and checks hold it, and `requalify` and `requalify_at` refuse a contract for another first tick as `Refusal::OtherStart`. **A replacement that `Panel` accepts can serve other values if an evolution takes it up later.** [What to do](docs/substitution.md#taken-up-at-a-later-tick) is described, and nothing prevents it yet. Format 4 names that hazard and stops evidence for one first tick from being stretched to another. It does not find the wrong values. A trial from the tick at which the replacement is taken up does.
+- **A span that cannot be is `Invalid`,** when a receipt or check is written and when it is read: judged ticks that run backwards, or a first tick after the last of them. Otherwise the engine keeps what a contract says and does not check it.
 
 ### Added
 
