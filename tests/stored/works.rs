@@ -36,6 +36,11 @@ pub trait Work {
     fn safe(&self, done: usize) -> usize {
         done
     }
+    /// Whether it bears a file system that shows what a removed file held where a
+    /// new one grew.
+    fn bears_old_bytes(&self) -> bool {
+        true
+    }
     /// Do all of it, close, and say each time that a step is done.
     fn act(&self, dir: &Path);
     fn look(&self, dir: &Path) -> Look;
@@ -580,6 +585,11 @@ impl Ledger {
 impl Work for Ledger {
     fn name(&self) -> &str {
         "Journal"
+    }
+    /// SQLite makes a new file for each commit, to undo it. If that begins with the
+    /// bytes of the one before, the commit before is undone.
+    fn bears_old_bytes(&self) -> bool {
+        false
     }
     fn files(&self) -> &Scratch {
         &self.files
