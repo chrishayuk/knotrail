@@ -2,6 +2,7 @@
 use super::{
     budget::Spent,
     check,
+    log::{Note, Saved},
     memo::{Memo, Recall},
     meter::Meter,
     order::Order,
@@ -96,6 +97,8 @@ pub struct Session<O: Operations> {
     meter: Meter,
     /// Whether an evolution decides where one call ends and the next begins.
     is_driven: bool,
+    /// Whether all calls count as one, because the log is followed again.
+    is_remaking: bool,
     /// What this call of an evolution put in doubt, or would have. Nothing is
     /// followed through these twice. Whoever computes with each change computes
     /// them once the graphs are known.
@@ -131,6 +134,7 @@ impl<O: Operations> Session<O> {
             archive: None,
             meter,
             is_driven: false,
+            is_remaking: false,
             affected: BTreeSet::new(),
             options,
         }
@@ -238,7 +242,9 @@ impl<O: Operations> Session<O> {
         self.is_driven
     }
     pub(super) fn restart(&mut self) {
-        self.meter.restart();
+        if !self.is_remaking {
+            self.meter.restart();
+        }
         self.affected.clear();
     }
     fn start_call(&mut self) {
@@ -250,7 +256,7 @@ impl<O: Operations> Session<O> {
     /// provenance only where a use that depends on history can tell. There a
     /// change of provenance alone is still followed. This looks at every use.
     /// Returns false and changes nothing if undelayed uses form a cycle, even
-    /// one that is never selected.
+    /// one that is never selected, or if ticks run on different commits.
     ///
     /// Results, causes and statuses are the same as without it. Until
     /// [`Session::trace_provenance`], [`Session::provenance`] is None for all
@@ -266,7 +272,7 @@ impl<O: Operations> Session<O> {
     pub fn skip_provenance(&mut self, graph: &Graph<'_>) -> Result<bool, Refusal<O::Error>> {
         self.start_call();
         self.follow(graph)?;
-        if self.is_driven {
+        if self.is_driven || !self.state.revisions.is_fixed() {
             return Ok(false);
         }
         self.state.order = Order::of(&self.ops, &self.meter, graph)?;
@@ -328,6 +334,36 @@ impl<O: Operations> Session<O> {
     }
     pub(super) fn state(&self) -> &State<O::Value> {
         &self.state
+    }
+    /// Let go of what a save has written. Call this once the save is certain,
+    /// so after its transaction is committed. Until then every entry stays here,
+    /// and the next save is refused if this was left out.
+    ///
+    /// Refused as [`Error::Stale`] if it is not the next save of this session.
+    pub fn hand_over(&mut self, saved: Saved) -> Result<(), Error> {
+        self.state.notes.hand_over(saved)
+    }
+    /// Entries that no save has taken yet, without the first one.
+    pub fn unsaved(&self) -> usize {
+        self.state.notes.unsaved().len()
+    }
+    /// Follow a log again. Every call until [`Session::made`] counts as one.
+    pub(super) fn make(&mut self) {
+        self.is_remaking = true;
+    }
+    /// Forget what following an entry noted, since the log has it.
+    pub(super) fn followed(&mut self) {
+        self.state.notes.clear();
+    }
+    /// End what [`Session::make`] began, and work as the caller wants.
+    pub(super) fn made(&mut self, options: Options, saved: Saved) {
+        self.is_remaking = false;
+        self.affected.clear();
+        self.state.notes.made(saved);
+        self.change_options(|now| *now = options);
+    }
+    pub(super) fn tell(&mut self, note: Note<O::Value>) {
+        self.state.tell(note);
     }
     /// Start changes of which either all are kept or none.
     pub(super) fn begin(&mut self) {
