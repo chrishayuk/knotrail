@@ -1,5 +1,5 @@
 //! Trials against a repository.
-use super::{trial, Contract, Proposal, Receipt, Refusal, Trial, Verdict};
+use super::{trial, Check, Contract, Proposal, Receipt, Refusal, Trial, Verdict};
 use crate::{
     ordered2::{commit, Failure, Note, Repository, Verify},
     Error, Pin,
@@ -7,6 +7,9 @@ use crate::{
 
 /// Names receipts among the notes of a repository.
 const KIND: &str = "substitution";
+/// Names checks. They are apart, so that a version that does not know them can
+/// still list receipts.
+const CHECK: &str = "substitution.check";
 
 /// Try a replacement of what a branch holds and publish it if the contract
 /// accepts. The commit and its receipt are published together or not at all.
@@ -58,5 +61,27 @@ impl Receipt {
     /// when there is more evidence.
     pub fn keep(&self, repository: &mut Repository) -> Result<(), Failure> {
         repository.add_notes(&[self.note()?])
+    }
+}
+/// Checks of a receipt in later commits, in the order they were kept.
+pub fn checks(repository: &Repository, receipt: &Receipt) -> Result<Vec<Check>, Failure> {
+    let receipt = receipt.identity()?;
+    let mut found = vec![];
+    for note in repository.notes(CHECK)? {
+        let check = Check::decode(&note)?;
+        if check.receipt == receipt {
+            found.push(check);
+        }
+    }
+    Ok(found)
+}
+impl Check {
+    /// Keep this check, whatever its verdict. A replacement that no longer
+    /// holds stays in the graph until you [take it back](crate::ordered2::revert).
+    pub fn keep(&self, repository: &mut Repository) -> Result<(), Failure> {
+        repository.add_notes(&[Note {
+            kind: CHECK.into(),
+            data: self.encode()?,
+        }])
     }
 }
