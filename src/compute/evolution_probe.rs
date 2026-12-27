@@ -17,7 +17,7 @@ pub struct EvolutionProbe<'e, O: Evolve>(&'e mut Evolution<O>);
 impl<O: Evolve> Evolution<O> {
     /// Try any changes, follow the graphs that would be learned from them, and
     /// take all of it back, also if this panics. Afterwards every result, tick,
-    /// observation and graph is as before. See [`Session::probe`].
+    /// observation and graph is as before. See [`Session::probe`](super::Session::probe).
     ///
     /// Commits prepared in the probe stay in the store, but nothing refers to
     /// them. Do not publish them unless you make the change for good, which
