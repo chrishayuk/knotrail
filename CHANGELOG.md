@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+These were found by [simulating a loss of power](docs/ordered2.md#a-simulated-loss-of-power). None was seen on a real device.
+
+- **Fix backups that a loss of power could leave without a pack.** The database could have its final name while the name of a pack was lost. Such a backup was refused when it was read, and so was making it again. The opposite was possible too: files of SQLite beside a backup that had lost its name, which also kept the next one from it.
+- **Fix `Durability::System` losing more than the newest publications.** On macOS a loss of power after a checkpoint could take everything that was only in the log, also old commits, and leave a repository that looked empty, without an error. A checkpoint now asks the device to empty its cache. SQLite makes one after about a thousand pages of log and when the last connection closes.
+- **Fix a compaction with `Durability::System` that could be undone after the old packs had been deleted.** Then the history was lost. `compact` now returns only after a full flush.
+- Fix new repositories and archives that a loss of power could leave damaged while they were created. They are now created with a full flush at any durability.
+- Fix a journal that could take back the last publication after a loss of power, although it had been acknowledged. It now also syncs the directory. **On macOS a journal can still be lost or damaged,** since it asks for ordinary syncs only.
+
 ## [v0.8.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.8.0) — 2026-12-27
 
 **A smaller engine with one way to do each thing, and storage that was tested against failure.** Code for v0.7 needs changes. [The API of v0.8](docs/api-0.8.md) shows them side by side. Repositories, packs and sessions that v0.7.7 wrote continue without conversion, except packs of a repository that was opened through a `file:` URI.
