@@ -46,12 +46,19 @@ struct Step<V> {
     added: Option<u64>,
     trial: Trial<V>,
 }
+/// Whether a tick is the last of so many, or beyond it.
+fn is_last(tick: u64, ticks: u64) -> bool {
+    tick.saturating_add(1) >= ticks
+}
 /// Uses that read an earlier tick.
 #[derive(Default)]
 pub(super) struct Delays {
     /// Occurrences with such a use at the next tick, which can always reach
     /// them.
     pub readers: BTreeSet<Id>,
+    /// Those of them whose result at the last tick is not in doubt. Only these
+    /// are news at the next tick: the others are in doubt there as they were.
+    pub settled: BTreeSet<Id>,
     /// At least the longest delay of any use at any tick.
     pub longest: u64,
 }
@@ -212,6 +219,7 @@ impl<V> State<V> {
         self.delays.longest = trial.longest;
         for (id, was_reader) in trial.delayed.into_iter().rev() {
             self.delays.set(id, was_reader);
+            self.sort_reader(id);
         }
         for (place, old) in trial.results.into_iter().rev() {
             let gone = self.set_result(place, old.map(|old| *old));
@@ -247,8 +255,17 @@ impl<V> State<V> {
     /// Whether an occurrence reads an earlier tick at the next one.
     pub fn set_delayed(&mut self, id: Id, is_reader: bool) {
         let was_reader = self.delays.set(id, is_reader);
+        self.sort_reader(id);
         if let Some(trial) = self.trial.as_mut().filter(|_| was_reader != is_reader) {
             trial.delayed.push((id, was_reader));
+        }
+    }
+    /// Note again whether an occurrence reads an earlier tick and is not in
+    /// doubt at the last one, after either may have changed.
+    pub fn sort_reader(&mut self, id: Id) {
+        match self.delays.readers.contains(&id) && !self.stale.is_at_last(id) {
+            true => _ = self.delays.settled.insert(id),
+            false => _ = self.delays.settled.remove(&id),
         }
     }
     /// Uses can read this far back.
@@ -278,7 +295,12 @@ impl<V> State<V> {
     }
     /// Mark places as stale and return those that were not marked before.
     pub fn mark(&mut self, places: impl IntoIterator<Item = Place>) -> Vec<Place> {
-        let fresh = self.stale.mark(places, self.evidence.ticks());
+        let ticks = self.evidence.ticks();
+        let fresh = self.stale.mark(places, ticks);
+        // Only a mark at the last tick can change what is in doubt there.
+        for (_, id) in fresh.iter().filter(|(tick, _)| is_last(*tick, ticks)) {
+            self.sort_reader(*id);
+        }
         if let Some(trial) = &mut self.trial {
             trial
                 .marks
@@ -287,7 +309,11 @@ impl<V> State<V> {
         fresh
     }
     pub fn unmark(&mut self, place: Place) {
-        let was_stale = self.stale.remove(place, self.evidence.ticks());
+        let ticks = self.evidence.ticks();
+        let was_stale = self.stale.remove(place, ticks);
+        if was_stale && is_last(place.0, ticks) {
+            self.sort_reader(place.1);
+        }
         if let Some(trial) = self.trial.as_mut().filter(|_| was_stale) {
             trial.marks.push((place, true));
         }
@@ -360,11 +386,21 @@ impl<V> State<V> {
         }
         old
     }
+    /// Put an occurrence in doubt over a range of ticks, outside any trial.
+    pub fn doubt(&mut self, node: Id, start: u64, end: u64) {
+        self.stale.insert(node, start, end, self.evidence.ticks());
+        self.sort_reader(node);
+    }
+    /// Forget the marks of an occurrence that is gone from every tick.
+    pub fn forget_marks(&mut self, node: Id) {
+        self.stale.forget(node);
+        self.sort_reader(node);
+    }
     /// Give up results that only earlier ticks use.
     pub fn release(&mut self, before: u64) {
         let ticks = self.evidence.ticks();
         for (node, start, end) in self.results.release(before, ticks) {
-            self.stale.insert(node, start, end, ticks);
+            self.doubt(node, start, end);
         }
         let results = &self.results;
         self.progress.retain(|cause| results.find(cause).is_some());
@@ -460,6 +496,9 @@ mod tests {
                     assert_eq!(seen(&state), before);
                 }
             }
+            let readers = state.delays.readers.iter().copied();
+            let settled = readers.filter(|id| !state.stale.contains((TICKS - 1, *id)));
+            assert!(settled.eq(state.delays.settled.iter().copied()));
         }
     }
 }
