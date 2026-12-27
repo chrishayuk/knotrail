@@ -116,6 +116,17 @@ fn commits_that_no_branch_reaches_are_counted() {
         same_heads(&home, &[commits]);
     }
 }
+/// The pack holds what was there before it was made, and the tables what came
+/// later. Nothing reaches either without a branch.
+#[test]
+fn commits_in_a_pack_are_counted_when_no_branch_reaches_them() {
+    for (old, commits) in [(V080, 4), (V042, 3)] {
+        let home = Home::new("unreached-packed", old);
+        home.change("DELETE FROM ordered2_head");
+        assert_eq!(home.convert()["commits_left_in_old_file"], commits);
+        same_heads(&home, &[]);
+    }
+}
 #[test]
 fn tables_of_others_are_named() {
     let home = Home::new("tables", V080);
