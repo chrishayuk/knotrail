@@ -54,6 +54,8 @@ pub const FORGET_USE: &str = "UPDATE compute_result SET used=1";
 pub const TOUCH: &str = "UPDATE compute_result SET used=?2 WHERE cause=?1 RETURNING length(value)";
 /// For a result that is in use although another session replaced it.
 pub const RESTORE: &str = "UPDATE compute_result SET used=?2 WHERE cause=?1 AND used=0";
+/// Some of the results that were replaced.
+pub const SOME_REPLACED: &str = "SELECT cause FROM compute_result WHERE used=0 LIMIT ?1";
 /// Note an earlier use, unless there was a later one or it was replaced.
 pub const USED_AT: &str = "UPDATE compute_result SET used=?2 WHERE cause=?1 AND used>0 AND used<?2";
 /// Not `ON CONFLICT DO NOTHING`, with which SQLite keeps a journal for each row
