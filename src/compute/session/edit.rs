@@ -258,4 +258,18 @@ impl<O: Operations> Session<O> {
         self.mark(affected);
         Ok(difference)
     }
+    /// Run this tick and all after it on another commit, while nothing is known
+    /// from there on. This costs what is different, however many ticks follow.
+    #[cfg(feature = "sqlite")]
+    pub(in crate::compute) fn redirect_rest(
+        &mut self,
+        tick: u64,
+        graph: &Graph<'_>,
+    ) -> Result<(), Refusal<O::Error>> {
+        let before = *self.graphs(graph).at(tick)?.graph();
+        let difference = between(&self.meter, &before, graph)?;
+        self.follow_rows(graph, &difference, tick..FOREVER)?;
+        self.state.redirect_rest(tick, graph.commit(), &difference);
+        Ok(())
+    }
 }
