@@ -193,6 +193,9 @@ fn bytes(row: &[f32]) -> Vec<u8> {
 pub struct Rows;
 impl Codec for Rows {
     type Value = Vec<f32>;
+    fn version(&self) -> knotrail::Pin {
+        knotrail::pin(b"binary32, little endian")
+    }
     fn encode(&self, row: &Vec<f32>) -> Vec<u8> {
         bytes(row)
     }

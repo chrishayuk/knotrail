@@ -333,7 +333,7 @@ Names are part of the graph, so `graph["x"]` finds an operation after opening. A
 
 A path means what it means when you call. A later `os.chdir` changes nothing. The numbers of operations stay the same in a file.
 
-**There is a gap until v0.9.** The engine of v0.8.0 cannot make a save depend on what is there, so `Graph` looks first and saves then, and it looks into a private table of the engine's file. Somebody who saves in the moment between is overwritten. Somebody who saves right after, before the library has looked at what it wrote, is not noticed by the next save. If several processes write one history, let them take turns. The store of v0.9 is to refuse this by itself, and both the gap and the look into the table go then.
+**There is a gap for now.** The archive of the engine cannot make a save depend on what is there, so `Graph` looks first and saves then, and it looks into a private table of the engine's file. Somebody who saves in the moment between is overwritten. Somebody who saves right after, before the library has looked at what it wrote, is not noticed by the next save. If several processes write one history, let them take turns. The [store proposed for v0.9](storage-0.9.md) is to refuse this by itself, and both the gap and the look into the table go then.
 
 ## Replace a part on evidence
 
@@ -363,6 +363,7 @@ let panel = Panel {
     scope: Scope::Graph,
     watched: [times].into(),
     needed: 2,
+    from: 0,
 };
 let proposal = Proposal {
     original: session.revision(),

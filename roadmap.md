@@ -21,6 +21,8 @@ An operation is supplied by the consumer and called by Knotrail. The library nev
 
 **Equal current outputs never imply equivalent future computation.** Every release must hold to this. Knotrail reuses a result only when the consumer's validity requirements are met.
 
+**Whatever changes later computation or learning is represented, versioned and recoverable.** A cache may disappear. Anything whose loss would change what a consumer learns next belongs in the graph, in the evidence or in a result.
+
 ## Goals
 
 Ten goals lead to a stable engine. **A goal is not a version.** Releases carry whatever is ready, and a goal is reached only when its condition is met.
@@ -29,7 +31,7 @@ Ten goals lead to a stable engine. **A goal is not a version.** Releases carry w
 |---|---|---|
 | **1** | Embedded foundation | Released as a source preview |
 | **2** | Faster hashing, native Workbench, experimental ordered2 storage and computation | Both crates are on crates.io |
-| **3** | Storage qualification and graph evolution | ordered2 passes its [qualification list](docs/ordered2.md#before-this-can-replace-ordered1). ordered1 files still open |
+| **3** | Storage qualification and graph evolution | ordered2 passes its [qualification list](docs/ordered2.md#before-this-can-replace-ordered1). ordered1 is gone, and a converter of its own reads its files |
 | **4** | Production-quality incremental runtime | The [acceptance test](#goal-4-acceptance-test) passes under independent review, for more than one consumer on the same engine |
 | **5** | [Computational substitution](docs/substitution.md) | A replaced region is accepted only with evidence that covers later edits and observations |
 | **6** | Scale and native persistence of computation | A consumer opens a model, learns, saves only what is new and goes on after a restart, without storage of its own. Costs are reported at 1, 10 and 100 million nodes |
@@ -50,12 +52,29 @@ In short. The [acceptance register](docs/acceptance.md) names the evidence for e
 | **4** | Every capability listed below. Evolution and deferral came with v0.3.0. The acceptance sequence passes on a trained QLM model | Independent review, a [settled API](docs/adopting.md), learning on a trained QLM model, [stopping early where only evidence changes](#three-kinds-of-change), qualified caches and a second consumer that is fully qualified. Resource accounting is a prototype |
 | **5** | [Replacing a region of any shape](docs/substitution.md) with a contract, a receipt and a way back. A replacement can be asked again with later observations and [in a later commit](docs/substitution.md#after-later-edits), exactly or within a declared tolerance. Resources that kept commits still need can be listed | Independent review of the later checks, a program in place of a neural part, panels that continue a live session, finding regions by behaviour, and CLI and Workbench views |
 | **6** | A [learner](docs/performance.md#a-learner-that-is-stopped-and-goes-on) that keeps everything in Knotrail, is killed and goes on, and equals a reference without the engine | Opening after a restart takes time for every tick and for the whole graph, 8 to 15 minutes at 100 million nodes. A consumer outside this repository |
-| **7** | [What reaches what](docs/ordered2.md#what-reaches-what), the shortest way and an order, used by the CLI | A consumer outside this repository. Strongly connected components and structural patterns wait for one |
+| **7** | [What reaches what](docs/ordered2.md#what-reaches-what), the shortest way and an order, used by the CLI. [Bounded patterns](docs/query-planning.md) on ordered1 and ordered2 | A consumer outside this repository. Strongly connected components and wider patterns wait for one |
 | **8** | A C interface of two functions and a [Python package](docs/bindings.md) that runs the conformance fixture. A contract for accelerated operations | Publishing them, and a real accelerator under that contract |
 | **9** | [Faults at every system call](docs/ordered2.md#what-faults-do), files of v0.4.2 and v0.7.7, and Python readers of repositories and causes | Power loss, Windows, and an independent reader of ordered1 |
 | **10** | A draft [specification](docs/specification.md) that names the test behind each promise | The owner's decision on what is promised, and the promises that have no test yet |
 
 Experimental means opt-in, with an API and bytes that will change. 
+
+### Towards v1.0
+
+Planned contents, without dates.
+
+| Release | Focus |
+|---|---|
+| **v0.9** | One storage format, opening without reading everything, and computation that persists. See the [proposal](docs/storage-0.9.md) |
+| **v0.10** | Consumers that run on the engine, and computational substitution |
+| **v0.11** | Acceleration, interoperability and qualification |
+| **v1.0** | A stable specification, and guarantees that somebody else has verified |
+
+Decided on 27 December 2026:
+
+- **ordered1 goes before v1.0.** The CLI, the Workbench and Cypher queries first move to ordered2 and must answer as before. A converter that stands alone keeps old files readable.
+- **v0.9 may break the saved format once.** The specification is written and reviewed before any code.
+- **Power loss is simulated first.** Real power cuts need hardware that may break.
 
 ### Goal 3 — Graph evolution
 

@@ -1,5 +1,6 @@
 //! How a session or an evolution works.
 use super::{Budget, Evaluation, Schedule};
+use crate::Pin;
 
 /// How a session or an evolution works. Results, causes and provenance never
 /// depend on any of this. What is refused, and when it is computed, can.
@@ -39,6 +40,16 @@ pub struct Options {
     /// compared with the commit before and those searched for delays. Saving
     /// is not covered.
     pub budget: Budget,
+    /// A [`super::DeclaredIndex`] of the commit that a session starts from or
+    /// resumes with. The store of the graph has to hold it.
+    ///
+    /// With one, opening asks the consumer about no occurrence, except that an
+    /// evolution still asks each whether it [edits](super::Evolve::is_editor). It is used only
+    /// if it is there and describes this graph and
+    /// [version](super::Operations::version). Otherwise every occurrence is asked,
+    /// as without one, and [`super::Session::is_indexed`] tells which it was. Later
+    /// changes of this have no effect.
+    pub index: Option<Pin>,
 }
 impl Options {
     /// Bounds nothing, uses one worker, remembers nothing that was superseded
@@ -50,6 +61,7 @@ impl Options {
         evaluation: Evaluation::Eager,
         schedule: Schedule::Waves,
         budget: Budget::UNLIMITED,
+        index: None,
     };
     pub(super) fn limits(&self) -> Limits {
         Limits {

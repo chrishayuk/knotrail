@@ -44,6 +44,10 @@ impl Operations for Arithmetic {
 struct Bits;
 impl Codec for Bits {
     type Value = f64;
+    /// The name that the C library gives its own codec, which writes the same bytes.
+    fn version(&self) -> Pin {
+        pin(b"the bytes themselves")
+    }
     fn encode(&self, value: &f64) -> Vec<u8> {
         value.to_be_bytes().to_vec()
     }
@@ -177,6 +181,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         scope: Scope::Graph,
         watched: [times].into(),
         needed: 2,
+        from: 0,
     };
     let proposal = Proposal {
         original: session.revision(),

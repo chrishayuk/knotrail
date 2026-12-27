@@ -1,5 +1,5 @@
 //! Names that every layer shares.
-#[cfg(feature = "snapshot")]
+#[cfg(feature = "digest")]
 use sha2::{Digest, Sha256};
 use std::{error, fmt};
 
@@ -16,8 +16,12 @@ pub type Id = u64;
 pub enum Error {
     /// Required representation or operation unsupported.
     Unsupported,
-    /// Incorrect expected identity.
+    /// Something moved on, such as a branch, or it is not the one that was
+    /// expected. Look again before trying again.
     Stale,
+    /// The content does not have the digest that names it. Trying again does not
+    /// help.
+    Damaged,
     /// Malformed directory, value or directed use.
     Invalid,
     /// A required occurrence is unavailable.
@@ -26,16 +30,21 @@ pub enum Error {
     Limit,
     /// Unsupported query syntax.
     Syntax,
+    /// A file or database that holds the content could not be read. This says
+    /// nothing about what is in it.
+    Unread,
 }
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Unsupported => "this representation or operation is not supported",
             Self::Stale => "something moved on, or this is not the one expected",
+            Self::Damaged => "the content is damaged, or is not what its digest says",
             Self::Invalid => "a record, value or use is malformed",
             Self::Missing => "something required is not there",
             Self::Limit => "a declared bound is exceeded",
             Self::Syntax => "the query syntax is not supported",
+            Self::Unread => "the storage could not be read",
         })
     }
 }
@@ -50,7 +59,7 @@ impl fmt::Debug for Hex<'_> {
     }
 }
 /// Content identity. Callers must obtain trusted expectations independently.
-#[cfg(feature = "snapshot")]
+#[cfg(feature = "digest")]
 pub fn pin(bytes: &[u8]) -> Pin {
     Sha256::digest(bytes).into()
 }

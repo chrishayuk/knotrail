@@ -1,12 +1,15 @@
 //! What is kept of a recorded replacement that was looked at in a later commit.
-use super::{stored, Receipt, Verdict};
+use super::{stored, Receipt, Span, Verdict};
 use crate::{
     ordered2::wire::{Reader, Writer},
     pin, Error, Pin,
 };
 
+/// Leads checks of v0.8, which name no span. Written only for one that was read
+/// in this format.
+const FIRST: &[u8] = b"knotrail.substitution.check.1";
 /// Leads the bytes of a check.
-const MAGIC: &[u8] = b"knotrail.substitution.check.1";
+const MAGIC: &[u8] = b"knotrail.substitution.check.2";
 
 /// What a contract concluded about a recorded replacement as it stood in a
 /// later commit. It says nothing about any other commit.
@@ -21,6 +24,8 @@ pub struct Check {
     pub without: Pin,
     /// See [`super::Contract::version`].
     pub contract: Pin,
+    /// As in [`Receipt::span`].
+    pub span: Option<Span>,
     /// Encoded evidence about the commit without the replacement.
     pub before: Vec<u8>,
     /// Encoded evidence about the commit as it is.
@@ -32,11 +37,18 @@ impl Check {
     /// Bytes to store. [`Check::decode`] reads them.
     pub fn encode(&self) -> Result<Vec<u8>, Error> {
         let mut w = Writer::new();
-        w.blob(MAGIC);
+        w.blob(match (&self.span, &self.verdict) {
+            (Some(_), _) => MAGIC,
+            (None, Verdict::Preferred { .. }) => return Err(Error::Invalid),
+            (None, _) => FIRST,
+        });
         w.raw(&self.receipt);
         w.raw(&self.commit);
         w.raw(&self.without);
         w.raw(&self.contract);
+        if let Some(span) = &self.span {
+            stored::write_span(&mut w, span)?;
+        }
         w.blob(&self.before);
         w.blob(&self.after);
         stored::write(&mut w, &self.verdict)?;
@@ -45,7 +57,8 @@ impl Check {
     /// Read what [`Check::encode`] wrote. A digest at the end shows damage.
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
         let mut r = Reader::new(bytes);
-        if r.blob()? != MAGIC {
+        let format = r.blob()?;
+        if ![FIRST, MAGIC].contains(&format) {
             return Err(Error::Unsupported);
         }
         let check = Self {
@@ -53,10 +66,17 @@ impl Check {
             commit: r.pin()?,
             without: r.pin()?,
             contract: r.pin()?,
+            span: match format == MAGIC {
+                true => Some(stored::read_span(&mut r)?),
+                false => None,
+            },
             before: r.blob()?.to_vec(),
             after: r.blob()?.to_vec(),
             verdict: stored::read(&mut r)?,
         };
+        if format == FIRST && matches!(check.verdict, Verdict::Preferred { .. }) {
+            return Err(Error::Invalid);
+        }
         stored::unseal(bytes, r)?;
         Ok(check)
     }

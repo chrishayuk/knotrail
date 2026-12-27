@@ -75,6 +75,10 @@ impl Operations for Arithmetic {
 struct Bits;
 impl Codec for Bits {
     type Value = f64;
+    /// The name that the C library gives its own codec, which writes the same bytes.
+    fn version(&self) -> Pin {
+        pin(b"the bytes themselves")
+    }
     fn encode(&self, value: &f64) -> Vec<u8> {
         let bits = match value.is_nan() {
             true => 0x7ff8 << 48,

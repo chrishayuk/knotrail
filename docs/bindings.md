@@ -69,7 +69,7 @@ A reply holds `done` or `refused`. A refusal has one of these kinds, a `message`
 | `kind` | Refused because of | Also has |
 |---|---|---|
 | `request`, `format`, `closed`, `busy`, `panicked` | How the call was made | With `format`: `library`, `caller` |
-| `unsupported`, `stale`, `invalid`, `missing`, `limit`, `syntax`, `conflict` | The graph or its history | With `conflict`: `places` |
+| `unsupported`, `stale`, `damaged`, `unread`, `invalid`, `missing`, `limit`, `syntax`, `conflict` | The graph or its history | With `conflict`: `places` |
 | `no_file`, `file_exists`, `file`, `database` | A file | |
 | `absent`, `stranded`, `foreign` | What a change or an operation names | `node`, `tick`, and with `absent` `what` it is |
 | `misfit` | Edits that do not replace a region and nothing else | `what`, `id` |
@@ -98,7 +98,7 @@ Knotrail has no kernels. A consumer that uses a GPU, SIMD or a library states th
 |---|---|
 | **Precision** | The number format of inputs, intermediate results and output, the rounding, and what happens to subnormal numbers, NaN and signed zero. "Close enough" is not a contract. Equal means equal bytes |
 | **Determinism** | The same method gives the same bytes for the same inputs, on every machine that uses its name. If the order of a reduction, the number of threads or the batch changes a bit, it is fixed or part of the name. A method that cannot promise this may not be used |
-| **Version** | Covers the code that all operations share and every table, weight file or seed they read. A new one makes everything run again |
+| **Version** | Covers the code that all operations share and every table, weight file or seed they read. **Also how the host writes a value as bytes,** because the library sees only bytes. A new one makes everything run again |
 | **Method** | Covers how one operation is carried out: kernel and its version, device family, precision, layout, batch size. A new one runs only the operations concerned again, and what follows from them. Both names are fixed while a session is open |
 | **Memory** | Inputs belong to the engine and are only valid during the call. Device memory belongs to the consumer. The result is complete and copied out before the operation returns. Nothing writes to it later |
 | **Cancellation** | A long operation asks `is_stopped` between pieces of work. Once it is true, the consumer ends or waits for what it started on the device and returns anything. That is thrown away |
@@ -147,7 +147,7 @@ So the boundary suits operations that take much longer than 125 µs and have sma
 ## What is missing
 
 - Notes on commits, topics, evolution, `skip_provenance`, withdrawing observations, receipts and tolerances of replacements, and compaction.
-- A save that depends on what is there. `saved` reads a private table of the archive, since v0.8.0 has no request for it. Both are to go with the store of v0.9.
+- A save that depends on what is there. `saved` reads a private table of the archive, since the engine has no request for it. Both are to go with the store of v0.9.
 - An operation gets all its inputs at once, so every one counts as looked at. A result is never kept because an input [was not looked at](compute.md#inputs-that-were-not-looked-at).
 - Values cross as hex inside JSON. For large ones, let the value name a resource that the consumer keeps.
 - An installable Python package, Windows, and other languages.

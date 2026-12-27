@@ -48,6 +48,9 @@ impl Operations for Sums {
 struct Bits;
 impl Codec for Bits {
     type Value = f64;
+    fn version(&self) -> Pin {
+        pin(b"binary64, little endian")
+    }
     fn encode(&self, v: &f64) -> Vec<u8> {
         v.to_le_bytes().to_vec()
     }
@@ -112,12 +115,12 @@ fn a_new_kernel_runs_its_own_operations_again_and_what_follows() {
     assert_eq!(resume("nameless", Some("layout 1")), [2, 3, 4]);
     fs::remove_dir_all(&dir).unwrap();
 }
-const EARLIER: [&str; 2] = [
-    "86b8d9fc402700e82299535bce552ecfda339e8f2412afbe756a265696c11a98",
-    "b953b7dd256529e5b30d53f7f6832ba6eb0a22c5e85bd3383c02900ed749e912",
+const PINNED: [&str; 2] = [
+    "dfe6f9af844598fa84f2c9ecbdbfc473ce50214811149f644d96e12c0234db4d",
+    "b74aa2ee75e8b25df1dd2355366118f9e5e79d25fe8aba4cd211b34db76158c4",
 ];
 #[test]
-fn causes_without_a_method_are_those_of_earlier_versions() {
+fn causes_without_a_method_or_numerics_are_pinned() {
     let mut store = Store::new();
     let tip = graph(&mut store);
     let g = Graph::open(&store, tip).unwrap();
@@ -125,6 +128,6 @@ fn causes_without_a_method_are_those_of_earlier_versions() {
     session.observe(&g, [(3, 1.0)]).unwrap();
     let causes = [3, 4].map(|id| session.cause(0, id).unwrap());
     let hex = causes.map(|pin| pin.iter().map(|b| format!("{b:02x}")).collect::<String>());
-    // As computed by v0.6.1. Archives find results by these.
-    assert_eq!(hex, EARLIER);
+    // Archives find results by these.
+    assert_eq!(hex, PINNED);
 }

@@ -33,7 +33,7 @@ A segment can hold objects that no commit of interest reaches. Nothing is asked 
 
 ## Objects
 
-Every object starts with eight bytes: `KTR2`, a kind and three detail bytes. The detail bytes are zero except in a chunk. Nothing may follow the content described here.
+Every object starts with eight bytes: `KTR2`, a kind and three detail bytes. The detail bytes are zero except in a chunk and in the root of an [index](#indexes). Nothing may follow the content described here.
 
 | Kind | Object | Content after the first eight bytes |
 |---|---|---|
@@ -42,6 +42,7 @@ Every object starts with eight bytes: `KTR2`, a kind and three detail bytes. The
 | `X` | Edits | u64 number of edits, then the [edits](#edits) |
 | `I` | Import | The root of the ordered1 snapshot that the graph came from, a pin. Whoever has no such snapshot cannot check it |
 | `T` | Chunk | A piece of a [map](#maps) |
+| `D` | Root of an index | See [indexes](#indexes). No commit names one |
 
 The changes of a commit are edits, or an import if it has no parent. The parents of a commit are all different.
 
@@ -78,7 +79,7 @@ The slots of an owner count from zero without gaps. `R` and `E` follow from `F`.
 
 Each map is a tree of chunks. The leaves, level 0, hold the entries. A chunk one level up holds one entry for each chunk below it: the last key in that chunk, and as its value the chunk's pin and a u64 number of leaf entries below it. A chunk is always exactly one level above those it names. The keys of a level are in strictly ascending order across all of its chunks, so no chunk occurs twice in a map. A reader that checks this as it goes visits each chunk at most once, whatever a file claims.
 
-The three detail bytes of a chunk are the letter of the map, the level and the encoding, which is 1.
+The three detail bytes of a chunk are the letter of the map, the level and the encoding, which is 1 for every map of a graph. Encoding 2 is the same with [keys of up to six words](#indexes).
 
 | Bytes | Content |
 |---|---|
@@ -115,6 +116,32 @@ hash(key, level):  h = level + 1
 
 `level` is that of the chunk being filled. The last chunk of a level ends with the last entry. While a level has more than one chunk, their entries form the next level in the same way. The chunk that remains is the root. So a chunk above the leaves can have a single entry, but the root cannot.
 
+### Indexes
+
+Experimental. A session can keep [two indexes](compute.md#opening-without-asking-the-consumer) beside a graph. **They are derived and no part of any history.** The kind `D` and the letters below appear in nothing that a commit reaches. So a check of a history never meets them, compaction leaves them out, and a reader of graphs can pass over them. A segment can hold them beside other objects. Whoever loses one makes it again.
+
+The root of an index is an object of the kind `D`. Its first detail byte says which index it is, and the others are zero. The content is the pin of the state that it describes, the 32 bytes of `Operations::version`, a u64 and the pins of its root chunks.
+
+| First detail byte | The u64 | Root chunks |
+|---|---|---|
+| `D` | The longest delay of any use, or zero | `D`, `T`, `L` |
+| `O` | A height that none was ever above | `H` |
+
+| Map | Key | Value |
+|---|---|---|
+| `D` | Occurrence | u64 longest delay of its uses. If it has or watches topics, then u32 number of topics it has, those, and those it watches, 32 bytes each. Both lists are in strictly ascending order of bytes |
+| `T` | Topic (four words), 0 for had or 1 for watched, occurrence | Nothing |
+| `L` | The largest u64 minus the longest delay, occurrence | Nothing |
+| `H` | Occurrence | Twice its height, plus one if its provenance is needed, in the fewest whole bytes that hold it and at least one |
+
+`D` holds only occurrences that declare anything, and `L` only those with a delay above zero. The words of a topic are its 32 bytes, eight at a time as u64. `T` and `L` follow from `D`.
+
+A chunk of `T` has the encoding 2. It has seven widths, for six words and the ends column, and [the hash that ends a chunk](#where-a-chunk-ends) goes over six words. The other three maps have the encoding 1.
+
+The first index follows from the graph and the version alone, so equal ones have equal roots. Heights depend on the order of edits. An index of heights is right if every occurrence of the graph has one and nothing else has, each height is above those of its inputs without a delay, none is above the number in the root, and the inputs of whatever is needed are needed too.
+
+[A test](../tests/index.rs) pins the bytes of both. No second reader reads them.
+
 ## Edits
 
 An edit is a u8 kind and its content.
@@ -150,15 +177,104 @@ The result must be the state that the commit names. That is what makes a history
 
 ## Repositories
 
-A repository is a SQLite database and pack files beside it. A reader needs three tables:
+A repository is a SQLite 3 database and pack files beside it. This is repository format 1, written since v0.9. The database can have a write-ahead log beside it, whose name ends in `-wal`. A reader has to go through SQLite or read that log too.
 
-| Table | Columns | Content |
+The header of the database has the `application_id` 1263817292, the bytes `KTRL`. Refuse any other as no repository. A database without it that has a table `ordered2_head` is a repository of an older format, written by v0.4 to v0.8. `knotrail-convert` converts it.
+
+All tables are `STRICT`. A pin or a random number is a blob of 32 bytes. Refuse a negative number. **Read `knotrail_meta` first, then `knotrail_feature`,** and nothing else before both are accepted. Ignore tables that are not described here: a feature names those that matter.
+
+### Who it is
+
+`knotrail_meta` has exactly one row.
+
+| Column | Type | Content |
 |---|---|---|
-| `ordered2_head` | `branch`, `tip` | The name of each branch and the pin of its last commit |
-| `ordered2_segment` | `pin`, `data` | Segments held in the database |
-| `ordered2_pack` | `pin` | Segments held in files |
+| `format` | integer | 1. Refuse any other, and do not assume that the other columns are there |
+| `lineage` | blob | 32 random bytes from when the repository was created. A backup has the same |
+| `copy` | blob | 32 random bytes for each file. A backup has its own |
+| `state` | integer | 1 if it is complete. Refuse 0 as unfinished, and any other |
 
-The file of a pack has the name of the database, a dot, its pin in lower-case hexadecimal and `.pack`. Refuse a repository if such a file is missing. Ignore files that no row names. All segments together must hold every object that the heads reach.
+### Features
+
+`knotrail_feature` names what a reader or writer has to understand. This version writes no row there.
+
+| Column | Type | Content |
+|---|---|---|
+| `name` | text, primary key | Name of the feature |
+| `version` | integer | Its version. A higher one than you know counts as unknown |
+| `need` | text | What it asks of whoever does not know it, see below |
+
+| `need` | Without knowing it |
+|---|---|
+| `read` | Refuse the repository, and name the feature |
+| `write` | You may read. Refuse to write, and to make a backup |
+| `none` | Ignore it |
+| Anything else | As `read` |
+
+### Heads
+
+`knotrail_head` has one row for each branch.
+
+| Column | Type | Content |
+|---|---|---|
+| `branch` | text, primary key | Name of the branch |
+| `tip` | blob | Pin of its last commit |
+| `commits` | integer | How many different commits the tip reaches through all parents, itself included |
+
+### Segments in the database
+
+`knotrail_segment` has one row for each [segment](#segments) that is kept in the database.
+
+| Column | Type | Content |
+|---|---|---|
+| `sequence` | integer, primary key | Higher is newer |
+| `level` | integer | 0 for what a commit added. A reader does not need it |
+| `pin` | blob | Pin of the segment. No other row and no pack has the same |
+| `length` | integer | Length of the segment in bytes, the same as in its header |
+| `objects` | integer | Number of its objects, the same as in its header |
+| `part` | integer | Number of its first part |
+
+`knotrail_part` has their bytes.
+
+| Column | Type | Content |
+|---|---|---|
+| `part` | integer, primary key | Number of the part |
+| `data` | blob | 4,032 bytes, or what is left for the last part of a segment |
+
+A segment of n bytes has n / 4,032 parts, rounded up, with numbers that follow each other. Put together in that order they are the segment. So byte b is in part `part` + b / 4,032, rounded down, at b modulo 4,032, and one object can be read without the rest. Refuse a segment with a missing part or one of another length. No part belongs to two segments. One that belongs to none is ignored.
+
+**A writer keeps fewer than 16 segments of each level.** In the transaction that adds the sixteenth, all of one level become one of the next level, with every object of them once, and so on upwards. If the new one would be longer than 16,777,216 bytes, it becomes a pack.
+
+### Packs
+
+`knotrail_pack` has one row for each segment in a file of its own.
+
+| Column | Type | Content |
+|---|---|---|
+| `pin` | blob, primary key | Pin of the segment |
+| `length` | integer | Length of the file in bytes |
+| `objects` | integer | Number of its objects, the same as in its header |
+
+The file is in the directory of the database, with all symbolic links to the database followed. Its name is that of the database, a dot, the first eight bytes of `copy` in lower-case hexadecimal, a dot, the pin in lower-case hexadecimal, and `.pack`:
+
+```text
+graph.db.0123456789abcdef.<64 digits>.pack
+```
+
+Refuse a repository if such a file is missing or has another length. Ignore files that no row names.
+
+All segments together, in the database and in files, must hold every object that the heads reach. An object can be in several.
+
+### Notes
+
+`knotrail_note` has what somebody wanted to remember about commits. It is part of no graph.
+
+| Column | Type | Content |
+|---|---|---|
+| `sequence` | integer, primary key | Higher is newer |
+| `kind` | text | Tells notes of different meaning apart |
+| `pin` | blob | SHA-256 of `data`. Together with `kind` it is there once |
+| `data` | blob | Content in a form that its writer chose |
 
 ## Pinned example
 
@@ -190,6 +306,6 @@ python3 scripts/ordered2_reader.py tests/data/ordered2-history.seg \
 
 [A second script](../scripts/check-ordered2.py) damages the segment in more than 7,000 ways and makes 344 further histories, most of them with one rule broken and every digest right. **The Rust code and the Python reader give the same verdict on each of the 344.** They also agree on 6,000 more, each with a flipped bit in one object and every digest above it corrected.
 
-[A third script](../scripts/check-repositories.py) reads whole repositories. [Random histories](../tests/storage_histories.rs) write them, packs and logs included, together with what the Rust code read. Copies have a changed, cut or missing pack, a changed or missing row, or a changed head. Of 228 repositories both readers refused the same 174. On the others they agreed on every state, 739 in all.
+[A third script](../scripts/check-repositories.py) reads whole repositories. [Random histories](../tests/storage_histories.rs) write them, packs and logs included, together with what the Rust code read. Copies have a changed, cut or missing pack, a changed part, a missing segment, a changed head, a wrong number of commits, another format or state, or an unknown feature. Of 336 repositories both readers refused the same 263. On the others they agreed on every state, 1,088 in all.
 
 These forgeries found three faults in the Rust code. It accepted a parent named twice and a row for occurrence zero. And replaying edits on a map whose link gave a higher last key than its chunk had never ended. A review then found that a few chunks which name each other many times could keep a reader busy practically forever. All of these are refused now.

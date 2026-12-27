@@ -38,6 +38,7 @@ pub(crate) fn compare(request: &Value, host: Option<Host>) -> Result<Value> {
             scope: Scope::Graph,
             watched,
             needed,
+            from: 0,
         };
         let proposal = Proposal {
             original: session.revision(),
@@ -50,8 +51,9 @@ pub(crate) fn compare(request: &Value, host: Option<Host>) -> Result<Value> {
             Verdict::Accepted => ("accepted", None),
             Verdict::Rejected => ("rejected", None),
             Verdict::Insufficient(missing) => ("insufficient", Some(missing)),
-            // A panel has no terms.
+            // A panel has neither terms nor a preference.
             Verdict::Within { .. } => ("within", None),
+            Verdict::Preferred { .. } => ("preferred", None),
         };
         let difference = before.first_difference(after);
         Ok(json!({

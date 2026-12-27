@@ -69,6 +69,8 @@ impl From<Error> for Refused {
         let kind = match error {
             Error::Unsupported => "unsupported",
             Error::Stale => "stale",
+            Error::Damaged => "damaged",
+            Error::Unread => "unread",
             Error::Invalid => "invalid",
             Error::Missing => "missing",
             Error::Limit => "limit",

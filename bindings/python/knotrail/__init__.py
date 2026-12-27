@@ -7,10 +7,10 @@ as it is: see docs/bindings.md for what crosses the boundary and who owns it.
 from ._library import CAPACITY, pin
 from .computation import Graph
 from .errors import (
-    Absent, BadRequest, Busy, Closed, Conflict, Cycle, DatabaseFailed, FileExists, FileFailed,
-    Foreign, Invalid, LimitExceeded, Misfit, Missing, NoFile, OperationRefused, OtherGraph, OutOfBudget,
-    Panicked, Refused, Stale, Stopped, Stranded, TooManyOperations, Unsupported, WrongFormat,
-    WrongSyntax)
+    Absent, BadRequest, Busy, Closed, Conflict, Cycle, Damaged, DatabaseFailed, FileExists,
+    FileFailed, Foreign, Invalid, LimitExceeded, Misfit, Missing, NoFile, OperationRefused, OtherGraph,
+    OutOfBudget, Panicked, Refused, Stale, Stopped, Stranded, TooManyOperations, Unread, Unsupported,
+    WrongFormat, WrongSyntax)
 from .expression import Expression
 from .graph import (
     Declaration, InsertUse, Occurrence, PutNode, RemoveNode, RemoveUse, ReplaceUse,
@@ -24,11 +24,11 @@ from .work import UnknownName, Waiting
 
 __all__ = [
     "Absent", "Amounts", "BadRequest", "Busy", "CAPACITY", "Call", "CannotReplace", "Closed",
-    "Conflict", "Cycle", "DECLARATION", "DatabaseFailed", "Declaration", "Effect", "Expression",
+    "Conflict", "Cycle", "DECLARATION", "Damaged", "DatabaseFailed", "Declaration", "Effect", "Expression",
     "FileExists", "FileFailed", "Foreign", "Graph", "HistoryChanged", "Input", "InsertUse",
     "Invalid", "LimitExceeded", "Misfit", "Missing", "NoFile", "OBSERVATION", "Occurrence",
     "OpenedElsewhere", "OperationRefused", "Operations", "OtherGraph", "OutOfBudget", "Panicked", "Probed",
     "PutNode", "Refused", "RemoveNode", "RemoveUse", "ReplaceUse", "Resource", "Result", "Role",
     "Session", "SetRow", "Spent", "Stale", "Status", "Stopped", "Store", "Stranded",
-    "TooManyOperations", "Tried", "Uint", "UnknownName", "Unsupported", "Use", "Waiting",
+    "TooManyOperations", "Tried", "Uint", "UnknownName", "Unread", "Unsupported", "Use", "Waiting",
     "WrongFormat", "WrongSyntax", "pin"]

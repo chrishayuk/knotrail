@@ -1,7 +1,7 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! Whether a published replacement still holds after later edits by others.
 use knotrail::{
-    compute::{Call, Operations, Options, Refusal as Stopped, Session, Wait},
+    compute::{Call, Operations, Options, Refusal as Stopped, Session, Wait, CAUSE_VERSION},
     ordered2::*,
     pin,
     substitution::*,
@@ -122,6 +122,7 @@ fn panel(ticks: &[(i64, i64)]) -> Panel<Sheet, impl Fn() -> Sheet> {
             ..Options::DEFAULT
         },
         observations: ticks.iter().map(|(a, b)| vec![(1, *a), (2, *b)]).collect(),
+        from: 0,
         scope: Scope::Graph,
         watched: BTreeSet::new(),
         needed: 3,
@@ -146,11 +147,13 @@ impl World {
             db,
             root,
             receipt: Receipt {
+                causes: CAUSE_VERSION,
                 original: root,
                 candidate: root,
                 region: BTreeSet::new(),
                 edits: vec![],
                 contract: root,
+                span: None,
                 before: vec![],
                 after: vec![],
                 verdict: Verdict::Rejected,
