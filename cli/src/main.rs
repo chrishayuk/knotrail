@@ -1,14 +1,15 @@
 //! Local, bounded commands over the graphs of a repository.
 #![forbid(unsafe_code)]
 
-mod change;
-mod kind;
-mod repository;
 mod view;
 
-use change::Repoint;
-use knotrail_cli::{answer, live, Result, FORMAT};
-use repository::{count, Opened};
+use knotrail_cli::{
+    answer,
+    change::{self, Repoint},
+    live,
+    repository::{count, Opened},
+    Result, FORMAT,
+};
 use serde_json::Value;
 use std::env;
 

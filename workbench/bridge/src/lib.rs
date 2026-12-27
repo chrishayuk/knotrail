@@ -1,36 +1,33 @@
-//! In-process adapter. Every request operates on a pinned immutable publication.
-use knotrail::{cypher, journal::Journal, pin, snapshot::*, visit, Error, Id, Pin, Projection};
+//! In-process adapter. Every request operates on a commit that never changes.
+use knotrail::{
+    ordered2::{commit, diff, Commit, Durability, Graph, Occurrence, Outgoing, Repository, Store},
+    visit, Id, Pin,
+};
+use knotrail_cli::{
+    answer::{self, declaration, number, occurrence, summary, unreadable, usage},
+    change::{grid, Repoint, MAIN},
+    checked, hex,
+    repository::Opened,
+    Result, CAP,
+};
 use serde_json::{json, Value};
 use std::{
+    collections::BTreeMap,
     ffi::{c_char, CStr, CString},
-    fs,
-    io::{Read, Write},
     path::Path,
     time::Instant,
 };
 
-type Result<T> = std::result::Result<T, String>;
-const LIMIT: usize = 512 * 1024;
+const OCCURRENCES: u64 = 512;
+const USES: u64 = 4096;
 const HISTORY: usize = 64;
-/// The operation that leaves the open snapshot alone.
+const CONTRIBUTIONS: usize = 4096;
+const ABSENT: &str = "absent";
+/// The operation that leaves the open repository alone.
 const LIVE: &str = "live";
-const DEMO: &[u8] = include_bytes!("../../Fixtures/grid.ktr");
-fn checked<T, E: std::fmt::Debug>(v: std::result::Result<T, E>) -> Result<T> {
-    v.map_err(|e| format!("{e:?}"))
-}
-fn hex(root: Pin) -> String {
-    root.iter().map(|b| format!("{b:02x}")).collect()
-}
-fn view(bytes: &[u8]) -> Result<Snapshot<'_>> {
-    let g = checked(Snapshot::open(bytes, pin(bytes), LIMIT))?;
-    let (n, e) = g.counts();
-    if n == 0 || n > 512 || e > 4096 {
-        return Err("Workbench accepts 1–512 nodes and up to 4096 uses".into());
-    }
-    Ok(g)
-}
+
 fn string<'a>(q: &'a Value, name: &str) -> Result<&'a str> {
-    q[name].as_str().ok_or_else(|| format!("Missing {name}"))
+    q[name].as_str().ok_or_else(|| format!("missing {name}"))
 }
 /// Run one command on a live graph. The directory holds all of its state, so
 /// the command line and this app can take turns on the same graph.
@@ -38,271 +35,356 @@ fn live(q: &Value) -> Result<Value> {
     let arguments: Vec<&str> = q["arguments"]
         .as_array()
         .and_then(|all| all.iter().map(Value::as_str).collect())
-        .ok_or("Missing arguments")?;
+        .ok_or("missing arguments")?;
     knotrail_cli::live::run(&arguments)
 }
-fn number(q: &Value, name: &str) -> Result<u64> {
-    checked(string(q, name)?.parse())
-}
-fn node(n: Node<'_>) -> Value {
-    json!({"id":n.id.to_string(),"label":n.label,"origin":n.origin.to_string(),"value":n.value.to_string()})
-}
-// Logical layering is derived from the verified graph, never from display labels.
-fn layers(g: Snapshot<'_>) -> Result<Vec<Vec<usize>>> {
-    let ids: Vec<_> = g.nodes().map(|n| n.id).collect();
-    let mut degrees = Vec::new();
-    for &id in &ids {
-        degrees.push(checked(g.incoming(id))?.filter(|u| u.source != id).count());
+/// Refuse what is too large to draw.
+fn small<'a>(store: &'a Store<'a>, commit: Pin) -> Result<Graph<'a>> {
+    let graph = Graph::open(store, commit).map_err(unreadable(commit))?;
+    let (occurrences, uses) = graph.counts().map_err(unreadable(commit))?;
+    if !(1..=OCCURRENCES).contains(&occurrences) || uses > USES {
+        return Err(format!(
+            "Workbench shows 1 to {OCCURRENCES} occurrences and at most {USES} uses, \
+             and commit {} has {occurrences} and {uses}",
+            hex(commit)
+        ));
     }
-    let mut ready: Vec<_> = (0..ids.len()).filter(|&i| degrees[i] == 0).collect();
-    let mut output = vec![];
-    while !ready.is_empty() {
-        let mut next = vec![];
-        for &i in &ready {
-            for edge in checked(g.row(ids[i]))?.uses() {
-                let j = checked(ids.binary_search(&edge.edge.target))?;
-                if i != j {
-                    degrees[j] -= 1;
-                    if degrees[j] == 0 {
-                        next.push(j)
-                    }
-                }
+    Ok(graph)
+}
+/// Logical layering is derived from the verified graph, never from display
+/// labels. Nothing if there is a cycle.
+fn layers(nodes: &[Occurrence<'_>], rows: &[Vec<Outgoing<'_>>]) -> Result<Vec<Vec<usize>>> {
+    let place = |id: Id| checked(nodes.binary_search_by_key(&id, |node| node.id));
+    let mut targets = vec![];
+    let mut degrees = vec![0; nodes.len()];
+    for (i, row) in rows.iter().enumerate() {
+        let mut leads = vec![];
+        for edge in row {
+            let j = place(edge.target).map_err(|_| "a use leads nowhere")?;
+            if i != j {
+                degrees[j] += 1;
+                leads.push(j);
             }
         }
-        output.push(ready);
+        targets.push(leads);
+    }
+    let mut ready: Vec<usize> = (0..nodes.len()).filter(|&i| degrees[i] == 0).collect();
+    let mut columns = vec![];
+    while !ready.is_empty() {
+        let mut next = vec![];
+        for j in ready.iter().flat_map(|&i| &targets[i]) {
+            degrees[*j] -= 1;
+            if degrees[*j] == 0 {
+                next.push(*j);
+            }
+        }
+        columns.push(ready);
         next.sort_unstable();
         ready = next;
     }
-    Ok(if degrees.iter().any(|&n| n != 0) {
-        vec![]
-    } else {
-        output
-    })
+    let is_cyclic = degrees.iter().any(|&left| left != 0);
+    Ok(if is_cyclic { vec![] } else { columns })
 }
-fn describe(bytes: &[u8]) -> Result<Value> {
-    let g = view(bytes)?;
-    let mut nodes = vec![];
-    for n in g.nodes() {
-        let mut v = node(n);
-        v["edges"]=Value::Array(checked(g.row(n.id))?.uses().map(|u|{
-            let e=u.edge;
-            json!({"target":e.target.to_string(),"role":e.role,"port":e.port,"weight":e.weight.to_string(),"origin":e.origin.to_string()})
-        }).collect());
-        v["incoming"] = Value::Array(
-            checked(g.incoming(n.id))?
-                .map(|u| json!({"id":u.source.to_string(),"slot":u.slot}))
-                .collect(),
-        );
-        nodes.push(v);
+/// The commit with everything that is drawn.
+fn describe(graph: &Graph<'_>) -> Result<Value> {
+    let unread = unreadable(graph.commit());
+    let nodes = graph.nodes().map_err(&unread)?;
+    let mut rows = vec![];
+    let mut read_by: BTreeMap<Id, Vec<Value>> = BTreeMap::new();
+    for node in &nodes {
+        let row = graph.row(node.id).map_err(&unread)?.uses().to_vec();
+        for edge in &row {
+            read_by.entry(edge.target).or_default().push(usage(edge));
+        }
+        rows.push(row);
     }
-    let (n, e) = g.counts();
-    Ok(
-        json!({"root":hex(g.root()),"parent":hex(g.parent()),"nodes":nodes,"columns":layers(g)?,"edges":e,"bytes":bytes.len(),
-        "directory":20*n+12,"forward":8*e,"reverse":8*e,"records":48*(n+e)}),
-    )
+    let shown = nodes.iter().zip(&rows).map(|(node, row)| {
+        let mut shown = occurrence(node);
+        shown["edges"] = row.iter().map(usage).collect();
+        shown["read_by"] = read_by.remove(&node.id).unwrap_or_default().into();
+        shown
+    });
+    let shown: Vec<Value> = shown.collect();
+    let mut found = summary(graph)?;
+    found["nodes"] = shown.into();
+    found["columns"] = json!(layers(&nodes, &rows)?);
+    Ok(found)
 }
-fn query(g: Snapshot<'_>, q: &Value) -> Result<Value> {
-    let budget = number(q, "budget")?;
-    if budget > 100_000 {
-        return Err("Visit limit exceeds 100,000".into());
-    }
-    let r = checked(checked(cypher::parse(string(q, "text")?))?.inspect(g, budget as usize))?;
-    let values = match r.result {
-        Projection::Ids(ids) => ids.iter().map(|x| x.to_string()).collect::<Vec<_>>(),
-        Projection::Nodes(nodes) => nodes.into_iter().map(|n| node(n).to_string()).collect(),
-        Projection::Count(n) => vec![n.to_string()],
-    };
-    Ok(json!({"root":hex(g.root()),"visits":r.visits,"results":values}))
-}
-fn trace(g: Snapshot<'_>, start: Id) -> Result<Value> {
-    let mut lines = Vec::new();
-    let mut visited = 0;
-    checked(visit(
+/// Direct uses and those of the second hop, with their products.
+fn trace(graph: &Graph<'_>, start: Id) -> Result<Value> {
+    let mut lines = vec![];
+    visit(
         &[start],
         Some(1.0),
-        |n| g.row(n),
-        |u| u.edge.target,
-        |s, a, b, w| {
-            if !w.is_finite() {
-                return Err(Error::Invalid);
+        |id| graph.row(id).map_err(unreadable(graph.commit())),
+        |edge| edge.target,
+        |start, first: Outgoing<'_>, second, weight| {
+            if !weight.is_finite() {
+                return Err(format!("the products from {start} are too large to add"));
             }
-            if visited == 4096 {
-                return Err(Error::Limit);
+            if lines.len() == CONTRIBUTIONS {
+                return Err(format!(
+                    "the trace has more than {CONTRIBUTIONS} contributions"
+                ));
             }
-            visited += 1;
-            let mut path = format!("#{s}  [{} · {}] → #{}", a.slot, a.edge.role, a.edge.target);
-            if let Some(next) = b {
-                path.push_str(&format!(
+            let hop = |edge: Outgoing<'_>| {
+                format!(
                     "  [{} · {}] → #{}",
-                    next.slot, next.edge.role, next.edge.target
-                ))
-            }
-            lines.push(format!("{path}    × {w}"));
+                    edge.slot, edge.record.label, edge.target
+                )
+            };
+            let second = second.map(hop).unwrap_or_default();
+            lines.push(format!("#{start}{}{second}    × {weight}", hop(first)));
             Ok(())
         },
-    ))?;
-    Ok(json!({"root":hex(g.root()),"visits":visited,"results":lines}))
+    )?;
+    Ok(json!({"commit": hex(graph.commit()), "lines": lines}))
 }
-/// Each entry owns immutable bytes. Earlier reads cannot observe later edits.
+/// What is declared differently, one line for each occurrence and use.
+fn changes(before: &Graph<'_>, after: &Graph<'_>) -> Result<Value> {
+    let found = diff(before, after).map_err(unreadable(after.commit()))?;
+    let node = |node: Option<Occurrence<'_>>| {
+        node.map_or(ABSENT.into(), |node| declared(&declaration(node.record)))
+    };
+    let edge = |edge: Option<Outgoing<'_>>| {
+        edge.map_or(ABSENT.into(), |edge| {
+            format!(
+                "#{} [{}] → #{} • port {} × {} • {}",
+                edge.owner,
+                edge.slot,
+                edge.target,
+                edge.port,
+                edge.weight,
+                declared(&declaration(edge.record))
+            )
+        })
+    };
+    let nodes = found.nodes.iter().map(|change| {
+        let (before, after) = (node(change.before), node(change.after));
+        format!("Occurrence #{}   {before}  ⇒  {after}", change.id)
+    });
+    let edges = found.edges.iter().map(|change| {
+        let (before, after) = (edge(change.before), edge(change.after));
+        format!("Use {}   {before}  ⇒  {after}", change.id)
+    });
+    let lines: Vec<String> = nodes.chain(edges).collect();
+    Ok(json!({"commit": hex(after.commit()), "lines": lines}))
+}
+fn declared(record: &Value) -> String {
+    let plain = |value: &Value| value.as_str().map_or(value.to_string(), String::from);
+    let mut told = vec![
+        plain(&record["label"]),
+        format!("origin {}", plain(&record["origin"])),
+    ];
+    for property in record["properties"].as_array().into_iter().flatten() {
+        let (name, value) = (plain(&property["name"]), plain(&property["value"]));
+        told.push(format!("{name} {value}"));
+    }
+    told.join(" • ")
+}
+/// Where a history was read from.
+struct Source {
+    file: String,
+    branch: String,
+    branches: Vec<String>,
+}
+/// One branch in memory with what was edited here. Nothing is written until it
+/// is saved, and then to a new file.
 pub struct KtSession {
-    history: Vec<Vec<u8>>,
+    store: Store<'static>,
+    /// Commits, each after its first parent.
+    history: Vec<Pin>,
     active: usize,
+    /// None for the example.
+    source: Option<Source>,
+    /// Commits at the end of the history that no file has.
+    made: Vec<Commit>,
 }
 impl KtSession {
-    fn replace(&mut self, history: Vec<Vec<u8>>) -> Result<()> {
-        if history.is_empty() || history.len() > HISTORY {
-            return Err("Invalid history length".into());
-        }
-        for bytes in &history {
-            view(bytes)?;
-        }
-        self.active = history.len() - 1;
-        self.history = history;
-        Ok(())
+    fn demo() -> Result<Self> {
+        let mut store = Store::new();
+        let first = grid(&store)?;
+        checked(first.clone().admit(&mut store))?;
+        Ok(Self {
+            store,
+            history: vec![first.pin()],
+            active: 0,
+            source: None,
+            made: vec![first],
+        })
     }
-    fn open(&mut self, path: &Path) -> Result<()> {
-        if !checked(fs::metadata(path))?.is_file() {
-            return Err("Expected a regular file".into());
+    /// The last commit of a branch and those before it. Without a name it is
+    /// main, or the only branch.
+    fn open(file: &str, branch: Option<&str>) -> Result<Self> {
+        let opened = Opened::read(file)?;
+        let branches: Vec<String> = opened.branches().map(String::from).collect();
+        let branch = branch.map(String::from).or_else(|| match &branches[..] {
+            [only] => Some(only.clone()),
+            all => all
+                .iter()
+                .find(|name| *name == MAIN)
+                .or(all.first())
+                .cloned(),
+        });
+        let branch = branch.ok_or_else(|| format!("{file} has no commits yet"))?;
+        let mut next = opened.tip(&branch);
+        if next.is_none() {
+            return Err(format!("{file} has no branch {branch}"));
         }
-        let mut data = vec![];
-        checked(
-            checked(fs::File::open(path))?
-                .take(LIMIT as u64 + 1)
-                .read_to_end(&mut data),
-        )?;
-        self.replace(vec![data])
-    }
-    fn journal(&mut self, path: &Path) -> Result<()> {
-        let mut db = checked(Journal::read_only(path, LIMIT))?;
-        let mut root = checked(db.head())?;
-        checked(db.audit(root, HISTORY))?;
+        let store = opened.into_store();
+        if store.size().1 > CAP {
+            return Err(format!("Workbench opens at most {CAP} bytes of commits"));
+        }
         let mut history = vec![];
-        while root != [0; 32] {
+        while let Some(commit) = next {
             if history.len() == HISTORY {
-                return Err("History limit".into());
+                return Err(format!(
+                    "Workbench shows at most {HISTORY} commits of a branch"
+                ));
             }
-            let b = checked(db.read(root))?;
-            root = view(&b)?.parent();
-            history.push(b);
+            let parents = small(&store, commit)?.parents();
+            history.push(commit);
+            next = parents.map_err(unreadable(commit))?.first().copied();
         }
         history.reverse();
-        self.replace(history)
+        Ok(Self {
+            store,
+            active: history.len() - 1,
+            history,
+            source: Some(Source {
+                file: file.into(),
+                branch,
+                branches,
+            }),
+            made: vec![],
+        })
+    }
+    /// Everything that was opened and every edit since, in a new repository.
+    fn save(&self, to: &str) -> Result<()> {
+        let to = Path::new(to);
+        let unsaved = |e| format!("{} cannot be saved: {e}", to.display());
+        let (mut repository, branch) = match &self.source {
+            None => (
+                Repository::create(to, Durability::Device).map_err(unsaved)?,
+                MAIN,
+            ),
+            Some(Source { file, branch, .. }) => {
+                let from = Repository::open(Path::new(file), Durability::Device);
+                let from = from.map_err(unsaved)?;
+                let known = self.history[self.history.len() - self.made.len() - 1];
+                let moved = from.head(branch).map_err(unsaved)? != Some(known);
+                if moved && !self.made.is_empty() {
+                    return Err(format!(
+                        "branch {branch} of {file} has moved since it was opened. Open it again"
+                    ));
+                }
+                (from.backup(to).map_err(unsaved)?, branch.as_str())
+            }
+        };
+        for made in &self.made {
+            repository.publish(branch, made, &[]).map_err(unsaved)?;
+        }
+        Ok(())
+    }
+    fn edit(&mut self, q: &Value) -> Result<()> {
+        if self.active + 1 != self.history.len() {
+            return Err("only the latest commit can be edited".into());
+        }
+        if self.history.len() >= HISTORY {
+            return Err(format!("Workbench keeps at most {HISTORY} commits"));
+        }
+        let parent = self.history[self.active];
+        let edit = Repoint {
+            source: string(q, "source")?,
+            slot: string(q, "slot")?,
+            target: string(q, "target")?,
+        };
+        let edit = edit.edit(&small(&self.store, parent)?)?;
+        let made = checked(commit(&self.store, &[parent], &[edit]))?;
+        checked(made.clone().admit(&mut self.store))?;
+        self.history.push(made.pin());
+        self.made.push(made);
+        self.active += 1;
+        Ok(())
+    }
+    /// The place of a commit in the history.
+    fn place(&self, q: &Value) -> Result<usize> {
+        let index = number(string(q, "index")?, "a place in the history")?;
+        match index < self.history.len() {
+            true => Ok(index),
+            false => Err(format!("there is no commit {index} in the history")),
+        }
+    }
+    fn state(&self) -> Result<Value> {
+        let mut graph = describe(&small(&self.store, self.history[self.active])?)?;
+        let (objects, bytes) = self.store.size();
+        graph["objects"] = json!(objects);
+        graph["bytes"] = json!(bytes);
+        let commits: Vec<String> = self.history.iter().copied().map(hex).collect();
+        let (branch, branches) = match &self.source {
+            None => (MAIN, vec![MAIN]),
+            Some(source) => (
+                source.branch.as_str(),
+                source.branches.iter().map(String::as_str).collect(),
+            ),
+        };
+        Ok(json!({
+            "graph": graph,
+            "commits": commits,
+            "active": self.active,
+            "branch": branch,
+            "branches": branches,
+        }))
     }
     fn call(&mut self, q: &Value) -> Result<Value> {
-        if q["op"] == LIVE {
-            return live(q);
-        }
-        let bytes = &self.history[self.active];
-        let g = view(bytes)?;
         let op = string(q, "op")?;
-        if !matches!(op, "open" | "journal" | "demo" | "state")
-            && string(q, "root")? != hex(g.root())
-        {
-            return Err("Stale selection".into());
-        }
+        // These do not depend on what is shown.
         match op {
-            "changes" => {
-                let i = checked(usize::try_from(number(q, "index")?))?;
-                let other = view(self.history.get(i).ok_or("Missing revision")?)?;
-                let mut results = vec![];
-                let mut visited = 0;
-                for n in g.nodes() {
-                    if other.get(n.id) != Ok(n) {
-                        results.push(format!("Node #{} changed or missing", n.id));
-                    }
-                    let before: Vec<_> = other
-                        .row(n.id)
-                        .map(|r| r.uses().collect())
-                        .unwrap_or_default();
-                    let after: Vec<_> = checked(g.row(n.id))?.uses().collect();
-                    for slot in 0..before.len().max(after.len()) {
-                        visited += 1;
-                        let a = before.get(slot);
-                        let b = after.get(slot);
-                        if a != b
-                            || a.map(|v| v.edge.weight.to_bits())
-                                != b.map(|v| v.edge.weight.to_bits())
-                        {
-                            let label = |u: Option<&Use>| {
-                                u.map(|x| {
-                                    format!(
-                                        "{} → #{} • port {} × {} • origin {}",
-                                        x.edge.role,
-                                        x.edge.target,
-                                        x.edge.port,
-                                        x.edge.weight,
-                                        x.edge.origin
-                                    )
-                                })
-                                .unwrap_or_else(|| "absent".into())
-                            };
-                            results.push(format!(
-                                "#{} [{}]   {}  ⇒  {}",
-                                n.id,
-                                slot,
-                                label(a),
-                                label(b)
-                            ));
-                        }
-                    }
-                }
-                for n in other.nodes() {
-                    if g.get(n.id).is_err() {
-                        results.push(format!(
-                            "Removed #{} with {} outgoing uses",
-                            n.id,
-                            checked(other.row(n.id))?.uses().count()
-                        ));
-                    }
-                }
-                return Ok(json!({"root":hex(g.root()),"results":results,"visits":visited}));
+            LIVE => return live(q),
+            "state" => return self.state(),
+            "demo" => {
+                *self = Self::demo()?;
+                return self.state();
             }
-            "query" => return query(g, q),
-            "trace" => return trace(g, number(q, "source")?),
-            "open" => self.open(Path::new(string(q, "path")?))?,
-            "journal" => self.journal(Path::new(string(q, "path")?))?,
-            "demo" => self.replace(vec![DEMO.to_vec()])?,
-            "save" => {
-                let mut f = checked(fs::File::create_new(string(q, "path")?))?;
-                checked(f.write_all(bytes))?;
-                checked(f.sync_all())?;
+            "open" => {
+                *self = Self::open(string(q, "path")?, q["branch"].as_str())?;
+                return self.state();
             }
-            "select" => {
-                let i = checked(usize::try_from(number(q, "index")?))?;
-                if i >= self.history.len() {
-                    return Err("Unknown revision".into());
-                }
-                self.active = i;
-            }
-            "edit" => {
-                if self.active + 1 != self.history.len() || self.history.len() >= HISTORY {
-                    return Err("Edit the latest revision within the history limit".into());
-                }
-                let b = checked(g.repoint(
-                    number(q, "source")?,
-                    checked(number(q, "slot")?.try_into())?,
-                    number(q, "target")?,
-                    LIMIT,
-                ))?;
-                self.history.push(b);
-                self.active += 1;
-            }
-            "state" => {}
-            _ => return Err("Unknown operation".into()),
+            _ => {}
         }
-        let roots = self.history.iter().map(|b| hex(pin(b))).collect::<Vec<_>>();
-        Ok(
-            json!({"graph":describe(&self.history[self.active])?,"roots":roots,"active":self.active}),
-        )
+        let shown = self.history[self.active];
+        if !string(q, "commit")?.eq_ignore_ascii_case(&hex(shown)) {
+            return Err("another commit is shown now".into());
+        }
+        let graph = small(&self.store, shown)?;
+        match op {
+            "query" => return answer::query(&graph, string(q, "visits")?, string(q, "text")?),
+            "trace" => return trace(&graph, number(string(q, "source")?, "an ID")?),
+            "changes" => {
+                let other = small(&self.store, self.history[self.place(q)?])?;
+                return changes(&other, &graph);
+            }
+            "branch" => {
+                let source = self.source.as_ref();
+                let file = &source.ok_or("the example has one branch")?.file;
+                *self = Self::open(file, Some(string(q, "name")?))?;
+            }
+            "save" => self.save(string(q, "path")?)?,
+            "select" => self.active = self.place(q)?,
+            "edit" => self.edit(q)?,
+            _ => return Err(format!("there is no operation {op}")),
+        }
+        self.state()
     }
 }
-/// Allocate a session with a small, deterministic example.
+/// Allocate a session with a small, deterministic example. Null if that fails,
+/// which every request then refuses.
 #[no_mangle]
 pub extern "C" fn kt_new() -> *mut KtSession {
-    Box::into_raw(Box::new(KtSession {
-        history: vec![DEMO.to_vec()],
-        active: 0,
-    }))
+    match KtSession::demo() {
+        Ok(session) => Box::into_raw(Box::new(session)),
+        Err(_) => std::ptr::null_mut(),
+    }
 }
 /// # Safety
 /// Pass one live exclusive session returned by kt_new and a terminated UTF-8
@@ -312,11 +394,11 @@ pub unsafe extern "C" fn kt_request(session: *mut KtSession, req: *const c_char)
     let start = Instant::now();
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<Value> {
         if session.is_null() || req.is_null() {
-            return Err("Null request".into());
+            return Err("there is no request".into());
         }
         let raw = unsafe { CStr::from_ptr(req) }.to_bytes();
         if raw.len() > 32_768 {
-            return Err("Request exceeds 32 KiB".into());
+            return Err("a request may have at most 32 KiB".into());
         }
         let q = checked(serde_json::from_slice(raw))?;
         unsafe { &mut *session }.call(&q)
@@ -324,7 +406,7 @@ pub unsafe extern "C" fn kt_request(session: *mut KtSession, req: *const c_char)
     let mut reply = match outcome {
         Ok(Ok(v)) => v,
         Ok(Err(e)) => json!({"error":e}),
-        Err(_) => json!({"error":"Rust bridge failure"}),
+        Err(_) => json!({"error":"the Rust bridge failed"}),
     };
     reply["micros"] = json!(start.elapsed().as_micros() as u64);
     CString::new(reply.to_string()).unwrap().into_raw()
@@ -347,36 +429,4 @@ pub unsafe extern "C" fn kt_drop(handle: *mut KtSession) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn journal_reads_are_pinned_and_corrupt_open_retains_last_view() {
-        let dir = std::env::temp_dir().join(format!("knotrail-bridge-{}", std::process::id()));
-        fs::create_dir(&dir).unwrap();
-        let file = dir.join("test.db");
-        let mut db = Journal::open(&file, LIMIT).unwrap();
-        let a = db.publish([0; 32], DEMO).unwrap();
-        let other = view(DEMO).unwrap().repoint(1, 1, 5, LIMIT).unwrap();
-        let b = db.publish(a, &other).unwrap();
-        drop(db);
-        let mut s = KtSession {
-            history: vec![DEMO.to_vec()],
-            active: 0,
-        };
-        s.journal(&file).unwrap();
-        assert_eq!(s.active, 1);
-        assert_eq!(s.history[1], other);
-        assert!(s.open(&file).is_err());
-        assert_eq!(s.active, 1);
-        assert_eq!(s.history[1], other);
-        let prev = s
-            .call(&json!({"op":"select","index":"0","root":hex(b)}))
-            .unwrap();
-        assert_eq!(prev["graph"]["root"], hex(a));
-        assert!(s
-            .call(&json!({"op":"edit","root":hex(a),"source":"1","slot":"1","target":"5"}))
-            .is_err());
-        assert_eq!(Journal::read_only(&file, LIMIT).unwrap().head().unwrap(), b);
-        fs::remove_dir_all(dir).unwrap();
-    }
-}
+mod tests;

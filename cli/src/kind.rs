@@ -1,9 +1,9 @@
 //! What a file is, so that a command can say what it was given.
+use crate::{Result, CAP};
 use knotrail::{
     journal::Journal,
     ordered2::{Failure, Repository},
 };
-use knotrail_cli::{Result, CAP};
 use std::{
     fmt,
     fs::{self, File},

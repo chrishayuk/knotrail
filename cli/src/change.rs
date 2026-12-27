@@ -1,26 +1,27 @@
 //! Commands that publish.
 use crate::repository::{id, present, Opened};
-use knotrail::{
-    ordered2::{
-        commit, Body, Durability, EdgeDecl, Edit, Graph, Repository, Store, Value as Property,
-    },
-    Id,
-};
-use knotrail_cli::{
+use crate::{
     answer::{number, summary, unreadable},
     checked, hex, Result,
+};
+use knotrail::{
+    ordered2::{
+        commit, Body, Commit, Durability, EdgeDecl, Edit, Graph, Repository, Store,
+        Value as Property,
+    },
+    Id,
 };
 use serde_json::{json, Value};
 use std::path::Path;
 
 /// The branch of a new repository.
-const MAIN: &str = "main";
+pub const MAIN: &str = "main";
 const FEEDS: &str = "FEEDS";
 const VALUE: &str = "value";
 
-/// The grid of the guides, in a new repository. Uses have IDs in the order of
-/// their owners and slots, from one.
-pub fn demo(file: &str) -> Result<Value> {
+/// The grid of the guides as a first commit. Uses have IDs in the order of their
+/// owners and slots, from one.
+pub fn grid(store: &Store<'_>) -> Result<Commit> {
     let wiring: &[(&str, i64, &[Id])] = &[
         ("Generator", 120, &[4, 4, 5]),
         ("Generator", 80, &[5]),
@@ -55,8 +56,12 @@ pub fn demo(file: &str) -> Result<Value> {
         }
         edits.push(Edit::SetRow(owner, row));
     }
+    checked(commit(store, &[], &edits))
+}
+/// The grid in a new repository.
+pub fn demo(file: &str) -> Result<Value> {
     let mut store = Store::new();
-    let first = checked(commit(&store, &[], &edits))?;
+    let first = grid(&store)?;
     let mut repository = checked(Repository::create(Path::new(file), Durability::Device))?;
     checked(repository.publish(MAIN, &first, &[]))?;
     let first = checked(first.admit(&mut store))?;
@@ -92,7 +97,8 @@ impl Repoint<'_> {
         drop(repository);
         published(&Opened::read(file)?.at(&hex(made.pin()))?, branch)
     }
-    fn edit(&self, graph: &Graph<'_>) -> Result<Edit> {
+    /// The same use with the other target.
+    pub fn edit(&self, graph: &Graph<'_>) -> Result<Edit> {
         let (source, target) = (id(self.source)?, id(self.target)?);
         let slot: usize = number(self.slot, "a slot")?;
         present(graph, source)?;
