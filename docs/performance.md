@@ -313,7 +313,7 @@ cargo run --release --locked --manifest-path qualify/larql/Cargo.toml \
 | Run | The scores of the first tick are those of LARQL's own run. So are all 2,880 rows that the layers pass on, and the scores without learning at 20 lengths of the text. |
 | Learn | All results, learned weights and graphs of every tick are those of a [reference](../qualify/larql/examples/trained_learner/reference.rs) of plain loops and LARQL, bit for bit. |
 | Save | Each of 141 single saves wrote one tick, one graph and exactly the results that ran in it. |
-| Stop | Seven processes sent themselves `SIGKILL` inside a save: among the ticks, twice among the results, and four between two graphs. The next process found what was saved and ran nothing of it again. |
+| Stop | Seven processes sent themselves `SIGKILL`: one among the ticks of a save, two among its results, three between two of its graphs, and one while it opened and published what the sixth had left. The next process found what was saved and ran nothing of it again. |
 | Correct the past | A token heard wrong at tick 40 was corrected at tick 80. 40 graphs were derived again and 2,684 operations ran. All was then as if it had been heard right, and the graphs had the same names. |
 | Branch | One feed-forward part was silenced at tick 90, tried, compared, kept on a branch that learned on, and taken back. |
 | [The four cases](../roadmap.md#goal-4-acceptance-test) | An edit that showed only at a later tick, one of two equal uses changed, a token that made the bonus eligible, and 12 stopped ticks and a refused one before the same tick went well. These ran in memory on the first 18 tokens. |
@@ -352,6 +352,9 @@ The story ran through the reference alone.
 - Learning in the trained weights themselves. Only scales on what they give, and one bonus, are learned.
 - That it helps on other texts. There are two, and no test of significance. Which of the scales and the bonus helped was not measured apart.
 - A text longer than 180 tokens. Attention in the graph looks back 179 ticks, and a longer text is refused.
-- Power loss, larger models, and an independent review. The reference takes the model's operations and the names of occurrences from the same code as the graph.
+- That it would notice a mistake of the engine. An [independent review](https://github.com/chrishayuk/knotrail/pull/96) repeated the counts and found no wrong result. But of four mistakes that it planted in the engine, these steps noticed one. Two of the others were in what is in doubt after a restart. Each tick brings a new token and changes a weight, so 73 of 75 operations run anyway. The tests of the engine notice these two.
+- That each step goes downhill. A step that goes uphill in both the learner and its reference passes all of this. Only the slope is tested by itself, at one point.
+- A process killed between the evidence and its first graph, or inside a commit of the database.
+- Power loss and larger models. The reference takes the model's operations and the names of occurrences from the same code as the graph.
 
 To compare builds, copy each `grid` executable aside and pass them together, as in `python3 scripts/benchmark.py ./before ./after --repeat 15`.
