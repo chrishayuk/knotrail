@@ -207,7 +207,7 @@ cargo run --release --locked -p knotrail-qualify --bin learner -- demonstrate NE
 | 2. Execute | 80 ticks. Each prediction and error is that of the reference. |
 | 3. Learn | Weights move at every tick, and six inputs are added. Both are edits that results proposed. |
 | 4. Persist only the changes | Each of 80 saves holds one tick, one graph and at most 24 results. In a graph ten times as large the evidence and results take the same bytes. |
-| 5. Stop | Some processes end by themselves. Six send themselves `SIGKILL` inside a save, at a chosen value or graph: two before the evidence is there, four between two graphs, and one of these while it publishes what another one had left. |
+| 5. Stop | Some processes end by themselves. Seven send themselves `SIGKILL` inside a save, at a chosen value or graph: three before the evidence is there, among its ticks and among its results, four between two graphs, and one of these while it publishes what another one had left. |
 | 6. Reopen in another process | The next process to open finds the last complete save, runs nothing again and publishes the graphs that a killed one left. |
 | 7. Continue | Later ticks are those of the reference. |
 | 8. Reconstruct earlier revisions | Every graph is read through its parents and every result from the archive, and nothing runs. |
@@ -216,7 +216,7 @@ cargo run --release --locked -p knotrail-qualify --bin learner -- demonstrate NE
 
 A [test](../qualify/tests/learner.rs) runs this. **Step 5 is shown for processes only**, not for a machine that loses power. Random moments are a run by hand, `learner kills NEW_DIRECTORY 2000 200`. In one such run 180 of 200 processes were killed in time, 72 of them before they had opened. 32 saves were cut off before the evidence was there and 50 between two graphs. All 1,923 ticks were those of the reference.
 
-**What it costs over the size of the graph.** The second process, which starts where the first one ended. Each tick is saved, so 20 ticks are 20 saves, or 3 with ten million occurrences. Before is `main` without the v0.8 changes. After is with them, the fix for going on after a restart included. Medians of one run each on a busy Mac:
+**What it costs over the size of the graph.** The second process, which starts where the first one ended. Each tick is saved, so 20 ticks are 20 saves, or 3 with ten million occurrences. Before is `main` without the v0.8 changes, and after is with them. Medians of one run each on a busy Mac:
 
 ```sh
 cargo run --release --locked -p knotrail-qualify --bin learner -- measure NEW_DIRECTORY 1000000 20 all
@@ -240,9 +240,10 @@ cargo run --release --locked -p knotrail-qualify --bin learner -- measure NEW_DI
 | Everything since then on disk, KB, after 40 ticks or 6 | both | 307 | 389 | 578 | 127 |
 
 - **A tick costs what it touches**, about 25 results. Before, each one marked everything again that never was asked for. The very first tick of a graph still marks everything once, which took 8 s with a million occurrences and 51 s with ten.
-- **Opening costs the whole graph**, because a session looks at every use once. It did not get slower: in three alternating runs with a million occurrences it took 17.5 billion instructions before and 18.1 after, and 6.0 to 7.9 s with either. The table shows how busy the Mac was.
+- **An independent count agrees.** A tick after a restart took 0.95 and 10.6 billion instructions before, with 100,000 and a million occurrences, and 2 to 3.5 million after, whatever the size. The gain comes from [stopping where everything is in doubt already](../CHANGELOG.md).
+- **Opening costs the whole graph**, because a session looks at every use once. It takes 4 to 6 percent more instructions than before, 188.6 instead of 177.6 billion with ten million occurrences. The longer times in the table show how busy the Mac was.
 - **The time of a save does not follow the size up to a million.** It is mostly the wait for the disk. Three saves at ten million are too few to tell.
-- **Saving very many results at once is slow.** The first save after asking for all results took 209 s with a million, and wrote 186 MB for 16 MB of values. Asking took 66 s.
+- **Saving very many results at once is slow.** The first save after asking for all results took 209 s with a million, and wrote 186 MB for 16 MB of values. Asking took 66 s. Why was not measured there. A similar save, of a million results in the [saving example](../examples/saving.rs), was sampled while it ran. It was waiting for writes to the disk, and a plain loop of writes on the same busy Mac reached only 4 to 5 MB each second.
 
 **What it costs over the number of ticks before.** A new process with 2,000 occurrences that computes three ticks and saves each. Before is v0.8 without the fix for going on after a restart. Medians of three alternating runs, but one run before with 20,000 ticks:
 

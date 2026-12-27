@@ -16,9 +16,14 @@ const PER_SAVE: u64 = 6;
 /// Processes that die one after the other, each at the value or the graph of its
 /// save with this number, and how many graphs are then left to publish. The
 /// second of a pair dies while it publishes what the first one left.
-const DEATHS: [(&[(&str, u64)], u64); 5] = [
+///
+/// A save encodes the values of its ticks first and those of its results from
+/// the 55th on. If results were written in a transaction of their own, only a
+/// death among them would show it.
+const DEATHS: [(&[(&str, u64)], u64); 6] = [
     (&[("value", 1)], 0),
     (&[("value", 40)], 0),
+    (&[("value", 60)], 0),
     (&[("graph", 1)], PER_SAVE - 1),
     (&[("graph", 1), ("graph", 2)], PER_SAVE - 3),
     (&[("graph", PER_SAVE - 1)], 1),
