@@ -244,7 +244,7 @@ This is a permanent condition with a test. Random sessions are continued from a 
 
 ### Verifying it
 
-Making a checkpoint settles what is in doubt and takes the results that hold, so it costs its reach and never a replay. It has the budget of `settle` and can be refused by it. Verifying it is a call of its own, which can run in another process **while the session goes on learning**:
+Making a checkpoint settles only what it needs of what is in doubt, and takes the results that hold, so it costs its reach and never a replay. It has the budget of `settle` and can be refused by it. Verifying it is a call of its own, which can run in another process **while the session goes on learning**:
 
 - It computes from the last checkpoint before it that has authority, or from the start, with nothing taken from the cache, and compares every field.
 - It reads only what never changes: log entries up to a number, commits by their pins, and the checkpoint by its digest. What the session does meanwhile is not seen.
@@ -252,7 +252,7 @@ Making a checkpoint settles what is in doubt and takes the results that hold, so
 - A session has one writer, so the verifier does not write into the log. The session admits the receipt: it compares these digests with its own at once and adds an entry. **The checkpoint has authority once that entry is saved,** so a cut needs a saved one. The same receipt a second time changes nothing. If the process ends before the save, the receipt is offered again.
 - A verifier sees a checkpoint only after it was saved. A receipt for one that no log has is refused as unknown.
 - The receipt is compared with the contract of the checkpoint, not with that of the session now.
-- **Void is a fact of its own, and final.** A correction of an earlier tick comes after the checkpoint in the log, so the digest up to the checkpoint stays the same and cannot show it. So the entry of the correction names the checkpoints it makes void. They stay void when the correction is taken back, and a receipt for them is refused as void.
+- **Void is a fact of its own, and final.** A correction of an earlier tick comes after the checkpoint in the log, so the digest up to the checkpoint stays the same and cannot show it. Which checkpoints it makes void follows from its tick by the rule below, so the entry need not name them. They stay void when the correction is taken back, and a receipt for them is refused as void.
 - **What makes a checkpoint void:** every accepted entry that touches a tick up to and including its own. That is a late observation, a replacement, a withdrawal, a reinstatement, a revise whose first tick is not after it, and every rebase. It does not matter whether the occurrence is in the reach or whether the value is the same, since the evidence is no longer what was verified. An entry that names another contract does not.
 - **A receipt is a claim.** Whoever can write the file can write one. It guards against faults and not against forgery, and names the program and version that made it. If a second receipt disagrees, that is recorded and the checkpoint loses its authority. What needs it is then refused as damage that names both receipts, until the entries are attached and it is verified again.
 - If a field differs, the receipt names it, and the checkpoint is never used. The log stands as it is. The finding is reported, because a wrong value was being served, and all derived state of that stretch is dropped.
