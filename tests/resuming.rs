@@ -343,3 +343,110 @@ fn what_was_removed_for_the_next_tick_can_come_back_after_a_restart() {
     after.demand(&store, 3, [NEW]).unwrap();
     assert_eq!(after.session().value(3, NEW), Some(&0));
 }
+
+// ---- When something was used ----
+
+fn uses(file: &File) -> Vec<(Value, i64)> {
+    let rows = file.rows("SELECT cause,used FROM compute_result");
+    let used = |v: &Value| match v {
+        Value::Integer(n) => *n,
+        _ => unreachable!(),
+    };
+    rows.iter().map(|r| (r[0].clone(), used(&r[1]))).collect()
+}
+/// The first two saves after reading back find room, and only later ones do not.
+#[test]
+fn what_was_read_back_two_saves_ago_is_still_known() {
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let g = Graph::open(&store, tip).unwrap();
+    let file = File::new();
+    file.open(ROOMY).save(NAME, &observed(&g, 0..12)).unwrap();
+    // Eight bytes for each result, and a tick on demand adds one.
+    let room = file.open(ROOMY).held().unwrap() + 2 * 8;
+    let archive = file.open(room);
+    let resumed = archive.resume(NAME, Sums, &store, ON_DEMAND);
+    let mut session = resumed.unwrap().unwrap();
+    session.demand(&g, session.ticks() - 1, [1]).unwrap();
+    for value in 100..112 {
+        session.observe(&g, [(1, value)]).unwrap();
+        session.demand(&g, session.ticks() - 1, [1]).unwrap();
+        archive.save(NAME, &session).unwrap();
+    }
+    let resumed = file.open(room).resume(NAME, Sums, &store, ON_DEMAND);
+    let mut again = resumed.unwrap().unwrap();
+    again.demand(&g, again.ticks() - 1, [1]).unwrap();
+    assert_eq!(again.spent().physical.operations, 0);
+}
+/// It is replaced in the file, like anything else that ceased to hold.
+#[test]
+fn what_ceased_after_it_was_read_back_goes_first() {
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let g = Graph::open(&store, tip).unwrap();
+    let file = File::new();
+    file.open(ROOMY)
+        .save(NAME, &observed(&g, [1, 2, 3]))
+        .unwrap();
+    let archive = file.open(ROOMY);
+    let mut session = resume(&archive, &store);
+    session.settle(&g).unwrap();
+    let first = live(&session);
+    session.intervene(&g, 0, 1, Some(99)).unwrap();
+    archive.save(NAME, &session).unwrap();
+    let is_replaced = |(cause, used): &(Value, i64)| !first.contains(cause) || *used == 0;
+    assert!(uses(&file).iter().all(is_replaced));
+}
+#[test]
+fn telling_a_file_of_a_use_takes_back_no_later_one() {
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let g = Graph::open(&store, tip).unwrap();
+    let file = File::new();
+    file.open(ROOMY).save(NAME, &observed(&g, 0..12)).unwrap();
+    let room = file.open(ROOMY).held().unwrap() + 6 * 8;
+    let archive = file.open(room);
+    let mut session = resume(&archive, &store);
+    session.settle(&g).unwrap();
+    archive.save(NAME, &session).unwrap();
+    // Something new, so that the next save is later than the one above.
+    archive.save("third", &observed(&g, [500])).unwrap();
+    archive.save(OTHER, &observed(&g, 0..12)).unwrap();
+    let before = uses(&file);
+    session.observe(&g, [(1, 100)]).unwrap();
+    archive.save(NAME, &session).unwrap();
+    let after = uses(&file);
+    assert_eq!(archive.held().unwrap(), room);
+    assert!(after.len() < before.len() + 4, "nothing had to go");
+    let is_lowered = |(cause, was): &&(Value, i64)| {
+        let mut now = after.iter().filter(|(c, _)| c == cause);
+        now.any(|(_, now)| now < was)
+    };
+    assert_eq!(before.iter().filter(is_lowered).count(), 0);
+}
+/// It counts as used when it was read back, not when the file is told of it.
+#[test]
+fn what_was_read_back_is_not_newer_than_what_was_written_since() {
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let g = Graph::open(&store, tip).unwrap();
+    let file = File::new();
+    file.open(ROOMY).save(NAME, &observed(&g, 0..12)).unwrap();
+    let full = file.open(ROOMY).held().unwrap();
+    let archive = file.open(full + 5 * 8);
+    let mut session = resume(&archive, &store);
+    session.settle(&g).unwrap();
+    let read_back = live(&session);
+    archive.save(NAME, &session).unwrap();
+    session.observe(&g, [(1, 100)]).unwrap();
+    archive.save(NAME, &session).unwrap();
+    assert_eq!(archive.held().unwrap(), full + 4 * 8, "this one had room");
+    session.observe(&g, [(1, 101)]).unwrap();
+    archive.save(NAME, &session).unwrap();
+    let (old, new): (Vec<_>, Vec<_>) = uses(&file)
+        .into_iter()
+        .partition(|(cause, _)| read_back.contains(cause));
+    let latest = old.iter().map(|(_, used)| used).max().unwrap();
+    let earliest = new.iter().map(|(_, used)| used).min().unwrap();
+    assert!(latest <= earliest);
+}
