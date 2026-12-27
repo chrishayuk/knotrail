@@ -29,7 +29,7 @@ jobs:
         with: {persist-credentials: false}
       - name: Build, and test with every Python of the image
         run: |
-          docker run --rm -v "$PWD:/checkout" -w /checkout \
+          docker run --rm -v "$PWD:/wheel-builder" -w /wheel-builder \
             -e RUSTFLAGS="${{ startsWith(matrix.image, 'musl') && '-Ctarget-feature=-crt-static' || '' }}" \
             "quay.io/pypa/${{ matrix.image }}" sh -euc '
               curl --proto =https -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal
