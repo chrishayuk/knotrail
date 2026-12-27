@@ -161,7 +161,10 @@ unsafe extern "C" fn fcntl(
         ),
     }
 }
+/// Rust 1.101 refuses any other signature for `open`. This one fits how the
+/// arguments arrive here. Older versions do not know that lint.
 #[no_mangle]
+#[allow(unknown_lints, invalid_runtime_symbol_definitions)]
 #[allow(clippy::too_many_arguments)]
 unsafe extern "C" fn open(
     path: *const c_char,
