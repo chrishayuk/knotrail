@@ -25,6 +25,9 @@ use std::{
 struct Numbers;
 impl Codec for Numbers {
     type Value = u64;
+    fn version(&self) -> Pin {
+        [1; 32]
+    }
     fn encode(&self, value: &u64) -> Vec<u8> {
         value.to_le_bytes().to_vec()
     }
