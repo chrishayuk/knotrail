@@ -21,7 +21,9 @@ use std::{
 const TRIES: usize = 20;
 const PAUSE: Duration = Duration::from_millis(50);
 /// How often to see what a stopped process left before it counts as that. A
-/// process that is closing looks the same for a moment.
+/// process that is closing looks the same for a moment. The same goes for a file
+/// that is missing: a writer shows its commit a moment after it wrote the log,
+/// so whoever begins in between reads what was before.
 const SURE: usize = 3;
 /// A log that is no longer than its header has nothing in it.
 const LOG_HEADER: u64 = 32;
@@ -45,6 +47,8 @@ pub(crate) trait Refusal: From<rusqlite::Error> {
     const REPAIR: &'static str;
     fn refused(kind: ErrorKind, what: &str, file: &Path) -> Self;
     fn database(&self) -> Option<&rusqlite::Error>;
+    /// Whether a file that the database names is not there.
+    fn is_missing(&self) -> bool;
 }
 /// Length and time of a file.
 type Stamp = Option<(u64, SystemTime)>;
@@ -142,7 +146,7 @@ pub(crate) fn look<T, E: Refusal>(
     let unread = |e: io::Error| E::refused(e.kind(), "it cannot be read", file);
     // SQLite looks for the log beside the file that a link leads to.
     let real = fs::canonicalize(file).map_err(unread)?;
-    let mut seen_stopped = 0;
+    let (mut seen_stopped, mut seen_missing) = (0, 0);
     let mut last = None;
     for _ in 0..TRIES {
         let before = State::of(&real).map_err(unread)?;
@@ -159,6 +163,10 @@ pub(crate) fn look<T, E: Refusal>(
                     return Err(E::refused(ErrorKind::Interrupted, &what, file));
                 }
                 None
+            }
+            Err(e) if is_same && e.is_missing() && seen_missing + 1 < SURE => {
+                seen_missing += 1;
+                Some(e)
             }
             Err(e) if is_same && !e.database().is_some_and(is_passing) => return Err(e),
             Err(e) => is_same.then_some(e),

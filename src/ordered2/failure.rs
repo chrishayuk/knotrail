@@ -70,4 +70,7 @@ impl crate::read_only::Refusal for Failure {
             _ => None,
         }
     }
+    fn is_missing(&self) -> bool {
+        matches!(self, Self::Io(e) if e.kind() == io::ErrorKind::NotFound)
+    }
 }

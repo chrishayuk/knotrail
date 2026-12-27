@@ -42,7 +42,11 @@ pub fn count(text: &str) -> Result<usize> {
 fn unsound(pack: &Pack) -> Option<Failure> {
     let name = pack.path.display();
     let what = match fs::read(&pack.path) {
-        Err(e) => format!("{name}, which this repository needs, cannot be read: {e}"),
+        Err(e) => {
+            // The kind tells `look` that a compaction may have come between.
+            let what = format!("{name}, which this repository needs, cannot be read: {e}");
+            return Some(io::Error::new(e.kind(), what).into());
+        }
         Ok(bytes) => {
             let read = Store::new().attach(bytes, pack.pin, Verify::Now);
             format!("{name} is damaged: {}", read.err()?)

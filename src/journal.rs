@@ -70,6 +70,10 @@ impl Refusal for Failure {
             Self::Graph(_) => None,
         }
     }
+    /// A journal has no other files.
+    fn is_missing(&self) -> bool {
+        false
+    }
 }
 impl From<Error> for Failure {
     fn from(e: Error) -> Self {
