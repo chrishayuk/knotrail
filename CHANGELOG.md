@@ -17,6 +17,7 @@
 - **The names that every layer shares are at the crate root:** `knotrail::{Id, Pin, Error}`, without any feature, and `knotrail::pin` with `snapshot`. The old paths in `snapshot` still work. `identity::Id` is now `identity::Handle` and `Identities::id` is `handle`, because it is not the number of a node.
 - **Remove `replay`.** Nothing used `Replay`. Correcting an earlier step without running all of them stays [a requirement on the roadmap](roadmap.md#the-needs-one-by-one), and comes back when a consumer needs it. [v0.7.7](https://github.com/chrishayuk/knotrail/blob/v0.7.7/docs/architecture.md#correct-an-earlier-step) is the last version that has the module, with its tests and the `correction` example.
 - Measure whether a step of a session costs what it affects or what the session holds. The [example](qualify/examples/held.rs) counts operations examined, uses read and operations run next to the time, for a session of any size.
+- **Show a learner that goes on after it was killed.** It keeps everything in Knotrail, changes weights and adds inputs, and every tick and graph equals a reference without the engine bit for bit, across processes, branches and corrections. Saving costs what is new. A tick after a restart still costs the whole graph. See [the figures](docs/performance.md#a-learner-that-is-stopped-and-goes-on).
 
 ## [v0.7.7](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.7) — 2026-12-27
 
