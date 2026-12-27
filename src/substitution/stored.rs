@@ -1,5 +1,5 @@
 //! What the stored forms of receipts and checks share.
-use super::{Terms, Verdict};
+use super::{Objective, Span, Terms, Verdict};
 use crate::{
     ordered2::wire::{Reader, Writer},
     pin, Error,
@@ -13,6 +13,8 @@ mod code {
     pub const INSUFFICIENT: u8 = 2;
     /// The terms follow, and the largest difference if there is one.
     pub const WITHIN: u8 = 3;
+    /// The objective follows, and the scores of the original and the candidate.
+    pub const PREFERRED: u8 = 4;
 }
 pub(super) fn write(w: &mut Writer, verdict: &Verdict) -> Result<(), Error> {
     match verdict {
@@ -31,6 +33,17 @@ pub(super) fn write(w: &mut Writer, verdict: &Verdict) -> Result<(), Error> {
             w.u64(terms.version);
             w.byte(furthest.is_some().into());
             furthest.iter().for_each(|most| w.u64(most.to_bits()));
+        }
+        Verdict::Preferred {
+            objective,
+            original,
+            candidate,
+        } => {
+            w.byte(code::PREFERRED);
+            w.blob(objective.name.as_bytes());
+            w.u64(objective.version);
+            w.blob(original.as_bytes());
+            w.blob(candidate.as_bytes());
         }
     }
     Ok(())
@@ -54,7 +67,26 @@ pub(super) fn read(r: &mut Reader<'_>) -> Result<Verdict, Error> {
                 _ => return Err(Error::Invalid),
             },
         },
+        code::PREFERRED => Verdict::Preferred {
+            objective: Objective {
+                name: text(r)?,
+                version: r.u64()?,
+            },
+            original: text(r)?,
+            candidate: text(r)?,
+        },
         _ => return Err(Error::Invalid),
+    })
+}
+pub(super) fn write_span(w: &mut Writer, span: &Span) {
+    w.u64(span.from);
+    w.u64(span.judged.start);
+    w.u64(span.judged.end);
+}
+pub(super) fn read_span(r: &mut Reader<'_>) -> Result<Span, Error> {
+    Ok(Span {
+        from: r.u64()?,
+        judged: r.u64()?..r.u64()?,
     })
 }
 fn text(r: &mut Reader<'_>) -> Result<String, Error> {
