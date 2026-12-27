@@ -14,6 +14,8 @@ use sha2::{Digest, Sha256};
 pub const CAUSE_VERSION: u64 = 2;
 /// Leads every cause, so that one of other rules is never the same.
 const LEAD: &[u8] = b"knotrail.cause.2";
+// The two say the same.
+const _: () = assert!(LEAD[LEAD.len() - 1] == b'0' + CAUSE_VERSION as u8);
 
 /// Separates the kinds of field in a cause.
 #[repr(u8)]
