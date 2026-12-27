@@ -64,6 +64,7 @@ mod sql {
     /// All later reads see the database as the first one does.
     pub const ONE_MOMENT: &str = "BEGIN DEFERRED";
     pub const FLUSH_DEVICE: &str = "fullfsync";
+    pub const FLUSH_CHECKPOINT: &str = "checkpoint_fullfsync";
     pub const SEGMENTS: &str = "SELECT pin,data FROM ordered2_segment ORDER BY sequence";
     pub const SEGMENT_PINS: &str = "SELECT pin FROM ordered2_segment";
     pub const ADD_SEGMENT: &str =
@@ -290,6 +291,16 @@ fn found(file: &Path) -> Result<(), Failure> {
     };
     Err(at(io::ErrorKind::NotFound, what, file).into())
 }
+/// Every sync empties the cache of the device until [`Repository::ready`] says
+/// otherwise. So a new file is whole whatever its durability, and a checkpoint is
+/// always: it writes over the only copy of what was published long ago.
+fn connect_safely(file: &Path, more: OpenFlags) -> rusqlite::Result<Connection> {
+    let db = connect(file, more)?;
+    for flush in [sql::FLUSH_CHECKPOINT, sql::FLUSH_DEVICE] {
+        db.pragma_update(None, flush, true)?;
+    }
+    Ok(db)
+}
 /// A head write that matched no row lost a race or named a taken branch.
 fn moved(rows: usize) -> Result<(), Failure> {
     match rows {
@@ -312,7 +323,7 @@ impl Repository {
             let what = "there are packs of a repository with this name";
             return Err(at(io::ErrorKind::AlreadyExists, what, file).into());
         }
-        let mut db = connect(file, OpenFlags::SQLITE_OPEN_CREATE)?;
+        let mut db = connect_safely(file, OpenFlags::SQLITE_OPEN_CREATE)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if !is_empty(&tx)? {
             return Err(exists(file));
@@ -329,7 +340,7 @@ impl Repository {
     /// [`Self::look`] at the same file. Writes would be refused.
     pub fn open(file: &Path, durability: Durability) -> Result<Self, Failure> {
         found(file)?;
-        let db = connect(file, OpenFlags::empty())?;
+        let db = connect_safely(file, OpenFlags::empty())?;
         Self::expect(&db, file)?;
         Self::ready(db, file, durability)
     }
@@ -403,8 +414,8 @@ impl Repository {
         }
     }
     fn ready(db: Connection, file: &Path, durability: Durability) -> Result<Self, Failure> {
-        db.pragma_update(None, sql::FLUSH_DEVICE, durability == Durability::Device)?;
         log_ahead(&db)?;
+        db.pragma_update(None, sql::FLUSH_DEVICE, durability == Durability::Device)?;
         Self::with(db, file)
     }
     fn with(db: Connection, file: &Path) -> Result<Self, Failure> {
