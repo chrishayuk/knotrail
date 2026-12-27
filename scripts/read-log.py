@@ -109,7 +109,7 @@ def say(e):
     return s
 
 
-def check_session(db, sid, name, fmt, content, digest, verbose, own=None):
+def check_session(db, sid, name, fmt, content, digest, verbose):
     """Returns (problems, notes)."""
     P = []; N = []
     if fmt != 4: return ["format is %r, not 4" % (fmt,)], N
@@ -136,7 +136,7 @@ def check_session(db, sid, name, fmt, content, digest, verbose, own=None):
         if num != i: P.append("row %d of the log has number %d (gap or order)" % (i, num))
         want = sha(b"knotrail.log.4", prev, raw)
         if want != bytes(dg): P.append("entry at row %d: digest of the chain is not reproduced" % i)
-        prev = bytes(dg) if False else want  # the chain goes on from what the bytes give
+        prev = want  # the chain goes on from what the bytes give
         if i == 0: first_digest = want
         try: e = entry(raw)
         except Bad as x:
@@ -146,12 +146,6 @@ def check_session(db, sid, name, fmt, content, digest, verbose, own=None):
         if "contract" in e: contracts.append((i, e["contract"]))
         ents.append(e)
         if verbose: print("    " + say(e))
-    # contract before values
-    if own:
-        for i, c in contracts:
-            for part in ("operations", "codec", "numerics"):
-                if own.get(part) is not None and c[part] != own[part]:
-                    P.append("entry %d: contract differs in %s" % (i, part))
     # replay
     nobs = 0; cur = None; tick_commit = []; tick_entry = []; corr = []  # corr[t] = {occ: {"r":n|None,"w":n|None}}
     occs = []; rebase = None; begin_commit = None
