@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.
+- Say [what a consumer declares to be restored completely](docs/restorable.md).
 
 ### Changed
 
