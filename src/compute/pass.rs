@@ -68,11 +68,13 @@ fn one_by_one<O: Operations>(
     let mut fresh = Fresh::new();
     let mut earlier = Earlier::new();
     let mut known = wanted.clone();
+    // What is restored is bounded apart.
+    let mut examined = own(context, &wanted);
     // The next one is last. Those that wait for an input stay below it.
     let mut next: Vec<Place> = wanted.into_iter().rev().collect();
     let mut waiting = BTreeSet::new();
     while let Some(place) = next.pop() {
-        if known.len() > limits.operations {
+        if examined > limits.operations {
             return Err(Refusal::Limit);
         }
         if fresh.contains_key(&place) {
@@ -89,7 +91,8 @@ fn one_by_one<O: Operations>(
                     if inputs.iter().any(|input| waiting.contains(input)) {
                         return Err(Refusal::Cycle);
                     }
-                    known.extend(inputs.iter().copied());
+                    let new: Vec<_> = inputs.iter().filter(|p| known.insert(**p)).collect();
+                    examined += own(context, new);
                     next.push(place);
                     next.extend(inputs.iter().rev());
                 }
@@ -111,10 +114,11 @@ fn in_waves<O: Operations>(
     let mut fresh = Fresh::new();
     let mut waiting = Waiting::default();
     let mut ready = wanted.clone();
+    let mut examined = own(context, &wanted);
     let mut known = wanted;
     while !ready.is_empty() {
         // Reuse counts too, so a refusal does not depend on what was kept.
-        if known.len() > limits.operations {
+        if examined > limits.operations {
             return Err(Refusal::Limit);
         }
         let wave: Vec<Place> = std::mem::take(&mut ready).into_iter().collect();
@@ -135,7 +139,8 @@ fn in_waves<O: Operations>(
                     }
                     waiting.wait(*place, &inputs);
                     ready.extend(inputs.iter().filter(|input| !known.contains(input)));
-                    known.extend(inputs);
+                    let new: Vec<_> = inputs.iter().filter(|p| known.insert(**p)).collect();
+                    examined += own(context, new);
                 }
             }
         }
@@ -197,17 +202,20 @@ fn attempt<O: Operations>(
         meter,
         spread(workers, &unique, |ready| context.prepare(ready)),
     )?;
-    let logical = steps.iter().filter_map(|step| match step {
-        Step::Done(done) => Some(done.work),
-        Step::Needs(_) => None,
-        Step::Ready(ready) => Some(prepared[indices[&context.share(ready)]].work()),
+    let is_lost: Vec<bool> = wave.iter().map(|place| context.is_lost(*place)).collect();
+    let logical = steps.iter().map(|step| match step {
+        Step::Done(done) => done.work,
+        Step::Needs(_) => Work::default(),
+        Step::Ready(ready) => prepared[indices[&context.share(ready)]].work(),
     });
+    let [logical, restoring] = apart(logical, &is_lost);
     let physical = prepared.iter().filter_map(|prepared| match prepared {
         Prepared::Done(_) => None,
         // Its uses were counted when they were looked at.
         Prepared::Run(work) => Some(Work { reads: 0, ..*work }),
     });
-    meter.charge(sum(logical), sum(physical))?;
+    meter.charge(logical, sum(physical))?;
+    meter.restore(restoring)?;
 
     let todo: Vec<_> = unique.into_iter().zip(prepared).collect();
     let established = finish(
@@ -246,12 +254,31 @@ fn attempt<O: Operations>(
             }
         });
     }
-    let logical = found.iter().filter_map(|found| match found {
-        Found::Done(done) => Some(size(done)),
-        Found::Needs(_) => None,
+    let logical = found.iter().map(|found| match found {
+        Found::Done(done) => size(done),
+        Found::Needs(_) => Work::default(),
     });
-    meter.charge(sum(logical), physical)?;
+    let [logical, restoring] = apart(logical, &is_lost);
+    meter.charge(logical, physical)?;
+    meter.restore(restoring)?;
     Ok(found)
+}
+/// How many of these the call itself has to examine.
+fn own<'a, O: Operations>(
+    context: &Context<'_, '_, O>,
+    places: impl IntoIterator<Item = &'a Place>,
+) -> usize {
+    let places = places.into_iter();
+    places.filter(|place| !context.is_lost(**place)).count()
+}
+/// What the call pays for, and what only restores something lost.
+fn apart(work: impl Iterator<Item = Work>, is_lost: &[bool]) -> [Work; 2] {
+    let mut sums = [Work::default(); 2];
+    for (work, is_lost) in work.zip(is_lost) {
+        let sum = &mut sums[usize::from(*is_lost)];
+        *sum = sum.plus(work);
+    }
+    sums
 }
 /// Conclude one phase of a wave.
 fn finish<T, E>(meter: &Meter, phase: Result<Vec<T>, Refusal<E>>) -> Result<Vec<T>, Refusal<E>> {

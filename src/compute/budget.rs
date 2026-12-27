@@ -73,7 +73,7 @@ impl fmt::Display for Resource {
         })
     }
 }
-/// The ways to measure a call, two today. A `match` needs an arm for the rest.
+/// The ways to measure a call. A `match` needs an arm for the rest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Measure {
@@ -84,12 +84,18 @@ pub enum Measure {
     /// What was really done. Each repeated look at a use counts again, and a
     /// result that was found costs no operation.
     Physical,
+    /// The logical work of computing what the call needs and what a session that
+    /// never stopped still has. Only one that was [made again](super::Log::session)
+    /// has such work. It has a bound of its own, [`super::Options::restoring`], and
+    /// is not part of [`Measure::Logical`], so that one refuses the same calls.
+    Restoring,
 }
 impl fmt::Display for Measure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Logical => "logical",
             Self::Physical => "physical",
+            Self::Restoring => "restoring",
         })
     }
 }
@@ -145,6 +151,8 @@ pub struct Spent {
     pub logical: Work,
     /// See [`Measure::Physical`].
     pub physical: Work,
+    /// See [`Measure::Restoring`].
+    pub restoring: Work,
     /// Results that the call put in doubt and that were not in doubt before,
     /// whether or not it looked at them.
     pub invalidated: u64,

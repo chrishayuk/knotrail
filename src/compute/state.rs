@@ -24,6 +24,10 @@ pub(super) struct State<V> {
     pub evidence: Evidence<V>,
     pub results: Timeline<V>,
     pub stale: Stale,
+    /// Those of them that are in doubt only because this session was made again:
+    /// nothing that it was told since has put them in doubt. Computing them restores
+    /// what the one that never stopped still has, so no call pays for it.
+    pub lost: Stale,
     pub delays: Delays,
     /// Kept only while changes may be followed less than all the way. See
     /// [`super::Session::skip_provenance`].
@@ -89,6 +93,8 @@ struct Trial<V> {
     results: Vec<(Place, Option<Box<Placed<V>>>)>,
     /// Places, and whether they were stale.
     marks: Vec<(Place, bool)>,
+    /// Places that are not lost any more.
+    found: Vec<Place>,
     revisions: Vec<Redirected>,
     evidence: Vec<(Place, Correction<V>)>,
     topics: Vec<Before>,
@@ -112,6 +118,7 @@ impl<V> Trial<V> {
             delayed: vec![],
             results: vec![],
             marks: vec![],
+            found: vec![],
             revisions: vec![],
             evidence: vec![],
             topics: vec![],
@@ -135,6 +142,7 @@ impl<V> State<V> {
             evidence: Evidence::default(),
             results: Timeline::default(),
             stale: Stale::default(),
+            lost: Stale::default(),
             delays: Delays::default(),
             order: None,
             topics: Topics::default(),
@@ -257,6 +265,12 @@ impl<V> State<V> {
                 false => self.unmark(place),
             }
         }
+        // Marking them again took them for news.
+        self.lost
+            .mark(trial.found.iter().copied(), self.evidence.ticks());
+        for (_, id) in trial.found {
+            self.sort_reader(id);
+        }
         for change in trial.revisions.into_iter().rev() {
             match change {
                 Redirected::One(tick, pin) => self.set_revision(tick, pin),
@@ -289,7 +303,9 @@ impl<V> State<V> {
     /// Note again whether an occurrence reads an earlier tick and is not in
     /// doubt at the last one, after either may have changed.
     pub fn sort_reader(&mut self, id: Id) {
-        match self.delays.readers.contains(&id) && !self.stale.is_at_last(id) {
+        // To one that never stopped it is news, if it was only lost here.
+        let is_settled = !self.stale.is_at_last(id) || self.lost.is_at_last(id);
+        match self.delays.readers.contains(&id) && is_settled {
             true => _ = self.delays.settled.insert(id),
             false => _ = self.delays.settled.remove(&id),
         }
@@ -322,7 +338,10 @@ impl<V> State<V> {
     /// Mark places as stale and return those that were not marked before.
     pub fn mark(&mut self, places: impl IntoIterator<Item = Place>) -> Vec<Place> {
         let ticks = self.evidence.ticks();
-        let fresh = self.stale.mark(places, ticks);
+        let places: Vec<Place> = places.into_iter().collect();
+        let fresh = self.stale.mark(places.iter().copied(), ticks);
+        // What a change reaches is in doubt for that reason from now on.
+        places.into_iter().for_each(|place| self.find(place));
         // Only a mark at the last tick can change what is in doubt there.
         for (_, id) in fresh.iter().filter(|(tick, _)| is_last(*tick, ticks)) {
             self.sort_reader(*id);
@@ -334,9 +353,34 @@ impl<V> State<V> {
         }
         fresh
     }
+    pub fn is_lost(&self, place: Place) -> bool {
+        self.lost.contains(place)
+    }
+    /// Everything that is in doubt now is in doubt because it was lost.
+    pub fn lose(&mut self) {
+        debug_assert!(self.trial.is_none());
+        self.lost = self.stale.clone();
+        let readers: Vec<Id> = self.delays.readers.iter().copied().collect();
+        readers.into_iter().for_each(|id| self.sort_reader(id));
+    }
+    /// A place is not lost any more.
+    fn find(&mut self, place: Place) {
+        let ticks = self.evidence.ticks();
+        if !self.lost.contains(place) {
+            return;
+        }
+        self.lost.remove(place, ticks);
+        if is_last(place.0, ticks) {
+            self.sort_reader(place.1);
+        }
+        if let Some(trial) = &mut self.trial {
+            trial.found.push(place);
+        }
+    }
     pub fn unmark(&mut self, place: Place) {
         let ticks = self.evidence.ticks();
         let was_stale = self.stale.remove(place, ticks);
+        self.find(place);
         if was_stale && is_last(place.0, ticks) {
             self.sort_reader(place.1);
         }

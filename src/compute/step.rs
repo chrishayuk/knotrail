@@ -31,6 +31,8 @@ pub(super) struct Context<'p, 'g, O: Operations> {
     pub evidence: &'p Evidence<O::Value>,
     pub results: &'p Timeline<O::Value>,
     pub stale: &'p Stale,
+    /// What is restored and not computed for the call.
+    pub lost: Option<&'p Stale>,
     pub topics: &'p Topics,
     pub memo: &'p Memo<O::Value>,
     pub archive: Option<&'p dyn Recall<O::Value>>,
@@ -242,11 +244,15 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         Context {
             results: &nothing.results,
             stale: &nothing.stale,
+            lost: None,
             memo: &nothing.memo,
             archive: None,
             shares: false,
             ..*self
         }
+    }
+    pub fn is_lost(&self, place: Place) -> bool {
+        self.lost.is_some_and(|lost| lost.contains(place))
     }
     /// A result that holds, with its provenance.
     fn known<'k>(

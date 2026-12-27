@@ -1,5 +1,5 @@
 //! How a session or an evolution works.
-use super::{Budget, Evaluation, Schedule};
+use super::{Budget, Evaluation, Schedule, Work};
 
 /// How a session or an evolution works. Results, causes and provenance never
 /// depend on any of this. What is refused, and when it is computed, can.
@@ -39,6 +39,9 @@ pub struct Options {
     /// compared with the commit before and those searched for delays. Saving
     /// is not covered.
     pub budget: Budget,
+    /// The most logical work of one call to restore results that were lost when a
+    /// session was [made again](super::Log::session). See [`super::Measure::Restoring`].
+    pub restoring: Work,
 }
 impl Options {
     /// Bounds nothing, uses one worker, remembers nothing that was superseded
@@ -50,6 +53,7 @@ impl Options {
         evaluation: Evaluation::Eager,
         schedule: Schedule::Waves,
         budget: Budget::UNLIMITED,
+        restoring: Work::UNLIMITED,
     };
     pub(super) fn limits(&self) -> Limits {
         Limits {
