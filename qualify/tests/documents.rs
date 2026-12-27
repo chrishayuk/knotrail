@@ -106,7 +106,7 @@ fn flatten(prefix: &str, tree: &str, found: &mut Vec<String>) {
 #[test]
 fn the_plain_evaluator_of_the_histories_takes_three_names() {
     let names = taken("qualify/tests/histories/plain.rs");
-    assert_eq!(names, ["compute::Wait", "Id", "Pin"]);
+    assert_eq!(names, ["Id", "Pin", "compute::Wait"]);
 }
 
 /// `docs/bindings.md`: "a plain Python evaluation that shares nothing with
