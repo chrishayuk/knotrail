@@ -200,7 +200,7 @@ All tables are `STRICT`. A pin or a random number is a blob of 32 bytes. Refuse 
 
 | Column | Type | Content |
 |---|---|---|
-| `sequence` | integer, primary key | Higher is newer |
+| `sequence` | integer, primary key, `AUTOINCREMENT` | Higher is newer. SQLite keeps the highest ever used in its table `sqlite_sequence`, so none is used twice |
 | `level` | integer | 0 for what a commit added. A reader does not need it |
 | `pin` | blob | Pin of the segment. No other row and no pack has the same |
 | `length` | integer | Length of the segment in bytes, the same as in its header |

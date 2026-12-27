@@ -62,11 +62,14 @@ impl Repository {
             files.has_links(partial)?;
             self.copy_into(partial, &files)?;
             file.sync_all()?;
+            // The packs keep their names before the database gets its own.
+            File::open(directory(&files.file))?.sync_all()?;
             Ok((files.file.clone(), ()))
         })?;
-        let copy = Self::open(&files.file, Durability::Device)?;
+        // SQLite makes files beside it when it is opened, and those without the
+        // database would keep the next backup from its name.
         File::open(directory(&files.file))?.sync_all()?;
-        Ok(copy)
+        Self::open(&files.file, Durability::Device)
     }
     /// Fill an empty file, which is complete only when its packs are there.
     fn copy_into(&self, partial: &Path, files: &Files) -> Result<(), Failure> {

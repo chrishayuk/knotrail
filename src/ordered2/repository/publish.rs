@@ -8,6 +8,7 @@ use super::{
     sql, tip, Note, Pack, Repository,
 };
 use crate::{
+    database::{sibling, LOG_FILE},
     ordered2::{
         header::Header, history::compact_to, place::Place, segment::Segment, Commit, Failure,
         Graph, Store,
@@ -17,6 +18,7 @@ use crate::{
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use std::{
     collections::{BTreeSet, HashSet},
+    fs::File,
     io::Write,
 };
 
@@ -295,6 +297,9 @@ impl Repository {
             }
             add_pack(tx, &pack)
         })?;
+        // Whatever the durability, since the caller may delete the old packs now.
+        File::open(sibling(&self.files.file, LOG_FILE))?.sync_all()?;
+        self.place.check()?;
         Ok(pack)
     }
 }
@@ -392,5 +397,25 @@ mod tests {
         repo.compact(&store, &[], 9).unwrap();
         let kept = repo.load(Verify::Now).unwrap();
         assert!(Graph::open(&kept, learned).is_err());
+    }
+    /// Between what a compaction lists and what it drops, another one can empty
+    /// the table and somebody can publish.
+    #[test]
+    fn a_compaction_does_not_drop_what_came_in_the_place_of_what_it_listed() {
+        let scratch = Scratch::new("place");
+        let mut repo = Repository::create(&scratch.0.join("graph"), Durability::System).unwrap();
+        let mut store = Store::new();
+        let first = commit(&store, &[], &[put(1)]).unwrap();
+        repo.publish("main", &first, &[]).unwrap();
+        let tip = first.admit(&mut store).unwrap();
+        let old = Listing::read(&repo.db, &repo.files, Listing::default(), |_| false).unwrap();
+        repo.compact(&store, &[], 9).unwrap();
+        let second = commit(&store, &[tip], &[put(2)]).unwrap();
+        repo.publish("main", &second, &[]).unwrap();
+        let drop_old =
+            |tx: &Transaction<'_>| old.0.iter().try_for_each(|held| drop_segment(tx, held));
+        repo.transact(drop_old).unwrap();
+        let store = repo.load(Verify::Now).unwrap();
+        assert!(Graph::open(&store, second.pin()).is_ok());
     }
 }

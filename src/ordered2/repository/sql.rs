@@ -1,7 +1,8 @@
 //! Every statement of a repository.
 
 /// All of it is made in one transaction. The number that tells it from the
-/// databases of other programs is set there too.
+/// databases of other programs is set there too. No segment gets the sequence of
+/// one that was dropped, since a compaction elsewhere may be about to drop that.
 pub const SCHEMA: &str = "CREATE TABLE knotrail_meta(
       format INTEGER NOT NULL,
       lineage BLOB NOT NULL CHECK(length(lineage)=32),
@@ -20,7 +21,7 @@ pub const SCHEMA: &str = "CREATE TABLE knotrail_meta(
       length INTEGER NOT NULL,
       objects INTEGER NOT NULL) STRICT;
     CREATE TABLE knotrail_segment(
-      sequence INTEGER PRIMARY KEY,
+      sequence INTEGER PRIMARY KEY AUTOINCREMENT,
       level INTEGER NOT NULL,
       pin BLOB NOT NULL CHECK(length(pin)=32),
       length INTEGER NOT NULL,
@@ -49,6 +50,7 @@ pub const FEATURES: &str = "SELECT name,version,need FROM knotrail_feature ORDER
 /// All later reads see the database as the first one does.
 pub const ONE_MOMENT: &str = "BEGIN DEFERRED";
 pub const FLUSH_DEVICE: &str = "fullfsync";
+pub const FLUSH_CHECKPOINT: &str = "checkpoint_fullfsync";
 pub const ONLY_READ: &str = "query_only";
 /// Another number says that another connection has written.
 pub const VERSION: &str = "PRAGMA data_version";

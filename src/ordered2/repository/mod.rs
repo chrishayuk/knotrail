@@ -31,10 +31,10 @@ use super::{
     Failure, Store,
 };
 use crate::{
-    database::{connect, is_empty, log_ahead},
+    database::{is_empty, log_ahead},
     read_only, Pin,
 };
-use files::{exists, found, is_lost, unread, Files};
+use files::{connect_safely, exists, found, is_lost, unread, Files};
 pub use meta::Recognised;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use segments::{packs, Listing};
@@ -109,7 +109,7 @@ impl Repository {
             let what = "there are packs of a repository with this name";
             return Err(at(io::ErrorKind::AlreadyExists, what, file).into());
         }
-        let mut db = connect(file, OpenFlags::SQLITE_OPEN_CREATE)?;
+        let mut db = connect_safely(file, OpenFlags::SQLITE_OPEN_CREATE)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if !is_empty(&tx)? {
             return Err(exists(file));
@@ -135,7 +135,7 @@ impl Repository {
     /// [`Self::look`] at the same file. Writes would be refused.
     pub fn open(file: &Path, durability: Durability) -> Result<Self, Failure> {
         found(file)?;
-        let db = connect(file, OpenFlags::empty())?;
+        let db = connect_safely(file, OpenFlags::empty())?;
         meta::read(&db, file, PathBuf::new())?;
         Self::ready(db, file, durability)
     }
@@ -202,8 +202,8 @@ impl Repository {
         })
     }
     fn ready(db: Connection, file: &Path, durability: Durability) -> Result<Self, Failure> {
-        db.pragma_update(None, sql::FLUSH_DEVICE, durability == Durability::Device)?;
         log_ahead(&db)?;
+        db.pragma_update(None, sql::FLUSH_DEVICE, durability == Durability::Device)?;
         Self::with(db, file)
     }
     fn with(db: Connection, file: &Path) -> Result<Self, Failure> {

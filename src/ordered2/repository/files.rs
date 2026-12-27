@@ -1,14 +1,15 @@
 //! The files beside a database: their names, how they get them, and which of
 //! them are ours.
-use super::Pack;
+use super::{sql, Pack};
 use crate::{
-    database::{sibling, JOURNAL},
+    database::{connect, sibling, JOURNAL},
     ordered2::{
         place::{at, directory, target, with_suffix},
         segment, Failure,
     },
     Error, Pin,
 };
+use rusqlite::{Connection, OpenFlags};
 use std::{
     fs::{self, File},
     io::{
@@ -33,6 +34,19 @@ const WRITE_BUFFER: usize = 1 << 20;
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+/// Every sync empties the cache of the device until [`Repository::ready`] says
+/// otherwise. So a new file is whole whatever its durability, and a checkpoint is
+/// always: it writes over the only copy of what was published long ago. Whichever
+/// connection is closed last makes one.
+///
+/// [`Repository::ready`]: super::Repository::ready
+pub(super) fn connect_safely(file: &Path, more: OpenFlags) -> rusqlite::Result<Connection> {
+    let db = connect(file, more)?;
+    for flush in [sql::FLUSH_CHECKPOINT, sql::FLUSH_DEVICE] {
+        db.pragma_update(None, flush, true)?;
+    }
+    Ok(db)
 }
 /// A database and the names of what lies beside it. They carry a part of the
 /// random number of this copy, so nobody takes the files of another one for

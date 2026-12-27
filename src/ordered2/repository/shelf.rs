@@ -1,7 +1,10 @@
 //! What a store in memory reads from its repository later on.
-use super::{files::Files, segments::Listing, sql};
+use super::{
+    files::{connect_safely, Files},
+    segments::Listing,
+    sql,
+};
 use crate::{
-    database::connect,
     ordered2::{outside::Source, Failure},
     Error, Pin,
 };
@@ -35,7 +38,7 @@ pub(super) struct Shelf {
 }
 impl Shelf {
     pub fn open(files: &Files, held: BTreeSet<Pin>) -> Result<Self, Failure> {
-        let db = connect(&files.file, OpenFlags::empty())?;
+        let db = connect_safely(&files.file, OpenFlags::empty())?;
         db.pragma_update(None, sql::ONLY_READ, true)?;
         let shelf = Self {
             files: files.clone(),
