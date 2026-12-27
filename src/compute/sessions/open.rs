@@ -33,7 +33,8 @@ impl<C: Codec + 'static> Sessions<C> {
     ///
     /// It is the first call that [`Options::budget`] bounds, as with
     /// [`Session::new`]. [`Budget::stop`](crate::compute::Budget::stop) is also asked
-    /// before each entry of the log. If it is refused, nothing has changed.
+    /// before anything is read and before each row. If it is refused, nothing has
+    /// changed.
     pub fn open<O>(
         self: &Arc<Self>,
         repository: &Repository,
@@ -45,7 +46,7 @@ impl<C: Codec + 'static> Sessions<C> {
     where
         O: Operations<Value = C::Value>,
     {
-        let Some(found) = self.find(repository, name, &ops, false)? else {
+        let Some(found) = self.find(repository, name, &ops, &options, false)? else {
             return Ok(None);
         };
         // The log alone says on which commit each tick of a session ran.
@@ -74,7 +75,7 @@ impl<C: Codec + 'static> Sessions<C> {
     where
         O: Evolve<Value = C::Value>,
     {
-        let Some(found) = self.find(repository, name, &ops, true)? else {
+        let Some(found) = self.find(repository, name, &ops, &options, true)? else {
             return Ok(None);
         };
         let tip = found.row.commit;
@@ -112,6 +113,7 @@ impl<C: Codec + 'static> Sessions<C> {
         repository: &Repository,
         name: &str,
         ops: &O,
+        options: &Options,
         is_evolution: bool,
     ) -> Outcome<Option<Opened<C::Value>>, O>
     where
@@ -122,7 +124,9 @@ impl<C: Codec + 'static> Sessions<C> {
         // Results of other rules for causes would never be found again.
         let is_ours = |row: &SessionRow| row.contract == given && row.causes == CAUSE_VERSION;
         let lineage = repository.lineage();
-        let found = repository.read(|tx| tables::open(tx, &lineage, name, &self.codec, is_ours))?;
+        let stop = || options.budget.stop.as_ref().is_some_and(|stop| stop());
+        let found =
+            repository.read(|tx| tables::open(tx, &lineage, name, &self.codec, is_ours, &stop))?;
         let Some(found) = found else {
             return Ok(None);
         };

@@ -82,6 +82,8 @@ pub enum Failed {
     Result(Pin),
     /// Rows or results are not those that were saved last. Only the audit asks.
     Derived,
+    /// The caller stopped it while it was read.
+    Stopped,
 }
 impl fmt::Display for Failed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -122,6 +124,7 @@ impl fmt::Display for Failed {
                 let cause = crate::Hex(cause);
                 write!(f, "the result of {cause:?} is damaged. {REPAIR}")
             }
+            Self::Stopped => f.write_str("the caller stopped the call"),
             Self::Derived => write!(
                 f,
                 "results or their count are not those that were saved last. {REPAIR}"
@@ -285,7 +288,8 @@ where
     C: Codec<Value = O::Value>,
 {
     let mut ledger = Ledger::open(tx)?;
-    let mut put = put(&mut ledger, tx, lineage, name, codec, session, branch)?;
+    let to = Some(branch);
+    let mut put = put(&mut ledger, tx, lineage, name, codec, session, to)?;
     let turn = ledger.turn(put.known.id);
     let changed = session.state().dirty.since(turn);
     // Nothing new gets a row here.
@@ -304,7 +308,8 @@ pub(in crate::compute) struct Put {
     /// Entries that were added.
     pub entries: u64,
 }
-/// Write the truth, and close every row that it puts in doubt.
+/// Write the truth, and close every row that it puts in doubt. Without a branch the
+/// session goes on following the one that its row names.
 pub(in crate::compute) fn put<O, C>(
     ledger: &mut Ledger<'_>,
     tx: &Transaction<'_>,
@@ -312,7 +317,7 @@ pub(in crate::compute) fn put<O, C>(
     name: &str,
     codec: &C,
     session: &Session<O>,
-    branch: Option<&str>,
+    branch: Option<Option<&str>>,
 ) -> Result<Put, Failed>
 where
     O: Operations,
@@ -344,7 +349,10 @@ where
         last: first.digest(),
         ticks: session.ticks(),
         delay: state.delays.longest,
-        branch: branch.map(Into::into),
+        branch: match branch {
+            Some(branch) => branch.map(Into::into),
+            None => found.as_ref().and_then(|(_, row)| row.branch.clone()),
+        },
         commit: session.revision(),
         index: found.as_ref().and_then(|(_, row)| row.index),
         sum: Sum::default(),
@@ -392,7 +400,9 @@ where
         Some(sum) => sum,
         // A row is lost or from an earlier time, and with it which corrections
         // count there. The log knows.
-        None => whole(tx, id, &row)?.1.put_all(tx, &known, commit)?,
+        None => whole(tx, id, &row, &|| false)?
+            .1
+            .put_all(tx, &known, commit)?,
     };
     let bytes = set(tx, id, name, &row)?;
     placed::close(ledger, &known, session)?;
@@ -458,11 +468,17 @@ fn entry(tx: &Transaction<'_>, id: i64, row: &SessionRow, number: u64) -> Result
     }
 }
 /// Every entry up to the last one that the row names, and what they change.
-fn whole(tx: &Connection, id: i64, row: &SessionRow) -> Result<(Log, Changes), Failed> {
+fn whole(
+    tx: &Connection,
+    id: i64,
+    row: &SessionRow,
+    stop: Stop<'_>,
+) -> Result<(Log, Changes), Failed> {
     let mut statement = tx.prepare(sql::ENTRIES)?;
     let columns = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
     let (mut entries, mut next) = (vec![], 0);
     for found in statement.query_map([id], columns)? {
+        go_on(stop)?;
         let (number, bytes, digest): (i64, Vec<u8>, Pin) = found?;
         if number != next || next as u64 >= row.entries {
             return Err(Unread::Damaged { entry: next as u64 }.into());
@@ -517,15 +533,7 @@ pub fn load(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<Option<Lo
     let Some((known, row)) = known(tx, lineage, name)? else {
         return Ok(None);
     };
-    Ok(Some(whole(tx, known.id, &row)?.0))
-}
-/// The branch that a saved session follows. The outer None means that there is no
-/// session of that name.
-pub(in crate::compute) fn branch(
-    tx: &Transaction<'_>,
-    name: &str,
-) -> Result<Option<Option<String>>, Failed> {
-    Ok(find(tx, name)?.map(|(_, row)| row.branch))
+    Ok(Some(whole(tx, known.id, &row, &|| false)?.0))
 }
 /// Drop every result and every row that names one, for all sessions.
 pub(in crate::compute) fn forget(tx: &Transaction<'_>) -> Result<(), Failed> {
@@ -543,6 +551,14 @@ pub(in crate::compute) struct Opened<V> {
     /// that it left behind, or if that is not known. Then none is to be used.
     pub written: Option<Written>,
 }
+/// Whether to stop. Asked before anything is read and again before every row.
+pub(in crate::compute) type Stop<'s> = &'s dyn Fn() -> bool;
+fn go_on(stop: Stop<'_>) -> Result<(), Failed> {
+    match stop() {
+        true => Err(Failed::Stopped),
+        false => Ok(()),
+    }
+}
 /// Read a session, or None if there is none of that name. No value is decoded if
 /// `is_ours` refuses the contract.
 pub(in crate::compute) fn open<C: Codec>(
@@ -551,20 +567,22 @@ pub(in crate::compute) fn open<C: Codec>(
     name: &str,
     codec: &C,
     is_ours: impl FnOnce(&SessionRow) -> bool,
+    stop: Stop<'_>,
 ) -> Result<Option<Opened<C::Value>>, Failed> {
+    go_on(stop)?;
     let Some((known, row)) = known(tx, lineage, name)? else {
         return Ok(None);
     };
-    let commits = match commits(tx, &known, &row) {
+    let commits = match commits(tx, &known, &row, stop) {
         Err(Failed::Tick(_) | Failed::Ticks) => None,
         commits => Some(commits?),
     };
     let (spans, written) = match is_ours(&row) {
-        true => placed::read(tx, &known, codec)?,
+        true => placed::read(tx, &known, codec, stop)?,
         false => (vec![], None),
     };
     Ok(Some(Opened {
-        log: whole(tx, known.id, &row)?.0,
+        log: whole(tx, known.id, &row, stop)?.0,
         commits,
         spans,
         written,
@@ -601,7 +619,7 @@ pub(crate) fn named(db: &Connection) -> Result<Vec<Pin>, Failure> {
 }
 fn named_by(db: &Connection, name: &str) -> Result<Vec<Pin>, Failed> {
     let (id, row) = find(db, name)?.ok_or(Failed::Session)?;
-    let (log, _) = whole(db, id, &row)?;
+    let (log, _) = whole(db, id, &row, &|| false)?;
     // What an evolution had learned after an earlier entry can be learned otherwise
     // since. Then nobody needs that, and it can be gone.
     let mut named = match row.is_evolution {
@@ -618,15 +636,21 @@ fn named_by(db: &Connection, name: &str) -> Result<Vec<Pin>, Failed> {
     named.push(log.last().commit());
     if row.is_evolution {
         let begin = log.entries()[0].digest();
-        named.extend(commits(db, &Known { id, begin }, &row)?);
+        named.extend(commits(db, &Known { id, begin }, &row, &|| false)?);
     }
     Ok(named)
 }
 /// The commit of each tick. Refused unless the rows are all there and those that
 /// were saved last.
-fn commits(db: &Connection, known: &Known, row: &SessionRow) -> Result<Vec<Pin>, Failed> {
+fn commits(
+    db: &Connection,
+    known: &Known,
+    row: &SessionRow,
+    stop: Stop<'_>,
+) -> Result<Vec<Pin>, Failed> {
     let (mut commits, mut sum) = (vec![], Sum::default());
     for number in 0..row.ticks {
+        go_on(stop)?;
         let (tick, digest) = ticks::find(db, known, number)?.ok_or(Failed::Tick(number))?;
         sum.add(&digest);
         commits.push(tick.commit);
@@ -660,7 +684,7 @@ pub fn audit(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<(), Fail
     let Some((known, row)) = known(tx, lineage, name)? else {
         return Ok(());
     };
-    let (_, changes) = whole(tx, known.id, &row)?;
+    let (_, changes) = whole(tx, known.id, &row, &|| false)?;
     let mut sum = Sum::default();
     for tick in 0..row.ticks {
         let (is, digest) = ticks::find(tx, &known, tick)?.ok_or(Failed::Tick(tick))?;
