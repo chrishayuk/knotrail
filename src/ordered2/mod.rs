@@ -62,6 +62,8 @@ pub use load::{load, Declared};
 pub use merge::{merge, revert, Conflict, Merged};
 #[cfg(feature = "snapshot")]
 pub use migrate::Migration;
+#[cfg(feature = "compute")]
+pub(crate) use record::Checked;
 pub use record::{Body, Record, Value};
 #[cfg(feature = "sqlite")]
 pub use repository::{Durability, Note, Pack, Repository};

@@ -70,17 +70,18 @@ impl<O: Operations> Session<O> {
         }
         // Whatever the change does not reach keeps its result. Only the
         // provenance has to be found, before anything asks for it.
-        let mut affected = self.downstream(graph, seeds)?;
+        let lookups = Lookups::new(*graph);
+        let mut affected = self.downstream(&lookups, seeds)?;
         let places = &everywhere(heard.clone()) - &affected;
-        let graphs = self.graphs(graph);
+        let graphs = self.graphs_in(&lookups);
         let (found, missing) = trail::provenances(&self.context(&graphs), places)?;
         self.hear(&heard);
         for (place, placed) in found {
             self.keep(place, Some(placed));
         }
         // Something behind these was released or is in doubt.
-        affected.extend(self.downstream(graph, missing)?);
-        self.change_affected(graph, affected)
+        affected.extend(self.downstream(&lookups, missing)?);
+        self.change_affected(&lookups, affected)
     }
     /// Look at every result at every tick again.
     pub(super) fn change_everywhere(
@@ -93,12 +94,12 @@ impl<O: Operations> Session<O> {
         }
         self.change_fully(graph, all)
     }
-    pub(super) fn downstream(
-        &self,
-        graph: &Graph<'_>,
+    fn downstream(
+        &mut self,
+        graph: &Lookups<'_>,
         seeds: BTreeSet<Place>,
     ) -> Result<BTreeSet<Place>, Refusal<O::Error>> {
-        self.downstream_until(graph, seeds, |_| false)
+        self.downstream_until(graph, seeds, |_, _| false)
     }
     /// The same without what this call of an evolution has put in doubt already
     /// and what follows from that, once the graph of a tick has changed.
@@ -108,24 +109,32 @@ impl<O: Operations> Session<O> {
     /// The only new readers are in the graph that has changed, and whoever
     /// asks this has to name them as seeds.
     pub(super) fn further_downstream(
-        &self,
+        &mut self,
         graph: &Graph<'_>,
         seeds: BTreeSet<Place>,
     ) -> Result<BTreeSet<Place>, Refusal<O::Error>> {
-        let is_known = |place| self.affected.contains(&place) && self.state.stale.contains(place);
-        self.downstream_until(graph, seeds, is_known)
+        self.downstream_until(&Lookups::new(*graph), seeds, |session, place| {
+            session.affected.contains(&place) && session.state.stale.contains(place)
+        })
     }
     fn downstream_until(
-        &self,
-        graph: &Graph<'_>,
+        &mut self,
+        graph: &Lookups<'_>,
         seeds: BTreeSet<Place>,
-        is_known: impl Fn(Place) -> bool,
+        is_known: impl Fn(&Self, Place) -> bool,
     ) -> Result<BTreeSet<Place>, Refusal<O::Error>> {
-        let longest = self.state.delays.longest;
-        let graphs = self.graphs(graph);
-        let ticks = self.ticks();
-        let (ops, meter) = (&self.ops, &self.meter);
-        downstream(ops, meter, &graphs, seeds, ticks, longest, is_known)
+        // If a consumer panics, they are lost and read again.
+        let mut rows = std::mem::take(&mut self.rows);
+        let found = downstream(
+            (&self.ops, &self.meter),
+            &self.graphs_in(graph),
+            &mut rows,
+            seeds,
+            (self.ticks(), self.state.delays.longest),
+            |place| is_known(self, place),
+        );
+        self.rows = rows;
+        found
     }
     /// Put results in doubt and return those that were not before.
     pub(super) fn mark(&mut self, places: impl IntoIterator<Item = Place>) -> Vec<Place> {
@@ -185,7 +194,7 @@ impl<O: Operations> Session<O> {
                 .collect();
             self.mark(wave.iter().copied());
             let size = wave.len();
-            trace.extend(self.evaluate_within(graph, wave, limits)?);
+            trace.extend(self.evaluate_within(&lookups, wave, limits)?);
             limits.operations = limits.operations.saturating_sub(size);
             for (place, before) in before {
                 let after = self.shown(place);
@@ -193,7 +202,9 @@ impl<O: Operations> Session<O> {
                     continue;
                 }
                 let is_new_value = after.value != before.value;
-                for reader in listed.of(&self.ops, &self.meter, &lookups, place.1)? {
+                let (ops, meter) = (&self.ops, &self.meter);
+                listed.find(ops, meter, &lookups, &mut self.rows, place.1)?;
+                for reader in listed.of(&self.rows, graph.commit(), place.1) {
                     let tick = place.0.saturating_add(reader.delay);
                     let is_told = reader.is_told || self.traces().covers(reader.id);
                     if tick < ticks && (is_new_value || is_told) {
@@ -224,40 +235,41 @@ impl<O: Operations> Session<O> {
         graph: &Graph<'_>,
         seeds: BTreeSet<Place>,
     ) -> Result<Trace, Refusal<O::Error>> {
-        let affected = self.downstream(graph, seeds)?;
-        self.change_affected(graph, affected)
+        let lookups = Lookups::new(*graph);
+        let affected = self.downstream(&lookups, seeds)?;
+        self.change_affected(&lookups, affected)
     }
     /// The same for a set that has everything downstream of it already.
     fn change_affected(
         &mut self,
-        graph: &Graph<'_>,
+        graph: &Lookups<'_>,
         affected: BTreeSet<Place>,
     ) -> Result<Trace, Refusal<O::Error>> {
         self.mark(affected.iter().copied());
         if self.evaluation() == Evaluation::OnDemand {
             return Ok(Trace::default());
         }
-        self.evaluate(graph, affected)
+        self.evaluate_within(graph, affected, self.options.limits())
     }
     pub(super) fn evaluate(
         &mut self,
         graph: &Graph<'_>,
         wanted: BTreeSet<Place>,
     ) -> Result<Trace, Refusal<O::Error>> {
-        self.evaluate_within(graph, wanted, self.options.limits())
+        self.evaluate_within(&Lookups::new(*graph), wanted, self.options.limits())
     }
     fn evaluate_within(
         &mut self,
-        graph: &Graph<'_>,
+        graph: &Lookups<'_>,
         wanted: BTreeSet<Place>,
         limits: Limits,
     ) -> Result<Trace, Refusal<O::Error>> {
-        let fresh = pass::run(&self.context(&self.graphs(graph)), limits, wanted)?;
+        let fresh = pass::run(&self.context(&self.graphs_in(graph)), limits, wanted)?;
         // Whoever is no longer in doubt at the last tick is news at the next one
         // if it reads an earlier tick.
         let last = self.ticks().saturating_sub(1);
         let at_last = fresh.range((last, 0)..).map(|((_, id), _)| *id);
-        self.state.learn(graph, at_last)?;
+        self.state.learn(graph.graph(), at_last)?;
         let mut trace = Trace::default();
         for (place, done) in fresh {
             trace.record(place, &done);

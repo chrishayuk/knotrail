@@ -1,8 +1,11 @@
 //! Which commit each tick runs on.
-use super::index::{Base, Reader};
+use super::{
+    index::{Base, Reader},
+    rows::{Known, Rows},
+};
 use crate::{
     ordered2::{Graph, Lookups},
-    Error, Pin,
+    Error, Id, Pin,
 };
 use std::ops::Deref;
 
@@ -59,18 +62,30 @@ impl Revisions {
 }
 /// The graph at each tick. One graph is already open, usually the only one.
 pub(super) struct Graphs<'r, 'g> {
-    open: Lookups<'g>,
+    open: Opened<'r, 'g>,
     pub revisions: &'r Revisions,
+    /// What is known of one commit without looking.
+    rows: &'r Rows,
     /// What the session has not asked the consumer about.
     pub index: Option<Reader<'r, 'g>>,
 }
 impl<'r, 'g> Graphs<'r, 'g> {
-    pub fn new(open: Graph<'g>, revisions: &'r Revisions, base: Option<&'r Base>) -> Self {
+    pub fn new(
+        open: Opened<'r, 'g>,
+        revisions: &'r Revisions,
+        rows: &'r Rows,
+        base: Option<&'r Base>,
+    ) -> Self {
         Self {
-            index: base.map(|base| Reader::new(base, open)),
-            open: Lookups::new(open),
+            index: base.map(|base| Reader::new(base, *open.graph())),
+            open,
             revisions,
+            rows,
         }
+    }
+    /// An occurrence at a tick, if it was kept.
+    pub fn kept(&self, tick: u64, id: Id) -> Option<&'r Known> {
+        self.rows.get(self.revisions.at(tick)?, id)
     }
     pub fn at(&self, tick: u64) -> Result<Opened<'_, 'g>, Error> {
         self.open(self.revisions.at(tick).ok_or(Error::Missing)?)
@@ -79,7 +94,7 @@ impl<'r, 'g> Graphs<'r, 'g> {
         let open = self.open.graph();
         Ok(match pin == open.commit() {
             true => Opened::Shared(&self.open),
-            false => Opened::Own(Box::new(Lookups::new(Graph::open(open.store(), pin)?))),
+            false => Opened::own(Graph::open(open.store(), pin)?),
         })
     }
 }
@@ -87,6 +102,12 @@ impl<'r, 'g> Graphs<'r, 'g> {
 pub(super) enum Opened<'r, 'g> {
     Shared(&'r Lookups<'g>),
     Own(Box<Lookups<'g>>),
+}
+impl<'g> Opened<'_, 'g> {
+    /// A graph for this reader alone.
+    pub fn own(graph: Graph<'g>) -> Self {
+        Self::Own(Box::new(Lookups::new(graph)))
+    }
 }
 impl<'g> Deref for Opened<'_, 'g> {
     type Target = Lookups<'g>;
