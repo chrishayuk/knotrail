@@ -12,6 +12,7 @@ pub type Pin = [u8; 32];
 pub type Id = u64;
 /// Why content was refused. Discard any partial output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Error {
     /// Required representation or operation unsupported.
     Unsupported,

@@ -11,6 +11,7 @@ use std::{collections::BTreeSet, error, fmt};
 
 /// Why a commit cannot be compared with itself without a replacement.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Displaced {
     /// The commit that made the replacement is not in this one's history.
     Never,

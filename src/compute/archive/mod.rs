@@ -43,6 +43,7 @@ pub use written::Written;
 pub type Resumed<O> = Result<Option<(Evolution<O>, Evolved)>, Unresumed<<O as Operations>::Error>>;
 /// Why a saved session or evolution could not continue.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Unresumed<E> {
     /// The archive or the first commit could not be read.
     Archive(Failure),
