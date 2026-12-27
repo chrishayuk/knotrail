@@ -59,7 +59,7 @@ def inspect(wheel):
         lacking = [name for name in wanted if not any(re.fullmatch(name, n) for n in names)]
         if len(library) != 1 or lacking:
             fail(f"{wheel.name} has the libraries {library} and lacks {lacking}")
-        homes = {str(Path.home()), str(HERE.parents[1])} - {"/"}
+        homes = [str(home) + os.sep for home in (Path.home(), HERE.parents[1])]
         for name in names:
             content = archive.read(name)
             for home in homes:
