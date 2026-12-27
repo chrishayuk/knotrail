@@ -16,8 +16,9 @@ FIXTURE = os.path.join(
 
 (OPERATION, USE, CAUSED, IDENTIFIED, BEFORE_START, OBSERVED, REPLACED, BLOCKED, PENDING, WATCHED,
  FOUND) = range(11)
-METHOD = 12
-TAGS = {*range(11), METHOD}
+METHOD, VERSION, NUMERICS = 12, 13, 14
+TAGS = {*range(11), METHOD, VERSION, NUMERICS}
+LEAD = b"knotrail.cause.2"
 BOOL, INT, UINT, FLOAT, TEXT, BYTES, RESOURCE = range(7)
 
 
@@ -89,6 +90,7 @@ class Digest:
 class Causes:
     def __init__(self, given):
         self.version = bytes.fromhex(given["version"])
+        self.numerics = bytes.fromhex(given["numerics"])
         self.ticks = [{node["id"]: node for node in tick} for tick in given["ticks"]]
         self.known = {}
 
@@ -119,7 +121,9 @@ class Causes:
 
     def compute(self, tick, number, is_provenance):
         node, out = self.ticks[tick][number], Digest()
+        out.field(VERSION, LEAD)
         out.field(OPERATION, self.version)
+        out.field(NUMERICS, self.numerics)
         out.field(OPERATION, u64(number))
         out.field(OPERATION, declaration(node))
         if node["method"]:

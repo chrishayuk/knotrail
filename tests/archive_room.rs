@@ -65,6 +65,9 @@ impl Operations for Texts {
 struct Plain;
 impl Codec for Plain {
     type Value = Vec<u8>;
+    fn version(&self) -> Pin {
+        pin(b"the bytes themselves")
+    }
     fn encode(&self, value: &Vec<u8>) -> Vec<u8> {
         value.clone()
     }

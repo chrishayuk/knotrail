@@ -2,7 +2,7 @@
 //!
 //! Results that a session replaced go first, then the ones used longest ago.
 //! Every step costs what it adds, marks or drops, however much is held.
-use super::{digest, layout, sql, Codec, Failure, Held, Kept, Quota};
+use super::{layout, sql, Codec, Failure, Held, Kept, Quota};
 use crate::Pin;
 use rusqlite::{params, OptionalExtension, Transaction};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -274,7 +274,7 @@ impl<'t, C: Codec> Cache<'t, C> {
         bytes: &[u8],
         used: i64,
     ) -> Result<(), Failure> {
-        let id = digest(layout::RESULT, [cause, identity, bytes]);
+        let id = layout::result(self.codec, cause, identity, bytes);
         let mut add = self.tx.prepare_cached(sql::ADD)?;
         if add.execute(params![cause, id, identity, used, bytes])? > 0 {
             quota.result(bytes)?;
@@ -298,6 +298,9 @@ mod tests {
     struct Plain;
     impl Codec for Plain {
         type Value = u64;
+        fn version(&self) -> Pin {
+            pin(b"u64, little endian")
+        }
         fn encode(&self, value: &u64) -> Vec<u8> {
             value.to_le_bytes().to_vec()
         }

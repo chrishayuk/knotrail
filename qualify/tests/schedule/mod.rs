@@ -141,6 +141,9 @@ impl Operations for Site {
 pub struct Ends;
 impl Codec for Ends {
     type Value = End;
+    fn version(&self) -> Pin {
+        pin(b"day and last, u64, little endian")
+    }
     fn encode(&self, end: &End) -> Vec<u8> {
         [end.day, end.last].map(u64::to_le_bytes).concat()
     }

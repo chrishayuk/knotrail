@@ -95,6 +95,9 @@ impl Operations for Sums {
 struct Bytes;
 impl Codec for Bytes {
     type Value = u64;
+    fn version(&self) -> Pin {
+        pin(b"u64, little endian")
+    }
     fn encode(&self, value: &u64) -> Vec<u8> {
         value.to_le_bytes().to_vec()
     }
