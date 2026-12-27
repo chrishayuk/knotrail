@@ -161,6 +161,14 @@ fn a_lost_or_damaged_checkpoint_only_costs_time() {
     assert!(matches!(kept, Err(Failed::Store(_))), "{kept:?}");
 
     let checkpoint = mark(&mut db, &store, &mut e);
+    // Nor one that another session made at the same place.
+    let (mut elsewhere, mut other) = begin();
+    observe(&mut elsewhere, &mut other, 0.5);
+    let (_, saved) = Log::of(LINEAGE, "pupil", &Bits, other.session()).unwrap();
+    other.hand_over(saved).unwrap();
+    let other = other.checkpoint(&elsewhere, &Bits).unwrap();
+    let kept = within(&mut db, |tx| keep(tx, &LINEAGE, "pupil", &other));
+    assert!(matches!(kept, Err(Failed::Store(_))), "{kept:?}");
     let (ops, budget) = (Pupil::default(), Budget::UNLIMITED);
     let receipt = read(&mut db).verify_evolution(2, ops, &Bits, &mut store, LIMITS, budget);
     e.admit(&receipt.unwrap()).unwrap();

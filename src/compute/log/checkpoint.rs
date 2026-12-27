@@ -220,7 +220,7 @@ fn wait(r: &mut Reader<'_>) -> Result<Wait, Error> {
         0 => Wait::Observation,
         1 => Wait::Use(r.u64()?),
         2 => Wait::Declaration,
-        3 => Wait::Topic(Topic::of(r.pin()?)),
+        3 => Wait::Topic(Topic::from_bytes(r.pin()?)),
         _ => return Err(Error::Invalid),
     })
 }

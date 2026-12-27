@@ -25,6 +25,9 @@ impl<O: Operations> Session<O> {
     /// next tick on. Results of these that are in doubt are computed first, as part of this call and its budget.
     /// Nothing else runs, and no entry of the log is read.
     ///
+    /// With an [index](Options::index) this asks about every occurrence that the
+    /// session does not know yet, and does not use the index from then on.
+    ///
     /// Nobody goes on from it before a [receipt](Session::admit) says that it was
     /// verified.
     ///
@@ -45,6 +48,7 @@ impl<O: Operations> Session<O> {
         if self.state.is_probe() || ticks == 0 || !self.traces_provenance() {
             return Err(Error::Unsupported.into());
         }
+        self.know_everything(graph)?;
         let notes = &self.state.notes;
         let end = notes.end().filter(|_| notes.unsaved().is_empty());
         let (_, entries, last) = end.ok_or(Error::Stale)?;

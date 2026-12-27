@@ -1,5 +1,6 @@
 //! How a session or an evolution works.
 use super::{Budget, Evaluation, Schedule, Work};
+use crate::Pin;
 
 /// How a session or an evolution works. Results, causes and provenance never
 /// depend on any of this. What is refused, and when it is computed, can.
@@ -42,6 +43,16 @@ pub struct Options {
     /// The most logical work of one call to restore results that were lost when a
     /// session was [made again](super::Log::session). See [`super::Measure::Restoring`].
     pub restoring: Work,
+    /// A [`super::DeclaredIndex`] of the commit that a session starts from or
+    /// resumes with. The store of the graph has to hold it.
+    ///
+    /// With one, opening asks the consumer about no occurrence, except that an
+    /// evolution still asks each whether it [edits](super::Evolve::is_editor). It is used only
+    /// if it is there and describes this graph and
+    /// [version](super::Operations::version). Otherwise every occurrence is asked,
+    /// as without one, and [`super::Session::is_indexed`] tells which it was. Later
+    /// changes of this have no effect.
+    pub index: Option<Pin>,
 }
 impl Options {
     /// Bounds nothing, uses one worker, remembers nothing that was superseded
@@ -54,6 +65,7 @@ impl Options {
         schedule: Schedule::Waves,
         budget: Budget::UNLIMITED,
         restoring: Work::UNLIMITED,
+        index: None,
     };
     pub(super) fn limits(&self) -> Limits {
         Limits {
