@@ -371,6 +371,72 @@ fn compaction_keeps_what_a_session_names() {
     assert_eq!(live(again.session()), live(e.session()));
     assert_eq!(again.session().spent().physical.operations, 0);
 }
+/// The commits of a session are in its log. Those of an evolution are only in the
+/// rows of its ticks, so nothing is dropped unless these can be trusted.
+#[test]
+fn compaction_drops_nothing_because_of_a_wrong_row() {
+    let whole = "content=(SELECT content FROM knotrail_tick t WHERE t.tick=1 AND t.session=";
+    for damage in [
+        "DELETE FROM knotrail_tick WHERE tick=2".to_string(),
+        "UPDATE knotrail_tick SET content=zeroblob(48) WHERE tick=2".into(),
+        "UPDATE knotrail_tick SET content=zeroblob(9) WHERE tick=2".into(),
+        // That of another tick.
+        format!("UPDATE knotrail_tick SET {whole}knotrail_tick.session) WHERE tick=2"),
+        // As it was before the last save, with a right digest.
+        "UPDATE knotrail_tick SET content=k.content,digest=k.digest
+         FROM kept k WHERE k.session=knotrail_tick.session AND k.tick=knotrail_tick.tick"
+            .into(),
+    ] {
+        let mut desk = Desk::new();
+        let sessions = desk.sessions(ROOMY);
+        let next = wider(&desk.store, desk.tip);
+        desk.repo.branch_at("main", desk.tip, &desk.store).unwrap();
+        desk.repo.publish("main", &next, &[]).unwrap();
+        let to = next.admit(&mut desk.store).unwrap();
+        let mut s = observed(&desk.graph(), [1, 2, 3]);
+        let mut e = Evolution::new(Sums, &desk.graph(), LIMITS).unwrap();
+        for value in [1, 2, 3] {
+            e.observe(&mut desk.store, [(1, value)]).unwrap();
+        }
+        let save = |desk: &mut Desk, s: &mut _, e: &mut _| {
+            sessions.save(&mut desk.repo, NAME, s).unwrap();
+            sessions.save_evolution(&mut desk.repo, OTHER, e).unwrap();
+        };
+        save(&mut desk, &mut s, &mut e);
+        desk.run("CREATE TABLE kept AS SELECT * FROM knotrail_tick");
+        let moved = Graph::open(&desk.store, to).unwrap();
+        s.revise_from(&moved, 1, None).unwrap();
+        e.intervene(&mut desk.store, 1, 2, Some(7)).unwrap();
+        save(&mut desk, &mut s, &mut e);
+        assert!(desk.run(&damage) >= 2);
+
+        let store = desk.repo.load(Verify::Now).unwrap();
+        let before = desk.repo.commits("main").unwrap();
+        let refused = desk.repo.compact(&store, &[], 1 << 20);
+        let Err(Failure::Unnamed { session, .. }) = refused else {
+            panic!("{damage}: {refused:?}");
+        };
+        assert_eq!(session, OTHER, "{damage}");
+        assert_eq!(desk.repo.commits("main").unwrap(), before);
+        // Whoever opens and saves it makes the rows again.
+        let mut store = desk.repo.load(Verify::Now).unwrap();
+        let again = sessions.open_evolution(&desk.repo, OTHER, Sums, &mut store, LIMITS);
+        let mut again = again.unwrap().unwrap();
+        sessions
+            .save_evolution(&mut desk.repo, OTHER, &mut again)
+            .unwrap();
+        desk.audit_of(OTHER).unwrap();
+        desk.repo.compact(&store, &[], 1 << 20).unwrap();
+        let mut fresh = desk.repo.load(Verify::Now).unwrap();
+        let one = sessions.open(&desk.repo, NAME, Sums, &fresh, LIMITS);
+        assert_eq!(live(&one.unwrap().unwrap()), live(&s), "{damage}");
+        let other = sessions.open_evolution(&desk.repo, OTHER, Sums, &mut fresh, LIMITS);
+        let mut other = other.unwrap().unwrap();
+        other.settle(&fresh).unwrap();
+        e.settle(&desk.store).unwrap();
+        assert_eq!(live(other.session()), live(e.session()), "{damage}");
+    }
+}
 /// The rows of the ticks follow from the log, and so do the learned commits.
 #[test]
 fn an_evolution_that_lost_a_tick_learns_again() {

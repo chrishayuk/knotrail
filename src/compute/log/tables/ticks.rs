@@ -5,7 +5,7 @@ use crate::{
     ordered2::wire::{Reader, Writer},
     Error, Id, Pin,
 };
-use rusqlite::{params, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
@@ -124,7 +124,7 @@ fn digest(begin: &Pin, tick: u64, content: &[u8]) -> Pin {
 }
 /// What a row says and its digest. None if there is none or it is damaged.
 pub(super) fn find(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     known: &Known,
     tick: u64,
 ) -> Result<Option<(TickRow, Pin)>, Failed> {
