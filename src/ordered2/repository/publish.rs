@@ -581,6 +581,21 @@ mod tests {
         let sql = "SELECT count(*) FROM other";
         repo.db.query_row(sql, [], |r| r.get(0)).unwrap()
     }
+    /// Also the connection that finds results while somebody writes.
+    #[test]
+    fn every_connection_has_room_for_the_pages_of_a_large_session() {
+        let scratch = Scratch::new("cache");
+        let file = scratch.0.join("graph");
+        let made = Repository::create(&file, Durability::System).unwrap();
+        let opened = Repository::open(&file, Durability::System).unwrap();
+        let reader = opened.reader().unwrap().unwrap();
+        for db in [&made.db, &opened.db, &reader] {
+            let size: i64 = db
+                .pragma_query_value(None, sql::CACHE.0, |r| r.get(0))
+                .unwrap();
+            assert_eq!(size, -32 << 10);
+        }
+    }
     /// A session is saved with the head that it rests on, or neither is.
     #[test]
     fn other_tables_are_written_with_the_head_or_not_at_all() {

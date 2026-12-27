@@ -40,9 +40,13 @@ fn hex(bytes: &[u8]) -> String {
 /// always: it writes over the only copy of what was published long ago. Whichever
 /// connection is closed last makes one.
 ///
+/// It keeps more pages in memory than SQLite does by itself.
+///
 /// [`Repository::ready`]: super::Repository::ready
 pub(super) fn connect_safely(file: &Path, more: OpenFlags) -> rusqlite::Result<Connection> {
     let db = connect(file, more)?;
+    let (cache, size) = sql::CACHE;
+    db.pragma_update(None, cache, size)?;
     for flush in [sql::FLUSH_CHECKPOINT, sql::FLUSH_DEVICE] {
         db.pragma_update(None, flush, true)?;
     }

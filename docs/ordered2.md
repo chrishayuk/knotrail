@@ -387,6 +387,44 @@ Other costs:
 - **An empty row costs two lookups.** The first finds no uses and the second tells an empty row from an unknown occurrence. ordered1 needs one. Uniformly long rows were not slower.
 - **Edge names are stored on every use.** That is why the git pack is much larger than the same graph without them.
 
+### How much of the file SQLite keeps in memory
+
+Each connection to a repository may keep 32 MB of pages. The usual 2 MB are too few for a session with many results: a save looks for each of them by its digest, so it goes all over the index, and SQLite writes pages out and reads them again.
+
+A session is saved after 20 ticks and opened in a new process. It runs one tick more and is saved again. Nearly all results change with each tick. One run each on a shared macOS arm64 machine with a high load, so the times are not given. The process also holds the graphs and the sessions. Except with 16 large ones it runs and saves a second tick, which the instructions and the memory include.
+
+20,000 occurrences, a file of 112 MB:
+
+| Open at once | | 2 MB | 8 MB | 16 MB | **32 MB** | 64 MB |
+|---:|---|---:|---:|---:|---:|---:|
+| 1 | Pages read by the first save, each | 528,980 | 73,734 | 34,147 | 28,597 | 24,516 |
+| | Instructions, 10⁹ | 25.63 | 21.76 | 20.85 | 20.12 | 18.98 |
+| | Peak memory of the process, MB | 297 | 308 | 339 | 363 | 404 |
+| 4 | Pages read by the first save, each | 286,204 | 149,977 | 132,076 | 28,321 | 24,083 |
+| | Instructions, 10⁹ | 106.77 | 96.11 | 88.63 | 79.55 | 74.98 |
+| | Peak memory of the process, MB | 609 | 658 | 728 | 849 | 998 |
+| 16 | Pages read by the first save, each | 310,789 | 119,846 | 84,294 | 28,052 | 24,062 |
+| | Instructions, 10⁹ | 266.00 | 239.42 | 231.44 | 222.44 | 213.76 |
+| | Peak memory of the process, MB | 1,927 | 2,147 | 2,668 | 3,355 | 3,694 |
+
+2,000 occurrences, a file of 11 MB:
+
+| Open at once | | 2 MB | 8 MB | 16 MB | **32 MB** | 64 MB |
+|---:|---|---:|---:|---:|---:|---:|
+| 1 | Pages read by the first save, each | 3,185 | 2,218 | 2,218 | 2,218 | 2,218 |
+| | Instructions, 10⁹ | 1.94 | 1.79 | 1.82 | 1.82 | 1.81 |
+| | Peak memory of the process, MB | 45 | 51 | 53 | 53 | 53 |
+| 4 | Pages read by the first save, each | 5,211 | 2,218 | 2,218 | 2,218 | 2,218 |
+| | Instructions, 10⁹ | 7.59 | 6.97 | 6.96 | 6.93 | 6.95 |
+| | Peak memory of the process, MB | 103 | 125 | 134 | 123 | 133 |
+| 16 | Pages read by the first save, each | 4,943 | 2,218 | 2,218 | 2,218 | 2,218 |
+| | Instructions, 10⁹ | 30.36 | 27.73 | 27.74 | 27.82 | 27.85 |
+| | Peak memory of the process, MB | 328 | 420 | 453 | 453 | 452 |
+
+- **32 MB is where it stops paying.** One large repository reads 95% fewer pages than with 2 MB for 66 MB more memory. 64 MB saves another 14% of the rest and takes 41 MB more.
+- **It is a limit and not a reserve.** Only pages that were touched take memory. A small repository takes 8 MB more than with 2 MB, whatever the limit.
+- **Many large ones add up:** 16 of them took 1.4 GB more than with 2 MB. With 2 MB several large ones read fewer pages each than one alone. SQLite is built here so that its caches can lend each other room in one process, which is probably the reason. It was not looked into.
+
 ### Why 32 entries per chunk
 
 The same code with other averages, and a maximum of four times the average. Middle of three runs, in memory, milliseconds. The real graph is the history of QLM's repository: 24,888 commits, directories and files with 202,883 uses.

@@ -48,6 +48,9 @@ pub const FEATURES: &str = "SELECT name,version,need FROM knotrail_feature ORDER
 
 /// All later reads see the database as the first one does.
 pub const ONE_MOMENT: &str = "BEGIN DEFERRED";
+/// How many KiB of pages a connection may keep, as SQLite wants it: below zero. It
+/// takes only what is touched. The numbers are in `docs/ordered2.md`.
+pub const CACHE: (&str, i64) = ("cache_size", -32 * 1024);
 pub const FLUSH_DEVICE: &str = "fullfsync";
 pub const FLUSH_CHECKPOINT: &str = "checkpoint_fullfsync";
 pub const ONLY_READ: &str = "query_only";
