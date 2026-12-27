@@ -204,8 +204,8 @@ fn a_lost_or_damaged_checkpoint_only_costs_time() {
     assert!(ran[1..].iter().all(|other| *other > ran[0]), "{ran:?}");
 }
 fn words(bytes: &[u8]) -> impl Iterator<Item = u64> + '_ {
-    let words = bytes.chunks_exact(8);
-    words.map(|word| u64::from_le_bytes(word.try_into().unwrap()))
+    let words = bytes.as_chunks().0.iter();
+    words.map(|word| u64::from_le_bytes(*word))
 }
 /// The entries name only the commit after the last tick. That of an earlier one
 /// stands in its row. If all rows are there and add up, one that comes out on another
