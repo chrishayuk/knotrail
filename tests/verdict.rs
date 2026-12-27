@@ -383,6 +383,9 @@ impl Contract for Earlier<'_> {
         }
         pin(&bytes)
     }
+    fn span(&self) -> Span {
+        panel(self.0, 0).span()
+    }
     fn observe(&self, graph: &Graph<'_>, part: &Part) -> Result<Behaviour, Stopped<()>> {
         panel(self.0, 0).observe(graph, part)
     }

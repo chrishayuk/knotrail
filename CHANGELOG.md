@@ -9,6 +9,8 @@
 
 - **New receipts have format 4,** and `Receipt` has a new field, `causes`. Formats 1 to 3 are still read and keep their meaning. If such an older receipt has other evidence than a repeated trial, `is_reproduced` is now `None`, because other causes can be the reason. Versions before v0.9 cannot read format 4: once a repository holds one, they cannot list any of its receipts.
 
+- **`Contract::span` is required.** It says from which tick the candidate runs and which ticks are judged. Receipts and checks hold it, and `requalify` and `requalify_at` refuse a contract for another first tick as `Refusal::OtherStart`. **A replacement that `Panel` accepts can serve other values if an evolution takes it up later.** [What to do](docs/substitution.md#taken-up-at-a-later-tick) is described, and nothing prevents it yet.
+
 ### Added
 
 - **`Verdict::Preferred`** is for a replacement that behaves otherwise on purpose, because [the consumer's own objective](docs/substitution.md#a-preference) prefers it. It names the objective and both scores, is published, and never looks like an accepted one. `Panel` and `Tolerant` do not return it. A `match` on `Verdict` needs an arm for it.

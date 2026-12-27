@@ -152,6 +152,7 @@ impl World {
                 region: BTreeSet::new(),
                 edits: vec![],
                 contract: root,
+                span: None,
                 before: vec![],
                 after: vec![],
                 verdict: Verdict::Rejected,

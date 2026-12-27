@@ -1,6 +1,21 @@
 //! What a consumer decides.
 use super::{boundary::Part, Verdict};
 use crate::{ordered2::Graph, Pin};
+use std::ops::Range;
+
+/// The history that a contract judges a replacement on.
+///
+/// A replacement can behave otherwise if it is taken up later, because it then
+/// has no results of its own at the ticks before. So what was judged for one
+/// first tick says nothing about another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Span {
+    /// The first tick that runs on the replacement. Before it the original runs.
+    /// Zero means that the replacement was there from the start.
+    pub from: u64,
+    /// The ticks whose results were compared.
+    pub judged: Range<u64>,
+}
 
 /// Says when one version of a region may stand in for another.
 ///
@@ -13,6 +28,10 @@ pub trait Contract {
     /// Identifies everything that decides: the code that runs, the inputs
     /// and the comparison. Change it whenever one of them changes.
     fn version(&self) -> Pin;
+    /// From which tick the candidate runs, and which ticks are judged. A receipt
+    /// names both, and is never asked again under a contract with another first
+    /// tick. A contract that runs nothing says zero and no ticks.
+    fn span(&self) -> Span;
     /// Look at one version. Both get the same treatment, starting afresh.
     ///
     /// A replacement can read what depends on the region, if the region did so

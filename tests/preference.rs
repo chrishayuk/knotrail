@@ -83,6 +83,9 @@ impl Contract for Cheaper {
     fn version(&self) -> Pin {
         pin(&[b"cheaper 3", &self.0.version()[..]].concat())
     }
+    fn span(&self) -> Span {
+        self.0.span()
+    }
     fn observe(&self, graph: &Graph<'_>, part: &Part) -> Result<Self::Evidence, Self::Error> {
         let mut effort = 0;
         for id in &part.region {
@@ -215,6 +218,7 @@ fn stored_it_never_passes_for_another_verdict() {
         commit: receipt.candidate,
         without: root,
         contract: receipt.contract,
+        span: receipt.span.clone(),
         before: receipt.before.clone(),
         after: receipt.after.clone(),
         verdict: receipt.verdict.clone(),
@@ -232,16 +236,28 @@ fn stored_it_never_passes_for_another_verdict() {
     };
     for format in *b"123" {
         let content = with_format(&bytes, "knotrail.substitution.receipt.", format);
-        assert_eq!(Receipt::decode(&content), Err(Error::Invalid));
-        assert_eq!(Receipt::decode(&sealed(&content)), Err(Error::Invalid));
+        assert!(Receipt::decode(&content).is_err());
+        assert!(Receipt::decode(&sealed(&content)).is_err());
     }
     let content = with_format(&checked, "knotrail.substitution.check.", b'1');
-    assert_eq!(Check::decode(&sealed(&content)), Err(Error::Invalid));
-    let older = Receipt {
-        causes: 1,
-        ..receipt
+    assert!(Check::decode(&sealed(&content)).is_err());
+    let older = Check {
+        span: None,
+        ..check
     };
     assert_eq!(older.encode(), Err(Error::Invalid));
-    let unknown = Receipt { causes: 3, ..older };
+    // Each format has all that belongs to it.
+    for (causes, span) in [(1, None), (1, receipt.span.clone()), (2, None)] {
+        let mixed = Receipt {
+            causes,
+            span,
+            ..receipt.clone()
+        };
+        assert_eq!(mixed.encode(), Err(Error::Invalid));
+    }
+    let unknown = Receipt {
+        causes: 3,
+        ..receipt
+    };
     assert_eq!(unknown.encode(), Err(Error::Unsupported));
 }

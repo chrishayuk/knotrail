@@ -263,7 +263,7 @@ The tables are `ordered2_segment` (`sequence`, `pin`, `data`), `ordered2_pack` (
 | Journal | The name of its table, `qgraph_v1` |
 | Saved session | The name in its digest: `knotrail.compute.evidence.3`, or `evolution.3` |
 | Receipt of a replacement | Format 4 is written. Formats 1 to 3 are read |
-| Check of a receipt | Format 1, and 2 for a preference |
+| Check of a receipt | Format 2 is written. Format 1 is read |
 | Request to the C library | Format 1 |
 | Cause and provenance | The first field: `knotrail.cause.2` |
 | Contract of a consumer | Its first field: `knotrail.contract.1`. Nothing stores it yet |

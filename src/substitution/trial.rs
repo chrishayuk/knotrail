@@ -31,6 +31,15 @@ pub enum Refusal<E> {
     /// The recorded replacement is not in this commit as it was made, so there
     /// is nothing to compare. Only [`super::requalify_at`] says so.
     Displaced(Displaced),
+    /// The receipt is about a candidate that runs from one tick on, and the
+    /// contract about one that runs from another. Neither says anything about
+    /// the other, so nothing was run.
+    OtherStart {
+        /// The first tick of the candidate in the receipt.
+        receipt: u64,
+        /// The first tick of the candidate under the contract.
+        contract: u64,
+    },
     /// The contract could not observe one of the versions.
     Contract(E),
     /// Reading, building or publishing failed.
@@ -41,6 +50,10 @@ impl<E: fmt::Display> fmt::Display for Refusal<E> {
         match self {
             Self::Misfit(e) => write!(f, "the proposal does not replace just its region: {e}"),
             Self::Displaced(e) => write!(f, "it cannot be compared in this commit: {e}"),
+            Self::OtherStart { receipt, contract } => write!(
+                f,
+                "the receipt judges a replacement from tick {receipt} on, the contract one from tick {contract} on"
+            ),
             Self::Contract(error) => write!(f, "the contract could not observe it: {error}"),
             Self::Failed(e) => write!(f, "reading, building or publishing failed: {e}"),
         }
@@ -53,7 +66,7 @@ impl<E: fmt::Debug + fmt::Display> error::Error for Refusal<E> {
         match self {
             Self::Misfit(e) => e.source(),
             Self::Displaced(e) => e.source(),
-            Self::Contract(_) => None,
+            Self::Contract(_) | Self::OtherStart { .. } => None,
             Self::Failed(e) => e.source(),
         }
     }
@@ -117,6 +130,7 @@ pub fn trial<C: Contract>(
         edits: proposal.edits.to_vec(),
         causes: CAUSE_VERSION,
         contract: contract.version(),
+        span: Some(contract.span()),
         before: contract.encode(&before.evidence),
         after: contract.encode(&after.evidence),
         verdict: contract.judge(&before.evidence, &after.evidence),
@@ -155,6 +169,17 @@ pub(super) fn look<C: Contract>(
         after: observe(new, placed.after)?,
     })
 }
+/// Evidence for one first tick is none for another.
+pub(super) fn is_same_start<C: Contract>(
+    receipt: &Receipt,
+    contract: &C,
+) -> Result<(), Refusal<C::Error>> {
+    let (receipt, contract) = (receipt.from(), contract.span().from);
+    match receipt == contract {
+        true => Ok(()),
+        false => Err(Refusal::OtherStart { receipt, contract }),
+    }
+}
 /// The commit may be there already, from an earlier trial or publication.
 pub(super) fn admit(store: &mut Store<'_>, commit: Commit) -> Result<Pin, Error> {
     let pin = commit.pin();
@@ -178,6 +203,9 @@ pub struct Requalified<T> {
 /// has learned something since. What was accepted can turn out rejected or lack
 /// evidence, and the receipt stays as it was. The store must hold the original.
 ///
+/// The contract must let the candidate run from the same tick as the receipt
+/// does, or this is [`Refusal::OtherStart`].
+///
 /// This starts from the original commit again and knows nothing of later edits.
 /// To ask about the graph as it is today, use [`super::requalify_at`].
 pub fn requalify<C: Contract>(
@@ -185,6 +213,7 @@ pub fn requalify<C: Contract>(
     receipt: &Receipt,
     contract: &C,
 ) -> Result<Requalified<C::Evidence>, Refusal<C::Error>> {
+    is_same_start(receipt, contract)?;
     let proposal = Proposal {
         original: receipt.original,
         region: &receipt.region,

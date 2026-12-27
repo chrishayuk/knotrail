@@ -1,5 +1,5 @@
 //! What is kept of a trial.
-use super::{stored, Verdict};
+use super::{stored, Span, Verdict};
 use crate::{
     compute::CAUSE_VERSION,
     ordered2::{
@@ -44,6 +44,12 @@ pub struct Receipt {
     /// operation reads [the history](crate::compute::Input::history), and so can
     /// the evidence of your own contract.
     pub causes: u64,
+    /// From which tick the candidate ran, and which ticks were judged. None for
+    /// a receipt from before v0.9, which counts as from the start: [`Panel`]
+    /// knew nothing else.
+    ///
+    /// [`Panel`]: super::Panel
+    pub span: Option<Span>,
     /// See [`super::Contract::version`].
     pub contract: Pin,
     /// Encoded evidence about the original.
@@ -57,12 +63,13 @@ impl Receipt {
     /// Bytes to store. [`Receipt::decode`] reads them.
     pub fn encode(&self) -> Result<Vec<u8>, Error> {
         let mut w = Writer::new();
-        w.blob(match (self.causes, &self.verdict) {
-            (CAUSE_VERSION, _) => MAGIC,
-            // There was none then.
-            (UNNAMED, Verdict::Preferred { .. }) => return Err(Error::Invalid),
-            (UNNAMED, Verdict::Within { .. }) => TOLERANT,
-            (UNNAMED, _) => SECOND,
+        w.blob(match (self.causes, &self.span, &self.verdict) {
+            (CAUSE_VERSION, Some(_), _) => MAGIC,
+            // There was no preference then, and no span.
+            (UNNAMED, None, Verdict::Within { .. }) => TOLERANT,
+            (UNNAMED, None, Verdict::Preferred { .. }) => return Err(Error::Invalid),
+            (UNNAMED, None, _) => SECOND,
+            (CAUSE_VERSION | UNNAMED, ..) => return Err(Error::Invalid),
             _ => return Err(Error::Unsupported),
         });
         w.raw(&self.original);
@@ -71,6 +78,9 @@ impl Receipt {
         self.region.iter().for_each(|id| w.u64(*id));
         w.blob(&edit::encode(&self.edits)?);
         w.raw(&self.contract);
+        self.span
+            .iter()
+            .for_each(|span| stored::write_span(&mut w, span));
         w.blob(&self.before);
         w.blob(&self.after);
         stored::write(&mut w, &self.verdict)?;
@@ -100,6 +110,10 @@ impl Receipt {
                 false => UNNAMED,
             },
             contract: r.pin()?,
+            span: match format == MAGIC {
+                true => Some(stored::read_span(&mut r)?),
+                false => None,
+            },
             before: r.blob()?.to_vec(),
             after: r.blob()?.to_vec(),
             verdict: stored::read(&mut r)?,
@@ -119,6 +133,10 @@ impl Receipt {
             false => stored::unseal(bytes, r)?,
         }
         Ok(receipt)
+    }
+    /// The first tick that ran on the candidate.
+    pub(super) fn from(&self) -> u64 {
+        self.span.as_ref().map_or(0, |span| span.from)
     }
     /// Prepare the candidate again. It has the same identity as before.
     pub fn rebuild(&self, store: &Store<'_>) -> Result<Commit, Error> {
