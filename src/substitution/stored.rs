@@ -1,5 +1,5 @@
 //! What the stored forms of receipts and checks share.
-use super::Verdict;
+use super::{Terms, Verdict};
 use crate::{
     ordered2::wire::{Reader, Writer},
     pin, Error,
@@ -11,6 +11,8 @@ mod code {
     pub const ACCEPTED: u8 = 1;
     /// The reason follows.
     pub const INSUFFICIENT: u8 = 2;
+    /// The terms follow, and the largest difference if there is one.
+    pub const WITHIN: u8 = 3;
 }
 pub(super) fn write(w: &mut Writer, verdict: &Verdict) -> Result<(), Error> {
     match verdict {
@@ -20,6 +22,16 @@ pub(super) fn write(w: &mut Writer, verdict: &Verdict) -> Result<(), Error> {
             w.byte(code::INSUFFICIENT);
             w.blob(missing.as_bytes());
         }
+        Verdict::Within { terms, furthest } => {
+            if furthest.is_some_and(f64::is_nan) {
+                return Err(Error::Invalid);
+            }
+            w.byte(code::WITHIN);
+            w.blob(terms.name.as_bytes());
+            w.u64(terms.version);
+            w.byte(furthest.is_some().into());
+            furthest.iter().for_each(|most| w.u64(most.to_bits()));
+        }
     }
     Ok(())
 }
@@ -28,6 +40,20 @@ pub(super) fn read(r: &mut Reader<'_>) -> Result<Verdict, Error> {
         code::REJECTED => Verdict::Rejected,
         code::ACCEPTED => Verdict::Accepted,
         code::INSUFFICIENT => Verdict::Insufficient(text(r)?),
+        code::WITHIN => Verdict::Within {
+            terms: Terms {
+                name: text(r)?,
+                version: r.u64()?,
+            },
+            furthest: match r.byte()? {
+                0 => None,
+                1 => match f64::from_bits(r.u64()?) {
+                    most if most.is_nan() => return Err(Error::Invalid),
+                    most => Some(most),
+                },
+                _ => return Err(Error::Invalid),
+            },
+        },
         _ => return Err(Error::Invalid),
     })
 }
