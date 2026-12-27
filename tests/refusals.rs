@@ -1,7 +1,7 @@
 #![cfg(feature = "compute")]
 //! A refusal says what was wrong and where, and leaves the session as it was.
 use knotrail::{
-    compute::{Absent, Call, Operations, Options, Refusal, Session, Wait},
+    compute::{Absent, Call, Measure, Operations, Options, Refusal, Resource, Session, Wait},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Store},
     pin, Id, Pin,
 };
@@ -127,4 +127,93 @@ fn an_operation_that_cannot_say_what_it_waits_for_refuses_the_change() {
     // What is remembered is known not to wait, so nobody is asked.
     session.intervene(&open, 0, GIVEN, None).unwrap();
     assert_eq!(session.value(0, SUM), Some(&3));
+}
+/// The first thing that is wrong is told, and an observation counts as before.
+#[test]
+fn a_refused_judgement_names_the_mistake_and_changes_nothing() {
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let other = commit(&store, &[tip], &[Edit::SetRow(SUM, vec![])]);
+    let other = other.unwrap().admit(&mut store).unwrap();
+    let open = Graph::open(&store, tip).unwrap();
+    let other = Graph::open(&store, other).unwrap();
+    let mut session = Session::new(Sums::default(), &open, OPTIONS).unwrap();
+    session.observe(&open, [(GIVEN, 3)]).unwrap();
+    let absent = |absent| Refusal::Absent(absent);
+    let unseen = Absent::Observation { node: SUM, tick: 0 };
+    let nobody = Absent::Occurrence {
+        node: UNKNOWN,
+        tick: 0,
+    };
+    for (counts, sum) in [(true, 3), (false, 0)] {
+        for (graph, tick, node, expected) in [
+            (&other, 0, GIVEN, Refusal::OtherGraph),
+            (&open, 1, GIVEN, absent(Absent::Tick(1))),
+            (&open, 0, UNKNOWN, absent(nobody)),
+            (&open, 0, SUM, absent(unseen)),
+        ] {
+            let refused = session.withdraw(graph, tick, node);
+            assert_eq!(refused.unwrap_err(), expected);
+            let refused = session.reinstate(graph, tick, node);
+            assert_eq!(refused.unwrap_err(), expected);
+            // Also after something else was computed again.
+            session.intervene(&open, 0, SUM, Some(9)).unwrap();
+            session.intervene(&open, 0, SUM, None).unwrap();
+            assert_eq!(session.value(0, SUM), Some(&sum), "{counts} {expected}");
+        }
+        session.withdraw(&open, 0, GIVEN).unwrap();
+    }
+}
+#[test]
+fn every_refusal_has_its_own_words() {
+    let (node, tick) = (7, 2);
+    let refusals: [(Refusal<&str>, &str); 13] = [
+        (Absent::Tick(tick).into(), "there is no tick 2 yet"),
+        (
+            Absent::Occurrence { node, tick }.into(),
+            "the graph of tick 2 has no occurrence 7",
+        ),
+        (
+            Absent::Observation { node, tick }.into(),
+            "nothing was observed for 7 at tick 2",
+        ),
+        (
+            Absent::Result { node, tick }.into(),
+            "the result of 7 at tick 2 was released",
+        ),
+        (
+            Refusal::Graph(knotrail::Error::Missing),
+            &format!("the graph cannot be used: {}", knotrail::Error::Missing),
+        ),
+        (
+            Refusal::OtherGraph,
+            "this is not the graph that the session follows",
+        ),
+        (
+            Refusal::Stranded(node),
+            "a value was given to 7, which the new graph lacks",
+        ),
+        (
+            Refusal::Foreign { node, tick },
+            "operation 7 named a use at tick 2 that it does not have",
+        ),
+        (Refusal::Cycle, "undelayed uses form a cycle"),
+        (Refusal::Limit, "the pass would examine too many operations"),
+        (
+            Refusal::Budget(Measure::Logical, Resource::Reads),
+            "the budget has too few logical reads",
+        ),
+        (Refusal::Stopped, "the caller stopped the call"),
+        (
+            Refusal::Operation {
+                node,
+                tick,
+                error: "no price",
+            },
+            "operation 7 refused at tick 2: no price",
+        ),
+    ];
+    for (refusal, words) in refusals {
+        assert_eq!(refusal.to_string(), words);
+    }
 }
