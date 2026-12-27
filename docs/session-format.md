@@ -20,10 +20,15 @@ A reader that meets something this page does not allow must stop instead of gues
 | `knotrail_session` | `id`, `name`, `format`, `content`, `digest` | One for each session. Names are unique |
 | `knotrail_log` | `session`, `number`, `entry`, `digest` | One for each entry. `session` is the `id` |
 | `knotrail_tick` | `session`, `tick`, `content`, `digest` | One for each tick, without gaps |
+| `knotrail_placed` | `session`, `node`, `first`, `until`, `provenance`, `digest`, `result` | One for each occurrence and span of ticks at which one result holds |
+| `knotrail_result` | `number`, `cause`, `kind`, `identity`, `value`, `digest`, `holders` | One for each result, whichever sessions use it. Causes are unique |
+| `knotrail_derived` | `session`, `turn`, `rows`, `sum`, `bytes` | One for each session, and one with `session` 0 for all results |
 
-`name` is TEXT. `entry`, `content` and `digest` are BLOB, and a digest has 32 bytes. All others are INTEGER. No column is ever NULL. A database of this library has other tables beside these, which a reader leaves alone.
+`name` is TEXT. `entry`, `content` and `digest` are BLOB, and a digest has 32 bytes. `provenance`, `cause`, `identity` and `sum` are BLOB with 32 bytes, and `value` is a BLOB. All others are INTEGER. Only `provenance` can be NULL. A database of this library has other tables beside these, which a reader leaves alone.
 
-The log has authority. The other two follow from it and from the graphs, except for the branch.
+The log has authority. The rows of the session and its ticks follow from it and from the graphs, except for the branch and the index. **The last three tables are [derived](#results-and-where-they-hold).** Losing any row of them costs time and nothing else.
+
+These tables stand in the repository of the graphs, whose table of features then has `sessions` with version 1. Whoever does not know them can read the repository and must not write to it, because a compaction has to keep every commit that a session names.
 
 ## The log
 
@@ -75,6 +80,7 @@ A blob, and in it a blob with `"knotrail.contract.1"`, the pin of the operations
 
 | Content | Must be |
 |---|---|
+| u8 | 1 for an evolution, 0 for any other session |
 | u64 version of the rules for [causes](causes.md) | 2 |
 | Contract | The one that the log names last |
 | u64 number of entries | That of the log, at least 1 |
@@ -83,6 +89,7 @@ A blob, and in it a blob with `"knotrail.contract.1"`, the pin of the operations
 | u64 longest delay | At least the longest delay of any use at any tick. A reader without the graphs cannot check it and skips it |
 | Optional text | The branch that the session follows |
 | Pin | The commit of the last entry |
+| Optional pin | An [index](ordered2-format.md#indexes) to open with. It can be lost, or describe another commit, and is not used then |
 | 4 u64 | Sum of the digests of all rows of ticks. Each digest counts as four u64, and each of the four is added up by itself and wraps around |
 
 ## The row of a tick
@@ -100,14 +107,28 @@ Corrections are in strictly ascending order of occurrence and then of the u8. Fo
 
 For a session the commit of a tick follows from the log. It is the commit of the entry **before** the Observe of that tick, because an entry names the commit for the next tick. A later Revise that reaches the tick puts its own commit in place of that. For an evolution it follows from the operations. A reader without them can check only that the tick to come has the commit of the last entry and that tick 0 has the commit the evolution began with, or that of its last Rebase.
 
-**The log does not say outright whether it is that of a session or of an evolution.** A Revise is only in that of a session. A Rebase is only in that of an evolution, and so is any other entry that is no Revise and names another commit than the entry before it, because only an evolution learns. If a log has none of these, a reader takes the rule for sessions as long as no entry corrects anything, and leaves the commits in between unchecked otherwise. Whoever makes the session again knows which of the two it is, and gives its own code.
+**The row of the session says whether it is an evolution. The log alone does not say it outright.** A Revise is only in the log of a session. A Rebase is only in that of an evolution, and so is any other entry that is no Revise and names another commit than the entry before it, because only an evolution learns. A row that says something else than such an entry is refused.
+
+## Results and where they hold
+
+A row of `knotrail_placed` says that one result holds for the occurrence `node` from the tick `first` up to and without `until`. The largest signed number as `until` means that it also holds at the ticks to come, until something puts it in doubt. Spans of one occurrence do not overlap. **Where no row says anything, the result is in doubt.** It is looked for by its cause, and computed if it is not there.
+
+`result` is the `number` of a row in `knotrail_result`. `provenance` is NULL if it is the same as the cause. The digest is that of `"knotrail.placed.4"`, the digest of the first entry of the log, the u64 occurrence, `first` and `until` as 8 bytes each, the cause of the result and the provenance. So neither a row of another session nor one that names another result passes.
+
+A result has `kind` 0 if it is a value: `value` is what the codec wrote, and `identity` what `Operations::identity` gives for it. Its `kind` is 1 if the operation waits. `identity` is zero then, and `value` holds what it waits for, one after the other: a u8 0 for an observation, 1 and a u64 for a use, 2 for a declaration, 3 and a pin for a topic. The digest is that of `"knotrail.result.4"`, the pin of the codec, the cause, `kind` as 8 bytes, the identity and the value. `holders` is how many rows of `knotrail_placed` name it. It is not under the digest, and only says what goes first when room is short.
+
+A row whose digest does not match says nothing. It is counted as damage and written anew by the next save. A row that names a result that is gone is no damage.
+
+**What a save does to them.** In the transaction that adds the entries of the log, every row that speaks for a place that changed is ended or dropped. Only then are new ones added, as far as there is room. A program that adds entries and knows nothing of results has to do the first part too, or drop all rows of the session.
+
+`knotrail_derived` counts: `rows`, their `bytes` and in `sum` their digests added up as for the ticks, four u64 one after the other. A row of `knotrail_placed` counts as 72 bytes, or 104 with a provenance, and a result as 113 bytes and its value. `turn` goes up with each save of the session that wrote results. Whoever finds another number than after his own last save writes all rows anew. All `bytes` together stay below the limit that the consumer sets. The results that no row names go first, then the rows whose span ends earliest.
 
 ## What a complete check does
 
 1. Read the row of the session. Check the format, then the digest.
 2. Read every entry in order. Check number, digest, kind and content. Compare the last one with the row.
 3. Work out which corrections count at each tick. Compare with the rows of the ticks, of which there must be one for each and no other.
-4. Add up the digests of these rows and compare with the row of the session. This notices a whole row from an earlier time.
+4. Add up the digests of these rows and compare with the row of the session. This notices a whole row from an earlier time. Rows and results are counted and added up in the same way, and a difference there costs time only.
 
 A reader that follows the calls once more with the consumer's operations compares the commit after each with that of the entry.
 

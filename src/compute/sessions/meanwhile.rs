@@ -39,13 +39,12 @@ fn put(id: u64) -> Edit {
     Edit::PutNode(id, Body::new("Given", id, &[]).unwrap())
 }
 fn named(db: &Connection) -> Result<Vec<Pin>, Failure> {
-    tables::named(db).map_err(|_| Error::Invalid.into())
+    tables::named(db).map_err(|_| Error::Damaged.into())
 }
 /// The session follows a commit that is in the repository but that nothing named
 /// when the compaction began. The save finds it there and does not write it again,
 /// so the compaction must not drop it.
 #[test]
-#[ignore = "fails until a compaction reads its roots again before it drops anything"]
 fn a_session_that_was_saved_during_a_compaction_is_whole_after_it() {
     let dir = env::temp_dir().join(format!("knotrail-meanwhile-{}", process::id()));
     fs::create_dir(&dir).unwrap();

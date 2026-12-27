@@ -15,7 +15,7 @@ use super::{
     log::tables::{self, Failed, Ledger, SessionRow},
     memo::{Recall, Recalled},
     timeline::Kept,
-    Codec, Evolution, Evolve, Operations, Session,
+    Codec, Evolution, Evolve, Index, Operations, Session,
 };
 use crate::{
     ordered2::{Commit, Failure, Repository, SESSIONS},
@@ -123,6 +123,26 @@ impl<C: Codec> Sessions<C> {
     pub fn held(&self, repository: &Repository) -> Result<u64, Failed> {
         self.belongs(repository)?;
         repository.read(tables::held)
+    }
+    /// Keep an index, and open the session of this name with it from now on, so that
+    /// opening asks nobody about every occurrence.
+    ///
+    /// It has to describe the commit of the first tick, or the one that the session
+    /// follows if there is no tick yet, and to be made from a store that was loaded
+    /// from here. Opening does without one that is lost or describes something
+    /// else, unless [`Options::needs_index`](super::Options::needs_index) is set. An
+    /// index that the options name comes first.
+    pub fn save_index(
+        &self,
+        repository: &mut Repository,
+        name: &str,
+        index: &Index,
+    ) -> Result<(), Failed> {
+        self.belongs(repository)?;
+        let lineage = repository.lineage();
+        repository.keep_with((index.pin(), index.segment()), |tx| {
+            tables::set_index(tx, &lineage, name, index.pin())
+        })
     }
     /// What the latest save under a name wrote, among it the number of entries and
     /// the digest of the last one. None if there is no such session. This reads the

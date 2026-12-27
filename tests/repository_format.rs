@@ -418,6 +418,66 @@ fn a_damaged_segment_is_not_joined() {
         }
     }
 }
+/// Trying again does not help, so this is no refusal that asks for it.
+#[test]
+fn a_damaged_segment_among_sixteen_is_told_from_a_head_that_moved() {
+    let scratch = Scratch::new("told");
+    let file = scratch.file();
+    let mut repo = Repository::create(&file, Durability::System).unwrap();
+    let (mut store, mut tip) = (Store::new(), None);
+    for n in 0..15 {
+        let next = commit(&store, tip.as_slice(), &[put(n + 1, 0)]).unwrap();
+        repo.publish(MAIN, &next, &[]).unwrap();
+        tip = Some(next.admit(&mut store).unwrap());
+    }
+    let next = commit(&store, tip.as_slice(), &[put(20, 5)]).unwrap();
+    let whole: Vec<u8> = ask(&file, "SELECT data FROM knotrail_part WHERE part=2");
+    let db = Connection::open(&file).unwrap();
+    let put_part = |bytes: &[u8]| {
+        let sql = "UPDATE knotrail_part SET data=?1 WHERE part=2";
+        db.execute(sql, params![bytes]).unwrap();
+    };
+    // In a digest of the directory, and in the last object.
+    let last = whole.iter().rposition(|byte| *byte != 0).unwrap();
+    for at in [40, last] {
+        let mut changed = whole.clone();
+        changed[at] ^= 1;
+        put_part(&changed);
+        for _ in 0..2 {
+            let refused = repo.publish(MAIN, &next, &[]);
+            assert!(
+                matches!(refused, Err(Failure::Graph(Error::Damaged))),
+                "{at}: {refused:?}"
+            );
+            assert_eq!(repo.head(MAIN).unwrap(), tip);
+        }
+        assert!(matches!(
+            repo.load(Verify::Now),
+            Err(Failure::Graph(Error::Damaged))
+        ));
+    }
+    // Whoever still has everything can repair it, and so can a backup.
+    repo.compact(&store, &[], LIMIT).unwrap();
+    repo.publish(MAIN, &next, &[]).unwrap();
+    check_all(&repo).unwrap();
+}
+#[test]
+fn a_refused_write_leaves_no_pack() {
+    let (sample, scratch) = published("refused");
+    let mut repo = quick(&scratch.file()).unwrap();
+    let packs = repo.packs().unwrap();
+    repo.publish(MAIN, &sample.next, &[]).unwrap();
+    // The branch has moved past its parent.
+    let late = commit(&sample.store, &[sample.main.pin()], &[put(5, 9)]).unwrap();
+    let refused = repo.publish_packed(MAIN, &late, &[]);
+    assert!(matches!(refused, Err(Failure::Graph(Error::Stale))));
+    assert!(repo.unreferenced().unwrap().is_empty());
+    // One that is in use stays, although the same pack was written again.
+    assert!(repo.publish_packed(MAIN, &sample.first, &[]).is_err());
+    assert!(repo.unreferenced().unwrap().is_empty());
+    assert_eq!(repo.packs().unwrap(), packs);
+    check_all(&repo).unwrap();
+}
 /// What hides behind a damaged directory is not reported as absent.
 #[test]
 fn a_hidden_object_is_damage_and_not_missing() {
@@ -438,7 +498,7 @@ fn a_hidden_object_is_damage_and_not_missing() {
     db.execute("UPDATE knotrail_part SET data=?1", params![changed])
         .unwrap();
     let store = repo.load(Verify::OnRead).unwrap();
-    assert_eq!(Graph::open(&store, first.pin()).err(), Some(Error::Stale));
+    assert_eq!(Graph::open(&store, first.pin()).err(), Some(Error::Damaged));
     // One that never was there is missing, if everything else is whole.
     db.execute("UPDATE knotrail_part SET data=?1", params![whole])
         .unwrap();

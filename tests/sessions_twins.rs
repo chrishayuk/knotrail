@@ -97,7 +97,7 @@ impl Told {
         (format!("{done:?}"), spent)
     }
 }
-fn history_of(seed: u64, room: u64, calls: usize, met: &mut Met) {
+fn history_of(seed: u64, room: u64, calls: usize, is_indexed: bool, met: &mut Met) {
     let scratch = Scratch::new();
     let file = scratch.0.join("graph");
     let mut repo = Repository::create(&file, Durability::System).unwrap();
@@ -109,6 +109,11 @@ fn history_of(seed: u64, room: u64, calls: usize, met: &mut Met) {
     });
     let mut r = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
     let values = mix(seed);
+    // Of the graphs before the first tick. The one that never stops has none.
+    let indexes = bases.map(|base| {
+        let graph = Graph::open(&store, base).unwrap();
+        DeclaredIndex::build(&Pupil::new(values), &graph).unwrap()
+    });
     let first = Graph::open(&store, bases[0]).unwrap();
     let mut one = Evolution::new(Pupil::new(values), &first, LIMITS).unwrap();
     let mut twin = Evolution::new(Pupil::new(values), &first, LIMITS).unwrap();
@@ -130,6 +135,18 @@ fn history_of(seed: u64, room: u64, calls: usize, met: &mut Met) {
         }
         let sessions = Arc::new(Sessions::of(&mut repo, Bits, room).unwrap());
         sessions.save_evolution(&mut repo, NAME, &mut twin).unwrap();
+        if is_indexed {
+            let session = twin.session();
+            let first = session.revision_at(0).unwrap_or(session.revision());
+            let which = bases.iter().position(|base| *base == first).unwrap();
+            sessions
+                .save_index(&mut repo, NAME, &indexes[which])
+                .unwrap();
+        }
+        if r.next(12) == 0 {
+            let whole = repo.load(Verify::OnRead).unwrap();
+            repo.compact(&whole, &[], 1 << 20).unwrap();
+        }
         assert!(sessions.held(&repo).unwrap() <= room, "{}", at());
         let mut db = Connection::open(&file).unwrap();
         let audit = tables::audit(&db.transaction().unwrap(), &repo.lineage(), NAME);
@@ -141,6 +158,7 @@ fn history_of(seed: u64, room: u64, calls: usize, met: &mut Met) {
         let before = seen(twin.session());
         twin = opened.unwrap().unwrap();
         assert_eq!(sessions.rejected(), 0);
+        assert_eq!(twin.session().is_indexed(), is_indexed, "{}", at());
         match seen(twin.session()) == before {
             true => met.whole += 1,
             false => met.partly += 1,
@@ -158,6 +176,18 @@ fn history_of(seed: u64, room: u64, calls: usize, met: &mut Met) {
     twin.settle(&other).unwrap();
     let last = seen(one.session());
     assert!(last == seen(twin.session()));
+    // Made again from the log alone, with the index if there is one.
+    let mut db = Connection::open(&file).unwrap();
+    let log = tables::load(&db.transaction().unwrap(), &repo.lineage(), NAME);
+    let log = log.unwrap().unwrap();
+    let index = is_indexed.then(|| indexes[0].clone().admit(&mut other).unwrap());
+    let options = Options { index, ..LIMITS };
+    let ops = Pupil::new(values);
+    let made = log.evolution(ops, &Bits, &mut other, options, Budget::UNLIMITED);
+    let mut made = made.unwrap();
+    assert_eq!(made.session().is_indexed(), is_indexed);
+    made.settle(&other).unwrap();
+    assert!(last == seen(made.session()), "seed {seed}");
     met.learned += last
         .graphs
         .windows(2)
@@ -168,18 +198,27 @@ fn history_of(seed: u64, room: u64, calls: usize, met: &mut Met) {
 #[test]
 fn an_evolution_that_is_opened_after_every_call_is_the_one_that_never_stopped() {
     let mut met = Met::default();
-    (1..=16).for_each(|seed| history_of(seed, ROOMY, 40, &mut met));
+    (1..=16).for_each(|seed| history_of(seed, ROOMY, 40, false, &mut met));
     println!("{met:?}");
     assert!(met.refused > 60 && met.over_budget > 10, "{met:?}");
     assert!(met.learned > 60 && met.pending > 60, "{met:?}");
     assert!(met.whole == 16 * 40, "{met:?}");
+}
+/// Nobody is asked then when it opens, and every edit since is learned from the
+/// commits.
+#[test]
+fn the_same_holds_if_it_is_opened_with_an_index() {
+    let mut met = Met::default();
+    (1..=16).for_each(|seed| history_of(seed, ROOMY, 40, true, &mut met));
+    println!("{met:?}");
+    assert!(met.whole == 16 * 40 && met.learned > 60, "{met:?}");
 }
 #[test]
 fn the_same_holds_if_few_results_or_none_have_room() {
     let mut met = Met::default();
     for seed in 1..=4 {
         for room in [0, 300, 2000, 20_000] {
-            history_of(100 + seed, room, 30, &mut met);
+            history_of(100 + seed, room, 30, seed % 2 == 0, &mut met);
         }
     }
     println!("{met:?}");

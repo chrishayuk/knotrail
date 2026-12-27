@@ -167,7 +167,7 @@ impl Held {
         let body = self.range(db, entry.offset, entry.len)?;
         if pin(&body) != entry.pin {
             self.forget();
-            return Err(Error::Stale.into());
+            return Err(Error::Damaged.into());
         }
         Ok(body)
     }

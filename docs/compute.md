@@ -384,7 +384,7 @@ The last two shared the machine with other work. A correction that no editor rea
 - `Options::remembered` bounds superseded results in bytes. The consumer reports value sizes through `size`.
 - `release` drops results before a tick. They run again if something needs them. It looks at every occurrence each time, so call it for many ticks at once.
 - **Resuming and releasing leave results in doubt, and a change does not make up for that.** With `Evaluation::Eager` a session or an evolution computes what the change affects, and at a new tick also what is still in doubt there. Whatever else is in doubt in the past waits until something needs it, or for `settle`.
-- `Archive` saves a session to SQLite. A new process resumes it by name against the same commit and continues.
+- `Sessions` saves a session in the [repository of its graphs](#saving-in-the-repository). `Archive` saves one in a file of its own. It is still there and is to go.
 
 ### Opening without asking the consumer
 
@@ -408,9 +408,22 @@ let session = Session::new(ops, &graph, options)?; // asks about no occurrence
 
 An **`OrderIndex`** keeps what [stopping early](#stopping-where-values-stay-the-same) needs: a height for each occurrence and whether its provenance is needed. `follow` changes it as an edit changes it in memory. `audit` checks every height against the graph. **`skip_provenance` does not read it yet** and still looks at every use.
 
-Both go into segments like those of a graph, and neither is history: compaction leaves them out, and `extract` copies one so that it can be kept. A `Repository` does not store them by itself yet. See [their bytes](ordered2-format.md#indexes) and [their size](performance.md#indexes-beside-a-graph).
+Both go into segments like those of a graph, and neither is history: compaction leaves them out, and `extract` copies one so that it can be kept. `Sessions::save_index` keeps a `DeclaredIndex` for a session, and compaction then keeps it too. An `OrderIndex` is not stored by itself yet. See [their bytes](ordered2-format.md#indexes) and [their size](performance.md#indexes-beside-a-graph).
+
+### Saving in the repository
+
+`Sessions` holds the codec and one limit in bytes. `save` and `save_evolution` write to a `Repository`, and `open` and `open_evolution` go on from there:
+
+- **One transaction has it all:** the new entries of [the log](#the-log), the commits that an evolution learned, a branch that moves with the session, and the end of every result that is in doubt now. A stop leaves the state before or after it. The commit that a session began with has to be published before, or the save is refused as `Missing`.
+- **What was settled is settled after opening,** with the same values and the same logical cost of later calls. That does not hold for what the limit dropped: it is in doubt, and found by its cause or computed. The limit drops results that hold nowhere first, then those whose last tick is earliest.
+- **Losing a result costs time.** A damaged one is not used, and `rejected` counts them. A damaged log is refused.
+- **If somebody else saved the session since, the save is refused** as `Error::Stale` and writes nothing. Open it again. `look` tells the number of entries and the digest of the last one without opening it.
+- `save_index` names the `DeclaredIndex` to open with. It has to describe the commit of the first tick. A lost one costs time, unless `needs_index` is set.
+- **Opening reads the whole log and every row of the session,** and makes the values when it does. So it takes time with the size of what was saved. Reading only what a call needs is not done yet.
 
 ### Two files
+
+This is about `Archive`.
 
 **A repository and an archive are two files, and a process can stop between them.** Which one to write first depends on where the graph comes from:
 

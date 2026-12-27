@@ -159,7 +159,9 @@ The errors of every layer:
 | Error | Given for |
 |---|---|
 | `Unsupported` | An unknown format, layout or type of property. A merge with more than one best common ancestor. An export of what ordered1 cannot hold |
-| `Stale` | Something is not what was expected: another digest, so also a changed bit in an object or in the directory of a segment, a branch that has moved, a name that is taken |
+| `Stale` | Something is not what was expected: a branch that has moved, a name that is taken, another ordered1 graph than the pin says. Look again before trying again |
+| `Damaged` | Content that does not have its digest: a changed bit in an object, in the directory of a segment or in a note, or a segment under the pin of another one. Trying again does not help |
+| `Unread` | A file or database behind a store could not be read. This says nothing about what is in it |
 | `Invalid` | Values or bytes that no valid graph has: an id of zero, NaN, a use id given twice, a slot beyond the row, malformed bytes |
 | `Missing` | An occurrence, target or commit that is not there, or a commit that was never published where a published one is needed |
 | `Limit` | A limit of the caller or of the format |
