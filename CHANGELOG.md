@@ -1,35 +1,37 @@
 # Changelog
 
-## Unreleased
+## [v0.7.7](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.7) — 2026-12-27
 
-- **Fix a compaction that could lose data of an honest branch.** A commit made by hand could name the upper part of another map as a leaf, or as its list of changes. `compact` then left out what is below it, also for the branch it belongs to. `Repository::compact` drops the old segments after that.
-- An insertion into the row of occurrence zero is refused even if the same commit takes it back. The Python reader refused such commits already.
-- `merge` of a commit with itself is `Error::Invalid`, no longer a conflict.
-- **Fix publications that could not be read again.** `Repository::publish` left out what a commit shared with something in memory that was never published, such as a trial that was dropped. Publishing succeeded, and the branch could not be opened after a restart. Now that is written too. `verify_history` on a freshly loaded store tells whether an existing repository is affected.
-- A merge is refused as missing a parent unless all its parents are published.
-- A segment no longer holds chunks that its commit does not need. A removal that lowered a tree left some behind.
+Fix what a review of the whole engine found. Anyone who uses `Session::skip_provenance`, `Repository::publish`, `Repository::compact` or a full `Archive` should upgrade. Files and saved sessions go from v0.7.6 to this version and back. The API only gains, but `merge` of a commit with itself is a different error.
+
 - **Fix wrong results after `Session::skip_provenance`.** What a use depends on can follow from the declaration of its target. After an edit changed only that declaration, readers kept the result from before. Now they are looked at again. Sessions that did not call `skip_provenance` were not affected.
-- **Qualify incremental execution on a real model.** On TinyStories 1M, 8M and 33M, exchanging the operands of any addition runs one operation, and every result equals a cold run bit for bit. The plain loop is faster on 1M when a change reaches much of the model. See [the figures](docs/compute.md#on-a-real-model). The checks are in a crate of their own that is not published and works for any consumer.- **Fix wrong results after `Session::skip_provenance`.** What a use depends on can follow from the declaration of its target. After an edit changed only that declaration, readers kept the result from before. Now they are looked at again. Sessions that did not call `skip_provenance` were not affected.
-- Fix the index of `Outgoing` after a panic in the callback of `update` or `remove`, or in the iterator of `restore`. It agrees with the uses again however an edit ends.
-- `Postings::remove_and_release` no longer makes the table grow when the value is not there.
-- `chain::Broken` says which error a line gives that leaves the nodes and comes back. It is `Starts`, not `Incomplete`.
 - Fix the work done when an edit adds a use that depends on history. With `skip_provenance` and either a bound on logical work or evaluation on demand, results behind the new use were computed again or put in doubt. Now only their provenance is looked up.
-- A change no longer looks through all remembered results, or copies the list of all operations that read an earlier tick. Both made small changes slow in large sessions.
-- **Both directions of a graph in one structure.** `linked::Linked` changes outgoing and incoming uses together, takes each change back exactly, and closes a temporary region with its new numbers. It needs no feature. See [both directions together](docs/architecture.md#both-directions-together).
-- **Attributes with their index.** `attributes::Attributes` keeps the values of nodes and finds the holders of a value. It takes changes back exactly and closes a region, with values that refer to other nodes. See [attributes](docs/architecture.md#attributes-and-who-holds-a-value).
-- **Ids that are never given again.** `identity::Identities` tells whether a node is still the same one after its number changed or was reused. See [ids](docs/architecture.md#ids-that-outlive-a-number).
+- **Fix publications that could not be read again.** `Repository::publish` left out what a commit shared with something in memory that was never published, such as a trial that was dropped. Publishing succeeded, and the branch could not be opened after a restart. Now that is written too. `verify_history` on a freshly loaded store tells whether an existing repository is affected.
+- **Fix a compaction that could lose data of an honest branch.** A commit made by hand could name the upper part of another map as a leaf, or as its list of changes. `compact` then left out what is below it, also for the branch it belongs to. `Repository::compact` drops the old segments after that.
 - **A save into a full archive writes only what is new.** Before, every save after the archive had reached its limit wrote all results again, and `Archive::with_most_written` refused them. Replaced results now go first, as the guide said. A result that found no room is written once there is some.
 - A later save no longer counts all saved ticks unless somebody else wrote to the file. With 400,000 ticks that took about 20 ms each time.
+- A change no longer looks through all remembered results, or copies the list of all operations that read an earlier tick. Both made small changes slow in large sessions.
+- Fix the index of `Outgoing` after a panic in the callback of `update` or `remove`, or in the iterator of `restore`. It agrees with the uses again however an edit ends.
+- An insertion into the row of occurrence zero is refused even if the same commit takes it back. The Python reader refused such commits already.
+- `merge` of a commit with itself is `Error::Invalid`, no longer a conflict.
+- A merge is refused as missing a parent unless all its parents are published.
+- A segment no longer holds chunks that its commit does not need. A removal that lowered a tree left some behind.
+- `Postings::remove_and_release` no longer makes the table grow when the value is not there.
+- `chain::Broken` says which error a line gives that leaves the nodes and comes back. It is `Starts`, not `Incomplete`.
+- **Qualify incremental execution on a real model.** On TinyStories 1M, 8M and 33M, exchanging the operands of any addition runs one operation, and every result equals a cold run bit for bit. The plain loop is faster on 1M when a change reaches much of the model. See [the figures](docs/compute.md#on-a-real-model). The checks are in a crate of their own that is not published and works for any consumer.
+- **Both directions of a graph in one structure.** `linked::Linked` changes outgoing and incoming uses together, takes each change back exactly, and closes a temporary region with its new numbers. It needs no feature. See [both directions together](docs/architecture.md#both-directions-together).
 - Add `Linked::can_close`, to ask everything that belongs to a region before changing any of it.
+- **Attributes with their index.** `attributes::Attributes` keeps the values of nodes and finds the holders of a value. It takes changes back exactly and closes a region, with values that refer to other nodes. See [attributes](docs/architecture.md#attributes-and-who-holds-a-value).
+- **Ids that are never given again.** `identity::Identities` tells whether a node is still the same one after its number changed or was reused. See [ids](docs/architecture.md#ids-that-outlive-a-number).
 - Add `Incoming::take`, `remove_where` and `any`, and `Renumbering::range`.
-- Import VINDEX3 containers without copying their weights, in crates of their own that are not published yet. An import is a catalogue, a declared program, executable or qualified, and each stage has to be shown. See the [guide](docs/importing.md).
-- Begin an MCP server that gives a language model a graph that computes, also in a crate that is not published. The small local models that tried it did not get better. See its [measurements](mcp/README.md).
 - **Conclusions about absent things, through undo and reused numbers.** New tests cover `watch` together with `undo::attempt` and `compact::keep`. They found nothing to fix in the code. See [what the caller has to do](docs/architecture.md#what-a-conclusion-rests-on).
 - Say in the documentation of `forget` that conclusions which rest on the forgotten one have to be ended first.
-- Run the `evolve`, `outgrown`, `saving`, `scale` and `trials` examples in the check, which only compiled them before. Remove a step that ran no test, fail if the dependency listing itself fails, and check the declared minimum Rust version in CI.
-- VINDEX3 import, found in review: numbers are read as the nearest binary64, where about one in ten was off by the last bit. It now refuses a whole number that fits neither `u64` nor `i64`, a name given twice at any depth, operation numbers from 2^31 on, a pipe in place of a file, and a colon in a file name. What an object says besides its encodings is refused next to a program and listed in a catalogue. An object and encoding are matched as two parts, not as a joined name.
 - CLI, found in review: `live` says why the engine refused in a sentence, with the name of the operation, where it printed `Graph(Missing)` or `Budget(Logical, Operations)`. A refused `publish` no longer leaves an empty journal behind. The check of a plan for cycles looks at each read once, where a chain of 4,096 operations took seconds. The guide no longer says that a plan may drop an operation that was corrected.
 - MCP server, found in review: a graph and the directory now have a size that a model cannot pass, where each call got slower with every tick without end. A message that is too long is answered and no longer ends the server. A tool refuses fields that it does not declare, a weight where it would be ignored, and no longer answers an answer. The list of known graphs names only graphs.
+- VINDEX3 import, found in review: numbers are read as the nearest binary64, where about one in ten was off by the last bit. It now refuses a whole number that fits neither `u64` nor `i64`, a name given twice at any depth, operation numbers from 2^31 on, a pipe in place of a file, and a colon in a file name. What an object says besides its encodings is refused next to a program and listed in a catalogue. An object and encoding are matched as two parts, not as a joined name.
+- Import VINDEX3 containers without copying their weights, in crates of their own that are not published yet. An import is a catalogue, a declared program, executable or qualified, and each stage has to be shown. See the [guide](docs/importing.md).
+- Begin an MCP server that gives a language model a graph that computes, also in a crate that is not published. The small local models that tried it did not get better. See its [measurements](mcp/README.md).
+- Run the `evolve`, `outgrown`, `saving`, `scale` and `trials` examples in the check, which only compiled them before. Remove a step that ran no test, fail if the dependency listing itself fails, and check the declared minimum Rust version in CI.
 
 ## [v0.7.6](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.6) — 2026-12-26
 

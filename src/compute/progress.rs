@@ -21,7 +21,8 @@ pub(super) struct Saved {
     /// Digest of all ticks up to there.
     pub chain: Pin,
     /// What the file said then about commits by others. While it says the same,
-    /// nobody else wrote anything.
+    /// nobody else wrote anything. Only the same connection can compare it, which
+    /// [`Saved::is_in`] makes sure of.
     pub version: i64,
     /// How many results the file had ever lost, including what that save dropped.
     pub lost: i64,
