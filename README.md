@@ -42,7 +42,7 @@ target/debug/knotrail view grid.ktr grid.html
 
 Open **grid.html** in a browser to use the CLI’s portable read-only inspector. It contains the graph, needs no server and makes no network requests. Select **Generator #1**. The query returns `["4","4","5"]` because two different outputs feed Switch 4. Lower the visit budget from four to three and the query refuses without returning a partial result.
 
-[Edit the middle connection, publish it and restore the original →](docs/cli.md)
+These are the commands of v0.8.0. On `main` they work on repositories, see [the CLI](docs/cli.md). [Edit the middle connection and ask the graph as it was before →](docs/cli.md)
 
 ## Knotrail Workbench for macOS
 
@@ -77,7 +77,8 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `snapshot` | Validated immutable bytes of ordered1, exact ID lookup and inverse adjacency |
 | `query` | Read-only bounded patterns through a Rust plan or a small Cypher subset, on ordered1 snapshots and `ordered2` graphs |
 | `sqlite` | Files. `ordered2::Repository` with branches, with `compute` also `Archive` for saved sessions, and with `snapshot` the journal of ordered1. Needs a C compiler |
-| `knotrail-cli` | Local commands for ordered1 snapshots and journals, an offline HTML inspector, a read-only look into `ordered2` repositories and experimental live graphs |
+| `knotrail-cli` | Local commands that query, show, compare, change and audit the graphs of an `ordered2` repository, an offline HTML inspector and experimental live graphs |
+| `knotrail-convert` | Turns ordered1 snapshots and journals into repositories. Not released yet |
 | `ordered2` (experimental) | Incremental commits, branches, merges, diffs, typed properties and stable edge identities |
 | `compute` (experimental) | Runs your operations over a graph and recomputes only what a change can reach. Includes `substitution`, which replaces part of a graph with evidence |
 
@@ -89,7 +90,7 @@ Run `cargo run --locked -p knotrail --example circuit` for a dependency-free cir
 
 These features are off by default. Their API and stored bytes will change, so do not keep data in them that must survive an upgrade.
 
-[**ordered2**](docs/ordered2.md) stores only what a commit changed. A one-edge revision of a million-node graph takes about 0.12 ms without a full disk flush, or 4.6 ms with one. Branch a graph, change both sides, compare them, merge compatible changes and read any past state. The command line tool [shows what a repository holds](docs/cli.md#look-into-an-ordered2-repository).
+[**ordered2**](docs/ordered2.md) stores only what a commit changed. A one-edge revision of a million-node graph takes about 0.12 ms without a full disk flush, or 4.6 ms with one. Branch a graph, change both sides, compare them, merge compatible changes and read any past state. The command line tool [shows what a repository holds](docs/cli.md#commands).
 
 [**compute**](docs/compute.md) runs operations that you supply. Change a weight, add an observation or replace a result, and only affected operations run. Operations can choose their inputs while running. Results can be computed on demand, and a saved session continues in a new process. Four more things set it apart:
 

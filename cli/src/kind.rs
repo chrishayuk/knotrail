@@ -34,8 +34,8 @@ impl fmt::Display for Kind {
         f.write_str(match self {
             Self::Snapshot => "an ordered1 snapshot",
             Self::Journal => "an ordered1 journal",
-            Self::Repository => "an ordered2 repository",
-            Self::Pack => "a pack of an ordered2 repository",
+            Self::Repository => "a repository",
+            Self::Pack => "a pack of a repository",
             Self::Database => "a SQLite database of something else",
             Self::Directory => "a directory",
             Self::Unknown => "nothing that knotrail knows",
@@ -87,26 +87,23 @@ impl Kind {
     /// What can be done with it instead.
     const fn hint(self) -> &'static str {
         match self {
-            Self::Snapshot => "Use inspect, verify, query or view",
-            Self::Journal => "Use audit, restore or migrate",
-            Self::Repository => "Use inspect, log, show, diff, audit, reach or why",
+            Self::Snapshot | Self::Journal => "Turn it into one with knotrail-convert",
             Self::Pack => {
                 "Name the repository, which is the file beside it that its name begins with"
             }
             Self::Directory => "The repository of a live graph is graph.db in its directory",
-            Self::Database | Self::Unknown => "See knotrail --help",
+            Self::Repository | Self::Database | Self::Unknown => "See knotrail --help",
         }
     }
-    /// Refuse a file of another kind than a command reads.
-    pub fn expect(self, file: &str, command: &str) -> Result<()> {
-        let found = Self::of(file)?;
-        if found == self || self == Self::Journal && is_journal(file) {
-            return Ok(());
+    /// Refuse whatever is no repository.
+    pub fn expect_repository(file: &str) -> Result<()> {
+        match Self::of(file)? {
+            Self::Repository => Ok(()),
+            found => Err(format!(
+                "{file} is {found} and not a repository. {}",
+                found.hint()
+            )),
         }
-        Err(format!(
-            "{file} is {found}, and {command} reads {self}. {}",
-            found.hint()
-        ))
     }
 }
 /// Asks for the first thing that every journal has.

@@ -28,7 +28,10 @@ impl Home {
         let out = self.output(args);
         let reason = String::from_utf8_lossy(&out.stderr);
         assert!(out.status.success(), "{args}: {reason}");
-        serde_json::from_slice(&out.stdout).unwrap()
+        let mut said: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let format = said.as_object_mut().unwrap().remove("format");
+        assert_eq!(format, Some(json!(knotrail_cli::FORMAT)));
+        said
     }
     fn refuses(&self, args: &str, reason: &str) {
         let out = self.output(args);
@@ -133,7 +136,7 @@ fn a_correction_removes_what_was_learned() {
 fn refusals_change_nothing() {
     let home = Home::new("refusals");
     home.ok("demo shop");
-    home.refuses("demo shop", "AlreadyExists");
+    home.refuses("demo shop", "shop cannot be made");
     let before = home.ok("observe shop price=2");
     for (args, reason) in [
         ("observe shop price=x", "expected a number"),

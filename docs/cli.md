@@ -1,63 +1,38 @@
-# Change one connection and restore its history
+# Change one connection and keep the earlier graph
 
-Use `cargo build --locked -p knotrail-cli` from the repository root. In a fresh scratch directory the following POSIX shell walkthrough uses Python only to extract the root strings printed by the CLI.
+Use `cargo build --locked -p knotrail-cli` from the repository root. In a fresh scratch directory the following POSIX shell walkthrough uses Python only to take the commit out of what the CLI prints.
 
 ```sh
 tool=$PWD/target/debug/knotrail
 work=$(mktemp -d)
 cd "$work"
-root() { python3 -c 'import json,sys; print(json.load(sys.stdin)["root"])'; }
-base=$("$tool" demo grid.ktr | root)
-"$tool" verify grid.ktr "$base"
-"$tool" publish grid.db grid.ktr genesis
+commit() { python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"])'; }
+base=$("$tool" demo grid.db | commit)
 query='MATCH (s {id:1})-[:FEEDS]->(t) RETURN t.id'
-"$tool" query grid.ktr 4 "$query"
-child=$("$tool" repoint grid.ktr "$base" 1 1 5 edited.ktr | root)
-"$tool" query edited.ktr 4 "$query"
-"$tool" publish grid.db edited.ktr "$base"
-"$tool" audit grid.db "$child" 2
-"$tool" restore grid.db "$base" original.ktr
-cmp grid.ktr original.ktr
-"$tool" view edited.ktr edited.html
+"$tool" query grid.db main 4 "$query"
+"$tool" repoint grid.db main 1 1 5 main
+"$tool" query grid.db main 4 "$query"
+"$tool" diff grid.db "$base" main
+"$tool" query grid.db "$base" 4 "$query"
+"$tool" repoint grid.db "$base" 1 0 5 trial
+"$tool" audit grid.db 3
+"$tool" view grid.db main edited.html
 ```
 
-Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered result from 4, 4, 5 to 4, 5, 5. The other two slots keep their targets. The child names its parent and has a different root. A second attempt to publish with the old parent fails. Compare the original bytes after restoration even when both queries happen to yield the same aggregate count.
+Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered result from 4, 4, 5 to 4, 5, 5. The other two slots keep their targets. The change is a new commit on the branch `main`, and the first commit is its parent and still answers as before. The second change continues the first commit, where `main` no longer is, so it begins a branch `trial`. Now the repository has three commits.
 
-## Reference
+## Commands
+
+**Experimental,** like the [format](ordered2.md). All of these work on a repository: one that `demo` or the library made, one that [`knotrail-convert`](#files-of-earlier-versions) made, or the `graph.db` of a live graph.
 
 | Command | Result |
 |---|---|
-| `demo FILE` | Create a deterministic fixture with 12 nodes and 16 uses |
-| `inspect FILE` | Check structure and compute its root |
-| `verify FILE ROOT` | Also require the expected SHA-256 from a trusted source |
-| `query FILE VISITS PATTERN` | Inspect one [bounded pattern](query-planning.md), with the observed root and visit count |
-| `view FILE OUTPUT.html` | Write an interactive copy of the data for local viewing |
-| `repoint FILE ROOT SOURCE SLOT TARGET NEW_FILE` | Produce a new complete graph with one target changed |
-| `publish DATABASE FILE PARENT` | Compare the expected head and append a snapshot. Use genesis only on an empty journal |
-| `audit DATABASE HEAD STEPS` | Verify the pinned head and the entire chain within the revision limit |
-| `restore DATABASE ROOT NEW_FILE` | Verify and copy a single immutable revision |
-| `migrate DATABASE HEAD NEW_REPOSITORY` | Experimental. Carry every revision up to HEAD over to [ordered2 commits](ordered2.md#carry-a-history-over). The journal is only read |
-
-Results are JSON on stdout. IDs and node values use decimal strings to preserve 64-bit precision in JavaScript. Errors use stderr and exit code 1. Of the commands above, only publish and migrate write to a SQLite file, and migrate only to a new one. A command that is given a file of another kind says what the file is and which commands read it. Use a private dedicated journal. Other output paths must be new. Discard incomplete files after failed writes. A computed root describes observed bytes. Verify independently pinned roots before relying on content and compare the returned root on each use.
-
-The commands above share these bounds. The CLI caps snapshots at 64 MiB and queries at 100,000 visits. The HTML viewer accepts 1–512 nodes and at most 4,096 uses. It embeds all displayed data in one file, so keep that file as private as the input. There is no network service. The visual overview may group parallel connections. Inspect the slots for their separate identities.
-
-## Look into an ordered2 repository
-
-**Experimental,** like the [format](ordered2.md). These commands read a repository that the library wrote with `ordered2::Repository`, that `migrate` made, or that a live graph keeps in `graph.db`:
-
-```text
-knotrail migrate grid.db "$head" grid.commits
-knotrail inspect grid.commits
-knotrail log grid.commits main
-knotrail show grid.commits main 4
-knotrail diff grid.commits 3f9a main
-knotrail audit grid.commits 1000
-```
-
-| Command | Result |
-|---|---|
-| `inspect REPOSITORY` | Every branch with its tip, the state of the graph there and its size |
+| `demo NEW_REPOSITORY` | Create a repository with a grid of 12 occurrences and 16 uses on the branch `main` |
+| `inspect REPOSITORY [COMMIT]` | Every branch with its last commit, and how many objects and bytes are stored. Or one commit |
+| `verify REPOSITORY COMMIT` | Build the graph of one commit again from its rows and compare the two |
+| `query REPOSITORY COMMIT VISITS PATTERN` | Run one [bounded pattern](query-planning.md) |
+| `view REPOSITORY COMMIT OUTPUT.html` | Write a page that shows the graph and needs nothing else |
+| `repoint REPOSITORY COMMIT SOURCE SLOT TARGET BRANCH` | Give one use another target and publish that as a commit on BRANCH |
 | `log REPOSITORY COMMIT [MOST]` | The commit and those before it, with parents and sizes, each after all that continue it. It lists 100 unless told otherwise, and `revisions` counts all |
 | `show REPOSITORY COMMIT ID` | One occurrence: its declaration, what it `reads` in slot order and what it is `read_by` |
 | `diff REPOSITORY COMMIT COMMIT` | Occurrences and uses that the two declare differently, before and after |
@@ -65,18 +40,47 @@ knotrail audit grid.commits 1000
 | `why REPOSITORY COMMIT ID INPUT` | The shortest way by which the first depends on the second |
 | `audit REPOSITORY [COMMIT] STEPS` | Rebuild every graph and replay every change, up to a commit or for all branches. Refuses if there are more commits than STEPS |
 
-**COMMIT** is the name of a branch, or a commit by at least its first four hexadecimal digits. Whatever could mean two commits is refused.
+**COMMIT** is the name of a branch, or a commit by at least its first four hexadecimal digits, in either case. Whatever could mean two commits is refused.
 
-**Nothing is changed.** No command here creates or changes a file, not even the files that SQLite puts beside a database. Another process may have the repository open and publish meanwhile. If that spoils a read, the command reads again, and gives up if the file keeps changing.
+**BRANCH** has to end at COMMIT, so nobody's later change is passed over. If there is no such branch, it begins there. That is also how you continue from an earlier commit. A change that would change nothing is refused. A branch cannot be removed.
+
+**Only `demo`, `repoint` and `live` write,** and `view` writes its page. No other command creates or changes a file, not even the files that SQLite puts beside a database. Another process may have the repository open and publish meanwhile. If that spoils a read, the command reads again, and gives up if the file keeps changing.
 
 **A repository left by a stopped process** can usually be read as it is. If its log has no index, or if there is a journal to undo, only a writer can put that in order. The command then says so at once. Open the repository with `Repository::open` in the library, which repairs it.
 
 **Everything is read into memory and checked first,** packs included. A repository larger than memory needs the library, which can [map its packs](ordered2.md#repository-packs-and-recovery).
 
-- IDs, origins, weights and numbers in properties are decimal strings. A property names its `type`: `bool`, `int`, `uint`, `float`, `text`, `bytes` or `resource`. Bytes and pins are hexadecimal.
+- A query takes at most 100,000 visits and reads at most 10,000,000 uses. The page shows 1 to 512 occurrences and at most 4,096 uses. It holds all their data, so keep it as private as the repository. There is no network service. The visual overview may group parallel connections. Inspect the slots for their separate identities.
+- IDs, origins, weights and numbers in properties are decimal strings, because JavaScript would round them. A property names its `type`: `bool`, `int`, `uint`, `float`, `text`, `bytes` or `resource`. Bytes and pins are hexadecimal.
 - `reach` and `why` follow every use. The repository does not know which ones an application delays.
-- An audit does not say who published a history. Give it a commit from a trusted place. A branch only says where the file ends.
-- `verify`, `query`, `view`, `repoint`, `publish`, `restore` and `migrate` work on ordered1 only.
+
+## What a commit proves
+
+**A commit is not the digest of a file.** Two repositories with the same commits can differ in every byte, so do not compare files, and `sha256sum` cannot check a commit. A commit names the state of the graph, the change that led to it and its parents, each by its digest. Two equal graphs with different histories have different commits and the same `state`.
+
+- `audit` builds every graph again, replays every change and compares both with the commits. `verify` does the first of these for one commit.
+- [`scripts/ordered2_reader.py`](../scripts/ordered2_reader.py) is a second reader in Python that shares no code with the engine and was written from the [description of the bytes](ordered2-format.md) alone.
+
+Neither says who published a history. Keep the commit in a trusted place and name it by all 64 digits. A branch only says where the file ends.
+
+## Files of earlier versions
+
+The commands above do not read ordered1, the snapshots (`.ktr`) and journals of version 0.8 and before. They say what the file is and name `knotrail-convert`, which turns it into a repository. It is not released yet. Build it with `cargo build --locked -p knotrail-convert`:
+
+```text
+knotrail-convert workbench/Fixtures/supply.ktr supply.db
+knotrail-convert changes.journal changes.db
+knotrail-convert changes.journal earlier.db ROOT
+```
+
+Each revision becomes a commit on `main`, up to the head of the journal or to ROOT. It turns every commit back into a snapshot and stops unless the bytes are the same. The old file is only read. The report lists the commit for each root. The one number that each node had is its property `value`. See [what is carried over](ordered2.md#carry-a-history-over).
+
+| Before | Now |
+|---|---|
+| `query FILE VISITS PATTERN`, `view FILE OUTPUT.html` | The same with a commit or branch after the file |
+| `repoint FILE ROOT SOURCE SLOT TARGET NEW_FILE` and `publish` | `repoint` publishes on a branch |
+| `restore DATABASE ROOT NEW_FILE` | Name the earlier commit in any command, or continue from it on a branch of its own |
+| `migrate DATABASE HEAD NEW_REPOSITORY` | `knotrail-convert DATABASE NEW_REPOSITORY HEAD` |
 
 ## Run a graph that waits and changes
 
@@ -191,25 +195,24 @@ These calculations belong to the CLI. To run your own code, implement [`Operatio
 
 Use `knotrail --help` for syntax and `knotrail --version` for the build version. The binary name is `knotrail` and the Cargo package name is `knotrail-cli`. See [installation](getting-started.md).
 
+Results are one line of JSON on stdout, and every output has `format`, which is 1. New fields can come without a new number. Errors are sentences on stderr with exit code 1, and stdout is empty then.
+
 | Operation | JSON fields on success |
 |---|---|
-| Snapshot creation, inspection, verification, edit, publication, HTML export and restore | `root`, `parent`, `nodes`, `edges`, `profile` |
-| Query | `root`, `query`, `visits`, `result` (IDs, node objects or a numeric count) |
-| Audit of a journal | `root`, `revisions` |
-| Inspect a repository | `profile`, `packs`, `branches` with `name`, `commit`, `state`, `nodes` and `edges` |
-| Log | `commit`, `revisions`, `log` with `commit`, `parents`, `state`, `nodes` and `edges` |
+| Inspect or verify a commit, view | `commit`, `parents`, `state`, `occurrences`, `uses` |
+| Demo, repoint | The same and `branch` |
+| Inspect a repository | `profile`, `packs`, `objects`, `bytes`, `branches` with `name` and the fields of a commit |
+| Query | `commit`, `query`, `visits`, `reads`, `result` (IDs, occurrences with `properties`, or a numeric count) |
+| Log | `commit`, `revisions`, `log` with the fields of a commit |
 | Show | `commit`, `id`, `label`, `origin`, `properties`, `reads`, `read_by` |
 | Diff | `from`, `to`, and `nodes` and `edges` with `id`, `before` and `after`. Null means that it is not there |
 | Reach | `commit`, `id`, `label`, `depends_on`, `needed_by` |
 | Why | `commit`, `id`, `label`, `on`, `is_dependent`, `path` |
-| Audit of a repository | `commit` or the number of `branches`, `revisions` |
-| Migrate | `branch`, `revisions` with the `commit` for each `root`, `journal_bytes`, `commit_bytes` |
+| Audit | `commit` or the number of `branches`, `revisions` |
 | Live status | `tick`, `ticks`, `root`, `operations` with `reads` and either `value` or `waits_for` |
 | Live change | Also `changed_tick`, `ran` and `graphs_derived` |
 
-Roots of ordered1 use all 64 hexadecimal digits. Use the literal `genesis` only as the first publication's expected parent. An audit limit counts revisions including the tip and genesis. Restore writes a new snapshot file and leaves the journal head unchanged.
-
-- If a query reports `Limit`, count the starting lookup and all inspected slots. Retry with a larger bounded budget or narrow the pattern.
-- On a stale parent, compare the expected tip with a trusted receipt before publishing again. An audit needs the actual expected tip.
-- For an existing output path, choose a fresh filename. Keep the original and its receipt until the new snapshot verifies.
-- An unsupported pattern must be rewritten within the [query subset](query-planning.md). The CLI accepts a single quoted pattern argument.
+- If a query needs more visits, count the starting lookup and all inspected slots. Retry with a larger number or narrow the pattern.
+- If a branch is not at the commit that you named, somebody published there. Look at `log` before you repeat the change.
+- For an output file that exists, choose another name.
+- A pattern outside the [query subset](query-planning.md) must be rewritten. The CLI accepts a single quoted argument.
