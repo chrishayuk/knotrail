@@ -97,7 +97,7 @@ impl Journal {
     /// Create or open a dedicated SQLite file. The cap applies per snapshot.
     ///
     /// A file that holds anything else is refused as [`Error::Unsupported`] and
-    /// stays as it was. One that is not there is created.
+    /// keeps its content. One that is empty or not there becomes a journal.
     pub fn open(file: &Path, limit: usize) -> Result<Self, Failure> {
         let mut db = connect(file, OpenFlags::SQLITE_OPEN_CREATE)?;
         create(&mut db, SCHEMA)?;

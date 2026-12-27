@@ -150,7 +150,10 @@ fn a_name_that_looks_like_a_uri_is_a_path() {
     drop(repository.backup(copy).unwrap());
     drop(repository);
     drop(open(archive).unwrap());
-    drop(Journal::open(journal, LIMIT).unwrap());
+    let head = Journal::open(journal, LIMIT).unwrap().head().unwrap();
+    let read = Journal::read_only(journal, LIMIT).unwrap();
+    assert_eq!(read.head().unwrap(), head);
+    drop(read);
     let there = files(&scratch.0).into_iter();
     let mut there: Vec<_> = there
         .map(|(path, _)| path.file_name().unwrap().to_str().unwrap().to_owned())
