@@ -32,7 +32,6 @@ cargo run --locked -p knotrail --example isolated --all-features -- 100 stops
 cargo run --locked -p knotrail --example memory --all-features -- 1000
 cargo run --locked -p knotrail --example memory --all-features -- 1000 10
 cargo run --locked -p knotrail --example ceiling --all-features -- 10000 4
-cargo run --locked -p knotrail --example latest
 cargo run --locked -p knotrail --example rates --all-features -- 1000 100
 cargo run --locked -p knotrail --example evolve --all-features -- 1000
 cargo run --locked -p knotrail --example saving --all-features -- 100 10
