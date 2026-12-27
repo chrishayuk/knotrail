@@ -31,7 +31,7 @@ use crate::{
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, error, fmt};
-use ticks::{Changes, Sum};
+use ticks::{Before, Changes, Sum};
 
 /// The format of a saved session that this reads and writes.
 pub const FORMAT: i64 = 4;
@@ -69,6 +69,19 @@ pub enum Failed {
     /// Every row of a tick is whole, but together they are not those that were
     /// saved last.
     Ticks,
+    /// This tick was saved with one commit and would be saved with another, and
+    /// nothing that the session was told since explains it. So the operations learned
+    /// something else than those that saved it, for example under other
+    /// [methods](Operations::methods). Nothing was written. Go on with the methods that
+    /// it was saved with, or begin a new evolution and save that under another name.
+    Moved {
+        /// The first such tick.
+        tick: u64,
+        /// The commit that is saved.
+        saved: Pin,
+        /// The one that it ran on now.
+        given: Pin,
+    },
     /// The name stands for an evolution where a session is asked for, or the
     /// other way round.
     Kind,
@@ -120,6 +133,13 @@ impl fmt::Display for Failed {
             Self::Ticks => f.write_str(
                 "the rows of the ticks are not those that were saved last. Opening the session \
                  and saving it makes them again",
+            ),
+            Self::Moved { tick, saved, given } => write!(
+                f,
+                "nothing was saved, because tick {tick} was saved with the commit {:?} and ran \
+                 on {:?} now, and no entry of the log explains it",
+                crate::Hex(saved),
+                crate::Hex(given)
             ),
             Self::Kind => f.write_str("a session was saved here, or an evolution, but not both"),
             Self::Placed { node, first } => write!(
@@ -289,7 +309,9 @@ fn find(tx: &Connection, name: &str) -> Result<Option<(i64, SessionRow)>, Failed
 /// Refused as [`Error::Stale`] if the saved log does not end where this session
 /// was saved last, or if it was saved for another lineage, as
 /// [`Failed::Contract`] if it was saved with another codec or other operations, and
-/// as [`Error::Unsupported`] in a probe. After any refusal, roll the transaction back.
+/// as [`Error::Unsupported`] in a probe. It is refused as [`Failed::Moved`] if a saved
+/// tick ran on another commit now and no new entry reaches it, and as [`Failed::Tick`]
+/// or [`Failed::Ticks`] if the methods differ and a row that would tell is lost. After any refusal, roll the transaction back.
 ///
 /// Saved results of places that changed since are given up here. New ones are
 /// only written by [`super::super::Sessions`].
@@ -376,6 +398,11 @@ where
         index: found.as_ref().and_then(|(_, row)| row.index),
         sum: Sum::default(),
     };
+    let before = found.as_ref().map(|(_, found)| Before {
+        ticks: found.ticks,
+        sum: found.sum,
+        is_needed: found.is_evolution && found.methods != row.methods,
+    });
     let mut written = (0, 0);
     let mut write = |id, entry: &Entry| {
         written.0 += entry.as_bytes().len() as u64;
@@ -419,9 +446,11 @@ where
         Some(sum) => sum,
         // A row is lost or from an earlier time, and with it which corrections
         // count there. The log knows.
-        None => whole(tx, id, &row, &|| false)?
-            .1
-            .put_all(tx, &known, commit)?,
+        None => {
+            let (_, all) = whole(tx, id, &row, &|| false)?;
+            let before = before.unwrap_or_default();
+            all.put_all(tx, &known, &changes, &before, commit)?
+        }
     };
     let bytes = set(tx, id, name, &row)?;
     placed::close(ledger, &known, session)?;
