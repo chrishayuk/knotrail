@@ -6,7 +6,12 @@ pub const SCHEMA: &str = "CREATE TABLE knotrail_meta(
       format INTEGER NOT NULL,
       lineage BLOB NOT NULL CHECK(length(lineage)=32),
       copy BLOB NOT NULL CHECK(length(copy)=32),
-      state INTEGER NOT NULL) STRICT;
+      state INTEGER NOT NULL,
+      digest BLOB NOT NULL CHECK(length(digest)=32)) STRICT;
+    CREATE TABLE knotrail_sum(
+      part TEXT PRIMARY KEY,
+      rows INTEGER NOT NULL,
+      sum BLOB NOT NULL CHECK(length(sum)=32)) STRICT, WITHOUT ROWID;
     CREATE TABLE knotrail_feature(
       name TEXT PRIMARY KEY,
       version INTEGER NOT NULL,
@@ -14,7 +19,8 @@ pub const SCHEMA: &str = "CREATE TABLE knotrail_meta(
     CREATE TABLE knotrail_head(
       branch TEXT PRIMARY KEY,
       tip BLOB NOT NULL CHECK(length(tip)=32),
-      commits INTEGER NOT NULL) STRICT;
+      commits INTEGER NOT NULL,
+      digest BLOB NOT NULL CHECK(length(digest)=32)) STRICT, WITHOUT ROWID;
     CREATE TABLE knotrail_pack(
       pin BLOB PRIMARY KEY CHECK(length(pin)=32),
       length INTEGER NOT NULL,
@@ -39,12 +45,19 @@ pub const APPLICATION: &str = "application_id";
 /// SQLite takes these from the random source of the operating system.
 pub const RANDOM: &str = "SELECT randomblob(32)";
 pub const BEGIN_META: &str =
-    "INSERT INTO knotrail_meta(format,lineage,copy,state) VALUES(?1,?2,?3,?4)";
+    "INSERT INTO knotrail_meta(format,lineage,copy,state,digest) VALUES(?1,?2,?3,?4,?5)";
 pub const FORMAT: &str = "SELECT format FROM knotrail_meta";
-pub const META: &str = "SELECT lineage,copy,state FROM knotrail_meta";
+pub const META: &str = "SELECT format,lineage,copy,state,digest FROM knotrail_meta";
+pub const SET_DIGEST: &str = "UPDATE knotrail_meta SET digest=?1";
+pub const SUMS: &str = "SELECT part,rows,sum FROM knotrail_sum ORDER BY part";
+pub const SUM: &str = "SELECT rows,sum FROM knotrail_sum WHERE part=?1";
+pub const ADD_SUM: &str = "INSERT INTO knotrail_sum(part,rows,sum) VALUES(?1,?2,?3)";
+pub const SET_SUM: &str = "UPDATE knotrail_sum SET rows=?2,sum=?3 WHERE part=?1";
 pub const NEW_COPY: &str = "UPDATE knotrail_meta SET copy=?1, state=?2";
 pub const SET_STATE: &str = "UPDATE knotrail_meta SET state=?1";
 pub const FEATURES: &str = "SELECT name,version,need FROM knotrail_feature ORDER BY name";
+
+pub const HAS_FEATURE: &str = "SELECT EXISTS(SELECT 1 FROM knotrail_feature WHERE name=?1)";
 
 /// All later reads see the database as the first one does.
 pub const ONE_MOMENT: &str = "BEGIN DEFERRED";
@@ -59,7 +72,9 @@ pub const COPY: &str = "VACUUM INTO ?1";
 
 pub const ADD_NOTE: &str =
     "INSERT INTO knotrail_note(kind,pin,data) VALUES(?1,?2,?3) ON CONFLICT DO NOTHING";
-pub const NOTES: &str = "SELECT pin,data FROM knotrail_note WHERE kind=?1 ORDER BY sequence";
+/// From the table itself, since the index is another copy of kinds and pins.
+pub const NOTES: &str = "SELECT sequence,kind,pin,CASE WHEN kind=?1 THEN data END
+    FROM knotrail_note NOT INDEXED ORDER BY sequence";
 
 /// Newest first, since what is asked for is most often new.
 pub const SEGMENTS: &str =
@@ -80,16 +95,16 @@ pub const ADD_PACK: &str =
     "INSERT INTO knotrail_pack(pin,length,objects) VALUES(?1,?2,?3) ON CONFLICT DO NOTHING";
 pub const DROP_PACK: &str = "DELETE FROM knotrail_pack WHERE pin=?1";
 
-pub const HEAD: &str = "SELECT tip,commits FROM knotrail_head WHERE branch=?1";
-pub const HEADS: &str = "SELECT branch,tip,commits FROM knotrail_head ORDER BY branch";
-pub const CREATE_HEAD: &str =
-    "INSERT INTO knotrail_head(branch,tip,commits) VALUES(?1,?2,?3) ON CONFLICT DO NOTHING";
-/// With one parent the tip reaches one commit more than before.
-pub const MOVE_HEAD: &str = "UPDATE knotrail_head SET tip=?2,commits=commits+1
-    WHERE branch=?1 AND tip=?3";
-#[cfg(feature = "compute")]
-pub const SET_HEAD: &str = "UPDATE knotrail_head SET tip=?2,commits=?3 WHERE branch=?1";
+pub const HEAD: &str = "SELECT tip,commits,digest FROM knotrail_head WHERE branch=?1";
+pub const HEADS: &str = "SELECT branch,tip,commits,digest FROM knotrail_head ORDER BY branch";
+pub const START_HEAD: &str =
+    "INSERT INTO knotrail_head(branch,tip,commits,digest) VALUES(?1,?2,?3,?4)";
+pub const MOVE_HEAD: &str = "UPDATE knotrail_head SET tip=?2,commits=?3,digest=?4 WHERE branch=?1";
 #[cfg(feature = "compute")]
 pub const ADD_FEATURE: &str =
     "INSERT INTO knotrail_feature(name,version,need) VALUES(?1,?2,?3) ON CONFLICT DO NOTHING";
-pub const COUNT_HEAD: &str = "UPDATE knotrail_head SET commits=?2 WHERE branch=?1";
+/// From the table itself, since the index is another copy of the names.
+pub const SESSIONS: &str =
+    "SELECT id,name,format,digest FROM knotrail_session NOT INDEXED ORDER BY id";
+#[cfg(feature = "compute")]
+pub const ONE_SESSION: &str = "SELECT id,name,format,digest FROM knotrail_session WHERE id=?1";

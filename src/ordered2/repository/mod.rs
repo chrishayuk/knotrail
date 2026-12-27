@@ -8,6 +8,8 @@
 //! | Module | What it does |
 //! |---|---|
 //! | `meta` | Format, lineage, copy, state and features |
+//! | `seal` | What the tables that name things have to hold |
+//! | `heads`, `notes`, `sessions` | Branches, notes about commits, and the names of saved sessions |
 //! | `files` | Names of the files beside the database |
 //! | `segments` | Finds and reads one object |
 //! | `levels` | Adds segments and joins them |
@@ -16,11 +18,15 @@
 //! | `backup` | Copies, and files that nobody needs |
 mod backup;
 mod files;
+mod heads;
 mod levels;
 mod meta;
+mod notes;
 mod publish;
 mod restore;
+pub(crate) mod seal;
 mod segments;
+pub(crate) mod sessions;
 mod shelf;
 mod sql;
 
@@ -37,9 +43,7 @@ use crate::{
 };
 use files::{connect_safely, exists, found, is_lost, unread, Files};
 pub use meta::Recognised;
-#[cfg(feature = "compute")]
-pub(crate) use meta::SESSIONS;
-use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use segments::{packs, Listing};
 use shelf::Shelf;
 use std::{
@@ -87,15 +91,15 @@ pub struct Repository {
     lineage: Pin,
     place: Place,
 }
-/// The tip of a branch and the number of commits that it reaches.
-fn tip(db: &Connection, branch: &str) -> Result<Option<(Pin, i64)>, Failure> {
-    let found = db.query_row(sql::HEAD, [branch], |r| Ok((r.get(0)?, r.get(1)?)));
-    Ok(found.optional()?)
-}
-fn heads(db: &Connection) -> Result<Vec<(String, Pin, i64)>, Failure> {
-    let mut stmt = db.prepare(sql::HEADS)?;
-    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-    Ok(rows.collect::<Result<_, _>>()?)
+/// Let everything here be of one moment. Inside a look or a transaction it is.
+fn at_once<T>(
+    db: &Connection,
+    read: impl FnOnce(&Connection) -> Result<T, Failure>,
+) -> Result<T, Failure> {
+    let _tx = (db.is_autocommit())
+        .then(|| db.unchecked_transaction())
+        .transpose()?;
+    read(db)
 }
 impl Repository {
     /// Create a repository in a new file. Its directory must exist.
@@ -139,7 +143,7 @@ impl Repository {
     pub fn open(file: &Path, durability: Durability) -> Result<Self, Failure> {
         found(file)?;
         let db = connect_safely(file, OpenFlags::empty())?;
-        meta::read(&db, file, PathBuf::new())?;
+        at_once(&db, |db| meta::read(db, file, PathBuf::new()))?;
         Self::ready(db, file, durability)
     }
     /// Read a repository and leave no trace: no file is created or changed, not
@@ -169,7 +173,8 @@ impl Repository {
     /// ```
     ///
     /// **Another process may write meanwhile.** If that can have spoiled what was
-    /// read, `read` runs again, so let it do nothing else. After about twenty
+    /// read, `read` runs again, so let it do nothing else and hand on every error:
+    /// it can be one of that moment, also [`Failure::Damaged`]. After about twenty
     /// times this gives up with [`io::ErrorKind::ResourceBusy`]. After
     /// [`io::ErrorKind::NotFound`] it reads up to three times, whether a pack
     /// was missing or `read` said so for a reason of its own.
@@ -211,9 +216,12 @@ impl Repository {
     }
     fn with(db: Connection, file: &Path) -> Result<Self, Failure> {
         let real = path_of(&db).unwrap_or_else(|| file.to_path_buf());
-        let (lineage, files) = meta::read(&db, file, real)?;
         let place = Place::of(&db)?;
-        packs(&db, &files)?.iter().try_for_each(Pack::check)?;
+        let (lineage, files) = at_once(&db, |db| {
+            let (lineage, files) = meta::read(db, file, real)?;
+            packs(db, &files)?.iter().try_for_each(Pack::check)?;
+            Ok((lineage, files))
+        })?;
         Ok(Self {
             db,
             files,
@@ -236,6 +244,16 @@ impl Repository {
     /// made with the file system cannot be told from its original.
     pub fn copy(&self) -> Pin {
         self.files.copy
+    }
+    /// Read at one moment, after comparing what the repository says about itself.
+    fn sealed<T>(
+        &self,
+        read: impl FnOnce(&Connection) -> Result<T, Failure>,
+    ) -> Result<T, Failure> {
+        at_once(&self.db, |db| {
+            seal::check(db)?;
+            read(db)
+        })
     }
     /// Whether this is lent by [`Self::look`], in a read of its own.
     fn is_looking(&self) -> bool {
@@ -315,43 +333,55 @@ impl Repository {
         mut add: impl FnMut(&mut Store<'static>, &Pack) -> Result<(), Failure>,
     ) -> Result<(), Failure> {
         // One read transaction sees either side of a compaction, never both.
-        let is_looking = self.is_looking();
-        let _tx = (!is_looking)
-            .then(|| self.db.unchecked_transaction())
-            .transpose()?;
-        for pack in packs(&self.db, &self.files)? {
-            add(store, &pack)?;
-        }
-        let mut listing = Listing::read(&self.db, &self.files, Listing::default(), |_| false)?;
-        for held in listing.0.iter_mut().rev() {
-            store.attach(held.whole(&self.db)?, held.pin, verify)?;
-        }
-        Ok(())
+        self.sealed(|db| {
+            for pack in packs(db, &self.files)? {
+                add(store, &pack)?;
+            }
+            let mut listing = Listing::read(db, &self.files, Listing::default(), |_| false)?;
+            for held in listing.0.iter_mut().rev() {
+                store.attach(held.whole(db)?, held.pin, verify)?;
+            }
+            Ok(())
+        })
     }
     /// Packed files in use.
     pub fn packs(&self) -> Result<Vec<Pack>, Failure> {
-        packs(&self.db, &self.files)
+        self.sealed(|db| packs(db, &self.files))
     }
-    /// Current tip of a branch.
+    /// Current tip of a branch. This compares the whole list of branches, so None
+    /// says that there is none and never that one was lost. A damaged list is
+    /// [`Failure::Damaged`], here and wherever a branch is asked for.
     pub fn head(&self, branch: &str) -> Result<Option<Pin>, Failure> {
-        Ok(tip(&self.db, branch)?.map(|(tip, _)| tip))
+        Ok(self.found(branch)?.map(|(tip, _)| tip))
+    }
+    fn found(&self, branch: &str) -> Result<Option<(Pin, i64)>, Failure> {
+        self.sealed(|db| heads::find(db, branch))
     }
     /// How many commits the tip of a branch reaches, itself included, as the
     /// repository has it written down. [`Self::check_heads`] counts them.
     pub fn commits(&self, branch: &str) -> Result<Option<u64>, Failure> {
-        let commits = tip(&self.db, branch)?.map(|(_, commits)| u64::try_from(commits));
+        let commits = self
+            .found(branch)?
+            .map(|(_, commits)| u64::try_from(commits));
         Ok(commits.transpose().map_err(|_| crate::Error::Invalid)?)
     }
     /// Branch names and tips in name order.
     pub fn branches(&self) -> Result<Vec<(String, Pin)>, Failure> {
-        let heads = heads(&self.db)?.into_iter();
+        let heads = self.sealed(heads::all)?.into_iter();
         Ok(heads.map(|(branch, tip, _)| (branch, tip)).collect())
     }
     /// Count what each branch reaches, and refuse a number that is written down
     /// wrong as [`io::ErrorKind::InvalidData`]. This reads every commit of the
-    /// history, but no graph. No history may have more commits than the limit.
+    /// history, but no graph. No history may have more commits than the limit. The
+    /// lists of notes and of saved sessions are compared too, and a damaged one is
+    /// [`Failure::Damaged`].
     pub fn check_heads(&self, store: &Store<'_>, limit: usize) -> Result<(), Failure> {
-        for (branch, tip, commits) in heads(&self.db)? {
+        let all = self.sealed(|db| {
+            notes::check(db)?;
+            sessions::check(db)?;
+            heads::all(db)
+        })?;
+        for (branch, tip, commits) in all {
             let found = ancestry(store, &[tip], limit)?.len();
             if i64::try_from(found) != Ok(commits) {
                 let what = format!("branch {branch} has {found} commits and not {commits}");

@@ -44,6 +44,8 @@ mod repository;
 mod schema;
 mod segment;
 pub(crate) mod store;
+#[cfg(feature = "sqlite")]
+pub(crate) mod sum;
 pub(crate) mod tree;
 mod view;
 pub(crate) mod wire;
@@ -57,6 +59,8 @@ pub(crate) use diff::diff_within;
 pub use diff::{diff, Change, Diff};
 pub use edge::{EdgeDecl, Incoming, Outgoing};
 pub use edit::Edit;
+#[cfg(feature = "sqlite")]
+pub use failure::Damage;
 pub use failure::Failure;
 pub use history::{compact, compact_to};
 pub use load::{load, Declared};
@@ -65,7 +69,7 @@ pub use merge::{merge, revert, Conflict, Merged};
 pub use migrate::Migration;
 pub use record::{Body, Record, Value};
 #[cfg(all(feature = "compute", feature = "sqlite"))]
-pub(crate) use repository::SESSIONS;
+pub(crate) use repository::{seal, sessions};
 #[cfg(feature = "sqlite")]
 pub use repository::{Durability, Note, Pack, Recognised, Repository};
 #[cfg(feature = "query")]

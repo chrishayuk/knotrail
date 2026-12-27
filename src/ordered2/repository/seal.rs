@@ -1,0 +1,159 @@
+//! What a repository has to hold in the tables that name things.
+//!
+//! `knotrail_sum` has the number of their rows and the sum of the digests of these.
+//! The digest in `knotrail_meta` covers that, the features and the packs. Whoever
+//! changes any of it renews the digest in the same transaction, and compares it
+//! before. Nothing is ever added up again from the rows to put a difference right,
+//! because that would hide the damage.
+use super::sql;
+use crate::{
+    ordered2::{sum::Sum, Damage, Failure},
+    pin, Pin,
+};
+use rusqlite::{params, Connection, OptionalExtension};
+
+const META: &str = "knotrail_meta";
+
+/// The digest of a row. The name of its table comes first, and every text and blob
+/// has its length in front.
+#[derive(Default)]
+pub(crate) struct Row(Vec<u8>);
+impl Row {
+    pub fn of(table: &str) -> Self {
+        Self::default().text(table)
+    }
+    pub fn number(mut self, number: i64) -> Self {
+        self.0.extend(number.to_le_bytes());
+        self
+    }
+    pub fn blob(self, bytes: &[u8]) -> Self {
+        let mut row = self.number(bytes.len() as i64);
+        row.0.extend(bytes);
+        row
+    }
+    pub fn text(self, text: &str) -> Self {
+        self.blob(text.as_bytes())
+    }
+    pub fn digest(self) -> Pin {
+        pin(&self.0)
+    }
+}
+/// How many rows, and the sum of their digests. Of a change it is the difference.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Tally {
+    rows: i64,
+    sum: Sum,
+}
+impl Tally {
+    pub fn add(&mut self, digest: &Pin) {
+        self.rows = self.rows.wrapping_add(1);
+        self.sum.add(digest);
+    }
+    pub fn take(&mut self, digest: &Pin) {
+        self.rows = self.rows.wrapping_sub(1);
+        self.sum.take(digest);
+    }
+}
+pub(super) fn name(part: Damage) -> &'static str {
+    match part {
+        Damage::Repository => META,
+        Damage::Branches => "heads",
+        Damage::Notes => "notes",
+        Damage::Sessions => "sessions",
+    }
+}
+fn kept(db: &Connection, part: Damage) -> Result<Tally, Failure> {
+    let columns = |r: &rusqlite::Row<'_>| {
+        let (rows, sum) = (r.get(0)?, Sum::read(&r.get(1)?));
+        Ok(Tally { rows, sum })
+    };
+    let mut stmt = db.prepare_cached(sql::SUM)?;
+    let found = stmt.query_row([name(part)], columns).optional()?;
+    found.ok_or(Failure::Damaged(Damage::Repository))
+}
+/// Refuse a table if this is not what it has to hold. Until then, nothing that was
+/// read in it says anything, also not that something is missing.
+pub(crate) fn compare(db: &Connection, part: Damage, found: Tally) -> Result<(), Failure> {
+    match kept(db, part)? == found {
+        true => Ok(()),
+        false => Err(Failure::Damaged(part)),
+    }
+}
+/// Keep the sum of a part from now on. It has no rows yet.
+pub(crate) fn begin(tx: &Connection, part: Damage) -> Result<(), Failure> {
+    tx.execute(sql::ADD_SUM, params![name(part), 0, [0u8; 32]])?;
+    Ok(())
+}
+/// Rows were added to a table or taken out of it, or changed, which is both.
+pub(crate) fn change(tx: &Connection, part: Damage, by: Tally) -> Result<(), Failure> {
+    if by == Tally::default() {
+        return Ok(());
+    }
+    let mut now = kept(tx, part)?;
+    now.rows = now.rows.wrapping_add(by.rows);
+    now.sum.add(&by.sum.write());
+    let row = params![name(part), now.rows, now.sum.write()];
+    tx.prepare_cached(sql::SET_SUM)?.execute(row)?;
+    Ok(())
+}
+/// The digest that is there, and the one that fits everything else.
+fn digests(db: &Connection) -> Result<(Pin, Pin), Failure> {
+    let mut stmt = db.prepare_cached(sql::META)?;
+    let mut rows = stmt.query([])?;
+    let damaged = Failure::Damaged(Damage::Repository);
+    let Some(r) = rows.next()? else {
+        return Err(damaged);
+    };
+    let all = Row::of(META).number(r.get(0)?);
+    let all = all.blob(&r.get::<_, Pin>(1)?).blob(&r.get::<_, Pin>(2)?);
+    let mut all = all.number(r.get(3)?);
+    let is = r.get(4)?;
+    if rows.next()?.is_some() {
+        return Err(damaged);
+    }
+    type Add = fn(Row, &rusqlite::Row<'_>) -> rusqlite::Result<Row>;
+    let lists: [(&str, Add); 3] = [
+        (sql::SUMS, |row, r| {
+            let row = row.text(r.get_ref(0)?.as_str()?).number(r.get(1)?);
+            Ok(row.blob(&r.get::<_, Pin>(2)?))
+        }),
+        (sql::FEATURES, |row, r| {
+            let row = row.text(r.get_ref(0)?.as_str()?).number(r.get(1)?);
+            Ok(row.text(r.get_ref(2)?.as_str()?))
+        }),
+        (sql::PACKS, |row, r| {
+            let row = row.blob(&r.get::<_, Pin>(0)?).number(r.get(1)?);
+            Ok(row.number(r.get(2)?))
+        }),
+    ];
+    for (list, add) in lists {
+        let mut stmt = db.prepare_cached(list)?;
+        let mut rows = stmt.query([])?;
+        let (mut count, mut each) = (0, Row::default());
+        while let Some(r) = rows.next()? {
+            count += 1;
+            each = add(each, r)?;
+        }
+        all = all.number(count);
+        all.0.extend(each.0);
+    }
+    Ok((is, all.digest()))
+}
+/// Compare what the repository says about itself with its digest. Ask this in the
+/// transaction that goes on to read or to write.
+pub(crate) fn check(db: &Connection) -> Result<(), Failure> {
+    let (is, should_be) = digests(db)?;
+    match is == should_be {
+        true => Ok(()),
+        false => Err(Failure::Damaged(Damage::Repository)),
+    }
+}
+/// Seal what this transaction has changed. Only for one that began with [`check`],
+/// or it would seal damage.
+pub(crate) fn renew(tx: &Connection) -> Result<(), Failure> {
+    let (is, should_be) = digests(tx)?;
+    if is != should_be {
+        tx.prepare_cached(sql::SET_DIGEST)?.execute([should_be])?;
+    }
+    Ok(())
+}

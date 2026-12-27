@@ -24,6 +24,8 @@ pub enum Fault {
     FailFrom(c_int),
     /// This call and all later ones of the same name fail with this error.
     FailAlike(c_int),
+    /// The call writes another first byte than it was told, and says nothing.
+    Garble,
     /// Somebody removes a file just before the call.
     Lose(&'static str),
 }
@@ -94,6 +96,11 @@ fn judge(name: &'static str, writes: bool) -> Verdict {
         Fault::FailAlike(error) if now >= at && is_same(at, name) => Verdict::Fail(error),
         _ => Verdict::Go,
     }
+}
+/// Whether the next call is the one to be changed.
+fn is_garbled() -> bool {
+    let next = CALLS.with_borrow(Vec::len);
+    matches!(ARMED.get(), Some((Fault::Garble, at)) if at == next)
 }
 fn is_same(at: usize, name: &str) -> bool {
     CALLS.with_borrow(|calls| calls[at] == name)
@@ -173,6 +180,13 @@ fn written(name: &'static str, len: size_t, go: impl Fn(size_t) -> ssize_t) -> s
 #[no_mangle]
 unsafe extern "C" fn write(fd: c_int, bytes: *const c_void, len: size_t) -> ssize_t {
     let system = system!(write as unsafe extern "C" fn(c_int, *const c_void, size_t) -> ssize_t);
+    let mut other = vec![];
+    let mut bytes = bytes;
+    if is_garbled() && len > 0 {
+        other.extend_from_slice(std::slice::from_raw_parts(bytes.cast::<u8>(), len));
+        other[0] ^= 1;
+        bytes = other.as_ptr().cast();
+    }
     written("write", len, |len| {
         let out = system(fd, bytes, len);
         trace::wrote(fd, bytes, out, None);

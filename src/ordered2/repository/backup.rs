@@ -1,9 +1,11 @@
 //! Copies of a repository, and files that it does not need.
 use super::{
     files::{exists, replace, take, unread, Files},
+    heads,
     meta::{may_write, random, State},
+    notes, seal,
     segments::packs,
-    sql, Durability, Repository,
+    sessions, sql, Durability, Repository,
 };
 use crate::{
     database::{connect, plain, sibling, JOURNAL, LOG_FILE},
@@ -58,7 +60,7 @@ impl Repository {
             return Err(Error::Unsupported.into());
         }
         // Whoever does not know everything may not make another repository of it.
-        may_write(&self.db, &self.files.file)?;
+        self.sealed(|db| may_write(db, &self.files.file))?;
         let to = path::absolute(target(to))?;
         free(&to)?;
         let copy = random(&self.db)?;
@@ -83,7 +85,13 @@ impl Repository {
         self.db.execute(sql::COPY, [name])?;
         let db = connect(partial, OpenFlags::empty())?;
         db.execute_batch(sql::NO_JOURNAL)?;
+        // The seal of the copy is a new one, and must not hide damage.
+        seal::check(&db)?;
+        heads::all(&db)?;
+        notes::check(&db)?;
+        sessions::check(&db)?;
         db.execute(sql::NEW_COPY, params![files.copy, State::BeingMade as i64])?;
+        seal::renew(&db)?;
         for pack in packs(&db, files)? {
             files.write_new(replace, |partial, file| {
                 let from = self.files.pack(&pack.pin);
@@ -96,6 +104,7 @@ impl Repository {
             })?;
         }
         db.execute(sql::SET_STATE, [State::Complete as i64])?;
+        seal::renew(&db)?;
         db.close().map_err(|(_, e)| e)?;
         Ok(())
     }

@@ -48,10 +48,7 @@ pub const SCHEMA: &str = "CREATE TABLE knotrail_session(
       bytes INTEGER NOT NULL,
       gaps INTEGER NOT NULL,
       digest BLOB NOT NULL CHECK(length(digest)=32)) STRICT;";
-/// One of the tables.
-pub const TABLE: &str = "knotrail_session";
-
-pub const SESSION: &str = "SELECT id,format,content,digest FROM knotrail_session WHERE name=?1";
+pub const CONTENT: &str = "SELECT content FROM knotrail_session WHERE id=?1";
 pub const ADD_SESSION: &str =
     "INSERT INTO knotrail_session(name,format,content,digest) VALUES(?1,?2,?3,?4)";
 pub const SET_SESSION: &str = "UPDATE knotrail_session SET content=?2,digest=?3 WHERE id=?1";
@@ -145,5 +142,4 @@ pub const HOLD_AGAIN: &str = "UPDATE knotrail_result SET holders=0 WHERE holders
 pub const FORGET: &str = "DELETE FROM knotrail_placed; DELETE FROM knotrail_result;
     DELETE FROM knotrail_derived;";
 /// Every session, for the commits that each names.
-pub const NAMES: &str = "SELECT name FROM knotrail_session ORDER BY id";
 pub const ALL_SESSIONS: &str = "SELECT content FROM knotrail_session";

@@ -4,6 +4,8 @@
 mod listing;
 #[path = "random/xorshift.rs"]
 mod random;
+#[path = "stored/seal.rs"]
+mod seal;
 mod stored;
 
 use knotrail::{ordered2::*, Error, Id, Pin};
@@ -443,6 +445,7 @@ impl World {
         let (found, expected) = (text_of(&reader, is_mapped).unwrap(), self.model.text());
         assert!(found == expected, "{found}\nexpected\n{expected}");
         assert_eq!(reader.notes(NOTE).unwrap(), self.model.notes);
+        seal::check_file(&self.file());
     }
     /// Replay all recorded edits too.
     fn check_edits(&self) {
@@ -538,6 +541,7 @@ impl World {
             copy_files(&dir, &copy.0);
             let found = quick(&copy.file()).and_then(|repo| {
                 check_all(&repo)?;
+                repo.notes(NOTE)?;
                 repo.check_heads(&repo.load(Verify::Now)?, LIMIT)?;
                 text_of(&repo, false)
             });
@@ -557,10 +561,13 @@ impl World {
             "count",
             "meta",
             "feature",
+            "branch renamed",
+            "branch gone",
+            "note gone",
         ]
         .into_iter()
         .cycle()
-        .take(27)
+        .take(48)
         .enumerate()
         {
             keep(&format!("{name}-{n}"), &mut |dir| damage(how, dir, r));
@@ -595,15 +602,26 @@ fn damage(how: &str, dir: &Path, r: &mut Random) {
              WHERE sequence=(SELECT sequence FROM knotrail_segment ORDER BY (sequence*?1)%97 LIMIT 1)"
         }
         "count" => "UPDATE knotrail_head SET commits=commits+?1%3-1 WHERE branch='main'",
-        "meta" => "UPDATE knotrail_meta SET format=1+(?1%4=0), state=(?1%4<>1), copy=iif(?1%4=2,zeroblob(32),copy)",
+        "meta" => "UPDATE knotrail_meta SET format=2+(?1%4=0), state=(?1%4<>1), copy=iif(?1%4=2,zeroblob(32),copy)",
         "feature" => {
             "INSERT INTO knotrail_feature VALUES
              ('later',1,CASE ?1%4 WHEN 0 THEN 'read' WHEN 1 THEN 'write' WHEN 2 THEN 'none' ELSE 'other' END)"
+        }
+        "branch renamed" => "UPDATE knotrail_head SET branch=branch || ?1 WHERE branch='main'",
+        "branch gone" => "DELETE FROM knotrail_head WHERE branch='main' AND ?1",
+        "note gone" => {
+            "DELETE FROM knotrail_note
+             WHERE sequence=(SELECT sequence FROM knotrail_note ORDER BY (sequence*?1)%97 LIMIT 1)"
         }
         _ => {
             "UPDATE knotrail_head SET tip=CAST(substr(tip,1,?1%32) || x'5a' || substr(tip,?1%32+2) AS BLOB)
              WHERE branch='main'"
         }
     };
-    db.execute(sql, [r.below(1 << 20) as i64]).unwrap();
+    db.execute(sql, [1 + r.below(1 << 20) as i64]).unwrap();
+    // Whoever changes it on purpose can seal it. Then the rest has to be told apart
+    // too.
+    if r.below(2) == 0 {
+        seal::seal(&db);
+    }
 }
