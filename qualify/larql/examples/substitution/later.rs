@@ -9,11 +9,11 @@ use crate::{
 };
 use knotrail::{
     ordered2::{commit, revert, Edit, Graph, Merged},
-    snapshot::Pin,
     substitution::{
         checks, receipts, requalify, requalify_at, substitute, Contract, Panel, Proposal, Receipt,
         Refusal, Standing, Verdict,
     },
+    Pin,
 };
 
 /// The position whose place is changed, and the place it is given.

@@ -2,7 +2,7 @@
 #[path = "random/congruential.rs"]
 mod random;
 
-use knotrail::incident::Incoming;
+use knotrail::linked::Incoming;
 use random::Random;
 
 type Kind = u8;

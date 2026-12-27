@@ -102,12 +102,12 @@ pub mod chain;
 pub mod compact;
 #[cfg(feature = "query")]
 pub mod cypher;
-pub mod holders;
+mod holders;
 pub mod identity;
-pub mod incident;
+mod incident;
 pub mod linked;
 pub mod names;
-pub mod outgoing;
+mod outgoing;
 mod owners;
 pub mod postings;
 pub mod rows;

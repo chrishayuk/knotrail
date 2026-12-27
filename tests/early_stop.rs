@@ -9,7 +9,7 @@ use knotrail::{
         Trace, Wait, Work,
     },
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
-    snapshot::{pin, Id, Pin},
+    pin, Id, Pin,
 };
 use random::Random;
 use std::{

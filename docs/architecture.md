@@ -62,7 +62,7 @@ Code that treats these as one order can agree today and differ after the next ed
 
 This section and those up to [what some nodes reach](#what-some-nodes-reach) describe structures for an application that keeps its own graph. [What you can count on](adopting.md#replace-your-own-graph-structures) says which are settled and which are experimental.
 
-Needs no feature or dependency. `incident::Incoming` lists the uses of one target in the order in which they arrived, split by relationship. Neither format can answer that: ordered2 returns consumers by owner and edge ID.
+Needs no feature or dependency. `linked::Incoming` lists the uses of one target in the order in which they arrived, split by relationship. Neither format can answer that: ordered2 returns consumers by owner and edge ID.
 
 - Changing the relationship keeps the place. Moving a use to another target appends it there.
 - `visits` returns one entry for each arrival, with `None` for a filtered one, so an application can charge for what it looked at and stop at any point.
@@ -74,7 +74,7 @@ The [arrivals example](../examples/arrivals.rs) queues lorries at a warehouse. R
 
 ## Outgoing uses by relationship
 
-Needs no feature or dependency. `outgoing::Outgoing` keeps the uses of one owner in slot order with an index by relationship. The application supplies the type of a use and says which relationship it has.
+Needs no feature or dependency. `linked::Outgoing` keeps the uses of one owner in slot order with an index by relationship. The application supplies the type of a use and says which relationship it has.
 
 - `of` and `slots` read one relationship without looking at other uses. Equal uses stay separate.
 - `visits` starts at any slot and returns one entry for each later slot, with `None` for a filtered one. A use is looked at only when its entry is taken.
@@ -83,15 +83,7 @@ Needs no feature or dependency. `outgoing::Outgoing` keeps the uses of one owner
 - `update` changes every use in place, for example to renumber targets. Slots stay as they are.
 - An edit costs up to the length of the row. The index is in memory only and can be rebuilt by pushing the uses in slot order.
 
-The two indexes are separate. An application that keeps both must edit both. The [round example](../examples/round.rs) plans a delivery van's stops. Run it with `cargo run -p knotrail --example round`.
-
-## Owners of a value
-
-Needs no feature or dependency. `holders::Holders` finds every owner that holds a value under an attribute, in owner order. It copies no attributes: whoever stores them reports each change.
-
-- `of` reads owners one at a time and touches no other value.
-- `remove` undoes `insert` and the other way round, exactly. Nothing is left of a value that nobody holds.
-- An owner that changes its value has to be removed from the old one separately.
+The two indexes are separate. If you need both, let [`Linked`](#both-directions-together) keep them. The [round example](../examples/round.rs) plans a delivery van's stops. Run it with `cargo run -p knotrail --example round`.
 
 ## Both directions together
 
@@ -110,7 +102,7 @@ Needs no feature or dependency. `linked::Linked` holds an `Outgoing` and an `Inc
 
 ## Attributes, and who holds a value
 
-Needs no feature or dependency. `attributes::Attributes` keeps at most one value for each attribute of a node, and finds the nodes that hold a value. It keeps [`Holders`](#owners-of-a-value) in step by itself.
+Needs no feature or dependency. `attributes::Attributes` keeps at most one value for each attribute of a node, and finds the nodes that hold a value. It keeps the index of holders in step by itself.
 
 - `set` and `clear` return a `Change`, and `undo` takes the latest one back exactly, the order of the attributes included.
 - A value can refer to a node. You say which do with `Refers`. `reaches` reports them, so that [`compact::keep`](#keep-part-of-the-newest-nodes) keeps those nodes too, and `close` gives them the new numbers.
@@ -190,9 +182,9 @@ Needs no feature or dependency. `rows::Rows` keeps rows of equal width in one ar
 
 ## Values in order of arrival
 
-Needs no feature or dependency. `postings::Postings` finds the owners of a value, like `holders::Holders`, and also keeps values in the order in which they arrived. Use it where that order can change an answer, such as the last bits of a sum of scores.
+Needs no feature or dependency. `postings::Postings` finds the owners of a value, like `Attributes`, and also keeps values in the order in which they arrived. Use it where that order can change an answer, such as the last bits of a sum of scores.
 
-**Memory.** Up to two owners take no memory of their own, up to 64 are kept in a list and more in a tree. `holders::Holders` does the same. The table of values only points into a list, because a table is copied whenever it grows. Tests compare both indexes with a table of trees while they are built, at up to 52 sizes, most of them around those at which a table grows, with 1 to 70 owners for each value. There neither needs more at the peak. A value that passes 64 owners asks for memory up to five more times, and the list and its tree exist together for a moment. That can add about a kilobyte in a very small index.
+**Memory.** Up to two owners take no memory of their own, up to 64 are kept in a list and more in a tree. The table of values only points into a list, because a table is copied whenever it grows. Tests compare `Postings` with a table of trees while it is built, at up to 52 sizes, most of them around those at which a table grows, with 1 to 70 owners for each value. There it never needs more at the peak. A value that passes 64 owners asks for memory up to five more times, and the list and its tree exist together for a moment. That can add about a kilobyte in a very small index. The index in `Attributes` keeps owners in the same way, but its memory is not measured.
 
 Lists give room back as owners leave, a released value leaves its place to the next new one without a list of free places, and an index that has released everything keeps only its table. In 1,216 edits that fill, prune and refill QLM's indexes, neither the peak nor what is kept is ever above that of its own index. It asks for memory more often in 58 of them. In a measurement of v0.6.0, 61,947 values had about one owner each:
 

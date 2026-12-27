@@ -2,7 +2,7 @@
 //! take so much work, and the caller can stop it at any moment.
 //!
 //! cargo run --example budgets --features compute
-use knotrail::{compute::*, ordered2::*, snapshot::Pin};
+use knotrail::{compute::*, ordered2::*, Pin};
 use std::{
     fmt::Debug,
     sync::Arc,
@@ -29,7 +29,7 @@ impl Operations for Sheet {
         [1; 32]
     }
     fn identity(&self, value: &u64) -> Pin {
-        knotrail::snapshot::pin(&value.to_le_bytes())
+        knotrail::pin(&value.to_le_bytes())
     }
     fn run(&self, call: Call<'_, u64>) -> Result<u64, &'static str> {
         let read: u64 = call.inputs.iter().filter_map(|i| i.value()).sum();

@@ -3,10 +3,7 @@
 //! It uses nothing of the engine to decide what to compute. It does every
 //! occurrence at every tick from the evidence, each time from nothing.
 use crate::model::{Kind, Model, Node, Use, MODULUS};
-use knotrail::{
-    compute::Wait,
-    snapshot::{Id, Pin},
-};
+use knotrail::{compute::Wait, Id, Pin};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A tick and an occurrence.

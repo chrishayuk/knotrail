@@ -3,7 +3,7 @@ use crate::{truth::State, Outcome, Qualification, Subject};
 use knotrail::{
     compute::{Archive, Codec, Evaluation, Operations, Session},
     ordered2::{Durability, Graph, Repository, Store, Verify},
-    snapshot::{pin, Id, Pin},
+    pin, Id, Pin,
 };
 use std::{collections::BTreeMap, fmt::Debug, fmt::Write, fs, path::Path, sync::Arc};
 

@@ -32,7 +32,7 @@ Run `cargo run --locked -p knotrail --example incremental --all-features` from t
 Use current stable Rust, Git and a C compiler for bundled SQLite. Start in an empty parent directory.
 
 ```sh
-git clone --branch v0.7.7 https://github.com/chrishayuk/knotrail.git
+git clone --branch v0.8.0 https://github.com/chrishayuk/knotrail.git
 cd knotrail
 cargo build --locked -p knotrail-cli
 target/debug/knotrail demo grid.ktr
@@ -54,7 +54,7 @@ Add the library to an existing Rust project. `cargo install --locked knotrail-cl
 
 ```toml
 [dependencies]
-knotrail = "0.7"
+knotrail = "0.8"
 ```
 
 The library has **no default dependencies**. Callers supply a row reader and an observer. The reader can borrow a resident adjacency list or a validated snapshot. The observer decides how to retain or combine contributions.
@@ -62,12 +62,9 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | Crate or feature | Purpose |
 |---|---|
 | `knotrail` | Ordered, fallible one- and two-hop expansion with per-use witnesses |
-| `incident` | Uses of one target in order of arrival, by relationship, with undo. No feature needed |
-| `outgoing` | Uses of one owner in slot order, by relationship, with undo. No feature needed |
-| `linked` | Both of these for every node, changed, undone and renumbered together. No feature needed |
+| `linked` | Uses of every node, by owner in slot order and by target in order of arrival, changed, undone and renumbered together. No feature needed |
 | `attributes` | Values of nodes and the holders of a value, changed, undone and renumbered together. No feature needed |
 | `identity` | Ids for nodes that are never given again, whatever number the node has. No feature needed |
-| `holders` | Owners of a value by attribute, with undo. No feature needed |
 | `undo` | Edits in place that are taken back unless all succeed. No feature needed |
 | `walk` | What some nodes reach, in one of three orders, charged step by step. No feature needed |
 | `chain` | Nodes in the order of their links, or why they are not in one line. No feature needed |
@@ -129,6 +126,6 @@ The [power grid](examples/incremental.rs) opens a reserve line when supply runs 
 
 ## Status
 
-**v0.7.7 is an engineering preview.** The API and experimental bytes can change. The supported journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
+**v0.8.0 is an engineering preview.** The API and experimental bytes can change. The supported journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
 
 Knotrail grew out of QLM's working graph and storage experiments. This workspace builds independently. Licensed under [Apache-2.0](LICENSE).

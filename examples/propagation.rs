@@ -10,7 +10,7 @@ mod support;
 use knotrail::{
     compute::{Call, Dependence, Operations, Options, Session},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
-    snapshot::{pin, Error as GraphError, Id, Pin},
+    pin, Error as GraphError, Id, Pin,
 };
 use std::{env, time::Instant};
 use support::{finish, Outcome};

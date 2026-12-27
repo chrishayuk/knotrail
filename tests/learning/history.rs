@@ -3,7 +3,7 @@ use crate::{
     learning::{base, build, Blown, Toy, LIMITS},
     random::Random,
 };
-use knotrail::{compute::*, ordered2::*, snapshot::Pin};
+use knotrail::{compute::*, ordered2::*, Pin};
 use std::collections::BTreeMap;
 
 pub const NOBODY: u64 = 0;

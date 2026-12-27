@@ -1,7 +1,7 @@
 //! What another plan would change, on the same observations.
 use super::{formula::name, store::Live};
 use crate::{checked, Result};
-use knotrail::{compute::Status, snapshot::Id};
+use knotrail::{compute::Status, Id};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 

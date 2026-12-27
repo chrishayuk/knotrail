@@ -8,10 +8,10 @@ use crate::{
 use knotrail::{
     compute::Session,
     ordered2::{revert, Edit, Graph, Merged, Repository, Store, Verify},
-    snapshot::{Id, Pin},
     substitution::{
         substitute, trial, Behaviour, Contract, Panel, Point, Proposal, Refusal, Scope, Trial,
     },
+    Id, Pin,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},

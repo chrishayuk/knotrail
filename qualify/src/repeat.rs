@@ -7,7 +7,7 @@ use crate::{
 use knotrail::{
     compute::{Operations, Session},
     ordered2::{commit, Graph, Store},
-    snapshot::Pin,
+    Pin,
 };
 use std::fmt::Debug;
 

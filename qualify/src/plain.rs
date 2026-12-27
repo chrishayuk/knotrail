@@ -2,7 +2,7 @@
 use knotrail::{
     compute::{Call, Dependence, Input, Operations, Read},
     ordered2::{Graph, Occurrence, Row},
-    snapshot::{Error, Id, Pin},
+    Error, Id, Pin,
 };
 use std::{collections::BTreeMap, fmt};
 

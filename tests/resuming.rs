@@ -5,7 +5,7 @@ mod saved;
 use knotrail::{
     compute::{Call, Evaluation, Evolution, Evolve, Operations, Options, Session, Unresumed},
     ordered2::{commit, Body, EdgeDecl, Edit, Failure, Graph, Occurrence, Outgoing, Store},
-    snapshot::{pin, Error, Id, Pin},
+    pin, Error, Id, Pin,
 };
 use rusqlite::types::Value;
 use saved::*;
@@ -122,25 +122,52 @@ fn what_was_read_back_is_still_known_when_room_gets_short() {
 /// other, which still holds them, saves.
 #[test]
 fn what_a_saved_session_holds_is_in_use() {
+    // A correction of the first tick replaces all of them, one of the last few.
+    for (tick, kept) in [(0, 0), (2, 2 * NODES as usize)] {
+        let mut store = Store::new();
+        let tip = graph(&mut store);
+        let g = Graph::open(&store, tip).unwrap();
+        let file = File::new();
+        let archive = file.open(ROOMY);
+        archive.save(NAME, &observed(&g, [1, 2, 3])).unwrap();
+        archive.save(OTHER, &observed(&g, [1, 2, 3])).unwrap();
+        drop(archive);
+
+        let archive = file.open(ROOMY);
+        let mut one = resume(&archive, &store);
+        one.settle(&g).unwrap();
+        let resumed = archive.resume(OTHER, Sums, &store, LIMITS);
+        let mut other = resumed.unwrap().unwrap();
+        other.settle(&g).unwrap();
+        other.intervene(&g, tick, 1, Some(99)).unwrap();
+        archive.save(OTHER, &other).unwrap();
+        let still = in_use(&file, &one).into_iter().filter(|used| *used);
+        assert_eq!(still.count(), kept);
+        archive.save(NAME, &one).unwrap();
+        assert!(!in_use(&file, &one).contains(&false));
+    }
+}
+/// As many results of others were replaced as this session found, so which of its
+/// own are among them is not asked.
+#[test]
+fn results_replaced_by_many_others_do_not_hide_its_own() {
     let mut store = Store::new();
     let tip = graph(&mut store);
     let g = Graph::open(&store, tip).unwrap();
     let file = File::new();
     let archive = file.open(ROOMY);
+    let mut third = observed(&g, [7, 8, 9]);
+    archive.save("third", &third).unwrap();
     archive.save(NAME, &observed(&g, [1, 2, 3])).unwrap();
-    archive.save(OTHER, &observed(&g, [1, 2, 3])).unwrap();
-    drop(archive);
-
-    let archive = file.open(ROOMY);
+    let mut other = observed(&g, [1, 2, 3]);
+    archive.save(OTHER, &other).unwrap();
     let mut one = resume(&archive, &store);
     one.settle(&g).unwrap();
-    let mut other = archive
-        .resume(OTHER, Sums, &store, LIMITS)
-        .unwrap()
-        .unwrap();
-    other.settle(&g).unwrap();
-    other.intervene(&g, 0, 1, Some(99)).unwrap();
+    third.intervene(&g, 0, 1, Some(99)).unwrap();
+    archive.save("third", &third).unwrap();
+    other.intervene(&g, 0, 1, Some(98)).unwrap();
     archive.save(OTHER, &other).unwrap();
+    assert!(in_use(&file, &one).contains(&false));
     archive.save(NAME, &one).unwrap();
     assert!(!in_use(&file, &one).contains(&false));
 }

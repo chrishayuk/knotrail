@@ -2,8 +2,7 @@
 //! compiling, a promise in docs/adopting.md is about to be broken.
 use knotrail::{
     chain::{self, Broken, Links},
-    incident::Incoming,
-    outgoing::{Outgoing, Related},
+    linked::{Incoming, Outgoing, Related},
     rows::{Rows, WrongWidth},
     undo::{self, Edits, Full, Reversal, Work},
 };

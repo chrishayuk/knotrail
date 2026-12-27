@@ -19,7 +19,7 @@ use knotrail::{
         commit, verify_history, Body, Durability, EdgeDecl, Edit, Graph, Occurrence, Outgoing,
         Repository, Store, Verify,
     },
-    snapshot::{pin, Id, Pin},
+    pin, Id, Pin,
 };
 use std::{
     cell::Cell,

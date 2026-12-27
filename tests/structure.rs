@@ -6,7 +6,6 @@ use knotrail::{
     acyclic::{closes_cycle, Dependencies},
     chain::{follow, Broken, Links},
     compact::{keep, keep_at_most, NotKept, Outside},
-    holders::Holders,
 };
 use random::Random;
 use std::{cell::Cell, collections::BTreeSet, convert::Infallible};
@@ -14,44 +13,6 @@ use std::{cell::Cell, collections::BTreeSet, convert::Infallible};
 impl Random {
     fn next(&mut self, below: u64) -> u64 {
         self.draw() % below
-    }
-}
-
-#[test]
-fn holders_match_a_plain_list_and_every_change_can_be_undone() {
-    for seed in 0..100 {
-        let mut r = Random(seed);
-        let mut index = Holders::new();
-        let mut held: BTreeSet<(u64, u64, u64)> = BTreeSet::new();
-        for _ in 0..60 {
-            let before = index.clone();
-            let (attribute, value, owner) = (r.next(3), r.next(4), r.next(6));
-            if r.next(2) == 0 {
-                let is_new = held.insert((attribute, value, owner));
-                assert_eq!(index.insert(attribute, value, owner), is_new);
-                if is_new && r.next(2) == 0 {
-                    assert!(index.remove(&attribute, &value, owner));
-                    held.remove(&(attribute, value, owner));
-                    assert_eq!(index, before);
-                }
-            } else {
-                let was_held = held.remove(&(attribute, value, owner));
-                assert_eq!(index.remove(&attribute, &value, owner), was_held);
-                if was_held && r.next(2) == 0 {
-                    assert!(index.insert(attribute, value, owner));
-                    held.insert((attribute, value, owner));
-                    assert_eq!(index, before);
-                }
-            }
-            for attribute in 0..3 {
-                for value in 0..4 {
-                    let all = held.iter().filter(|h| (h.0, h.1) == (attribute, value));
-                    let all: Vec<_> = all.map(|h| h.2).collect();
-                    assert_eq!(index.of(&attribute, &value).collect::<Vec<_>>(), all);
-                }
-            }
-            assert_eq!(index.is_empty(), held.is_empty());
-        }
     }
 }
 

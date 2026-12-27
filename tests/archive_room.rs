@@ -7,7 +7,7 @@ mod saved;
 use knotrail::{
     compute::{Archive, Call, Codec, Operations, Session},
     ordered2::{commit, Body, Edit, Graph, Store},
-    snapshot::{pin, Pin},
+    pin, Pin,
 };
 use random::Random;
 use rusqlite::types::Value;

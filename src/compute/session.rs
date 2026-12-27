@@ -1,6 +1,4 @@
 //! A computation that follows a graph through revisions and observations.
-#[cfg(feature = "sqlite")]
-use super::evidence::Evidence;
 use super::{
     budget::Spent,
     check,
@@ -17,6 +15,8 @@ use super::{
     unwind::concluded,
     Absent, Mismatch, Operations, Options, Place, Refusal, Wait,
 };
+#[cfg(feature = "sqlite")]
+use super::{evidence::Evidence, stale::Stale};
 use crate::{
     ordered2::{Graph, Occurrence, Row},
     Error, Hex, Id, Pin,
@@ -96,8 +96,9 @@ pub struct Session<O: Operations> {
     meter: Meter,
     /// Whether an evolution decides where one call ends and the next begins.
     is_driven: bool,
-    /// What this call of an evolution put in doubt, or would have. Whoever
-    /// computes with each change computes these once the graphs are known.
+    /// What this call of an evolution put in doubt, or would have. Nothing is
+    /// followed through these twice. Whoever computes with each change computes
+    /// them once the graphs are known.
     affected: BTreeSet<Place>,
 }
 fn longest_delay<O: Operations>(ops: &O, row: &Row<'_>) -> u64 {
@@ -116,9 +117,14 @@ impl<O: Operations> Session<O> {
     /// bounds: every use counts as a physical read, and [`super::Budget::stop`] is
     /// asked before each row.
     pub fn new(ops: O, graph: &Graph<'_>, options: Options) -> Result<Self, Refusal<O::Error>> {
+        let mut session = Self::blank(ops, graph, options);
+        session.declare(graph, |_| ())?;
+        Ok(session)
+    }
+    fn blank(ops: O, graph: &Graph<'_>, options: Options) -> Self {
         let mut meter = Meter::default();
         meter.set_budget(options.budget.clone());
-        let mut session = Self {
+        Self {
             ops,
             state: State::new(graph.commit()),
             memo: Memo::new(options.remembered),
@@ -127,16 +133,18 @@ impl<O: Operations> Session<O> {
             is_driven: false,
             affected: BTreeSet::new(),
             options,
-        };
-        session.declare(graph)?;
-        Ok(session)
+        }
     }
-    /// Note what every occurrence declares. Asks before looking at a number of
-    /// uses.
-    fn declare(&mut self, graph: &Graph<'_>) -> Result<(), Refusal<O::Error>> {
-        graph.visit_nodes(|node| {
-            let row = graph.row(node.id)?;
+    /// Note what every occurrence declares, and name each. Asks before looking at
+    /// a number of uses.
+    fn declare(
+        &mut self,
+        graph: &Graph<'_>,
+        mut name: impl FnMut(Id),
+    ) -> Result<(), Refusal<O::Error>> {
+        graph.visit_rows(|node, row| {
             self.meter.read(row.uses().len())?;
+            name(node.id);
             let delay = longest_delay(&self.ops, &row);
             self.state.note_delay(node.id, delay);
             let declared = declared(&self.ops, &node, &row);
@@ -153,14 +161,14 @@ impl<O: Operations> Session<O> {
         evidence: Evidence<O::Value>,
         archive: Arc<dyn Recall<O::Value>>,
     ) -> Result<Self, Refusal<O::Error>> {
-        let mut session = Self::new(ops, graph, options)?;
-        graph.visit_nodes(|node| {
-            session.meter.proceed()?;
-            let ticks = evidence.ticks();
-            session.state.stale.insert(node.id, 0, ticks, ticks);
-            session.state.sort_reader(node.id);
-            Ok::<_, Refusal<O::Error>>(())
-        })?;
+        let mut session = Self::blank(ops, graph, options);
+        let mut nodes = vec![];
+        session.declare(graph, |id| nodes.push(id))?;
+        if evidence.ticks() > 0 {
+            session.state.stale = Stale::everywhere(nodes);
+            // No result at the last tick is known.
+            session.state.delays.settled.clear();
+        }
         session.state.revisions =
             super::revisions::Revisions::fixed(graph.commit(), evidence.ticks());
         session.state.evidence = evidence;

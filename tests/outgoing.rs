@@ -2,7 +2,7 @@
 #[path = "random/congruential.rs"]
 mod random;
 
-use knotrail::outgoing::{Outgoing, Related};
+use knotrail::linked::{Outgoing, Related};
 use random::Random;
 use std::{cell::Cell, panic::AssertUnwindSafe};
 

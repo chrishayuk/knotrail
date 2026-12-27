@@ -14,7 +14,9 @@ mod stored;
 use knotrail::{
     journal::{self, Journal},
     ordered2::*,
-    snapshot::{encode, pin, Error, Node, Pin},
+    pin,
+    snapshot::{encode, Node},
+    Error, Pin,
 };
 use rusqlite::{ffi, Connection};
 use std::{

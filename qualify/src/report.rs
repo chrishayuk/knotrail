@@ -1,6 +1,6 @@
 //! What was compared, found and spent.
 use crate::{Cost, Finding};
-use knotrail::snapshot::Id;
+use knotrail::Id;
 use std::{collections::BTreeSet, fmt, time::Duration};
 
 /// What one step took. A change that was tried counts like one that was kept.

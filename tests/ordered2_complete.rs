@@ -1,10 +1,7 @@
 #![cfg(all(feature = "ordered2", feature = "sqlite"))]
 //! Whatever was published can be read again by somebody who has nothing but the
 //! repository, however the store in memory that prepared it was filled.
-use knotrail::{
-    ordered2::*,
-    snapshot::{Error, Pin},
-};
+use knotrail::{ordered2::*, Error, Pin};
 use std::{
     env, fs,
     path::{Path, PathBuf},

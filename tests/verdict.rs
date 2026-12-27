@@ -3,8 +3,9 @@
 use knotrail::{
     compute::{Call, Operations, Options, Refusal as Stopped, Wait},
     ordered2::*,
-    snapshot::{pin, Error, Id, Pin},
+    pin,
     substitution::*,
+    Error, Id, Pin,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},

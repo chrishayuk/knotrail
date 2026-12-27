@@ -1,7 +1,7 @@
 //! A tiny container written from scratch.
 use knotrail::{
     ordered2::{commit, Graph, Store},
-    snapshot::{pin, Pin},
+    pin, Pin,
 };
 use knotrail_import::Model;
 use serde_json::{json, Value};

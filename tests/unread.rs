@@ -6,7 +6,7 @@ mod random;
 use knotrail::{
     compute::{Call, Dependence, Given, Operations, Options, Outcome, Read, Session},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
-    snapshot::{pin, Id, Pin},
+    pin, Id, Pin,
 };
 use random::Random;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};

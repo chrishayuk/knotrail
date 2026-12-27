@@ -12,7 +12,7 @@ const REVISIONS: u64 = 20;
 const WALKS: u64 = 10_000;
 const BRANCH: &str = "main";
 
-fn graph(n: u64) -> Result<Vec<u8>, snapshot::Error> {
+fn graph(n: u64) -> Result<Vec<u8>, knotrail::Error> {
     let link = |i| snapshot::Edge {
         target: scatter(i, n),
         role: "FEEDS",
@@ -73,7 +73,7 @@ fn ordered1(file: &Path, base: &[u8], n: u64) -> Outcome<()> {
     report("ordered1 scattered_walks_10000", start, 1);
     Ok(())
 }
-fn walks(profile: &str, store: &Store<'_>, tip: snapshot::Pin, n: u64) -> Outcome<()> {
+fn walks(profile: &str, store: &Store<'_>, tip: knotrail::Pin, n: u64) -> Outcome<()> {
     let start = Instant::now();
     let g = Graph::open(store, tip)?.rows()?;
     report(&format!("{profile} open_rows"), start, 1);

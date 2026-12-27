@@ -297,7 +297,7 @@ fn message<T: Debug>(out: Result<T, Failure>) -> String {
 fn a_lost_database_is_not_an_empty_repository() {
     let sample = Sample::new();
     let scratch = Scratch::new("lost");
-    let packs = sample.publish(&scratch.file()).packs().unwrap();
+    drop(sample.publish(&scratch.file()));
     let whole = fs::read(scratch.file()).unwrap();
     fs::remove_file(scratch.file()).unwrap();
     let create = || Repository::create(&scratch.file(), Durability::System).map(drop);
@@ -310,11 +310,16 @@ fn a_lost_database_is_not_an_empty_repository() {
     // With it everything is there again.
     fs::write(scratch.file(), whole).unwrap();
     assert_eq!(complete(&scratch.file()), sample.before());
+    // A lost pack is named.
+    let repo = quick(&scratch.file()).unwrap();
+    let lost = repo.packs().unwrap().remove(0).path;
+    fs::remove_file(&lost).unwrap();
+    let missing = repo.load(Verify::Now).map(drop);
+    assert!(message(missing).contains(lost.to_str().unwrap()));
     // Another repository in the directory is no reason to refuse.
     let other = scratch.0.join("grap");
     Repository::create(&other, Durability::System).unwrap();
     fs::remove_file(scratch.file()).unwrap();
-    fs::remove_file(&packs[0].path).unwrap();
     create().unwrap();
 }
 

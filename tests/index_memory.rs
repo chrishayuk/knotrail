@@ -1,11 +1,10 @@
-//! What indexes of owners and cycle checks ask for.
+//! What `Postings` and cycle checks ask for.
 //!
-//! Indexes are compared with a table of trees while they are built and while they
-//! lose owners again.
+//! `Postings` is compared with a table of trees while it is built and while it
+//! loses owners again.
 use knotrail::{
     acyclic::{closes_cycle, Dependencies},
     compact::keep_at_most,
-    holders::Holders,
     postings::Postings,
 };
 use std::{
@@ -78,13 +77,6 @@ fn ordered(pairs: &[(i64, usize)]) -> impl Sized {
     }
     (table, entries)
 }
-fn trees(pairs: &[(i64, usize)]) -> impl Sized {
-    let mut values: HashMap<i64, BTreeSet<usize>> = HashMap::new();
-    for (value, owner) in pairs {
-        values.entry(*value).or_default().insert(*owner);
-    }
-    values
-}
 /// Owners come in ascending order, as new nodes do.
 fn pairs(values: usize, owners: usize) -> Vec<(i64, usize)> {
     let one = |owner| (0..values).map(move |value| (value as i64, owner));
@@ -97,7 +89,7 @@ const LISTED: usize = 64;
 const MOVED: usize = 5;
 
 #[test]
-fn indexes_never_need_more_than_trees_at_any_size() {
+fn postings_never_need_more_than_trees_at_any_size() {
     // Around sizes at which a table grows, and between them.
     let sizes = (0..13).flat_map(|power| {
         let full = (8 << power) / 8 * 7;
@@ -115,17 +107,9 @@ fn indexes_never_need_more_than_trees_at_any_size() {
                 pairs.iter().for_each(|(v, o)| _ = postings.insert(*v, *o));
                 postings
             });
-            let holders = cost(|| {
-                let mut holders = Holders::new();
-                pairs
-                    .iter()
-                    .for_each(|(v, o)| _ = holders.insert((), *v, *o));
-                holders
-            });
-            let (ordered, trees) = (cost(|| ordered(&pairs)), cost(|| trees(&pairs)));
+            let ordered = cost(|| ordered(&pairs));
             let moved = if owners > LISTED { MOVED * values } else { 0 };
             let case = format!("{values} values, {owners} owners");
-            // One more list, and one more table with a single attribute.
             assert!(
                 postings.peak <= ordered.peak,
                 "{case}: {postings:?} {ordered:?}"
@@ -133,14 +117,6 @@ fn indexes_never_need_more_than_trees_at_any_size() {
             assert!(
                 postings.calls <= ordered.calls + moved,
                 "{case}: {postings:?} {ordered:?}"
-            );
-            assert!(
-                holders.peak <= trees.peak + 256,
-                "{case}: {holders:?} {trees:?}"
-            );
-            assert!(
-                holders.calls <= trees.calls + moved + 1,
-                "{case}: {holders:?} {trees:?}"
             );
             cases += 1;
         }

@@ -4,7 +4,7 @@
 #[path = "random/xorshift.rs"]
 mod random;
 
-use knotrail::{compute::*, ordered2::*, snapshot::Pin};
+use knotrail::{compute::*, ordered2::*, Pin};
 use random::Random;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -75,7 +75,7 @@ impl Operations for Office {
         [5; 32]
     }
     fn identity(&self, v: &f64) -> Pin {
-        knotrail::snapshot::pin(&v.to_bits().to_le_bytes())
+        knotrail::pin(&v.to_bits().to_le_bytes())
     }
     fn delay(&self, edge: &Outgoing<'_>) -> u64 {
         number(&edge.record, DELAY)

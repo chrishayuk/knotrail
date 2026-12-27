@@ -167,6 +167,9 @@ fn write_new<T>(
 fn replace(partial: &Path, name: &Path) -> io::Result<()> {
     fs::rename(partial, name)
 }
+fn unread(e: &io::Error, pack: &Path) -> io::Error {
+    at(e.kind(), format!("a pack cannot be read ({e})"), pack)
+}
 fn no_link(e: &io::Error) -> String {
     format!("a backup takes its name with a hard link, which failed ({e})")
 }
@@ -435,7 +438,8 @@ impl Repository {
     /// Read everything into memory under one verification policy.
     pub fn load(&self, verify: Verify) -> Result<Store<'static>, Failure> {
         self.assemble(verify, |store, pack| {
-            Ok(store.attach(fs::read(&pack.path)?, pack.pin, verify)?)
+            let bytes = fs::read(&pack.path).map_err(|e| unread(&e, &pack.path))?;
+            Ok(store.attach(bytes, pack.pin, verify)?)
         })
     }
     /// Read packs in place through the caller's mapping. Small segments are
@@ -739,7 +743,8 @@ impl Repository {
             self.db.execute(sql::COPY, [name])?;
             for pin in pins(&connect(partial, OpenFlags::empty())?, sql::PACKS)? {
                 write_new(to, replace, |partial, file| {
-                    fs::copy(self.pack(pin).path, partial)?;
+                    let from = self.pack(pin).path;
+                    fs::copy(&from, partial).map_err(|e| unread(&e, &from))?;
                     file.sync_all()?;
                     Ok((pack_of(to, pin), ()))
                 })?;

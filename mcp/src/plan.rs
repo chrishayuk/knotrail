@@ -1,6 +1,6 @@
 //! Plans as a model writes them, by name. The engine uses numbers, so each name
 //! gets one that it keeps in every later plan.
-use knotrail::snapshot::pin;
+use knotrail::pin;
 use knotrail_cli::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};

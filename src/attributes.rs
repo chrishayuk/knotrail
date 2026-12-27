@@ -1,9 +1,8 @@
 //! Values that nodes hold by attribute, with an index from a value to its
 //! holders, changed together.
 //!
-//! [`Holders`] finds the nodes that hold a value but keeps no values for a
-//! node. [`Attributes`] keeps both sides in step when a value is set, replaced
-//! or cleared, when that is taken back, and when a temporary region is closed. A
+//! [`Attributes`] keeps both sides in step when a value is set, replaced or
+//! cleared, when that is taken back, and when a temporary region is closed. A
 //! value can refer to a node. [`Refers`] says which values do.
 //!
 //! Nodes are numbered by position, as in [`Linked`](crate::linked::Linked).
