@@ -259,7 +259,7 @@ impl Listed {
             meter.read(uses)?;
         }
         let commit = graph.graph().commit();
-        let is_kept = |known: &Known| known.row().is_some();
+        let is_kept = |known: &Known| known.uses().is_some();
         let keeps = rows.keeps(commit) && !rows.get(commit, owner).is_some_and(is_kept);
         let mut said = vec![];
         for edge in row.uses() {

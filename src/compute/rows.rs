@@ -120,15 +120,18 @@ impl Known {
             record: self.record.record(&self.bytes[..self.start]),
         }
     }
-    /// Its uses in slot order with what the consumer says of each, if its row
-    /// was read.
-    pub fn row(&self) -> Option<impl ExactSizeIterator<Item = (Outgoing<'_>, Said)>> {
+    /// What the consumer says of the use in a slot, if its row was read.
+    pub fn said(&self, slot: usize) -> Option<Said> {
+        Some(self.uses.as_ref()?.get(slot)?.said)
+    }
+    /// Its uses in slot order, if its row was read.
+    pub fn uses(&self) -> Option<impl ExactSizeIterator<Item = Outgoing<'_>>> {
         let mut start = self.start;
         let uses = self.uses.as_ref()?.iter().enumerate();
         Some(uses.map(move |(slot, used)| {
             let bytes = &self.bytes[start..used.end];
             start = used.end;
-            let edge = Outgoing {
+            Outgoing {
                 id: used.id,
                 owner: self.id,
                 slot,
@@ -136,8 +139,7 @@ impl Known {
                 port: used.port,
                 weight: used.weight,
                 record: used.record.record(bytes),
-            };
-            (edge, used.said)
+            }
         }))
     }
 }
