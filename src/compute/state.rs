@@ -4,8 +4,8 @@ use super::reach::Difference;
 use super::{
     budget::Work,
     evidence::{Correction, Evidence},
-    log::{Note, Notes},
     index::{Base, Side},
+    log::{Note, Notes},
     order::Order,
     progress::Progress,
     revisions::Revisions,

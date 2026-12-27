@@ -2,8 +2,8 @@
 use super::{
     budget::Spent,
     check,
-    log::{Note, Saved},
     index::Base,
+    log::{Note, Saved},
     memo::{Memo, Recall},
     meter::Meter,
     order::Order,
