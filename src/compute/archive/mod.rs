@@ -17,6 +17,7 @@ use super::{
     Evolution, Evolve, Evolved, Limits, Operations, Refusal, Session,
 };
 use crate::{
+    database::{connect, patiently},
     ordered2::{place::Place, Failure, Graph, Store},
     snapshot::{Error, Pin},
 };
@@ -95,9 +96,9 @@ impl<C: Codec> Archive<C> {
     /// Create or open an archive that keeps at most this many bytes of
     /// encoded results. Evidence is kept in full and does not count.
     pub fn open(file: &Path, codec: C, capacity: u64) -> Result<Self, Failure> {
-        let mut db = Connection::open(file)?;
-        db.execute_batch(sql::PRAGMAS)?;
-        if db.query_row(sql::IS_READY, [], |r| r.get::<_, i64>(0))? == 0 {
+        let mut db = connect(file)?;
+        patiently(|| db.execute_batch(sql::PRAGMAS))?;
+        if patiently(|| db.query_row(sql::IS_READY, [], |r| r.get::<_, i64>(0)))? == 0 {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute_batch(sql::SCHEMA)?;
             tx.commit()?;

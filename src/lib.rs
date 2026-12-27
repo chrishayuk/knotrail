@@ -74,6 +74,8 @@ pub fn visit<N: Copy, H: Copy, R: ScoredRow<H>, E>(
 pub mod snapshot;
 
 #[cfg(feature = "sqlite")]
+mod database;
+#[cfg(feature = "sqlite")]
 pub mod journal;
 
 #[cfg(feature = "ordered2")]

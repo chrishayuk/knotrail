@@ -1,18 +1,14 @@
 //! Which files a database consists of, and whether they are still those that
 //! were opened.
 use super::Failure;
-use rusqlite::{Connection, ErrorCode, MAIN_DB};
+use crate::database::patiently;
+use rusqlite::{Connection, MAIN_DB};
 use std::{
     ffi::OsString,
     fs::{self, File, Metadata},
     io::{self, ErrorKind},
     path::{Path, PathBuf},
-    thread,
-    time::{Duration, Instant},
 };
-
-/// How long to wait for others who open the same file.
-const PATIENCE: Duration = Duration::from_secs(5);
 
 /// Tells files apart that had the same path one after the other.
 #[cfg(unix)]
@@ -89,22 +85,6 @@ const INDEX: &str = "-shm";
 const HAS_LOG: &str = "SELECT journal_mode='wal' AND (SELECT count(*) FROM sqlite_schema)>=0
     FROM pragma_journal_mode";
 
-/// Do this again while others are in the way. SQLite needs the file for a moment
-/// without anybody else to open the log, and does not wait for that.
-fn patiently<T>(mut step: impl FnMut() -> rusqlite::Result<T>) -> rusqlite::Result<T> {
-    let start = Instant::now();
-    loop {
-        match step() {
-            Err(e)
-                if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy)
-                    && start.elapsed() < PATIENCE =>
-            {
-                thread::sleep(Duration::from_millis(1));
-            }
-            done => return done,
-        }
-    }
-}
 /// The files of an open database. None of them for one in memory.
 #[derive(Debug)]
 pub(crate) struct Place(Vec<(PathBuf, Opened)>);
