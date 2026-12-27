@@ -227,26 +227,44 @@ KNOTRAIL_LONG=1 cargo test --release --all-features --test repository_faults --t
 
 ### A simulated loss of power
 
-**No power was cut, and nothing here was tried on a real device.** A [test](../tests/power_loss.rs) does some work, writes down every write, new length, sync, rename, link and removal, and works out what a disk may hold if the power fails after any of them. What was synced is there. Of the rest any part may be, in any order, also a part of a write in sectors of 512 bytes. A name can be missing although the file was synced, as long as its directory was not. The test opens each of these states and verifies all of its history.
+**No power was cut, and nothing here was tried on a real device.** A [test](../tests/power_loss.rs) does some work, writes down every write, new length, sync, rename, link and removal, and works out what a disk may hold if the power fails after any of them. What was synced is there. Of the rest any part may be, in any order, also a part of a write in sectors of 512 bytes. A name can be missing although the file was synced, as long as its directory was not. After renaming, both names can be there. Where a file grew there can be zeros, or what a removed file of the same name held, such as an older log. The test opens each of these states and verifies all of its history.
 
-Two devices are simulated. One keeps whatever was synced. The other has a cache that only `F_FULLFSYNC` empties, as Apple describes for macOS.
+Two devices are simulated. One keeps whatever was synced. The other has a cache that only `F_FULLFSYNC` empties, as Apple describes for macOS. Linux empties it with every sync, so there both are the same.
 
 | Work | A device that keeps what was synced | A device with a cache |
 |---|---|---|
 | `Durability::Device`: create, `publish`, `publish_packed`, `compact`, `backup` | The state before or after, and nothing acknowledged is lost | The same |
 | `Archive::save` and `save_evolution` | The same | The same |
 | `Durability::System` | The same | **The newest acknowledged steps can be lost.** What is left is an earlier state, complete and without an error |
-| `Journal` of ordered1 | The same | **It can be damaged, also without an error at first** |
+| `Journal` of ordered1 | The same | The same |
 
 **What `System` can lose on macOS** is what was published since the repository was created, opened or compacted, or since SQLite last moved the log to the database, which it does by itself after about a thousand pages and when the last connection closes. Nothing older. **There is no error**, so only a pin that is kept elsewhere shows it.
 
-**The journal is not fixed.** It asks for ordinary syncs only. With a full flush the damage is gone in the simulation, but publishing a graph of 1,000 nodes took 17 to 21 instead of about 1.2 ms on a busy M3 Max. That is a decision for the owner of the project. An ignored test shows the damage:
+**A compaction can never go back** once `compact` has returned, at any durability, so that you may delete the old packs then.
 
-```sh
-cargo test --all-features --test power_loss -- --ignored a_journal_is_not_damaged
-```
+**A journal needs a file system that never shows what a removed file held.** SQLite writes a file to undo each commit. If that file began with the bytes of the one before, the last acknowledged commit would be undone. ext4 with `data=writeback` can do that. The tests found it and leave this one case out for journals. Repositories and archives bear it.
 
-**Not checked:** a device that says that its cache is empty when it is not, sectors that are torn or hold something that nobody wrote, damage to what was safe, a second loss of power during the repair, several writers at once, and a full disk at the same time. Of more than six things that were not safe, not all combinations are tried. The calls are those of macOS with Apple silicon. Those that SQLite makes on Linux were not written down. The [file with the model](../tests/stored/power.rs) lists the rest.
+**How many states were opened.** One run of the default tests, with 2 threads on an M3 Max on 27 December 2026, at commit `03d80ab`. The states of both devices are added up. Every third one was also worked on until all steps were done.
+
+| Work | Calls written down | States |
+|---|---:|---:|
+| `publish`, `Device` | 32 | 2,326 |
+| `publish_packed`, `Device` | 34 | 1,944 |
+| `compact`, `Device` | 36 | 2,010 |
+| `backup` of a `Device` repository | 60 | 1,792 |
+| `backup` of a `System` repository, run one commit later | 60 | 1,876 |
+| Create a repository and publish, `Device` | 59 | 1,815 |
+| All of these after each other, `Device` | 190 | 7,273 |
+| `publish`, `compact` and all after each other, `System` | 32, 36 and 190 | 9,838 |
+| `Archive::save`, in an old and in a new archive | 28 and 93 | 7,112 |
+| `save_evolution`, in an old and in a new archive | 28 and 93 | 7,112 |
+| `Journal`, four publications | 100 | 1,975 |
+
+With `System` and the cache, 2,196 of 7,670 states had lost acknowledged steps, at most three. All of them were complete. **The calls of macOS are covered only by such a run on a Mac with Apple silicon.** CI runs the same tests on Linux with the calls that are made there. The Mac of CI would run them too, but it has seldom been available lately.
+
+**The tests notice a missing sync.** They always run again without the syncs of files, without those of the directory, and with ordinary ones only. By hand, nine faults were planted in the engine, one at a time. Eight were noticed: a pack without a sync of its bytes or of its name, a row before its pack, `synchronous` at `OFF` and at `NORMAL`, no full flush for `Device` or for an archive, and a journal without its last sync. The ninth was a backup that does not sync its database before the hard link. It changed nothing, because SQLite has synced that file already.
+
+**Not checked:** a second loss of power while the first one is repaired, a device that says that its cache is empty when it is not, sectors that are torn or hold something that nobody wrote, damage to what was safe, bytes of a removed file with another name, several writers at once, and a full disk at the same time. Of more than six things that were not safe, only some combinations are tried, always with everything up to one moment and nothing after it. The [file with the model](../tests/stored/power.rs) lists the rest.
 
 Many more states, which takes long:
 
