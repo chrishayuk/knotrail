@@ -7,7 +7,7 @@ use super::{
 };
 use knotrail::{
     ordered2::{load, Body, Commit, Declared, Graph, Store, Value},
-    snapshot::{pin, Error, Id},
+    pin, Error, Id,
 };
 use knotrail_qualify::Outcome;
 

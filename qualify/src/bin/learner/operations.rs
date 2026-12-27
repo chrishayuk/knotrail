@@ -2,7 +2,7 @@
 use knotrail::{
     compute::{Call, Codec, Evolve, Input, Operations},
     ordered2::{Body, EdgeDecl, Edit, Occurrence, Outgoing},
-    snapshot::{pin, Error, Id, Pin},
+    pin, Error, Id, Pin,
 };
 
 pub const TRUTH: Id = 1;
