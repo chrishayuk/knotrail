@@ -452,7 +452,7 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 | Compaction is canonical and keeps identities | [`an_edit_shares_almost_everything_and_compaction_is_canonical`](../tests/ordered2.rs), [`compaction_keeps_identities_branches_and_later_publications`](../tests/ordered2_recovery.rs) | Proven |
 | What reaches what, the shortest way and the order equal plain searches | [`random_graphs_agree_with_plain_searches_at_every_limit`, `a_cycle_is_named_without_what_only_leads_to_it`](../tests/analysis.rs) | Proven |
 | Merges refuse what overlaps | [`merges_keep_both_parents_and_refuse_overlap`](../tests/ordered2.rs) | Proven |
-| A graph larger than memory can be used | [By hand](ordered2.md#measurements): read, walked, edited and recovered within 2 GB of a 7.4 GB file. A full audit was not tried there | Partly |
+| A graph larger than memory can be used | [By hand](ordered2.md#measurements): read, walked, edited and recovered within 2 GB of a 7.4 GB file. A full audit needs more, 3.2 GB of its own | Partly |
 
 ### Persistence, compatibility and extension
 
