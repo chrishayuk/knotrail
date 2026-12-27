@@ -3,10 +3,11 @@
 use super::{
     compare::{bits, ensure, same},
     courses::{self, course, HEARD, MAIN, MISHEARD_AT, OTHER, RIGHT, SILENCED_AT, WRONG},
-    keeper::{self, millis, nothing_ran, revision, Keeper, Learned},
+    keeper::{self, millis, nothing_ran_since, revision, Keeper, Learned},
     plan::{Part, Plan, Weights},
     reference::{self, Course, Run},
-    rules::{lesson, Rules},
+    rules::{self, lesson, Rules},
+    witness,
 };
 use crate::{model::backend, program::straight, whole};
 use knotrail::{
@@ -14,7 +15,7 @@ use knotrail::{
     ordered2::Graph,
     Id,
 };
-use knotrail_qualify::Outcome;
+use knotrail_qualify::{expect::Expected, Outcome};
 use std::{path::Path, time::Instant};
 
 /// An earlier tick to look at alone.
@@ -40,13 +41,29 @@ pub fn learn(rules: Rules, directory: &Path, name: &str, ticks: u64, per_save: u
     let end = before + ticks;
     let run = expected(&rules, name, end)?;
     ensure(run.ticks.len() as u64 == end, "the text is not that long")?;
+    // What earlier processes saved is there to be found.
+    let mut expected = Expected::default();
+    witness::note(
+        &mut expected,
+        keeper.session(),
+        &keeper.store,
+        &run,
+        0..before,
+    )?;
     for tick in before..end {
-        let start = Instant::now();
+        let (start, since) = (Instant::now(), rules::ran());
         keeper.step(tokens[tick as usize])?;
-        let took = millis(start);
+        let (took, own) = (millis(start), rules::ran() - since);
         let spent = keeper.session().spent();
         let (examined, ran) = (spent.logical.operations, spent.physical.operations);
         same(keeper.session(), &keeper.store, &run, tick)?;
+        let (session, store) = (keeper.session(), &keeper.store);
+        let new = witness::note(&mut expected, session, store, &run, tick..tick + 1)?;
+        witness::ran(tick, own, ran, new)?;
+        ensure(
+            examined >= ran && examined <= run.ticks[tick as usize].values.len() as u64,
+            "a tick looked at more operations than there are",
+        )?;
         println!("step {took:.3} {examined} {ran}");
         if (tick + 1 - before).is_multiple_of(per_save) || tick + 1 == end {
             let save = keeper.save()?;
@@ -58,6 +75,7 @@ pub fn learn(rules: Rules, directory: &Path, name: &str, ticks: u64, per_save: u
         }
     }
     let compared = same(keeper.session(), &keeper.store, &run, 0)?;
+    witness::causes(&expected, keeper.session())?;
     println!("agrees {name} {end} {compared}");
     Ok(())
 }
@@ -73,7 +91,11 @@ pub fn history(rules: Rules, directory: &Path, name: &str) -> Outcome<()> {
         !is_read(&keeper, EARLIER),
         "it was read before anybody asked",
     )?;
-    nothing_ran(&keeper.evolution.demand(&keeper.store, EARLIER, [row])?)?;
+    let since = rules::ran();
+    nothing_ran_since(
+        &keeper.evolution.demand(&keeper.store, EARLIER, [row])?,
+        since,
+    )?;
     let found = keeper.session().value(EARLIER, row).ok_or("no row")?;
     let earlier = &run.ticks[EARLIER as usize].values[&row];
     ensure(
@@ -336,6 +358,12 @@ pub fn losses(rules: Rules, directory: &Path) -> Outcome<()> {
         .collect::<Option<Vec<f64>>>()
         .ok_or("a lesson is missing")?;
     show("notes", &learned, &frozen(&run, &tokens), started(&run));
+    let downhill = |text: &str, plan: &Plan, run: &Run, tokens: &[usize]| -> Outcome<()> {
+        let (lower, steps, gained) = witness::downhill(&rules.model, plan, run, tokens)?;
+        println!("loss {text}: lower after {lower} of {steps} steps for the token they learned from, by {gained:.4} in all");
+        Ok(())
+    };
+    downhill("notes", &rules.plan, &run, &tokens)?;
 
     // Through the reference alone, which is as good after all these checks.
     let tokens = courses::fitting(&rules.model, &courses::STORY);
@@ -362,5 +390,5 @@ pub fn losses(rules: Rules, directory: &Path) -> Outcome<()> {
         &frozen(&run, &course.tokens),
         started(&run),
     );
-    Ok(())
+    downhill("story", &plan, &run, &course.tokens)
 }
