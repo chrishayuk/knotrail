@@ -148,7 +148,7 @@ fn losing_the_index_of_a_session_only_costs_time() {
         ..LIMITS
     };
     // The store of the test never had it.
-    let lost = sessions.open(&desk.repo, NAME, Sums, &desk.store, needs);
+    let lost = sessions.open(&desk.repo, NAME, Sums, &desk.store, needs.clone());
     assert!(lost.is_err());
     let without = desk.open(&sessions, LIMITS);
     assert!(!without.is_indexed());

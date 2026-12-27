@@ -221,6 +221,11 @@ impl<O: Operations> Session<O> {
         let ticks = state.evidence.ticks();
         let changes = state.dirty.changes();
         state.dirty.saved(turn, changes);
+        // What was computed to get here may have no row that says so. The next save
+        // writes one.
+        for node in state.results.nodes() {
+            state.dirty.note(node, 0, u64::MAX, ticks);
+        }
         // A damaged row can be in the place of another one, or belong nowhere. The
         // next save writes all of them.
         let mut held = spans.iter().flat_map(|(_, spans)| spans).map(|s| &s.held);

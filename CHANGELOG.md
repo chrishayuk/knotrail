@@ -3,7 +3,6 @@
 ## Unreleased
 
 **The first parts of v0.9.** They follow the [design of its storage](docs/storage-0.9.md). **A session can be saved in the repository of its graphs,** and `Archive` is still there beside it.
-**The first parts of v0.9.** They follow the [design of its storage](docs/storage-0.9.md) and are not joined yet: a session is still saved with `Archive`.
 
 ### Fixed
 
@@ -32,9 +31,6 @@ These were found by [simulating a loss of power](docs/ordered2.md#a-simulated-lo
 - **`Operations::version` has to cover `delay`, `topics` and `watches`.** With an index they are compared before each run, and `Refusal::Redeclared` says that the operations changed and their version did not. Without an index nothing changes.
 - `Options` has a new field, `index`. Code that lists every field needs it, or `..Options::DEFAULT`.
 - **`pin` no longer needs the feature `snapshot`.** It has the small feature `digest` now, which `snapshot` and `ordered2` bring along. `ordered2`, `compute` and `sqlite` no longer enable `snapshot`, and `sqlite` enables `ordered2`. **If you use `journal`, `ordered2::import`, `ordered2::export` or `ordered2::Migration`, add `snapshot` to your features.** No stored byte changes.
-- **Breaking: repositories have a new format.** One written by v0.4 to v0.8 is refused by name and stays as it was. `knotrail-convert` is to convert it and does not exist yet. [Every table](docs/ordered2-format.md#repositories) is described. A repository now has a format, a lineage, a number of its own for each copy, a state, features with what they need, the length of every pack and the number of commits of every branch.
-- **Breaking:** `Repository::compact` takes further commits to keep. A store that reads on use no longer finds what a compaction dropped. New: `Error::Unread`, `Repository::recognise`, `lineage`, `copy`, `commits` and `check_heads`, and `length` and `objects` of a `Pack`. Packs that versions before v0.8 named after a link are no longer looked for.
-- **Loading no longer reads every small segment.** They are joined in levels of 16, and `load_mapped` and `Verify::OnRead` read an object when it is asked for. After 20,000 small commits `load_mapped` read 16 KB in place of 50.5 MB. Publishing them wrote 1.38 times as many bytes.
 - **Resuming and a first tick on demand cost nothing for each occurrence.** Everything is in doubt without a list of it, and the graph is asked once a call goes through all. With an index, resuming, the first demand, tick and correction look at what they concern: the same uses, calls and entries in memory with 1,000 and 100,000 occurrences. The first tick on demand therefore counts no physical reads any more.
 - **An evolution no longer derives a tick again because of a former editor.** An occurrence that was an editor only in a graph that no tick has any more still made ticks be visited after a correction. Results were right, but the logical work, and so whether a budget sufficed, depended on graphs of the past. The code of v0.8.0 does the same. That was read there and not run.
 
