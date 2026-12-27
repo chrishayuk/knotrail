@@ -2,7 +2,6 @@
 use knotrail::{
     journal::Journal,
     ordered2::{Failure, Repository},
-    Error,
 };
 use knotrail_cli::{Result, CAP};
 use std::{
@@ -81,11 +80,12 @@ impl Kind {
         match is_empty {
             Ok(false) => Ok(Self::Repository),
             // Before 0.8 the library could add its tables to a journal.
-            Ok(true) | Err(Failure::Graph(Error::Unsupported)) if is_journal(file) => {
-                Ok(Self::Journal)
-            }
+            Ok(true) if is_journal(file) => Ok(Self::Journal),
             Ok(true) => Ok(Self::Repository),
-            Err(Failure::Graph(Error::Unsupported)) => Ok(Self::Database),
+            Err(Failure::Io(e)) if e.kind() == ErrorKind::Unsupported => match is_journal(file) {
+                true => Ok(Self::Journal),
+                false => Ok(Self::Database),
+            },
             Err(e) => Err(format!("{file} cannot be read: {e}")),
         }
     }
