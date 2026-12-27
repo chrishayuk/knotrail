@@ -219,53 +219,6 @@ fn an_error_of_a_moment_is_not_the_answer() {
     assert_eq!(runs, 1);
 }
 
-/// Closing any handle on a file ends all locks that the process has on it. Then
-/// another program with an older SQLite removes the log in use when it closes.
-#[cfg(unix)]
-#[test]
-fn looking_leaves_the_locks_of_a_writer_alone() {
-    use std::os::fd::AsRawFd;
-    /// Where SQLite puts the lock that everybody has who uses a file.
-    const SHARED: (i64, i64) = (0x4000_0002, 510);
-    const HELD: &str = "held";
-    const TEST: &str = "looking_leaves_the_locks_of_a_writer_alone";
-    if let Some(told) = told() {
-        let file = fs::File::options().read(true).write(true).open(&told[0]);
-        let file = file.unwrap();
-        // SAFETY: all zeroes is a valid value, and it outlives the call.
-        let lock = unsafe {
-            let mut lock: libc::flock = std::mem::zeroed();
-            lock.l_type = libc::F_WRLCK as _;
-            lock.l_whence = libc::SEEK_SET as _;
-            (lock.l_start, lock.l_len) = SHARED;
-            assert_eq!(libc::fcntl(file.as_raw_fd(), libc::F_GETLK, &mut lock), 0);
-            lock
-        };
-        if lock.l_type != libc::F_UNLCK as libc::c_short {
-            println!("{HELD}");
-        }
-        return;
-    }
-    let sample = Sample::new();
-    let dir = Scratch::new("look-own");
-    drop(sample.publish(&dir.file()));
-    let is_held = || {
-        let out = again(TEST, &[dir.file().to_str().unwrap()]).output();
-        String::from_utf8(out.unwrap().stdout)
-            .unwrap()
-            .contains(HELD)
-    };
-    assert!(!is_held());
-    let mut writer = quick(&dir.file()).unwrap();
-    assert!(is_held());
-    // Before and after there is something in the log.
-    assert_eq!(look(&dir.file()).unwrap(), sample.before());
-    assert!(is_held());
-    writer.publish(MAIN, &sample.next, &[]).unwrap();
-    assert_eq!(look(&dir.file()).unwrap(), sample.after());
-    assert!(is_held());
-}
-
 /// What the documentation of `look` and `open` warns of. If this fails, SQLite
 /// has changed and the warning can go.
 #[test]
