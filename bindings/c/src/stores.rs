@@ -1,0 +1,160 @@
+//! Requests about graphs.
+use crate::{
+    handles::{self, taken, Held},
+    refused::Refused,
+    wire::{a_use, count, edit, hex, list, node, option, pin, size, text, unhex},
+};
+use knotrail::{
+    ordered2::{
+        commit, import, merge, verify_history, Commit, Durability, Graph, Merged, Repository,
+        Store, Verify,
+    },
+    snapshot::Snapshot,
+    Pin,
+};
+use serde_json::{json, Value};
+use std::{
+    path::Path,
+    sync::{Arc, Mutex, RwLock, RwLockReadGuard},
+};
+
+type Result<T> = std::result::Result<T, Refused>;
+
+/// Graphs in memory, and the repository they came from if there is one.
+pub(crate) struct Shelf {
+    store: RwLock<Store<'static>>,
+    repository: Option<Mutex<Repository>>,
+}
+impl Shelf {
+    pub fn read(&self) -> Result<RwLockReadGuard<'_, Store<'static>>> {
+        taken(self.store.try_read())
+    }
+    /// Publish a prepared commit if a branch is named, and keep it in memory.
+    fn add(
+        &self,
+        branch: &Value,
+        prepare: impl FnOnce(&Store<'_>) -> Result<Commit>,
+    ) -> Result<Value> {
+        let mut store = taken(self.store.try_write())?;
+        let branch = option(branch, |name| {
+            let name = name.as_str();
+            name.ok_or_else(|| Refused::request("branch must be text"))
+        })?;
+        let commit = prepare(&store)?;
+        if let Some(branch) = branch {
+            taken(self.repository()?.try_lock())?.publish(branch, &commit, &[])?;
+        }
+        Ok(hex(&commit.admit(&mut store)?).into())
+    }
+    fn repository(&self) -> Result<&Mutex<Repository>> {
+        let repository = self.repository.as_ref();
+        repository.ok_or_else(|| Refused::request("a store in memory has no branches"))
+    }
+}
+pub(crate) fn find(request: &Value) -> Result<Arc<Shelf>> {
+    match handles::find(count(request, "store")?)? {
+        Held::Store(shelf) => Ok(shelf),
+        Held::Session(_) => Err(Refused::request("this handle is a session")),
+    }
+}
+/// An empty store in memory, or a repository that is there.
+pub(crate) fn open(request: &Value) -> Result<Value> {
+    let repository = option(&request["path"], |_| {
+        let path = Path::new(text(request, "path")?);
+        Ok(Repository::open(path, Durability::Device)?)
+    })?;
+    shelve(repository)
+}
+/// A new repository.
+pub(crate) fn create(request: &Value) -> Result<Value> {
+    let path = Path::new(text(request, "path")?);
+    shelve(Some(Repository::create(path, Durability::Device)?))
+}
+fn shelve(repository: Option<Repository>) -> Result<Value> {
+    let store = match &repository {
+        Some(repository) => repository.load(Verify::Now)?,
+        None => Store::new(),
+    };
+    Ok(handles::open(Held::Store(Arc::new(Shelf {
+        store: RwLock::new(store),
+        repository: repository.map(Mutex::new),
+    })))
+    .into())
+}
+pub(crate) fn heads(request: &Value) -> Result<Value> {
+    let shelf = find(request)?;
+    let heads = taken(shelf.repository()?.try_lock())?.branches()?;
+    let head = |(name, tip): (String, Pin)| json!([name, hex(&tip)]);
+    Ok(heads.into_iter().map(head).collect())
+}
+pub(crate) fn branch(request: &Value) -> Result<Value> {
+    let shelf = find(request)?;
+    let mut repository = taken(shelf.repository()?.try_lock())?;
+    let tip = repository.branch(text(request, "name")?, text(request, "from")?)?;
+    Ok(hex(&tip).into())
+}
+pub(crate) fn attach(request: &Value) -> Result<Value> {
+    let (bytes, expected) = (unhex(&request["segment"])?, pin(&request["pin"])?);
+    let shelf = find(request)?;
+    taken(shelf.store.try_write())?.attach(bytes, expected, Verify::Now)?;
+    Ok(Value::Null)
+}
+pub(crate) fn import_snapshot(request: &Value) -> Result<Value> {
+    let (bytes, expected) = (unhex(&request["snapshot"])?, pin(&request["pin"])?);
+    let snapshot = Snapshot::open(&bytes, expected, bytes.len())?;
+    find(request)?.add(&request["branch"], |store| Ok(import(store, snapshot)?))
+}
+pub(crate) fn commit_edits(request: &Value) -> Result<Value> {
+    let parents = list(request, "parents")?.iter().map(pin);
+    let parents = parents.collect::<Result<Vec<_>>>()?;
+    let edits = list(request, "edits")?.iter().map(edit);
+    let edits = edits.collect::<Result<Vec<_>>>()?;
+    find(request)?.add(&request["branch"], |store| {
+        Ok(commit(store, &parents, &edits)?)
+    })
+}
+pub(crate) fn merge_commits(request: &Value) -> Result<Value> {
+    let (ours, theirs) = (pin(&request["ours"])?, pin(&request["theirs"])?);
+    let commits = size(request, "commits")?;
+    find(request)?.add(&request["branch"], |store| {
+        match merge(store, ours, theirs, commits)? {
+            Merged::Clean(commit) => Ok(commit),
+            Merged::Conflicts(conflicts) => Err(Refused::conflicts(&conflicts)),
+        }
+    })
+}
+/// Check a commit and all its ancestors. Returns how many there are.
+pub(crate) fn verify(request: &Value) -> Result<Value> {
+    let (tip, commits) = (pin(&request["commit"])?, size(request, "commits")?);
+    let count = verify_history(&*find(request)?.read()?, tip, commits)?;
+    Ok(count.into())
+}
+fn viewed(request: &Value, view: impl FnOnce(Graph<'_>) -> Result<Value>) -> Result<Value> {
+    let commit = pin(&request["commit"])?;
+    let shelf = find(request)?;
+    let store = shelf.read()?;
+    view(Graph::open(&store, commit)?)
+}
+pub(crate) fn describe(request: &Value) -> Result<Value> {
+    viewed(request, |graph| {
+        let (nodes, uses) = graph.counts()?;
+        let parents = graph.parents()?;
+        Ok(json!({
+            "state": hex(&graph.state()),
+            "parents": parents.iter().map(|pin| hex(pin)).collect::<Vec<_>>(),
+            "nodes": nodes,
+            "uses": uses,
+        }))
+    })
+}
+pub(crate) fn nodes(request: &Value) -> Result<Value> {
+    viewed(request, |graph| {
+        Ok(graph.nodes()?.iter().map(node).collect())
+    })
+}
+pub(crate) fn row(request: &Value) -> Result<Value> {
+    let id = count(request, "node")?;
+    viewed(request, |graph| {
+        Ok(graph.row(id)?.uses().iter().map(a_use).collect())
+    })
+}

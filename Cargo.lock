@@ -154,6 +154,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "knotrail-c"
+version = "0.7.7"
+dependencies = [
+ "knotrail",
+ "serde_json",
+]
+
+[[package]]
 name = "knotrail-cli"
 version = "0.7.7"
 dependencies = [

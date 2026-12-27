@@ -23,6 +23,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - run: scripts/check.sh
+      - name: Run the fixtures from Python
+        run: bindings/check.sh
       - name: Check both registry packages without uploading
         if: runner.os == 'Linux'
         run: cargo publish --locked --workspace --dry-run
