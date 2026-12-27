@@ -178,39 +178,6 @@ It changes nothing itself. [`linked::Linked`](#both-directions-together) can app
 
 Older nodes must not refer to a node that is released. If they can refer to the range at all, pass those nodes as ones to keep and rewrite the references.
 
-## What a conclusion rests on
-
-Experimental, without a feature or dependency. "Nothing refers to this node" holds until something does, and nothing the conclusion had read changes at that moment. `watch::Watches` lets a conclusion name the topics it rests on, whether or not there is anything under them yet.
-
-- `changed` returns the conclusions that rest on a topic, and they stop holding. `changed_through` follows conclusions that rest on other conclusions.
-- Only conclusions that rest on the change are looked at.
-- `restore` undoes any of these calls exactly if the change is taken back, the latest first. That includes `set` for a conclusion that did not hold before.
-- The application decides what a topic is and **has to report every change under it**. Too coarse a topic only costs work. A missing one leaves a wrong conclusion in place.
-
-**Changes that are taken back.** Inside [`undo::attempt`](#edits-in-place-that-can-be-taken-back), keep the graph and its conclusions in one structure:
-
-- Change the graph and report it in one edit, and keep what `changed` returned in the record that takes the edit back. Undoing passes it to `restore`, the latest first.
-- **Reaching a conclusion is an edit too.** Keep what `set` returned. Otherwise a conclusion about a new node outlives it, and seems to be about the next node with that number.
-- Room is asked for before the edit runs. `resting_on` tells how many conclusions a report will end. Nothing tells it for `changed_through`, so follow the topics yourself or charge a bound.
-
-**Numbers that are given again.** Let every conclusion about a node rest on a topic for its number as well. When a [region is closed](#keep-part-of-the-newest-nodes), report the number of each node in the region, and each use that one of them has or that leads to one. This ends all conclusions about released and moved nodes, and those of older nodes that a released or moved one used. The other conclusions stay. Conclusions are not carried over to the new numbers: reach them again, because a kept node can have lost users.
-
-**Conclusions that end together.** If any change that matters ends all of them, no edit needs a record of its own. Keep them behind an `Arc`. Drop it when `affects` says yes, and let the mark of the attempt hold a clone, which is put back afterwards. An application can also refuse to reach conclusions while a region is open. Then none is about a number that the region gives back, and closing has nothing to report. A use from the region to an older node is still reported when it arrives. [QLM does both](../roadmap.md#a-trial-of-w17-on-qlm).
-
-**Conclusions that rest on others.** Reach the other one first. It has to hold for `changed_through` to pass through it. Before you `forget` one, end those that rest on it, or a later change does not find them.
-
-[The tests](../tests/watch_undo.rs) do this with `Watches` and `Ruled` side by side, and with conclusions that rest on others in `Watches`. After every step they work out again, from the whole graph, each conclusion that still holds, and compare which nodes it was about. They stop with an error and with a panic after each step, and at every limit, and compare everything with the state before.
-
-**Many conclusions of one kind.** `Watches` stores each conclusion with its topics, in both directions. With a node number as conclusion and eight topics, that is about 2,000 bytes for each. Often the topics follow from the conclusion: "nothing refers to node 7" rests on uses of node 7. Then `watch::Ruled` needs a `Rule` that names, for a topic, the conclusions that could rest on it. It stores the conclusions alone, in about the memory of a set of them (some 20 bytes for a node number). `affects` asks without changing anything. The rest works as above, `restore` included. The [latest example](../examples/latest.rs) remembers which documents nothing replaces. Run it with `cargo run -p knotrail --example latest`.
-
-| | `Watches` | `Ruled` |
-|---|---|---|
-| What a conclusion rests on | Whatever it read, listed each time | Follows from the conclusion and its value |
-| If a dependency is forgotten | The list was incomplete once | The rule is wrong for all |
-| Memory | Grows with the topics | That of the conclusions |
-
-This is for structures that an application keeps itself. A [`compute`](compute.md) session finds what a changed graph affects on its own, but only along declared uses.
-
 ## One row of values per owner
 
 Experimental, without a feature or dependency. `rows::Rows` keeps rows of equal width in one array, in the order in which their owners first got one. It suits numeric features of nodes.
