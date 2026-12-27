@@ -76,7 +76,9 @@ A batch of edits is judged by its final state. Every target must exist, and an e
 
 Preparing a commit publishes nothing. The reference repository stores the new segment and moves a branch in one SQLite transaction, only if the branch still points at the commit's first parent. A store in memory can hold more than was published, such as a trial. Whatever a commit shares with that is stored with it, so a published branch never rests on something that only one process had. A merge is refused unless all its parents are published.
 
-`branch` starts a branch at the tip of another one, and `branch_at` at any commit that was published, which is how a changed past goes on beside the one that was. The store you give it says where that commit is kept. After a compaction load it again first. If a store was loaded with `load_mapped`, starting such a branch or merging a commit from a pack reads the pack's whole directory once, 48 bytes for each object, to see that it is the pack it should be. A commit that comes back to something only a mapped pack holds, as a merge or a revert does, writes those objects again. On 20,000 occurrences that was 5 to 6 KB, and the next compaction drops the copies.
+**Not measured yet:** what was published while a compaction wrote its pack is read and written again under the lock for writing. A merge and `branch_at` read every commit of the history under it. For very many megabytes or commits others wait that long.
+
+`branch` starts a branch at the tip of another one, and `branch_at` at any commit that was published, which is how a changed past goes on beside the one that was. The repository itself is asked whether it has a commit, so a store that is older than a compaction will do. Starting such a branch and publishing a merge read every commit behind them, to count them.
 
 A merge combines changes by occurrence and by complete ordered row. Two different changes to one row conflict, because the order of its uses matters. A history with several latest common ancestors is refused. **A clean merge is a valid graph, not a valid computation.** The consumer must requalify it.
 
@@ -163,18 +165,23 @@ let graph = Graph::open(&store, tip)?;
 - **`look` reads and leaves no trace.** It creates no file, not even the two that SQLite puts beside an open database. See [only look](#only-look).
 - `publish_packed` writes a large segment, such as a first import, to a file of its own.
 
-Small revisions go into SQLite. Compaction writes everything reachable from the branches into one pack file beside the database. The database file does not shrink then. SQLite uses its space again. A mapped load reads the pack in place and copies only the revisions made since. SQLite alone decides which packs count, so an unfinished or unnamed file is harmless.
+Small revisions go into SQLite. Compaction writes everything reachable from the branches into one pack file beside the database. The database file does not shrink then. SQLite uses its space again. SQLite alone decides which packs count, so an unfinished or unnamed file is harmless.
+
+**Segments in the database are kept in levels.** The sixteenth of one level joins all of them into one of the next, in the transaction that adds it. So there are at most 15 of each level, and each object is written once for each level. Damage in one of them refuses the publication that would join it, as `Error::Damaged`, and every later one until it is repaired. A compaction from a store that still has everything does that. A segment of more than 16 MiB becomes a pack.
+
+**`load_mapped`, and `load` with `Verify::OnRead`, read one row for each segment.** An object is read when somebody asks for it, is checked then, and stays in memory with the store. So do the parts of the directories that were searched, 48 bytes for each object at most. The store keeps the database open and reads what the repository holds at that moment. What a compaction dropped is missing then, also for a store that was loaded before. If a file cannot be read, the answer is `Error::Unread` and not that something is missing. `Verify::Now` still reads everything, and so does every load inside `look`.
 
 | `Durability` | A published revision survives |
 |---|---|
-| `System` | A stopped process. On macOS a power loss can still discard it |
+| `System` | A stopped process. On macOS a power loss can still discard the newest ones, back to when SQLite last moved its log to the database |
 | `Device` | Also a request for the device to empty its cache. Slower on macOS |
 
 The database uses a write-ahead log. Do not copy its file alone: use `backup`, then reload the copy with `Verify::Now` and compare its heads with pins kept elsewhere.
 
-- **A backup gets its name last.** One that was stopped is not there under its name, and the same call makes it again. What it leaves begins with the name of the backup and ends in `.pack`, `.partial` or `.partial-journal`. Delete these files while no database of that name exists, or ask the finished backup for `unreferenced`. A name that is taken is refused, a finished backup included. **If two want one name at the same moment, one gets it and the other gets an error,** whether they make a backup or a new repository. That needs a file system with hard links. FAT and exFAT have none, so a backup there fails. Make it on another disk, close it and copy all its files.
+- **A backup gets its name last.** One that was stopped is not there under its name, and the same call makes it again. What it leaves begins with the name of the backup and ends in `.pack`, `.partial` or `.partial-journal`. Delete these files while no database of that name exists. A later backup has another random number and does not list them as its own. A name that is taken is refused, a finished backup included. **If two want one name at the same moment, one gets it and the other gets an error,** whether they make a backup or a new repository. That needs a file system with hard links. FAT and exFAT have none, so a backup there fails. Make it on another disk, close it and copy all its files.
 - **A write fails if a file of the database is gone,** because somebody removed, renamed or replaced the database, its log (`-wal`) or the index of the log (`-shm`). Nobody would find what was written. The same holds for saving a session in an archive. Open it again before you go on. A database that somebody **overwrites in place**, for example with `cp`, stays the same file, so that is not noticed.
-- **A repository is one, whatever path leads to it.** Links are followed when it is opened, and packs lie beside the database, also after a change of directory. Before v0.8 packs were named after a link. They are still read if you open the repository through that link. Call `compact` once there, and every path works. Packs of the link are not listed as unreferenced, since the link may have led to another repository.
+- **A repository is one, whatever path leads to it.** Links are followed when it is opened, and packs lie beside the database, also after a change of directory. Their names carry a random number of this copy, and `unreferenced` lists only those.
+- **A repository says what it is.** One of an older format, of a later one, one that was never finished and one with an unknown feature are each refused by name.
 - **Packs without their database are not an empty repository.** `create` refuses that name and `open` says that the database is lost. Put a backup of it back. The packs alone do not tell where the branches were. In a directory that may not be listed nobody can see the packs, so there is no such warning.
 
 The library has no unsafe code and does not create mappings. The caller supplies one and must keep its bytes unchanged.
@@ -204,7 +211,7 @@ The tests cause each fault and then read every branch and all of its history aga
 | A sync fails and goes on failing | An error, **but the commit, or the backup, can be there after reopening**. Look before trying again |
 | Only the full flush of the device fails, and an ordinary sync works | A pack that is being written: an error. The database: SQLite makes the ordinary sync and **reports nothing** |
 | A full disk, or a file that may not grow | An error. Everything published stays, and trying again with room works |
-| A pack that is cut, changed, missing or unreadable | Refused, also by `compact`, which then drops nothing. Only `Verify::Now` and `OnRead` look at the zeros between objects, which hold no data |
+| A pack that is cut, changed, missing or unreadable | Refused, also by `compact`, which then drops nothing. Another length is noticed when the repository is opened. Only `Verify::Now` looks at the zeros between objects, which hold no data |
 | A changed byte in the database | Refused, or the same commits. **A branch can have another name**, because SQLite has no digests |
 | A log that is cut or changed | An earlier state, complete, **without an error** |
 | An old log beside a newer database | The old heads, **without an error** |
@@ -217,12 +224,59 @@ The tests cause each fault and then read every branch and all of its history aga
 
 Only pins kept elsewhere reveal the cases without an error. In [random histories](../tests/storage_histories.rs) of commits, branches, merges, reverts, compactions, backups and restores, every state was read again after each step and equalled a plain model. The Python reader read the same repositories, whole and damaged, and [gave the same answer](ordered2-format.md#a-second-reader) each time. Two processes published to one branch while a third compacted, and no reported publication was lost.
 
-**Not shown.** Killing a process says nothing about a loss of power, and neither does a test that a sync was asked for. The faults at every system call run only on macOS with Apple silicon. Network file systems, two machines on one volume, disks that return wrong data without an error, and Windows were not tried.
+**Not shown.** Killing a process says nothing about a loss of power, which is [only simulated](#a-simulated-loss-of-power). The faults at every system call run only on macOS with Apple silicon. Network file systems, two machines on one volume, disks that return wrong data without an error, and Windows were not tried.
 
 More seeds, steps, rounds and changed bytes:
 
 ```sh
 KNOTRAIL_LONG=1 cargo test --release --all-features --test repository_faults --test storage_steps --test storage_faults --test storage_histories --test storage_processes
+```
+
+### A simulated loss of power
+
+**No power was cut, and nothing here was tried on a real device.** A [test](../tests/power_loss.rs) does some work, writes down every write, new length, sync, rename, link and removal, and works out what a disk may hold if the power fails after any of them. What was synced is there. Of the rest any part may be, in any order, also a part of a write in sectors of 512 bytes. A name can be missing although the file was synced, as long as its directory was not. After renaming, both names can be there. Where a file grew there can be zeros, or what a removed file of the same name held, such as an older log. The test opens each of these states and verifies all of its history.
+
+Two devices are simulated. One keeps whatever was synced. The other has a cache that only `F_FULLFSYNC` empties, as Apple describes for macOS. Linux empties it with every sync, so there both are the same.
+
+| Work | A device that keeps what was synced | A device with a cache |
+|---|---|---|
+| `Durability::Device`: create, `publish`, `publish_packed`, `compact`, `backup` | The state before or after, and nothing acknowledged is lost | The same |
+| `Archive::save` and `save_evolution` | The same | The same |
+| `Durability::System` | The same | **The newest acknowledged steps can be lost.** What is left is an earlier state, complete and without an error |
+| `Journal` of ordered1 | The same | The same |
+
+**What `System` can lose on macOS** is what was published since the repository was created, opened or compacted, or since SQLite last moved the log to the database, which it does by itself after about a thousand pages and when the last connection closes. Nothing older. **There is no error**, so only a pin that is kept elsewhere shows it.
+
+**A compaction can never go back** once `compact` has returned, at any durability, so that you may delete the old packs then.
+
+**A journal needs a file system that never shows what a removed file held.** SQLite writes a file to undo each commit. If that file began with the bytes of the one before, the last acknowledged commit would be undone. ext4 with `data=writeback` can do that. The tests found it and leave this one case out for journals. Repositories and archives bear it.
+
+**How many states were opened.** One run of the default tests, with 2 threads on an M3 Max on 27 December 2026, at commit `03d80ab`. The states of both devices are added up. Every third one was also worked on until all steps were done.
+
+| Work | Calls written down | States |
+|---|---:|---:|
+| `publish`, `Device` | 32 | 2,326 |
+| `publish_packed`, `Device` | 34 | 1,944 |
+| `compact`, `Device` | 36 | 2,010 |
+| `backup` of a `Device` repository | 60 | 1,792 |
+| `backup` of a `System` repository, run one commit later | 60 | 1,876 |
+| Create a repository and publish, `Device` | 59 | 1,815 |
+| All of these after each other, `Device` | 190 | 7,273 |
+| `publish`, `compact` and all after each other, `System` | 32, 36 and 190 | 9,838 |
+| `Archive::save`, in an old and in a new archive | 28 and 93 | 7,112 |
+| `save_evolution`, in an old and in a new archive | 28 and 93 | 7,112 |
+| `Journal`, four publications | 100 | 1,975 |
+
+With `System` and the cache, 2,196 of 7,670 states had lost acknowledged steps, at most three. All of them were complete. **The calls of macOS are covered only by such a run on a Mac with Apple silicon.** CI runs the same tests on Linux with the calls that are made there. The Mac of CI would run them too, but it has seldom been available lately.
+
+**The tests notice a missing sync.** They always run again without the syncs of files, without those of the directory, and with ordinary ones only. By hand, nine faults were planted in the engine, one at a time. Eight were noticed: a pack without a sync of its bytes or of its name, a row before its pack, `synchronous` at `OFF` and at `NORMAL`, no full flush for `Device` or for an archive, and a journal without its last sync. The ninth was a backup that does not sync its database before the hard link. It changed nothing, because SQLite has synced that file already.
+
+**Not checked:** a second loss of power while the first one is repaired, a device that says that its cache is empty when it is not, sectors that are torn or hold something that nobody wrote, damage to what was safe, bytes of a removed file with another name, several writers at once, and a full disk at the same time. Of more than six things that were not safe, only some combinations are tried, always with everything up to one moment and nothing after it. The [file with the model](../tests/stored/power.rs) lists the rest.
+
+Many more states, which takes long:
+
+```sh
+cargo test --release --all-features --test power_loss -- --ignored --nocapture the_same_with_many_more_states
 ```
 
 ## Carry a history over
@@ -290,7 +344,7 @@ Against the targets:
 | Size under 20% above ordered1 | Met on both graphs |
 | Walks under 25% slower | Met on the synthetic graph. **Not met on the git graph**, where most uses lead to files, which have empty rows |
 | Exact historical reconstruction | Every state in the tests and in the [branch and merge example](../examples/branches.rs) |
-| Recovery from interrupted publication | All process kills in two manual tests of 25 each, plus the interruption tests. Power loss is untested |
+| Recovery from interrupted publication | All process kills in two manual tests of 25 each, plus the interruption tests. Power loss is [only simulated](#a-simulated-loss-of-power) |
 
 **A graph larger than memory.** The [example](../examples/outgrown.rs) ran in a Linux virtual machine with 4 GB of memory on the graph of 100 million nodes, a file of 18.4 GB. It opened in 2.3 ms. A million scattered rows were read and compared with what the graph was made from, at 0.17 ms each on average. The process kept 3 MB of its own and at most 3.3 GB with mapped pages, which the system can take back. The file was shared from the host, which may have had it in its own memory, so the times are not those of a disk. 
 
@@ -382,7 +436,7 @@ These come from the QLM storage experiments (FORMAT-004 to FORMAT-020) and VINDE
 
 - [x] An independent reader [reproduces a pinned history and its refusals](ordered2-format.md#a-second-reader).
 - [x] A process killed while publishing or compacting recovers a complete history.
-- [ ] Power loss tests pass on real devices.
+- [ ] Power loss tests pass on real devices. Only [a simulation](#a-simulated-loss-of-power) was tried.
 - [x] A memory-mapped store opens and reads a large graph in place.
 - [x] The same is shown on a graph [larger than memory](#measurements), and edits, walks and recovery too. Each was one run by hand. A full audit did not fit there, so after a kill the rows that were edited were compared.
 - [ ] Chunk size is chosen from edit, walk and size measurements on real QLM graphs.
