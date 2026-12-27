@@ -62,12 +62,9 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | Crate or feature | Purpose |
 |---|---|
 | `knotrail` | Ordered, fallible one- and two-hop expansion with per-use witnesses |
-| `incident` | Uses of one target in order of arrival, by relationship, with undo. No feature needed |
-| `outgoing` | Uses of one owner in slot order, by relationship, with undo. No feature needed |
-| `linked` | Both of these for every node, changed, undone and renumbered together. No feature needed |
+| `linked` | Uses of every node, by owner in slot order and by target in order of arrival, changed, undone and renumbered together. No feature needed |
 | `attributes` | Values of nodes and the holders of a value, changed, undone and renumbered together. No feature needed |
 | `identity` | Ids for nodes that are never given again, whatever number the node has. No feature needed |
-| `holders` | Owners of a value by attribute, with undo. No feature needed |
 | `undo` | Edits in place that are taken back unless all succeed. No feature needed |
 | `walk` | What some nodes reach, in one of three orders, charged step by step. No feature needed |
 | `chain` | Nodes in the order of their links, or why they are not in one line. No feature needed |
