@@ -106,7 +106,7 @@ class Conformance(unittest.TestCase):
         segment = content("tests/data/ordered2-history.seg")
         pins = [bytes.fromhex(line[1]) for line in commits]
         with kt.Store() as store:
-            with self.assertRaises(kt.Stale):
+            with self.assertRaises(kt.Damaged):
                 store.attach(segment, pins[0])
             damaged = bytearray(segment)
             damaged[len(segment) // 2] ^= 1

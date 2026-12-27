@@ -17,7 +17,7 @@
 //! | Histories | `merge`, `history`, `audit`, `migrate`, `convert`, `load`, `repository` |
 //! | Graph | `commit`, `apply`, `diff`, `view`, `assemble`, `edit`, `header`, `schema` |
 //! | Declarations | `edge`, `record` |
-//! | Storage | `tree`, `store`, `segment`, `failure`, `place`, `wire` |
+//! | Storage | `tree`, `store`, `outside`, `segment`, `failure`, `place`, `wire` |
 pub mod analysis;
 mod apply;
 mod assemble;
@@ -35,6 +35,7 @@ mod load;
 mod merge;
 #[cfg(feature = "snapshot")]
 mod migrate;
+mod outside;
 #[cfg(feature = "sqlite")]
 pub(crate) mod place;
 mod record;
@@ -64,7 +65,7 @@ pub use merge::{merge, revert, Conflict, Merged};
 pub use migrate::Migration;
 pub use record::{Body, Record, Value};
 #[cfg(feature = "sqlite")]
-pub use repository::{Durability, Note, Pack, Repository};
+pub use repository::{Durability, Note, Pack, Recognised, Repository};
 #[cfg(feature = "query")]
 pub(crate) use schema::{node_key, slot_key, use_key, Map};
 pub use segment::{Segment, Verify};
