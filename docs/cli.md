@@ -73,7 +73,7 @@ knotrail-convert changes.journal changes.db
 knotrail-convert changes.journal earlier.db ROOT
 ```
 
-Each revision becomes a commit on `main`, up to the head of the journal or to ROOT. It turns every commit back into a snapshot and stops unless the bytes are the same. The report lists the commit for each root, and the repository keeps the same list as [notes](ordered2.md#carry-a-history-over). The one number that each node had is its property `value`. See [what is carried over](ordered2.md#carry-a-history-over).
+Each revision becomes a commit on `main`, up to the head of the journal or to ROOT. It turns every commit back into a snapshot and stops unless the bytes are the same. A snapshot that names one before it becomes a first commit without parents, because that one is not in the file. The report then has its root as `parent_left_out`. The report lists the commit for each root, and the repository keeps the same list as [notes](ordered2.md#carry-a-history-over). The one number that each node had is its property `value`. See [what is carried over](ordered2.md#carry-a-history-over).
 
 **A repository that v0.4 to v0.8 wrote is converted by the same call,** `knotrail-convert old.db new.db`. The new one has the same branches and notes, and every commit that a branch reaches, with the same pins. Its history is in one pack beside it. All of the history is in memory at once.
 
@@ -188,7 +188,7 @@ knotrail live revise sales cli/plans/audit.json
 | Two numbers | `total` is 7, `bill` is 70 | `audit` is a fingerprint of everything behind the total |
 | The swap is tried | `replaced` lists `total` without a difference, `noticed` lists only `audit` | Nothing is saved. The bill would stay 70 |
 | The operands swap | `ran` lists the total and the audit. `bill` is under `kept_with_new_provenance` | The total is still 7, and the way to it is new |
-| They swap back | `ran` is empty, and the audit and the root are the first ones again | Every result was seen before |
+| They swap back | `ran` is empty, and the audit and the commit are the first ones again | Every result was seen before |
 
 `revise` works everything out again from the same observations on another plan. A plan that lacks an observed input, or gives the ID of an input to something else, is refused, and nothing on disk changes. A correction made with `correct` stays with the ID of its operation as long as the new plan has that operation. A plan that lacks an operation that was corrected or withdrawn is refused as well, until that is taken back.
 
@@ -240,7 +240,7 @@ Results are one line of JSON on stdout, and every output has `format`, which is 
 | Reach | `commit`, `id`, `label`, `depends_on`, `needed_by` |
 | Why | `commit`, `id`, `label`, `on`, `is_dependent`, `path` |
 | Audit | `commit` or the number of `branches`, `revisions` |
-| Live status | `tick`, `ticks`, `root`, `operations` with `reads` and either `value` or `waits_for` |
+| Live status | `tick`, `ticks`, `commit`, `operations` with `reads` and either `value` or `waits_for` |
 | Live change | Also `changed_tick`, `ran` and `graphs_derived` |
 
 - If a query needs more visits, count the starting lookup and all inspected slots. Retry with a larger number or narrow the pattern.

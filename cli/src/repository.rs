@@ -1,17 +1,17 @@
 //! Looks into a repository and never writes to it.
 use crate::kind::Kind;
+use crate::{
+    answer::{declaration, number, summary, unreadable, usage},
+    hex,
+    reach::Reach,
+    Result,
+};
 use knotrail::{
     ordered2::{
         audit, diff as differences, verify_history, Failure, Graph, Occurrence, Outgoing, Pack,
         Repository, Store, Verify,
     },
     Error, Id, Pin,
-};
-use knotrail_cli::{
-    answer::{declaration, number, summary, unreadable, usage},
-    hex,
-    reach::Reach,
-    Result,
 };
 use serde_json::{json, Value};
 use std::{
@@ -136,6 +136,13 @@ impl Opened {
     /// The graph of a commit that is named as on the command line.
     pub fn at(&self, at: &str) -> Result<Graph<'_>> {
         self.graph(self.commit(at)?)
+    }
+    /// The names of all branches.
+    pub fn branches(&self) -> impl Iterator<Item = &str> {
+        self.branches.iter().map(|(name, _)| name.as_str())
+    }
+    pub fn into_store(self) -> Store<'static> {
+        self.store
     }
     pub fn store(&self) -> &Store<'static> {
         &self.store
