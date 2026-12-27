@@ -52,9 +52,24 @@ def find():
     return beside, beside
 
 
+def is_cut_off(path):
+    """Whether an ELF file ends before its last part. Linux loads such a file and
+    then ends the process, so nobody could say why. Other systems refuse it."""
+    with open(path, "rb") as file:
+        head = file.read(64)
+        size = file.seek(0, os.SEEK_END)
+    if len(head) < 64 or head[:6] != b"\x7fELF\x02\x01":
+        return False  # The system will say what it is.
+    offset, = struct.unpack_from("<Q", head, 40)
+    length, count = struct.unpack_from("<HH", head, 58)
+    return offset + length * count > size
+
+
 def load():
     path, where = find()
     try:
+        if is_cut_off(path):
+            raise OSError("the file is too short")
         library = ctypes.CDLL(path)
         declare(library)
     except (OSError, AttributeError) as error:

@@ -28,6 +28,10 @@ class Library(unittest.TestCase):
             with open(path, "wb") as file:
                 file.write(b"no library")
             self.assertIn("damaged", self.named(path))
+            with open(LIBRARY.find()[0], "rb") as whole, open(path, "wb") as file:
+                file.write(whole.read()[:1_000_000])
+            self.assertIn("damaged", self.named(path))
+            self.assertFalse(LIBRARY.is_cut_off(LIBRARY.find()[0]))
 
     def test_a_library_of_another_version_is_refused_by_both_versions(self):
         self.assertIsNone(LIBRARY.check_version(LIBRARY.LIBRARY, "here"))

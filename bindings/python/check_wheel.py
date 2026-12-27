@@ -81,14 +81,11 @@ def bare():
     return names
 
 
-def run(*command, cwd, names, refused=(), may_die=False):
-    """Run a command that succeeds, or one that fails and says `refused`. On Unix a
-    negative code means that a signal ended it."""
+def run(*command, cwd, names, refused=()):
+    """Run a command that succeeds, or one that fails and says `refused`."""
     ran = subprocess.run([str(part) for part in command], cwd=cwd, env=names, text=True,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    if may_die and ran.returncode < 0:
-        print(f"  no message, signal {-ran.returncode} ended the process")
-    elif refused:
+    if refused:
         last = ran.stdout.strip().splitlines()[-1:]
         if not ran.returncode or not all(part in ran.stdout for part in refused):
             fail(f"expected a refusal with {refused}, got {ran.returncode}: {ran.stdout}")
@@ -98,19 +95,21 @@ def run(*command, cwd, names, refused=(), may_die=False):
     return ran.stdout
 
 
-def wrong(python, installed, place, names, musl):
+def wrong(python, installed, place, names):
     """Each wrong library stops the import with a message that says what to do."""
     library = next(path for path in installed.iterdir()
                    if path.suffix in (".dylib", ".so", ".dll"))
 
-    def broken(name, change, *refused, may_die=False):
+    def broken(name, change, *refused):
         print(f"{name}:")
         copy = place / name.replace(" ", "-") / "knotrail"
         # Compiled files could hide a change made within the same second.
         shutil.copytree(installed, copy, ignore=shutil.ignore_patterns("__pycache__"))
+        # Where auditwheel puts libraries that the system may lack.
+        if (installed.parent / "knotrail.libs").exists():
+            shutil.copytree(installed.parent / "knotrail.libs", copy.parent / "knotrail.libs")
         change(copy)
-        run(python, "-c", "import knotrail", cwd=copy.parent, names=names, refused=refused,
-            may_die=may_die)
+        run(python, "-c", "import knotrail", cwd=copy.parent, names=names, refused=refused)
 
     def replaced(file, old, new):
         def change(copy):
@@ -128,8 +127,7 @@ def wrong(python, installed, place, names, musl):
                         .split("VERSION = ")[1])[1]
     broken("a missing library", lambda copy: (copy / library.name).unlink(),
            "ImportError", "is missing", "pip install")
-    # The loader of musl does not look whether the file is long enough.
-    broken("a damaged library", shortened, "ImportError", "damaged", "pip install", may_die=musl)
+    broken("a damaged library", shortened, "ImportError", "damaged", "pip install")
     broken("a library of another version", replaced("_version.py", version, "9.9.9"),
            "ImportError", "9.9.9", version, "pip install")
     broken("a library of another format", replaced("_library.py", "\nFORMAT = 1\n",
@@ -158,7 +156,7 @@ def main():
         print("a small program: right, also after a restart")
         installed = Path(run(python, "-c", "import knotrail; print(knotrail.__path__[0])",
                              cwd=empty, names=names).strip())
-        wrong(python, installed, place, names, "musllinux" in wheel.name)
+        wrong(python, installed, place, names)
         if programs:
             # Both are for the tests alone. The package itself is told nothing.
             told = dict(names, KNOTRAIL_SEQUENCE=str(programs[0]), KNOTRAIL_PANICS=str(programs[1]),
