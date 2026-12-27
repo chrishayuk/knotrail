@@ -160,7 +160,7 @@ QLM uses neither `compute` nor `ordered2`, so only the private modules concern i
 Each step is one pull request with an independent review, and leaves the tests green.
 
 1. Remove `replay` and `watch`.
-2. Move `Id`, `Pin` and `Error`.
+2. Move `Id`, `Pin` and `Error`, and rename `identity::Id`.
 3. Add `Options`. Tests pin that every bound refuses where it did, in calls with one pass and with several.
 4. Join the ways to resume, and stop reading the two oldest layouts. A file saved by v0.7.7 becomes a fixture, and its cached results must be found.
 5. Join the ways to open and publish.
