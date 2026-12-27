@@ -506,6 +506,36 @@ fn evidence_does_not_grow_with_the_rest_of_the_graph() {
         assert_eq!(all.len(), count + 1);
     }
 }
+/// Receipts of the second format, written by v0.7.7, with what was demanded.
+#[test]
+fn receipts_of_the_second_format_are_read_and_written_the_same() {
+    let right: Formula = (TWICE, &[(A, NOW)]);
+    let wrong: Formula = (SUM, &[(A, NOW)]);
+    let missing = insufficient(Point::Use(12), 2, 3);
+    let (_, root) = stored();
+    let mut store = Store::new();
+    let first = commit(&store, &[], &sheet()).unwrap();
+    assert_eq!(first.admit(&mut store).unwrap(), root);
+    let accepted = include_bytes!("data/receipt-2-accepted.bin");
+    let rejected = include_bytes!("data/receipt-2-rejected.bin");
+    let open = include_bytes!("data/receipt-2-insufficient.bin");
+    for (bytes, formula, needed, verdict) in [
+        (&accepted[..], right, 2, Verdict::Accepted),
+        (rejected, wrong, 2, Verdict::Rejected),
+        (open, right, 3, missing),
+    ] {
+        let receipt = Receipt::decode(bytes).unwrap();
+        assert_eq!(receipt.verdict, verdict);
+        assert_eq!(receipt.edits, put(INNER, 40, formula));
+        assert_eq!(receipt.encode().unwrap(), bytes);
+        // The panel keeps less now, so it is another contract that agrees.
+        let today = requalify(&mut store, &receipt, &panel(FULL, needed)).unwrap();
+        assert_eq!(today.is_reproduced, None);
+        assert_eq!(*today.trial.verdict(), verdict);
+        let kept = &today.trial.receipt;
+        assert!(kept.before.len() < receipt.before.len());
+    }
+}
 /// The bytes with the digest that belongs to them.
 fn sealed(content: &[u8]) -> Vec<u8> {
     [content, &pin(content)].concat()
