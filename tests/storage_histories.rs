@@ -348,7 +348,7 @@ impl World {
             9..=12 => self.merge(branch, head),
             13..=14 => self.revert(branch, head),
             15 => {
-                self.repo.compact(&self.store, LIMIT).unwrap();
+                self.repo.compact(&self.store, &[], LIMIT).unwrap();
                 self.count("compact");
             }
             16 => {
@@ -538,6 +538,7 @@ impl World {
             copy_files(&dir, &copy.0);
             let found = quick(&copy.file()).and_then(|repo| {
                 check_all(&repo)?;
+                repo.check_heads(&repo.load(Verify::Now)?, LIMIT)?;
                 text_of(&repo, false)
             });
             let found = found.unwrap_or_else(|_| "refused\n".into());
@@ -553,10 +554,13 @@ impl World {
             "row byte",
             "row gone",
             "head",
+            "count",
+            "meta",
+            "feature",
         ]
         .into_iter()
         .cycle()
-        .take(18)
+        .take(27)
         .enumerate()
         {
             keep(&format!("{name}-{n}"), &mut |dir| damage(how, dir, r));
@@ -582,16 +586,22 @@ fn damage(how: &str, dir: &Path, r: &mut Random) {
     let db = rusqlite::Connection::open(dir.join("graph")).unwrap();
     let sql = match how {
         "row byte" => {
-            "UPDATE ordered2_segment
+            "UPDATE knotrail_part
              SET data=CAST(substr(data,1,?1%length(data)) || x'5a' || substr(data,?1%length(data)+2) AS BLOB)
-             WHERE sequence=(SELECT sequence FROM ordered2_segment ORDER BY (sequence*?1)%97 LIMIT 1)"
+             WHERE part=(SELECT part FROM knotrail_part ORDER BY (part*?1)%97 LIMIT 1)"
         }
         "row gone" => {
-            "DELETE FROM ordered2_segment
-             WHERE sequence=(SELECT sequence FROM ordered2_segment ORDER BY (sequence*?1)%97 LIMIT 1)"
+            "DELETE FROM knotrail_segment
+             WHERE sequence=(SELECT sequence FROM knotrail_segment ORDER BY (sequence*?1)%97 LIMIT 1)"
+        }
+        "count" => "UPDATE knotrail_head SET commits=commits+?1%3-1 WHERE branch='main'",
+        "meta" => "UPDATE knotrail_meta SET format=1+(?1%4=0), state=(?1%4<>1), copy=iif(?1%4=2,zeroblob(32),copy)",
+        "feature" => {
+            "INSERT INTO knotrail_feature VALUES
+             ('later',1,CASE ?1%4 WHEN 0 THEN 'read' WHEN 1 THEN 'write' WHEN 2 THEN 'none' ELSE 'other' END)"
         }
         _ => {
-            "UPDATE ordered2_head SET tip=CAST(substr(tip,1,?1%32) || x'5a' || substr(tip,?1%32+2) AS BLOB)
+            "UPDATE knotrail_head SET tip=CAST(substr(tip,1,?1%32) || x'5a' || substr(tip,?1%32+2) AS BLOB)
              WHERE branch='main'"
         }
     };
