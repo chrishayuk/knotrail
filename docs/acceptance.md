@@ -2,28 +2,61 @@
 
 [Roadmap](../roadmap.md#goals) · [Draft specification](specification.md) · [Conformance](conformance.md)
 
-This page takes the condition of each goal from the roadmap and says what shows it today, what is missing and who works on it. It was written on 27 December 2026 against v0.8.0, which was released on that day. Rows that name v0.9 or a pull request were added later on that day.
+This page takes the condition of each goal from the roadmap and says what shows it today, what is missing and who works on it. It was written on 27 December 2026 against v0.8.0, which was released on that day. Rows that name v0.9 or a pull request were added later on that day. In the evening every capability was [judged again](#how-the-capabilities-were-judged) by whether a consumer uses it.
 
 - **Automatic** means that CI shows it at every change, on Linux and on macOS: a test that `cargo test` runs, or a step of the [check script](../scripts/check.sh). Where it is a step of the script and no test, the row says so. A test that is ignored, or that needs files of its own, is not automatic, and the row says who runs it.
 - **By hand** means that somebody ran it and wrote down the result. Unless the linked page gives the command and says how often it ran, it is one run whose output was not kept, and nobody else repeated it. The figures are quoted from the linked pages and were not repeated for this one.
 - **Open** means a pull request or branch that is not part of this one. What it says about itself is quoted and was not checked here.
 
-**What counts as shown.** Since the evening of 27 December 2026 a capability counts as demonstrated only when an independent consumer uses it through the documented public API: without private access to the engine, without machinery of its own that does the same, and without a path that exists only for research. Tests in this repository stay necessary, and are not enough. The rows below were written before this rule and have not been judged by it yet.
+**What counts as shown.** Since the evening of 27 December 2026 a capability counts as demonstrated only when an independent consumer uses it through the documented public API: without private access to the engine, without machinery of its own that does the same, and without a path that exists only for research. Tests in this repository stay necessary, and are not enough.
+
+Tables of evidence say what was tested or measured. They were written before this rule and stay as they were. Each goal also has a table of standings, which says what the rule makes of it:
+
+| Standing | Meaning |
+|---|---|
+| Demonstrated | An independent consumer uses it in its normal work, through the public API. The row says where |
+| Experiment only | Something outside this project uses it, but only in an experiment, or in a program made to test or show the engine |
+| Tests only | Only tests, measurements or programs of this project show it, also those that it ran by hand with the code of a consumer |
+| Not shown | Nothing shows it, or only a simulation, a draft or an open pull request |
+
+**In short: ordered traversal and ten structures in memory are demonstrated, all by one consumer, QLM.** Nothing that stores a graph, runs operations, learns, saves a session or replaces a computation is.
 
 Work falls to three sides: the **engine**, which is this repository, an **independent review**, and **QLM**, the first consumer.
 
 | Goal | Condition met? | What decides it next |
 |---|---|---|
-| [1](#goal-1-embedded-foundation) | Yes | Nothing |
-| [2](#goal-2-faster-hashing-workbench-and-the-first-experiments) | Yes | Nothing |
-| [3](#goal-3-storage-qualification-and-graph-evolution) | No | Power loss on real devices, and the chunk size on real graphs of QLM |
-| [4](#goal-4-incremental-runtime) | No | An independent review, and a second consumer that goes through the whole test |
-| [5](#goal-5-computational-substitution) | No | An independent review, and a new input that needs no new observation |
+| [1](#goal-1-embedded-foundation) | Released, yes. Demonstrated only in part: traversal and structures, not snapshots and the journal | Nothing for ordered1, which leaves the engine. A consumer for `identity` |
+| [2](#goal-2-faster-hashing-workbench-and-the-first-experiments) | Published, yes. Nothing in it is demonstrated | A consumer that keeps its graph in ordered2 |
+| [3](#goal-3-storage-qualification-and-graph-evolution) | No | A consumer that stores its graph here in its normal work, power loss on real devices, and the chunk size on real graphs of QLM |
+| [4](#goal-4-incremental-runtime) | No | A first consumer that runs on it in its normal work, then a second, and an independent review |
+| [5](#goal-5-computational-substitution) | No | A consumer that replaces a part of its own computation, an independent review, and a new input that needs no new observation |
 | [6](#goal-6-scale-and-native-persistence) | No | A consumer outside this repository, and an opening that does not go through the whole graph |
-| [7](#goal-7-wider-queries-and-algorithms) | Only by the tools of this repository | A consumer outside it |
-| [8](#goal-8-other-languages-and-accelerators) | Only its first half | A real accelerator |
+| [7](#goal-7-wider-queries-and-algorithms) | No. Only tools of this repository use them | A consumer outside it |
+| [8](#goal-8-other-languages-and-accelerators) | No. The Python that runs the fixture is part of this repository | A program outside it in another language, and a real accelerator |
 | [9](#goal-9-hardening-and-compatibility) | No | The rest of the storage faults, and files of more releases |
 | [10](#goal-10-stable-specification) | No | A decision on compatibility |
+
+## How the capabilities were judged
+
+In the evening of 27 December 2026, by a reviewer who had written neither the engine nor this register, and corrected on the same evening after somebody else had checked it. The code of each consumer was read, not its description: which calls it makes, at which version, and whether the path belongs to its normal work.
+
+**Independent** means here: a program with a purpose of its own, which would exist without Knotrail, in a repository of its own, and free to use something else. It does not mean other people. **Every consumer that was found belongs to the owner of Knotrail,** and some were written by agents that work for him. On crates.io no other crate depended on `knotrail` than its own command line. So nothing on this page shows that a stranger can use the engine from its documentation alone.
+
+| Who uses it | Version | Independent? |
+|---|---|---|
+| [QLM](https://github.com/chrishayuk/qlm), main at `eb595288` | The commit of v0.8.0, with no features | **Yes.** A language model that works on a graph of its own. It uses only the public API, in the code that holds and reads that graph, and deleted its own versions of what it took over. Several modules were made for its needs, so it shows that they serve QLM, not that they are general |
+| Unpublished research beside QLM | v0.7.7 | No. An experiment |
+| The second program of [the plan](consumer-qualification.md) | v0.8.0 | **Not yet.** It uses only the public API, but what it uses was an experiment when it was judged |
+| The third program of the plan | v0.8.0, and in one part a commit of v0.9 that is not released | **Not yet.** Experiments, and tests of the engine. One of these changes tables of Knotrail's files directly, to damage them on purpose |
+| Two unpublished experiments | v0.7.3 | No |
+| Older unpublished experiments | Several versions before v0.8.0 | No |
+| [The website](https://github.com/chrishayuk/knotrail-site), its examples in the browser | v0.8.0 from crates.io | No. It is outside this repository, but made to show the engine |
+| The command line, Workbench, the Python binding, `qualify`, the examples and the importers | This repository | No |
+
+[LARQL](https://github.com/chrishayuk/larql) does not use Knotrail: on its published main, at `927d6969`, no file names it. Programs here use LARQL.
+
+- **Run:** the tests of QLM's graph crate, in a copy of the commit above. All 166 passed. QLM's own CI had passed at that commit too. The tests of the second program that use Knotrail passed too.
+- **Only read:** everything else. No figure on this page was measured again.
 
 ## What stands before v0.9
 
@@ -86,7 +119,23 @@ Substitution inside a learning session, prepared execution and faster aggregatio
 
 **Evidence.** [v0.1.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.1.0) was released on 25 December 2026 as the first public engineering preview.
 
-**Missing.** Nothing.
+**Missing.** Nothing for the release. What it is for, an engine inside another program, is demonstrated only for the parts that store nothing. Each place is in QLM, in `crates/qlm-wgraph/src` unless it says otherwise.
+
+| Capability | Standing | Where, or why not |
+|---|---|---|
+| Ordered traversal, `visit` | Demonstrated | `policies.rs` |
+| `linked` | Demonstrated | `state.rs`, for all its edges |
+| `attributes` | Demonstrated | `state.rs` |
+| `undo` | Demonstrated | `state/journal.rs` |
+| `postings` | Demonstrated | `graph.rs` and `state.rs` |
+| `names` | Demonstrated | `node.rs` |
+| `rows` | Demonstrated | `dense.rs` |
+| `chain` | Demonstrated | `sequence.rs` |
+| `compact` | Demonstrated | `region.rs` |
+| `walk` | Demonstrated | `path.rs`, and several places in `crates/qlm-block` |
+| `acyclic` | Demonstrated | `crates/qlm-block/src/cycle/writes/acyclic.rs` |
+| `identity` | Tests only | No consumer was found |
+| ordered1 snapshots and the journal | Experiment only | Older unpublished experiments. They leave the engine with v0.9 |
 
 ## Goal 2: Faster hashing, Workbench and the first experiments
 
@@ -94,7 +143,14 @@ Substitution inside a learning session, prepared execution and faster aggregatio
 
 **Evidence.** [knotrail](https://crates.io/crates/knotrail) and [knotrail-cli](https://crates.io/crates/knotrail-cli) are there, both as 0.8.0 since 27 December 2026.
 
-**Missing.** Nothing.
+**Missing.** Nothing for the condition. By the rule, a consumer for any of these:
+
+| Capability | Standing | Why |
+|---|---|---|
+| Faster hashing | Tests only | Measured here. QLM builds without the features that hash |
+| Workbench | Tests only | A program of this repository |
+| The command line | Tests only | The same |
+| ordered2 and computation as first experiments | Experiment only | See goals [3](#goal-3-storage-qualification-and-graph-evolution) and [4](#goal-4-incremental-runtime) |
 
 ## Goal 3: Storage qualification and graph evolution
 
@@ -119,6 +175,25 @@ Substitution inside a learning session, prepared execution and faster aggregatio
 | Power loss on real devices. Only [a simulation](ordered2.md#a-simulated-loss-of-power) was tried | Engine |
 | The chunk size, measured on real graphs of QLM. The one that exists is too small to decide it | Engine and QLM |
 | A target for scattered walks, agreed with consumers. On git's own history they are 1.8 times slower than ordered1 | Engine and QLM |
+| A consumer that keeps its graph in a repository in its normal work. QLM's main uses no `ordered2` | QLM or another consumer |
+
+| Capability | Standing | Who uses it, or why not |
+|---|---|---|
+| Commits, and a graph read back from a repository with its history and notes | Experiment only | The second and third program |
+| Branches, also from an earlier commit | Experiment only | The second and third program |
+| Comparing two commits | Experiment only | The third program |
+| Taking a commit back | Experiment only | The second and third program, and the two unpublished experiments |
+| A killed writer loses nothing that was reported | Experiment only | The third program |
+| Merging | Tests only | |
+| Backup | Experiment only | The second program |
+| Publishing as a pack | Experiment only | An older unpublished experiment |
+| Verifying a whole history | Experiment only | Two unpublished experiments |
+| Compaction, mapped graphs and audit | Tests only | |
+| Carrying ordered1 over | Tests only | |
+| Graphs of 100 million nodes, or larger than memory | Tests only | By hand, here |
+| Loss of power on a real device | Not shown | Only simulated |
+
+The team of the second program reports that it has begun to keep its lasting state in a repository of v0.8.0 in its normal work. No cost has been measured and nobody else has checked it, so the first rows stay as they are.
 
 ## Goal 4: Incremental runtime
 
@@ -141,6 +216,21 @@ Substitution inside a learning session, prepared execution and faster aggregatio
 | A second consumer that goes through the whole sequence. The learner on TinyStories lacks the four cases after a restart, compared with a cold run from storage, and the trace. An [independent review](https://github.com/chrishayuk/knotrail/pull/96) found no wrong result, and that this learner [notices few mistakes of the engine](performance.md#a-trained-model-that-learns-while-it-reads) | Engine |
 | Learning on a trained QLM model | QLM |
 
+The runs on QLM and TinyStories in the table of evidence were made with programs of this project. They show no consumer's normal work.
+
+| Capability | Standing | Who uses it, or why not |
+|---|---|---|
+| Running only what a change reaches | Experiment only | The second and third program, research beside QLM and unpublished experiments. QLM's main opens no session |
+| Computing on demand | Experiment only | The second and third program, and an unpublished experiment |
+| Trying a change with a probe | Experiment only | The second and third program, and research beside QLM |
+| Stopping where values stay the same | Experiment only | The second program |
+| Cause and provenance of a result | Experiment only | The second program |
+| Learning, where operations edit the graph | Experiment only | The third program, only in suites that test the engine |
+| Withdrawing evidence, budgets and stops, topics, `check` | Experiment only | The same suites |
+| Operations that wait | Experiment only | Unpublished experiments. QLM has waiting requests of its own. They were [compared by hand](compute.md#evidence), not replaced |
+| Several workers | Tests only | |
+| The acceptance sequence, run by a consumer | Not shown | Only programs of this project went through it |
+
 ## Goal 5: Computational substitution
 
 **Condition.** A replaced region is accepted only with evidence that covers later edits and observations.
@@ -161,6 +251,15 @@ Substitution inside a learning session, prepared execution and faster aggregatio
 | Evidence that covers a new input. It [needs a new observation](substitution.md#a-new-input-needs-a-new-observation) | Engine |
 | Something that stops a session from taking a replacement up at a tick that no receipt covers. An evolution does not look at receipts | Engine |
 | A program that is not made of the model's own weights and holds in place of a neural part. [On TinyStories](substitution.md#evidence), tried by hand, none has | Engine |
+
+| Capability | Standing | Who uses it, or why not |
+|---|---|---|
+| Trying a replacement and publishing it with its receipt | Experiment only | The third program |
+| Asking again with later observations, and in a later commit | Experiment only | The same, in a suite that tests the engine |
+| Accepting within a tolerance | Experiment only | The same suite |
+| Taking a replacement back | Experiment only | The same suite |
+| A session that takes a replacement up with its receipt | Not shown | In an [open pull request](https://github.com/chrishayuk/knotrail/pull/132) |
+| Evidence that covers a new input | Not shown | |
 
 ## Goal 6: Scale and native persistence
 
@@ -184,6 +283,14 @@ Substitution inside a learning session, prepared execution and faster aggregatio
 | A consumer outside this repository that opens a real model, learns and goes on | QLM |
 | A real model whose ticks change little, so that wrong bookkeeping after a restart would show | Engine |
 
+| Capability | Standing | Who uses it, or why not |
+|---|---|---|
+| Saving a session and going on in a new process | Experiment only | The third program and an unpublished experiment, with `Archive`, which v0.9 replaces |
+| A program that is killed and goes on, without storage of its own | Experiment only | The third program |
+| The [log of a session](session-format.md) | Tests only | In no release |
+| Costs at 1, 10 and 100 million | Tests only | By hand, here |
+| A consumer that opens a real model, learns and goes on | Not shown | |
+
 ## Goal 7: Wider queries and algorithms
 
 **Condition.** A consumer uses each one that is added.
@@ -197,6 +304,11 @@ Substitution inside a learning session, prepared execution and faster aggregatio
 | Missing | Who |
 |---|---|
 | A consumer outside this repository | QLM, once it needs one |
+
+| Capability | Standing | Who uses it, or why not |
+|---|---|---|
+| Bounded patterns and Cypher | Tests only | The command line and Workbench |
+| What reaches what, the shortest way, an order | Tests only | The command line. QLM searches its own graph with `walk` |
 
 The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) before this goal.
 
@@ -214,6 +326,14 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 |---|---|
 | An operation on a real accelerator | Engine or a consumer |
 | Windows | Engine |
+| A program outside this repository that uses the binding or the C functions | A consumer |
+
+| Capability | Standing | Who uses it, or why not |
+|---|---|---|
+| The C functions and the Python package | Tests only | The Python that uses them was written here |
+| The contract for accelerated operations, and a changed method | Tests only | No consumer declares a method |
+| An operation on a real accelerator | Not shown | |
+| Windows | Not shown | |
 
 ## Goal 9: Hardening and compatibility
 
@@ -235,6 +355,12 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 | An independent reader of ordered1, and of the tables of archives | Engine or independent review |
 | Power loss on real devices. Only [a simulation](ordered2.md#a-simulated-loss-of-power) was tried | Engine |
 
+| Capability | Standing | Who uses it, or why not |
+|---|---|---|
+| Saved work of older versions | Tests only | No consumer was found that carried any over |
+| Behaviour under faults and damage | Tests only | One suite of the third program damages files too, but it exists to test the engine |
+| Second readers of the formats | Tests only | Separate code that works from the written format, but made in this project |
+
 ## Goal 10: Stable specification
 
 **Condition.** Publish compatibility commitments backed by conformance fixtures.
@@ -251,3 +377,8 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 | A version for repositories and the JSON of the CLI. The owner decided on 27 December 2026 that v0.9 gets them. Causes have one | Engine |
 | Every row of the [conformance table](specification.md#13-conformance) that says partly or not yet | Engine |
 | A second review of the specification | Independent review |
+
+| Capability | Standing | Who uses it, or why not |
+|---|---|---|
+| Fixtures for the formats | Tests only | Nobody outside was found who reads them |
+| Commitments on compatibility | Not shown | Both policies are proposals |

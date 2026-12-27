@@ -385,7 +385,8 @@ This is a proposal. An implementation, or a consumer, could claim each of these 
 | Engine | Equal a cold run and a plain recursion after random changes | The tests under [execution](#execution) |
 | Consumer | Keep the duties of [part 12](#12-extension-boundaries) | [The qualification suite](../qualify/tests/schedule.rs), in part |
 
-- **Proven:** an automatic test in this repository shows it, for the cases that it covers. It is not a mathematical proof.
+- **Proven:** an automatic test in this repository shows it, for the cases that it covers. It is not a mathematical proof, and it does not say that a consumer uses it. The [acceptance register](acceptance.md) says which capabilities an independent consumer has demonstrated.
+- **Independent**, of a reader in these tables, means separate code that works from the written format. The readers were made in this project.
 - **Partly:** a test shows some of it. The last column says what is missing.
 - **Not yet:** there is no automatic evidence on this branch.
 
@@ -489,7 +490,7 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 | An ordered1 history survives migration | [`every_revision_of_a_random_history_comes_back_byte_for_byte`](../tests/migrate.rs), [the converter](../convert/tests/convert.rs) | Proven |
 | A consumer's mistakes are noticed by the qualification suite | [`mistakes_of_a_consumer_are_noticed`](../qualify/tests/schedule.rs) | Partly. Four kinds of mistake |
 | Edits taken back leave a structure as it was | [`an_error_after_any_edit_restores_everything`, `every_limit_either_suffices_or_changes_nothing`](../tests/undo.rs), [`a_transaction_is_restored_at_every_limit`](../tests/linked.rs) | Proven |
-| A consumer outside Rust runs the same fixture | [`test_python_and_rust_print_the_same_and_so_does_a_cold_run`](../bindings/python/tests/test_acceptance.py), [`test_the_pinned_history_reads_and_builds_the_same`](../bindings/python/tests/test_conformance.py) | Proven by [a script of its own](../bindings/check.sh), which CI runs and `check.sh` does not |
+| A program outside Rust runs the same fixture | [`test_python_and_rust_print_the_same_and_so_does_a_cold_run`](../bindings/python/tests/test_acceptance.py), [`test_the_pinned_history_reads_and_builds_the_same`](../bindings/python/tests/test_conformance.py) | Proven by [a script of its own](../bindings/check.sh), which CI runs and `check.sh` does not. The program is part of this repository, so this shows no consumer |
 | It works on Windows | None. The checks run on Linux and macOS | Not yet |
 
 ## 14. Known limits

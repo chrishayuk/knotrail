@@ -128,6 +128,6 @@ The [power grid](examples/incremental.rs) opens a reserve line when supply runs 
 
 ## Status
 
-**v0.8.0 is an engineering preview.** The API and experimental bytes can change. The supported journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
+**v0.8.0 is an engineering preview.** The API and experimental bytes can change. One independent application, QLM, uses the ordered traversal and most of the structures that need no feature. Stored graphs, `compute` and `substitution` have so far been used only in tests, examples and experiments. The [acceptance register](docs/acceptance.md) says so for each capability. The supported journal stores full snapshots. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
 
 Knotrail grew out of QLM's working graph and storage experiments. This workspace builds independently. Licensed under [Apache-2.0](LICENSE).
