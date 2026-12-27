@@ -52,6 +52,10 @@ pub const TICKS: &str = "SELECT tick,observations FROM compute_tick WHERE name=?
 pub const LAST_USE: &str = "SELECT coalesce(max(used),0) FROM compute_result";
 pub const FORGET_USE: &str = "UPDATE compute_result SET used=1";
 pub const TOUCH: &str = "UPDATE compute_result SET used=?2 WHERE cause=?1 RETURNING length(value)";
+/// For a result that is in use although another session replaced it.
+pub const RESTORE: &str = "UPDATE compute_result SET used=?2 WHERE cause=?1 AND used=0";
+/// Note an earlier use, unless there was a later one or it was replaced.
+pub const USED_AT: &str = "UPDATE compute_result SET used=?2 WHERE cause=?1 AND used>0 AND used<?2";
 /// Not `ON CONFLICT DO NOTHING`, with which SQLite keeps a journal for each row
 /// to take back what the trigger did. It is written to a file once it was large.
 pub const ADD: &str = "INSERT OR IGNORE INTO compute_result(cause,digest,identity,used,value)
