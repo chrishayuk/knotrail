@@ -1,6 +1,6 @@
 # Knotrail specification
 
-**Draft. This document promises nothing until v1.0 is released.** It says what v1.0 could promise, and how much of that is shown today. It describes v0.8, which is not released and not all merged yet. Until v1.0, [what you can count on](adopting.md#replace-your-own-graph-structures) and the [changelog](../CHANGELOG.md) apply.
+**Draft. This document promises nothing until v1.0 is released.** It says what v1.0 could promise, and how much of that is shown today. It describes v0.8. Until v1.0, [what you can count on](adopting.md#replace-your-own-graph-structures) and the [changelog](../CHANGELOG.md) apply.
 
 Parts 1 to 9, 12 and 14 describe what the code does, and each rule in them was found in the code or in a test. Parts 10 and 11, the levels in part 13 and every "proposal" are not rules yet and need a decision. The [conformance table](#13-conformance) names the evidence for each promise and says where there is none.
 
