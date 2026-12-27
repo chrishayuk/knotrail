@@ -29,7 +29,7 @@ Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered res
 |---|---|
 | `demo NEW_REPOSITORY` | Create a repository with a grid of 12 occurrences and 16 uses on the branch `main` |
 | `inspect REPOSITORY [COMMIT]` | Every branch with its last commit, and how many objects and bytes are stored. Or one commit |
-| `verify REPOSITORY COMMIT` | Build the graph of one commit again from its rows and compare the two |
+| `verify REPOSITORY COMMIT` | Build the graph of one commit again from its rows and compare the two. It takes all 64 digits of a commit that you kept. A branch or fewer digits are refused, since whatever they lead to would hold |
 | `query REPOSITORY COMMIT VISITS PATTERN` | Run one [bounded pattern](query-planning.md) |
 | `view REPOSITORY COMMIT OUTPUT.html` | Write a page that shows the graph and needs nothing else |
 | `repoint REPOSITORY COMMIT SOURCE SLOT TARGET BRANCH` | Give one use another target and publish that as a commit on BRANCH |

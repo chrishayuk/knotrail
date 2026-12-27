@@ -449,12 +449,12 @@ fn all(what: &str, one: fn(&Path, u64, &mut Tally) -> Outcome<()>) {
     );
 }
 #[test]
-#[ignore = "needs files written by v0.7.7: see qualify/tests/upgrade/v077_writer.rs"]
+#[ignore = "needs files written by v0.7.7, and the converter, since this version refuses their repositories: see qualify/tests/upgrade/v077_writer.rs"]
 fn sessions_of_v077_continue() {
     all("session", session);
 }
 #[test]
-#[ignore = "needs files written by v0.7.7: see qualify/tests/upgrade/v077_writer.rs"]
+#[ignore = "needs files written by v0.7.7, and the converter, since this version refuses their repositories: see qualify/tests/upgrade/v077_writer.rs"]
 fn evolutions_of_v077_continue() {
     all("evolution", evolution);
 }

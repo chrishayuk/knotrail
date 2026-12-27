@@ -46,9 +46,9 @@ impl Check {
         w.raw(&self.commit);
         w.raw(&self.without);
         w.raw(&self.contract);
-        self.span
-            .iter()
-            .for_each(|span| stored::write_span(&mut w, span));
+        if let Some(span) = &self.span {
+            stored::write_span(&mut w, span)?;
+        }
         w.blob(&self.before);
         w.blob(&self.after);
         stored::write(&mut w, &self.verdict)?;

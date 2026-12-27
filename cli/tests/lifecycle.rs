@@ -79,7 +79,7 @@ fn a_change_is_a_commit_and_the_earlier_graph_stays() {
 
     // The first commit answers as before, by any case and by its first digits.
     assert_eq!(home.targets(&FIRST.to_uppercase()), json!(["4", "4", "5"]));
-    assert_eq!(home.ok(&["verify", GRID, &FIRST[..8]])["state"], STATE);
+    assert_eq!(home.ok(&["verify", GRID, FIRST])["state"], STATE);
     // It gets a branch when something continues it.
     let trial = home.ok(&["repoint", GRID, FIRST, "1", "0", "5", TRIAL]);
     assert_eq!(trial["parents"], json!([FIRST]));
