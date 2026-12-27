@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Open a session without asking the consumer about every occurrence.** `DeclaredIndex` keeps who reads an earlier tick, who has a topic and who watches one, beside the graph and in the same kind of segment. Following an edit costs what was edited and gives the index that making it again gives. Name one in `Options::index`. See [the guide](docs/compute.md#opening-without-asking-the-consumer).
+- **`Operations::version` has to cover `delay`, `topics` and `watches`.** With an index they are compared before each run, and `Refusal::Redeclared` says that the operations changed and their version did not. Without an index nothing changes.
+- `OrderIndex` keeps the heights that stopping early needs. Sessions do not read it yet.
+- `Options` has a new field, `index`. Code that lists every field needs it, or `..Options::DEFAULT`.
+- The bytes of graphs, commits and packs are the same. The two indexes add [an object kind and four maps](docs/ordered2-format.md#indexes) that no commit names.
+
 ## [v0.8.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.8.0) — 2026-12-27
 
 **A smaller engine with one way to do each thing, and storage that was tested against failure.** Code for v0.7 needs changes. [The API of v0.8](docs/api-0.8.md) shows them side by side. Repositories, packs and sessions that v0.7.7 wrote continue without conversion, except packs of a repository that was opened through a `file:` URI.
