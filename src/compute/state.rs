@@ -3,6 +3,7 @@
 use super::reach::Difference;
 use super::{
     budget::Work,
+    dirty::Dirty,
     evidence::{Correction, Evidence},
     index::{Base, Side},
     log::{Note, Notes},
@@ -29,9 +30,12 @@ pub(super) struct State<V> {
     pub evidence: Evidence<V>,
     pub results: Timeline<V>,
     pub stale: Stale,
-    /// Whether results hold that this session has not established. Something
-    /// that they rest on can then be in doubt although they are not.
+    /// Whether results were taken over from a save. Something that they rest on
+    /// can then be in doubt although they are not, for example because the save
+    /// had no room for it. Otherwise whoever reads something in doubt is so too.
     pub has_taken_over: bool,
+    /// Kept only for the next save.
+    pub dirty: Dirty,
     pub delays: Delays,
     /// Kept only while changes may be followed less than all the way. See
     /// [`super::Session::skip_provenance`].
@@ -149,6 +153,7 @@ impl<V> State<V> {
             results: Timeline::default(),
             stale: Stale::default(),
             has_taken_over: false,
+            dirty: Dirty::default(),
             delays: Delays::default(),
             order: None,
             topics: Topics::default(),
@@ -291,7 +296,10 @@ impl<V> State<V> {
             match before {
                 Reordered::Height(id, height) => self.set_height(id, height),
                 Reordered::Heard(id, is_heard) => self.set_heard(id, is_heard),
-                Reordered::All(order) => self.order = Some(order),
+                Reordered::All(order) => {
+                    self.order = Some(order);
+                    self.dirty.everything();
+                }
             }
         }
         changes
@@ -328,8 +336,9 @@ impl<V> State<V> {
         }
         Ok(())
     }
-    /// Whether an occurrence and all that reads it was in doubt at every tick
-    /// since before anything was known. A new tick then adds nothing to that.
+    /// Whether an occurrence and all that reads it is in doubt at every tick, so
+    /// that a new tick adds nothing to that and need not follow it. This is the
+    /// only place that relies on it.
     pub fn is_untouched(&self, id: Id) -> bool {
         !self.has_taken_over && self.stale.is_everywhere(id)
     }
@@ -387,6 +396,7 @@ impl<V> State<V> {
             let old = self.results.placed(place).map(Box::new);
             trial.results.push((place, old));
         }
+        self.touch(place);
         let cause = new.as_ref().map(|new| new.kept.cause);
         if let Some(cause) = cause.filter(|cause| self.results.find(cause).is_none()) {
             self.progress.add(cause);
@@ -397,9 +407,19 @@ impl<V> State<V> {
         }
         dropped
     }
+    /// Whatever a saved row says of a place no longer counts.
+    fn touch(&mut self, (tick, node): Place) {
+        let ticks = self.evidence.ticks();
+        self.dirty.note(node, tick, tick.saturating_add(1), ticks);
+    }
     /// Mark places as stale and return those that were not marked before.
     pub fn mark(&mut self, places: impl IntoIterator<Item = Place>) -> Vec<Place> {
         let ticks = self.evidence.ticks();
+        let dirty = &mut self.dirty;
+        // Also those that are marked already, in case a row speaks for one.
+        let places = places
+            .into_iter()
+            .inspect(|(tick, node)| dirty.note(*node, *tick, tick.saturating_add(1), ticks));
         let fresh = self.stale.mark(places, ticks);
         // Only a mark at the last tick can change what is in doubt there.
         for (_, id) in fresh.iter().filter(|(tick, _)| is_last(*tick, ticks)) {
@@ -414,13 +434,10 @@ impl<V> State<V> {
     }
     pub fn unmark(&mut self, place: Place) {
         let ticks = self.evidence.ticks();
+        self.touch(place);
         let was_stale = self.stale.remove(place, ticks);
         if was_stale && is_last(place.0, ticks) {
-            self.sort_reader(place.1);
-            let base = self.base.as_mut();
-            if let Some(base) = base.filter(|base| !base.is_known(place.1)) {
-                base.has_strangers = true;
-            }
+            self.meet(place.1);
         }
         if let Some(trial) = self.trial.as_mut().filter(|_| was_stale) {
             trial.marks.push((place, true));
@@ -445,6 +462,10 @@ impl<V> State<V> {
     pub fn set_heard(&mut self, id: Id, is_heard: bool) {
         let Some(order) = &mut self.order else { return };
         let was_heard = order.set_heard(id, is_heard);
+        if was_heard != is_heard {
+            // Only of what is heard is the provenance kept, and saved.
+            self.dirty.note(id, 0, u64::MAX, self.evidence.ticks());
+        }
         if let Some(trial) = &mut self.trial {
             trial.order.push(Reordered::Heard(id, was_heard));
         }
@@ -452,6 +473,9 @@ impl<V> State<V> {
     /// Give up the order.
     pub fn drop_order(&mut self) {
         let old = self.order.take();
+        if old.is_some() {
+            self.dirty.everything();
+        }
         if let Some((trial, old)) = self.trial.as_mut().zip(old) {
             trial.order.push(Reordered::All(old));
         }
@@ -472,6 +496,7 @@ impl<V> State<V> {
         // What is in doubt at the last tick goes on being so until there is another.
         for id in difference.removed.iter().filter(|_| tick < ticks) {
             self.stale.cut(*id, tick);
+            self.dirty.note(*id, tick, u64::MAX, ticks);
             self.sort_reader(*id);
         }
         for id in &difference.changed {
@@ -497,8 +522,30 @@ impl<V> State<V> {
     }
     /// Put an occurrence in doubt over a range of ticks, outside any trial.
     pub fn doubt(&mut self, node: Id, start: u64, end: u64) {
-        self.stale.insert(node, start, end, self.evidence.ticks());
+        let ticks = self.evidence.ticks();
+        self.stale.insert(node, start, end, ticks);
+        self.dirty.note(node, start, end, ticks);
         self.sort_reader(node);
+    }
+    /// Something has a result at the last tick that is not in doubt. If nobody was
+    /// asked about it, the next tick first has to find out who reads this one.
+    fn meet(&mut self, node: Id) {
+        self.sort_reader(node);
+        let base = self.base.as_mut();
+        if let Some(base) = base.filter(|base| !base.is_known(node)) {
+            base.has_strangers = true;
+        }
+    }
+    /// A save vouches for the results of an occurrence at these ticks, outside any
+    /// trial.
+    #[cfg(any(feature = "sqlite", test))]
+    pub fn settle_between(&mut self, node: Id, start: u64, end: u64) {
+        debug_assert!(self.trial.is_none());
+        self.has_taken_over = true;
+        self.stale.clear(node, start, end);
+        if end >= self.evidence.ticks() {
+            self.meet(node);
+        }
     }
     /// Put every occurrence of a commit in doubt at every tick, before anything
     /// is known of any. This costs nothing for each of them.
@@ -514,6 +561,7 @@ impl<V> State<V> {
     /// Forget the marks of an occurrence that is gone from every tick.
     pub fn forget_marks(&mut self, node: Id) {
         self.stale.forget(node);
+        self.dirty.note(node, 0, u64::MAX, self.evidence.ticks());
         self.sort_reader(node);
     }
     /// Give up results that only earlier ticks use.

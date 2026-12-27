@@ -1,8 +1,7 @@
 //! Every statement of a repository.
 
 /// All of it is made in one transaction. The number that tells it from the
-/// databases of other programs is set there too. No segment gets the sequence of
-/// one that was dropped, since a compaction elsewhere may be about to drop that.
+/// databases of other programs is set there too.
 pub const SCHEMA: &str = "CREATE TABLE knotrail_meta(
       format INTEGER NOT NULL,
       lineage BLOB NOT NULL CHECK(length(lineage)=32),
@@ -21,7 +20,7 @@ pub const SCHEMA: &str = "CREATE TABLE knotrail_meta(
       length INTEGER NOT NULL,
       objects INTEGER NOT NULL) STRICT;
     CREATE TABLE knotrail_segment(
-      sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+      sequence INTEGER PRIMARY KEY,
       level INTEGER NOT NULL,
       pin BLOB NOT NULL CHECK(length(pin)=32),
       length INTEGER NOT NULL,
@@ -88,4 +87,9 @@ pub const CREATE_HEAD: &str =
 /// With one parent the tip reaches one commit more than before.
 pub const MOVE_HEAD: &str = "UPDATE knotrail_head SET tip=?2,commits=commits+1
     WHERE branch=?1 AND tip=?3";
+#[cfg(feature = "compute")]
+pub const SET_HEAD: &str = "UPDATE knotrail_head SET tip=?2,commits=?3 WHERE branch=?1";
+#[cfg(feature = "compute")]
+pub const ADD_FEATURE: &str =
+    "INSERT INTO knotrail_feature(name,version,need) VALUES(?1,?2,?3) ON CONFLICT DO NOTHING";
 pub const COUNT_HEAD: &str = "UPDATE knotrail_head SET commits=?2 WHERE branch=?1";

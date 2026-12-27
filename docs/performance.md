@@ -147,6 +147,31 @@ cargo run --release --locked -p knotrail --example trials --features compute -- 
 
 Each time is the median of three processes, on an M3 Max that was busy with other work. Single processes ranged from 0.057 to 0.109 ms, without an order by size. The counts are exact. So a trial costs what the change reaches, whatever the size of the graph. The first tick, which computes everything, took 0.04, 0.43 and 5.1 s.
 
+## A pattern query on both formats
+
+Instructions of one query on ordered1 and on ordered2, for the same graph. Every node has three uses of scattered targets. One more node has a row of 10,000 uses, and one is read by 10,000 others. Queries for the first four rows are the mean over 1,000 starts by ID, and the last two go over the whole graph and count. The segment of ordered2 was checked when it was attached:
+
+| Query | Visits | ordered1, 100,000 nodes | ordered2 | ordered1, 1,000,000 nodes | ordered2 |
+|---|---:|---:|---:|---:|---:|
+| Forward, 1 hop | 4 | 6,200 | 120,000 | 6,400 | 165,000 |
+| Forward, 1 to 3 hops | 41, 40 | 66,000 | 766,000 | 67,000 | 1,186,000 |
+| Backward, 1 hop | 3 | 6,300 | 218,000 | 6,600 | 281,000 |
+| Backward, 1 to 3 hops | 41, 40 | 67,000 | 5,298,000 | 68,000 | 2,712,000 |
+| The long row | 10,001 | 14.0 million | 17.5 million | 14.7 million | 19.1 million |
+| Readers of the busy node | 10,001 | 14.1 million | 60.3 million | 14.5 million | 60.5 million |
+| Readers of a target of the long row | 5 | 14,700 | 5.0 million | 15,000 | 5.0 million |
+| The long row, refused after 10 visits | 10 | 17,000 | 64,000 | 17,000 | 66,000 |
+| All nodes, forward | 420,002 and 4,020,002 | 0.53 billion | 0.80 billion | 5.2 billion | 8.1 billion |
+| All nodes, backward | the same | 0.53 billion | 2.0 billion | 5.3 billion | 19.7 billion |
+
+**A small query costs 12 to 43 times as much on ordered2,** and up to 80 times where it meets the long row. It finds its way through several levels of chunks for every node, and each query begins without any of them. Over many visits the chunks are there already, and it is 1.2 to 1.6 times forwards and about 4 times backwards. Ten times the nodes cost a small query on ordered2 up to 1.6 times as much, and on ordered1 next to nothing.
+
+**A long row costs whoever asks for its targets.** The slots are only in the row, so five visits read all 10,000 uses. A query does so once. **In the worst case measured, two visits read a row of 1,000,000 uses.** That took 518 million instructions, against 10,000 on ordered1. The visits do not prevent this, and `Limits::reads` does. `Answer::reads` shows how many there were. Where three hops backwards meet that row, they pay for it too, which is more often in the smaller graph.
+
+**Opening is the other way round.** `Snapshot::open` checks the whole graph, with 0.31 and 2.9 billion instructions. Attaching the segment and checking it takes 0.07 and 0.69 billion. Mounted, it took 8,000 to 21,000, and then each chunk is checked when a query reads it, which adds up to 18 percent to the small queries here.
+
+Printed on one M3 Max, on macOS only, by `cargo test --release --features query --test query_costs -- --ignored --nocapture`. Counts of instructions vary by a few percent between runs. Times were not taken, because the machine was shared.
+
 ## Waiting and learning
 
 Experimental. The [rates example](../examples/rates.rs) takes a number of occurrences and ticks. Occurrences form chains of ten. In the first half every chain waits for an observation. In the second half one operation changes a weight at every tick.
@@ -297,7 +322,8 @@ cargo run --release --locked -p knotrail-qualify --bin learner -- measure NEW_DI
 
 All six ticks were those of the reference. **So a tick and a save still cost what is new, and a restart costs 8 to 15 minutes and 20 GB.**
 
-- **A tick costs what it touches**, about 25 results. Before, each one marked everything again that never was asked for. The very first tick of a graph still marks everything once, which took 8 s with a million occurrences and 51 s with ten in the single runs of the table. In three runs at commit `c2f9782` it took 1.0 to 1.2 s with a million and 15.6 to 20.6 s with ten.
+- **A restart changes nothing for the ticks after it.** With 100,000 occurrences in twenty layers, tick 101 looks at 26,314 uses and the demand of ten results at 11,766, whether or not the session was saved and opened again after tick 100. Opening looks at none with an index, and at 295,000 without. The second tick after one that observed every input looks at 590,000 in both, because then every input changes. This does not count the saved results that opening reads. `cargo test --all-features --test lazy_costs -- --ignored --nocapture` prints it.
+- **A tick costs what it touches**, about 25 results. Before, each one marked everything again that never was asked for. The very first tick of a graph still marked everything once, which it no longer does on demand since. That took 8 s with a million occurrences and 51 s with ten in the single runs of the table. In three runs at commit `c2f9782` it took 1.0 to 1.2 s with a million and 15.6 to 20.6 s with ten.
 - **The rows from before are single runs on a busy Mac.** A review that took out only the change that matters measured a third to a half of those times. So trust the counts below more than the ratio of the times.
 - **The rows after are single runs too, and their times are those of the busy Mac.** They were measured again at commit `c2f9782` on 27 December 2026, on an M3 Max with a load of 9 to 25, in three runs each of the second process, `learner learn DIRECTORY main 20 1`, or `3 1` with ten million. With a million occurrences it opened in 1.7 to 1.9 s, a tick took 0.56 to 0.68 ms at the median and a save 22 to 27 ms. With ten million it opened in 25 to 45 s and a save took 17 to 31 ms. **The counts came out as in the table:** 196 and 1,961 MB of memory as the learner's own allocator counts it, 720 and 624 to 672 bytes of evidence and results in a save, 7,128 and 6,280 to 6,384 bytes of graph, and first graphs of 107 and 1,077 MB. The system counted 226 and 2,190 MB for the process, and 18.4 and 188 billion instructions. The sizes 10,000 and 100,000 were not measured again.
 - **This holds on demand.** With `Evaluation::Eager`, the default, a new tick is computed as a whole, and after a restart all of it is in doubt. So the first one looks at every occurrence, and at earlier ticks where state is carried over.

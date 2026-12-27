@@ -21,7 +21,7 @@ pub use notes::Saved;
 pub(super) use notes::{Note, Notes};
 pub use remake::Unmade;
 
-use super::{Codec, ExecutionContract, Operations, Session};
+use super::{Codec, ExecutionContract, Operations, Session, Work};
 use crate::{Error, Pin};
 
 /// The entries of one session, whole and in order.
@@ -115,7 +115,11 @@ impl Log {
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
-    fn last(&self) -> &Entry {
+    /// The commit and the limit that the session began with.
+    fn base(&self) -> (Pin, Option<Work>) {
+        (self.entries[0].commit(), self.entries[0].limit())
+    }
+    pub(super) fn last(&self) -> &Entry {
         self.entries.last().expect("never empty")
     }
     /// The log as it was when the entry of this number was its last one. None if

@@ -46,6 +46,9 @@ pub struct Evolved {
 pub struct Evolution<O: Evolve> {
     session: Session<O>,
     editors: Editors,
+    /// Commits that were learned and that no save has taken yet.
+    #[cfg(feature = "sqlite")]
+    learned: Vec<Commit>,
 }
 impl<O: Evolve> fmt::Debug for Evolution<O> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -66,7 +69,36 @@ impl<O: Evolve> Evolution<O> {
             Err(why) if session.options().needs_index => return Err(Refusal::Unindexed(why)),
             Err(_) => Editors::of(session.operations(), graph)?,
         };
-        Ok(Self { editors, session })
+        Ok(Self {
+            editors,
+            session,
+            #[cfg(feature = "sqlite")]
+            learned: vec![],
+        })
+    }
+    /// Go on from what each tick ran on, last the commit for the next one. The
+    /// session is at the first of them and knows no result. This runs nothing.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn open(
+        session: Session<O>,
+        store: &Store<'_>,
+        commits: &[Pin],
+    ) -> Outcome<Self, O> {
+        let mut evolution = Self::follow(session, &Graph::open(store, commits[0])?)?;
+        evolution.session.run_on(store, commits)?;
+        let Self {
+            session, editors, ..
+        } = &mut evolution;
+        for commits in commits.windows(2).filter(|pair| pair[0] != pair[1]) {
+            let (ops, meter) = (session.operations(), session.meter());
+            editors.follow(ops, meter, store, commits[1])?;
+        }
+        Ok(evolution)
+    }
+    /// Commits that a save has to write if it names them.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn learned(&self) -> &[Commit] {
+        &self.learned
     }
     /// Derive every learned graph again from saved evidence, on demand.
     #[cfg(feature = "sqlite")]
@@ -89,7 +121,12 @@ impl<O: Evolve> Evolution<O> {
     }
     /// See [`Session::hand_over`].
     pub fn hand_over(&mut self, saved: Saved) -> Result<(), Error> {
-        self.session.hand_over(saved)
+        self.session.hand_over(saved)?;
+        #[cfg(feature = "sqlite")]
+        if self.session.unsaved() == 0 {
+            self.learned.clear();
+        }
+        Ok(())
     }
     /// How this evolution works.
     pub fn options(&self) -> &Options {
@@ -255,18 +292,46 @@ impl<O: Evolve> Evolution<O> {
                     commit.clone().admit(store)?;
                 }
                 if next != recorded {
+                    // Nothing of a probe remains, so nobody saves its commits.
+                    #[cfg(feature = "sqlite")]
+                    if !self.session.state().is_probe() {
+                        self.learned.push(commit.clone());
+                    }
                     evolved.commits.push(commit);
                 }
             }
             next_tick = Some(tick + 1);
             if next == recorded {
-                next_tick = self.session.next_stale(tick + 1, self.editors.ever());
+                next_tick = self.next_to_learn(store, tick + 1)?;
             } else {
                 let after = Graph::open(store, next)?;
                 redirect(&mut self.session, tick + 1, &after)?;
             }
         }
         Ok(evolved)
+    }
+    /// The next tick with an editor in doubt. What was an editor only in a graph that
+    /// no tick has any more does not count: a session that was opened again does not
+    /// know of it, and both have to do the same work.
+    fn next_to_learn(&self, store: &Store<'_>, mut from: u64) -> Result<Option<u64>, Error> {
+        let (session, ever) = (&self.session, self.editors.ever());
+        while let Some(tick) = session.next_stale(from, ever) {
+            if tick >= session.ticks() {
+                break;
+            }
+            let graph = Graph::open(store, session.pin(tick)?)?;
+            for id in ever {
+                let is_in_doubt = session.state().stale.contains((tick, *id));
+                if is_in_doubt
+                    && graph.contains(*id)?
+                    && session.operations().is_editor(&graph.get(*id)?)
+                {
+                    return Ok(Some(tick));
+                }
+            }
+            from = tick + 1;
+        }
+        Ok(None)
     }
     /// Count what building a commit looks at: every row it touches, once.
     fn admit(&self, graph: &Graph<'_>, edits: &[Edit]) -> Outcome<(), O> {

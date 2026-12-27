@@ -86,7 +86,10 @@ pub(super) fn add_segment(tx: &Transaction<'_>, segment: &Segment) -> Result<(),
     let bytes = segment.bytes();
     add(tx, 0, bytes, bytes.len(), |_| Ok(()))
 }
+/// The file has to be there now. Whoever removes one that is not in use does so
+/// inside a write transaction too, see [`super::Repository::discard`].
 pub(super) fn add_pack(tx: &Transaction<'_>, pack: &Pack) -> Result<(), Failure> {
+    pack.check()?;
     let sizes = [pack.length, pack.objects].map(i64::try_from);
     let [Ok(length), Ok(objects)] = sizes else {
         return Err(Error::Limit.into());
@@ -109,7 +112,12 @@ pub(super) fn drop_segment(tx: &Transaction<'_>, held: &Held) -> Result<(), Fail
     Ok(())
 }
 /// Join what is due, from the lowest level up.
-pub(super) fn settle(tx: &Transaction<'_>, files: &Files) -> Result<(), Failure> {
+/// The packs that were written are given in `made`, also if this fails.
+pub(super) fn settle(
+    tx: &Transaction<'_>,
+    files: &Files,
+    made: &mut Vec<Pack>,
+) -> Result<(), Failure> {
     for level in 0.. {
         let all = Listing::read(tx, files, Listing::default(), |_| false)?;
         let is_member = |held: &Held| held.row.is_some_and(|row| row.level == level);
@@ -120,7 +128,7 @@ pub(super) fn settle(tx: &Transaction<'_>, files: &Files) -> Result<(), Failure>
         }
         // Oldest first, as the objects were made.
         members.reverse();
-        join(tx, files, level + 1, &mut members)?;
+        made.extend(join(tx, files, level + 1, &mut members)?);
     }
     Ok(())
 }
@@ -132,7 +140,7 @@ fn join(
     files: &Files,
     level: i64,
     members: &mut [Held],
-) -> Result<(), Failure> {
+) -> Result<Option<Pack>, Failure> {
     let mut seen = HashSet::new();
     let mut objects: Vec<(usize, Entry)> = vec![];
     for (i, held) in members.iter_mut().enumerate() {
@@ -154,7 +162,7 @@ fn join(
         }
         let sequence = row.map(|row| row.sequence);
         tx.execute(sql::RAISE_SEGMENT, params![sequence, level])?;
-        return Ok(());
+        return Ok(None);
     }
     let mut padded = |i: usize, entry: &Entry| -> Result<Vec<u8>, Failure> {
         let mut bytes = vec![];
@@ -172,7 +180,8 @@ fn join(
         for held in members.iter() {
             drop_segment(tx, held)?;
         }
-        return add_pack(tx, &pack);
+        add_pack(tx, &pack)?;
+        return Ok(Some(pack));
     }
     add(tx, level, &head, length, |out| {
         for (i, entry) in &objects {
@@ -183,5 +192,5 @@ fn join(
     for held in members.iter() {
         drop_segment(tx, held)?;
     }
-    Ok(())
+    Ok(None)
 }

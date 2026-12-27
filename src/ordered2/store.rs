@@ -148,7 +148,7 @@ impl<'b> Store<'b> {
         for (id, len) in sizes {
             let body = self.get(&id)?;
             if body.len() != len || pin(body) != id {
-                return Err(Error::Stale.into());
+                return Err(Error::Damaged.into());
             }
             segment::append(out, body)?;
         }
@@ -168,7 +168,7 @@ impl Objects for Store<'_> {
         let segment = &self.segments[*segment];
         let body = entry.body(&segment.bytes);
         if segment.verify == Verify::OnRead && pin(body) != *id {
-            return Err(Error::Stale);
+            return Err(Error::Damaged);
         }
         Ok(body)
     }

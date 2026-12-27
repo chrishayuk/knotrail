@@ -18,7 +18,34 @@ pub const SCHEMA: &str = "CREATE TABLE knotrail_session(
       tick INTEGER NOT NULL,
       content BLOB NOT NULL,
       digest BLOB NOT NULL CHECK(length(digest)=32),
-      PRIMARY KEY(session,tick)) STRICT, WITHOUT ROWID;";
+      PRIMARY KEY(session,tick)) STRICT, WITHOUT ROWID;
+    CREATE TABLE knotrail_placed(
+      session INTEGER NOT NULL,
+      node INTEGER NOT NULL,
+      first INTEGER NOT NULL,
+      until INTEGER NOT NULL,
+      provenance BLOB CHECK(length(provenance)=32),
+      digest BLOB NOT NULL CHECK(length(digest)=32),
+      result INTEGER NOT NULL,
+      PRIMARY KEY(session,node,first)) STRICT, WITHOUT ROWID;
+    CREATE INDEX knotrail_placed_until ON knotrail_placed(until);
+    CREATE TABLE knotrail_result(
+      number INTEGER PRIMARY KEY AUTOINCREMENT,
+      cause BLOB NOT NULL UNIQUE CHECK(length(cause)=32),
+      kind INTEGER NOT NULL,
+      identity BLOB NOT NULL CHECK(length(identity)=32),
+      value BLOB NOT NULL,
+      digest BLOB NOT NULL CHECK(length(digest)=32),
+      holders INTEGER NOT NULL) STRICT;
+    CREATE INDEX knotrail_result_free ON knotrail_result(number) WHERE holders<=0;
+    CREATE TABLE knotrail_derived(
+      session INTEGER PRIMARY KEY,
+      turn INTEGER NOT NULL,
+      rows INTEGER NOT NULL,
+      sum BLOB NOT NULL CHECK(length(sum)=32),
+      bytes INTEGER NOT NULL) STRICT;";
+/// One of the tables.
+pub const TABLE: &str = "knotrail_session";
 
 pub const SESSION: &str = "SELECT id,format,content,digest FROM knotrail_session WHERE name=?1";
 pub const ADD_SESSION: &str =
@@ -38,3 +65,52 @@ pub const TICK: &str = "SELECT content,digest FROM knotrail_tick WHERE session=?
 /// Rows of ticks that there are not.
 pub const DROP_TICKS: &str = "DELETE FROM knotrail_tick WHERE session=?1 AND (tick<0 OR tick>=?2)";
 pub const COUNT_TICKS: &str = "SELECT count(*) FROM knotrail_tick WHERE session=?1";
+
+/// The columns of a row and the cause of its result.
+macro_rules! placed {
+    ($rest:literal) => {
+        concat!(
+            "SELECT p.first,p.until,p.provenance,p.digest,p.result,r.cause,p.node,p.session
+             FROM knotrail_placed p LEFT JOIN knotrail_result r ON r.number=p.result ",
+            $rest
+        )
+    };
+}
+pub const PLACED_OF: &str = placed!("WHERE p.session=?1 ORDER BY p.node,p.first");
+pub const PLACED_BEFORE: &str =
+    placed!("WHERE p.session=?1 AND p.node=?2 AND p.first<?3 ORDER BY p.first DESC LIMIT 1");
+pub const PLACED_FROM: &str =
+    placed!("WHERE p.session=?1 AND p.node=?2 AND p.first>=?3 AND p.first<?4 ORDER BY p.first");
+pub const OLDEST_PLACED: &str = placed!("ORDER BY p.until LIMIT 1");
+pub const ADD_PLACED: &str =
+    "INSERT INTO knotrail_placed(session,node,first,until,provenance,digest,result)
+     VALUES(?1,?2,?3,?4,?5,?6,?7)";
+pub const END_PLACED: &str = "UPDATE knotrail_placed SET until=?4,digest=?5
+     WHERE session=?1 AND node=?2 AND first=?3";
+pub const DROP_PLACED: &str =
+    "DELETE FROM knotrail_placed WHERE session=?1 AND node=?2 AND first=?3";
+
+pub const RESULT: &str =
+    "SELECT cause,kind,identity,value,digest FROM knotrail_result WHERE number=?1";
+pub const RESULT_OF: &str =
+    "SELECT number,kind,identity,value,digest FROM knotrail_result WHERE cause=?1";
+pub const RESULTS: &str = "SELECT number,cause,kind,identity,value,digest FROM knotrail_result";
+pub const ADD_RESULT: &str = "INSERT INTO knotrail_result(cause,kind,identity,value,digest,holders)
+     VALUES(?1,?2,?3,?4,?5,0)";
+pub const SET_RESULT: &str =
+    "UPDATE knotrail_result SET kind=?2,identity=?3,value=?4,digest=?5 WHERE number=?1";
+pub const HOLD: &str = "UPDATE knotrail_result SET holders=holders+?2 WHERE number=?1";
+/// Numbers go up, so the lowest is the oldest.
+pub const DROP_FREE: &str = "DELETE FROM knotrail_result WHERE number=(
+    SELECT number FROM knotrail_result WHERE holders<=0 ORDER BY number LIMIT 1)
+    RETURNING digest,length(value)";
+
+pub const TALLIES: &str = "SELECT session,turn,rows,sum,bytes FROM knotrail_derived";
+pub const SET_TALLY: &str = "INSERT INTO knotrail_derived(session,turn,rows,sum,bytes)
+     VALUES(?1,?2,?3,?4,?5) ON CONFLICT(session)
+     DO UPDATE SET turn=excluded.turn,rows=excluded.rows,sum=excluded.sum,bytes=excluded.bytes";
+/// Every tick of every session, for the commits that they name.
+pub const ALL_SESSIONS: &str = "SELECT content FROM knotrail_session";
+pub const ALL_TICKS: &str = "SELECT content FROM knotrail_tick";
+pub const ALL_ENTRIES: &str =
+    "SELECT session,entry,digest FROM knotrail_log ORDER BY session,number";

@@ -6,7 +6,7 @@
 
 The **cause** of a result is a SHA-256 digest of everything that the result depends on. Two results with the same cause are the same result, so the engine runs an operation again only when its cause is new. A saved session finds its results by their cause. This page gives every byte, so that the promise that causes stay the same can be checked.
 
-A small graph that meets every rule here is in [the fixture](../tests/data/causes.json). [One test](../tests/causes.rs) compares it with the engine. A [reader in Python](../scripts/check-causes.py) computes it from this page alone, without the Rust code.
+A small graph that meets every rule here is in [the fixture](../tests/data/causes.json), and [once more](../tests/data/causes-undeclared.json) without numerical rules. [One test](../tests/causes.rs) compares it with the engine. A [reader in Python](../scripts/check-causes.py) computes it from this page alone, without the Rust code.
 
 ## Fields
 

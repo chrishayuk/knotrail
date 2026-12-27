@@ -279,6 +279,41 @@ fn another_contract_is_refused_by_name() {
     assert_eq!(added.unwrap_err(), knotrail::Error::Unsupported);
     let _ = log.add(&Bits, e.session()).unwrap();
 }
+/// The beginning keeps the limit that it was made under, whatever budget makes
+/// it again.
+#[test]
+fn it_can_be_saved_again_whatever_limit_it_began_and_was_made_again_under() {
+    let limited = |operations| {
+        let mut budget = Budget::UNLIMITED;
+        budget.logical.operations = operations;
+        budget
+    };
+    let none = Budget::UNLIMITED;
+    for (began, again) in [
+        (limited(10_000), none.clone()),
+        (none.clone(), limited(1_000_000)),
+        (limited(10_000), limited(1_000_000)),
+        (none.clone(), none),
+    ] {
+        let mut store = Store::new();
+        let first = build(&mut store, &[], &base(0.0));
+        let graph = Graph::open(&store, first).unwrap();
+        let options = Options {
+            budget: began.clone(),
+            ..LIMITS
+        };
+        let mut e = Evolution::new(Pupil::default(), &graph, options).unwrap();
+        e.observe(&mut store, [(PROMPT, 1.0)]).unwrap();
+        let (mut log, _) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
+        let bounded = Some(began.logical).filter(|limit| *limit != Work::UNLIMITED);
+        assert_eq!(log.entries()[0].limit(), bounded);
+        let made = log.evolution(Pupil::default(), &Bits, &mut store, LIMITS, again);
+        let mut made = made.unwrap();
+        made.observe(&mut store, [(PROMPT, 2.0)]).unwrap();
+        let saved = log.add(&Bits, made.session()).unwrap();
+        assert_eq!(saved.entries(), 3);
+    }
+}
 #[test]
 fn making_it_again_has_one_budget_of_its_own() {
     let mut store = Store::new();

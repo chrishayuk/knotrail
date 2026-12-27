@@ -48,10 +48,10 @@ This is the proposal for v1.0. Today the visitor and the ordered1 profile with i
 | `undo`, `rows`, `chain` | Inside |
 | `linked`, `attributes`, `identity`, `acyclic`, `compact`, `names`, `postings`, `walk` | Inside, one by one, when each is [settled](adopting.md#replace-your-own-graph-structures) |
 | `substitution` | Stays experimental. It is outside the [v0.8 promise](api-0.8.md#everything-around-them) too |
-| `query`, `cypher`, `ordered2::analysis` | Not decided |
+| `query`, `cypher`, `ordered2::analysis` | Not decided. In `query`, what runs on ordered1 goes with that format |
 | Importers, `knotrail-qualify` and Workbench | Outside |
 
-The features are `snapshot`, `query`, `sqlite`, `ordered2` and `compute`. None is on by default, and without any the library has no dependencies.
+The features are `digest`, `snapshot`, `query`, `sqlite`, `ordered2` and `compute`. None is on by default, and without any the library has no dependencies.
 
 Never promised: times, memory use, the figures of physical work, the wording of messages, and the output of `Debug`.
 
@@ -159,7 +159,9 @@ The errors of every layer:
 | Error | Given for |
 |---|---|
 | `Unsupported` | An unknown format, layout or type of property. A merge with more than one best common ancestor. An export of what ordered1 cannot hold |
-| `Stale` | Something is not what was expected: another digest, so also a changed bit in an object or in the directory of a segment, a branch that has moved, a name that is taken |
+| `Stale` | Something is not what was expected: a branch that has moved, a name that is taken, another ordered1 graph than the pin says. Look again before trying again |
+| `Damaged` | Content that does not have its digest: a changed bit in an object, in the directory of a segment or in a note, or a segment under the pin of another one. Trying again does not help |
+| `Unread` | A file or database behind a store could not be read. This says nothing about what is in it |
 | `Invalid` | Values or bytes that no valid graph has: an id of zero, NaN, a use id given twice, a slot beyond the row, malformed bytes |
 | `Missing` | An occurrence, target or commit that is not there, or a commit that was never published where a published one is needed |
 | `Limit` | A limit of the caller or of the format |
@@ -264,7 +266,8 @@ For a database `F`:
 | ordered2 | `KTSEG003` for a segment, `KTR2` for an object, encoding 1 for a chunk |
 | Journal | The name of its table, `qgraph_v1` |
 | Saved session | The name in its digest: `knotrail.compute.evidence.3`, or `evolution.3` |
-| Receipt of a replacement | Format 1 is read, 2 is written, and 3 for a verdict within a tolerance |
+| Receipt of a replacement | Format 4 is written. Formats 1 to 3 are read |
+| Check of a receipt | Format 2 is written. Format 1 is read |
 | Request to the C library | Format 1 |
 | Cause and provenance | The first field: `knotrail.cause.2` |
 | Contract of a consumer | Its first field: `knotrail.contract.1`. The [log of a session](session-format.md) stores it |
@@ -320,7 +323,7 @@ This is a proposal. None of it holds before v1.0.
 |---|---|---|
 | **Source API** | Code that uses what is [inside the promise](#2-public-api-boundary) compiles and means the same in every 1.x release. New functions can come. Raising the oldest Rust version is a minor release and is named in the changelog | [One test](../tests/settled.rs) uses every function of the five settled modules. There is none for `ordered2`, `compute`, `snapshot` or `journal` |
 | **Storage bytes** | Every 1.x release reads what any earlier 1.x release wrote, with the same pins. The bytes of a commit do not change within a format. A new format gets a new name, and old ones stay readable | The digest of one ordered1 graph is [pinned](../cli/tests/lifecycle.rs). An ordered2 [history](../tests/pinned.rs) kept since v0.5.2 is still written byte for byte. A [second reader](../scripts/ordered2_reader.py) agrees. The tables of a repository have no fixture |
-| **Saved sessions** | Every 1.x release resumes what an earlier one saved, with the same evidence and causes. Cached results are found again. Going back to an older version is not promised | A [file that v0.7.7 wrote](../tests/saved_by.rs) resumes with all of its evidence. Its results run again, because causes changed for v0.9. Saved once more, it runs nothing again. No file of another release is kept. Two causes are [pinned](../tests/method.rs), and [82 causes and provenances](causes.md) have a second reader |
+| **Saved sessions** | Every 1.x release resumes what an earlier one saved, with the same evidence and causes. Cached results are found again. Going back to an older version is not promised | A [file that v0.7.7 wrote](../tests/saved_by.rs) resumes with all of its evidence. Its results run again, because causes changed for v0.9. Saved once more, it runs nothing again. No file of another release is kept. Two causes are [pinned](../tests/method.rs), and [164 causes and provenances](causes.md) have a second reader |
 | **JSON of the CLI** | Fields keep their name, type and meaning. New ones can come, so readers must ignore what they do not know. Ids stay strings. Errors go to the error stream with exit code 1 | [Tests](../cli/tests/lifecycle.rs) read many fields, and [one complete output](../cli/tests/data/live-status.json) is pinned. The JSON names no version |
 
 **New reasons can come.** The types that say why something was refused, such as `Error`, `Failure`, `Refusal`, `Resource`, `Measure`, `Absent` and `Unresumed`, are marked `#[non_exhaustive]`, so a `match` on them needs an arm for the rest. `Verdict` is not, because a new kind of verdict should make a consumer decide what it means. Structures that a caller fills in, such as `Options`, are not either. **A new field there is a change for a new major version,** unless `..Options::DEFAULT` becomes part of the promise.
@@ -411,7 +414,7 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 | Promise | Evidence | Status |
 |---|---|---|
 | Results, causes and provenance equal those of a cold run | [`long_random_histories_match_cold_runs_after_every_step`](../tests/compute.rs) | Proven |
-| Causes and provenance have exactly the bytes that are specified | [`causes_are_those_of_the_fixture`](../tests/causes.rs), and [a reader that knows only the page](../scripts/check-causes.py) | Proven for the 82 of the fixture, which use every field. The reader runs in the check script |
+| Causes and provenance have exactly the bytes that are specified | [`causes_are_those_of_the_fixture`](../tests/causes.rs), and [a reader that knows only the page](../scripts/check-causes.py) | Proven for the 164 of two fixtures, which use every field. The reader runs in the check script |
 | An edit without a visible effect still changes the future | [`an_edit_without_visible_effect_still_changes_the_future`](../tests/compute_changes.rs) | Proven |
 | Provenance changes where a cause may stay | [`an_exchange_that_changes_no_value_stops_where_values_are_all_that_counts`, `an_audit_runs_when_only_the_evidence_changed_and_others_do_not`](../tests/compute_changes.rs) | Proven |
 | An input that was not looked at causes no run | [`a_result_kept_because_nothing_it_saw_changed_equals_a_new_one`](../tests/unread.rs) | Proven |
@@ -453,7 +456,7 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 | An independent reader accepts and refuses the same histories | [Forged histories](../scripts/check-ordered2.py), then `both_readers_judge_forged_histories_alike` in [the pinned tests](../tests/pinned.rs) | Proven, by the [check script](../scripts/check.sh) and not by `cargo test` |
 | Every changed byte of a segment is refused | [`every_changed_byte_is_refused_before_or_during_use`](../tests/ordered2.rs) | Proven |
 | A damaged mounted segment never gives another answer | [`mounted_segments_refuse_damage_and_never_substitute`](../tests/ordered2.rs) | Proven |
-| Compaction is canonical and keeps identities | [`an_edit_shares_almost_everything_and_compaction_is_canonical`](../tests/ordered2.rs), [`compaction_keeps_identities_branches_and_later_publications`](../tests/ordered2_recovery.rs) | Proven |
+| Compaction is canonical and keeps identities | [`an_edit_shares_almost_everything_and_compaction_is_canonical`](../tests/ordered2_import.rs), [`compaction_keeps_identities_branches_and_later_publications`](../tests/ordered2_recovery.rs) | Proven |
 | What reaches what, the shortest way and the order equal plain searches | [`random_graphs_agree_with_plain_searches_at_every_limit`, `a_cycle_is_named_without_what_only_leads_to_it`](../tests/analysis.rs) | Proven |
 | Merges refuse what overlaps | [`merges_keep_both_parents_and_refuse_overlap`](../tests/ordered2.rs) | Proven |
 | A graph larger than memory can be used | [By hand](ordered2.md#measurements), one run of each step: read, walked, edited and recovered within 2 GB of a 7.4 GB file. After a kill the rows that were edited were compared, since a full audit needs more, 3.2 GB of its own | Partly |

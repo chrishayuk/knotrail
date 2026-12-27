@@ -36,6 +36,8 @@ use crate::{
 };
 use files::{connect_safely, exists, found, is_lost, unread, Files};
 pub use meta::Recognised;
+#[cfg(feature = "compute")]
+pub(crate) use meta::SESSIONS;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use segments::{packs, Listing};
 use shelf::Shelf;

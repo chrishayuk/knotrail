@@ -6,9 +6,11 @@
 //! ```
 use knotrail::{
     compute::{
-        Archive, Call, Codec, DeclaredIndex, Dependence, Evaluation, Operations, Options, Session,
+        Call, Codec, DeclaredIndex, Dependence, Evaluation, Operations, Options, Session, Sessions,
     },
-    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
+    ordered2::{
+        commit, Body, Durability, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Repository, Store,
+    },
     pin, Pin,
 };
 use std::{
@@ -128,7 +130,9 @@ fn looked(case: &Case, input: impl Fn(u64) -> u64) -> Looked {
     static FILES: AtomicU64 = AtomicU64::new(0);
     let number = FILES.fetch_add(1, Relaxed);
     let file = env::temp_dir().join(format!("knotrail-lazy-costs-{}-{number}", process::id()));
-    let archive = Arc::new(Archive::open(&file, Numbers, 1 << 36).unwrap());
+    let mut repo = Repository::create(&file, Durability::System).unwrap();
+    repo.compact(&store, &[tip], 1).unwrap();
+    let sessions = Arc::new(Sessions::of(&mut repo, Numbers, 1 << 36).unwrap());
     let mut session = Session::new(Sums, &graph, options.clone()).unwrap();
     let above = |at: u64| 1 + (LAYERS - 1) * width + at;
     let changed: Vec<u64> = (0..INPUTS).map(input).collect();
@@ -149,13 +153,13 @@ fn looked(case: &Case, input: impl Fn(u64) -> u64) -> Looked {
             looked.push((observed, session.spent().physical.reads));
         }
         if case.restarts.contains(&tick) {
-            archive.save("main", &session).unwrap();
-            let again = archive.resume("main", Sums, &store, options.clone());
+            sessions.save(&mut repo, "main", &mut session).unwrap();
+            let again = sessions.open(&repo, "main", Sums, &store, options.clone());
             session = again.unwrap().unwrap();
             resumed.push(session.spent().physical.reads);
         }
     }
-    drop((session, archive));
+    drop((session, sessions, repo));
     for end in ["", "-wal", "-shm"] {
         let mut name = file.clone().into_os_string();
         name.push(end);
@@ -199,12 +203,8 @@ fn a_restart_between_like_ticks_costs_no_more_than_going_on() {
             looked(&case, |n| n * (width / INPUTS))
         });
         assert_eq!((never.resumed, once.resumed), (vec![], vec![0]));
-        assert_eq!(never.ticks[..6], once.ticks[..6]);
-        // Opening again never makes a tick look at more.
-        for tick in 6..8 {
-            assert!(once.ticks[tick].0 <= never.ticks[tick].0);
-        }
-        [never.ticks[6..].to_vec(), once.ticks[6..].to_vec()]
+        assert_eq!(never.ticks, once.ticks);
+        once.ticks[6..].to_vec()
     });
     assert_eq!(small, large);
 }

@@ -465,7 +465,7 @@ fn a_damaged_index_refuses_and_can_be_given_up() {
         // Nobody has read the list of delays yet, since the root names the longest.
         if observed.is_err() {
             refused += 1;
-            assert_eq!(observed, Err(Refusal::Graph(Error::Stale)));
+            assert_eq!(observed, Err(Refusal::Graph(Error::Damaged)));
             assert_eq!(session.ticks(), 0);
             session.forget_index(&graph).unwrap();
             session.observe(&graph, [(1, 4)]).unwrap();

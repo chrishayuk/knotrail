@@ -1,0 +1,472 @@
+#![cfg(all(feature = "compute", feature = "sqlite"))]
+//! What is saved with a graph, what may be lost of it, and what is refused.
+#[allow(dead_code)]
+mod saved;
+#[path = "saved/scratch.rs"]
+mod scratch;
+
+use knotrail::{
+    compute::{
+        tables::{self, Failed},
+        Codec, DeclaredIndex, Evaluation, Evolution, ExecutionContract, Options, Session, Sessions,
+        Unmade, Unopened,
+    },
+    ordered2::{commit, Body, Commit, Durability, Edit, Failure, Graph, Repository, Store, Verify},
+    pin, Error, Pin,
+};
+use rusqlite::Connection;
+use saved::{graph, live, observed, Bytes, Sums, LIMITS, NODES};
+use scratch::Scratch;
+use std::sync::Arc;
+
+const NAME: &str = "main";
+const OTHER: &str = "other";
+const ROOMY: u64 = 1 << 20;
+const ON_DEMAND: Options = Options {
+    evaluation: Evaluation::OnDemand,
+    ..LIMITS
+};
+
+struct Desk {
+    scratch: Scratch,
+    repo: Repository,
+    store: Store<'static>,
+    tip: Pin,
+}
+impl Desk {
+    /// The graph of the other tests, published.
+    fn new() -> Self {
+        let scratch = Scratch::new();
+        let file = scratch.0.join("graph");
+        let mut repo = Repository::create(&file, Durability::System).unwrap();
+        let mut store = Store::new();
+        let tip = graph(&mut store);
+        // No branch has it, so that a branch can be made with a session.
+        repo.compact(&store, &[tip], 9).unwrap();
+        Self {
+            scratch,
+            repo,
+            store,
+            tip,
+        }
+    }
+    fn sessions(&mut self, room: u64) -> Arc<Sessions<Bytes>> {
+        Arc::new(Sessions::of(&mut self.repo, Bytes, room).unwrap())
+    }
+    fn graph(&self) -> Graph<'_> {
+        Graph::open(&self.store, self.tip).unwrap()
+    }
+    fn db(&self) -> Connection {
+        Connection::open(self.scratch.0.join("graph")).unwrap()
+    }
+    fn run(&self, sql: &str) -> usize {
+        self.db().execute(sql, []).unwrap()
+    }
+    fn count(&self, sql: &str) -> i64 {
+        self.db().query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+    fn audit(&self) -> Result<(), Failed> {
+        let mut db = self.db();
+        let tx = db.transaction().unwrap();
+        tables::audit(&tx, &self.repo.lineage(), NAME)
+    }
+    fn open(&self, sessions: &Arc<Sessions<Bytes>>, options: Options) -> Session<Sums> {
+        let opened = sessions.open(&self.repo, NAME, Sums, &self.store, options);
+        opened.unwrap().unwrap()
+    }
+}
+/// How many places have a result that is known to hold.
+fn settled(s: &Session<Sums>) -> usize {
+    let places = (0..s.ticks()).flat_map(|t| (1..=NODES).map(move |n| (t, n)));
+    places.filter(|(t, n)| s.value(*t, *n).is_some()).count()
+}
+#[test]
+fn a_session_goes_on_with_every_result_and_runs_nothing() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let mut s = observed(&desk.graph(), [1, 2, 3]);
+    let none = sessions.open(&desk.repo, NAME, Sums, &desk.store, LIMITS);
+    assert!(none.unwrap().is_none());
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+    let written = sessions.written();
+    assert_eq!((written.entries, written.results), (4, 3 * NODES));
+    desk.audit().unwrap();
+
+    let sessions = desk.sessions(ROOMY);
+    let mut again = desk.open(&sessions, LIMITS);
+    assert_eq!(live(&again), live(&s));
+    let g = desk.graph();
+    assert!(again.settle(&g).unwrap().events().next().is_none());
+    again.observe(&g, [(1, 5)]).unwrap();
+    s.observe(&g, [(1, 5)]).unwrap();
+    assert_eq!(live(&again), live(&s));
+    assert_eq!(again.spent(), s.spent());
+}
+/// Everybody here reads itself one tick back. Nothing else tells the next tick
+/// that it has to look at them.
+#[test]
+fn who_reads_an_earlier_tick_is_looked_at_after_opening() {
+    for is_indexed in [false, true] {
+        let mut desk = Desk::new();
+        let index = is_indexed.then(|| {
+            let index = DeclaredIndex::build(&Sums, &desk.graph()).unwrap();
+            index.admit(&mut desk.store).unwrap()
+        });
+        let options = Options { index, ..LIMITS };
+        let sessions = desk.sessions(ROOMY);
+        let mut s = observed(&desk.graph(), [1, 2]);
+        sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+        let mut again = desk.open(&sessions, options);
+        assert_eq!(again.is_indexed(), is_indexed);
+        let g = desk.graph();
+        again.observe(&g, []).unwrap();
+        let mut cold = observed(&g, [1, 2]);
+        cold.observe(&g, []).unwrap();
+        assert_eq!(live(&again), live(&cold));
+        assert_ne!(cold.value(1, NODES), cold.value(2, NODES));
+    }
+}
+/// Without this a result that a correction put in doubt would hold again.
+#[test]
+fn what_a_save_puts_in_doubt_is_closed_with_it() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let mut s = observed(&desk.graph(), [1, 2, 3]);
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+    s.change_options(|o| o.evaluation = Evaluation::OnDemand);
+    s.intervene(&desk.graph(), 1, 2, Some(9)).unwrap();
+    let known = settled(&s);
+    assert!(known < 3 * NODES as usize);
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+    desk.audit().unwrap();
+    let mut again = desk.open(&sessions, LIMITS);
+    assert_eq!(settled(&again), known);
+    let g = desk.graph();
+    again.settle(&g).unwrap();
+    s.settle(&g).unwrap();
+    assert_eq!(live(&again), live(&s));
+    // Whoever saves only the log closes the rows too.
+    let mut again = desk.open(&sessions, ON_DEMAND);
+    again.intervene(&g, 0, 1, Some(4)).unwrap();
+    let known = settled(&again);
+    let mut db = desk.db();
+    let tx = db.transaction().unwrap();
+    let lineage = desk.repo.lineage();
+    let saved = tables::save(&tx, &lineage, NAME, &Bytes, &again, None).unwrap();
+    tx.commit().unwrap();
+    again.hand_over(saved).unwrap();
+    assert_eq!(settled(&desk.open(&sessions, LIMITS)), known);
+}
+#[test]
+fn a_damaged_row_or_result_is_never_used_and_a_lost_one_is_no_damage() {
+    let place = "WHERE node=3 AND first=1";
+    let result = "number=(SELECT result FROM knotrail_placed WHERE node=3 AND first=1)";
+    let damages = [
+        (format!("UPDATE knotrail_placed SET result=(SELECT result FROM knotrail_placed WHERE node=4 AND first=1) {place}"), true),
+        (format!("UPDATE knotrail_placed SET until=9 {place}"), true),
+        (format!("UPDATE knotrail_placed SET first=7 {place}"), true),
+        (format!("UPDATE knotrail_placed SET provenance=zeroblob(32) {place}"), true),
+        (format!("UPDATE knotrail_placed SET node=9 {place}"), true),
+        (format!("UPDATE knotrail_result SET value=x'0100000000000000' WHERE {result}"), true),
+        (format!("UPDATE knotrail_result SET identity=zeroblob(32) WHERE {result}"), true),
+        (format!("UPDATE knotrail_result SET kind=1 WHERE {result}"), true),
+        (format!("DELETE FROM knotrail_placed {place}"), false),
+        (format!("DELETE FROM knotrail_result WHERE {result}"), false),
+    ];
+    for (damage, is_damaged) in damages {
+        let mut desk = Desk::new();
+        let sessions = desk.sessions(ROOMY);
+        let mut s = observed(&desk.graph(), [1, 2, 3]);
+        sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+        assert_eq!(desk.run(&damage), 1, "{damage}");
+        assert!(desk.audit().is_err(), "{damage}");
+        let sessions = desk.sessions(ROOMY);
+        let mut again = desk.open(&sessions, LIMITS);
+        assert_eq!(sessions.rejected() > 0, is_damaged, "{damage}");
+        assert!(settled(&again) < 3 * NODES as usize, "{damage}");
+        let g = desk.graph();
+        again.settle(&g).unwrap();
+        assert_eq!(live(&again), live(&s), "{damage}");
+        (0..3).for_each(|t| assert_eq!(again.value(t, 3), s.value(t, 3)));
+        // The next save puts it right.
+        sessions.save(&mut desk.repo, NAME, &mut again).unwrap();
+        let sessions = desk.sessions(ROOMY);
+        let again = desk.open(&sessions, LIMITS);
+        assert_eq!(sessions.rejected(), 0, "{damage}");
+        assert_eq!(live(&again), live(&s), "{damage}");
+    }
+}
+fn is_stale(outcome: Result<(), Failed>) -> bool {
+    matches!(outcome, Err(Failed::Store(Failure::Graph(Error::Stale))))
+}
+#[test]
+fn a_session_that_somebody_else_saved_since_is_refused() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let mut s = observed(&desk.graph(), [1, 2]);
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+    let mut other = desk.open(&sessions, LIMITS);
+    other.observe(&desk.graph(), [(1, 7)]).unwrap();
+    sessions.save(&mut desk.repo, NAME, &mut other).unwrap();
+    s.observe(&desk.graph(), [(1, 8)]).unwrap();
+    assert!(is_stale(sessions.save(&mut desk.repo, NAME, &mut s)));
+    // Nor can another one take the name.
+    let mut new = observed(&desk.graph(), [1, 2]);
+    assert!(is_stale(sessions.save(&mut desk.repo, NAME, &mut new)));
+    assert_eq!(live(&desk.open(&sessions, LIMITS)), live(&other));
+    desk.audit().unwrap();
+}
+/// Both opened the same log. One settles and saves, and the other had left the
+/// same places in doubt. Then it adds a tick, at which the rows of the first would
+/// speak for whoever reads the tick before.
+#[test]
+fn rows_of_another_one_with_the_same_log_do_not_speak_for_later_ticks() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let g_tip = desk.tip;
+    let mut first = observed(&desk.graph(), [1, 2]);
+    first.change_options(|o| o.evaluation = Evaluation::OnDemand);
+    first.intervene(&desk.graph(), 0, 1, Some(5)).unwrap();
+    sessions.save(&mut desk.repo, NAME, &mut first).unwrap();
+    let mut one = desk.open(&sessions, LIMITS);
+    let mut other = desk.open(&sessions, ON_DEMAND);
+    one.settle(&desk.graph()).unwrap();
+    sessions.save(&mut desk.repo, NAME, &mut one).unwrap();
+    other.observe(&desk.graph(), []).unwrap();
+    sessions.save(&mut desk.repo, NAME, &mut other).unwrap();
+    let mut again = desk.open(&sessions, LIMITS);
+    let g = Graph::open(&desk.store, g_tip).unwrap();
+    again.settle(&g).unwrap();
+    one.observe(&g, []).unwrap();
+    assert_eq!(live(&again), live(&one));
+}
+fn wider(store: &Store<'_>, tip: Pin) -> Commit {
+    let edit = Edit::PutNode(NODES + 1, Body::new("Sum", 1, &[]).unwrap());
+    commit(store, &[tip], &[edit]).unwrap()
+}
+#[test]
+fn a_session_names_only_commits_that_are_there() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let next = wider(&desk.store, desk.tip);
+    let to = next.clone().admit(&mut desk.store).unwrap();
+    let mut s = observed(&desk.graph(), [1, 2]);
+    s.revise_from(&Graph::open(&desk.store, to).unwrap(), 1, None)
+        .unwrap();
+    let missing = sessions.save(&mut desk.repo, NAME, &mut s);
+    let is_missing = matches!(missing, Err(Failed::Store(Failure::Graph(Error::Missing))));
+    assert!(is_missing && s.unsaved() == 3);
+    desk.repo.branch_at("graph", desk.tip, &desk.store).unwrap();
+    desk.repo.publish("graph", &next, &[]).unwrap();
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+    let again = desk.open(&sessions, LIMITS);
+    assert_eq!(live(&again), live(&s));
+    assert_eq!(
+        (again.revision_at(0), again.revision_at(1)),
+        (Some(desk.tip), Some(to))
+    );
+}
+/// A head never moves without the session that rests on it, nor the other way
+/// round, and what an evolution learned is there with both.
+#[test]
+fn a_branch_moves_with_the_session_or_not_at_all() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let mut e = Evolution::new(Sums, &desk.graph(), LIMITS).unwrap();
+    let save = |sessions: &Sessions<Bytes>, desk: &mut Desk, e: &mut Evolution<Sums>| {
+        sessions.save_evolution_on(&mut desk.repo, NAME, Some("learned"), e)
+    };
+    save(&sessions, &mut desk, &mut e).unwrap();
+    assert_eq!(desk.repo.head("learned").unwrap(), Some(desk.tip));
+    e.observe(&mut desk.store, [(1, 3)]).unwrap();
+    let learned = e.session().revision();
+    assert_ne!(learned, desk.tip);
+
+    // Refused at the very end, when all of it was written.
+    let tight = Sessions::of(&mut desk.repo, Bytes, ROOMY).unwrap();
+    let refused = save(&tight.with_most_written(200), &mut desk, &mut e);
+    let is_limit = matches!(refused, Err(Failed::Store(Failure::Graph(Error::Limit))));
+    assert!(is_limit);
+    assert_eq!(desk.repo.head("learned").unwrap(), Some(desk.tip));
+    let fresh = desk.repo.load(Verify::Now).unwrap();
+    assert!(Graph::open(&fresh, learned).is_err());
+
+    save(&sessions, &mut desk, &mut e).unwrap();
+    assert_eq!(desk.repo.head("learned").unwrap(), Some(learned));
+    assert_eq!(desk.repo.commits("learned").unwrap(), Some(2));
+    desk.repo.check_heads(&desk.store, 99).unwrap();
+    let row = {
+        let mut db = desk.db();
+        let tx = db.transaction().unwrap();
+        tables::look(&tx, &desk.repo.lineage(), NAME).unwrap()
+    };
+    let row = row.unwrap();
+    assert_eq!(
+        (row.commit, row.branch.as_deref()),
+        (learned, Some("learned"))
+    );
+
+    // Somebody moved the branch elsewhere: neither is written.
+    desk.repo
+        .publish("learned", &wider(&desk.store, learned), &[])
+        .unwrap();
+    e.observe(&mut desk.store, [(1, 4)]).unwrap();
+    e.rebase(&mut desk.store, desk.tip).unwrap();
+    assert!(is_stale(save(&sessions, &mut desk, &mut e)));
+    let mut fresh = desk.repo.load(Verify::Now).unwrap();
+    let again = sessions.open_evolution(&desk.repo, NAME, Sums, &mut fresh, LIMITS);
+    assert_eq!(again.unwrap().unwrap().session().ticks(), 1);
+}
+#[test]
+fn compaction_keeps_what_a_session_names() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let mut e = Evolution::new(Sums, &desk.graph(), LIMITS).unwrap();
+    for value in [1, 2, 3] {
+        e.observe(&mut desk.store, [(1, value)]).unwrap();
+    }
+    sessions
+        .save_evolution(&mut desk.repo, NAME, &mut e)
+        .unwrap();
+    desk.repo.compact(&desk.store, &[], 99).unwrap();
+    let mut fresh = desk.repo.load(Verify::Now).unwrap();
+    let again = sessions.open_evolution(&desk.repo, NAME, Sums, &mut fresh, LIMITS);
+    let again = again.unwrap().unwrap();
+    assert_eq!(live(again.session()), live(e.session()));
+    assert_eq!(again.session().spent().physical.operations, 0);
+}
+/// The rows of the ticks follow from the log, and so do the learned commits.
+#[test]
+fn an_evolution_that_lost_a_tick_learns_again() {
+    for damage in [
+        "DELETE FROM knotrail_tick WHERE tick=1",
+        "UPDATE knotrail_tick SET digest=zeroblob(32) WHERE tick=1",
+    ] {
+        let mut desk = Desk::new();
+        let sessions = desk.sessions(ROOMY);
+        let mut e = Evolution::new(Sums, &desk.graph(), LIMITS).unwrap();
+        for value in [1, 2, 3] {
+            e.observe(&mut desk.store, [(1, value)]).unwrap();
+        }
+        sessions
+            .save_evolution(&mut desk.repo, NAME, &mut e)
+            .unwrap();
+        assert_eq!(desk.run(damage), 1);
+        let store = &mut desk.store;
+        let again = sessions.open_evolution(&desk.repo, NAME, Sums, store, LIMITS);
+        let mut again = again.unwrap().unwrap();
+        again.settle(store).unwrap();
+        assert_eq!(again.session().spent().physical.operations, 0);
+        assert_eq!(live(again.session()), live(e.session()));
+        sessions
+            .save_evolution(&mut desk.repo, NAME, &mut again)
+            .unwrap();
+        desk.audit().unwrap();
+    }
+}
+#[test]
+fn a_session_is_no_evolution_and_a_probe_is_nothing() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let mut s = observed(&desk.graph(), [1]);
+    let mut e = Evolution::new(Sums, &desk.graph(), LIMITS).unwrap();
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+    sessions
+        .save_evolution(&mut desk.repo, OTHER, &mut e)
+        .unwrap();
+    let store = &mut desk.store;
+    let wrong = sessions.open_evolution(&desk.repo, NAME, Sums, store, LIMITS);
+    assert!(matches!(wrong, Err(Unopened::Saved(Failed::Kind))));
+    let wrong = sessions.open(&desk.repo, OTHER, Sums, store, LIMITS);
+    assert!(matches!(wrong, Err(Unopened::Saved(Failed::Kind))));
+}
+/// Reads the same bytes as other numbers.
+struct Halves;
+impl Codec for Halves {
+    type Value = u64;
+    fn version(&self) -> Pin {
+        pin(b"halves")
+    }
+    fn encode(&self, value: &u64) -> Vec<u8> {
+        Bytes.encode(&(value / 2))
+    }
+    fn decode(&self, bytes: &[u8]) -> Option<u64> {
+        Some(Bytes.decode(bytes)? * 2)
+    }
+}
+#[test]
+fn another_contract_is_refused_by_name() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let mut s = observed(&desk.graph(), [1]);
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+    let halves = Arc::new(Sessions::of(&mut desk.repo, Halves, ROOMY).unwrap());
+    let refused = halves.open(&desk.repo, NAME, Sums, &desk.store, LIMITS);
+    let Err(Unopened::Unmade(Unmade::Contract { logged, given, .. })) = refused else {
+        panic!("not refused");
+    };
+    assert_eq!(*logged, ExecutionContract::of(&Sums, &Bytes));
+    assert_eq!(*given, ExecutionContract::of(&Sums, &Halves));
+}
+/// However little may be held, that much is held at most, and only time is lost.
+#[test]
+fn everything_derived_stays_below_one_limit() {
+    let mut left = vec![];
+    for room in [0, 100, 250, 1000, 3000, ROOMY] {
+        let mut desk = Desk::new();
+        let sessions = desk.sessions(room);
+        let mut s = Session::new(Sums, &desk.graph(), LIMITS).unwrap();
+        for value in 0..12 {
+            s.observe(&desk.graph(), [(1, value)]).unwrap();
+            if value % 3 == 2 {
+                s.intervene(&desk.graph(), value - 1, 2, Some(value))
+                    .unwrap();
+            }
+            sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+            assert!(sessions.held(&desk.repo).unwrap() <= room);
+            desk.audit().unwrap();
+        }
+        let mut again = desk.open(&sessions, LIMITS);
+        assert_eq!(sessions.rejected(), 0);
+        left.push(settled(&again));
+        // The last tick is the last to go.
+        if settled(&again) > 0 {
+            assert!((1..=NODES).any(|id| again.value(11, id).is_some()));
+        }
+        again.settle(&desk.graph()).unwrap();
+        assert_eq!(live(&again), live(&s));
+    }
+    assert!(left.is_sorted() && left[0] == 0, "{left:?}");
+    assert_eq!(left[5], 12 * NODES as usize);
+}
+/// A tick changes what it changes, however many there are.
+#[test]
+fn a_later_save_writes_only_what_is_new() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let mut s = observed(&desk.graph(), 0..12);
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+    s.observe(&desk.graph(), [(1, 5)]).unwrap();
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+    let written = sessions.written();
+    assert_eq!(
+        (written.entries, written.rows, written.results),
+        (1, NODES, NODES)
+    );
+    // The same after opening it again, and nothing if nothing changed.
+    let mut s = desk.open(&sessions, LIMITS);
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+    let written = sessions.written();
+    assert_eq!((written.entries, written.rows, written.results), (0, 0, 0));
+    s.observe(&desk.graph(), [(1, 6)]).unwrap();
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+    let written = sessions.written();
+    assert_eq!(
+        (written.entries, written.rows, written.results),
+        (1, NODES, NODES)
+    );
+    assert_eq!(
+        desk.count("SELECT count(*) FROM knotrail_result WHERE holders<>1"),
+        0
+    );
+}

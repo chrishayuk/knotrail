@@ -56,6 +56,8 @@ enum Taken {
     Whole,
     /// Everything is in doubt first, and then all but one are not.
     OneByOne,
+    /// The first is in doubt, and all that rest on it are not.
+    Above,
 }
 /// Open again with an index of the graph, and take over all results as settled.
 fn open(old: Session<Sums>, graph: &Graph<'_>, options: Options, taken: Taken) -> Session<Sums> {
@@ -69,12 +71,13 @@ fn open(old: Session<Sums>, graph: &Graph<'_>, options: Options, taken: Taken) -
     } = old.state;
     (new.state.evidence, new.state.revisions) = (evidence, revisions);
     new.state.results = results;
-    if taken == Taken::OneByOne {
-        new.state.doubt_everything(graph.commit(), NODES);
-        let places = (0..new.ticks()).flat_map(|tick| (1..NODES).map(move |id| (tick, id)));
-        places.for_each(|place| new.state.unmark(place));
-        new.state.has_taken_over = true;
-    }
+    let settled = match taken {
+        Taken::Whole => return new,
+        Taken::OneByOne => 1..NODES,
+        Taken::Above => 2..NODES + 1,
+    };
+    new.state.doubt_everything(graph.commit(), NODES);
+    settled.for_each(|id| new.state.settle_between(id, 0, u64::MAX));
     new
 }
 type Seen = Vec<(Option<u64>, Option<Pin>, Option<Pin>)>;
@@ -103,7 +106,7 @@ fn whoever_reads_an_earlier_tick_is_followed_after_opening_with_settled_results(
     ];
     let mut cases = 0;
     for edit in &edits {
-        for taken in [Taken::Whole, Taken::OneByOne] {
+        for taken in [Taken::Whole, Taken::OneByOne, Taken::Above] {
             for evaluation in [Evaluation::Eager, Evaluation::OnDemand] {
                 for (is_edited_first, times) in [(true, 1), (false, 1), (true, 2), (false, 2)] {
                     let case =
@@ -165,7 +168,7 @@ fn whoever_reads_an_earlier_tick_is_followed_after_opening_with_settled_results(
             }
         }
     }
-    assert_eq!(cases, 64);
+    assert_eq!(cases, 96);
 }
 /// Only what the index says about readers is read, and only once.
 #[test]

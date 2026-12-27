@@ -84,8 +84,20 @@ pub struct Saved {
     entries: u64,
     last: Pin,
     ticks: u64,
+    /// The number of the save among those that wrote results, and how much had
+    /// changed in the session by then. None if it was not saved into tables.
+    #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
+    pub(super) derived: Option<(i64, u64)>,
 }
 impl Saved {
+    #[cfg(feature = "sqlite")]
+    pub(in crate::compute) fn at_turn(&mut self, turn: i64, changes: u64) {
+        self.derived = Some((turn, changes));
+    }
+    #[cfg(feature = "sqlite")]
+    pub(in crate::compute) fn turn(&self) -> Option<(i64, u64)> {
+        self.derived
+    }
     /// Number of entries in the log, the beginning included.
     pub fn entries(&self) -> u64 {
         self.entries
@@ -170,6 +182,7 @@ impl<V> Notes<V> {
             entries: last.number() + 1,
             last: last.digest(),
             ticks,
+            derived: None,
         }
     }
     pub fn hand_over(&mut self, saved: Saved) -> Result<(), Error> {
@@ -189,12 +202,36 @@ impl<V> Notes<V> {
         };
         Ok(())
     }
+    /// Commits that nothing derives again and that no save has taken yet.
+    #[cfg(feature = "sqlite")]
+    pub fn named(&self) -> Vec<Pin> {
+        let begun = self.saved.is_none().then_some(self.base.0);
+        let told = self.unsaved.iter().filter_map(|noted| match &noted.note {
+            Note::Revise { .. } => Some(noted.commit),
+            Note::Rebase { base } => Some(**base),
+            _ => None,
+        });
+        begun.into_iter().chain(told).collect()
+    }
+    /// Begin where a log did, and go on behind its last entry. Every row of a tick
+    /// is known to be right unless this is told otherwise.
+    #[cfg(feature = "sqlite")]
+    pub fn opened(first: &Entry, last: &Entry, ticks: u64, is_right: bool) -> Self {
+        let base = (first.commit(), first.limit());
+        let mut notes = Self::new(base.0, Work::UNLIMITED);
+        let saved = notes.saved((first.digest(), last), ticks);
+        notes.made(saved, base);
+        notes.moved.is_all = !is_right;
+        notes
+    }
     pub fn clear(&mut self) {
         self.unsaved.clear();
     }
     /// The session was made from a log that ends like this. Whether what is
     /// derived from it is still there is not known, so the next save looks.
-    pub fn made(&mut self, saved: Saved) {
+    /// It began with this commit and limit, not with those it was made under.
+    pub fn made(&mut self, saved: Saved, base: (Pin, Option<Work>)) {
+        self.base = base;
         self.unsaved.clear();
         self.saved = Some(saved);
         self.moved = Moved {

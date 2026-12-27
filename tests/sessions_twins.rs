@@ -1,0 +1,226 @@
+#![cfg(all(feature = "compute", feature = "sqlite"))]
+//! One evolution goes on without a stop. Its twin is saved and opened again after
+//! every call, in a store that is read anew. Nobody can tell them apart.
+#[path = "learning/history.rs"]
+#[allow(dead_code)]
+mod history;
+mod learning;
+#[allow(dead_code)]
+mod logged;
+#[path = "random/xorshift_high.rs"]
+mod random;
+#[path = "saved/scratch.rs"]
+mod scratch;
+
+use history::mix;
+use knotrail::{compute::*, ordered2::*, Pin};
+use learning::{base, LEARNED, LIMITS};
+use logged::{seen, Bits, Pupil, PROMPT, WAITS};
+use random::Random;
+use rusqlite::Connection;
+use scratch::Scratch;
+use std::sync::Arc;
+
+const NAME: &str = "twin";
+const ROOMY: u64 = 1 << 24;
+
+/// What the histories came across.
+#[derive(Debug, Default)]
+struct Met {
+    refused: usize,
+    over_budget: usize,
+    learned: usize,
+    pending: usize,
+    /// Opened with everything settled, and with something in doubt.
+    whole: usize,
+    partly: usize,
+}
+#[derive(Clone, Copy)]
+struct Told {
+    choice: u64,
+    tick: u64,
+    node: u64,
+    value: f64,
+    waits: Option<f64>,
+    other: bool,
+    base: Pin,
+    /// Logical operations allowed.
+    most: u64,
+}
+impl Told {
+    fn any(r: &mut Random, ticks: u64, bases: &[Pin]) -> Self {
+        Self {
+            choice: r.next(19),
+            tick: r.next(ticks + 1),
+            node: match r.next(4) {
+                0 => LEARNED + r.next(9),
+                _ => 1 + r.next(8),
+            },
+            value: r.number(),
+            waits: (r.next(3) > 0).then(|| r.number()),
+            other: r.next(9) == 0,
+            base: bases[r.next(bases.len() as u64) as usize],
+            most: if r.next(5) == 0 { r.next(40) } else { u64::MAX },
+        }
+    }
+    /// Do it. Says how it ended, with the commits that it learned.
+    fn to(&self, e: &mut Evolution<Pupil>, store: &mut Store<'_>) -> (String, Spent) {
+        let Self {
+            tick, node, value, ..
+        } = *self;
+        e.change_options(|o| o.budget.logical.operations = self.most);
+        let mut observed = vec![(PROMPT, value)];
+        observed.extend(self.waits.map(|value| (WAITS, value)));
+        observed.extend(self.other.then_some((node, value + 1.0)));
+        let judged = PROMPT + node % 2;
+        let done = match self.choice {
+            0..=7 => e.observe(store, observed),
+            8..=10 => e.intervene(store, tick, node, Some(value)),
+            11 | 12 => e.intervene(store, tick, node, None),
+            13 | 14 => e.withdraw(store, tick, judged),
+            15 => e.reinstate(store, tick, judged),
+            16 => e.rebase(store, self.base),
+            17 => e.probe(|probe| {
+                _ = probe.intervene(store, tick, node, Some(value));
+                probe.observe(store, observed)
+            }),
+            _ => {
+                // This is no call that spends anything.
+                e.release(store, tick).unwrap();
+                e.change_options(|o| o.budget = Budget::UNLIMITED);
+                return (String::new(), Spent::default());
+            }
+        };
+        let spent = e.session().spent();
+        e.change_options(|o| o.budget = Budget::UNLIMITED);
+        let done = done.map(|evolved| evolved.commits.iter().map(Commit::pin).collect::<Vec<_>>());
+        (format!("{done:?}"), spent)
+    }
+}
+fn history_of(seed: u64, room: u64, calls: usize, is_indexed: bool, met: &mut Met) {
+    let scratch = Scratch::new();
+    let file = scratch.0.join("graph");
+    let mut repo = Repository::create(&file, Durability::System).unwrap();
+    let mut store = Store::new();
+    let bases = [0.0, 0.25, 1.5].map(|extra| {
+        let first = commit(&store, &[], &base(extra)).unwrap();
+        repo.publish(&format!("base {extra}"), &first, &[]).unwrap();
+        first.admit(&mut store).unwrap()
+    });
+    let mut r = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    let values = mix(seed);
+    // Of the graphs before the first tick. The one that never stops has none.
+    let indexes = bases.map(|base| {
+        let graph = Graph::open(&store, base).unwrap();
+        DeclaredIndex::build_evolving(&Pupil::new(values), &graph).unwrap()
+    });
+    let first = Graph::open(&store, bases[0]).unwrap();
+    let mut one = Evolution::new(Pupil::new(values), &first, LIMITS).unwrap();
+    let mut twin = Evolution::new(Pupil::new(values), &first, LIMITS).unwrap();
+    let mut other = repo.load(Verify::OnRead).unwrap();
+    for call in 0..calls {
+        let at = || format!("seed {seed} room {room} call {call}");
+        let told = Told::any(&mut r, one.session().ticks(), &bases);
+        let (done, spent) = told.to(&mut one, &mut store);
+        let (again, spent_again) = told.to(&mut twin, &mut other);
+        assert_eq!(done, again, "{}", at());
+        assert_eq!(spent.logical, spent_again.logical, "{}", at());
+        met.refused += usize::from(done.starts_with("Err"));
+        met.over_budget += usize::from(done.contains("Budget"));
+        // Now and then what is in doubt stays so while it is saved.
+        if r.next(4) > 0 {
+            one.settle(&store).unwrap();
+            twin.settle(&other).unwrap();
+            assert!(seen(one.session()) == seen(twin.session()), "{}", at());
+        }
+        let sessions = Arc::new(Sessions::of(&mut repo, Bits, room).unwrap());
+        sessions.save_evolution(&mut repo, NAME, &mut twin).unwrap();
+        if is_indexed {
+            let session = twin.session();
+            let first = session.revision_at(0).unwrap_or(session.revision());
+            let which = bases.iter().position(|base| *base == first).unwrap();
+            sessions
+                .save_index(&mut repo, NAME, &indexes[which])
+                .unwrap();
+        }
+        if r.next(12) == 0 {
+            let whole = repo.load(Verify::OnRead).unwrap();
+            repo.compact(&whole, &[], 1 << 20).unwrap();
+        }
+        assert!(sessions.held(&repo).unwrap() <= room, "{}", at());
+        let mut db = Connection::open(&file).unwrap();
+        let audit = tables::audit(&db.transaction().unwrap(), &repo.lineage(), NAME);
+        assert!(audit.is_ok(), "{} {audit:?}", at());
+
+        other = repo.load(Verify::OnRead).unwrap();
+        let ops = Pupil::new(values);
+        let opened = sessions.open_evolution(&repo, NAME, ops, &mut other, LIMITS);
+        let before = seen(twin.session());
+        twin = opened.unwrap().unwrap();
+        assert_eq!(sessions.rejected(), 0);
+        assert_eq!(twin.session().is_indexed(), is_indexed, "{}", at());
+        match seen(twin.session()) == before {
+            true => met.whole += 1,
+            false => met.partly += 1,
+        }
+        if room < ROOMY {
+            // What had no room is in doubt, which would count as work of the next call.
+            one.settle(&store).unwrap();
+            twin.settle(&other).unwrap();
+            assert!(seen(one.session()) == seen(twin.session()), "{}", at());
+        } else {
+            assert!(seen(twin.session()) == before, "{}", at());
+        }
+    }
+    one.settle(&store).unwrap();
+    twin.settle(&other).unwrap();
+    let last = seen(one.session());
+    assert!(last == seen(twin.session()));
+    // Made again from the log alone, with the index if there is one.
+    let mut db = Connection::open(&file).unwrap();
+    let log = tables::load(&db.transaction().unwrap(), &repo.lineage(), NAME);
+    let log = log.unwrap().unwrap();
+    let index = is_indexed.then(|| indexes[0].clone().admit(&mut other).unwrap());
+    let options = Options { index, ..LIMITS };
+    let ops = Pupil::new(values);
+    let made = log.evolution(ops, &Bits, &mut other, options, Budget::UNLIMITED);
+    let mut made = made.unwrap();
+    assert_eq!(made.session().is_indexed(), is_indexed);
+    made.settle(&other).unwrap();
+    assert!(last == seen(made.session()), "seed {seed}");
+    met.learned += last
+        .graphs
+        .windows(2)
+        .filter(|two| two[0] != two[1])
+        .count();
+    met.pending += last.pending();
+}
+#[test]
+fn an_evolution_that_is_opened_after_every_call_is_the_one_that_never_stopped() {
+    let mut met = Met::default();
+    (1..=16).for_each(|seed| history_of(seed, ROOMY, 40, false, &mut met));
+    println!("{met:?}");
+    assert!(met.refused > 60 && met.over_budget > 10, "{met:?}");
+    assert!(met.learned > 60 && met.pending > 60, "{met:?}");
+    assert!(met.whole == 16 * 40, "{met:?}");
+}
+/// Nobody is asked then when it opens, and every edit since is learned from the
+/// commits.
+#[test]
+fn the_same_holds_if_it_is_opened_with_an_index() {
+    let mut met = Met::default();
+    (1..=16).for_each(|seed| history_of(seed, ROOMY, 40, true, &mut met));
+    println!("{met:?}");
+    assert!(met.whole == 16 * 40 && met.learned > 60, "{met:?}");
+}
+#[test]
+fn the_same_holds_if_few_results_or_none_have_room() {
+    let mut met = Met::default();
+    for seed in 1..=4 {
+        for room in [0, 300, 2000, 20_000] {
+            history_of(100 + seed, room, 30, seed % 2 == 0, &mut met);
+        }
+    }
+    println!("{met:?}");
+    assert!(met.partly > 200, "{met:?}");
+}

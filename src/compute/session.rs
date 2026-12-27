@@ -1,8 +1,6 @@
 //! A computation that follows a graph through revisions and observations.
-#[cfg(feature = "sqlite")]
-use super::evidence::Evidence;
 use super::{
-    budget::Spent,
+    budget::{Spent, Work},
     check,
     index::Base,
     log::{Note, Saved},
@@ -18,6 +16,11 @@ use super::{
     trail,
     unwind::concluded,
     Absent, Mismatch, Operations, Options, Place, Refusal, Unindexed, Wait,
+};
+#[cfg(feature = "sqlite")]
+use super::{
+    evidence::Evidence,
+    tables::{Lost, Span, Spans},
 };
 use crate::{ordered2::Graph, Error, Hex, Id, Pin};
 use std::{collections::BTreeSet, fmt, sync::Arc};
@@ -191,7 +194,7 @@ impl<O: Operations> Session<O> {
         graph: &Graph<'_>,
         options: Options,
         evidence: Evidence<O::Value>,
-        archive: Arc<dyn Recall<O::Value>>,
+        archive: Option<Arc<dyn Recall<O::Value>>>,
     ) -> Result<Self, Refusal<O::Error>> {
         let mut session = Self::new(ops, graph, options)?;
         if evidence.ticks() > 0 {
@@ -201,8 +204,57 @@ impl<O: Operations> Session<O> {
         session.state.revisions =
             super::revisions::Revisions::fixed(graph.commit(), evidence.ticks());
         session.state.evidence = evidence;
-        session.archive = Some(archive);
+        session.archive = archive;
         Ok(session)
+    }
+    /// Run each tick on a commit of its own, last the one for the next tick, while
+    /// nothing is known of any.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn run_on(
+        &mut self,
+        store: &crate::ordered2::Store<'_>,
+        commits: &[Pin],
+    ) -> Result<(), Refusal<O::Error>> {
+        for (tick, commits) in (1..).zip(commits.windows(2)) {
+            if commits[0] != commits[1] {
+                self.redirect_rest(tick, &Graph::open(store, commits[1])?)?;
+            }
+        }
+        Ok(())
+    }
+    /// Take over what a save says of results. What it does not vouch for stays in
+    /// doubt.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn restore(&mut self, turn: i64, spans: Spans<O::Value>) {
+        let state = &mut self.state;
+        let ticks = state.evidence.ticks();
+        let changes = state.dirty.changes();
+        state.dirty.saved(turn, changes);
+        // A damaged row can be in the place of another one, or belong nowhere. The
+        // next save writes all of them.
+        let mut held = spans.iter().flat_map(|(_, spans)| spans).map(|s| &s.held);
+        if held.any(|held| matches!(held, Err(Lost::Damaged))) {
+            state.dirty.everything();
+        }
+        for (node, spans) in spans {
+            // Something was computed to get here, so it says already what holds.
+            let is_known = state.results.has_runs(node);
+            let mut whole = vec![];
+            for Span { first, until, held } in spans {
+                match held {
+                    Ok(placed) if !is_known && first < ticks => {
+                        state.settle_between(node, first, until);
+                        whole.push((first, until, placed));
+                    }
+                    _ => state.dirty.note(node, first, until, ticks),
+                }
+            }
+            state.results.restore(node, whole);
+        }
+    }
+    #[cfg(feature = "sqlite")]
+    pub(super) fn state_mut(&mut self) -> &mut State<O::Value> {
+        &mut self.state
     }
     /// The consumer's operations.
     pub fn operations(&self) -> &O {
@@ -305,6 +357,7 @@ impl<O: Operations> Session<O> {
             Some(order) => Some(order),
             None => Order::of(&self.ops, &self.meter, graph)?,
         };
+        self.state.dirty.everything();
         Ok(self.state.order.is_some())
     }
     /// The order that an index holds, if it fits and is whole.
@@ -376,7 +429,14 @@ impl<O: Operations> Session<O> {
     ///
     /// Refused as [`Error::Stale`] if it is not the next save of this session.
     pub fn hand_over(&mut self, saved: Saved) -> Result<(), Error> {
-        self.state.notes.hand_over(saved)
+        #[cfg(feature = "sqlite")]
+        let turn = saved.turn();
+        self.state.notes.hand_over(saved)?;
+        #[cfg(feature = "sqlite")]
+        if let Some((turn, changes)) = turn {
+            self.state.dirty.saved(turn, changes);
+        }
+        Ok(())
     }
     /// Entries that no save has taken yet, without the first one.
     pub fn unsaved(&self) -> usize {
@@ -391,10 +451,10 @@ impl<O: Operations> Session<O> {
         self.state.notes.clear();
     }
     /// End what [`Session::make`] began, and work as the caller wants.
-    pub(super) fn made(&mut self, options: Options, saved: Saved) {
+    pub(super) fn made(&mut self, options: Options, saved: Saved, base: (Pin, Option<Work>)) {
         self.is_remaking = false;
         self.affected.clear();
-        self.state.notes.made(saved);
+        self.state.notes.made(saved, base);
         self.change_options(|now| *now = options);
     }
     pub(super) fn tell(&mut self, note: Note<O::Value>) {

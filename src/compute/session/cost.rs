@@ -153,7 +153,8 @@ fn costs(occurrences: u64) -> (Vec<u64>, Vec<Cost>) {
         });
     };
     let archive = Arc::new(NoResults);
-    let mut session = Session::resume(ops.clone(), &graph, options, evidence, archive).unwrap();
+    let mut session =
+        Session::resume(ops.clone(), &graph, options, evidence, Some(archive)).unwrap();
     note("resume", &session);
     // The end of one part in the middle.
     let last = occurrences / 2 / PART * PART;
