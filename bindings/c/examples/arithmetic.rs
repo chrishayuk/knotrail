@@ -405,6 +405,82 @@ impl Model {
         when(session, evaluation);
         said.map_err(refused)
     }
+    /// Put a copy of an operation in place of another at all ticks, if no value of the
+    /// history differs then. The binding looks at the effects of a probe. This compares
+    /// all there is before and after.
+    fn instead(&mut self, old: Id, new: Id) -> Outcome<String> {
+        let before = self.nodes.clone();
+        let Node { label, uses, .. } = before[&new].clone();
+        let uses = uses.iter().map(|(_, target)| {
+            self.last_use += 1;
+            (self.last_use, *target)
+        });
+        let uses: Vec<_> = uses.collect();
+        let read: Vec<Id> = uses.iter().map(|(_, target)| *target).collect();
+        let node = self.node(old)?;
+        (node.label, node.uses) = (label, uses);
+        let made = commit(&self.store, &[self.session()?.revision()], &self.edits()?)?;
+        let candidate = std::mem::replace(&mut self.nodes, before);
+        if Graph::open(&self.store, made.pin()).is_err() {
+            made.clone().admit(&mut self.store)?;
+        }
+        // What was put in place inside of what goes.
+        let (mut todo, mut part) = (vec![old], vec![]);
+        while let Some(id) = todo.pop() {
+            if !read.contains(&id) && !part.contains(&id) {
+                part.push(id);
+                todo.extend(self.committed[&id].uses.iter().map(|(_, target)| *target));
+            }
+        }
+        let is_given = |id: &Id| ["Input", "Parameter"].contains(&&*self.committed[id].label);
+        let put = self.replaced.keys().copied();
+        let put: Vec<_> = put
+            .filter(|(_, id)| part.contains(id) && !is_given(id))
+            .collect();
+        let all: Vec<Id> = self.committed.keys().copied().collect();
+        let session = self.session.as_mut().ok_or("nothing is committed")?;
+        let graph = Graph::open(&self.store, session.revision())?;
+        let revised = Graph::open(&self.store, made.pin())?;
+        let mut look = |nodes: &[Id], back: &[(u64, Id)], is_revised: bool| {
+            session.probe(|probe| {
+                for (tick, id) in back {
+                    probe.intervene(&graph, *tick, *id, None)?;
+                }
+                let graph = if is_revised { &revised } else { &graph };
+                if is_revised {
+                    probe.revise(graph)?;
+                }
+                probe.settle(graph)?;
+                let mut seen = BTreeMap::new();
+                for tick in 0..probe.ticks() {
+                    for id in nodes {
+                        let waits = probe.blockers(graph, tick, *id)?;
+                        seen.insert((tick, *id), (shown(probe.value(tick, *id)), waits));
+                    }
+                }
+                Ok(seen)
+            })
+        };
+        let [is, would_be] = [false, true].map(|to| look(&all, &[], to));
+        let (is, would_be) = (is.map_err(refused)?, would_be.map_err(refused)?);
+        let mut found = is
+            .keys()
+            .find(|place| is[place] != would_be[place])
+            .copied();
+        found = found.or(put.iter().find(|(_, id)| *id == old).copied());
+        if found.is_none() && !put.is_empty() {
+            found = match [false, true].map(|to| look(&[old], &put, to)) {
+                [Ok(a), Ok(b)] => a.keys().find(|place| a[place] != b[place]).copied(),
+                _ => Some((put[0].0, old)),
+            };
+        }
+        if let Some((tick, id)) = found {
+            return Ok(format!("cannot {tick} {id}"));
+        }
+        self.nodes = candidate;
+        self.commit()?;
+        Ok("replaced".into())
+    }
     fn settle(&mut self) -> Outcome<()> {
         let (session, graph) = self.parts()?;
         let trace = session.settle(&graph).map_err(refused)?;
@@ -485,6 +561,7 @@ fn step(model: &mut Model, line: &str) -> Outcome<String> {
             session.demand(&graph, tick, [node]).map_err(refused)?;
             return Ok(shown(session.value(tick, node)));
         }
+        "instead" => return model.instead(at(1)?, at(2)?),
         "probe" => {
             model.commit()?;
             return model.probe(at(1)?, at(2)?, &given(3)?);

@@ -138,6 +138,24 @@ class Script:
         return shown(found.value) + "".join(changes) + (
             f" examined {work.examined} ran {work.ran} doubted {work.invalidated}")
 
+    def do_instead(self, old, new, *case):
+        return self.instead(self.graph, int(old), int(new), self.given(case))
+
+    @staticmethod
+    def instead(graph, old, new, case):
+        """None if the case itself does not show agreement."""
+        nodes = [graph._expression(id) for id in (old, new)]
+        case = {node.id: value for node, value in case.items()}
+        attempt = graph.try_instead(*nodes, [{graph._expression(id): value
+                                              for id, value in case.items()}])
+        if attempt.verdict != "same":
+            return None
+        try:
+            attempt.apply()
+        except kt.CannotReplace as no:
+            return f"cannot {no.tick} {no.node.id}"
+        return "replaced"
+
     def do_read(self, tick, id):
         return shown(self.graph.value(self.node(id), int(tick), default=None))
 

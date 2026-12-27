@@ -44,6 +44,7 @@ class Random:
         self.random = random.Random(seed)
         self.script = arithmetic.Script()
         self.lines, self.said = [], []
+        self.instead_said = collections.Counter()
         self.graph = self.script.graph
 
     def do(self, *words):
@@ -108,8 +109,9 @@ class Random:
             return False  # Something divides by a zero in the graph, whatever is given.
         for _ in range(STEPS):
             kind = self.random.choices(
-                ["edit", "observe", "change", "restore", "probe", "limit", "lazy", "dump"],
-                [4, 3, 6, 2, 3, 1, 1, 1])[0]
+                ["edit", "observe", "change", "restore", "probe", "limit", "lazy", "dump",
+                 "instead"],
+                [4, 3, 6, 2, 3, 1, 1, 1, 1])[0]
             if kind == "edit":
                 for _ in range(self.random.randint(1, 3)):
                     self.edit()
@@ -126,6 +128,8 @@ class Random:
             elif kind == "probe":
                 tick = self.random.choice([self.tick(), self.graph.ticks])
                 self.do("probe", tick, self.node(), *self.given())
+            elif kind == "instead":
+                self.instead()
             elif kind == "limit":
                 self.do("limit", self.random.choice(["-", 3, 8, 20]))
             elif kind == "lazy" and not self.lazy():
@@ -134,6 +138,36 @@ class Random:
                 self.do("dump")
         self.do("dump")
         return True
+
+    def instead(self):
+        """Something that computes the same in another way, or happens to on one case."""
+        self.do("limit", "-")
+        node = self.graph._expression(int(self.node(*arithmetic.BUILD)))
+        left, right = node.operands
+        if self.random.random() < 0.7 and node.operation in ("Add", "Multiply"):
+            self.do("operation", node.operation, right.id, left.id)
+        else:
+            self.do("operation", self.random.choice(list(arithmetic.BUILD)), left.id, right.id)
+        new = self.graph.nodes[-1].id
+        if not self.do("commit"):
+            self.do("discard")
+            return
+        if self.random.random() < 0.3:
+            # The formula, not what is put in its place, has to agree.
+            self.do("change", self.tick(), f"{node.id}={shown(self.number())}")
+        case = [f"{one.id}={shown(self.number())}" for one in self.graph.nodes
+                if one.operation == "Input"]
+        fork = self.graph.fork()
+        given = {fork._expression(int(id)): arithmetic.number(bits)
+                 for id, bits in (one.split("=") for one in case)}
+        try:
+            outcome = self.script.instead(fork, node.id, new, given)
+        except (kt.Misfit, kt.OperationRefused):
+            return
+        if outcome is not None:
+            self.do("instead", node.id, new, *case)
+            [said] = self.said[-1:]
+            self.instead_said[said.split(": ")[1].split()[0]] += 1
 
     def lazy(self):
         self.do("limit", "-")
@@ -149,11 +183,13 @@ class Parity(unittest.TestCase):
 
     def test_random_histories_are_the_same_with_and_without_the_layer(self):
         refused, steps, known = collections.Counter(), 0, 0
+        instead = collections.Counter()
         with tempfile.TemporaryDirectory() as directory:
             for seed in SEEDS:
                 with self.subTest(seed=seed):
                     made = Random(seed)
                     known += made.run()
+                    instead.update(made.instead_said)
                     file = os.path.join(directory, str(seed))
                     with open(file, "w", encoding="utf-8") as script:
                         script.write("\n".join(made.lines))
@@ -168,8 +204,10 @@ class Parity(unittest.TestCase):
         # Otherwise the steps have missed what they are for.
         for kind in ("operation", "cycle", "budget", "stranded"):
             self.assertGreater(refused[kind], 0, refused)
+        self.assertGreater(min(instead["replaced"], instead["cannot"]), 0, instead)
         self.assertGreater(known, len(SEEDS) // 2)
-        print(f"{len(SEEDS)} histories, {steps} steps, refused {dict(refused)}")
+        print(f"{len(SEEDS)} histories, {steps} steps, refused {dict(refused)}, "
+              f"replacing {dict(instead)}")
 
     def test_learning_and_correcting_give_the_same_bits_and_counts(self):
         with tempfile.TemporaryDirectory() as mine, tempfile.TemporaryDirectory() as its:
