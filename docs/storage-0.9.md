@@ -15,7 +15,7 @@ v0.9 may break the saved format once. After that, a change has to go through the
 
 ## What stays as it is
 
-**The objects of a graph keep their bytes.** Segments (`KTSEG003`), objects (`KTR2`) and chunks (encoding 1) are not touched, so every commit keeps its pin and packs can be taken over without rewriting them. Opening a pack already reads only its header. The slow part is the session, so the session is what changes.
+**The objects of a graph keep their bytes.** Segments (`KTSEG003`), objects (`KTR2`) and chunks (encoding 1) are not touched, so every commit keeps its pin and packs can be taken over without rewriting them. Opening a pack already reads only its header. What is slow is the session, and a long row of small segments.
 
 ## Contracts and their versions
 
@@ -59,7 +59,7 @@ Two copies of one lineage can go different ways. The engine does not merge or or
 
 ### Packs
 
-`knotrail_pack` lists each pack with its pin, its length in bytes and its number of objects. The file is named after the database, the first 16 hexadecimal digits of `copy`, and the pin:
+`knotrail_pack` lists each pack with its pin, its length in bytes and its number of objects. A pack is complete and flushed before the transaction that lists it. One that was never listed is harmless, and is reported and not removed by itself. The file is named after the database, the first 16 hexadecimal digits of `copy`, and the pin:
 
 ```text
 graph.db.0123456789abcdef.<pin>.pack
@@ -67,9 +67,23 @@ graph.db.0123456789abcdef.<pin>.pack
 
 It is looked for beside the database file that is really open, never by the path as the caller wrote it. Opening compares the length. Listing files that nobody needs looks only at names with this `copy`, so the packs of `graph.v2` or of a lost database are never offered for deletion.
 
+### Small segments
+
+Today every commit adds a segment to the database, and opening reads all of them. After 20,000 commits that is the whole learned history. So segments are kept in levels: 16 of one level are joined into one of the next, in the transaction that adds the sixteenth. Opening then reads the headers of at most 15 for each level, about 60 after 20,000 commits. A segment above a set size is a pack. Every object is written once for each level, about four times over 20,000 commits, and this counts as write amplification. Joining keeps every object. Only compaction drops what nothing names.
+
+**What counts as named:** branch heads, the commits of every session and of every checkpoint. So a learned commit that is on no branch survives compaction.
+
 ### Heads
 
 A head row holds the branch, the pin of its tip and the number of commits that the tip reaches. An audit counts them again.
+
+### What one file means
+
+- **Backup.** By default it leaves out what can be made again and keeps graphs, logs and checkpoints. The first tick after restoring then costs more. Carrying everything is a choice.
+- **Giving a graph away.** A copy of the file holds every value the consumer ever observed. A copy without sessions is a call of its own, and the guide says so.
+- **Writers.** A save first commits the log, the head and the commits, in one short transaction. Results follow in further ones of a bounded size, which is safe because a missing result is only in doubt. In between, others can publish. Whoever finds the file locked waits for a time the caller sets, and is then refused.
+- **Durability.** The first transaction is flushed as the repository was opened for. The others need no flush of their own.
+- **Size.** SQLite keeps pages it no longer needs for later use. The file keeps its largest size until it is rebuilt.
 
 ## Features
 
@@ -83,7 +97,7 @@ A head row holds the branch, the pin of its tip and the number of commits that t
 
 Something of the last kind must be able to go stale without harm. So it names the state it describes, and a reader uses it only if that is the state it has.
 
-Features of v0.9: `sessions` (write), `declared-index` (none). Reserved, and not built before a consumer needs it: `references` (read).
+Features of v0.9: `sessions` (write), `declared-index` and `order-index` (none). Reserved, and not built before a consumer needs it: `references` (read).
 
 ## A saved session
 
@@ -95,6 +109,7 @@ Features of v0.9: `sessions` (write), `declared-index` (none). Reserved, and not
 
 | Kind | Content |
 |---|---|
+| Begin | Lineage, name of the session, contract and commit. Always the first |
 | Observe | The new tick and its observed values |
 | Observe late | A tick that exists, and a value for an occurrence that had none |
 | Replace | Tick, occurrence, value |
@@ -104,31 +119,38 @@ Features of v0.9: `sessions` (write), `declared-index` (none). Reserved, and not
 | Checkpoint, verified, cut | See [a long history](#a-long-history) |
 | Contract | The one that holds from here on |
 
-Each entry has a sequence number that counts from zero, and a digest over the digest of the entry before it, its number, its kind and its content. Probes and refused calls leave no entry.
+Each entry has a sequence number that counts from zero, the commit that the call led to, and a digest over the digest of the entry before it and all of these. Probes and refused calls leave no entry.
 
+- Because the first entry names the session, a log put under another one does not fit its own digests.
+- Because each entry names the commit it led to, a graph that comes out differently when computed again is noticed at that entry, even with every other table gone.
 - A save adds the new entries. Replacements are no longer written in full each time.
-- **What was believed at the time can be worked out again:** the entries up to a number give the session as it was then. No second log is needed. This costs a computation and is not a stored answer.
-- "Observe late" is for a target that arrives after its prediction. The call for it is a separate proposal. The format has room so that it need not change for it.
+- **What was believed at the time can be worked out again:** the entries up to a number give the session as it was then, **with the code of that time**. The entries say which contract held, and another one is refused instead of answering for it. This costs a computation and is not a stored answer.
+- "Observe late" is for a target that arrives after its prediction. It is a change to the past, in cost and in effect. The call for it is a separate proposal. The format has room so that it need not change for it.
 - The log grows with every call. See [a long history](#a-long-history).
 
 ### The session row
 
-Name, format, version of its causes, the consumer's contract, number of entries and digest of the last one, number of ticks, branch if it follows one, and the commit for the next tick.
+Name, format, version of its causes, the consumer's contract, number of entries and digest of the last one, number of ticks, longest delay at any tick, branch if it follows one, the commit for the next tick, and for each derived table the number of rows that count and their combined digest.
 
-The **contract** is the digest of `Operations::version` and a new `Codec::version`. Today a value can be decoded by the wrong codec without anybody noticing. See [when the consumer's code changes](#when-the-consumers-code-changes).
+The combined digest is a sum of the digests of the rows, so a save changes it by what it adds and takes away. It finds damage. It is no protection against somebody who forges rows.
+
+The **contract** has three parts, stored apart: `Operations::version`, a new `Codec::version`, and a new pin for the numerical rules that the consumer declares. Today a value can be decoded by the wrong codec without anybody noticing. See [when the consumer's code changes](#when-the-consumers-code-changes).
 
 ### Derived tables
 
 | Table | Key | Content |
 |---|---|---|
-| `knotrail_evidence` | Session, tick, occurrence | The log entry that counts now |
-| `knotrail_tick` | Session, tick | The commit it ran on, where that differs from the tick before |
+| `knotrail_tick` | Session, tick. **One row for every tick** | The commit it ran on, the entry that observed it, each correction that counts with its entry, and a digest |
 | `knotrail_placed` | Session, occurrence, first tick | Which result holds, see below |
-| `knotrail_result` | Number, and found by cause | Cause, identity, last use, digest, and the value unless it was dropped |
+| `knotrail_result` | Number, and found by cause | Cause, identity, digest, and the value unless it was dropped |
+
+**The rule for all of them: a lost row must never mean something.** A tick without a row is refused, or made again from the log, because there has to be one for each. A result without a row is in doubt. No table may say "nothing was observed" or "the same as before" by leaving a row out.
 
 A row of `knotrail_placed` says from which tick to which the same result holds: the first tick, the tick after the last one or "open", whether it is a value, pending or absent, the number of the result, its provenance if that differs from the cause, whether the occurrence reads an earlier tick, and a digest. The digest covers the cause as well, so a row that points at another whole result is noticed.
 
-Values are a cache with a limit, as today. Over the limit a value is dropped, while its cause and identity stay as long as a row points at them, and go when no row does. So what reads it can still be checked without running it.
+The number of a result is never given out twice.
+
+**One limit in bytes counts everything derived:** rows, causes and values. Over it, first values go that hold at no tick any more, then the rows of the oldest ticks, then results that no row points at. There is no "last use", so reading results back leads to no writes. An old tick without rows is computed from the checkpoint before it.
 
 **Where there is no row, the result is in doubt.** That is what makes it lazy and what makes loss harmless:
 
@@ -136,13 +158,13 @@ Values are a cache with a limit, as today. Over the limit a value is dropped, wh
 - When a result changes, the row before is closed at that tick. If the new row is lost, there is a gap and not an old answer.
 - A row with a wrong digest counts as no row.
 
-An older version of the whole database, put back by hand, is not noticed by this. It is a complete earlier state.
+**One loss still shows an old answer:** a page of the file that kept an older content, because the drive reported a write that it did not make. A row can then be back as it was while it was open, whole and with a right digest. A read cannot notice that. The audit can, in one pass over the table and without running anything, because count and combined digest no longer fit.
 
 ### Made again from the log
 
 **With every derived table deleted, the log, the graphs and the consumer's code give the same session:** the same statuses, values, causes and provenances, and for an evolution the same commit at each tick. This is a condition with a test: delete the tables, open, settle, and compare with the session that was never cut.
 
-It holds for deterministic operations only, which the consumer declares by its version. If a learned graph comes out with another commit than `knotrail_tick` names, that is refused with the tick and both commits. Neither is silently chosen. The learned commits themselves are in the repository, so they can be read even then.
+It holds for deterministic operations only, which the consumer declares by its version. The test deletes tables at random moments of random histories, not only at the end. If a learned graph comes out with another commit than the log names, that is refused with the entry and both commits. Neither is silently chosen. The learned commits themselves are in the repository, so they can be read even then.
 
 ### A missing result and a wrong one
 
@@ -151,6 +173,7 @@ It holds for deterministic operations only, which the consumer declares by its v
 | Missing, dropped or never asked for | It runs again when needed |
 | Bytes that do not match the digest of the row or value | As missing, and reported by the audit |
 | A whole result in the wrong place | Its cause does not match the row, so as missing |
+| A whole row from an earlier time | Believed by a read. The audit notices it by count and combined digest |
 | A value that was wrong when it was saved, with a right digest | **No storage can notice this.** Only a cold run can. `Session::check` and the audit compare with one |
 
 A cached value never enters the log by itself. The one place where results gain authority is a checkpoint, and only after it was [verified](#verifying-it).
@@ -159,8 +182,8 @@ A cached value never enters the log by itself. The one place where results gain 
 
 Going on after a restart never replays the log, because the derived tables are saved with it. Replay is needed when they are lost, when an old tick is asked for, or with other code. Three things keep that and the file bounded:
 
-1. **Rows of old ticks can go.** The consumer says for how many ticks results stay placed. Older ones are then in doubt, which costs time if somebody asks, and no evidence.
-2. **Old entries can be sealed.** A run of entries moves from the database into a pack of its own. Nothing is lost, and the database stays small.
+1. **Rows of old ticks go** once the limit in bytes is reached. Those results are then in doubt, which costs time if somebody asks, and no evidence.
+2. **Old entries can be sealed.** A run of entries moves from the database into a pack, listed with its length like the others. The chain of digests runs through it, and the last entry always stays in the database.
 3. **A checkpoint bounds the replay.** Reconstruction starts at the latest verified one and not at the first tick.
 
 ### What has authority
@@ -176,10 +199,9 @@ Going on after a restart never replays the log, because the derived tables are s
 - The number of the log entry it stands on, and the digest of the log up to there.
 - The tick, the commit for the next tick, and for an evolution the base.
 - The contract: version of the operations, of the codec, and a new pin for the numerical rules that the consumer declares.
-- The evidence that still counts.
-- Its **reach**: for how many ticks back, and for which occurrences, it holds results. That is at least everything that a use with a delay can read in this commit. The consumer can ask for more.
+- Its **reach**: for how many ticks back, and for which occurrences, it holds results. That is at least everything that a use with a delay can read **in the commit for the next tick**, which can differ from the one the last tick ran on. The consumer can ask for more.
 - Each of those results with status, value, cause and provenance. What is pending is stored as pending, with what it waits for. What is in doubt is settled first.
-- The digest of the checkpoint before it, if there is one.
+- The digest of the checkpoint before it, if there is one. Results that are the same as there are not written again, because a reach can be most of a graph.
 
 **Whatever changes later computation or learning must be in the graph, in the log or in a result.** That is the consumer's part of the contract, since the engine cannot see what is kept elsewhere. It includes learned relationships and weights, new operations, the conditions under which something applies, statistics that steer later decisions, work that is pending, and the state of a random generator. A cache whose loss changes only the time may stay outside.
 
@@ -193,7 +215,11 @@ One test finds most omissions: end the process, continue in a new one that is gi
 2. The contract is another one, and the caller has not chosen how to go on.
 3. Damage was detected.
 
-Any other difference is a fault of the engine, also a refusal that the uninterrupted session does not give. A budget counts here too: work that a checkpoint makes necessary, such as computing from the log, may exceed a budget that was enough before. So that work is reported apart, and the test compares refusals without a limit and with one that leaves this work out.
+Any other difference is a fault of the engine, also a refusal that the uninterrupted session does not give.
+
+**Limits.** Logical work does not depend on what is kept, so a limit on it refuses the same calls. Physical reads, operations that run, their cost and their bytes do depend on it, today as well: a session with an empty cache reaches such a limit earlier. The test compares refusals with limits on logical work and without the others. A trace is compared by its answers and logical counts, not by what ran and what was reused.
+
+**Reading without computing.** `value`, `cause`, `provenance`, `status` and `revision_at` return nothing today if a result is not known. They will say why: never computed, dropped, or cut. "Dropped" and "cut" are no answer, so nobody can take them for one.
 
 The hard case is a later edit that reads something outside the reach, for example through a longer delay than there was before:
 
@@ -203,7 +229,7 @@ The hard case is a later edit that reads something outside the reach, for exampl
 | A read outside it | Computed from the log | Refused, naming the tick and the cut |
 | A change to an earlier tick | Computed from the log. This checkpoint and later ones are void | Refused in the same way |
 
-An empty history is never put in the place of one that was cut.
+An empty history is never put in the place of one that was cut. **After a cut, the first tick that can be changed is the one after the checkpoint.** The tick of the checkpoint and its whole reach are fixed, so that no withdrawal can ask for an observation that is gone.
 
 This is a permanent condition with a test. Random sessions are continued from a checkpoint and beside it without one, and compared after every call: observations, edits, learned edits, pending results that arrive, corrections on both sides of the checkpoint, refusals, probes and rollback. Checkpoints are set right before and right after an edit that a result proposed. In some runs another process verifies an earlier checkpoint while the session learns, corrects its past or is killed.
 
@@ -215,21 +241,25 @@ Making a checkpoint takes the results that hold, so it costs its reach and never
 - It reads only what never changes: log entries up to a number, commits by their pins, and the checkpoint by its digest. What the session does meanwhile is not seen.
 - It ends in a receipt that names the digest of the checkpoint, the digest of the log up to there, the contract, the range it covered and the verdict. It says nothing about any later state.
 - A session has one writer, so the verifier does not write into the log. The session admits the receipt with its next save, after comparing these digests with its own. Only then has the checkpoint authority. If a correction made the checkpoint void in the meantime, the receipt is refused.
-- If a field differs, the receipt names it, and the checkpoint is never used.
+- If a field differs, the receipt names it, and the checkpoint is never used. The log stands as it is. The finding is reported, because a wrong value was being served, and all derived state of that stretch is dropped.
 - Compaction and a cut keep what a running verification needs, or it ends without a verdict. It never ends with a wrong one.
+
+Verifying costs a cold run of the stretch since the checkpoint before. The distance between two checkpoints therefore sets three costs: verifying, the longest replay, and an old tick. I start with 1,000 ticks as the recommendation, and the measurements decide.
 
 Running each operation once on its saved inputs would be cheaper, but a wrong input would pass. So that does not count as verified.
 
 ### Dropping and cutting
 
-These are two calls with two names, and the audit reports them apart:
+These have two names, and the audit reports them apart:
 
 | | Drop | Cut |
 |---|---|---|
 | What goes | Derived state | Evidence before a verified checkpoint |
-| Costs | Time, if somebody asks | Those ticks can never be computed again, changed or audited, and what was believed then is gone |
+| Costs | Time, if somebody asks | The session can no longer compute, change or audit those ticks, and cannot run new code over them |
 | Happens | At a limit that the consumer sets | Only when called, and only behind a verified checkpoint |
-| Leaves | Nothing | An entry with the digest, the number of entries and the ticks that went |
+| Leaves | Nothing | An entry with the digest, the number of entries and the ticks that went, and the sealed entries themselves in their packs |
+
+**A cut destroys nothing by itself.** It detaches the sealed entries, and lists their packs as detached. They can be attached again. Deleting these files is a second call that names them. So nobody loses the beginning of an experiment by saving space in a session.
 
 ## When the consumer's code changes
 
@@ -237,30 +267,40 @@ Opening with another contract than the saved one is refused, and names both. The
 
 | Choice | Meaning |
 |---|---|
-| Compute again | The new code runs over the whole log. Old results are not used. This is what a new `version` does today, but silently |
-| Go on from here | Needs a checkpoint at the last tick, verified with the old code. Its values stand as the old code made them, and the new code computes what follows. The log says at which entry the contract changed. Ticks before are read only |
+| Compute again | The new code runs over the whole log. Old results are not used. It becomes a new session, and the old one stays until the new one is complete, so a failure half-way loses neither, nor what the old code had learned. This is what a new `version` does today, but silently |
+| Go on from here | Needs a checkpoint at the last tick, verified with the old code, so **before** the change. Without one the refusal says that the old program has to make it. Its values stand as the old code made them, and the new code computes what follows. The log says at which entry the contract changed. Ticks before are read only |
 
-"Go on from here" is for a learner whose code is improved while its past stays what it was. If the codec changed too, the consumer has to translate the values, and the engine only refuses to guess.
+"Go on from here" is for a learner whose code is improved while its past stays what it was. There is no third choice that takes over unverified values.
+
+Other numerical rules are another contract and refused in the same way. A new codec has to read what the old one wrote, and then says so by keeping its version. If it cannot, translating the values makes a new session, whose first entry names the digest of the old log.
+
+One version covers all operations. An operation that needs its own already has one: [`method`](causes.md) is part of its cause. So a change to one kind can leave the others alone, and the cause needs no further field for it.
 
 ## The declared index
 
-After opening, a session has to know who reads an earlier tick, who can be found under a topic and who watches one. Today it asks the consumer about every occurrence. This index keeps the answers for one commit and one contract:
+After opening, a session has to know who reads an earlier tick, who can be found under a topic and who watches one. Today it asks the consumer about every occurrence. This index keeps the answers for one commit and one version of the operations:
 
 | Map | Key | Value |
 |---|---|---|
 | `D` | Occurrence | Longest delay, topics, watched topics. Only for those that have any |
 | `T` | Topic (four words), had or watched, occurrence | Nothing |
 
-The two are trees of chunks like those of the graph, under a root object that names the state and the contract. Keys may have six words here. An edited graph shares all chunks that did not change, so the index of the next commit costs what was edited. It is a pure function of the commit and the contract, so an audit can make it again and compare the root.
+The two are trees of chunks like those of the graph, under a root object that names the state, the version of the operations and the longest delay. Keys may have six words here. An edited graph shares all chunks that did not change, so the index of the next commit costs what was edited. It is a pure function of the two, so an audit can make it again and compare the root.
 
-`Operations::version` therefore has to cover `delay`, `topics` and `watches`. The documents say so for the delay already. If it does not, a stale index gives wrong answers, exactly as a stale result does today. `Session::check` compares some of them.
+`Operations::version` therefore has to cover `delay`, `topics` and `watches`. The documents say so for the delay already. Today every opening asks again. With an index that is stale, a change would not be followed where it should be. So **whenever an operation runs, the engine asks the consumer again and compares with the index.** It has the occurrence and its uses at hand then, so this reads nothing more. A difference is refused with its reason: the operations changed and their version did not. `Session::check` covers what does not run.
+
+### The order index
+
+Stopping early has to visit what changed in an order in which inputs come first, without knowing how far the change will reach. An order found within the affected part would need all of that part first, which is what stopping early avoids: one operation instead of a million. So each occurrence needs a height above those of its inputs.
+
+A second index keeps it: occurrence to height, and whether its provenance is needed. It exists only for a session that stops early, and is made once, when that is switched on. An edit changes the heights it has to, as in memory today. That can be many if a long chain gets a new input at its beginning. Heights depend on the order of edits, so the audit checks that each is above those of its inputs, and not that they are equal to a new one. A height that is wrong in the file could end a change too early, so it stands under the root like everything else in a tree.
 
 ## What opening does
 
 1. Read `knotrail_meta` and the features. Refuse what is not understood.
 2. Open the packs by their headers and compare lengths.
 3. Read the session row and its last log entry. Compare the digest and the count.
-4. Open the index for the commit and the contract, if there is one.
+4. Open the indexes for the commit and the version of the operations, if they are there.
 
 Then it is open. A result, an observation or a chunk is read when somebody asks, and checked then.
 
@@ -272,11 +312,11 @@ Then it is open. A result, an observation or a chunk is read when somebody asks,
 | Save | New ticks and results, all replacements | New entries, results, rows, closed rows |
 | Memory | Something for every occurrence | What was asked for |
 
-Three costs remain:
+Costs that remain:
 
 - **Without an index** for this commit and contract, everything is read once, and the index is saved. The result of opening says which of the two happened.
-- **A save writes more bytes for a tick than today,** since it also says where results hold. I expect about 60 bytes for each changed result, and again for the row it closes. The learner writes 624 bytes for about 25 results now, and would write a few thousand. This is an estimate, not a measurement.
-- **Stopping early** needs the height of every occurrence. That is not stored, so switching it on after opening reads the whole graph, as today.
+- **A save writes more bytes for a tick than today,** since it also says where results hold. I expect about 60 bytes for each changed result, and again for the row it closes. An earlier version of this page compared that with 624 bytes for about 25 results. That was wrong: v0.8.0 counts only encoded values there, and leaves out the cause, the identity and the digest, 96 bytes that it stores for each result. Counted alike, I expect about twice as much as today. The measurement decides.
+- **Switching on stopping early** reads the whole graph once, to make its index.
 
 ## What is checked when
 
@@ -289,7 +329,10 @@ Three costs remain:
 | A session of another lineage, contract or cause version | Opening |
 | The end of the log missing | Opening, by count and digest |
 | Damage in a chunk, log entry, row or result | The first read of it |
-| Damage in the middle of the log, wrong counts, rows that contradict the log, a wrong index | Audit |
+| A missing row of a tick | The first read of that tick |
+| A whole row from an earlier time, wrong counts | Audit, in one pass and without running anything |
+| Damage in the middle of the log, a wrong index | Audit |
+| Rows that contradict the log | Audit with a cold run. If it takes a sample, it says which ticks it left out |
 
 A damaged log or graph is refused. Damage in anything derived costs time and never changes an answer, if it is noticed: the audit compares a sample or all of it with a cold run.
 
@@ -341,7 +384,6 @@ What changes for users, and what does not:
 
 - Distributed execution, replication and merging of copies.
 - Several writers for one session. A save still refuses if somebody else saved since.
-- A stored order for stopping early.
 
 ## What it must reach
 
@@ -358,13 +400,12 @@ The reviewer wrote the conditions before seeing this page. They are counts print
 - Values, statuses and graphs equal those of v0.8.0 on the same random histories. Two places share a cause exactly where they did before.
 - Somebody else writes a reader from the specification alone.
 
-Not possible, and said before anything was measured: a complete older copy of a repository put back, or a write-ahead log cut at the end of a transaction, is a whole earlier state. Nothing inside the file can tell. A flipped bit in unused bytes may pass, since it changes no answer.
+The log keeps every replacement and v0.8.0 only those that count, so a history that replaces the same place often takes more space by design. That case is reported beside the limit of 1.25.
 
-## Questions for the review
+Not possible, and said before anything was measured: a complete older copy of a repository put back, or a write-ahead log cut at the end of a transaction, is a whole earlier state. Nothing inside the file can tell. The same holds for a copy made with the file system: it has the `copy` of its original, so the two cannot be told apart. A flipped bit in unused bytes may pass, since it changes no answer.
 
-The owner asks for five to be challenged in particular: reconstruction from the log alone, missing against wrong results, a history without bound, opening that is really lazy, and code that changes.
+## Still open
 
-1. Is one file right for graph and results? The cache can grow to its limit inside the repository, and a backup has to leave it out or carry it.
-2. Is a closed row enough to make a lost row visible, or is there a loss that still shows an old answer?
-3. Can a reader for a small file be written from this page and its byte tables? Those tables follow once the layout is agreed.
-4. Can the conditions above be met by this layout?
+1. The bytes a save may write for each new result. The reviewer and the author proposed different limits. Both are recorded with the conditions.
+2. The distance between checkpoints, and the number of segments that are joined. Both are measured, not argued.
+3. The byte tables. They follow once the layout is agreed, and then somebody else writes a reader from them.
