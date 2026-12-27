@@ -122,13 +122,24 @@ class BadRequest(Refused):
     """The request makes no sense, whatever the graph holds."""
 
 
+class WrongFormat(Refused):
+    """The library speaks another format of requests than the package. Use the two
+    from one build. `library` is None if it is older than these numbers."""
+
+    def __init__(self, details):
+        super().__init__(details)
+        self.library = details["library"]
+        self.caller = details["caller"]
+
+
 class Closed(Refused):
     """The store or session was closed."""
 
 
 class Busy(Refused):
-    """Another call is using this store or session, perhaps the one that is
-    running this operation."""
+    """Another call is using this session, or a session of this store is computing
+    and nothing can be committed. That may be the one that is running this
+    operation. From elsewhere, try again."""
 
 
 class Panicked(Refused):
@@ -136,12 +147,13 @@ class Panicked(Refused):
 
 
 KINDS = {
-    "unsupported": Unsupported, "stale": Stale, "invalid": Invalid, "missing": Missing,
-    "absent": Absent, "stranded": Stranded, "foreign": Foreign, "other_graph": OtherGraph,
-    "no_file": NoFile, "file_exists": FileExists, "limit": LimitExceeded, "syntax": WrongSyntax, "conflict": Conflict, "file": FileFailed,
-    "database": DatabaseFailed, "cycle": Cycle, "operations": TooManyOperations,
-    "budget": OutOfBudget, "stopped": Stopped, "operation": OperationRefused,
-    "request": BadRequest, "closed": Closed, "busy": Busy, "panicked": Panicked}
+    "absent": Absent, "budget": OutOfBudget, "busy": Busy, "closed": Closed,
+    "conflict": Conflict, "cycle": Cycle, "database": DatabaseFailed, "file": FileFailed,
+    "file_exists": FileExists, "foreign": Foreign, "format": WrongFormat, "invalid": Invalid,
+    "limit": LimitExceeded, "missing": Missing, "no_file": NoFile, "operation": OperationRefused,
+    "operations": TooManyOperations, "other_graph": OtherGraph, "panicked": Panicked,
+    "request": BadRequest, "stale": Stale, "stopped": Stopped, "stranded": Stranded,
+    "syntax": WrongSyntax, "unsupported": Unsupported}
 
 
 def refused(details):
