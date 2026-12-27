@@ -144,6 +144,7 @@ Their digest is the **cause** of the result. It also covers the ids of the occur
 | `Absent` | There is no such tick, occurrence or observation, or the result was released |
 | `Stranded` | The new graph lacks an occurrence that was given a value |
 | `Foreign` | An operation selected, or waits for, something that it does not have |
+| `Redeclared` | An operation declares another delay, topic or watch than its [index](compute.md#opening-without-asking-the-consumer) says, so the operations changed and their version did not |
 | `Cycle` | Uses without a delay form a cycle |
 | `Limit` | A pass would examine more operations than the options allow |
 | `Budget` | The call would need more than its budget, with the measure and the resource |

@@ -1,20 +1,20 @@
 //! Comparison that never opens a chunk both maps contain.
-use super::{chunk::Chunk, Key, Shape};
+use super::{chunk::Chunk, Key, Shape, WORDS};
 use crate::{ordered2::store::Objects, Error, Pin};
 use std::collections::BTreeMap;
 
 /// One key whose value differs. A side without the key is None.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Delta<'a> {
-    pub key: Key,
+pub(crate) struct Delta<'a, const W: usize = WORDS> {
+    pub key: Key<W>,
     pub before: Option<&'a [u8]>,
     pub after: Option<&'a [u8]>,
 }
 /// Replace chunks at a level by links to their children.
-fn split<'a>(
-    side: &mut Vec<Chunk<'a>>,
+fn split<const W: usize>(
+    side: &mut Vec<Chunk<'_, W>>,
     level: u8,
-) -> Result<BTreeMap<Pin, super::chunk::Link>, Error> {
+) -> Result<BTreeMap<Pin, super::chunk::Link<W>>, Error> {
     let mut links = BTreeMap::new();
     for c in side.extract_if(.., |c| c.level == level) {
         for i in 0..c.len {
@@ -27,17 +27,17 @@ fn split<'a>(
 /// Every key whose value differs. The gate is asked before the entries of a
 /// chunk are looked at, with their number, and can end the comparison. For a
 /// chunk that only leads to others it is asked with zero.
-pub(crate) fn diff<'a, S: Objects, E: From<Error>>(
+pub(crate) fn diff<'a, S: Objects, E: From<Error>, const W: usize>(
     store: &'a S,
-    shape: Shape,
+    shape: Shape<W>,
     before: &Pin,
     after: &Pin,
     gate: &mut impl FnMut(usize) -> Result<(), E>,
-) -> Result<Vec<Delta<'a>>, E> {
+) -> Result<Vec<Delta<'a, W>>, E> {
     if before == after {
         return Ok(vec![]);
     }
-    let mut pass = |c: &Chunk<'_>| gate(if c.level == 0 { c.len } else { 0 });
+    let mut pass = |c: &Chunk<'_, W>| gate(if c.level == 0 { c.len } else { 0 });
     let mut a = vec![Chunk::open(store.get(before)?, shape)?];
     let mut b = vec![Chunk::open(store.get(after)?, shape)?];
     // Lower the highest remaining level on both sides, dropping shared links.
@@ -71,6 +71,6 @@ pub(crate) fn diff<'a, S: Objects, E: From<Error>>(
             entry.after = Some(c.value(i)?);
         }
     }
-    let differs = |d: &Delta<'_>| d.before != d.after;
+    let differs = |d: &Delta<'_, W>| d.before != d.after;
     Ok(out.into_values().filter(differs).collect())
 }
