@@ -23,6 +23,7 @@ pub struct Proposal<'a> {
 }
 /// Why a trial has no verdict. Nothing was published.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Refusal<E> {
     /// The proposal does not replace its region and nothing else.
     Misfit(Misfit),

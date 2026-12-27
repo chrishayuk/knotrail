@@ -3,9 +3,8 @@ use super::{reference, MAIN};
 use knotrail_qualify::Outcome;
 use std::{
     env, fs,
-    io::{BufRead, BufReader},
     path::Path,
-    process::{Command, Stdio},
+    process::{Command, Output, Stdio},
     thread,
     time::Duration,
 };
@@ -21,35 +20,47 @@ pub fn run(directory: &Path, command: &str, rest: &[&str], measures: Stdio) -> O
     }
     Ok(String::from_utf8(output.stdout)?)
 }
-/// Let a process learn, and kill it a while after it reported a moment of its
-/// first save. Returns what it had printed.
-pub fn kill(directory: &Path, per_save: u64, moment: &str, wait: Duration) -> Outcome<String> {
-    let mut child = Command::new(env::current_exe()?)
-        .arg("learn")
-        .arg(directory)
-        .args([MAIN, "1000000", &per_save.to_string()])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
-    let output = child.stdout.take().ok_or("no output")?;
-    let (mut printed, mut is_dead) = (String::new(), false);
-    // Each line is written at once, so none is cut.
-    for line in BufReader::new(output).lines() {
-        let line = line?;
-        printed.push_str(&line);
-        printed.push('\n');
-        if !is_dead && line.starts_with(moment) {
-            thread::sleep(wait);
-            // On Unix this is SIGKILL.
-            child.kill()?;
-            is_dead = true;
-        }
+/// What a process had printed, and whether it was killed before it could end.
+/// If it failed, this fails with its reason.
+fn ended(output: Output) -> Outcome<(String, bool)> {
+    let code = output.status.code();
+    if code.is_some_and(|code| code != 0) {
+        let reason = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("learning failed: {reason}").into());
     }
-    child.wait()?;
-    match is_dead {
-        true => Ok(printed),
-        false => Err("a process ended by itself".into()),
+    let mut printed = String::from_utf8(output.stdout)?;
+    // The last line can be cut.
+    printed.truncate(printed.rfind('\n').map_or(0, |end| end + 1));
+    Ok((printed, code.is_none()))
+}
+/// Let a process learn that dies by itself at a point of its only save, or while
+/// it publishes what another one left. Returns what it had printed.
+pub fn die(directory: &Path, ticks: u64, point: &str, number: u64) -> Outcome<String> {
+    let mut learner = Command::new(env::current_exe()?);
+    let learner = learner.arg("die").arg(directory);
+    let learner = learner.args([&ticks.to_string(), point, &number.to_string()]);
+    match ended(learner.output()?)? {
+        (printed, true) => Ok(printed),
+        _ => Err("the process did not die".into()),
     }
+}
+/// Let a process learn, and kill it a while after it was started, wherever it
+/// is. Returns what it had printed, and whether it was killed in time.
+pub fn kill_after(
+    directory: &Path,
+    ticks: u64,
+    per_save: u64,
+    wait: Duration,
+) -> Outcome<(String, bool)> {
+    let mut learner = Command::new(env::current_exe()?);
+    let learner = learner.arg("learn").arg(directory);
+    let learner = learner.args([MAIN, &ticks.to_string(), &per_save.to_string()]);
+    let learner = learner.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = learner.spawn()?;
+    thread::sleep(wait);
+    // On Unix this is SIGKILL.
+    child.kill()?;
+    ended(child.wait_with_output()?)
 }
 /// Learn at one size, print what it took and compare all of it.
 pub fn measure(directory: &Path, size: &str, ticks: &str, all: bool) -> Outcome<()> {

@@ -43,6 +43,7 @@ pub use written::Written;
 pub type Resumed<O> = Result<Option<(Evolution<O>, Evolved)>, Unresumed<<O as Operations>::Error>>;
 /// Why a saved session or evolution could not continue.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Unresumed<E> {
     /// The archive or the first commit could not be read.
     Archive(Failure),
@@ -116,8 +117,9 @@ impl<C: Codec> Archive<C> {
     /// encoded results. Evidence is kept in full and does not count.
     ///
     /// A file that holds anything else is refused as
-    /// [`io::ErrorKind::Unsupported`] and stays as it was. So is an archive
-    /// from before v0.4.2. A file that is not there is created, so a mistyped
+    /// [`io::ErrorKind::Unsupported`] and keeps its content. SQLite may move a
+    /// log that a stopped process left into it. So is an archive from before
+    /// v0.4.2. A file that is there but empty is taken. A file that is not there is created, so a mistyped
     /// path gives an archive in which nothing is saved.
     pub fn open(file: &Path, codec: C, capacity: u64) -> Result<Self, Failure> {
         let mut db = connect(file, OpenFlags::SQLITE_OPEN_CREATE)?;

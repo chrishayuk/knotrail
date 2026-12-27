@@ -319,7 +319,7 @@ This is a proposal. None of it holds before v1.0.
 | **Saved sessions** | Every 1.x release resumes what an earlier one saved, with the same evidence and causes. Cached results are found again. Going back to an older version is not promised | A [file that v0.7.7 wrote](../tests/saved_by.rs) resumes with every value, cause and provenance, and runs nothing again. No file of another release is kept. Two causes from v0.6.1 are [pinned](../tests/method.rs), and [82 causes and provenances](causes.md) have a second reader |
 | **JSON of the CLI** | Fields keep their name, type and meaning. New ones can come, so readers must ignore what they do not know. Ids stay strings. Errors go to the error stream with exit code 1 | [Tests](../cli/tests/lifecycle.rs) read many fields, and [one complete output](../cli/tests/data/live-status.json) is pinned. The JSON names no version |
 
-**Open.** The public structures and enums, such as `Options`, `Work`, `Refusal`, `Absent`, `Error` and `Verdict`, are not marked `#[non_exhaustive]`. A new field or variant then breaks code that names them all, so either they are marked before v1.0 or they stay as they are.
+**New reasons can come.** The types that say why something was refused, such as `Error`, `Failure`, `Refusal`, `Absent` and `Unresumed`, are marked `#[non_exhaustive]`, so a `match` on them needs an arm for the rest. `Verdict` is not, because a new kind of verdict should make a consumer decide what it means. Structures that a caller fills in, such as `Options`, are not either. **A new field there is a change for a new major version,** unless `..Options::DEFAULT` becomes part of the promise.
 
 A change to a cause or a pin breaks compatibility, even if the source still compiles. A wrong result is fixed also within 1.x, and the changelog says so.
 
@@ -452,7 +452,7 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 | Compaction is canonical and keeps identities | [`an_edit_shares_almost_everything_and_compaction_is_canonical`](../tests/ordered2.rs), [`compaction_keeps_identities_branches_and_later_publications`](../tests/ordered2_recovery.rs) | Proven |
 | What reaches what, the shortest way and the order equal plain searches | [`random_graphs_agree_with_plain_searches_at_every_limit`, `a_cycle_is_named_without_what_only_leads_to_it`](../tests/analysis.rs) | Proven |
 | Merges refuse what overlaps | [`merges_keep_both_parents_and_refuse_overlap`](../tests/ordered2.rs) | Proven |
-| A graph larger than memory can be used | [By hand](ordered2.md#measurements), for reading only | Not yet |
+| A graph larger than memory can be used | [By hand](ordered2.md#measurements): read, walked, edited and recovered within 2 GB of a 7.4 GB file. A full audit needs more, 3.2 GB of its own | Partly |
 
 ### Persistence, compatibility and extension
 

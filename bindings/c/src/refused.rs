@@ -8,6 +8,9 @@ use knotrail::{
 use serde_json::{json, Value};
 use std::{fmt::Display, io::ErrorKind};
 
+/// For a reason that a later version of the engine adds.
+const OTHER: &str = "other";
+
 /// A refused request, as the object that the reply holds under `refused`.
 #[derive(Debug)]
 pub(crate) struct Refused(pub Value);
@@ -46,6 +49,7 @@ impl Refused {
             Conflict::Node(id) => json!(["node", id]),
             Conflict::Row(id) => json!(["row", id]),
             Conflict::Combined(error) => json!(["combined", error.to_string()]),
+            other => json!([OTHER, format!("{other:?}")]),
         };
         let mut refused = Self::new("conflict", "both sides changed the same place");
         refused.0["places"] = conflicts.iter().map(place).collect();
@@ -61,6 +65,7 @@ impl From<Error> for Refused {
             Error::Missing => "missing",
             Error::Limit => "limit",
             Error::Syntax => "syntax",
+            _ => OTHER,
         };
         Self::new(kind, error)
     }
@@ -79,6 +84,7 @@ impl From<Failure> for Refused {
                 Self::new(kind, error)
             }
             Failure::Database(error) => Self::new("database", error),
+            other => Self::new(OTHER, other),
         }
     }
 }
@@ -90,6 +96,7 @@ impl From<Absent> for Refused {
             Absent::Occurrence { node, tick } => ("occurrence", Some(node), tick),
             Absent::Observation { node, tick } => ("observation", Some(node), tick),
             Absent::Result { node, tick } => ("result", Some(node), tick),
+            other => return Self::new(OTHER, other),
         };
         let mut refused = Self::new("absent", absent).at(node, Some(tick));
         refused.0["what"] = what.into();
@@ -113,6 +120,7 @@ impl From<Refusal<String>> for Refused {
             Refusal::Limit => ("operations", None, None),
             Refusal::Budget(..) => ("budget", None, None),
             Refusal::Stopped => ("stopped", None, None),
+            _ => (OTHER, None, None),
         };
         Self::new(kind, refusal).at(node, tick)
     }
@@ -122,6 +130,7 @@ impl From<Unresumed<String>> for Refused {
         match unresumed {
             Unresumed::Archive(failure) => failure.into(),
             Unresumed::Refused(refusal) => refusal.into(),
+            other => Self::new(OTHER, other),
         }
     }
 }

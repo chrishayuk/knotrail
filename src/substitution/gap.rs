@@ -4,6 +4,7 @@ use std::fmt;
 
 /// Why agreement on a [`Panel`](super::Panel) does not settle anything.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Gap {
     /// No tick was observed, or nothing reads the region and nothing is watched.
     Nothing,
