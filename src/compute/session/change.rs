@@ -3,7 +3,7 @@ use super::{Evaluation, Session};
 use crate::{
     compute::{
         options::Limits,
-        order::Plan,
+        order::{self, Plan},
         pass,
         reach::{downstream, everything, Difference, Listed},
         timeline::{Held, Placed},
@@ -35,7 +35,7 @@ impl<O: Operations> Session<O> {
         let Some(order) = &self.state.order else {
             return Ok(Some(Plan::default()));
         };
-        let plan = order.follow(&self.ops, &self.meter, before, graph, difference)?;
+        let plan = order::follow(order, &self.ops, &self.meter, before, graph, difference)?;
         let Some(mut plan) = plan else {
             self.state.drop_order();
             return Ok(None);
@@ -253,6 +253,11 @@ impl<O: Operations> Session<O> {
         limits: Limits,
     ) -> Result<Trace, Refusal<O::Error>> {
         let fresh = pass::run(&self.context(&self.graphs(graph)), limits, wanted)?;
+        // Whoever is no longer in doubt at the last tick is news at the next one
+        // if it reads an earlier tick.
+        let last = self.ticks().saturating_sub(1);
+        let at_last = fresh.range((last, 0)..).map(|((_, id), _)| *id);
+        self.state.learn(graph, at_last)?;
         let mut trace = Trace::default();
         for (place, done) in fresh {
             trace.record(place, &done);
