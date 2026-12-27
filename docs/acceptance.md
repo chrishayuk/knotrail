@@ -95,13 +95,14 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | A commit and its receipt are [published together or not at all](../tests/substitution.rs) | Automatic |
 | **Later edits.** `requalify_at` compares a later commit with the same commit without the replacement. [A later edit can expose a wrong one](../tests/standing.rs), and random series of edits are judged as the two graphs say | Automatic |
 | **Close enough.** Under [a tolerance](../tests/tolerance.rs) the verdict is `Within` and never `Accepted` | Automatic |
+| **Taken up later.** The independent review found on v0.8.0 that a replacement which a panel accepted from the start [can give wrong values](../tests/late_start.rs) when a session takes it up at a later tick. [A trial from that tick](../tests/trial_from_tick.rs) finds them. The review tried 252 cases of it, by hand, and nothing wrong was accepted within the ticks that were judged | Automatic |
 | [On a trained QLM model](substitution.md#evidence), 36 operations became 18, and of 308 removals that passed a short panel a longer one refuted 87 | By hand |
 
 | Missing | Who |
 |---|---|
 | An independent review of `requalify_at` and of tolerances | Independent review |
 | Evidence that covers a new input. It [needs a new observation](substitution.md#a-new-input-needs-a-new-observation) | Engine |
-| A panel that starts at a tick of a given history. **A replacement that a panel accepted from the start can give wrong values when a session takes it up at a later tick.** The independent review found this on v0.8.0: a delayed read of the new part is then "before the start", and neither the panel nor `requalify` notices | Engine, in [#122](https://github.com/chrishayuk/knotrail/pull/122) |
+| Something that stops a session from taking a replacement up at a tick that no receipt covers. An evolution does not look at receipts | Engine |
 | A program that is not made of the model's own weights and holds in place of a neural part. [On TinyStories](substitution.md#evidence), tried by hand, none has | Engine |
 
 ## Goal 6: Scale and native persistence
