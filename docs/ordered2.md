@@ -289,7 +289,7 @@ Against the targets:
 | 1,000 edits, each one commit | 12 ms, slowest of 100 32 ms | 17 MB of its own |
 | Open again, with all 1,000 edits checked | 17 ms to open | |
 
-Then an editing process was killed 25 times at random moments within the same 2 GB. **Each time the last reported commit was there,** or the one being published after it, with every edit up to it, 2,136 in the end. The host was busy and may have kept part of the virtual disk in its own memory, so on a bare disk these times would differ. The whole file was not audited within 2 GB.
+Then an editing process was killed 25 times at random moments within the same 2 GB. **Each time the last reported commit was there,** or the one being published after it, with every edit up to it, 2,136 in the end. The host was busy and may have kept part of the virtual disk in its own memory, so on a bare disk these times would differ. **A full audit does not fit.** It needs 3.2 GB of its own for this file, 80 bytes for each node, and was stopped by the system within 2 GB. On the Mac it took 72 s and passed.
 
 At one million nodes, where the file fits into memory, the same was done on a Mac with full disk flushes, and the audit after the last of 3,717 edits passed.
 
