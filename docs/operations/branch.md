@@ -22,6 +22,6 @@ Choose **Learn → Grid operations → Compare branches** (step 8). Select a nod
 
 ## Cost and limits
 
-Creating the name leaves the graph shared. `branch_at` starts one at any earlier commit that was published. Reusing an existing name is unsafe. Check publication errors.
+Creating the name leaves the graph shared. `branch_at` starts one at any earlier commit that was published. A name that is taken is refused.
 
 [Return to the grid](README.md) · [Cookbook](../cookbook.md)
