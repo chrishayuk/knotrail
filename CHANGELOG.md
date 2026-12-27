@@ -3,8 +3,10 @@
 ## Unreleased
 
 - **Breaking: repositories have a new format.** One written by v0.4 to v0.8 is refused by name and stays as it was. `knotrail-convert` is to convert it and does not exist yet. [Every table](docs/ordered2-format.md#repositories) is described. A repository now has a format, a lineage, a number of its own for each copy, a state, features with what they need, the length of every pack and the number of commits of every branch.
-- **Loading no longer reads every small segment.** They are joined in levels of 16, and `load_mapped` and `Verify::OnRead` read an object when it is asked for. After 20,000 small commits `load_mapped` read 16 KB in place of 50.5 MB. Publishing them wrote 1.38 times as many bytes.
-- **Breaking:** `Repository::compact` takes further commits to keep. A store that reads on use no longer finds what a compaction dropped. New: `Error::Unread`, `Repository::recognise`, `lineage`, `copy`, `commits` and `check_heads`, and `length` and `objects` of a `Pack`. Packs that versions before v0.8 named after a link are no longer looked for.
+- **Loading no longer reads every small segment.** They are joined in levels of 16, and `load_mapped` and `Verify::OnRead` read an object when it is asked for. After 20,000 small commits `load_mapped` read 16 KB in place of 50.5 MB. That is opening alone, which costs the same after any number of commits. Opening, loading, reading one occurrence, preparing one commit and publishing it read 144 KB together after 200 commits and 811 KB after 20,000. Publishing the 20,000 commits wrote 1.38 times as many bytes as with v0.8.0.
+- **Breaking: damage is `Error::Damaged` and no longer `Error::Stale`,** which now means only that something moved on. Whoever answered `Stale` by loading the head and trying again would do so for ever.
+- A refused `publish_packed` leaves no pack file.
+- **Breaking:** `Repository::compact` takes further commits to keep. A store that reads on use no longer finds what a compaction dropped. New: `Error::Unread`, `Error::Damaged`, `Repository::recognise`, `lineage`, `copy`, `commits` and `check_heads`, and `length` and `objects` of a `Pack`. Packs that versions before v0.8 named after a link are no longer looked for.
 - Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.
 - Say [what a consumer declares to be restored completely](docs/restorable.md).
 
