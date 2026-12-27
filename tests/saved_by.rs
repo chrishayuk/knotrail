@@ -14,10 +14,20 @@ use knotrail::{
         Archive, Call, Codec, Dependence, Evolution, Evolve, Input, Operations, Options, Read,
         Session, Topic, Wait,
     },
-    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
+    ordered2::{
+        commit, verify_history, Body, Durability, EdgeDecl, Edit, Graph, Occurrence, Outgoing,
+        Repository, Store, Verify,
+    },
     snapshot::{pin, Id, Pin},
 };
-use std::{env, fmt::Write, fs, path::Path, process, sync::Arc};
+use std::{
+    env,
+    fmt::Write,
+    fs,
+    path::{Path, PathBuf},
+    process,
+    sync::Arc,
+};
 
 const LIMITS: Options = Options {
     operations: 1 << 20,
@@ -176,6 +186,20 @@ fn graph(store: &mut Store<'_>) -> Pin {
     ];
     commit(store, &[], &edits).unwrap().admit(store).unwrap()
 }
+/// What existed in v0.4.2, which has the first of today's layouts.
+fn oldest_graph(store: &mut Store<'_>) -> Pin {
+    let edits = [
+        Edit::PutNode(GIVEN, body("Given")),
+        Edit::PutNode(TOTAL, body("Total")),
+        Edit::PutNode(LEARN, body("Learn")),
+        Edit::SetRow(
+            TOTAL,
+            vec![read(1, GIVEN, "Reads"), read(2, TOTAL, "Before")],
+        ),
+        Edit::SetRow(LEARN, vec![read(3, TOTAL, "Reads")]),
+    ];
+    commit(store, &[], &edits).unwrap().admit(store).unwrap()
+}
 /// Observations, a replacement and a withdrawal.
 fn session(graph: &Graph<'_>) -> Session<Totals> {
     let mut session = Session::new(Totals, graph, LIMITS).unwrap();
@@ -219,6 +243,12 @@ fn results(name: &str, store: &Store<'_>, session: &Session<Totals>) -> String {
     }
     out
 }
+/// The number keeps tests of one process apart.
+fn scratch(name: &str, number: usize) -> PathBuf {
+    let dir = env::temp_dir().join(format!("knotrail-{name}-{number}-{}", process::id()));
+    fs::create_dir(&dir).unwrap();
+    dir
+}
 #[test]
 #[ignore = "writes what this version saves into the directory named by KNOTRAIL_WRITE_SAVED"]
 fn write() {
@@ -237,10 +267,21 @@ fn write() {
 }
 #[test]
 fn what_0_7_7_saved_continues_without_running_anything_again() {
-    let dir = env::temp_dir().join(format!("knotrail-saved-{}", process::id()));
-    fs::create_dir(&dir).unwrap();
-    fs::write(dir.join(DATABASE), include_bytes!("data/saved-0.7.7.db")).unwrap();
     let expected = include_str!("data/saved-0.7.7.txt");
+    continues(include_bytes!("data/saved-0.7.7.db"), expected, graph);
+}
+#[test]
+fn so_does_what_0_4_2_saved() {
+    let expected = include_str!("data/saved-0.4.2.txt");
+    continues(
+        include_bytes!("data/saved-0.4.2.db"),
+        expected,
+        oldest_graph,
+    );
+}
+fn continues(saved: &[u8], expected: &str, graph: fn(&mut Store<'_>) -> Pin) {
+    let dir = scratch("saved", saved.len());
+    fs::write(dir.join(DATABASE), saved).unwrap();
 
     let mut store = Store::new();
     let first = graph(&mut store);
@@ -275,5 +316,38 @@ fn what_0_7_7_saved_continues_without_running_anything_again() {
     }
     let ends = [&resumed, &unsaved].map(|e| results(NAMES[1], &store, e.session()));
     assert_eq!(ends[0], ends[1]);
+    fs::remove_dir_all(&dir).unwrap();
+}
+/// Three commits on two branches. The first two are in a pack.
+#[test]
+fn what_0_4_2_published_is_read_and_continued() {
+    const MAIN: &str = "main";
+    const FILE: &str = "graph";
+    const PACK: &str = "03041ff5326826f382bf52cd8ffebccc77b08926e7dfe85bd3463e51547976a0";
+    let dir = scratch("published", 0);
+    let file = dir.join(FILE);
+    fs::write(&file, include_bytes!("data/published-0.4.2.db")).unwrap();
+    let pack = dir.join(format!("{FILE}.{PACK}.pack"));
+    fs::write(pack, include_bytes!("data/published-0.4.2.pack")).unwrap();
+
+    let mut repository = Repository::open(&file, Durability::System).unwrap();
+    assert_eq!(repository.unreferenced().unwrap().len(), 0);
+    let mut store = repository.load(Verify::Now).unwrap();
+    let size = |store: &Store<'_>, branch| {
+        let tip = repository.head(branch).unwrap().unwrap();
+        verify_history(store, tip, 3).unwrap();
+        (tip, Graph::open(store, tip).unwrap().counts().unwrap())
+    };
+    assert_eq!(size(&store, "early").1, (2, 1));
+    let (tip, counts) = size(&store, MAIN);
+    assert_eq!(counts, (3, 2));
+
+    let next = commit(&store, &[tip], &[Edit::PutNode(4, body("Step"))]).unwrap();
+    repository.publish(MAIN, &next, &[]).unwrap();
+    let next = next.admit(&mut store).unwrap();
+    repository.compact(&store, 1 << 20).unwrap();
+    let store = repository.load(Verify::Now).unwrap();
+    verify_history(&store, next, 4).unwrap();
+    assert_eq!(repository.head(MAIN).unwrap(), Some(next));
     fs::remove_dir_all(&dir).unwrap();
 }
