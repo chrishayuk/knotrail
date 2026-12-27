@@ -183,6 +183,20 @@ fn a_packed_publication_is_there_once_it_was_acknowledged() {
     keeps_all(&on_device(&[Step::NextPacked]), SOME);
 }
 #[test]
+fn sixteen_segments_are_joined_or_all_there() {
+    let work = on_device(&[Step::Join]);
+    assert!(work.has_joined());
+    keeps_all(&work, SOME);
+}
+#[test]
+fn rows_of_the_caller_are_there_with_the_head_or_not_at_all() {
+    keeps_all(&on_device(&[Step::Rows]), SOME);
+}
+#[test]
+fn a_store_that_closes_the_database_last_loses_nothing() {
+    keeps_all(&on_device(&[Step::Next, Step::Lend]), SOME);
+}
+#[test]
 fn a_compaction_loses_nothing() {
     keeps_all(&on_device(&COMPACT), SOME);
 }
@@ -227,7 +241,13 @@ fn system(more: usize) {
         let work = on_system(steps);
         try_all(&work, Device::KeepsSynced, Promise::KeepsAll, more);
     }
-    for steps in [&[Step::Next][..], &COMPACT, &LIFE] {
+    for steps in [
+        &[Step::Next][..],
+        &[Step::Join],
+        &[Step::Rows],
+        &COMPACT,
+        &LIFE,
+    ] {
         let work = on_system(steps);
         try_all(&work, Device::HasCache, Promise::MayGoBack, more);
     }

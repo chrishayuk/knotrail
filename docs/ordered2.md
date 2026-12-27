@@ -76,7 +76,7 @@ A batch of edits is judged by its final state. Every target must exist, and an e
 
 Preparing a commit publishes nothing. The reference repository stores the new segment and moves a branch in one SQLite transaction, only if the branch still points at the commit's first parent. A store in memory can hold more than was published, such as a trial. Whatever a commit shares with that is stored with it, so a published branch never rests on something that only one process had. A merge is refused unless all its parents are published.
 
-`branch` starts a branch at the tip of another one, and `branch_at` at any commit that was published, which is how a changed past goes on beside the one that was. The store you give it says where that commit is kept. After a compaction load it again first. If a store was loaded with `load_mapped`, starting such a branch or merging a commit from a pack reads the pack's whole directory once, 48 bytes for each object, to see that it is the pack it should be. A commit that comes back to something only a mapped pack holds, as a merge or a revert does, writes those objects again. On 20,000 occurrences that was 5 to 6 KB, and the next compaction drops the copies.
+`branch` starts a branch at the tip of another one, and `branch_at` at any commit that was published, which is how a changed past goes on beside the one that was. The repository itself is asked whether it has a commit, so a store that is older than a compaction will do. Starting such a branch and publishing a merge read every commit behind them, to count them.
 
 A merge combines changes by occurrence and by complete ordered row. Two different changes to one row conflict, because the order of its uses matters. A history with several latest common ancestors is refused. **A clean merge is a valid graph, not a valid computation.** The consumer must requalify it.
 
@@ -163,7 +163,11 @@ let graph = Graph::open(&store, tip)?;
 - **`look` reads and leaves no trace.** It creates no file, not even the two that SQLite puts beside an open database. See [only look](#only-look).
 - `publish_packed` writes a large segment, such as a first import, to a file of its own.
 
-Small revisions go into SQLite. Compaction writes everything reachable from the branches into one pack file beside the database. The database file does not shrink then. SQLite uses its space again. A mapped load reads the pack in place and copies only the revisions made since. SQLite alone decides which packs count, so an unfinished or unnamed file is harmless.
+Small revisions go into SQLite. Compaction writes everything reachable from the branches into one pack file beside the database. The database file does not shrink then. SQLite uses its space again. SQLite alone decides which packs count, so an unfinished or unnamed file is harmless.
+
+**Segments in the database are kept in levels.** The sixteenth of one level joins all of them into one of the next, in the transaction that adds it. So there are at most 15 of each level, and each object is written once for each level. Damage in one of them refuses the publication that would join it, as `Error::Damaged`, and every later one until it is repaired. A compaction from a store that still has everything does that. A segment of more than 16 MiB becomes a pack.
+
+**`load_mapped`, and `load` with `Verify::OnRead`, read one row for each segment.** An object is read when somebody asks for it, is checked then, and stays in memory with the store. So do the parts of the directories that were searched, 48 bytes for each object at most. The store keeps the database open and reads what the repository holds at that moment. What a compaction dropped is missing then, also for a store that was loaded before. If a file cannot be read, the answer is `Error::Unread` and not that something is missing. `Verify::Now` still reads everything, and so does every load inside `look`.
 
 | `Durability` | A published revision survives |
 |---|---|
@@ -172,9 +176,10 @@ Small revisions go into SQLite. Compaction writes everything reachable from the 
 
 The database uses a write-ahead log. Do not copy its file alone: use `backup`, then reload the copy with `Verify::Now` and compare its heads with pins kept elsewhere.
 
-- **A backup gets its name last.** One that was stopped is not there under its name, and the same call makes it again. What it leaves begins with the name of the backup and ends in `.pack`, `.partial` or `.partial-journal`. Delete these files while no database of that name exists, or ask the finished backup for `unreferenced`. A name that is taken is refused, a finished backup included. **If two want one name at the same moment, one gets it and the other gets an error,** whether they make a backup or a new repository. That needs a file system with hard links. FAT and exFAT have none, so a backup there fails. Make it on another disk, close it and copy all its files.
+- **A backup gets its name last.** One that was stopped is not there under its name, and the same call makes it again. What it leaves begins with the name of the backup and ends in `.pack`, `.partial` or `.partial-journal`. Delete these files while no database of that name exists. A later backup has another random number and does not list them as its own. A name that is taken is refused, a finished backup included. **If two want one name at the same moment, one gets it and the other gets an error,** whether they make a backup or a new repository. That needs a file system with hard links. FAT and exFAT have none, so a backup there fails. Make it on another disk, close it and copy all its files.
 - **A write fails if a file of the database is gone,** because somebody removed, renamed or replaced the database, its log (`-wal`) or the index of the log (`-shm`). Nobody would find what was written. The same holds for saving a session in an archive. Open it again before you go on. A database that somebody **overwrites in place**, for example with `cp`, stays the same file, so that is not noticed.
-- **A repository is one, whatever path leads to it.** Links are followed when it is opened, and packs lie beside the database, also after a change of directory. Before v0.8 packs were named after a link. They are still read if you open the repository through that link. Call `compact` once there, and every path works. Packs of the link are not listed as unreferenced, since the link may have led to another repository.
+- **A repository is one, whatever path leads to it.** Links are followed when it is opened, and packs lie beside the database, also after a change of directory. Their names carry a random number of this copy, and `unreferenced` lists only those.
+- **A repository says what it is.** One of an older format, of a later one, one that was never finished and one with an unknown feature are each refused by name.
 - **Packs without their database are not an empty repository.** `create` refuses that name and `open` says that the database is lost. Put a backup of it back. The packs alone do not tell where the branches were. In a directory that may not be listed nobody can see the packs, so there is no such warning.
 
 The library has no unsafe code and does not create mappings. The caller supplies one and must keep its bytes unchanged.
@@ -204,7 +209,7 @@ The tests cause each fault and then read every branch and all of its history aga
 | A sync fails and goes on failing | An error, **but the commit, or the backup, can be there after reopening**. Look before trying again |
 | Only the full flush of the device fails, and an ordinary sync works | A pack that is being written: an error. The database: SQLite makes the ordinary sync and **reports nothing** |
 | A full disk, or a file that may not grow | An error. Everything published stays, and trying again with room works |
-| A pack that is cut, changed, missing or unreadable | Refused, also by `compact`, which then drops nothing. Only `Verify::Now` and `OnRead` look at the zeros between objects, which hold no data |
+| A pack that is cut, changed, missing or unreadable | Refused, also by `compact`, which then drops nothing. Another length is noticed when the repository is opened. Only `Verify::Now` looks at the zeros between objects, which hold no data |
 | A changed byte in the database | Refused, or the same commits. **A branch can have another name**, because SQLite has no digests |
 | A log that is cut or changed | An earlier state, complete, **without an error** |
 | An old log beside a newer database | The old heads, **without an error** |
