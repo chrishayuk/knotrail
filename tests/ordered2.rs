@@ -1,16 +1,16 @@
 #![cfg(feature = "ordered2")]
 //! Compare the experimental profile with `ordered1` and a plain model.
+#[path = "random/xorshift.rs"]
+mod random;
+
 use knotrail::{ordered2::*, snapshot, visit};
+use random::Random;
 use snapshot::{Error, Pin, Snapshot};
 use std::collections::BTreeMap;
 
-struct Random(u64);
 impl Random {
     fn next(&mut self, n: u64) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0 % n
+        self.draw() % n
     }
 }
 fn body(label: &str) -> Body {
