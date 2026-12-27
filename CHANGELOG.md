@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Measure whether a step of a session costs what it affects or what the session holds. The [example](qualify/examples/held.rs) counts operations examined, uses read and operations run next to the time, for a session of any size.
+
 ## [v0.7.7](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.7) — 2026-12-27
 
 Fix what a review of the whole engine found. Anyone who uses `Session::skip_provenance`, `Repository::publish`, `Repository::compact` or a full `Archive` should upgrade. Files and saved sessions go from v0.7.6 to this version and back. The API only gains, but `merge` of a commit with itself is a different error.
