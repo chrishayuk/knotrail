@@ -22,6 +22,8 @@ mod plain;
 mod runner;
 #[path = "histories/steps.rs"]
 mod steps;
+#[path = "histories/unasked.rs"]
+mod unasked;
 #[path = "histories/view.rs"]
 mod view;
 
@@ -114,4 +116,5 @@ fn assert_covers(total: &Stats) {
     ];
     assert!(happened.iter().all(|count| *count > 0), "{total:#?}");
     assert!(!total.shape.lacks_something(), "{total:#?}");
+    assert!(!total.unasked.lacks_something(), "{total:#?}");
 }

@@ -6,7 +6,7 @@ use crate::{
     view::{capture, trace_of, View},
 };
 use knotrail::{
-    compute::{Archive, Budget, Evaluation, Limits, Refusal, Schedule, Session, Work},
+    compute::{Archive, Budget, Evaluation, Options, Refusal, Session, Work},
     ordered2::{commit, Graph, Store},
     snapshot::{Id, Pin},
 };
@@ -126,8 +126,8 @@ pub struct Contender {
     pub is_attacked: bool,
     /// Is saved and resumed where a step says so.
     pub restarts: bool,
-    pub limits: Limits,
-    pub schedule: Schedule,
+    /// How it works between the attempts of a step.
+    pub options: Options,
     pub file: PathBuf,
 }
 impl Contender {
@@ -146,12 +146,8 @@ impl Contender {
         // Another process would open the file anew.
         let archive = Arc::new(Archive::open(&self.file, Bytes, capacity).map_err(during(OPEN))?);
         let ops = Ops { all_history: false };
-        let resumed = archive
-            .resume(SAVED, ops, store, self.limits)
-            .map_err(during(RESUME))?;
-        self.session = resumed.ok_or(UNSAVED)?;
-        self.session.set_evaluation(Evaluation::default());
-        self.session.set_schedule(self.schedule);
+        let resumed = archive.resume(SAVED, ops, store, self.options.clone());
+        self.session = resumed.map_err(during(RESUME))?.ok_or(UNSAVED)?;
         self.session.settle(graph).map_err(during(SETTLE))?;
         match self.skips {
             true => self.skip(graph),
@@ -212,9 +208,11 @@ impl Contender {
             }
         };
         let before = capture(&self.session, model);
-        self.session.set_budget(budget);
+        self.session
+            .change_options(|options| options.budget = budget);
         let first = act!(self.session, now, next, change).map(drop);
-        self.session.set_budget(unlimited());
+        self.session
+            .change_options(|options| options.budget = unlimited());
         match first {
             Err(Refusal::Budget(..)) => trials.refused += 1,
             Err(Refusal::Stopped) => trials.stopped += 1,
@@ -232,7 +230,8 @@ impl Contender {
         change: &Change,
         place: Option<(u64, u64)>,
     ) -> Outcome<Result<(), Refused>> {
-        self.session.set_evaluation(Evaluation::OnDemand);
+        self.session
+            .change_options(|options| options.evaluation = Evaluation::OnDemand);
         let done = act!(self.session, now, next, change).map(drop);
         let nodes: Vec<Id> = model.nodes.keys().copied().collect();
         let ticks = self.session.ticks();
@@ -245,7 +244,8 @@ impl Contender {
         if done.is_ok() {
             self.session.settle(next).map_err(during(SETTLE))?;
         }
-        self.session.set_evaluation(Evaluation::Eager);
+        self.session
+            .change_options(|options| options.evaluation = Evaluation::Eager);
         Ok(done)
     }
 }
