@@ -136,10 +136,13 @@ impl<O: Operations> Session<O> {
                     true => self.in_doubt_at_last(graph)?,
                     false => vec![],
                 };
+                // Whoever reads something that nobody asked for yet has no
+                // result either, so it need not be followed.
                 let seeds: BTreeSet<Id> = supplied
+                    .chain(self.state.watchers(graph, &touched, tick)?)
+                    .filter(|id| !self.state.is_untouched(*id))
                     .chain(delayed)
                     .chain(in_doubt)
-                    .chain(self.state.watchers(graph, &touched, tick)?)
                     .chain(difference.changed)
                     .collect();
                 self.clear(tick, &difference.removed);

@@ -29,6 +29,9 @@ pub(super) struct State<V> {
     pub evidence: Evidence<V>,
     pub results: Timeline<V>,
     pub stale: Stale,
+    /// Whether results hold that this session has not established. Something
+    /// that they rest on can then be in doubt although they are not.
+    pub has_taken_over: bool,
     pub delays: Delays,
     /// Kept only while changes may be followed less than all the way. See
     /// [`super::Session::skip_provenance`].
@@ -145,6 +148,7 @@ impl<V> State<V> {
             evidence: Evidence::default(),
             results: Timeline::default(),
             stale: Stale::default(),
+            has_taken_over: false,
             delays: Delays::default(),
             order: None,
             topics: Topics::default(),
@@ -323,6 +327,11 @@ impl<V> State<V> {
             base.has_readers = true;
         }
         Ok(())
+    }
+    /// Whether an occurrence and all that reads it was in doubt at every tick
+    /// since before anything was known. A new tick then adds nothing to that.
+    pub fn is_untouched(&self, id: Id) -> bool {
+        !self.has_taken_over && self.stale.is_everywhere(id)
     }
     /// Note what an occurrence declares in every commit so far.
     pub fn know(&mut self, id: Id, declared: &Declared) {

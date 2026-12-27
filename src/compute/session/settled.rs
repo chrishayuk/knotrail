@@ -73,6 +73,7 @@ fn open(old: Session<Sums>, graph: &Graph<'_>, options: Options, taken: Taken) -
         new.state.doubt_everything(graph.commit(), NODES);
         let places = (0..new.ticks()).flat_map(|tick| (1..NODES).map(move |id| (tick, id)));
         places.for_each(|place| new.state.unmark(place));
+        new.state.has_taken_over = true;
     }
     new
 }
