@@ -37,6 +37,12 @@ with tempfile.TemporaryDirectory() as tmp:
     result=json.loads(subprocess.check_output([built/'knotrail','query',graph,'main','3',query]))
     assert result['visits']==3 and result['result']==['6']
     emit('workbench/Fixtures/supply.ktr',view.read_bytes())
+    # SQLite can lay the same content out in other bytes, so the content counts.
+    kept=Path('workbench/Fixtures/supply.db')
+    if write:
+        kept.write_bytes(graph.read_bytes())
+    told=[json.loads(subprocess.check_output([built/'knotrail','inspect',file])) for file in (graph,kept)]
+    assert told[0]==told[1], f'{kept} holds another graph. Inspect the change before running scripts/grid-tour.py --write.'
 
 frames=[json.loads(line) for line in run.splitlines()]
 assert len(frames)==len(steps)
@@ -51,7 +57,7 @@ assert frames[3]['values'][0]==10 and frames[3]['values'][3]==39
 assert frames[5]['ran']==[[0,5],[0,6],[1,2],[1,5],[1,6]]
 assert frames[1]['ran']==[[0,6]] and frames[3]['outcomes'][4]=='new provenance'
 assert frames[4]['outcomes']==['recalled']*6
-assert frames[0]['root']==frames[-1]['root'] and len(set(f['root'] for f in frames))==4
+assert frames[0]['commit']==frames[-1]['commit'] and len(set(f['commit'] for f in frames))==4
 data=json.dumps(dict(names=names,frames=frames),ensure_ascii=False,separators=(',',':'))
 emit('docs/operations/grid.json',(data+'\n').encode())
 emit('workbench/KnotrailWorkbench/GridRecording.swift',

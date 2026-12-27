@@ -270,7 +270,7 @@ private struct Diagram: View {
     .scaleEffect(scale)
     .accessibilityLabel("\(item.label), node \(item.id)")
     .accessibilityAddTraits(selected ? .isSelected : [])
-    .help("\(item.label) #\(item.id) · Value \(item.value) · Origin \(item.origin)")
+    .help("\(item.label) #\(item.id) · \(item.summary)")
   }
 
   private func symbol(_ label: String) -> String {
@@ -347,8 +347,8 @@ private struct Diagram: View {
       x: (start.x + 3 * c1.x + 3 * c2.x + end.x) / 8,
       y: (start.y + 3 * c1.y + 3 * c2.y + end.y) / 8)
     let edge = nodes[line.from].edges[line.slot]
-    let showRole = scale >= 1.25 && edge.role.count <= 6 && a.x != b.x
-    let text = (showRole ? edge.role + " " : "") + "s\(line.slot)"
+    let showRole = scale >= 1.25 && edge.label.count <= 6 && a.x != b.x
+    let text = (showRole ? edge.label + " " : "") + "s\(line.slot)"
     let label = context.resolve(
       Text(text).font(.system(size: 10, weight: .medium, design: .monospaced))
         .foregroundColor(active ? selectionTint : Color.secondary))
