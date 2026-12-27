@@ -30,14 +30,29 @@ fn a_question_mark_turns_every_failure_into_a_boxed_error() {
 #[test]
 fn a_failure_names_its_cause_once() {
     let missing = Error::Missing.to_string();
-    let pass = told(Refusal::<String>::from(Error::Missing));
-    assert_eq!(pass, ["the graph cannot be used", &missing]);
+    // The message is enough by itself, and so is a report of the whole chain.
     let file = told(Failure::from(std::io::ErrorKind::NotFound));
-    assert_eq!(file[0], "a file or other destination failed");
-    assert_eq!(file.len(), 2);
-    let trial = told(substitution::Refusal::<String>::from(Error::Missing));
-    assert_eq!(trial.len(), 3);
-    assert_eq!(trial[2], missing);
+    assert!(file[0].starts_with("a file or other destination failed: "));
+    let pass = told(Refusal::<String>::from(Error::Missing));
+    assert_eq!(pass, [format!("the graph cannot be used: {missing}")]);
+    let not_found = std::io::Error::from(std::io::ErrorKind::NotFound).to_string();
+    for (chain, cause) in [
+        (
+            told(Failure::from(std::io::ErrorKind::NotFound)),
+            &not_found,
+        ),
+        (told(Failure::from(Error::Missing)), &missing),
+        (
+            told(substitution::Refusal::<String>::from(Error::Missing)),
+            &missing,
+        ),
+    ] {
+        assert_eq!(
+            chain.join("\n").matches(cause.as_str()).count(),
+            1,
+            "{chain:?}"
+        );
+    }
 }
 #[test]
 fn a_refusing_operation_is_named_with_its_reason() {

@@ -56,10 +56,10 @@ impl<E: fmt::Display> fmt::Display for Unresumed<E> {
 }
 impl<E: fmt::Debug + fmt::Display + 'static> error::Error for Unresumed<E> {
     fn source(&self) -> Option<&(dyn error::Error + 'static)> {
-        Some(match self {
-            Self::Archive(e) => e,
-            Self::Refused(e) => e,
-        })
+        match self {
+            Self::Archive(e) => e.source(),
+            Self::Refused(e) => e.source(),
+        }
     }
 }
 impl<E, F: Into<Failure>> From<F> for Unresumed<E> {
