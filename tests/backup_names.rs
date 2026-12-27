@@ -172,11 +172,12 @@ fn a_file_system_without_hard_links_gets_no_backup() {
         repo.add_notes(&[Note { kind, data }]).unwrap();
     }
     let to = disk.path().join("copy");
-    let refused = repo.backup(&to).unwrap_err().to_string();
-    assert!(refused.contains("hard link"), "{refused}");
+    let refused = repo.backup(&to).unwrap_err();
+    assert!(refused.to_string().contains("hard link"), "{refused}");
+    assert!(matches!(refused, Failure::Io(e) if e.kind() == io::ErrorKind::Unsupported));
     let left = fs::read_dir(disk.path()).unwrap();
     let left = left.map(|e| e.unwrap().file_name().into_string().unwrap());
     let left: Vec<_> = left.filter(|name| name.starts_with("copy")).collect();
-    assert!(left.iter().all(|name| name.ends_with(".pack")), "{left:?}");
+    assert!(left.is_empty(), "{left:?}");
     assert_eq!(check_all(&repo).unwrap(), sample.before());
 }
