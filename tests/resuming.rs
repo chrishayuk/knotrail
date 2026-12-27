@@ -147,6 +147,30 @@ fn what_a_saved_session_holds_is_in_use() {
         assert!(!in_use(&file, &one).contains(&false));
     }
 }
+/// As many results of others were replaced as this session found, so which of its
+/// own are among them is not asked.
+#[test]
+fn results_replaced_by_many_others_do_not_hide_its_own() {
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let g = Graph::open(&store, tip).unwrap();
+    let file = File::new();
+    let archive = file.open(ROOMY);
+    let mut third = observed(&g, [7, 8, 9]);
+    archive.save("third", &third).unwrap();
+    archive.save(NAME, &observed(&g, [1, 2, 3])).unwrap();
+    let mut other = observed(&g, [1, 2, 3]);
+    archive.save(OTHER, &other).unwrap();
+    let mut one = resume(&archive, &store);
+    one.settle(&g).unwrap();
+    third.intervene(&g, 0, 1, Some(99)).unwrap();
+    archive.save("third", &third).unwrap();
+    other.intervene(&g, 0, 1, Some(98)).unwrap();
+    archive.save(OTHER, &other).unwrap();
+    assert!(in_use(&file, &one).contains(&false));
+    archive.save(NAME, &one).unwrap();
+    assert!(!in_use(&file, &one).contains(&false));
+}
 #[test]
 fn what_ceased_and_was_read_back_before_the_next_save_is_in_use() {
     const FORGETFUL: Options = Options {
