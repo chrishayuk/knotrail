@@ -92,7 +92,7 @@ fn a_small_model_goes_through_everything() -> Outcome<()> {
         codec: &|| Rows,
         graph: plan.declare(&model, &TOKENS)?,
         observed: vec![],
-        limits: limits(),
+        options: options(),
     };
     let mut all = Qualification::new(subject)?;
     let own = model::backend("reference").ok_or(USAGE)?;

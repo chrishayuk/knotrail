@@ -6,7 +6,7 @@
 mod support;
 
 use knotrail::{
-    compute::{Call, Dependence, Limits, Operations, Outcome as Event, Session, Trace},
+    compute::{Call, Dependence, Operations, Options, Outcome as Event, Session, Trace},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
     snapshot::{pin, Error as GraphError, Id, Pin},
 };
@@ -24,10 +24,11 @@ const TOTAL: Id = 3;
 const BILL: Id = 4;
 const LEDGER: Id = 5;
 const PRICE: f64 = 10.0;
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 100,
     workers: 1,
     remembered: 1 << 10,
+    ..Options::DEFAULT
 };
 
 #[derive(Debug)]

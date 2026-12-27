@@ -1,7 +1,7 @@
 //! Replace part of a spreadsheet, find out later that it was wrong and take it
 //! back without losing the work done since.
 use knotrail::{
-    compute::{Call, Limits, Operations},
+    compute::{Call, Operations, Options},
     ordered2::*,
     snapshot::{pin, Id, Pin},
     substitution::*,
@@ -75,10 +75,11 @@ fn panel(ticks: &[(i64, i64)]) -> Panel<Sheet, impl Fn() -> Sheet> {
     let observe = |(amount, discount): &(i64, i64)| vec![(AMOUNT, *amount), (DISCOUNT, *discount)];
     Panel {
         operations: || Sheet,
-        limits: Limits {
+        options: Options {
             operations: 100,
             workers: 1,
             remembered: 0,
+            ..Options::DEFAULT
         },
         observations: ticks.iter().map(observe).collect(),
         scope: Scope::Graph,

@@ -189,12 +189,13 @@ fn random_history(seed: u64, steps: u64) {
     let g = Graph::open(&store, first).unwrap();
     let mut warm = Evolution::new(Toy::new(mix(seed)), &g, LIMITS).unwrap();
     for _ in 0..steps {
-        warm.set_limits(Limits {
-            workers: 1 + r.next(3) as usize,
-            remembered: [0, 100, 1 << 16][r.next(3) as usize],
-            ..LIMITS
+        warm.change_options(|o| {
+            o.workers = 1 + r.next(3) as usize;
+            o.remembered = [0, 100, 1 << 16][r.next(3) as usize];
         });
-        warm.set_evaluation([Evaluation::Eager, Evaluation::OnDemand][r.next(2) as usize]);
+        warm.change_options(|o| {
+            o.evaluation = [Evaluation::Eager, Evaluation::OnDemand][r.next(2) as usize]
+        });
         let ticks = history.observations.len() as u64;
         if r.next(6) == 0 {
             warm.release(&store, r.next(ticks + 1)).unwrap();
@@ -328,7 +329,9 @@ fn the_number_of_workers_changes_nothing_that_can_be_seen() {
     let run = |workers| {
         let mut store = Store::new();
         let (_, mut e) = start(&mut store);
-        e.set_limits(Limits { workers, ..LIMITS });
+        e.change_options(|o| {
+            o.workers = workers;
+        });
         let mut r = Random(97);
         let mut seen = vec![];
         for tick in 0..40 {

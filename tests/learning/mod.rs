@@ -13,10 +13,11 @@ const BIAS: &str = "bias";
 const DELAY: &str = "delay";
 /// Occurrences that learners create, change and remove.
 pub const LEARNED: u64 = 100;
-pub const LIMITS: Limits = Limits {
+pub const LIMITS: Options = Options {
     operations: 1 << 20,
     workers: 1,
     remembered: 1 << 12,
+    ..Options::DEFAULT
 };
 
 #[derive(Debug, PartialEq)]

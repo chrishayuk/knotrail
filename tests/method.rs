@@ -12,10 +12,11 @@ use std::{
 
 const EXACT: &str = "Exact";
 const FAST: &str = "Fast";
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 1 << 10,
     workers: 1,
     remembered: 0,
+    ..Options::DEFAULT
 };
 /// Adds its inputs. The methods agree here, as they do on paper.
 struct Sums {
