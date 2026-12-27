@@ -14,8 +14,8 @@
 //! cause can hold.
 use knotrail::{
     compute::{
-        Archive, Call, Codec, Dependence, Evolution, Evolve, Input, Operations, Options, Read,
-        Session, Topic, Wait,
+        Archive, Call, Codec, Dependence, Evolution, Evolve, Input, Methods, Operations, Options,
+        Read, Session, Topic, Wait,
     },
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
     pin, Id, Pin,
@@ -66,14 +66,22 @@ struct Totals;
 fn copies() -> Topic {
     Topic::new("copies", &[])
 }
+impl Methods for Totals {
+    fn name(&self) -> Pin {
+        [7; 32]
+    }
+    fn of(&self, node: &Occurrence<'_>) -> Option<Pin> {
+        (node.id == PARITY).then_some([7; 32])
+    }
+}
 impl Operations for Totals {
     type Value = u64;
     type Error = String;
     fn version(&self) -> Pin {
         [9; 32]
     }
-    fn method(&self, node: &Occurrence<'_>) -> Option<Pin> {
-        (node.id == PARITY).then_some([7; 32])
+    fn methods(&self) -> Option<&dyn Methods> {
+        Some(self)
     }
     fn delay(&self, edge: &Outgoing<'_>) -> u64 {
         u64::from(edge.record.label == "Before")

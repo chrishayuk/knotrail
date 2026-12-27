@@ -7,13 +7,16 @@ use crate::{
             Fact, Notes,
         },
         memo::Recall,
-        Codec, Evolution, Evolve, ExecutionContract, Operations, Options, Session, Unmade,
-        CAUSE_VERSION,
+        operation, Codec, Evolution, Evolve, ExecutionContract, Operations, Options, Session,
+        Unmade, CAUSE_VERSION,
     },
     ordered2::{Graph, Repository, Store},
     Pin,
 };
-use std::sync::{atomic::Ordering, Arc};
+use std::{
+    mem,
+    sync::{atomic::Ordering, Arc},
+};
 
 type Outcome<T, O> = Result<T, Unopened<<O as Operations>::Error>>;
 
@@ -27,7 +30,8 @@ impl<C: Codec + 'static> Sessions<C> {
     ///
     /// The store needs every commit that the session follows, as after
     /// [`Repository::load`]. The operations and the codec have to be those that it
-    /// was saved with.
+    /// was saved with. Under other [methods](Operations::methods) every result is in
+    /// doubt, and only the operations concerned run again, and what follows from them.
     ///
     /// This reads the whole log and every row of the session.
     ///
@@ -51,7 +55,8 @@ impl<C: Codec + 'static> Sessions<C> {
         };
         // The log alone says on which commit each tick of a session ran.
         let commits = found.log.followed();
-        let is_right = found.commits.as_deref() == commits.split_last().map(|(_, ticks)| ticks);
+        let ran = found.commits.as_deref().ok();
+        let is_right = ran == commits.split_last().map(|(_, ticks)| ticks);
         let mut session = self.begin(ops, store, options, &found, commits[0], is_right)?;
         session.run_on(store, &commits).map_err(Unopened::Refused)?;
         self.fill(&mut session, found);
@@ -64,6 +69,14 @@ impl<C: Codec + 'static> Sessions<C> {
     /// again. If one of them or the row of a tick is lost, every graph is derived
     /// again. That runs the editors whose results are lost too, and puts the
     /// commits into the store.
+    ///
+    /// **Under other [methods](Operations::methods) every graph is derived again too,**
+    /// because an editor may learn something else from another result. If any tick then
+    /// runs on another commit than the one that was saved, this is refused as
+    /// [`Unmade::OtherCommit`] with the tick and both commits, and the saved evolution
+    /// stays as it is. Open it with the methods that it was saved with, or begin a new
+    /// one. If a row of a tick is lost, there is nothing to compare with, and only
+    /// its own methods open it.
     pub fn open_evolution<O>(
         self: &Arc<Self>,
         repository: &Repository,
@@ -75,33 +88,32 @@ impl<C: Codec + 'static> Sessions<C> {
     where
         O: Evolve<Value = C::Value>,
     {
-        let Some(found) = self.find(repository, name, &ops, &options, true)? else {
+        let Some(mut found) = self.find(repository, name, &ops, &options, true)? else {
             return Ok(None);
         };
-        let tip = found.row.commit;
+        let is_same = found.row.methods == operation::named(&ops);
+        let commits = match mem::replace(&mut found.commits, Ok(vec![])) {
+            Ok(mut commits) => {
+                commits.push(found.row.commit);
+                Some(commits)
+            }
+            // Only these rows say what the ticks learned under the other methods.
+            Err(lost) if !is_same => return Err(lost.into()),
+            Err(_) => None,
+        };
         let is_there = |pin: &Pin| Graph::open(store, *pin).is_ok();
-        let commits = found.commits.clone().map(|mut commits| {
-            commits.push(tip);
-            commits
-        });
-        let mut evolution = match commits.filter(|commits| commits.iter().all(is_there)) {
+        let usable = commits.as_ref().filter(|_| is_same);
+        let mut evolution = match usable.filter(|commits| commits.iter().all(is_there)) {
             Some(commits) => {
                 let session = self.begin(ops, store, options, &found, commits[0], true)?;
-                Evolution::open(session, store, &commits).map_err(Unopened::Refused)?
+                Evolution::open(session, store, commits).map_err(Unopened::Refused)?
             }
             None => {
                 let base = based(&found);
                 let session = self.begin(ops, store, options, &found, base, false)?;
                 let (evolution, _) =
                     Evolution::resume(session, store).map_err(Unopened::Refused)?;
-                let made = evolution.session().revision();
-                if made != tip {
-                    return Err(Unopened::Unmade(Unmade::OtherCommit {
-                        entry: found.log.last().number(),
-                        logged: tip,
-                        made,
-                    }));
-                }
+                agree(evolution.session(), &found, commits.as_deref())?;
                 evolution
             }
         };
@@ -121,8 +133,13 @@ impl<C: Codec + 'static> Sessions<C> {
     {
         self.belongs(repository).map_err(tables::Failed::from)?;
         let given = ExecutionContract::of(ops, &self.codec);
-        // Results of other rules for causes would never be found again.
-        let is_ours = |row: &SessionRow| row.contract == given && row.causes == CAUSE_VERSION;
+        // A result of another method can still be found by its cause, which names the
+        // method. Where it held says nothing any more, and neither does a row above
+        // it. Results of other rules for causes would never be found again.
+        let methods = operation::named(ops);
+        let is_ours = |row: &SessionRow| {
+            row.contract == given && row.methods == methods && row.causes == CAUSE_VERSION
+        };
         let lineage = repository.lineage();
         let stop = || options.budget.stop.as_ref().is_some_and(|stop| stop());
         let found =
@@ -179,6 +196,31 @@ impl<C: Codec + 'static> Sessions<C> {
             .fetch_add(damaged.count() as u64, Ordering::Relaxed);
         session.restore(found.written, found.spans);
     }
+}
+/// Refuse an evolution whose graphs were derived again and are not those that were
+/// saved, at the first tick that differs. If it is not known what each tick ran on,
+/// the log still names the commit for the next one.
+fn agree<O: Operations>(
+    session: &Session<O>,
+    found: &Opened<O::Value>,
+    saved: Option<&[Pin]>,
+) -> Outcome<(), O> {
+    let ticks = found.row.ticks;
+    let next = [found.row.commit];
+    let (first, saved) = saved.map_or((ticks, &next[..]), |saved| (0, saved));
+    for (tick, logged) in (first..=ticks).zip(saved) {
+        let made = session.revision_at(tick);
+        let made = made.unwrap_or_else(|| session.revision());
+        if made != *logged {
+            return Err(Unopened::Unmade(Unmade::OtherCommit {
+                entry: found.log.last().number(),
+                tick,
+                logged: *logged,
+                made,
+            }));
+        }
+    }
+    Ok(())
 }
 /// The commit that an evolution starts from.
 fn based<V>(found: &Opened<V>) -> Pin {
