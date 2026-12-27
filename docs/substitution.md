@@ -100,6 +100,26 @@ A replacement can change behaviour on purpose, because an objective of yours pre
 - **`Panel` and `Tolerant` never return it.** They compare behaviour and know no objective.
 - **You answer for the scores.** The receipt shows which scores were given, not that they were measured well.
 
+## Taken up at a later tick
+
+**`Panel` accepts a replacement for a history that runs on it from the first tick. If an `Evolution` takes it up at a later one, it can serve other values, and nothing notices.**
+
+From then on the replacement reads its own past. At ticks before it was taken up it was not in the graph, so a delayed read of an occurrence that only the replacement has gives "before the start". Take a running sum that is moved to another ID, with 1 given at every tick:
+
+| Tick | 0 | 1 | 2 | 3 | 4 | 5 |
+|---|---:|---:|---:|---:|---:|---:|
+| The original | 1 | 2 | 3 | 4 | 5 | 6 |
+| The replacement, from the start | 1 | 2 | 3 | 4 | 5 | 6 |
+| The replacement, taken up at tick 3 | 1 | 2 | 3 | **1** | **2** | **3** |
+
+It stays wrong for as long as the sum runs. The panel accepts, `requalify` reproduces the receipt, and `Evolution::check` finds no fault, because this is what the graphs give. [A test](../tests/late_start.rs) shows all of that.
+
+**What to do today:** judge a replacement on the history that it will really have.
+
+- **Publish and run anew.** A new session or evolution on the new commit computes every tick with it, which is what the panel judged. So does `Session::revise`, because a session has one graph for all ticks.
+- **If an evolution is to take it up later,** let your own contract run it that way: the earlier graph up to that tick and the replacement from there, compared with the original from that tick on. `Panel` cannot do this yet.
+- **Keep the IDs of what has a past.** An occurrence that stays in the graph under its ID keeps its earlier results. That is no proof: what it reads can still be new.
+
 ## Publishing
 
 `substitute` publishes the commit and its receipt in one transaction. Anything that is not accepted writes nothing, and `Receipt::keep` stores the receipt of such a trial if you want it. One with insufficient evidence can be asked again with `requalify` when there is more. No lock is held while the contract observes. If the branch moves meanwhile, the proposal is refused.
