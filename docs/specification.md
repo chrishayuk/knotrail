@@ -1,9 +1,8 @@
 # Knotrail specification
 
-**Draft. This document promises nothing until v1.0 is released.** It says what v1.0 could promise, and how much of that is shown today. It was written against the v0.8 work in progress, after v0.7.7. Until v1.0, [what you can count on](adopting.md#replace-your-own-graph-structures) and the [changelog](../CHANGELOG.md) apply.
+**Draft. This document promises nothing until v1.0 is released.** It says what v1.0 could promise, and how much of that is shown today. It describes v0.8, which is not released and not all merged yet. Until v1.0, [what you can count on](adopting.md#replace-your-own-graph-structures) and the [changelog](../CHANGELOG.md) apply.
 
-Every rule here was found in the code or in a test. The [conformance table](#13-conformance) names the evidence for each promise and says where there is none. Points marked **(on its way)** belong to v0.8 and are not on the branch that this draft was written against.
-
+Every rule here was found in the code or in a test. The [conformance table](#13-conformance) names the evidence for each promise and says where there is none.
 ## 1. What Knotrail is
 
 Knotrail is an embedded library in Rust that keeps computational graphs. It works offline. It keeps every revision of a graph, runs the operations that a consumer supplies, and runs again only what a change can reach.
@@ -24,7 +23,7 @@ What it is not, and will not become by v1.0:
 
 ## 2. Public API boundary
 
-This is the proposal for v1.0. Today only the visitor and the ordered1 profile with its journal are called supported, and everything else is [experimental](../README.md).
+This is the proposal for v1.0. Today the visitor and the ordered1 profile with its journal are supported. For everything else see [what you can count on](adopting.md#replace-your-own-graph-structures).
 
 | Part | Proposal for v1.0 |
 |---|---|
@@ -35,9 +34,8 @@ This is the proposal for v1.0. Today only the visitor and the ordered1 profile w
 | `undo`, `rows`, `chain` | Inside |
 | `linked`, `attributes`, `identity`, `acyclic`, `compact`, `names`, `postings`, `walk` | Inside, one by one, when each is [settled](adopting.md#replace-your-own-graph-structures) |
 | `substitution` | Stays experimental. It is outside the [v0.8 promise](api-0.8.md#everything-around-them) too |
-| `query`, `cypher` | Not decided |
+| `query`, `cypher`, `ordered2::analysis` | Not decided |
 | `outgoing`, `incident`, `holders` | Become private, after QLM uses `linked` and `attributes` |
-| `watch` | Removed in v0.8 **(on its way)** |
 | Importers, `knotrail-qualify` and Workbench | Outside |
 
 The features are `snapshot`, `query`, `sqlite`, `ordered2` and `compute`. None is on by default, and without any the library has no dependencies.
@@ -126,19 +124,17 @@ Their digest is the **cause** of the result. If a result was replaced, the repla
 | Refusal of `compute` | Meaning |
 |---|---|
 | `Graph` | The graph cannot be read, or an edit does not apply |
-| `OtherGraph` **(on its way)** | The session follows another commit |
-| `Absent` **(on its way)** | There is no such tick, occurrence, observation or result |
-| `Stranded` **(on its way)** | The new graph lacks an occurrence that was given a value |
-| `Foreign` **(on its way)** | An operation named a use or topic that it does not have |
+| `OtherGraph` | The session follows another graph |
+| `Absent` | There is no such tick, occurrence or observation, or the result was released |
+| `Stranded` | The new graph lacks an occurrence that was given a value |
+| `Foreign` | An operation selected, or waits for, something that it does not have |
 | `Cycle` | Uses without a delay form a cycle |
 | `Limit` | A pass would examine more operations than the options allow |
 | `Budget` | The call would need more than its budget, with the measure and the resource |
 | `Stopped` | The caller stopped the call |
 | `Operation` | An operation refused, with its id, the tick and its reason |
 
-Until the new kinds arrive, `Graph` stands for them with `Stale`, `Missing` or `Invalid`.
-
-The errors of every layer are `Unsupported`, `Stale`, `Invalid`, `Missing`, `Limit` and `Syntax`. A `Failure` of a store adds those of files and of the database. `Unresumed` tells a damaged archive from a refusal.
+The errors of every layer are `Unsupported`, `Stale`, `Invalid`, `Missing`, `Limit` and `Syntax`. A `Failure` of a store adds those of files and of the database. `Unresumed` tells a damaged archive from a refusal. The message of an error includes its cause.
 
 **Which refusal is reported.** The first in the order of places, with any number of workers. There are two exceptions. `Schedule::OneByOne` can meet another one first. With several workers, a panic behind a refusal can come through in its place.
 
@@ -200,7 +196,7 @@ No check shows who wrote the bytes, or that a repository was not replaced by an 
 
 ## 9. Persistence and recovery
 
-**A publication is acknowledged when `publish` returns.** The commit, its notes **(on its way for packed ones)** and the new head go into one transaction. It succeeds only if the branch is still at the first parent. Otherwise it is refused as `Stale`. A pack is written, flushed and renamed before the repository names it.
+**A publication is acknowledged when `publish` returns.** The commit, its notes and the new head go into one transaction, also for a packed commit. It succeeds only if the branch is still at the first parent. Otherwise it is refused as `Stale`. A pack is written, flushed and renamed before the repository names it.
 
 **A save is acknowledged when `save` returns.** Each save is one transaction. Evidence is kept in full. Results are a cache with a limit, so losing one costs time and never changes an answer.
 
@@ -219,7 +215,9 @@ No check shows who wrote the bytes, or that a repository was not replaced by an 
 
 **Power loss is not tested, at any durability and on any device.** Killing a process shows nothing about what a device keeps. The table says what is requested from the system, not what was seen.
 
-**(on its way)** `Repository::create(file, durability)` makes a new repository. `Repository::open(file, durability)` never creates one and refuses a file that is something else. On this branch `open` still creates a missing file.
+**Creating and opening are apart.** `Repository::create` makes a new repository and refuses a file that holds something. `Repository::open` never creates one, and refuses a file that is something else without changing it. `branch_at` starts a branch at any commit that was published.
+
+**Known defects.** Tests on the branch `goal9/storage-faults` make storage fail on purpose. They found six defects, which are being fixed. An interrupted backup, for example, can leave a file under its final name.
 
 Do not copy the database file of a repository alone. Use `backup`, and compare the heads of the copy with pins kept elsewhere.
 
@@ -231,20 +229,21 @@ This is a proposal. None of it holds before v1.0.
 |---|---|---|
 | **Source API** | Code that uses what is [inside the promise](#2-public-api-boundary) compiles and means the same in every 1.x release. New functions can come. Raising the oldest Rust version is a minor release and is named in the changelog | [One test](../tests/settled.rs) uses every function of the five settled modules. There is none for `ordered2`, `compute`, `snapshot` or `journal` |
 | **Storage bytes** | Every 1.x release reads what any earlier 1.x release wrote, with the same pins. The bytes of a commit do not change within a format. A new format gets a new name, and old ones stay readable | The digest of one ordered1 graph is [pinned](../cli/tests/lifecycle.rs). An ordered2 [history](../tests/pinned.rs) kept since v0.5.2 is still written byte for byte. A [second reader](../scripts/ordered2_reader.py) agrees. The tables of a repository have no fixture |
-| **Saved sessions** | Every 1.x release resumes what an earlier one saved, with the same evidence and causes. Cached results are found again. Going back to an older version is not promised | Two causes from v0.6.1 are [pinned](../tests/method.rs). Older layouts are [rebuilt in a test](../tests/archive.rs). No file that a release wrote is kept |
-| **JSON of the CLI** | Fields keep their name, type and meaning. New ones can come, so readers must ignore what they do not know. Ids stay strings. Errors go to the error stream with exit code 1 | [Tests](../cli/tests/lifecycle.rs) read many fields. No complete output is pinned, and the JSON names no version |
+| **Saved sessions** | Every 1.x release resumes what an earlier one saved, with the same evidence and causes. Cached results are found again. Going back to an older version is not promised | A [file that v0.7.7 wrote](../tests/saved_by.rs) resumes with every value, cause and provenance, and runs nothing again. No file of another release is kept. Two causes from v0.6.1 are [pinned](../tests/method.rs) |
+| **JSON of the CLI** | Fields keep their name, type and meaning. New ones can come, so readers must ignore what they do not know. Ids stay strings. Errors go to the error stream with exit code 1 | [Tests](../cli/tests/lifecycle.rs) read many fields, and [one complete output](../cli/tests/data/live-status.json) is pinned. The JSON names no version |
 
 A change to a cause or a pin breaks compatibility, even if the source still compiles. A wrong result is fixed also within 1.x, and the changelog says so.
 
 ## 11. Migration policy
 
 - **Migration is an act of the user.** No version rewrites a file only because it was opened for reading.
-- **The source is never changed.** The target must be new.
+- **The source of a migration between formats is never changed.** The target must be new.
+- **A save is different.** It rewrites the session in its own row, and only after the whole new state is in the same transaction. So the file holds the old state or the new one, and never a part of each. To keep the old state, keep a copy of the archive.
 - **A migration is checked before it is relied on.** The new history is compared with the old one.
 - **Before a major release drops a format, the last minor release before it can read it and write the next one.** Saved sessions follow the same rule.
 - **What cannot be carried over is refused.** It is never dropped silently.
 
-Today this exists from ordered1 to ordered2, with `Migration` and with [`knotrail migrate`](cli.md). Revisions come back byte for byte. The way back works only for a graph that ordered1 can hold. Typed properties, for example, are refused. A session in an old layout is moved by its next save, in the same file. That does not follow the second rule, and has to be decided before v1.0.
+Today this exists from ordered1 to ordered2, with `Migration` and with [`knotrail migrate`](cli.md). Revisions come back byte for byte. The way back works only for a graph that ordered1 can hold. Typed properties, for example, are refused. All sessions since v0.4.2 have one layout, so no save has to move one. Older ones are refused as `Unsupported` and stay in the file. To move one, resume and save it with v0.7.7.
 
 ## 12. Extension boundaries
 
@@ -252,7 +251,7 @@ These are the traits that a consumer implements. The library cannot check most o
 
 | Trait | What it must keep to |
 |---|---|
-| `Operations` | Every method is deterministic. `version` names the code and every outside resource. `version` and `method` stay the same while a session is open. `identity` covers every bit that can be read. `select` and `waits` name only uses and topics of the operation itself. `waits` can refuse **(on its way)** |
+| `Operations` | Every method is deterministic. `version` names the code and every outside resource. `version` and `method` stay the same while a session is open. `identity` covers every bit that can be read. `select` and `waits` name only uses and topics of the operation itself. `select`, `waits` and `run` can refuse |
 | `Evolve` | `edits` is deterministic and rests on what `identity` covers. `is_editor` is true for everything that can return an edit. The consumer chooses new ids |
 | `Codec` | `encode` keeps every bit that `identity` covers. `decode` returns nothing for bytes that it does not understand |
 | `ScoredRow` | Yields all eligible uses in order. Every error is reported when the row is obtained. A missing row is not an empty one |
@@ -270,7 +269,7 @@ The consumer's code can be called from several threads. The engine cannot interr
 - **Partly:** a test shows some of it. The last column says what is missing.
 - **Not yet:** there is no automatic evidence on this branch.
 
-Each named test was read for this draft. None was run again for it. The [check script](../scripts/check.sh) runs all of them.
+Each named test was read for this draft. The [check script](../scripts/check.sh) runs all of them.
 
 ### Identity, order and numbers
 
@@ -282,7 +281,7 @@ Each named test was read for this draft. None was run again for it. The [check s
 | `visit` keeps its order and multiplies in its order, by bits | [`every_four_slot_binary_wiring_matches_ordered_products`](../tests/order.rs) | Proven |
 | Nothing is fetched after the first error of `visit` | [`observer_failure_blocks_fetch_and_missing_rows_propagate`](../tests/order.rs) | Proven |
 | Occurrences come by id and uses by slot | [`the_bytes_of_a_history_stay_the_same`](../tests/pinned.rs) compares a listing | Proven |
-| Readers come by owner, then use id | [`ordered1_import_preserves_walks_and_exports_identical_bytes`](../tests/ordered2.rs) | Partly. The set is compared, not the order |
+| Readers come by owner, then use id | [`readers_come_by_owner_and_then_by_use`](../tests/ordered2.rs) | Proven |
 | Edits of one tick apply in the order of their editors | [`rival_edits_apply_in_the_order_of_their_editors`](../tests/evolution_edits.rs) | Proven |
 | Signed zero survives, infinities and NaN are refused | [`resealed_typed_corruption_and_signed_zero`](../tests/storage.rs), [`typed_properties_are_canonical_and_block_a_lossy_export`, `refused_edits_name_the_reason_and_prepare_nothing`](../tests/ordered2.rs) | Proven |
 | A result is reused only under its method | [`a_new_kernel_runs_its_own_operations_again_and_what_follows`](../tests/method.rs) | Proven |
@@ -313,13 +312,14 @@ Each named test was read for this draft. None was run again for it. The [check s
 |---|---|---|
 | A refused call changes nothing and can be repeated | [`a_refused_pass_changes_nothing_and_can_be_retried`](../tests/compute_changes.rs), [`a_call_ends_at_every_smaller_budget_and_fits_the_exact_one`](../tests/budget.rs) | Proven |
 | A call can be stopped wherever the engine asks | [`a_call_can_stop_at_every_point_and_then_be_repeated`](../tests/budget.rs) | Proven |
-| A panic in the consumer's code changes nothing | [`a_panic_anywhere_leaves_a_session_as_it_was`](../tests/panics.rs), [`a_panic_leaves_a_session_and_an_evolution_as_they_were`](../tests/archive.rs) | Partly. Only one worker, and one place in an evolution |
+| A panic in the consumer's code changes nothing | [`a_panic_anywhere_leaves_a_session_as_it_was`, `a_panic_on_any_of_several_workers_leaves_a_session_as_it_was`](../tests/panics.rs), [`a_panic_leaves_a_session_and_an_evolution_as_they_were`](../tests/archive.rs) | Partly. A session is tried at every call, with one worker and with four. An evolution is tried at one place |
 | The first refusal is reported, with any number of workers | [`nothing_is_asked_after_the_first_refusal`, `a_bound_on_reads_gives_the_same_answer_with_any_number_of_workers`](../tests/first_error.rs) | Proven |
 | Refused edits prepare nothing | [`refused_edits_name_the_reason_and_prepare_nothing`](../tests/ordered2.rs) | Proven |
-| `Absent`, `Stranded`, `OtherGraph`, `Foreign`, and `waits` that refuses | None on this branch | Not yet |
+| A refusal says what was wrong and where, `waits` included | [`what_is_not_there_is_named`, `an_operation_that_cannot_say_what_it_waits_for_refuses_the_change`](../tests/refusals.rs), [`waiting_for_a_use_of_somebody_else_is_refused`](../tests/defer.rs) | Partly. No test meets `Absent::Result` |
+| An error names its cause, and only once | [`a_failure_names_its_cause_once`](../tests/errors.rs) | Proven |
 | A logical bound does not depend on caches or saved results | [`caches_and_workers_change_physical_work_only`, `an_archive_saves_operations_but_no_allowance`](../tests/budget.rs) | Proven |
 | Work that does not fit does not start | [`work_that_does_not_fit_never_starts`](../tests/budget.rs) | Proven |
-| Creating and resuming are bounded | [`creating_a_session_can_be_bounded_and_stopped`, `deriving_saved_graphs_again_can_be_bounded_and_repeated`](../tests/budget.rs) | Partly. No test creates an evolution under a budget |
+| Creating and resuming are bounded | [`creating_a_session_can_be_bounded_and_stopped`, `creating_an_evolution_can_be_bounded_and_stopped`, `deriving_saved_graphs_again_can_be_bounded_and_repeated`](../tests/budget.rs) | Proven |
 | A save that would write too much writes nothing | [`a_save_counts_what_it_writes_and_is_refused_before_it_writes_too_much`](../tests/archive.rs) | Proven |
 
 ### Storage
@@ -334,6 +334,7 @@ Each named test was read for this draft. None was run again for it. The [check s
 | Every changed byte of a segment is refused | [`every_changed_byte_is_refused_before_or_during_use`](../tests/ordered2.rs) | Proven |
 | A damaged mounted segment never gives another answer | [`mounted_segments_refuse_damage_and_never_substitute`](../tests/ordered2.rs) | Proven |
 | Compaction is canonical and keeps identities | [`an_edit_shares_almost_everything_and_compaction_is_canonical`](../tests/ordered2.rs), [`compaction_keeps_identities_branches_and_later_publications`](../tests/ordered2_recovery.rs) | Proven |
+| What reaches what, the shortest way and the order equal plain searches | [`random_graphs_agree_with_plain_searches_at_every_limit`, `a_cycle_is_named_without_what_only_leads_to_it`](../tests/analysis.rs) | Proven |
 | Merges refuse what overlaps | [`merges_keep_both_parents_and_refuse_overlap`](../tests/ordered2.rs) | Proven |
 | A graph larger than memory can be used | [By hand](ordered2.md), for reading only | Not yet |
 
@@ -348,13 +349,15 @@ Each named test was read for this draft. None was run again for it. The [check s
 | An acknowledged revision of the journal survives a stopped process | [`interrupted_publication`](../tests/storage.rs) | Partly. The process exits at two chosen moments and is not killed at random |
 | Anything acknowledged survives a power loss | None | **Not yet** |
 | Changed evidence is refused, and a damaged result runs again | [`a_changed_or_missing_tick_is_refused`](../tests/archive.rs), [`a_resumed_session_runs_only_what_the_archive_lost`](../tests/compute.rs) | Proven |
-| A backup is complete, and a missing pack is noticed | [`a_backup_is_complete_and_independent`](../tests/ordered2_recovery.rs) | Proven |
-| `create` and `open` are apart, and a foreign file is refused | None on this branch | Not yet |
-| Packed publications carry notes | None on this branch | Not yet |
+| A backup is complete, and a missing pack is noticed | [`a_backup_is_complete_and_independent`](../tests/ordered2_recovery.rs) | Partly. One that was interrupted can leave a file under the final name |
+| Opening never creates a file, creating never touches one that holds something, and a foreign file is refused | [`a_mistyped_path_is_an_error_that_names_it_and_leaves_no_file`, `other_files_are_refused_and_stay_as_they_were`, `a_repository_is_created_once_and_its_content_outlives_a_second_try`](../tests/ordered2_open.rs) | Proven |
+| Notes are kept with every publication, and none with a refused one | [`notes_are_kept_with_a_packed_commit_too`](../tests/ordered2_open.rs) | Proven |
+| A branch starts at any published commit and at nothing else | [`a_changed_past_goes_on_beside_the_one_that_was`, `a_commit_that_was_never_published_starts_no_branch`](../tests/ordered2_branch.rs) | Proven |
 | Source code keeps compiling | [The settled interface](../tests/settled.rs) | Partly. Five modules, of which two become private |
 | A repository written by an earlier release can be read | [`the_bytes_of_a_history_stay_the_same`](../tests/pinned.rs) | Partly. A segment is kept, but no repository file |
-| A session saved by an earlier release resumes and finds its results | [`a_session_saved_by_an_older_version_continues`](../tests/archive.rs), [`causes_without_a_method_are_those_of_earlier_versions`](../tests/method.rs) | Partly. The bytes are rebuilt by the test, and no file of a release is kept |
-| The CLI's JSON keeps its fields | [`edit_verify_publish_restore_and_inspect`](../cli/tests/lifecycle.rs), [`an_order_waits_across_processes`](../cli/tests/live.rs) | Partly. Single fields are checked, and no complete output is |
+| A session saved by an earlier release resumes and finds its results | [`what_0_7_7_saved_continues_without_running_anything_again`](../tests/saved_by.rs), [`causes_without_a_method_are_those_of_earlier_versions`](../tests/method.rs) | Proven for v0.7.7. No file of another release is kept |
+| A layout that is no longer read is refused and left in place | [`what_versions_before_0_4_2_saved_is_refused_as_unsupported`](../tests/archive.rs) | Proven |
+| The CLI's JSON keeps its fields | [`a_whole_status_stays_as_it_was`](../cli/tests/live.rs), [`edit_verify_publish_restore_and_inspect`](../cli/tests/lifecycle.rs) | Partly. One output is compared whole, `live status`. Of the others only some fields are checked |
 | An ordered1 history survives migration | [`every_revision_of_a_random_history_comes_back_byte_for_byte`](../tests/migrate.rs), [the CLI](../cli/tests/lifecycle.rs) | Proven |
 | A consumer's mistakes are noticed by the qualification suite | [`mistakes_of_a_consumer_are_noticed`](../qualify/tests/schedule.rs) | Partly. Four kinds of mistake |
 | Edits taken back leave a structure as it was | [`an_error_after_any_edit_restores_everything`, `every_limit_either_suffices_or_changes_nothing`](../tests/undo.rs), [`a_transaction_is_restored_at_every_limit`](../tests/linked.rs) | Proven |
@@ -363,7 +366,7 @@ Each named test was read for this draft. None was run again for it. The [check s
 
 ## 14. Known limits
 
-- **Power loss is not tested.** See [persistence](#9-persistence-and-recovery).
+- **Power loss is not tested,** and six defects in how storage failures are handled are being fixed. See [persistence](#9-persistence-and-recovery).
 - **Digests do not show who wrote something.** Whoever can write to a file can make a new valid history.
 - **A repository or journal put back to an older copy looks valid.** Only a pin kept elsewhere shows it.
 - **Nothing notices when a use id is used again** after it was removed in an earlier commit. The consumer has to avoid it.
