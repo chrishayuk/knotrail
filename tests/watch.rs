@@ -1,16 +1,18 @@
 //! Conclusions about a small graph, some of them about what is absent.
+#[path = "random/congruential_one.rs"]
+mod random;
+
 use knotrail::watch::{Rule, Ruled, Watches};
+use random::Random;
 use std::collections::BTreeSet;
 
 type Node = u64;
 const NODES: Node = 7;
 const KINDS: u64 = 2;
 
-struct Random(u64);
 impl Random {
     fn next(&mut self, below: u64) -> u64 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1);
-        (self.0 >> 33) % below
+        self.draw() % below
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

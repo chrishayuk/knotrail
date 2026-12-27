@@ -1,12 +1,14 @@
 //! Postings against a plain list of values in order of arrival.
+#[path = "random/congruential_one.rs"]
+mod random;
+
 use knotrail::postings::{Posting, Postings};
+use random::Random;
 use std::collections::BTreeSet;
 
-struct Random(u64);
 impl Random {
     fn next(&mut self, below: u64) -> u64 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1);
-        (self.0 >> 33) % below
+        self.draw() % below
     }
 }
 

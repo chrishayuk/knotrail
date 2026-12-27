@@ -1,11 +1,15 @@
 //! Attributes and ids against plain lists that are searched in full, through
 //! undo and nested regions.
+#[path = "random/congruential.rs"]
+mod random;
+
 use knotrail::{
     attributes::{Attributes, Change, Refers},
     compact::keep,
     identity::{Id, Identities},
     linked::Refused,
 };
+use random::Random;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Value {
@@ -29,14 +33,9 @@ type Held = Attributes<u8, Value, Nodes>;
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Plain(Vec<(u64, Vec<(u8, Value)>)>);
 
-struct Random(u64);
 impl Random {
     fn below(&mut self, most: usize) -> usize {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        ((self.0 >> 33) as usize) % most
+        (self.draw() as usize) % most
     }
 }
 #[track_caller]

@@ -1,10 +1,14 @@
 //! Both directions of every use against a plain model that keeps two lists.
+#[path = "random/xorshift.rs"]
+mod random;
+
 use knotrail::{
     compact::keep,
     linked::{Change, Link, Linked, Refused},
     outgoing::Related,
     undo::{attempt, Edits, Full, Reversal, Work},
 };
+use random::Random;
 use std::ops::Range;
 
 const KINDS: u8 = 3;
@@ -28,13 +32,9 @@ impl Link for Wire {
         self.to = to;
     }
 }
-struct Random(u64);
 impl Random {
     fn below(&mut self, end: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 % end as u64) as usize
+        (self.draw() % end as u64) as usize
     }
     fn wire(&mut self, nodes: usize) -> Wire {
         Wire {
