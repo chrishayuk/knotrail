@@ -6,18 +6,21 @@ What agrees there can differ elsewhere, so nothing here says more than that.
 
 from typing import NamedTuple
 
-from .arithmetic import BINARY, INPUT, NAME, NEGATE, OPERAND, PARAMETER, encode
+from .arithmetic import BINARY, INPUT, NAME, NEGATE, OPERAND, PARAMETER, encode, whole
 from .edits import edits_from, replaced
+from .errors import OperationRefused
 from .graph import Declaration
 from .turns import in_turn
 
 VERDICTS = {"accepted": "same", "rejected": "different", "insufficient": "not enough"}
+MOST = (1 << 64) - 1
 
 
 class CannotReplace(Exception):
     """A replacement was not applied, and the graph is as it was. If that is because
-    a value of the history would differ, `tick` and `node` say where first, and
-    `before` and `after` what it is and would be."""
+    the history would differ, `tick` and `node` say where first, and `before` and
+    `after` what the value is and would be, or None where it waits. If a value that
+    was put in place hides whether it would, they say where first, with no values."""
 
     def __init__(self, message, change=None):
         super().__init__(message)
@@ -33,23 +36,45 @@ class Case(NamedTuple):
     #: waits for an input.
     before: object
     after: object
-    is_same: bool
+    #: None if both wait for the same inputs: no difference, and nothing compared.
+    is_same: object
+    #: The inputs that each of them waits for.
+    waits_before: list
+    waits_after: list
+
+
+def listed(things):
+    things = [str(thing) for thing in things]
+    return " and ".join([", ".join(things[:-1])] * (len(things) > 1) + things[-1:])
+
+
+def at_ticks(ticks):
+    return f"at tick{'s' * (len(ticks) != 1)} {listed(ticks)}"
+
+
+def differing(before, after, waits_before, waits_after):
+    """How two sides differ, in words that follow what they are about."""
+    now = f"waits for {listed(waits_before)}" if waits_before else f"is {before}"
+    then = f"wait for {listed(waits_after)}" if waits_after else f"be {after}"
+    return f"{now} and would {then}"
 
 
 class Attempt:
     """What came of trying a replacement. It holds for these cases and says nothing
     about others. `print` shows how many they were."""
 
-    def __init__(self, graph, node, parts, edits, tried, cases, unused):
+    def __init__(self, graph, node, region, parts, edits, tried, cases, unused):
         self._graph, self._tip, self._parts, self._edits = graph, graph._tip, parts, edits
-        self._commit, self._unused = tried.commit, unused
+        self._region, self._commit, self._unused = region, tried.commit, unused
         #: What would be replaced.
         self.node = node
         #: same, different or not enough. It is same if in all cases every result had
-        #: the same bits, except those inside what is replaced.
+        #: the same bits or waited for the same, except those inside what is replaced.
         self.verdict = VERDICTS[tried.verdict]
+        if any(case.is_same is False for case in cases):
+            self.verdict = "different"  # The engine does not compare what is waited for.
         #: What the engine says is lacking, if it was not enough.
-        self.missing = tried.missing
+        self.missing = tried.missing if self.verdict == "not enough" else None
         #: The ticks it was judged on.
         self.cases = cases
 
@@ -63,8 +88,19 @@ class Attempt:
         if self.verdict == "not enough":
             return f"not enough: {self.missing}"
         same = [case.is_same for case in self.cases]
-        said = f"same in {sum(same)} of {len(same)} case{'s' * (len(same) != 1)} tried"
-        return said if all(same) else f"{said}, different in case {same.index(False)}"
+        said = f"same in {same.count(True)} of {len(same)} case{'s' * (len(same) != 1)} tried"
+        if None in same:
+            at, more = same.index(None), same.count(None) - 1
+            said += f", case {at} waits for {listed(self.cases[at].waits_before)}"
+            said += f" and {more} more wait{'s' * (more == 1)}" * (more > 0)
+        if False in same:
+            case = self.cases[same.index(False)]
+            said += f", different in case {same.index(False)}"
+            if case.waits_before or case.waits_after:
+                said += f", where it {differing(*case[1:3], *case[4:])}"
+        elif self.verdict == "different":
+            said += ", different in what reads it"
+        return said
 
     def __repr__(self):
         return f"<Attempt: {self}>"
@@ -73,8 +109,10 @@ class Attempt:
         """Put the replacement into the graph, at all ticks.
 
         The past was not among the cases, so it is computed first in a probe. If any
-        value of any tick would differ, or the graph has changed since the attempt, or
-        the verdict is not `same`, this raises `CannotReplace` and changes nothing."""
+        value of any tick would differ or wait for other inputs, or a value that was
+        put in place by `change` hides whether it would, or the graph has changed since
+        the attempt, or the verdict is not `same`, this raises `CannotReplace` and
+        changes nothing."""
         self._graph._apply(self)
 
     def _apply(self):
@@ -86,24 +124,87 @@ class Attempt:
         graph._begin_work()
         graph._set_up()
         graph._clear_doubt()
-        probed = graph.session.probe([("revise", self._commit)])
-        graph.work._add(probed.events, probed.spent)
-        for effect in probed.effects:
+        for effect in self._probe([("revise", self._commit)]):
             if effect.node not in self._parts or effect.node == self.node.id:
-                self._refuse(effect)
+                self._compare(effect)
+        self._look_behind()
         graph._follow(self._commit, self._edits, *graph._with_parts(self._parts))
 
     def __reduce_ex__(self, _):
         raise TypeError("an attempt belongs to its graph and cannot be copied. "
                         "`fork()` copies the graph, and it can be tried there again")
 
-    def _refuse(self, effect):
-        node = self._graph._expression(effect.node)
-        before, after = (side and side.value for side in (effect.before, effect.after))
-        name = node.name or f"operation {node.id}"
+    def _probe(self, steps):
+        probed = self._graph.session.probe(steps, blockers=True)
+        self._graph.work._add(probed.events, probed.spent)
+        return probed.effects
+
+    def _compare(self, effect):
+        graph, waits = self._graph, self._waits(effect)
+        if waits[0] and waits[0] == waits[1]:
+            return
+        node = graph._expression(effect.node)
+        before, after = effect.before.value, effect.after.value
+        names = ([graph._expression(id) for _, id in sorted(side)] for side in waits)
         raise CannotReplace(
-            f"at tick {effect.tick} of the history, {name} is {before} and would be "
-            f"{after}. The cases did not show that", (effect.tick, node, before, after))
+            f"at tick {effect.tick} of the history, {self._called(effect.node)} "
+            f"{differing(before, after, *names)}. The cases did not show that",
+            (effect.tick, node, before, after))
+
+    def _look_behind(self):
+        """Refuse if values that were put in place of results hide a difference."""
+        # An input or parameter that was changed is what the history is about, and hides
+        # nothing. Both sides compute from it.
+        declared = self._graph._declared
+        put = self._graph.session.replaced(sorted(
+            id for id in self._region if declared[id].label not in (INPUT, PARAMETER)))
+        own = [tick for tick, id in put if id == self.node.id]
+        if own:
+            raise CannotReplace(
+                f"a value was put in place of {self._called(self.node.id)} {at_ticks(own)}, "
+                "so what it computes there cannot be compared. Take it back with `restore`, "
+                "here or in a `fork`, and it can", (own[0], self.node, None, None))
+        if not put:
+            return
+        # Inside what is replaced. Without these values, would the two still agree?
+        names = listed(self._called(id) for id in sorted({id for _, id in put}))
+        ticks = at_ticks(sorted({tick for tick, _ in put}))
+        said = f"a value was put in place of {names} {ticks}"
+        back = [("replace", (tick, id, None)) for tick, id in put]
+        try:
+            old, new = self._behind(back), self._behind(back + [("revise", self._commit)])
+        except OperationRefused as refusal:
+            raise CannotReplace(
+                f"{said}, and without it an operation is refused: {refusal}. "
+                "So the history cannot be compared",
+                (put[0][0], self.node, None, None)) from refusal
+        hidden = sorted(tick for tick in {**old, **new} if old.get(tick) != new.get(tick))
+        if hidden:
+            raise CannotReplace(
+                f"{said}, and only that lets the history agree {at_ticks(hidden)}. Take it back with "
+                "`restore`, here or in a `fork`, to compare them",
+                (hidden[0], self.node, None, None))
+
+    def _waits(self, effect):
+        """The inputs waited for before and after. If they are the same, only the way
+        there differs, which is no difference."""
+        held = self._graph.session
+        before = effect.before is not None and effect.before.waits is not None
+        return [set(held.blockers(effect.tick, effect.node) if before else ()),
+                set(effect.blockers or ())]
+
+    def _behind(self, steps):
+        """What would stand otherwise in place of what is replaced, by tick."""
+        found = {}
+        for effect in self._probe(steps):
+            before, after = self._waits(effect)
+            if effect.node == self.node.id and not (after and before == after):
+                value = effect.after.value
+                found[effect.tick] = (None if value is None else encode(value), after)
+        return found
+
+    def _called(self, id):
+        return self._graph._expression(id).name or f"operation {id}"
 
 
 class Substituting:
@@ -120,8 +221,8 @@ class Substituting:
         Each case is what `observe` takes. Together they are the ticks of an empty
         history, so a parameter begins with its start and keeps what a case gives it.
         `old` must have a value in as many of them as are `needed`, which is all
-        unless you say so. The graph is not changed: operations that were written only
-        for this leave it again and are kept by the attempt."""
+        unless you say so, and at least 1. The graph is not changed: operations that
+        were written only for this leave it again and are kept by the attempt."""
         self._operand_row(old)
         if self._own(new).operation not in (*BINARY, NEGATE):
             raise ValueError(f"{new} computes nothing. Only an operation can replace another")
@@ -130,14 +231,15 @@ class Substituting:
         if old.id in self._below([new.id], self._rows):
             raise ValueError(f"{new} reads what it would replace")
         cases = [self._given(case, {}) for case in cases]
+        needed = whole(max(len(cases), 1) if needed is None else needed, "needed", 1, MOST)
         self._begin_work()
-        whole, parts = (self._declared, self._rows), self._only_for(new)
+        graph, parts = (self._declared, self._rows), self._only_for(new)
         # They leave the graph, and come back only if it is refused without them.
-        self._install(*replaced(*whole, dict.fromkeys(parts, (None, None))))
+        self._install(*replaced(*graph, dict.fromkeys(parts, (None, None))))
         try:
             self._commit()
         except BaseException:
-            self._install(*whole)
+            self._install(*graph)
             raise
         # The new operation takes the place of the old one, with its number and name.
         root = parts.pop(new.id) if new.id in parts else (self._declared[new.id],
@@ -151,16 +253,23 @@ class Substituting:
         declared, rows = self._with_parts(parts)
         before = {id: (self._declared.get(id), self._rows.get(id)) for id in parts}
         edits, still_read = edits_from(before, declared, rows), self._below([old.id], rows)
-        tried = self.session.trial(region, edits, cases, [old.id],
-                                   len(cases) if needed is None else needed)
+        tried = self.session.trial(region, edits, cases, [old.id], needed)
         shown = []
+        inputs = [[id for id in sorted(self._below([old.id], held))
+                   if known[id].label == INPUT]
+                  for known, held in ((self._declared, self._rows), (declared, rows))]
         for given, seen in zip(cases, tried.seen):
             before, after = seen[old.id]
-            is_same = before is not None and after is not None and encode(before) == encode(after)
+            # In an empty history, whatever reads an input without a value waits for it.
+            waits = [[self._expression(id) for id in side if id not in given] for side in inputs]
+            if before is None and after is None:
+                is_same = None if waits[0] == waits[1] else False
+            else:
+                is_same = None not in (before, after) and encode(before) == encode(after)
             shown.append(Case({self._expression(id): value for id, value in given.items()},
-                              before, after, is_same))
+                              before, after, is_same, *waits))
         unused = [id for id in tried.unused if id not in still_read]
-        return Attempt(self, old, parts, edits, tried, shown, unused)
+        return Attempt(self, old, region, parts, edits, tried, shown, unused)
 
     @staticmethod
     def _below(ids, rows, but=()):

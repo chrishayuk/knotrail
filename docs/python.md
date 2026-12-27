@@ -429,13 +429,15 @@ x + x + x [68.0, 11.0, 14.0]
 | | |
 |---|---|
 | `attempt.verdict` | `same`, `different` or `not enough`. Every result outside the part is compared, bit for bit, and the part's own |
-| `attempt.cases` | What was given in each, and both values |
-| `attempt.missing` | For `not enough`, what the engine says is lacking. No case is not enough, and neither is one that leaves an input out, unless `needed` asks for fewer |
+| `attempt.cases` | What was given in each, both values, and the inputs that either waits for. `is_same` is None where both wait for the same: that is no difference, and no agreement either |
+| `attempt.missing` | For `not enough`, what the engine says is lacking. No case is not enough, and neither is one that leaves an input out, unless `needed` asks for fewer. At least 1 is needed |
 | `attempt.unused` | What nothing reads once it is applied. It stays and runs until you remove it |
-| `attempt.apply()` | Computes every held tick in a probe, and then applies the replacement. Raises `CannotReplace` and changes nothing if the verdict is not `same`, if the graph has changed since, or if a value at any tick would differ, and names the first |
+| `attempt.apply()` | Computes every held tick in a probe, and then applies the replacement. Raises `CannotReplace` and changes nothing if the verdict is not `same`, if the graph has changed since, or if any tick would differ, and names the first |
 
 - The cases are the ticks of an empty history, one after the other. A parameter begins with its start and not with what was learned, so give it in the first case.
 - The replaced operation keeps its number and name. The replacement may read only what the part reads, or it is refused as `Misfit`. The part is the operation and what it needs, down to what the replacement reads.
+- **Ticks that wait are compared by what they wait for.** If both formulas wait for the same inputs, that is no difference. If they wait for others, or one waits and the other has a value, it is one.
+- **A value that you put in place with `change` can hide that the past differs.** The formula did not compute it, so nothing was compared there. If one stands in place of the replaced operation, `apply` refuses and names the ticks. The same holds inside the part, if only that value lets both formulas agree. Take it back with `restore`, here or in a `fork`, and try again. A changed input or parameter hides nothing, since both formulas compute from it.
 - An expression that was written for the attempt leaves the graph again, whatever the verdict. Other edits that wait are committed first.
 - A division by zero in any case ends the attempt with `OperationRefused`.
 - The evidence is not kept on file, and tolerances are not offered. The engine has [both](substitution.md).
@@ -513,9 +515,11 @@ None
 
 ### Interrupts and threads
 
-**Ctrl-C can come after a change has taken effect.** The call then raises `KeyboardInterrupt` although the tick is there or the edits are committed. Nothing is half done, so look before you repeat a call: `graph.ticks` tells whether `observe` started a tick, and `graph.is_edited` whether edits still wait. `discard` takes back only those. After an interrupted `save`, save again. If the interrupt comes just as an operation is called, Python can lose it, and the change is refused with `OperationRefused` instead.
+**Ctrl-C can come after a change has taken effect.** The call then raises `KeyboardInterrupt` although the tick is there or the edits are committed. Nothing is half done, so look before you repeat a call: `graph.ticks` tells whether `observe` started a tick, and `graph.is_edited` whether edits still wait. `discard` takes back only those. An edit that is committed is undone by another edit. After an interrupted `save`, save again. If the interrupt comes just as an operation is called, Python can lose it, and the change is refused with `OperationRefused` instead.
 
 **Calls from several threads take turns.** An edit made while another thread runs the graph waits until that has ended, and belongs to the next commit. Only `graph.stop()` does not wait. A stop that comes when nothing runs is lost, so send it again until the change has ended. What needs several calls, such as reading a value and then changing it, needs a lock of yours. `on_demand` is a way of working of the graph and holds for all threads.
+
+**A graph and its forks share one store.** If two threads use them at the same time, a call can be refused as `Busy`. Nothing is lost then: call again, or keep a graph and its forks in one thread.
 
 ### Limits
 

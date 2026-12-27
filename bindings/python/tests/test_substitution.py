@@ -124,7 +124,18 @@ class Attempts(unittest.TestCase):
             self.assertRegex(str(tried), "^not enough: ")
             with self.assertRaisesRegex(kt.CannotReplace, "not enough"):
                 tried.apply()
-        self.assertEqual(attempt([*self.cases(1), {self.z: 1}], needed=1).verdict, "same")
+        few = attempt([{self.z: 1}, *self.cases(1)], needed=1)
+        self.assertEqual((few.verdict, str(few)),
+                         ("same", "same in 1 of 2 cases tried, case 0 waits for x"))
+        self.assertEqual([case.is_same for case in few.cases], [None, True])
+        self.assertEqual(few.cases[0][1:3] + few.cases[0][4:], (None, None, [self.x], [self.x]))
+        few = attempt([{}, {}, *self.cases(1), {}], needed=1)
+        self.assertEqual(str(few), "same in 1 of 4 cases tried, case 0 waits for x and 2 more wait")
+        for needed, error in [(0, ValueError), (-1, ValueError), (True, TypeError), (1., TypeError)]:
+            for cases in ([], [{}], self.cases(1)):
+                with self.assertRaisesRegex(error, "needed"):
+                    attempt(cases, needed=needed)
+        self.graph.discard()
         self.assertEqual(self.state(), self.was)
 
     def test_the_graph_must_be_the_one_that_was_tried(self):
@@ -189,6 +200,134 @@ class Attempts(unittest.TestCase):
         self.assertEqual([case.before for case in attempt.cases], [2, 6, 6])
         attempt.apply()
         self.assertEqual((str(y), graph.values(y)), ("x * a", [5]))
+
+    def test_waiting_for_the_same_inputs_is_no_difference(self):
+        graph = Graph()
+        x, z = graph.input("x"), graph.input("z")
+        y = ((x + 1) * 2).named("y")
+        total = y + z
+        for given in ({x: 1}, {}, {z: 1}, {x: 3, z: 1}):
+            graph.observe(given)
+        attempt = graph.try_instead(y, (1 + x) * 2, [{x: 1}, {x: 5}])
+        attempt.apply()
+        self.assertEqual((str(y), graph.values(y)), ("(1 + x) * 2", [4, None, None, 8]))
+        self.assertEqual(graph.values(total), [None, None, None, 9])
+        self.assertEqual(graph.waits_for(total, 1), [x, z])
+
+    def test_waiting_for_others_is_a_difference(self):
+        def fresh(*history):
+            graph = Graph()
+            x, z = graph.input("x"), graph.input("z")
+            y = (x + z - z).named("y")
+            for given in history:
+                graph.observe({name: 1 for name in given})
+            return graph, x, z, y
+
+        for history, tick, before, after, said in [
+                (["xz", "x"], 1, None, 1, "y waits for z and would be 1.0"),
+                (["xz", ""], 1, None, None, "y waits for x and z and would wait for x"),
+                (["xz", "z"], None, None, None, None)]:
+            graph, x, z, y = fresh(*history)
+            attempt = graph.try_instead(y, x * 1, [{x: 1, z: 1}])
+            if said is None:  # Both wait for x and nothing else.
+                attempt.apply()
+                self.assertEqual(str(y), "x * 1")
+                continue
+            with self.assertRaisesRegex(kt.CannotReplace, f"at tick 1 of the history, {said}") as no:
+                attempt.apply()
+            self.assertEqual((no.exception.tick, no.exception.node), (tick, y))
+            self.assertEqual((no.exception.before, no.exception.after), (before, after))
+            self.assertEqual(str(y), "x + z - z")
+        # The same among the cases.
+        graph, x, z, y = fresh("xz")
+        for case, said in [({x: 1}, "it waits for z and would be 1.0"),
+                           ({}, "it waits for x and z and would wait for x")]:
+            attempt = graph.try_instead(y, x * 1, [{x: 1, z: 1}, case], needed=1)
+            self.assertEqual((attempt.verdict, attempt.cases[1].is_same), ("different", False))
+            self.assertEqual(str(attempt),
+                             f"same in 1 of 2 cases tried, different in case 1, where {said}")
+        # And one that would wait where there is a value.
+        graph = Graph()
+        x, z = graph.input("x"), graph.input("z")
+        y, both = (x * 2).named("y"), x + z
+        graph.observe(x=1, z=1)
+        with self.assertRaises(kt.Misfit):
+            graph.try_instead(y, x + both - z, [{x: 1, z: 1}])
+
+    def test_a_value_put_in_place_does_not_hide_the_past(self):
+        graph, x = self.graph, self.x
+        for tick, value in enumerate((2, 4, 6)):
+            graph.change(tick, {self.twice: value})
+        attempt = graph.try_instead(self.twice, x * x, self.cases(0, 2))
+        was = self.state()
+        with self.assertRaisesRegex(kt.CannotReplace, "of twice at ticks 0, 1 and 2,") as no:
+            attempt.apply()
+        self.assertRegex(str(no.exception), "restore")
+        self.assertEqual((no.exception.tick, no.exception.node), (0, self.twice))
+        self.assertEqual(self.state(), was)
+        graph.restore(0, self.twice)
+        graph.restore(2, self.twice)
+        # Now a tick that can be compared differs, and that is said first.
+        with self.assertRaisesRegex(kt.CannotReplace, "at tick 0 .* is 2.0 and would be 1.0"):
+            attempt.apply()
+        # In a fork without the values, what does agree can be applied.
+        fork = graph.fork()
+        for one in (graph, fork):
+            attempt = one.try_instead(one["twice"], one["x"] + one["x"], [{one["x"]: 1, one["z"]: 1}])
+            if one is fork:
+                fork.restore(1, fork["twice"])
+                attempt.apply()
+                self.assertEqual(str(fork["twice"]), "x + x")
+            else:
+                with self.assertRaisesRegex(kt.CannotReplace, "at tick 1,"):
+                    attempt.apply()
+
+    def test_a_value_put_inside_the_part_counts_if_it_hides(self):
+        def fresh(new):
+            graph = Graph()
+            x = graph.input("x")
+            inner = (x * 2).named("inner")
+            y = (inner + 1).named("y")
+            graph.observe(x=1)
+            graph.observe(x=2)
+            return graph, inner, y, graph.try_instead(y, new(x), [{x: 1}])
+
+        # y = x * x + 2 is 3 and 6, and x * 2 + 1 is 3 and 5.
+        graph, inner, y, attempt = fresh(lambda x: x * x + 2)
+        graph.change(1, {inner: 5})
+        self.assertEqual(graph.values(y), [3, 6])
+        with self.assertRaisesRegex(kt.CannotReplace, "in place of inner at tick 1.* tick 1") as no:
+            attempt.apply()
+        self.assertEqual((no.exception.tick, no.exception.node), (1, y))
+        self.assertEqual(graph.values(y), [3, 6])
+        # It shows by itself.
+        graph.change(1, {inner: 50})
+        with self.assertRaisesRegex(kt.CannotReplace, "at tick 1 .*51.0 and would be 6.0"):
+            attempt.apply()
+        # A mode in which little is computed, and a value that covers a division by zero.
+        graph, inner, y, attempt = fresh(lambda x: x + x + 1)
+        graph.set_operands(inner, graph["x"], graph["x"])
+        with graph.on_demand():
+            graph.change(1, {inner: 4})
+            attempt = graph.try_instead(y, 1 + graph["x"] * graph["x"], [{"x": 1}])
+            attempt.apply()
+            self.assertEqual(graph.values(y), [2, 5])
+        graph = Graph()
+        x, z = graph.input("x"), graph.input("z")
+        inner = (6 / x).named("inner")
+        y = (inner * 0 + z).named("y")
+        graph.observe(x=1, z=1)
+        graph.observe(x=2, z=1)
+        graph.change(1, {inner: 3})
+        graph.change(1, x=0)
+        attempt = graph.try_instead(y, 0 * z + z, [{x: 3, z: 2}])
+        with self.assertRaisesRegex(kt.CannotReplace, "in place of inner at tick 1, and without"):
+            attempt.apply()
+        # It hides nothing.
+        graph, inner, y, attempt = fresh(lambda x: x + x + 1)
+        graph.change(1, {inner: 4})
+        attempt.apply()
+        self.assertEqual((str(y), graph.values(y)), ("x + x + 1", [3, 5]))
 
     def test_a_replacement_is_saved_like_any_edit(self):
         self.graph.try_instead(self.twice, self.x + self.x, self.cases(1)).apply()
