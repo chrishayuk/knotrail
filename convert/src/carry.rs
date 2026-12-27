@@ -15,7 +15,9 @@ const BRANCH: &str = "main";
 /// is the 32 bytes of the old root and then the 32 bytes of the commit.
 const CONVERTED: &str = "converted.ordered1";
 
-const EXISTS: &str = "the new repository must not exist yet";
+pub const EXISTS: &str = "the new repository must not exist yet";
+const UNFINISHED: &str = "the new repository could not be completed. The disk can be full, \
+    or another program has the unfinished file open";
 
 /// Publish every revision up to a head as a commit in a new repository. It
 /// appears under its name once it is complete, so an interrupted conversion can
@@ -23,14 +25,18 @@ const EXISTS: &str = "the new repository must not exist yet";
 pub fn carry_over(old: &Old, head: Option<Pin>, to: &str) -> Result<Value> {
     let head = head.map_or_else(|| old.head(), Ok)?;
     let roots = old.revisions(head)?;
-    if Path::new(to).exists() {
-        return Err(EXISTS.into());
-    }
     let partial = format!("{to}.partial-{}", std::process::id());
     if Path::new(&partial).exists() {
         return Err(format!("{partial} is in the way"));
     }
-    let carried = carry(old, roots, Path::new(&partial));
+    let carried = carry(old, roots, Path::new(&partial)).and_then(|report| {
+        // SQLite moves the log into the file when it is closed, and cannot say
+        // if that failed.
+        match Path::new(&format!("{partial}-wal")).exists() {
+            true => Err(UNFINISHED.into()),
+            false => Ok(report),
+        }
+    });
     // Unlike a rename, a link never replaces a file that appeared meanwhile.
     let carried = carried.and_then(|report| match fs::hard_link(&partial, to) {
         Ok(()) => Ok(report),

@@ -1,116 +1,12 @@
 //! Repositories that older versions wrote, against what the converter makes of
 //! them. The one of v0.8.0 was written with the released crate.
-use knotrail::ordered2::{verify_history, Repository, Verify};
-use rusqlite::Connection;
-use serde_json::{json, Value};
-use std::{
-    collections::BTreeMap,
-    fs,
-    path::{Path, PathBuf},
-    process::{Command, Output},
-};
+mod older;
 
-const BIN: &str = env!("CARGO_BIN_EXE_knotrail-convert");
-const LIMIT: usize = 99;
-/// A pack, and two segments in the database. No notes yet.
-const V042: (&[u8], &[u8], &str) = (
-    include_bytes!("../../tests/data/published-0.4.2.db"),
-    include_bytes!("../../tests/data/published-0.4.2.pack"),
-    "03041ff5326826f382bf52cd8ffebccc77b08926e7dfe85bd3463e51547976a0",
-);
-/// A pack, two branches, a merge of them and two notes.
-const V080: (&[u8], &[u8], &str) = (
-    include_bytes!("data/repository-0.8.0.db"),
-    include_bytes!("data/repository-0.8.0.pack"),
-    "149366ac25cb4379524f8abaf2a67be0a513abd139cdc8536fdc49f10dcb7c75",
-);
-struct Home(PathBuf);
-impl Drop for Home {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-type Files = BTreeMap<String, Vec<u8>>;
-impl Home {
-    fn new(test: &str, (db, pack, pin): (&[u8], &[u8], &str)) -> Self {
-        let name = format!("knotrail-older-{test}-{}", std::process::id());
-        let home = std::env::temp_dir().join(name);
-        fs::create_dir(&home).unwrap();
-        fs::write(home.join("old"), db).unwrap();
-        fs::write(home.join(format!("old.{pin}.pack")), pack).unwrap();
-        Self(home)
-    }
-    fn files(&self) -> Files {
-        let all = fs::read_dir(&self.0).unwrap().map(|file| file.unwrap());
-        let all = all.filter(|file| file.path().is_file());
-        all.map(|file| {
-            let name = file.file_name().into_string().unwrap();
-            (name, fs::read(file.path()).unwrap())
-        })
-        .collect()
-    }
-    fn change(&self, sql: &str) {
-        let db = Connection::open(self.0.join("old")).unwrap();
-        db.execute_batch(sql).unwrap();
-    }
-    fn run(&self) -> Output {
-        let mut command = Command::new(BIN);
-        command.current_dir(&self.0).args(["old", "new"]);
-        command.output().unwrap()
-    }
-    /// Convert, and see that the old files are as they were.
-    fn convert(&self) -> Value {
-        let old = || {
-            let mut files = self.files();
-            files.retain(|name, _| !name.starts_with("new"));
-            files
-        };
-        let before = old();
-        let out = self.run();
-        let said = String::from_utf8_lossy(&out.stderr);
-        assert!(out.status.success(), "{said}");
-        let after = old();
-        assert!(after == before);
-        serde_json::from_slice(&out.stdout).unwrap()
-    }
-    /// Refused, and nothing is there that was not before.
-    fn refuses(&self, reason: &str) {
-        let before = self.files();
-        let out = self.run();
-        let said = String::from_utf8_lossy(&out.stderr);
-        assert!(!out.status.success() && said.contains(reason), "{said}");
-        assert!(self.files() == before, "{:?}", self.files().keys());
-    }
-}
-/// Every branch and its commits, all of them audited.
-fn heads(file: &Path) -> Vec<(String, String, u64)> {
-    let repository = Repository::look(file, |repository| {
-        let store = repository.load(Verify::Now)?;
-        repository.check_heads(&store, LIMIT)?;
-        let mut heads = vec![];
-        for (branch, tip) in repository.branches()? {
-            let commits = verify_history(&store, tip, LIMIT)? as u64;
-            heads.push((branch, knotrail_cli::hex(tip), commits));
-        }
-        Ok(heads)
-    });
-    repository.unwrap()
-}
-/// What the old tables name, asked without the converter.
-fn old_heads(home: &Home) -> Vec<(String, String)> {
-    let db = Connection::open(home.0.join("old")).unwrap();
-    let sql = "SELECT branch,lower(hex(tip)) FROM ordered2_head ORDER BY branch";
-    let mut rows = db.prepare(sql).unwrap();
-    let rows = rows.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
-    rows.map(|row| row.unwrap()).collect()
-}
-fn same_heads(home: &Home, commits: &[u64]) {
-    let new = heads(&home.0.join("new"));
-    let counts: Vec<u64> = new.iter().map(|head| head.2).collect();
-    assert_eq!(counts, commits);
-    let new: Vec<_> = new.into_iter().map(|(name, tip, _)| (name, tip)).collect();
-    assert_eq!(new, old_heads(home));
-}
+use knotrail::ordered2::Repository;
+use older::*;
+use rusqlite::Connection;
+use serde_json::json;
+use std::{fs, process::Command};
 
 #[test]
 fn a_repository_of_v0_4_2_keeps_its_commits() {
@@ -130,7 +26,7 @@ fn a_repository_of_v0_8_0_keeps_commits_branches_and_notes() {
         json!({"branch": "main", "commit": merge, "commits": 4})
     );
     same_heads(&home, &[4, 2]);
-    let notes = Repository::look(&home.0.join("new"), |made| made.notes("why"));
+    let notes = Repository::look(&home.path("new"), |made| made.notes("why"));
     assert_eq!(notes.unwrap(), [&b"a third one"[..], b"another one"]);
     home.refuses("must not exist yet");
 }
@@ -151,12 +47,12 @@ fn saved_sessions_are_named_and_stay() {
 #[test]
 fn what_is_only_in_the_log_is_converted_too() {
     let home = Home::new("log", V080);
-    let db = Connection::open(home.0.join("old")).unwrap();
+    let db = Connection::open(home.path("old")).unwrap();
     db.execute_batch(
         "INSERT INTO ordered2_head SELECT 'late',tip FROM ordered2_head WHERE branch='side'",
     )
     .unwrap();
-    assert!(home.0.join("old-wal").metadata().unwrap().len() > 0);
+    assert!(home.path("old-wal").metadata().unwrap().len() > 0);
     home.convert();
     drop(db);
     same_heads(&home, &[2, 4, 2]);
@@ -175,7 +71,7 @@ fn damage_is_refused_and_leaves_no_repository() {
         home.refuses("");
     }
     let home = Home::new("gone", V080);
-    fs::remove_file(home.0.join(format!("old.{}.pack", V080.2))).unwrap();
+    fs::remove_file(home.path(format!("old.{}.pack", V080.2))).unwrap();
     home.refuses("cannot be read");
 }
 /// Killed again and again a little later. What has the new name is complete, and
@@ -191,10 +87,10 @@ fn a_stop_leaves_nothing_that_opens_and_is_not_complete() {
         std::thread::sleep(std::time::Duration::from_micros(wait * 500));
         child.kill().unwrap();
         child.wait().unwrap();
-        if home.0.join("new").exists() {
+        if home.path("new").exists() {
             same_heads(&home, &[4, 2]);
             for suffix in ["", "-wal", "-shm", "-journal"] {
-                let _ = fs::remove_file(home.0.join(format!("new{suffix}")));
+                let _ = fs::remove_file(home.path(format!("new{suffix}")));
             }
         } else {
             unfinished += 1;
@@ -203,4 +99,49 @@ fn a_stop_leaves_nothing_that_opens_and_is_not_complete() {
     assert!(unfinished > 0);
     home.convert();
     same_heads(&home, &[4, 2]);
+}
+
+// ---- What stays only in the old file ----
+
+#[test]
+fn commits_that_no_branch_reaches_are_counted() {
+    let home = Home::new("unreached", V080);
+    assert_eq!(home.convert()["commits_left_in_old_file"], 0);
+    for (old, branch, commits, left) in [(V080, "main", 2, 2), (V042, "main", 2, 1)] {
+        let home = Home::new("unreached-more", old);
+        home.change(&format!(
+            "DELETE FROM ordered2_head WHERE branch='{branch}'"
+        ));
+        assert_eq!(home.convert()["commits_left_in_old_file"], left, "{branch}");
+        same_heads(&home, &[commits]);
+    }
+}
+#[test]
+fn tables_of_others_are_named() {
+    let home = Home::new("tables", V080);
+    assert_eq!(home.convert()["tables_left_in_old_file"], json!([]));
+    fs::remove_file(home.path("new")).unwrap();
+    home.change(
+        "CREATE TABLE mine(a INTEGER PRIMARY KEY AUTOINCREMENT);
+        CREATE VIEW compute_view AS SELECT * FROM mine;",
+    );
+    let made = home.convert();
+    assert_eq!(
+        made["tables_left_in_old_file"],
+        json!(["compute_view", "mine"])
+    );
+}
+
+/// Each byte of a pack counts, also of what no branch reaches.
+#[test]
+fn a_damaged_pack_is_named_and_leaves_no_repository() {
+    let name = format!("old.{}.pack", V080.2);
+    for at in [0, 40, V080.1.len() / 2, V080.1.len() - 1] {
+        let home = Home::new("damaged-pack", V080);
+        home.change("DELETE FROM ordered2_head");
+        let mut pack = V080.1.to_vec();
+        pack[at] ^= 1;
+        fs::write(home.path(&name), pack).unwrap();
+        home.refuses(&format!("{name} cannot be used"));
+    }
 }
