@@ -1,5 +1,9 @@
 //! A corrected history must equal one in which every step ran in order.
+#[path = "random/xorshift_high.rs"]
+mod random;
+
 use knotrail::replay::{Bounds, Refused, Replay, Steps, View};
+use random::Random;
 use std::{
     cell::Cell,
     collections::BTreeSet,
@@ -114,13 +118,9 @@ impl Steps for Machine {
         Ok(())
     }
 }
-struct Random(u64);
 impl Random {
     fn next(&mut self, most: u64) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 20) % most
+        self.draw() % most
     }
     fn step(&mut self) -> Do {
         let (a, b) = (self.next(KEYS), self.next(KEYS));

@@ -117,7 +117,7 @@ An edit can change the graph, a number and the evidence for that number, each wi
 | Computational | Operations that read a changed number run again |
 | Evidential | Provenance and whatever interprets it are brought up to date |
 
-Each use now says whether its reader [depends on the value alone](docs/compute.md#values-and-evidence) or on its history as well. On a [test chain](tests/compute.rs) of the same length, 15 runs become one, and every kept result shows its new provenance. The Glimmer run predates this. The default stays strict, because **equal numbers do not mean equal future computation**.
+Each use now says whether its reader [depends on the value alone](docs/compute.md#values-and-evidence) or on its history as well. On a [test chain](tests/compute_changes.rs) of the same length, 15 runs become one, and every kept result shows its new provenance. The Glimmer run predates this. The default stays strict, because **equal numbers do not mean equal future computation**.
 
 What is missing most is speed. Every later operation is still looked at, though it does not run. With cheap operations that is nearly all of the time.
 

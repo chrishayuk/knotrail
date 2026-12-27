@@ -1,15 +1,17 @@
 //! Rows and names against plain lists.
+#[path = "random/congruential_one.rs"]
+mod random;
+
 use knotrail::{
     compact::keep,
     names::{Names, Stamp},
     rows::{Rows, WrongWidth},
 };
+use random::Random;
 
-struct Random(u64);
 impl Random {
     fn next(&mut self, below: u64) -> u64 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1);
-        (self.0 >> 33) % below
+        self.draw() % below
     }
 }
 
