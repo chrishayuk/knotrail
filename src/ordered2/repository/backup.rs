@@ -35,7 +35,7 @@ impl Repository {
     ///
     /// Do not copy the database file alone. Recent commits can still be in
     /// its write-ahead log. Check a backup by loading it with
-    /// [`Verify::Now`] and comparing its heads with trusted pins.
+    /// [`Verify::Now`](super::Verify::Now) and comparing its heads with trusted pins.
     ///
     /// The copy has the lineage of this repository and a random number of its
     /// own, which its packs have in their names.
