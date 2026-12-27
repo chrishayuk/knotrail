@@ -1,0 +1,204 @@
+//! The host's functions as operations of the engine.
+use crate::{
+    boundary::Host,
+    refused::Refused,
+    wire::{a_use, count, hex, list, node, option, pin, text, unhex},
+};
+use knotrail::{
+    compute::{Call, Codec, Dependence, Input, Operations, Read, Wait},
+    ordered2::{Occurrence, Outgoing},
+    Id, Pin,
+};
+use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    sync::{Mutex, PoisonError},
+};
+
+/// What uses with one label mean. Declared up front instead of asked, because
+/// the engine looks at every use, and an answer must not change anyway.
+struct Role {
+    delay: u64,
+    is_candidate: bool,
+    accepts_pending: bool,
+    dependence: Dependence,
+}
+/// Operations that the host runs. Values are bytes that only the host reads.
+pub(crate) struct Hosted {
+    version: Pin,
+    roles: HashMap<String, Role>,
+    /// By the label of the occurrence.
+    methods: HashMap<String, Pin>,
+    selects: bool,
+    waits: bool,
+    host: Mutex<Option<Host>>,
+}
+fn flag(from: &Value, name: &str) -> Result<bool, Refused> {
+    let flag = option(&from[name], |value| {
+        let flag = value.as_bool();
+        flag.ok_or_else(|| Refused::request(format!("{name} must be true or false")))
+    })?;
+    Ok(flag.unwrap_or(false))
+}
+fn entries<T>(
+    from: &Value,
+    name: &str,
+    read: impl Fn(&Value) -> Result<T, Refused>,
+) -> Result<HashMap<String, T>, Refused> {
+    let entries = option(&from[name], |value| {
+        let entries = value.as_object();
+        entries.ok_or_else(|| Refused::request(format!("{name} must be an object")))
+    })?;
+    let entries = entries.into_iter().flatten();
+    entries
+        .map(|(key, v)| Ok((key.clone(), read(v)?)))
+        .collect()
+}
+fn role(from: &Value) -> Result<Role, Refused> {
+    Ok(Role {
+        delay: option(&from["delay"], |_| count(from, "delay"))?.unwrap_or(0),
+        is_candidate: flag(from, "candidate")?,
+        accepts_pending: flag(from, "accepts_pending")?,
+        dependence: match flag(from, "value_only")? {
+            true => Dependence::Value,
+            false => Dependence::History,
+        },
+    })
+}
+impl Hosted {
+    pub fn new(from: &Value) -> Result<Self, Refused> {
+        Ok(Self {
+            version: pin(&from["version"])?,
+            roles: entries(from, "roles", role)?,
+            methods: entries(from, "methods", pin)?,
+            selects: flag(from, "selects")?,
+            waits: flag(from, "waits")?,
+            host: Mutex::default(),
+        })
+    }
+    /// Use this host from now on, or none.
+    pub fn attach(&self, host: Option<Host>) {
+        *self.host.lock().unwrap_or_else(PoisonError::into_inner) = host;
+    }
+    fn role(&self, edge: &Outgoing<'_>) -> Option<&Role> {
+        self.roles.get(edge.record.label)
+    }
+    fn ask(&self, what: &str, call: &Call<'_, Vec<u8>>) -> Result<Value, String> {
+        let host = *self.host.lock().unwrap_or_else(PoisonError::into_inner);
+        let host = host.ok_or("this call came without a function to run operations")?;
+        let request = json!({
+            "ask": what,
+            "node": node(&call.node),
+            "inputs": call.inputs.iter().map(input).collect::<Vec<_>>(),
+            "observed": call.observed.map(|value| hex(value)),
+        });
+        let reply = host.ask(request.to_string().as_bytes());
+        let reply: Value = serde_json::from_slice(&reply)
+            .map_err(|error| format!("the reply to {what} cannot be read: {error}"))?;
+        match reply["error"].as_str() {
+            Some(error) => Err(error.into()),
+            None => Ok(reply),
+        }
+    }
+}
+fn message(refused: Refused) -> String {
+    let message = text(&refused.0, "message").map(String::from);
+    message.unwrap_or_default()
+}
+fn wait(from: &Value) -> Result<Wait, String> {
+    match from.as_str() {
+        Some("observation") => Ok(Wait::Observation),
+        Some("declaration") => Ok(Wait::Declaration),
+        _ => match from.as_u64() {
+            Some(id) => Ok(Wait::Use(id)),
+            None => Err("a wait is observation, declaration or the ID of a use".into()),
+        },
+    }
+}
+pub(crate) fn named(wait: &Wait) -> Value {
+    match wait {
+        Wait::Observation => "observation".into(),
+        Wait::Declaration => "declaration".into(),
+        Wait::Use(id) => (*id).into(),
+        Wait::Topic(_) => "topic".into(),
+    }
+}
+fn input(input: &Input<'_, Vec<u8>>) -> Value {
+    let (read, value) = match input.read() {
+        Read::Value(value) => ("value", Some(hex(value))),
+        Read::BeforeStart => ("before_start", None),
+        Read::Blocked => ("blocked", None),
+        Read::Pending => ("pending", None),
+    };
+    let mut out = a_use(&input.edge);
+    out["read"] = read.into();
+    out["value"] = value.into();
+    out["history"] = input.history().map(|pin| hex(&pin)).into();
+    out
+}
+impl Operations for Hosted {
+    type Value = Vec<u8>;
+    type Error = String;
+    fn version(&self) -> Pin {
+        self.version
+    }
+    fn method(&self, node: &Occurrence<'_>) -> Option<Pin> {
+        self.methods.get(node.record.label).copied()
+    }
+    fn run(&self, call: Call<'_, Vec<u8>>) -> Result<Vec<u8>, String> {
+        let reply = self.ask("run", &call)?;
+        unhex(&reply["value"]).map_err(message)
+    }
+    fn identity(&self, value: &Vec<u8>) -> Pin {
+        knotrail::pin(value)
+    }
+    fn delay(&self, edge: &Outgoing<'_>) -> u64 {
+        self.role(edge).map_or(0, |role| role.delay)
+    }
+    fn is_candidate(&self, edge: &Outgoing<'_>) -> bool {
+        self.role(edge).is_some_and(|role| role.is_candidate)
+    }
+    fn select(&self, call: &Call<'_, Vec<u8>>) -> Result<Vec<Id>, String> {
+        let mut candidates = call.inputs.iter().filter(|i| self.is_candidate(&i.edge));
+        if !self.selects {
+            return Ok(candidates.map(|i| i.edge.id).collect());
+        }
+        if candidates.next().is_none() {
+            return Ok(vec![]);
+        }
+        let reply = self.ask("select", call)?;
+        let uses = list(&reply, "uses").map_err(message)?.iter();
+        let ids: Option<_> = uses.map(Value::as_u64).collect();
+        ids.ok_or_else(|| "a selected use is named by its ID".into())
+    }
+    fn waits(&self, call: &Call<'_, Vec<u8>>) -> Result<Vec<Wait>, String> {
+        if !self.waits {
+            return Ok(vec![]);
+        }
+        let reply = self.ask("waits", call)?;
+        let waits = list(&reply, "waits").map_err(message)?;
+        waits.iter().map(wait).collect()
+    }
+    fn accepts_pending(&self, edge: &Outgoing<'_>) -> bool {
+        self.role(edge).is_some_and(|role| role.accepts_pending)
+    }
+    fn dependence(&self, edge: &Outgoing<'_>, _: &Occurrence<'_>) -> Dependence {
+        self.role(edge)
+            .map(|role| role.dependence)
+            .unwrap_or_default()
+    }
+    fn size(&self, value: &Vec<u8>) -> usize {
+        size_of_val(value) + value.len()
+    }
+}
+/// Values are bytes already.
+pub(crate) struct Raw;
+impl Codec for Raw {
+    type Value = Vec<u8>;
+    fn encode(&self, value: &Vec<u8>) -> Vec<u8> {
+        value.clone()
+    }
+    fn decode(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        Some(bytes.to_vec())
+    }
+}
