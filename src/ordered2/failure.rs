@@ -25,12 +25,13 @@ impl fmt::Display for Failure {
 }
 impl error::Error for Failure {
     fn source(&self) -> Option<&(dyn error::Error + 'static)> {
-        Some(match self {
-            Self::Graph(e) => e,
-            Self::Io(e) => e,
+        // The message has told these errors already.
+        match self {
+            Self::Graph(e) => e.source(),
+            Self::Io(e) => e.source(),
             #[cfg(feature = "sqlite")]
-            Self::Database(e) => e,
-        })
+            Self::Database(e) => e.source(),
+        }
     }
 }
 impl From<Error> for Failure {
