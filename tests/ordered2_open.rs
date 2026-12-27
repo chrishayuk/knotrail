@@ -1,4 +1,4 @@
-#![cfg(all(feature = "ordered2", feature = "sqlite"))]
+#![cfg(all(feature = "ordered2", feature = "sqlite", feature = "snapshot"))]
 //! Opening never creates or changes a file that is not a repository, and
 //! creating never touches one that holds something.
 use knotrail::{journal::Journal, ordered2::*};
