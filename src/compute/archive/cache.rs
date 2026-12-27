@@ -8,7 +8,7 @@ use rusqlite::{params, OptionalExtension, Transaction};
 use std::collections::{BTreeSet, HashSet};
 
 /// Marks what a session replaced. Everything else is used later than that.
-const REPLACED: i64 = 0;
+pub(super) const REPLACED: i64 = 0;
 /// How many results that have no room are tried before giving up on the rest.
 const MISFITS: usize = 16;
 
@@ -53,6 +53,10 @@ impl<'t, C: Codec> Cache<'t, C> {
     /// How many results the file ever lost, whoever dropped them.
     pub fn lost(&self) -> Result<i64, Failure> {
         Ok(self.tx.query_row(sql::LOST, [], |r| r.get(0))?)
+    }
+    /// Take so many bytes as used by results that hold.
+    pub fn reserve(&mut self, bytes: u64) {
+        self.taken += bytes;
     }
     fn held(&self) -> Result<u64, Failure> {
         let held: i64 = self.tx.query_row(sql::HELD, [], |r| r.get(0))?;

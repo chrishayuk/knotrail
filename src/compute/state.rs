@@ -1,4 +1,6 @@
 //! What a session knows at one moment, and how to go back to it.
+#[cfg(feature = "sqlite")]
+use super::reach::Difference;
 use super::{
     evidence::{Correction, Evidence},
     order::Order,
@@ -326,6 +328,21 @@ impl<V> State<V> {
             trial.revisions.push(Redirected::One(tick, old));
         }
         self.revisions.set(tick, pin);
+    }
+    /// Run this tick and all after it on another commit. There can be no trial
+    /// and no result from there on, so everything stays in doubt.
+    #[cfg(feature = "sqlite")]
+    pub fn redirect_rest(&mut self, tick: u64, pin: Pin, difference: &Difference) {
+        debug_assert!(self.trial.is_none());
+        let ticks = self.evidence.ticks();
+        // What is in doubt at the last tick goes on being so until there is another.
+        for id in difference.removed.iter().filter(|_| tick < ticks) {
+            self.stale.cut(*id, tick);
+        }
+        for id in &difference.changed {
+            self.stale.insert(*id, tick, ticks, ticks);
+        }
+        self.revisions.set_from(tick, pin);
     }
     /// Run every tick so far, and the next one, on the same commit.
     pub fn fix_revision(&mut self, pin: Pin) {

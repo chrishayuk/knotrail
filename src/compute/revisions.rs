@@ -7,29 +7,49 @@ use std::ops::Deref;
 
 /// One commit per tick, and last the one for the tick still to come.
 #[derive(Clone)]
-pub(super) struct Revisions(Vec<Pin>);
+pub(super) struct Revisions {
+    /// The last one holds for all ticks from there on.
+    pins: Vec<Pin>,
+    ticks: u64,
+}
 impl Revisions {
     /// The same commit at every tick.
     pub fn fixed(pin: Pin, ticks: u64) -> Self {
-        Self((0..=ticks).map(|_| pin).collect())
+        Self {
+            pins: vec![pin],
+            ticks,
+        }
     }
     /// The commit that the next tick will run on.
     pub fn tip(&self) -> Pin {
-        *self.0.last().expect("never empty")
+        *self.pins.last().expect("never empty")
     }
     pub fn at(&self, tick: u64) -> Option<Pin> {
-        self.0.get(usize::try_from(tick).ok()?).copied()
+        let pin = self.pins.get(usize::try_from(tick).ok()?).copied();
+        (tick <= self.ticks).then(|| pin.unwrap_or(self.tip()))
     }
     pub fn set(&mut self, tick: u64, pin: Pin) {
-        self.0[tick as usize] = pin;
+        // Whatever comes behind it stays as it is.
+        let spelled = (tick + 1).min(self.ticks) as usize + 1;
+        if self.pins.len() < spelled {
+            self.pins.resize(spelled, self.tip());
+        }
+        self.pins[tick as usize] = pin;
+    }
+    /// Let this tick and all after it run on one commit.
+    #[cfg(any(feature = "sqlite", test))]
+    pub fn set_from(&mut self, tick: u64, pin: Pin) {
+        self.pins.resize(tick as usize, self.tip());
+        self.pins.push(pin);
     }
     /// Let the tick after the next one start from the same commit.
     pub fn extend(&mut self) {
-        self.0.push(self.tip());
+        self.ticks += 1;
     }
     /// Keep this many ticks and the one after them.
     pub fn truncate(&mut self, ticks: u64) {
-        self.0.truncate(ticks as usize + 1);
+        self.pins.truncate(ticks as usize + 1);
+        self.ticks = ticks;
     }
 }
 /// The graph at each tick. One graph is already open, usually the only one.
@@ -66,6 +86,46 @@ impl<'g> Deref for Opened<'_, 'g> {
         match self {
             Self::Shared(lookups) => lookups,
             Self::Own(lookups) => lookups,
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_equals_one_commit_for_each_tick() {
+        let (mut short, mut plain) = (Revisions::fixed([0; 32], 5), vec![0u8; 6]);
+        let mut x = 1u64;
+        for _ in 0..20_000 {
+            x = x
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let (tick, pin) = ((x >> 40) as usize % plain.len(), (x >> 50) as u8);
+            match (x >> 60) % 6 {
+                0 => {
+                    short.set_from(tick as u64, [pin; 32]);
+                    plain[tick..].fill(pin);
+                }
+                1 | 2 if plain.len() < 40 => {
+                    short.extend();
+                    plain.push(plain[plain.len() - 1]);
+                }
+                3 => {
+                    short.truncate(tick as u64);
+                    plain.truncate(tick + 1);
+                }
+                _ => {
+                    short.set(tick as u64, [pin; 32]);
+                    plain[tick] = pin;
+                }
+            }
+            let at = |tick: usize| short.at(tick as u64).map(|pin| pin[0]);
+            assert!((0..plain.len()).all(|tick| at(tick) == Some(plain[tick])));
+            assert_eq!(
+                (at(plain.len()), short.tip()[0]),
+                (None, plain[plain.len() - 1])
+            );
         }
     }
 }

@@ -6,6 +6,7 @@ use super::{
     memo::{Memo, Recall},
     meter::Meter,
     order::Order,
+    progress::SavedIn,
     revisions::Graphs,
     stale::Stale,
     timeline::{Held, Kept, Timeline},
@@ -81,11 +82,14 @@ pub(super) struct Done<V> {
     pub took: Option<Duration>,
     /// What the result takes logically, except its size.
     pub work: Work,
+    /// See [`super::memo::Recalled`].
+    pub saved_in: Option<SavedIn>,
 }
 impl<V> Clone for Done<V> {
     fn clone(&self) -> Self {
         Self {
             kept: self.kept.clone(),
+            saved_in: self.saved_in.clone(),
             ..*self
         }
     }
@@ -455,9 +459,10 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             Held::Value { identity, value } => self.ops.identity(value) == *identity,
             Held::Pending(_) => false,
         };
-        if let Some(kept) = archived.filter(is_true) {
+        if let Some(found) = archived.filter(|found| is_true(&found.kept)) {
             return Ok(Prepared::Done(Box::new(Done {
-                kept,
+                kept: found.kept,
+                saved_in: found.saved_in,
                 provenance: ready.provenance,
                 outcome: Outcome::Recalled,
                 took: None,
@@ -503,6 +508,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             outcome: Outcome::Ran,
             took,
             work,
+            saved_in: None,
         }))
     }
 }
@@ -527,6 +533,7 @@ fn suspended<V>(ready: &Ready<'_, V>, waits: Vec<Wait>) -> Box<Done<V>> {
         outcome: Outcome::Suspended,
         took: None,
         work: one(ready.reads(), 0),
+        saved_in: None,
     })
 }
 fn done<'k, V>(
@@ -541,6 +548,7 @@ fn done<'k, V>(
         outcome,
         took: None,
         work,
+        saved_in: None,
     }))
 }
 fn inputs<'c, V>(uses: &[Outgoing<'c>], links: &[Link<'c, V>]) -> Vec<Input<'c, V>> {
