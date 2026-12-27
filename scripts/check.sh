@@ -5,7 +5,7 @@ cargo fmt --all --check
 cargo fmt --manifest-path qualify/larql/Cargo.toml --check
 cargo clippy --workspace --locked --all-targets --all-features -- -D warnings
 cargo test --locked -p knotrail --no-default-features
-for feature in snapshot query sqlite ordered2 compute; do
+for feature in digest snapshot query sqlite ordered2 compute; do
   cargo clippy --locked -p knotrail --lib --features "$feature" -- -D warnings
   cargo test --locked -p knotrail --features "$feature"
 done
@@ -54,7 +54,7 @@ python3 scripts/check-docs.py
 python3 scripts/check-causes.py
 forged=$(mktemp -d)
 KNOTRAIL_FORGED="$forged" python3 scripts/check-ordered2.py
-KNOTRAIL_FORGED="$forged" cargo test --locked -p knotrail --features ordered2 --test pinned -- --ignored
+KNOTRAIL_FORGED="$forged" cargo test --locked -p knotrail --features ordered2,snapshot --test pinned -- --ignored
 rm -r "$forged"
 repositories=$(mktemp -d)
 KNOTRAIL_REPOSITORIES="$repositories" cargo test --locked -p knotrail --all-features --test storage_histories

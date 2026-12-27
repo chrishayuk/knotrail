@@ -1,49 +1,10 @@
+//! The plan on an `ordered1` snapshot.
+use super::{Output, Query};
 use crate::{
     snapshot::{Node, Snapshot, Use},
     Error, Id, Pin,
 };
 
-/// Conjunctive endpoint predicate. Absent fields accept all values.
-#[derive(Default, Debug, PartialEq, Eq, Clone)]
-pub struct Filter {
-    /// Exact domain label.
-    pub label: Option<String>,
-    /// Exact logical identifier.
-    pub id: Option<Id>,
-}
-impl Filter {
-    fn accepts(&self, n: Node<'_>) -> bool {
-        self.label.as_ref().is_none_or(|l| l == n.label) && self.id.is_none_or(|id| id == n.id)
-    }
-}
-/// Right-hand endpoint projection. Preserves one contribution per match.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Output {
-    /// Complete node declaration.
-    Node,
-    /// Endpoint ID.
-    Id,
-    /// Count all matching paths.
-    Count,
-}
-/// One typed, bounded path. The parser and direct callers use this same plan.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Query {
-    /// Left endpoint.
-    pub from: Filter,
-    /// Right endpoint.
-    pub to: Filter,
-    /// Follow incoming uses instead of outgoing uses.
-    pub reverse: bool,
-    /// Exact relationship type for each hop.
-    pub role: String,
-    /// Minimum inclusive number of hops.
-    pub min: u8,
-    /// Maximum inclusive number of hops (up to 16).
-    pub max: u8,
-    /// How to expose matching endpoints.
-    pub output: Output,
-}
 /// Read-only projection. Counts are for inspection, never execution support.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Projection<'a> {
@@ -98,7 +59,7 @@ impl<'a> Search<'_, 'a> {
         self.path.push(identity);
         if self.path.len() >= self.q.min as usize {
             let node = self.view.get(id)?;
-            if self.q.to.accepts(node) {
+            if self.q.to.accepts(node.id, node.label) {
                 match &mut self.result {
                     Projection::Nodes(rows) => rows.push(node),
                     Projection::Ids(rows) => rows.push(id),
@@ -119,9 +80,7 @@ impl Query {
     /// The logical visit cap excludes index comparisons, admission and output
     /// encoding. At most one output per charged slot can be retained.
     pub fn inspect<'a>(&self, view: Snapshot<'a>, budget: usize) -> Result<Report<'a>, Error> {
-        if self.min == 0 || self.max < self.min || self.max > 16 {
-            return Err(Error::Limit);
-        }
+        self.check()?;
         let result = match self.output {
             Output::Count => Projection::Count(0),
             Output::Id => Projection::Ids(vec![]),
@@ -137,14 +96,14 @@ impl Query {
         if let Some(id) = self.from.id {
             s.debit()?;
             match view.get(id) {
-                Ok(n) if self.from.accepts(n) => s.follow(id)?,
+                Ok(n) if self.from.accepts(n.id, n.label) => s.follow(id)?,
                 Ok(_) | Err(Error::Missing) => (),
                 Err(e) => return Err(e),
             }
         } else {
             for n in view.nodes() {
                 s.debit()?;
-                if self.from.accepts(n) {
+                if self.from.accepts(n.id, n.label) {
                     s.follow(n.id)?;
                 }
             }

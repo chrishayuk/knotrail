@@ -48,10 +48,10 @@ This is the proposal for v1.0. Today the visitor and the ordered1 profile with i
 | `undo`, `rows`, `chain` | Inside |
 | `linked`, `attributes`, `identity`, `acyclic`, `compact`, `names`, `postings`, `walk` | Inside, one by one, when each is [settled](adopting.md#replace-your-own-graph-structures) |
 | `substitution` | Stays experimental. It is outside the [v0.8 promise](api-0.8.md#everything-around-them) too |
-| `query`, `cypher`, `ordered2::analysis` | Not decided |
+| `query`, `cypher`, `ordered2::analysis` | Not decided. In `query`, what runs on ordered1 goes with that format |
 | Importers, `knotrail-qualify` and Workbench | Outside |
 
-The features are `snapshot`, `query`, `sqlite`, `ordered2` and `compute`. None is on by default, and without any the library has no dependencies.
+The features are `digest`, `snapshot`, `query`, `sqlite`, `ordered2` and `compute`. None is on by default, and without any the library has no dependencies.
 
 Never promised: times, memory use, the figures of physical work, the wording of messages, and the output of `Debug`.
 
@@ -449,7 +449,7 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 | An independent reader accepts and refuses the same histories | [Forged histories](../scripts/check-ordered2.py), then `both_readers_judge_forged_histories_alike` in [the pinned tests](../tests/pinned.rs) | Proven, by the [check script](../scripts/check.sh) and not by `cargo test` |
 | Every changed byte of a segment is refused | [`every_changed_byte_is_refused_before_or_during_use`](../tests/ordered2.rs) | Proven |
 | A damaged mounted segment never gives another answer | [`mounted_segments_refuse_damage_and_never_substitute`](../tests/ordered2.rs) | Proven |
-| Compaction is canonical and keeps identities | [`an_edit_shares_almost_everything_and_compaction_is_canonical`](../tests/ordered2.rs), [`compaction_keeps_identities_branches_and_later_publications`](../tests/ordered2_recovery.rs) | Proven |
+| Compaction is canonical and keeps identities | [`an_edit_shares_almost_everything_and_compaction_is_canonical`](../tests/ordered2_import.rs), [`compaction_keeps_identities_branches_and_later_publications`](../tests/ordered2_recovery.rs) | Proven |
 | What reaches what, the shortest way and the order equal plain searches | [`random_graphs_agree_with_plain_searches_at_every_limit`, `a_cycle_is_named_without_what_only_leads_to_it`](../tests/analysis.rs) | Proven |
 | Merges refuse what overlaps | [`merges_keep_both_parents_and_refuse_overlap`](../tests/ordered2.rs) | Proven |
 | A graph larger than memory can be used | [By hand](ordered2.md#measurements), one run of each step: read, walked, edited and recovered within 2 GB of a 7.4 GB file. After a kill the rows that were edited were compared, since a full audit needs more, 3.2 GB of its own | Partly |

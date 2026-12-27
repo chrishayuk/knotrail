@@ -1,7 +1,7 @@
 //! One directed MATCH with a single typed relationship. No general Cypher
 //! expressions, implicit endpoints, writes, or unbounded paths.
 
-use crate::{Error, Filter, Output, Query};
+use crate::{query::MOST_HOPS, Error, Filter, Output, Query};
 
 struct Input<'a>(&'a str);
 
@@ -100,7 +100,7 @@ pub fn parse(input: &str) -> Result<Query, Error> {
         if lo == 0 || lo > hi {
             return Err(Error::Syntax);
         }
-        if hi > 16 {
+        if hi > MOST_HOPS.into() {
             return Err(Error::Limit);
         }
         (lo as u8, hi as u8)

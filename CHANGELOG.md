@@ -6,6 +6,15 @@
 - **Loading no longer reads every small segment.** They are joined in levels of 16, and `load_mapped` and `Verify::OnRead` read an object when it is asked for. After 20,000 small commits `load_mapped` read 16 KB in place of 50.5 MB. Publishing them wrote 1.38 times as many bytes.
 - **Breaking:** `Repository::compact` takes further commits to keep. A store that reads on use no longer finds what a compaction dropped. New: `Error::Unread`, `Repository::recognise`, `lineage`, `copy`, `commits` and `check_heads`, and `length` and `objects` of a `Pack`. Packs that versions before v0.8 named after a link are no longer looked for.
 - Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.
+- Say [what a consumer declares to be restored completely](docs/restorable.md).
+
+### Changed
+
+- **`pin` no longer needs the feature `snapshot`.** It has the small feature `digest` now, which `snapshot` and `ordered2` bring along. `ordered2`, `compute` and `sqlite` no longer enable `snapshot`, and `sqlite` enables `ordered2`. **If you use `journal`, `ordered2::import`, `ordered2::export` or `ordered2::Migration`, add `snapshot` to your features.** No stored byte changes.
+
+### New
+
+- **Pattern queries on `ordered2` graphs.** `Query::run` takes a `Graph` and gives an `Answer` with the commit, the visits and what was `Found`, where nodes come with their properties. The plan, the Cypher subset, its limits, the order of the results and the visits are those of `Query::inspect` on ordered1, which stays for now. A small query costs more than on ordered1, and following uses backwards reads the whole rows of their owners, which the limit on visits does not bound. `Answer::reads` tells how many uses were read. See [the two formats](docs/query-planning.md#the-two-formats) and [the figures](docs/performance.md#a-pattern-query-on-both-formats).
 
 ## [v0.8.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.8.0) — 2026-12-27
 

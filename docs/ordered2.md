@@ -232,7 +232,7 @@ KNOTRAIL_LONG=1 cargo test --release --all-features --test repository_faults --t
 
 ## Carry a history over
 
-`Migration` turns the revisions of an ordered1 journal into commits, oldest first. The first is stored whole and each later one as only what it changed. The command line does this for a journal and leaves the journal as it is:
+`Migration` turns the revisions of an ordered1 journal into commits, oldest first. Like `import` and `export` it needs the `snapshot` feature. The first is stored whole and each later one as only what it changed. The command line does this for a journal and leaves the journal as it is:
 
 ```sh
 knotrail migrate grid.db "$head" grid.commits
