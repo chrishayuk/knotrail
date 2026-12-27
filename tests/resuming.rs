@@ -3,7 +3,7 @@
 mod saved;
 
 use knotrail::{
-    compute::{Call, Evolution, Evolve, Operations, Options, Session},
+    compute::{Call, Evaluation, Evolution, Evolve, Operations, Options, Session},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
     snapshot::{pin, Id, Pin},
 };
@@ -64,6 +64,107 @@ fn what_holds_again_after_a_restart_is_in_use_again() {
     s.intervene(&g, 0, 1, None).unwrap();
     assert_eq!(live(&s), first);
     assert!(in_use(&file, &s).contains(&false));
+    archive.save(NAME, &s).unwrap();
+    assert!(!in_use(&file, &s).contains(&false));
+}
+const ON_DEMAND: Options = Options {
+    evaluation: Evaluation::OnDemand,
+    ..LIMITS
+};
+/// The file is full. Every process reads back the results of one occurrence and
+/// never those of the others, adds a tick and saves.
+#[test]
+fn what_every_restart_reads_back_is_not_the_first_to_go() {
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let g = Graph::open(&store, tip).unwrap();
+    let file = File::new();
+    file.open(ROOMY).save(NAME, &observed(&g, 0..12)).unwrap();
+    let full = file.open(ROOMY).held().unwrap();
+    let mut ran = vec![];
+    for round in 0..6 {
+        let archive = file.open(full);
+        let resumed = archive.resume(NAME, Sums, &store, ON_DEMAND);
+        let mut s = resumed.unwrap().unwrap();
+        s.demand(&g, s.ticks() - 1, [1]).unwrap();
+        ran.push(s.spent().physical.operations);
+        s.observe(&g, [(1, 100 + round)]).unwrap();
+        s.demand(&g, s.ticks() - 1, [1]).unwrap();
+        archive.save(NAME, &s).unwrap();
+    }
+    assert_eq!(ran, [0; 6], "operations that ran again after each restart");
+}
+/// The first save after reading back finds room, and only a later one does not.
+#[test]
+fn what_was_read_back_is_still_known_when_room_gets_short() {
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let g = Graph::open(&store, tip).unwrap();
+    let file = File::new();
+    file.open(ROOMY).save(NAME, &observed(&g, 0..12)).unwrap();
+    let held = file.open(ROOMY).held().unwrap();
+    // Eight bytes for each result. One tick on demand adds one of them.
+    let archive = file.open(held + 8);
+    let resumed = archive.resume(NAME, Sums, &store, ON_DEMAND);
+    let mut s = resumed.unwrap().unwrap();
+    s.demand(&g, s.ticks() - 1, [1]).unwrap();
+    for value in 0..12 {
+        s.observe(&g, [(1, 100 + value)]).unwrap();
+        s.demand(&g, s.ticks() - 1, [1]).unwrap();
+        archive.save(NAME, &s).unwrap();
+    }
+    let resumed = file.open(held + 8).resume(NAME, Sums, &store, ON_DEMAND);
+    let mut again = resumed.unwrap().unwrap();
+    again.demand(&g, again.ticks() - 1, [1]).unwrap();
+    assert_eq!(again.spent().physical.operations, 0);
+}
+/// Two sessions share their results. One replaces them and saves, then the
+/// other, which still holds them, saves.
+#[test]
+fn what_a_saved_session_holds_is_in_use() {
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let g = Graph::open(&store, tip).unwrap();
+    let file = File::new();
+    let archive = file.open(ROOMY);
+    archive.save(NAME, &observed(&g, [1, 2, 3])).unwrap();
+    archive.save(OTHER, &observed(&g, [1, 2, 3])).unwrap();
+    drop(archive);
+
+    let archive = file.open(ROOMY);
+    let mut one = resume(&archive, &store);
+    one.settle(&g).unwrap();
+    let mut other = archive
+        .resume(OTHER, Sums, &store, LIMITS)
+        .unwrap()
+        .unwrap();
+    other.settle(&g).unwrap();
+    other.intervene(&g, 0, 1, Some(99)).unwrap();
+    archive.save(OTHER, &other).unwrap();
+    archive.save(NAME, &one).unwrap();
+    assert!(!in_use(&file, &one).contains(&false));
+}
+#[test]
+fn what_ceased_and_was_read_back_before_the_next_save_is_in_use() {
+    const FORGETFUL: Options = Options {
+        remembered: 0,
+        ..LIMITS
+    };
+    let mut store = Store::new();
+    let tip = graph(&mut store);
+    let g = Graph::open(&store, tip).unwrap();
+    let file = File::new();
+    file.open(ROOMY)
+        .save(NAME, &observed(&g, [1, 2, 3]))
+        .unwrap();
+
+    let archive = file.open(ROOMY);
+    let resumed = archive.resume(NAME, Sums, &store, FORGETFUL);
+    let mut s = resumed.unwrap().unwrap();
+    s.settle(&g).unwrap();
+    archive.save(NAME, &s).unwrap();
+    s.intervene(&g, 0, 1, Some(99)).unwrap();
+    s.intervene(&g, 0, 1, None).unwrap();
     archive.save(NAME, &s).unwrap();
     assert!(!in_use(&file, &s).contains(&false));
 }
@@ -189,4 +290,56 @@ fn deriving_a_learned_graph_again_reads_what_its_tick_changed() {
         3 * resumed <= learned,
         "{resumed} reads, {learned} at first"
     );
+}
+/// The number of its operation is what the first occurrence observes. One adds an
+/// occurrence that reads nothing, and two removes it.
+struct Switching;
+impl Operations for Switching {
+    type Value = u64;
+    type Error = ();
+    fn version(&self) -> Pin {
+        [4; 32]
+    }
+    fn run(&self, call: Call<'_, u64>) -> Result<u64, ()> {
+        Ok(call.observed.copied().unwrap_or(0))
+    }
+    fn identity(&self, value: &u64) -> Pin {
+        pin(&value.to_le_bytes())
+    }
+}
+impl Evolve for Switching {
+    fn is_editor(&self, node: &Occurrence<'_>) -> bool {
+        node.id == 1
+    }
+    fn edits(&self, _: &Occurrence<'_>, value: &u64) -> Vec<Edit> {
+        match value {
+            1 => vec![Edit::PutNode(NEW, Body::new("Given", 1, &[]).unwrap())],
+            2 => vec![Edit::RemoveNode(NEW)],
+            _ => vec![],
+        }
+    }
+}
+/// The last tick removed an occurrence from the graph of the tick to come. After
+/// a restart that is taken back, so the next tick has it and must compute it.
+#[test]
+fn what_was_removed_for_the_next_tick_can_come_back_after_a_restart() {
+    let mut store = Store::new();
+    let first = [Edit::PutNode(1, Body::new("Given", 1, &[]).unwrap())];
+    let first = commit(&store, &[], &first).unwrap();
+    let first = first.admit(&mut store).unwrap();
+    let graph = Graph::open(&store, first).unwrap();
+    let mut before = Evolution::new(Switching, &graph, ON_DEMAND).unwrap();
+    for value in [1, 0, 2] {
+        before.observe(&mut store, [(1, value)]).unwrap();
+    }
+    let file = File::new();
+    file.open(ROOMY).save_evolution(NAME, &before).unwrap();
+
+    let archive = file.open(ROOMY);
+    let resumed = archive.resume_evolution(NAME, Switching, &mut store, ON_DEMAND);
+    let (mut after, _) = resumed.unwrap().unwrap();
+    after.intervene(&mut store, 2, 1, Some(0)).unwrap();
+    after.observe(&mut store, []).unwrap();
+    after.demand(&store, 3, [NEW]).unwrap();
+    assert_eq!(after.session().value(3, NEW), Some(&0));
 }
