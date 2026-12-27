@@ -117,6 +117,26 @@ fn files_of_older_versions_are_refused_by_name() {
     change(&other, "CREATE TABLE t(x)");
     assert_eq!(what(&other), Recognised::Other);
 }
+#[test]
+fn saved_sessions_of_older_versions_are_refused_by_name() {
+    for saved in [
+        &include_bytes!("data/saved-0.4.2.db")[..],
+        include_bytes!("data/saved-0.7.7.db"),
+    ] {
+        let scratch = Scratch::new("saved");
+        let file = scratch.file();
+        fs::write(&file, saved).unwrap();
+        let (kind, what) = refused(&file);
+        assert_eq!(kind, io::ErrorKind::Unsupported);
+        for said in ["sessions saved by v0.4 to v0.8", "v0.8 reads it"] {
+            assert!(what.contains(said), "{what}");
+        }
+        assert_eq!(Repository::recognise(&file).unwrap(), Recognised::Sessions);
+        // Nor does making a new one there touch it.
+        assert!(Repository::create(&file, Durability::System).is_err());
+        assert_eq!(fs::read(&file).unwrap(), saved);
+    }
+}
 
 // ---- Packs ----
 

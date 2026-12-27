@@ -660,6 +660,9 @@ fn other_files_are_refused_by_what_they_are() {
     assert!(home.everything() == before);
     let older = include_bytes!("../../tests/data/published-0.4.2.db");
     fs::write(home.file("older"), older).unwrap();
+    let saved = include_bytes!("../../tests/data/saved-0.7.7.db");
+    fs::write(home.file("saved"), saved).unwrap();
+    home.refuses(&["log", "saved", MAIN], "sessions saved by v0.4 to v0.8");
     for args in [&["log", "older", MAIN][..], &["audit", "older", "3"]] {
         home.refuses(args, "written by v0.4 to v0.8");
         home.refuses(args, "knotrail-convert converts it");

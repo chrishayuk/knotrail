@@ -20,6 +20,8 @@ const APPLICATION: i64 = 0x4b54_524c;
 const FORMAT: i64 = 1;
 /// The table that versions before 0.9 always made.
 const OLDER: &str = "ordered2_head";
+/// The table of a file of sessions from before 0.9.
+const SAVED: &str = "compute_session";
 
 /// Whether everything that belongs to a repository is there.
 #[derive(Clone, Copy)]
@@ -100,6 +102,9 @@ pub enum Recognised {
     Repository,
     /// A repository written by v0.4 to v0.8. `knotrail-convert` converts it.
     Older,
+    /// Sessions that v0.4 to v0.8 saved in a file of their own, with
+    /// `compute::Archive`. No later version reads them.
+    Sessions,
     /// Something else, or nothing yet.
     Other,
 }
@@ -108,6 +113,7 @@ pub(super) fn recognise(db: &Connection) -> rusqlite::Result<Recognised> {
     Ok(match application {
         APPLICATION => Recognised::Repository,
         _ if has_table(db, OLDER)? => Recognised::Older,
+        _ if has_table(db, SAVED)? => Recognised::Sessions,
         _ => Recognised::Other,
     })
 }
@@ -121,6 +127,13 @@ pub(super) fn read(db: &Connection, file: &Path, real: PathBuf) -> Result<(Pin, 
                 Unsupported,
                 "a repository of an older format, written by v0.4 to v0.8. \
                  knotrail-convert converts it",
+            )
+        }
+        Recognised::Sessions => {
+            return refuse(
+                Unsupported,
+                "sessions saved by v0.4 to v0.8 in a file of their own, which this \
+                 version does not read. The file stays as it is, and v0.8 reads it",
             )
         }
         Recognised::Other if is_empty(db)? && is_lost(file)? => return Err(lost(file)),
