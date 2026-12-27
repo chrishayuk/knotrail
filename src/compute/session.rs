@@ -13,7 +13,7 @@ use super::{
     state::State,
     step::{Context, Traces},
     timeline::{Held, Kept, Placed},
-    topics::Declared,
+    topics::{AsksEditor, Declared},
     trace::Trace,
     trail,
     unwind::concluded,
@@ -99,6 +99,8 @@ pub struct Session<O: Operations> {
     meter: Meter,
     /// Whether an evolution decides where one call ends and the next begins.
     is_driven: bool,
+    /// How an evolution asks who can edit the graph.
+    asks_editor: Option<AsksEditor<O>>,
     /// Whether all calls count as one, because the log is followed again.
     is_remaking: bool,
     /// What this call of an evolution put in doubt, or would have. Nothing is
@@ -129,6 +131,12 @@ impl<O: Operations> Session<O> {
         self.state.lengthen(longest);
         Ok(())
     }
+    /// Who can edit this graph, if the index says so.
+    pub(super) fn indexed_editors(&self, graph: &Graph<'_>) -> Result<Vec<Id>, Unindexed> {
+        let base = self.state.base.as_ref().ok_or(Unindexed::Unnamed)?;
+        let editors = base.editors(graph).map_err(|_| Unindexed::Damaged)?;
+        editors.ok_or(Unindexed::NoEditors)
+    }
     /// Whether this rests on an [index](Options::index) and so has not asked the
     /// consumer about every occurrence.
     pub fn is_indexed(&self) -> bool {
@@ -156,6 +164,7 @@ impl<O: Operations> Session<O> {
             archive: None,
             meter,
             is_driven: false,
+            asks_editor: None,
             is_remaking: false,
             affected: BTreeSet::new(),
             options,
@@ -249,8 +258,9 @@ impl<O: Operations> Session<O> {
         &self.meter
     }
     /// Let several calls count as one, until [`Session::restart`].
-    pub(super) fn drive(&mut self) {
+    pub(super) fn drive(&mut self, asks_editor: AsksEditor<O>) {
         self.is_driven = true;
+        self.asks_editor = Some(asks_editor);
     }
     /// Whether an evolution decides on which graph each tick runs.
     #[cfg(feature = "sqlite")]
@@ -612,6 +622,7 @@ impl<O: Operations> Session<O> {
             shares: true,
             schedule: self.options.schedule,
             traces: self.traces(),
+            asks_editor: self.asks_editor,
         }
     }
     fn traces(&self) -> Traces<'_> {

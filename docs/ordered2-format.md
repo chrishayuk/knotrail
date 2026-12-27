@@ -129,16 +129,16 @@ The root of an index is an object of the kind `D`. Its first detail byte says wh
 
 | Map | Key | Value |
 |---|---|---|
-| `D` | Occurrence | u64 longest delay of its uses. If it has or watches topics, then u32 number of topics it has, those, and those it watches, 32 bytes each. Both lists are in strictly ascending order of bytes |
+| `D` | Occurrence | u64 longest delay of its uses. If it has or watches topics, then u32 number of topics it has, those, and those it watches, 32 bytes each. Both lists are in strictly ascending order of bytes. If it can edit the graph, then a byte that is 1 |
 | `T` | Topic (four words), 0 for had or 1 for watched, occurrence | Nothing |
 | `L` | The largest u64 minus the longest delay, occurrence | Nothing |
 | `H` | Occurrence | Twice its height, plus one if its provenance is needed, in the fewest whole bytes that hold it and at least one |
 
-`D` holds only occurrences that declare anything, and `L` only those with a delay above zero. The words of a topic are its 32 bytes, eight at a time as u64. `T` and `L` follow from `D`.
+`D` holds only occurrences that declare anything, and `L` only those with a delay above zero. The words of a topic are its 32 bytes, eight at a time as u64. An occurrence that can edit the graph has a key in `T` with four zero words, 2 and its ID. **The same key with the ID zero says that editors were asked for.** Without it the index says nothing about them. Apart from that key, `T` and `L` follow from `D`.
 
 A chunk of `T` has the encoding 2. It has seven widths, for six words and the ends column, and [the hash that ends a chunk](#where-a-chunk-ends) goes over six words. The other three maps have the encoding 1.
 
-The first index follows from the graph and the version alone, so equal ones have equal roots. Heights depend on the order of edits. An index of heights is right if every occurrence of the graph has one and nothing else has, each height is above those of its inputs without a delay, none is above the number in the root, and the inputs of whatever is needed are needed too.
+The first index follows from the graph, the version and whether editors were asked for, so equal ones have equal roots. Heights depend on the order of edits. An index of heights is right if every occurrence of the graph has one and nothing else has, each height is above those of its inputs without a delay, none is above the number in the root, and the inputs of whatever is needed are needed too.
 
 [A test](../tests/index.rs) pins the bytes of both. No second reader reads them.
 

@@ -402,7 +402,7 @@ let session = Session::new(ops, &graph, options)?; // asks about no occurrence
 - **`version` has to cover `delay`, `topics` and `watches`.** Before an operation runs, the engine asks for them again and compares. A difference is refused as `Redeclared`: the operations changed and their version did not. A result that is found and does not run is not compared. `check` compares it.
 - The index holds the longest delay of an occurrence. If two of its uses exchange their delays without a new `version`, that is not noticed here.
 - If a part of the index is damaged, a call that needs it is refused and changes nothing. `Session::forget_index` goes on without the index. An `Evolution` has no such call: resume it without one.
-- For an `Evolution` the index is that of the commit it starts from. The engine still asks `is_editor` about every occurrence.
+- For an `Evolution` the index is that of the commit it starts from. **Make it with `build_evolving` and `follow_evolving`**, which also ask `is_editor`. An index made without that question says so, and is never read as "nobody edits": the evolution then asks about every occurrence itself, or with `needs_index` it is refused as `NoEditors`. `version` has to cover `is_editor` too, and it is compared before each run.
 - **Resuming puts everything in doubt without a list.** The graph lists the occurrences once a call goes through all of them: `settle`, or a new tick with `Evaluation::Eager`. On demand the first tick of a graph costs nothing for each occurrence either.
 - Once results at the last tick hold, the next tick starts from those who read an earlier one. The session takes them from the index the first time, which costs as much as there are such readers.
 

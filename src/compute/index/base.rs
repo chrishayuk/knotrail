@@ -1,7 +1,10 @@
 //! What a session takes from an index in place of asking the consumer.
 use super::{entry::Side, DeclaredIndex};
 use crate::{
-    compute::{topics::Declared, Operations, Topic, Unindexed},
+    compute::{
+        topics::{AsksEditor, Declared},
+        Operations, Topic, Unindexed,
+    },
     ordered2::{Graph, Occurrence, Outgoing},
     Error, Id, Pin,
 };
@@ -51,6 +54,14 @@ impl Base {
             has_strangers: false,
         };
         Ok((base, index.longest()))
+    }
+    /// Everyone who can edit the graph, or None if the index does not say so of
+    /// this graph.
+    pub fn editors(&self, graph: &Graph<'_>) -> Result<Option<Vec<Id>>, Error> {
+        match graph.state() == self.state {
+            true => DeclaredIndex::open(graph.store(), self.pin)?.editors(),
+            false => Ok(None),
+        }
     }
     /// Everyone who reads an earlier tick, says the index. An edit since can
     /// have changed that for those who are known.
@@ -146,11 +157,22 @@ impl<'r, 'g> Reader<'r, 'g> {
         ops: &O,
         node: &Occurrence<'_>,
         uses: &[Outgoing<'_>],
+        asks: Option<AsksEditor<O>>,
         state: impl FnOnce() -> Result<Pin, Error>,
     ) -> Result<bool, Error> {
         if self.base.edited.contains(&node.id) && state()? != self.base.state {
             return Ok(true);
         }
-        Ok(self.index()?.declared(node.id)? == Declared::of(ops, node, uses))
+        let index = self.index()?;
+        let declared = index.declared(node.id)?;
+        let now = Declared::with_editor(ops, node, uses, asks);
+        // Only an index that names editors can be wrong about them, and only an
+        // evolution can tell.
+        let is_comparable = asks.is_some() && index.names_editors()?;
+        let is_editor = match is_comparable {
+            true => now.is_editor,
+            false => declared.is_editor,
+        };
+        Ok(declared == Declared { is_editor, ..now })
     }
 }

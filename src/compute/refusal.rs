@@ -59,6 +59,9 @@ pub enum Unindexed {
     Lost,
     /// It is not an index, or its bytes are not those that were written.
     Damaged,
+    /// It does not say who [edits](super::Evolve::is_editor) the graph, and an
+    /// evolution needs that. See [`super::DeclaredIndex::build_evolving`].
+    NoEditors,
     /// It describes another graph.
     OtherGraph,
     /// It describes another [version](super::Operations::version) of the
@@ -71,6 +74,7 @@ impl fmt::Display for Unindexed {
             Self::Unnamed => "no index was named, and opening needs one",
             Self::Lost => "the index is not in the store",
             Self::Damaged => "the index is damaged",
+            Self::NoEditors => "the index does not say who edits the graph",
             Self::OtherGraph => "the index describes another graph",
             Self::OtherVersion => "the index describes another version of the operations",
         })

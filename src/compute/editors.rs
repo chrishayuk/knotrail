@@ -24,12 +24,17 @@ impl Editors {
             }
             Ok::<_, Error>(())
         })?;
-        Ok(Self {
+        Ok(Self::given(graph, now))
+    }
+    /// All editors of this graph, from whoever knows them.
+    pub fn given(graph: &Graph<'_>, now: impl IntoIterator<Item = Id>) -> Self {
+        let now: BTreeSet<Id> = now.into_iter().collect();
+        Self {
             graph: graph.commit(),
             ever: now.clone(),
             now,
             seen: HashSet::from([graph.commit()]),
-        })
+        }
     }
     pub fn now(&self) -> &BTreeSet<Id> {
         &self.now

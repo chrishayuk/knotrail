@@ -194,7 +194,12 @@ pub(super) struct Declared {
     pub topics: BTreeSet<Topic>,
     /// What it depends on.
     pub watches: BTreeSet<Topic>,
+    /// Whether it can edit the graph. False also where nobody asked.
+    pub is_editor: bool,
 }
+/// How to ask whether an operation can edit the graph. Only who knows that
+/// there are edits at all has this question: [`super::Evolve::is_editor`].
+pub(super) type AsksEditor<O> = fn(&O, &Occurrence<'_>) -> bool;
 impl Declared {
     /// Ask the consumer.
     pub fn of<O: Operations>(ops: &O, node: &Occurrence<'_>, uses: &[Outgoing<'_>]) -> Self {
@@ -202,6 +207,19 @@ impl Declared {
             delay: uses.iter().map(|u| ops.delay(u)).max().unwrap_or(0),
             topics: ops.topics(node, uses).into_iter().collect(),
             watches: ops.watches(node).into_iter().collect(),
+            is_editor: false,
+        }
+    }
+    /// The same, with the question for editors if there is one.
+    pub fn with_editor<O: Operations>(
+        ops: &O,
+        node: &Occurrence<'_>,
+        uses: &[Outgoing<'_>],
+        asks: Option<AsksEditor<O>>,
+    ) -> Self {
+        Self {
+            is_editor: asks.is_some_and(|asks| asks(ops, node)),
+            ..Self::of(ops, node, uses)
         }
     }
 }

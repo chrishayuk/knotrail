@@ -1,10 +1,18 @@
 //! Who reads an earlier tick, who has a topic and who watches one, in one graph.
 use super::{
-    entry::{decode, delay_key, encode, entry_key, topic_key, Side, DELAYS, ENTRIES, LONG, TOPICS},
+    entry::{
+        decode, delay_key, editor_key, encode, entry_key, topic_key, Side, DELAYS, EDITORS_ASKED,
+        ENTRIES, LONG, TOPICS,
+    },
     Index, Of, Root,
 };
 use crate::{
-    compute::{meter::Meter, reach::between, topics::Declared, Operations, Refusal, Topic},
+    compute::{
+        meter::Meter,
+        reach::between,
+        topics::{AsksEditor, Declared},
+        Evolve, Operations, Refusal, Topic,
+    },
     ordered2::{
         store::{Digests, Sink, Stage},
         tree::{self, Changes, Key, MapBuilder, Opened},
@@ -41,9 +49,26 @@ impl fmt::Debug for DeclaredIndex<'_> {
 }
 impl<'a> DeclaredIndex<'a> {
     /// Ask the consumer about every occurrence of a graph.
+    ///
+    /// It says nothing about editors. For an [`super::super::Evolution`] use
+    /// [`DeclaredIndex::build_evolving`].
     pub fn build<O: Operations>(ops: &O, graph: &Graph<'_>) -> Result<Index, Refusal<O::Error>> {
+        Self::build_with(ops, None, graph)
+    }
+    /// The same, and ask each whether it is an [editor](Evolve::is_editor).
+    pub fn build_evolving<O: Evolve>(
+        ops: &O,
+        graph: &Graph<'_>,
+    ) -> Result<Index, Refusal<O::Error>> {
+        Self::build_with(ops, Some(O::is_editor), graph)
+    }
+    fn build_with<O: Operations>(
+        ops: &O,
+        asks: Option<AsksEditor<O>>,
+        graph: &Graph<'_>,
+    ) -> Result<Index, Refusal<O::Error>> {
         let mut stage = Stage::new(graph.store());
-        let root = make(ops, graph, &mut stage)?;
+        let root = make(ops, asks, graph, &mut stage)?;
         Ok(Index::seal(stage, &root))
     }
     /// Open an index of any graph in the same store. This reads its root alone.
@@ -75,15 +100,54 @@ impl<'a> DeclaredIndex<'a> {
     pub fn longest(&self) -> u64 {
         self.root.most
     }
+    /// Whether editors were asked for when it was made. If not, it knows none,
+    /// which does not mean that there are none.
+    pub fn names_editors(&self) -> Result<bool, Error> {
+        Ok(self.topics.get(&editor_key(EDITORS_ASKED))?.is_some())
+    }
+    /// Occurrences that can edit the graph, by ascending ID, or None if
+    /// [nobody asked](DeclaredIndex::names_editors).
+    pub fn editors(&self) -> Result<Option<Vec<Id>>, Error> {
+        let mut ids = self.listed(&editor_key(EDITORS_ASKED))?;
+        Ok((ids.first() == Some(&EDITORS_ASKED)).then(|| ids.split_off(1)))
+    }
     /// The index of an edited graph, at the cost of what was edited. The graph
-    /// before the edits has to be the one that this describes.
+    /// before the edits has to be the one that this describes. Refused as
+    /// [`Error::Stale`] if this names editors, which only
+    /// [`DeclaredIndex::follow_evolving`] can go on doing.
     pub fn follow<O: Operations>(
         &self,
         ops: &O,
         before: &Graph<'_>,
         after: &Graph<'_>,
     ) -> Result<Index, Refusal<O::Error>> {
-        self.root.expect(before.state(), ops.version())?;
+        self.follow_with(ops, None, before, after)
+    }
+    /// The same for an index that names editors. Refused as [`Error::Stale`] if
+    /// this does not.
+    pub fn follow_evolving<O: Evolve>(
+        &self,
+        ops: &O,
+        before: &Graph<'_>,
+        after: &Graph<'_>,
+    ) -> Result<Index, Refusal<O::Error>> {
+        self.follow_with(ops, Some(O::is_editor), before, after)
+    }
+    fn expect<E>(&self, graph: &Graph<'_>, version: Pin, is_asked: bool) -> Result<(), Refusal<E>> {
+        self.root.expect(graph.state(), version)?;
+        match self.names_editors()? == is_asked {
+            true => Ok(()),
+            false => Err(Error::Stale.into()),
+        }
+    }
+    fn follow_with<O: Operations>(
+        &self,
+        ops: &O,
+        asks: Option<AsksEditor<O>>,
+        before: &Graph<'_>,
+        after: &Graph<'_>,
+    ) -> Result<Index, Refusal<O::Error>> {
+        self.expect(before, ops.version(), asks.is_some())?;
         let difference = between(&Meter::default(), before, after)?;
         let (mut entries, mut topics, mut delays) =
             (Changes::new(), Changes::new(), Changes::new());
@@ -91,7 +155,10 @@ impl<'a> DeclaredIndex<'a> {
             let old = self.declared(*id)?;
             let new = match difference.removed.contains(id) {
                 true => Declared::default(),
-                false => Declared::of(ops, &after.get(*id)?, after.row(*id)?.uses()),
+                false => {
+                    let row = after.row(*id)?;
+                    Declared::with_editor(ops, &after.get(*id)?, row.uses(), asks)
+                }
             };
             if old == new {
                 continue;
@@ -162,9 +229,12 @@ impl<'a> DeclaredIndex<'a> {
         self.related(topic, Side::Watched)
     }
     pub(super) fn related(&self, topic: &Topic, side: Side) -> Result<Vec<Id>, Error> {
-        let from = topic_key(topic, side, 0);
+        self.listed(&topic_key(topic, side, 0))
+    }
+    /// Everyone whose key begins like this one.
+    fn listed(&self, from: &Key<LONG>) -> Result<Vec<Id>, Error> {
         let mut ids = vec![];
-        self.topics.scan(&from, |key, _| {
+        self.topics.scan(from, |key, _| {
             let is_there = key[..LONG - 1] == from[..LONG - 1];
             ids.extend(is_there.then_some(key[LONG - 1]));
             Ok(is_there)
@@ -182,8 +252,24 @@ impl<'a> DeclaredIndex<'a> {
         ops: &O,
         graph: &Graph<'_>,
     ) -> Result<(), Refusal<O::Error>> {
-        self.root.expect(graph.state(), ops.version())?;
-        if make(ops, graph, &mut Digests)? != self.root {
+        self.audit_with(ops, None, graph)
+    }
+    /// The same for an index that names editors.
+    pub fn audit_evolving<O: Evolve>(
+        &self,
+        ops: &O,
+        graph: &Graph<'_>,
+    ) -> Result<(), Refusal<O::Error>> {
+        self.audit_with(ops, Some(O::is_editor), graph)
+    }
+    fn audit_with<O: Operations>(
+        &self,
+        ops: &O,
+        asks: Option<AsksEditor<O>>,
+        graph: &Graph<'_>,
+    ) -> Result<(), Refusal<O::Error>> {
+        self.expect(graph, ops.version(), asks.is_some())?;
+        if make(ops, asks, graph, &mut Digests)? != self.root {
             return Err(Error::Invalid.into());
         }
         // Equal roots prove what the bodies are. Reading proves that they are there.
@@ -207,17 +293,21 @@ fn topic_keys(id: Id, declared: &Declared) -> impl Iterator<Item = Key<LONG>> + 
     let had = declared.topics.iter();
     let had = had.map(move |topic| topic_key(topic, Side::Had, id));
     let watched = declared.watches.iter();
+    let edits = declared.is_editor.then(|| editor_key(id));
     had.chain(watched.map(move |topic| topic_key(topic, Side::Watched, id)))
+        .chain(edits)
 }
 fn make<O: Operations>(
     ops: &O,
+    asks: Option<AsksEditor<O>>,
     graph: &Graph<'_>,
     sink: &mut impl Sink,
 ) -> Result<Root<MAPS>, Refusal<O::Error>> {
     let mut entries = MapBuilder::new(ENTRIES);
     let (mut topics, mut delays) = (vec![], vec![]);
+    topics.extend(asks.map(|_| editor_key(EDITORS_ASKED)));
     graph.visit_rows(|node, row| {
-        let declared = Declared::of(ops, &node, row.uses());
+        let declared = Declared::with_editor(ops, &node, row.uses(), asks);
         if declared != Declared::default() {
             entries.push(sink, entry_key(node.id), &encode(&declared)?)?;
             topics.extend(topic_keys(node.id, &declared));

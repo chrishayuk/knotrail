@@ -43,8 +43,9 @@ pub struct Options {
     /// A [`super::DeclaredIndex`] of the commit that a session starts from or
     /// resumes with. The store of the graph has to hold it.
     ///
-    /// With one, opening asks the consumer about no occurrence, except that an
-    /// evolution still asks each whether it [edits](super::Evolve::is_editor). It is used only
+    /// With one, opening asks the consumer about no occurrence. An evolution
+    /// needs one [made for it](super::DeclaredIndex::build_evolving), or it asks
+    /// each whether it [edits](super::Evolve::is_editor). An index is used only
     /// if it is there and describes this graph and
     /// [version](super::Operations::version). Otherwise every occurrence is asked,
     /// as without one, and [`super::Session::is_indexed`] tells which it was. Later

@@ -33,7 +33,12 @@ pub(in crate::compute) enum Side {
     Had,
     /// It depends on what is found there.
     Watched,
+    /// It can edit the graph. That has no topic.
+    Edits,
 }
+/// Says that editors were asked for, also if there are none. No occurrence has
+/// the ID zero.
+pub(super) const EDITORS_ASKED: Id = 0;
 
 pub(super) fn entry_key(id: Id) -> Key {
     [id, 0, 0]
@@ -48,10 +53,16 @@ pub(super) fn topic_key(topic: &Topic, side: Side, id: Id) -> Key<LONG> {
     key[LONG - 1] = id;
     key
 }
+pub(super) fn editor_key(id: Id) -> Key<LONG> {
+    let mut key = [0; LONG];
+    (key[LONG - 2], key[LONG - 1]) = (Side::Edits as u64, id);
+    key
+}
 pub(super) fn delay_key(delay: u64, id: Id) -> Key {
     [u64::MAX - delay, id, 0]
 }
-/// The delay, and then the topics of both sides if there are any.
+/// The delay, then the topics of both sides if there are any, and then a one for
+/// an editor.
 pub(super) fn encode(declared: &Declared) -> Result<Vec<u8>, Error> {
     let mut w = Writer::new();
     w.u64(declared.delay);
@@ -59,6 +70,9 @@ pub(super) fn encode(declared: &Declared) -> Result<Vec<u8>, Error> {
         w.u32(u32::try_from(declared.topics.len()).map_err(|_| Error::Limit)?);
         let topics = declared.topics.iter().chain(&declared.watches);
         topics.for_each(|topic| w.raw(topic.as_bytes()));
+    }
+    if declared.is_editor {
+        w.raw(&[1]);
     }
     Ok(w.finish())
 }
@@ -68,15 +82,16 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Declared, Error> {
         delay: r.u64()?,
         ..Declared::default()
     };
-    if !r.is_empty() {
+    if r.rest().len() > 1 {
         let had = r.u32()?;
         for _ in 0..had {
             add(&mut declared.topics, &mut r)?;
         }
-        while !r.is_empty() {
+        while r.rest().len() > 1 {
             add(&mut declared.watches, &mut r)?;
         }
     }
+    declared.is_editor = r.rest() == [1];
     // Nothing else says the same, so equal declarations have equal bytes.
     (declared != Declared::default() && encode(&declared)? == bytes)
         .then_some(declared)

@@ -57,14 +57,16 @@ impl<O: Evolve> Evolution<O> {
     /// Start from a graph before its first tick. Nothing runs yet. See
     /// [`Session::new`].
     pub fn new(ops: O, graph: &Graph<'_>, options: Options) -> Outcome<Self, O> {
-        Ok(Self::follow(Session::new(ops, graph, options)?, graph)?)
+        Self::follow(Session::new(ops, graph, options)?, graph)
     }
-    fn follow(mut session: Session<O>, graph: &Graph<'_>) -> Result<Self, Error> {
-        session.drive();
-        Ok(Self {
-            editors: Editors::of(session.operations(), graph)?,
-            session,
-        })
+    fn follow(mut session: Session<O>, graph: &Graph<'_>) -> Outcome<Self, O> {
+        session.drive(O::is_editor);
+        let editors = match session.indexed_editors(graph) {
+            Ok(found) => Editors::given(graph, found),
+            Err(why) if session.options().needs_index => return Err(Refusal::Unindexed(why)),
+            Err(_) => Editors::of(session.operations(), graph)?,
+        };
+        Ok(Self { editors, session })
     }
     /// Derive every learned graph again from saved evidence, on demand.
     #[cfg(feature = "sqlite")]

@@ -10,7 +10,7 @@ use super::{
     revisions::Graphs,
     stale::Stale,
     timeline::{Held, Kept, Timeline},
-    topics::{Found, Topics},
+    topics::{AsksEditor, Found, Topics},
     unread::{Seen, Slots},
     Call, Dependence, Input, Operations, Outcome, Place, Read, Refusal, Schedule, Wait,
 };
@@ -39,6 +39,8 @@ pub(super) struct Context<'p, 'g, O: Operations> {
     pub shares: bool,
     pub schedule: Schedule,
     pub traces: Traces<'p>,
+    /// Asked before a run too, in an evolution.
+    pub asks_editor: Option<AsksEditor<O>>,
 }
 /// Which occurrences to work out provenance for. For others it is the same as
 /// the cause, and nobody may look at it.
@@ -478,7 +480,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         if let Some(index) = &self.graphs.index {
             let uses: Vec<_> = ready.inputs.iter().map(|input| input.edge).collect();
             let state = || Ok(self.graphs.at(tick)?.graph().state());
-            if !index.agrees(self.ops, &ready.node, &uses, state)? {
+            if !index.agrees(self.ops, &ready.node, &uses, self.asks_editor, state)? {
                 return Err(Refusal::Redeclared { node, tick });
             }
         }

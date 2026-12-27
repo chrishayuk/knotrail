@@ -36,11 +36,14 @@ pub enum Slip {
     Delay,
     Topics,
     Watches,
+    Editors,
 }
 #[derive(Clone, Default)]
 pub struct Desk {
     /// How many occurrences were asked for their topics.
     pub asked: Arc<AtomicU64>,
+    /// How many were asked whether they edit.
+    pub asked_editors: Arc<AtomicU64>,
     pub slip: Option<Slip>,
     pub is_new: bool,
 }
@@ -116,7 +119,8 @@ impl Operations for Desk {
 }
 impl Evolve for Desk {
     fn is_editor(&self, node: &Occurrence<'_>) -> bool {
-        node.record.label == MOVER
+        self.asked_editors.fetch_add(1, Relaxed);
+        (node.record.label == MOVER) != (self.slip == Some(Slip::Editors))
     }
     fn edits(&self, node: &Occurrence<'_>, value: &u64) -> Vec<Edit> {
         let has = (HAS[0], Value::Uint(value % (TOPICS + 1)));

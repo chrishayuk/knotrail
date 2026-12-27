@@ -65,6 +65,11 @@ fn index_of(store: &mut Store<'_>, tip: Pin) -> Pin {
     let index = DeclaredIndex::build(&Desk::default(), &graph).unwrap();
     index.admit(store).unwrap()
 }
+fn evolving_index_of(store: &mut Store<'_>, tip: Pin) -> Pin {
+    let graph = Graph::open(store, tip).unwrap();
+    let index = DeclaredIndex::build_evolving(&Desk::default(), &graph).unwrap();
+    index.admit(store).unwrap()
+}
 type Call<'c> = dyn Fn(&mut Session<Desk>) -> Result<(), Refusal<()>> + 'c;
 type Seen = BTreeMap<(u64, Id), (Option<u64>, Option<Pin>, Option<Pin>)>;
 fn seen(session: &Session<Desk>, ids: &BTreeSet<Id>) -> Seen {
@@ -222,6 +227,11 @@ fn an_evolution_with_an_index_never_differs_from_one_without() {
     for seed in 1..60 {
         let (mut random, mut store) = (Random(seed), Store::new());
         let mut base = build(&mut store, &[], &first(&mut random));
+        // Half of them know who edits, and the others have to ask the graph.
+        let index_of = match seed % 2 {
+            0 => index_of,
+            _ => evolving_index_of,
+        };
         let mut index = index_of(&mut store, base);
         let files = [Directory::new(), Directory::new()];
         let ops = Desk::default();
