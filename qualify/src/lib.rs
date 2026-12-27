@@ -16,10 +16,15 @@
 //!
 //! It covers operations within one tick. Delayed uses, candidates, waiting and
 //! topics are refused, because [`plain`] does not evaluate them.
+//!
+//! A consumer with a reference of its own, over any number of ticks, can use
+//! [`expect`] to check what no comparison of values shows: where operations
+//! ran, how often, and whether equal causes mean equal inputs.
 mod change;
 mod compare;
 mod dice;
 mod engine;
+pub mod expect;
 mod meter;
 pub mod plain;
 mod qualification;

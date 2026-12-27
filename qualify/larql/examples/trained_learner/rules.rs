@@ -9,6 +9,7 @@ use knotrail::{
     ordered2::{Edit, Occurrence, Outgoing, Value},
     pin, Id, Pin,
 };
+use knotrail_qualify::expect::Tally;
 use std::sync::{
     atomic::{AtomicU64, Ordering::Relaxed},
     Arc,
@@ -211,6 +212,7 @@ impl Operations for Rules {
         size_of::<Vec<f32>>() + 4 * row.capacity()
     }
     fn run(&self, call: Call<'_, Vec<f32>>) -> Answer {
+        RAN.count();
         self.answer(&call)
     }
 }
@@ -237,6 +239,11 @@ impl Evolve for Rules {
         // weight that is not finite is refused with the commit.
         edits().unwrap_or_default()
     }
+}
+/// Runs in this process, counted here and not by the engine.
+static RAN: Tally = Tally::new();
+pub fn ran() -> u64 {
+    RAN.so_far()
 }
 /// How rows are saved.
 pub struct Rows;
