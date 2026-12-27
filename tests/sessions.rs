@@ -437,6 +437,23 @@ fn compaction_drops_nothing_because_of_a_wrong_row() {
         assert_eq!(live(other.session()), live(e.session()), "{damage}");
     }
 }
+/// It is whole and from an earlier time. So it names an entry that is no longer the
+/// last one.
+#[test]
+fn an_older_row_of_a_session_is_refused() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let mut s = observed(&desk.graph(), [1, 2]);
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+    desk.run("CREATE TABLE kept AS SELECT * FROM knotrail_session");
+    s.observe(&desk.graph(), [(1, 3)]).unwrap();
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+    desk.run("INSERT OR REPLACE INTO knotrail_session SELECT * FROM kept");
+    let refused = sessions.open(&desk.repo, NAME, Sums, &desk.store, LIMITS);
+    assert!(matches!(refused, Err(Unopened::Saved(Failed::Unread(_)))));
+    s.observe(&desk.graph(), [(1, 4)]).unwrap();
+    assert!(sessions.save(&mut desk.repo, NAME, &mut s).is_err());
+}
 /// The rows of the ticks follow from the log, and so do the learned commits.
 #[test]
 fn an_evolution_that_lost_a_tick_learns_again() {

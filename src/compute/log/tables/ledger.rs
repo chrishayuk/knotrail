@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 const PLACED: &[u8] = b"knotrail.placed.4";
+const DERIVED: &[u8] = b"knotrail.derived.4";
 /// The end of a row that goes on through every tick to come.
 const OPEN: i64 = i64::MAX;
 /// Under this number the results are counted. No session has it.
@@ -103,59 +104,140 @@ impl Tally {
         self.bytes -= bytes as i64;
     }
 }
-pub(super) fn tallies(tx: &Transaction<'_>) -> Result<BTreeMap<i64, Tally>, Failed> {
+/// The digest covers the last entry of the log. So the count of an earlier time does
+/// not pass, also if every row of that time came back with it.
+fn seal(owner: i64, last: &Pin, tally: &Tally) -> Pin {
+    let h = Sha256::new_with_prefix(DERIVED).chain_update(owner.to_le_bytes());
+    let h = h.chain_update(last).chain_update(tally.turn.to_le_bytes());
+    let h = h.chain_update(tally.rows.to_le_bytes());
+    let h = h.chain_update(tally.sum.write());
+    let h = h.chain_update(tally.bytes.to_le_bytes());
+    h.chain_update(tally.gaps.to_le_bytes()).finalize().into()
+}
+/// What was counted for the results and for every session. None if no row says it, or
+/// one that is damaged or from an earlier time. **Then nothing is known of what
+/// else is there.** Rows can be missing, and one can speak for a tick for which it
+/// was closed since.
+pub(super) fn tallies(tx: &Transaction<'_>) -> Result<BTreeMap<i64, Option<Tally>>, Failed> {
     let mut all = tx.prepare_cached(sql::TALLIES)?;
     let mut rows = all.query([])?;
     let mut out = BTreeMap::new();
     while let Some(r) = rows.next()? {
-        let tally = Tally {
-            turn: r.get(1)?,
-            rows: r.get(2)?,
-            sum: Sum::read(&r.get(3)?),
-            bytes: r.get(4)?,
-            gaps: r.get(5)?,
+        let owner = r.get(0)?;
+        let found = match r.get::<_, Option<Pin>>(6)? {
+            None => None,
+            Some(digest) => {
+                let tally = Tally {
+                    turn: r.get(1)?,
+                    rows: r.get(2)?,
+                    sum: Sum::read(&r.get(3)?),
+                    bytes: r.get(4)?,
+                    gaps: r.get(5)?,
+                };
+                let last = r.get::<_, Option<Pin>>(7)?.unwrap_or_default();
+                (seal(owner, &last, &tally) == digest).then_some(tally)
+            }
         };
-        out.insert(r.get(0)?, tally);
+        out.insert(owner, found);
     }
     Ok(out)
+}
+/// Count the results.
+fn count_results(tx: &Transaction<'_>) -> Result<Tally, Failed> {
+    let mut now = Tally::default();
+    results::each(tx, |_, _, _, bytes| {
+        now.add(&bytes.digest, bytes.size());
+        Ok(())
+    })?;
+    Ok(now)
+}
+/// Bytes of everything derived.
+pub(in crate::compute) fn held(tx: &Transaction<'_>) -> Result<u64, Failed> {
+    let mut held = 0;
+    for (owner, tally) in tallies(tx)? {
+        held += match (tally, owner) {
+            (Some(tally), _) => tally.bytes,
+            (None, RESULTS) => count_results(tx)?.bytes,
+            (None, session) => {
+                let rows = rows(tx, session)?;
+                rows.iter().map(|(_, row)| row.size() as i64).sum()
+            }
+        };
+    }
+    Ok(held.max(0) as u64)
+}
+/// Every row of a session, with its occurrence.
+fn rows(tx: &Transaction<'_>, session: i64) -> Result<Vec<(Id, Row)>, Failed> {
+    let mut find = tx.prepare_cached(sql::PLACED_OF)?;
+    let mut found = find.query([session])?;
+    let mut rows = vec![];
+    while let Some(r) = found.next()? {
+        rows.push((r.get::<_, i64>(6)? as Id, Row::read(r)?));
+    }
+    Ok(rows)
 }
 /// Changes what is derived, and keeps count.
 pub(in crate::compute) struct Ledger<'t> {
     tx: &'t Transaction<'t>,
     tallies: BTreeMap<i64, Tally>,
-    before: BTreeMap<i64, Tally>,
+    before: BTreeMap<i64, Option<Tally>>,
     /// Bytes of all of it.
     held: i64,
     /// Bytes written, rows added and results added.
     pub written: (u64, u64, u64),
 }
 impl<'t> Ledger<'t> {
+    /// To write. If the count of a session cannot be trusted, neither can its rows,
+    /// so they go. Whoever saves that session writes them again.
     pub fn open(tx: &'t Transaction<'t>) -> Result<Self, Failed> {
         let before = tallies(tx)?;
-        Ok(Self {
+        let known = before
+            .iter()
+            .filter_map(|(id, tally)| Some((*id, (*tally)?)));
+        let tallies: BTreeMap<i64, Tally> = known.collect();
+        let mut ledger = Self {
             tx,
-            held: before.values().map(|tally| tally.bytes).sum(),
-            tallies: before.clone(),
+            held: tallies.values().map(|tally| tally.bytes).sum(),
+            tallies,
             before,
             written: (0, 0, 0),
-        })
+        };
+        if ledger.before.get(&RESULTS) == Some(&None) {
+            ledger.recount()?;
+        }
+        let lost = ledger.before.iter().filter(|(_, tally)| tally.is_none());
+        for session in Vec::from_iter(lost.map(|(id, _)| *id)) {
+            if session != RESULTS {
+                ledger.clear_all(session)?;
+                ledger.set_gaps(session, 1);
+            }
+        }
+        Ok(ledger)
+    }
+    /// Count the results again, and the rows of each. Somebody may have removed some.
+    fn recount(&mut self) -> Result<(), Failed> {
+        self.tx.execute_batch(sql::HOLD_AGAIN)?;
+        let now = count_results(self.tx)?;
+        let before = self.tallies.insert(RESULTS, now).unwrap_or_default();
+        self.held += now.bytes - before.bytes;
+        Ok(())
     }
     /// Write down the count. Without this the audit finds another one.
     pub fn close(self) -> Result<(), Failed> {
         let mut set = self.tx.prepare_cached(sql::SET_TALLY)?;
+        let mut last = self.tx.prepare_cached(sql::LAST_OF)?;
         for (owner, tally) in &self.tallies {
-            if self.before.get(owner) != Some(tally) {
+            if self.before.get(owner) != Some(&Some(*tally)) {
+                let last: Option<Pin> = last.query_row([owner], |r| r.get(0)).optional()?;
+                let digest = seal(*owner, &last.unwrap_or_default(), tally);
                 let sum = tally.sum.write();
                 let Tally {
                     turn, rows, bytes, ..
                 } = *tally;
-                set.execute(params![owner, turn, rows, sum, bytes, tally.gaps])?;
+                set.execute(params![owner, turn, rows, sum, bytes, tally.gaps, digest])?;
             }
         }
         Ok(())
-    }
-    pub fn held(&self) -> u64 {
-        self.held.max(0) as u64
     }
     pub(super) fn tally(&self, session: i64) -> Tally {
         self.tallies.get(&session).copied().unwrap_or_default()
@@ -167,9 +249,12 @@ impl<'t> Ledger<'t> {
     pub fn gaps(&self, session: i64) -> i64 {
         self.tally(session).gaps
     }
-    /// The same before this transaction.
+    /// The same before this transaction. Not zero if nothing could be trusted then.
     pub fn gaps_before(&self, session: i64) -> i64 {
-        self.before.get(&session).map_or(0, |tally| tally.gaps)
+        match self.before.get(&session) {
+            Some(tally) => tally.map_or(1, |tally| tally.gaps),
+            None => 0,
+        }
     }
     pub fn set_gaps(&mut self, session: i64, gaps: i64) {
         self.tallies.entry(session).or_default().gaps = gaps;
@@ -273,20 +358,20 @@ impl<'t> Ledger<'t> {
         }
         Ok(())
     }
-    /// The same for every occurrence and tick of a session.
+    /// The same for every occurrence and tick of a session. Afterwards the count is
+    /// right again, whatever was removed or changed by others.
     pub fn clear_all(&mut self, session: i64) -> Result<(), Failed> {
-        let mut rows = vec![];
-        {
-            let mut find = self.tx.prepare_cached(sql::PLACED_OF)?;
-            let mut found = find.query([session])?;
-            while let Some(r) = found.next()? {
-                rows.push((r.get::<_, i64>(6)? as Id, Row::read(r)?));
-            }
+        let rows = rows(self.tx, session)?;
+        for (node, row) in &rows {
+            self.drop_row(session, *node, row)?;
         }
-        for (node, row) in rows {
-            self.drop_row(session, node, &row)?;
+        let tally = self.tallies.entry(session).or_default();
+        self.held -= tally.bytes;
+        (tally.rows, tally.sum, tally.bytes) = Default::default();
+        match rows.is_empty() {
+            true => Ok(()),
+            false => self.recount(),
         }
-        Ok(())
     }
     /// Say that a result holds at these ticks, of which no row speaks now. A row
     /// beside them that says the same goes on instead.

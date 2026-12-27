@@ -2,7 +2,7 @@
 //! back.
 use super::{
     ledger::{tallies, tick, Ledger, Row, Tally, RESULTS},
-    results::{self, Bytes},
+    results::{self},
     sql, Failed, Known,
 };
 use crate::{
@@ -157,13 +157,16 @@ pub(in crate::compute) struct Span<V> {
 }
 /// What the rows of a session say, by occurrence and in the order of ticks.
 pub(in crate::compute) type Spans<V> = Vec<(Id, Vec<Span<V>>)>;
-/// Every row of a session, and whether these are all that the last save counted.
+/// Every row of a session, and what the last save wrote down about them. None if
+/// these are not all of its rows and no others. **Then none can be relied on:**
+/// one that is whole can be from an earlier time and speak for a tick for which it
+/// was closed since.
 pub(super) fn read<C: Codec>(
     tx: &Transaction<'_>,
     known: &Known,
     codec: &C,
-    counted: Tally,
-) -> Result<(Spans<C::Value>, bool), Failed> {
+) -> Result<(Spans<C::Value>, Option<Written>), Failed> {
+    let counted = tallies(tx)?.remove(&known.id).flatten();
     let mut now = Tally::default();
     let mut find = tx.prepare(sql::PLACED_OF)?;
     // Each result is decoded once, however many rows name it.
@@ -198,16 +201,26 @@ pub(super) fn read<C: Codec>(
             _ => all.push((node, vec![span])),
         }
     }
-    let Tally { turn, gaps, .. } = counted;
-    Ok((all, Tally { turn, gaps, ..now } == counted))
+    let counted = counted.filter(|counted| {
+        let Tally { turn, gaps, .. } = *counted;
+        Tally { turn, gaps, ..now } == *counted
+    });
+    let written = counted.map(|Tally { turn, gaps, .. }| Written {
+        turn,
+        gaps,
+        ..Written::default()
+    });
+    Ok((all, written))
 }
 /// Compare what is there with the count. This runs nothing and reads all of it.
 pub(super) fn audit(tx: &Transaction<'_>, known: &Known, codec: &Pin) -> Result<(), Failed> {
     let written = tallies(tx)?;
     let is_counted = |owner: i64, now: Tally| {
-        let written = written.get(&owner).copied().unwrap_or_default();
-        let Tally { turn, gaps, .. } = written;
-        (Tally { turn, gaps, ..now }) == written
+        let written = written.get(&owner).copied().flatten();
+        written.is_some_and(|written| {
+            let Tally { turn, gaps, .. } = written;
+            (Tally { turn, gaps, ..now }) == written
+        })
     };
     let (mut now, mut named) = (Tally::default(), BTreeSet::new());
     let mut find = tx.prepare(sql::PLACED_OF)?;
@@ -228,17 +241,17 @@ pub(super) fn audit(tx: &Transaction<'_>, known: &Known, codec: &Pin) -> Result<
         return Err(Failed::Derived);
     }
     let mut all = Tally::default();
-    let mut find = tx.prepare(sql::RESULTS)?;
-    let mut rows = find.query([])?;
-    while let Some(r) = rows.next()? {
-        let (number, cause, bytes): (i64, Pin, _) = (r.get(0)?, r.get(1)?, Bytes::columns(r, 2)?);
+    results::each(tx, |number, cause, of, bytes| {
         // One that only another session names can be of another codec.
-        if named.contains(&number) && !bytes.is_whole(codec, &cause) {
+        let is_whole = || of == results::number_of(codec) && bytes.is_whole(codec, &cause);
+        if named.contains(&number) && !is_whole() {
             return Err(Failed::Result(cause));
         }
         all.add(&bytes.digest, bytes.size());
-    }
-    match is_counted(RESULTS, all) {
+        Ok(())
+    })?;
+    let misheld: i64 = tx.query_row(sql::MISHELD, [], |r| r.get(0))?;
+    match is_counted(RESULTS, all) && misheld == 0 {
         true => Ok(()),
         false => Err(Failed::Derived),
     }

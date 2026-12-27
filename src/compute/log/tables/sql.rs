@@ -46,7 +46,8 @@ pub const SCHEMA: &str = "CREATE TABLE knotrail_session(
       rows INTEGER NOT NULL,
       sum BLOB NOT NULL CHECK(length(sum)=32),
       bytes INTEGER NOT NULL,
-      gaps INTEGER NOT NULL) STRICT;";
+      gaps INTEGER NOT NULL,
+      digest BLOB NOT NULL CHECK(length(digest)=32)) STRICT;";
 /// One of the tables.
 pub const TABLE: &str = "knotrail_session";
 
@@ -97,7 +98,8 @@ pub const RESULT: &str =
     "SELECT cause,kind,identity,value,digest FROM knotrail_result WHERE number=?1";
 pub const RESULT_OF: &str = "SELECT number,kind,identity,value,digest FROM knotrail_result
      WHERE cause=?1 AND codec=?2";
-pub const RESULTS: &str = "SELECT number,cause,kind,identity,value,digest FROM knotrail_result";
+pub const RESULTS: &str =
+    "SELECT number,cause,kind,identity,value,digest,codec FROM knotrail_result";
 pub const ADD_RESULT: &str =
     "INSERT INTO knotrail_result(cause,codec,kind,identity,value,digest,holders)
      VALUES(?1,?2,?3,?4,?5,?6,0)";
@@ -109,11 +111,39 @@ pub const DROP_FREE: &str = "DELETE FROM knotrail_result WHERE number=(
     SELECT number FROM knotrail_result WHERE holders<=0 ORDER BY number LIMIT 1)
     RETURNING digest,length(value)";
 
-pub const TALLIES: &str = "SELECT session,turn,rows,sum,bytes,gaps FROM knotrail_derived";
-pub const SET_TALLY: &str = "INSERT INTO knotrail_derived(session,turn,rows,sum,bytes,gaps)
-     VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(session)
-     DO UPDATE SET turn=excluded.turn,rows=excluded.rows,sum=excluded.sum,
-     bytes=excluded.bytes,gaps=excluded.gaps";
+/// The last entry of a log, by its digest.
+macro_rules! last_of {
+    ($session:literal) => {
+        concat!(
+            "SELECT digest FROM knotrail_log WHERE session=",
+            $session,
+            " ORDER BY number DESC LIMIT 1"
+        )
+    };
+}
+pub const LAST_OF: &str = last_of!("?1");
+/// What is counted for every session and for the results, also where no row says it.
+pub const TALLIES: &str = concat!(
+    "SELECT o.id,t.turn,t.rows,t.sum,t.bytes,t.gaps,t.digest,(",
+    last_of!("o.id"),
+    ") FROM (SELECT 0 AS id UNION ALL SELECT id FROM knotrail_session) o
+     LEFT JOIN knotrail_derived t ON t.session=o.id"
+);
+pub const SET_TALLY: &str =
+    "INSERT OR REPLACE INTO knotrail_derived(session,turn,rows,sum,bytes,gaps,digest)
+     VALUES(?1,?2,?3,?4,?5,?6,?7)";
+/// Results that are held by another number of rows than they say.
+pub const MISHELD: &str = "SELECT count(*) FROM knotrail_result r LEFT JOIN
+    (SELECT result,count(*) AS n FROM knotrail_placed GROUP BY result) p
+    ON p.result=r.number WHERE r.holders<>ifnull(p.n,0)";
+/// Count again how many rows hold each result.
+pub const HOLD_AGAIN: &str = "UPDATE knotrail_result SET holders=0 WHERE holders<>0;
+    UPDATE knotrail_result SET holders=p.n FROM
+    (SELECT result,count(*) AS n FROM knotrail_placed GROUP BY result) p
+    WHERE p.result=number;";
+/// Everything that can be made again from the logs, but the rows of ticks.
+pub const FORGET: &str = "DELETE FROM knotrail_placed; DELETE FROM knotrail_result;
+    DELETE FROM knotrail_derived;";
 /// Every session, for the commits that each names.
 pub const NAMES: &str = "SELECT name FROM knotrail_session ORDER BY id";
 pub const ALL_SESSIONS: &str = "SELECT content FROM knotrail_session";

@@ -227,6 +227,19 @@ impl History<'_> {
         let store = way.begin(&commits);
         (self.start(&store, commits[0].pin()), store)
     }
+    /// The same in a repository that is there.
+    #[allow(dead_code)]
+    pub fn begin_again(&self, repo: &Repository) -> (Runs, Store<'static>) {
+        let store = repo.load(Verify::OnRead).unwrap();
+        let commits = graphs(&mut Store::new());
+        let mut runs = self.start(&store, commits[0].pin());
+        let mut own = repo.load(Verify::OnRead).unwrap();
+        for _ in 0..4 {
+            runs.observe(&mut own, vec![(PROMPT, 1.0)]).unwrap();
+        }
+        runs.settle(&own);
+        (runs, own)
+    }
     /// Compare after every call. Returns all that the last one shows.
     pub fn run(&self, way: &mut impl GoesOn, met: &mut Met) -> Seen {
         let mut r = Random(self.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
