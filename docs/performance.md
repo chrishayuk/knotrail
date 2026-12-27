@@ -275,4 +275,68 @@ learner learn DIRECTORY main 3 1
 
 **Not shown:** power loss, more than 20,000 ticks, a learner that touches much of the graph, two learners in one file, a process killed while it starts a branch or tries a change, merging two courses, and a learned graph that was compacted. The rest of the graph is there to be large: the reference does not compare its values. The learner does the same whatever the size, so the large runs say nothing new about correctness.
 
+## A trained model that learns while it reads
+
+Experimental. [`trained_learner`](../qualify/larql/examples/trained_learner/main.rs) runs TinyStories as a graph that reads one more token at each tick, and learns from every token that comes. Attention reads the keys and values of earlier ticks through delayed uses, so nothing of an earlier position runs again. LARQL computes the model's operations.
+
+**What it learns.** The trained weights stay in the checkpoint. The graph has weights of its own on uses:
+
+- 17 scales, one for the start and one for what each attention and feed-forward part adds to the row before the last norm. At 1 they are the model as it was trained.
+- A bonus for the token that followed the last time the present one came. The learner adds this use by itself after three losses in a row above 4.
+
+At each tick one operation compares the last scores with the token that came, [works out the slope](../qualify/larql/examples/trained_learner/gradient.rs) and proposes the edits. The next tick runs on them.
+
+```sh
+cargo run --release --locked --manifest-path qualify/larql/Cargo.toml \
+    --example trained_learner -- CHECKPOINT NEW_DIRECTORY
+```
+
+`random` in place of `CHECKPOINT` makes a small model of random weights, which [a test](../qualify/larql/tests/trained_learner.rs) uses. [Another one](../qualify/larql/tests/slope.rs) compares the slope with differences of the loss, since a formula that is wrong in both the learner and its reference would agree with itself. The crate is not in the workspace, so CI does not run it.
+
+| Step | Checked on the 1M and 8M models, each with 75 operations and 180 tokens |
+|---|---|
+| Run | The scores of the first tick are those of LARQL's own run. So are all 2,880 rows that the layers pass on, and the scores without learning at 20 lengths of the text. |
+| Learn | All results, learned weights and graphs of every tick are those of a [reference](../qualify/larql/examples/trained_learner/reference.rs) of plain loops and LARQL, bit for bit. |
+| Save | Each of 141 single saves wrote one tick, one graph and exactly the results that ran in it. |
+| Stop | Seven processes sent themselves `SIGKILL` inside a save: among the ticks, twice among the results, and four between two graphs. The next process found what was saved and ran nothing of it again. |
+| Correct the past | A token heard wrong at tick 40 was corrected at tick 80. 40 graphs were derived again and 2,684 operations ran. All was then as if it had been heard right, and the graphs had the same names. |
+| Branch | One feed-forward part was silenced at tick 90, tried, compared, kept on a branch that learned on, and taken back. |
+| [The four cases](../roadmap.md#goal-4-acceptance-test) | An edit that showed only at a later tick, one of two equal uses changed, a token that made the bonus eligible, and 12 stopped ticks and a refused one before the same tick went well. These ran in memory on the first 18 tokens. |
+
+**Does it learn anything useful?** On one text yes, on the other no. Each token counts before anything was learned from it. The rates and limits were set before either text was run, and not changed. Mean loss in nats:
+
+| Text | Tokens | Model | As trained | Learning | Lower at |
+|---|---:|---|---:|---:|---:|
+| Instructions for a pump, unlike what the model knows | 179 | 1M | 6.223 | 5.939 | 100 |
+| | | 8M | 4.932 | 4.778 | 99 |
+| A story, like what it was trained on | 193 | 1M | 3.353 | 3.419 | 91 |
+| | | 8M | 2.463 | 2.469 | 105 |
+
+The story ran through the reference alone.
+
+**What it costs.** One run each on an M3 Max with a load between 44 and 72 from other work, so take the times as rough. Medians of the last 42 ticks:
+
+| | 1M | 8M |
+|---|---:|---:|
+| One tick with learning, ms | 12.7 | 15.1 |
+| Operations examined and run | 75 and 73 | 75 and 73 |
+| Save, ms | 99 | 81 |
+| Evidence and results in a save, bytes | 219,376 | 271,600 |
+| Graph in a save, bytes | 7,848 | 7,848 |
+| Open after 180 ticks, ms | 1,989 | 1,288 |
+| The reference, which also keeps keys and values and learns, ms a tick | 3.3 | 6.0 |
+| The whole text of 180 tokens again without learning, in a plain loop, ms | 58 | 146 |
+| The same by LARQL, loading its weights, ms | 72 | 141 |
+
+- **A tick is cheaper than running the text again, and dearer than a loop that keeps the same rows.** The engine looks at 2,900 uses in each tick, most of them for attention.
+- **Opening costs more than running the text again.** Every graph is derived again, which needs the learner and so nearly every result of every tick.
+- **Most of a save is the scores**, 201,028 bytes for 50,257 tokens.
+
+**Not shown:**
+
+- Learning in the trained weights themselves. Only scales on what they give, and one bonus, are learned.
+- That it helps on other texts. There are two, and no test of significance. Which of the scales and the bonus helped was not measured apart.
+- A text longer than 180 tokens. Attention in the graph looks back 179 ticks, and a longer text is refused.
+- Power loss, larger models, and an independent review. The reference takes the model's operations and the names of occurrences from the same code as the graph.
+
 To compare builds, copy each `grid` executable aside and pass them together, as in `python3 scripts/benchmark.py ./before ./after --repeat 15`.
