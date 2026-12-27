@@ -81,7 +81,7 @@ A head row holds the branch, the pin of its tip and the number of commits that t
 
 - **Backup.** By default it leaves out what can be made again and keeps graphs, logs and checkpoints. The first tick after restoring then costs more. Carrying everything is a choice.
 - **Giving a graph away.** A copy of the file holds every value the consumer ever observed. A copy without sessions is a call of its own, and the guide says so.
-- **Writers.** A save first commits the log, the head and the commits, in one short transaction. Results follow in further ones of a bounded size, which is safe because a missing result is only in doubt. In between, others can publish. Whoever finds the file locked waits for a time the caller sets, and is then refused.
+- **Writers.** A save first commits the log, the head and the commits, in one short transaction. Results follow in further ones of a bounded size, which is safe because a missing result is only in doubt. **Rows that an entry puts in doubt are closed or removed in the first transaction, with the entry.** Only additions may follow. The session row also says up to which entry the derived tables are in step. If that is not the last one, opening uses none of them before it has applied the doubt of the entries after it. In between, others can publish. Whoever finds the file locked waits for a time the caller sets, and is then refused.
 - **Durability.** The first transaction is flushed as the repository was opened for. The others need no flush of their own.
 - **Size.** SQLite keeps pages it no longer needs for later use. The file keeps its largest size until it is rebuilt.
 
@@ -265,7 +265,7 @@ These have two names, and the audit reports them apart:
 | Happens | At a limit that the consumer sets | Only when called, and only behind a verified checkpoint |
 | Leaves | Nothing | An entry with the digest, the number of entries and the ticks that went, and the sealed entries themselves in their packs |
 
-**A cut destroys nothing by itself.** It detaches the sealed entries, and lists their packs as detached. They can be attached again. Deleting these files is a second call that names them. So nobody loses the beginning of an experiment by saving space in a session.
+**A cut destroys nothing by itself.** It detaches the sealed entries, and lists their packs as detached. They can be attached again. Before a cut, the checkpoint it relies on is made whole, so that it refers to no earlier one. Deleting these files is a second call that names them. So nobody loses the beginning of an experiment by saving space in a session.
 
 ## When the consumer's code changes
 
@@ -289,8 +289,11 @@ v0.10 lets a consumer replace part of a graph by another computation, either bec
 - **From which tick.** The entry "revise" names the first tick it applies to. Zero means every tick, as today. A later one means "from here on": earlier ticks keep the commit they ran on and the answers they gave.
 - **Why.** The same entry can name a receipt. The commit, the receipt and the entry are written in one transaction.
 - **A preference is no equivalence.** A receipt says which of the two it is. For a preference it holds the name and version of the objective and the scores that the consumer gave. The engine keeps them and never reads them.
-- **A private trial leaves nothing.** Candidates live in memory. A rejected one reaches the file only if its receipt is kept, and a receipt holds edits and not a graph. So a trial can never look like history, and compaction has nothing to tell apart.
-- **Where a trial began.** Evidence that continues a live session names the checkpoint or log entry it started from. Otherwise it started from nothing.
+- **A private alternative is a fork.** Its first entry names the parent session, the entry it starts from and the digest there. It shares everything before without copying, finds results by their cause, and has its commits on no branch. It is marked as a trial, so it never looks like history. Dropping it is one call, after which only a receipt can remain.
+- **What a receipt rests on.** It names lineage, the commits before and after, the region, the three parts of the contract, and the range of entries it saw, by numbers and digest and not as a copy. A later receipt can name one that it continues. Receipts are evidence and are never dropped as derived.
+- **What a receipt keeps.** Commits that only a receipt or a kept check names are roots for compaction. A cut that takes away what a receipt rests on says so in its entry, and the receipt can then no longer be requalified on that evidence, visibly and for good.
+- **A new kind of operation is not another contract.** If it names its own `method`, the version of all others stays, and nothing has to be computed again.
+- **A replacement with a past of its own.** At ticks before the first one it runs on, it was not in the graph. A read of that is "before the start", as for every occurrence that was added later. A trial has to begin at the same tick, as a fork does. One that ran over the whole history from the start has seen another computation than the one that is published.
 - **Going back** is one more revise with its own reason. The computation that was replaced, and its receipt, stay in the history.
 
 ## The declared index
