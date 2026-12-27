@@ -395,6 +395,7 @@ impl Repository {
         }
         moved(tx.execute(sql::CREATE_HEAD, params![name, commit])?)?;
         tx.commit()?;
+        self.place.check()?;
         Ok(commit)
     }
     /// Append a commit's segment and advance the branch from the commit's

@@ -220,13 +220,17 @@ fn clean_up(dir: &Path) {
 #[test]
 fn a_write_that_nobody_can_find_is_no_success() {
     type Write = fn(&Sample, &mut Repository) -> Result<(), Failure>;
-    let writes: [(&str, Write); 5] = [
+    let writes: [(&str, Write); 6] = [
         ("publish", |s, r| r.publish(MAIN, &s.next, &[]).map(drop)),
         ("publish_packed", |s, r| {
             r.publish_packed(MAIN, &s.next, &[]).map(drop)
         }),
         ("compact", |s, r| r.compact(&s.store, LIMIT).map(drop)),
         ("branch", |_, r| r.branch("new", MAIN).map(drop)),
+        ("branch_at", |s, r| {
+            let tip = r.head(MAIN)?.unwrap();
+            r.branch_at("new", tip, &s.store).map(drop)
+        }),
         ("add_notes", |_, r| {
             let (kind, data) = ("why".into(), vec![1]);
             r.add_notes(&[Note { kind, data }])

@@ -31,6 +31,7 @@ pub(crate) fn at(kind: ErrorKind, what: impl std::fmt::Display, file: &Path) -> 
     io::Error::new(kind, format!("{what}: {}", file.display()))
 }
 /// Where a database was when it was opened. None for one in memory.
+#[derive(Debug)]
 pub(crate) struct Place(Option<(PathBuf, FileId)>);
 impl Place {
     pub fn of(db: &Connection) -> io::Result<Self> {
