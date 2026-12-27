@@ -46,7 +46,7 @@ These are the commands of v0.8.0. On `main` they work on repositories, see [the 
 
 ## Knotrail Workbench for macOS
 
-[Build the native SwiftUI app](workbench/README.md) to trace a computation, query the graph, change one connection and compare revisions. The app links Rust in process. It opens snapshots and trusted local journals without a server.
+[Build the native SwiftUI app](workbench/README.md) to trace a computation, query the graph, change one connection and compare commits. The app links Rust in process and opens repositories without a server.
 
 ## Embed it
 

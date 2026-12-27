@@ -154,6 +154,7 @@ fn a_journal_becomes_one_commit_for_each_revision() {
     fs::write(home.0.join("alone.ktr"), &second).unwrap();
     let made = home.ok(&["alone.ktr", "alone"]);
     assert_eq!(made["revisions"].as_array().unwrap().len(), 1);
+    assert_eq!(made["revisions"][0]["parent_left_out"], a);
     let (store, tip) = home.open("alone");
     let alone = Graph::open(&store, tip).unwrap();
     assert_eq!(alone.state(), graph.state());

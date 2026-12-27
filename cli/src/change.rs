@@ -1,26 +1,27 @@
 //! Commands that publish.
 use crate::repository::{id, present, Opened};
-use knotrail::{
-    ordered2::{
-        commit, Body, Durability, EdgeDecl, Edit, Graph, Repository, Store, Value as Property,
-    },
-    Id,
-};
-use knotrail_cli::{
+use crate::{
     answer::{number, summary, unreadable},
     checked, hex, Result,
+};
+use knotrail::{
+    ordered2::{
+        commit, Body, Commit, Durability, EdgeDecl, Edit, Graph, Repository, Store,
+        Value as Property,
+    },
+    Id,
 };
 use serde_json::{json, Value};
 use std::path::Path;
 
 /// The branch of a new repository.
-const MAIN: &str = "main";
+pub const MAIN: &str = "main";
 const FEEDS: &str = "FEEDS";
 const VALUE: &str = "value";
 
-/// The grid of the guides, in a new repository. Uses have IDs in the order of
-/// their owners and slots, from one.
-pub fn demo(file: &str) -> Result<Value> {
+/// The grid of the guides as a first commit. Uses have IDs in the order of their
+/// owners and slots, from one.
+pub fn grid(store: &Store<'_>) -> Result<Commit> {
     let wiring: &[(&str, i64, &[Id])] = &[
         ("Generator", 120, &[4, 4, 5]),
         ("Generator", 80, &[5]),
@@ -55,9 +56,22 @@ pub fn demo(file: &str) -> Result<Value> {
         }
         edits.push(Edit::SetRow(owner, row));
     }
+    checked(commit(store, &[], &edits))
+}
+/// A repository where nothing is yet. The library also takes a file that is
+/// empty, and that may be somebody's.
+pub fn create(file: &Path) -> Result<Repository> {
+    if file.symlink_metadata().is_ok() {
+        return Err(format!("{} is there already", file.display()));
+    }
+    let made = Repository::create(file, Durability::Device);
+    made.map_err(|e| format!("{} cannot be made: {e}", file.display()))
+}
+/// The grid in a new repository.
+pub fn demo(file: &str) -> Result<Value> {
     let mut store = Store::new();
-    let first = checked(commit(&store, &[], &edits))?;
-    let mut repository = checked(Repository::create(Path::new(file), Durability::Device))?;
+    let first = grid(&store)?;
+    let mut repository = create(Path::new(file))?;
     checked(repository.publish(MAIN, &first, &[]))?;
     let first = checked(first.admit(&mut store))?;
     published(&checked(Graph::open(&store, first))?, MAIN)
@@ -72,6 +86,11 @@ impl Repoint<'_> {
     /// Publish it as a commit after another one, on a branch that ends there or
     /// on a new one.
     pub fn publish(&self, file: &str, at: &str, branch: &str) -> Result<Value> {
+        // Such a branch would hide the commit of that name.
+        let is_commit = branch.len() == 64 && branch.bytes().all(|b| b.is_ascii_hexdigit());
+        if branch.trim().is_empty() || is_commit {
+            return Err(format!("a branch cannot be called {branch:?}"));
+        }
         let opened = Opened::read(file)?;
         let graph = opened.at(at)?;
         let parent = graph.commit();
@@ -92,7 +111,8 @@ impl Repoint<'_> {
         drop(repository);
         published(&Opened::read(file)?.at(&hex(made.pin()))?, branch)
     }
-    fn edit(&self, graph: &Graph<'_>) -> Result<Edit> {
+    /// The same use with the other target.
+    pub fn edit(&self, graph: &Graph<'_>) -> Result<Edit> {
         let (source, target) = (id(self.source)?, id(self.target)?);
         let slot: usize = number(self.slot, "a slot")?;
         present(graph, source)?;

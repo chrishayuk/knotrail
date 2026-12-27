@@ -6,9 +6,8 @@ In a source checkout containing the [grid tour](operations/README.md), run these
 
 ```bash
 cargo run --locked -p knotrail --example incremental --all-features
-cargo build --locked -p knotrail-cli -p knotrail-convert
-target/debug/knotrail-convert workbench/Fixtures/supply.ktr supply.db
-target/debug/knotrail query supply.db main 3 'MATCH (s {id:1})-[:FEEDS*2..2]->(t) RETURN t.id'
+cargo build --locked -p knotrail-cli
+target/debug/knotrail query workbench/Fixtures/supply.db main 3 'MATCH (s {id:1})-[:FEEDS*2..2]->(t) RETURN t.id'
 ```
 
 Follow North (1) through East (4) to Town (6). The query returns `["6"]` in three visits. Try two visits and watch the query refuse. Now find the one-run weight change in the Rust output. A query follows the **supply** arrows. An operation reads **inputs** in the other direction.

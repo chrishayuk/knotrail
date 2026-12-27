@@ -1,6 +1,6 @@
 """Render the operation cards. Run after grid-tour.py, pass --write to update."""
 from pathlib import Path
-import json, subprocess, sys, os, tempfile
+import json, subprocess, sys, os
 os.chdir(Path(__file__).resolve().parents[1])
 dest = Path("docs/operations")
 frames = json.loads((dest/"grid.json").read_text())["frames"]
@@ -26,16 +26,16 @@ In [Workbench](../../workbench/README.md), choose **Learn → Grid operations**.
 
 Run the [Rust example](../../examples/incremental.rs) with `cargo run --locked -p knotrail --example incremental --all-features`. The table counts operation calls across all ticks. Each row records a step in the example. The West edit starts a second session at the original inputs.
 
-| Step | Tick | Town | Calls | Graph root prefix |
+| Step | Tick | Town | Calls | Commit prefix |
 |---|---:|---:|---:|---|
 """
 for f in frames:
     value = f['values'][-1]
-    intro += f"| {f['label']} | {f['tick']} | {value if value is not None else 'pending'} | {len(f['ran'])} | `{f['root'][:9]}` |\n"
+    intro += f"| {f['label']} | {f['tick']} | {value if value is not None else 'pending'} | {len(f['ran'])} | `{f['commit'][:9]}` |\n"
 intro += """
 Each pair in the Rust run list is [tick, node ID]. It records which calls ran, without claiming a parallel completion order.
 
-A tick records inputs. A commit records a graph revision. The same graph root can yield different answers at different ticks. The short root shown here is for display only.
+A tick records inputs. A commit records a graph revision. The same commit can yield different answers at different ticks. The short commit shown here is for display only.
 
 ## Find an operation
 
@@ -50,11 +50,9 @@ queries = {
  'reserve':('MATCH (s {id:3})-[:FEEDS]->(t) RETURN t.id',2,[]),
  'count':('MATCH (s {id:6})<-[:FEEDS]-(t) RETURN count(t)',3,2)
 }
-subprocess.run(['cargo','build','--locked','-p','knotrail-cli','-p','knotrail-convert'],check=True)
+subprocess.run(['cargo','build','--locked','-p','knotrail-cli'],check=True)
 built = Path(os.environ.get("CARGO_TARGET_DIR","target"))/"debug"
-kept = tempfile.TemporaryDirectory()
-supply = Path(kept.name)/"supply.db"
-subprocess.run([built/'knotrail-convert','workbench/Fixtures/supply.ktr',supply],check=True,stdout=subprocess.DEVNULL)
+supply = "workbench/Fixtures/supply.db"
 receipts=[]
 for q,budget,result in queries.values():
     cmd = [built/'knotrail','query',supply,'main',str(budget),q]
@@ -114,14 +112,13 @@ The [walkthrough](../cli.md#{walkthrough}) says what to look for after each step
 ## Try the CLI
 
 ```bash
-cargo build --locked -p knotrail-cli -p knotrail-convert
-target/debug/knotrail-convert workbench/Fixtures/supply.ktr supply.db
-target/debug/knotrail query supply.db main {n} '{q}'
+cargo build --locked -p knotrail-cli
+target/debug/knotrail query workbench/Fixtures/supply.db main {n} '{q}'
 ```
 
 Expect `{json.dumps(res)}` in {n} visits. Reduce the budget to {n-1} to see refusal without partial output.
 """
-        ui='Press **⌘O** and open `workbench/Fixtures/supply.ktr`. Paste the MATCH pattern above, set the visit limit and press **⌘Return**. The default twelve-node grid gives different results.'
+        ui='Press **⌘O** and open `workbench/Fixtures/supply.db`. Paste the MATCH pattern above, set the visit limit and press **⌘Return**. The default twelve-node grid gives different results.'
     else:
         excerpt=next(s.strip() for s in Path('examples/'+demo+'.rs').read_text().splitlines() if key in s)
         run=f'From the tutorial checkout run `cargo run --locked -p knotrail --example {demo} --all-features`. Find this excerpt in [the full Rust example](../../examples/{demo}.rs).'

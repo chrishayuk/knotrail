@@ -1,8 +1,9 @@
 //! A page that shows one graph and needs nothing else.
-use crate::repository::Opened;
 use knotrail_cli::{
     answer::{occurrence, summary, unreadable, usage},
-    checked, hex, Result,
+    checked, hex,
+    repository::Opened,
+    Result,
 };
 use serde_json::{json, Value};
 use std::{fs::File, io::Write};
