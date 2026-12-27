@@ -86,6 +86,10 @@ pub(super) struct Tally {
     pub rows: i64,
     pub sum: Sum,
     pub bytes: i64,
+    /// Zero only if everything that held at the last tick when the session was
+    /// saved has a row, and nothing in doubt there was under a result that held.
+    /// Goes up with each such row that is dropped for room.
+    pub gaps: i64,
 }
 impl Tally {
     pub fn add(&mut self, digest: &Pin, bytes: u64) {
@@ -109,6 +113,7 @@ pub(super) fn tallies(tx: &Transaction<'_>) -> Result<BTreeMap<i64, Tally>, Fail
             rows: r.get(2)?,
             sum: Sum::read(&r.get(3)?),
             bytes: r.get(4)?,
+            gaps: r.get(5)?,
         };
         out.insert(r.get(0)?, tally);
     }
@@ -141,7 +146,10 @@ impl<'t> Ledger<'t> {
         for (owner, tally) in &self.tallies {
             if self.before.get(owner) != Some(tally) {
                 let sum = tally.sum.write();
-                set.execute(params![owner, tally.turn, tally.rows, sum, tally.bytes])?;
+                let Tally {
+                    turn, rows, bytes, ..
+                } = *tally;
+                set.execute(params![owner, turn, rows, sum, bytes, tally.gaps])?;
             }
         }
         Ok(())
@@ -149,8 +157,22 @@ impl<'t> Ledger<'t> {
     pub fn held(&self) -> u64 {
         self.held.max(0) as u64
     }
+    pub(super) fn tally(&self, session: i64) -> Tally {
+        self.tallies.get(&session).copied().unwrap_or_default()
+    }
     pub fn turn(&self, session: i64) -> i64 {
-        self.tallies.get(&session).map_or(0, |tally| tally.turn)
+        self.tally(session).turn
+    }
+    /// See [`Tally::gaps`].
+    pub fn gaps(&self, session: i64) -> i64 {
+        self.tally(session).gaps
+    }
+    /// The same before this transaction.
+    pub fn gaps_before(&self, session: i64) -> i64 {
+        self.before.get(&session).map_or(0, |tally| tally.gaps)
+    }
+    pub fn set_gaps(&mut self, session: i64, gaps: i64) {
+        self.tallies.entry(session).or_default().gaps = gaps;
     }
     pub fn next_turn(&mut self, session: i64) -> i64 {
         let tally = self.tallies.entry(session).or_default();
@@ -345,6 +367,9 @@ impl<'t> Ledger<'t> {
                 break;
             };
             self.drop_row(session, node as Id, &row)?;
+            if row.until == OPEN {
+                self.set_gaps(session, self.gaps(session) + 1);
+            }
         }
         Ok(())
     }

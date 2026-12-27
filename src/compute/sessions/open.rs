@@ -172,7 +172,7 @@ impl<C: Codec + 'static> Sessions<C> {
         let damaged = spans.filter(|span| matches!(span.held, Err(Lost::Damaged)));
         self.rejected
             .fetch_add(damaged.count() as u64, Ordering::Relaxed);
-        session.restore(found.turn, found.spans);
+        session.restore(found.written, found.spans, found.is_whole);
     }
 }
 /// The commit of every tick of a session, last the one for the next tick.

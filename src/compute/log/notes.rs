@@ -2,6 +2,7 @@
 use super::{Entry, Fact};
 use crate::{
     compute::{
+        dirty::Written,
         evidence::{Correction, Evidence},
         Codec, Place, Work,
     },
@@ -84,18 +85,17 @@ pub struct Saved {
     entries: u64,
     last: Pin,
     ticks: u64,
-    /// The number of the save among those that wrote results, and how much had
-    /// changed in the session by then. None if it was not saved into tables.
+    /// None if it was not saved into tables.
     #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
-    pub(super) derived: Option<(i64, u64)>,
+    pub(super) derived: Option<Written>,
 }
 impl Saved {
     #[cfg(feature = "sqlite")]
-    pub(in crate::compute) fn at_turn(&mut self, turn: i64, changes: u64) {
-        self.derived = Some((turn, changes));
+    pub(in crate::compute) fn with(&mut self, derived: Written) {
+        self.derived = Some(derived);
     }
     #[cfg(feature = "sqlite")]
-    pub(in crate::compute) fn turn(&self) -> Option<(i64, u64)> {
+    pub(in crate::compute) fn derived(&self) -> Option<Written> {
         self.derived
     }
     /// Number of entries in the log, the beginning included.

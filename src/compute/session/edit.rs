@@ -118,8 +118,14 @@ impl<O: Operations> Session<O> {
                 let evidence = &self.state.evidence;
                 let supplied = evidence.at(tick).chain(evidence.at(last));
                 // A reader of an earlier tick that is in doubt at the last one
-                // is in doubt here by itself, like anything else.
-                let delayed = self.state.delays.settled.iter().copied();
+                // is in doubt here by itself, like anything else, and so is all
+                // above it. After results were lost that is not so.
+                let delays = &self.state.delays;
+                let delayed = match self.state.is_undermined() {
+                    true => &delays.readers,
+                    false => &delays.settled,
+                };
+                let delayed = delayed.iter().copied();
                 let topics = &self.state.topics;
                 let others = difference.changed.iter().chain(&difference.removed);
                 let touched = others

@@ -11,14 +11,14 @@ mod sql;
 mod ticks;
 
 pub(in crate::compute) use ledger::Ledger;
-pub(in crate::compute) use placed::{add as place, Lost, Span, Spans};
+pub(in crate::compute) use placed::{add as place, vouch, Lost, Span, Spans};
 pub(in crate::compute) use results::recall;
 
 pub use ticks::{Counts, TickRow};
 
 use super::{entry::flag, following, Begin, Entry, Fact, Log, Saved, Unread};
 use crate::{
-    compute::{Codec, ExecutionContract, Operations, Session, CAUSE_VERSION},
+    compute::{dirty::Written, Codec, ExecutionContract, Operations, Session, CAUSE_VERSION},
     database::has_table,
     ordered2::{
         wire::{Reader, Writer},
@@ -269,10 +269,12 @@ where
 {
     let mut ledger = Ledger::open(tx)?;
     let mut put = put(&mut ledger, tx, lineage, name, codec, session, branch)?;
-    put.saved.derived = Some((
-        ledger.next_turn(put.known.id),
-        session.state().dirty.changes(),
-    ));
+    let turn = ledger.turn(put.known.id);
+    let changed = session.state().dirty.since(turn);
+    // Nothing new gets a row here.
+    let lacks = changed.is_none_or(|changed| !changed.is_empty());
+    let written = placed::vouch(&mut ledger, &put.known, session, lacks);
+    put.saved.with(written);
     ledger.close()?;
     Ok(put.saved)
 }
@@ -521,8 +523,11 @@ pub(in crate::compute) struct Opened<V> {
     /// if together they are not those that were saved last.
     pub commits: Option<Vec<Pin>>,
     pub spans: Spans<V>,
-    /// The save that these rows are from.
-    pub turn: i64,
+    /// What the last save wrote down about these rows.
+    pub written: Written,
+    /// Whether nothing that held at the last tick is missing here, and nothing
+    /// in doubt there was under a result that held.
+    pub is_whole: bool,
 }
 /// Read a session, or None if there is none of that name. No value is decoded if
 /// `is_ours` refuses the contract.
@@ -547,14 +552,21 @@ pub(in crate::compute) fn open<C: Codec>(
             commits
         });
     }
+    let counted = Ledger::open(tx)?.tally(known.id);
+    let (spans, is_all) = match is_ours(&row) {
+        true => placed::read(tx, &known, codec, counted)?,
+        false => (vec![], false),
+    };
     Ok(Some(Opened {
         log: whole(tx, known.id, &row)?.0,
         commits: commits.filter(|_| sum == row.sum),
-        spans: match is_ours(&row) {
-            true => placed::read(tx, &known, codec)?,
-            false => vec![],
+        spans,
+        written: Written {
+            turn: counted.turn,
+            gaps: counted.gaps,
+            ..Written::default()
         },
-        turn: Ledger::open(tx)?.turn(known.id),
+        is_whole: is_all && counted.gaps == 0,
         row,
     }))
 }

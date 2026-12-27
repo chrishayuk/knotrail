@@ -418,6 +418,7 @@ Both go into segments like those of a graph, and neither is history: compaction 
 - **What was settled is settled after opening,** with the same values and the same logical cost of later calls. That does not hold for what the limit dropped: it is in doubt, and found by its cause or computed. The limit drops results that hold nowhere first, then those whose last tick is earliest.
 - **Losing a result costs time.** A damaged one is not used, and `rejected` counts them. A damaged log is refused.
 - **If somebody else saved the session since, the save is refused** as `Error::Stale` and writes nothing. Open it again. `look` tells the number of entries and the digest of the last one without opening it.
+- **The first tick after opening costs what it costs without a stop.** With 100,000 occurrences, of which 1,000 read an earlier tick, a tick and the demand for one result asked the consumer about 10,019 uses either way. After losing one result, half of them or all, it was 10,025, once. The tick puts everything in doubt that rests on somebody who reads an earlier tick, and what is asked for then runs again if its result is not found.
 - `save_index` names the `DeclaredIndex` to open with. It has to describe the commit of the first tick. A lost one costs time, unless `needs_index` is set.
 - **Opening reads the whole log and every row of the session,** and makes the values when it does. So it takes time with the size of what was saved. Reading only what a call needs is not done yet.
 

@@ -19,6 +19,7 @@ use super::{
 };
 #[cfg(feature = "sqlite")]
 use super::{
+    dirty::Written,
     evidence::Evidence,
     tables::{Lost, Span, Spans},
 };
@@ -214,13 +215,15 @@ impl<O: Operations> Session<O> {
         Ok(())
     }
     /// Take over what a save says of results. What it does not vouch for stays in
-    /// doubt.
+    /// doubt, also under a result that holds. Unless all is there that held at the
+    /// last tick, the next tick has to [know](super::state::Delays::undermined).
     #[cfg(feature = "sqlite")]
-    pub(super) fn restore(&mut self, turn: i64, spans: Spans<O::Value>) {
+    pub(super) fn restore(&mut self, last: Written, spans: Spans<O::Value>, is_whole: bool) {
         let state = &mut self.state;
         let ticks = state.evidence.ticks();
         let changes = state.dirty.changes();
-        state.dirty.saved(turn, changes);
+        state.dirty.saved(Written { changes, ..last });
+        let mut is_whole = is_whole;
         // What was computed to get here may have no row that says so. The next save
         // writes one.
         for node in state.results.nodes() {
@@ -242,11 +245,15 @@ impl<O: Operations> Session<O> {
                         state.settle_between(node, first, until);
                         whole.push((first, until, placed));
                     }
-                    _ => state.dirty.note(node, first, until, ticks),
+                    _ => {
+                        is_whole = false;
+                        state.dirty.note(node, first, until, ticks);
+                    }
                 }
             }
             state.results.restore(node, whole);
         }
+        state.delays.undermined = !is_whole;
     }
     #[cfg(feature = "sqlite")]
     pub(super) fn state_mut(&mut self) -> &mut State<O::Value> {
@@ -416,11 +423,11 @@ impl<O: Operations> Session<O> {
     /// Refused as [`Error::Stale`] if it is not the next save of this session.
     pub fn hand_over(&mut self, saved: Saved) -> Result<(), Error> {
         #[cfg(feature = "sqlite")]
-        let turn = saved.turn();
+        let derived = saved.derived();
         self.state.notes.hand_over(saved)?;
         #[cfg(feature = "sqlite")]
-        if let Some((turn, changes)) = turn {
-            self.state.dirty.saved(turn, changes);
+        if let Some(written) = derived {
+            self.state.dirty.saved(written);
         }
         Ok(())
     }

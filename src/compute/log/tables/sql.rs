@@ -43,7 +43,8 @@ pub const SCHEMA: &str = "CREATE TABLE knotrail_session(
       turn INTEGER NOT NULL,
       rows INTEGER NOT NULL,
       sum BLOB NOT NULL CHECK(length(sum)=32),
-      bytes INTEGER NOT NULL) STRICT;";
+      bytes INTEGER NOT NULL,
+      gaps INTEGER NOT NULL) STRICT;";
 /// One of the tables.
 pub const TABLE: &str = "knotrail_session";
 
@@ -105,10 +106,11 @@ pub const DROP_FREE: &str = "DELETE FROM knotrail_result WHERE number=(
     SELECT number FROM knotrail_result WHERE holders<=0 ORDER BY number LIMIT 1)
     RETURNING digest,length(value)";
 
-pub const TALLIES: &str = "SELECT session,turn,rows,sum,bytes FROM knotrail_derived";
-pub const SET_TALLY: &str = "INSERT INTO knotrail_derived(session,turn,rows,sum,bytes)
-     VALUES(?1,?2,?3,?4,?5) ON CONFLICT(session)
-     DO UPDATE SET turn=excluded.turn,rows=excluded.rows,sum=excluded.sum,bytes=excluded.bytes";
+pub const TALLIES: &str = "SELECT session,turn,rows,sum,bytes,gaps FROM knotrail_derived";
+pub const SET_TALLY: &str = "INSERT INTO knotrail_derived(session,turn,rows,sum,bytes,gaps)
+     VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(session)
+     DO UPDATE SET turn=excluded.turn,rows=excluded.rows,sum=excluded.sum,
+     bytes=excluded.bytes,gaps=excluded.gaps";
 /// Every tick of every session, for the commits that they name.
 pub const ALL_SESSIONS: &str = "SELECT content FROM knotrail_session";
 pub const ALL_TICKS: &str = "SELECT content FROM knotrail_tick";

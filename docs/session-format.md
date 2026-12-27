@@ -22,7 +22,7 @@ A reader that meets something this page does not allow must stop instead of gues
 | `knotrail_tick` | `session`, `tick`, `content`, `digest` | One for each tick, without gaps |
 | `knotrail_placed` | `session`, `node`, `first`, `until`, `provenance`, `digest`, `result` | One for each occurrence and span of ticks at which one result holds |
 | `knotrail_result` | `number`, `cause`, `kind`, `identity`, `value`, `digest`, `holders` | One for each result, whichever sessions use it. Causes are unique |
-| `knotrail_derived` | `session`, `turn`, `rows`, `sum`, `bytes` | One for each session, and one with `session` 0 for all results |
+| `knotrail_derived` | `session`, `turn`, `rows`, `sum`, `bytes`, `gaps` | One for each session, and one with `session` 0 for all results |
 
 `name` is TEXT. `entry`, `content` and `digest` are BLOB, and a digest has 32 bytes. `provenance`, `cause`, `identity` and `sum` are BLOB with 32 bytes, and `value` is a BLOB. All others are INTEGER. Only `provenance` can be NULL. A database of this library has other tables beside these, which a reader leaves alone.
 
@@ -122,6 +122,10 @@ A row whose digest does not match says nothing. It is counted as damage and writ
 **What a save does to them.** In the transaction that adds the entries of the log, every row that speaks for a place that changed is ended or dropped. Only then are new ones added, as far as there is room. A program that adds entries and knows nothing of results has to do the first part too, or drop all rows of the session.
 
 `knotrail_derived` counts: `rows`, their `bytes` and in `sum` their digests added up as for the ticks, four u64 one after the other. A row of `knotrail_placed` counts as 72 bytes, or 104 with a provenance, and a result as 113 bytes and its value. `turn` goes up with each save of the session that wrote results. Whoever finds another number than after his own last save writes all rows anew. All `bytes` together stay below the limit that the consumer sets. The results that no row names go first, then the rows whose span ends earliest.
+
+**`gaps` says whether a result can rest on one that is in doubt and changes by itself.** An occurrence that reads an earlier tick has a new result at each tick. A result above it that holds at the last tick then does not hold at the next one, although nobody touched it. So `gaps` is zero only if every result that held at the last tick when the session was saved still has its row, and nothing in doubt was under one that held. A save counts from there: each row with an open `until` that is dropped for room adds one, in the row of the session it belonged to. Its value means nothing else.
+
+Whoever opens a session has to take every result as undermined that rests on such an occurrence, if `gaps` is not zero, if `rows`, `bytes` or `sum` are not what the rows add up to, or if any row or its result is missing or damaged. The results hold at the ticks that they are saved for. At the next tick everything above an occurrence that reads an earlier tick is in doubt, also if that occurrence itself is in doubt already. A program that ends or drops rows without adding all new ones has to raise `gaps`.
 
 ## What a complete check does
 

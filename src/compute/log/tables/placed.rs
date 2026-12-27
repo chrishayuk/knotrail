@@ -7,6 +7,7 @@ use super::{
 };
 use crate::{
     compute::{
+        dirty::Written,
         timeline::{Kept, Origin, Placed},
         Codec, Operations, Session,
     },
@@ -60,6 +61,8 @@ fn missing<O: Operations>(session: &Session<O>, turn: i64) -> Vec<(Id, u64, u64,
 }
 /// Add rows and results for what changed since the save before this one, as far
 /// as they fit into this many bytes with everything else that is derived.
+///
+/// Returns whether a result that holds at the last tick got no row.
 pub(in crate::compute) fn add<O, C>(
     ledger: &mut Ledger<'_>,
     known: &Known,
@@ -67,7 +70,7 @@ pub(in crate::compute) fn add<O, C>(
     session: &Session<O>,
     turn: i64,
     capacity: u64,
-) -> Result<(), Failed>
+) -> Result<bool, Failed>
 where
     O: Operations,
     C: Codec<Value = O::Value>,
@@ -76,7 +79,11 @@ where
     let is_traced = |id| state.order.as_ref().is_none_or(|order| order.is_heard(id));
     let (mut numbers, mut misfits) = (BTreeMap::new(), 0);
     let begun = ledger.written.0;
-    for (node, first, until, origin) in missing(session, turn) {
+    let mut placed = 0;
+    let all = missing(session, turn);
+    let open = all.iter().filter(|(_, _, until, _)| *until == u64::MAX);
+    let open = open.count();
+    for (node, first, until, origin) in all {
         // Never more than all that may be held, or it would have to go again.
         let left = |ledger: &Ledger<'_>| capacity.saturating_sub(ledger.written.0 - begun);
         let number = match numbers.entry(origin.cause) {
@@ -101,8 +108,38 @@ where
             break;
         }
         ledger.place(known, node, (first, until), &origin, number)?;
+        placed += usize::from(until == u64::MAX);
     }
-    ledger.shrink(capacity)
+    ledger.shrink(capacity)?;
+    Ok(placed < open)
+}
+/// Write down whether the rows of a session are all that held at the last tick, and
+/// begin the next turn. `lacks` says that something new got no row.
+///
+/// Another number of gaps than after the last save of this session means that a
+/// row was dropped since, by whoever needed the room.
+pub(in crate::compute) fn vouch<O: Operations>(
+    ledger: &mut Ledger<'_>,
+    known: &Known,
+    session: &Session<O>,
+    lacks: bool,
+) -> Written {
+    let state = session.state();
+    let last = state.dirty.last(ledger.turn(known.id));
+    let (before, now) = (ledger.gaps_before(known.id), ledger.gaps(known.id));
+    let was_short = last.is_some_and(|last| last.is_short || last.gaps != before);
+    let is_short = lacks || now != before || was_short;
+    let gaps = match is_short || state.is_undermined() {
+        true => now + 1,
+        false => 0,
+    };
+    ledger.set_gaps(known.id, gaps);
+    Written {
+        turn: ledger.next_turn(known.id),
+        changes: state.dirty.changes(),
+        gaps,
+        is_short,
+    }
 }
 /// Why a row says nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,12 +157,14 @@ pub(in crate::compute) struct Span<V> {
 }
 /// What the rows of a session say, by occurrence and in the order of ticks.
 pub(in crate::compute) type Spans<V> = Vec<(Id, Vec<Span<V>>)>;
-/// Every row of a session.
+/// Every row of a session, and whether these are all that the last save counted.
 pub(super) fn read<C: Codec>(
     tx: &Transaction<'_>,
     known: &Known,
     codec: &C,
-) -> Result<Spans<C::Value>, Failed> {
+    counted: Tally,
+) -> Result<(Spans<C::Value>, bool), Failed> {
+    let mut now = Tally::default();
     let mut find = tx.prepare(sql::PLACED_OF)?;
     // Each result is decoded once, however many rows name it.
     let mut found: BTreeMap<i64, Option<Kept<C::Value>>> = BTreeMap::new();
@@ -133,6 +172,7 @@ pub(super) fn read<C: Codec>(
     let mut all: Spans<C::Value> = vec![];
     while let Some(r) = rows.next()? {
         let (node, row) = (r.get::<_, i64>(6)? as Id, Row::read(r)?);
+        now.add(&row.digest, row.size());
         let held = match row.origin(&known.begin, node) {
             None if row.cause.is_none() => Err(Lost::Missing),
             None => Err(Lost::Damaged),
@@ -158,15 +198,16 @@ pub(super) fn read<C: Codec>(
             _ => all.push((node, vec![span])),
         }
     }
-    Ok(all)
+    let Tally { turn, gaps, .. } = counted;
+    Ok((all, Tally { turn, gaps, ..now } == counted))
 }
 /// Compare what is there with the count. This runs nothing and reads all of it.
 pub(super) fn audit(tx: &Transaction<'_>, known: &Known, codec: &Pin) -> Result<(), Failed> {
     let written = tallies(tx)?;
     let is_counted = |owner: i64, now: Tally| {
         let written = written.get(&owner).copied().unwrap_or_default();
-        let turn = written.turn;
-        (Tally { turn, ..now }) == written
+        let Tally { turn, gaps, .. } = written;
+        (Tally { turn, gaps, ..now }) == written
     };
     let (mut now, mut named) = (Tally::default(), BTreeSet::new());
     let mut find = tx.prepare(sql::PLACED_OF)?;

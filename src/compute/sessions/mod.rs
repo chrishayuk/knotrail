@@ -264,8 +264,8 @@ impl<C: Codec> Sessions<C> {
             let (codec, kept) = (&self.codec, kept.as_deref());
             let mut put = tables::put(&mut ledger, tx, &lineage, name, codec, session, kept)?;
             let (known, before) = (&put.known, ledger.turn(put.known.id()));
-            tables::place(&mut ledger, known, codec, session, before, self.capacity)?;
-            let turn = ledger.next_turn(known.id());
+            let lacks = tables::place(&mut ledger, known, codec, session, before, self.capacity)?;
+            let written = tables::vouch(&mut ledger, known, session, lacks);
             let (bytes, rows, results) = ledger.written;
             ledger.close()?;
             let changed = Changed {
@@ -277,7 +277,7 @@ impl<C: Codec> Sessions<C> {
             if changed.bytes > self.most {
                 return Err(Error::Limit.into());
             }
-            put.saved.at_turn(turn, session.state().dirty.changes());
+            put.saved.with(written);
             Ok::<_, Failed>((put.saved, changed))
         })?;
         *lock(&self.changed) = changed;
