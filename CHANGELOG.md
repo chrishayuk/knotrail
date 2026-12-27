@@ -38,6 +38,7 @@ Anyone who uses `ordered2::Repository` or `compute::Archive` should upgrade. Of 
 
 ### Changed
 
+- **Resuming takes about a sixth of the work.** Every occurrence was looked up from the root of the graph, twice, and marked at every tick one by one. Now nodes and uses are read side by side in one walk, and marks at every tick are one list. On one busy M3 Max a learner with ten million occurrences opens in about 4 instead of 32 to 43 s, with 30 instead of 189 billion instructions and a peak of 1.2 instead of 2.0 GB. Opening still reads the whole graph.
 - `Journal::read_only` leaves no trace either if the journal's database has a write-ahead log. Every call opens the file anew, so it sees what others have published. Publishing through it is refused as `Unsupported`.
 - **A probe reads like the session it probes.** `Probe` and `EvolutionProbe` dereference to `Session` and `Evolution`, so every method that only reads is there, `basis` and `pending` too. The seven copied ones are gone.
 - `Session`, `Evolution`, `Graph`, `Store`, `Repository`, `Options` and `Budget` implement `Debug`, with pins in hexadecimal. `Body::new` and `export` say what they require.
