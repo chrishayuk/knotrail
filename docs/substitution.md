@@ -136,6 +136,8 @@ At tick 3 the reader asks for tick 2, when the new part was not there. That tick
 
 **What it took.** `Trial::original.effort` and `Trial::candidate.effort` count the operations that were examined, that ran, and whose result was found instead, over the compared ticks. An operation that nothing touched is not examined. The numbers depend on what was remembered. They are not in the receipt, and no verdict of `Panel` or `Tolerant` uses them. A contract of your own counts by adding each trace to `Version::effort`.
 
+**Judge enough ticks after the first one.** What a delayed use lacks shows only once something reads it. Judged at one tick, a wrong replacement with a delay of two is accepted, and differs soon after. Judge at least as many ticks as the longest delay plus one. Where delayed uses follow one another, down to the reader, add their delays first. **Nothing checks this:** the verdict rests on the evidence, and that does not hold the delays. **For a running total no number of ticks is enough.** It can agree for as long as you look and differ at the next tick.
+
 An accepted trial never says that two computations are the same. It says that they agreed on what was judged.
 
 ## Publishing
