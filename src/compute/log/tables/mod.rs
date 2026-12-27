@@ -670,7 +670,8 @@ fn commits(
         false => Err(Failed::Ticks),
     }
 }
-/// The row of one tick. None if there is no such session or tick. A row that
+/// The row of one tick. None if there is no such session or tick. One that is whole
+/// and from an earlier save is not noticed here, but by [`audit`]. A row that
 /// is missing or damaged is refused as [`Failed::Tick`], and the next save of a
 /// session that was made again from the log writes it anew.
 pub fn tick(
