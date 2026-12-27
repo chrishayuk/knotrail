@@ -1,7 +1,7 @@
 //! Commits made by hand, to mislead whoever reads them next to honest ones.
 #![cfg(feature = "ordered2")]
 #[cfg(feature = "query")]
-use knotrail::{ordered2::EdgeDecl, Error};
+use knotrail::{ordered2::EdgeDecl, Error, Limits};
 use knotrail::{
     ordered2::{audit, commit, compact, Body, Edit, Graph, Store, Value, Verify},
     pin, Pin,
@@ -108,12 +108,16 @@ fn readers_that_the_rows_do_not_have_are_refused() {
     let ask = |store: &Store<'_>, tip| {
         let query = knotrail::cypher::parse("MATCH (a {id:2})<-[:Op]-(b) RETURN b.id").unwrap();
         let graph = Graph::open(store, tip).unwrap();
-        query.run(&graph, 10).map(|answer| answer.visits)
+        let limits = Limits {
+            visits: 10,
+            reads: 10,
+        };
+        query.run(&graph, limits).map(|answer| answer.visits)
     };
     for (other, expected) in [
         (0, Ok(2)),
         // Another use of the same owner, and none at all.
-        (1, Err(Error::Invalid)),
+        (1, Err(Error::Invalid.into())),
         (2, Ok(1)),
     ] {
         let mut state = states[0].clone();

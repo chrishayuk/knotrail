@@ -69,7 +69,7 @@ pub(crate) use repository::SESSIONS;
 #[cfg(feature = "sqlite")]
 pub use repository::{Durability, Note, Pack, Recognised, Repository};
 #[cfg(feature = "query")]
-pub(crate) use schema::{node_key, slot_key, use_key, Map, START};
+pub(crate) use schema::{node_key, slot_key, use_key, Map};
 pub use segment::{Segment, Verify};
 pub use store::Store;
 pub use view::{Graph, Occurrence, Row, Rows};
