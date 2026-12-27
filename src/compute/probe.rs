@@ -35,7 +35,7 @@ impl<O: Operations> Session<O> {
     /// if this panics. Afterwards every result, tick, observation and revision
     /// is as before.
     ///
-    /// Results that the probe computed are [remembered](super::Limits::remembered),
+    /// Results that the probe computed are [remembered](super::Options::remembered),
     /// as far as there is room, so doing the same for good need not run them
     /// again. [`Session::spent`] then tells what its last call spent, together
     /// with the changes taken back.

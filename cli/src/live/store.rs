@@ -9,7 +9,7 @@ use super::{
 use crate::{checked, hex, Result};
 use knotrail::{
     compute::{
-        Archive, Budget, Evaluation, Evolution, Evolved, Limits, Outcome, Refusal, Spent, Work,
+        Archive, Budget, Evaluation, Evolution, Evolved, Options, Outcome, Refusal, Spent, Work,
     },
     ordered2::{commit, Commit, Graph, Occurrence, Repository, Store, Verify},
     snapshot::Error,
@@ -28,10 +28,11 @@ const TAKE_LOCK: &str = "BEGIN EXCLUSIVE";
 const SAVED: &str = "live";
 /// Encoded results kept to avoid running operations again.
 const CACHE: u64 = 64 << 20;
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 1 << 20,
     workers: 1,
     remembered: 1 << 20,
+    ..Options::DEFAULT
 };
 
 fn work(work: &Work) -> Value {
@@ -114,7 +115,7 @@ impl Live {
         let resumed = archive.resume_evolution(SAVED, Formulas, &mut store, LIMITS);
         let (mut evolution, _) = checked(resumed)?.ok_or("nothing was saved here")?;
         told(evolution.settle(&store))?;
-        evolution.set_evaluation(Evaluation::Eager);
+        evolution.change_options(|o| o.evaluation = Evaluation::Eager);
         Ok(Self {
             store,
             archive,
@@ -128,9 +129,11 @@ impl Live {
             operations,
             ..Work::UNLIMITED
         };
-        self.evolution.set_budget(Budget {
-            logical,
-            ..Budget::UNLIMITED
+        self.evolution.change_options(|o| {
+            o.budget = Budget {
+                logical,
+                ..Budget::UNLIMITED
+            }
         });
     }
     fn save(&self) -> Result<()> {

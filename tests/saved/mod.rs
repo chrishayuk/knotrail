@@ -1,7 +1,7 @@
 //! A small graph, what runs on it and the file that it is saved in. Shared by
 //! the tests of archives.
 use knotrail::{
-    compute::{Archive, Call, Codec, Evolve, Limits, Operations, Session},
+    compute::{Archive, Call, Codec, Evolve, Operations, Options, Session},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
     snapshot::{pin, Id, Pin},
 };
@@ -21,10 +21,11 @@ pub const OTHER: &str = "other";
 pub const ROOMY: u64 = 1 << 20;
 pub const NODES: Id = 4;
 const YESTERDAY: &str = "YESTERDAY";
-pub const LIMITS: Limits = Limits {
+pub const LIMITS: Options = Options {
     operations: 10_000,
     workers: 1,
     remembered: 1 << 16,
+    ..Options::DEFAULT
 };
 
 /// Adds what is observed to its inputs. Refuses an unlucky number.

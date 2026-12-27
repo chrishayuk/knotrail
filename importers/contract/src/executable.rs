@@ -1,7 +1,7 @@
 //! From a declared computation to one that has been shown to work.
 use crate::imported::{Imported, Part};
 use knotrail::{
-    compute::{Evaluation, Limits, Operations, Refusal, Session},
+    compute::{Evaluation, Operations, Options, Refusal, Session},
     ordered2::{Graph, Occurrence, Outgoing},
     snapshot::{pin, Error, Id, Pin},
 };
@@ -94,12 +94,16 @@ impl<P: Provider + Clone> Executable<P> {
     /// and incremental reruns. Nothing runs until it is demanded, so the
     /// provider never sees the source or the program. After moving to an edited graph, check that one
     /// with [`Executable::new`] too.
-    pub fn start(&self, graph: &Graph<'_>, limits: Limits) -> Result<Session<P>, Error> {
+    pub fn start(
+        &self,
+        graph: &Graph<'_>,
+        options: Options,
+    ) -> Result<Session<P>, Refusal<P::Error>> {
         if graph.state() != self.state {
-            return Err(Error::Stale);
+            return Err(Error::Stale.into());
         }
-        let mut session = Session::new(self.provider.clone(), graph, limits)?;
-        session.set_evaluation(Evaluation::OnDemand);
+        let mut session = Session::new(self.provider.clone(), graph, options)?;
+        session.change_options(|o| o.evaluation = Evaluation::OnDemand);
         Ok(session)
     }
     /// Run a history from nothing and compare results that were established
@@ -107,10 +111,10 @@ impl<P: Provider + Clone> Executable<P> {
     pub fn qualify(
         &self,
         graph: &Graph<'_>,
-        limits: Limits,
+        options: Options,
         history: Vec<Tick<P::Value>>,
     ) -> Result<Qualified, Mismatch<P::Error>> {
-        let mut session = self.start(graph, limits).map_err(Refusal::Graph)?;
+        let mut session = self.start(graph, options)?;
         let mut evidence = self.state.to_vec();
         let version = self.provider.version();
         evidence.extend(version);

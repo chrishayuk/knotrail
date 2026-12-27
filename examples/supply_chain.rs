@@ -7,7 +7,7 @@
 mod support;
 
 use knotrail::{
-    compute::{Call, Dependence, Evolution, Evolve, Limits, Operations},
+    compute::{Call, Dependence, Evolution, Evolve, Operations, Options},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
     snapshot::{pin, Error as GraphError, Id, Pin},
 };
@@ -43,10 +43,11 @@ const NOTHING: f64 = 0.0;
 const SIGNS: f64 = 1.0;
 const SIGNED: f64 = 2.0;
 
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 1 << 20,
     workers: 1,
     remembered: 1 << 20,
+    ..Options::DEFAULT
 };
 
 struct Chain;

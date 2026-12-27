@@ -1,7 +1,7 @@
 //! Running both versions on the same observations.
 use super::{boundary::Part, Contract, Gap, Verdict};
 use crate::{
-    compute::{Evaluation, Limits, Operations, Refusal, Session, Status},
+    compute::{Evaluation, Operations, Options, Refusal, Session, Status},
     ordered2::{wire::Writer, Graph},
     pin, Error, Id, Pin,
 };
@@ -43,8 +43,8 @@ pub enum Scope {
 pub struct Panel<O: Operations, F> {
     /// Makes the operations for a run. Both versions get their own.
     pub operations: F,
-    /// Bounds for each run.
-    pub limits: Limits,
+    /// How each run works. It is always on demand.
+    pub options: Options,
     /// What to observe, tick by tick.
     pub observations: Vec<Vec<(Id, O::Value)>>,
     /// How much to run and compare.
@@ -163,8 +163,11 @@ impl<O: Operations<Value: Clone>, F: Fn() -> O> Contract for Panel<O, F> {
             others.extend(all.filter(|id| !part.region.contains(id)));
         }
         points.extend(others.iter().map(|id| (Point::Occurrence(*id), *id, 0)));
-        let mut session = Session::new((self.operations)(), graph, self.limits)?;
-        session.set_evaluation(Evaluation::OnDemand);
+        let options = Options {
+            evaluation: Evaluation::OnDemand,
+            ..self.options.clone()
+        };
+        let mut session = Session::new((self.operations)(), graph, options)?;
         let mut seen = vec![];
         for (tick, values) in (0..).zip(&self.observations) {
             session.observe(graph, values.iter().cloned())?;
