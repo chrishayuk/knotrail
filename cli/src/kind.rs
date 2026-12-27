@@ -18,6 +18,8 @@ pub enum Kind {
     Repository,
     /// A repository that a version before 0.9 wrote.
     Older,
+    /// Sessions that a version before 0.9 saved in a file of their own.
+    Sessions,
     /// Part of a repository, in a file of its own.
     Pack,
     Database,
@@ -38,6 +40,7 @@ impl fmt::Display for Kind {
             Self::Journal => "an ordered1 journal",
             Self::Repository => "a repository",
             Self::Older => "a repository of an older format, written by v0.4 to v0.8",
+            Self::Sessions => "a file of sessions saved by v0.4 to v0.8",
             Self::Pack => "a pack of a repository",
             Self::Database => "a SQLite database of something else",
             Self::Directory => "a directory",
@@ -79,6 +82,7 @@ impl Kind {
                 // Before 0.8 the library could add its tables to a journal.
                 _ if is_journal(file) => Self::Journal,
                 Recognised::Older => Self::Older,
+                Recognised::Sessions => Self::Sessions,
                 Recognised::Other => Self::Database,
             },
         )
@@ -88,6 +92,7 @@ impl Kind {
         match self {
             Self::Snapshot | Self::Journal => "Turn it into one with knotrail-convert",
             Self::Older => "knotrail-convert converts it",
+            Self::Sessions => "This version does not read it. knotrail v0.8 does",
             Self::Pack => {
                 "Name the repository, which is the file beside it that its name begins with"
             }
