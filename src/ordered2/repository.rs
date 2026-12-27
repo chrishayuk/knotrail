@@ -715,6 +715,8 @@ impl Repository {
         }
         tx.execute(sql::ADD_PACK, [pack.pin])?;
         tx.commit()?;
+        // Whatever the durability, since the caller may delete the old packs now.
+        File::open(sibling(&self.file, LOG_FILE))?.sync_all()?;
         self.place.check()?;
         Ok(pack)
     }
