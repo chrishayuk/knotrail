@@ -178,6 +178,37 @@ The database uses a write-ahead log. Do not copy its file alone: use `backup`, t
 
 The library has no unsafe code and does not create mappings. The caller supplies one and must keep its bytes unchanged.
 
+### What faults do
+
+The tests cause each fault and then read every branch and all of its history again. No commit that was reported as done was lost, except where the table says that heads go back.
+
+| Fault | Outcome |
+|---|---|
+| The process is killed before any system call that changes a file, or halfway through a write | The old or the new state, complete. Tried at every call of publishing both ways, compaction, backup and saving a session, on macOS |
+| Any of these calls fails, once or from then on | An error, or the work is done. Trying again works, with the same repository or a new one |
+| A sync fails and goes on failing | An error, **but the commit, or the backup, can be there after reopening**. Look before trying again |
+| Only the full flush of the device fails, and an ordinary sync works | A pack that is being written: an error. The database: SQLite makes the ordinary sync and **reports nothing** |
+| A full disk, or a file that may not grow | An error. Everything published stays, and trying again with room works |
+| A pack that is cut, changed, missing or unreadable | Refused, also by `compact`, which then drops nothing |
+| A changed byte in the database | Refused, or the same commits. **A branch can have another name**, because SQLite has no digests |
+| A log that is cut or changed | An earlier state, complete, **without an error** |
+| An old log beside a newer database | The old heads, **without an error** |
+| The database is removed, renamed or replaced while it is open | Every write is an error. What was written since is lost |
+| The database is lost and its packs are there | An error, both to open it and to create a new one |
+| Several threads or processes publish and compact at once | Nothing that was reported as done is lost |
+| A lock held by another process | An error after five seconds. Readers go on |
+| Files opened while they were read-only | SQLite can leave a log and an index that are read-only too. Make those writable as well |
+
+Only pins kept elsewhere reveal the cases without an error. In [random histories](../tests/storage_histories.rs) of commits, branches, merges, reverts, compactions, backups and restores, every state was read again after each step and equalled a plain model. The Python reader read the same repositories, whole and damaged, and [gave the same answer](ordered2-format.md#a-second-reader) each time. Two processes published to one branch while a third compacted, and no reported publication was lost.
+
+**Not shown.** Killing a process says nothing about a loss of power, and neither does a test that a sync was asked for. The faults at every system call run only on macOS with Apple silicon. Network file systems, two machines on one volume, two backups to one new name at the same moment, disks that return wrong data without an error, and Windows were not tried.
+
+More seeds, steps, rounds and changed bytes:
+
+```sh
+KNOTRAIL_LONG=1 cargo test --release --all-features --test repository_faults --test storage_steps --test storage_faults --test storage_histories --test storage_processes
+```
+
 ## Carry a history over
 
 `Migration` turns the revisions of an ordered1 journal into commits, oldest first. The first is stored whole and each later one as only what it changed. The command line does this for a journal and leaves the journal as it is:
