@@ -16,7 +16,7 @@ From the tutorial checkout run `cargo run --locked -p knotrail --example increme
 let bytes = encode(&rows, [0; 32], 1 << 20)?;
 ```
 
-For the ordered1 snapshot equivalent follow the [CLI journal walkthrough](../cli.md). It uses the twelve-node fixture and a separate storage profile.
+To do this from the command line follow the [CLI walkthrough](../cli.md). It uses the twelve-node grid.
 
 ## In Workbench
 

@@ -2,21 +2,26 @@
 //! supported interface. Use the `knotrail` crate.
 #![forbid(unsafe_code)]
 #[doc(hidden)]
+pub mod answer;
+#[doc(hidden)]
 pub mod live;
 #[doc(hidden)]
 pub mod reach;
 
 use knotrail::Pin;
-use std::{fs::File, io::Read};
+use std::{fmt::Display, fs::File, io::Read};
 
+/// The version of the JSON on standard output.
+#[doc(hidden)]
+pub const FORMAT: u32 = 1;
 #[doc(hidden)]
 pub const CAP: usize = 64 << 20;
 
 #[doc(hidden)]
 pub type Result<T> = std::result::Result<T, String>;
 #[doc(hidden)]
-pub fn checked<T, E: std::fmt::Debug>(x: std::result::Result<T, E>) -> Result<T> {
-    x.map_err(|e| format!("{e:?}"))
+pub fn checked<T, E: Display>(x: std::result::Result<T, E>) -> Result<T> {
+    x.map_err(|e| e.to_string())
 }
 #[doc(hidden)]
 pub fn hex(p: Pin) -> String {

@@ -10,17 +10,18 @@ Return just the number of incoming FEEDS paths.
 
 ## Follow the Rust call
 
-The [CLI](../../cli/src/main.rs) runs this Rust statement with a checked snapshot, query text and visit budget.
+The [CLI](../../cli/src/answer.rs) runs this Rust statement with the graph of a commit, query text and limits.
 
 ```rust
-let r = checked(checked(cypher::parse(text))?.inspect(g, budget))?;
+let answer = checked(cypher::parse(text))?.run(graph, limits);
 ```
 
 ## Try the CLI
 
 ```bash
-cargo build --locked -p knotrail-cli
-target/debug/knotrail query workbench/Fixtures/supply.ktr 3 'MATCH (s {id:6})<-[:FEEDS]-(t) RETURN count(t)'
+cargo build --locked -p knotrail-cli -p knotrail-convert
+target/debug/knotrail-convert workbench/Fixtures/supply.ktr supply.db
+target/debug/knotrail query supply.db main 3 'MATCH (s {id:6})<-[:FEEDS]-(t) RETURN count(t)'
 ```
 
 Expect `2` in 3 visits. Reduce the budget to 2 to see refusal without partial output.

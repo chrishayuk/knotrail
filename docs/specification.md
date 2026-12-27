@@ -164,7 +164,6 @@ The errors of every layer:
 | `Invalid` | Values or bytes that no valid graph has: an id of zero, NaN, a use id given twice, a slot beyond the row, malformed bytes |
 | `Missing` | An occurrence, target or commit that is not there, or a commit that was never published where a published one is needed |
 | `Limit` | A limit of the caller or of the format |
-| `Syntax` | A query that cannot be read |
 
 A `Failure` of a repository, of an archive or of a journal adds errors of files and of the database. A missing file is `NotFound`, a name that is in use is `AlreadyExists`, a file that holds something else is `Unsupported`, and a database that stays locked is an error of the database. `Unresumed` tells a damaged archive from a refusal. An error tells its cause, but the wording is not promised.
 
@@ -268,12 +267,12 @@ For a database `F`:
 | Receipt of a replacement | Format 4 is written. Formats 1 to 3 are read |
 | Check of a receipt | Format 2 is written. Format 1 is read |
 | Request to the C library | Format 1 |
+| JSON of the CLI | `format`, now 1 |
 | Cause and provenance | The first field: `knotrail.cause.2` |
 | Contract of a consumer | Its first field: `knotrail.contract.1`. The [log of a session](session-format.md) stores it |
 | Repository | Format 1, in `knotrail_meta`, and a version for each feature |
-| **JSON of the CLI** | **None. This is an open point** |
 
-An unknown version is refused as `Unsupported`. Nothing guesses. If the bytes of ordered2 change before v1.0, the number in question changes with them. The JSON cannot do this today: a change of its layout would not be recognised as one. That has to be decided before v1.0.
+An unknown version is refused as `Unsupported`. Nothing guesses. If the bytes of ordered2 change before v1.0, the number in question changes with them.
 
 ### Trust
 
@@ -321,9 +320,9 @@ This is a proposal. None of it holds before v1.0.
 | | Proposed promise from v1.0 on | Evidence today |
 |---|---|---|
 | **Source API** | Code that uses what is [inside the promise](#2-public-api-boundary) compiles and means the same in every 1.x release. New functions can come. Raising the oldest Rust version is a minor release and is named in the changelog | [One test](../tests/settled.rs) uses every function of the five settled modules. There is none for `ordered2`, `compute`, `snapshot` or `journal` |
-| **Storage bytes** | Every 1.x release reads what any earlier 1.x release wrote, with the same pins. The bytes of a commit do not change within a format. A new format gets a new name, and old ones stay readable | The digest of one ordered1 graph is [pinned](../cli/tests/lifecycle.rs). An ordered2 [history](../tests/pinned.rs) kept since v0.5.2 is still written byte for byte. A [second reader](../scripts/ordered2_reader.py) agrees. The tables of a repository have no fixture |
+| **Storage bytes** | Every 1.x release reads what any earlier 1.x release wrote, with the same pins. The bytes of a commit do not change within a format. A new format gets a new name, and old ones stay readable | The digest of one ordered1 graph is [pinned](../convert/tests/convert.rs). An ordered2 [history](../tests/pinned.rs) kept since v0.5.2 is still written byte for byte. A [second reader](../scripts/ordered2_reader.py) agrees. The tables of a repository have no fixture |
 | **Saved sessions** | Every 1.x release resumes what an earlier one saved, with the same evidence and causes. Cached results are found again. Going back to an older version is not promised | A [file that v0.7.7 wrote](../tests/saved_by.rs) resumes with all of its evidence. Its results run again, because causes changed for v0.9. Saved once more, it runs nothing again. No file of another release is kept. Two causes are [pinned](../tests/method.rs), and [164 causes and provenances](causes.md) have a second reader |
-| **JSON of the CLI** | Fields keep their name, type and meaning. New ones can come, so readers must ignore what they do not know. Ids stay strings. Errors go to the error stream with exit code 1 | [Tests](../cli/tests/lifecycle.rs) read many fields, and [one complete output](../cli/tests/data/live-status.json) is pinned. The JSON names no version |
+| **JSON of the CLI** | Fields keep their name, type and meaning. New ones can come, so readers must ignore what they do not know. Ids stay strings. Errors go to the error stream with exit code 1 | [Tests](../cli/tests/lifecycle.rs) read many fields, and [one complete output](../cli/tests/data/live-status.json) is pinned. Every output has the field `format` |
 
 **New reasons can come.** The types that say why something was refused, such as `Error`, `Failure`, `Refusal`, `Resource`, `Measure`, `Absent` and `Unresumed`, are marked `#[non_exhaustive]`, so a `match` on them needs an arm for the rest. `Verdict` is not, because a new kind of verdict should make a consumer decide what it means. Structures that a caller fills in, such as `Options`, are not either. **A new field there is a change for a new major version,** unless `..Options::DEFAULT` becomes part of the promise.
 
@@ -340,7 +339,7 @@ This is a proposal too. The last paragraph says what exists today.
 - **Before a major release drops a format, the last minor release before it can read it and write the next one.** Saved sessions follow the same rule.
 - **What cannot be carried over is refused.** There is one exception, which is documented: `export` leaves out the ids of uses, because ordered1 has none. `Migration` gives them again on the way back.
 
-Today this exists from ordered1 to ordered2, with `Migration` and with [`knotrail migrate`](cli.md). Revisions come back byte for byte. The way back works only for a graph that ordered1 can hold. Typed properties, for example, are refused. All sessions since v0.4.2 have one layout, so no save has to move one. Older ones are refused as `Unsupported` and stay in the file. To move one, resume and save it with v0.7.7. That was not tried with a file of such a release, because none was kept.
+Today this exists from ordered1 to ordered2, with `Migration` and with [`knotrail-convert`](cli.md#files-of-earlier-versions). Revisions come back byte for byte. The way back works only for a graph that ordered1 can hold. Typed properties, for example, are refused. All sessions since v0.4.2 have one layout, so no save has to move one. Older ones are refused as `Unsupported` and stay in the file. To move one, resume and save it with v0.7.7. That was not tried with a file of such a release, because none was kept.
 
 ## 12. Extension boundaries
 
@@ -448,7 +447,7 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 
 | Promise | Evidence | Status |
 |---|---|---|
-| ordered1 bytes stay the same | [`edit_verify_publish_restore_and_inspect`](../cli/tests/lifecycle.rs) pins the digest of the grid | Proven |
+| ordered1 bytes stay the same | [`queries_answer_as_version_0_8_0_did`](../convert/tests/convert.rs) pins the digest of two files that v0.8.0 wrote | Proven |
 | Damaged ordered1 bytes are refused | [`truncation_resealed_offsets_and_repeated_reverse_slot_refuse`, `identify_admits_exactly_what_open_admits`](../tests/storage.rs) | Proven |
 | ordered1 has an independent reader | None | Not yet |
 | ordered2 bytes and pins stay the same | [`the_bytes_of_a_history_stay_the_same`](../tests/pinned.rs), [`stored_identities_are_pinned`](../tests/ordered2.rs) | Proven |
@@ -486,8 +485,8 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 | A session saved by v0.7.7 or v0.8 resumes with its evidence. Its results are not found and are computed again, to the same values and commits | [`what_0_7_7_saved_continues_and_computes_its_results_again`, `so_does_what_0_4_2_saved`](../tests/saved_by.rs) | Proven for v0.7.7 and v0.4.2. No file of another release is kept |
 | A result is used only under the numerical rules and the codec that made it | [`a_result_is_used_only_under_the_numerics_and_the_codec_that_made_it`](../tests/contract.rs) | Proven for results, and [for the log](../tests/log_evolutions.rs). Evidence in an `Archive` does not say which codec wrote it |
 | A layout that is no longer read is refused and left in place | [`what_versions_before_0_4_2_saved_is_refused_as_unsupported`](../tests/archive.rs) | Partly. This test writes an old row into a file of the present layout, and [another](../tests/archive_open.rs) makes the old tables by hand. No file of such a release is kept |
-| The CLI's JSON keeps its fields | [`a_whole_status_stays_as_it_was`](../cli/tests/live.rs), [`edit_verify_publish_restore_and_inspect`](../cli/tests/lifecycle.rs) | Partly. One output is compared whole, `live status`. Of the others only some fields are checked |
-| An ordered1 history survives migration | [`every_revision_of_a_random_history_comes_back_byte_for_byte`](../tests/migrate.rs), [the CLI](../cli/tests/lifecycle.rs) | Proven |
+| The CLI's JSON keeps its fields | [`a_whole_status_stays_as_it_was`](../cli/tests/live.rs), [the lifecycle](../cli/tests/lifecycle.rs) | Partly. `demo`, `query` and `live status` are compared whole. Of the others only some fields are checked |
+| An ordered1 history survives migration | [`every_revision_of_a_random_history_comes_back_byte_for_byte`](../tests/migrate.rs), [the converter](../convert/tests/convert.rs) | Proven |
 | A consumer's mistakes are noticed by the qualification suite | [`mistakes_of_a_consumer_are_noticed`](../qualify/tests/schedule.rs) | Partly. Four kinds of mistake |
 | Edits taken back leave a structure as it was | [`an_error_after_any_edit_restores_everything`, `every_limit_either_suffices_or_changes_nothing`](../tests/undo.rs), [`a_transaction_is_restored_at_every_limit`](../tests/linked.rs) | Proven |
 | A consumer outside Rust runs the same fixture | [`test_python_and_rust_print_the_same_and_so_does_a_cold_run`](../bindings/python/tests/test_acceptance.py), [`test_the_pinned_history_reads_and_builds_the_same`](../bindings/python/tests/test_conformance.py) | Proven by [a script of its own](../bindings/check.sh), which CI runs and `check.sh` does not |
