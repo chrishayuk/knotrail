@@ -2,7 +2,8 @@
 use rusqlite::{Connection, ErrorCode, OpenFlags, TransactionBehavior};
 use std::{
     borrow::Cow,
-    path::Path,
+    ffi::OsString,
+    path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
 };
@@ -12,6 +13,12 @@ const PATIENCE: Duration = Duration::from_secs(5);
 /// The write-ahead log needs one flush per commit instead of several.
 #[cfg(feature = "ordered2")]
 const LOG: &str = "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;";
+/// What SQLite puts behind the name of a database for its journal, for its
+/// write-ahead log and for the index of that.
+#[cfg(feature = "ordered2")]
+pub(crate) const JOURNAL: &str = "-journal";
+pub(crate) const LOG_FILE: &str = "-wal";
+pub(crate) const LOG_INDEX: &str = "-shm";
 const IS_EMPTY: &str = "SELECT NOT EXISTS(SELECT 1 FROM sqlite_schema)";
 const HAS_TABLE: &str = "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?1)";
 
@@ -25,6 +32,12 @@ pub(crate) fn plain(file: &Path) -> Cow<'_, Path> {
         true => Path::new(".").join(file).into(),
         false => file.into(),
     }
+}
+/// The file whose name is that of this one with something behind it.
+pub(crate) fn sibling(file: &Path, suffix: &str) -> PathBuf {
+    let mut name = OsString::from(file);
+    name.push(suffix);
+    name.into()
 }
 pub(crate) fn connect(file: &Path, more: OpenFlags) -> rusqlite::Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX | more;

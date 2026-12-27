@@ -108,7 +108,7 @@ let resumed = archive.resume_evolution("name", ops, &mut store, options)?; // Op
 
 | Today | v0.8 |
 |---|---|
-| `Repository::open`, `open_with` | `create(file, durability)` for a new one and `open(file, durability)` for one that is there. The choice between surviving a crash and surviving power loss is worth seeing. `read_only(file)` is new, for whoever only looks |
+| `Repository::open`, `open_with` | `create(file, durability)` for a new one and `open(file, durability)` for one that is there. The choice between surviving a crash and surviving power loss is worth seeing. `look(file, \|repository\| ...)` is new, for whoever only reads. It hands out no handle, since one that leaves no trace would not see later commits |
 | `publish`, `publish_with`, `publish_packed` | `publish(branch, &commit, &notes)` and `publish_packed` with the same arguments. Which one to use stays the caller's choice, because only the caller knows what comes next |
 | `load`, `load_mapped` | Both stay. One owns its bytes, the other borrows a mapping |
 | `commit`, `merge`, `revert`, `diff`, `audit`, `compact` and the other functions | They stay as they are. Turning them into methods would change every caller and gain nothing |
