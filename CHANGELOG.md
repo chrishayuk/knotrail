@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Measure what a step costs in graphs of different shapes. The [example](qualify/examples/shapes.rs) builds a chain, a fan-in, a fan-out, a session on demand, a resumed one and a burst of changes at any size, and prints for each step the counts next to the time and the peak of memory, so that a cost of what is held shows as a time that grows where the counts do not. It found that a tick on demand cost the size of the graph.
 - **A new tick on demand no longer costs the size of the graph.** Each tick marked again every result that was never asked for, which after resuming is all of them. A mark at the last tick now holds for the next ones.
 - **One `Options` in place of `Limits`, four setters and two extra constructors.** `Session::new`, `Evolution::new`, `Archive::resume` and `Archive::resume_evolution` take it, and `change_options` changes any part of it later. A budget now holds from the start in all four, so an evolution can be created under one. `Session::within`, `Archive::resume_within` and `Archive::with_budget` are gone.
 - **A resumed session keeps the evaluation that its options name.** Before, it was always on demand. Resuming still computes nothing by itself, except what editors need.
