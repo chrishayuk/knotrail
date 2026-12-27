@@ -250,7 +250,7 @@ For a database `F`:
 |---|---|
 | `F` | The tables below |
 | `F-wal`, `F-shm` | Files of SQLite. The newest commits can be only here |
-| `F.<64 hexadecimal digits>.pack` | One segment, named after its pin in lower case, with nothing before or after it |
+| `F.<64 hexadecimal digits>.pack` | One segment, named after its pin in lower case, with nothing before or after it. `F` is the name of the file, not of a link to it. Before v0.8 it could be that of the link |
 | `F.<process>-<n>.partial`, also with `-journal` | Unfinished work. Before v0.8 `F.<process>.partial` |
 
 The tables are `ordered2_segment` (`sequence`, `pin`, `data`), `ordered2_pack` (`pin`), `ordered2_head` (`branch`, `tip`) and, from the first note on, `ordered2_note` (`sequence`, `kind`, `pin`, `data`). The pin of a note is the SHA-256 digest of its data.
@@ -302,7 +302,7 @@ No check shows who wrote the bytes, or that a repository was not replaced by an 
 
 **Power loss is not tested, at any durability and on any device.** Killing a process shows nothing about what a device keeps. The table says what is requested from the system, not what was seen.
 
-**A lost file is no success.** If the database was removed, renamed or replaced while it was open, publishing to a repository and saving to an archive give `NotFound`. Off Unix only a missing file is noticed. [Seven defects](https://github.com/chrishayuk/knotrail/pull/76) in how storage failures were handled were fixed for v0.8, and each has [a test](../tests/repository_faults.rs).
+**A lost file is no success.** If the database, its `-wal` or its `-shm` was removed, renamed or replaced while it was open, publishing to a repository and saving to an archive give `NotFound`. A file that was overwritten in place is not noticed, and off Unix only a missing one is. [Seven defects](https://github.com/chrishayuk/knotrail/pull/76) in how storage failures were handled were fixed for v0.8, and each has [a test](../tests/repository_faults.rs).
 
 **Creating and opening are apart.** `Repository::create` makes a new repository and refuses a file that holds something. `Repository::open` never creates one, and refuses a file that is something else, which keeps its content. `branch_at` starts a branch at any commit that was published. `Archive::open` and `Journal::open` create one only where nothing is. They refuse a file that holds something else, or an old layout, and leave it as it was. An empty file is taken. `Repository::read_only` and `Journal::read_only` write nothing, and create no file beside the database either.
 
@@ -466,7 +466,7 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 | Anything acknowledged survives a power loss | None | **Not yet** |
 | Changed evidence is refused, and a damaged result runs again | [`a_changed_or_missing_tick_is_refused`](../tests/archive.rs), [`a_resumed_session_runs_only_what_the_archive_lost`](../tests/compute.rs) | Proven |
 | A backup is complete, and a missing pack is noticed | [`a_backup_is_complete_and_independent`](../tests/ordered2_recovery.rs), [`a_backup_is_complete_or_not_there_wherever_the_process_stops`, `a_backup_that_failed_can_be_made_again`](../tests/repository_faults.rs) | Proven. Stopping it at every step is tried on macOS with arm64 only |
-| A write or save that nobody can find is no success | [`a_write_that_nobody_can_find_is_no_success`, `a_save_that_nobody_can_find_is_no_success`](../tests/repository_faults.rs) | Proven on Unix. Elsewhere a replaced file is not noticed |
+| A write or save that nobody can find is no success | [`a_write_that_nobody_can_find_is_no_success`, `a_save_that_nobody_can_find_is_no_success`](../tests/repository_faults.rs), [`a_write_into_a_lost_log_is_no_success`, `a_file_lost_during_a_write_is_noticed`](../tests/repository_paths.rs) | Proven on Unix. Elsewhere a replaced file is not noticed |
 | Two that pack at once in one process do not mix their files | [`two_that_publish_packs_in_one_process_do_not_mix_their_files`, `publishing_and_compacting_in_one_process_do_not_mix_their_files`](../tests/repository_faults.rs) | Proven |
 | A learner goes on after it was killed, and equals one that was not | [`all_ten_steps_of_goal_six`](../qualify/tests/learner.rs) | Partly. The learner is synthetic, and the test needs luck with timing. On a busy Mac 4 of 5 runs ended because no process was killed at the moment wanted. None found a wrong result |
 | A save after a restart writes only what is new | [`a_save_after_a_restart_writes_only_what_is_new`](../tests/resuming.rs) | Proven |
