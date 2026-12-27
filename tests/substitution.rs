@@ -353,6 +353,12 @@ impl Contract for Raced<'_> {
     fn version(&self) -> Pin {
         [1; 32]
     }
+    fn span(&self) -> Span {
+        Span {
+            from: 0,
+            judged: 0..0,
+        }
+    }
     fn observe(&self, _: &Graph<'_>, _: &Part) -> Result<(), Failure> {
         let mut other = Repository::open(self.file, Durability::Device)?;
         if other.head(MAIN)? != Some(self.next.pin()) {
@@ -636,6 +642,12 @@ impl Contract for Anything {
     type Error = ();
     fn version(&self) -> Pin {
         [2; 32]
+    }
+    fn span(&self) -> Span {
+        Span {
+            from: 0,
+            judged: 0..0,
+        }
     }
     fn observe(&self, _: &Graph<'_>, _: &Part) -> Result<(), ()> {
         Ok(())
