@@ -285,3 +285,26 @@ fn rows_that_somebody_else_wrote_since_are_not_relied_on() {
     first.intervene(&desk.graph(), 0, 1, Some(9)).unwrap();
     assert_eq!(live(&again), live(&first));
 }
+/// Whoever writes next repairs that, also for a session that is not its own.
+#[test]
+fn a_session_whose_count_is_lost_is_whole_after_the_save_of_another_one() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let mut one = observed(&desk.graph(), [1, 2]);
+    let mut other = observed(&desk.graph(), [3, 4]);
+    sessions.save(&mut desk.repo, NAME, &mut one).unwrap();
+    sessions.save(&mut desk.repo, OTHER, &mut other).unwrap();
+    let audit = |desk: &Desk| {
+        let mut db = desk.db();
+        let tx = db.transaction().unwrap();
+        tables::audit(&tx, &desk.repo.lineage(), OTHER)
+    };
+    desk.run(
+        "UPDATE knotrail_derived SET digest=zeroblob(32)
+         WHERE session=(SELECT max(session) FROM knotrail_derived)",
+    );
+    assert!(matches!(audit(&desk), Err(Failed::Derived)));
+    one.observe(&desk.graph(), [(1, 5)]).unwrap();
+    sessions.save(&mut desk.repo, NAME, &mut one).unwrap();
+    audit(&desk).unwrap();
+}
