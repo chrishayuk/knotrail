@@ -57,6 +57,13 @@ impl Commit {
     pub fn segment(&self) -> &Segment {
         &self.segment
     }
+    /// Whether the store that prepared this commit had all of it already. That its
+    /// root can be read does not say so: a store that reads on use keeps what it
+    /// read, also when the rest was dropped from the repository since.
+    #[cfg(feature = "compute")]
+    pub(crate) fn was_there(&self) -> bool {
+        self.segment.is_empty()
+    }
     /// Objects that were in the store, and that the first parent may not have.
     #[cfg(feature = "sqlite")]
     pub(crate) fn shared(&self) -> &[Shared] {

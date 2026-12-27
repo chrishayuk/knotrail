@@ -119,10 +119,11 @@ def check_session(db, sid, name, fmt, content, digest, verbose):
         P.append("digest of the session row is not reproduced")
     try:
         r = Rd(content)
-        causes = r.u64(); rc = contract(r); nent = r.u64(); last = r.pin(); nticks = r.u64()
-        delay = r.u64(); branch = r.opt(r.text); commit = r.pin(); sums = [r.u64() for _ in range(4)]; r.end()
+        is_evo = r.u8(); causes = r.u64(); rc = contract(r); methods = r.opt(r.pin); nent = r.u64(); last = r.pin(); nticks = r.u64()
+        delay = r.u64(); branch = r.opt(r.text); commit = r.pin(); index = r.opt(r.pin); sums = [r.u64() for _ in range(4)]; r.end()
     except Bad as x:
         return P + ["session row: %s" % x], N
+    if is_evo > 1: P.append("neither a session nor an evolution: %d" % is_evo)
     if causes != 2: P.append("version of the rules for causes is %d" % causes)
     if nent < 1: P.append("no entries")
     rows = db.execute("select number, entry, digest from knotrail_log where session=? order by number", (sid,)).fetchall()
@@ -185,12 +186,12 @@ def check_session(db, sid, name, fmt, content, digest, verbose):
     # ticks
     trs = db.execute("select tick, content, digest from knotrail_tick where session=? order by tick", (sid,)).fetchall()
     if [t for t, _, _ in trs] != list(range(nobs)): P.append("rows of ticks are %s, expected 0..%d" % ([t for t, _, _ in trs], nobs - 1))
-    # Session or evolution, by the rule of the page. Only a session revises and
-    # only an evolution learns. With neither sign the rule for sessions holds
-    # as long as nothing was corrected; otherwise the commits stay unchecked.
+    # The row says which it is. Only a session revises and only an evolution learns.
     if revises and learns: P.append("the log revises as a session and learns as an evolution")
-    evo = learns and not revises
-    unknown = not revises and not learns and corrects
+    evo = is_evo == 1
+    if evo and revises: P.append("an evolution that revises")
+    if not evo and learns: P.append("a session that learns")
+    unknown = False
     tot = [0, 0, 0, 0]; unchecked = 0
     for t, c, dg in trs:
         c = bytes(c); dg = bytes(dg)

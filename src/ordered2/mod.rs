@@ -35,7 +35,7 @@ mod load;
 mod merge;
 #[cfg(feature = "snapshot")]
 mod migrate;
-mod outside;
+pub(crate) mod outside;
 #[cfg(feature = "sqlite")]
 pub(crate) mod place;
 mod record;
@@ -64,6 +64,8 @@ pub use merge::{merge, revert, Conflict, Merged};
 #[cfg(feature = "snapshot")]
 pub use migrate::Migration;
 pub use record::{Body, Record, Value};
+#[cfg(all(feature = "compute", feature = "sqlite"))]
+pub(crate) use repository::SESSIONS;
 #[cfg(feature = "sqlite")]
 pub use repository::{Durability, Note, Pack, Recognised, Repository};
 #[cfg(feature = "query")]

@@ -11,7 +11,8 @@ const MAGIC: &[u8] = b"knotrail.contract.1";
 /// The consumer's code as saved state names it. Its parts stay apart, so that a
 /// refusal can say which of them changed.
 ///
-/// [`Operations::method`] is not here, because it is part of each cause.
+/// [`Operations::methods`] are not here, because another one of them is no reason to
+/// refuse a session. A saved one names them beside this.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExecutionContract {
     /// See [`Operations::version`].

@@ -374,7 +374,7 @@ impl<C: Codec> Archive<C> {
             return Ok(None);
         };
         let graph = Graph::open(store, found.revision)?;
-        let session = Session::resume(ops, &graph, options, found.evidence, self.clone())
+        let session = Session::resume(ops, &graph, options, found.evidence, Some(self.clone()))
             .map_err(Unresumed::Refused)?;
         *session.state().progress.lock() = found.saved;
         Ok(Some(session))

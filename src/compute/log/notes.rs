@@ -2,6 +2,7 @@
 use super::{Entry, Fact};
 use crate::{
     compute::{
+        dirty::Written,
         evidence::{Correction, Evidence},
         Codec, Place, Work,
     },
@@ -84,8 +85,19 @@ pub struct Saved {
     entries: u64,
     last: Pin,
     ticks: u64,
+    /// None if it was not saved into tables.
+    #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
+    pub(super) derived: Option<Written>,
 }
 impl Saved {
+    #[cfg(feature = "sqlite")]
+    pub(in crate::compute) fn with(&mut self, derived: Written) {
+        self.derived = Some(derived);
+    }
+    #[cfg(feature = "sqlite")]
+    pub(in crate::compute) fn derived(&self) -> Option<Written> {
+        self.derived
+    }
     /// Number of entries in the log, the beginning included.
     pub fn entries(&self) -> u64 {
         self.entries
@@ -170,6 +182,7 @@ impl<V> Notes<V> {
             entries: last.number() + 1,
             last: last.digest(),
             ticks,
+            derived: None,
         }
     }
     pub fn hand_over(&mut self, saved: Saved) -> Result<(), Error> {
@@ -188,6 +201,28 @@ impl<V> Notes<V> {
             ticks: BTreeSet::new(),
         };
         Ok(())
+    }
+    /// Commits that nothing derives again and that no save has taken yet.
+    #[cfg(feature = "sqlite")]
+    pub fn named(&self) -> Vec<Pin> {
+        let begun = self.saved.is_none().then_some(self.base.0);
+        let told = self.unsaved.iter().filter_map(|noted| match &noted.note {
+            Note::Revise { .. } => Some(noted.commit),
+            Note::Rebase { base } => Some(**base),
+            _ => None,
+        });
+        begun.into_iter().chain(told).collect()
+    }
+    /// Begin where a log did, and go on behind its last entry. Every row of a tick
+    /// is known to be right unless this is told otherwise.
+    #[cfg(feature = "sqlite")]
+    pub fn opened(first: &Entry, last: &Entry, ticks: u64, is_right: bool) -> Self {
+        let base = (first.commit(), first.limit());
+        let mut notes = Self::new(base.0, Work::UNLIMITED);
+        let saved = notes.saved((first.digest(), last), ticks);
+        notes.made(saved, base);
+        notes.moved.is_all = !is_right;
+        notes
     }
     pub fn clear(&mut self) {
         self.unsaved.clear();

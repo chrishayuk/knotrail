@@ -134,6 +134,16 @@ impl Seen {
         let results = self.results.iter();
         results.map(|(tick, id, status, cause, _)| (*tick, *id, status, *cause))
     }
+    /// Everything that this shows is shown there too, and nothing is different.
+    pub fn assert_part_of(&self, whole: &Self, at: &dyn Fn() -> String) {
+        let told = |seen: &Self| (seen.graphs.clone(), seen.tip, seen.observed.clone());
+        assert_eq!(told(self), told(whole), "{}", at());
+        let mut all = whole.results.iter();
+        for found in &self.results {
+            let right = all.find(|other| (other.0, other.1) == (found.0, found.1));
+            assert_eq!(Some(found), right, "{}", at());
+        }
+    }
     pub fn pending(&self) -> usize {
         let pending = |found: &&Found| matches!(found.2, Some(Stands::Waits(_)));
         self.results.iter().filter(pending).count()

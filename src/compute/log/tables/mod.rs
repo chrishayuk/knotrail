@@ -4,28 +4,42 @@
 //! Each function works in a transaction of the caller, so that a session is
 //! saved together with whatever else belongs to it. Commit it, and only then
 //! call [`Session::hand_over`].
+mod ledger;
+mod placed;
+mod results;
 mod sql;
 mod ticks;
 
+pub(in crate::compute) use ledger::{held, Ledger};
+pub(in crate::compute) use placed::{add as place, vouch, Lost, Span, Spans};
+pub(in crate::compute) use results::recall;
+
 pub use ticks::{Counts, TickRow};
 
-use super::{entry::flag, following, Begin, Entry, Log, Saved, Unread};
+use super::{entry::flag, following, Begin, Entry, Fact, Log, Saved, Unread};
 use crate::{
-    compute::{Codec, ExecutionContract, Operations, Session, CAUSE_VERSION},
+    compute::{
+        dirty::Written, operation, Codec, ExecutionContract, Operations, Session, CAUSE_VERSION,
+    },
+    database::has_table,
     ordered2::{
         wire::{Reader, Writer},
         Failure,
     },
-    Error, Pin,
+    Error, Id, Pin,
 };
-use rusqlite::{params, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
-use std::{error, fmt};
+use std::{collections::BTreeSet, error, fmt};
 use ticks::{Changes, Sum};
 
 /// The format of a saved session that this reads and writes.
 pub const FORMAT: i64 = 4;
 const DOMAIN: &[u8] = b"knotrail.session.4";
+
+/// What helps against damaged results.
+const REPAIR: &str = "No answer depends on it. `Sessions::forget_results` drops all results, \
+                      and the next saves write them again";
 
 /// Why a saved session cannot be read or added to.
 #[derive(Debug)]
@@ -55,6 +69,27 @@ pub enum Failed {
     /// Every row of a tick is whole, but together they are not those that were
     /// saved last.
     Ticks,
+    /// The name stands for an evolution where a session is asked for, or the
+    /// other way round.
+    Kind,
+    /// This row says nothing: it or its result is damaged or gone. Only the audit
+    /// refuses it. Whoever opens the session computes it again.
+    Placed {
+        /// The occurrence.
+        node: Id,
+        /// The first tick that it spoke for.
+        first: u64,
+    },
+    /// The result of this cause is damaged. Only the audit refuses it.
+    Result(Pin),
+    /// Rows or results are not those that were saved last. Only the audit asks.
+    Derived,
+    /// The caller stopped it while it was read.
+    Stopped,
+    /// The session follows or followed this commit, and it is not in the repository.
+    /// So the log would name what nobody can find. Nothing was written, and the
+    /// session goes on. Publish the commit there and save again.
+    Unpublished(Pin),
 }
 impl fmt::Display for Failed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -77,8 +112,35 @@ impl fmt::Display for Failed {
                 "the session belongs to another lineage, {:?}",
                 crate::Hex(lineage)
             ),
-            Self::Tick(tick) => write!(f, "the row of tick {tick} is missing or damaged"),
-            Self::Ticks => f.write_str("the rows of the ticks are not those that were saved last"),
+            Self::Tick(tick) => write!(
+                f,
+                "the row of tick {tick} is missing or damaged. Opening the session and saving it \
+                 makes it again"
+            ),
+            Self::Ticks => f.write_str(
+                "the rows of the ticks are not those that were saved last. Opening the session \
+                 and saving it makes them again",
+            ),
+            Self::Kind => f.write_str("a session was saved here, or an evolution, but not both"),
+            Self::Placed { node, first } => write!(
+                f,
+                "the row of occurrence {node} from tick {first} on is damaged. {REPAIR}"
+            ),
+            Self::Result(cause) => {
+                let cause = crate::Hex(cause);
+                write!(f, "the result of {cause:?} is damaged. {REPAIR}")
+            }
+            Self::Stopped => f.write_str("the caller stopped the call"),
+            Self::Unpublished(commit) => write!(
+                f,
+                "nothing was saved, because the session names the commit {:?}, which is not in \
+                 the repository. Publish it there and save again",
+                crate::Hex(commit)
+            ),
+            Self::Derived => write!(
+                f,
+                "results or their count are not those that were saved last. {REPAIR}"
+            ),
         }
     }
 }
@@ -101,20 +163,30 @@ impl<F: Into<Failure>> From<F> for Failed {
     }
 }
 /// Which rows belong to a session.
-struct Known {
+pub(in crate::compute) struct Known {
     id: i64,
     /// Digest of the first entry.
     begin: Pin,
+}
+impl Known {
+    pub fn id(&self) -> i64 {
+        self.id
+    }
 }
 /// What is known about a saved session without reading its log.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SessionRow {
+    /// Whether it is an [evolution](super::super::Evolution).
+    pub is_evolution: bool,
     /// The version of the rules that its causes follow. If it is not
     /// [`CAUSE_VERSION`], no saved result of it will be found.
     pub causes: u64,
     /// The contract that holds now.
     pub contract: ExecutionContract,
+    /// The [name of all methods](crate::compute::Methods::name) that its results were
+    /// made under. Under another one no saved row of a result is used.
+    pub methods: Option<Pin>,
     /// Number of entries, the beginning included.
     pub entries: u64,
     /// Digest of the last one.
@@ -127,14 +199,20 @@ pub struct SessionRow {
     pub branch: Option<String>,
     /// The commit for the next tick.
     pub commit: Pin,
+    /// An [index](super::super::DeclaredIndex) to open with. It can be lost, and it
+    /// can describe another commit. Then it is not used.
+    pub index: Option<Pin>,
     /// Of the rows of all ticks.
     sum: Sum,
 }
 impl SessionRow {
     fn write(&self) -> Vec<u8> {
         let mut w = Writer::new();
+        w.byte(self.is_evolution.into());
         w.u64(self.causes);
         w.blob(&self.contract.encode());
+        w.byte(self.methods.is_some().into());
+        self.methods.iter().for_each(|pin| w.raw(pin));
         w.u64(self.entries);
         w.raw(&self.last);
         w.u64(self.ticks);
@@ -142,14 +220,18 @@ impl SessionRow {
         w.byte(self.branch.is_some().into());
         self.branch.iter().for_each(|b| w.blob(b.as_bytes()));
         w.raw(&self.commit);
+        w.byte(self.index.is_some().into());
+        self.index.iter().for_each(|pin| w.raw(pin));
         self.sum.0.iter().for_each(|word| w.u64(*word));
         w.finish()
     }
     fn read(bytes: &[u8]) -> Result<Self, Error> {
         let mut r = Reader::new(bytes);
         let row = Self {
+            is_evolution: flag(&mut r)?,
             causes: r.u64()?,
             contract: ExecutionContract::decode(r.blob()?)?,
+            methods: flag(&mut r)?.then(|| r.pin()).transpose()?,
             entries: r.u64()?,
             last: r.pin()?,
             ticks: r.u64()?,
@@ -159,6 +241,7 @@ impl SessionRow {
                 false => None,
             },
             commit: r.pin()?,
+            index: flag(&mut r)?.then(|| r.pin()).transpose()?,
             sum: Sum([r.u64()?, r.u64()?, r.u64()?, r.u64()?]),
         };
         r.finish()?;
@@ -175,7 +258,11 @@ fn digest(name: &str, content: &[u8]) -> Pin {
 pub fn create(tx: &Transaction<'_>) -> Result<(), Failed> {
     Ok(tx.execute_batch(sql::SCHEMA)?)
 }
-fn find(tx: &Transaction<'_>, name: &str) -> Result<Option<(i64, SessionRow)>, Failed> {
+/// Whether somebody made the tables here.
+pub(in crate::compute) fn are_there(db: &Connection) -> rusqlite::Result<bool> {
+    has_table(db, sql::TABLE)
+}
+fn find(tx: &Connection, name: &str) -> Result<Option<(i64, SessionRow)>, Failed> {
     let columns = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?));
     let found: Option<(i64, i64, Vec<u8>, Pin)> =
         tx.query_row(sql::SESSION, [name], columns).optional()?;
@@ -203,6 +290,9 @@ fn find(tx: &Transaction<'_>, name: &str) -> Result<Option<(i64, SessionRow)>, F
 /// was saved last, or if it was saved for another lineage, as
 /// [`Failed::Contract`] if it was saved with another codec or other operations, and
 /// as [`Error::Unsupported`] in a probe. After any refusal, roll the transaction back.
+///
+/// Saved results of places that changed since are given up here. New ones are
+/// only written by [`super::super::Sessions`].
 pub fn save<O, C>(
     tx: &Transaction<'_>,
     lineage: &Pin,
@@ -211,6 +301,42 @@ pub fn save<O, C>(
     session: &Session<O>,
     branch: Option<&str>,
 ) -> Result<Saved, Failed>
+where
+    O: Operations,
+    C: Codec<Value = O::Value>,
+{
+    let mut ledger = Ledger::open(tx)?;
+    let to = Some(branch);
+    let mut put = put(&mut ledger, tx, lineage, name, codec, session, to)?;
+    let turn = ledger.turn(put.known.id);
+    let changed = session.state().dirty.since(turn);
+    // Nothing new gets a row here.
+    let lacks = changed.is_none_or(|changed| !changed.is_empty());
+    let written = placed::vouch(&mut ledger, &put.known, session, lacks);
+    put.saved.with(written);
+    ledger.close()?;
+    Ok(put.saved)
+}
+/// What the first part of a save did.
+pub(in crate::compute) struct Put {
+    pub saved: Saved,
+    pub known: Known,
+    /// Bytes of the entries and of the row of the session.
+    pub bytes: u64,
+    /// Entries that were added.
+    pub entries: u64,
+}
+/// Write the truth, and close every row that it puts in doubt. Without a branch the
+/// session goes on following the one that its row names.
+pub(in crate::compute) fn put<O, C>(
+    ledger: &mut Ledger<'_>,
+    tx: &Transaction<'_>,
+    lineage: &Pin,
+    name: &str,
+    codec: &C,
+    session: &Session<O>,
+    branch: Option<Option<&str>>,
+) -> Result<Put, Failed>
 where
     O: Operations,
     C: Codec<Value = O::Value>,
@@ -234,17 +360,30 @@ where
     let first = following(&begin, session, end)?;
     let state = session.state();
     let mut row = SessionRow {
+        is_evolution: session.is_driven(),
         causes: CAUSE_VERSION,
         contract: begin.contract,
+        methods: operation::named(session.operations()),
         entries: 1,
         last: first.digest(),
         ticks: session.ticks(),
         delay: state.delays.longest,
-        branch: branch.map(Into::into),
+        branch: match branch {
+            Some(branch) => branch.map(Into::into),
+            None => found.as_ref().and_then(|(_, row)| row.branch.clone()),
+        },
         commit: session.revision(),
+        index: found.as_ref().and_then(|(_, row)| row.index),
         sum: Sum::default(),
     };
+    let mut written = (0, 0);
+    let mut write = |id, entry: &Entry| {
+        written.0 += entry.as_bytes().len() as u64;
+        written.1 += 1;
+        add(tx, id, entry)
+    };
     let (id, sum, mut last) = match found {
+        Some((_, found)) if found.is_evolution != row.is_evolution => return Err(Failed::Kind),
         Some((id, found)) => {
             let last = entry(tx, id, &found, found.entries - 1)?;
             (id, found.sum, last)
@@ -253,7 +392,7 @@ where
             let columns = params![name, FORMAT, [0u8; 0], [0u8; 32]];
             tx.execute(sql::ADD_SESSION, columns)?;
             let id = tx.last_insert_rowid();
-            add(tx, id, &first)?;
+            write(id, &first)?;
             (id, Sum::default(), first.clone())
         }
     };
@@ -264,29 +403,63 @@ where
     let mut changes = Changes::default();
     for noted in state.notes.unsaved() {
         last = noted.sealed(&last, codec, &state.evidence);
-        add(tx, id, &last)?;
+        write(id, &last)?;
         changes.note(&last)?;
     }
     (row.entries, row.last) = (last.number() + 1, last.digest());
 
     let commit = |tick| session.revision_at(tick);
     let moves = state.notes.moves();
-    let all = 0..if moves.is_all {
-        state.notes.saved_ticks()
-    } else {
-        0
+    let moved = moves.ticks.iter().copied();
+    let changed = match moves.is_all {
+        true => None,
+        false => changes.put(tx, &known, sum, moved, commit)?,
     };
-    let moved = all.chain(moves.ticks.iter().copied());
-    row.sum = match changes.put(tx, &known, sum, moved, commit)? {
+    row.sum = match changed {
         Some(sum) => sum,
-        // A row is lost, and with it which corrections count there. The log
-        // knows.
-        None => whole(tx, id, &row)?.1.put_all(tx, &known, commit)?,
+        // A row is lost or from an earlier time, and with it which corrections
+        // count there. The log knows.
+        None => whole(tx, id, &row, &|| false)?
+            .1
+            .put_all(tx, &known, commit)?,
     };
+    let bytes = set(tx, id, name, &row)?;
+    placed::close(ledger, &known, session)?;
+    Ok(Put {
+        saved: state.notes.saved((first.digest(), &last), row.ticks),
+        known,
+        bytes: written.0 + bytes,
+        entries: written.1,
+    })
+}
+/// Returns how many bytes that is.
+fn set(tx: &Transaction<'_>, id: i64, name: &str, row: &SessionRow) -> Result<u64, Failed> {
     let content = row.write();
     let digest = digest(name, &content);
     tx.execute(sql::SET_SESSION, params![id, content, digest])?;
-    Ok(state.notes.saved((first.digest(), &last), row.ticks))
+    Ok(content.len() as u64)
+}
+/// Let a session open with this index from now on.
+pub(in crate::compute) fn set_index(
+    tx: &Transaction<'_>,
+    lineage: &Pin,
+    name: &str,
+    index: Pin,
+) -> Result<(), Failed> {
+    let (known, mut row) = known(tx, lineage, name)?.ok_or(Error::Missing)?;
+    row.index = Some(index);
+    set(tx, known.id, name, &row).map(|_| ())
+}
+/// The indexes that sessions open with. One in a damaged row is lost.
+pub(crate) fn indexes(db: &Connection) -> rusqlite::Result<Vec<Pin>> {
+    if !are_there(db)? {
+        return Ok(vec![]);
+    }
+    let mut statement = db.prepare(sql::ALL_SESSIONS)?;
+    let contents = statement.query_map([], |r| r.get::<_, Vec<u8>>(0))?;
+    let contents = contents.collect::<rusqlite::Result<Vec<_>>>()?;
+    let rows = contents.iter().filter_map(|c| SessionRow::read(c).ok());
+    Ok(rows.filter_map(|row| row.index).collect())
 }
 fn add(tx: &Transaction<'_>, id: i64, entry: &Entry) -> Result<(), Failed> {
     let number = entry.number() as i64;
@@ -314,11 +487,17 @@ fn entry(tx: &Transaction<'_>, id: i64, row: &SessionRow, number: u64) -> Result
     }
 }
 /// Every entry up to the last one that the row names, and what they change.
-fn whole(tx: &Transaction<'_>, id: i64, row: &SessionRow) -> Result<(Log, Changes), Failed> {
+fn whole(
+    tx: &Connection,
+    id: i64,
+    row: &SessionRow,
+    stop: Stop<'_>,
+) -> Result<(Log, Changes), Failed> {
     let mut statement = tx.prepare(sql::ENTRIES)?;
     let columns = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
     let (mut entries, mut next) = (vec![], 0);
     for found in statement.query_map([id], columns)? {
+        go_on(stop)?;
         let (number, bytes, digest): (i64, Vec<u8>, Pin) = found?;
         if number != next || next as u64 >= row.entries {
             return Err(Unread::Damaged { entry: next as u64 }.into());
@@ -373,9 +552,135 @@ pub fn load(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<Option<Lo
     let Some((known, row)) = known(tx, lineage, name)? else {
         return Ok(None);
     };
-    Ok(Some(whole(tx, known.id, &row)?.0))
+    Ok(Some(whole(tx, known.id, &row, &|| false)?.0))
 }
-/// The row of one tick. None if there is no such session or tick. A row that
+/// Drop every result and every row that names one, for all sessions.
+pub(in crate::compute) fn forget(tx: &Transaction<'_>) -> Result<(), Failed> {
+    Ok(tx.execute_batch(sql::FORGET)?)
+}
+/// All that opening a session reads.
+pub(in crate::compute) struct Opened<V> {
+    pub row: SessionRow,
+    pub log: Log,
+    /// The commit of each tick. Refused if a row of a tick is damaged or missing, or
+    /// if together they are not those that were saved last.
+    pub commits: Result<Vec<Pin>, Failed>,
+    pub spans: Spans<V>,
+    /// What the last save wrote down about these rows. None if they are not those
+    /// that it left behind, or if that is not known. Then none is to be used.
+    pub written: Option<Written>,
+}
+/// Whether to stop. Asked before anything is read and again before every row.
+pub(in crate::compute) type Stop<'s> = &'s dyn Fn() -> bool;
+fn go_on(stop: Stop<'_>) -> Result<(), Failed> {
+    match stop() {
+        true => Err(Failed::Stopped),
+        false => Ok(()),
+    }
+}
+/// Read a session, or None if there is none of that name. No value is decoded if
+/// `is_ours` refuses the contract, and no row of a result is used.
+pub(in crate::compute) fn open<C: Codec>(
+    tx: &Transaction<'_>,
+    lineage: &Pin,
+    name: &str,
+    codec: &C,
+    is_ours: impl FnOnce(&SessionRow) -> bool,
+    stop: Stop<'_>,
+) -> Result<Option<Opened<C::Value>>, Failed> {
+    go_on(stop)?;
+    let Some((known, row)) = known(tx, lineage, name)? else {
+        return Ok(None);
+    };
+    let commits = match commits(tx, &known, &row, stop) {
+        lost @ Err(Failed::Tick(_) | Failed::Ticks) => lost,
+        commits => Ok(commits?),
+    };
+    let (spans, written) = match is_ours(&row) {
+        true => placed::read(tx, &known, codec, stop)?,
+        false => (vec![], None),
+    };
+    Ok(Some(Opened {
+        log: whole(tx, known.id, &row, stop)?.0,
+        commits,
+        spans,
+        written,
+        row,
+    }))
+}
+/// Every commit that some session cannot do without: where it began, what it was
+/// told to follow, and what its ticks ran on.
+///
+/// The log says all of it for a session. What the ticks of an evolution ran on is
+/// only in their rows, so all of these have to be those that were saved last.
+/// Whatever cannot be trusted is refused as [`Failure::Unnamed`].
+pub(crate) fn named(db: &Connection) -> Result<Vec<Pin>, Failure> {
+    if !are_there(db)? {
+        return Ok(vec![]);
+    }
+    let mut names = db.prepare(sql::NAMES)?;
+    let names = names.query_map([], |r| r.get(0))?;
+    let mut named = BTreeSet::new();
+    for name in names {
+        let name: String = name?;
+        match named_by(db, &name) {
+            Ok(pins) => named.extend(pins),
+            Err(Failed::Store(failure)) => return Err(failure),
+            Err(why) => {
+                return Err(Failure::Unnamed {
+                    session: name,
+                    why: why.into(),
+                })
+            }
+        }
+    }
+    Ok(named.into_iter().collect())
+}
+fn named_by(db: &Connection, name: &str) -> Result<Vec<Pin>, Failed> {
+    let (id, row) = find(db, name)?.ok_or(Failed::Session)?;
+    let (log, _) = whole(db, id, &row, &|| false)?;
+    // What an evolution had learned after an earlier entry can be learned otherwise
+    // since. Then nobody needs that, and it can be gone.
+    let mut named = match row.is_evolution {
+        true => vec![],
+        false => log.followed(),
+    };
+    for entry in log.entries() {
+        match entry.fact()? {
+            Fact::Begin(_) | Fact::Revise { .. } => named.push(entry.commit()),
+            Fact::Rebase { base } => named.push(base),
+            _ => {}
+        }
+    }
+    named.push(log.last().commit());
+    if row.is_evolution {
+        let begin = log.entries()[0].digest();
+        named.extend(commits(db, &Known { id, begin }, &row, &|| false)?);
+    }
+    Ok(named)
+}
+/// The commit of each tick. Refused unless the rows are all there and those that
+/// were saved last.
+fn commits(
+    db: &Connection,
+    known: &Known,
+    row: &SessionRow,
+    stop: Stop<'_>,
+) -> Result<Vec<Pin>, Failed> {
+    let (mut commits, mut sum) = (vec![], Sum::default());
+    for number in 0..row.ticks {
+        go_on(stop)?;
+        let (tick, digest) = ticks::find(db, known, number)?.ok_or(Failed::Tick(number))?;
+        sum.add(&digest);
+        commits.push(tick.commit);
+    }
+    match sum == row.sum {
+        true => Ok(commits),
+        false => Err(Failed::Ticks),
+    }
+}
+/// The row of one tick. None if there is no such session or tick. One that is whole
+/// and from an earlier save is not noticed here, but by [`audit`]. A row that
 /// is missing or damaged is refused as [`Failed::Tick`], and the next save of a
 /// session that was made again from the log writes it anew.
 pub fn tick(
@@ -392,13 +697,14 @@ pub fn tick(
     Ok(Some(row.ok_or(Failed::Tick(tick))?.0))
 }
 /// Compare the rows of all ticks with the log, and with what the row of the
-/// session says of them together. This reads all of both and runs nothing, so it
+/// session says of them together. Then compare every saved result with its digest
+/// and with what was counted. This reads all of both and runs nothing, so it
 /// cannot tell whether an evolution learned the commit that a row names.
 pub fn audit(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<(), Failed> {
     let Some((known, row)) = known(tx, lineage, name)? else {
         return Ok(());
     };
-    let (_, changes) = whole(tx, known.id, &row)?;
+    let (_, changes) = whole(tx, known.id, &row, &|| false)?;
     let mut sum = Sum::default();
     for tick in 0..row.ticks {
         let (is, digest) = ticks::find(tx, &known, tick)?.ok_or(Failed::Tick(tick))?;
@@ -409,9 +715,9 @@ pub fn audit(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<(), Fail
         sum.add(&digest);
     }
     let count: i64 = tx.query_row(sql::COUNT_TICKS, [known.id], |r| r.get(0))?;
-    match sum == row.sum && count as u64 == row.ticks && row.ticks == changes.observed.len() as u64
-    {
-        true => Ok(()),
-        false => Err(Failed::Ticks),
+    let is_all = count as u64 == row.ticks && row.ticks == changes.observed.len() as u64;
+    if sum != row.sum || !is_all {
+        return Err(Failed::Ticks);
     }
+    placed::audit(tx, &known, &row.contract.codec)
 }

@@ -1,7 +1,7 @@
 //! What a session takes from an index in place of asking the consumer.
 use super::{entry::Side, DeclaredIndex};
 use crate::{
-    compute::{topics::Declared, Operations, Topic},
+    compute::{topics::Declared, Operations, Topic, Unindexed},
     ordered2::{Graph, Occurrence, Outgoing},
     Error, Id, Pin,
 };
@@ -19,22 +19,51 @@ pub(in crate::compute) struct Base {
     known: BTreeSet<Id>,
     /// Those of them that an edit has changed in some commit.
     edited: BTreeSet<Id>,
+    /// Whether all who read an earlier tick are known.
+    pub has_readers: bool,
+    /// Whether a result at the last tick was taken over without learning what
+    /// its operation declares.
+    pub has_strangers: bool,
 }
 impl Base {
-    /// None if this index is lost, damaged or describes something else.
-    pub fn open<O: Operations>(ops: &O, graph: &Graph<'_>, pin: Pin) -> Option<(Self, u64)> {
-        let index = DeclaredIndex::open(graph.store(), pin).ok()?;
+    /// Returns the longest delay with it.
+    pub fn open<O: Operations>(
+        ops: &O,
+        graph: &Graph<'_>,
+        pin: Pin,
+    ) -> Result<(Self, u64), Unindexed> {
+        let index = DeclaredIndex::open(graph.store(), pin).map_err(|error| match error {
+            Error::Missing => Unindexed::Lost,
+            _ => Unindexed::Damaged,
+        })?;
+        if index.version() != ops.version() {
+            return Err(Unindexed::OtherVersion);
+        }
+        if index.state() != graph.state() {
+            return Err(Unindexed::OtherGraph);
+        }
         let base = Self {
             pin,
             state: graph.state(),
             known: BTreeSet::new(),
             edited: BTreeSet::new(),
+            has_readers: false,
+            has_strangers: false,
         };
-        let is_its = index.state() == graph.state() && index.version() == ops.version();
-        is_its.then(|| (base, index.longest()))
+        Ok((base, index.longest()))
+    }
+    /// Everyone who reads an earlier tick, says the index. An edit since can
+    /// have changed that for those who are known.
+    pub fn readers(&self, graph: &Graph<'_>) -> Result<Vec<Id>, Error> {
+        DeclaredIndex::open(graph.store(), self.pin)?.readers()
     }
     pub fn is_known(&self, id: Id) -> bool {
         self.known.contains(&id)
+    }
+    /// How much is held for single occurrences.
+    #[cfg(all(test, feature = "sqlite"))]
+    pub fn entries(&self) -> usize {
+        self.known.len() + self.edited.len()
     }
     /// From now on the session answers for this one itself.
     pub fn know(&mut self, id: Id) {

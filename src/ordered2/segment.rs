@@ -53,6 +53,11 @@ impl Segment {
     pub fn pin(&self) -> Pin {
         self.pin
     }
+    /// Whether it holds no object.
+    #[cfg(feature = "compute")]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.bytes.len() == HEADER
+    }
     /// The complete immutable file contents.
     pub fn bytes(&self) -> &[u8] {
         &self.bytes

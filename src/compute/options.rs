@@ -50,6 +50,10 @@ pub struct Options {
     /// as without one, and [`super::Session::is_indexed`] tells which it was. Later
     /// changes of this have no effect.
     pub index: Option<Pin>,
+    /// Whether to refuse to open without [`Options::index`], in place of asking
+    /// about every occurrence. [`super::Refusal::Unindexed`] then says why it
+    /// cannot be used. Later changes of this have no effect.
+    pub needs_index: bool,
 }
 impl Options {
     /// Bounds nothing, uses one worker, remembers nothing that was superseded
@@ -62,6 +66,7 @@ impl Options {
         schedule: Schedule::Waves,
         budget: Budget::UNLIMITED,
         index: None,
+        needs_index: false,
     };
     pub(super) fn limits(&self) -> Limits {
         Limits {

@@ -5,7 +5,7 @@ use crate::{
     ordered2::wire::{Reader, Writer},
     Error, Id, Pin,
 };
-use rusqlite::{params, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
@@ -52,7 +52,7 @@ impl TickRow {
         }
         w.finish()
     }
-    fn read(bytes: &[u8]) -> Result<Self, Error> {
+    pub(super) fn read(bytes: &[u8]) -> Result<Self, Error> {
         let mut r = Reader::new(bytes);
         let mut row = Self::new(r.pin()?, r.u64()?);
         for _ in 0..r.u64()? {
@@ -95,6 +95,19 @@ impl Sum {
             *sum = change(*sum, u64::from_le_bytes(*word));
         }
     }
+    /// Its words behind each other.
+    pub fn write(&self) -> Pin {
+        let mut bytes = [0; 32];
+        for (into, word) in bytes.as_chunks_mut().0.iter_mut().zip(self.0) {
+            *into = word.to_le_bytes();
+        }
+        bytes
+    }
+    pub fn read(bytes: &Pin) -> Self {
+        let mut sum = Self::default();
+        sum.add(bytes);
+        sum
+    }
     pub fn add(&mut self, digest: &Pin) {
         self.each(digest, u64::wrapping_add);
     }
@@ -111,7 +124,7 @@ fn digest(begin: &Pin, tick: u64, content: &[u8]) -> Pin {
 }
 /// What a row says and its digest. None if there is none or it is damaged.
 pub(super) fn find(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     known: &Known,
     tick: u64,
 ) -> Result<Option<(TickRow, Pin)>, Failed> {
