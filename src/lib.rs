@@ -80,6 +80,8 @@ pub use basic::{Error, Id, Pin};
 pub mod snapshot;
 
 #[cfg(feature = "sqlite")]
+mod database;
+#[cfg(feature = "sqlite")]
 pub mod journal;
 
 #[cfg(feature = "ordered2")]

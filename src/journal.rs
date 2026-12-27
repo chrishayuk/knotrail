@@ -1,9 +1,18 @@
 //! Optional SQLite reference journal for the experimental snapshot profile.
 //! Acknowledges one immutable publication and the new head atomically. The
 //! caller owns its trusted head pin and keeps the storage directory private.
-use crate::snapshot::{Error, Pin, Snapshot};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
+use crate::{
+    database::{connect, create, has_table, patiently},
+    snapshot::{Error, Pin, Snapshot},
+};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use std::{error, fmt, path::Path};
+
+const TABLE: &str = "qgraph_v1";
+const SCHEMA: &str = "CREATE TABLE qgraph_v1(
+    revision INTEGER PRIMARY KEY, root BLOB NOT NULL UNIQUE CHECK(length(root)=32),
+    data BLOB NOT NULL) STRICT;";
+const FLUSH: &str = "PRAGMA synchronous=FULL;";
 
 /// A failed operation never yields a partially decoded view.
 #[derive(Debug)]
@@ -86,14 +95,16 @@ fn checked<T>(
 }
 impl Journal {
     /// Create or open a dedicated SQLite file. The cap applies per snapshot.
+    ///
+    /// A file that holds anything else is refused as [`Error::Unsupported`] and
+    /// stays as it was. One that is not there is created.
     pub fn open(file: &Path, limit: usize) -> Result<Self, Failure> {
-        let db = Connection::open(file)?;
-        db.execute_batch(
-            "PRAGMA synchronous=FULL;
-          CREATE TABLE IF NOT EXISTS qgraph_v1(
-           revision INTEGER PRIMARY KEY, root BLOB NOT NULL UNIQUE CHECK(length(root)=32),
-           data BLOB NOT NULL) STRICT;",
-        )?;
+        let mut db = connect(file, OpenFlags::SQLITE_OPEN_CREATE)?;
+        create(&mut db, SCHEMA)?;
+        if !patiently(|| has_table(&db, TABLE))? {
+            return Err(Error::Unsupported.into());
+        }
+        db.execute_batch(FLUSH)?;
         Ok(Self { db, limit })
     }
     /// Open an existing journal without creating a database or writing its schema.
