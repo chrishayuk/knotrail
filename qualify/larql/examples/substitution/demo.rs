@@ -3,7 +3,7 @@
 use crate::{
     check::{cold, compare, counted, held, Count, Outcome, Tick},
     ops::Wider,
-    program::{limits, straight, Part, Plan},
+    program::{options, straight, Part, Plan},
 };
 use knotrail::{
     compute::Session,
@@ -20,7 +20,7 @@ use std::{
 
 pub const MAIN: &str = "main";
 /// How many commits to search when something is taken back.
-const HISTORY: usize = 100;
+pub const HISTORY: usize = 100;
 /// How many bytes of a digest to print.
 const SHORT: usize = 6;
 
@@ -44,6 +44,8 @@ pub struct Demo {
     /// The commit of the original graph.
     pub root: Pin,
     pub region: BTreeSet<Id>,
+    /// The layer it is in.
+    pub layer: usize,
     /// Everything observed so far.
     pub ticks: Vec<Tick>,
     pub is_right: bool,
@@ -137,6 +139,20 @@ impl Demo {
         self.must(same == all, "the graph is the model");
         Ok(())
     }
+    /// Move the session to a commit that was published, and compare it only with
+    /// a run of the same graph from nothing.
+    pub fn revise(&mut self, commit: Pin) -> Outcome<()> {
+        self.store = self.repository.load(Verify::Now)?;
+        let graph = Graph::open(&self.store, commit)?;
+        let took = counted(&mut self.session, |s| s.revise(&graph))?;
+        let live = held(&self.session, &graph)?;
+        let (again, _) = cold(&self.ops, &graph, &self.ticks)?;
+        let same = compare(&live, &again, &BTreeSet::new());
+        println!("  the session follows: {took}");
+        println!("  against a run from nothing: {}", self.said(same));
+        self.must(same.1.is_none(), "the session equals a run from nothing");
+        Ok(())
+    }
     /// Move the session to a commit that was published.
     pub fn follow(&mut self, step: &str, commit: Pin, expected: Expect) -> Outcome<()> {
         self.store = self.repository.load(Verify::Now)?;
@@ -149,7 +165,7 @@ impl Demo {
         let ops = self.ops.clone();
         Panel {
             operations: move || ops.clone(),
-            limits: limits(),
+            options: options(),
             observations: ticks.to_vec(),
             scope: Scope::Graph,
             watched: BTreeSet::new(),
@@ -169,7 +185,7 @@ impl Demo {
         };
         trial(&mut self.store, proposal, contract)
     }
-    fn point(&self, point: Point) -> Outcome<String> {
+    pub fn point(&self, point: Point) -> Outcome<String> {
         Ok(match point {
             Point::Occurrence(id) => format!("occurrence {id} [{}]", self.name(id)),
             Point::Use(id) => {
@@ -218,7 +234,7 @@ impl Demo {
         self.judged(what, &done, start.elapsed())?;
         Ok(done)
     }
-    fn head(&self) -> Outcome<Pin> {
+    pub fn head(&self) -> Outcome<Pin> {
         Ok(self.repository.head(MAIN)?.ok_or("no head")?)
     }
     /// Try a replacement of the head, and publish it with its receipt if the
@@ -251,7 +267,7 @@ impl Demo {
         let Merged::Clean(back) = revert(&self.store, self.head()?, undone, HISTORY)? else {
             return Err("a later change depends on the replacement".into());
         };
-        let back = self.repository.publish(MAIN, &back)?;
+        let back = self.repository.publish(MAIN, &back, &[])?;
         self.follow(step, back, expected)?;
         let state = |commit| Graph::open(&self.store, commit).map(|graph| graph.state());
         let is_first = state(back)? == state(self.root)?;
