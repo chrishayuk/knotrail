@@ -78,16 +78,31 @@ pub(super) fn read(r: &mut Reader<'_>) -> Result<Verdict, Error> {
         _ => return Err(Error::Invalid),
     })
 }
-pub(super) fn write_span(w: &mut Writer, span: &Span) {
+pub(super) fn write_span(w: &mut Writer, span: &Span) -> Result<(), Error> {
+    if !is_possible(span) {
+        return Err(Error::Invalid);
+    }
     w.u64(span.from);
     w.u64(span.judged.start);
     w.u64(span.judged.end);
+    Ok(())
 }
 pub(super) fn read_span(r: &mut Reader<'_>) -> Result<Span, Error> {
-    Ok(Span {
+    let span = Span {
         from: r.u64()?,
         judged: r.u64()?..r.u64()?,
-    })
+    };
+    is_possible(&span).then_some(span).ok_or(Error::Invalid)
+}
+/// The ticks do not run backwards, and the candidate ran in the last of them.
+/// Without a judged tick it may start where the empty range ends.
+fn is_possible(span: &Span) -> bool {
+    let judged = &span.judged;
+    judged.start <= judged.end
+        && match judged.is_empty() {
+            true => span.from <= judged.end,
+            false => span.from < judged.end,
+        }
 }
 fn text(r: &mut Reader<'_>) -> Result<String, Error> {
     String::from_utf8(r.blob()?.to_vec()).map_err(|_| Error::Invalid)

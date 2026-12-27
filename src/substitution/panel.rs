@@ -1,8 +1,8 @@
 //! Running both versions on the same observations.
-use super::{boundary::Part, Contract, Gap, Span, Verdict};
+use super::{Contract, Gap, Span, Verdict, Version};
 use crate::{
-    compute::{Evaluation, Operations, Options, Refusal, Session, Status},
-    ordered2::{wire::Writer, Graph},
+    compute::{Evaluation, Operations, Options, Refusal, Session, Status, Trace},
+    ordered2::wire::Writer,
     pin, Error, Id, Pin,
 };
 use std::{
@@ -14,6 +14,8 @@ use std::{
 const VERSION: &[u8] = b"knotrail.substitution.panel.3";
 /// Leads the numerical rules in there, if they are declared.
 const NUMERICS: u8 = 2;
+/// Leads the first tick of the candidate in there, if it is not zero.
+const FROM: u8 = 3;
 
 /// How much of the graph a [`Panel`] runs and compares.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -34,9 +36,10 @@ pub enum Scope {
 /// Accepts a replacement if nothing outside the region gives another result,
 /// and nothing that is watched does, after each of some observations.
 ///
-/// **Both versions run from the first tick.** That says nothing about a
-/// replacement that an [`Evolution`](crate::compute::Evolution) takes up later,
-/// because its delayed reads then find no past.
+/// **What it accepts from one first tick says nothing about another.** A
+/// replacement that is taken up later finds no past of its own, so its delayed
+/// reads can give something else. Set [`Panel::from`] to the tick at which it
+/// will be taken up.
 ///
 /// Values are compared by [identity](Operations::identity), so one bit is a
 /// difference. [`Tolerant`](super::Tolerant) allows more. A use that now reads
@@ -54,6 +57,16 @@ pub struct Panel<O: Operations, F> {
     pub options: Options,
     /// What to observe, tick by tick.
     pub observations: Vec<Vec<(Id, O::Value)>>,
+    /// The first tick that runs on the candidate, as after
+    /// [`Session::revise_from`] or in an [`Evolution`](crate::compute::Evolution)
+    /// that takes it up then. Before it both versions run on the original. Ticks
+    /// from there on are compared, and only they count towards
+    /// [`Panel::needed`]. With zero the candidate is there from the start.
+    ///
+    /// Judge at least as many ticks as the longest delay plus one, and add the
+    /// delays of uses that follow one another. Nothing checks that. A running
+    /// total can still differ after any number of ticks.
+    pub from: u64,
     /// How much to run and compare.
     pub scope: Scope,
     /// Occurrences to compare besides those of the scope, such as results in
@@ -117,7 +130,7 @@ pub struct Seen {
     /// Identity of the value, or None while it waits.
     pub value: Option<Pin>,
 }
-/// Everything seen, tick by tick.
+/// Everything seen, tick by tick. Ticks that were not compared are empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Behaviour(pub Vec<BTreeMap<Point, Seen>>);
 impl Behaviour {
@@ -138,10 +151,10 @@ impl<O: Operations<Value: Clone>, F: Fn() -> O> Panel<O, F> {
     /// Run one version and hand over every value that there was to see.
     pub(super) fn look(
         &self,
-        graph: &Graph<'_>,
-        part: &Part,
+        version: &mut Version<'_>,
         mut each: impl FnMut(u64, Point, &O::Value),
     ) -> Result<Behaviour, Refusal<O::Error>> {
+        let (graph, part) = (version.graph, version.part);
         let uses = part.boundary.outputs.iter();
         let mut points: Vec<(Point, Id, u32)> = uses
             .map(|e| (Point::Use(e.edge), e.target, e.port))
@@ -155,19 +168,43 @@ impl<O: Operations<Value: Clone>, F: Fn() -> O> Panel<O, F> {
             let all = graph.nodes()?.into_iter().map(|node| node.id);
             others.extend(all.filter(|id| !part.region.contains(id)));
         }
+        if self.from > 0 && self.scope == Scope::Readers {
+            // A delayed use can read a tick before the first one, which is not
+            // among those compared here. Its reader shows what came of it.
+            others.extend(part.boundary.outputs.iter().map(|e| e.owner));
+        }
         points.extend(others.iter().map(|id| (Point::Occurrence(*id), *id, 0)));
         let options = Options {
             evaluation: Evaluation::OnDemand,
             ..self.options.clone()
         };
-        let mut session = Session::new((self.operations)(), graph, options)?;
+        let mut current = match self.from {
+            0 => graph,
+            _ => version.original,
+        };
+        let mut session = Session::new((self.operations)(), current, options)?;
         let mut seen = vec![];
         for (tick, values) in (0..).zip(&self.observations) {
-            session.observe(graph, values.iter().cloned())?;
-            match self.scope {
-                Scope::Graph => session.settle(graph)?,
-                Scope::Readers => session.demand(graph, tick, points.iter().map(|p| p.1))?,
+            if tick == self.from && current.commit() != graph.commit() {
+                current = graph;
+                session.revise_from(current, tick, None)?;
+            }
+            let observed = session.observe(current, values.iter().cloned())?;
+            let is_compared = tick >= self.from;
+            let evaluated = match self.scope {
+                Scope::Graph => session.settle(current)?,
+                Scope::Readers if is_compared => {
+                    session.demand(current, tick, points.iter().map(|p| p.1))?
+                }
+                Scope::Readers => Trace::default(),
             };
+            if !is_compared {
+                // So that a place in the list is still the number of a tick.
+                seen.push(BTreeMap::new());
+                continue;
+            }
+            version.effort.add(&observed);
+            version.effort.add(&evaluated);
             let read = |&(point, id, port): &(Point, Id, u32)| {
                 let value = match session.status(tick, id).ok_or(Error::Missing)? {
                     Status::Value(value) => {
@@ -196,6 +233,10 @@ impl<O: Operations<Value: Clone>, F: Fn() -> O> Contract for Panel<O, F> {
             w.byte(NUMERICS);
             w.raw(&numerics);
         }
+        if self.from > 0 {
+            w.byte(FROM);
+            w.u64(self.from);
+        }
         w.byte(match self.scope {
             Scope::Graph => 0,
             Scope::Readers => 1,
@@ -213,13 +254,15 @@ impl<O: Operations<Value: Clone>, F: Fn() -> O> Contract for Panel<O, F> {
         pin(&w.finish())
     }
     fn span(&self) -> Span {
+        let ticks = self.observations.len() as u64;
+        // Empty if the history ends before the first tick.
         Span {
-            from: 0,
-            judged: 0..self.observations.len() as u64,
+            from: self.from,
+            judged: self.from..ticks.max(self.from),
         }
     }
-    fn observe(&self, graph: &Graph<'_>, part: &Part) -> Result<Behaviour, Refusal<O::Error>> {
-        self.look(graph, part, |_, _, _| {})
+    fn observe(&self, version: &mut Version<'_>) -> Result<Behaviour, Refusal<O::Error>> {
+        self.look(version, |_, _, _| {})
     }
     fn judge(&self, original: &Behaviour, candidate: &Behaviour) -> Verdict {
         if original != candidate {
@@ -230,12 +273,12 @@ impl<O: Operations<Value: Clone>, F: Fn() -> O> Contract for Panel<O, F> {
             None => Verdict::Accepted,
         }
     }
-    /// What counts is there in full. Of the other results there is one digest
+    /// From the first compared tick on. What counts is there in full. Of the other results there is one digest
     /// for each tick, which shows that one differs and not which. Running the
     /// trial again does.
     fn encode(&self, evidence: &Behaviour) -> Vec<u8> {
         let mut w = Writer::new();
-        for tick in &evidence.0 {
+        for tick in evidence.0.iter().skip(self.from as usize) {
             let (counted, others): (Vec<_>, Vec<_>) =
                 tick.iter().partition(|(point, _)| self.counts(point));
             w.u64(counted.len() as u64);

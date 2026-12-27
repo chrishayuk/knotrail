@@ -94,6 +94,7 @@ fn panel(ticks: &[(i64, i64)]) -> Panel<Sheet, impl Fn() -> Sheet> {
         operations: || Sheet,
         options: LIMITS,
         observations: ticks.iter().map(|(a, b)| vec![(1, *a), (2, *b)]).collect(),
+        from: 0,
         scope: Scope::Readers,
         watched: BTreeSet::new(),
         needed: 1,
@@ -359,7 +360,7 @@ impl Contract for Raced<'_> {
             judged: 0..0,
         }
     }
-    fn observe(&self, _: &Graph<'_>, _: &Part) -> Result<(), Failure> {
+    fn observe(&self, _: &mut Version<'_>) -> Result<(), Failure> {
         let mut other = Repository::open(self.file, Durability::Device)?;
         if other.head(MAIN)? != Some(self.next.pin()) {
             other.publish(MAIN, &self.next, &[])?;
@@ -649,7 +650,7 @@ impl Contract for Anything {
             judged: 0..0,
         }
     }
-    fn observe(&self, _: &Graph<'_>, _: &Part) -> Result<(), ()> {
+    fn observe(&self, _: &mut Version<'_>) -> Result<(), ()> {
         Ok(())
     }
     fn judge(&self, _: &(), _: &()) -> Verdict {
