@@ -338,7 +338,6 @@ impl<O: Operations> Session<O> {
     }
     /// Run this tick and all after it on another commit, while nothing is known
     /// from there on. This costs what is different, however many ticks follow.
-    #[cfg(feature = "sqlite")]
     pub(in crate::compute) fn redirect_rest(
         &mut self,
         tick: u64,

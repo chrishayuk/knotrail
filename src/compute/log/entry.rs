@@ -1,4 +1,5 @@
 //! One entry of a log as bytes.
+use super::checkpoint::Receipt;
 use crate::{
     compute::{ExecutionContract, Work},
     ordered2::wire::{Reader, Writer},
@@ -35,11 +36,11 @@ pub enum Kind {
     Rebase = 8,
     /// See [`Fact::Contract`].
     Contract = 9,
-    /// Reserved. Nothing writes it yet, and its content is not defined.
+    /// See [`Fact::Checkpoint`].
     Checkpoint = 10,
-    /// Reserved, like the one before.
+    /// See [`Fact::Verified`].
     Verified = 11,
-    /// Reserved, like the one before.
+    /// Reserved. Nothing writes it yet, and its content is not defined.
     Cut = 12,
 }
 impl Kind {
@@ -61,11 +62,22 @@ impl Kind {
         Self::ALL.into_iter().find(|kind| *kind as u8 == byte)
     }
 }
+/// What a log makes again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Subject {
+    /// A [`Session`](crate::compute::Session). The caller chose every graph.
+    Session = 0,
+    /// An [`Evolution`](crate::compute::Evolution), which learned its graphs.
+    Evolution = 1,
+}
 /// Whose log it is. The commit of the first entry is where the session began.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Begin {
     /// Names the repository and its copies.
     pub lineage: Pin,
+    /// Whether it is that of a session or of an evolution.
+    pub subject: Subject,
     /// The name of the session.
     pub name: String,
     /// The consumer's code.
@@ -133,6 +145,15 @@ pub enum Fact<T> {
     },
     /// The contract that holds from here on. No call makes this yet.
     Contract(ExecutionContract),
+    /// A checkpoint of what the entries before this one led to.
+    Checkpoint {
+        /// Its digest.
+        checkpoint: Pin,
+        /// Number of ticks before it.
+        ticks: u64,
+    },
+    /// Somebody verified a checkpoint.
+    Verified(Receipt),
 }
 impl<T> Fact<T> {
     pub(super) fn kind(&self) -> Kind {
@@ -146,6 +167,8 @@ impl<T> Fact<T> {
             Self::Revise { .. } => Kind::Revise,
             Self::Rebase { .. } => Kind::Rebase,
             Self::Contract(_) => Kind::Contract,
+            Self::Checkpoint { .. } => Kind::Checkpoint,
+            Self::Verified(_) => Kind::Verified,
         }
     }
     /// The same with other values, or None if one of them has no counterpart.
@@ -175,6 +198,8 @@ impl<T> Fact<T> {
             Self::Revise { from, reason } => Fact::Revise { from, reason },
             Self::Rebase { base } => Fact::Rebase { base },
             Self::Contract(contract) => Fact::Contract(contract),
+            Self::Checkpoint { checkpoint, ticks } => Fact::Checkpoint { checkpoint, ticks },
+            Self::Verified(receipt) => Fact::Verified(receipt),
         })
     }
 }
@@ -183,6 +208,7 @@ impl<T: AsRef<[u8]>> Fact<T> {
         match self {
             Self::Begin(begin) => {
                 w.raw(&begin.lineage);
+                w.byte(begin.subject as u8);
                 w.blob(begin.name.as_bytes());
                 w.blob(&begin.contract.encode());
             }
@@ -215,6 +241,11 @@ impl<T: AsRef<[u8]>> Fact<T> {
             }
             Self::Rebase { base } => w.raw(base),
             Self::Contract(contract) => w.blob(&contract.encode()),
+            Self::Checkpoint { checkpoint, ticks } => {
+                w.raw(checkpoint);
+                w.u64(*ticks);
+            }
+            Self::Verified(receipt) => receipt.write(w),
         }
     }
 }
@@ -224,6 +255,10 @@ impl<'a> Fact<&'a [u8]> {
         Ok(Some(match kind {
             Kind::Begin => Self::Begin(Begin {
                 lineage: r.pin()?,
+                subject: match flag(r)? {
+                    false => Subject::Session,
+                    true => Subject::Evolution,
+                },
                 name: String::from_utf8(r.blob()?.into()).map_err(|_| Error::Invalid)?,
                 contract: ExecutionContract::decode(r.blob()?)?,
             }),
@@ -263,16 +298,21 @@ impl<'a> Fact<&'a [u8]> {
             },
             Kind::Rebase => Self::Rebase { base: r.pin()? },
             Kind::Contract => Self::Contract(ExecutionContract::decode(r.blob()?)?),
-            Kind::Checkpoint | Kind::Verified | Kind::Cut => return Ok(None),
+            Kind::Checkpoint => Self::Checkpoint {
+                checkpoint: r.pin()?,
+                ticks: r.u64()?,
+            },
+            Kind::Verified => Self::Verified(Receipt::read(r)?),
+            Kind::Cut => return Ok(None),
         }))
     }
 }
 /// A pin, or a zero byte if there is none.
-fn put_optional(w: &mut Writer, pin: Option<&Pin>) {
+pub(super) fn put_optional(w: &mut Writer, pin: Option<&Pin>) {
     w.byte(pin.is_some().into());
     pin.into_iter().for_each(|pin| w.raw(pin));
 }
-fn optional(r: &mut Reader<'_>) -> Result<Option<Pin>, Error> {
+pub(super) fn optional(r: &mut Reader<'_>) -> Result<Option<Pin>, Error> {
     flag(r)?.then(|| r.pin()).transpose()
 }
 /// Whether something follows.

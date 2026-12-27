@@ -1,0 +1,230 @@
+#![cfg(all(feature = "compute", feature = "sqlite"))]
+//! Checkpoints in SQLite: verified by one connection while another goes on, lost,
+//! damaged, and compared with the rows of ticks.
+#[allow(dead_code)]
+mod learning;
+#[allow(dead_code)]
+mod logged;
+
+use knotrail::{
+    compute::{
+        tables::{create, keep, load, save, Failed},
+        *,
+    },
+    ordered2::{Graph, Store},
+    pin,
+};
+use learning::{base, build, Blown, LIMITS};
+use logged::{seen, Bits, Pupil, LINEAGE, PROMPT, WAITS};
+use rusqlite::{params, Connection, Transaction};
+use std::{env, fs, path::PathBuf, process};
+
+/// A directory of its own, gone at the end.
+struct Dir(PathBuf);
+impl Dir {
+    fn new(name: &str) -> Self {
+        let dir = env::temp_dir().join(format!("knotrail-marks-{name}-{}", process::id()));
+        _ = fs::remove_dir_all(&dir);
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+    fn connect(&self) -> Connection {
+        let db = Connection::open(self.0.join("graph.db")).unwrap();
+        db.execute_batch("PRAGMA journal_mode=WAL;").unwrap();
+        db
+    }
+}
+impl Drop for Dir {
+    fn drop(&mut self) {
+        _ = fs::remove_dir_all(&self.0);
+    }
+}
+fn within<T>(
+    db: &mut Connection,
+    run: impl FnOnce(&Transaction<'_>) -> Result<T, Failed>,
+) -> Result<T, Failed> {
+    let tx = db.transaction()?;
+    let done = run(&tx)?;
+    tx.commit()?;
+    Ok(done)
+}
+fn put(db: &mut Connection, e: &mut Evolution<Pupil>) {
+    let saved = within(db, |tx| {
+        save(tx, &LINEAGE, "pupil", &Bits, e.session(), None)
+    });
+    e.hand_over(saved.unwrap()).unwrap();
+}
+/// Make a checkpoint and keep it in the transaction that saves its entry.
+fn mark(db: &mut Connection, store: &Store<'_>, e: &mut Evolution<Pupil>) -> Checkpoint {
+    let checkpoint = e.checkpoint(store, &Bits).unwrap();
+    let saved = within(db, |tx| {
+        let saved = save(tx, &LINEAGE, "pupil", &Bits, e.session(), None)?;
+        keep(tx, &LINEAGE, "pupil", &checkpoint)?;
+        Ok(saved)
+    });
+    e.hand_over(saved.unwrap()).unwrap();
+    checkpoint
+}
+fn read(db: &mut Connection) -> Log {
+    within(db, |tx| load(tx, &LINEAGE, "pupil"))
+        .unwrap()
+        .unwrap()
+}
+fn begin() -> (Store<'static>, Evolution<Pupil>) {
+    let mut store = Store::new();
+    let first = build(&mut store, &[], &base(0.0));
+    let graph = Graph::open(&store, first).unwrap();
+    let e = Evolution::new(Pupil::default(), &graph, LIMITS).unwrap();
+    (store, e)
+}
+fn observe(store: &mut Store<'_>, e: &mut Evolution<Pupil>, value: f64) {
+    e.observe(store, [(PROMPT, value), (WAITS, 1.0)]).unwrap();
+}
+fn remake(log: &Log, store: &mut Store<'_>) -> Result<Evolution<Pupil>, Unmade<Blown>> {
+    log.evolution(Pupil::default(), &Bits, store, LIMITS, Budget::UNLIMITED)
+}
+#[test]
+fn one_connection_verifies_while_another_goes_on_learning() {
+    let dir = Dir::new("two");
+    let (mut learner, mut verifier) = (dir.connect(), dir.connect());
+    within(&mut learner, create).unwrap();
+    let (mut store, mut e) = begin();
+    for value in [1.0, 0.75, 0.375] {
+        observe(&mut store, &mut e, value);
+    }
+    put(&mut learner, &mut e);
+    for corrects in [false, true] {
+        mark(&mut learner, &store, &mut e);
+        let log = read(&mut verifier);
+        let entry = log.entries().len() as u64 - 1;
+        // Between reading and comparing the learner saves more.
+        observe(&mut store, &mut e, 0.625);
+        if corrects {
+            e.intervene(&mut store, 1, PROMPT, Some(0.5)).unwrap();
+        }
+        put(&mut learner, &mut e);
+        // The verifier has the first commit and learns the others itself.
+        let (mut own, _) = begin();
+        let (ops, budget) = (Pupil::default(), Budget::UNLIMITED);
+        let receipt = log.verify_evolution(entry, ops, &Bits, &mut own, LIMITS, budget);
+        let receipt = receipt.unwrap();
+        assert_eq!(receipt.finding, None);
+        let expected = match corrects {
+            true => Err(Unadmitted::Void),
+            false => Ok(true),
+        };
+        assert_eq!(e.admit(&receipt), expected);
+        observe(&mut store, &mut e, 0.25);
+        put(&mut learner, &mut e);
+
+        // A third one goes on, from the checkpoint if it holds.
+        let log = read(&mut verifier);
+        let holds = log.standings().unwrap().iter().any(Standing::has_authority);
+        assert_eq!(holds, !corrects);
+        let mut third = remake(&log, &mut store).unwrap();
+        // One that has only the first commit starts at the beginning.
+        let (mut far, _) = begin();
+        let mut from_the_start = remake(&log, &mut far).unwrap();
+        for _ in 0..2 {
+            third.settle(&store).unwrap();
+            from_the_start.settle(&far).unwrap();
+            e.settle(&store).unwrap();
+            assert!(seen(third.session()) == seen(e.session()));
+            assert!(seen(from_the_start.session()) == seen(e.session()));
+            observe(&mut store, &mut third, 2.0);
+            observe(&mut far, &mut from_the_start, 2.0);
+            observe(&mut store, &mut e, 2.0);
+        }
+        put(&mut learner, &mut e);
+        // Somebody else has gone on, so the third cannot save any more.
+        let late = within(&mut verifier, |tx| {
+            save(tx, &LINEAGE, "pupil", &Bits, third.session(), None)
+        });
+        assert!(late.is_err());
+    }
+}
+#[test]
+fn a_lost_or_damaged_checkpoint_only_costs_time() {
+    let dir = Dir::new("lost");
+    let mut db = dir.connect();
+    within(&mut db, create).unwrap();
+    let (mut store, mut e) = begin();
+    observe(&mut store, &mut e, 1.0);
+    // A checkpoint that no saved entry names is not kept.
+    let (mut elsewhere, mut other) = begin();
+    observe(&mut elsewhere, &mut other, 1.0);
+    let (_, saved) = Log::of(LINEAGE, "pupil", &Bits, other.session()).unwrap();
+    other.hand_over(saved).unwrap();
+    let other = other.checkpoint(&elsewhere, &Bits).unwrap();
+    put(&mut db, &mut e);
+    let kept = within(&mut db, |tx| keep(tx, &LINEAGE, "pupil", &other));
+    assert!(matches!(kept, Err(Failed::Store(_))), "{kept:?}");
+
+    let checkpoint = mark(&mut db, &store, &mut e);
+    let (ops, budget) = (Pupil::default(), Budget::UNLIMITED);
+    let receipt = read(&mut db).verify_evolution(2, ops, &Bits, &mut store, LIMITS, budget);
+    e.admit(&receipt.unwrap()).unwrap();
+    observe(&mut store, &mut e, 0.75);
+    put(&mut db, &mut e);
+    e.settle(&store).unwrap();
+    let is = seen(e.session());
+    let bytes = checkpoint.as_bytes().to_vec();
+    // With it, one tick is learned again, and two without it.
+    let mut ran = vec![];
+    let mut remakes = |db: &mut Connection| {
+        let ops = Pupil::default();
+        ops.burn_after(Some(1 << 30));
+        let made = read(db).evolution(ops, &Bits, &mut store, LIMITS, Budget::UNLIMITED);
+        let mut made = made.unwrap();
+        let left = &made.session().operations().left;
+        ran.push((1 << 30) - left.load(std::sync::atomic::Ordering::Relaxed));
+        made.settle(&store).unwrap();
+        assert!(seen(made.session()) == is);
+    };
+    let end = bytes.len() - 1;
+    for damage in [None, Some(0), Some(end / 2), Some(end)] {
+        let mut now = bytes.clone();
+        damage.into_iter().for_each(|at: usize| now[at] ^= 1);
+        db.execute("UPDATE knotrail_checkpoint SET content=?1", params![now])
+            .unwrap();
+        remakes(&mut db);
+    }
+    db.execute("DELETE FROM knotrail_checkpoint", []).unwrap();
+    remakes(&mut db);
+    assert!(ran[1..].iter().all(|other| *other > ran[0]), "{ran:?}");
+}
+/// The entries name only the commit after the last tick. That of an earlier one,
+/// which a correction learned anew, stands in its row.
+#[test]
+fn a_tick_that_ran_on_another_commit_is_named() {
+    let dir = Dir::new("rows");
+    let mut db = dir.connect();
+    within(&mut db, create).unwrap();
+    let (mut store, mut e) = begin();
+    for value in [1.0, 0.75, 0.375] {
+        observe(&mut store, &mut e, value);
+    }
+    put(&mut db, &mut e);
+    let begin = read(&mut db).entries()[0].digest();
+    let one = "SELECT content FROM knotrail_tick WHERE tick=1";
+    let mut row: Vec<u8> = db.query_row(one, [], |r| r.get(0)).unwrap();
+    row[..32].fill(9);
+    let mut covered = b"knotrail.tick.4".to_vec();
+    covered.extend(begin);
+    covered.extend(1u64.to_le_bytes());
+    covered.extend(&row);
+    let change = "UPDATE knotrail_tick SET content=?1,digest=?2 WHERE tick=1";
+    db.execute(change, params![row, pin(&covered)]).unwrap();
+    match remake(&read(&mut db), &mut store) {
+        Err(Unmade::OtherCommit {
+            tick, logged, made, ..
+        }) => {
+            assert_eq!((tick, logged), (1, [9; 32]));
+            assert_eq!(Some(made), e.session().revision_at(1));
+        }
+        other => panic!("{:?}", other.map(|_| "made")),
+    }
+    // A row that is damaged says nothing.
+    db.execute(change, params![row, [0u8; 32]]).unwrap();
+    remake(&read(&mut db), &mut store).unwrap();
+}

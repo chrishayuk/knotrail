@@ -6,31 +6,53 @@
 //!
 //! | Module | Content |
 //! |---|---|
+//! | `checkpoint` | What a session was at one tick, and what came of verifying it |
 //! | `entry` | One entry as bytes, and the digests that chain them |
 //! | `notes` | Entries of a running session that no save has taken yet |
 //! | `remake` | A session or an evolution from its log |
+//! | `standing` | Which checkpoints count |
 //! | `tables` | The log and what is derived from it in SQLite |
+mod checkpoint;
 mod entry;
 mod notes;
 mod remake;
+mod standing;
 #[cfg(feature = "sqlite")]
 pub mod tables;
 
-pub use entry::{Begin, Entry, Fact, Kind, Unread};
+pub use checkpoint::{Checkpoint, Finding, Receipt};
+pub(super) use checkpoint::{Content, Stored, StoredAs};
+pub use entry::{Begin, Entry, Fact, Kind, Subject, Unread};
 pub use notes::Saved;
 pub(super) use notes::{Note, Notes};
 pub use remake::Unmade;
+pub(super) use standing::Standings;
+pub use standing::{Standing, Unadmitted};
 
 use super::{Codec, ExecutionContract, Operations, Session, Work};
 use crate::{Error, Pin};
+use checkpoint::commit_at;
+use std::collections::BTreeMap;
 
 /// The entries of one session, whole and in order.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// Two are equal if they have the same entries, whatever came with these.
+#[derive(Clone, Debug)]
 pub struct Log {
     begin: Begin,
     /// Never empty. The first one is the beginning.
     entries: Vec<Entry>,
+    /// Those that came with it, by the entry that names each.
+    checkpoints: BTreeMap<u64, Checkpoint>,
+    /// The commit that rows say a tick ran on, as they were at the last entry.
+    ran: BTreeMap<u64, Pin>,
 }
+impl PartialEq for Log {
+    fn eq(&self, other: &Self) -> bool {
+        self.entries == other.entries
+    }
+}
+impl Eq for Log {}
 impl Log {
     /// Everything that a session of this lineage and name was told since it began,
     /// for example to keep it elsewhere than in a database. Then [`Session::hand_over`] frees what is
@@ -50,6 +72,7 @@ impl Log {
     {
         let begin = Begin {
             lineage,
+            subject: session.subject(),
             name: name.into(),
             contract: ExecutionContract::of(session.operations(), codec),
         };
@@ -57,6 +80,8 @@ impl Log {
         let mut log = Self {
             begin,
             entries: vec![first],
+            checkpoints: BTreeMap::new(),
+            ran: BTreeMap::new(),
         };
         let saved = log.extend(codec, session);
         Ok((log, saved))
@@ -77,11 +102,42 @@ impl Log {
         following(&self.begin, session, Some(end))?;
         Ok(self.extend(codec, session))
     }
+    /// Put a checkpoint with the log, so that a session can go on from it once it
+    /// is [verified](Log::verify_session). Refused as [`Error::Missing`] if no
+    /// entry names it, and as [`Error::Invalid`] if it does not belong there.
+    pub fn attach(&mut self, checkpoint: Checkpoint) -> Result<(), Error> {
+        let names = |entry: &&Entry| {
+            let fact = entry.fact();
+            matches!(fact, Ok(Fact::Checkpoint { checkpoint: is, .. }) if is == checkpoint.digest())
+        };
+        // It is close to the end more often than not.
+        let entry = self.entries.iter().rev().find(names);
+        let entry = entry.ok_or(Error::Missing)?;
+        let Ok(Fact::Checkpoint { ticks, .. }) = entry.fact() else {
+            return Err(Error::Missing);
+        };
+        let on = &self.entries[entry.number() as usize - 1];
+        let content = &checkpoint.content;
+        let belongs = checkpoint.on == (on.number(), on.digest())
+            && content.ticks == ticks
+            && content.contract == self.begin.contract
+            && commit_at(&content.commits, ticks) == Some(entry.commit());
+        if !belongs {
+            return Err(Error::Invalid);
+        }
+        self.checkpoints.insert(entry.number(), checkpoint);
+        Ok(())
+    }
+    /// Every checkpoint that the entries name, the oldest first.
+    pub fn standings(&self) -> Result<Vec<Standing>, Unread> {
+        Ok(Standings::of(&self.entries)?.0)
+    }
     fn extend<O, C>(&mut self, codec: &C, session: &Session<O>) -> Saved
     where
         O: Operations,
         C: Codec<Value = O::Value>,
     {
+        self.ran.clear();
         for noted in session.state().notes.unsaved() {
             let next = noted.sealed(self.last(), codec, &session.state().evidence);
             self.entries.push(next);
@@ -105,6 +161,8 @@ impl Log {
         Ok(Self {
             begin,
             entries: read,
+            checkpoints: BTreeMap::new(),
+            ran: BTreeMap::new(),
         })
     }
     /// Whose log it is.
@@ -132,6 +190,13 @@ impl Log {
         Some(Self {
             begin: self.begin.clone(),
             entries: self.entries.get(..count)?.to_vec(),
+            checkpoints: self
+                .checkpoints
+                .range(..=number)
+                .map(|(n, c)| (*n, c.clone()))
+                .collect(),
+            // The rows are those of the end.
+            ran: BTreeMap::new(),
         })
     }
 }

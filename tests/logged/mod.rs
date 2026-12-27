@@ -8,7 +8,11 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 pub const PROMPT: u64 = 1;
 pub const WAITS: u64 = 2;
 const NEVER: u64 = u64::MAX;
+/// No sum may be as large as this.
+pub const TOO_MUCH: f64 = 1e9;
 const DECLARED: u64 = 9;
+/// What was asked of any `Pupil` in this process.
+pub static CALLS: AtomicU64 = AtomicU64::new(0);
 
 /// Learns like [`Toy`], waits, and can be made to panic after some calls.
 pub struct Pupil {
@@ -50,6 +54,7 @@ impl Pupil {
         self.left.store(calls.unwrap_or(NEVER), Relaxed);
     }
     fn burn(&self) -> &Toy {
+        CALLS.fetch_add(1, Relaxed);
         let left = self.left.load(Relaxed);
         assert!(left > 0, "burnt");
         if left != NEVER {
@@ -69,7 +74,12 @@ impl Operations for Pupil {
     }
     fn run(&self, call: Call<'_, f64>) -> Result<f64, Blown> {
         let drift = self.drift.load(Relaxed) as f64;
-        Ok(self.burn().run(call)? + drift)
+        let sum = self.burn().run(call)? + drift;
+        // Refuses the same inputs each time, whoever asks.
+        match sum.abs() < TOO_MUCH {
+            true => Ok(sum),
+            false => Err(Blown),
+        }
     }
     fn identity(&self, value: &f64) -> Pin {
         self.burn().identity(value)

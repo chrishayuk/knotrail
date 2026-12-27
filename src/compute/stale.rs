@@ -137,7 +137,6 @@ impl Whole {
 }
 impl Stale {
     /// All ticks of these occurrences, which are in ascending order.
-    #[cfg(feature = "sqlite")]
     pub fn everywhere(ids: Vec<Id>) -> Self {
         let left = BTreeSet::new();
         Self {
@@ -213,7 +212,6 @@ impl Stale {
         was_marked
     }
     /// Unmark an occurrence from one tick on.
-    #[cfg(any(feature = "sqlite", test))]
     pub fn cut(&mut self, node: Id, tick: u64) {
         self.single_out(node);
         let Some(ranges) = self.ranges.remove(&node) else {

@@ -1,0 +1,452 @@
+#![cfg(feature = "compute")]
+//! What goes on from a verified checkpoint is the evolution that never stopped,
+//! in every answer and every refusal.
+#[path = "learning/history.rs"]
+#[allow(dead_code)]
+mod history;
+mod learning;
+mod logged;
+#[path = "random/xorshift_high.rs"]
+mod random;
+
+use history::mix;
+use knotrail::{compute::*, ordered2::*, Pin};
+use learning::{base, build, LEARNED, LIMITS};
+use logged::{seen, Bits, Pupil, CALLS, LINEAGE, PROMPT, TOO_MUCH, WAITS};
+use random::Random;
+use std::{collections::BTreeSet, sync::atomic::Ordering::Relaxed};
+
+const HISTORIES: u64 = 40;
+const STEPS: usize = 60;
+
+/// A store with these commits and nothing else.
+fn store_with(store: &Store<'_>, pins: impl IntoIterator<Item = Pin>) -> Store<'static> {
+    let mut fresh = Store::new();
+    for pin in pins.into_iter().collect::<BTreeSet<_>>() {
+        let packed = compact(store, &[pin], 1 << 20).unwrap();
+        fresh
+            .attach(packed.bytes().to_vec(), packed.pin(), Verify::Now)
+            .unwrap();
+    }
+    fresh
+}
+fn commits(e: &Evolution<Pupil>) -> Vec<Pin> {
+    let session = e.session();
+    let ran = (0..session.ticks()).map(|tick| session.revision_at(tick).unwrap());
+    ran.chain([session.revision()]).collect()
+}
+fn save(log: &mut Log, e: &mut Evolution<Pupil>) {
+    let saved = log.add(&Bits, e.session()).unwrap();
+    e.hand_over(saved).unwrap();
+}
+/// Make a checkpoint and save it. Returns the entry that names it.
+fn mark(log: &mut Log, e: &mut Evolution<Pupil>, store: &Store<'_>) -> u64 {
+    save(log, e);
+    let checkpoint = e.checkpoint(store, &Bits).unwrap();
+    save(log, e);
+    let bytes = checkpoint.as_bytes().to_vec();
+    let read = Checkpoint::read(bytes, checkpoint.digest()).unwrap();
+    assert_eq!(read, checkpoint);
+    log.attach(read).unwrap();
+    log.entries().last().unwrap().number()
+}
+fn verify(log: &Log, entry: u64, store: &mut Store<'_>, values: u64) -> Receipt {
+    let budget = Budget::UNLIMITED;
+    let done = log.verify_evolution(entry, Pupil::new(values), &Bits, store, LIMITS, budget);
+    let receipt = done.unwrap();
+    assert_eq!(Receipt::decode(&receipt.encode()).unwrap(), receipt);
+    receipt
+}
+fn go_on(log: &Log, store: &mut Store<'_>, values: u64) -> Evolution<Pupil> {
+    let budget = Budget::UNLIMITED;
+    let made = log.evolution(Pupil::new(values), &Bits, store, LIMITS, budget);
+    made.unwrap()
+}
+/// One call, so that several evolutions can be told the same.
+#[derive(Clone, Debug)]
+enum Told {
+    Observe(Vec<(u64, f64)>),
+    Replace(u64, u64, Option<f64>),
+    Withdraw(u64, u64),
+    Reinstate(u64, u64),
+    Rebase(Pin),
+}
+/// Do it with a limit on logical work. Returns the
+/// new commits or the refusal.
+fn tell(
+    e: &mut Evolution<Pupil>,
+    store: &mut Store<'_>,
+    told: &Told,
+    limit: u64,
+) -> Result<Vec<Pin>, String> {
+    e.change_options(|o| o.budget.logical.operations = limit);
+    let done = match told.clone() {
+        Told::Observe(values) => e.observe(store, values),
+        Told::Replace(tick, node, value) => e.intervene(store, tick, node, value),
+        Told::Withdraw(tick, node) => e.withdraw(store, tick, node),
+        Told::Reinstate(tick, node) => e.reinstate(store, tick, node),
+        Told::Rebase(base) => e.rebase(store, base),
+    };
+    e.change_options(|o| o.budget = Budget::UNLIMITED);
+    let done = done.map(|evolved| evolved.commits.iter().map(Commit::pin).collect());
+    done.map_err(|refusal| format!("{refusal:?}"))
+}
+fn anything(r: &mut Random, ticks: u64, bases: &[Pin]) -> Told {
+    let tick = r.next(ticks + 1);
+    let node = match r.next(4) {
+        0 => LEARNED + r.next(9),
+        _ => 1 + r.next(8),
+    };
+    // Now and then something refuses what comes of it.
+    let mut number = || match r.next(8) {
+        0 => TOO_MUCH,
+        _ => r.number(),
+    };
+    let (prompt, value) = (number(), number());
+    let mut values = vec![(PROMPT, prompt)];
+    if r.next(3) > 0 {
+        values.push((WAITS, r.number()));
+    }
+    match r.next(24) {
+        0..=14 => Told::Observe(values),
+        15..=17 => Told::Replace(tick, node, Some(value)),
+        18 => Told::Replace(tick, node, None),
+        19 | 20 => Told::Withdraw(tick, PROMPT + r.next(2)),
+        21 | 22 => Told::Reinstate(tick, PROMPT + r.next(2)),
+        _ => Told::Rebase(bases[r.next(bases.len() as u64) as usize]),
+    }
+}
+#[derive(Debug, Default)]
+struct Met {
+    from_checkpoint: usize,
+    from_the_start: usize,
+    /// Verified from an earlier checkpoint, and while the session went on.
+    verified_on: usize,
+    meanwhile: usize,
+    void: usize,
+    refused: usize,
+    /// Changes to a tick before the checkpoint that a twin went on from.
+    before: usize,
+    /// Refused only because lost state had to be made again within the limit.
+    made_again: usize,
+    made_again_for_a_tick: usize,
+    /// Refused by another operation than the one that never stopped names.
+    other_operation: usize,
+}
+#[test]
+fn going_on_from_a_checkpoint_is_never_having_stopped() {
+    let mut met = Met::default();
+    for seed in 1..=HISTORIES {
+        history_of(seed, &mut met);
+    }
+    println!("{met:?}");
+    assert!(met.from_checkpoint > 100 && met.verified_on > 30, "{met:?}");
+    assert!(met.meanwhile > 30 && met.void > 10, "{met:?}");
+    assert!(met.refused > 50 && met.before > 30, "{met:?}");
+}
+fn history_of(seed: u64, met: &mut Met) {
+    let mut r = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    let values = mix(seed);
+    let mut store = Store::new();
+    let bases = [0.0, 0.25, 1.5].map(|extra| build(&mut store, &[], &base(extra)));
+    let first = Graph::open(&store, bases[0]).unwrap();
+    let mut e = Evolution::new(Pupil::new(values), &first, LIMITS).unwrap();
+    let (mut log, saved) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
+    e.hand_over(saved).unwrap();
+    let mut twin: Option<(Evolution<Pupil>, Store<'static>, u64)> = None;
+    let mut waiting: Vec<(Receipt, usize)> = vec![];
+    for _ in 0..STEPS {
+        let ticks = e.session().ticks();
+        if ticks > 0 && r.next(5) == 0 {
+            let entry = mark(&mut log, &mut e, &store);
+            let mut other = store_with(&store, commits(&e).into_iter().chain(bases));
+            let receipt = verify(&log, entry, &mut other, values);
+            assert_eq!(receipt.finding, None, "seed {seed}");
+            met.verified_on += usize::from(receipt.from > 0);
+            waiting.push((receipt, log.entries().len()));
+        }
+        if r.next(2) == 0 {
+            for (receipt, then) in waiting.drain(..) {
+                let mut all = e.session().checkpoints().iter();
+                let is_void = all.find(|s| s.entry == receipt.entry).unwrap().is_void;
+                match is_void {
+                    true => assert_eq!(e.admit(&receipt), Err(Unadmitted::Void)),
+                    false => {
+                        assert_eq!(e.admit(&receipt), Ok(true));
+                        // Once more says nothing new.
+                        let (unsaved, before) = (e.session().unsaved(), e.session().last_save());
+                        assert_eq!(e.admit(&receipt), Ok(false));
+                        assert_eq!(e.session().unsaved(), unsaved);
+                        assert_eq!(e.session().last_save(), before);
+                    }
+                }
+                met.void += usize::from(is_void);
+                save(&mut log, &mut e);
+                met.meanwhile += usize::from(!is_void && log.entries().len() > then + 1);
+            }
+        }
+        if r.next(4) == 0 {
+            save(&mut log, &mut e);
+            assert_eq!(log.standings().unwrap(), e.session().checkpoints());
+            let mut other = store_with(&store, commits(&e).into_iter().chain(bases));
+            let mut standings = log.standings().unwrap().into_iter().rev();
+            let start = standings.find(Standing::has_authority);
+            *match start {
+                Some(_) => &mut met.from_checkpoint,
+                None => &mut met.from_the_start,
+            } += 1;
+            let made = go_on(&log, &mut other, values);
+            twin = Some((made, other, start.map_or(0, |start| start.ticks)));
+        }
+        let told = anything(&mut r, ticks, &bases);
+        let limit = if r.next(6) == 0 { r.next(60) } else { u64::MAX };
+        let done = tell(&mut e, &mut store, &told, limit);
+        met.refused += usize::from(done.is_err());
+        if let Some((twin, other, start)) = &mut twin {
+            let same = tell(twin, other, &told, limit);
+            let is_operation =
+                |done: &Result<_, String>| matches!(done, Err(e) if e.starts_with("Operation"));
+            if same != done && is_operation(&same) && is_operation(&done) {
+                // Several operations refuse this, and which one is asked first
+                // depends on what is in doubt.
+                met.other_operation += 1;
+            } else if same != done {
+                // Making state of long ago again counts as work of the call. There
+                // is no limit of its own for that yet.
+                let is_limit = |e: &String| e.starts_with("Budget(Logical");
+                assert!(
+                    same.as_ref().is_err_and(is_limit),
+                    "seed {seed} {told:?} {limit}: {same:?} and not {done:?}"
+                );
+                assert!(limit < u64::MAX, "{done:?}");
+                met.made_again += 1;
+                met.made_again_for_a_tick += usize::from(matches!(told, Told::Observe(_)));
+                let same = tell(twin, other, &told, u64::MAX);
+                assert!(same == done || is_operation(&same) && is_operation(&done));
+            }
+            if let Told::Replace(tick, ..) | Told::Withdraw(tick, _) = &told {
+                met.before += usize::from(done.is_ok() && tick < start);
+            }
+            twin.settle(other).unwrap();
+            e.settle(&store).unwrap();
+            assert!(
+                seen(twin.session()) == seen(e.session()),
+                "seed {seed} {told:?}"
+            );
+        }
+    }
+}
+
+/// One checkpoint behind every single call of a history in which learning,
+/// waiting and reads of earlier ticks happen all the time. Whatever is told after
+/// it, somebody who goes on from it answers alike.
+#[test]
+fn a_checkpoint_can_stand_anywhere() {
+    let first = |tick: u64| vec![(PROMPT, [0.375, 1.0, 0.75, 0.25][tick as usize % 4])];
+    let mut calls: Vec<Told> = (0..10)
+        .map(|tick| {
+            let mut values = first(tick);
+            // The other source waits at every third tick.
+            if tick % 3 > 0 {
+                values.push((WAITS, 1.0 + tick as f64));
+            }
+            Told::Observe(values)
+        })
+        .collect();
+    // Reaches ticks before most of the checkpoints.
+    calls.push(Told::Replace(2, 5, Some(1.5)));
+    calls.push(Told::Observe(first(1)));
+    calls.push(Told::Withdraw(8, PROMPT));
+    calls.push(Told::Replace(1, WAITS, Some(TOO_MUCH)));
+    calls.push(Told::Reinstate(8, PROMPT));
+    calls.push(Told::Observe(first(2)));
+    let (mut before_learning, mut after_learning, mut waiting) = (0, 0, 0);
+    for at in 1..calls.len() {
+        let mut store = Store::new();
+        let bases = [build(&mut store, &[], &base(0.0))];
+        let graph = Graph::open(&store, bases[0]).unwrap();
+        let mut e = Evolution::new(Pupil::default(), &graph, LIMITS).unwrap();
+        let (mut log, saved) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
+        e.hand_over(saved).unwrap();
+        for told in &calls[..at] {
+            _ = tell(&mut e, &mut store, told, u64::MAX);
+        }
+        let entry = mark(&mut log, &mut e, &store);
+        let receipt = verify(&log, entry, &mut store_with(&store, bases), 0);
+        assert_eq!(receipt.finding, None, "behind call {at}");
+        e.admit(&receipt).unwrap();
+        save(&mut log, &mut e);
+
+        let mut other = store_with(&store, commits(&e).into_iter().chain(bases));
+        let mut twin = go_on(&log, &mut other, 0);
+        let last = e.session().ticks() - 1;
+        let waits = |s: &Session<Pupil>| matches!(s.status(last, WAITS), Some(Status::Pending(_)));
+        // It stands there right after opening, before anything was computed.
+        assert_eq!(waits(twin.session()), waits(e.session()));
+        waiting += usize::from(waits(e.session()));
+        let ran = e.session().revision_at(last);
+        after_learning += usize::from(ran != Some(e.session().revision()));
+        for (after, told) in calls[at..].iter().enumerate() {
+            let tip = e.session().revision();
+            let done = tell(&mut e, &mut store, told, u64::MAX);
+            let same = tell(&mut twin, &mut other, told, u64::MAX);
+            assert_eq!(same, done, "{at} {told:?}");
+            before_learning += usize::from(after == 0 && tip != e.session().revision());
+            twin.settle(&other).unwrap();
+            e.settle(&store).unwrap();
+            assert!(seen(twin.session()) == seen(e.session()), "{at} {told:?}");
+        }
+    }
+    println!("learned after {before_learning} and before {after_learning}, waiting {waiting}");
+    assert!(before_learning > 3 && after_learning > 3 && waiting > 2);
+}
+#[test]
+fn a_refuted_checkpoint_takes_those_confirmed_from_it_along() {
+    let mut store = Store::new();
+    let first = build(&mut store, &[], &base(0.0));
+    let graph = Graph::open(&store, first).unwrap();
+    let mut e = Evolution::new(Pupil::default(), &graph, LIMITS).unwrap();
+    let (mut log, saved) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
+    e.hand_over(saved).unwrap();
+    let mut entries = vec![];
+    for value in [1.0, 0.75, 0.375] {
+        e.observe(&mut store, [(PROMPT, value), (WAITS, 1.0)])
+            .unwrap();
+        let entry = mark(&mut log, &mut e, &store);
+        let receipt = verify(&log, entry, &mut store_with(&store, [first]), 0);
+        // The commits of the one before are not there, so this starts at the
+        // beginning.
+        assert_eq!(receipt.from, 0);
+        let receipt = verify(&log, entry, &mut store, 0);
+        assert_eq!(receipt.from, entries.last().copied().unwrap_or(0));
+        e.admit(&receipt).unwrap();
+        save(&mut log, &mut e);
+        entries.push(entry);
+    }
+    let authority = |e: &Evolution<Pupil>| -> Vec<bool> {
+        let all = e.session().checkpoints().iter();
+        all.map(Standing::has_authority).collect()
+    };
+    assert_eq!(authority(&e), [true; 3]);
+
+    let mut receipt = verify(&log, entries[0], &mut store, 0);
+    receipt.finding = Some(Finding::Result { tick: 0, node: 5 });
+    let mut unknown = receipt.clone();
+    unknown.checkpoint = [1; 32];
+    assert_eq!(e.admit(&unknown), Err(Unadmitted::Unknown));
+    let before = seen(e.session());
+    assert_eq!(e.admit(&receipt), Ok(true));
+    save(&mut log, &mut e);
+    assert_eq!(log.standings().unwrap(), e.session().checkpoints());
+    assert_eq!(authority(&e), [false; 3]);
+    e.settle(&store).unwrap();
+    assert!(seen(e.session()) == before);
+    // The last one counts again once somebody verified it from the beginning.
+    let receipt = verify(&log, entries[2], &mut store, 0);
+    assert_eq!((receipt.finding, receipt.from), (None, 0));
+    assert_eq!(e.admit(&receipt), Ok(true));
+    assert_eq!(authority(&e), [false, false, true]);
+}
+/// A session whose graphs the caller chose, and an honest look at a checkpoint
+/// that is wrong, which is an honest one seen by somebody who is not.
+#[test]
+fn a_session_goes_on_from_its_checkpoint_and_a_wrong_result_is_named() {
+    let mut store = Store::new();
+    let pins = [0.0, 0.5].map(|extra| build(&mut store, &[], &base(extra)));
+    let [one, two] = pins.map(|pin| Graph::open(&store, pin).unwrap());
+    let mut s = Session::new(Pupil::default(), &one, LIMITS).unwrap();
+    let (mut log, saved) = Log::of(LINEAGE, "s", &Bits, &s).unwrap();
+    s.hand_over(saved).unwrap();
+    for value in [1.0, 0.75, 0.375] {
+        s.observe(&one, [(PROMPT, value), (WAITS, 1.0)]).unwrap();
+    }
+    s.revise_from(&two, 2, None).unwrap();
+    s.observe(&two, [(PROMPT, 0.5)]).unwrap();
+    // What is not saved has no digest to stand on.
+    let early = s.checkpoint(&two, &Bits).unwrap_err();
+    assert_eq!(early, Refusal::Graph(knotrail::Error::Stale));
+    let keep = |log: &mut Log, s: &mut Session<Pupil>| {
+        let saved = log.add(&Bits, s).unwrap();
+        s.hand_over(saved).unwrap();
+    };
+    keep(&mut log, &mut s);
+    let checkpoint = s.checkpoint(&two, &Bits).unwrap();
+    keep(&mut log, &mut s);
+    log.attach(checkpoint).unwrap();
+    let entry = log.entries().len() as u64 - 1;
+    let verify = |log: &Log, ops| {
+        let receipt = log.verify_session(entry, ops, &Bits, &store, LIMITS, Budget::UNLIMITED);
+        receipt.unwrap()
+    };
+    let honest = verify(&log, Pupil::default());
+    assert_eq!(honest.finding, None);
+    let drifting = Pupil::default();
+    drifting.drift.store(1, Relaxed);
+    let finding = verify(&log, drifting).finding;
+    assert!(
+        matches!(finding, Some(Finding::Result { .. })),
+        "{finding:?}"
+    );
+
+    s.admit(&honest).unwrap();
+    keep(&mut log, &mut s);
+    let made = log.session(Pupil::default(), &Bits, &store, LIMITS, Budget::UNLIMITED);
+    let mut twin = made.unwrap();
+    for s in [&mut twin, &mut s] {
+        s.observe(&two, [(PROMPT, 2.0), (WAITS, 0.5)]).unwrap();
+        s.intervene(&two, 0, 5, Some(3.0)).unwrap();
+        s.revise_from(&one, 1, None).unwrap();
+        s.settle(&one).unwrap();
+        assert!(s.checkpoints()[0].is_void);
+        assert_eq!(s.admit(&honest), Err(Unadmitted::Void));
+    }
+    assert!(seen(&twin) == seen(&s));
+}
+
+/// Prints what making and verifying a checkpoint cost. Run with --ignored
+/// --nocapture.
+#[test]
+#[ignore = "a measurement"]
+fn what_a_checkpoint_costs() {
+    for ticks in [200u64, 2000] {
+        let mut store = Store::new();
+        let first = build(&mut store, &[], &base(0.0));
+        let graph = Graph::open(&store, first).unwrap();
+        let mut e = Evolution::new(Pupil::default(), &graph, LIMITS).unwrap();
+        for tick in 0..ticks {
+            let value = [0.375, 1.0, 0.75, 0.25][tick as usize % 4];
+            e.observe(&mut store, [(PROMPT, value), (WAITS, 1.0)])
+                .unwrap();
+        }
+        let (mut log, saved) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
+        e.hand_over(saved).unwrap();
+        let mut from = "the start";
+        for more in [0, 100] {
+            for tick in 0..more {
+                let value = [0.375, 1.0][tick as usize % 2];
+                e.observe(&mut store, [(PROMPT, value), (WAITS, 1.0)])
+                    .unwrap();
+            }
+            save(&mut log, &mut e);
+            let before = CALLS.load(Relaxed);
+            let checkpoint = e.checkpoint(&store, &Bits).unwrap();
+            let asked = CALLS.load(Relaxed) - before;
+            let made = e.session().spent();
+            save(&mut log, &mut e);
+            let size = (checkpoint.as_bytes().len(), checkpoint.results());
+            log.attach(checkpoint).unwrap();
+            let entry = log.entries().len() as u64 - 1;
+            let (before, start) = (CALLS.load(Relaxed), std::time::Instant::now());
+            let receipt = verify(&log, entry, &mut store, 0);
+            assert_eq!(receipt.finding, None);
+            let calls = CALLS.load(Relaxed) - before;
+            let time = start.elapsed();
+            println!("{} ticks, (bytes, results) {size:?}", ticks + more);
+            println!("  made with {made:?}, {asked} calls of the consumer");
+            println!("  verified from {from} with {calls} calls in {time:?}");
+            e.admit(&receipt).unwrap();
+            save(&mut log, &mut e);
+            from = "100 ticks before";
+        }
+    }
+}

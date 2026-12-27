@@ -425,7 +425,29 @@ let evolution = log.evolution(operations, &codec, &mut store, options, budget)?;
 
 [Every byte](session-format.md) is described apart. With values of 8 bytes, a tick with two observations takes 138 bytes in the log and 80 in its row, and a replacement 107 in the log. That a tick learned adds nothing to that, since every entry names a commit. The commit itself is stored with the graph.
 
-**Not done:** results are not kept with the log, so everything runs again after opening. There is no call for an observation that arrives late, and none that takes over a session under another contract. The logical limit of a call is stored, and making a session again does not hold the call to it. A commit is compared after each call and for the next tick only, so operations that are not deterministic can change an earlier learned graph unnoticed, if a correction reaches it and the last graph comes out the same.
+#### Checkpoints
+
+With only the log, everything that learning needs runs again after opening. A **checkpoint** holds the commit of every tick and the results that later ticks can still read, so that a session goes on from there.
+
+```rust,ignore
+let checkpoint = evolution.checkpoint(&store, &codec)?;      // after a save was handed over
+let saved = tables::save(&tx, &lineage, "learner", &codec, evolution.session(), None)?;
+tables::keep(&tx, &lineage, "learner", &checkpoint)?;        // in the same transaction
+// Anywhere, also while the session goes on learning. `entry` is the one that names it.
+let receipt = log.verify_evolution(entry, operations, &codec, &mut store, options, budget)?;
+// Back in the session. The next save makes it count.
+evolution.admit(&receipt)?;
+```
+
+- **Making one costs its reach, not the history.** It computes only what is in doubt there, under the budget of the options, and can be refused by it as `settle` can.
+- **Nobody goes on from one that was not verified.** Verifying computes the same again from the last checkpoint that counts, or from the beginning, and compares every commit and every result. It either gives a receipt, which says that all is the same or names the first difference, or it is refused and says nothing. Then try again.
+- **Whatever changes a tick before it makes it void for good,** also if the change is taken back. A receipt for it is then refused as `Unadmitted::Void`.
+- **A receipt that finds a difference takes the authority away,** also from those that were confirmed from that checkpoint. The session gives up its results before that tick and computes them again.
+- **`Log::session` and `Log::evolution` start from the last one that counts.** Nothing before it runs. Reading or changing an earlier tick computes what it needs from the log. A checkpoint that is lost or damaged is passed over.
+
+**What goes on from a checkpoint answers and refuses as one that never stopped, with one exception.** Results before the checkpoint that are needed again are computed as part of the call that needs them, and count as its logical work. So a tight logical limit can refuse a call that the other one accepts. It has to get a limit of its own.
+
+**Not done:** results behind the last checkpoint and those before its reach are not kept, so they read as unknown until something computes them. Opening still reads every entry. There is no cut, which would take the entries before a checkpoint away. There is no call for an observation that arrives late, and none that takes over a session under another contract. The logical limit of a call is stored, and making a session again does not hold the call to it. A commit is compared after each call and for the next tick, and for all others with the rows of ticks, if the log comes from `tables::load`. Without these rows an earlier learned graph that comes out differently stays unnoticed, if the last one is the same.
 
 ## Evidence
 

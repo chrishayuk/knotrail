@@ -1,14 +1,18 @@
 //! A session or an evolution from its log.
-use super::{Entry, Fact, Kind, Log, Unread};
+use super::{
+    checkpoint::commit_at, Checkpoint, Content, Entry, Fact, Finding, Kind, Log, Receipt, Standing,
+    Standings, Subject, Unread,
+};
 use crate::{
     compute::{
+        evidence::{Correction, Evidence},
         Budget, Codec, Evaluation, Evolution, Evolve, ExecutionContract, Operations, Options,
         Refusal, Session,
     },
     ordered2::{Graph, Store},
     Error, Hex, Pin,
 };
-use std::{error, fmt};
+use std::{error, fmt, sync::Arc};
 
 /// Why a log did not become a session again.
 #[derive(Debug, PartialEq, Eq)]
@@ -25,6 +29,12 @@ pub enum Unmade<E> {
         logged: Box<ExecutionContract>,
         /// The one that the caller has.
         given: Box<ExecutionContract>,
+    },
+    /// The log is that of a session and an evolution was asked for, or the other way
+    /// round.
+    Subject {
+        /// What it is the log of.
+        logged: Subject,
     },
     /// Only an evolution has entries of this kind, or only a session.
     OtherKind {
@@ -43,7 +53,9 @@ pub enum Unmade<E> {
     OtherCommit {
         /// The number of the entry.
         entry: u64,
-        /// The commit that the entry names.
+        /// The tick that runs on it. The number of ticks stands for the next one.
+        tick: u64,
+        /// The commit that the entry names, or the row of the tick.
         logged: Pin,
         /// The commit that came out now.
         made: Pin,
@@ -71,6 +83,13 @@ impl<E: fmt::Display> fmt::Display for Unmade<E> {
                     .parts_unlike(given)
                     .try_for_each(|part| write!(f, " {part}"))
             }
+            Self::Subject { logged } => {
+                let logged = match logged {
+                    Subject::Session => "a session",
+                    Subject::Evolution => "an evolution",
+                };
+                write!(f, "the log is that of {logged}")
+            }
             Self::OtherKind { entry, kind } => {
                 write!(
                     f,
@@ -85,11 +104,12 @@ impl<E: fmt::Display> fmt::Display for Unmade<E> {
             }
             Self::OtherCommit {
                 entry,
+                tick,
                 logged,
                 made,
             } => write!(
                 f,
-                "entry {entry} of the log led to commit {:?} and now to {:?}",
+                "entry {entry} of the log led to commit {:?} for tick {tick} and now to {:?}",
                 Hex(logged),
                 Hex(made)
             ),
@@ -144,13 +164,39 @@ impl Log {
         O: Operations,
         C: Codec<Value = O::Value>,
     {
-        self.agree(&ExecutionContract::of(&ops, codec))?;
-        let first = |e: Error| refused(0)(e.into());
-        let graph = Graph::open(store, self.entries[0].commit()).map_err(first)?;
-        let session = Session::new(ops, &graph, making(&options, budget));
-        let mut session = session.map_err(refused(0))?;
+        let start = self.start(&Standings::of(&self.entries)?, u64::MAX, store);
+        let making = making(&options, budget);
+        let mut session =
+            self.session_until(self.entries.len(), start, ops, codec, store, making)?;
+        self.finish(&mut session, options)?;
+        Ok(session)
+    }
+    /// The session as it was behind so many entries, still counting all calls as
+    /// one.
+    fn session_until<O, C>(
+        &self,
+        end: usize,
+        start: Option<u64>,
+        ops: O,
+        codec: &C,
+        store: &Store<'_>,
+        options: Options,
+    ) -> Result<Session<O>, Unmade<O::Error>>
+    where
+        O: Operations,
+        C: Codec<Value = O::Value>,
+    {
+        self.agree(Subject::Session, &ExecutionContract::of(&ops, codec))?;
+        let mut session = match start {
+            Some(entry) => self.held(entry, ops, codec, store, options)?.0,
+            None => {
+                let first = |e: Error| refused(0)(e.into());
+                let graph = Graph::open(store, self.entries[0].commit()).map_err(first)?;
+                Session::new(ops, &graph, options).map_err(refused(0))?
+            }
+        };
         session.make();
-        self.follow(codec, |entry, fact| {
+        self.follow(start.unwrap_or(0), end, codec, |entry, fact| {
             let number = entry.number();
             let open = |pin| Graph::open(store, pin).map_err(|e| refused(number)(e.into()));
             let graph = open(session.revision())?;
@@ -169,10 +215,8 @@ impl Log {
             };
             done.map_err(refused(number))?;
             session.followed();
-            Ok(session.revision())
+            Ok((session.ticks(), session.revision()))
         })?;
-        let saved = self.saved_by(&session);
-        session.made(options, saved, self.base());
         Ok(session)
     }
     /// Make the evolution again that this is the log of. Every graph is learned
@@ -193,13 +237,41 @@ impl Log {
         O: Evolve,
         C: Codec<Value = O::Value>,
     {
-        self.agree(&ExecutionContract::of(&ops, codec))?;
-        let first = |e: Error| refused(0)(e.into());
-        let graph = Graph::open(store, self.entries[0].commit()).map_err(first)?;
-        let evolution = Evolution::new(ops, &graph, making(&options, budget));
-        let mut evolution = evolution.map_err(refused(0))?;
+        let start = self.start(&Standings::of(&self.entries)?, u64::MAX, store);
+        let making = making(&options, budget);
+        let end = self.entries.len();
+        let mut evolution = self.evolution_until(end, start, ops, codec, store, making)?;
+        self.finish(evolution.session_mut(), options)?;
+        Ok(evolution)
+    }
+    /// See [`Log::session_until`].
+    fn evolution_until<O, C>(
+        &self,
+        end: usize,
+        start: Option<u64>,
+        ops: O,
+        codec: &C,
+        store: &mut Store<'_>,
+        options: Options,
+    ) -> Result<Evolution<O>, Unmade<O::Error>>
+    where
+        O: Evolve,
+        C: Codec<Value = O::Value>,
+    {
+        self.agree(Subject::Evolution, &ExecutionContract::of(&ops, codec))?;
+        let mut evolution = match start {
+            Some(entry) => {
+                let (session, commits) = self.held(entry, ops, codec, store, options)?;
+                Evolution::with_commits(session, store, &commits).map_err(refused(entry))?
+            }
+            None => {
+                let first = |e: Error| refused(0)(e.into());
+                let graph = Graph::open(store, self.entries[0].commit()).map_err(first)?;
+                Evolution::new(ops, &graph, options).map_err(refused(0))?
+            }
+        };
         evolution.session_mut().make();
-        self.follow(codec, |entry, fact| {
+        self.follow(start.unwrap_or(0), end, codec, |entry, fact| {
             let number = entry.number();
             let done = match fact {
                 Fact::Observe { tick, values } if tick == evolution.session().ticks() => {
@@ -216,15 +288,202 @@ impl Log {
             };
             done.map_err(refused(number))?;
             evolution.session_mut().followed();
-            Ok(evolution.session().revision())
+            let session = evolution.session();
+            Ok((session.ticks(), session.revision()))
         })?;
-        let saved = self.saved_by(evolution.session());
-        evolution.session_mut().made(options, saved, self.base());
         Ok(evolution)
     }
-    /// Whether every contract in the log is this one. Asked before any value is
+    /// Compare with the rows that came with the log, and work as the caller wants
+    /// from now on.
+    fn finish<O: Operations>(
+        &self,
+        session: &mut Session<O>,
+        options: Options,
+    ) -> Result<(), Unmade<O::Error>> {
+        for (tick, logged) in &self.ran {
+            let made = session.revision_at(*tick).ok_or(Unread::Damaged {
+                entry: self.last().number(),
+            })?;
+            if made != *logged {
+                return Err(Unmade::OtherCommit {
+                    entry: self.last().number(),
+                    tick: *tick,
+                    logged: *logged,
+                    made,
+                });
+            }
+        }
+        let saved = self.saved_by(session);
+        session.made(options, saved, self.base(), Standings::of(&self.entries)?);
+        Ok(())
+    }
+    /// The latest checkpoint before an entry that a session can go on from: it has
+    /// authority, it and those it builds on came with the log, and the store has
+    /// their commits.
+    fn start(&self, standings: &Standings, before: u64, store: &Store<'_>) -> Option<u64> {
+        let mut all = standings.0.iter().rev();
+        let is_whole = |standing: &&Standing| {
+            standing.entry < before
+                && standing.has_authority()
+                && self.commits(standing.entry).is_some_and(|commits| {
+                    let mut pins = commits.iter().map(|(_, pin)| *pin);
+                    pins.all(|pin| Graph::open(store, pin).is_ok())
+                })
+        };
+        Some(all.find(is_whole)?.entry)
+    }
+    /// The commit of every tick before a checkpoint and of the one after it, or
+    /// None if a checkpoint is missing.
+    fn commits(&self, entry: u64) -> Option<Vec<(u64, Pin)>> {
+        let mut all: Vec<(u64, Pin)> = vec![];
+        let mut next = Some(self.checkpoints.get(&entry)?);
+        while let Some(checkpoint) = next {
+            let end = all.first().map_or(u64::MAX, |(tick, _)| *tick);
+            let own = checkpoint.content.commits.iter();
+            let own: Vec<_> = own.copied().filter(|(tick, _)| *tick < end).collect();
+            all.splice(..0, own);
+            next = match checkpoint.before {
+                Some(before) => {
+                    let mut earlier = self.checkpoints.range(..=checkpoint.on.0).rev();
+                    Some(earlier.find(|(_, c)| c.digest() == before)?.1)
+                }
+                None => None,
+            };
+        }
+        all.dedup_by_key(|(_, pin)| *pin);
+        Some(all).filter(|all| all.first().is_some_and(|(tick, _)| *tick == 0))
+    }
+    /// A session as its checkpoint has it. What was supplied comes from the
+    /// entries before it, so a read further back and a change to an earlier tick
+    /// find all they need.
+    fn held<O, C>(
+        &self,
+        entry: u64,
+        ops: O,
+        codec: &C,
+        store: &Store<'_>,
+        options: Options,
+    ) -> Result<(Session<O>, Commits), Unmade<O::Error>>
+    where
+        O: Operations,
+        C: Codec<Value = O::Value>,
+    {
+        let damaged = Unread::Damaged { entry };
+        let commits = self.commits(entry).ok_or(damaged.clone())?;
+        let content = &self.checkpoints[&entry].content;
+        let mut evidence = Evidence::default();
+        for entry in &self.entries[1..entry as usize] {
+            self.supply(entry, codec, &mut evidence)?;
+        }
+        if evidence.ticks() != content.ticks {
+            return Err(damaged.into());
+        }
+        let session = Session::with_evidence(ops, store, options, evidence, &commits);
+        let mut session = session.map_err(refused(entry))?;
+        match session.hold(codec, content) {
+            true => Ok((session, commits)),
+            false => Err(Unmade::Value { entry }),
+        }
+    }
+    /// What an entry supplied, without following what it led to.
+    fn supply<C: Codec, E>(
+        &self,
+        entry: &Entry,
+        codec: &C,
+        evidence: &mut Evidence<C::Value>,
+    ) -> Result<(), Unmade<E>> {
+        let number = entry.number();
+        let fact = entry.fact()?.with(|bytes| codec.decode(bytes));
+        let (place, correction) = match fact.ok_or(Unmade::Value { entry: number })? {
+            Fact::Observe { tick, values } if tick == evidence.ticks() => {
+                let values = values.into_iter().map(|(id, v)| (id, Arc::new(v)));
+                evidence.observations.push(values.collect());
+                return Ok(());
+            }
+            Fact::Observe { .. } => return Err(Unread::Damaged { entry: number }.into()),
+            Fact::Replace { tick, node, value } => {
+                ((tick, node), Correction::Replace(value.map(Arc::new)))
+            }
+            Fact::Withdraw { tick, node } => ((tick, node), Correction::Withdraw(true)),
+            Fact::Reinstate { tick, node } => ((tick, node), Correction::Withdraw(false)),
+            Fact::ObserveLate { .. } => return Err(other_kind(entry)),
+            // The checkpoint has the commits that these led to.
+            _ => return Ok(()),
+        };
+        evidence.correct(place, correction);
+        Ok(())
+    }
+    /// Compute again what a checkpoint of a session holds, from the last one
+    /// before it that has authority or from the beginning, and compare all of it.
+    /// Give the receipt to [`Session::admit`].
+    ///
+    /// This reads only entries up to the checkpoint, commits by their pins and
+    /// checkpoints by their digests. So the session can go on meanwhile, also in
+    /// another process.
+    ///
+    /// The budget is for all of it. A checkpoint that is not in the log or did not
+    /// [come with it](Log::attach) is refused as [`Unread::Damaged`].
+    pub fn verify_session<O, C>(
+        &self,
+        entry: u64,
+        ops: O,
+        codec: &C,
+        store: &Store<'_>,
+        options: Options,
+        budget: Budget,
+    ) -> Result<Receipt, Unmade<O::Error>>
+    where
+        O: Operations,
+        C: Codec<Value = O::Value>,
+    {
+        let (start, held, commits) = self.claim(entry, store)?;
+        let making = making(&options, budget);
+        let mut session = self.session_until(entry as usize, start, ops, codec, store, making)?;
+        let open = |pin| Graph::open(store, pin).map_err(|e| refused(entry)(e.into()));
+        let graph = open(session.revision())?;
+        let made = session.content(&graph, codec, 0).map_err(refused(entry))?;
+        Ok(receipt(entry, start, held, &commits, &made))
+    }
+    /// See [`Log::verify_session`]. Every graph since the start is learned again,
+    /// and the commit of each tick is compared.
+    pub fn verify_evolution<O, C>(
+        &self,
+        entry: u64,
+        ops: O,
+        codec: &C,
+        store: &mut Store<'_>,
+        options: Options,
+        budget: Budget,
+    ) -> Result<Receipt, Unmade<O::Error>>
+    where
+        O: Evolve,
+        C: Codec<Value = O::Value>,
+    {
+        let (start, held, commits) = self.claim(entry, store)?;
+        let making = making(&options, budget);
+        let mut evolution =
+            self.evolution_until(entry as usize, start, ops, codec, store, making)?;
+        let session = evolution.session_mut();
+        let open = |pin| Graph::open(store, pin).map_err(|e| refused(entry)(e.into()));
+        let graph = open(session.revision())?;
+        let made = session.content(&graph, codec, 0).map_err(refused(entry))?;
+        Ok(receipt(entry, start, held, &commits, &made))
+    }
+    /// What a checkpoint says, and where verifying it can start.
+    fn claim(&self, entry: u64, store: &Store<'_>) -> Result<Claim<'_>, Unread> {
+        let start = self.start(&Standings::of(&self.entries)?, entry, store);
+        let held = self.checkpoints.get(&entry);
+        let found = held.zip(self.commits(entry));
+        let (held, commits) = found.ok_or(Unread::Damaged { entry })?;
+        Ok((start, held, commits))
+    }
+    /// Whether this is asked of the right log, and every contract in it is this one. Asked before any value is
     /// decoded, since another codec can read the same bytes as other values.
-    fn agree<E>(&self, given: &ExecutionContract) -> Result<(), Unmade<E>> {
+    fn agree<E>(&self, subject: Subject, given: &ExecutionContract) -> Result<(), Unmade<E>> {
+        let logged = self.begin.subject;
+        if logged != subject {
+            return Err(Unmade::Subject { logged });
+        }
         same(0, &self.begin.contract, given)?;
         for entry in &self.entries[1..] {
             if entry.kind() == Kind::Contract {
@@ -235,31 +494,70 @@ impl Log {
         }
         Ok(())
     }
-    /// Go through all entries behind the first. Each has to lead to the commit
-    /// that it names.
+    /// Go through the entries behind one up to an end. Each has to lead to the
+    /// commit that it names.
     fn follow<C: Codec, E>(
         &self,
+        start: u64,
+        end: usize,
         codec: &C,
-        mut call: impl FnMut(&Entry, Fact<C::Value>) -> Result<Pin, Unmade<E>>,
+        mut call: impl FnMut(&Entry, Fact<C::Value>) -> Result<(u64, Pin), Unmade<E>>,
     ) -> Result<(), Unmade<E>> {
-        for entry in &self.entries[1..] {
+        for entry in &self.entries[start as usize + 1..end] {
             let number = entry.number();
             let fact = entry.fact()?.with(|bytes| codec.decode(bytes));
             let fact = fact.ok_or(Unmade::Value { entry: number })?;
-            // Its contract was compared before anything was decoded.
-            if matches!(fact, Fact::Contract(_)) {
+            // Its contract was compared before anything was decoded, and a
+            // checkpoint changes nothing.
+            if matches!(
+                fact,
+                Fact::Contract(_) | Fact::Checkpoint { .. } | Fact::Verified(_)
+            ) {
                 continue;
             }
-            let made = call(entry, fact)?;
+            let (tick, made) = call(entry, fact)?;
             if made != entry.commit() {
                 return Err(Unmade::OtherCommit {
                     entry: number,
+                    tick,
                     logged: entry.commit(),
                     made,
                 });
             }
         }
         Ok(())
+    }
+}
+/// The entry to start from, a checkpoint and the commits of all ticks before it.
+type Claim<'c> = (Option<u64>, &'c Checkpoint, Commits);
+/// The first tick of each run and the commit it is on.
+type Commits = Vec<(u64, Pin)>;
+/// Compare a checkpoint with what the log led to.
+fn receipt(
+    entry: u64,
+    start: Option<u64>,
+    held: &Checkpoint,
+    commits: &[(u64, Pin)],
+    made: &Content,
+) -> Receipt {
+    let ticks = held.content.ticks;
+    let other_commit = (0..=ticks).find_map(|tick| {
+        let pair = commit_at(commits, tick).zip(commit_at(&made.commits, tick));
+        let (held, made) = pair.filter(|(held, made)| held != made)?;
+        Some(Finding::OtherCommit { tick, held, made })
+    });
+    let (is, was) = (&made.results, &held.content.results);
+    let other_result = || {
+        let mut places = is.keys().chain(was.keys());
+        let (tick, node) = *places.find(|place| is.get(place) != was.get(place))?;
+        Some(Finding::Result { tick, node })
+    };
+    Receipt {
+        entry,
+        checkpoint: held.digest(),
+        from: start.unwrap_or(0),
+        finding: other_commit.or_else(other_result),
+        by: concat!("knotrail ", env!("CARGO_PKG_VERSION")).into(),
     }
 }
 fn same<E>(
