@@ -16,7 +16,7 @@ use crate::{
     pin, Error, Pin,
 };
 use rusqlite::{
-    params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
+    params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, MAIN_DB,
 };
 use std::{
     collections::BTreeMap,
@@ -221,6 +221,17 @@ fn exists(file: &Path) -> Failure {
     let kind = io::ErrorKind::AlreadyExists;
     at(kind, "there is something already", file).into()
 }
+/// Refuse a path where nothing is.
+fn found(file: &Path) -> Result<(), Failure> {
+    if file.try_exists()? {
+        return Ok(());
+    }
+    let what = match directory(file).try_exists()? && has_packs(file)? {
+        true => "the database is lost and its packs are there",
+        false => "no such file",
+    };
+    Err(at(io::ErrorKind::NotFound, what, file).into())
+}
 /// A head write that matched no row lost a race or named a taken branch.
 fn moved(rows: usize) -> Result<(), Failure> {
     match rows {
@@ -256,20 +267,34 @@ impl Repository {
     /// path is [`io::ErrorKind::NotFound`]. Any other database is
     /// [`io::ErrorKind::Unsupported`] and keeps its content.
     pub fn open(file: &Path, durability: Durability) -> Result<Self, Failure> {
-        if !file.try_exists()? {
-            let kind = io::ErrorKind::NotFound;
-            let is_lost = directory(file).try_exists()? && has_packs(file)?;
-            return Err(match is_lost {
-                true => at(kind, "the database is lost and its packs are there", file),
-                false => at(kind, "no such file", file),
-            }
-            .into());
-        }
+        found(file)?;
         let db = connect(file, OpenFlags::empty())?;
-        if !has_table(&db, HEADS)? {
-            return Err(at(io::ErrorKind::Unsupported, "not a repository", file).into());
-        }
+        Self::expect(&db, file)?;
         Self::ready(db, file, durability)
+    }
+    /// Open a repository only to read it. No file is created or changed, not even
+    /// for a moment, and everything that would write is refused. A missing or
+    /// foreign file is refused as by [`Self::open`].
+    ///
+    /// Another process may have it open. What that one writes later may be
+    /// missed or spoil a read. A commit that was read still matches its pin. If
+    /// it is this process that has it open, SQLite shares the index of its log
+    /// between both, and notes there what is being read.
+    pub fn read_only(file: &Path) -> Result<Self, Failure> {
+        found(file)?;
+        let db = crate::read_only::open(file)?;
+        Self::expect(&db, file)?;
+        Ok(Self {
+            place: Place::of(&db)?,
+            db,
+            file: file.to_path_buf(),
+        })
+    }
+    fn expect(db: &Connection, file: &Path) -> Result<(), Failure> {
+        match has_table(db, HEADS)? {
+            true => Ok(()),
+            false => Err(at(io::ErrorKind::Unsupported, "not a repository", file).into()),
+        }
     }
     fn ready(db: Connection, file: &Path, durability: Durability) -> Result<Self, Failure> {
         db.pragma_update(None, sql::FLUSH_DEVICE, durability == Durability::Device)?;
@@ -514,6 +539,9 @@ impl Repository {
         &self,
         fill: impl FnOnce(&mut BufWriter<File>) -> Result<Pin, Failure>,
     ) -> Result<Pack, Failure> {
+        if self.db.is_readonly(MAIN_DB)? {
+            return Err(Error::Unsupported.into());
+        }
         let pack = write_new(&self.file, |_, file| {
             let mut out = BufWriter::with_capacity(WRITE_BUFFER, file);
             let pack = self.pack(fill(&mut out)?);

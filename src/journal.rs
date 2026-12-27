@@ -108,9 +108,10 @@ impl Journal {
         Ok(Self { db, limit })
     }
     /// Open an existing journal without creating a database or writing its schema.
+    /// Nothing beside it is created or changed either.
     /// An absent or incompatible table fails on the first read.
     pub fn read_only(file: &Path, limit: usize) -> Result<Self, Failure> {
-        let db = Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let db = crate::read_only::open(file)?;
         Ok(Self { db, limit })
     }
     /// The visible head. All zeroes means no publications. Discovery alone
