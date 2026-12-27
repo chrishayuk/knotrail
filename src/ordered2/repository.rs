@@ -12,7 +12,7 @@ use super::{
 };
 use crate::{pin, Error, Pin};
 use rusqlite::{
-    params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
+    params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, MAIN_DB,
 };
 use std::{
     collections::BTreeMap,
@@ -161,10 +161,32 @@ impl Repository {
         }
         let flags = OpenFlags::default() - OpenFlags::SQLITE_OPEN_CREATE;
         let db = Connection::open_with_flags(file, flags)?;
-        if !db.query_row(sql::HAS_HEADS, [], |r| r.get(0))? {
-            return Err(Error::Unsupported.into());
-        }
+        Self::expect(&db)?;
         Self::ready(db, file, durability)
+    }
+    /// Open a repository only to read it. No file is created or changed, not even
+    /// for a moment, and everything that would write is refused.
+    ///
+    /// Another process may have it open. What that one writes later may be
+    /// missed or spoil a read. A commit that was read still matches its pin. If
+    /// it is this process that has it open, SQLite shares the index of its log
+    /// between both, and notes there what is being read.
+    pub fn read_only(file: &Path) -> Result<Self, Failure> {
+        if !file.try_exists()? {
+            return Err(at(io::ErrorKind::NotFound, file));
+        }
+        let db = crate::read_only::open(file)?;
+        Self::expect(&db)?;
+        Ok(Self {
+            db,
+            file: file.to_path_buf(),
+        })
+    }
+    fn expect(db: &Connection) -> Result<(), Failure> {
+        match db.query_row(sql::HAS_HEADS, [], |r| r.get(0))? {
+            true => Ok(()),
+            false => Err(Error::Unsupported.into()),
+        }
     }
     fn ready(db: Connection, file: &Path, durability: Durability) -> Result<Self, Failure> {
         db.pragma_update(None, sql::FLUSH_DEVICE, durability == Durability::Device)?;
@@ -410,6 +432,9 @@ impl Repository {
         &self,
         fill: impl FnOnce(&mut BufWriter<File>) -> Result<Pin, Failure>,
     ) -> Result<Pack, Failure> {
+        if self.db.is_readonly(MAIN_DB)? {
+            return Err(Error::Unsupported.into());
+        }
         let partial = self.beside(&process::id().to_string(), PARTIAL);
         let mut out = BufWriter::with_capacity(WRITE_BUFFER, File::create(&partial)?);
         let filled = fill(&mut out).inspect_err(|_| {

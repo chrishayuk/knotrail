@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The command line tool reads ordered2 repositories.** `inspect` and `audit` take them too, and `log`, `show`, `diff`, `reach` and `why` are new. Before, `knotrail inspect` answered `Unsupported` to a file that the library had written. See [look into a repository](docs/cli.md#look-into-an-ordered2-repository).
+- CLI: a file of the wrong kind is refused by what it is, with the commands that read it. `publish` no longer adds a journal to a SQLite file that holds something else.
+- **`Repository::read_only`** opens a repository without creating or changing any file. `Journal::read_only` now does the same for a journal whose database has a write-ahead log.
 - **A branch can start at any published commit.** `Repository::branch_at` takes the commit and the store that holds it. Before, a branch could only start at the tip of another one, so the guide told you to put a changed past on a branch that nothing could make.
 - **`Repository::open` no longer creates a file.** A mistyped path gave an empty repository, and any other SQLite file got three more tables, an ordered1 journal included. Now both are refused, and `Repository::create` makes a new one. Both take the durability, so `open_with` is gone.
 - **`publish` and `publish_packed` take notes,** and `publish_with` is gone. Before, a commit written straight to a pack could not carry any.
