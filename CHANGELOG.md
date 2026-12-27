@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **The names that every layer shares are at the crate root:** `knotrail::{Id, Pin, Error}`, without any feature, and `knotrail::pin` with `snapshot`. The old paths in `snapshot` still work. `identity::Id` is now `identity::Handle` and `Identities::id` is `handle`, because it is not the number of a node.
+- **Remove `replay`.** Nothing used `Replay`. Correcting an earlier step without running all of them stays [a requirement on the roadmap](roadmap.md#the-needs-one-by-one), and comes back when a consumer needs it. [v0.7.7](https://github.com/chrishayuk/knotrail/blob/v0.7.7/docs/architecture.md#correct-an-earlier-step) is the last version that has the module, with its tests and the `correction` example.
 - Measure whether a step of a session costs what it affects or what the session holds. The [example](qualify/examples/held.rs) counts operations examined, uses read and operations run next to the time, for a session of any size.
 
 ## [v0.7.7](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.7) — 2026-12-27
@@ -92,7 +93,7 @@ Try a change on a graph that edits itself, and name how single operations are ca
 
 Correct an earlier step without running everything again, keep results whose operation had not looked at what changed, and try any change before making it. Files, saved sessions and the supported API do not change. The experimental `compute` API does.
 
-- **Correct an earlier step.** `replay::Replay` keeps a history of steps that share one state, and after a correction runs again only those that it reaches. All or nothing, with bounds, a stop and a trial. It needs no feature. See [correct an earlier step](docs/architecture.md#correct-an-earlier-step) and `cargo run --example correction`.
+- **Correct an earlier step.** `replay::Replay` keeps a history of steps that share one state, and after a correction runs again only those that it reaches. All or nothing, with bounds, a stop and a trial. It needs no feature. See [correct an earlier step](https://github.com/chrishayuk/knotrail/blob/v0.7.7/docs/architecture.md#correct-an-earlier-step) and `cargo run --example correction`.
 - **Keep what was not looked at.** The engine notes which inputs an operation looks at. If only others change, the result stays, and the trace says `Outcome::Unread`. Nothing has to be declared. See [inputs that were not looked at](docs/compute.md#inputs-that-were-not-looked-at).
 - **See what a result rests on.** `Session::basis` lists every use, what it gave, whether it was looked at, and what was found under each topic.
 - **Walk with a bound.** `walk::walk` visits what some nodes reach in one of three orders, asks before each step and can end early. See [what some nodes reach](docs/architecture.md#what-some-nodes-reach).
