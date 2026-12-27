@@ -16,7 +16,7 @@ These were found by [simulating a loss of power](docs/ordered2.md#a-simulated-lo
 
 ### Changed
 
-- **Breaking: repositories have a new format.** One written by v0.4 to v0.8 is refused by name and stays as it was. `knotrail-convert` is to convert it and does not exist yet. [Every table](docs/ordered2-format.md#repositories) is described. A repository now has a format, a lineage, a number of its own for each copy, a state, features with what they need, the length of every pack and the number of commits of every branch.
+- **Breaking: repositories have a new format.** One written by v0.4 to v0.8 is refused by name and stays as it was. v0.8.0 reads it, and nothing converts it yet. [Every table](docs/ordered2-format.md#repositories) is described. A repository now has a format, a lineage, a number of its own for each copy, a state, features with what they need, the length of every pack and the number of commits of every branch.
 - **Loading no longer reads every small segment.** They are joined in levels of 16, and `load_mapped` and `Verify::OnRead` read an object when it is asked for. After 20,000 small commits `load_mapped` read 16 KB in place of 50.5 MB. That is opening alone, which costs the same after any number of commits. Opening, loading, reading one occurrence, preparing one commit and publishing it read 144 KB together after 200 commits and 811 KB after 20,000. Publishing the 20,000 commits wrote 1.38 times as many bytes as with v0.8.0.
 - **Breaking: damage is `Error::Damaged` and no longer `Error::Stale`,** which now means only that something moved on. Whoever answered `Stale` by loading the head and trying again would do so for ever.
 - A refused `publish_packed` leaves no pack file.

@@ -179,7 +179,7 @@ The result must be the state that the commit names. That is what makes a history
 
 A repository is a SQLite 3 database and pack files beside it. This is repository format 1, written since v0.9. The database can have a write-ahead log beside it, whose name ends in `-wal`. A reader has to go through SQLite or read that log too.
 
-The header of the database has the `application_id` 1263817292, the bytes `KTRL`. Refuse any other as no repository. A database without it that has a table `ordered2_head` is a repository of an older format, written by v0.4 to v0.8. `knotrail-convert` converts it.
+The header of the database has the `application_id` 1263817292, the bytes `KTRL`. Refuse any other as no repository. A database without it that has a table `ordered2_head` is a repository of an older format, written by v0.4 to v0.8. v0.8.0 reads it.
 
 All tables are `STRICT`. A pin or a random number is a blob of 32 bytes. Refuse a negative number. **Read `knotrail_meta` first, then `knotrail_feature`,** and nothing else before both are accepted. Ignore tables that are not described here: a feature names those that matter.
 

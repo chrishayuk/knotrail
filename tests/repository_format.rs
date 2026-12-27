@@ -101,11 +101,7 @@ fn files_of_older_versions_are_refused_by_name() {
     let before = fs::read(&file).unwrap();
     let (kind, what) = refused(&file);
     assert_eq!(kind, io::ErrorKind::Unsupported);
-    for said in [
-        "older format",
-        "v0.4 to v0.8",
-        "knotrail-convert converts it",
-    ] {
+    for said in ["older format", "v0.4 to v0.8", "v0.8.0 reads it"] {
         assert!(what.contains(said), "{what}");
     }
     let what = |file: &Path| Repository::recognise(file).unwrap();
