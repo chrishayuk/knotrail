@@ -359,6 +359,47 @@ fn a_refuted_checkpoint_takes_those_confirmed_from_it_along() {
     assert_eq!(e.admit(&receipt), Ok(true));
     assert_eq!(authority(&e), [false, false, true]);
 }
+#[test]
+fn a_receipt_that_starts_from_a_refuted_checkpoint_says_nothing() {
+    for late in [None, Some(Finding::Result { tick: 1, node: 5 })] {
+        let mut store = Store::new();
+        let first = build(&mut store, &[], &base(0.0));
+        let graph = Graph::open(&store, first).unwrap();
+        let mut e = Evolution::new(Pupil::default(), &graph, LIMITS).unwrap();
+        let (mut log, saved) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
+        e.hand_over(saved).unwrap();
+        let mut receipts = vec![];
+        for value in [1.0, 0.75] {
+            e.observe(&mut store, [(PROMPT, value), (WAITS, 1.0)])
+                .unwrap();
+            let entry = mark(&mut log, &mut e, &store);
+            receipts.push(verify(&log, entry, &mut store, 0));
+            if value == 1.0 {
+                e.admit(&receipts[0]).unwrap();
+                save(&mut log, &mut e);
+            }
+        }
+        let [mut refuting, mut second]: [Receipt; 2] = receipts.try_into().unwrap();
+        assert_eq!((second.from, second.finding), (refuting.entry, None));
+        // The first is found different while somebody verifies the second from it.
+        refuting.finding = Some(Finding::Result { tick: 0, node: 5 });
+        assert_eq!(e.admit(&refuting), Ok(true));
+        second.finding = late;
+        let before = e.session().checkpoints().to_vec();
+        assert_eq!(e.admit(&second), Err(Unadmitted::Unfounded));
+        assert_eq!(e.session().checkpoints(), before);
+        // From the beginning it can still be verified.
+        let whole = verify(&log, second.entry, &mut store_with(&store, [first]), 0);
+        assert_eq!((whole.from, whole.finding), (0, None));
+        let mut nowhere = whole.clone();
+        nowhere.from = second.entry;
+        assert_eq!(e.admit(&nowhere), Err(Unadmitted::Unfounded));
+        assert_eq!(e.admit(&whole), Ok(true));
+        assert!(e.session().checkpoints()[1].has_authority());
+        save(&mut log, &mut e);
+        assert_eq!(log.standings().unwrap(), e.session().checkpoints());
+    }
+}
 /// A session whose graphs the caller chose, and an honest look at a checkpoint
 /// that is wrong, which is an honest one seen by somebody who is not.
 #[test]

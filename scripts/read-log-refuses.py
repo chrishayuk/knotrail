@@ -331,7 +331,7 @@ CHECKPOINTS = [
     (a_receipt_with_an_unknown_finding, "finding 3 is not known"),
     (a_receipt_with_its_finding_behind_its_name, "entry at row 13"),
     (a_receipt_that_names_a_commit_the_checkpoint_lacks, "does not have the commit that the receipt says"),
-    (a_receipt_from_a_void_checkpoint, "which nobody could go on from"),
+    (a_receipt_from_a_void_checkpoint, "which does not count there"),
     (two_runs_on_one_commit, "two runs in a row name one commit"),
     (a_result_that_waits_for_nothing, "waits for nothing"),
     (a_receipt_that_changes_the_commit, "a receipt does not change the commit"),

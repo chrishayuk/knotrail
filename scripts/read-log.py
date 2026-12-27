@@ -237,7 +237,7 @@ class Log:
             "replaced": {(t, o): self.entries[at["r"]]["value"] for t, c in enumerate(self.corrections)
                          for o, at in c.items() if at["r"] is not None},
             # From which entry it was found equal, None if that does not count.
-            "void": False, "equal": None, "was_equal": False, "different": [], "row": None}
+            "void": False, "equal": None, "different": [], "row": None}
 
     def verified(self, i, e):
         c = self.checkpoints.get(e["of"]); start = e["start"]
@@ -247,13 +247,10 @@ class Log:
         if start != 0 and (start not in self.checkpoints or start >= e["of"]):
             self.P.append("entry %d: made again from entry %d, which is neither the first nor an earlier checkpoint" % (i, start)); return
         if e["commit"] != self.commit: self.P.append("entry %d: a receipt does not change the commit" % i)
-        if start and (self.checkpoints[start]["void"] or not self.checkpoints[start]["was_equal"]):
-            self.P.append("entry %d: made again from checkpoint %d, which nobody could go on from" % (i, start)); return
+        if start and not self.counts(start):
+            self.P.append("entry %d: made again from checkpoint %d, which does not count there" % (i, start)); return
         if e["finding"] == 0:
-            if start and not self.counts(start):
-                self.N.append("OPEN: entry %d was made again from checkpoint %d, which had stopped to count. The page does "
-                              "not say what holds then. Not counted here" % (i, start))
-            elif c["equal"] is None or start < c["equal"]: c["equal"] = start; c["was_equal"] = True
+            if c["equal"] is None or start < c["equal"]: c["equal"] = start
             return
         if e["at"][0] > c["ticks"] - (e["finding"] == 2):
             self.P.append("entry %d: a difference at tick %d, which was not compared" % (i, e["at"][0]))

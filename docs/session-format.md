@@ -106,7 +106,7 @@ The results are all of the last tick, and of the ticks before it those that a us
 - A Verified entry names a checkpoint that is not void at that point. Its finding says whether the log led to the same.
 - A session may go on only from a checkpoint that is not void, that was found equal at least once and never found different. No checkpoint takes the place of the entries before it.
 - Of several entries that found it equal, the one that was made again from the earliest entry counts. If the checkpoint that this one started from is found different later, the other no longer counts as found equal, until it is verified again. The same then holds for those that started from it, and each of them has to be verified again by itself.
-- **Open:** the start can stop to count while somebody still verifies from it. This page does not say yet what the Verified that comes after that is worth. `read-log.py` reports it and does not count it.
+- A Verified entry starts from the first entry, or from an earlier checkpoint that counts at that point. If its start stopped to count while somebody still verified from it, the receipt says nothing, whatever it found. A session does not take it, so there is no entry, and a log that has one is damaged.
 
 ## The row of a session
 
