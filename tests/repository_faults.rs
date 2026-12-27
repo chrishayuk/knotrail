@@ -1,9 +1,10 @@
 #![cfg(all(feature = "compute", feature = "sqlite", unix))]
 //! Faults that made a repository or a saved session lose data, or say that
 //! something was done when it was not.
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[cfg(any(all(target_os = "macos", target_arch = "aarch64"), target_os = "linux"))]
 #[allow(dead_code)]
-#[path = "stored/calls.rs"]
+#[cfg_attr(target_os = "macos", path = "stored/calls.rs")]
+#[cfg_attr(target_os = "linux", path = "stored/calls_linux.rs")]
 mod calls;
 #[cfg(target_os = "macos")]
 #[path = "stored/disk.rs"]
@@ -17,7 +18,6 @@ use std::{
     collections::BTreeSet,
     fmt::Debug,
     fs, io,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     sync::Barrier,
     thread,
@@ -154,7 +154,7 @@ fn a_backup_takes_no_name_that_is_in_use() {
     repo.backup(&scratch.0.join("other")).unwrap();
 }
 /// Told where to stop while it makes a backup.
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[cfg(any(all(target_os = "macos", target_arch = "aarch64"), target_os = "linux"))]
 #[test]
 fn a_process_that_makes_a_backup() {
     let Some(told) = told() else { return };
@@ -163,9 +163,10 @@ fn a_process_that_makes_a_backup() {
     let run = || sample.work(Work::Backup, Path::new(&told[1]));
     calls::with(calls::Fault::Kill, at, run).0.unwrap();
 }
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[cfg(any(all(target_os = "macos", target_arch = "aarch64"), target_os = "linux"))]
 #[test]
 fn a_backup_is_complete_or_not_there_wherever_the_process_stops() {
+    use std::os::unix::fs::PermissionsExt;
     let sample = Sample::new();
     let files = sample.left_behind("stopped");
     let (mut without, mut with, mut leftovers) = (0, 0, 0);
