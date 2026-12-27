@@ -1,5 +1,8 @@
 #![cfg(feature = "compute")]
 //! A probe shows what a change does and leaves nothing behind.
+#[path = "random/congruential.rs"]
+mod random;
+
 use knotrail::{
     compute::{
         Call, Dependence, Evaluation, Limits, Operations, Outcome, Probe, Refusal, Session, Status,
@@ -8,6 +11,7 @@ use knotrail::{
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
     snapshot::{pin, Error, Id, Pin},
 };
+use random::Random;
 use std::{
     collections::{BTreeMap, BTreeSet},
     panic::{catch_unwind, AssertUnwindSafe},
@@ -115,14 +119,9 @@ fn wire(id: Id, target: Id, delay: u64, value_only: bool) -> EdgeDecl {
 fn build(store: &mut Store<'_>, parents: &[Pin], edits: &[Edit]) -> Pin {
     commit(store, parents, edits).unwrap().admit(store).unwrap()
 }
-struct Random(u64);
 impl Random {
     fn below(&mut self, n: u64) -> u64 {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        (self.0 >> 33) % n
+        self.draw() % n
     }
 }
 /// A declaration and a row that reads lower IDs, or any earlier tick.

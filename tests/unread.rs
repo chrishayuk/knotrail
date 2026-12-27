@@ -1,10 +1,14 @@
 #![cfg(feature = "compute")]
 //! What an operation did not look at cannot change its result.
+#[path = "random/xorshift_high.rs"]
+mod random;
+
 use knotrail::{
     compute::{Call, Dependence, Given, Limits, Operations, Outcome, Read, Session},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
     snapshot::{pin, Id, Pin},
 };
+use random::Random;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 const GIVEN: &str = "Given";
@@ -99,13 +103,9 @@ impl Operations for Curious {
             })
     }
 }
-struct Random(u64);
 impl Random {
     fn next(&mut self, most: u64) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 20) % most
+        self.draw() % most
     }
 }
 const NODES: u64 = 12;

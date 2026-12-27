@@ -1,10 +1,14 @@
 //! Several structures that must agree, changed together and taken back together.
+#[path = "random/congruential_one.rs"]
+mod random;
+
 use knotrail::{
     holders::Holders,
     incident::Incoming,
     outgoing::{Outgoing, Related},
     undo::{attempt, Edits, Full, Reversal, Work},
 };
+use random::Random;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 type Node = usize;
@@ -129,11 +133,9 @@ fn paint(edits: &mut Edits<'_, Restoring>, node: Node, colour: Option<u64>) -> O
     })
 }
 
-struct Random(u64);
 impl Random {
     fn next(&mut self, below: usize) -> usize {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1);
-        (self.0 >> 33) as usize % below
+        self.draw() as usize % below
     }
 }
 /// The same random edits for the same seed, stopping after some of them.
