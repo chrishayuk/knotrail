@@ -15,7 +15,9 @@ mod update;
 pub(crate) use build::MapBuilder;
 pub(crate) use diff::{diff, Delta};
 pub(crate) use opened::Opened;
-pub(crate) use read::{count, get, reach, scan, Entries};
+#[cfg(feature = "compute")]
+pub(crate) use read::Entries;
+pub(crate) use read::{count, get, reach, scan};
 pub(crate) use update::{update, Changes};
 
 /// Most words a key can have.
