@@ -152,6 +152,8 @@ fn opening_after_many_small_commits() {
         let (_, publishing) = cost(|| repo.publish(MAIN, &next, &[]).unwrap());
         show("first publication", publishing);
         let tip = next.admit(&mut store).unwrap();
+        let (_, counting) = cost(|| repo.branch_at("again", tip, &store).unwrap());
+        show("branch at a commit", counting);
         let (_, auditing) = cost(|| audit(&store, tip).unwrap());
         show("audit of the tip", auditing);
     }

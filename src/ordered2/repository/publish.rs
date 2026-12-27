@@ -70,9 +70,12 @@ impl<'t> Contents<'t> {
     fn has(&mut self, id: &Pin) -> Result<bool, Failure> {
         Ok(self.listing.find(self.tx, id)?.is_some())
     }
-    /// How many commits this one reaches, itself included.
-    fn count(&mut self, commit: Pin) -> Result<i64, Failure> {
-        let (mut seen, mut todo) = (HashSet::from([commit]), vec![commit]);
+    /// How many commits these reach together, themselves included.
+    fn count(&mut self, commits: &[Pin]) -> Result<i64, Failure> {
+        let (mut seen, mut todo) = (
+            commits.iter().copied().collect::<HashSet<_>>(),
+            commits.to_vec(),
+        );
         while let Some(next) = todo.pop() {
             let header = Header::decode(&self.listing.get(self.tx, &next)?)?;
             todo.extend(header.parents.into_iter().filter(|pin| seen.insert(*pin)));
@@ -121,6 +124,12 @@ impl Repository {
         self.place.check()?;
         Ok(out)
     }
+    /// How many commits these reach together. Others can write meanwhile: what a
+    /// commit reaches never changes, so the number stays right.
+    fn count(&self, commits: &[Pin]) -> Result<i64, Failure> {
+        let tx = self.db.unchecked_transaction()?;
+        Contents::of(&tx, &self.files)?.count(commits)
+    }
     /// Start a branch at the current tip of another one.
     pub fn branch(&mut self, name: &str, from: &str) -> Result<Pin, Failure> {
         self.transact(|tx| {
@@ -142,9 +151,12 @@ impl Repository {
     ) -> Result<Pin, Failure> {
         // The identity of something else in the store is no commit.
         Graph::open(store, commit)?;
+        let commits = self.count(&[commit])?;
         let files = self.files.clone();
         self.transact(|tx| {
-            let commits = Contents::of(tx, &files)?.count(commit)?;
+            if !Contents::of(tx, &files)?.has(&commit)? {
+                return Err(Error::Missing.into());
+            }
             moved(tx.execute(sql::CREATE_HEAD, params![name, commit, commits])?)?;
             Ok(commit)
         })
@@ -227,6 +239,11 @@ impl Repository {
         more: impl FnOnce(&Transaction<'_>) -> Result<T, Failure>,
     ) -> Result<T, Failure> {
         let segment = commit.segment();
+        // With one parent it is one more, which the row can tell.
+        let commits = match commit.parents() {
+            [] | [_] => None,
+            parents => Some(self.count(parents)? + 1),
+        };
         let pack = is_packed
             .then(|| install(&self.files, segment))
             .transpose()?;
@@ -246,8 +263,7 @@ impl Repository {
                 Some(parent) => tx.execute(sql::MOVE_HEAD, params![branch, pin, parent])?,
                 None => tx.execute(sql::CREATE_HEAD, params![branch, pin, 1])?,
             })?;
-            if commit.parents().len() > 1 {
-                let commits = Contents::of(tx, &files)?.count(pin)?;
+            if let Some(commits) = commits {
                 tx.execute(sql::COUNT_HEAD, params![branch, commits])?;
             }
             settle(tx, &files, &mut made)?;
