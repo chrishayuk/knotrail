@@ -18,9 +18,10 @@
 //! Two devices are tried. One keeps whatever was synced. The other has a cache
 //! that only `F_FULLFSYNC` empties, as on macOS. On the first nothing that was
 //! acknowledged may be missing. On the second that holds for `Durability::Device`
-//! and for archives. With `Durability::System` the newest steps may be lost there,
-//! and only those since the log was last moved to the database. What is found must
-//! then be an earlier state, complete and without an error.
+//! and for saved sessions, whose repository has it here. With `Durability::System`
+//! the newest steps may be lost there, and only those since the log was last moved
+//! to the database. What is found must then be an earlier state, complete and
+//! without an error.
 //!
 //! These tests open tens of thousands of files and are run by hand, before a
 //! release and after a change to what is written or synced. See `docs/releasing.md`.
@@ -226,7 +227,7 @@ fn a_new_repository_is_there_with_all_that_was_published() {
 fn a_whole_history_keeps_every_step() {
     keeps_all(&on_device(&LIFE), SOME);
 }
-/// In an archive that has some already, and in a new one.
+/// In a repository that has some already, and in one without a session.
 #[test]
 #[ignore = "by hand, before a release"]
 fn a_saved_session_is_there_once_it_was_acknowledged() {
