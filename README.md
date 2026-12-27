@@ -62,26 +62,28 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | Crate or feature | Purpose |
 |---|---|
 | `knotrail` | Ordered, fallible one- and two-hop expansion with per-use witnesses |
-| `incident` (experimental) | Uses of one target in order of arrival, by relationship, with undo. No feature needed |
-| `outgoing` (experimental) | Uses of one owner in slot order, by relationship, with undo. No feature needed |
-| `linked` (experimental) | Both of these for every node, changed, undone and renumbered together. No feature needed |
-| `attributes` (experimental) | Values of nodes and the holders of a value, changed, undone and renumbered together. No feature needed |
-| `identity` (experimental) | Ids for nodes that are never given again, whatever number the node has. No feature needed |
-| `holders` (experimental) | Owners of a value by attribute, with undo. No feature needed |
-| `undo` (experimental) | Edits in place that are taken back unless all succeed. No feature needed |
-| `walk` (experimental) | What some nodes reach, in one of three orders, charged step by step. No feature needed |
-| `chain` (experimental) | Nodes in the order of their links, or why they are not in one line. No feature needed |
-| `compact` (experimental) | Which of the newest nodes to keep, and their new numbers. No feature needed |
-| `rows` (experimental) | One row of values per owner, in one array. No feature needed |
-| `postings` (experimental) | Owners of a value, with values in order of arrival. No feature needed |
-| `names` (experimental) | Numbers for names, and whether they still mean the same. No feature needed |
-| `acyclic` (experimental) | Whether planned dependencies would close a cycle, charged step by step. No feature needed |
+| `incident` | Uses of one target in order of arrival, by relationship, with undo. No feature needed |
+| `outgoing` | Uses of one owner in slot order, by relationship, with undo. No feature needed |
+| `linked` | Both of these for every node, changed, undone and renumbered together. No feature needed |
+| `attributes` | Values of nodes and the holders of a value, changed, undone and renumbered together. No feature needed |
+| `identity` | Ids for nodes that are never given again, whatever number the node has. No feature needed |
+| `holders` | Owners of a value by attribute, with undo. No feature needed |
+| `undo` | Edits in place that are taken back unless all succeed. No feature needed |
+| `walk` | What some nodes reach, in one of three orders, charged step by step. No feature needed |
+| `chain` | Nodes in the order of their links, or why they are not in one line. No feature needed |
+| `compact` | Which of the newest nodes to keep, and their new numbers. No feature needed |
+| `rows` | One row of values per owner, in one array. No feature needed |
+| `postings` | Owners of a value, with values in order of arrival. No feature needed |
+| `names` | Numbers for names, and whether they still mean the same. No feature needed |
+| `acyclic` | Whether planned dependencies would close a cycle, charged step by step. No feature needed |
 | `snapshot` | Validated immutable bytes, exact ID lookup and inverse adjacency |
 | `query` | Read-only bounded pattern inspection through a Rust plan or a small Cypher subset |
 | `sqlite` | Files. The journal of ordered1, `ordered2::Repository` with branches, and `compute::Archive` for saved sessions. Needs a C compiler |
 | `knotrail-cli` | Local commands, an offline HTML inspector and experimental live graphs |
 | `ordered2` (experimental) | Incremental commits, branches, merges, diffs, typed properties and stable edge identities |
 | `compute` (experimental) | Runs your operations over a graph and recomputes only what a change can reach. Includes `substitution`, which replaces part of a graph with evidence |
+
+The parts that need no feature are structures for an application with a graph of its own. Some are settled and some are experimental. See [what you can count on](docs/adopting.md#replace-your-own-graph-structures).
 
 Run `cargo run --locked -p knotrail --example circuit` for a dependency-free circuit, or see the [persistent grid](examples/grid.rs). Generate API documentation with `cargo doc --locked --all-features -p knotrail --no-deps --open`.
 
