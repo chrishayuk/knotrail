@@ -21,6 +21,7 @@ pub trait Provider: Operations {
 }
 /// Why a graph cannot run on a provider.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Unfit {
     /// The graph could not be read.
     Graph(Error),
@@ -174,6 +175,7 @@ pub struct Qualified {
 }
 /// Why a graph did not qualify.
 #[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Mismatch<E> {
     /// The run ended early.
     Refused(Refusal<E>),

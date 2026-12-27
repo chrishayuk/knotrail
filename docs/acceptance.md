@@ -70,7 +70,7 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 |---|---|
 | The four cases that the test must include, each [by itself](../tests/compute_changes.rs) | Automatic |
 | Random histories of [changes](../tests/compute.rs), [waiting](../tests/defer.rs) and [learning](../tests/evolution.rs) equal a cold run and a plain recursion | Automatic |
-| A panic in any call to the consumer leaves [a session](../tests/panics.rs) and [an evolution](../tests/evolution_panics.rs) as they were | Automatic |
+| A panic in any call that a change makes to the consumer leaves [a session](../tests/panics.rs) and [an evolution](../tests/evolution_panics.rs) as they were. Tried for the evolution with one worker, computing at once and without a budget. `settle` and `demand` may keep results they had finished, and a value that panics when it is dropped is not covered | Automatic |
 | The [qualification suite](../qualify/tests/schedule.rs) on a building schedule, with mistakes of a consumer that it must notice | Automatic |
 | [The whole sequence on a trained QLM model](compute.md#evidence), compared with QLM's own run after each step | By hand |
 | [TinyStories](compute.md#on-a-real-model) at three sizes, bit for bit against a plain run | By hand |

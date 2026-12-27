@@ -181,3 +181,24 @@ fn panicking_everywhere(workers: usize) -> usize {
     }
     threads.len()
 }
+/// What a session says about its options is what it goes by.
+#[test]
+fn a_panic_while_options_change_leaves_them_as_they_were() {
+    let mut store = Store::new();
+    let [pin, _] = build(&mut store);
+    let graph = Graph::open(&store, pin).unwrap();
+    let mut session = session(&graph, 1);
+    session.intervene(&graph, 0, 1, Some(9)).unwrap();
+    let remembered = session.remembered();
+    assert!(remembered > 0);
+    let change = |options: &mut Options| {
+        options.remembered = 0;
+        options.budget.logical.operations = 0;
+        panic!("changed halfway");
+    };
+    catch_unwind(AssertUnwindSafe(|| session.change_options(change))).unwrap_err();
+    assert_eq!(session.options().remembered, 100);
+    assert_eq!(session.options().budget.logical.operations, u64::MAX);
+    assert_eq!(session.remembered(), remembered);
+    session.observe(&graph, [(1, 7)]).unwrap();
+}
