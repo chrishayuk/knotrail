@@ -1,6 +1,6 @@
 # Experimental ordered2 storage
 
-**Prototype. The bytes will change.** Enable the `ordered2` feature to try it. Do not store data that must survive an upgrade. The [ordered1 profile](storage-format.md) remains the supported format, and nothing here changes its bytes, journal or checks.
+**Prototype. The bytes will change.** Enable the `ordered2` feature to try it, and `sqlite` for the repository on disk. Do not store data that must survive an upgrade. The [ordered1 profile](storage-format.md) remains the supported format, and nothing here changes its bytes, journal or checks.
 
 ordered1 writes the whole graph for every revision. ordered2 writes only the parts that changed and keeps the rest shared between revisions. It adds branches, merges, typed properties and edge identities that survive edits.
 
@@ -84,12 +84,30 @@ A repository can also keep notes, such as why a commit was accepted. They are pu
 
 ## Repository, packs and recovery
 
-Small revisions go into SQLite. Compaction writes everything reachable from the branches into one pack file beside the database. A mapped load reads the pack in place and copies only the revisions made since. SQLite alone decides which packs count, so an unfinished or unnamed file is harmless.
+The repository needs the `sqlite` feature. These are the calls, in order:
+
+```rust,ignore
+let mut repository = Repository::create(path, Durability::Device)?; // later: Repository::open
+let mut store = repository.load(Verify::Now)?;                      // a copy in memory
+let tip = repository.head("main")?;                                 // None in a new one
+
+let next = commit(&store, tip.as_slice(), &edits)?;                 // prepared, not kept yet
+repository.publish("main", &next, &[])?;                            // on disk, the branch moved
+let tip = next.admit(&mut store)?;                                  // now the store has it too
+let graph = Graph::open(&store, tip)?;
+```
+
+- **Publishing does not change the store in memory.** Without `admit`, `Graph::open` answers that something is missing.
+- **An open graph borrows the store.** Drop it before you admit the next commit, and open it again afterwards.
+- **`open` never creates a file.** A mistyped path is an error. Any other file is refused and stays as it was, and `create` refuses a file that holds something.
+- `publish_packed` writes a large segment, such as a first import, to a file of its own.
+
+Small revisions go into SQLite. Compaction writes everything reachable from the branches into one pack file beside the database. The database file does not shrink then. SQLite uses its space again. A mapped load reads the pack in place and copies only the revisions made since. SQLite alone decides which packs count, so an unfinished or unnamed file is harmless.
 
 | `Durability` | A published revision survives |
 |---|---|
 | `System` | A stopped process. On macOS a power loss can still discard it |
-| `Device`, the default | Also a request for the device to empty its cache. Slower on macOS |
+| `Device` | Also a request for the device to empty its cache. Slower on macOS |
 
 The database uses a write-ahead log. Do not copy its file alone: use `backup`, then reload the copy with `Verify::Now` and compare its heads with pins kept elsewhere.
 

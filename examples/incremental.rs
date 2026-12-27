@@ -9,7 +9,9 @@ use knotrail::{
     compute::{
         Archive, Call, Codec, Dependence, Evaluation, Input, Limits, Operations, Session, Trace,
     },
-    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Repository, Verify},
+    ordered2::{
+        commit, Body, Durability, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Repository, Verify,
+    },
     snapshot::{Error as GraphError, Id, Pin},
 };
 use std::{env, fs, path::Path, process, sync::Arc};
@@ -229,15 +231,15 @@ fn project(graph: &Graph<'_>, session: &Session<Grid>, path: &Path) -> Outcome<(
 }
 fn run(dir: &Path) -> Outcome<()> {
     use knotrail::ordered2::{merge, Merged};
-    let mut repo = Repository::open(&dir.join("graph"))?;
+    let mut repo = Repository::create(&dir.join("graph"), Durability::Device)?;
     let mut store = repo.load(Verify::Now)?;
     let first = commit(&store, &[], &grid()?)?;
-    repo.publish(MAIN, &first)?;
+    repo.publish(MAIN, &first, &[])?;
     let first = first.admit(&mut store)?;
     repo.branch("upgrade", MAIN)?;
     let stronger = Edit::ReplaceEdge(line(TOWN_FROM_EAST, EAST, 0.9, FEEDS)?);
     let second = commit(&store, &[first], &[stronger])?;
-    repo.publish("upgrade", &second)?;
+    repo.publish("upgrade", &second, &[])?;
     let second = second.admit(&mut store)?;
     let (old, new) = (Graph::open(&store, first)?, Graph::open(&store, second)?);
 
@@ -274,7 +276,7 @@ fn run(dir: &Path) -> Outcome<()> {
     }
 
     // Compare two disjoint changes under the same initial observations.
-    let mut repo = Repository::open(&dir.join("graph"))?;
+    let mut repo = Repository::open(&dir.join("graph"), Durability::Device)?;
     assert_eq!(repo.head(MAIN)?, Some(first));
     let mut alternative = Session::new(Grid, &old, LIMITS)?;
     alternative.observe(&old, outputs)?;
@@ -283,7 +285,7 @@ fn run(dir: &Path) -> Outcome<()> {
         &[first],
         &[Edit::ReplaceEdge(line(8, SOUTH, 0.95, FEEDS)?)],
     )?;
-    repo.publish(MAIN, &west)?;
+    repo.publish(MAIN, &west, &[])?;
     let west = west.admit(&mut store)?;
     let g = Graph::open(&store, west)?;
     let trace = alternative.revise(&g)?;
@@ -291,7 +293,7 @@ fn run(dir: &Path) -> Outcome<()> {
     let Merged::Clean(both) = merge(&store, west, second, 1 << 20)? else {
         return Err("unexpected conflict".into());
     };
-    repo.publish(MAIN, &both)?;
+    repo.publish(MAIN, &both, &[])?;
     let both = both.admit(&mut store)?;
     let g = Graph::open(&store, both)?;
     assert_eq!(g.parents()?, [west, second]);
@@ -304,7 +306,7 @@ fn run(dir: &Path) -> Outcome<()> {
     Ok(())
 }
 fn resume(dir: &Path, expected: u64) -> Outcome<()> {
-    let repo = Repository::open(&dir.join("graph"))?;
+    let repo = Repository::open(&dir.join("graph"), Durability::Device)?;
     let store = repo.load(Verify::Now)?;
     let new = Graph::open(&store, repo.head("upgrade")?.ok_or("missing upgrade")?)?;
     let archive = Arc::new(Archive::open(&dir.join("results"), Bits, 1 << 20)?);

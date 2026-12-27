@@ -94,14 +94,14 @@ fn walks(profile: &str, store: &Store<'_>, tip: snapshot::Pin, n: u64) -> Outcom
     Ok(())
 }
 fn ordered2(file: &Path, base: &[u8], n: u64) -> Outcome<()> {
-    let mut repository = Repository::open(file)?;
+    let mut repository = Repository::create(file, Durability::Device)?;
     let mut store = Store::new();
     let source = Snapshot::identify(base, LIMIT)?;
     let start = Instant::now();
     let first = import(&store, source)?;
     report("ordered2 import", start, 1);
     println!("ordered2 import_bytes={}", first.segment().bytes().len());
-    let mut tip = repository.publish(BRANCH, &first)?;
+    let mut tip = repository.publish(BRANCH, &first, &[])?;
     first.admit(&mut store)?;
     let mut written = 0;
     let start = Instant::now();
@@ -114,7 +114,7 @@ fn ordered2(file: &Path, base: &[u8], n: u64) -> Outcome<()> {
         edge.target = scatter(i + n, n);
         let next = commit(&store, &[tip], &[Edit::ReplaceEdge(edge)])?;
         written += next.segment().bytes().len() as u64;
-        tip = repository.publish(BRANCH, &next)?;
+        tip = repository.publish(BRANCH, &next, &[])?;
         next.admit(&mut store)?;
     }
     report("ordered2 revise", start, REVISIONS);
@@ -126,7 +126,7 @@ fn ordered2(file: &Path, base: &[u8], n: u64) -> Outcome<()> {
     drop(repository);
     for (name, verify) in [("full", Verify::Now), ("lazy", Verify::OnRead)] {
         let start = Instant::now();
-        let store = Repository::open(file)?.load(verify)?;
+        let store = Repository::open(file, Durability::Device)?.load(verify)?;
         Graph::open(&store, tip).and_then(|g| g.row(1).map(|_| ()))?;
         report(&format!("ordered2 reopen_{name}"), start, 1);
         if verify == Verify::OnRead {

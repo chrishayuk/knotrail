@@ -112,7 +112,7 @@ fn run(repository: &mut Repository) -> Outcome<()> {
         row(NOTE, &[(15, TOTAL)])?,
     ];
     let first = commit(&Store::new(), &[], &sheet).map_err(text)?;
-    let root = repository.publish(MAIN, &first).map_err(text)?;
+    let root = repository.publish(MAIN, &first, &[]).map_err(text)?;
 
     // Everything between the total and the two inputs.
     let store = repository.load(Verify::Now).map_err(text)?;
@@ -146,7 +146,7 @@ fn run(repository: &mut Repository) -> Outcome<()> {
     // Somebody changes another cell.
     let mut store = repository.load(Verify::Now).map_err(text)?;
     let later = commit(&store, &[accepted], &[put(NOTE, cell::TWICE)?]).map_err(text)?;
-    let tip = repository.publish(MAIN, &later).map_err(text)?;
+    let tip = repository.publish(MAIN, &later, &[]).map_err(text)?;
     later.admit(&mut store).map_err(text)?;
 
     // A discount turns up. Try the recorded replacement with it.
@@ -159,7 +159,7 @@ fn run(repository: &mut Repository) -> Outcome<()> {
     let Merged::Clean(back) = revert(&store, tip, accepted, HISTORY).map_err(text)? else {
         return Err("a later change depends on the replacement".into());
     };
-    let back_pin = repository.publish(MAIN, &back).map_err(text)?;
+    let back_pin = repository.publish(MAIN, &back, &[]).map_err(text)?;
     let store = repository.load(Verify::Now).map_err(text)?;
     let now = Graph::open(&store, back_pin).map_err(text)?;
     let label = |id| now.get(id).map(|cell| cell.record.label).map_err(text);
@@ -171,6 +171,7 @@ fn run(repository: &mut Repository) -> Outcome<()> {
     Ok(())
 }
 fn main() -> Outcome<()> {
-    let mut repository = Repository::open(std::path::Path::new(":memory:")).map_err(text)?;
+    let mut repository =
+        Repository::create(std::path::Path::new(":memory:"), Durability::Device).map_err(text)?;
     run(&mut repository)
 }

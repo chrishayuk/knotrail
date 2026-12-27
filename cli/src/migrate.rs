@@ -1,7 +1,7 @@
 //! Carries a journal of complete snapshots over to `ordered2` commits.
 use knotrail::{
     journal::Journal,
-    ordered2::{export, Graph, Migration, Repository, Store},
+    ordered2::{export, Durability, Graph, Migration, Repository, Store},
     snapshot::{Pin, Snapshot},
 };
 use knotrail_cli::{checked, hex, Result, CAP};
@@ -40,7 +40,7 @@ pub fn migrate(journal: &Journal, head: Pin, to: &str) -> Result<Value> {
 /// Each revision is turned back into a snapshot before it is published, and
 /// must give the same bytes.
 fn carry(journal: &Journal, roots: Vec<Pin>, to: &Path) -> Result<Value> {
-    let mut repository = checked(Repository::open(to))?;
+    let mut repository = checked(Repository::create(to, Durability::Device))?;
     let (mut store, mut migration) = (Store::new(), Migration::new());
     let (mut before, mut after) = (0, 0);
     let mut carried = vec![];
@@ -56,7 +56,7 @@ fn carry(journal: &Journal, roots: Vec<Pin>, to: &Path) -> Result<Value> {
         if checked(export(&graph, parent, CAP))? != bytes {
             return Err(format!("revision {} does not come back", hex(root)));
         }
-        checked(repository.publish(BRANCH, &commit))?;
+        checked(repository.publish(BRANCH, &commit, &[]))?;
         carried.push(json!({"root": hex(root), "commit": hex(commit.pin())}));
     }
     Ok(json!({

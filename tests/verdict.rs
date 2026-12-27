@@ -119,9 +119,9 @@ fn insufficient(point: Point, seen: u64, needed: u64) -> Verdict {
     )
 }
 fn stored() -> (Repository, Pin) {
-    let mut db = Repository::open(Path::new(":memory:")).unwrap();
+    let mut db = Repository::create(Path::new(":memory:"), Durability::Device).unwrap();
     let first = commit(&Store::new(), &[], &sheet()).unwrap();
-    let root = db.publish(MAIN, &first).unwrap();
+    let root = db.publish(MAIN, &first, &[]).unwrap();
     (db, root)
 }
 /// Replace the inner part of the region.
