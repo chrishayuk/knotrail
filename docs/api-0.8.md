@@ -85,7 +85,7 @@ let session = Session::new(ops, &graph, OPTIONS)?;
 
 - **These keep their names and meaning.** They are what consumers already use.
 - **A probe reads as a session.** `Probe` gives read access to its `Session`, and `EvolutionProbe` to its `Evolution`, in place of the copied methods. The changes stay written out, so a probe still cannot save, release or change options.
-- **`Operations` does not change.** Three methods are required, and the others have safe defaults.
+- **`Operations` changes in one place.** `waits` can fail, as `select` and `run` can. Three methods are required, and the others have safe defaults.
 
 ### Saving and resuming
 
@@ -153,6 +153,13 @@ Nothing here is built for them. What must not be lost is in the [roadmap](../roa
 | `publish(branch, &commit)`, `publish_with` | `publish(branch, &commit, &notes)`, with `&[]` for none |
 | `identity::Id` | `identity::Handle` |
 | `snapshot::{Id, Pin, Error}` | `knotrail::{Id, Pin, Error}`. The old paths still work |
+| `Operations::waits` returns a reason or nothing | It returns a `Result`, so wrap that in `Ok` |
+| `Refusal::Graph(Error::Missing)` for five different mistakes | `Absent`, `Stranded`, `OtherGraph` and `Foreign` name the mistake and the place |
+| Printing an error and all its sources | `{error}` alone tells everything. `source` goes on behind it |
+| A `match` on `Verdict` or on `substitution::Refusal` | One arm more each, `Within` and `Displaced` |
+| `replay`, `watch` | Copy the module from v0.7.7, or use [topics](compute.md#conclusions-that-rest-on-absence) |
+| A session saved before v0.4.2 | Resume it with v0.7.7 and save it again |
+| Branching from the past by making a branch at each step | `branch_at` starts one at any published commit |
 
 QLM uses neither `compute` nor `ordered2`, so only the private modules concern it. The command line tool, the importers, the qualification programs and the examples change with each step.
 
