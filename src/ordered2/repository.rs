@@ -34,6 +34,7 @@ const PARTIAL: &str = "partial";
 /// What SQLite puts behind the name of a database for its journal.
 const JOURNAL: &str = "-journal";
 const PARTIAL_JOURNAL: &str = "partial-journal";
+const TAKEN: &str = "there is something already";
 const WRITE_BUFFER: usize = 1 << 20;
 /// Every repository has it, also one of an earlier version.
 const HEADS: &str = "ordered2_head";
@@ -153,11 +154,12 @@ fn pack_of(file: &Path, pin: Pin) -> PathBuf {
 /// nobody else uses and says which name it is to have.
 fn write_new<T>(
     beside: &Path,
+    give: fn(&Path, &Path) -> io::Result<()>,
     write: impl FnOnce(&Path, File) -> Result<(PathBuf, T), Failure>,
 ) -> Result<T, Failure> {
     let (partial, file) = unfinished(beside)?;
     let done = write(&partial, file).and_then(|(name, out)| {
-        fs::rename(&partial, name)?;
+        give(&partial, &name)?;
         Ok(out)
     });
     done.inspect_err(|_| {
@@ -165,6 +167,26 @@ fn write_new<T>(
         let _ = fs::remove_file(&partial);
         let _ = fs::remove_file(with_suffix(&partial, JOURNAL));
     })
+}
+/// For a pack, whose name says what is in it.
+fn replace(partial: &Path, name: &Path) -> io::Result<()> {
+    fs::rename(partial, name)
+}
+/// Give a file its name only if nobody has it. A rename would replace what
+/// somebody else put there meanwhile. A second name for the file cannot, and it
+/// is there with all its content or not at all.
+fn take(partial: &Path, name: &Path) -> io::Result<()> {
+    use io::ErrorKind::AlreadyExists;
+    fs::hard_link(partial, name).map_err(|e| match e.kind() {
+        AlreadyExists => at(AlreadyExists, TAKEN, name),
+        kind => {
+            let what = format!("a backup takes its name with a hard link, which failed ({e})");
+            at(kind, what, name)
+        }
+    })?;
+    // Best effort, since the backup is there. The other name is unreferenced.
+    let _ = fs::remove_file(partial);
+    Ok(())
 }
 /// Processes on several machines can have the same number and share a volume,
 /// so a name that is taken is left alone.
@@ -219,7 +241,7 @@ fn has_packs(file: &Path) -> io::Result<bool> {
 }
 fn exists(file: &Path) -> Failure {
     let kind = io::ErrorKind::AlreadyExists;
-    at(kind, "there is something already", file).into()
+    at(kind, TAKEN, file).into()
 }
 /// Refuse a path where nothing is.
 fn found(file: &Path) -> Result<(), Failure> {
@@ -542,7 +564,7 @@ impl Repository {
         if self.db.is_readonly(MAIN_DB)? {
             return Err(Error::Unsupported.into());
         }
-        let pack = write_new(&self.file, |_, file| {
+        let pack = write_new(&self.file, replace, |_, file| {
             let mut out = BufWriter::with_capacity(WRITE_BUFFER, file);
             let pack = self.pack(fill(&mut out)?);
             out.into_inner()
@@ -592,7 +614,11 @@ impl Repository {
     /// and the same call makes it again. It can leave packs of the new name and
     /// files that end in `.partial` or `.partial-journal`, all of them safe to
     /// delete while there is no database of that name. Refuses a name that is
-    /// taken as [`io::ErrorKind::AlreadyExists`].
+    /// taken as [`io::ErrorKind::AlreadyExists`], also if somebody takes it
+    /// meanwhile.
+    ///
+    /// The file system must have hard links. FAT and exFAT do not, and there a
+    /// backup fails. Make it elsewhere, close it and copy all its files.
     pub fn backup(&self, to: &Path) -> Result<Repository, Failure> {
         // SQLite would take an old log for that of the new file.
         for taken in ["", "-wal", JOURNAL].map(|suffix| with_suffix(to, suffix)) {
@@ -600,12 +626,12 @@ impl Repository {
                 return Err(exists(&taken));
             }
         }
-        write_new(to, |partial, file| {
+        write_new(to, take, |partial, file| {
             let name = plain(partial);
             let name = name.to_str().ok_or(io::ErrorKind::InvalidFilename)?;
             self.db.execute(sql::COPY, [name])?;
             for pin in pins(&connect(partial, OpenFlags::empty())?, sql::PACKS)? {
-                write_new(to, |partial, file| {
+                write_new(to, replace, |partial, file| {
                     fs::copy(self.pack(pin).path, partial)?;
                     file.sync_all()?;
                     Ok((pack_of(to, pin), ()))
