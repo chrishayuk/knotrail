@@ -122,17 +122,17 @@ They are not evidence for a real accelerator, for a second reader of the storage
 
 The Python tests read the [grid and the pinned history](conformance.md), build all later commits of that history again from edits, and get the same digests. They also run the [goal 4 sequence](../roadmap.md#goal-4-acceptance-test) on a small water supply. After each of 15 steps, all values, waits, causes, provenance and the trace equal those of a [Rust program](../bindings/c/examples/sequence.rs) that does the same without the boundary. A new process that starts from nothing after any step, and goes on from there, agrees too. Each of the two resumes what the other one saved.
 
-Costs on an M3 Max with a load of 88 to 136 on 16 cores, in a release build, from [`measure.py`](../bindings/python/measure.py). All include Python's own work:
+Costs on an M3 Max with a load of 84 to 90 on 16 cores, in a release build, three runs of nine rounds, from [`measure.py`](../bindings/python/measure.py). All include Python's own work:
 
-| | Fastest | Median |
+| | Fastest | Median of each run |
 |---|---:|---:|
-| A request that does nothing | 5.7 µs | 12 µs |
-| Read one result | 17 µs | 44 µs |
-| Run one of 2,000 operations with one input of 8 bytes | 30 µs | 80 µs |
-| The same with one operation and 1 KB, in and out | 64 µs | 67 µs |
-| With 1 MB | 19 ms | 62 ms |
+| A request that does nothing | 5.5 µs | 6 to 22 µs |
+| Read one result | 11 µs | 29 to 76 µs |
+| Run one of 2,000 operations with one input of 8 bytes | 26 µs | 95 to 125 µs |
+| The same with one operation and 1 KB, in and out | 57 µs | 62 to 65 µs |
+| With 1 MB | 17 ms | 50 to 116 ms |
 
-So the boundary suits operations that take much longer than 80 µs and have small values. In a million calls, a sixteenth of them refused, resident memory went from 26.3 to 27.1 MB in the first quarter and grew by 0.1 MB in the other three.
+So the boundary suits operations that take much longer than 125 µs and have small values. In a million calls, a sixteenth of them refused, resident memory went from 26.3 to 27.1 MB in the first quarter and grew by 0.1 MB in the other three.
 
 ## What is missing
 
