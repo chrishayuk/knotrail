@@ -100,7 +100,7 @@ let resumed = archive.resume_evolution("name", ops, &mut store, options)?; // Op
 - `resume_within` and `Archive::with_budget` go, because the options carry the budget.
 - **Sessions and evolutions keep a pair of methods each.** Joining them would hide a real difference: an evolution derives graphs, so it needs a store that it can write to, and it returns the commits it made.
 - Both return `Unresumed`, which tells a damaged archive from a refusal.
-- **Resuming never computes results by itself,** except those of editors, without which an evolution has no graph. `options.evaluation` applies from the first change on. So the setting is always the one that the caller chose. As today, `settle` brings everything up to date, and [stopping early](compute.md#stopping-where-values-stay-the-same) needs that first.
+- **Resuming never computes results by itself,** except those of editors, without which an evolution has no graph. `options.evaluation` applies from the first change on: that one computes what it affects, and a new tick also whatever is in doubt at it, which after resuming is every occurrence once. So the setting is always the one that the caller chose. As today, `settle` brings everything up to date, and [stopping early](compute.md#stopping-where-values-stay-the-same) needs that first.
 - `with_most_written`, `written`, `held` and `rejected` stay as they are.
 - **The two oldest layouts of saved sessions are no longer read.** Nothing since v0.4.2 writes them. Saving once with v0.7.7 moves a session to the present one.
 

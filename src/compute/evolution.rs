@@ -108,7 +108,7 @@ impl<O: Evolve> Evolution<O> {
         let run = |evolution: &mut Self| {
             let tip = Graph::open(store, evolution.session.revision())?;
             evolution.session.observe(&tip, values)?;
-            evolution.advance(store, tick)
+            evolution.advance(store, tick, Some(tick))
         };
         concluded(self, run, |evolution, is_done| {
             evolution.session.end_tick(tick, is_done)
@@ -163,7 +163,7 @@ impl<O: Evolve> Evolution<O> {
         self.session.begin();
         let run = |evolution: &mut Self| {
             change(&mut evolution.session, store)?;
-            evolution.advance(store, tick)
+            evolution.advance(store, tick, None)
         };
         concluded(self, run, |evolution, is_done| {
             evolution.session.end(is_done)
@@ -180,12 +180,9 @@ impl<O: Evolve> Evolution<O> {
         let tip = self.tip(store)?;
         self.session.demand(&tip, tick, nodes)
     }
-    /// Establish every result at every tick.
+    /// See [`Session::settle`].
     pub fn settle(&mut self, store: &Store<'_>) -> Outcome<Trace, O> {
         self.session.restart();
-        self.settle_rest(store)
-    }
-    fn settle_rest(&mut self, store: &Store<'_>) -> Outcome<Trace, O> {
         let tip = self.tip(store)?;
         self.session.settle(&tip)
     }
@@ -207,12 +204,20 @@ impl<O: Evolve> Evolution<O> {
     fn tip<'s>(&self, store: &'s Store<'s>) -> Result<Graph<'s>, Error> {
         Graph::open(store, self.session.revision())
     }
-    fn advance(&mut self, store: &mut Store<'_>, from: u64) -> Outcome<Evolved, O> {
+    fn advance(
+        &mut self,
+        store: &mut Store<'_>,
+        from: u64,
+        added: Option<u64>,
+    ) -> Outcome<Evolved, O> {
         let mut evolved = self.derive(store, from, |session, tick, graph| {
             session.redirect(tick, graph).map(|_| ())
         })?;
         if self.options().evaluation == Evaluation::Eager {
-            evolved.trace.extend(self.settle_rest(store)?);
+            let tip = self.tip(store)?;
+            evolved
+                .trace
+                .extend(self.session.settle_affected(&tip, added)?);
         }
         Ok(evolved)
     }

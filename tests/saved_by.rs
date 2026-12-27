@@ -2,10 +2,11 @@
 //! What an earlier release saved continues, with every result that it stored.
 //!
 //! To add a release, copy this file and its files in `tests/data` into a
-//! checkout of its tag. Run the ignored test there, with KNOTRAIL_WRITE_SAVED
-//! naming a directory. Use what that release has: up to v0.7.7, `Options` is
-//! `Limits` with its first three fields only, and `waits` returns the list
-//! itself.
+//! checkout of its tag and change it until it compiles there. Then run the
+//! ignored test, with KNOTRAIL_WRITE_SAVED naming a directory. Up to v0.7.7,
+//! `Options` is `Limits` with its first three fields only, `waits` returns the
+//! list itself, and `Repository::open` takes other arguments. Older ones lack
+//! more: leave out the tests that read files, and use `oldest_graph` for v0.4.2.
 //!
 //! A result is found by its cause. So the example has a use of every kind that a
 //! cause can hold, or a change of one would go unnoticed here.
@@ -21,6 +22,7 @@ use knotrail::{
     snapshot::{pin, Id, Pin},
 };
 use std::{
+    cell::Cell,
     env,
     fmt::Write,
     fs,
@@ -54,6 +56,11 @@ const OUT: &str = "KNOTRAIL_WRITE_SAVED";
 const DATABASE: &str = "saved-0.7.7.db";
 const RESULTS: &str = "saved-0.7.7.txt";
 
+thread_local! {
+    /// Operations that ran, counted by themselves. One worker runs them all on
+    /// the thread of the test.
+    static RUNS: Cell<u64> = const { Cell::new(0) };
+}
 /// Adds what it reads, and its own total of one tick ago. The third occurrence
 /// adds a reader of the total whenever the total can be divided by five.
 struct Totals;
@@ -105,6 +112,7 @@ impl Operations for Totals {
         pin(&value.to_le_bytes())
     }
     fn run(&self, call: Call<'_, u64>) -> Result<u64, String> {
+        RUNS.set(RUNS.get() + 1);
         let read: u64 = call.inputs.iter().filter_map(|input| input.value()).sum();
         let late = |input: &&Input<'_, u64>| matches!(input.read(), Read::Pending);
         let late = call.inputs.iter().filter(late).count() as u64;
@@ -243,9 +251,8 @@ fn results(name: &str, store: &Store<'_>, session: &Session<Totals>) -> String {
     }
     out
 }
-/// The number keeps tests of one process apart.
-fn scratch(name: &str, number: usize) -> PathBuf {
-    let dir = env::temp_dir().join(format!("knotrail-{name}-{number}-{}", process::id()));
+fn scratch(name: &str) -> PathBuf {
+    let dir = env::temp_dir().join(format!("knotrail-{name}-{}", process::id()));
     fs::create_dir(&dir).unwrap();
     dir
 }
@@ -268,19 +275,18 @@ fn write() {
 #[test]
 fn what_0_7_7_saved_continues_without_running_anything_again() {
     let expected = include_str!("data/saved-0.7.7.txt");
-    continues(include_bytes!("data/saved-0.7.7.db"), expected, graph);
+    let saved = include_bytes!("data/saved-0.7.7.db");
+    continues("saved-0.7.7", saved, expected, graph);
 }
 #[test]
 fn so_does_what_0_4_2_saved() {
     let expected = include_str!("data/saved-0.4.2.txt");
-    continues(
-        include_bytes!("data/saved-0.4.2.db"),
-        expected,
-        oldest_graph,
-    );
+    let saved = include_bytes!("data/saved-0.4.2.db");
+    continues("saved-0.4.2", saved, expected, oldest_graph);
 }
-fn continues(saved: &[u8], expected: &str, graph: fn(&mut Store<'_>) -> Pin) {
-    let dir = scratch("saved", saved.len());
+fn continues(name: &str, saved: &[u8], expected: &str, graph: fn(&mut Store<'_>) -> Pin) {
+    let dir = scratch(name);
+    RUNS.set(0);
     fs::write(dir.join(DATABASE), saved).unwrap();
 
     let mut store = Store::new();
@@ -293,6 +299,7 @@ fn continues(saved: &[u8], expected: &str, graph: fn(&mut Store<'_>) -> Pin) {
     let graph = Graph::open(&store, first).unwrap();
     let trace = resumed.settle(&graph).unwrap();
     assert_eq!((trace.ran(), trace.reused() > 0), (0, true));
+    assert_eq!(RUNS.get(), 0);
     let mut found = results(NAMES[0], &store, &resumed);
     // It goes on as the session that was never saved does.
     let mut unsaved = session(&graph);
@@ -303,10 +310,12 @@ fn continues(saved: &[u8], expected: &str, graph: fn(&mut Store<'_>) -> Pin) {
     let ends = [&resumed, &unsaved].map(|session| results(NAMES[0], &store, session));
     assert_eq!(ends[0], ends[1]);
 
+    RUNS.set(0);
     let resumed = archive.resume_evolution(NAMES[1], Totals, &mut store, LIMITS);
     let (mut resumed, _) = resumed.unwrap().unwrap();
     resumed.settle(&store).unwrap();
     assert_eq!(resumed.session().spent().physical.operations, 0);
+    assert_eq!(RUNS.get(), 0);
     found += &results(NAMES[1], &store, resumed.session());
     assert_eq!(found, expected);
     let mut unsaved = evolution(&mut store, first);
@@ -324,7 +333,7 @@ fn what_0_4_2_published_is_read_and_continued() {
     const MAIN: &str = "main";
     const FILE: &str = "graph";
     const PACK: &str = "03041ff5326826f382bf52cd8ffebccc77b08926e7dfe85bd3463e51547976a0";
-    let dir = scratch("published", 0);
+    let dir = scratch("published");
     let file = dir.join(FILE);
     fs::write(&file, include_bytes!("data/published-0.4.2.db")).unwrap();
     let pack = dir.join(format!("{FILE}.{PACK}.pack"));

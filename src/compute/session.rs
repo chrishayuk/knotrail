@@ -96,6 +96,9 @@ pub struct Session<O: Operations> {
     meter: Meter,
     /// Whether an evolution decides where one call ends and the next begins.
     is_driven: bool,
+    /// What this call of an evolution put in doubt, or would have. Whoever
+    /// computes with each change computes these once the graphs are known.
+    affected: BTreeSet<Place>,
 }
 fn longest_delay<O: Operations>(ops: &O, row: &Row<'_>) -> u64 {
     let delays = row.uses().iter().map(|u| ops.delay(u));
@@ -122,6 +125,7 @@ impl<O: Operations> Session<O> {
             archive: None,
             meter,
             is_driven: false,
+            affected: BTreeSet::new(),
             options,
         };
         session.declare(graph)?;
@@ -194,9 +198,12 @@ impl<O: Operations> Session<O> {
     /// # }
     /// ```
     pub fn change_options(&mut self, change: impl FnOnce(&mut Options)) {
-        change(&mut self.options);
+        // If this panics, nothing has changed.
+        let mut options = self.options.clone();
+        change(&mut options);
+        self.meter.set_budget(options.budget.clone());
+        self.options = options;
         self.memo.resize(self.options.remembered);
-        self.meter.set_budget(self.options.budget.clone());
     }
     /// On demand in an evolution, because results must wait for the graph that
     /// they run on.
@@ -224,6 +231,7 @@ impl<O: Operations> Session<O> {
     }
     pub(super) fn restart(&mut self) {
         self.meter.restart();
+        self.affected.clear();
     }
     fn start_call(&mut self) {
         if !self.is_driven {
@@ -436,7 +444,23 @@ impl<O: Operations> Session<O> {
         }
         self.evaluate(graph, wanted)
     }
-    /// Establish every result at every tick.
+    /// Establish what this call of an evolution affected, and what is in doubt
+    /// at a tick that it added. Anything else that was in doubt already, because
+    /// it was released or has just been resumed, waits until something needs it.
+    pub(super) fn settle_affected(
+        &mut self,
+        graph: &Graph<'_>,
+        added: Option<u64>,
+    ) -> Result<Trace, Refusal<O::Error>> {
+        let mut wanted = std::mem::take(&mut self.affected);
+        // What an earlier graph had and the final one lacks is not in doubt.
+        wanted.retain(|place| self.state.stale.contains(*place));
+        let in_doubt = added.map(|tick| self.state.stale.at_last().map(move |id| (tick, id)));
+        wanted.extend(in_doubt.into_iter().flatten());
+        self.evaluate(graph, wanted)
+    }
+    /// Establish every result at every tick. If this is refused or panics, what
+    /// it established before may stay. All of that holds.
     pub fn settle(&mut self, graph: &Graph<'_>) -> Result<Trace, Refusal<O::Error>> {
         self.start_call();
         self.follow(graph)?;
@@ -447,6 +471,10 @@ impl<O: Operations> Session<O> {
     }
     /// Give up results at ticks before the given one to save memory. They are
     /// computed again if something needs them. Evidence is always kept.
+    ///
+    /// This looks at every occurrence each time, whatever it gives up, and no
+    /// budget bounds it. So release many ticks at once rather than one after
+    /// every tick.
     pub fn release(&mut self, graph: &Graph<'_>, before: u64) -> Result<(), Error> {
         if !self.follows(graph) {
             return Err(Error::Stale);

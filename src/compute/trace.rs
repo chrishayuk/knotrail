@@ -5,6 +5,7 @@ use std::{collections::BTreeMap, time::Duration};
 
 /// What happened to one operation at one tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Outcome {
     /// It ran, with this new cause.
     Ran(Pin),

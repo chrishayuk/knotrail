@@ -136,7 +136,7 @@ Their digest is the **cause** of the result. It also covers the ids of the occur
 
 ## 6. Refusals
 
-**A refused call changes no result, no cause, no evidence and no graph.** The same call can be made again. This also holds if the consumer's code panics.
+**A refused call changes no result, no cause, no evidence and no graph.** The same call can be made again. This also holds if the consumer's code panics. There are two exceptions. `settle` and `demand` can keep results that they finished before, all of which hold. And a value must not panic when it is dropped: within a probe that can leave part of the trial behind.
 
 | Refusal of `compute` | Meaning |
 |---|---|

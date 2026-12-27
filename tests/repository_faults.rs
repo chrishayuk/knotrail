@@ -435,5 +435,12 @@ fn a_pack_that_did_not_fit_leaves_no_file() {
     assert_eq!(kind(refused), io::ErrorKind::StorageFull);
     assert_eq!(repo.unreferenced().unwrap(), Vec::<PathBuf>::new());
     fs::remove_file(filler).unwrap();
-    repo.publish_packed(MAIN, &large, &[]).unwrap();
+    // The disk may give the room back only a moment later.
+    let start = std::time::Instant::now();
+    while let Err(e) = repo.publish_packed(MAIN, &large, &[]) {
+        assert_eq!(kind::<()>(Err(e)), io::ErrorKind::StorageFull);
+        assert!(start.elapsed().as_secs() < 30, "no room again");
+        assert_eq!(repo.unreferenced().unwrap(), Vec::<PathBuf>::new());
+        thread::sleep(std::time::Duration::from_millis(100));
+    }
 }

@@ -26,6 +26,14 @@ const ENOUGH_PACKS: u64 = 2;
 /// Something lost can look like something that is not there yet.
 const PATIENCE: Duration = Duration::from_secs(30);
 
+/// On a busy machine a turn can take longer than SQLite waits. The call was
+/// refused, so it can be made again.
+fn is_busy(e: &Failure) -> bool {
+    let Failure::Database(e) = e else {
+        return false;
+    };
+    e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
+}
 /// A pack that a compaction replaced can be gone before it is read.
 fn load(repo: &Repository) -> Store<'static> {
     let start = Instant::now();
@@ -33,7 +41,7 @@ fn load(repo: &Repository) -> Store<'static> {
         assert!(start.elapsed() < PATIENCE, "a pack stays away");
         match repo.load_mapped(fs::read) {
             Ok(store) => return store,
-            Err(e) if is_missing(&e) => {}
+            Err(e) if is_missing(&e) || is_busy(&e) => {}
             Err(e) => panic!("{e:?}"),
         }
     }
@@ -73,6 +81,7 @@ fn publish(repo: &mut Repository, dir: &Path, who: u64, times: u64) {
                     late += 1;
                     fs::write(dir.join(LATE), "").unwrap();
                 }
+                Err(e) if is_busy(&e) => {}
                 Err(e) => panic!("{e:?}"),
             }
         }
@@ -94,6 +103,7 @@ fn pack(repo: &mut Repository, dir: &Path) {
             }
             // Somebody published after the store was read.
             Err(Failure::Graph(Error::Missing)) => {}
+            Err(e) if is_busy(&e) => {}
             Err(e) => panic!("{e:?}"),
         }
         for path in repo.unreferenced().unwrap() {

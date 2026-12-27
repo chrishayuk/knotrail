@@ -382,7 +382,8 @@ The last two shared the machine with other work. A correction that no editor rea
 ## Memory and restarts
 
 - `Options::remembered` bounds superseded results in bytes. The consumer reports value sizes through `size`.
-- `release` drops results before a tick. They run again if something needs them.
+- `release` drops results before a tick. They run again if something needs them. It looks at every occurrence each time, so call it for many ticks at once.
+- **Resuming and releasing leave results in doubt, and a change does not make up for that.** With `Evaluation::Eager` a session or an evolution computes what the change affects, and at a new tick also what is still in doubt there. Whatever else is in doubt in the past waits until something needs it, or for `settle`.
 - `Archive` saves a session to SQLite. A new process resumes it by name against the same commit and continues.
 
 Saving again writes only the new ticks and results. It adds about 5 ms after 1,000 or 10,000 ticks alike, most of it waiting for the drive. See [the measurements](performance.md#saving-a-session). Everything is written again on a first save under a name, where somebody else saved since, or where ticks are missing. If somebody else dropped any result since, a save goes through all that hold and adds those back. So two sessions that take turns in an archive too small for both do that at every save. Replacements and withdrawals are written in full each time.

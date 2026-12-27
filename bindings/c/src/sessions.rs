@@ -118,6 +118,8 @@ fn event((tick, node, outcome): (u64, Id, Outcome)) -> Value {
         Outcome::Replaced(cause) => ("replaced", cause),
         Outcome::Suspended(cause) => ("suspended", cause),
         Outcome::NotExamined => return json!([tick, node, "not_examined", null]),
+        // A name of its own is for a later version of this boundary.
+        _ => return json!([tick, node, "other", null]),
     };
     json!([tick, node, name, hex(&cause)])
 }
