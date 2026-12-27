@@ -131,3 +131,31 @@ fn notes(old: &Copy) -> Result<Vec<Note>> {
     }
     Ok(notes)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use knotrail::ordered2::{commit, Body, Edit};
+
+    /// The entries are in the order of their pins, so a commit can be anywhere.
+    #[test]
+    fn a_commit_is_found_wherever_its_entry_is() {
+        let (mut is_first, mut is_last) = (false, false);
+        for node in 1..1000 {
+            let edits = [Edit::PutNode(node, Body::new("Op", node, &[]).unwrap())];
+            let made = commit(&Store::new(), &[], &edits).unwrap();
+            let segment = made.segment().bytes();
+            assert_eq!(commits(segment), [made.pin()], "node {node}");
+            // A header of 32 bytes, and in it from byte 8 on how many entries of
+            // 48 bytes follow.
+            let count = usize::from(segment[8]);
+            let pin = |entry| &segment[32 + 48 * entry..][..32];
+            is_first |= pin(0) == made.pin();
+            is_last |= pin(count - 1) == made.pin();
+            if is_first && is_last {
+                return;
+            }
+        }
+        panic!("no commit was at both ends");
+    }
+}
