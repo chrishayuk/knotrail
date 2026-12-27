@@ -162,12 +162,12 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 | **Upgrades.** The [bytes of an ordered2 history](../tests/pinned.rs) stay the same | Automatic |
 | **Faults.** Killed processes in a [repository](../tests/ordered2_recovery.rs) and an [archive](../tests/archive.rs), [every changed byte of a segment](../tests/ordered2.rs), [panics](../tests/panics.rs) and [stops at every point](../tests/budget.rs) | Automatic |
 | **Faults.** [Files that are lost, shared or half written](../tests/repository_faults.rs), and a full disk. Seven defects were found and fixed | Automatic, some of it only on macOS |
+| **Faults.** [Files that hold something else](../tests/archive_open.rs) are refused and stay as they were | Automatic |
 | **Faults.** More kinds of failing storage, and a reader of whole repositories | Open, on the branch `goal9/storage-faults` |
 | **Readers.** A [Python reader](../scripts/ordered2_reader.py) of ordered2, and one of [causes](causes.md) | Automatic |
 
 | Missing | Who |
 |---|---|
-| `Archive::open` and `Journal::open` that leave files of others alone, on the branch `fix/archive-open` | Engine |
 | The tests of `goal9/storage-faults` merged | Engine |
 | A repository file and saved sessions of more than one release | Engine |
 | An independent reader of ordered1, and of the tables of repositories and archives | Engine or independent review |

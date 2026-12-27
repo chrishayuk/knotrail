@@ -304,7 +304,7 @@ No check shows who wrote the bytes, or that a repository was not replaced by an 
 
 **A lost file is no success.** If the database was removed, renamed or replaced while it was open, publishing to a repository and saving to an archive give `NotFound`. Off Unix only a missing file is noticed. [Seven defects](https://github.com/chrishayuk/knotrail/pull/76) in how storage failures were handled were fixed for v0.8, and each has [a test](../tests/repository_faults.rs).
 
-**Creating and opening are apart.** `Repository::create` makes a new repository and refuses a file that holds something. `Repository::open` never creates one, and refuses a file that is something else, which keeps its content. `branch_at` starts a branch at any commit that was published. `Archive::open` and `Journal::open` create one only where nothing is. They refuse a file that holds something else, or an old layout, and leave it as it was. **This change for v0.8 is written on the branch `fix/archive-open` and is not part of this one.** Here they still add their tables to such a file.
+**Creating and opening are apart.** `Repository::create` makes a new repository and refuses a file that holds something. `Repository::open` never creates one, and refuses a file that is something else, which keeps its content. `branch_at` starts a branch at any commit that was published. `Archive::open` and `Journal::open` create one only where nothing is. They refuse a file that holds something else, or an old layout, and leave it as it was. An empty file is taken. `Repository::read_only` and `Journal::read_only` write nothing, and create no file beside the database either.
 
 To copy a repository, use `backup`, since the database file alone is not all of it. Then compare the heads of the copy with pins kept elsewhere.
 
@@ -327,7 +327,7 @@ A change to a cause or a pin breaks compatibility, even if the source still comp
 
 This is a proposal too. The last paragraph says what exists today.
 
-- **Migration is an act of the user.** No version rewrites a file only because it was opened. This holds today for a repository, and for an archive or journal in the present layout.
+- **Migration is an act of the user.** No version rewrites a file only because it was opened. This holds today: a file is either in the present layout or refused.
 - **The source of a migration between formats is never changed.** The target must be new.
 - **A save is different.** It rewrites the session in its own row, and only after the whole new state is in the same transaction. So the file holds the old state or the new one, and never a part of each. To keep the old state, keep a copy of the archive.
 - **A migration is checked before it is relied on.** The new history is compared with the old one.
@@ -471,13 +471,14 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 | A learner goes on after it was killed, and equals one that was not | [`all_ten_steps_of_goal_six`](../qualify/tests/learner.rs) | Proven for a synthetic one |
 | A save after a restart writes only what is new | [`a_save_after_a_restart_writes_only_what_is_new`](../tests/resuming.rs) | Proven |
 | For a repository: opening never creates a file, creating never touches one that holds something, and a foreign file is refused | [`a_mistyped_path_is_an_error_that_names_it_and_leaves_no_file`, `other_files_are_refused_and_stay_as_they_were`, `a_repository_is_created_once_and_its_content_outlives_a_second_try`](../tests/ordered2_open.rs) | Proven |
-| For an archive and a journal: a file that holds something else, or an old layout, is refused and stays as it was | None here. `tests/archive_open.rs` on the branch `fix/archive-open`, not run for this page | Not yet |
+| An archive and a journal leave a file that holds something else, or an old layout, as it was | [`a_file_that_is_no_archive_is_refused_and_stays_as_it_was`, `a_file_that_is_no_journal_is_refused_and_stays_as_it_was`](../tests/archive_open.rs) | Proven |
+| Reading only leaves no trace | [`reading_changes_nothing_while_open_after_a_kill_and_when_closed`, `a_journal_in_a_database_with_a_log_is_read_without_a_trace_too`](../tests/ordered2_read_only.rs) | Proven |
 | Notes are kept with every publication, and none with a refused one | [`notes_are_kept_with_a_packed_commit_too`](../tests/ordered2_open.rs) | Proven |
 | A branch starts at any published commit and at nothing else | [`a_changed_past_goes_on_beside_the_one_that_was`, `a_commit_that_was_never_published_starts_no_branch`](../tests/ordered2_branch.rs) | Proven |
 | Source code keeps compiling | [The settled interface](../tests/settled.rs) | Partly. Five modules, of which two become private |
 | A repository written by an earlier release can be read | [`the_bytes_of_a_history_stay_the_same`](../tests/pinned.rs) | Partly. A segment is kept, but no repository file |
 | A session saved by an earlier release resumes and finds its results | [`what_0_7_7_saved_continues_without_running_anything_again`](../tests/saved_by.rs), [`causes_without_a_method_are_those_of_earlier_versions`](../tests/method.rs) | Proven for v0.7.7. No file of another release is kept |
-| A layout that is no longer read is refused and left in place | [`what_versions_before_0_4_2_saved_is_refused_as_unsupported`](../tests/archive.rs) | Partly. The test writes an old row into a file of the present layout. No file of such a release is kept |
+| A layout that is no longer read is refused and left in place | [`what_versions_before_0_4_2_saved_is_refused_as_unsupported`](../tests/archive.rs) | Partly. This test writes an old row into a file of the present layout, and [another](../tests/archive_open.rs) makes the old tables by hand. No file of such a release is kept |
 | The CLI's JSON keeps its fields | [`a_whole_status_stays_as_it_was`](../cli/tests/live.rs), [`edit_verify_publish_restore_and_inspect`](../cli/tests/lifecycle.rs) | Partly. One output is compared whole, `live status`. Of the others only some fields are checked |
 | An ordered1 history survives migration | [`every_revision_of_a_random_history_comes_back_byte_for_byte`](../tests/migrate.rs), [the CLI](../cli/tests/lifecycle.rs) | Proven |
 | A consumer's mistakes are noticed by the qualification suite | [`mistakes_of_a_consumer_are_noticed`](../qualify/tests/schedule.rs) | Partly. Four kinds of mistake |
