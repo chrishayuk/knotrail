@@ -58,11 +58,20 @@ pub fn grid(store: &Store<'_>) -> Result<Commit> {
     }
     checked(commit(store, &[], &edits))
 }
+/// A repository where nothing is yet. The library also takes a file that is
+/// empty, and that may be somebody's.
+pub fn create(file: &Path) -> Result<Repository> {
+    if file.symlink_metadata().is_ok() {
+        return Err(format!("{} is there already", file.display()));
+    }
+    let made = Repository::create(file, Durability::Device);
+    made.map_err(|e| format!("{} cannot be made: {e}", file.display()))
+}
 /// The grid in a new repository.
 pub fn demo(file: &str) -> Result<Value> {
     let mut store = Store::new();
     let first = grid(&store)?;
-    let mut repository = checked(Repository::create(Path::new(file), Durability::Device))?;
+    let mut repository = create(Path::new(file))?;
     checked(repository.publish(MAIN, &first, &[]))?;
     let first = checked(first.admit(&mut store))?;
     published(&checked(Graph::open(&store, first))?, MAIN)
@@ -77,6 +86,11 @@ impl Repoint<'_> {
     /// Publish it as a commit after another one, on a branch that ends there or
     /// on a new one.
     pub fn publish(&self, file: &str, at: &str, branch: &str) -> Result<Value> {
+        // Such a branch would hide the commit of that name.
+        let is_commit = branch.len() == 64 && branch.bytes().all(|b| b.is_ascii_hexdigit());
+        if branch.trim().is_empty() || is_commit {
+            return Err(format!("a branch cannot be called {branch:?}"));
+        }
         let opened = Opened::read(file)?;
         let graph = opened.at(at)?;
         let parent = graph.commit();
