@@ -26,15 +26,23 @@ impl Sums {
         Self { kernel, ran }
     }
 }
+impl Methods for Sums {
+    fn name(&self) -> Pin {
+        pin(self.kernel.unwrap_or_default().as_bytes())
+    }
+    fn of(&self, node: &Occurrence<'_>) -> Option<Pin> {
+        let kernel = self.kernel.filter(|_| node.record.label == FAST);
+        kernel.map(|name| pin(name.as_bytes()))
+    }
+}
 impl Operations for Sums {
     type Value = f64;
     type Error = ();
     fn version(&self) -> Pin {
         [7; 32]
     }
-    fn method(&self, node: &Occurrence<'_>) -> Option<Pin> {
-        let kernel = self.kernel.filter(|_| node.record.label == FAST);
-        kernel.map(|name| pin(name.as_bytes()))
+    fn methods(&self) -> Option<&dyn Methods> {
+        self.kernel.is_some().then_some(self)
     }
     fn identity(&self, value: &f64) -> Pin {
         pin(&value.to_bits().to_le_bytes())

@@ -20,10 +20,15 @@ A reader that meets something this page does not allow must stop instead of gues
 | `knotrail_session` | `id`, `name`, `format`, `content`, `digest` | One for each session. Names are unique |
 | `knotrail_log` | `session`, `number`, `entry`, `digest` | One for each entry. `session` is the `id` |
 | `knotrail_tick` | `session`, `tick`, `content`, `digest` | One for each tick, without gaps |
+| `knotrail_placed` | `session`, `node`, `first`, `until`, `provenance`, `digest`, `result` | One for each occurrence and span of ticks at which one result holds |
+| `knotrail_result` | `number`, `cause`, `codec`, `kind`, `identity`, `value`, `digest`, `holders` | One for each result of a codec, whichever sessions use it. `cause` and `codec` together are unique |
+| `knotrail_derived` | `session`, `turn`, `rows`, `sum`, `bytes`, `gaps`, `digest` | One for each session, and one with `session` 0 for all results |
 
-`name` is TEXT. `entry`, `content` and `digest` are BLOB, and a digest has 32 bytes. All others are INTEGER. No column is ever NULL. A database of this library has other tables beside these, which a reader leaves alone.
+`name` is TEXT. `entry`, `content` and `digest` are BLOB, and a digest has 32 bytes. `provenance`, `cause`, `identity` and `sum` are BLOB with 32 bytes, and `value` is a BLOB. All others are INTEGER. Only `provenance` can be NULL. A database of this library has other tables beside these, which a reader leaves alone.
 
-The log has authority. The other two follow from it and from the graphs, except for the branch.
+The log has authority. The rows of the session and its ticks follow from it and from the graphs, except for the branch and the index. **The last three tables are [derived](#results-and-where-they-hold).** Losing any row of them costs time and nothing else.
+
+These tables stand in the repository of the graphs, whose table of features then has `sessions` with version 1. Whoever does not know them can read the repository and must not write to it, because a compaction has to keep every commit that a session names. The log names all of them for a session. For an evolution those that its ticks ran on are only in `knotrail_tick`, so **a compaction has to refuse unless all these rows are whole and add up to the sum in the row of the session.**
 
 ## The log
 
@@ -61,7 +66,11 @@ Its digest is that of `"knotrail.log.4"`, the digest of the entry before it and 
 
 **The logical limit** is `Budget::logical` as it was when the call was accepted, and that of the first entry the one that the session began under. It is there so that a later correction does not buy more work for an old call than its caller allowed. **For now it is only stored and read back.** Making a session again from its log does not hold any call to it. That is a later step. Physical limits are not recorded, because what they refuse depends on what is cached. Neither is `Options::operations`.
 
+For now each accepted call is one entry. **Nothing may rely on that.** A later version can write one entry for several revisions of a session that were published as one. It has to give that entry a kind of its own, the row of the session another `format` or the repository a feature with the need `read`, so that whoever does not know it refuses it by name.
+
 Calls that were refused, probes, and calls that only compute leave no entry.
+
+An entry names only commits that are in the repository. A session that followed one which is not there cannot be saved until it is.
 
 ### A contract
 
@@ -75,14 +84,17 @@ A blob, and in it a blob with `"knotrail.contract.1"`, the pin of the operations
 
 | Content | Must be |
 |---|---|
+| u8 | 1 for an evolution, 0 for any other session |
 | u64 version of the rules for [causes](causes.md) | 2 |
 | Contract | The one that the log names last |
+| Optional pin | The name of all methods that the results were made under, from `Methods::name`. Under another one, or if only one side has one, a reader uses no row of `knotrail_placed`, and derives the graphs of an evolution again |
 | u64 number of entries | That of the log, at least 1 |
 | Pin | The digest of the last entry |
 | u64 number of ticks | The number of Observe entries |
 | u64 longest delay | At least the longest delay of any use at any tick. A reader without the graphs cannot check it and skips it |
 | Optional text | The branch that the session follows |
 | Pin | The commit of the last entry |
+| Optional pin | An [index](ordered2-format.md#indexes) to open with. It can be lost, or describe another commit, and is not used then |
 | 4 u64 | Sum of the digests of all rows of ticks. Each digest counts as four u64, and each of the four is added up by itself and wraps around |
 
 ## The row of a tick
@@ -100,14 +112,77 @@ Corrections are in strictly ascending order of occurrence and then of the u8. Fo
 
 For a session the commit of a tick follows from the log. It is the commit of the entry **before** the Observe of that tick, because an entry names the commit for the next tick. A later Revise that reaches the tick puts its own commit in place of that. For an evolution it follows from the operations. A reader without them can check only that the tick to come has the commit of the last entry and that tick 0 has the commit the evolution began with, or that of its last Rebase.
 
-**The log does not say outright whether it is that of a session or of an evolution.** A Revise is only in that of a session. A Rebase is only in that of an evolution, and so is any other entry that is no Revise and names another commit than the entry before it, because only an evolution learns. If a log has none of these, a reader takes the rule for sessions as long as no entry corrects anything, and leaves the commits in between unchecked otherwise. Whoever makes the session again knows which of the two it is, and gives its own code.
+**The row of the session says whether it is an evolution. The log alone does not say it outright.** A Revise is only in the log of a session. A Rebase is only in that of an evolution, and so is any other entry that is no Revise and names another commit than the entry before it, because only an evolution learns. A row that says something else than such an entry is refused.
+
+## Results and where they hold
+
+A row of `knotrail_placed` says that one result holds for the occurrence `node` from the tick `first` up to and without `until`. The largest signed number as `until` means that it also holds at the ticks to come, until something puts it in doubt. Spans of one occurrence do not overlap. **Where no row says anything, the result is in doubt.** It is looked for by its cause, and computed if it is not there.
+
+`result` is the `number` of a row in `knotrail_result`. `provenance` is NULL if it is the same as the cause. The digest is that of `"knotrail.placed.4"`, the digest of the first entry of the log, the u64 occurrence, `first` and `until` as 8 bytes each, the cause of the result and the provenance. So neither a row of another session nor one that names another result passes.
+
+A result has `kind` 0 if it is a value: `value` is what the codec wrote, and `identity` what `Operations::identity` gives for it. Its `kind` is 1 if the operation waits. `identity` is zero then, and `value` holds what it waits for, one after the other: a u8 0 for an observation, 1 and a u64 for a use, 2 for a declaration, 3 and a pin for a topic. The digest is that of `"knotrail.result.4"`, the pin of the codec, the cause, `kind` as 8 bytes, the identity and the value. `codec` is the first eight bytes of the pin of the codec as a signed number, little endian. The cause does not depend on how a value is written, so sessions with two codecs have a result each. `holders` is how many rows of `knotrail_placed` name it.
+
+A row whose digest does not match says nothing, and neither does one that names a result that is gone. The next save writes all rows of that session anew.
+
+**What a save does to them.** In the transaction that adds the entries of the log, every row that speaks for a place that changed is ended or dropped. Only then are new ones added, as far as there is room. A program that adds entries and knows nothing of results has to do the first part too, or drop all rows of the session.
+
+`knotrail_derived` counts: `rows`, their `bytes` and in `sum` their digests added up as for the ticks, four u64 one after the other. A row of `knotrail_placed` counts as 72 bytes, or 104 with a provenance, and a result as 121 bytes and its value. `turn` goes up with each save of the session that wrote results. Whoever finds another number than after his own last save writes all rows anew. The digest is that of `"knotrail.derived.4"`, `session` as 8 bytes, the digest of the last entry of the log of that session, or 32 zero bytes for the row of the results, and `turn`, `rows`, `sum`, `bytes` and `gaps`, each number as 8 bytes. All `bytes` together stay below the limit that the consumer sets. The results that no row names go first, then the rows whose span ends earliest.
+
+**`gaps` says whether a result can rest on one that is in doubt and changes by itself.** An occurrence that reads an earlier tick has a new result at each tick. A result above it that holds at the last tick then does not hold at the next one, although nobody touched it. So `gaps` is zero only if every result that held at the last tick when the session was saved still has its row, and nothing in doubt was under one that held. A save counts from there: each row with an open `until` that is dropped for room adds one, in the row of the session it belonged to. Its value means nothing else.
+
+**Whoever opens a session must not use any of its rows unless all of them together are what `knotrail_derived` says of them,** in number, bytes and sum, and that row is there with a right digest. A row can be whole and still be wrong: an older one can speak for a tick at which it was closed since. Without the rows every result is in doubt, and can still be found by its cause. That is always right, because a cause names all that a result follows from.
+
+If the rows are right, every result that rests on an occurrence that reads an earlier tick is undermined if `gaps` is not zero, or if any single row or its result is missing or damaged. It holds at the ticks that it is saved for. At the next tick everything above such an occurrence is in doubt, also if that occurrence itself is in doubt already. A program that ends or drops rows without adding all new ones has to raise `gaps`.
+
+## What says that something can be used
+
+**No missing, damaged or inconsistent derived state may change a result without a refusal, and that includes what tells whether it is valid.** So everything that says that something is complete, current or absent is one of three. It can be **checked** by itself, it can be **made again** from what has authority, or it is **doubted**, which means that whoever cannot establish it takes the more expensive way.
+
+| What | Says that | Which | If it is wrong |
+|---|---|---|---|
+| No row in `knotrail_placed` | A result is not known to hold | Doubted | It is looked for by its cause or computed |
+| `first`, `until` and `result` of a row | A result holds at these ticks | Checked by the digest of the row, and against older rows by `sum` | One damaged row says nothing. If the sum differs, no row does |
+| `rows`, `bytes`, `sum` | These are all rows, and no older ones | Checked against the rows, and by the digest of their row | No row is used |
+| `gaps` | No result that holds can rest on one in doubt | Checked by the digest, which covers the last entry of the log. Else doubted | No row is used |
+| `turn` | Nobody else saved results since | Checked by the same digest. Else doubted | The next save writes all rows anew |
+| No row in `knotrail_derived` | Nothing | Doubted | No row is used |
+| The row of the results there | How much room they take | Made again by counting them | A save counts again. No answer rests on it |
+| `cause`, `codec` and `digest` of a result | This is the result of that cause | Checked by the digest, with the whole pin of the codec | It is missing |
+| `holders` | Who needs a result | Made again by counting. Only what goes first when room is short rests on it | A result goes too early, or too late |
+| The rows of ticks | On which commit a tick ran, and what counts there | Checked by digest and by the sum in the row of the session. Made again from the log | They are written anew. An evolution learns again, and until then a compaction is refused |
+| The row of a session | Where the log ends, and that sum | Checked by its digest and against the log | The session is refused by name |
+| The name of the methods in it | Which methods made all these results, and the graphs of an evolution | Checked by the digest of the row, compared at opening. That it names what the consumer does is trusted | No row is used. An evolution whose ticks then ran on other commits is refused |
+| `delay` in it | How far back a use reaches | Nobody relies on it | Nothing |
+| `index` in it | Who reads what in that graph | Checked: it is found by its pin and names the graph and the version of the operations | The graph is read instead |
+
+A log that ends too early together with an older row of its session is an older file, and nothing in it says otherwise.
+
+**The repair** for derived data that the audit refuses is `Sessions::forget_results`. It drops the last three tables, and the next save of each session writes again what it knows. Opening and saving a session repairs its own rows as well.
+
+### What a cause has in it, and who notices a change
+
+A row that is taken over is not compared with a cause made anew. This is what stands in for that, for each part of [a cause](causes.md):
+
+| Part of the cause | A change between saving and opening |
+|---|---|
+| Version of the operations, numerical rules | Refused by name: the contract in the row of the session and in the log |
+| Version of the codec | The same. It is not in a cause, but in the digest of each result |
+| Rules for causes | The version in the row of the session. No row is used |
+| Method of an operation | The name of all methods in the row of the session. No row is used |
+| Occurrence, its declaration, its uses, their order and weights | The commit of each tick. For a session the log names it. For an evolution its row does, under the digest and the sum |
+| What each use reads: delay, dependence, candidates and the choice among them, whether it accepts what is pending | The answers are under the version of the operations. **If they change and it does not, nobody notices** |
+| Provenance or identity of an input | A session that changes an input puts what follows in doubt, and its save ends those rows in the same transaction. The sum notices an older row. **If `identity` changes under the same version, nobody notices** |
+| Observation, replacement, withdrawal | Only the log says them, with a digest over all entries before. The digest of the count covers the last entry |
+| Topics that were watched and what was found | As for uses: the commit of the tick, and the version for the answers |
+
+`run`, `waits`, `cost` and `size` are no part of a cause and are under the version too, and so are `is_editor` and `edits` of an evolution.
 
 ## What a complete check does
 
 1. Read the row of the session. Check the format, then the digest.
 2. Read every entry in order. Check number, digest, kind and content. Compare the last one with the row.
 3. Work out which corrections count at each tick. Compare with the rows of the ticks, of which there must be one for each and no other.
-4. Add up the digests of these rows and compare with the row of the session. This notices a whole row from an earlier time.
+4. Add up the digests of these rows and compare with the row of the session. This notices a whole row from an earlier time. Rows and results are counted and added up in the same way, and a difference there costs time only.
 
 A reader that follows the calls once more with the consumer's operations compares the commit after each with that of the entry.
 

@@ -52,6 +52,7 @@ mod cause;
 mod check;
 mod codec;
 mod contract;
+mod dirty;
 mod editors;
 mod evidence;
 mod evolution;
@@ -71,6 +72,8 @@ mod refusal;
 mod revisions;
 mod runs;
 mod session;
+#[cfg(feature = "sqlite")]
+mod sessions;
 mod stale;
 mod state;
 mod step;
@@ -96,11 +99,13 @@ pub use index::{DeclaredIndex, Index, OrderIndex};
 #[cfg(feature = "sqlite")]
 pub use log::tables;
 pub use log::{Begin, Entry, Fact, Kind, Log, Saved, Unmade, Unread};
-pub use operation::{Call, Dependence, Input, Operations, Read, Topic, Wait};
+pub use operation::{Call, Dependence, Input, Methods, Operations, Read, Topic, Wait};
 pub use options::Options;
 pub use probe::{Effect, Probe};
-pub use refusal::{Absent, Refusal};
+pub use refusal::{Absent, Refusal, Unindexed};
 pub use session::{Evaluation, Schedule, Session, Status};
+#[cfg(feature = "sqlite")]
+pub use sessions::{Changed, Sessions, Unopened};
 pub use trace::{Outcome, Trace};
 
 /// One operation at one tick, ordered by tick.

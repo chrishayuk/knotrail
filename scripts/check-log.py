@@ -208,9 +208,14 @@ def check_session(tables, row):
     require(digest(b"knotrail.session.4", u64(len(named)), named, content) == expected,
             "the row of the session is damaged")
     reader = Reader(content)
-    causes, contract, entries = reader.number(), reader.contract(), reader.number()
+    is_evolution = reader.number(1)
+    require(is_evolution <= 1, "neither a session nor an evolution")
+    causes, contract = reader.number(), reader.contract()
+    reader.optional(reader.pin)  # the name of all methods
+    entries = reader.number()
     last, ticks, delay = reader.pin(), reader.number(), reader.number()
     branch, commit = reader.optional(reader.text), reader.pin()
+    reader.optional(reader.pin)  # an index, which can be lost
     total = [reader.number() for _ in range(4)]
     reader.finish()
 
@@ -223,6 +228,8 @@ def check_session(tables, row):
     require((session.name, session.contract) == (name, contract), "the log is of another session")
     require((len(session.ticks), session.commit) == (ticks, commit), "the log ends elsewhere")
     require(causes == 2, f"causes of version {causes}")
+    require(is_evolution or not session.is_evolution, "only an evolution learns")
+    session.is_evolution = bool(is_evolution)
 
     count, added = 0, [0] * 4
     for tick, content, sealed in tables.execute(

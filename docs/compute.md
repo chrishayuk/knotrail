@@ -29,7 +29,7 @@ A consumer implements `Operations`. Knotrail never interprets a label, a value o
 - **By default an equal value stops nothing.** A use depends on the whole [history](#values-and-evidence) of its target unless `dependence` says otherwise. So every operation behind a change runs again if it looks at an input whose history changed, though all values are as before. An occurrence that reads its own last value has a new history at every tick, and so has whatever looks at it. If the value says all that its readers need, answer `Dependence::Value`.
 - **Examined is not ran.** `spent().logical.operations` counts what was looked at, `trace.ran()` what ran.
 - **Take each change back with its own call.** `withdraw` is for an observation. A replacement goes with `intervene` and `None`.
-- **After resuming, nothing is computed yet,** except for the editors of an evolution, without which it has no graph. Ask with `demand` or `settle`.
+- **After opening, what was settled holds, and the rest is in doubt.** Nothing runs, unless an evolution has to derive its graphs again. Ask with `demand` or `settle`. After `Archive::resume` nothing is computed yet, except for the editors of an evolution.
 - **Who holds what.** A session owns its operations and borrows no graph. You pass the graph to each call. An archive is shared through an `Arc`, because a resumed session reads saved results from it later. It holds no graph, so publish the commit as well.
 
 ## Causes
@@ -164,14 +164,21 @@ A run that left something out keeps a note of about 50 bytes and one bit for eac
 
 ## Which method made a result
 
-`Operations::version` covers everything that all operations share. Numerical rules that hold for all of them, such as the rounding, can be named apart in `Operations::numerics`. They are part of every cause, so other rules make everything run again. If single ones can be carried out in different ways, by another kernel, memory layout, precision or batch size, name that in `Operations::method`. A change of each means something else:
+`Operations::version` covers everything that all operations share. Numerical rules that hold for all of them, such as the rounding, can be named apart in `Operations::numerics`. They are part of every cause, so nothing is used again under other rules. If single ones can be carried out in different ways, by another kernel, memory layout, precision or batch size, name that in `Operations::methods`. A change of each means something else:
 
-| Changed | Runs again after a restart |
+| Changed | After a restart |
 |---|---|
-| `version` or `numerics` | Everything |
-| `method` of some operations | Those, and what reads their history. A reader that [depends on the value alone](#values-and-evidence) runs only if the value differs |
+| `version` or `numerics`, or the version of the codec | `Sessions` refuses to open and names what differs. Nothing runs. An `Archive` refuses nothing and finds nothing, so everything runs again |
+| The method of some operations | Those run again, and what reads their history. A reader that [depends on the value alone](#values-and-evidence) runs only if the value differs |
+| The method of some operations, in an evolution | The same, if every tick learns the same commit as before. **Otherwise opening is refused** as `Unmade::OtherCommit`, with the first tick that differs and both commits. The saved evolution stays as it is |
 
 Methods that agree on paper can differ in the last bits, so a result is never used again under another one. Knotrail compares the names and does not interpret them.
+
+**`Methods` gives two answers:** `of` names the method of one occurrence, and `name` names all of them together. `name` has to change whenever `of` answers differently for any occurrence, also for one that the graph no longer has. A saved session holds it. Under another name, or with methods on one side only, no result is taken to hold where it held. Each is found by its cause, which has the method in it, or computed. So opening asks about no occurrence. The name is trusted like `version`: if it stays the same by mistake, old results go on.
+
+An evolution opened under other methods derives every graph again and compares each tick, because the same edits can be learned at another tick and end in the same commit. After a refusal, open it with the methods that it was saved with, or begin a new evolution. If a row of a tick is lost, nothing says what was learned, and only its own methods open it.
+
+**`version` covers every other answer of the consumer:** `run`, `delay`, `dependence`, `is_candidate`, `select`, `waits`, `accepts_pending`, `topics`, `watches`, `identity`, `cost` and `size`, and `is_editor` and `edits` of an evolution. If one of them changes under the same version, the engine cannot notice it, and saved results are used as they are.
 
 ## What a result rests on
 
@@ -384,7 +391,7 @@ The last two shared the machine with other work. A correction that no editor rea
 - `Options::remembered` bounds superseded results in bytes. The consumer reports value sizes through `size`.
 - `release` drops results before a tick. They run again if something needs them. It looks at every occurrence each time, so call it for many ticks at once.
 - **Resuming and releasing leave results in doubt, and a change does not make up for that.** With `Evaluation::Eager` a session or an evolution computes what the change affects, and at a new tick also what is still in doubt there. Whatever else is in doubt in the past waits until something needs it, or for `settle`.
-- `Archive` saves a session to SQLite. A new process resumes it by name against the same commit and continues.
+- `Sessions` saves a session in the [repository of its graphs](#saving-in-the-repository). `Archive` saves one in a file of its own. It is still there and is to go.
 
 ### Opening without asking the consumer
 
@@ -398,18 +405,33 @@ let session = Session::new(ops, &graph, options)?; // asks about no occurrence
 ```
 
 - **`follow` gives the index of an edited graph** at the cost of what was edited. It is the same one, bit for bit, as `build` gives.
-- An index that is missing, or that describes another graph or another `version`, is not used. Then opening asks about everything, as without one. `Session::is_indexed` tells which it was.
+- An index that is missing, or that describes another graph or another `version`, is not used. Then opening asks about everything, as without one. `Session::is_indexed` tells which it was. With `Options::needs_index` opening is refused instead, and `Refusal::Unindexed` says why: no index was named, it is lost or damaged, or it describes another graph or version. Opening reads only the root of the index, so damage further down shows later.
 - **`version` has to cover `delay`, `topics` and `watches`.** Before an operation runs, the engine asks for them again and compares. A difference is refused as `Redeclared`: the operations changed and their version did not. A result that is found and does not run is not compared. `check` compares it.
 - The index holds the longest delay of an occurrence. If two of its uses exchange their delays without a new `version`, that is not noticed here.
 - If a part of the index is damaged, a call that needs it is refused and changes nothing. `Session::forget_index` goes on without the index. An `Evolution` has no such call: resume it without one.
 - For an `Evolution` the index is that of the commit it starts from. The engine still asks `is_editor` about every occurrence.
-- Resuming still lists the ID of every occurrence, eight bytes each, because all of them are in doubt.
+- **Resuming puts everything in doubt without a list.** The graph lists the occurrences once a call goes through all of them: `settle`, or a new tick with `Evaluation::Eager`. On demand the first tick of a graph costs nothing for each occurrence either.
+- Once results at the last tick hold, the next tick starts from those who read an earlier one. The session takes them from the index the first time, which costs as much as there are such readers.
 
 An **`OrderIndex`** keeps what [stopping early](#stopping-where-values-stay-the-same) needs: a height for each occurrence and whether its provenance is needed. `follow` changes it as an edit changes it in memory. `audit` checks every height against the graph. **`skip_provenance` does not read it yet** and still looks at every use.
 
-Both go into segments like those of a graph, and neither is history: compaction leaves them out, and `extract` copies one so that it can be kept. A `Repository` does not store them by itself yet. See [their bytes](ordered2-format.md#indexes) and [their size](performance.md#indexes-beside-a-graph).
+Both go into segments like those of a graph, and neither is history: compaction leaves them out, and `extract` copies one so that it can be kept. `Sessions::save_index` keeps a `DeclaredIndex` for a session, and compaction then keeps it too. An `OrderIndex` is not stored by itself yet. See [their bytes](ordered2-format.md#indexes) and [their size](performance.md#indexes-beside-a-graph).
+
+### Saving in the repository
+
+`Sessions` holds the codec and one limit in bytes. `save` and `save_evolution` write to a `Repository`, and `open` and `open_evolution` go on from there:
+
+- **One transaction has it all:** the new entries of [the log](#the-log), the commits that an evolution learned, a branch that moves with the session, and the end of every result that is in doubt now. A stop leaves the state before or after it. The commit that a session began with has to be published before, or the save is refused as `Failed::Unpublished`, which names it.
+- **What was settled is settled after opening,** with the same values and the same logical cost of later calls. That does not hold for what the limit dropped: it is in doubt, and found by its cause or computed. The limit drops results that hold nowhere first, then those whose last tick is earliest.
+- **Losing a result costs time.** A damaged one is not used. If a row that says where a result holds is gone, or the count of these rows does not fit, then none of the rows of that session is used at the next opening, and results are found by cause or computed. `rejected` counts only the damaged results and rows that were met. It stays 0 when something is missing or the count does not fit, and nothing else says so at opening. `tables::audit` finds it. A damaged log is refused.
+- **If somebody else saved the session since, the save is refused** as `Error::Stale` and writes nothing. Open it again. `look` tells the number of entries and the digest of the last one without opening it.
+- **The first tick after opening costs what it costs without a stop.** With 100,000 occurrences, of which 1,000 read an earlier tick, a tick and the demand for one result asked the consumer about 10,019 uses either way. After losing one result, half of them or all, it was 10,025, once. The tick puts everything in doubt that rests on somebody who reads an earlier tick, and what is asked for then runs again if its result is not found.
+- `save_index` names the `DeclaredIndex` to open with. It has to describe the commit of the first tick. A lost one costs time, unless `needs_index` is set.
+- **Opening reads the whole log and every row of the session,** and makes the values when it does. So it takes time with the size of what was saved. Reading only what a call needs is not done yet.
 
 ### Two files
+
+This is about `Archive`.
 
 **A repository and an archive are two files, and a process can stop between them.** Which one to write first depends on where the graph comes from:
 

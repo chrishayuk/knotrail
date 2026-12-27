@@ -229,6 +229,7 @@ fn a_learner_that_is_not_deterministic_is_refused_with_both_commits() {
             entry,
             logged,
             made,
+            ..
         } => {
             assert_eq!(logged, log.entries()[entry as usize].commit());
             assert_ne!(logged, made);

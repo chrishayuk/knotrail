@@ -34,7 +34,7 @@ Each has its own version. A change of one leaves the others alone.
 
 ### Cause 2
 
-One field comes before all others: tag 13, whose content is the text `knotrail.cause.2`. The [rules](causes.md) are otherwise the same. This changes every cause once, so results saved by v0.8 are not found again. They are a cache, and run again. A session also stores the version of its causes. If that is another one, opening says so instead of finding nothing silently.
+One field comes before all others: tag 13, whose content is the text `knotrail.cause.2`. The [rules](causes.md) are otherwise the same. This changes every cause once, so results saved by v0.8 are not found again. They are a cache, and run again. A session also stores the version of its causes. If that is another one, opening uses no saved row, and everything runs again. The row of the session says which version it was.
 
 ## One file for graph and session
 
@@ -162,6 +162,14 @@ The number of a result is never given out twice.
 
 **One loss still shows an old answer:** a page of the file that kept an older content, because the drive reported a write that it did not make. A row can then be back as it was while it was open, whole and with a right digest. A read cannot notice that. The audit can, in one pass over the table and without running anything, because count and combined digest no longer fit.
 
+### A missing result never changes an answer
+
+**A missing result may raise the cost of a run. It never changes an answer.** This is a permanent condition for v0.9. Values, learned graphs, uses, causes, provenances and later predictions are those of a session that never stopped, if both have enough budget.
+
+It has to hold without a limit in bytes, with exactly the room that is needed, with less, with room for one result, with none, if results are left out at random, if the session is opened again after every tick, and if results are dropped, saved and opened again and again. Histories have uses with delays, learning that changes the graph, corrections and replacements of results. A wrong value must not get into a later save either. The tests are in `tests/sessions_missing.rs`. **The condition counts as not met until they pass and somebody else has reviewed them.** Replacing a computation and going on from a checkpoint are to be added to the same histories.
+
+A row alone cannot say it. If the result of an occurrence that reads an earlier tick is lost, the one above it still holds at the last tick and is wrong at the next. So the counts of a session also say whether a result that held has no row, and [the first tick after opening](session-format.md#results-and-where-they-hold) depends on that.
+
 ### Made again from the log
 
 **With every derived table deleted, the log, the graphs and the consumer's code give the same session:** the same statuses, values, causes and provenances, and for an evolution the same commit at each tick. This is a condition with a test: delete the tables, open, settle, and compare with the session that was never cut.
@@ -288,7 +296,7 @@ Opening with another contract than the saved one is refused, and names both. The
 
 Other numerical rules are another contract and refused in the same way. A new codec has to read what the old one wrote, and then says so by keeping its version. If it cannot, translating the values makes a new session, whose first entry names the digest of the old log.
 
-One version covers all operations. An operation that needs its own already has one: [`method`](causes.md) is part of its cause. So a change to one kind can leave the others alone, and the cause needs no further field for it.
+One version covers all operations. An operation that needs its own already has one: its [method](causes.md) is part of its cause, and the row of the session names all methods together. So a change to one kind can leave the others alone, and the cause needs no further field for it.
 
 ## What replacing a computation needs
 
@@ -300,7 +308,7 @@ v0.10 lets a consumer replace part of a graph by another computation, either bec
 - **A private alternative is a fork.** Its first entry names the parent session, the entry it starts from and the digest there. It shares everything before without copying, finds results by their cause, and has its commits on no branch. It is marked as a trial, so it never looks like history. Dropping it is one call, after which only a receipt can remain.
 - **What a receipt rests on.** It names lineage, the commits before and after, the region, the three parts of the contract, and the range of entries it saw, by numbers and digest and not as a copy. A later receipt can name one that it continues. Receipts are evidence and are never dropped as derived.
 - **What a receipt keeps.** Commits that only a receipt or a kept check names are roots for compaction. A cut that takes away what a receipt rests on says so in its entry, and the receipt can then no longer be requalified on that evidence, visibly and for good.
-- **A new kind of operation is not another contract.** If it names its own `method`, the version of all others stays, and nothing has to be computed again.
+- **A new kind of operation is not another contract.** If it names its own method, the version of all others stays, and nothing has to be computed again.
 - **A replacement with a past of its own.** At ticks before the first one it runs on, it was not in the graph. A read of that is "before the start", as for every occurrence that was added later. A trial has to begin at the same tick, as a fork does. One that ran over the whole history from the start has seen another computation than the one that is published.
 - **Going back** is one more revise with its own reason. The computation that was replaced, and its receipt, stay in the history.
 
