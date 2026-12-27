@@ -20,14 +20,15 @@ pub(crate) use read::Entries;
 pub(crate) use read::{count, get, reach, scan};
 pub(crate) use update::{update, Changes};
 
-/// Most words a key can have.
+/// Most words a key of a graph's map can have. Maps of anything else say how
+/// many they need.
 pub(crate) const WORDS: usize = 3;
 /// Composite key. Words beyond the map's width are zero and are not stored.
-pub(crate) type Key = [u64; WORDS];
+pub(crate) type Key<const W: usize = WORDS> = [u64; W];
 
 /// Distinguishes one kind of map from another in the hashed bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Shape {
+pub(crate) struct Shape<const W: usize = WORDS> {
     pub tag: u8,
     /// Stored words per key.
     pub width: usize,
