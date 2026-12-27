@@ -198,7 +198,7 @@ class Requests(unittest.TestCase):
 
     def test_both_sides_and_the_guide_name_the_same_refusals(self):
         engine = content("bindings/c/src/refused.rs").split("#[cfg(test)]")[0]
-        there = set(re.findall(r'(?:new\(|=> \(?)"(\w+)"', engine))
+        there = set(re.findall(r'(?:new\(|=> \(?|const OTHER: &str = )"(\w+)"', engine))
         there -= {"tick", "occurrence", "observation", "result"}  # What can be absent.
         table = content("docs/bindings.md").split("| `kind` |")[1].split("\n\n")[0]
         told = {name for row in table.splitlines()[2:]

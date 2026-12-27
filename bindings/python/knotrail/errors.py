@@ -151,9 +151,9 @@ KINDS = {
     "conflict": Conflict, "cycle": Cycle, "database": DatabaseFailed, "file": FileFailed,
     "file_exists": FileExists, "foreign": Foreign, "format": WrongFormat, "invalid": Invalid,
     "limit": LimitExceeded, "missing": Missing, "no_file": NoFile, "operation": OperationRefused,
-    "operations": TooManyOperations, "other_graph": OtherGraph, "panicked": Panicked,
-    "request": BadRequest, "stale": Stale, "stopped": Stopped, "stranded": Stranded,
-    "syntax": WrongSyntax, "unsupported": Unsupported}
+    "operations": TooManyOperations, "other": Refused, "other_graph": OtherGraph,
+    "panicked": Panicked, "request": BadRequest, "stale": Stale, "stopped": Stopped,
+    "stranded": Stranded, "syntax": WrongSyntax, "unsupported": Unsupported}
 
 
 def refused(details):
