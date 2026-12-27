@@ -1,7 +1,11 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! Operations that wait. Every status and cause must equal a cold run, and
 //! every status a plain recursive evaluation.
+#[path = "random/xorshift.rs"]
+mod random;
+
 use knotrail::{compute::*, ordered2::*, snapshot::Pin};
+use random::Random;
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs, process,
@@ -536,13 +540,9 @@ impl Plain<'_> {
         unreachable!()
     }
 }
-struct Random(u64);
 impl Random {
     fn next(&mut self, n: u64) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0 % n
+        self.draw() % n
     }
     fn number(&mut self) -> f64 {
         self.next(9) as f64 / 4.0 - 0.5

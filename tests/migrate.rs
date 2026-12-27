@@ -1,18 +1,18 @@
 #![cfg(feature = "ordered2")]
 //! A history carried over from `ordered1` gives every revision back.
+#[path = "random/xorshift.rs"]
+mod random;
+
 use knotrail::{ordered2::*, snapshot::*};
+use random::Random;
 use std::collections::{BTreeMap, BTreeSet};
 
 const ROOM: usize = 1 << 24;
 const ROLES: [&str; 2] = ["FEEDS", "USES"];
 
-struct Random(u64);
 impl Random {
     fn next(&mut self, n: u64) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0 % n
+        self.draw() % n
     }
 }
 type Wire = (Id, u32, &'static str, f64, Id);
