@@ -203,6 +203,7 @@ impl<C: Codec> Archive<C> {
         let evidence = &session.state().evidence;
         let mut progress = session.state().progress.lock();
         let mut db = lock(&self.db);
+        self.place.check()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let head: Option<Pin> = tx.query_row(sql::HEAD, [name], |r| r.get(0)).optional()?;
         let last = progress.as_ref();

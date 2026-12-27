@@ -20,6 +20,8 @@ pub enum Fault {
     FailFrom(c_int),
     /// This call and all later ones of the same name fail with this error.
     FailAlike(c_int),
+    /// Somebody removes a file just before the call.
+    Lose(&'static str),
 }
 thread_local! {
     static ARMED: Cell<Option<(Fault, usize)>> = const { Cell::new(None) };
@@ -65,6 +67,10 @@ fn judge(name: &'static str, writes: bool) -> Verdict {
     });
     match fault {
         Fault::Kill if now == at => stop(),
+        Fault::Lose(path) if now == at => {
+            aside(|| std::fs::remove_file(path).unwrap());
+            Verdict::Go
+        }
         Fault::Tear if now == at && writes => Verdict::Half(None),
         Fault::Fail(error) if now == at => Verdict::Fail(error),
         Fault::FailFrom(error) if now == at && writes => Verdict::Half(Some(error)),

@@ -162,7 +162,15 @@ fn a_new_repository_and_a_backup_do_not_share_a_name() {
 fn a_file_system_without_hard_links_gets_no_backup() {
     let disk = disk::Disk::of("ExFAT");
     let sample = Sample::new();
-    let repo = sample.publish(&disk.path().join("graph"));
+    let mut repo = sample.publish(&disk.path().join("graph"));
+    // The log is emptied and written again. That is no loss.
+    for n in 0..6 {
+        let db = rusqlite::Connection::open(disk.path().join("graph")).unwrap();
+        let checkpoint = "PRAGMA wal_checkpoint(TRUNCATE)";
+        db.query_row(checkpoint, [], |_| Ok(())).unwrap();
+        let (kind, data) = ("test".into(), vec![n]);
+        repo.add_notes(&[Note { kind, data }]).unwrap();
+    }
     let to = disk.path().join("copy");
     let refused = repo.backup(&to).unwrap_err().to_string();
     assert!(refused.contains("hard link"), "{refused}");
