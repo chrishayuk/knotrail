@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.7.8
+## [v0.7.8](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.8) — 2026-12-27
 
 Fix storage that said it was done when it was not. Anyone who uses `ordered2::Repository` or `compute::Archive` should upgrade. The API is that of v0.7.7, and files go from one version to the other. A repository that is used through a symbolic link does not go back, see below. **`Repository::backup` now needs a file system with hard links, so not FAT or exFAT.**
 
