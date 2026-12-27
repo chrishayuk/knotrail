@@ -145,7 +145,11 @@ fn a_refused_judgement_names_the_mistake_and_changes_nothing() {
         node: UNKNOWN,
         tick: 0,
     };
-    for (counts, sum) in [(true, 3), (false, 0)] {
+    let given = |session: &Session<Sums>| -> Vec<(u64, u64, bool)> {
+        let all = session.observed(GIVEN);
+        all.map(|o| (o.tick, *o.value, o.counts)).collect()
+    };
+    for counts in [true, false] {
         for (graph, tick, node, expected) in [
             (&other, 0, GIVEN, Refusal::OtherGraph),
             (&open, 1, GIVEN, absent(Absent::Tick(1))),
@@ -154,12 +158,10 @@ fn a_refused_judgement_names_the_mistake_and_changes_nothing() {
         ] {
             let refused = session.withdraw(graph, tick, node);
             assert_eq!(refused.unwrap_err(), expected);
+            assert_eq!(given(&session), [(0, 3, counts)], "{expected}");
             let refused = session.reinstate(graph, tick, node);
             assert_eq!(refused.unwrap_err(), expected);
-            // Also after something else was computed again.
-            session.intervene(&open, 0, SUM, Some(9)).unwrap();
-            session.intervene(&open, 0, SUM, None).unwrap();
-            assert_eq!(session.value(0, SUM), Some(&sum), "{counts} {expected}");
+            assert_eq!(given(&session), [(0, 3, counts)], "{expected}");
         }
         session.withdraw(&open, 0, GIVEN).unwrap();
     }
