@@ -283,7 +283,7 @@ impl<O: Evolve> Evolution<O> {
                 self.admit(&Graph::open(store, here)?, &edits)?;
                 let commit = commit(store, &[here], &edits)?;
                 next = commit.pin();
-                if Graph::open(store, next).is_err() {
+                if !commit.was_there() {
                     commit.clone().admit(store)?;
                 }
                 if next != recorded {

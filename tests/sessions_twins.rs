@@ -249,3 +249,51 @@ fn the_same_holds_if_few_results_or_none_have_room() {
     println!("{met:?}");
     assert!(met.partly > 200, "{met:?}");
 }
+/// The learned graph of before is read in part when somebody compacts the
+/// repository, and learned again afterwards. Its root is still there then.
+#[test]
+fn an_evolution_goes_back_to_a_graph_that_somebody_dropped() {
+    let mut returned = 0;
+    for value in 1..12 {
+        let scratch = Scratch::new();
+        let file = scratch.0.join("graph");
+        let mut repo = Repository::create(&file, Durability::System).unwrap();
+        let mut store = Store::new();
+        let first = commit(&store, &[], &base(0.0)).unwrap();
+        repo.publish("main", &first, &[]).unwrap();
+        let first = first.admit(&mut store).unwrap();
+        let graph = Graph::open(&store, first).unwrap();
+        let mut one = Evolution::new(Pupil::new(0), &graph, LIMITS).unwrap();
+        for tick in 0..4 {
+            let value = f64::from(tick) / 8.0;
+            one.observe(&mut store, [(PROMPT, value), (WAITS, value)])
+                .unwrap();
+        }
+        let sessions = Arc::new(Sessions::of(&mut repo, Bits, ROOMY).unwrap());
+        sessions.save_evolution(&mut repo, NAME, &mut one).unwrap();
+        let before = one.session().revision();
+        let mut left = repo.load(Verify::OnRead).unwrap();
+        let opened = sessions.open_evolution(&repo, NAME, Pupil::new(0), &mut left, LIMITS);
+        let mut twin = opened.unwrap().unwrap();
+        // Read some of it.
+        twin.observe(&mut left, []).unwrap();
+        one.observe(&mut store, []).unwrap();
+        for value in [f64::from(value) / 8.0, 0.0] {
+            one.intervene(&mut store, 0, PROMPT, Some(value)).unwrap();
+            twin.intervene(&mut left, 0, PROMPT, Some(value)).unwrap();
+            assert!(seen(one.session()) == seen(twin.session()), "{value}");
+            sessions.save_evolution(&mut repo, NAME, &mut twin).unwrap();
+            if value > 0.0 && twin.session().revision() != before {
+                returned += 1;
+                let mut other = Repository::open(&file, Durability::System).unwrap();
+                let whole = other.load(Verify::Now).unwrap();
+                other.compact(&whole, &[], 1 << 20).unwrap();
+            }
+        }
+        // What was saved then is whole.
+        let mut fresh = repo.load(Verify::Now).unwrap();
+        let opened = sessions.open_evolution(&repo, NAME, Pupil::new(0), &mut fresh, LIMITS);
+        assert!(seen(opened.unwrap().unwrap().session()) == seen(one.session()));
+    }
+    assert!(returned > 5, "{returned}");
+}
