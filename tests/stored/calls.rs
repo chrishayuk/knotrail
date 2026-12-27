@@ -108,6 +108,8 @@ plain! {
     ftruncate(fd: c_int, len: off_t);
     unlink(path: *const c_char);
     rename(from: *const c_char, to: *const c_char);
+    link(from: *const c_char, to: *const c_char);
+    linkat(from: c_int, old: *const c_char, to: c_int, new: *const c_char, flags: c_int);
     fclonefileat(from: c_int, dir: c_int, to: *const c_char, flags: u32);
     fcopyfile(from: c_int, to: c_int, state: *mut c_void, flags: u32);
 }

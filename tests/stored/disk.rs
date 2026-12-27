@@ -13,13 +13,15 @@ pub struct Disk {
 }
 impl Disk {
     pub fn new() -> Self {
+        Self::of("HFS+")
+    }
+    /// With this kind of file system.
+    pub fn of(kind: &str) -> Self {
         let place = Scratch::new("disk");
         fs::create_dir(place.0.join("disk")).unwrap();
         let image = place.0.join("image.dmg");
         hdiutil(
-            &[
-                "create", "-size", "6m", "-fs", "HFS+", "-volname", "knotrail",
-            ],
+            &["create", "-size", "6m", "-fs", kind, "-volname", "knotrail"],
             &image,
         );
         let disk = Self { place };

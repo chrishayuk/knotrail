@@ -172,7 +172,7 @@ Small revisions go into SQLite. Compaction writes everything reachable from the 
 
 The database uses a write-ahead log. Do not copy its file alone: use `backup`, then reload the copy with `Verify::Now` and compare its heads with pins kept elsewhere.
 
-- **A backup gets its name last.** One that was stopped is not there under its name, and the same call makes it again. What it leaves begins with the name of the backup and ends in `.pack`, `.partial` or `.partial-journal`. Delete these files while no database of that name exists, or ask the finished backup for `unreferenced`. A name that is taken is refused, a finished backup included.
+- **A backup gets its name last.** One that was stopped is not there under its name, and the same call makes it again. What it leaves begins with the name of the backup and ends in `.pack`, `.partial` or `.partial-journal`. Delete these files while no database of that name exists, or ask the finished backup for `unreferenced`. A name that is taken is refused, a finished backup included. **If two want one name at the same moment, one gets it and the other gets an error,** whether they make a backup or a new repository. That needs a file system with hard links. FAT and exFAT have none, so a backup there fails. Make it on another disk, close it and copy all its files.
 - **A write fails if the database is no longer the file at its path,** because somebody removed, renamed or replaced it. Nobody would find what was written. The same holds for saving a session in an archive. Open it again before you go on.
 - **Packs without their database are not an empty repository.** `create` refuses that name and `open` says that the database is lost. Put a backup of it back. The packs alone do not tell where the branches were.
 
@@ -196,12 +196,13 @@ The tests cause each fault and then read every branch and all of its history aga
 | The database is removed, renamed or replaced while it is open | Every write is an error. What was written since is lost |
 | The database is lost and its packs are there | An error, both to open it and to create a new one |
 | Several threads or processes publish and compact at once | Nothing that was reported as done is lost |
+| Two backups to one new name at once, or a backup and a new repository | One gets the name. The other gets an error |
 | A lock held by another process | An error after five seconds. Readers go on |
 | Files opened while they were read-only | SQLite can leave a log and an index that are read-only too. Make those writable as well |
 
 Only pins kept elsewhere reveal the cases without an error. In [random histories](../tests/storage_histories.rs) of commits, branches, merges, reverts, compactions, backups and restores, every state was read again after each step and equalled a plain model. The Python reader read the same repositories, whole and damaged, and [gave the same answer](ordered2-format.md#a-second-reader) each time. Two processes published to one branch while a third compacted, and no reported publication was lost.
 
-**Not shown.** Killing a process says nothing about a loss of power, and neither does a test that a sync was asked for. The faults at every system call run only on macOS with Apple silicon. Network file systems, two machines on one volume, two backups to one new name at the same moment, disks that return wrong data without an error, and Windows were not tried.
+**Not shown.** Killing a process says nothing about a loss of power, and neither does a test that a sync was asked for. The faults at every system call run only on macOS with Apple silicon. Network file systems, two machines on one volume, disks that return wrong data without an error, and Windows were not tried.
 
 More seeds, steps, rounds and changed bytes:
 
