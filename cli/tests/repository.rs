@@ -764,6 +764,7 @@ fn a_writer_beside_it_never_makes_an_answer_wrong() {
         drop(done);
         let published = writer.join().unwrap();
         println!("{answers} answers beside {published} publications");
-        assert!(answers > 0 && before > 5);
+        // It reads again if the writer came between, so a refusal is rare.
+        assert!(answers > 55 && before > 5);
     });
 }
