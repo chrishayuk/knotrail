@@ -633,6 +633,12 @@ fn other_files_are_refused_by_what_they_are() {
         }
     }
     assert!(home.everything() == before);
+    let older = include_bytes!("../../tests/data/published-0.4.2.db");
+    fs::write(home.file("older"), older).unwrap();
+    for args in [&["log", "older", MAIN][..], &["audit", "older", "3"]] {
+        home.refuses(args, "written by v0.4 to v0.8");
+        home.refuses(args, "knotrail-convert converts it");
+    }
     // A live graph keeps a repository, which can be looked into.
     assert_eq!(home.ok(&["inspect", &live])["profile"], "ordered2");
     // A release before this one could add its tables to a journal. It still is
@@ -675,22 +681,33 @@ fn damage_is_refused_in_words() {
         .iter()
         .for_each(|args| home.refuses(args, &format!("{name} is damaged")));
     fs::write(&pack, &good[..good.len() - 1]).unwrap();
-    asked
-        .iter()
-        .for_each(|args| home.refuses(args, &format!("{name} is damaged")));
+    let cut = format!("a pack has {} bytes and not {}", good.len() - 1, good.len());
+    asked.iter().for_each(|args| home.refuses(args, &cut));
     fs::remove_file(&pack).unwrap();
     asked
         .iter()
-        .for_each(|args| home.refuses(args, &format!("{name}, which this repository needs")));
+        .for_each(|args| home.refuses(args, "a pack cannot be read"));
     fs::write(&pack, &good).unwrap();
     asked.iter().for_each(|args| _ = home.ok(args));
+    let count = |by: &str| {
+        let database = rusqlite::Connection::open(home.file(FILE)).unwrap();
+        let sql = format!("UPDATE knotrail_head SET commits=commits{by}");
+        database.execute(&sql, []).unwrap();
+    };
+    count("+1");
+    home.ok(&["log", FILE, MAIN]);
+    for args in [&["audit", FILE, "9"][..], &["audit", FILE, MAIN, "9"]] {
+        home.refuses(args, "commits, and the repository says");
+    }
+    count("-1");
+    home.ok(&["audit", FILE, "9"]);
 
     // A row whose bytes no longer match, and a tip that nobody stored.
     let change = |sql: &str| {
         let database = rusqlite::Connection::open(home.file(FILE)).unwrap();
         assert_eq!(database.execute(sql, []).unwrap(), 1);
     };
-    change("UPDATE ordered2_head SET tip=zeroblob(32) WHERE branch='side'");
+    change("UPDATE knotrail_head SET tip=zeroblob(32) WHERE branch='side'");
     let nobody = format!("commit {} cannot be read", "0".repeat(64));
     for args in [
         &["inspect", FILE][..],
@@ -701,7 +718,7 @@ fn damage_is_refused_in_words() {
     }
     // The other branch is as good as before.
     home.ok(&["log", FILE, MAIN]);
-    change("UPDATE ordered2_segment SET data=zeroblob(length(data))");
+    change("UPDATE knotrail_part SET data=zeroblob(length(data))");
     asked
         .iter()
         .for_each(|args| home.refuses(args, "graph.commits is damaged"));

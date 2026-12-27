@@ -156,6 +156,17 @@ impl Pack {
             objects: objects as u64,
         })
     }
+    /// Whether these bytes are as long as the row says and count as many objects.
+    pub(super) fn agrees(&self, bytes: &[u8]) -> Result<(), Failure> {
+        let (objects, _) = segment::measure(bytes, bytes.len())?;
+        match (bytes.len() as u64, objects as u64) == (self.length, self.objects) {
+            true => Ok(()),
+            false => {
+                let what = "a pack is not as long or as full as the database says";
+                Err(at(io::ErrorKind::InvalidData, what, &self.path).into())
+            }
+        }
+    }
     /// Notice a pack that is not there or was cut. This reads none of it.
     pub(super) fn check(&self) -> Result<(), Failure> {
         let found = fs::metadata(&self.path).map_err(|e| unread(&e, &self.path))?;
@@ -227,11 +238,9 @@ fn has_packs(file: &Path) -> io::Result<bool> {
     }
     Ok(false)
 }
-/// The same for what a link leads to and for the link, since versions before
-/// 0.8 named packs after it.
+/// The same for what a link leads to.
 pub(super) fn is_lost(file: &Path) -> io::Result<bool> {
-    let target = target(file);
-    Ok(has_packs(&target)? || target != file && has_packs(file)?)
+    has_packs(&target(file))
 }
 pub(super) fn exists(file: &Path) -> Failure {
     let kind = io::ErrorKind::AlreadyExists;

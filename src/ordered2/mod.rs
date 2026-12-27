@@ -59,7 +59,7 @@ pub use merge::{merge, revert, Conflict, Merged};
 pub use migrate::Migration;
 pub use record::{Body, Record, Value};
 #[cfg(feature = "sqlite")]
-pub use repository::{Durability, Note, Pack, Repository};
+pub use repository::{Durability, Note, Pack, Recognised, Repository};
 pub use segment::{Segment, Verify};
 pub use store::Store;
 pub use view::{Graph, Occurrence, Row, Rows};

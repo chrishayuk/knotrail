@@ -108,60 +108,6 @@ fn a_backup_through_a_link_goes_where_the_link_leads() {
     assert_eq!(complete(&link), sample.before());
     assert_eq!(kind(repo.backup(&link)), io::ErrorKind::AlreadyExists);
 }
-/// Versions before 0.8 named the packs after the link.
-#[test]
-fn packs_named_after_a_link_are_read_through_it() {
-    let sample = Sample::new();
-    let (scratch, elsewhere) = (Scratch::new("old-link"), Scratch::new("old-links"));
-    let link = &links(&scratch, &elsewhere)[1];
-    drop(sample.publish(&scratch.file()));
-    let old = |pack: PathBuf| {
-        let name = pack.file_name().unwrap().to_str().unwrap();
-        let old = elsewhere.0.join(name.replace("graph", "away"));
-        fs::rename(&pack, &old).unwrap();
-        old
-    };
-    let old: Vec<_> = packs_in(&scratch.0).into_iter().map(old).collect();
-    assert_eq!(old.len(), 1);
-    let mut repo = quick(link).unwrap();
-    assert_eq!(repo.packs().unwrap()[0].path, old[0]);
-    assert_eq!(check_all(&repo).unwrap(), sample.before());
-    let looked = Repository::look(link, |repo| Ok(check_all(repo).unwrap()));
-    assert_eq!(looked.unwrap(), sample.before());
-    let copy = repo.backup(&scratch.0.join("copy")).unwrap();
-    assert_eq!(check_all(&copy).unwrap(), sample.before());
-    // The link could have led to another repository before, so this one does
-    // not claim files of that name.
-    fs::write(
-        elsewhere.0.join(format!("away.{}.pack", "ab".repeat(32))),
-        "",
-    )
-    .unwrap();
-    assert!(repo.unreferenced().unwrap().is_empty());
-    // If the database is lost too, its packs still count.
-    let aside = scratch.0.join("aside");
-    drop(repo);
-    fs::rename(scratch.file(), &aside).unwrap();
-    let refused = quick(link).unwrap_err().to_string();
-    assert!(refused.contains("the database is lost"), "{refused}");
-    let refused = Repository::create(link, Durability::System);
-    assert_eq!(kind(refused), io::ErrorKind::AlreadyExists);
-    fs::rename(aside, scratch.file()).unwrap();
-    // Compacting once gives a pack that both paths find.
-    repo = quick(link).unwrap();
-    let store = repo.load(Verify::Now).unwrap();
-    repo.compact(&store, &[], LIMIT).unwrap();
-    fs::remove_file(&old[0]).unwrap();
-    assert_eq!(complete(&scratch.file()), sample.before());
-    assert_eq!(complete(link), sample.before());
-    for pack in packs_in(&elsewhere.0) {
-        fs::remove_file(pack).unwrap();
-    }
-    fs::remove_file(scratch.file()).unwrap();
-    let refused = quick(link).unwrap_err().to_string();
-    assert!(refused.contains("the database is lost"), "{refused}");
-}
-
 // ---- Lost logs ----
 
 /// Take the files of the log away from everybody who has them open.

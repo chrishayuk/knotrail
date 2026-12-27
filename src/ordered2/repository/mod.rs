@@ -35,6 +35,7 @@ use crate::{
     read_only, Pin,
 };
 use files::{exists, found, is_lost, unread, Files};
+pub use meta::Recognised;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use segments::{packs, Listing};
 use shelf::Shelf;
@@ -217,10 +218,11 @@ impl Repository {
             place,
         })
     }
-    /// Whether a file is a repository of a version before 0.9, which
-    /// `knotrail-convert` converts. This leaves no trace.
-    pub fn is_older(file: &Path) -> Result<bool, Failure> {
-        meta::is_older_file(file)
+    /// What a SQLite database is, before anything else about it is asked. This
+    /// leaves no trace. A file that is no database is an error.
+    pub fn recognise(file: &Path) -> Result<Recognised, Failure> {
+        found(file)?;
+        read_only::look(file, |db| Ok(meta::recognise(&db)?))
     }
     /// 32 random bytes from when the repository was created. Its backups have
     /// the same.
@@ -260,6 +262,7 @@ impl Repository {
         }
         self.copy_to(&mut store, verify, |store, pack| {
             let bytes = fs::read(&pack.path).map_err(|e| unread(&e, &pack.path))?;
+            pack.agrees(&bytes)?;
             Ok(store.attach(bytes, pack.pin, verify)?)
         })?;
         Ok(store)
@@ -280,9 +283,7 @@ impl Repository {
         let mut store = Store::new();
         let mount = |store: &mut Store<'static>, pack: &Pack| {
             let mapped = map(pack.path.clone())?;
-            if mapped.as_ref().len() as u64 != pack.length {
-                return Err(at(io::ErrorKind::InvalidData, "a pack was cut", &pack.path).into());
-            }
+            pack.agrees(mapped.as_ref())?;
             Ok(store.mount(mapped)?)
         };
         if self.can_lend() {

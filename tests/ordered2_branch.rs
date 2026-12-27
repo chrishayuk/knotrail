@@ -94,21 +94,20 @@ fn a_commit_that_was_never_published_starts_no_branch() {
     assert_eq!(repo.branches().unwrap().len(), 1);
 }
 #[test]
-fn a_compacted_past_can_be_branched_from_after_loading_it_again() {
+fn a_compacted_past_can_be_branched_from() {
     let dir = Dir::new("compacted");
     let (mut repo, mut store) = (dir.create(), Store::new());
     let past = published(&mut repo, &mut store);
     repo.compact(&store, &[], LIMIT).unwrap();
-    assert!(is_missing(repo.branch_at("other", past[1], &store)));
-    let store = repo.load(Verify::OnRead).unwrap();
+    // The store is older than the pack. The repository is asked and not the store.
     repo.branch_at("other", past[1], &store).unwrap();
     // What it starts at is kept by the next compaction.
     repo.compact(&store, &[], LIMIT).unwrap();
     let store = repo.load(Verify::Now).unwrap();
     assert_eq!(nodes(&store, past[1]), 2);
 }
-/// Two repositories, each with all of its history in one pack. Whoever maps the
-/// packs of the first one gets that of the second.
+/// Two repositories, each with all of its history in one pack, and a store that
+/// has both. Whoever maps the packs of the first one is not given the second.
 fn mixed_up(ours: &Dir, theirs: &Dir) -> (Repository, Store<'static>, Vec<Pin>, Vec<Pin>) {
     let (mut repo, mut store) = (ours.create(), Store::new());
     let past = published(&mut repo, &mut store);
@@ -122,7 +121,9 @@ fn mixed_up(ours: &Dir, theirs: &Dir) -> (Repository, Store<'static>, Vec<Pin>, 
     let foreign = vec![root, next.admit(&mut store).unwrap()];
     other.compact(&store, &[], LIMIT).unwrap();
     let pack = other.packs().unwrap().remove(0).path;
-    let store = repo.load_mapped(|_| fs::read(&pack)).unwrap();
+    assert!(repo.load_mapped(|_| fs::read(&pack)).is_err());
+    let mut store = repo.load_mapped(fs::read).unwrap();
+    store.mount(fs::read(&pack).unwrap()).unwrap();
     (repo, store, past, foreign)
 }
 /// Otherwise the branch would lead nowhere, and no compaction could ever finish.
