@@ -232,7 +232,9 @@ class Log:
         # Everything as it is now, since later entries change it.
         self.checkpoints[i] = {
             "digest": e["checkpoint"], "ticks": e["ticks"], "commit": e["commit"], "contract": self.contract,
-            "on": (i - 1, chain[i - 1]), "before": standing[-1] if standing else None,
+            "on": (i - 1, chain[i - 1]),
+            # Those that count now. The row says which of them it builds on, or none.
+            "counted": [n for n in standing if self.counts(n)], "builds": None,
             "commits": list(self.commits), "led": list(self.led), "touched": list(self.touched),
             "replaced": {(t, o): self.entries[at["r"]]["value"] for t, c in enumerate(self.corrections)
                          for o, at in c.items() if at["r"] is not None},
@@ -266,12 +268,13 @@ class Log:
         c = self.checkpoints[number]
         return not c["void"] and not c["different"] and c["equal"] is not None
 
-    def commit_of(self, number, tick):
-        """The commit that a checkpoint and those it builds on name for a tick, None if a row is missing."""
-        while number is not None and self.checkpoints[number]["row"]:
-            pin = commit_at(self.checkpoints[number]["row"], tick)
-            if pin is not None: return pin
-            number = self.checkpoints[number]["before"]
+    def usable(self, number):
+        """Whether a session may go on from it: it and each one it builds on counts and is there."""
+        while number is not None:
+            c = self.checkpoints[number]
+            if not self.counts(number) or not c["row"] or c["builds"] is False: return False
+            number = c["builds"]
+        return True
 
 
 def check_checkpoints(db, sid, log, P, N, verbose):
@@ -290,15 +293,23 @@ def check_checkpoints(db, sid, log, P, N, verbose):
         state = [w for w, is_so in (("void", c["void"]), ("found different", c["different"]), ("found equal", c["equal"] is not None)) if is_so]
         N.append("checkpoint %d of %d ticks: %s" % (number, c["ticks"], ", ".join(state) or "not verified"))
         if row is None: N.append("NOT CHECKED: the content of checkpoint %d, which has no whole row" % number); continue
-        before = log.checkpoints.get(c["before"])
+        # It builds on any earlier checkpoint that counted when it was made, or on none.
+        before = None
+        if row["before"] is not None:
+            named = [n for n, o in log.checkpoints.items() if n < number and o["digest"] == row["before"]]
+            c["builds"] = named[0] if named else False
+            if not named: bad("builds on a checkpoint that no earlier entry names")
+            elif named[0] not in c["counted"]: bad("builds on checkpoint %d, which did not count when this one was made" % named[0])
+            else: before = log.checkpoints[named[0]]
         if row["on"] != c["on"]: bad("stands on another entry than the one before it")
-        if row["before"] != (before and before["digest"]): bad("names another checkpoint before it")
         if row["contract"]["raw"] != c["contract"]: bad("is of another contract")
         if row["ticks"] != c["ticks"]: bad("is of %d ticks, its entry of %d" % (row["ticks"], c["ticks"]))
-        if row["runs"][0][0] != (before["ticks"] if before else 0): bad("its runs begin at tick %d" % row["runs"][0][0])
+        if (row["before"] is None or before) and row["runs"][0][0] != (before["ticks"] if before else 0):
+            bad("its runs begin at tick %d" % row["runs"][0][0])
         if commit_at(row, c["ticks"]) != c["commit"]: bad("names another commit for the tick to come than its entry")
         for e in c["different"]:
-            if e["finding"] == 1 and log.commit_of(number, e["at"][0]) not in (None, e["at"][1]):
+            # A receipt speaks for the commits that are in this checkpoint, not for those it builds on.
+            if e["finding"] == 1 and commit_at(row, e["at"][0]) not in (None, e["at"][1]):
                 bad("does not have the commit that the receipt says it has")
         total += len(row["results"])
         if verbose:
@@ -326,7 +337,7 @@ def check_checkpoints(db, sid, log, P, N, verbose):
                     % ((t, o) + causes[cause, c["contract"]][2:] + (causes[cause, c["contract"]][1],)))
     if total: N.append("NOT CHECKED: whether the operations give the %d results of checkpoints, and whether any is left out or too many" % total)
     if log.checkpoints:
-        on = [n for n in log.checkpoints if log.counts(n) and log.checkpoints[n]["row"]]
+        on = [n for n in log.checkpoints if log.usable(n)]
         N.append("goes on from %s" % ("checkpoint %d" % on[-1] if on else "the beginning"))
     return known
 
