@@ -17,7 +17,7 @@ use super::{
     Evolution, Evolve, Evolved, Operations, Options, Refusal, Session,
 };
 use crate::{
-    ordered2::{Failure, Graph, Store},
+    ordered2::{place::Place, Failure, Graph, Store},
     Error, Pin,
 };
 use cache::Cache;
@@ -93,6 +93,7 @@ pub trait Codec: Send + Sync {
 pub struct Archive<C> {
     id: ArchiveId,
     db: Mutex<Connection>,
+    place: Place,
     codec: C,
     capacity: u64,
     /// The most bytes that a save may write.
@@ -119,6 +120,7 @@ impl<C: Codec> Archive<C> {
         }
         Ok(Self {
             id: ArchiveId::default(),
+            place: Place::of(&db)?,
             db: Mutex::new(db),
             codec,
             capacity,
@@ -246,6 +248,7 @@ impl<C: Codec> Archive<C> {
         };
         let lost = cache.lost()?;
         tx.commit()?;
+        self.place.check()?;
         *lock(&self.written) = quota.written;
         lock(&self.damaged).retain(|cause| !damaged.contains(cause));
         // Changed in place, since far more can wait than this save looked at.

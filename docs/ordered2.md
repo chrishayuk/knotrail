@@ -111,6 +111,10 @@ Small revisions go into SQLite. Compaction writes everything reachable from the 
 
 The database uses a write-ahead log. Do not copy its file alone: use `backup`, then reload the copy with `Verify::Now` and compare its heads with pins kept elsewhere.
 
+- **A backup gets its name last.** One that was stopped is not there under its name, and the same call makes it again. What it leaves begins with the name of the backup and ends in `.pack`, `.partial` or `.partial-journal`. Delete these files while no database of that name exists, or ask the finished backup for `unreferenced`. A name that is taken is refused, a finished backup included.
+- **A write fails if the database is no longer the file at its path,** because somebody removed, renamed or replaced it. Nobody would find what was written. The same holds for saving a session in an archive. Open it again before you go on.
+- **Packs without their database are not an empty repository.** `create` refuses that name and `open` says that the database is lost. Put a backup of it back. The packs alone do not tell where the branches were.
+
 The library has no unsafe code and does not create mappings. The caller supplies one and must keep its bytes unchanged.
 
 ## Carry a history over
