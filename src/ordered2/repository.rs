@@ -11,7 +11,9 @@ use super::{
     Commit, Failure, Store,
 };
 use crate::{pin, Error, Pin};
-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{
+    params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
+};
 use std::{
     collections::BTreeMap,
     ffi::OsString,
@@ -28,9 +30,11 @@ const WRITE_BUFFER: usize = 1 << 20;
 
 mod sql {
     /// The write-ahead log needs one flush per commit instead of several.
-    pub const SCHEMA: &str = "PRAGMA journal_mode=WAL;
-        PRAGMA synchronous=FULL;
-        CREATE TABLE IF NOT EXISTS ordered2_segment(
+    pub const LOG: &str = "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;";
+    pub const IS_EMPTY: &str = "SELECT NOT EXISTS(SELECT 1 FROM sqlite_schema)";
+    pub const HAS_HEADS: &str = "SELECT EXISTS(SELECT 1 FROM sqlite_schema
+        WHERE type='table' AND name='ordered2_head')";
+    pub const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS ordered2_segment(
           sequence INTEGER PRIMARY KEY,
           pin BLOB NOT NULL UNIQUE CHECK(length(pin)=32),
           data BLOB NOT NULL) STRICT;
@@ -123,6 +127,9 @@ fn add_notes(tx: &Transaction<'_>, notes: &[Note]) -> rusqlite::Result<()> {
     }
     Ok(())
 }
+fn at(kind: io::ErrorKind, file: &Path) -> Failure {
+    io::Error::new(kind, format!("{kind}: {}", file.display())).into()
+}
 /// A head write that matched no row lost a race or named a taken branch.
 fn moved(rows: usize) -> Result<(), Failure> {
     match rows {
@@ -131,15 +138,37 @@ fn moved(rows: usize) -> Result<(), Failure> {
     }
 }
 impl Repository {
-    /// Create or open a repository with [`Durability::Device`].
-    pub fn open(file: &Path) -> Result<Self, Failure> {
-        Self::open_with(file, Durability::Device)
+    /// Create a repository in a new file. Its directory must exist.
+    ///
+    /// Refuses a file that holds anything as [`io::ErrorKind::AlreadyExists`].
+    /// An empty one is taken, since creating may have been interrupted there.
+    pub fn create(file: &Path, durability: Durability) -> Result<Self, Failure> {
+        let mut db = Connection::open(file)?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if !tx.query_row(sql::IS_EMPTY, [], |r| r.get(0))? {
+            return Err(at(io::ErrorKind::AlreadyExists, file));
+        }
+        tx.execute_batch(sql::SCHEMA)?;
+        tx.commit()?;
+        Self::ready(db, file, durability)
     }
-    /// Create or open a repository with a chosen durability.
-    pub fn open_with(file: &Path, durability: Durability) -> Result<Self, Failure> {
-        let db = Connection::open(file)?;
+    /// Open a repository that is there. This never creates one, so a mistyped
+    /// path is [`io::ErrorKind::NotFound`], and any other database is
+    /// [`Error::Unsupported`] and stays as it was.
+    pub fn open(file: &Path, durability: Durability) -> Result<Self, Failure> {
+        if !file.try_exists()? {
+            return Err(at(io::ErrorKind::NotFound, file));
+        }
+        let flags = OpenFlags::default() - OpenFlags::SQLITE_OPEN_CREATE;
+        let db = Connection::open_with_flags(file, flags)?;
+        if !db.query_row(sql::HAS_HEADS, [], |r| r.get(0))? {
+            return Err(Error::Unsupported.into());
+        }
+        Self::ready(db, file, durability)
+    }
+    fn ready(db: Connection, file: &Path, durability: Durability) -> Result<Self, Failure> {
         db.pragma_update(None, sql::FLUSH_DEVICE, durability == Durability::Device)?;
-        db.execute_batch(sql::SCHEMA)?;
+        db.execute_batch(sql::LOG)?;
         Ok(Self {
             db,
             file: file.to_path_buf(),
@@ -229,11 +258,10 @@ impl Repository {
     /// such as a trial in the same store, is written as well. A merge is refused
     /// as missing a parent unless its other parents are published. If they are,
     /// but a compaction came since, load the store and merge again.
-    pub fn publish(&mut self, branch: &str, commit: &Commit) -> Result<Pin, Failure> {
-        self.publish_with(branch, commit, &[])
-    }
-    /// Publish a commit together with notes about it. All or nothing.
-    pub fn publish_with(
+    ///
+    /// Notes about the commit are kept with it. The store in memory does not
+    /// change. To read the commit there, follow this with [`Commit::admit`].
+    pub fn publish(
         &mut self,
         branch: &str,
         commit: &Commit,
@@ -312,9 +340,15 @@ impl Repository {
         }
         Ok(notes)
     }
-    /// Publish a commit too large for SQLite by writing its segment straight
-    /// to a pack file.
-    pub fn publish_packed(&mut self, branch: &str, commit: &Commit) -> Result<Pin, Failure> {
+    /// Like [`Repository::publish`], with the segment written straight to a pack
+    /// file. Use it for a first import, or whenever a segment is many
+    /// megabytes, which SQLite would write twice.
+    pub fn publish_packed(
+        &mut self,
+        branch: &str,
+        commit: &Commit,
+        notes: &[Note],
+    ) -> Result<Pin, Failure> {
         let lacking = self.lacking(commit)?;
         let segments = lacking.iter().chain([commit.segment()]);
         let packs = segments.map(|segment| {
@@ -325,6 +359,7 @@ impl Repository {
         });
         let packs = packs.collect::<Result<Vec<_>, _>>()?;
         self.advance(branch, commit, |tx| {
+            add_notes(tx, notes)?;
             for pack in &packs {
                 tx.execute(sql::ADD_PACK, [pack.pin])?;
             }
@@ -377,6 +412,8 @@ impl Repository {
     /// Publications may continue meanwhile. They stay in SQLite until the
     /// next compaction. Commit identities do not change. Run one compaction
     /// per process at a time. The store must hold every current head.
+    ///
+    /// The database file does not shrink. SQLite uses the space again.
     pub fn compact(&mut self, store: &Store<'_>, limit: usize) -> Result<Pack, Failure> {
         let (segments, packs, tips) = {
             let tx = self.db.unchecked_transaction()?;
@@ -406,7 +443,7 @@ impl Repository {
     pub fn backup(&self, to: &Path) -> Result<Repository, Failure> {
         let name = to.to_str().ok_or(io::ErrorKind::InvalidFilename)?;
         self.db.execute(sql::COPY, [name])?;
-        let copy = Self::open(to)?;
+        let copy = Self::open(to, Durability::Device)?;
         for pack in copy.packs()? {
             fs::copy(self.pack(pack.pin).path, &pack.path)?;
             File::open(&pack.path)?.sync_all()?;

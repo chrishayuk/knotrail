@@ -15,12 +15,12 @@ pub enum Failure {
 }
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Graph(_) => "the graph's content was refused",
-            Self::Io(_) => "a file or other destination failed",
+        match self {
+            Self::Graph(e) => write!(f, "the graph was refused: {e}"),
+            Self::Io(e) => write!(f, "a file or other destination failed: {e}"),
             #[cfg(feature = "sqlite")]
-            Self::Database(_) => "the database failed",
-        })
+            Self::Database(e) => write!(f, "the database failed: {e}"),
+        }
     }
 }
 impl error::Error for Failure {

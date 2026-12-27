@@ -249,7 +249,7 @@ fn compare(store: &Store, tip: Pin, n: u64) -> Outcome<()> {
     Ok(())
 }
 fn sustained(file: &Path, n: u64, durability: Durability) -> Outcome<()> {
-    let mut repository = Repository::open_with(file, durability)?;
+    let mut repository = Repository::open(file, durability)?;
     let mut store = repository.load_mapped(map)?;
     let mut tip = repository.head(MAIN)?.ok_or("no head")?;
     let (mut times, mut bytes) = (vec![], 0);
@@ -263,7 +263,7 @@ fn sustained(file: &Path, n: u64, durability: Durability) -> Outcome<()> {
         edge.weight += 1.0;
         let start = Instant::now();
         let next = commit(&store, &[tip], &[Edit::ReplaceEdge(edge)])?;
-        tip = repository.publish(MAIN, &next)?;
+        tip = repository.publish(MAIN, &next, &[])?;
         bytes += next.segment().bytes().len() as u64;
         next.admit(&mut store)?;
         times.push(start.elapsed().as_secs_f64() * 1e3);
@@ -293,7 +293,7 @@ fn run() -> Outcome<()> {
     outcome
 }
 fn measure(kind: &str, source: &str, file: &Path) -> Outcome<()> {
-    let mut repository = Repository::open(file)?;
+    let mut repository = Repository::create(file, Durability::Device)?;
     let empty = Store::new();
     let origin = [1; 32];
     let start = Instant::now();
@@ -304,7 +304,7 @@ fn measure(kind: &str, source: &str, file: &Path) -> Outcome<()> {
     };
     report("build", start, 1);
     let start = Instant::now();
-    let tip = repository.publish_packed(MAIN, &first)?;
+    let tip = repository.publish_packed(MAIN, &first, &[])?;
     report("write_pack", start, 1);
     println!("pack_bytes={}", first.segment().bytes().len());
     drop(first);
@@ -352,7 +352,7 @@ fn read(repository: &Repository, pack: &Pack, tip: Pin) -> Outcome<(u64, u64)> {
 fn evolve(file: &Path, tip: Pin, n: u64, edges: u64) -> Outcome<()> {
     sustained(file, n, Durability::Device)?;
     sustained(file, n, Durability::System)?;
-    let mut repository = Repository::open(file)?;
+    let mut repository = Repository::open(file, Durability::Device)?;
     let start = Instant::now();
     let store = repository.load_mapped(map)?;
     report("reopen_with_history", start, 1);

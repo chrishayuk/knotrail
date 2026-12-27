@@ -7,7 +7,9 @@ mod support;
 
 use knotrail::{
     compute::{Archive, Call, Codec, Dependence, Evolution, Evolve, Input, Limits, Operations},
-    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Repository, Verify},
+    ordered2::{
+        commit, Body, Durability, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Repository, Verify,
+    },
     snapshot::{Error as GraphError, Id, Pin},
 };
 use std::{env, fs, path::Path, process, sync::Arc};
@@ -196,10 +198,10 @@ fn guess(evolution: &Evolution<Table>, tick: u64) -> Option<&'static str> {
     WORDS.get((id - FIRST_WORD) as usize).copied()
 }
 fn run(dir: &Path) -> Outcome<()> {
-    let mut repo = Repository::open(&dir.join("graph"))?;
+    let mut repo = Repository::create(&dir.join("graph"), Durability::Device)?;
     let mut store = repo.load(Verify::Now)?;
     let first = commit(&store, &[], &empty_table()?)?;
-    repo.publish(MAIN, &first)?;
+    repo.publish(MAIN, &first, &[])?;
     let first = first.admit(&mut store)?;
 
     let mut evolution = Evolution::new(Table, &Graph::open(&store, first)?, LIMITS)?;

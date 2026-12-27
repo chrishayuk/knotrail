@@ -54,7 +54,7 @@ Add the library to an existing Rust project. `cargo install --locked knotrail-cl
 
 ```toml
 [dependencies]
-knotrail = "0.5"
+knotrail = "0.7"
 ```
 
 The library has **no default dependencies**. Callers supply a row reader and an observer. The reader can borrow a resident adjacency list or a validated snapshot. The observer decides how to retain or combine contributions.
@@ -79,7 +79,7 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `acyclic` (experimental) | Whether planned dependencies would close a cycle, charged step by step. No feature needed |
 | `snapshot` | Validated immutable bytes, exact ID lookup and inverse adjacency |
 | `query` | Read-only bounded pattern inspection through a Rust plan or a small Cypher subset |
-| `sqlite` | Atomic publication, explicit predecessor checks and linear history audits |
+| `sqlite` | Files. The journal of ordered1, `ordered2::Repository` with branches, and `compute::Archive` for saved sessions. Needs a C compiler |
 | `knotrail-cli` | Local commands, an offline HTML inspector and experimental live graphs |
 | `ordered2` (experimental) | Incremental commits, branches, merges, diffs, typed properties and stable edge identities |
 | `compute` (experimental) | Runs your operations over a graph and recomputes only what a change can reach. Includes `substitution`, which replaces part of a graph with evidence |

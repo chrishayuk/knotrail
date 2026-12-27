@@ -66,15 +66,15 @@ fn verify_row(graph: &Graph, id: u64, n: u64, edits: &BTreeMap<u64, u32>) -> Out
     Ok(())
 }
 fn build(file: &Path, n: u64) -> Outcome<()> {
-    let mut repository = Repository::open(file)?;
+    let mut repository = Repository::create(file, Durability::Device)?;
     let empty = Store::new();
     let first = load(&empty, [1; 32], synthetic(n))?;
     println!("pack_bytes={}", first.segment().bytes().len());
-    repository.publish_packed(MAIN, &first)?;
+    repository.publish_packed(MAIN, &first, &[])?;
     Ok(())
 }
 fn read(file: &Path) -> Outcome<()> {
-    let repository = Repository::open(file)?;
+    let repository = Repository::open(file, Durability::Device)?;
     let size: u64 = repository
         .packs()?
         .iter()
@@ -120,7 +120,7 @@ fn read(file: &Path) -> Outcome<()> {
 }
 /// Each published commit is printed, so whoever stops this knows the last one.
 fn edit(file: &Path, count: u64) -> Outcome<()> {
-    let mut repository = Repository::open_with(file, Durability::Device)?;
+    let mut repository = Repository::open(file, Durability::Device)?;
     let mut store = repository.load_mapped(map)?;
     let mut tip = repository.head(MAIN)?.ok_or("no head")?;
     let (n, _) = Graph::open(&store, tip)?.counts()?;
@@ -132,7 +132,7 @@ fn edit(file: &Path, count: u64) -> Outcome<()> {
         let mut edge = graph.row(edited(i, n))?.uses()[0].declaration();
         edge.weight += STEP;
         let next = commit(&store, &[tip], &[Edit::ReplaceEdge(edge)])?;
-        tip = repository.publish(MAIN, &next)?;
+        tip = repository.publish(MAIN, &next, &[])?;
         times.push(start.elapsed().as_secs_f64() * 1e3);
         println!("published {} {}", i + 1, short(tip));
         next.admit(&mut store)?;
@@ -144,7 +144,7 @@ fn edit(file: &Path, count: u64) -> Outcome<()> {
 /// After a kill: the last commit that was reported is there, or the one that
 /// was being published, and every edit up to it is in the graph.
 fn check(file: &Path, reported: &str) -> Outcome<()> {
-    let repository = Repository::open(file)?;
+    let repository = Repository::open(file, Durability::Device)?;
     let start = Instant::now();
     let store = repository.load_mapped(map)?;
     let tip = repository.head(MAIN)?.ok_or("no head")?;
@@ -164,7 +164,7 @@ fn check(file: &Path, reported: &str) -> Outcome<()> {
     Ok(())
 }
 fn verify_all(file: &Path) -> Outcome<()> {
-    let repository = Repository::open(file)?;
+    let repository = Repository::open(file, Durability::Device)?;
     let store = repository.load_mapped(map)?;
     let tip = repository.head(MAIN)?.ok_or("no head")?;
     let start = Instant::now();

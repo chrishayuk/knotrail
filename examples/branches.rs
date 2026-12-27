@@ -46,7 +46,7 @@ fn publish(
     branch: &str,
     next: Commit,
 ) -> Outcome<Pin> {
-    let tip = repo.publish(branch, &next)?;
+    let tip = repo.publish(branch, &next, &[])?;
     next.admit(store)?;
     past.insert(tip, Graph::open(store, tip)?.state());
     Ok(tip)
@@ -78,10 +78,10 @@ fn reproduce(store: &Store, past: &Past, tip: Pin) -> Outcome<()> {
     Ok(())
 }
 fn demonstrate(dir: &Path, n: u64) -> Outcome<()> {
-    let mut repo = Repository::open(&dir.join("graph"))?;
+    let mut repo = Repository::create(&dir.join("graph"), Durability::Device)?;
     let start = Instant::now();
     let first = build(n)?;
-    let base = repo.publish_packed(MAIN, &first)?;
+    let base = repo.publish_packed(MAIN, &first, &[])?;
     drop(first);
     repo.branch(EXPERIMENT, MAIN)?;
     let mut store = repo.load(Verify::Now)?;

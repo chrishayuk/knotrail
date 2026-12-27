@@ -24,7 +24,7 @@ impl Scratch {
         Self(dir)
     }
     fn repository(&self) -> Repository {
-        Repository::open_with(&self.0.join("graph"), Durability::System).unwrap()
+        Repository::create(&self.0.join("graph"), Durability::System).unwrap()
     }
 }
 impl Drop for Scratch {
@@ -74,7 +74,7 @@ fn a_reader_that_only_has_the_files() {
     let dir = Path::new(&dir);
     let to = dir.join("copy");
     let file = dir.join("graph");
-    let repo = Repository::open_with(&file, Durability::System).unwrap();
+    let repo = Repository::open(&file, Durability::System).unwrap();
     let mut copy = repo.backup(&to).unwrap();
     read_and_pack(&mut copy);
     drop(copy);
@@ -90,13 +90,13 @@ fn a_change_does_not_rest_on_a_trial_that_was_dropped() {
     let scratch = Scratch::new("trial");
     let mut repo = scratch.repository();
     let first = commit(&Store::new(), &[], &nodes(500)).unwrap();
-    let head = repo.publish(MAIN, &first).unwrap();
+    let head = repo.publish(MAIN, &first, &[]).unwrap();
     let mut store = repo.load(Verify::Now).unwrap();
     let trial = commit(&store, &[head], &[put(9000, 1)]).unwrap();
     trial.admit(&mut store).unwrap();
     // It shares the new chunk with the trial.
     let real = commit(&store, &[head], &[put(9000, 1), put(1, 5)]).unwrap();
-    repo.publish(MAIN, &real).unwrap();
+    repo.publish(MAIN, &real, &[]).unwrap();
     read_elsewhere(&scratch);
 }
 #[test]
@@ -105,14 +105,14 @@ fn a_commit_that_was_prepared_twice_is_published_whole() {
         let scratch = Scratch::new(if is_packed { "twice-packed" } else { "twice" });
         let mut repo = scratch.repository();
         let first = commit(&Store::new(), &[], &nodes(500)).unwrap();
-        let head = repo.publish(MAIN, &first).unwrap();
+        let head = repo.publish(MAIN, &first, &[]).unwrap();
         let mut store = repo.load(Verify::Now).unwrap();
         let prepare = |store: &Store<'_>| commit(store, &[head], &[put(1, 5)]).unwrap();
         prepare(&store).admit(&mut store).unwrap();
         let again = prepare(&store);
         match is_packed {
-            true => repo.publish_packed(MAIN, &again),
-            false => repo.publish(MAIN, &again),
+            true => repo.publish_packed(MAIN, &again, &[]),
+            false => repo.publish(MAIN, &again, &[]),
         }
         .unwrap();
         read_elsewhere(&scratch);
@@ -134,7 +134,7 @@ fn a_store_from_elsewhere_lends_nothing_that_is_not_published() {
         .unwrap();
         // All of it is in the store, and none in the repository.
         let same = commit(&store, &[], &nodes(500)).unwrap();
-        repo.publish(MAIN, &same).unwrap();
+        repo.publish(MAIN, &same, &[]).unwrap();
         read_elsewhere(&scratch);
     }
 }
@@ -166,12 +166,12 @@ fn a_merge_needs_all_its_parents_published() {
     let scratch = Scratch::new("parents");
     let mut repo = scratch.repository();
     let first = commit(&Store::new(), &[], &nodes(500)).unwrap();
-    let head = repo.publish(MAIN, &first).unwrap();
+    let head = repo.publish(MAIN, &first, &[]).unwrap();
     repo.branch(SIDE, MAIN).unwrap();
     let mut store = repo.load(Verify::Now).unwrap();
     let ours = commit(&store, &[head], &[put(1, 1)]).unwrap();
     let theirs = commit(&store, &[head], &[put(400, 2)]).unwrap();
-    repo.publish(MAIN, &ours).unwrap();
+    repo.publish(MAIN, &ours, &[]).unwrap();
     let tips = [ours.pin(), theirs.pin()];
     ours.admit(&mut store).unwrap();
     theirs.clone().admit(&mut store).unwrap();
@@ -179,15 +179,15 @@ fn a_merge_needs_all_its_parents_published() {
         panic!("they change different nodes");
     };
     for refused in [
-        repo.publish(MAIN, &merged),
-        repo.publish_packed(MAIN, &merged),
+        repo.publish(MAIN, &merged, &[]),
+        repo.publish_packed(MAIN, &merged, &[]),
     ] {
         assert!(matches!(refused, Err(Failure::Graph(Error::Missing))));
     }
     assert_eq!(repo.head(MAIN).unwrap(), Some(tips[0]));
     read_elsewhere(&scratch);
-    repo.publish(SIDE, &theirs).unwrap();
-    repo.publish(MAIN, &merged).unwrap();
+    repo.publish(SIDE, &theirs, &[]).unwrap();
+    repo.publish(MAIN, &merged, &[]).unwrap();
     read_elsewhere(&scratch);
 }
 /// Two branches, trials that are kept in memory, merges, reverts, and stores
@@ -206,7 +206,7 @@ fn any_mix_of_trials_and_publications_can_be_read_elsewhere() {
             (x >> 33) % n
         };
         let first = commit(&Store::new(), &[], &nodes(300)).unwrap();
-        repo.publish(MAIN, &first).unwrap();
+        repo.publish(MAIN, &first, &[]).unwrap();
         repo.branch(SIDE, MAIN).unwrap();
         let mut store = repo.load(Verify::Now).unwrap();
         let mut is_old = false;
@@ -250,8 +250,8 @@ fn any_mix_of_trials_and_publications_can_be_read_elsewhere() {
             let is_trial = below(3) == 0;
             if !is_trial {
                 let published = match below(4) {
-                    0 => repo.publish_packed(branch, &next),
-                    _ => repo.publish(branch, &next),
+                    0 => repo.publish_packed(branch, &next, &[]),
+                    _ => repo.publish(branch, &next, &[]),
                 };
                 published.unwrap();
                 shared += usize::from(next.segment().bytes().len() < 200);

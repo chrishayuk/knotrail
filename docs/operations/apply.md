@@ -13,7 +13,7 @@ Publish an explicit graph edit for subsequent reads.
 From the tutorial checkout run `cargo run --locked -p knotrail --example incremental --all-features`. Find this excerpt in [the full Rust example](../../examples/incremental.rs).
 
 ```rust
-repo.publish("upgrade", &second)?;
+repo.publish("upgrade", &second, &[])?;
 ```
 
 ## In Workbench
