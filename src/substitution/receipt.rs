@@ -15,6 +15,9 @@ use std::collections::BTreeSet;
 const FIRST: &[u8] = b"knotrail.substitution.receipt.1";
 /// Leads the bytes of a receipt.
 const MAGIC: &[u8] = b"knotrail.substitution.receipt.2";
+/// Leads receipts of a replacement that was accepted within a tolerance, so
+/// that a version that knows no tolerance refuses them.
+const TOLERANT: &[u8] = b"knotrail.substitution.receipt.3";
 
 /// A trial and its verdict. It is enough to build the candidate again, also
 /// one that was never published.
@@ -41,7 +44,10 @@ impl Receipt {
     /// Bytes to store. [`Receipt::decode`] reads them.
     pub fn encode(&self) -> Result<Vec<u8>, Error> {
         let mut w = Writer::new();
-        w.blob(MAGIC);
+        w.blob(match self.verdict {
+            Verdict::Within { .. } => TOLERANT,
+            _ => MAGIC,
+        });
         w.raw(&self.original);
         w.raw(&self.candidate);
         w.u64(self.region.len() as u64);
@@ -58,11 +64,10 @@ impl Receipt {
     /// only damage to the structure shows, unless a repository kept the bytes.
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
         let mut r = Reader::new(bytes);
-        let is_first = match r.blob()? {
-            FIRST => true,
-            MAGIC => false,
-            _ => return Err(Error::Unsupported),
-        };
+        let format = r.blob()?;
+        if ![FIRST, MAGIC, TOLERANT].contains(&format) {
+            return Err(Error::Unsupported);
+        }
         let (original, candidate, ids) = (r.pin()?, r.pin()?, r.u64()?);
         let ids: Vec<Id> = (0..ids).map(|_| r.u64()).collect::<Result<_, _>>()?;
         if !ids.is_sorted_by(|a, b| a < b) {
@@ -78,14 +83,19 @@ impl Receipt {
             after: r.blob()?.to_vec(),
             verdict: stored::read(&mut r)?,
         };
-        if !is_first {
-            stored::unseal(bytes, r)?;
-            return Ok(receipt);
-        }
-        if matches!(receipt.verdict, Verdict::Insufficient(_)) {
+        // Each format holds the verdicts that it was made for and no other.
+        let is_known = match receipt.verdict {
+            Verdict::Accepted | Verdict::Rejected => format != TOLERANT,
+            Verdict::Insufficient(_) => format == MAGIC,
+            Verdict::Within { .. } => format == TOLERANT,
+        };
+        if !is_known {
             return Err(Error::Invalid);
         }
-        r.finish()?;
+        match format == FIRST {
+            true => r.finish()?,
+            false => stored::unseal(bytes, r)?,
+        }
         Ok(receipt)
     }
     /// Prepare the candidate again. It has the same identity as before.

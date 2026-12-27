@@ -32,7 +32,8 @@ pub enum Scope {
 /// Accepts a replacement if nothing outside the region gives another result,
 /// and nothing that is watched does, after each of some observations.
 ///
-/// Values are compared by [identity](Operations::identity). A use that now reads
+/// Values are compared by [identity](Operations::identity), so one bit is a
+/// difference. [`Tolerant`](super::Tolerant) allows more. A use that now reads
 /// another port counts as different, because only the consumer knows what a port
 /// gives. An operation that refuses in either version ends the trial without a
 /// verdict.
@@ -124,31 +125,14 @@ impl Behaviour {
         })
     }
 }
-impl<O: Operations<Value: Clone>, F: Fn() -> O> Contract for Panel<O, F> {
-    type Evidence = Behaviour;
-    type Error = Refusal<O::Error>;
-    fn version(&self) -> Pin {
-        let ops = (self.operations)();
-        let mut w = Writer::new();
-        w.raw(VERSION);
-        w.raw(&ops.version());
-        w.byte(match self.scope {
-            Scope::Graph => 0,
-            Scope::Readers => 1,
-        });
-        w.u64(self.needed);
-        w.u64(self.watched.len() as u64);
-        self.watched.iter().for_each(|id| w.u64(*id));
-        for tick in &self.observations {
-            w.u64(tick.len() as u64);
-            for (id, value) in tick {
-                w.u64(*id);
-                w.raw(&ops.identity(value));
-            }
-        }
-        pin(&w.finish())
-    }
-    fn observe(&self, graph: &Graph<'_>, part: &Part) -> Result<Behaviour, Refusal<O::Error>> {
+impl<O: Operations<Value: Clone>, F: Fn() -> O> Panel<O, F> {
+    /// Run one version and hand over every value that there was to see.
+    pub(super) fn look(
+        &self,
+        graph: &Graph<'_>,
+        part: &Part,
+        mut each: impl FnMut(u64, Point, &O::Value),
+    ) -> Result<Behaviour, Refusal<O::Error>> {
         let uses = part.boundary.outputs.iter();
         let mut points: Vec<(Point, Id, u32)> = uses
             .map(|e| (Point::Use(e.edge), e.target, e.port))
@@ -177,7 +161,10 @@ impl<O: Operations<Value: Clone>, F: Fn() -> O> Contract for Panel<O, F> {
             };
             let read = |&(point, id, port): &(Point, Id, u32)| {
                 let value = match session.status(tick, id).ok_or(Error::Missing)? {
-                    Status::Value(value) => Some(session.operations().identity(value)),
+                    Status::Value(value) => {
+                        each(tick, point, value);
+                        Some(session.operations().identity(value))
+                    }
                     Status::Pending(_) => None,
                 };
                 Ok((point, Seen { port, value }))
@@ -185,6 +172,34 @@ impl<O: Operations<Value: Clone>, F: Fn() -> O> Contract for Panel<O, F> {
             seen.push(points.iter().map(read).collect::<Result<_, Error>>()?);
         }
         Ok(Behaviour(seen))
+    }
+}
+impl<O: Operations<Value: Clone>, F: Fn() -> O> Contract for Panel<O, F> {
+    type Evidence = Behaviour;
+    type Error = Refusal<O::Error>;
+    fn version(&self) -> Pin {
+        let ops = (self.operations)();
+        let mut w = Writer::new();
+        w.raw(VERSION);
+        w.raw(&ops.version());
+        w.byte(match self.scope {
+            Scope::Graph => 0,
+            Scope::Readers => 1,
+        });
+        w.u64(self.needed);
+        w.u64(self.watched.len() as u64);
+        self.watched.iter().for_each(|id| w.u64(*id));
+        for tick in &self.observations {
+            w.u64(tick.len() as u64);
+            for (id, value) in tick {
+                w.u64(*id);
+                w.raw(&ops.identity(value));
+            }
+        }
+        pin(&w.finish())
+    }
+    fn observe(&self, graph: &Graph<'_>, part: &Part) -> Result<Behaviour, Refusal<O::Error>> {
+        self.look(graph, part, |_, _, _| {})
     }
     fn judge(&self, original: &Behaviour, candidate: &Behaviour) -> Verdict {
         if original != candidate {
