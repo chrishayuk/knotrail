@@ -1,0 +1,85 @@
+//! What somebody wanted to remember about commits.
+use super::{
+    seal::{self, Row, Tally},
+    sql, Note,
+};
+use crate::{
+    ordered2::{Damage, Failure},
+    pin, Error, Pin,
+};
+use rusqlite::{params, Connection, Transaction};
+
+/// Kinds that begin like this are the engine's own word, and it writes none yet.
+const OURS: &str = "knotrail.";
+
+fn digest(sequence: i64, kind: &str, pin: &Pin) -> Pin {
+    let row = Row::of("knotrail_note").number(sequence).text(kind);
+    row.blob(pin).digest()
+}
+/// Refuse what only the engine may say. Ask before anything is written.
+pub(super) fn may_say(notes: &[Note]) -> Result<(), Failure> {
+    match notes.iter().find(|note| note.kind.starts_with(OURS)) {
+        Some(note) => Err(Failure::Reserved(note.kind.clone())),
+        None => Ok(()),
+    }
+}
+/// Keep them. An equal one is kept once.
+pub(super) fn add(tx: &Transaction<'_>, notes: &[Note]) -> Result<(), Failure> {
+    let (mut by, mut held) = (Tally::default(), vec![]);
+    let mut add = tx.prepare_cached(sql::ADD_NOTE)?;
+    for note in notes {
+        let id = pin(&note.data);
+        match add.execute(params![note.kind, id, note.data])? {
+            0 => held.push((&note.kind, id)),
+            _ => by.add(&digest(tx.last_insert_rowid(), &note.kind, &id)),
+        }
+    }
+    seal::change(tx, Damage::Notes, by)?;
+    // An index said that these are here already. The table has to say it too.
+    let is_held = |all: Vec<Held>| {
+        let has = |(kind, id)| all.iter().any(|held| (&held.kind, held.pin) == (kind, id));
+        held.iter().copied().all(has)
+    };
+    match held.is_empty() || is_held(all(tx, None)?) {
+        true => Ok(()),
+        false => Err(Failure::Damaged(Damage::Notes)),
+    }
+}
+struct Held {
+    kind: String,
+    pin: Pin,
+    /// Only of the kind that was asked for.
+    data: Option<Vec<u8>>,
+}
+/// All of them, oldest first, compared with what there has to be.
+fn all(db: &Connection, kind: Option<&str>) -> Result<Vec<Held>, Failure> {
+    let mut stmt = db.prepare_cached(sql::NOTES)?;
+    let rows = stmt.query_map([kind], |r| {
+        let (pin, data) = (r.get(2)?, r.get(3)?);
+        let kind = r.get(1)?;
+        Ok((r.get(0)?, Held { kind, pin, data }))
+    })?;
+    let (mut found, mut notes) = (Tally::default(), vec![]);
+    for row in rows {
+        let (sequence, note) = row?;
+        found.add(&digest(sequence, &note.kind, &note.pin));
+        notes.push(note);
+    }
+    seal::compare(db, Damage::Notes, found)?;
+    Ok(notes)
+}
+/// Refuse a damaged table.
+pub(super) fn check(db: &Connection) -> Result<(), Failure> {
+    all(db, None).map(|_| ())
+}
+/// The content of all notes of one kind, oldest first.
+pub(super) fn of(db: &Connection, kind: &str) -> Result<Vec<Vec<u8>>, Failure> {
+    let mut found = vec![];
+    for note in all(db, Some(kind))? {
+        match note.data {
+            Some(data) if pin(&data) != note.pin => return Err(Error::Damaged.into()),
+            data => found.extend(data),
+        }
+    }
+    Ok(found)
+}

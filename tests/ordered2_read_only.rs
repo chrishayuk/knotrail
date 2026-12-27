@@ -206,7 +206,8 @@ fn look_beside_a_branch(file: &Path, after: impl Fn()) -> (Heads, usize) {
             after();
         }
         assert_eq!((log_len(file), fs::metadata(file)?.len()), (None, before));
-        Ok(heads(repository))
+        // What was read before and after need not fit together.
+        Ok(repository.branches()?.into_iter().collect())
     });
     (found.unwrap(), runs)
 }

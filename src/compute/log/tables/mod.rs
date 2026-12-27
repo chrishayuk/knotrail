@@ -21,8 +21,10 @@ use crate::{
     compute::{
         dirty::Written, operation, Codec, ExecutionContract, Operations, Session, CAUSE_VERSION,
     },
-    database::has_table,
     ordered2::{
+        seal,
+        sessions::{self, Listed},
+        sum::Sum,
         wire::{Reader, Writer},
         Failure,
     },
@@ -31,7 +33,7 @@ use crate::{
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, error, fmt};
-use ticks::{Changes, Sum};
+use ticks::Changes;
 
 /// The format of a saved session that this reads and writes.
 pub const FORMAT: i64 = 4;
@@ -254,27 +256,40 @@ fn digest(name: &str, content: &[u8]) -> Pin {
     let h = h.chain_update(name).chain_update(content);
     h.finalize().into()
 }
-/// Make the tables in a database that has none of them.
+/// Make the tables in a database that has none of them. A repository says from
+/// then on that it has them.
 pub fn create(tx: &Transaction<'_>) -> Result<(), Failed> {
-    Ok(tx.execute_batch(sql::SCHEMA)?)
+    sealing(tx, || {
+        tx.execute_batch(sql::SCHEMA)?;
+        Ok(sessions::begin(tx)?)
+    })
 }
-/// Whether somebody made the tables here.
-pub(in crate::compute) fn are_there(db: &Connection) -> rusqlite::Result<bool> {
-    has_table(db, sql::TABLE)
+/// Compare the seal before a write and renew it afterwards, if there is one.
+fn sealing<T>(
+    tx: &Transaction<'_>,
+    write: impl FnOnce() -> Result<T, Failed>,
+) -> Result<T, Failed> {
+    let is_sealed = sessions::is_sealed(tx)?;
+    if is_sealed {
+        seal::check(tx)?;
+    }
+    let out = write()?;
+    if is_sealed {
+        seal::renew(tx)?;
+    }
+    Ok(out)
 }
 fn find(tx: &Connection, name: &str) -> Result<Option<(i64, SessionRow)>, Failed> {
-    let columns = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?));
-    let found: Option<(i64, i64, Vec<u8>, Pin)> =
-        tx.query_row(sql::SESSION, [name], columns).optional()?;
-    let Some((id, format, content, is)) = found else {
+    let Some(one) = sessions::all(tx)?.into_iter().find(|one| one.name == name) else {
         return Ok(None);
     };
-    if format != FORMAT {
-        return Err(Failed::Format(format));
+    if one.format != FORMAT {
+        return Err(Failed::Format(one.format));
     }
+    let content: Vec<u8> = tx.query_row(sql::CONTENT, [one.id], |r| r.get(0))?;
     let row = SessionRow::read(&content).ok();
-    let row = row.filter(|_| digest(name, &content) == is);
-    Ok(Some((id, row.ok_or(Failed::Session)?)))
+    let row = row.filter(|_| digest(name, &content) == one.digest);
+    Ok(Some((one.id, row.ok_or(Failed::Session)?)))
 }
 /// Save what a session was told since its last save, and what follows for its
 /// row and those of its ticks. For an evolution give [`super::super::Evolution::session`].
@@ -294,6 +309,22 @@ fn find(tx: &Connection, name: &str) -> Result<Option<(i64, SessionRow)>, Failed
 /// Saved results of places that changed since are given up here. New ones are
 /// only written by [`super::super::Sessions`].
 pub fn save<O, C>(
+    tx: &Transaction<'_>,
+    lineage: &Pin,
+    name: &str,
+    codec: &C,
+    session: &Session<O>,
+    branch: Option<&str>,
+) -> Result<Saved, Failed>
+where
+    O: Operations,
+    C: Codec<Value = O::Value>,
+{
+    sealing(tx, || {
+        save_unsealed(tx, lineage, name, codec, session, branch)
+    })
+}
+fn save_unsealed<O, C>(
     tx: &Transaction<'_>,
     lineage: &Pin,
     name: &str,
@@ -392,6 +423,7 @@ where
             let columns = params![name, FORMAT, [0u8; 0], [0u8; 32]];
             tx.execute(sql::ADD_SESSION, columns)?;
             let id = tx.last_insert_rowid();
+            sessions::changed(tx, None, id)?;
             write(id, &first)?;
             (id, Sum::default(), first.clone())
         }
@@ -436,7 +468,9 @@ where
 fn set(tx: &Transaction<'_>, id: i64, name: &str, row: &SessionRow) -> Result<u64, Failed> {
     let content = row.write();
     let digest = digest(name, &content);
+    let before = sessions::one(tx, id)?;
     tx.execute(sql::SET_SESSION, params![id, content, digest])?;
+    sessions::changed(tx, Some(before), id)?;
     Ok(content.len() as u64)
 }
 /// Let a session open with this index from now on.
@@ -451,8 +485,8 @@ pub(in crate::compute) fn set_index(
     set(tx, known.id, name, &row).map(|_| ())
 }
 /// The indexes that sessions open with. One in a damaged row is lost.
-pub(crate) fn indexes(db: &Connection) -> rusqlite::Result<Vec<Pin>> {
-    if !are_there(db)? {
+pub(crate) fn indexes(db: &Connection) -> Result<Vec<Pin>, Failure> {
+    if !sessions::are_kept(db)? {
         return Ok(vec![]);
     }
     let mut statement = db.prepare(sql::ALL_SESSIONS)?;
@@ -615,14 +649,11 @@ pub(in crate::compute) fn open<C: Codec>(
 /// only in their rows, so all of these have to be those that were saved last.
 /// Whatever cannot be trusted is refused as [`Failure::Unnamed`].
 pub(crate) fn named(db: &Connection) -> Result<Vec<Pin>, Failure> {
-    if !are_there(db)? {
+    if !sessions::are_kept(db)? {
         return Ok(vec![]);
     }
-    let mut names = db.prepare(sql::NAMES)?;
-    let names = names.query_map([], |r| r.get(0))?;
     let mut named = BTreeSet::new();
-    for name in names {
-        let name: String = name?;
+    for Listed { name, .. } in sessions::all(db)? {
         match named_by(db, &name) {
             Ok(pins) => named.extend(pins),
             Err(Failed::Store(failure)) => return Err(failure),

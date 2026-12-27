@@ -18,7 +18,7 @@ use super::{
     Codec, Evolution, Evolve, Index, Operations, Session,
 };
 use crate::{
-    ordered2::{Commit, Failure, Repository, SESSIONS},
+    ordered2::{sessions, Commit, Failure, Repository},
     Error, Pin,
 };
 use rusqlite::Connection;
@@ -29,9 +29,6 @@ use std::{
         Mutex, MutexGuard, PoisonError,
     },
 };
-
-/// The version of the tables, for programs that do not know them.
-const VERSION: i64 = 1;
 
 /// What one save added, without what the database needs to keep it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -77,16 +74,15 @@ impl<C: Codec> Sessions<C> {
     /// The first call makes the tables. From then on a version of Knotrail that
     /// does not know them can read the repository but not write to it.
     pub fn of(repository: &mut Repository, codec: C, capacity: u64) -> Result<Self, Failure> {
-        let is_new = !repository.read(|tx| Ok::<_, Failure>(tables::are_there(tx)?))?;
+        let is_new = !repository.read(|tx| sessions::are_kept(tx))?;
         if is_new {
             repository.transact(|tx| {
                 // Somebody else may have been faster.
-                if !tables::are_there(tx)? {
+                if !sessions::are_kept(tx)? {
                     tables::create(tx).map_err(|failed| match failed {
                         Failed::Store(failure) => failure,
                         _ => Error::Invalid.into(),
                     })?;
-                    Repository::add_feature(tx, SESSIONS, VERSION)?;
                 }
                 Ok(())
             })?;

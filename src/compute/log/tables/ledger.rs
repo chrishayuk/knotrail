@@ -2,7 +2,7 @@
 //!
 //! Everything here can be lost, and that costs time. So each row has a digest,
 //! and one that does not match says nothing.
-use super::{results, sql, ticks::Sum, Failed, Known};
+use super::{results, sql, Failed, Known, Sum};
 use crate::{
     compute::{
         timeline::{Kept, Origin},
