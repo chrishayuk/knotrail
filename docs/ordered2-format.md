@@ -148,6 +148,18 @@ The result must be the state that the commit names. That is what makes a history
 3. For each commit, read `N` and `F`, check every rule above and build all four maps again. Their roots must be the ones in the state.
 4. For each commit with edits, apply them to the first parent. The roots must again be equal. An import cannot be repeated without its source.
 
+## Repositories
+
+A repository is a SQLite database and pack files beside it. A reader needs three tables:
+
+| Table | Columns | Content |
+|---|---|---|
+| `ordered2_head` | `branch`, `tip` | The name of each branch and the pin of its last commit |
+| `ordered2_segment` | `pin`, `data` | Segments held in the database |
+| `ordered2_pack` | `pin` | Segments held in files |
+
+The file of a pack has the name of the database, a dot, its pin in lower-case hexadecimal and `.pack`. Refuse a repository if such a file is missing. Ignore files that no row names. All segments together must hold every object that the heads reach.
+
 ## Pinned example
 
 [This segment](../tests/data/ordered2-history.seg) holds an import, edits of every kind, two branches, a merge, a commit without edits and a use that moves along its row. Its pin and its commits are, parents first and the tip last:
@@ -177,5 +189,7 @@ python3 scripts/ordered2_reader.py tests/data/ordered2-history.seg \
 ```
 
 [A second script](../scripts/check-ordered2.py) damages the segment in more than 7,000 ways and makes 344 further histories, most of them with one rule broken and every digest right. **The Rust code and the Python reader give the same verdict on each of the 344.** They also agree on 6,000 more, each with a flipped bit in one object and every digest above it corrected.
+
+[A third script](../scripts/check-repositories.py) reads whole repositories. [Random histories](../tests/storage_histories.rs) write them, packs and logs included, together with what the Rust code read. Copies have a changed, cut or missing pack, a changed or missing row, or a changed head. Of 228 repositories both readers refused the same 174. On the others they agreed on every state, 739 in all.
 
 These forgeries found three faults in the Rust code. It accepted a parent named twice and a row for occurrence zero. And replaying edits on a map whose link gave a higher last key than its chunk had never ended. A review then found that a few chunks which name each other many times could keep a reader busy practically forever. All of these are refused now.
