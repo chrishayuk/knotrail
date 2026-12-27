@@ -85,7 +85,8 @@ let session = Session::new(ops, &graph, OPTIONS)?;
 
 - **These keep their names and meaning.** They are what consumers already use.
 - **A probe reads as a session.** `Probe` gives read access to its `Session`, and `EvolutionProbe` to its `Evolution`, in place of the copied methods. The changes stay written out, so a probe still cannot save, release or change options.
-- **`Operations` does not change.** Three methods are required, and the others have safe defaults.
+- **`Operations` changes in one place.** `waits` returns a `Result`, like `select` and `run`, so an operation that cannot say what it waits for refuses the change. Three methods are required, and the others have safe defaults.
+- **Refusals say what was wrong and where.** `Refusal::Graph` stood for several mistakes. `Absent` names the tick, occurrence, observation or released result that is not there. `Stranded` names an occurrence that was given a value and that the new graph lacks. `OtherGraph` means that the session follows another graph. `Foreign` names an operation that asked for something it does not have.
 
 ### Saving and resuming
 
@@ -151,6 +152,8 @@ Nothing here is built for them. What must not be lost is in the [roadmap](../roa
 | Relying on `OnDemand` after resuming | Say so in the options |
 | `Repository::open(file)` | `create(file, Durability::Device)` if there is none yet, otherwise `open(file, Durability::Device)`. A path is never read as a URI |
 | `publish(branch, &commit)`, `publish_with` | `publish(branch, &commit, &notes)`, with `&[]` for none |
+| `Operations::waits` returning a list | The same list in `Ok` |
+| `Refusal::Graph` with `Missing`, `Stale` or `Invalid`, for a call or an operation that named the wrong thing | `Refusal::Absent`, `Stranded`, `OtherGraph` or `Foreign` |
 | `identity::Id` | `identity::Handle` |
 | `snapshot::{Id, Pin, Error}` | `knotrail::{Id, Pin, Error}`. The old paths still work |
 
