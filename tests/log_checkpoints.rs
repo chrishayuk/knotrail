@@ -79,7 +79,14 @@ fn tell(
     told: &Told,
     limit: u64,
 ) -> Result<Vec<Pin>, String> {
-    e.change_options(|o| o.budget.logical.operations = limit);
+    e.change_options(|o| {
+        let logical = &mut o.budget.logical;
+        *match limit % 4 {
+            0 => &mut logical.reads,
+            1 => &mut logical.edits,
+            _ => &mut logical.operations,
+        } = limit;
+    });
     let done = match told.clone() {
         Told::Observe(values) => e.observe(store, values),
         Told::Replace(tick, node, value) => e.intervene(store, tick, node, value),
@@ -127,9 +134,10 @@ struct Met {
     refused: usize,
     /// Changes to a tick before the checkpoint that a twin went on from.
     before: usize,
-    /// Refused only because lost state had to be made again within the limit.
-    made_again: usize,
-    made_again_for_a_tick: usize,
+    /// Refused by both under a limit on logical work.
+    bounded: usize,
+    /// Calls that had to restore what was lost.
+    restored: usize,
     /// Refused by another operation than the one that never stopped names.
     other_operation: usize,
 }
@@ -143,6 +151,7 @@ fn going_on_from_a_checkpoint_is_never_having_stopped() {
     assert!(met.from_checkpoint > 100 && met.verified_on > 30, "{met:?}");
     assert!(met.meanwhile > 30 && met.void > 10, "{met:?}");
     assert!(met.refused > 50 && met.before > 30, "{met:?}");
+    assert!(met.bounded > 50 && met.restored > 50, "{met:?}");
 }
 fn history_of(seed: u64, met: &mut Met) {
     let mut r = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
@@ -186,6 +195,8 @@ fn history_of(seed: u64, met: &mut Met) {
             }
         }
         if r.next(4) == 0 {
+            // Nothing tells the other one what was still in doubt here.
+            e.settle(&store).unwrap();
             save(&mut log, &mut e);
             assert_eq!(log.standings().unwrap(), e.session().checkpoints());
             let mut other = store_with(&store, commits(&e).into_iter().chain(bases));
@@ -199,31 +210,30 @@ fn history_of(seed: u64, met: &mut Met) {
             twin = Some((made, other, start.map_or(0, |start| start.ticks)));
         }
         let told = anything(&mut r, ticks, &bases);
-        let limit = if r.next(6) == 0 { r.next(60) } else { u64::MAX };
+        let limit = if r.next(3) == 0 { r.next(60) } else { u64::MAX };
         let done = tell(&mut e, &mut store, &told, limit);
         met.refused += usize::from(done.is_err());
         if let Some((twin, other, start)) = &mut twin {
             let same = tell(twin, other, &told, limit);
-            let is_operation =
-                |done: &Result<_, String>| matches!(done, Err(e) if e.starts_with("Operation"));
-            if same != done && is_operation(&same) && is_operation(&done) {
-                // Several operations refuse this, and which one is asked first
-                // depends on what is in doubt.
-                met.other_operation += 1;
-            } else if same != done {
-                // Making state of long ago again counts as work of the call. There
-                // is no limit of its own for that yet.
-                let is_limit = |e: &String| e.starts_with("Budget(Logical");
-                assert!(
-                    same.as_ref().is_err_and(is_limit),
-                    "seed {seed} {told:?} {limit}: {same:?} and not {done:?}"
-                );
-                assert!(limit < u64::MAX, "{done:?}");
-                met.made_again += 1;
-                met.made_again_for_a_tick += usize::from(matches!(told, Told::Observe(_)));
-                let same = tell(twin, other, &told, u64::MAX);
-                assert!(same == done || is_operation(&same) && is_operation(&done));
+            // If several operations refuse, the one asked first is named, and that
+            // depends on what is in doubt.
+            let is_operation = |done: &Result<_, String>| {
+                let refused = done.as_ref().err();
+                refused.is_some_and(|e| e.starts_with("Operation"))
+            };
+            let is_other = same != done && is_operation(&same) && is_operation(&done);
+            met.other_operation += usize::from(is_other);
+            assert!(
+                same == done || is_other,
+                "seed {seed} {told:?} {limit}: {same:?} and not {done:?}"
+            );
+            let (spent, is) = (twin.session().spent(), e.session().spent());
+            if done.is_ok() {
+                assert_eq!(spent.logical, is.logical, "seed {seed} {told:?}");
             }
+            met.bounded += usize::from(limit < u64::MAX && done.is_err());
+            met.restored += usize::from(spent.restoring.operations > 0);
+            assert_eq!(is.restoring, Work::default());
             if let Told::Replace(tick, ..) | Told::Withdraw(tick, _) = &told {
                 met.before += usize::from(done.is_ok() && tick < start);
             }
@@ -403,6 +413,54 @@ fn a_session_goes_on_from_its_checkpoint_and_a_wrong_result_is_named() {
     assert!(seen(&twin) == seen(&s));
 }
 
+/// Restoring what was lost has a limit of its own, for each call. A call that
+/// needs more is refused by that name and changes nothing.
+#[test]
+fn restoring_has_a_limit_of_its_own() {
+    let mut store = Store::new();
+    let first = build(&mut store, &[], &base(0.0));
+    let graph = Graph::open(&store, first).unwrap();
+    let mut e = Evolution::new(Pupil::default(), &graph, LIMITS).unwrap();
+    for value in [1.0, 0.75, 0.375, 0.5] {
+        e.observe(&mut store, [(PROMPT, value), (WAITS, 1.0)])
+            .unwrap();
+    }
+    let (mut log, saved) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
+    e.hand_over(saved).unwrap();
+    let entry = mark(&mut log, &mut e, &store);
+    let receipt = verify(&log, entry, &mut store, 0);
+    e.admit(&receipt).unwrap();
+    save(&mut log, &mut e);
+    // Needs what stood at the tick before it, long before the checkpoint.
+    let correct = |e: &mut Evolution<Pupil>, store: &mut Store<'_>| {
+        e.intervene(store, 1, PROMPT, Some(2.0)).map(|_| ())
+    };
+    let mut twin = go_on(&log, &mut store, 0);
+    correct(&mut twin, &mut store).unwrap();
+    let whole = twin.session().spent().restoring.operations;
+    correct(&mut e, &mut store).unwrap();
+    assert_eq!(twin.session().spent().logical, e.session().spent().logical);
+    assert!(whole > 0);
+    for most in 0..=whole {
+        let mut twin = go_on(&log, &mut store, 0);
+        let before = seen(twin.session());
+        twin.change_options(|o| o.restoring.operations = most);
+        let done = correct(&mut twin, &mut store);
+        if most == whole {
+            done.unwrap();
+            continue;
+        }
+        let refusal = Refusal::Budget(Measure::Restoring, Resource::Operations);
+        assert_eq!(done.unwrap_err(), refusal);
+        assert!(seen(twin.session()) == before);
+        // What was refused is still lost, and not work of the next call.
+        twin.change_options(|o| o.restoring = Work::UNLIMITED);
+        correct(&mut twin, &mut store).unwrap();
+        let spent = twin.session().spent();
+        assert_eq!(spent.logical, e.session().spent().logical);
+        assert_eq!(spent.restoring.operations, whole);
+    }
+}
 /// Prints what making and verifying a checkpoint cost. Run with --ignored
 /// --nocapture.
 #[test]

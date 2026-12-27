@@ -127,7 +127,7 @@ impl<O: Operations> Session<O> {
     }
     fn blank(ops: O, graph: &Graph<'_>, options: Options) -> Self {
         let mut meter = Meter::default();
-        meter.set_budget(options.budget.clone());
+        meter.set_limits(&options);
         Self {
             ops,
             state: State::new(graph.commit(), options.budget.logical),
@@ -213,7 +213,7 @@ impl<O: Operations> Session<O> {
         // If this panics, nothing has changed.
         let mut options = self.options.clone();
         change(&mut options);
-        self.meter.set_budget(options.budget.clone());
+        self.meter.set_limits(&options);
         self.options = options;
         self.memo.resize(self.options.remembered);
     }
@@ -334,6 +334,18 @@ impl<O: Operations> Session<O> {
         let next = |id: &Id| self.state.stale.next(*id, tick);
         nodes.iter().filter_map(next).min()
     }
+    /// Whether something at a tick is in doubt at any of these occurrences.
+    pub(super) fn is_stale(&self, tick: u64, nodes: &BTreeSet<Id>) -> bool {
+        let mut places = nodes.iter().map(|id| (tick, *id));
+        places.any(|place| self.state.stale.contains(place))
+    }
+    /// Whether something at a tick is in doubt at any of these occurrences, and not
+    /// only because it was lost.
+    pub(super) fn is_in_doubt(&self, tick: u64, nodes: &BTreeSet<Id>) -> bool {
+        let state = &self.state;
+        let mut places = nodes.iter().map(|id| (tick, *id));
+        places.any(|place| state.stale.contains(place) && !state.is_lost(place))
+    }
     pub(super) fn state(&self) -> &State<O::Value> {
         &self.state
     }
@@ -374,6 +386,8 @@ impl<O: Operations> Session<O> {
         self.is_remaking = false;
         self.affected.clear();
         self.state.notes.made(saved, base, standings);
+        // From here on a call pays only for what it puts in doubt itself.
+        self.state.lose();
         self.change_options(|now| *now = options);
     }
     pub(super) fn tell(&mut self, note: Note<O::Value>) {
@@ -578,6 +592,7 @@ impl<O: Operations> Session<O> {
             evidence: &self.state.evidence,
             results: &self.state.results,
             stale: &self.state.stale,
+            lost: Some(&self.state.lost),
             topics: &self.state.topics,
             memo: &self.memo,
             archive: self.archive.as_deref(),

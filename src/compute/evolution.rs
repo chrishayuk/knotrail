@@ -268,10 +268,23 @@ impl<O: Evolve> Evolution<O> {
     ) -> Outcome<Evolved, O> {
         let mut evolved = Evolved::default();
         let mut next_tick = Some(from);
+        // The first tick, and those whose graph has changed.
+        let mut is_new = true;
         while let Some(tick) = next_tick.filter(|tick| *tick < self.session.ticks()) {
             let (here, recorded) = (self.session.pin(tick)?, self.session.pin(tick + 1)?);
             self.session.meter().proceed()?;
-            let edits = self.propose(&Graph::open(store, here)?, tick, &mut evolved.trace)?;
+            let graph = Graph::open(store, here)?;
+            let (ops, meter) = (self.session.operations(), self.session.meter());
+            self.editors.follow(ops, meter, store, here)?;
+            let editors = self.editors.now();
+            if !is_new && !self.session.is_stale(tick, editors) {
+                // What is in doubt here proposes nothing any more.
+                next_tick = self.session.next_stale(tick + 1, self.editors.ever());
+                continue;
+            }
+            // Otherwise one that never stopped would not look at this tick.
+            let is_own = is_new || self.session.is_in_doubt(tick, editors);
+            let edits = self.propose(&graph, tick, is_own, &mut evolved.trace)?;
             let mut next = here;
             if !edits.is_empty() {
                 self.count(&Graph::open(store, here)?, &edits)?;
@@ -287,7 +300,9 @@ impl<O: Evolve> Evolution<O> {
             next_tick = Some(tick + 1);
             if next == recorded {
                 next_tick = self.session.next_stale(tick + 1, self.editors.ever());
+                is_new = false;
             } else {
+                is_new = true;
                 let after = Graph::open(store, next)?;
                 redirect(&mut self.session, tick + 1, &after)?;
             }
@@ -318,12 +333,9 @@ impl<O: Evolve> Evolution<O> {
         &mut self,
         graph: &Graph<'_>,
         tick: u64,
+        is_own: bool,
         trace: &mut Trace,
     ) -> Outcome<Vec<Edit>, O> {
-        let ops = self.session.operations();
-        let meter = self.session.meter();
-        self.editors
-            .follow(ops, meter, graph.store(), graph.commit())?;
         // Evidence can name an occurrence that no longer exists by then.
         for id in self.session.state().evidence.at(tick) {
             Refusal::unless(graph.get(id), Refusal::Stranded(id))?;
@@ -342,7 +354,14 @@ impl<O: Evolve> Evolution<O> {
             edits: edits.len() as u64,
             ..Work::default()
         };
-        self.session.meter().charge(work, work)?;
+        let meter = self.session.meter();
+        match is_own {
+            true => meter.charge(work, work)?,
+            false => {
+                meter.charge(Work::default(), work)?;
+                meter.restore(work)?;
+            }
+        }
         Ok(edits)
     }
 }

@@ -9,6 +9,7 @@ const OPEN: u64 = u64::MAX;
 
 /// Ticks as disjoint half-open ranges, start to end. Most occurrences have one,
 /// which needs no tree.
+#[derive(Clone)]
 enum Ranges {
     One(u64, u64),
     Many(BTreeMap<u64, u64>),
@@ -98,7 +99,7 @@ impl Ranges {
 /// Whatever is marked at the last tick is marked at the next one too, once
 /// there is one: it reads what it read before, so it is in doubt as before. To
 /// tell the last tick, changes are told how many ticks there are.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Stale {
     whole: Whole,
     /// Marks of all others.
@@ -108,7 +109,7 @@ pub(super) struct Stale {
 }
 /// Occurrences that are marked at every tick. After resuming that is all of
 /// them, and most are never asked for, so each takes no more than its ID.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Whole {
     /// Ascending.
     ids: Vec<Id>,
