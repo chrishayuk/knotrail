@@ -5,9 +5,9 @@ use super::{
     operations::{Bytes, Rules, Value, LEARNER, MODEL, TERMS, TRUTH},
 };
 use knotrail::{
-    compute::{Archive, Evaluation, Evolution, Limits, Session},
-    ordered2::{Commit, Graph, Repository, Store},
-    snapshot::{Id, Pin},
+    compute::{Archive, Evaluation, Evolution, Options, Session},
+    ordered2::{Commit, Durability, Graph, Repository, Store},
+    Id, Pin,
 };
 use knotrail_qualify::Outcome;
 use std::{fs, path::Path, sync::Arc, time::Instant};
@@ -16,10 +16,10 @@ pub const GRAPH: &str = "graph";
 const RESULTS: &str = "results";
 /// Bytes of results that the archive may keep.
 const CAPACITY: u64 = 1 << 32;
-const LIMITS: Limits = Limits {
-    operations: usize::MAX,
-    workers: 1,
-    remembered: 0,
+/// Nothing is computed that the learner does not need.
+const OPTIONS: Options = Options {
+    evaluation: Evaluation::OnDemand,
+    ..Options::DEFAULT
 };
 
 pub type Learned = Session<Rules>;
@@ -31,6 +31,12 @@ pub struct Save {
     pub results: u64,
     /// Segments of the new commits.
     pub commits: u64,
+}
+/// Put the first graph into a new repository.
+pub fn create(directory: &Path, course: &str, first: &Commit) -> Outcome<()> {
+    let mut repository = Repository::create(&directory.join(GRAPH), Durability::Device)?;
+    repository.publish_packed(course, first, &[])?;
+    Ok(())
 }
 /// One course of learning. Its evidence and results are in the archive under
 /// its name, and its graphs in the repository on the branch of that name. A
@@ -49,20 +55,19 @@ pub struct Keeper {
 impl Keeper {
     pub fn open(directory: &Path, name: &str) -> Outcome<Self> {
         let start = Instant::now();
-        let repository = Repository::open(&directory.join(GRAPH))?;
+        let repository = Repository::open(&directory.join(GRAPH), Durability::Device)?;
         // The pack is checked where it is read.
         let mut store = repository.load_mapped(fs::read)?;
         let loaded = start.elapsed();
         let head = repository.head(name)?;
         let archive = Arc::new(Archive::open(&directory.join(RESULTS), Bytes, CAPACITY)?);
-        let resumed = archive.resume_evolution(name, Rules, &mut store, LIMITS);
-        let (evolution, mut commits, ran) = match resumed.map_err(|e| format!("{e:?}"))? {
+        let resumed = archive.resume_evolution(name, Rules, &mut store, OPTIONS)?;
+        let (evolution, mut commits, ran) = match resumed {
             Some((evolution, evolved)) => (evolution, evolved.commits, evolved.trace.ran()),
             None => {
                 let first = head.ok_or("there is no such course")?;
-                let mut new = Evolution::new(Rules, &Graph::open(&store, first)?, LIMITS)?;
-                new.set_evaluation(Evaluation::OnDemand);
-                (new, vec![], 0)
+                let first = Graph::open(&store, first)?;
+                (Evolution::new(Rules, &first, OPTIONS)?, vec![], 0)
             }
         };
         if ran > 0 {
@@ -158,20 +163,25 @@ impl Keeper {
         let start = Instant::now();
         self.archive.save_evolution(&self.name, &self.evolution)?;
         println!("evidence {ticks}");
+        let graphs = self.unpublished.len();
         let segments = self.unpublished.iter().map(|c| c.segment().bytes().len());
         let commits = segments.sum::<usize>() as u64;
         self.publish()?;
+        let written = self.archive.written();
         let save = Save {
             millis: start.elapsed().as_secs_f64() * 1e3,
-            results: self.archive.written().bytes,
+            results: written.bytes,
             commits,
         };
-        println!("saved {ticks}");
+        println!(
+            "saved {ticks} new ticks={} results={} bytes={} graphs={graphs} graph_bytes={commits}",
+            written.ticks, written.results, written.bytes
+        );
         Ok(save)
     }
     fn publish(&mut self) -> Outcome<()> {
         for commit in self.unpublished.drain(..).filter(|_| self.has_branch) {
-            self.repository.publish(&self.name, &commit)?;
+            self.repository.publish(&self.name, &commit, &[])?;
         }
         Ok(())
     }
