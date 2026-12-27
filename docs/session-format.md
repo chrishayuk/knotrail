@@ -1,6 +1,6 @@
 # Bytes of a saved session
 
-This describes every byte of a session that is saved in SQLite, so that a reader can be written without looking at the Rust code. [`scripts/check-log.py`](../scripts/check-log.py) is such a reader. **It is part of v0.9 and not released.** What a session is told and what follows from that is in [compute](compute.md#the-log).
+This describes every byte of a session that is saved in SQLite, so that a reader can be written without looking at the Rust code. [`scripts/check-log.py`](../scripts/check-log.py) is such a reader, and [`scripts/read-log.py`](../scripts/read-log.py) is a second one, written from this page alone by somebody who had seen neither the first nor the code. **It is part of v0.9 and not released.** What a session is told and what follows from that is in [compute](compute.md#the-log).
 
 A reader that meets something this page does not allow must stop instead of guessing.
 
