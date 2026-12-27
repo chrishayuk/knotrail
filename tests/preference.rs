@@ -69,6 +69,7 @@ fn panel() -> Panel<Sheet, fn() -> Sheet> {
         operations: || Sheet,
         options: Options::DEFAULT,
         observations: vec![vec![(GIVEN, 47)]],
+        from: 0,
         scope: Scope::Graph,
         watched: BTreeSet::new(),
         needed: 1,
@@ -86,13 +87,13 @@ impl Contract for Cheaper {
     fn span(&self) -> Span {
         self.0.span()
     }
-    fn observe(&self, graph: &Graph<'_>, part: &Part) -> Result<Self::Evidence, Self::Error> {
+    fn observe(&self, version: &mut Version<'_>) -> Result<Self::Evidence, Self::Error> {
         let mut effort = 0;
-        for id in &part.region {
-            let is_rough = graph.get(*id)?.record.label == cell::ROUGH;
+        for id in &version.part.region {
+            let is_rough = version.graph.get(*id)?.record.label == cell::ROUGH;
             effort += if is_rough { 1 } else { 8 };
         }
-        Ok((self.0.observe(graph, part)?, effort))
+        Ok((self.0.observe(version)?, effort))
     }
     fn judge(&self, original: &Self::Evidence, candidate: &Self::Evidence) -> Verdict {
         if candidate.1 < original.1 {

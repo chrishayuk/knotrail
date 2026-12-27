@@ -95,7 +95,7 @@ fn pack(repo: &mut Repository, dir: &Path) {
     let mut packed = 0;
     while !dir.join("stop").exists() {
         let store = load(repo);
-        match repo.compact(&store, LIMIT) {
+        match repo.compact(&store, &[], LIMIT) {
             Ok(_) => {
                 packed += 1;
                 if packed == ENOUGH_PACKS {

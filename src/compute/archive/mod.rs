@@ -114,6 +114,7 @@ impl<C: Codec> Archive<C> {
     /// path gives an archive in which nothing is saved.
     pub fn open(file: &Path, codec: C, capacity: u64) -> Result<Self, Failure> {
         let mut db = connect(file, OpenFlags::SQLITE_OPEN_CREATE)?;
+        db.execute_batch(sql::FLUSH_DEVICE)?;
         create(&mut db, sql::SCHEMA)?;
         if !patiently(|| has_table(&db, sql::SIZE))? {
             let what = match patiently(|| has_table(&db, sql::SESSIONS))? {
@@ -123,7 +124,7 @@ impl<C: Codec> Archive<C> {
             return Err(at(io::ErrorKind::Unsupported, what, file).into());
         }
         log_ahead(&db)?;
-        db.execute_batch(sql::PRAGMAS)?;
+        db.execute_batch(sql::CACHE)?;
         Ok(Self {
             id: ArchiveId::default(),
             place: Place::of(&db)?,
