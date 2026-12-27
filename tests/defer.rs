@@ -38,10 +38,11 @@ const ROLES: [&str; 6] = [READS, READS, READS, PARTIAL, OFFERS, BARS];
 const NEED: &str = "need";
 const DELAY: &str = "delay";
 const NOBODY: u64 = 0;
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 1 << 20,
     workers: 1,
     remembered: 1 << 12,
+    ..Options::DEFAULT
 };
 
 #[derive(Debug, PartialEq)]
@@ -239,7 +240,7 @@ fn a_formula_waits_through_a_restart_and_completes_by_itself() {
     let waiting: Vec<_> = s.pending(0).map(|(id, _)| id).collect();
     assert_eq!(waiting, [B, C, D]);
     // Waiting costs nothing, and neither does another tick of it.
-    s.set_evaluation(Evaluation::Eager);
+    s.change_options(|o| o.evaluation = Evaluation::Eager);
     s.observe(&g, []).unwrap();
     assert_eq!(s.operations().ran(), 1, "only A repeats what it was given");
 
@@ -637,12 +638,13 @@ fn random_history(seed: u64, steps: u64) -> (usize, usize) {
     let mut warm = Session::new(ops, &Graph::open(&store, tip).unwrap(), LIMITS).unwrap();
     let mut counts = (0, 0);
     for _ in 0..steps {
-        warm.set_limits(Limits {
-            workers: 1 + r.next(3) as usize,
-            remembered: [0, 64, 1 << 16][r.next(3) as usize],
-            ..LIMITS
+        warm.change_options(|o| {
+            o.workers = 1 + r.next(3) as usize;
+            o.remembered = [0, 64, 1 << 16][r.next(3) as usize];
         });
-        warm.set_evaluation([Evaluation::Eager, Evaluation::OnDemand][r.next(2) as usize]);
+        warm.change_options(|o| {
+            o.evaluation = [Evaluation::Eager, Evaluation::OnDemand][r.next(2) as usize]
+        });
         if r.next(6) == 0 {
             warm = through_a_file(&warm, &store, [0, 100, 1 << 20][r.next(3) as usize]);
         }

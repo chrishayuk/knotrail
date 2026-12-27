@@ -152,7 +152,7 @@ The engine notes which inputs an operation looks at while it runs. If only the o
 
 Looking means calling `Input::read`, `value` or `history`, in `waits`, `cost` or `run`, or printing the input. What `select` looks at counts apart: it is asked again when that changes, and the operation runs only if it now chooses something else. The use itself, with its weight and label, is always known and does not count. So read late: check the condition first, then only the input it leads to.
 
-A run that left something out keeps a note of about 50 bytes and one bit for each input, which counts towards `Limits::remembered`. For all other results this takes 8 bytes more. If an input that was left out starts to wait, the operation waits too and runs afterwards. Results read from an archive have none, so those operations run once more when an input changes. Budgets count a kept result like a run in logical work.
+A run that left something out keeps a note of about 50 bytes and one bit for each input, which counts towards `Options::remembered`. For all other results this takes 8 bytes more. If an input that was left out starts to wait, the operation waits too and runs afterwards. Results read from an archive have none, so those operations run once more when an input changes. Budgets count a kept result like a run in logical work.
 
 ## Which method made a result
 
@@ -183,7 +183,19 @@ Each observation is one tick. A use can read an earlier tick, so state and delay
 
 A change marks everything downstream as stale. Evaluation then works backwards from the results that are wanted and runs only what they need. The trace says whether each operation ran, kept its cause, was kept with new provenance, was remembered in memory, was recalled from an archive, was replaced or was not examined, and how long each run took. Independent operations can run on several threads without changing results or outcomes.
 
-By default a change is computed at once. With `Evaluation::OnDemand` it is only marked, and `demand` or `settle` computes later.
+By default a change is computed at once. With `Evaluation::OnDemand` in the [options](#how-a-session-works) it is only marked, and `demand` or `settle` computes later.
+
+### How a session works
+
+`Session::new`, `Evolution::new` and both ways to resume from an archive take `Options`: the most operations examined in one pass, the number of workers, the bytes of superseded results to remember, when to compute, in which order, and a budget for each call. `Options::DEFAULT` bounds nothing. `change_options` changes any of them for later calls:
+
+```rust,ignore
+const OPTIONS: Options = Options { workers: 4, ..Options::DEFAULT };
+let mut session = Session::new(operations, &graph, OPTIONS)?;
+session.change_options(|options| options.evaluation = Evaluation::OnDemand);
+```
+
+The options never change a result, a cause or a provenance.
 
 **The first refusal ends the pass.** With one worker nothing is asked of the consumer after it. Several workers begin nothing that comes later in the order than a refusal they know of, though what has begun runs to its end. The refusal reported is always the first in the order of places, however many work. A bound on physical reads makes selection run on one worker, so that this holds there too. The one exception is a panic in the consumer's code: several workers may have begun an operation that panics behind one that refused, and then the panic comes through.
 
@@ -196,13 +208,13 @@ A pass goes in waves of operations whose inputs are all known. Each wave first s
 | Failure | The first refusal in that order is reported. Nothing later in the order begins once it is known. With one worker nothing at all is called after it |
 | Stopping | The caller's stop is asked before each row and each run. Between them only a running operation can delay it. What finishes after a stop is not used |
 | Afterwards | The session is as it was before the call. The same call then gives what it would have given at first |
-| Strictly in turn | `set_schedule(Schedule::OneByOne)` finishes each operation, and first the inputs it needs, before it asks anything about the next. After a refusal not even the cost of a later one is asked for. It uses one thread, charges the same logically and gives the same results. A budget can then run out after part of the work was done, and if several operations would refuse, the one reported can differ from the one in waves |
+| Strictly in turn | `Schedule::OneByOne` in the options finishes each operation, and first the inputs it needs, before it asks anything about the next. After a refusal not even the cost of a later one is asked for. It uses one thread, charges the same logically and gives the same results. A budget can then run out after part of the work was done, and if several operations would refuse, the one reported can differ from the one in waves |
 
 A refused or stopped call changes no result. What it had finished may still be remembered, which can only make a later call cheaper.
 
 ## What a call may spend
 
-`set_budget` bounds each later call with everything it wakes: a chain of waiting operations, later graphs derived again and a whole `settle`. The [budgets example](../examples/budgets.rs) refuses a change, repeats it, goes back and runs into a deadline:
+`Options::budget` bounds each call with everything it wakes, and the first of them creates or resumes the session. It covers a chain of waiting operations, later graphs derived again and a whole `settle`. The [budgets example](../examples/budgets.rs) refuses a change, repeats it, goes back and runs into a deadline:
 
 ```sh
 cargo run --example budgets --features compute
@@ -225,12 +237,11 @@ There are two measures, each with its own bound.
 - `Budget::stop` is a function that returns true to end the call. Give it a flag, a deadline or both. It is asked before each row is read, before each operation runs and between the steps of the engine's own bookkeeping. A call that already has all results finishes. [Stopping takes effect](performance.md#how-soon-a-stop-takes-effect) at once in most cases. A long operation should ask `call.is_stopped()` itself.
 - `spent` reports both measures for the last call, refused or not, and how many changes were taken back. A wave is charged as a whole before it runs, so after an operation refused the figures include those behind it that never ran.
 - Following another commit compares it with the last one. That looks at the uses of whole chunks, up to 128 each, so a single edit counts a few hundred physical reads whatever the size of the graph. It adds nothing to the logical figures.
-- `Archive::with_budget` bounds what `resume_evolution` may take to create the session and derive the graphs again, both together.
 - **Not covered:** saving a session, which has [its own limit](#memory-and-restarts).
-- `Session::within` creates a session under a budget, and `Archive::resume_within` resumes one. That looks at every use once, which counts as physical reads. `Session::new` and `Archive::resume` are not bounded.
+- Creating or resuming a session looks at every use once, which counts as physical reads. Resuming an evolution also derives its graphs again, in the same call. The budget stays in force afterwards. To bound only the resuming, lift it with `change_options`.
 - **Memory** has no field, because the engine cannot see what your values and your other data take. Your program can count what it allocates and let `Budget::stop` compare that with a ceiling. The call then ends with everything undone. See [a ceiling on memory](performance.md#a-ceiling-on-memory).
 - `release` and resuming give results up. Computing them again counts as new work in both measures.
-- `Limits::operations` still bounds each pass. `remembered` and `retained` report the bytes held between calls.
+- `Options::operations` bounds each pass, and not the whole call. `remembered` and `retained` report the bytes held between calls.
 
 ## Trying a change
 
@@ -251,7 +262,7 @@ let effects = session.probe(|probe| {
 | Whose reason alone is different? | `NewProvenance` in the `Trace` |
 | What did it take? | `Probe::spent` |
 
-Several changes can follow each other, ticks included. One that is refused changes nothing, and the probe goes on. Results that were computed are remembered as far as `Limits::remembered` allows, so doing the same for good need not run them again.
+Several changes can follow each other, ticks included. One that is refused changes nothing, and the probe goes on. Results that were computed are remembered as far as `Options::remembered` allows, so doing the same for good need not run them again.
 
 **Eligibility and contribution are different questions.** Taking away what an operation adds leaves the choice as it was. Taking away its right to be chosen lets another one take its place. The [vote example](../examples/vote.rs) tries both, by giving the choice an occurrence of its own:
 
@@ -361,7 +372,7 @@ The last two shared the machine with other work. A correction that no editor rea
 
 ## Memory and restarts
 
-- `Limits::remembered` bounds superseded results in bytes. The consumer reports value sizes through `size`.
+- `Options::remembered` bounds superseded results in bytes. The consumer reports value sizes through `size`.
 - `release` drops results before a tick. They run again if something needs them.
 - `Archive` saves a session to SQLite. A new process resumes it by name against the same commit and continues.
 

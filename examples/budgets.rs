@@ -14,10 +14,11 @@ const TOTAL: &str = "Total";
 const READS: &str = "READS";
 const TOTALS: u64 = 100;
 const LAST: u64 = TOTALS + 1;
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 1 << 20,
     workers: 1,
     remembered: 1 << 20,
+    ..Options::DEFAULT
 };
 
 struct Sheet;
@@ -77,9 +78,11 @@ fn main() -> Result<(), String> {
         operations: TOTALS / 2,
         ..Work::UNLIMITED
     };
-    sheet.set_budget(Budget {
-        logical: half,
-        ..Budget::UNLIMITED
+    sheet.change_options(|o| {
+        o.budget = Budget {
+            logical: half,
+            ..Budget::UNLIMITED
+        }
     });
     let refusal = sheet.intervene(&graph, 0, 1, Some(7)).unwrap_err();
     println!(
@@ -88,7 +91,7 @@ fn main() -> Result<(), String> {
     );
     assert_eq!(sheet.value(0, LAST), Some(&(5 + TOTALS)));
 
-    sheet.set_budget(Budget::UNLIMITED);
+    sheet.change_options(|o| o.budget = Budget::UNLIMITED);
     sheet.intervene(&graph, 0, 1, Some(7)).map_err(text)?;
     assert_eq!(sheet.value(0, LAST), Some(&(7 + TOTALS)));
 
@@ -107,9 +110,11 @@ fn main() -> Result<(), String> {
 
     // A deadline that has already passed.
     let deadline = Instant::now();
-    sheet.set_budget(Budget {
-        stop: Some(Arc::new(move || deadline.elapsed() >= Duration::ZERO)),
-        ..Budget::UNLIMITED
+    sheet.change_options(|o| {
+        o.budget = Budget {
+            stop: Some(Arc::new(move || deadline.elapsed() >= Duration::ZERO)),
+            ..Budget::UNLIMITED
+        }
     });
     let refusal = sheet.observe(&graph, [(1, 6)]).unwrap_err();
     println!("too late: {refusal:?} after {} tick", sheet.ticks());

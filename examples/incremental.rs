@@ -7,7 +7,7 @@ mod support;
 
 use knotrail::{
     compute::{
-        Archive, Call, Codec, Dependence, Evaluation, Input, Limits, Operations, Session, Trace,
+        Archive, Call, Codec, Dependence, Evaluation, Input, Operations, Options, Session, Trace,
     },
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Repository, Verify},
     snapshot::{Error as GraphError, Id, Pin},
@@ -34,10 +34,11 @@ const TOWN_FROM_EAST: Id = 6;
 const DEMAND: f64 = 50.0;
 const MAIN: &str = "main";
 const SESSION: &str = "grid";
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 1_000,
     workers: 2,
     remembered: 1 << 20,
+    ..Options::DEFAULT
 };
 
 /// What the labels mean. Knotrail never interprets them.
@@ -252,7 +253,7 @@ fn run(dir: &Path) -> Outcome<()> {
     show("weight", &new, &session, &trace)?;
     assert_eq!(trace.ran(), 1);
 
-    session.set_evaluation(Evaluation::OnDemand);
+    session.change_options(|o| o.evaluation = Evaluation::OnDemand);
     let trace = session.observe(&new, [(NORTH, 10.0)])?;
     assert_eq!(session.value(1, TOWN), None);
     show("fail", &new, &session, &trace)?;
@@ -317,7 +318,7 @@ fn resume(dir: &Path, expected: u64) -> Outcome<()> {
         (trace.ran(), session.value(1, TOWN).map(|v| v.to_bits())),
         (0, Some(expected))
     );
-    session.set_evaluation(Evaluation::Eager);
+    session.change_options(|o| o.evaluation = Evaluation::Eager);
     let trace = session.intervene(&new, 0, SOUTH, Some(90.0))?;
     show("correct", &new, &session, &trace)?;
     let trace = session.intervene(&new, 0, SOUTH, None)?;

@@ -1,9 +1,10 @@
 //! Finds results that a run from nothing would not give.
 use super::{
+    options::Limits,
     pass,
     step::{Context, Fresh, Nothing, Step},
     timeline::{Held, Kept},
-    Dependence, Limits, Operations, Place, Read, Refusal,
+    Dependence, Operations, Place, Read, Refusal,
 };
 use crate::{ordered2::Maps, Id};
 use std::collections::BTreeSet;
