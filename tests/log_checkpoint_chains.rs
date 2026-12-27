@@ -439,3 +439,49 @@ fn a_check_says_how_many_results_it_could_not_compare() {
     }
     panic!("results are still lost after all were asked for");
 }
+/// A checkpoint names the commit for the tick to come. If the session moves on before
+/// that tick, no tick ever ran on it, and the next checkpoint has another one there.
+/// Whoever goes on from the next one needs no commit that no tick ran on.
+#[test]
+fn a_commit_that_no_tick_ran_on_is_not_needed_to_go_on() {
+    let mut store = Store::new();
+    let pins = [0.0, 0.25, 0.5].map(|extra| build(&mut store, &[], &base(extra)));
+    let [one, unused, two] = pins.map(|pin| Graph::open(&store, pin).unwrap());
+    let save = |log: &mut Log, s: &mut Session<Pupil>| {
+        let saved = log.add(&Bits, s).unwrap();
+        s.hand_over(saved).unwrap();
+    };
+    let go_on = |log: &Log, store: &Store<'_>| {
+        log.session(Pupil::default(), &Bits, store, LIMITS, Budget::UNLIMITED)
+    };
+    let mut s = Session::new(Pupil::default(), &one, LIMITS).unwrap();
+    let (mut log, saved) = Log::of(LINEAGE, "s", &Bits, &s).unwrap();
+    s.hand_over(saved).unwrap();
+    for (ran, next) in [(&one, &unused), (&two, &two)] {
+        for value in [1.0, 0.5] {
+            s.observe(ran, [(PROMPT, value), (WAITS, 1.0)]).unwrap();
+        }
+        s.revise_from(next, s.ticks(), None).unwrap();
+        save(&mut log, &mut s);
+        let checkpoint = s.checkpoint(next, &Bits).unwrap();
+        save(&mut log, &mut s);
+        log.attach(checkpoint).unwrap();
+        let entry = log.entries().len() as u64 - 1;
+        let (ops, budget) = (Pupil::default(), Budget::UNLIMITED);
+        let receipt = log.verify_session(entry, ops, &Bits, &store, LIMITS, budget);
+        assert_eq!(s.admit(&receipt.unwrap()), Ok(true));
+        s.revise_from(&two, s.ticks(), None).unwrap();
+        save(&mut log, &mut s);
+    }
+    let mut without = Store::new();
+    for pin in [pins[0], pins[2]] {
+        let packed = compact(&store, &[pin], 1 << 20).unwrap();
+        let bytes = packed.bytes().to_vec();
+        without.attach(bytes, packed.pin(), Verify::Now).unwrap();
+    }
+    assert!(Graph::open(&without, pins[1]).is_err());
+    let [all, some] = [&store, &without].map(|store| go_on(&log, store).unwrap());
+    assert!(some.value(3, 5).is_some(), "it went on from the later one");
+    assert_eq!(some.revision_at(2), Some(pins[2]));
+    assert!(seen(&some) == seen(&all));
+}
