@@ -4,6 +4,7 @@
 //! it faster to continue: each is found by its cause, so losing any or all of
 //! them changes how much runs and nothing else.
 mod cache;
+mod contract;
 mod layout;
 mod sql;
 mod written;
@@ -25,7 +26,8 @@ use crate::{
     Error, Pin,
 };
 use cache::Cache;
-use layout::{digest, Kind};
+pub use contract::ExecutionContract;
+use layout::Kind;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -86,6 +88,13 @@ struct Found<V> {
 pub trait Codec: Send + Sync {
     /// The same type as [`Operations::Value`].
     type Value;
+    /// Names how values are written. Change it whenever [`decode`](Codec::decode)
+    /// would read bytes of the earlier codec as something else. A codec that
+    /// still reads them rightly keeps its version.
+    ///
+    /// Saved results of another version are not used. Saved evidence does not
+    /// say yet which codec wrote it.
+    fn version(&self) -> Pin;
     /// Every bit that [`Operations::identity`] covers.
     fn encode(&self, value: &Self::Value) -> Vec<u8>;
     /// None for bytes this codec does not understand.
@@ -460,7 +469,7 @@ impl<C: Codec> Archive<C> {
         let Some((id, identity, bytes, used)): Option<Found> = found else {
             return Ok(None);
         };
-        let is_intact = digest(layout::RESULT, [cause, &identity, &bytes]) == id;
+        let is_intact = layout::result(&self.codec, cause, &identity, &bytes) == id;
         let value = is_intact.then(|| self.codec.decode(&bytes)).flatten();
         let value = Arc::new(value.ok_or(Error::Invalid)?);
         let kept = Kept {

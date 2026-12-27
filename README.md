@@ -73,9 +73,10 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `postings` | Owners of a value, with values in order of arrival. No feature needed |
 | `names` | Numbers for names, and whether they still mean the same. No feature needed |
 | `acyclic` | Whether planned dependencies would close a cycle, charged step by step. No feature needed |
-| `snapshot` | Validated immutable bytes, exact ID lookup and inverse adjacency |
-| `query` | Read-only bounded pattern inspection through a Rust plan or a small Cypher subset |
-| `sqlite` | Files. The journal of ordered1, `ordered2::Repository` with branches, and `compute::Archive` for saved sessions. Needs a C compiler |
+| `digest` | `pin`, which names content by its SHA-256. The features below that store graphs bring it along |
+| `snapshot` | Validated immutable bytes of ordered1, exact ID lookup and inverse adjacency |
+| `query` | Read-only bounded patterns through a Rust plan or a small Cypher subset, on ordered1 snapshots and `ordered2` graphs |
+| `sqlite` | Files. `ordered2::Repository` with branches, with `compute` also `Archive` for saved sessions, and with `snapshot` the journal of ordered1. Needs a C compiler |
 | `knotrail-cli` | Local commands for ordered1 snapshots and journals, an offline HTML inspector, a read-only look into `ordered2` repositories and experimental live graphs |
 | `ordered2` (experimental) | Incremental commits, branches, merges, diffs, typed properties and stable edge identities |
 | `compute` (experimental) | Runs your operations over a graph and recomputes only what a change can reach. Includes `substitution`, which replaces part of a graph with evidence |

@@ -2,9 +2,10 @@
 use super::{
     assemble::Assembler,
     commit::replay,
-    convert, edit,
+    edit,
     header::Header,
     history::ancestry,
+    load,
     schema::{Map, Roots, START},
     store::{Digests, Objects, Stage, Store},
     view::Graph,
@@ -47,7 +48,7 @@ pub fn verify_history(store: &Store<'_>, tip: Pin, limit: usize) -> Result<usize
 fn check_changes(store: &Store<'_>, header: &Header) -> Result<(), Error> {
     let changes = store.get(&header.changes)?;
     // An import names an external source and has no edits to replay.
-    if header.parents.is_empty() && convert::source(changes).is_ok() {
+    if header.parents.is_empty() && load::source(changes).is_ok() {
         return Ok(());
     }
     let edits = edit::decode(changes)?;
