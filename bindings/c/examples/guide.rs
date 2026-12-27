@@ -2,7 +2,9 @@
 use knotrail::{
     compute::*,
     ordered2::{Edit, *},
-    pin, Id, Pin,
+    pin,
+    substitution::{trial, Panel, Proposal, Scope, Verdict},
+    Id, Pin,
 };
 use std::{env, error::Error, path::Path, sync::Arc};
 
@@ -75,6 +77,12 @@ fn work(session: &Session<Arithmetic>, trace: &Trace) -> String {
     let examined = session.spent().logical.operations;
     format!("examined {examined}, ran {}", trace.ran())
 }
+fn shown(status: &Option<Status<'_, f64>>) -> String {
+    match status {
+        Some(Status::Value(value)) => format!("{value:?}"),
+        _ => "nothing".into(),
+    }
+}
 const CAPACITY: u64 = 1 << 30;
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -143,7 +151,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     archive.save("main", &session)?;
 
     let repository = Repository::open(&directory.join("graph"), Durability::Device)?;
-    let store = repository.load(Verify::Now)?;
+    let mut store = repository.load(Verify::Now)?;
     let archive = Arc::new(Archive::open(&directory.join("results"), Bits, CAPACITY)?);
     let session = archive.resume("main", Arithmetic, &store, Options::DEFAULT)?;
     let mut session = session.ok_or("no history of that name")?;
@@ -151,5 +159,49 @@ fn main() -> Result<(), Box<dyn Error>> {
     let trace = session.demand(&graph, 2, [y])?;
     println!("{:?}", session.value(2, y).ok_or("waits")?);
     println!("ran {}", trace.ran());
+    session.settle(&graph)?;
+
+    // x * x + 2 in place of 3 * x.
+    let [square, two] = [6, 7];
+    let edits = [
+        operation(square, "Multiply")?,
+        number(two, 2.0)?,
+        operation(times, "Add")?,
+        operands(square, [(5, x), (6, x)])?,
+        operands(times, [(7, square), (8, two)])?,
+    ];
+    let panel = Panel {
+        operations: || Arithmetic,
+        options: Options::DEFAULT,
+        observations: vec![vec![(x, 1.0)], vec![(x, 2.0)]],
+        scope: Scope::Graph,
+        watched: [times].into(),
+        needed: 2,
+    };
+    let proposal = Proposal {
+        original: session.revision(),
+        region: &[times].into(),
+        edits: &edits,
+    };
+    let tried = trial(&mut store, proposal, &panel)?;
+    let verdict = match tried.verdict() {
+        Verdict::Accepted => "same",
+        _ => "something else",
+    };
+    println!("{verdict}, cases: {}", panel.observations.len());
+
+    let candidate = Graph::open(&store, tried.receipt.candidate)?;
+    session.probe(|probe| {
+        probe.revise(&candidate)?;
+        let found = probe
+            .effects()
+            .into_iter()
+            .find(|effect| effect.node == times);
+        if let Some(effect) = found {
+            let (before, after) = (shown(&effect.before), shown(&effect.after));
+            println!("tick {}: {before} would be {after}", effect.tick);
+        }
+        Ok::<_, Refusal<_>>(())
+    })?;
     Ok(())
 }

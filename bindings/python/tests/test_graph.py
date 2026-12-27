@@ -509,7 +509,7 @@ class Limits(unittest.TestCase):
                 graph.stop()
 
         for _ in range(300):
-            thread = threading.Thread(target=stop)
+            thread = threading.Thread(target=stop, daemon=True)
             is_done.clear()
             thread.start()
             try:
@@ -543,14 +543,22 @@ class Limits(unittest.TestCase):
         for _ in range(3000):
             y = y + 1
         graph.run(y, x=1)
-        held = 1
-        timer = threading.Timer(0.01, graph.stop)
-        timer.start()
-        with self.assertRaises(kt.Stopped):
-            for value in range(1000):
-                graph.run(y, x=value)
-                held = value
-        self.assertEqual(graph.value(y), held + 3000)
+        is_done = threading.Event()
+
+        def stop():
+            # Again and again, since one that comes between two changes is lost.
+            while not is_done.wait(0.001):
+                graph.stop()
+
+        thread = threading.Thread(target=stop, daemon=True)
+        thread.start()
+        try:
+            with self.assertRaises(kt.Stopped):
+                graph.run(y, x=2)
+        finally:
+            is_done.set()
+            thread.join()
+        self.assertEqual(graph.value(y), 3001)
 
 
 if __name__ == "__main__":

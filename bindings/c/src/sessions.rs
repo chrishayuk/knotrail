@@ -182,7 +182,7 @@ pub(crate) fn demand(request: &Value, host: Option<Host>) -> Result<Value> {
         session.demand(graph, tick, nodes)
     })
 }
-fn ids(from: &Value, name: &str) -> Result<Vec<Id>> {
+pub(crate) fn ids(from: &Value, name: &str) -> Result<Vec<Id>> {
     let ids: Option<_> = list(from, name)?.iter().map(Value::as_u64).collect();
     ids.ok_or_else(|| Refused::request("an occurrence is named by its ID"))
 }
@@ -289,6 +289,17 @@ pub(crate) fn replace(request: &Value, host: Option<Host>) -> Result<Value> {
             Err(refusal)
         })
     })
+}
+/// Lend a session, and its store to change. Nobody else can use either meanwhile.
+pub(crate) fn trying(
+    request: &Value,
+    run: impl FnOnce(&Session<Hosted>, &mut Store<'static>) -> Result<Value>,
+) -> Result<Value> {
+    let running = find(request)?;
+    let active = taken(running.active.try_lock())?;
+    let mut alone = running.shelf.alone()?;
+    running.stop.store(false, Relaxed);
+    run(&active.session, &mut alone.store)
 }
 /// One step of a probe.
 enum Tried {

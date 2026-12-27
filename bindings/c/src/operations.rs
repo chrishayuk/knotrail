@@ -12,11 +12,15 @@ use knotrail::{
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError},
 };
+
+/// Values by identity.
+pub(crate) type Kept = Arc<Mutex<HashMap<Pin, Vec<u8>>>>;
 
 /// What uses with one label mean. Declared up front instead of asked, because
 /// the engine looks at every use, and an answer must not change anyway.
+#[derive(Clone)]
 struct Role {
     delay: u64,
     is_candidate: bool,
@@ -34,6 +38,8 @@ pub(crate) struct Hosted {
     selects: bool,
     waits: bool,
     host: Mutex<Option<Host>>,
+    /// Where to keep every value, for evidence that has only identities.
+    kept: Option<Kept>,
 }
 fn entries<T>(
     from: &Value,
@@ -76,7 +82,21 @@ impl Hosted {
             selects: flag(from, "selects")?,
             waits: flag(from, "waits")?,
             host: Mutex::default(),
+            kept: None,
         })
+    }
+    /// The same operations for another session, with a host of their own.
+    pub fn twin(&self, host: Option<Host>, kept: &Kept) -> Self {
+        Self {
+            version: self.version,
+            roles: self.roles.clone(),
+            methods: self.methods.clone(),
+            observed: self.observed.clone(),
+            selects: self.selects,
+            waits: self.waits,
+            host: Mutex::new(host),
+            kept: Some(kept.clone()),
+        }
     }
     /// Use this host from now on, or none.
     pub fn attach(&self, host: Option<Host>) {
@@ -165,7 +185,12 @@ impl Operations for Hosted {
         unhex(&reply["value"]).map_err(message)
     }
     fn identity(&self, value: &Vec<u8>) -> Pin {
-        knotrail::pin(value)
+        let identity = knotrail::pin(value);
+        if let Some(kept) = &self.kept {
+            let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
+            kept.entry(identity).or_insert_with(|| value.clone());
+        }
+        identity
     }
     fn delay(&self, edge: &Outgoing<'_>) -> u64 {
         self.role(edge).map_or(0, |role| role.delay)

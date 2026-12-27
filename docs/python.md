@@ -2,7 +2,7 @@
 
 **Experimental, like the engine's `compute` feature under it.** `Graph` builds arithmetic with ordinary operators. The Rust engine runs it, keeps every result, and runs again only what a change affects.
 
-[Build and run](#build-and-run) · [Edit](#edit-the-graph) · [History](#go-back-in-time) · [Probes](#ask-what-if) · [Save](#save-and-go-on-elsewhere) · [Numbers](#numbers) · [When something is refused](#when-something-is-refused) · [What it costs](#what-it-costs) · [What is missing](#what-is-missing)
+[Build and run](#build-and-run) · [Edit](#edit-the-graph) · [History](#go-back-in-time) · [Probes](#ask-what-if) · [Save](#save-and-go-on-elsewhere) · [Replace a part](#replace-a-part-on-evidence) · [Numbers](#numbers) · [When something is refused](#when-something-is-refused) · [What it costs](#what-it-costs) · [What is missing](#what-is-missing)
 
 Python 3.9 or later and nothing else is needed besides the native library. In a checkout, `bindings/check.sh` builds that, prints where it is and runs all tests. Then set `KNOTRAIL_LIBRARY` to it and `PYTHONPATH` to `bindings/python`.
 
@@ -306,7 +306,7 @@ print(f"ran {again.work.ran}")
 
 ```rust
 let repository = Repository::open(&directory.join("graph"), Durability::Device)?;
-let store = repository.load(Verify::Now)?;
+let mut store = repository.load(Verify::Now)?;
 let archive = Arc::new(Archive::open(&directory.join("results"), Bits, CAPACITY)?);
 let session = archive.resume("main", Arithmetic, &store, Options::DEFAULT)?;
 let mut session = session.ok_or("no history of that name")?;
@@ -326,6 +326,111 @@ Names are part of the graph, so `graph["x"]` finds an operation after opening. A
 **A save does not overwrite what it does not know.** A history that this graph did not open or save is refused with `FileExistsError`. One that somebody else has saved since then is refused with `HistoryChanged`, and nothing is written. Save under another name, or insist with `replace=True`, which throws away the ticks and values that are there. A graph that somebody else has changed is refused even then.
 
 **There is a gap until v0.9.** The engine of v0.8.0 cannot make a save depend on what is there, so `Graph` looks first and saves then, and it looks into a private table of the engine's file. Somebody who saves in the moment between is overwritten. Somebody who saves right after, before this graph has noted what it wrote, is not noticed by its next save. If several processes write one history, let them take turns. The store of v0.9 is to refuse this by itself, and both the gap and the look into the table go then.
+
+## Replace a part on evidence
+
+Another formula can take the place of a part if whatever reads that part cannot tell. You choose the cases, the engine runs both graphs on them, and you look at the result before anything changes.
+
+```python
+x = again["x"]
+times = y.operands[1]
+attempt = again.try_instead(times, x * x + 2, cases=[{x: 1}, {x: 2}])
+print(f"{attempt.verdict}, cases: {len(attempt.cases)}")
+```
+
+```rust
+// x * x + 2 in place of 3 * x.
+let [square, two] = [6, 7];
+let edits = [
+    operation(square, "Multiply")?,
+    number(two, 2.0)?,
+    operation(times, "Add")?,
+    operands(square, [(5, x), (6, x)])?,
+    operands(times, [(7, square), (8, two)])?,
+];
+let panel = Panel {
+    operations: || Arithmetic,
+    options: Options::DEFAULT,
+    observations: vec![vec![(x, 1.0)], vec![(x, 2.0)]],
+    scope: Scope::Graph,
+    watched: [times].into(),
+    needed: 2,
+};
+let proposal = Proposal {
+    original: session.revision(),
+    region: &[times].into(),
+    edits: &edits,
+};
+let tried = trial(&mut store, proposal, &panel)?;
+let verdict = match tried.verdict() {
+    Verdict::Accepted => "same",
+    _ => "something else",
+};
+println!("{verdict}, cases: {}", panel.observations.len());
+```
+
+```text
+same, cases: 2
+```
+
+**That is not a proof, and here it is wrong:** `x * x + 2` equals `3 * x` at 1 and 2 and nowhere else. An attempt says something about its cases and nothing about others. `apply` therefore looks at the past as well, since an edit applies to all ticks:
+
+```python
+import knotrail
+
+try:
+    attempt.apply()
+except knotrail.CannotReplace as refused:
+    print(f"tick {refused.tick}: {refused.before} would be {refused.after}")
+```
+
+```rust
+let candidate = Graph::open(&store, tried.receipt.candidate)?;
+session.probe(|probe| {
+    probe.revise(&candidate)?;
+    let found = probe
+        .effects()
+        .into_iter()
+        .find(|effect| effect.node == times);
+    if let Some(effect) = found {
+        let (before, after) = (shown(&effect.before), shown(&effect.after));
+        println!("tick {}: {before} would be {after}", effect.tick);
+    }
+    Ok::<_, Refusal<_>>(())
+})?;
+```
+
+```text
+tick 0: 60.0 would be 402.0
+```
+
+Had `x` never been 20, this would have been applied. Choose cases that could show a difference.
+
+```python
+attempt = again.try_instead(times, x + x + x, cases=[{x: 0.1}, {x: -7}, {x: 1e300}])
+print(attempt)
+attempt.apply()
+print(times, again.values(y))
+```
+
+```text
+same in 3 of 3 cases tried
+x + x + x [68.0, 11.0, 14.0]
+```
+
+| | |
+|---|---|
+| `attempt.verdict` | `same`, `different` or `not enough`. Every result outside the part is compared, bit for bit, and the part's own |
+| `attempt.cases` | What was given in each, and both values |
+| `attempt.missing` | For `not enough`, what the engine says is lacking. No case is not enough, and neither is one that leaves an input out, unless `needed` asks for fewer |
+| `attempt.unused` | What nothing reads once it is applied. It stays and runs until you remove it |
+| `attempt.apply()` | Computes every held tick in a probe, and then applies the replacement. Raises `CannotReplace` and changes nothing if the verdict is not `same`, if the graph has changed since, or if a value at any tick would differ, and names the first |
+
+- The cases are the ticks of an empty history, one after the other. A parameter begins with its start and not with what was learned, so give it in the first case.
+- The replaced operation keeps its number and name. The replacement may read only what the part reads, or it is refused as `Misfit`. The part is the operation and what it needs, down to what the replacement reads.
+- An expression that was written for the attempt leaves the graph again, whatever the verdict. Other edits that wait are committed first.
+- A division by zero in any case ends the attempt with `OperationRefused`.
+- The evidence is not kept on file, and tolerances are not offered. The engine has [both](substitution.md).
 
 ## Numbers
 
@@ -426,7 +531,7 @@ A graph of numbers is a way to learn and to test. The engine pays off when an op
 
 ## What is missing
 
-- [Replacing part of a graph](substitution.md) on evidence. The engine has it, and Python does not reach it yet.
+- Receipts, tolerances and later checks of [a replacement](substitution.md). The engine has them, and Python does not reach them yet.
 - Merging two histories of a `Graph`. `Store.merge` merges their graphs.
 - Withdrawing an observation, notes on commits, topics and graphs that edit themselves.
 - Functions besides arithmetic, vectors, and types other than floats.

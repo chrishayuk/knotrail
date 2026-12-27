@@ -58,6 +58,7 @@ Every request and reply is one JSON object, so a new request needs no new C func
 | `replace` | Several interventions as one change. Nothing is computed with only some of them, and a refusal leaves none |
 | `saved` | The digest of what is saved under a name, to see whether somebody else saved there. `save` does not look at it |
 | `probe` | Trying several changes together, and taking them back |
+| `trial` | Comparing a graph with an edited one that replaces a region, on cases that the caller supplies. Until it ends, everybody else who needs the store is refused as `busy` |
 | `configure` | Computing with each change or on demand, and the most that each change may take |
 | `spent` | What the last change took, logically and physically |
 | `results`, `blockers`, `describe_session` | Values, waiting and where it starts, causes and provenance |
@@ -71,6 +72,7 @@ A reply holds `done` or `refused`. A refusal has one of these kinds, a `message`
 | `unsupported`, `stale`, `invalid`, `missing`, `limit`, `syntax`, `conflict` | The graph or its history | With `conflict`: `places` |
 | `no_file`, `file_exists`, `file`, `database` | A file | |
 | `absent`, `stranded`, `foreign` | What a change or an operation names | `node`, `tick`, and with `absent` `what` it is |
+| `misfit` | Edits that do not replace a region and nothing else | `what`, `id` |
 | `operation` | What the host answered or raised | `node`, `tick`, `reason` |
 | `cycle`, `operations`, `budget`, `stopped`, `other_graph` | The computation as a whole | |
 | `other` | Something that this version of the boundary has no name for yet | |
@@ -144,7 +146,7 @@ So the boundary suits operations that take much longer than 125 µs and have sma
 
 ## What is missing
 
-- Notes on commits, topics, evolution, `skip_provenance`, withdrawing observations, replacing regions and compaction.
+- Notes on commits, topics, evolution, `skip_provenance`, withdrawing observations, receipts and tolerances of replacements, and compaction.
 - A save that depends on what is there. `saved` reads a private table of the archive, since v0.8.0 has no request for it. Both are to go with the store of v0.9.
 - An operation gets all its inputs at once, so every one counts as looked at. A result is never kept because an input [was not looked at](compute.md#inputs-that-were-not-looked-at).
 - Values cross as hex inside JSON. For large ones, let the value name a resource that the consumer keeps.

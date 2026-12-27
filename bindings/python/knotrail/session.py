@@ -144,6 +144,23 @@ class Probed(NamedTuple):
     spent: Spent
 
 
+class Tried(NamedTuple):
+    """What came of trying a replacement."""
+
+    #: accepted, rejected or insufficient. It is about the cases and nothing else.
+    verdict: str
+    #: What the evidence lacks, if it is insufficient.
+    missing: object
+    #: The first difference: its tick, and use or occurrence with its ID.
+    difference: object
+    #: For each tick, the values of what was watched, by occurrence: before and after.
+    seen: list
+    #: Occurrences of the replacement that nothing outside depends on.
+    unused: list
+    #: The edited graph. It is in the store and on no branch.
+    commit: bytes
+
+
 def events(raw):
     return [Event(tick, node, outcome, optional(cause)) for tick, node, outcome, cause in raw]
 
@@ -275,6 +292,28 @@ class Session(Handle):
             [Effect(one["tick"], one["node"], self._status(one["before"]),
                     self._status(one["after"])) for one in raw["effects"]],
             [self._result(one) for one in raw["results"]], spent(raw["spent"]))
+
+    def trial(self, region, edits, cases, watched=(), needed=0):
+        """Try edits that replace a region. Both graphs run on the same cases, which
+        are ticks of an empty history with the values observed at each, and every
+        result outside the region is compared, and what is watched. This session
+        stays as it is, and its store is busy meanwhile.
+
+        Agreement is enough only if each use of the region and everything watched had
+        a value in as many ticks as are `needed`."""
+        raw = self._call("trial", answer=self._answer, region=list(region),
+                         edits=[edit.raw() for edit in edits], cases=[self._observed(case) for case in cases], watched=list(watched),
+                         needed=needed)
+        decode = self._operations.decode
+
+        def value(side):
+            return None if side is None else decode(bytes.fromhex(side))
+
+        difference = raw["difference"] and (raw["difference"][0], *raw["difference"][1])
+        seen = [{node: (value(before), value(after)) for node, before, after in tick}
+                for tick in raw["seen"]]
+        return Tried(raw["verdict"], raw["missing"], difference, seen, raw["unused"],
+                     bytes.fromhex(raw["commit"]))
 
     def blockers(self, tick, node):
         """Where the waiting of an operation starts, as ticks and occurrences."""

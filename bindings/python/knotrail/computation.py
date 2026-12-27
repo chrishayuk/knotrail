@@ -14,6 +14,7 @@ from .expression import Expression
 from .graph import Declaration, PutNode, RemoveNode, SetRow, Store, Use
 from .history import Files
 from .session import Amounts, Session
+from .substitution import Substituting
 from .work import Change, Trial, UnknownName, Waiting, Work
 
 # What `Session` allows too: operations examined in one pass, and bytes of
@@ -23,7 +24,7 @@ GIVEN = (INPUT, PARAMETER)
 RAISE = object()
 
 
-class Graph(Files):
+class Graph(Files, Substituting):
     """A graph of arithmetic on 64-bit floats, with every value it ever had.
 
     Time goes in ticks. `run` works on the last one and `observe` starts the next.

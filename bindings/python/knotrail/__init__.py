@@ -8,7 +8,7 @@ from ._library import CAPACITY, pin
 from .computation import Graph
 from .errors import (
     Absent, BadRequest, Busy, Closed, Conflict, Cycle, DatabaseFailed, FileExists, FileFailed,
-    Foreign, Invalid, LimitExceeded, Missing, NoFile, OperationRefused, OtherGraph, OutOfBudget,
+    Foreign, Invalid, LimitExceeded, Misfit, Missing, NoFile, OperationRefused, OtherGraph, OutOfBudget,
     Panicked, Refused, Stale, Stopped, Stranded, TooManyOperations, Unsupported, WrongFormat,
     WrongSyntax)
 from .expression import Expression
@@ -18,14 +18,17 @@ from .graph import (
 from .history import HistoryChanged
 from .session import (
     DECLARATION, OBSERVATION, Amounts, Call, Effect, Input, Operations, Probed, Result, Role, Session,
-    Spent, Status)
+    Spent, Status, Tried)
+from .substitution import CannotReplace
 from .work import UnknownName, Waiting
 
 __all__ = [
-    "Absent", "Amounts", "BadRequest", "Busy", "CAPACITY", "Call", "Closed", "Conflict", "Cycle",
-    "DECLARATION", "DatabaseFailed", "Declaration", "Effect", "Expression", "FileExists", "FileFailed", "Foreign",
-    "Graph", "HistoryChanged", "Input", "InsertUse", "Invalid", "LimitExceeded", "Missing", "NoFile", "OBSERVATION",
-    "Occurrence", "OperationRefused", "Operations", "OtherGraph", "OutOfBudget", "Panicked",
-    "Probed", "PutNode", "Refused", "RemoveNode", "RemoveUse", "ReplaceUse", "Resource", "Result", "Role",
-    "Session", "SetRow", "Spent", "Stale", "Status", "Stopped", "Store", "Stranded", "TooManyOperations", "Uint",
-    "UnknownName", "Unsupported", "Use", "Waiting", "WrongFormat", "WrongSyntax", "pin"]
+    "Absent", "Amounts", "BadRequest", "Busy", "CAPACITY", "Call", "CannotReplace", "Closed",
+    "Conflict", "Cycle", "DECLARATION", "DatabaseFailed", "Declaration", "Effect", "Expression",
+    "FileExists", "FileFailed", "Foreign", "Graph", "HistoryChanged", "Input", "InsertUse",
+    "Invalid", "LimitExceeded", "Misfit", "Missing", "NoFile", "OBSERVATION", "Occurrence",
+    "OperationRefused", "Operations", "OtherGraph", "OutOfBudget", "Panicked", "Probed",
+    "PutNode", "Refused", "RemoveNode", "RemoveUse", "ReplaceUse", "Resource", "Result", "Role",
+    "Session", "SetRow", "Spent", "Stale", "Status", "Stopped", "Store", "Stranded",
+    "TooManyOperations", "Tried", "Uint", "UnknownName", "Unsupported", "Use", "Waiting",
+    "WrongFormat", "WrongSyntax", "pin"]

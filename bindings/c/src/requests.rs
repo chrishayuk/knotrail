@@ -3,7 +3,7 @@ use crate::{
     boundary::Host,
     handles,
     refused::Refused,
-    sessions, stores,
+    sessions, stores, trials,
     wire::{count, only, text},
 };
 use serde_json::{json, Value};
@@ -82,6 +82,10 @@ fn perform(request: Option<&[u8]>, host: Option<Host>) -> Result<Value, Refused>
         "probe" => with(&["session", "steps", "tick", "nodes"], &|r| {
             sessions::probe(r, host)
         }),
+        "trial" => with(
+            &["session", "region", "edits", "cases", "watched", "needed"],
+            &|r| trials::compare(r, host),
+        ),
         "configure" => with(
             &["session", "on_demand", "logical", "physical"],
             &sessions::configure,
