@@ -36,8 +36,8 @@ pub struct Tolerant<O: Operations, F, A> {
     pub panel: Panel<O, F>,
     /// Names what `agree` allows. Change the version whenever that changes.
     pub terms: Terms,
-    /// Compares the original's value at a point with the candidate's. Equal
-    /// values must give an equal answer.
+    /// Compares the original's value with the candidate's, wherever they were
+    /// seen. Equal values must give an equal answer.
     pub agree: A,
 }
 /// What a [`Tolerant`] panel saw: a behaviour, with the values themselves. It
@@ -56,7 +56,7 @@ pub struct Comparison {
     /// The largest difference that was reported, allowed or not.
     pub furthest: Option<f64>,
 }
-impl<O: Operations, F, A: Fn(Point, &O::Value, &O::Value) -> Agreement> Tolerant<O, F, A> {
+impl<O: Operations, F, A: Fn(&O::Value, &O::Value) -> Agreement> Tolerant<O, F, A> {
     /// Compare everything seen, also after something was not allowed.
     pub fn compare(&self, original: &Values<O::Value>, candidate: &Values<O::Value>) -> Comparison {
         let mut found = Comparison::default();
@@ -75,7 +75,7 @@ impl<O: Operations, F, A: Fn(Point, &O::Value, &O::Value) -> Agreement> Tolerant
                 let values = (original.held.get(&place), candidate.held.get(&place));
                 let is_within = match values {
                     (Some(old), Some(new)) if is_same_port => {
-                        let said = (self.agree)(*point, old, new);
+                        let said = (self.agree)(old, new);
                         let difference = said.difference.filter(|by| !by.is_nan());
                         found.furthest = found
                             .furthest
@@ -98,7 +98,7 @@ impl<O, F, A> Contract for Tolerant<O, F, A>
 where
     O: Operations<Value: Clone>,
     F: Fn() -> O,
-    A: Fn(Point, &O::Value, &O::Value) -> Agreement,
+    A: Fn(&O::Value, &O::Value) -> Agreement,
 {
     type Evidence = Values<O::Value>;
     type Error = Refusal<O::Error>;

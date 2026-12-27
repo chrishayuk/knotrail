@@ -86,7 +86,7 @@ fn terms() -> Terms {
         version: 1,
     }
 }
-fn agree(_: Point, a: &f64, b: &f64) -> Agreement {
+fn agree(a: &f64, b: &f64) -> Agreement {
     let difference = (a - b).abs();
     Agreement {
         // Says yes to what is not a number, as a careless consumer would.
@@ -94,7 +94,7 @@ fn agree(_: Point, a: &f64, b: &f64) -> Agreement {
         difference: Some(difference),
     }
 }
-type Agree = fn(Point, &f64, &f64) -> Agreement;
+type Agree = fn(&f64, &f64) -> Agreement;
 type Close<F> = Tolerant<Sheet, F, Agree>;
 fn exact(ticks: &[f64], needed: u64) -> Panel<Sheet, impl Fn() -> Sheet> {
     Panel {
