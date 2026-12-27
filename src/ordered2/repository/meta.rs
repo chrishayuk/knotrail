@@ -92,7 +92,7 @@ pub(super) fn begin(db: &Connection) -> Result<(), Failure> {
 pub enum Recognised {
     /// A repository, of whatever format since v0.9.
     Repository,
-    /// A repository written by v0.4 to v0.8. `knotrail-convert` converts it.
+    /// A repository written by v0.4 to v0.8. knotrail-convert converts it.
     Older,
     /// Something else, or nothing yet.
     Other,

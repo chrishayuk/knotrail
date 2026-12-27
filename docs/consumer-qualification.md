@@ -1,6 +1,6 @@
 # Qualification by consumers
 
-Tests in this repository show that Knotrail does what it says. They do not show that it is what a program needs. Before v0.10, three programs with different purposes have to do their own normal work on one engine, through its documented public API.
+Tests in this repository show that Knotrail does what it says. They do not show that it is what a program needs. Before v0.10, two programs with different purposes have to do their own normal work on one engine, through its documented public API: QLM and the second program below. A third was planned and is put off.
 
 **Nothing here has been done yet.** By [the rule of the acceptance register](acceptance.md), a capability counts only once a program really uses it. An experiment, a demonstration or a test suite that calls Knotrail does not count.
 
@@ -8,9 +8,13 @@ Tests in this repository show that Knotrail does what it says. They do not show 
 |---|---|---|
 | QLM, language computation | Predict one token after another, correct an earlier one, save, stop, go on | Small changes to a large graph |
 | The second program | Try many small changes of which few are kept, keep what was learned, go on after a stop | Very cheap repeated runs, and one place for its lasting state |
-| The third program | Change its own graph while it runs, return to a checkpoint, go on | A graph that changes itself and lasts |
+| The third program, **put off** | Change its own graph while it runs, return to a checkpoint, go on | A graph that changes itself and lasts |
 
 Only what the second and third need from Knotrail is described here.
+
+**What putting off the third leaves open:** a graph that changes itself while it runs is tested in this repository and in experiments. No program needs it for its own work yet. It stays on the [roadmap](../roadmap.md) and counts as unproven until one does.
+
+**What is not asked:** that a program learns well. Whether the engine is correct and whether a program learns are two questions, and only the first holds up a release of Knotrail.
 
 ## Where each stands
 
@@ -18,7 +22,7 @@ On 27 December 2026.
 
 - **QLM** keeps its graph in structures of Knotrail but opens no session. A shape for its prediction was measured with synthetic programs only. Its team makes the real one.
 - **The second program** has begun, by the report of its team. No cost has been measured and nobody else has checked it, so it does not count yet.
-- **The third program** has not begun.
+- **The third program** is put off since 27 December 2026. v0.9 does not wait for it.
 
 ## What each has to show
 
@@ -51,7 +55,7 @@ A program that is slower on Knotrail can still pass 1 to 4. The report says how 
 - **The second program:** two parts, reported apart. One does not wait for the other, and a failure on cost in the second part is evidence for v0.10 and does not hold v0.9.
   - *Lasting state.* Knotrail is the one authority for which revision holds, for the trials and their verdicts, and for going on after a stop.
   - *Many trials.* Changes that are tried and taken back, and then one that is kept, equal bit for bit to the program's own implementation. While that one stays in use, point 3 is not met for this part.
-- **The third program:** a change that is made inside the graph while it runs, a checkpoint directly before and after that, and later changes that equal a run without a checkpoint. A change taken back.
+- **The third program,** if it is taken up again, or another one that needs this: a change that is made inside the graph while it runs, a checkpoint directly before and after that, and later changes that equal a run without a checkpoint. A change taken back.
 
 ## What was missing
 
