@@ -27,7 +27,7 @@ mod operations;
 mod processes;
 mod reference;
 
-use keeper::{print_all, print_graph, print_step, revision, Keeper, Save, GRAPH};
+use keeper::{print_all, print_graph, print_step, revision, Keeper, Save, GRAPH, RESULTS};
 use knotrail::{
     ordered2::{diff, Graph},
     Id,
@@ -88,6 +88,9 @@ fn learn(directory: &Path, course: &str, ticks: u64, per_save: u64, all: bool) -
         let is_due = (tick + 1 - before).is_multiple_of(per_save) || tick + 1 == before + ticks;
         if is_due && per_save > 0 {
             saves.push(keeper.save()?);
+            if saves.len() == 1 {
+                print_logs(directory);
+            }
         }
     }
     if let Some(first) = steps.first() {
@@ -95,6 +98,9 @@ fn learn(directory: &Path, course: &str, ticks: u64, per_save: u64, all: bool) -
     }
     percentiles("step_ms", steps.split_off(1.min(steps.len())));
     percentiles("step_doubted", doubted);
+    if let Some(first) = saves.first() {
+        eprintln!("first_save_ms={:.3}", first.millis);
+    }
     let each = |figure: fn(&Save) -> f64| saves.iter().map(figure).collect();
     percentiles("save_ms", each(|save| save.millis));
     percentiles("save_results_bytes", each(|save| save.results as f64));
@@ -208,6 +214,15 @@ fn fork(directory: &Path, what: &str, value: f64, name: &str) -> Outcome<()> {
     print_all(name, keeper.session(), &keeper.store)?;
     keeper.save()?;
     Ok(())
+}
+/// All that SQLite wrote, whole pages with their journal, since the files were
+/// opened. That is only so if they were closed before.
+fn print_logs(directory: &Path) {
+    let [graphs, results] = [GRAPH, RESULTS].map(|name| {
+        let log = directory.join(format!("{name}-wal"));
+        fs::metadata(log).map_or(0, |log| log.len())
+    });
+    eprintln!("first_save_log graphs={graphs} results={results}");
 }
 fn print_sizes(directory: &Path) -> Outcome<()> {
     let (mut first, mut later, mut results) = (0, 0, 0);

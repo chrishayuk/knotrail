@@ -13,7 +13,7 @@ use knotrail_qualify::Outcome;
 use std::{fs, path::Path, sync::Arc, time::Instant};
 
 pub const GRAPH: &str = "graph";
-const RESULTS: &str = "results";
+pub const RESULTS: &str = "results";
 /// Bytes of results that the archive may keep.
 const CAPACITY: u64 = 1 << 32;
 /// Nothing is computed that the learner does not need.

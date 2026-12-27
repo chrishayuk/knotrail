@@ -1,13 +1,24 @@
 //! The ten steps that goal 6 asks for, each checked for itself.
 use super::{processes, reference, MAIN};
 use knotrail_qualify::Outcome;
-use std::{collections::BTreeSet, fs, path::Path, process::Stdio, time::Duration};
+use std::{
+    collections::BTreeSet,
+    fs,
+    hash::{BuildHasher, RandomState},
+    path::Path,
+    process::Stdio,
+    time::{Duration, Instant},
+};
 
 /// Ticks between two saves of a process that gets killed. Each has a graph of
 /// its own to publish, so a save takes a while.
 const PER_SAVE: u64 = 6;
-const FEWEST_KILLED: u64 = 4;
-const MOST_KILLED: u64 = 60;
+/// Processes to kill at a moment that they reported, and at any moment. Few,
+/// since every later process opens all ticks that these learned.
+const KILLED_AT: u64 = 4;
+const KILLED_AFTER: u64 = 16;
+/// Go on for so long if the moments that matter were not hit.
+const MOST_KILLED: u64 = 100;
 /// The learner has at most eight inputs, so it touches no more than this.
 const MOST_RESULTS: u64 = 24;
 const MOST_GRAPH_BYTES: u64 = 1 << 16;
@@ -47,15 +58,49 @@ fn opened(printed: &str) -> Outcome<(u64, u64)> {
         _ => Err("nothing was opened".into()),
     }
 }
-/// The last moment of saving that a process reported, and at how many ticks.
-fn last_moment(printed: &str) -> Option<(&str, u64)> {
-    let mut lines = printed.lines().rev();
-    lines.find_map(|line| {
-        let mut words = line.split(' ');
-        let moment = words.next()?;
-        let is_moment = ["saving", "evidence", "saved"].contains(&moment);
-        is_moment.then_some((moment, words.next()?.parse().ok()?))
-    })
+/// What the processes so far must have saved, and what they may have.
+#[derive(Default)]
+struct Saved {
+    complete: u64,
+    possible: u64,
+    killed: u64,
+    /// Killed processes that had not opened the course yet.
+    unopened: u64,
+    /// Processes that did not find the last save, because it was cut off.
+    lost: u64,
+    /// Processes that found some graphs of a save published and some not.
+    between_graphs: u64,
+}
+impl Saved {
+    fn follow(&mut self, printed: &str) -> Outcome<()> {
+        for line in printed.lines() {
+            match line.split(' ').collect::<Vec<_>>()[..] {
+                ["opened", _, found, "unpublished", graphs] => {
+                    let (found, graphs) = (found.parse()?, graphs.parse::<u64>()?);
+                    // A save can have finished just before the end.
+                    let is_saved = [self.complete, self.possible].contains(&found);
+                    ensure(is_saved, "it is not the last complete save")?;
+                    let is_one_save = graphs <= PER_SAVE;
+                    ensure(is_one_save, "more graphs are missing than one save")?;
+                    self.lost += u64::from(found < self.possible);
+                    self.between_graphs += u64::from((1..PER_SAVE).contains(&graphs));
+                    (self.complete, self.possible) = (found, found);
+                }
+                ["saving", ticks] => self.possible = ticks.parse()?,
+                ["evidence", ticks] | ["saved", ticks, ..] => {
+                    self.complete = ticks.parse()?;
+                    self.possible = self.complete;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+    fn follow_killed(&mut self, printed: &str) -> Outcome<()> {
+        self.killed += 1;
+        self.unopened += u64::from(!printed.contains("opened "));
+        self.follow(printed)
+    }
 }
 /// One figure of every save.
 fn figures(printed: &str, name: &str) -> Vec<u64> {
@@ -102,36 +147,51 @@ fn persists_only_changes(small: &str, large: &str) -> Outcome<String> {
          ten times as large, and at most {most} of graph"
     ))
 }
-/// Kill processes while they save until some died before their evidence was
-/// there and some between two graphs. A new process follows each.
-fn kill_and_go_on(shown: &mut Demonstration<'_>) -> Outcome<(u64, u64, u64)> {
-    let (mut before_evidence, mut between_graphs) = (0, 0);
-    for killed in 1..=MOST_KILLED {
-        let moment = ["evidence", "saving"][killed as usize % 2];
-        let wait = Duration::from_millis(killed % 7 * 3);
-        let printed = processes::kill(shown.directory, PER_SAVE, moment, wait)?;
+/// Kill processes while they save, and then at any moment. After those a
+/// complete process follows only half of the time, so that some are killed
+/// while they make up for the one before.
+fn kill_and_go_on(shown: &mut Demonstration<'_>) -> Outcome<Saved> {
+    let mut saved = Saved {
+        complete: shown.ticks,
+        possible: shown.ticks,
+        ..Saved::default()
+    };
+    let mut whole = Duration::ZERO;
+    while saved.killed < KILLED_AT || saved.lost == 0 || saved.between_graphs == 0 {
+        ensure(saved.killed < MOST_KILLED, "no save was cut off")?;
+        let moment = ["evidence", "saving"][saved.killed as usize % 2];
+        let wait = Duration::from_millis(saved.killed % 7 * 3);
+        let printed = processes::kill_at(shown.directory, PER_SAVE, moment, wait)?;
         shown.printed += &printed;
-        let (moment, reported) = last_moment(&printed).ok_or("nothing was saved")?;
-        let next = shown.run("learn", &[MAIN, "1", "1"])?;
-        let (found, unpublished) = opened(&next)?;
-        // A save can have finished just before the end.
-        let is_complete = match moment {
-            "saving" => [reported - PER_SAVE, reported].contains(&found),
-            _ => found == reported,
+        saved.follow_killed(&printed)?;
+        let start = Instant::now();
+        saved.follow(&shown.run("learn", &[MAIN, "1", "1"])?)?;
+        whole = start.elapsed();
+    }
+    let at = saved.killed;
+    for started in 0.. {
+        let opened = saved.killed - at - saved.unopened;
+        if started >= KILLED_AFTER && saved.unopened > 0 && opened > 0 {
+            break;
+        }
+        ensure(started < MOST_KILLED, "no process was killed in time")?;
+        let random = RandomState::new().hash_one(started);
+        let wait = whole.mul_f64((random % 1200) as f64 / 1e3);
+        let (printed, is_killed) =
+            processes::kill_after(shown.directory, 2 * PER_SAVE, PER_SAVE, wait)?;
+        shown.printed += &printed;
+        let found = match is_killed {
+            true => saved.follow_killed(&printed),
+            false => saved.follow(&printed),
         };
-        ensure(is_complete, "it is not the last complete save")?;
-        ensure(
-            unpublished <= PER_SAVE,
-            "more graphs are missing than one save",
-        )?;
-        before_evidence += u64::from(moment == "saving" && found < reported);
-        between_graphs += u64::from((1..PER_SAVE).contains(&unpublished));
-        shown.ticks = found + 1;
-        if killed >= FEWEST_KILLED && before_evidence > 0 && between_graphs > 0 {
-            return Ok((killed, before_evidence, between_graphs));
+        found.map_err(|e| format!("{e}, after waiting {wait:?}"))?;
+        if (random >> 32).is_multiple_of(2) {
+            saved.follow(&shown.run("learn", &[MAIN, "1", "1"])?)?;
         }
     }
-    Err("no process died in the middle of saving".into())
+    saved.follow(&shown.run("learn", &[MAIN, "1", "1"])?)?;
+    shown.ticks = saved.complete;
+    Ok(saved)
 }
 /// Three changes to the past and one to the present, each kept as a
 /// course on a branch from where it was made. Those to the past are compared
@@ -147,6 +207,11 @@ fn branch(shown: &mut Demonstration<'_>) -> Outcome<usize> {
     ];
     for change in changes {
         let compared = shown.run("what-if", &change)?;
+        let [tick, what, value, name] = change;
+        let value = value.parse::<f64>()?.to_bits();
+        let asked = format!("change {name} {tick} {what} {value:016x}");
+        let is_asked = compared.lines().any(|line| line == asked);
+        ensure(is_asked, "something else was changed")?;
         let differs = compared.lines().any(|line| {
             let is_none = line.contains(" predictions 0 ") || line.ends_with(" uses 0");
             line.starts_with("compared ") && !is_none
@@ -210,15 +275,17 @@ pub fn run(directory: &Path, size: u64) -> Outcome<()> {
     let written = persists_only_changes(&learned, &learn_long(&large)?)?;
     println!("4 persist only the changes: shown, {written}");
 
-    let (killed, before_evidence, between_graphs) = kill_and_go_on(&mut shown)?;
+    let saved = kill_and_go_on(&mut shown)?;
+    let killed = saved.killed;
     println!(
         "5 stop: shown for processes and not for power, some ended by themselves and {killed} \
-         were killed while saving, {before_evidence} before the evidence was there and \
-         {between_graphs} between two graphs"
+         were killed, {} of them before they had opened. {} saves were cut off before the \
+         evidence was there and {} between two graphs",
+        saved.unopened, saved.lost, saved.between_graphs
     );
     println!(
-        "6 reopen in another process: shown, each of {killed} found the last complete save and \
-         ran nothing again"
+        "6 reopen in another process: shown, after each of {killed} the next one to open found the last \
+         complete save and ran nothing again"
     );
     shown.run("learn", &[MAIN, "10", "7"])?;
     shown.ticks += 10;
