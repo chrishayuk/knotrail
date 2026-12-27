@@ -32,7 +32,7 @@
 
 ### New
 
-- **Pattern queries on `ordered2` graphs.** `Query::run` takes a `Graph` and gives an `Answer` with the commit, the visits and what was `Found`, where nodes come with their properties. The plan, the Cypher subset, its limits, the order of the results and the visits are those of `Query::inspect` on ordered1, which stays for now. A small query costs more than on ordered1, and following uses backwards reads the whole rows of their owners, which the limit on visits does not bound. `Answer::reads` tells how many uses were read. See [the two formats](docs/query-planning.md#the-two-formats) and [the figures](docs/performance.md#a-pattern-query-on-both-formats).
+- **Pattern queries on `ordered2` graphs.** `Query::run` takes a `Graph` and `Limits` and gives an `Answer` with the commit, the visits and what was `Found`, where nodes come with their properties. The plan, the Cypher subset, its limits, the order of the results and the visits are those of `Query::inspect` on ordered1, which stays for now. A small query costs more than on ordered1, and following uses backwards reads the whole rows of their owners, which the visits do not bound. So a second limit bounds the uses that are read and what is kept of them, and is refused as `Unanswered::Reads` with their number. See [the two formats](docs/query-planning.md#the-two-formats) and [the figures](docs/performance.md#a-pattern-query-on-both-formats).
 
 ## [v0.8.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.8.0) — 2026-12-27
 
