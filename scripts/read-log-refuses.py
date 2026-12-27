@@ -143,6 +143,7 @@ def sealed(db, s, change=lambda log, checkpoints: None, again=lambda log, checkp
 
 
 def replaced(data, old, new):
+    """Puts something in the place of the first bytes like these, also of another length."""
     at = data.index(old); data[at:at + len(old)] = new
 
 
@@ -157,7 +158,39 @@ def only_sealed_again(db, s): sealed(db, s)
 
 
 def a_receipt_that_found_a_difference(db, s):
-    def change(log, rows): log[13][90:91] = b"\2"; log[13] += u64(4) + u64(1)
+    def change(log, rows): log[13][90:91] = b"\2" + u64(4) + u64(1)
+    sealed(db, s, change)
+
+
+def a_receipt_that_found_another_commit(db, s):
+    def change(log, rows):
+        at = runs_of(rows[12]) + 16 + 40
+        log[13][90:91] = b"\1" + rows[12][at:at + 40] + bytes(32)
+    sealed(db, s, change)
+
+
+def a_receipt_with_its_finding_behind_its_name(db, s):
+    def change(log, rows): log[13][90] = 2; log[13] += u64(4) + u64(1)
+    sealed(db, s, change)
+
+
+def a_receipt_that_names_a_commit_the_checkpoint_lacks(db, s):
+    def change(log, rows): log[13][90:91] = b"\1" + u64(1) + bytes(32) + b"\1" * 32
+    sealed(db, s, change)
+
+
+def a_receipt_from_a_void_checkpoint(db, s):
+    def change(log, rows): log[13][82:90] = u64(8)
+    sealed(db, s, change)
+
+
+def two_runs_on_one_commit(db, s):
+    def change(log, rows): at = runs_of(rows[12]) + 16 + 40; rows[12][at + 8:at + 40] = rows[12][at - 32:at]
+    sealed(db, s, change)
+
+
+def a_result_that_waits_for_nothing(db, s):
+    def change(log, rows): replaced(rows[15], b"\0" + u64(1) + b"\1" + u64(8), b"\0" + u64(0))
     sealed(db, s, change)
 
 
@@ -274,6 +307,7 @@ def a_wait_of_an_unknown_kind(db, s):
 # What read-log.py has to accept, and what it has to say about it.
 FINE = [(untouched, "goes on from checkpoint 12"), (only_sealed_again, "goes on from checkpoint 12"),
         (a_receipt_that_found_a_difference, "goes on from the beginning"),
+        (a_receipt_that_found_another_commit, "goes on from the beginning"),
         (a_checkpoint_lost, "NOT CHECKED: the content of checkpoint 12")]
 CHECKPOINTS = [
     (a_byte_of_a_checkpoint, "digest is not that of its entry"),
@@ -295,6 +329,11 @@ CHECKPOINTS = [
     (a_receipt_for_another_checkpoint, "verifies another checkpoint"),
     (a_receipt_from_an_entry_that_is_no_checkpoint, "neither the first nor an earlier checkpoint"),
     (a_receipt_with_an_unknown_finding, "finding 3 is not known"),
+    (a_receipt_with_its_finding_behind_its_name, "entry at row 13"),
+    (a_receipt_that_names_a_commit_the_checkpoint_lacks, "does not have the commit that the receipt says"),
+    (a_receipt_from_a_void_checkpoint, "which nobody could go on from"),
+    (two_runs_on_one_commit, "two runs in a row name one commit"),
+    (a_result_that_waits_for_nothing, "waits for nothing"),
     (a_receipt_that_changes_the_commit, "a receipt does not change the commit"),
     (a_wait_of_an_unknown_kind, "unknown kind 4"),
 ]

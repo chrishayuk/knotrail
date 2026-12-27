@@ -1,6 +1,6 @@
 # Bytes of a saved session
 
-This describes every byte of a session that is saved in SQLite, so that a reader can be written without looking at the Rust code. [`scripts/check-log.py`](../scripts/check-log.py) is such a reader, and [`scripts/read-log.py`](../scripts/read-log.py) is a second one, written from this page alone by somebody who had seen neither the first nor the code. **It is part of v0.9 and not released.** What a session is told and what follows from that is in [compute](compute.md#the-log).
+This describes every byte of a session that is saved in SQLite, so that a reader can be written without looking at the Rust code. [`scripts/check-log.py`](../scripts/check-log.py) is such a reader, and [`scripts/read-log.py`](../scripts/read-log.py) is a second one, written from this page alone by somebody who had seen neither the first nor the code. Its part about checkpoints came later. Its author had seen parts of the first reader, but not the code. What the page left open or had wrong there was then answered from the code and corrected here. **It is part of v0.9 and not released.** What a session is told and what follows from that is in [compute](compute.md#the-log).
 
 A reader that meets something this page does not allow must stop instead of guessing.
 
@@ -52,7 +52,7 @@ Its digest is that of `"knotrail.log.4"`, the digest of the entry before it and 
 | 8 | Rebase | Pin of the commit that an evolution starts from now. The commit of the entry is what it learned from there |
 | 9 | Contract | The contract that holds from here on. Nothing writes this yet |
 | 10 | Checkpoint | Pin of a [checkpoint](#a-checkpoint), u64 number of ticks. The checkpoint stands on the entry directly before this one |
-| 11 | Verified | u64 number of the entry of a checkpoint, the pin of that checkpoint, u64 number of the entry it was made again from, u8 finding, text with who compared. The finding is 0 if both agree. It is 1 if a tick ran on another commit, and then follow u64 tick, the pin in the checkpoint and the pin that came out. It is 2 if a result differs, and then follow u64 tick and u64 occurrence |
+| 11 | Verified | u64 number of the entry of a checkpoint, the pin of that checkpoint, u64 number of the entry it was made again from, u8 finding, what the finding says, text with who compared. The finding is 0 if both agree, and says nothing more. It is 1 if a tick ran on another commit, and says u64 tick, the pin in the checkpoint and the pin that came out. The tick can be the one to come. It is 2 if a result is another one, is missing or should not be there, and says u64 tick and u64 occurrence |
 | 12 | Cut | Reserved. Its content is not defined, so a reader refuses it by name |
 
 - The first entry is a Begin, and no other is.
@@ -60,6 +60,8 @@ Its digest is that of `"knotrail.log.4"`, the digest of the entry before it and 
 - Every other tick is one that an entry before has observed. The first tick of a Revise can also be the number of ticks so far.
 - The blobs are what the consumer's codec wrote. This page says nothing about them.
 - The pin of a Revise is something that the consumer keeps, for example a receipt. It is stored and never followed.
+- A Checkpoint and a Verified change no commit, so they name that of the entry before, also in the log of an evolution and also with a finding.
+- A Verified was made again from entry 0, the beginning, or from an earlier Checkpoint than the one it names. That one is not void, and a Verified before found it equal.
 - Any other kind is refused by its number.
 
 **The logical limit** is `Budget::logical` as it was when the call was accepted, and that of the first entry the one that the session began under. It is there so that a later correction does not buy more work for an old call than its caller allowed. **For now it is only stored and read back.** Making a session again from its log does not hold any call to it. That is a later step. Physical limits are not recorded, because what they refuse depends on what is cached. Neither is `Options::operations`.
@@ -79,25 +81,32 @@ What the session was after so many ticks. Its digest is that of `"knotrail.check
 | Content | Must be |
 |---|---|
 | u64 number, Pin | The entry directly before the one that names this checkpoint, and its digest |
-| Optional pin | The digest of the last checkpoint before this one that is not void, or nothing if there is none |
+| Optional pin | The digest of the last checkpoint before this one that is not void when this one is made, or nothing if there is none. One that was found different still counts here |
 | u64 version of the rules for causes | 2 |
-| Contract | The one of the log |
-| u64 number of ticks | That of the entry |
-| u64 number of runs, and for each a u64 tick and a pin | The commit from this tick on, until the next one. In ascending order of ticks. The first is the number of ticks of the checkpoint named above, or 0 without one. The last holds for the tick to come |
+| Contract | The one that holds at the entry |
+| u64 number of ticks | That of the entry, at least 1 |
+| u64 number of runs, and for each a u64 tick and a pin | The commit from this tick on, until the next one. In ascending order of ticks. The first is the number of ticks of the checkpoint named above, or 0 without one. The last holds for the tick to come and is the commit of the entry. Two runs in a row never name one commit |
 | u64 number of results, and for each: | In ascending order of tick and then of occurrence |
 | u64 tick, u64 occurrence, pin | Where it stands and its cause |
 | Optional pin | Its provenance, if that is not its cause |
 | u8 | 1 for a value or 0 for one that waits |
 | With 1: pin, blob | The identity of the value, and the value as the codec wrote it |
-| With 0: u64 count, and for each wait: | u8 0 for an observation. 1 for the result behind a use, with the u64 id of the use. 2 for a declaration. 3 for a topic, with its pin |
+| With 0: u64 count, and for each wait: | At least one, in the order in which the operation names them. u8 0 for an observation. 1 for the result behind a use, with the u64 id of the use. 2 for a declaration. 3 for a topic, with its pin |
 
-The results are all of the last tick, and of the ticks before it those that a use with a delay can still read from the tick to come on.
+The results are all of the last tick, and of the ticks before it those that a use with a delay can still read from the tick to come on, by the uses in the commit for that tick. The longest delay in the row of the session does not bound them, since that commit may never have run. An occurrence that the graph of a tick does not have has no result there, also if something was observed for it: learning again can take it away. So a reader without the graphs cannot tell whether a result is left out.
+
+- **Everything is written out,** also results that the checkpoint before has. It does not say how far back it reaches. An evolution started from the commit of tick 0.
+- A result that was replaced is a value with the bytes of the Replace entry, and has no provenance of its own.
+- Two results with the same cause are the same: both wait for the same, or both have the same identity and the same bytes. Only their provenance can differ.
+- If no entry between two checkpoints touched a tick or one before it, both say the same of the results of that tick.
 
 **Whether a checkpoint counts** is not in it but follows from the entries behind it:
 
-- It is **void** for good as soon as a tick before its number of ticks is corrected or revised, or the evolution is rebased.
+- It is **void** for good as soon as a tick before its number of ticks is corrected or revised, or the evolution is rebased. A Revise from its number of ticks on leaves it as it is.
 - A Verified entry names a checkpoint that is not void at that point. Its finding says whether the log led to the same.
-- A session may go on only from a checkpoint that is not void, that was found equal at least once and never found different. If it was made again from another checkpoint and that one is found different later, this no longer counts as found equal, until it is verified again. No checkpoint takes the place of the entries before it.
+- A session may go on only from a checkpoint that is not void, that was found equal at least once and never found different. No checkpoint takes the place of the entries before it.
+- Of several entries that found it equal, the one that was made again from the earliest entry counts. If the checkpoint that this one started from is found different later, the other no longer counts as found equal, until it is verified again. The same then holds for those that started from it, and each of them has to be verified again by itself.
+- **Open:** the start can stop to count while somebody still verifies from it. This page does not say yet what the Verified that comes after that is worth. `read-log.py` reports it and does not count it.
 
 ## The row of a session
 
@@ -128,7 +137,13 @@ The digest is that of `"knotrail.tick.4"`, the digest of the first entry of the 
 
 Corrections are in strictly ascending order of occurrence and then of the u8. For each place the last Replace counts if it has a value, and the last Withdraw if no Reinstate came later. A result with a replacement can be withdrawn too.
 
-For a session the commit of a tick follows from the log. It is the commit of the entry **before** the Observe of that tick, because an entry names the commit for the next tick. A later Revise that reaches the tick puts its own commit in place of that. For an evolution it follows from the operations. A reader without them can check only that the tick to come has the commit of the last entry and that tick 0 has the commit the evolution began with, or that of its last Rebase.
+For a session the commit of a tick follows from the log. It is the commit of the entry **before** the Observe of that tick, because an entry names the commit for the next tick. A later Revise that reaches the tick puts its own commit in place of that. For an evolution it follows from the operations. A reader without them can still check most of them:
+
+- The tick to come has the commit of the last entry, and tick 0 the one the evolution began with, or that of its last Rebase.
+- A tick has the commit of the entry before its Observe, as in a session, unless a later entry corrected a tick before it or was a Rebase.
+- After such an entry, the runs of a checkpoint that was made later give it, if no further one follows. This holds also for a void checkpoint, but not for one that was found different.
+
+What then remains follows from the operations alone.
 
 **Begin says which of the two it is,** and any other number there is refused. Only an evolution learns. So in the log of a session every entry apart from a Revise names the commit of the entry before it, and there is no Rebase. In that of an evolution there is no Revise.
 
@@ -137,7 +152,7 @@ For a session the commit of a tick follows from the log. It is the commit of the
 1. Read the row of the session. Check the format, then the digest.
 2. Read every entry in order. Check number, digest, kind and content. Compare the last one with the row.
 3. Work out which corrections count at each tick. Compare with the rows of the ticks, of which there must be one for each and no other.
-4. Compare the digest of each checkpoint with its entry, and the content with the entry before that.
+4. Compare the digest of each checkpoint with its entry, and the content with the entry before that, with the checkpoint before, with the commits and replacements in the log, and with the other checkpoints. Refuse a row that no Checkpoint entry names. Report a missing one as not checked. Whether a result is right, only the operations can tell.
 5. Add up the digests of these rows and compare with the row of the session. This notices a whole row from an earlier time.
 
 A reader that follows the calls once more with the consumer's operations compares the commit after each with that of the entry.
@@ -146,4 +161,4 @@ Digests find damage. They are no protection against somebody who can write to th
 
 ## Fixture
 
-[`session-4.db`](../tests/data/session-4.db) has two sessions, and [`session-4.txt`](../tests/data/session-4.txt) says what is in them. The values are binary64, little endian. Between them they have every kind that is written.
+[`session-4.db`](../tests/data/session-4.db) has two sessions, and [`session-4.txt`](../tests/data/session-4.txt) says what is in them. The values are binary64, little endian. Between them they have every kind that is written. They have no Verified with a finding other than 0 or made again from a checkpoint, no provenance apart from its cause and no wait for a declaration or a topic. [`read-log-refuses.py`](../scripts/read-log-refuses.py) makes some of these from it.

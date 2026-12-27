@@ -5,7 +5,8 @@ It was written from docs/session-format.md alone, by somebody who had read
 neither check-log.py nor the Rust code, to show that the page is enough. Keep
 it that way: change it from the page, not from the other reader. The part about
 checkpoints came later, also from the page. Its author had seen parts of
-check-log.py, but no Rust code.
+check-log.py, but no Rust code. The page was then corrected from the Rust code
+where it was wrong or left something open, and this followed the page.
 
 Standard library only. Usage: read-log.py FILE.db [-v]
 Exit status 0 if every session checks, 1 otherwise.
@@ -100,10 +101,11 @@ def entry(raw):
         e["checkpoint"] = r.pin(); e["ticks"] = r.u64()
     elif k == 11:
         e["of"] = r.u64(); e["checkpoint"] = r.pin(); e["start"] = r.u64()
-        e["finding"] = r.u8(); e["who"] = r.text()
+        e["finding"] = r.u8()
         if e["finding"] not in FINDINGS: raise Bad("finding %d is not known" % e["finding"])
         if e["finding"] == 1: e["at"] = (r.u64(), r.pin(), r.pin())
         elif e["finding"] == 2: e["at"] = (r.u64(), r.u64())
+        e["who"] = r.text()
     r.end()
     return e
 
@@ -130,11 +132,14 @@ def checkpoint(raw):
         has = r.u8()
         if has > 1: raise Bad("result %s: is neither a value nor waiting, but %d" % (place, has))
         said = (r.pin(), r.blob()) if has else tuple(wait(r) for _ in range(r.u64()))
+        if not said: raise Bad("result %s: waits for nothing" % (place,))
         places.append(place); c["results"][place] = (cause, provenance, has, said)
     r.end()
     if c["causes"] != 2: raise Bad("version of the rules for causes is %d" % c["causes"])
     if not c["runs"] or not ascending([t for t, _ in c["runs"]]): raise Bad("runs are missing or not ascending")
     if c["runs"][-1][0] > c["ticks"]: raise Bad("a run begins after the tick to come")
+    if any(a == b for (_, a), (_, b) in zip(c["runs"], c["runs"][1:])): raise Bad("two runs in a row name one commit")
+    if not c["ticks"]: raise Bad("it is of no tick")
     if not ascending(places): raise Bad("results are not ascending")
     if any(t >= c["ticks"] for t, _ in places): raise Bad("a result of a tick to come")
     return c
@@ -231,7 +236,8 @@ class Log:
             "commits": list(self.commits), "led": list(self.led), "touched": list(self.touched),
             "replaced": {(t, o): self.entries[at["r"]]["value"] for t, c in enumerate(self.corrections)
                          for o, at in c.items() if at["r"] is not None},
-            "void": False, "equal": [], "different": [], "row": None}
+            # From which entry it was found equal, None if that does not count.
+            "void": False, "equal": None, "was_equal": False, "different": [], "row": None}
 
     def verified(self, i, e):
         c = self.checkpoints.get(e["of"]); start = e["start"]
@@ -240,14 +246,16 @@ class Log:
         if c["void"]: self.P.append("entry %d verifies the checkpoint of entry %d, which is void" % (i, e["of"]))
         if start != 0 and (start not in self.checkpoints or start >= e["of"]):
             self.P.append("entry %d: made again from entry %d, which is neither the first nor an earlier checkpoint" % (i, start)); return
-        begins = self.checkpoints[start]["ticks"] if start else 0
+        if e["commit"] != self.commit: self.P.append("entry %d: a receipt does not change the commit" % i)
+        if start and (self.checkpoints[start]["void"] or not self.checkpoints[start]["was_equal"]):
+            self.P.append("entry %d: made again from checkpoint %d, which nobody could go on from" % (i, start)); return
         if e["finding"] == 0:
-            if e["commit"] != self.commit: self.P.append("entry %d: a receipt does not change the commit" % i)
             if start and not self.counts(start):
-                self.N.append("OPEN: entry %d was made again from entry %d, which did not count" % (i, start))
-            else: c["equal"].append(start)
+                self.N.append("OPEN: entry %d was made again from checkpoint %d, which had stopped to count. The page does "
+                              "not say what holds then. Not counted here" % (i, start))
+            elif c["equal"] is None or start < c["equal"]: c["equal"] = start; c["was_equal"] = True
             return
-        if not begins <= e["at"][0] <= c["ticks"] - (e["finding"] == 2):
+        if e["at"][0] > c["ticks"] - (e["finding"] == 2):
             self.P.append("entry %d: a difference at tick %d, which was not compared" % (i, e["at"][0]))
         if e["finding"] == 1 and e["at"][1] == e["at"][2]: self.P.append("entry %d: a difference between equal commits" % i)
         c["different"].append(e); self.doubt(e["of"])
@@ -255,16 +263,21 @@ class Log:
     def doubt(self, number):
         """What was found equal from this checkpoint on does not count any more."""
         for n, c in self.checkpoints.items():
-            if number in c["equal"]:
-                c["equal"] = [s for s in c["equal"] if s != number]
-                if not c["equal"]: self.doubt(n)
+            if c["equal"] == number: c["equal"] = None; self.doubt(n)
 
     def counts(self, number):
         c = self.checkpoints[number]
-        return not c["void"] and not c["different"] and bool(c["equal"])
+        return not c["void"] and not c["different"] and c["equal"] is not None
+
+    def commit_of(self, number, tick):
+        """The commit that a checkpoint and those it builds on name for a tick, None if a row is missing."""
+        while number is not None and self.checkpoints[number]["row"]:
+            pin = commit_at(self.checkpoints[number]["row"], tick)
+            if pin is not None: return pin
+            number = self.checkpoints[number]["before"]
 
 
-def check_checkpoints(db, sid, log, delay, P, N, verbose):
+def check_checkpoints(db, sid, log, P, N, verbose):
     """Compares each checkpoint with the log and with the others. Returns the
     commits of ticks that they name, by the tick and the entry that led to it."""
     known = {}; results = {}; causes = {}; total = 0
@@ -277,7 +290,7 @@ def check_checkpoints(db, sid, log, delay, P, N, verbose):
     for number, c in log.checkpoints.items():
         def bad(what): P.append("checkpoint %d: %s" % (number, what))
         row = c["row"]
-        state = [w for w, is_so in (("void", c["void"]), ("found different", c["different"]), ("found equal", c["equal"])) if is_so]
+        state = [w for w, is_so in (("void", c["void"]), ("found different", c["different"]), ("found equal", c["equal"] is not None)) if is_so]
         N.append("checkpoint %d of %d ticks: %s" % (number, c["ticks"], ", ".join(state) or "not verified"))
         if row is None: N.append("NOT CHECKED: the content of checkpoint %d, which has no whole row" % number); continue
         before = log.checkpoints.get(c["before"])
@@ -288,7 +301,7 @@ def check_checkpoints(db, sid, log, delay, P, N, verbose):
         if row["runs"][0][0] != (before["ticks"] if before else 0): bad("its runs begin at tick %d" % row["runs"][0][0])
         if commit_at(row, c["ticks"]) != c["commit"]: bad("names another commit for the tick to come than its entry")
         for e in c["different"]:
-            if e["finding"] == 1 and commit_at(row, e["at"][0]) not in (None, e["at"][1]):
+            if e["finding"] == 1 and log.commit_of(number, e["at"][0]) not in (None, e["at"][1]):
                 bad("does not have the commit that the receipt says it has")
         total += len(row["results"])
         if verbose:
@@ -304,7 +317,6 @@ def check_checkpoints(db, sid, log, delay, P, N, verbose):
             if known.setdefault(key, (pin, number))[0] != pin:
                 bad("tick %d ran on another commit by checkpoint %d" % (t, known[key][1]))
         for (t, o), result in row["results"].items():
-            if t + delay < c["ticks"]: N.append("OPEN: checkpoint %d keeps tick %d, which no use reads by the longest delay" % (number, t))
             cause, provenance, has, said = result
             if (t, o) in c["replaced"] and (not has or said[1] != c["replaced"][t, o] or provenance is not None):
                 bad("tick %d place %d is not the replacement in the log" % (t, o))
@@ -315,10 +327,7 @@ def check_checkpoints(db, sid, log, delay, P, N, verbose):
             if causes.setdefault((cause, c["contract"]), ((has, said), number, t, o))[0] != (has, said):
                 bad("tick %d place %d has the cause of another result, tick %d place %d of checkpoint %d"
                     % ((t, o) + causes[cause, c["contract"]][2:] + (causes[cause, c["contract"]][1],)))
-        if c["ticks"] and c["ticks"] <= len(log.observed):
-            for o, _ in log.entries[log.observed[c["ticks"] - 1]]["values"]:
-                if (c["ticks"] - 1, o) not in row["results"]: N.append("OPEN: checkpoint %d has no result where %d was observed" % (number, o))
-    if total: N.append("NOT CHECKED: whether the operations give the %d results of checkpoints, and whether any is left out" % total)
+    if total: N.append("NOT CHECKED: whether the operations give the %d results of checkpoints, and whether any is left out or too many" % total)
     if log.checkpoints:
         on = [n for n in log.checkpoints if log.counts(n) and log.checkpoints[n]["row"]]
         N.append("goes on from %s" % ("checkpoint %d" % on[-1] if on else "the beginning"))
@@ -373,7 +382,7 @@ def check_session(db, sid, name, fmt, content, digest, verbose):
     # ticks
     trs = db.execute("select tick, content, digest from knotrail_tick where session=? order by tick", (sid,)).fetchall()
     if [t for t, _, _ in trs] != list(range(nobs)): P.append("rows of ticks are %s, expected 0..%d" % ([t for t, _, _ in trs], nobs - 1))
-    known = check_checkpoints(db, sid, log, delay, P, N, verbose)
+    known = check_checkpoints(db, sid, log, P, N, verbose)
     tot = [0, 0, 0, 0]; unchecked = 0
     for t, c, dg in trs:
         c = bytes(c); dg = bytes(dg)
