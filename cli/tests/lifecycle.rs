@@ -1,4 +1,4 @@
-use knotrail::ordered2::Repository;
+use knotrail::ordered2::{Durability, Repository};
 use knotrail_cli::hex;
 use serde_json::{json, Value};
 use std::{fs, process::Command};
@@ -72,7 +72,7 @@ fn edit_verify_publish_restore_and_inspect() {
     let revisions = carried["revisions"].as_array().unwrap();
     let roots: Vec<_> = revisions.iter().map(|r| &r["root"]).collect();
     assert_eq!(roots, [a, b]);
-    let tip = Repository::open(&home.join("commits"))
+    let tip = Repository::open(&home.join("commits"), Durability::Device)
         .unwrap()
         .head("main");
     assert_eq!(revisions[1]["commit"], hex(tip.unwrap().unwrap()));

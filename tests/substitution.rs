@@ -83,9 +83,9 @@ fn sheet() -> Vec<Edit> {
     ]
 }
 fn stored() -> (Repository, Pin) {
-    let mut db = Repository::open(Path::new(":memory:")).unwrap();
+    let mut db = Repository::create(Path::new(":memory:"), Durability::Device).unwrap();
     let first = commit(&Store::new(), &[], &sheet()).unwrap();
-    let root = db.publish(MAIN, &first).unwrap();
+    let root = db.publish(MAIN, &first, &[]).unwrap();
     (db, root)
 }
 fn panel(ticks: &[(i64, i64)]) -> Panel<Sheet, impl Fn() -> Sheet> {
@@ -240,7 +240,7 @@ fn a_replacement_that_agreed_can_differ_later_and_be_taken_back() {
     // Work goes on elsewhere.
     let mut store = db.load(Verify::Now).unwrap();
     let later = commit(&store, &[bad], &[node(6, "Twice")]).unwrap();
-    db.publish(MAIN, &later).unwrap();
+    db.publish(MAIN, &later, &[]).unwrap();
     let tip = later.pin();
     later.admit(&mut store).unwrap();
 
@@ -261,7 +261,7 @@ fn a_replacement_that_agreed_can_differ_later_and_be_taken_back() {
     let Merged::Clean(back) = revert(&store, tip, bad, 10).unwrap() else {
         panic!("nothing else touched that row");
     };
-    let pin = db.publish(MAIN, &back).unwrap();
+    let pin = db.publish(MAIN, &back, &[]).unwrap();
     let store = db.load(Verify::Now).unwrap();
     let mut wanted = sheet();
     wanted.push(node(6, "Twice"));
@@ -333,7 +333,7 @@ fn a_verdict_and_its_receipt_are_published_together_or_not_at_all() {
     // The branch moves before the proposal.
     let store = db.load(Verify::Now).unwrap();
     let next = commit(&store, &[root], &[node(6, "Twice")]).unwrap();
-    db.publish(MAIN, &next).unwrap();
+    db.publish(MAIN, &next, &[]).unwrap();
     let stale = propose(&mut db, root, &[3], &[node(3, "Negative")]).unwrap_err();
     assert!(matches!(
         stale,
@@ -353,9 +353,9 @@ impl Contract for Raced<'_> {
         [1; 32]
     }
     fn observe(&self, _: &Graph<'_>, _: &Part) -> Result<(), Failure> {
-        let mut other = Repository::open(self.file)?;
+        let mut other = Repository::open(self.file, Durability::Device)?;
         if other.head(MAIN)? != Some(self.next.pin()) {
-            other.publish(MAIN, &self.next)?;
+            other.publish(MAIN, &self.next, &[])?;
         }
         Ok(())
     }
@@ -371,10 +371,10 @@ fn a_branch_that_moves_during_the_trial_wins() {
     let dir = std::env::temp_dir().join(format!("knotrail-raced-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
     let file = dir.join("db");
-    let mut db = Repository::open(&file).unwrap();
+    let mut db = Repository::create(&file, Durability::Device).unwrap();
     let store = Store::new();
     let first = commit(&store, &[], &sheet()).unwrap();
-    let root = db.publish(MAIN, &first).unwrap();
+    let root = db.publish(MAIN, &first, &[]).unwrap();
     let store = db.load(Verify::Now).unwrap();
     let next = commit(&store, &[root], &[node(6, "Twice")]).unwrap();
     let raced = Raced {
@@ -735,13 +735,13 @@ fn a_repository_without_notes_can_still_be_read() {
     use std::{fs, os::unix::fs::PermissionsExt};
     let file = std::env::temp_dir().join(format!("knotrail-old-{}", std::process::id()));
     let _ = fs::remove_file(&file);
-    let mut db = Repository::open(&file).unwrap();
+    let mut db = Repository::create(&file, Durability::Device).unwrap();
     let first = commit(&Store::new(), &[], &sheet()).unwrap();
-    let root = db.publish(MAIN, &first).unwrap();
+    let root = db.publish(MAIN, &first, &[]).unwrap();
     drop(db);
     // As written before notes existed, by somebody else.
     fs::set_permissions(&file, fs::Permissions::from_mode(0o444)).unwrap();
-    let db = Repository::open(&file).unwrap();
+    let db = Repository::open(&file, Durability::Device).unwrap();
     assert_eq!(db.head(MAIN).unwrap(), Some(root));
     assert!(receipts(&db, root).unwrap().is_empty());
     fs::remove_file(&file).unwrap();

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`Repository::open` no longer creates a file.** A mistyped path gave an empty repository, and any other SQLite file got three more tables, an ordered1 journal included. Now both are refused, and `Repository::create` makes a new one. Both take the durability, so `open_with` is gone.
+- **`publish` and `publish_packed` take notes,** and `publish_with` is gone. Before, a commit written straight to a pack could not carry any.
+- **Failures say what was wrong.** The message of a `Failure` includes that of its cause, with the path where a file is missing.
 - **Refusals of `compute` say what was wrong and where.** `Refusal::Graph(Missing)` stood for five mistakes. Now `Absent` names the tick, the occurrence, the observation or the released result that is not there. `Stranded` names the occurrence that was given a value and that the new graph lacks, `OtherGraph` means that the session follows another one, and `Foreign` names an operation that asked for a use it does not have.
 - **Messages name their cause.** `{error}` tells everything, and `source` goes on behind what the message told, so a report of the whole chain says each cause once.
 - **`Operations::waits` can fail,** like `select` and `run`. It returns a `Result`, so wrap what it returned in `Ok`.
