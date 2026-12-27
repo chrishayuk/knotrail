@@ -36,6 +36,7 @@
 - **Refusals of `compute` say what was wrong and where.** `Refusal::Graph(Missing)` stood for five mistakes. Now `Absent` names the tick, the occurrence, the observation or the released result that is not there. `Stranded` names the occurrence that was given a value and that the new graph lacks, `OtherGraph` means that the session follows another one, and `Foreign` names an operation that asked for a use it does not have.
 - **Messages name their cause.** `{error}` tells everything, and `source` goes on behind what the message told, so a report of the whole chain says each cause once.
 - **`Operations::waits` can fail,** like `select` and `run`. It returns a `Result`, so wrap what it returned in `Ok`.
+- **A probe cannot be saved.** Since a probe reads as a session, `Archive::save` took one, and what was only tried was there after a restart. It refuses with `Unsupported`, and so does `save_evolution`.
 - `linked` names all that its users need: `Related`, `Outgoing` and `Incoming` are there too. `incident` and `outgoing` become private once QLM has moved.
 - Build tests with a little optimisation, and give CI 45 minutes. macOS jobs were cut off at 20 without a failure.
 - Draft a [specification](docs/specification.md) of what v1.0 would promise. It names the test behind each promise, and says plainly which have none. It promises nothing until v1.0. A second page says [where the ten goals stand](docs/acceptance.md).
