@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.
+
 ### Changed
 
 - **`pin` no longer needs the feature `snapshot`.** It has the small feature `digest` now, which `snapshot` and `ordered2` bring along. `ordered2`, `compute` and `sqlite` no longer enable `snapshot`, and `sqlite` enables `ordered2`. **If you use `journal`, `ordered2::import`, `ordered2::export` or `ordered2::Migration`, add `snapshot` to your features.** No stored byte changes.
