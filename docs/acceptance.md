@@ -15,9 +15,9 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | [1](#goal-1-embedded-foundation) | Yes | Nothing |
 | [2](#goal-2-faster-hashing-workbench-and-the-first-experiments) | Yes | Nothing |
 | [3](#goal-3-storage-qualification-and-graph-evolution) | No | Power loss, and the chunk size on real graphs of QLM |
-| [4](#goal-4-incremental-runtime) | No | An independent review, and a second consumer |
+| [4](#goal-4-incremental-runtime) | No | An independent review, also of the second consumer |
 | [5](#goal-5-computational-substitution) | No | An independent review, and a new input that needs no new observation |
-| [6](#goal-6-scale-and-native-persistence) | No | A run at 100 million, and a real model |
+| [6](#goal-6-scale-and-native-persistence) | No | A run at 100 million, and a consumer outside this repository |
 | [7](#goal-7-wider-queries-and-algorithms) | Only by the tools of this repository | A consumer outside it |
 | [8](#goal-8-other-languages-and-accelerators) | Only its first half | A real accelerator |
 | [9](#goal-9-hardening-and-compatibility) | No | The rest of the storage faults, and files of more releases |
@@ -74,13 +74,14 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | The [qualification suite](../qualify/tests/schedule.rs) on a building schedule, with mistakes of a consumer that it must notice | Automatic |
 | [The whole sequence on a trained QLM model](compute.md#evidence), compared with QLM's own run after each step | By hand |
 | [TinyStories](compute.md#on-a-real-model) at three sizes, bit for bit against a plain run | By hand |
+| [TinyStories at two sizes learns while it reads](performance.md#a-trained-model-that-learns-while-it-reads) and goes through the four cases, bit for bit against plain loops with LARQL. It learns weights beside the trained ones, not those themselves | By hand. The same steps on random weights are a test that CI does not run |
 
 | Missing | Who |
 |---|---|
 | A review of the acceptance test itself by somebody who did not write it | Independent review |
 | QLM's own review, and QLM running on `compute`. Its main branch does not use it | QLM |
-| A second consumer that goes through the whole sequence | Engine |
-| Learning on a trained model | Engine and QLM |
+| A review of the second consumer, the learner on TinyStories, by somebody who did not write it | Independent review |
+| Learning on a trained QLM model | QLM |
 
 ## Goal 5: Computational substitution
 
@@ -112,6 +113,7 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | [A learner](../qualify/tests/learner.rs) that is killed while it saves, goes on, branches from its past and equals a reference without the engine | Automatic, with 500 and 5,000 occurrences. On a busy machine the test can fail because it kills no process at the moment wanted |
 | [After a restart](../tests/resuming.rs) a save writes only what is new, and [a tick](../tests/unasked.rs) costs nothing for what was never asked for | Automatic |
 | [Costs of that learner](performance.md#a-learner-that-is-stopped-and-goes-on) with up to 10 million occurrences | By hand, from before the row above held |
+| [A learner that opens TinyStories](performance.md#a-trained-model-that-learns-while-it-reads), saves only what is new, is killed inside its saves and goes on | By hand |
 | Costs of [storage alone](ordered2.md#measurements) at 1 and 100 million nodes | By hand |
 | Costs of [small changes](performance.md#one-small-change-in-a-graph-of-any-size) with up to 4.2 million operations | By hand |
 
@@ -119,7 +121,7 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 |---|---|
 | The learner measured again on v0.8 | Engine |
 | Any learning at 100 million nodes | Engine |
-| A consumer that opens a real model. The learner is synthetic | Engine and QLM |
+| A consumer outside this repository that opens a real model, learns and goes on | QLM |
 
 ## Goal 7: Wider queries and algorithms
 

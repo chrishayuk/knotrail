@@ -4,6 +4,8 @@
 //! cargo run --release --manifest-path qualify/larql/Cargo.toml -- CHECKPOINT
 mod model;
 mod program;
+#[cfg(test)]
+mod random;
 mod scenario;
 #[cfg(test)]
 mod tests;
