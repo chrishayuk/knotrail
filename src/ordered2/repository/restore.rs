@@ -7,7 +7,7 @@ use super::{
     meta::{self, random, State},
     publish::add_notes,
     segments::packs,
-    sql, Durability, Note, Repository,
+    sql, Note, Repository,
 };
 use crate::{
     database::connect,
@@ -35,13 +35,16 @@ impl Repository {
     /// name, as with [`Self::backup`], which says what a stopped process can
     /// leave and what the file system must have. Refuses a name that is taken as
     /// [`std::io::ErrorKind::AlreadyExists`].
+    ///
+    /// The repository is not opened. That writes to it, and whoever is stopped
+    /// meanwhile leaves what only a writer can put in order.
     pub fn restore(
         file: &Path,
         store: &Store<'_>,
         branches: &[(String, Pin)],
         notes: &[Note],
         limit: usize,
-    ) -> Result<Self, Failure> {
+    ) -> Result<(), Failure> {
         let file = path::absolute(target(file))?;
         free(&file)?;
         let copy = random(&Connection::open_in_memory()?)?;
@@ -60,8 +63,14 @@ impl Repository {
                 let _ = fs::remove_file(left);
             }
         })?;
-        File::open(directory(&files.file))?.sync_all()?;
-        Self::open(&files.file, Durability::Device)
+        let synced = File::open(directory(&files.file)).and_then(|names| names.sync_all());
+        synced.map_err(|e| {
+            let what = format!(
+                "it is complete, but a loss of power can still take its name away, since the \
+                 directory could not be synced ({e})"
+            );
+            at(e.kind(), what, &files.file).into()
+        })
     }
 }
 fn fill(
@@ -119,5 +128,38 @@ fn check(
             let what = "what was written does not come back";
             Err(at(InvalidData, what, &files.file).into())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ordered2::{commit, Body, Edit};
+
+    /// It is written well and changes before it is read back.
+    #[test]
+    fn reading_back_notices_every_changed_byte() {
+        let mut store = Store::new();
+        let edits = [Edit::PutNode(1, Body::new("Op", 1, &[]).unwrap())];
+        let first = commit(&store, &[], &edits).unwrap();
+        let tip = first.admit(&mut store).unwrap();
+        let name = format!("knotrail-read-back-{}", std::process::id());
+        let directory = std::env::temp_dir().join(name);
+        fs::create_dir(&directory).unwrap();
+        let file = directory.join("graph");
+        let branches = [("main".to_string(), tip)];
+        Repository::restore(&file, &store, &branches, &[], 1).unwrap();
+        let db = connect(&file, OpenFlags::empty()).unwrap();
+        let (_, files) = meta::read(&db, &file, file.clone()).unwrap();
+        check(&db, &files, &branches, 1).unwrap();
+        let pack = packs(&db, &files).unwrap().remove(0).path;
+        let whole = fs::read(&pack).unwrap();
+        for at in 0..whole.len() {
+            let mut bytes = whole.clone();
+            bytes[at] ^= 1;
+            fs::write(&pack, bytes).unwrap();
+            assert!(check(&db, &files, &branches, 1).is_err(), "{at}");
+        }
+        fs::remove_dir_all(&directory).unwrap();
     }
 }
