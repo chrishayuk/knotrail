@@ -386,6 +386,15 @@ The last two shared the machine with other work. A correction that no editor rea
 - **Resuming and releasing leave results in doubt, and a change does not make up for that.** With `Evaluation::Eager` a session or an evolution computes what the change affects, and at a new tick also what is still in doubt there. Whatever else is in doubt in the past waits until something needs it, or for `settle`.
 - `Archive` saves a session to SQLite. A new process resumes it by name against the same commit and continues.
 
+**A repository and an archive are two files, and a process can stop between them.** Which one to write first depends on where the graph comes from:
+
+| | Write first | After a stop in between |
+|---|---|---|
+| `Session` | Publish the commit, then save the session. A session names the commit that it follows and cannot be resumed without it: `Unresumed::Archive(Failure::Graph(Error::Missing))` | The head is ahead of the session. Resume, then `revise` to the head |
+| `Evolution` | Publish the commit that it starts from, once. Then save, and publish the learned graphs after that | Learned graphs are missing from the repository. Resuming derives the same ones again, so publish those that come after the head |
+
+So ask `Session::revision` after resuming and compare it with the head. [A test](../tests/resuming.rs) holds the first row, and [the learner](performance.md#a-learner-that-is-stopped-and-goes-on) does the second while it is killed.
+
 Saving again writes only the new ticks and results. It adds about 5 ms after 1,000 or 10,000 ticks alike, most of it waiting for the drive. See [the measurements](performance.md#saving-a-session). Everything is written again on a first save under a name, where somebody else saved since, or where ticks are missing. If somebody else dropped any result since, a save goes through all that hold and adds those back. So two sessions that take turns in an archive too small for both do that at every save. Replacements and withdrawals are written in full each time.
 
 `Archive::written` tells what the latest save wrote: ticks, results and encoded bytes. `Archive::with_most_written` refuses a save before it writes more than so many bytes. The file then stays as it was, and the session can be saved again. What SQLite adds for its own pages and log is not in the count. A commit's size is known before it is published, from `Commit::segment`.

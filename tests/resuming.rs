@@ -3,9 +3,9 @@
 mod saved;
 
 use knotrail::{
-    compute::{Call, Evaluation, Evolution, Evolve, Operations, Options, Session},
-    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
-    snapshot::{pin, Id, Pin},
+    compute::{Call, Evaluation, Evolution, Evolve, Operations, Options, Session, Unresumed},
+    ordered2::{commit, Body, EdgeDecl, Edit, Failure, Graph, Occurrence, Outgoing, Store},
+    snapshot::{pin, Error, Id, Pin},
 };
 use rusqlite::types::Value;
 use saved::*;
@@ -449,4 +449,36 @@ fn what_was_read_back_is_not_newer_than_what_was_written_since() {
     let latest = old.iter().map(|(_, used)| used).max().unwrap();
     let earliest = new.iter().map(|(_, used)| used).min().unwrap();
     assert!(latest <= earliest);
+}
+/// A session names the commit that it follows, so that one is published first.
+/// Whoever stops in between finds a head that the saved session can move to.
+#[test]
+fn a_session_is_saved_after_the_commit_that_it_follows() {
+    let mut store = Store::new();
+    let first = graph(&mut store);
+    let behind = observed(&Graph::open(&store, first).unwrap(), [1, 2, 3]);
+    let next = commit(&store, &[first], &[Edit::RemoveEdge(1)]).unwrap();
+    let next = next.admit(&mut store).unwrap();
+    let head = Graph::open(&store, next).unwrap();
+    let mut ahead = observed(&Graph::open(&store, first).unwrap(), [1, 2, 3]);
+    ahead.revise(&head).unwrap();
+    let file = File::new();
+
+    // Published and then stopped: the session is where it was, and moves on.
+    file.open(ROOMY).save(NAME, &behind).unwrap();
+    let mut s = resume(&file.open(ROOMY), &store);
+    assert_eq!(s.revision(), first);
+    s.revise(&head).unwrap();
+    s.settle(&head).unwrap();
+    assert_eq!(live(&s), live(&ahead));
+
+    // Saved and then stopped: nobody has the commit that it names.
+    file.open(ROOMY).save(NAME, &ahead).unwrap();
+    let mut unpublished = Store::new();
+    assert_eq!(graph(&mut unpublished), first);
+    let lost = file.open(ROOMY).resume(NAME, Sums, &unpublished, LIMITS);
+    let lost = lost.err().unwrap();
+    let is_missing = matches!(&lost, Unresumed::Archive(Failure::Graph(Error::Missing)));
+    assert!(is_missing, "{lost:?}");
+    assert_eq!(resume(&file.open(ROOMY), &store).revision(), next);
 }
