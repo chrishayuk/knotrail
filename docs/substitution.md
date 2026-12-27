@@ -36,7 +36,7 @@ Anything else is a `Misfit` that names the occurrence or use. The trial also lis
 
 ## Contracts
 
-A `Contract` observes one version at a time and compares what it saw. Its span says from which tick the candidate runs and which ticks are judged. Its version must identify everything that decides, because a receipt is only comparable with evidence from the same contract.
+A `Contract` observes one version at a time and compares what it saw. `observe` gets a `Version`: the graph to look at, its part of the region, and the graph of the original, on which both versions run before the first tick of the candidate. Its span says from which tick the candidate runs and which ticks are judged. Its version must identify everything that decides, because a receipt is only comparable with evidence from the same contract.
 
 It reaches one of these verdicts:
 
@@ -50,7 +50,7 @@ It reaches one of these verdicts:
 
 The text says what is missing, in your words. It is text so that a stored receipt explains itself without your code. Knotrail keeps it and never reads it. A program that has to act on the reason can work it out from the evidence, as `Panel::gap` does. There is no yes-or-no shortcut, because either answer would be wrong for insufficient evidence.
 
-`Panel` is a ready-made contract. It runs both versions on the same observations with your operations and compares results after every tick. An operation that refuses ends the trial without a verdict. Name further occurrences in `watched`, for example results in the region that nothing reads.
+`Panel` is a ready-made contract. It runs both versions on the same observations with your operations and compares results after every tick. If the replacement will be [taken up later](#taken-up-at-a-later-tick), set `from` to that tick. An operation that refuses ends the trial without a verdict. Name further occurrences in `watched`, for example results in the region that nothing reads.
 
 | `Scope` | Runs | Compares | Use it when |
 |---|---|---|---|
@@ -102,7 +102,7 @@ A replacement can change behaviour on purpose, because an objective of yours pre
 
 ## Taken up at a later tick
 
-**`Panel` accepts a replacement for a history that runs on it from the first tick. If an `Evolution` takes it up at a later one, it can serve other values, and nothing notices.**
+**What a trial accepts from one first tick can serve other values if it is taken up at another. `Panel::from` says at which tick to judge it. With zero, the replacement is there from the start.**
 
 From then on the replacement reads its own past. At ticks before it was taken up it was not in the graph, so a delayed read of an occurrence that only the replacement has gives "before the start". Take a running sum that is moved to another ID, with 1 given at every tick:
 
@@ -112,15 +112,31 @@ From then on the replacement reads its own past. At ticks before it was taken up
 | The replacement, from the start | 1 | 2 | 3 | 4 | 5 | 6 |
 | The replacement, taken up at tick 3 | 1 | 2 | 3 | **1** | **2** | **3** |
 
-It stays wrong for as long as the sum runs. The panel accepts, `requalify` reproduces the receipt, and `Evolution::check` finds no fault, because this is what the graphs give. [A test](../tests/late_start.rs) shows all of that.
+It stays wrong for as long as the sum runs. A panel with `from: 0` accepts, `requalify` reproduces the receipt, and `Evolution::check` finds no fault, because this is what the graphs give. [A test](../tests/late_start.rs) shows all of that. A panel with `from: 3` rejects.
 
-**A receipt says which history was judged.** `Receipt::span` holds the tick from which the replacement ran and the ticks that were compared. For `Panel` that is always from tick 0. `requalify` and `requalify_at` refuse a contract for another first tick as `Refusal::OtherStart`, before anything runs. **An evolution does not look at receipts,** so nothing stops it from taking up a replacement at a tick that no receipt is about.
+**With `from`, both versions run on the original up to that tick.** There the candidate is taken up as an `Evolution` or `Session::revise_from` would do it: earlier ticks keep their results and it has none of its own there. Ticks from there on are compared, and only they count towards `needed`. If the history ends before, the verdict is `Insufficient`. [Tests](../tests/trial_from_tick.rs) compare what the panel sees with what an evolution serves, for every first tick of a short history.
 
-**What to do today:** judge a replacement on the history that it will really have.
+**The direct readers of the region are compared too,** also with `Scope::Readers`. What the region gives can be the same at every compared tick, and a reader still be wrong. Take a part without any state that passes on what is given. It is moved to another ID at tick 3, and its reader gives what the part had a tick before:
+
+| Tick | 2 | 3 | 4 |
+|---|---:|---:|---:|
+| Given, and so what the part gives in both versions | 12 | 13 | 14 |
+| The reader, with the original | 11 | 12 | 13 |
+| The reader, with the replacement taken up at tick 3 | 11 | **nothing** | 13 |
+
+At tick 3 the reader asks for tick 2, when the new part was not there. That tick is not among those compared, so only the reader shows it. So a replacement that changes a reader on purpose in a way that you allow needs a contract of your own. With `from: 0` this scope compares only the uses, since every tick that a use can read is compared.
+
+**A receipt says which history was judged.** `Receipt::span` holds the tick from which the replacement ran and the ticks that were compared. For `Panel` that is `from` and the rest of the history. The engine keeps what a contract says there and does not check it, so for a contract of your own it is your word. `requalify` and `requalify_at` refuse a contract for another first tick as `Refusal::OtherStart`, before anything runs. **An evolution does not look at receipts,** so nothing stops it from taking up a replacement at a tick that no receipt is about.
+
+**What to do:** judge a replacement on the history that it will really have.
 
 - **Publish and run anew.** A new session or evolution on the new commit computes every tick with it, which is what the panel judged. So does `Session::revise`, because a session has one graph for all ticks.
-- **If an evolution is to take it up later,** let your own contract run it that way: the earlier graph up to that tick and the replacement from there, compared with the original from that tick on. `Panel` cannot do this yet.
+- **If an evolution is to take it up later,** set `from` to the first tick that will run on it, and give the panel the real history up to there. The verdict is about that tick and that history. Another first tick needs another trial.
 - **Keep the IDs of what has a past.** An occurrence that stays in the graph under its ID keeps its earlier results. That is no proof: what it reads can still be new.
+
+**What it took.** `Trial::original.effort` and `Trial::candidate.effort` count the operations that were examined, that ran, and whose result was found instead, over the compared ticks. An operation that nothing touched is not examined. The numbers depend on what was remembered. They are not in the receipt, and no verdict of `Panel` or `Tolerant` uses them. A contract of your own counts by adding each trace to `Version::effort`.
+
+An accepted trial never says that two computations are the same. It says that they agreed on what was judged.
 
 ## Publishing
 
