@@ -294,7 +294,7 @@ Against the targets:
 
 **A graph larger than memory.** The [example](../examples/outgrown.rs) ran in a Linux virtual machine with 4 GB of memory on the graph of 100 million nodes, a file of 18.4 GB. It opened in 2.3 ms. A million scattered rows were read and compared with what the graph was made from, at 0.17 ms each on average. The process kept 3 MB of its own and at most 3.3 GB with mapped pages, which the system can take back. The file was shared from the host, which may have had it in its own memory, so the times are not those of a disk. 
 
-**Edits, walks and recovery beyond memory.** On 27 December 2026 the same program ran on 40 million nodes with 80 million uses, a file of 7.4 GB, in a Linux container that may use 2 GB, file pages included. The file lay on the disk of the virtual machine. The container ran in Docker on a Mac with `--memory 2g --memory-swap 2g`. Its `memory.events` counted 1.6 million times that the kernel had to make room, and none of the steps in the table was stopped for memory. These are single runs.
+**Edits, walks and recovery beyond memory.** On 27 December 2026 the same program ran on 40 million nodes with 80 million uses, a file of 7.4 GB, in a Linux container that may use 2 GB, file pages included. The file lay on the disk of the virtual machine. The container ran in Docker on a Mac with `--memory 2g --memory-swap 2g`. Its `memory.events` counted 1.6 million times that the kernel had to make room, and none of the steps in the table was stopped for memory. These are single runs by hand. Their output was not kept and nobody else has repeated them. The example reads its memory from `/proc`, so outside Linux it prints zeros there.
 
 | | Time | Memory |
 |---|---:|---|
@@ -305,9 +305,26 @@ Against the targets:
 | 1,000 edits, each one commit | 12 ms, slowest of 100 32 ms | 17 MB of its own |
 | Open again, with all 1,000 edits checked | 17 ms to open | |
 
-Then an editing process was killed 25 times at random moments within the same 2 GB. **Each time the last reported commit was there,** or the one being published after it, with every edit up to it, 2,136 in the end. This compared the rows that were edited, not the whole graph. The host was busy and may have kept part of the virtual disk in its own memory, so on a bare disk these times would differ. **A full audit does not fit.** It needs 3.2 GB of its own for this file, 80 bytes for each node, and was stopped by the system within 2 GB. On the Mac it took 72 s and passed.
+Then an editing process was killed 25 times at random moments within the same 2 GB. **Each time the last reported commit was there,** or the one being published after it, with every edit up to it, 2,136 in the end. This compared the rows that were edited, not the whole graph. The host was busy and may have kept part of the virtual disk in its own memory, so on a bare disk these times would differ. **A full audit does not fit.** It needs 3.2 GB of its own for this file, 80 bytes for each node, and was stopped by the system within 2 GB. On the Mac, without that limit, it took 72 s and passed, in one run. The loop that killed the editor was not kept. The one below does the same.
 
-At one million nodes, where the file fits into memory, the same was done on a Mac with full disk flushes, and the audit after the last of 3,717 edits passed.
+At one million nodes, where the file fits into memory, the same was done on a Mac with full disk flushes, and the audit after the last of 3,717 edits passed. That run was by hand and kept nothing. It was repeated on 27 December 2026 at commit `c2f9782`, once, with this loop:
+
+```sh
+outgrown build FILE 1000000
+last=$(outgrown edit FILE 1 | sed -n 's/^published [0-9]* //p')
+for i in $(seq 1 25); do
+  outgrown edit FILE 1000000 >PUBLISHED &
+  sleep "$(awk "BEGIN{print (300 + $RANDOM % 2700) / 1000}")"
+  kill -9 $!
+  wait
+  seen=$(sed -n 's/^published [0-9]* //p' PUBLISHED | tail -1)
+  last=${seen:-$last}
+  outgrown check FILE "$last"
+done
+outgrown audit FILE
+```
+
+All 25 checks passed. Each killed process had reported 15 to 244 commits. The audit of the whole graph after the last of 2,656 edits passed, in 0.84 s and with 129 MB at the peak, as `/usr/bin/time -l` counts the memory of the process.
 
 Other costs:
 
@@ -367,7 +384,7 @@ These come from the QLM storage experiments (FORMAT-004 to FORMAT-020) and VINDE
 - [x] A process killed while publishing or compacting recovers a complete history.
 - [ ] Power loss tests pass on real devices.
 - [x] A memory-mapped store opens and reads a large graph in place.
-- [x] The same is shown on a graph [larger than memory](#measurements), and edits, walks and recovery too.
+- [x] The same is shown on a graph [larger than memory](#measurements), and edits, walks and recovery too. Each was one run by hand. A full audit did not fit there, so after a kill the rows that were edited were compared.
 - [ ] Chunk size is chosen from edit, walk and size measurements on real QLM graphs.
 - [ ] Scattered walks meet a target agreed with consumers.
 - [x] A QLM graph survives import, edits, merge, compaction and historical replay [with its behaviour checked](#a-trained-qlm-graph).
