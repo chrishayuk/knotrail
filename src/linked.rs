@@ -9,7 +9,7 @@
 //! the application, under the same number.
 //!
 //! ```
-//! use knotrail::{compact::keep, linked::{Link, Linked}, outgoing::Related};
+//! use knotrail::{compact::keep, linked::{Link, Linked, Related}};
 //!
 //! #[derive(Clone, Copy, Debug, PartialEq)]
 //! struct Wire { colour: u8, to: usize }
@@ -39,12 +39,13 @@
 //! assert_eq!(wires.incoming(lamp).unwrap().sources(1).len(), 0);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
-use crate::{
-    compact::Renumbering,
+use crate::compact::Renumbering;
+use std::{error, fmt};
+
+pub use crate::{
     incident::Incoming,
     outgoing::{Outgoing, Related},
 };
-use std::{error, fmt};
 
 /// A use that knows which node it leads to.
 pub trait Link: Related + Copy {
