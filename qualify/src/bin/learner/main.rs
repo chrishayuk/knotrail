@@ -16,9 +16,9 @@
 //! Every tick and graph is printed. `compare` reads that and computes the same
 //! with ordinary vectors.
 //!
-//! With 0 ticks per save, `learn` saves nothing. Measurements go to standard
-//! error. With `all`, `learn` first asks for every
-//! result there is. Without, nothing that the learner does not need is computed.
+//! With `all`, `learn` first asks for every result there is. Without, nothing
+//! that the learner does not need is computed. With 0 ticks per save it saves
+//! nothing. Measurements go to standard error.
 mod demonstration;
 mod feed;
 mod graph;
