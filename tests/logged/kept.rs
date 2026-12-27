@@ -1,6 +1,8 @@
 //! The log of an evolution in SQLite, if that is built in. Without it nothing is
 //! kept and the test goes on with the log that it has.
-use super::{Bits, Pupil, LINEAGE};
+use super::Pupil;
+#[cfg(feature = "sqlite")]
+use super::{Bits, LINEAGE};
 use knotrail::compute::{Checkpoint, Evolution, Log};
 
 #[cfg(not(feature = "sqlite"))]
