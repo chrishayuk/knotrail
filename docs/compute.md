@@ -282,6 +282,17 @@ cargo run --locked -p knotrail --example vote --all-features
 
 What a trial costs follows from what the change reaches, not from the size of the graph. See the [measurements](performance.md#trying-a-change-and-taking-it-back).
 
+**Trying again is cheaper than the first time.** This comes with v0.10. A session keeps what its trials read of the graph, and what `delay` and `dependence` said of each use. Four things follow:
+
+| | |
+|---|---|
+| What it keeps | Only the commit that the session followed when the probe began, up to about 16 MiB. What finds no room is read each time |
+| When it goes | When a probe begins on another commit, or with the session. It stays in memory after a probe |
+| What a budget says | The same as without it. Every read is charged, and the stop is asked as often |
+| What is not noticed | Damage to the store in something that was already kept. `Session::check` reads operations and their uses from the store again |
+
+The [figures](performance.md#trying-one-change-after-another) show what it saves.
+
 ## Dependencies chosen while running
 
 A consumer can mark a use as a candidate. Knotrail then asks `select` which candidates to read once the other inputs are known. A blocked candidate is never computed for that reader, and a change behind it does not rerun the reader. `select` is asked again whenever the other inputs change, so an observation can open a use that was blocked before. The reader then sees every edit made in the meantime.

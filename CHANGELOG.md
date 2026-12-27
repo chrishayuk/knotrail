@@ -28,6 +28,10 @@
 - **`compute::ExecutionContract`** holds the version of the operations, that of the codec and the numerical rules, with bytes that can be stored. The log of a session stores it, and an `Archive` does not.
 - **`Verdict::Preferred`** is for a replacement that behaves otherwise on purpose, because [the consumer's own objective](docs/substitution.md#a-preference) prefers it. It names the objective and both scores, is published, and never looks like an accepted one. `Panel` and `Tolerant` do not return it. A `match` on `Verdict` needs an arm for it.
 
+### For v0.10, not part of v0.9
+
+- **Trying one change after another takes about half the instructions.** This is for `Session::probe` and `Evolution::probe`. A session now keeps what a trial read of the graph for the next one, for one commit and up to about 16 MiB. It also finds results by the first word of their cause, and looks up and copies less for each operation. On a board of 1,723 operations a trial went from 7.72 to 3.43 million instructions, and on a chain of 200 it takes about 38% fewer. A program outside this repository saw about the same as the board. Values, causes, provenance, traces, budgets and stored bytes are meant to stay the same, and what a trial reads is charged as before, also when it was kept. Nothing in the API changes. See [the figures](docs/performance.md#trying-one-change-after-another).
+
 ### Documents
 
 - Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.
