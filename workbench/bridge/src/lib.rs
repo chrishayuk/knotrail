@@ -5,9 +5,9 @@ use knotrail::{
 };
 use knotrail_cli::{
     answer::{self, declaration, number, occurrence, summary, unreadable, usage},
-    change::{grid, Repoint, MAIN},
+    change::{create, grid, Repoint, MAIN},
     checked, hex,
-    repository::Opened,
+    repository::{present, Opened},
     Result, CAP,
 };
 use serde_json::{json, Value};
@@ -112,6 +112,7 @@ fn describe(graph: &Graph<'_>) -> Result<Value> {
 }
 /// Direct uses and those of the second hop, with their products.
 fn trace(graph: &Graph<'_>, start: Id) -> Result<Value> {
+    present(graph, start)?;
     let mut lines = vec![];
     visit(
         &[start],
@@ -264,21 +265,26 @@ impl KtSession {
         let to = Path::new(to);
         let unsaved = |e| format!("{} cannot be saved: {e}", to.display());
         let (mut repository, branch) = match &self.source {
-            None => (
-                Repository::create(to, Durability::Device).map_err(unsaved)?,
-                MAIN,
-            ),
+            None => (create(to)?, MAIN),
             Some(Source { file, branch, .. }) => {
                 let from = Repository::open(Path::new(file), Durability::Device);
                 let from = from.map_err(unsaved)?;
                 let known = self.history[self.history.len() - self.made.len() - 1];
-                let moved = from.head(branch).map_err(unsaved)? != Some(known);
-                if moved && !self.made.is_empty() {
+                if from.head(branch).map_err(unsaved)? != Some(known) {
                     return Err(format!(
                         "branch {branch} of {file} has moved since it was opened. Open it again"
                     ));
                 }
-                (from.backup(to).map_err(unsaved)?, branch.as_str())
+                let copy = from.backup(to).map_err(unsaved)?;
+                // Somebody can publish between the two.
+                if copy.head(branch).map_err(unsaved)? != Some(known) {
+                    return Err(format!(
+                        "branch {branch} of {file} moved while it was saved, so {} has a later \
+                         commit than the one shown. Open it again",
+                        to.display()
+                    ));
+                }
+                (copy, branch.as_str())
             }
         };
         for made in &self.made {

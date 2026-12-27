@@ -64,7 +64,89 @@ fn an_edited_repository_is_saved_as_a_new_one_and_the_old_one_stays() {
     let third = home.path("third");
     let refused = session.ask(json!({"op": "save", "path": third}));
     assert!(refused.unwrap_err().contains("has moved"));
+    // The same if nothing was edited: the copy would not be what is shown.
+    let mut looking = KtSession::open(&first, None).unwrap();
+    let again = Repoint {
+        target: "4",
+        ..other
+    };
+    again.publish(&first, MAIN, MAIN).unwrap();
+    let refused = looking.ask(json!({"op": "save", "path": third}));
+    assert!(refused.unwrap_err().contains("has moved"));
     assert!(!Path::new(&third).exists());
+}
+#[test]
+fn the_example_is_never_saved_over_a_file() {
+    let home = Home::new("over");
+    let file = home.path("empty");
+    fs::write(&file, "").unwrap();
+    let mut session = KtSession::demo().unwrap();
+    let refused = session.ask(json!({"op": "save", "path": file}));
+    assert!(refused.unwrap_err().contains("is there already"));
+    assert!(fs::read(&file).unwrap().is_empty());
+}
+#[test]
+fn edits_are_saved_on_the_branch_that_is_shown() {
+    let home = Home::new("other-branch");
+    let (file, saved) = (home.path("graph"), home.path("saved"));
+    let mut session = KtSession::demo().unwrap();
+    session.ask(json!({"op": "save", "path": file})).unwrap();
+    let first = hex(session.history[0]);
+    let trial = Repoint {
+        source: "1",
+        slot: "1",
+        target: "5",
+    };
+    trial.publish(&file, MAIN, "trial").unwrap();
+    let mut session = KtSession::open(&file, Some("trial")).unwrap();
+    let edited = session.repoint("1", "4").unwrap();
+    session.ask(json!({"op": "save", "path": saved})).unwrap();
+    let tip = |branch| {
+        let state = KtSession::open(&saved, Some(branch)).unwrap().state();
+        state.unwrap()["graph"]["commit"].clone()
+    };
+    assert_eq!(tip("trial"), edited["graph"]["commit"]);
+    assert_eq!(tip(MAIN), json!(first));
+}
+#[test]
+fn a_trace_multiplies_the_weights_and_names_what_is_missing() {
+    let mut session = KtSession::demo().unwrap();
+    let said = session.ask(json!({"op": "trace", "source": "3"})).unwrap();
+    let lines = said["lines"].as_array().unwrap();
+    let ends = |weight: &str| {
+        let of = |line: &&Value| line.as_str().unwrap().ends_with(weight);
+        lines.iter().filter(of).count()
+    };
+    // Slot 0 counts whole and slot 1 half, over one hop or two.
+    assert_eq!((ends("× 1"), ends("× 0.5"), ends("× 0.25")), (2, 3, 1));
+    let missing = session.ask(json!({"op": "trace", "source": "77"}));
+    assert!(missing.unwrap_err().contains("there is no occurrence 77"));
+}
+#[test]
+fn a_history_that_is_too_long_is_refused_and_not_cut() {
+    let home = Home::new("long");
+    let file = home.path("graph");
+    let mut session = KtSession::demo().unwrap();
+    session.ask(json!({"op": "save", "path": file})).unwrap();
+    for commit in 1..=HISTORY {
+        let target = if commit % 2 == 1 { "5" } else { "4" };
+        let edit = Repoint {
+            source: "1",
+            slot: "1",
+            target,
+        };
+        edit.publish(&file, MAIN, MAIN).unwrap();
+        let opened = KtSession::open(&file, None);
+        assert_eq!(opened.is_ok(), commit < HISTORY, "{commit}");
+    }
+}
+#[test]
+fn a_session_that_is_not_there_is_refused() {
+    let request = CString::new(r#"{"op":"state"}"#).unwrap();
+    let said = unsafe { kt_request(std::ptr::null_mut(), request.as_ptr()) };
+    let text = unsafe { CStr::from_ptr(said) }.to_str().unwrap().to_owned();
+    unsafe { kt_free(said) };
+    assert!(text.contains("there is no request"), "{text}");
 }
 #[test]
 fn a_refused_file_leaves_what_is_shown() {
