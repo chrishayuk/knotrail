@@ -3,10 +3,7 @@ use super::{
     chunk::{Entries, Link, MAX_ENTRIES},
     Key, Shape,
 };
-use crate::{
-    ordered2::store::Sink,
-    snapshot::{Error, Pin},
-};
+use crate::{ordered2::store::Sink, Error, Pin};
 
 /// One boundary per 32 entries on average.
 const BOUNDARY_MASK: u64 = 31;

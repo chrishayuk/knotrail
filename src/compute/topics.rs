@@ -1,6 +1,6 @@
 //! Who is found under a topic, and who depends on that, at each tick.
 use super::Topic;
-use crate::{ordered2::Occurrence, snapshot::Id};
+use crate::{ordered2::Occurrence, Id};
 use std::{
     collections::{BTreeMap, BTreeSet},
     iter,

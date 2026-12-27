@@ -7,7 +7,7 @@ use super::{
     store::Store,
     tree,
 };
-use crate::snapshot::{Error, Pin};
+use crate::{Error, Pin};
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
     io::Write,

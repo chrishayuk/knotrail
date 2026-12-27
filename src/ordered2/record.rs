@@ -1,6 +1,6 @@
 //! Canonical declarations with typed, sorted properties.
 use super::wire::{Reader, Writer};
-use crate::snapshot::{Error, Id, Pin};
+use crate::{Error, Id, Pin};
 
 /// Larger payloads belong in an external resource named by its digest.
 const MAX_BODY: usize = 64 << 10;

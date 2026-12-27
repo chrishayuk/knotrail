@@ -6,7 +6,7 @@ use crate::{
         wire::{Reader, Writer},
         Commit, Edit, Store,
     },
-    snapshot::{pin, Error, Id, Pin},
+    pin, Error, Id, Pin,
 };
 use std::collections::BTreeSet;
 

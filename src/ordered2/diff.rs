@@ -5,7 +5,7 @@ use super::{
     tree::{self, Delta},
     view::{Graph, Occurrence},
 };
-use crate::snapshot::{Error, Id};
+use crate::{Error, Id};
 use std::collections::BTreeMap;
 
 /// One changed item. An absent side is an insertion or a removal.

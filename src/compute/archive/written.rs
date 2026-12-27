@@ -1,5 +1,5 @@
 //! What saving writes, and how much of it is allowed.
-use crate::snapshot::Error;
+use crate::Error;
 
 /// What one save added to the file, without what the database needs to keep it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

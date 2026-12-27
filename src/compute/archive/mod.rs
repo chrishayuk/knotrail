@@ -18,7 +18,7 @@ use super::{
 };
 use crate::{
     ordered2::{Failure, Graph, Store},
-    snapshot::{Error, Pin},
+    Error, Pin,
 };
 use cache::Cache;
 use layout::{digest, Kind, Layout};

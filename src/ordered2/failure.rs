@@ -1,5 +1,5 @@
 //! Failures that involve something outside the graph.
-use crate::snapshot::Error;
+use crate::Error;
 use std::{error, fmt, io};
 
 /// Why reading from or writing to an outside place did not complete.

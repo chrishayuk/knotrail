@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     ordered2::{commit, Edit, Failure, Graph, Store},
-    snapshot::{Error, Id, Pin},
+    Error, Id, Pin,
 };
 use std::{collections::BTreeSet, error, fmt};
 
