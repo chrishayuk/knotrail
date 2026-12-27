@@ -557,8 +557,14 @@ fn a_checkpoint_holds_the_same_with_an_index() {
     let index = index.unwrap().admit(&mut store).unwrap();
     let graph = Graph::open(&store, first).unwrap();
     let mut all = vec![];
-    for index in [None, Some(index)] {
-        let options = Options { index, ..LIMITS };
+    // On demand nothing has run, so nobody was asked yet who reads an earlier tick.
+    let eager = [None, Some(index)].map(|index| (index, Evaluation::Eager));
+    for (index, evaluation) in [eager[0], eager[1], (Some(index), Evaluation::OnDemand)] {
+        let options = Options {
+            index,
+            evaluation,
+            ..LIMITS
+        };
         let mut s = Session::new(Pupil::default(), &graph, options).unwrap();
         assert_eq!(s.is_indexed(), index.is_some());
         for value in [1.0, 0.75, 0.375] {
@@ -578,7 +584,7 @@ fn a_checkpoint_holds_the_same_with_an_index() {
     }
     // Two ticks back reads one occurrence and one tick back another.
     assert!(all[0].results() > 8);
-    assert!(all[0] == all[1]);
+    assert!(all[0] == all[1] && all[0] == all[2]);
 }
 /// Restoring what was lost has a limit of its own, for each call. A call that
 /// needs more is refused by that name and changes nothing.
