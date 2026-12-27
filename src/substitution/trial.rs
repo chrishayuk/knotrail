@@ -5,6 +5,7 @@ use super::{
     Contract, Displaced, Receipt, Verdict,
 };
 use crate::{
+    compute::CAUSE_VERSION,
     ordered2::{commit, Commit, Edit, Failure, Graph, Store},
     Error, Id, Pin,
 };
@@ -114,6 +115,7 @@ pub fn trial<C: Contract>(
         candidate,
         region: proposal.region.clone(),
         edits: proposal.edits.to_vec(),
+        causes: CAUSE_VERSION,
         contract: contract.version(),
         before: contract.encode(&before.evidence),
         after: contract.encode(&after.evidence),
@@ -167,8 +169,9 @@ pub struct Requalified<T> {
     /// The new trial.
     pub trial: Trial<T>,
     /// Whether the verdict, its reason and the evidence are those of the receipt,
-    /// byte for byte. None if the contract is another one, as its evidence cannot
-    /// be compared.
+    /// byte for byte. None if they cannot be compared: the contract is another
+    /// one, or the evidence differs and was made under [other causes](Receipt::causes),
+    /// which can be the reason.
     pub is_reproduced: Option<bool>,
 }
 /// Repeat a recorded trial with the same contract, or with a stricter one that
@@ -191,11 +194,11 @@ pub fn requalify<C: Contract>(
     if trial.receipt.candidate != receipt.candidate {
         return Err(Error::Invalid.into());
     }
-    let is_reproduced = (trial.receipt.contract == receipt.contract).then(|| {
-        let now = &trial.receipt;
-        let is_same_verdict = now.verdict == receipt.verdict;
-        is_same_verdict && (&now.before, &now.after) == (&receipt.before, &receipt.after)
-    });
+    let now = &trial.receipt;
+    let is_same = (&now.before, &now.after) == (&receipt.before, &receipt.after);
+    let is_comparable =
+        now.contract == receipt.contract && (is_same || now.causes == receipt.causes);
+    let is_reproduced = is_comparable.then(|| is_same && now.verdict == receipt.verdict);
     Ok(Requalified {
         trial,
         is_reproduced,

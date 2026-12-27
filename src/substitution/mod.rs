@@ -3,7 +3,8 @@
 //! Name a region, propose edits to it and supply a [`Contract`]. Knotrail
 //! checks that the replacement [fits](Misfit), shows both versions to the
 //! contract and keeps what it saw in a [`Receipt`]. The contract reaches a
-//! [`Verdict`]: accepted, rejected, or not enough evidence to tell. [`Panel`] is
+//! [`Verdict`]: accepted, rejected, not enough evidence to tell, or not the same
+//! and still preferred. [`Panel`] is
 //! a ready-made one that runs both versions on the same observations, and
 //! [`Tolerant`] is one that lets you say which values are close enough.
 //!
@@ -41,4 +42,4 @@ pub use resources::resources;
 pub use standing::{requalify_at, Displaced, Standing};
 pub use tolerant::{Agreement, Comparison, Tolerant, Values};
 pub use trial::{requalify, trial, Proposal, Refusal, Requalified, Side, Trial};
-pub use verdict::{Terms, Verdict};
+pub use verdict::{Objective, Terms, Verdict};

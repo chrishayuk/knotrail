@@ -1,7 +1,7 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! Whether a published replacement still holds after later edits by others.
 use knotrail::{
-    compute::{Call, Operations, Options, Refusal as Stopped, Session, Wait},
+    compute::{Call, Operations, Options, Refusal as Stopped, Session, Wait, CAUSE_VERSION},
     ordered2::*,
     pin,
     substitution::*,
@@ -146,6 +146,7 @@ impl World {
             db,
             root,
             receipt: Receipt {
+                causes: CAUSE_VERSION,
                 original: root,
                 candidate: root,
                 region: BTreeSet::new(),

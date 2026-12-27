@@ -7,8 +7,11 @@
 - **Every cause and provenance is another one.** Each begins with the version of [the rules](docs/causes.md), `knotrail.cause.2`. So a session saved by v0.7.7 or v0.8 keeps its evidence and does not find its results. They run again, once, to the same values and learned commits. The old results stay in the file, and go as the limit in bytes needs their room. `compute::CAUSE_VERSION` is that version.
 - **`Codec::version` is required.** It names how values are written. A saved result is not used under another codec, also if its bytes could be read. Saved evidence does not say yet which codec wrote it.
 
+- **New receipts have format 4,** and `Receipt` has a new field, `causes`. Formats 1 to 3 are still read and keep their meaning. If such an older receipt has other evidence than a repeated trial, `is_reproduced` is now `None`, because other causes can be the reason. Versions before v0.9 cannot read format 4: once a repository holds one, they cannot list any of its receipts.
+
 ### Added
 
+- **`Verdict::Preferred`** is for a replacement that behaves otherwise on purpose, because [the consumer's own objective](docs/substitution.md#a-preference) prefers it. It names the objective and both scores, is published, and never looks like an accepted one. `Panel` and `Tolerant` do not return it. A `match` on `Verdict` needs an arm for it.
 - **`Operations::numerics`** names the numerical rules that all results are made under. It is part of every cause and of the version of a `Panel`. By default nothing is declared, and then `version` has to cover them.
 - **`compute::ExecutionContract`** holds the version of the operations, that of the codec and the numerical rules, with bytes that can be stored. No saved session stores it yet.
 - Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.
