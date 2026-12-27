@@ -1,6 +1,6 @@
 //! A computation that follows a graph through revisions and observations.
 use super::{
-    budget::Spent,
+    budget::{Spent, Work},
     check,
     log::{Note, Saved},
     memo::{Memo, Recall},
@@ -356,10 +356,10 @@ impl<O: Operations> Session<O> {
         self.state.notes.clear();
     }
     /// End what [`Session::make`] began, and work as the caller wants.
-    pub(super) fn made(&mut self, options: Options, saved: Saved) {
+    pub(super) fn made(&mut self, options: Options, saved: Saved, base: (Pin, Option<Work>)) {
         self.is_remaking = false;
         self.affected.clear();
-        self.state.notes.made(saved);
+        self.state.notes.made(saved, base);
         self.change_options(|now| *now = options);
     }
     pub(super) fn tell(&mut self, note: Note<O::Value>) {

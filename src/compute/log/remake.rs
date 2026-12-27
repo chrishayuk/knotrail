@@ -178,7 +178,7 @@ impl Log {
             Ok(session.revision())
         })?;
         let saved = self.saved_by(&session);
-        session.made(options, saved);
+        session.made(options, saved, self.base());
         Ok(session)
     }
     /// Make the evolution again that this is the log of. Every graph is learned
@@ -225,7 +225,7 @@ impl Log {
             Ok(evolution.session().revision())
         })?;
         let saved = self.saved_by(evolution.session());
-        evolution.session_mut().made(options, saved);
+        evolution.session_mut().made(options, saved, self.base());
         Ok(evolution)
     }
     /// Whether every contract in the log is this one. Asked before any value is

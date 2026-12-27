@@ -279,6 +279,30 @@ fn another_contract_is_refused_by_name() {
     assert_eq!(added.unwrap_err(), knotrail::Error::Unsupported);
     let _ = log.add(&Bits, e.session()).unwrap();
 }
+/// The beginning keeps the limit that it was made under, whatever budget makes
+/// it again.
+#[test]
+fn a_session_that_began_under_a_limit_is_saved_again_after_it_was_made_again() {
+    let mut store = Store::new();
+    let first = build(&mut store, &[], &base(0.0));
+    let graph = Graph::open(&store, first).unwrap();
+    let mut limits = LIMITS;
+    limits.budget.logical.operations = 10_000;
+    let mut e = Evolution::new(Pupil::default(), &graph, limits).unwrap();
+    e.observe(&mut store, [(PROMPT, 1.0)]).unwrap();
+    let (mut log, _) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
+    let made = log.evolution(
+        Pupil::default(),
+        &Bits,
+        &mut store,
+        LIMITS,
+        Budget::UNLIMITED,
+    );
+    let mut made = made.unwrap();
+    made.observe(&mut store, [(PROMPT, 2.0)]).unwrap();
+    let saved = log.add(&Bits, made.session()).unwrap();
+    assert_eq!(saved.entries(), 3);
+}
 #[test]
 fn making_it_again_has_one_budget_of_its_own() {
     let mut store = Store::new();

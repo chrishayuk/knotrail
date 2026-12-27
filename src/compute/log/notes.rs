@@ -194,7 +194,9 @@ impl<V> Notes<V> {
     }
     /// The session was made from a log that ends like this. Whether what is
     /// derived from it is still there is not known, so the next save looks.
-    pub fn made(&mut self, saved: Saved) {
+    /// It began with this commit and limit, not with those it was made under.
+    pub fn made(&mut self, saved: Saved, base: (Pin, Option<Work>)) {
+        self.base = base;
         self.unsaved.clear();
         self.saved = Some(saved);
         self.moved = Moved {
