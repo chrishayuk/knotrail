@@ -1,6 +1,6 @@
 //! Whether a published replacement still holds after later edits.
 use super::{
-    trial::{admit, look, Looked, Refusal, Side},
+    trial::{admit, is_same_start, look, Looked, Refusal, Side},
     Check, Contract, Receipt,
 };
 use crate::{
@@ -65,6 +65,9 @@ pub struct Standing<T> {
 /// and read the region are part of its boundary. Nothing of the old evidence
 /// counts, and the receipt stays as it was. Its own verdict is not asked.
 ///
+/// The contract must let the replacement run from the same tick as the receipt
+/// does, or this is [`Refusal::OtherStart`].
+///
 /// The replacement must still be there as it was made. Otherwise this is
 /// [`Refusal::Displaced`], which says why. This adds the commit without the
 /// replacement to the store and publishes nothing. The limit bounds how many
@@ -76,6 +79,7 @@ pub fn requalify_at<C: Contract>(
     limit: usize,
     contract: &C,
 ) -> Result<Standing<C::Evidence>, Refusal<C::Error>> {
+    is_same_start(receipt, contract)?;
     let without = without(store, receipt, commit, limit)?.map_err(Refusal::Displaced)?;
     let without = admit(store, without)?;
     let old = Graph::open(store, without)?;
@@ -93,6 +97,7 @@ pub fn requalify_at<C: Contract>(
         commit,
         without,
         contract: contract.version(),
+        span: Some(contract.span()),
         before: contract.encode(&before.evidence),
         after: contract.encode(&after.evidence),
         verdict: contract.judge(&before.evidence, &after.evidence),
