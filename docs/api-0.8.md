@@ -68,7 +68,7 @@ let session = Session::new(ops, &graph, OPTIONS)?;
 - `Session::new` and `Evolution::new` both take it, and the budget holds from the start. `Session::within` and `Limits` go.
 - `options()` reads it, and `change_options(|options| options.budget = budget)` changes any part of it. The setters on each type go.
 - **`Options::DEFAULT` bounds nothing,** uses one worker, remembers nothing and computes with the change. Today every caller must choose a bound on operations. That made most programs write a very large number, so it is now a choice.
-- It is a plain struct, so it can be a constant. A new field would break code that writes all of them, so none is added within 0.8. The same holds for `Resource` and `Measure`, which name the fields of `Work` in a refusal: 0.8 counts these five and no others.
+- It is a plain struct, so it can be a constant. A new field would break code that writes all of them, so none is added within 0.8. `Resource` and `Measure`, which say in a refusal what ran out, are `#[non_exhaustive]`, so a `match` on them needs an arm for the rest.
 
 **The bound on examined operations stays what it is.** It holds for each pass, so it follows the size of the graph and the reach of one change. A bound for a whole call would have to grow with the history of an evolution, or a session that could be resumed yesterday would be refused tomorrow. It never depends on what is cached. It does depend on [stopping early](compute.md#stopping-where-values-stay-the-same), which examines less, and unlike a bound on logical work it leaves that on. It keeps its own refusal, `Refusal::Limit`.
 
