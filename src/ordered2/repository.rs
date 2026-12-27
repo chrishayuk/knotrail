@@ -363,10 +363,14 @@ impl Repository {
     /// was missing or `read` said so for a reason of its own.
     ///
     /// **It has to be able to tell that somebody wrote.** If the repository has
-    /// no log at that moment, only the length and time of its files can say so.
-    /// FAT keeps times to two seconds, so there a head and a store can come from
-    /// two moments, as they can wherever somebody sets the time back. Then a
-    /// head may be missing in the store. A commit that loads still has its pin.
+    /// no log at that moment, only the length and times of its file say so. So
+    /// this waits until a write must give another time: up to two seconds after
+    /// the last write where times are kept in whole seconds, as on FAT, and up
+    /// to 20 milliseconds elsewhere. A time to come makes every look wait that
+    /// long. What can still deceive it is a clock that goes back, or a time that
+    /// somebody sets back where the file system keeps no time of change, as on
+    /// FAT and exFAT. Then a head may be missing in the store. A commit that
+    /// loads still has its pin.
     ///
     /// **No other thread of this process may open the repository for writing
     /// meanwhile.** SQLite has one index of the log for each file and process.
