@@ -300,6 +300,7 @@ fn events(trace: &Trace) {
             Event::Replaced(_) => "replaced",
             Event::Suspended(_) => "suspended",
             Event::NotExamined => "not_examined",
+            _ => "other",
         };
         println!("trace {tick} {node} {name}");
     }

@@ -160,6 +160,6 @@ fn one_line() {
     assert_eq!((done, seen), (Ok(()), vec![0, 1, 2]));
     match chain::follow(&Line(3), &[9], |_| ()).unwrap_err() {
         Broken::Outside => {}
-        other @ (Broken::Branch | Broken::Starts | Broken::Incomplete) => panic!("{other}"),
+        other => panic!("{other}"),
     }
 }
