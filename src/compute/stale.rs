@@ -140,7 +140,7 @@ impl Stale {
     /// All ticks of every occurrence in a commit, which has so many.
     pub fn everywhere(commit: Pin, count: u64) -> Self {
         let whole = Whole {
-            commit: Some(commit).filter(|_| count > 0),
+            commit: (count > 0).then_some(commit),
             rest: count,
             left: BTreeSet::new(),
         };
