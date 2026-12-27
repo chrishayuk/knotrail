@@ -91,9 +91,9 @@ impl Shelf {
 fn told(failure: Failure) -> Error {
     match failure {
         Failure::Graph(e) => e,
-        // Only a compaction says this.
-        Failure::Unnamed { .. } => Error::Damaged,
         Failure::Io(_) | Failure::Database(_) => Error::Unread,
+        // Only a write says these.
+        Failure::Committed(_) | Failure::Unnamed { .. } => Error::Unread,
     }
 }
 impl Source for Shelf {

@@ -76,6 +76,11 @@ class DatabaseFailed(Refused):
     """SQLite failed. Open the repository again before retrying."""
 
 
+class Committed(Refused):
+    """It was written, and something failed after that: the file was moved or replaced
+    meanwhile. Do not write it again. Open the repository where it is now."""
+
+
 class OtherGraph(Refused):
     """The session follows another graph."""
 
@@ -156,7 +161,7 @@ class Panicked(Refused):
 
 KINDS = {
     "absent": Absent, "budget": OutOfBudget, "busy": Busy, "closed": Closed,
-    "conflict": Conflict, "cycle": Cycle, "damaged": Damaged,
+    "committed": Committed, "conflict": Conflict, "cycle": Cycle, "damaged": Damaged,
     "database": DatabaseFailed, "file": FileFailed,
     "file_exists": FileExists, "foreign": Foreign, "format": WrongFormat, "invalid": Invalid,
     "limit": LimitExceeded, "missing": Missing, "no_file": NoFile, "operation": OperationRefused,
