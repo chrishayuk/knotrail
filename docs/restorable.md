@@ -20,8 +20,9 @@ Knotrail can stop a session and go on in another process as if nothing had happe
 | A model, a table or a file that does not change | Its digest, in the version of the operations or as an external resource in the graph |
 | Settings that change an answer | In the version of the operations |
 | A cache whose loss costs only time | Nowhere |
+| What a call has cost, if it is only reported | Nowhere. If it steers a later decision, it is a statistic, see above |
 
-Budgets in `Options` count one call and start again at the next, so there is nothing to restore.
+Budgets in `Options` count one call and start again at the next, so there is nothing to restore. **But a limit also decides which corrections are accepted.** The log does not record yet under which limits a call was accepted, so a consumer that holds a corrected step to its old limit keeps that limit in a result or an observation of the step. Recording it with the call is planned.
 
 ## What to declare
 
@@ -31,6 +32,8 @@ Budgets in `Options` count one call and start again at the next, so there is not
 4. **The numerical rules** (new in v0.9): precision, the order in which numbers are added, and whatever else changes a bit. The order of uses in a row is stored, so a sum along the row is well defined. A sum in the order of threads is not.
 5. **IDs that come from the cause and not from allocation.** The engine never renumbers. If an ID is made from what it stands for, such as a tick and a position, a replay gives the same one. If it is the next free number, it depends on what was tried and refused before.
 6. **Names as text.** Numbers for labels or roles that a program gives out while it runs must not reach the graph or a value.
+
+7. **Which parts are what.** Write down for each label and value whether it is observed, a result, or part of the graph that somebody chose. One that is put in the wrong place is either lost, or trusted without being computed again.
 
 Nothing may depend on the time of day, on addresses in memory, on the order of a hash table or on how many threads there are, unless it is observed.
 
@@ -45,6 +48,6 @@ What differs was kept somewhere else. The [learner](performance.md#a-learner-tha
 
 ## When it does not fit
 
-- A session cannot be stopped in the middle of a call. A call is accepted as a whole or leaves nothing.
+- A session cannot be stopped in the middle of a call. A call is accepted as a whole or leaves nothing. So there is nothing to roll back after a refusal, and a consumer needs no replay of its own for that.
 - A consumer whose graph is not in ordered2 gets nothing of this until it keeps the graph there, or a projection of the part that matters.
 - An operation that is not deterministic can be used only if its outcome is observed and not computed.
