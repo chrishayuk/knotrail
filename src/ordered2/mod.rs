@@ -18,6 +18,7 @@
 //! | Graph | `commit`, `apply`, `diff`, `view`, `assemble`, `edit`, `header`, `schema` |
 //! | Declarations | `edge`, `record` |
 //! | Storage | `tree`, `store`, `segment`, `failure`, `place`, `wire` |
+pub mod analysis;
 mod apply;
 mod assemble;
 mod audit;
