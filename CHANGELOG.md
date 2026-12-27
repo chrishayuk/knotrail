@@ -16,6 +16,7 @@
 - **`Session::revise_from`** moves to another commit from a tick on. Earlier ticks keep theirs. It takes the pin of a reason, which goes into the log. `Archive` refuses a session whose ticks run on different commits, since it keeps only one.
 - **`compute::ExecutionContract`** holds the version of the operations, that of the codec and the numerical rules, with bytes that can be stored. No saved session stores it yet.
 - Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.
+- Say [what a consumer declares to be restored completely](docs/restorable.md).
 
 ## [v0.8.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.8.0) — 2026-12-27
 
