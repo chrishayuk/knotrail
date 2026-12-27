@@ -254,7 +254,8 @@ impl<O: Operations> Session<O> {
         // A later tick may have read a result that is gone now.
         let changed = difference.changed.iter().chain(&difference.removed);
         let ids = changed.chain(&watchers);
-        let mut affected = self.downstream(graph, ids.map(|id| (tick, *id)).collect())?;
+        let seeds = ids.map(|id| (tick, *id)).collect();
+        let mut affected = self.further_downstream(graph, seeds)?;
         affected.retain(|(at, id)| *at > tick || !difference.removed.contains(id));
         self.mark(affected);
         Ok(difference)
