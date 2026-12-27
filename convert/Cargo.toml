@@ -1,0 +1,18 @@
+[package]
+name = "knotrail-convert"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Turn older Knotrail files into repositories"
+repository = "https://github.com/chrishayuk/knotrail"
+publish = false
+
+[[bin]]
+name = "knotrail-convert"
+path = "src/main.rs"
+doc = false
+
+[dependencies]
+knotrail = { path = "..", features = ["snapshot", "sqlite"] }
+knotrail-cli = { path = "../cli" }
+serde_json = "1"
