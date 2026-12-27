@@ -120,14 +120,14 @@ pub struct Node {
     pub uses: Vec<Use>,
 }
 impl Node {
-    fn body(&self) -> Result<Body, Error> {
+    pub fn body(&self) -> Result<Body, Error> {
         Body::new(
             self.kind.label(),
             ORIGIN,
             &[(NEEDED, Value::Uint(self.needed))],
         )
     }
-    fn row(&self) -> Result<Vec<EdgeDecl>, Error> {
+    pub fn row(&self) -> Result<Vec<EdgeDecl>, Error> {
         self.uses.iter().map(Use::declaration).collect()
     }
 }
