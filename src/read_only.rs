@@ -1,17 +1,22 @@
 //! Open a SQLite file that is only read, and leave no trace beside it.
-use rusqlite::{config::DbConfig, Connection, OpenFlags, Result};
+use rusqlite::{config::DbConfig, Connection, ErrorCode, OpenFlags, Result};
 use std::{
     ffi::OsString,
     fmt::Write as _,
     fs::{self, File},
     io::Read,
     path::{Path, PathBuf},
+    thread,
+    time::Duration,
 };
 
 /// Where the header of a database says how it is written, and what stands there
 /// for a write-ahead log.
 const WRITTEN_BY: usize = 18;
 const LOG: u8 = 2;
+/// How often to ask again for an index that is being written, and after how long.
+const TRIES: usize = 100;
+const PAUSE: Duration = Duration::from_millis(10);
 
 /// A plain read-only connection still creates the two files of a write-ahead
 /// log if they are not there, so this looks for them first.
@@ -39,6 +44,15 @@ pub(crate) fn open(file: &Path) -> Result<Connection> {
     let db = Connection::open_with_flags(format!("{}?{how}", uri(&real)), flags)?;
     // Whoever closes last would otherwise move the log into the database.
     db.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+    // Another process may be about to write the index, which SQLite reports as a
+    // database that cannot be written. After one read the index stays in place.
+    for _ in 0..TRIES {
+        let read = db.query_row("PRAGMA schema_version", [], |_| Ok(()));
+        if read.err().and_then(|e| e.sqlite_error_code()) != Some(ErrorCode::ReadOnly) {
+            break;
+        }
+        thread::sleep(PAUSE);
+    }
     Ok(db)
 }
 fn has_log_mode(file: &Path) -> bool {
