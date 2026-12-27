@@ -2,7 +2,7 @@
 use crate::truth::Truth;
 use knotrail::{
     compute::{Operations, Session},
-    snapshot::{Id, Pin},
+    snapshot::Id,
 };
 use std::{collections::BTreeSet, fmt};
 
