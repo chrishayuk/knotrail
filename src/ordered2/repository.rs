@@ -303,7 +303,7 @@ impl Repository {
     /// meanwhile.** SQLite has one index of the log for each file and process.
     /// If looking came first, that index is only for reading, and the writer is
     /// refused until it is opened again. A repository that was open before is
-    /// not disturbed.
+    /// not disturbed, and SQLite notes in that index what is being read.
     ///
     /// **A process that was stopped** can leave files that only a writer can put
     /// in order. This refuses them as [`io::ErrorKind::Interrupted`]. Opening
