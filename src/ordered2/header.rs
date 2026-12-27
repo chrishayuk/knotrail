@@ -28,7 +28,10 @@ impl Header {
         w.finish()
     }
     pub fn load(store: &Store<'_>, commit: &Pin) -> Result<Self, Error> {
-        let mut r = Reader::object(store.get(commit)?, Kind::Commit)?;
+        Self::decode(store.get(commit)?)
+    }
+    pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
+        let mut r = Reader::object(bytes, Kind::Commit)?;
         let len = r.size()?;
         if len > MAX_PARENTS {
             return Err(Error::Limit);

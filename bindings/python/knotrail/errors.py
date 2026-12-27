@@ -17,6 +17,14 @@ class Stale(Refused):
     """The content or a branch is not what the caller expected."""
 
 
+class Damaged(Refused):
+    """The content does not have the digest that names it."""
+
+
+class Unread(Refused):
+    """The storage could not be read. This says nothing about what is in it."""
+
+
 class Invalid(Refused):
     """A record, value or use is malformed."""
 
@@ -38,10 +46,6 @@ class Absent(Missing):
 
 class LimitExceeded(Refused):
     """A declared bound of the graph is exceeded."""
-
-
-class WrongSyntax(Refused):
-    """The query syntax is not supported."""
 
 
 class Conflict(Refused):
@@ -148,12 +152,13 @@ class Panicked(Refused):
 
 KINDS = {
     "absent": Absent, "budget": OutOfBudget, "busy": Busy, "closed": Closed,
-    "conflict": Conflict, "cycle": Cycle, "database": DatabaseFailed, "file": FileFailed,
+    "conflict": Conflict, "cycle": Cycle, "damaged": Damaged,
+    "database": DatabaseFailed, "file": FileFailed,
     "file_exists": FileExists, "foreign": Foreign, "format": WrongFormat, "invalid": Invalid,
     "limit": LimitExceeded, "missing": Missing, "no_file": NoFile, "operation": OperationRefused,
     "operations": TooManyOperations, "other": Refused, "other_graph": OtherGraph,
     "panicked": Panicked, "request": BadRequest, "stale": Stale, "stopped": Stopped,
-    "stranded": Stranded, "syntax": WrongSyntax, "unsupported": Unsupported}
+    "stranded": Stranded, "unread": Unread, "unsupported": Unsupported}
 
 
 def refused(details):

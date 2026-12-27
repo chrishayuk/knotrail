@@ -49,7 +49,7 @@ fn read_and_pack(repo: &mut Repository) {
     };
     read(repo);
     let store = repo.load(Verify::Now).unwrap();
-    repo.compact(&store, LIMIT).unwrap();
+    repo.compact(&store, &[], LIMIT).unwrap();
     read(repo);
 }
 /// The same in a process that never saw the store.
@@ -257,7 +257,7 @@ fn any_mix_of_trials_and_publications_can_be_read_elsewhere() {
             next.admit(&mut store).unwrap();
             match below(12) {
                 0 => {
-                    repo.compact(&store, LIMIT).unwrap();
+                    repo.compact(&store, &[], LIMIT).unwrap();
                     is_old = true;
                 }
                 1 => {

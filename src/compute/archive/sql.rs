@@ -1,8 +1,10 @@
 //! Statements and tables.
+/// Ask the device to empty its cache with each sync, also while a file is created.
+pub const FLUSH_DEVICE: &str = "PRAGMA fullfsync=1;";
 /// The cache is in KiB and takes only what is touched. Results are found by a
 /// digest, so a save of very many goes all over the index. Once that outgrows the
 /// cache, SQLite writes pages out and reads them again for nearly every row.
-pub const PRAGMAS: &str = "PRAGMA fullfsync=1; PRAGMA cache_size=-65536;";
+pub const CACHE: &str = "PRAGMA cache_size=-65536;";
 /// Every archive has it since version 0.4.2.
 pub const SIZE: &str = "compute_size";
 /// Every archive has it, also one of an earlier version.
