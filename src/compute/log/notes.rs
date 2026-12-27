@@ -216,10 +216,10 @@ impl<V> Notes<V> {
     /// is known to be right unless this is told otherwise.
     #[cfg(feature = "sqlite")]
     pub fn opened(first: &Entry, last: &Entry, ticks: u64, is_right: bool) -> Self {
-        let base = first.commit();
-        let mut notes = Self::new(base, first.limit().unwrap_or(Work::UNLIMITED));
+        let base = (first.commit(), first.limit());
+        let mut notes = Self::new(base.0, Work::UNLIMITED);
         let saved = notes.saved((first.digest(), last), ticks);
-        notes.made(saved);
+        notes.made(saved, base);
         notes.moved.is_all = !is_right;
         notes
     }
@@ -228,7 +228,9 @@ impl<V> Notes<V> {
     }
     /// The session was made from a log that ends like this. Whether what is
     /// derived from it is still there is not known, so the next save looks.
-    pub fn made(&mut self, saved: Saved) {
+    /// It began with this commit and limit, not with those it was made under.
+    pub fn made(&mut self, saved: Saved, base: (Pin, Option<Work>)) {
+        self.base = base;
         self.unsaved.clear();
         self.saved = Some(saved);
         self.moved = Moved {

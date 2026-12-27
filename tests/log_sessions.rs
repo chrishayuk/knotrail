@@ -343,6 +343,36 @@ fn a_revision_that_lacks_what_was_observed_later_is_refused() {
     );
     assert_eq!((s.value(0, 8).is_some(), s.value(1, 8)), (true, None));
 }
+/// Stopping early ends with the first tick on another commit, and nothing that
+/// it left out stays missing.
+#[test]
+fn moving_later_ticks_ends_stopping_early() {
+    let mut store = Store::new();
+    let all = commits(&mut store);
+    let open = |pin| Graph::open(&store, pin).unwrap();
+    let mut told = [false, true].map(|skips| {
+        let mut s = Session::new(Pupil::default(), &open(all[0]), LIMITS).unwrap();
+        for value in [1.0, 2.0, 3.0] {
+            s.observe(&open(all[0]), [(PROMPT, value), (WAITS, 1.0)])
+                .unwrap();
+        }
+        assert_eq!(skips, skips && s.skip_provenance(&open(all[0])).unwrap());
+        s.intervene(&open(all[0]), 0, PROMPT, Some(4.0)).unwrap();
+        assert_eq!(s.traces_provenance(), !skips);
+        s
+    });
+    for s in &mut told {
+        s.revise_from(&open(all[4]), 1, None).unwrap();
+        assert!(s.traces_provenance());
+    }
+    let provenance = |s: &Session<Pupil>| -> Vec<_> {
+        let places = (0..3).flat_map(|tick| (0..=8).map(move |id| (tick, id)));
+        places.map(|(tick, id)| s.provenance(tick, id)).collect()
+    };
+    assert!(provenance(&told[0]).iter().any(Option::is_some));
+    assert_eq!(provenance(&told[0]), provenance(&told[1]));
+    assert_eq!(seen(&told[0]), seen(&told[1]));
+}
 #[test]
 fn earlier_ticks_keep_their_commit_and_the_log_says_why() {
     let mut store = Store::new();

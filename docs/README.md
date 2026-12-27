@@ -26,6 +26,7 @@ Three things are supported: ordered traversal, the optional ordered1 storage pro
 16. [Compute a cause yourself](causes.md). Every byte of the digest by which a result is found again, with a fixture and a small reader.
 17. [Read a saved session yourself](session-format.md). Every byte of the log and its tables, with a fixture and a small reader.
 18. [See where the ten goals stand](acceptance.md). For each, its condition, the evidence, what is missing and who works on it.
+19. [See what the format of v0.9 has to achieve](format-0.9-conditions.md). Costs, damage that must be noticed and equivalence with v0.8.0, written before its design was read.
 
 ## Design rules
 
