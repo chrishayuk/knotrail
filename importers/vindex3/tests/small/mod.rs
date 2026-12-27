@@ -1,7 +1,7 @@
 //! A provider that can run the tiny container.
 use crate::support::{floats, CONTRACT};
 use knotrail::{
-    compute::{Call, Limits, Operations},
+    compute::{Call, Operations, Options},
     ordered2::{Occurrence, Outgoing, Value as Property},
     snapshot::{pin, Pin},
 };
@@ -13,10 +13,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const LIMITS: Limits = Limits {
+pub const LIMITS: Options = Options {
     operations: 1 << 10,
     workers: 1,
     remembered: 1 << 20,
+    ..Options::DEFAULT
 };
 /// What operations pass on.
 #[derive(Clone, Debug, PartialEq)]

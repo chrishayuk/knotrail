@@ -82,7 +82,7 @@ fn saving_step_by_step_gives_the_same_file_as_saving_at_once() {
                     s = resume(&archive, &store);
                     s.settle(&g).unwrap();
                     assert_eq!(s.spent().physical.operations, 0);
-                    s.set_evaluation(Default::default());
+                    s.change_options(|o| o.evaluation = Default::default());
                 }
                 _ => {}
             }
@@ -343,7 +343,7 @@ fn save_forever(file: &File, store: &Store<'_>, g: &Graph<'_>) -> ! {
     let archive = file.open(ROOMY);
     let mut s = resume(&archive, store);
     s.settle(g).unwrap();
-    s.set_evaluation(Default::default());
+    s.change_options(|o| o.evaluation = Default::default());
     loop {
         s.observe(g, [(1, s.ticks() % UNLUCKY)]).unwrap();
         archive.save(NAME, &s).unwrap();
@@ -454,7 +454,7 @@ fn damage_is_noticed_whatever_was_saved_or_read_before() {
             if is_resumed {
                 s = resume(&archive, &store);
                 s.settle(&g).unwrap();
-                s.set_evaluation(Default::default());
+                s.change_options(|o| o.evaluation = Default::default());
             }
             let mut other = observed(&g, [7]);
             let mut save_other = || {

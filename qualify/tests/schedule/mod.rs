@@ -2,7 +2,7 @@
 //! ends some days after the last of those it waits for. Much of what changes
 //! leaves the end of the project as it was.
 use knotrail::{
-    compute::{Call, Codec, Dependence, Limits, Operations},
+    compute::{Call, Codec, Dependence, Operations, Options},
     ordered2::{Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Value},
     snapshot::{pin, Id, Pin},
 };
@@ -202,10 +202,11 @@ pub fn subject<'s>(make: &'s dyn Fn() -> Site, seed: u64) -> Subject<'s, Site, E
         observed: (1..=STARTS)
             .map(|id| (id, End { day: id, last: 0 }))
             .collect(),
-        limits: Limits {
+        options: Options {
             operations: 1 << 16,
             workers: 1,
             remembered: if seed.is_multiple_of(2) { 0 } else { 1 << 12 },
+            ..Options::DEFAULT
         },
     }
 }

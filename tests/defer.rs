@@ -38,10 +38,11 @@ const ROLES: [&str; 6] = [READS, READS, READS, PARTIAL, OFFERS, BARS];
 const NEED: &str = "need";
 const DELAY: &str = "delay";
 const NOBODY: u64 = 0;
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 1 << 20,
     workers: 1,
     remembered: 1 << 12,
+    ..Options::DEFAULT
 };
 
 #[derive(Debug, PartialEq)]
@@ -98,7 +99,7 @@ impl Operations for Office {
         let chosen = edges.filter(|e| self.is_candidate(e) && e.weight > plain);
         Ok(chosen.map(|e| e.id).collect())
     }
-    fn waits(&self, call: &Call<'_, f64>) -> Vec<Wait> {
+    fn waits(&self, call: &Call<'_, f64>) -> Result<Vec<Wait>, Self::Error> {
         let those = |is_wanted: fn(&Read<'_, f64>) -> bool| {
             let inputs = call.inputs.iter().filter(|i| is_wanted(&i.read()));
             let waits: Vec<_> = inputs.map(|i| Wait::Use(i.edge.id)).collect();
@@ -109,7 +110,7 @@ impl Operations for Office {
         };
         let arrived = values(call).count() as u64;
         let is_barred = || call.inputs.iter().any(|i| i.edge.record.label == BARS);
-        match call.node.record.label {
+        Ok(match call.node.record.label {
             GIVEN if call.observed.is_none() && arrived == 0 => vec![Wait::Observation],
             QUORUM if arrived < number(&call.node.record, NEED) => {
                 those(|read| matches!(read, Read::Pending))
@@ -117,7 +118,7 @@ impl Operations for Office {
             LINK if call.inputs.is_empty() || is_barred() => vec![Wait::Declaration],
             PICK if arrived == 0 => those(|read| matches!(read, Read::Blocked)),
             _ => vec![],
-        }
+        })
     }
     fn run(&self, call: Call<'_, f64>) -> Result<f64, Blown> {
         self.runs.fetch_add(1, Ordering::Relaxed);
@@ -239,7 +240,7 @@ fn a_formula_waits_through_a_restart_and_completes_by_itself() {
     let waiting: Vec<_> = s.pending(0).map(|(id, _)| id).collect();
     assert_eq!(waiting, [B, C, D]);
     // Waiting costs nothing, and neither does another tick of it.
-    s.set_evaluation(Evaluation::Eager);
+    s.change_options(|o| o.evaluation = Evaluation::Eager);
     s.observe(&g, []).unwrap();
     assert_eq!(s.operations().ran(), 1, "only A repeats what it was given");
 
@@ -269,7 +270,7 @@ fn a_formula_waits_through_a_restart_and_completes_by_itself() {
     assert_eq!(s.value(2, D), Some(&30.0));
     assert!(matches!(
         s.withdraw(&g, 1, B),
-        Err(Refusal::Graph(knotrail::snapshot::Error::Missing))
+        Err(Refusal::Absent(Absent::Observation { node: B, tick: 1 }))
     ));
 }
 /// Whoever goes on without a value need not care why there is none.
@@ -425,8 +426,8 @@ impl Operations for Confused {
     fn identity(&self, v: &f64) -> Pin {
         Office::default().identity(v)
     }
-    fn waits(&self, _: &Call<'_, f64>) -> Vec<Wait> {
-        vec![Wait::Use(77)]
+    fn waits(&self, _: &Call<'_, f64>) -> Result<Vec<Wait>, Self::Error> {
+        Ok(vec![Wait::Use(77)])
     }
     fn run(&self, _: Call<'_, f64>) -> Result<f64, Blown> {
         Err(Blown)
@@ -438,7 +439,7 @@ fn waiting_for_a_use_of_somebody_else_is_refused() {
     let tip = build(&mut store, &[], &[node(1, SUM, 0)]);
     let g = Graph::open(&store, tip).unwrap();
     let mut s = Session::new(Confused, &g, LIMITS).unwrap();
-    assert!(matches!(s.observe(&g, []), Err(Refusal::Graph(_))));
+    assert!(matches!(s.observe(&g, []), Err(Refusal::Foreign { .. })));
     assert_eq!(s.ticks(), 0);
 }
 
@@ -531,7 +532,7 @@ impl Plain<'_> {
                 chosen = self.ops.select(&call).unwrap().into_iter().collect();
                 continue;
             }
-            let waits = self.ops.waits(&call);
+            let waits = self.ops.waits(&call).unwrap();
             return match waits.is_empty() {
                 true => Ok(self.ops.run(call).unwrap()),
                 false => Err(waits),
@@ -637,12 +638,13 @@ fn random_history(seed: u64, steps: u64) -> (usize, usize) {
     let mut warm = Session::new(ops, &Graph::open(&store, tip).unwrap(), LIMITS).unwrap();
     let mut counts = (0, 0);
     for _ in 0..steps {
-        warm.set_limits(Limits {
-            workers: 1 + r.next(3) as usize,
-            remembered: [0, 64, 1 << 16][r.next(3) as usize],
-            ..LIMITS
+        warm.change_options(|o| {
+            o.workers = 1 + r.next(3) as usize;
+            o.remembered = [0, 64, 1 << 16][r.next(3) as usize];
         });
-        warm.set_evaluation([Evaluation::Eager, Evaluation::OnDemand][r.next(2) as usize]);
+        warm.change_options(|o| {
+            o.evaluation = [Evaluation::Eager, Evaluation::OnDemand][r.next(2) as usize]
+        });
         if r.next(6) == 0 {
             warm = through_a_file(&warm, &store, [0, 100, 1 << 20][r.next(3) as usize]);
         }

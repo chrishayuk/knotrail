@@ -155,7 +155,7 @@ fn a_full_archive_still_writes_only_what_is_new() {
         back.settle(&g).unwrap();
         limited.save(NAME, &back).unwrap();
         assert_eq!(limited.written().results, 0, "{room}");
-        back.set_evaluation(Default::default());
+        back.change_options(|o| o.evaluation = Default::default());
         for n in 0..3 {
             back.observe(&g, [(1, 5000 + n)]).unwrap();
             limited.save(NAME, &back).unwrap();
@@ -258,7 +258,7 @@ fn an_archive_of_any_size_holds_what_fits() {
                 archive = file.open(room);
                 s = resume(&archive, &store);
                 s.settle(&g).unwrap();
-                s.set_evaluation(Default::default());
+                s.change_options(|o| o.evaluation = Default::default());
             }
             archive.save(NAME, &s).unwrap();
             let bytes = archive.held().unwrap();

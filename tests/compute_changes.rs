@@ -94,12 +94,13 @@ fn a_refused_pass_changes_nothing_and_can_be_retried() {
     };
     assert_eq!(s.revise(&new).unwrap_err(), refusal);
     s.operations().broken.store(NEVER, Ordering::Relaxed);
-    s.set_limits(Limits {
-        operations: 2,
-        ..LIMITS
+    s.change_options(|o| {
+        o.operations = 2;
     });
     assert_eq!(s.revise(&new).unwrap_err(), Refusal::Limit);
-    s.set_limits(LIMITS);
+    s.change_options(|o| {
+        o.operations = LIMITS.operations;
+    });
     assert_eq!(s.revision(), first);
     let after: Vec<_> = (1..=5).map(|id| s.cause(0, id)).collect();
     assert_eq!(before, after);
@@ -109,8 +110,7 @@ fn a_refused_pass_changes_nothing_and_can_be_retried() {
     assert!(matches!(trace.outcome(0, 1), Outcome::Ran(_)));
     assert!(matches!(trace.outcome(0, 3), Outcome::Ran(_)));
     // The session refuses a graph it does not follow.
-    let stale = knotrail::snapshot::Error::Stale;
-    assert_eq!(s.observe(&old, []).unwrap_err(), Refusal::Graph(stale));
+    assert_eq!(s.observe(&old, []).unwrap_err(), Refusal::OtherGraph);
 }
 #[test]
 fn undelayed_cycles_are_refused_and_delayed_ones_run() {
@@ -225,7 +225,7 @@ fn an_audit_runs_when_only_the_evidence_changed_and_others_do_not() {
     assert_ne!(s.provenance(0, 5), provenance);
 
     // Nothing is reported about a result that is in doubt.
-    s.set_evaluation(Evaluation::OnDemand);
+    s.change_options(|o| o.evaluation = Evaluation::OnDemand);
     s.revise(&old).unwrap();
     assert_eq!((s.cause(0, 5), s.provenance(0, 5)), (None, None));
     s.demand(&old, 0, [6]).unwrap();
@@ -233,7 +233,7 @@ fn an_audit_runs_when_only_the_evidence_changed_and_others_do_not() {
     assert_eq!((out(&s, 0, 6), s.provenance(0, 5)), (found, None));
     s.revise(&new).unwrap();
     s.settle(&new).unwrap();
-    s.set_evaluation(Evaluation::Eager);
+    s.change_options(|o| o.evaluation = Evaluation::Eager);
 
     // A refused change leaves values and records as they were.
     let current = [3, 4, 5, 6].map(|id| (s.cause(0, id), s.provenance(0, id)));
@@ -273,7 +273,7 @@ fn a_blocked_input_is_not_run_until_an_observation_makes_it_eligible() {
         Graph::open(&store, next).unwrap(),
     );
     let mut s = Session::new(Signals::default(), &old, LIMITS).unwrap();
-    s.set_evaluation(Evaluation::OnDemand);
+    s.change_options(|o| o.evaluation = Evaluation::OnDemand);
     s.observe(&old, []).unwrap();
     assert_eq!((ran(&s), s.value(0, 3).is_none()), (0, true));
     let trace = s.demand(&old, 0, [3]).unwrap();

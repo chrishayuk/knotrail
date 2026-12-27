@@ -1,16 +1,73 @@
-//! Bounds, and why a pass can end without a result.
+//! Why a pass can end without a result.
 use super::budget::{Measure, Resource};
 use crate::{Error, Id};
 use std::{error, fmt};
 
+/// Something that a call names and that is not there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Absent {
+    /// This tick is still to come.
+    Tick(u64),
+    /// The graph of this tick has no such occurrence.
+    Occurrence {
+        /// The number given.
+        node: Id,
+        /// The tick given.
+        tick: u64,
+    },
+    /// Nothing was observed there. To take a replacement back, intervene with
+    /// None.
+    Observation {
+        /// The occurrence given.
+        node: Id,
+        /// The tick given.
+        tick: u64,
+    },
+    /// This result was [released](super::Session::release).
+    Result {
+        /// The occurrence it belongs to.
+        node: Id,
+        /// The tick it belongs to.
+        tick: u64,
+    },
+}
+impl fmt::Display for Absent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Tick(tick) => write!(f, "there is no tick {tick} yet"),
+            Self::Occurrence { node, tick } => {
+                write!(f, "the graph of tick {tick} has no occurrence {node}")
+            }
+            Self::Observation { node, tick } => {
+                write!(f, "nothing was observed for {node} at tick {tick}")
+            }
+            Self::Result { node, tick } => {
+                write!(f, "the result of {node} at tick {tick} was released")
+            }
+        }
+    }
+}
 /// Why a pass produced nothing. The session is unchanged.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refusal<E> {
-    /// The graph could not be read, or is not the one the session follows.
+    /// The graph could not be read, or a commit is refused.
     Graph(Error),
+    /// The graph given is not the one the session follows.
+    OtherGraph,
+    /// The call names something that is not there.
+    Absent(Absent),
+    /// A value was supplied to this occurrence, and the new graph lacks it.
+    Stranded(Id),
+    /// An operation selected, or waits for, something it does not have.
+    Foreign {
+        /// The occurrence that answered so.
+        node: Id,
+        /// The tick it was asked about.
+        tick: u64,
+    },
     /// Undelayed uses form a cycle.
     Cycle,
-    /// The pass would examine more operations than [`Limits::operations`].
+    /// The pass would examine more operations than [`super::Options::operations`].
     Limit,
     /// The call would need more than its [`super::Budget`].
     Budget(Measure, Resource),
@@ -29,7 +86,18 @@ pub enum Refusal<E> {
 impl<E: fmt::Display> fmt::Display for Refusal<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Graph(_) => f.write_str("the graph cannot be used"),
+            Self::Graph(error) => write!(f, "the graph cannot be used: {error}"),
+            Self::OtherGraph => f.write_str("this is not the graph that the session follows"),
+            Self::Absent(absent) => absent.fmt(f),
+            Self::Stranded(node) => {
+                write!(f, "a value was given to {node}, which the new graph lacks")
+            }
+            Self::Foreign { node, tick } => {
+                write!(
+                    f,
+                    "operation {node} named a use at tick {tick} that it does not have"
+                )
+            }
             Self::Cycle => f.write_str("undelayed uses form a cycle"),
             Self::Limit => f.write_str("the pass would examine too many operations"),
             Self::Budget(measure, resource) => {
@@ -52,19 +120,22 @@ impl<E: fmt::Debug + fmt::Display> error::Error for Refusal<E> {
         }
     }
 }
+impl<E> From<Absent> for Refusal<E> {
+    fn from(absent: Absent) -> Self {
+        Self::Absent(absent)
+    }
+}
+impl<E> Refusal<E> {
+    /// Whether an occurrence is there, with the given refusal if not.
+    pub(super) fn unless<T>(found: Result<T, Error>, otherwise: Self) -> Result<T, Self> {
+        found.map_err(|error| match error {
+            Error::Missing => otherwise,
+            other => Self::Graph(other),
+        })
+    }
+}
 impl<E> From<Error> for Refusal<E> {
     fn from(e: Error) -> Self {
         Self::Graph(e)
     }
-}
-/// Bounds on one pass and on memory between passes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Limits {
-    /// Operations examined in one pass, whether run or reused.
-    pub operations: usize,
-    /// Threads used for independent operations. Results do not depend on it.
-    pub workers: usize,
-    /// Bytes of superseded results held in case a later revision needs them,
-    /// as measured by [`super::Operations::size`].
-    pub remembered: usize,
 }

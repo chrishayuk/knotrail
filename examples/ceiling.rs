@@ -11,7 +11,7 @@ mod counting;
 mod support;
 
 use knotrail::{
-    compute::{Budget, Call, Limits, Operations, Refusal, Session},
+    compute::{Budget, Call, Operations, Options, Refusal, Session},
     ordered2::{load, Body, Declared, EdgeDecl, Graph, Store},
     snapshot::{pin, Error as GraphError, Id, Pin},
 };
@@ -84,10 +84,11 @@ fn run() -> Outcome<()> {
         .unwrap_or(Ok(10_000))?
         .next_multiple_of(CHAIN as usize);
     let workers = args.next().unwrap_or(Ok(1))?;
-    let limits = Limits {
+    let options = Options {
         operations: usize::MAX,
         workers,
         remembered: 0,
+        ..Options::DEFAULT
     };
     let mut store = Store::new();
     let rows = (1..=operations as Id).map(row);
@@ -96,7 +97,7 @@ fn run() -> Outcome<()> {
 
     let start = counting::live();
     counting::take_peak();
-    let mut free = Session::new(Shift, &graph, limits)?;
+    let mut free = Session::new(Shift, &graph, options.clone())?;
     let creating = counting::take_peak() - start;
     println!("creating_kb={}", creating / 1024);
     let start = counting::live();
@@ -109,12 +110,12 @@ fn run() -> Outcome<()> {
         needed / 1024
     );
 
-    let mut session = Session::new(Shift, &graph, limits)?;
+    let mut session = Session::new(Shift, &graph, options)?;
     let start = counting::live();
     let mut worst = 0;
     for part in CEILINGS {
         let ceiling = start + needed * part / 100;
-        session.set_budget(up_to(ceiling));
+        session.change_options(|o| o.budget = up_to(ceiling));
         counting::take_peak();
         let refused = session.observe(&graph, []);
         let peak = counting::take_peak();
@@ -133,7 +134,7 @@ fn run() -> Outcome<()> {
     }
     println!("worst_kb={} result_bytes={RESULT}", worst / 1024);
     assert!(worst <= MOST * operations + 2 * workers * RESULT);
-    session.set_budget(Budget::UNLIMITED);
+    session.change_options(|o| o.budget = Budget::UNLIMITED);
     session.observe(&graph, [])?;
     let last = session.value(0, operations as Id);
     println!("without a ceiling it completes: {}", last.is_some());

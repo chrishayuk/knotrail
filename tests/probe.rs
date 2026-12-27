@@ -5,11 +5,11 @@ mod random;
 
 use knotrail::{
     compute::{
-        Call, Dependence, Evaluation, Limits, Operations, Outcome, Probe, Refusal, Session, Status,
-        Topic, Trace, Wait,
+        Absent, Call, Dependence, Evaluation, Operations, Options, Outcome, Probe, Refusal,
+        Session, Status, Topic, Trace, Wait,
     },
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
-    snapshot::{pin, Error, Id, Pin},
+    snapshot::{pin, Id, Pin},
 };
 use random::Random;
 use std::{
@@ -29,10 +29,11 @@ const PICKY: &str = "Picky";
 const NUMBER: &str = "number";
 const DELAY: &str = "delay";
 const VALUE_ONLY: &str = "value_only";
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 1 << 20,
     workers: 1,
     remembered: 1 << 12,
+    ..Options::DEFAULT
 };
 const NODES: u64 = 14;
 const GIVENS: u64 = 4;
@@ -81,9 +82,9 @@ impl Operations for Sheet {
             .into_iter()
             .collect()
     }
-    fn waits(&self, call: &Call<'_, u64>) -> Vec<Wait> {
+    fn waits(&self, call: &Call<'_, u64>) -> Result<Vec<Wait>, Self::Error> {
         let is_open = call.node.record.label == GIVEN && call.observed.is_none();
-        is_open.then_some(Wait::Observation).into_iter().collect()
+        Ok(is_open.then_some(Wait::Observation).into_iter().collect())
     }
     fn run(&self, call: Call<'_, u64>) -> Result<u64, Id> {
         let sum: u64 = call.inputs.iter().filter_map(|i| i.value()).sum();
@@ -261,8 +262,8 @@ fn a_probed_session_never_differs_from_one_that_was_not_probed() {
         };
         let (mut probed, mut plain) = (open(&store), open(&store));
         if seed % 3 == 0 {
-            probed.set_evaluation(Evaluation::OnDemand);
-            plain.set_evaluation(Evaluation::OnDemand);
+            probed.change_options(|o| o.evaluation = Evaluation::OnDemand);
+            plain.change_options(|o| o.evaluation = Evaluation::OnDemand);
         }
         for _ in 0..12 {
             // Try a few things in a row, some of which are refused.
@@ -402,7 +403,10 @@ fn a_panic_takes_everything_back_too() {
     assert_eq!(session.ticks(), 1);
     // An unknown occurrence is refused, and the session still works.
     let unknown = session.probe(|probe| probe.observe(&graph, [(99, 0)]).map(|_| ()));
-    assert_eq!(unknown, Err(Refusal::Graph(Error::Missing)));
+    assert_eq!(
+        unknown,
+        Err(Refusal::Absent(Absent::Occurrence { node: 99, tick: 1 }))
+    );
     session.observe(&graph, [(1, 4), (2, 1)]).unwrap();
     assert_eq!(session.value(1, 3), Some(&0));
 }

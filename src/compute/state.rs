@@ -276,7 +276,7 @@ impl<V> State<V> {
     }
     /// Mark places as stale and return those that were not marked before.
     pub fn mark(&mut self, places: impl IntoIterator<Item = Place>) -> Vec<Place> {
-        let fresh = self.stale.mark(places);
+        let fresh = self.stale.mark(places, self.evidence.ticks());
         if let Some(trial) = &mut self.trial {
             trial
                 .marks
@@ -285,7 +285,7 @@ impl<V> State<V> {
         fresh
     }
     pub fn unmark(&mut self, place: Place) {
-        let was_stale = self.stale.remove(place);
+        let was_stale = self.stale.remove(place, self.evidence.ticks());
         if let Some(trial) = self.trial.as_mut().filter(|_| was_stale) {
             trial.marks.push((place, true));
         }
@@ -347,7 +347,7 @@ impl<V> State<V> {
     pub fn release(&mut self, before: u64) {
         let ticks = self.evidence.ticks();
         for (node, start, end) in self.results.release(before, ticks) {
-            self.stale.insert(node, start, end);
+            self.stale.insert(node, start, end, ticks);
         }
         let results = &self.results;
         self.progress.retain(|cause| results.find(cause).is_some());

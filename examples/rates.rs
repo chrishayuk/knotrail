@@ -5,7 +5,7 @@
 mod support;
 
 use knotrail::{
-    compute::{Call, Evolution, Evolve, Limits, Operations, Session, Wait},
+    compute::{Call, Evolution, Evolve, Operations, Options, Session, Wait},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Store},
     snapshot::{pin, Error as GraphError, Id, Pin},
 };
@@ -21,10 +21,11 @@ const WEIGHTS: u64 = 1 << 22;
 const DECLARED: f64 = 0.5;
 const LABEL: &str = "Cell";
 const ROLE: &str = "READS";
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: usize::MAX,
     workers: 1,
     remembered: 1 << 26,
+    ..Options::DEFAULT
 };
 
 /// Adds its inputs. The first of a chain needs an observation.
@@ -38,12 +39,12 @@ impl Operations for Chains {
     fn identity(&self, value: &f64) -> Pin {
         pin(&value.to_bits().to_le_bytes())
     }
-    fn waits(&self, call: &Call<'_, f64>) -> Vec<Wait> {
+    fn waits(&self, call: &Call<'_, f64>) -> Result<Vec<Wait>, Self::Error> {
         let is_missing = call.inputs.is_empty() && call.observed.is_none();
-        is_missing
+        Ok(is_missing
             .then_some(Wait::Observation)
             .into_iter()
-            .collect()
+            .collect())
     }
     fn run(&self, call: Call<'_, f64>) -> Result<f64, String> {
         let inputs = call.inputs.iter();

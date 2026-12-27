@@ -28,10 +28,11 @@ const LEARNED: u64 = 6;
 const NODES: u64 = 8;
 /// What a run costs for each use.
 const COST: u64 = 3;
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 1 << 20,
     workers: 1,
     remembered: 1 << 12,
+    ..Options::DEFAULT
 };
 
 #[derive(Default)]
@@ -76,12 +77,14 @@ impl Operations for Toy {
         let chosen = edges.filter(|e| self.is_candidate(e) && e.weight > plain);
         Ok(chosen.map(|e| e.id).collect())
     }
-    fn waits(&self, call: &Call<'_, f64>) -> Vec<Wait> {
+    fn waits(&self, call: &Call<'_, f64>) -> Result<Vec<Wait>, Self::Error> {
         let is_given = call.node.record.label == GIVEN;
-        match is_given && call.observed.is_none() && values(call).count() == 0 {
-            true => vec![Wait::Observation],
-            false => vec![],
-        }
+        Ok(
+            match is_given && call.observed.is_none() && values(call).count() == 0 {
+                true => vec![Wait::Observation],
+                false => vec![],
+            },
+        )
     }
     fn cost(&self, call: &Call<'_, f64>) -> u64 {
         COST * call.inputs.len() as u64
@@ -186,7 +189,7 @@ struct World {
     bases: [Pin; 2],
 }
 impl World {
-    fn new(limits: Limits) -> Self {
+    fn new(limits: Options) -> Self {
         let mut store = Store::new();
         let base = build(&mut store, &edits());
         let changed = [
@@ -200,7 +203,7 @@ impl World {
         Self { store, e, bases }
     }
     /// The world before one of the steps.
-    fn before(limits: Limits, step: usize) -> Self {
+    fn before(limits: Options, step: usize) -> Self {
         let mut world = Self::new(limits);
         STEPS[..step].iter().for_each(|s| world.take(*s).unwrap());
         world
@@ -279,18 +282,20 @@ fn only(measure: Measure, resource: Resource, most: u64) -> Budget {
 fn a_call_can_stop_at_every_point_and_then_be_repeated() {
     let mut stops = 0;
     for workers in [1, 3] {
-        let limits = Limits { workers, ..LIMITS };
+        let limits = Options { workers, ..LIMITS };
         for (index, step) in STEPS.into_iter().enumerate() {
-            let mut whole = World::before(limits, index);
+            let mut whole = World::before(limits.clone(), index);
             whole.take(step).unwrap();
             // The same world is stopped again and again, so nothing may add up.
-            let mut world = World::before(limits, index);
+            let mut world = World::before(limits.clone(), index);
             let before = world.seen();
             for asked in 0.. {
                 let stop = Some(after(asked));
-                world.e.set_budget(Budget {
-                    stop,
-                    ..Budget::UNLIMITED
+                world.e.change_options(|o| {
+                    o.budget = Budget {
+                        stop,
+                        ..Budget::UNLIMITED
+                    }
                 });
                 match world.take(step) {
                     Ok(()) => break,
@@ -328,21 +333,25 @@ fn a_call_ends_at_every_smaller_budget_and_fits_the_exact_one() {
                 let needed = *field(measured(&mut spent, measure), resource);
                 for most in smaller(resource, needed) {
                     let mut world = World::before(LIMITS, index);
-                    world.e.set_budget(only(measure, resource, most));
+                    world
+                        .e
+                        .change_options(|o| o.budget = only(measure, resource, most));
                     let refusal = world.take(step).unwrap_err();
                     assert_eq!(refusal, Refusal::Budget(measure, resource));
                     assert!(world.seen() == before, "{step:?} {resource:?} {most}");
                     let spent = *field(measured(&mut world.spent(), measure), resource);
                     assert!(spent <= most);
 
-                    world.e.set_budget(Budget::UNLIMITED);
+                    world.e.change_options(|o| o.budget = Budget::UNLIMITED);
                     world.take(step).unwrap();
                     assert!(world.seen() == seen);
                     assert_eq!(world.spent().logical, whole.spent().logical);
                     refusals += 1;
                 }
                 let mut world = World::before(LIMITS, index);
-                world.e.set_budget(only(measure, resource, needed));
+                world
+                    .e
+                    .change_options(|o| o.budget = only(measure, resource, needed));
                 world.take(step).unwrap();
                 assert!(world.seen() == seen);
             }
@@ -352,11 +361,11 @@ fn a_call_ends_at_every_smaller_budget_and_fits_the_exact_one() {
 }
 #[test]
 fn caches_and_workers_change_physical_work_only() {
-    let forgetful = Limits {
+    let forgetful = Options {
         remembered: 0,
         ..LIMITS
     };
-    let busy = Limits {
+    let busy = Options {
         workers: 4,
         ..LIMITS
     };
@@ -367,7 +376,7 @@ fn caches_and_workers_change_physical_work_only() {
             world.take(step).unwrap();
             world.spent()
         };
-        let (cached, plain, busy) = (spend(LIMITS), spend(forgetful), spend(busy));
+        let (cached, plain, busy) = (spend(LIMITS), spend(forgetful.clone()), spend(busy.clone()));
         assert_eq!(cached.logical, plain.logical, "{step:?}");
         assert_eq!(cached, busy);
         saved += plain.physical.operations - cached.physical.operations;
@@ -376,10 +385,12 @@ fn caches_and_workers_change_physical_work_only() {
             for most in smaller(resource, needed + 1) {
                 let refuse = |limits| {
                     let mut world = World::before(limits, index);
-                    world.e.set_budget(only(Measure::Logical, resource, most));
+                    world
+                        .e
+                        .change_options(|o| o.budget = only(Measure::Logical, resource, most));
                     (world.take(step), world.spent().logical)
                 };
-                assert_eq!(refuse(LIMITS), refuse(forgetful), "{step:?} {most}");
+                assert_eq!(refuse(LIMITS), refuse(forgetful.clone()), "{step:?} {most}");
             }
         }
     }
@@ -444,14 +455,14 @@ fn a_whole_wake_up_shares_one_budget() {
     assert_eq!(waiting.logical.cost, 0);
     assert_eq!(waiting.physical.operations, 0);
 
-    s.set_budget(only(Measure::Logical, Resource::Operations, LENGTH - 1));
+    s.change_options(|o| o.budget = only(Measure::Logical, Resource::Operations, LENGTH - 1));
     let refusal = s.observe(&graph, [(1, 4.0)]).unwrap_err();
     assert_eq!(
         refusal,
         Refusal::Budget(Measure::Logical, Resource::Operations)
     );
     assert_eq!(s.ticks(), 1);
-    s.set_budget(only(Measure::Logical, Resource::Operations, LENGTH));
+    s.change_options(|o| o.budget = only(Measure::Logical, Resource::Operations, LENGTH));
     s.observe(&graph, [(1, 4.0)]).unwrap();
     assert_eq!(s.value(1, LENGTH), Some(&4.0));
     let woken = s.spent();
@@ -493,10 +504,10 @@ fn changes_taken_back_are_counted() {
     let mut world = World::before(LIMITS, 4);
     world
         .e
-        .set_budget(only(Measure::Logical, Resource::Edits, 0));
+        .change_options(|o| o.budget = only(Measure::Logical, Resource::Edits, 0));
     world.take(STEPS[4]).unwrap_err();
     assert!(world.spent().undone > 0);
-    world.e.set_budget(Budget::UNLIMITED);
+    world.e.change_options(|o| o.budget = Budget::UNLIMITED);
     world.take(STEPS[4]).unwrap();
     assert_eq!(world.spent().undone, 0);
 }
@@ -526,7 +537,7 @@ fn work_that_does_not_fit_never_starts() {
     let base = build(&mut store, &chain(2));
     let graph = Graph::open(&store, base).unwrap();
     let mut s = Session::new(Toy::default(), &graph, LIMITS).unwrap();
-    s.set_budget(only(Measure::Physical, Resource::Cost, COST - 1));
+    s.change_options(|o| o.budget = only(Measure::Physical, Resource::Cost, COST - 1));
     s.observe(&graph, [(1, 1.0)]).unwrap_err();
     // Only the source ran, which costs nothing.
     assert_eq!(s.operations().runs.load(Relaxed), 1);
@@ -537,9 +548,11 @@ fn a_running_operation_can_notice_the_stop() {
     let base = build(&mut store, &[node(1, ENDLESS)]);
     let graph = Graph::open(&store, base).unwrap();
     let mut s = Session::new(Toy::default(), &graph, LIMITS).unwrap();
-    s.set_budget(Budget {
-        stop: Some(after(100)),
-        ..Budget::UNLIMITED
+    s.change_options(|o| {
+        o.budget = Budget {
+            stop: Some(after(100)),
+            ..Budget::UNLIMITED
+        }
     });
     // It returned a result, which must not be kept.
     assert_eq!(s.observe(&graph, []).unwrap_err(), Refusal::Stopped);
@@ -565,11 +578,11 @@ fn comparing_commits_counts_and_can_be_refused() {
     // Going back also searches the use that returns for a delay.
     s.revise(&open(base)).unwrap();
     assert_eq!(s.spent().physical.reads, reads + 1);
-    s.set_budget(only(Measure::Physical, Resource::Reads, reads - 1));
+    s.change_options(|o| o.budget = only(Measure::Physical, Resource::Reads, reads - 1));
     let refusal = s.revise(&open(next)).unwrap_err();
     assert_eq!(refusal, Refusal::Budget(Measure::Physical, Resource::Reads));
     assert_eq!(s.revision(), base);
-    s.set_budget(only(Measure::Physical, Resource::Reads, reads));
+    s.change_options(|o| o.budget = only(Measure::Physical, Resource::Reads, reads));
     s.revise(&open(next)).unwrap();
     assert_eq!(s.revision(), next);
 }
@@ -584,8 +597,8 @@ fn deriving_saved_graphs_again_can_be_bounded_and_repeated() {
     let resume = |budget| {
         let mut store = Store::new();
         build(&mut store, &edits());
-        let archive = Arc::new(open().with_budget(budget));
-        archive.resume_evolution(NAME, Toy::default(), &mut store, LIMITS)
+        let options = Options { budget, ..LIMITS };
+        Arc::new(open()).resume_evolution(NAME, Toy::default(), &mut store, options)
     };
     let (whole, _) = resume(Budget::UNLIMITED).unwrap().unwrap();
     let Work {
@@ -596,7 +609,7 @@ fn deriving_saved_graphs_again_can_be_bounded_and_repeated() {
     assert!(whole > 0);
     // Creating the session and deriving the graphs share one budget.
     let base = Graph::open(&world.store, world.e.session().revision_at(0).unwrap()).unwrap();
-    let created = Session::within(Toy::default(), &base, LIMITS, Budget::UNLIMITED).unwrap();
+    let created = Session::new(Toy::default(), &base, LIMITS).unwrap();
     assert!(reads > created.spent().physical.reads && created.spent().physical.reads > 0);
     assert!(resume(only(Measure::Physical, Resource::Reads, reads)).is_ok());
     let refused = resume(only(Measure::Physical, Resource::Reads, reads - 1));
@@ -610,8 +623,12 @@ fn deriving_saved_graphs_again_can_be_bounded_and_repeated() {
     let exact = only(Measure::Physical, Resource::Operations, whole);
     let (mut back, _) = resume(exact).unwrap().unwrap();
     assert_eq!(back.session().revision(), world.e.session().revision());
-    // The bound was for resuming only.
     let mut store = world.store;
+    // The bound holds from then on, until it is lifted.
+    let refusal = back.observe(&mut store, []).unwrap_err();
+    let expected = Refusal::Budget(Measure::Physical, Resource::Operations);
+    assert_eq!(refusal, expected);
+    back.change_options(|o| o.budget = Budget::UNLIMITED);
     for _ in 0..3 {
         back.observe(&mut store, []).unwrap();
     }
@@ -624,9 +641,11 @@ fn a_first_tick_can_stop_before_each_operation_that_it_lists() {
     let graph = Graph::open(&store, tip).unwrap();
     let mut session = Session::new(Toy::default(), &graph, LIMITS).unwrap();
     for asked in 0..NODES {
-        session.set_budget(Budget {
-            stop: Some(after(asked)),
-            ..Budget::UNLIMITED
+        session.change_options(|o| {
+            o.budget = Budget {
+                stop: Some(after(asked)),
+                ..Budget::UNLIMITED
+            }
         });
         let refusal = session.observe(&graph, []).unwrap_err();
         assert_eq!(refusal, Refusal::Stopped);
@@ -639,7 +658,7 @@ fn creating_a_session_can_be_bounded_and_stopped() {
     let mut store = Store::new();
     let tip = build(&mut store, &edits());
     let graph = Graph::open(&store, tip).unwrap();
-    let create = |budget| Session::within(Toy::default(), &graph, LIMITS, budget);
+    let create = |budget| Session::new(Toy::default(), &graph, Options { budget, ..LIMITS });
     let (_, uses) = graph.counts().unwrap();
     let whole = create(Budget::UNLIMITED).unwrap().spent().physical;
     assert_eq!(whole.reads, uses);
@@ -652,7 +671,7 @@ fn creating_a_session_can_be_bounded_and_stopped() {
     // The budget stays in force for the calls that follow.
     let mut session = create(exact.clone()).unwrap();
     session.observe(&graph, []).unwrap_err();
-    session.set_budget(Budget::UNLIMITED);
+    session.change_options(|o| o.budget = Budget::UNLIMITED);
     session.observe(&graph, []).unwrap();
     for asked in 0..NODES {
         let stop = Some(after(asked));
@@ -684,7 +703,7 @@ fn resuming_can_stop_at_every_point_and_then_be_repeated() {
             stop: Some(after(stops)),
             ..Budget::UNLIMITED
         };
-        match archive.resume_within(NAME, Toy::default(), &store, LIMITS, budget) {
+        match archive.resume(NAME, Toy::default(), &store, Options { budget, ..LIMITS }) {
             Ok(session) => break session.unwrap(),
             Err(Unresumed::Refused(refusal)) => assert_eq!(refusal, Refusal::Stopped),
             Err(other) => panic!("{other:?}"),
@@ -693,7 +712,7 @@ fn resuming_can_stop_at_every_point_and_then_be_repeated() {
     };
     // Before each tick, each row and each mark.
     assert!(stops >= TICKS + 2 * NODES, "{stops}");
-    back.set_budget(Budget::UNLIMITED);
+    back.change_options(|o| o.budget = Budget::UNLIMITED);
     back.settle(&graph).unwrap();
     assert_eq!(back.ticks(), TICKS);
     for (tick, node) in (0..TICKS).flat_map(|t| (1..=NODES).map(move |n| (t, n))) {
