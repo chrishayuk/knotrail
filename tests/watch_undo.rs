@@ -1,11 +1,15 @@
 //! Conclusions about a graph whose edits are taken back and whose numbers are
 //! given to other nodes. After every step, all that still holds is worked out
 //! again from the whole graph.
+#[path = "random/congruential_one.rs"]
+mod random;
+
 use knotrail::{
     compact::keep,
     undo::{attempt, Edits, Full, Reversal, Work},
     watch::{Gone, Lost, Rule, Ruled, Watches},
 };
+use random::Random;
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
@@ -305,11 +309,9 @@ fn conclude_free(edits: &mut Editing<'_>, plain: &mut Plain, node: Node) -> Resu
     conclude(edits, plain, claim, topics)
 }
 
-struct Random(u64);
 impl Random {
     fn next(&mut self, below: usize) -> usize {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1);
-        (self.0 >> 33) as usize % below
+        self.draw() as usize % below
     }
 }
 /// One random edit or conclusion.
