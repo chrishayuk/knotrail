@@ -84,7 +84,7 @@ let session = Session::new(ops, &graph, OPTIONS)?;
 | Look after | `check`, `release` | The same |
 
 - **These keep their names and meaning.** They are what consumers already use.
-- **A probe reads as a session.** `Probe` gives read access to its `Session`, and `EvolutionProbe` to its `Evolution`, in place of the copied methods. The changes stay written out, so a probe still cannot save, release or change options.
+- **A probe reads as a session.** `Probe` gives read access to its `Session`, and `EvolutionProbe` to its `Evolution`, in place of the copied methods. The changes stay written out, so a probe still cannot release or change options, and `Archive` refuses to save one.
 - **`Operations` changes in one place.** `waits` returns a `Result`, like `select` and `run`, so an operation that cannot say what it waits for refuses the change. Three methods are required, and the others have safe defaults.
 - **Refusals say what was wrong and where.** `Refusal::Graph` stood for several mistakes. `Absent` names the tick, occurrence, observation or released result that is not there. `Stranded` names an occurrence that was given a value and that the new graph lacks. `OtherGraph` means that the session follows another graph. `Foreign` names an operation that asked for something it does not have.
 
@@ -159,6 +159,7 @@ Nothing here is built for them. What must not be lost is in the [roadmap](../roa
 | Printing an error and all its sources | `{error}` alone tells everything. `source` goes on behind it |
 | A `match` on `Verdict` or on `substitution::Refusal` | One arm more each, `Within` and `Displaced` |
 | `replay`, `watch` | Copy the module from v0.7.7, or use [topics](compute.md#conclusions-that-rest-on-absence) |
+| A trait of yours on `Probe` that calls `self.value(…)` or another method that reads | Call it on the session: `Session::value(self, …)`. The method of the probe is gone, so the call would find your own trait and never end |
 | A session saved before v0.4.2 | Resume it with v0.7.7 and save it again |
 | Branching from the past by making a branch at each step | `branch_at` starts one at any published commit |
 

@@ -1,13 +1,33 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! What an earlier release saved continues, with every result that it stored.
 //!
-//! To add a release, run the ignored test in a checkout of its tag.
+//! To add a release, copy this file and its files in `tests/data` into a
+//! checkout of its tag. Run the ignored test there, with KNOTRAIL_WRITE_SAVED
+//! naming a directory. Use what that release has: up to v0.7.7, `Options` is
+//! `Limits` with its first three fields only, and `waits` returns the list
+//! itself.
+//!
+//! A result is found by its cause. So the example has a use of every kind that a
+//! cause can hold, or a change of one would go unnoticed here.
 use knotrail::{
-    compute::{Archive, Call, Codec, Evolution, Evolve, Operations, Options, Session},
-    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
+    compute::{
+        Archive, Call, Codec, Dependence, Evolution, Evolve, Input, Operations, Options, Read,
+        Session, Topic, Wait,
+    },
+    ordered2::{
+        commit, verify_history, Body, Durability, EdgeDecl, Edit, Graph, Occurrence, Outgoing,
+        Repository, Store, Verify,
+    },
     snapshot::{pin, Id, Pin},
 };
-use std::{env, fmt::Write, fs, path::Path, process, sync::Arc};
+use std::{
+    env,
+    fmt::Write,
+    fs,
+    path::{Path, PathBuf},
+    process,
+    sync::Arc,
+};
 
 const LIMITS: Options = Options {
     operations: 1 << 20,
@@ -18,6 +38,16 @@ const LIMITS: Options = Options {
 const GIVEN: Id = 1;
 const TOTAL: Id = 2;
 const LEARN: Id = 3;
+/// Reads the value of the total and not its history.
+const PARITY: Id = 4;
+/// Reads those of its candidates that the total points at.
+const CHOICE: Id = 5;
+/// Waits while the total can be divided by three.
+const WAITS: Id = 6;
+/// Goes on without it.
+const PATIENT: Id = 7;
+/// Counts what was learned, without a use of it.
+const COUNT: Id = 8;
 const TICKS: u64 = 6;
 const NAMES: [&str; 2] = ["session", "evolution"];
 const OUT: &str = "KNOTRAIL_WRITE_SAVED";
@@ -27,21 +57,64 @@ const RESULTS: &str = "saved-0.7.7.txt";
 /// Adds what it reads, and its own total of one tick ago. The third occurrence
 /// adds a reader of the total whenever the total can be divided by five.
 struct Totals;
+fn copies() -> Topic {
+    Topic::new("copies", &[])
+}
 impl Operations for Totals {
     type Value = u64;
     type Error = String;
     fn version(&self) -> Pin {
         [9; 32]
     }
+    fn method(&self, node: &Occurrence<'_>) -> Option<Pin> {
+        (node.id == PARITY).then_some([7; 32])
+    }
     fn delay(&self, edge: &Outgoing<'_>) -> u64 {
         u64::from(edge.record.label == "Before")
+    }
+    fn dependence(&self, edge: &Outgoing<'_>, _: &Occurrence<'_>) -> Dependence {
+        match edge.record.label {
+            "Value" | "LateValue" => Dependence::Value,
+            _ => Dependence::History,
+        }
+    }
+    fn is_candidate(&self, edge: &Outgoing<'_>) -> bool {
+        edge.record.label == "Maybe"
+    }
+    fn select(&self, call: &Call<'_, u64>) -> Result<Vec<Id>, String> {
+        let total = call.inputs[0].value().ok_or("no total")?;
+        let maybe = call.inputs[1..].iter().map(|input| input.edge.id);
+        Ok(maybe.filter(|id| (id + total) % 2 == 0).collect())
+    }
+    fn waits(&self, call: &Call<'_, u64>) -> Result<Vec<Wait>, String> {
+        let read = call.inputs.first().and_then(|input| input.value());
+        let is_early = call.node.id == WAITS && read.is_some_and(|total| total % 3 == 0);
+        Ok(is_early.then_some(Wait::Declaration).into_iter().collect())
+    }
+    fn accepts_pending(&self, edge: &Outgoing<'_>) -> bool {
+        edge.record.label.starts_with("Late")
+    }
+    fn topics(&self, node: &Occurrence<'_>, _: &[Outgoing<'_>]) -> Vec<Topic> {
+        let is_copy = node.record.label == "Copy";
+        is_copy.then(copies).into_iter().collect()
+    }
+    fn watches(&self, node: &Occurrence<'_>) -> Vec<Topic> {
+        (node.id == COUNT).then(copies).into_iter().collect()
     }
     fn identity(&self, value: &u64) -> Pin {
         pin(&value.to_le_bytes())
     }
     fn run(&self, call: Call<'_, u64>) -> Result<u64, String> {
         let read: u64 = call.inputs.iter().filter_map(|input| input.value()).sum();
-        Ok(read + call.observed.copied().unwrap_or(0))
+        let late = |input: &&Input<'_, u64>| matches!(input.read(), Read::Pending);
+        let late = call.inputs.iter().filter(late).count() as u64;
+        let found = call
+            .found(&copies())
+            .map_or(0, |copies| copies.len() as u64);
+        Ok(match call.node.id {
+            PARITY => read % 2,
+            _ => read + 1000 * late + found + call.observed.copied().unwrap_or(0),
+        })
     }
 }
 impl Evolve for Totals {
@@ -86,6 +159,39 @@ fn graph(store: &mut Store<'_>) -> Pin {
         Edit::PutNode(GIVEN, body("Given")),
         Edit::PutNode(TOTAL, body("Total")),
         Edit::PutNode(LEARN, body("Learn")),
+        Edit::PutNode(PARITY, body("Parity")),
+        Edit::PutNode(CHOICE, body("Choice")),
+        Edit::PutNode(WAITS, body("Waits")),
+        Edit::PutNode(PATIENT, body("Patient")),
+        Edit::PutNode(COUNT, body("Count")),
+        Edit::SetRow(
+            TOTAL,
+            vec![read(1, GIVEN, "Reads"), read(2, TOTAL, "Before")],
+        ),
+        Edit::SetRow(LEARN, vec![read(3, TOTAL, "Reads")]),
+        Edit::SetRow(PARITY, vec![read(4, TOTAL, "Value")]),
+        Edit::SetRow(
+            CHOICE,
+            vec![
+                read(5, TOTAL, "Reads"),
+                read(6, GIVEN, "Maybe"),
+                read(7, PARITY, "Maybe"),
+            ],
+        ),
+        Edit::SetRow(WAITS, vec![read(8, TOTAL, "Reads")]),
+        Edit::SetRow(
+            PATIENT,
+            vec![read(9, WAITS, "Late"), read(10, WAITS, "LateValue")],
+        ),
+    ];
+    commit(store, &[], &edits).unwrap().admit(store).unwrap()
+}
+/// What existed in v0.4.2, which has the first of today's layouts.
+fn oldest_graph(store: &mut Store<'_>) -> Pin {
+    let edits = [
+        Edit::PutNode(GIVEN, body("Given")),
+        Edit::PutNode(TOTAL, body("Total")),
+        Edit::PutNode(LEARN, body("Learn")),
         Edit::SetRow(
             TOTAL,
             vec![read(1, GIVEN, "Reads"), read(2, TOTAL, "Before")],
@@ -121,9 +227,12 @@ fn results(name: &str, store: &Store<'_>, session: &Session<Totals>) -> String {
     for tick in 0..session.ticks() {
         let commit = session.revision_at(tick).unwrap();
         for node in Graph::open(store, commit).unwrap().nodes().unwrap() {
-            let value = session.value(tick, node.id).unwrap();
-            let cause = hex(session.cause(tick, node.id).unwrap());
-            let provenance = hex(session.provenance(tick, node.id).unwrap());
+            // What waits has no value.
+            let value = session.value(tick, node.id);
+            let value = value.map_or("-".into(), u64::to_string);
+            let pin = |pin: Option<Pin>| pin.map_or("-".into(), hex);
+            let cause = pin(session.cause(tick, node.id));
+            let provenance = pin(session.provenance(tick, node.id));
             let (id, commit) = (node.id, hex(commit));
             writeln!(
                 out,
@@ -133,6 +242,12 @@ fn results(name: &str, store: &Store<'_>, session: &Session<Totals>) -> String {
         }
     }
     out
+}
+/// The number keeps tests of one process apart.
+fn scratch(name: &str, number: usize) -> PathBuf {
+    let dir = env::temp_dir().join(format!("knotrail-{name}-{number}-{}", process::id()));
+    fs::create_dir(&dir).unwrap();
+    dir
 }
 #[test]
 #[ignore = "writes what this version saves into the directory named by KNOTRAIL_WRITE_SAVED"]
@@ -152,10 +267,21 @@ fn write() {
 }
 #[test]
 fn what_0_7_7_saved_continues_without_running_anything_again() {
-    let dir = env::temp_dir().join(format!("knotrail-saved-{}", process::id()));
-    fs::create_dir(&dir).unwrap();
-    fs::write(dir.join(DATABASE), include_bytes!("data/saved-0.7.7.db")).unwrap();
     let expected = include_str!("data/saved-0.7.7.txt");
+    continues(include_bytes!("data/saved-0.7.7.db"), expected, graph);
+}
+#[test]
+fn so_does_what_0_4_2_saved() {
+    let expected = include_str!("data/saved-0.4.2.txt");
+    continues(
+        include_bytes!("data/saved-0.4.2.db"),
+        expected,
+        oldest_graph,
+    );
+}
+fn continues(saved: &[u8], expected: &str, graph: fn(&mut Store<'_>) -> Pin) {
+    let dir = scratch("saved", saved.len());
+    fs::write(dir.join(DATABASE), saved).unwrap();
 
     let mut store = Store::new();
     let first = graph(&mut store);
@@ -190,5 +316,38 @@ fn what_0_7_7_saved_continues_without_running_anything_again() {
     }
     let ends = [&resumed, &unsaved].map(|e| results(NAMES[1], &store, e.session()));
     assert_eq!(ends[0], ends[1]);
+    fs::remove_dir_all(&dir).unwrap();
+}
+/// Three commits on two branches. The first two are in a pack.
+#[test]
+fn what_0_4_2_published_is_read_and_continued() {
+    const MAIN: &str = "main";
+    const FILE: &str = "graph";
+    const PACK: &str = "03041ff5326826f382bf52cd8ffebccc77b08926e7dfe85bd3463e51547976a0";
+    let dir = scratch("published", 0);
+    let file = dir.join(FILE);
+    fs::write(&file, include_bytes!("data/published-0.4.2.db")).unwrap();
+    let pack = dir.join(format!("{FILE}.{PACK}.pack"));
+    fs::write(pack, include_bytes!("data/published-0.4.2.pack")).unwrap();
+
+    let mut repository = Repository::open(&file, Durability::System).unwrap();
+    assert_eq!(repository.unreferenced().unwrap().len(), 0);
+    let mut store = repository.load(Verify::Now).unwrap();
+    let size = |store: &Store<'_>, branch| {
+        let tip = repository.head(branch).unwrap().unwrap();
+        verify_history(store, tip, 3).unwrap();
+        (tip, Graph::open(store, tip).unwrap().counts().unwrap())
+    };
+    assert_eq!(size(&store, "early").1, (2, 1));
+    let (tip, counts) = size(&store, MAIN);
+    assert_eq!(counts, (3, 2));
+
+    let next = commit(&store, &[tip], &[Edit::PutNode(4, body("Step"))]).unwrap();
+    repository.publish(MAIN, &next, &[]).unwrap();
+    let next = next.admit(&mut store).unwrap();
+    repository.compact(&store, 1 << 20).unwrap();
+    let store = repository.load(Verify::Now).unwrap();
+    verify_history(&store, next, 4).unwrap();
+    assert_eq!(repository.head(MAIN).unwrap(), Some(next));
     fs::remove_dir_all(&dir).unwrap();
 }
