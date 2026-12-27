@@ -297,13 +297,36 @@ impl<O: Evolve> Evolution<O> {
             }
             next_tick = Some(tick + 1);
             if next == recorded {
-                next_tick = self.session.next_stale(tick + 1, self.editors.ever());
+                next_tick = self.next_to_learn(store, tick + 1)?;
             } else {
                 let after = Graph::open(store, next)?;
                 redirect(&mut self.session, tick + 1, &after)?;
             }
         }
         Ok(evolved)
+    }
+    /// The next tick with an editor in doubt. What was an editor only in a graph that
+    /// no tick has any more does not count: a session that was opened again does not
+    /// know of it, and both have to do the same work.
+    fn next_to_learn(&self, store: &Store<'_>, mut from: u64) -> Result<Option<u64>, Error> {
+        let (session, ever) = (&self.session, self.editors.ever());
+        while let Some(tick) = session.next_stale(from, ever) {
+            if tick >= session.ticks() {
+                break;
+            }
+            let graph = Graph::open(store, session.pin(tick)?)?;
+            for id in ever {
+                let is_in_doubt = session.state().stale.contains((tick, *id));
+                if is_in_doubt
+                    && graph.contains(*id)?
+                    && session.operations().is_editor(&graph.get(*id)?)
+                {
+                    return Ok(Some(tick));
+                }
+            }
+            from = tick + 1;
+        }
+        Ok(None)
     }
     /// Count what building a commit looks at: every row it touches, once.
     fn admit(&self, graph: &Graph<'_>, edits: &[Edit]) -> Outcome<(), O> {

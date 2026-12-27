@@ -18,7 +18,11 @@ use super::{
     Absent, Mismatch, Operations, Options, Place, Refusal, Wait,
 };
 #[cfg(feature = "sqlite")]
-use super::{evidence::Evidence, stale::Stale, tables::Span};
+use super::{
+    evidence::Evidence,
+    stale::Stale,
+    tables::{Lost, Span},
+};
 use crate::{ordered2::Graph, Error, Hex, Id, Pin};
 use std::{collections::BTreeSet, fmt, sync::Arc};
 
@@ -235,6 +239,12 @@ impl<O: Operations> Session<O> {
         let ticks = state.evidence.ticks();
         let changes = state.dirty.changes();
         state.dirty.saved(turn, changes);
+        // A damaged row can be in the place of another one, or belong nowhere. The
+        // next save writes all of them.
+        let mut held = spans.iter().flat_map(|(_, spans)| spans).map(|s| &s.held);
+        if held.any(|held| matches!(held, Err(Lost::Damaged))) {
+            state.dirty.everything();
+        }
         let mut settled = vec![];
         for (node, spans) in spans {
             // Something was computed to get here, so it says already what holds.
