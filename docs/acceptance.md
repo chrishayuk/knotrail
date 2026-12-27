@@ -174,7 +174,7 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 | Missing | Who |
 |---|---|
 | An independent reader of ordered1, and of the tables of archives | Engine or independent review |
-| Power loss on real devices, and a journal that [a device with a cache can damage](ordered2.md#a-simulated-loss-of-power) | Engine |
+| Power loss on real devices. Only [a simulation](ordered2.md#a-simulated-loss-of-power) was tried | Engine |
 
 ## Goal 10: Stable specification
 

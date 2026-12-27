@@ -290,7 +290,7 @@ No check shows who wrote the bytes, or that a repository was not replaced by an 
 | `Repository` with `Durability::System` | Survives | On macOS the newest publications can be lost, and nothing from before the log was last moved to the database. Elsewhere it is like `Device`. **Only simulated** |
 | `Repository` with `Durability::Device` | Survives | The device is asked to empty its cache. **Only simulated** |
 | `Archive` | Survives | Flushed like `Device`. **Only simulated** |
-| `Journal` | Survives | Ordinary syncs. On macOS it can be lost or damaged. **Only simulated** |
+| `Journal` | Survives | Flushed like `Device`. **Only simulated**, and not on a file system that shows what removed files held |
 
 **What was tested by stopping processes:**
 
@@ -462,7 +462,7 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 | An acknowledged publication survives a killed process | [`killed_writers_leave_a_complete_acknowledged_history`](../tests/ordered2_recovery.rs) | Partly. Proven with `System`, by hand with `Device` |
 | An acknowledged save survives a killed process | [`a_killed_process_loses_no_saved_tick`](../tests/archive.rs) | Proven |
 | An acknowledged revision of the journal survives a stopped process | [`interrupted_publication`](../tests/storage.rs) | Partly. The process exits at two chosen moments and is not killed at random |
-| Anything acknowledged with `Device` or by an archive survives a power loss | [A simulation](../tests/power_loss.rs), on macOS. No real device | **Partly** |
+| Anything acknowledged with `Device`, by an archive or by a journal survives a power loss | [A simulation](../tests/power_loss.rs). No real device | **Partly** |
 | Changed evidence is refused, and a damaged result runs again | [`a_changed_or_missing_tick_is_refused`](../tests/archive.rs), [`a_resumed_session_runs_only_what_the_archive_lost`](../tests/compute.rs) | Proven |
 | A backup is complete, and a missing pack is noticed | [`a_backup_is_complete_and_independent`](../tests/ordered2_recovery.rs), [`a_backup_is_complete_or_not_there_wherever_the_process_stops`, `a_backup_that_failed_can_be_made_again`](../tests/repository_faults.rs) | Proven. Stopping it at every step is tried on macOS with arm64 only |
 | A write or save that nobody can find is no success | [`a_write_that_nobody_can_find_is_no_success`, `a_save_that_nobody_can_find_is_no_success`](../tests/repository_faults.rs), [`a_write_into_a_lost_log_is_no_success`, `a_file_lost_during_a_write_is_noticed`](../tests/repository_paths.rs) | Proven on Unix. Elsewhere a replaced file is not noticed |
