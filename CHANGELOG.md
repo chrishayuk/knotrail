@@ -50,6 +50,7 @@
 - `linked` names all that its users need: `Related`, `Outgoing` and `Incoming` are there too. `incident` and `outgoing` become private once QLM has moved.
 - Build tests with a little optimisation, and give CI 45 minutes. macOS jobs were cut off at 20 without a failure.
 - Draft a [specification](docs/specification.md) of what v1.0 would promise. It names the test behind each promise, and says plainly which have none. It promises nothing until v1.0. A second page says [where the ten goals stand](docs/acceptance.md).
+- Say [in which order to publish and to save](docs/compute.md#memory-and-restarts), and what to do after a stop in between. Two programs written from the documents alone had not found it.
 - Specify [how a cause is built](docs/causes.md), byte for byte. A fixture holds 82 causes and provenances, and a Python reader computes them without the Rust code. No cause changes.
 - Say in [one place](docs/adopting.md#replace-your-own-graph-structures) which modules are settled and which are experimental. Several guides contradicted it, each other or the code.
 - Measure what a step costs in graphs of different shapes. The [example](qualify/examples/shapes.rs) builds a chain, a fan-in, a fan-out, a session on demand, a resumed one and a burst of changes at any size, and prints for each step the counts next to the time and the peak of memory, so that a cost of what is held shows as a time that grows where the counts do not. It found that a tick on demand cost the size of the graph.
