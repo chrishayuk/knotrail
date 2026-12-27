@@ -205,6 +205,8 @@ Going on after a restart never replays the log, because the derived tables are s
 - Each of those results with status, value, cause and provenance. What is pending is stored as pending, with what it waits for. What is in doubt is settled first.
 - The digest of the checkpoint before it, if there is one. Results that are the same as there are not written again, because a reach can be most of a graph.
 
+**What is built differs in three points,** and [its bytes](session-format.md#a-checkpoint) are right about today. Every result is written again. The reach is not written down and cannot be made larger. The base of an evolution is the commit of tick 0 and has no field.
+
 **Whatever changes later computation or learning must be in the graph, in the log or in a result.** That is the consumer's part of the contract, since the engine cannot see what is kept elsewhere. It includes learned relationships and weights, new operations, the conditions under which something applies, statistics that steer later decisions, work that is pending, and the state of a random generator. A cache whose loss changes only the time may stay outside.
 
 One test finds most omissions: end the process, continue in a new one that is given only the repository and the code, and compare with the session that went on.
