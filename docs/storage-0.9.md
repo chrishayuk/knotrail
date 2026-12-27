@@ -209,15 +209,18 @@ One test finds most omissions: end the process, continue in a new one that is gi
 
 ### Equal today is not enough
 
-**A session that goes on from a checkpoint must behave from then on as the one that never stopped, in its results and in its refusals.** It may refuse where the other one answers for three reasons only, each with an error of its own:
+**A session that goes on from a checkpoint must behave from then on as the one that never stopped, in its results and in its refusals.** It may refuse where the other one answers for four reasons only, each with an error of its own:
 
 1. The evidence that is needed was cut on purpose.
 2. The contract is another one, and the caller has not chosen how to go on.
 3. Damage was detected.
+4. Making lost state again would exceed the limit that the caller set for exactly that.
 
 Any other difference is a fault of the engine, also a refusal that the uninterrupted session does not give.
 
 **Limits.** Logical work does not depend on what is kept, so a limit on it refuses the same calls. Physical reads, operations that run, their cost and their bytes do depend on it, today as well: a session with an empty cache reaches such a limit earlier. The test compares refusals with limits on logical work and without the others. A trace is compared by its answers and logical counts, not by what ran and what was reused.
+
+**Making state again** is work of its own kind: computing results from the log because their rows were dropped or lost, or lie before a checkpoint. It is counted in full, has a limit of its own, and is never left out of the account, because it is exactly what a budget has to protect against. A call that needs more is refused by that name before it changes anything.
 
 **Reading without computing.** `value`, `cause`, `provenance`, `status` and `revision_at` return nothing today if a result is not known. They will say why: never computed, dropped, or cut. "Dropped" and "cut" are no answer, so nobody can take them for one.
 
@@ -237,10 +240,13 @@ This is a permanent condition with a test. Random sessions are continued from a 
 
 Making a checkpoint takes the results that hold, so it costs its reach and never a replay. Verifying it is a call of its own, which can run in another process **while the session goes on learning**:
 
-- It computes from the checkpoint before, or from the start, with nothing taken from the cache, and compares every field.
+- It computes from the last checkpoint before it that has authority, or from the start, with nothing taken from the cache, and compares every field.
 - It reads only what never changes: log entries up to a number, commits by their pins, and the checkpoint by its digest. What the session does meanwhile is not seen.
 - It ends in a receipt that names the digest of the checkpoint, the digest of the log up to there, the contract, the range it covered and the verdict. It says nothing about any later state.
-- A session has one writer, so the verifier does not write into the log. The session admits the receipt with its next save, after comparing these digests with its own. Only then has the checkpoint authority. If a correction made the checkpoint void in the meantime, the receipt is refused.
+- A session has one writer, so the verifier does not write into the log. The session admits the receipt with its next save, after comparing these digests with its own. Only then has the checkpoint authority.
+- The receipt is compared with the contract of the checkpoint, not with that of the session now.
+- **Void is a fact of its own, and final.** A correction of an earlier tick comes after the checkpoint in the log, so the digest up to the checkpoint stays the same and cannot show it. So the entry of the correction names the checkpoints it makes void. They stay void when the correction is taken back, and no receipt is admitted for them.
+- **A receipt is a claim.** Whoever can write the file can write one. It guards against faults and not against forgery, and names the program and version that made it. If two receipts disagree, the checkpoint is not used and both are reported.
 - If a field differs, the receipt names it, and the checkpoint is never used. The log stands as it is. The finding is reported, because a wrong value was being served, and all derived state of that stretch is dropped.
 - Compaction and a cut keep what a running verification needs, or it ends without a verdict. It never ends with a wrong one.
 
