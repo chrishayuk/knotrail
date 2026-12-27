@@ -1,9 +1,17 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! What an earlier release saved continues, with every result that it stored.
 //!
-//! To add a release, run the ignored test in a checkout of its tag.
+//! To add a release, run the ignored test in a checkout of its tag. Up to v0.7.7,
+//! `Options` is `Limits` with its first three fields only, and `waits` returns
+//! the list itself.
+//!
+//! A result is found by its cause. So the example has a use of every kind that a
+//! cause can hold, or a change of one would go unnoticed here.
 use knotrail::{
-    compute::{Archive, Call, Codec, Evolution, Evolve, Operations, Options, Session},
+    compute::{
+        Archive, Call, Codec, Dependence, Evolution, Evolve, Input, Operations, Options, Read,
+        Session, Topic, Wait,
+    },
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
     snapshot::{pin, Id, Pin},
 };
@@ -18,6 +26,16 @@ const LIMITS: Options = Options {
 const GIVEN: Id = 1;
 const TOTAL: Id = 2;
 const LEARN: Id = 3;
+/// Reads the value of the total and not its history.
+const PARITY: Id = 4;
+/// Reads those of its candidates that the total points at.
+const CHOICE: Id = 5;
+/// Waits while the total can be divided by three.
+const WAITS: Id = 6;
+/// Goes on without it.
+const PATIENT: Id = 7;
+/// Counts what was learned, without a use of it.
+const COUNT: Id = 8;
 const TICKS: u64 = 6;
 const NAMES: [&str; 2] = ["session", "evolution"];
 const OUT: &str = "KNOTRAIL_WRITE_SAVED";
@@ -27,21 +45,64 @@ const RESULTS: &str = "saved-0.7.7.txt";
 /// Adds what it reads, and its own total of one tick ago. The third occurrence
 /// adds a reader of the total whenever the total can be divided by five.
 struct Totals;
+fn copies() -> Topic {
+    Topic::new("copies", &[])
+}
 impl Operations for Totals {
     type Value = u64;
     type Error = String;
     fn version(&self) -> Pin {
         [9; 32]
     }
+    fn method(&self, node: &Occurrence<'_>) -> Option<Pin> {
+        (node.id == PARITY).then_some([7; 32])
+    }
     fn delay(&self, edge: &Outgoing<'_>) -> u64 {
         u64::from(edge.record.label == "Before")
+    }
+    fn dependence(&self, edge: &Outgoing<'_>, _: &Occurrence<'_>) -> Dependence {
+        match edge.record.label {
+            "Value" | "LateValue" => Dependence::Value,
+            _ => Dependence::History,
+        }
+    }
+    fn is_candidate(&self, edge: &Outgoing<'_>) -> bool {
+        edge.record.label == "Maybe"
+    }
+    fn select(&self, call: &Call<'_, u64>) -> Result<Vec<Id>, String> {
+        let total = call.inputs[0].value().ok_or("no total")?;
+        let maybe = call.inputs[1..].iter().map(|input| input.edge.id);
+        Ok(maybe.filter(|id| (id + total) % 2 == 0).collect())
+    }
+    fn waits(&self, call: &Call<'_, u64>) -> Result<Vec<Wait>, String> {
+        let read = call.inputs.first().and_then(|input| input.value());
+        let is_early = call.node.id == WAITS && read.is_some_and(|total| total % 3 == 0);
+        Ok(is_early.then_some(Wait::Declaration).into_iter().collect())
+    }
+    fn accepts_pending(&self, edge: &Outgoing<'_>) -> bool {
+        edge.record.label.starts_with("Late")
+    }
+    fn topics(&self, node: &Occurrence<'_>, _: &[Outgoing<'_>]) -> Vec<Topic> {
+        let is_copy = node.record.label == "Copy";
+        is_copy.then(copies).into_iter().collect()
+    }
+    fn watches(&self, node: &Occurrence<'_>) -> Vec<Topic> {
+        (node.id == COUNT).then(copies).into_iter().collect()
     }
     fn identity(&self, value: &u64) -> Pin {
         pin(&value.to_le_bytes())
     }
     fn run(&self, call: Call<'_, u64>) -> Result<u64, String> {
         let read: u64 = call.inputs.iter().filter_map(|input| input.value()).sum();
-        Ok(read + call.observed.copied().unwrap_or(0))
+        let late = |input: &&Input<'_, u64>| matches!(input.read(), Read::Pending);
+        let late = call.inputs.iter().filter(late).count() as u64;
+        let found = call
+            .found(&copies())
+            .map_or(0, |copies| copies.len() as u64);
+        Ok(match call.node.id {
+            PARITY => read % 2,
+            _ => read + 1000 * late + found + call.observed.copied().unwrap_or(0),
+        })
     }
 }
 impl Evolve for Totals {
@@ -86,11 +147,30 @@ fn graph(store: &mut Store<'_>) -> Pin {
         Edit::PutNode(GIVEN, body("Given")),
         Edit::PutNode(TOTAL, body("Total")),
         Edit::PutNode(LEARN, body("Learn")),
+        Edit::PutNode(PARITY, body("Parity")),
+        Edit::PutNode(CHOICE, body("Choice")),
+        Edit::PutNode(WAITS, body("Waits")),
+        Edit::PutNode(PATIENT, body("Patient")),
+        Edit::PutNode(COUNT, body("Count")),
         Edit::SetRow(
             TOTAL,
             vec![read(1, GIVEN, "Reads"), read(2, TOTAL, "Before")],
         ),
         Edit::SetRow(LEARN, vec![read(3, TOTAL, "Reads")]),
+        Edit::SetRow(PARITY, vec![read(4, TOTAL, "Value")]),
+        Edit::SetRow(
+            CHOICE,
+            vec![
+                read(5, TOTAL, "Reads"),
+                read(6, GIVEN, "Maybe"),
+                read(7, PARITY, "Maybe"),
+            ],
+        ),
+        Edit::SetRow(WAITS, vec![read(8, TOTAL, "Reads")]),
+        Edit::SetRow(
+            PATIENT,
+            vec![read(9, WAITS, "Late"), read(10, WAITS, "LateValue")],
+        ),
     ];
     commit(store, &[], &edits).unwrap().admit(store).unwrap()
 }
@@ -121,9 +201,12 @@ fn results(name: &str, store: &Store<'_>, session: &Session<Totals>) -> String {
     for tick in 0..session.ticks() {
         let commit = session.revision_at(tick).unwrap();
         for node in Graph::open(store, commit).unwrap().nodes().unwrap() {
-            let value = session.value(tick, node.id).unwrap();
-            let cause = hex(session.cause(tick, node.id).unwrap());
-            let provenance = hex(session.provenance(tick, node.id).unwrap());
+            // What waits has no value.
+            let value = session.value(tick, node.id);
+            let value = value.map_or("-".into(), u64::to_string);
+            let pin = |pin: Option<Pin>| pin.map_or("-".into(), hex);
+            let cause = pin(session.cause(tick, node.id));
+            let provenance = pin(session.provenance(tick, node.id));
             let (id, commit) = (node.id, hex(commit));
             writeln!(
                 out,

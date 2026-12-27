@@ -10,7 +10,7 @@ use history::{cold, mix, start, History, Refused, NOBODY, NODES};
 use knotrail::{compute::*, ordered2::*, snapshot::Pin};
 use learning::{base, build, Toy, LEARNED, LIMITS};
 use random::Random;
-use std::{collections::BTreeMap, sync::atomic::Ordering};
+use std::{collections::BTreeMap, path::Path, sync::atomic::Ordering};
 
 /// The bits of a value, its cause and its provenance.
 type Known = (Option<u64>, Option<Pin>, Option<Pin>);
@@ -168,4 +168,38 @@ fn a_probe_that_panics_leaves_nothing_behind() {
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run));
     assert!(outcome.is_err());
     assert_eq!(seen(e.session()), before);
+}
+struct Bits;
+impl Codec for Bits {
+    type Value = f64;
+    fn encode(&self, value: &f64) -> Vec<u8> {
+        value.to_bits().to_le_bytes().to_vec()
+    }
+    fn decode(&self, bytes: &[u8]) -> Option<f64> {
+        Some(f64::from_bits(u64::from_le_bytes(bytes.try_into().ok()?)))
+    }
+}
+/// It would be there after the probe, and after the process.
+#[test]
+fn a_probe_cannot_be_saved() {
+    const NAME: &str = "main";
+    let archive = Archive::open(Path::new(":memory:"), Bits, 1 << 20).unwrap();
+    let mut store = Store::new();
+    let (first, mut e) = start(&mut store);
+    let mut s = Session::new(Toy::default(), &Graph::open(&store, first).unwrap(), LIMITS).unwrap();
+    let refused = |saved: Result<(), Failure>| {
+        assert!(matches!(
+            saved,
+            Err(Failure::Graph(knotrail::Error::Unsupported))
+        ));
+    };
+    e.probe(|probe| {
+        refused(archive.save_evolution(NAME, probe));
+        probe.observe(&mut store, [(1, 2.0)]).unwrap();
+        refused(archive.save_evolution(NAME, probe));
+    });
+    s.probe(|probe| refused(archive.save(NAME, probe)));
+    assert_eq!(archive.written(), Written::default());
+    archive.save_evolution(NAME, &e).unwrap();
+    archive.save(NAME, &s).unwrap();
 }

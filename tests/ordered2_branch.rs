@@ -135,3 +135,17 @@ fn a_publication_relies_on_no_pack_of_another_repository() {
     assert_eq!(nodes(&store, same.pin()), 1);
     repo.compact(&store, LIMIT).unwrap();
 }
+/// Nor may a merge rest on it, or its branch could not be read any more.
+#[test]
+fn a_merge_with_a_commit_of_another_repository_is_refused() {
+    let (ours, theirs) = (Dir::new("ours-merged"), Dir::new("theirs-merged"));
+    let (mut repo, mut store, _, foreign) = mixed_up(&ours, &theirs);
+    let mine = commit(&store, &[], &[add(9)]).unwrap();
+    let tip = repo.publish("mine", &mine, &[]).unwrap();
+    mine.admit(&mut store).unwrap();
+    let merged = commit(&store, &[tip, foreign[1]], &[add(10)]).unwrap();
+    assert!(is_missing(repo.publish("mine", &merged, &[])));
+    assert_eq!(repo.head("mine").unwrap(), Some(tip));
+    let store = repo.load(Verify::Now).unwrap();
+    assert_eq!(nodes(&store, tip), 1);
+}
