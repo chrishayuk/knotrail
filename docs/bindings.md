@@ -2,7 +2,7 @@
 
 [Computation](compute.md) · [Storage](ordered2.md) · [Conformance](conformance.md)
 
-**Prototype. The requests will change.** [`bindings/c`](../bindings/c/src/lib.rs) builds a shared library with two C functions. [`bindings/python`](../bindings/python/knotrail/__init__.py) is a Python package on top of it that needs only the standard library. Neither is published.
+**Prototype. The requests will change.** [`bindings/c`](../bindings/c/src/lib.rs) builds a shared library with two C functions. [`bindings/python`](../bindings/python/knotrail/__init__.py) is a Python package on top of it that needs only the standard library. Neither is published. How the package is built and what is left to do before that is in [the Python package](python-packaging.md).
 
 ```sh
 bindings/check.sh
@@ -141,4 +141,4 @@ So the boundary suits operations that take much longer than 125 µs and have sma
 - Notes on commits, topics, budgets, probes, evolution, `skip_provenance`, demanding single results, withdrawing observations, replacing regions and compaction.
 - An operation gets all its inputs at once, so every one counts as looked at. A result is never kept because an input [was not looked at](compute.md#inputs-that-were-not-looked-at).
 - Values cross as hex inside JSON. For large ones, let the value name a resource that the consumer keeps.
-- An installable Python package, Windows, and other languages.
+- A [published Python package](python-packaging.md), Windows, and other languages.

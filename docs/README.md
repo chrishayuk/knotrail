@@ -18,7 +18,7 @@ Three things are supported: ordered traversal, the optional ordered1 storage pro
 8. [Run computation over a graph](compute.md). Supply operations, recompute only what changed, let operations wait or edit the graph, resume after a restart and see what the experimental engine has been checked against.
 9. [Replace part of a graph](substitution.md). Try a replacement on the same observations, keep the evidence and take it back if it fails later.
 10. [Import computations from other formats](importing.md). Know what an imported model can and cannot do.
-11. [Publish the crates](releasing.md).
+11. [Publish the crates](releasing.md), and [the Python package](python-packaging.md).
 12. [Check compatibility](conformance.md). Exercise refusal, malformed bytes, process interruption, causal edits and rollback.
 13. [Read the draft specification](specification.md). See what v1.0 could promise, and which of it is shown today.
 14. [Compute a cause yourself](causes.md). Every byte of the digest by which a result is found again, with a fixture and a small reader.
