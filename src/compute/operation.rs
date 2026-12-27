@@ -26,6 +26,17 @@ pub trait Operations: Sync {
 
     /// Names the implementation and every outside resource it reads.
     fn version(&self) -> Pin;
+    /// Names the numerical rules that every result is made under, such as the
+    /// rounding, the order of a sum or what becomes of very small numbers.
+    ///
+    /// They are part of every cause, so a result is never used again under
+    /// other rules. None means that nothing is declared. Then
+    /// [`version`](Operations::version) has to cover them.
+    ///
+    /// Like the version they must not change while a session is open.
+    fn numerics(&self) -> Option<Pin> {
+        None
+    }
     /// Names how this one operation is carried out, if that can differ between
     /// operations: a kernel, a memory layout, a precision or a batch size.
     ///
