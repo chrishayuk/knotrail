@@ -75,7 +75,11 @@ class Reader:
         return read() if flag else None
 
     def contract(self):
-        return self.pin(), self.pin(), self.optional(self.pin)
+        inner = Reader(self.blob())
+        require(inner.blob() == b"knotrail.contract.1", "a contract of another format")
+        contract = inner.pin(), inner.pin(), inner.optional(inner.pin)
+        inner.finish()
+        return contract
 
     def finish(self):
         require(not self.data, "something follows the content")
@@ -218,7 +222,7 @@ def check_session(tables, row):
     require((session.entries, session.last) == (entries, last), "the end of the log is another one")
     require((session.name, session.contract) == (name, contract), "the log is of another session")
     require((len(session.ticks), session.commit) == (ticks, commit), "the log ends elsewhere")
-    require(causes == 1, f"causes of version {causes}")
+    require(causes == 2, f"causes of version {causes}")
 
     count, added = 0, [0] * 4
     for tick, content, sealed in tables.execute(

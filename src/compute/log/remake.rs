@@ -1,8 +1,9 @@
 //! A session or an evolution from its log.
-use super::{Contract, Entry, Fact, Kind, Log, Unread};
+use super::{Entry, Fact, Kind, Log, Unread};
 use crate::{
     compute::{
-        Budget, Codec, Evaluation, Evolution, Evolve, Operations, Options, Refusal, Session,
+        Budget, Codec, Evaluation, Evolution, Evolve, ExecutionContract, Operations, Options,
+        Refusal, Session,
     },
     ordered2::{Graph, Store},
     Error, Hex, Pin,
@@ -15,14 +16,15 @@ use std::{error, fmt};
 pub enum Unmade<E> {
     /// The log itself cannot be read or followed.
     Unread(Unread),
-    /// Another contract held at this entry than the one given.
+    /// Another contract held at this entry than that of the operations and the
+    /// codec given.
     Contract {
         /// The number of the entry that names it.
         entry: u64,
         /// The one in the log.
-        logged: Box<Contract>,
+        logged: Box<ExecutionContract>,
         /// The one that the caller has.
-        given: Box<Contract>,
+        given: Box<ExecutionContract>,
     },
     /// Only an evolution has entries of this kind, or only a session.
     OtherKind {
@@ -140,7 +142,6 @@ impl Log {
         &self,
         ops: O,
         codec: &C,
-        contract: &Contract,
         store: &Store<'_>,
         options: Options,
         budget: Budget,
@@ -149,13 +150,14 @@ impl Log {
         O: Operations,
         C: Codec<Value = O::Value>,
     {
-        self.agree(&ops, contract)?;
+        let contract = ExecutionContract::of(&ops, codec);
+        same(0, &self.begin.contract, &contract)?;
         let first = |e: Error| refused(0)(e.into());
         let graph = Graph::open(store, self.entries[0].commit()).map_err(first)?;
         let session = Session::new(ops, &graph, making(&options, budget));
         let mut session = session.map_err(refused(0))?;
         session.make();
-        self.follow(codec, contract, |entry, fact| {
+        self.follow(codec, &contract, |entry, fact| {
             let number = entry.number();
             let open = |pin| Graph::open(store, pin).map_err(|e| refused(number)(e.into()));
             let graph = open(session.revision())?;
@@ -190,7 +192,6 @@ impl Log {
         &self,
         ops: O,
         codec: &C,
-        contract: &Contract,
         store: &mut Store<'_>,
         options: Options,
         budget: Budget,
@@ -199,13 +200,14 @@ impl Log {
         O: Evolve,
         C: Codec<Value = O::Value>,
     {
-        self.agree(&ops, contract)?;
+        let contract = ExecutionContract::of(&ops, codec);
+        same(0, &self.begin.contract, &contract)?;
         let first = |e: Error| refused(0)(e.into());
         let graph = Graph::open(store, self.entries[0].commit()).map_err(first)?;
         let evolution = Evolution::new(ops, &graph, making(&options, budget));
         let mut evolution = evolution.map_err(refused(0))?;
         evolution.session_mut().make();
-        self.follow(codec, contract, |entry, fact| {
+        self.follow(codec, &contract, |entry, fact| {
             let number = entry.number();
             let done = match fact {
                 Fact::Observe { tick, values } if tick == evolution.session().ticks() => {
@@ -228,22 +230,12 @@ impl Log {
         evolution.session_mut().made(options, saved);
         Ok(evolution)
     }
-    /// Whether the operations are those of the contract, and it is that of the
-    /// log.
-    fn agree<O: Operations>(&self, ops: &O, contract: &Contract) -> Result<(), Unmade<O::Error>> {
-        let given = Contract {
-            operations: ops.version(),
-            ..contract.clone()
-        };
-        same(0, contract, &given)?;
-        same(0, &self.begin.contract, &given)
-    }
     /// Go through all entries behind the first. Each has to lead to the commit
     /// that it names.
     fn follow<C: Codec, E>(
         &self,
         codec: &C,
-        contract: &Contract,
+        contract: &ExecutionContract,
         mut call: impl FnMut(&Entry, Fact<C::Value>) -> Result<Pin, Unmade<E>>,
     ) -> Result<(), Unmade<E>> {
         for entry in &self.entries[1..] {
@@ -267,13 +259,17 @@ impl Log {
         Ok(())
     }
 }
-fn same<E>(entry: u64, logged: &Contract, given: &Contract) -> Result<(), Unmade<E>> {
+fn same<E>(
+    entry: u64,
+    logged: &ExecutionContract,
+    given: &ExecutionContract,
+) -> Result<(), Unmade<E>> {
     match logged == given {
         true => Ok(()),
         false => Err(Unmade::Contract {
             entry,
-            logged: Box::new(logged.clone()),
-            given: Box::new(given.clone()),
+            logged: Box::new(*logged),
+            given: Box::new(*given),
         }),
     }
 }

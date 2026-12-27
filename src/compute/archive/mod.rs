@@ -25,7 +25,7 @@ use crate::{
     Error, Pin,
 };
 use cache::Cache;
-use layout::{digest, Kind};
+use layout::Kind;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -453,7 +453,7 @@ impl<C: Codec> Archive<C> {
         let Some((id, identity, bytes, used)): Option<Found> = found else {
             return Ok(None);
         };
-        let is_intact = digest(layout::RESULT, [cause, &identity, &bytes]) == id;
+        let is_intact = layout::result(&self.codec, cause, &identity, &bytes) == id;
         let value = is_intact.then(|| self.codec.decode(&bytes)).flatten();
         let value = Arc::new(value.ok_or(Error::Invalid)?);
         let kept = Kept {

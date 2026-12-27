@@ -126,6 +126,9 @@ fn assert_recorded(e: &Evolution<Toy>, strict: &Evolution<Toy>) {
 struct Bits;
 impl Codec for Bits {
     type Value = f64;
+    fn version(&self) -> Pin {
+        knotrail::pin(b"binary64, little endian")
+    }
     fn encode(&self, v: &f64) -> Vec<u8> {
         v.to_bits().to_le_bytes().to_vec()
     }

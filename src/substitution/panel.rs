@@ -12,6 +12,8 @@ use std::{
 
 /// Leads what a version is the digest of.
 const VERSION: &[u8] = b"knotrail.substitution.panel.3";
+/// Leads the numerical rules in there, if they are declared.
+const NUMERICS: u8 = 2;
 
 /// How much of the graph a [`Panel`] runs and compares.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -185,6 +187,11 @@ impl<O: Operations<Value: Clone>, F: Fn() -> O> Contract for Panel<O, F> {
         let mut w = Writer::new();
         w.raw(VERSION);
         w.raw(&ops.version());
+        // No scope has this number, so nothing without them gives these bytes.
+        if let Some(numerics) = ops.numerics() {
+            w.byte(NUMERICS);
+            w.raw(&numerics);
+        }
         w.byte(match self.scope {
             Scope::Graph => 0,
             Scope::Readers => 1,

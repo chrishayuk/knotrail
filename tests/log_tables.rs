@@ -14,11 +14,11 @@ use knotrail::{
         tables::{self, audit, create, load, look, save, Failed},
         *,
     },
-    ordered2::{Failure, Graph, Store},
+    ordered2::{Edit, Failure, Graph, Store},
     pin, Error, Pin,
 };
-use learning::{base, build, LIMITS};
-use logged::{begin, contract, seen, Bits, Pupil, LINEAGE, PROMPT, WAITS};
+use learning::{base, body, build, LIMITS};
+use logged::{seen, Bits, Pupil, LINEAGE, PROMPT, WAITS};
 use random::Random;
 use rusqlite::{params, Connection};
 use std::{collections::BTreeMap, env, fmt::Write as _, fs, path::PathBuf, process};
@@ -56,7 +56,7 @@ fn within<T>(
 }
 fn keep(db: &mut Connection, name: &str, e: &mut Evolution<Pupil>) {
     let saved = within(db, |tx| {
-        save(tx, &begin(name), &Bits, e.session(), Some("main"))
+        save(tx, &LINEAGE, name, &Bits, e.session(), Some("main"))
     });
     e.hand_over(saved.unwrap()).unwrap();
 }
@@ -70,7 +70,7 @@ fn start(store: &mut Store<'_>) -> Evolution<Pupil> {
 }
 fn remake(log: &Log, store: &mut Store<'_>) -> Evolution<Pupil> {
     let ops = Pupil::default();
-    let made = log.evolution(ops, &Bits, &contract(), store, LIMITS, Budget::UNLIMITED);
+    let made = log.evolution(ops, &Bits, store, LIMITS, Budget::UNLIMITED);
     let mut made = made.unwrap();
     made.settle(store).unwrap();
     made
@@ -117,7 +117,7 @@ fn saves_add_only_entries_and_lost_rows_of_ticks_are_made_again() {
             let (entries, ticks) = (rows(&db, "knotrail_log"), rows(&db, "knotrail_tick"));
             let unsaved = e.session().unsaved() + usize::from(entries.is_empty());
             let saved = within(&mut db, |tx| {
-                save(tx, &begin("pupil"), &Bits, e.session(), Some("main"))
+                save(tx, &LINEAGE, "pupil", &Bits, e.session(), Some("main"))
             });
             // Sometimes the past changes before the save is handed over.
             let is_late = r.next(3) == 0 && e.session().ticks() > 2;
@@ -187,7 +187,7 @@ fn a_save_is_refused_if_somebody_else_saved_since() {
     e.observe(&mut store, [(PROMPT, 3.0)]).unwrap();
     let mut save_as = |name, e: &Evolution<Pupil>| {
         within(&mut db, |tx| {
-            save(tx, &begin(name), &Bits, e.session(), None)
+            save(tx, &LINEAGE, name, &Bits, e.session(), None)
         })
     };
     assert!(is_stale(save_as("pupil", &e)));
@@ -203,7 +203,7 @@ fn a_save_is_refused_if_somebody_else_saved_since() {
     {
         let tx = db.transaction().unwrap();
         other.observe(&mut store, [(PROMPT, 4.0)]).unwrap();
-        _ = save(&tx, &begin("pupil"), &Bits, other.session(), None).unwrap();
+        _ = save(&tx, &LINEAGE, "pupil", &Bits, other.session(), None).unwrap();
     }
     assert_eq!(rows(&db, "knotrail_log"), before);
     keep(&mut db, "pupil", &mut other);
@@ -332,7 +332,7 @@ fn kinds_that_cannot_be_followed_are_refused_by_name() {
     let mut store = Store::new();
     let mut e = start(&mut store);
     e.observe(&mut store, [(PROMPT, 1.0)]).unwrap();
-    let (log, _) = Log::of(begin("pupil"), &Bits, e.session()).unwrap();
+    let (log, _) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
     let first = &log.entries()[0];
     let read = |kind: u8, content: &[u8]| {
         let head = [&1u64.to_le_bytes()[..], &[kind], &first.commit(), &[0]].concat();
@@ -365,14 +365,7 @@ fn kinds_that_cannot_be_followed_are_refused_by_name() {
     .concat();
     let log = read(3, &late).unwrap();
     let ops = Pupil::default();
-    let made = log.evolution(
-        ops,
-        &Bits,
-        &contract(),
-        &mut store,
-        LIMITS,
-        Budget::UNLIMITED,
-    );
+    let made = log.evolution(ops, &Bits, &mut store, LIMITS, Budget::UNLIMITED);
     let kind = Kind::ObserveLate;
     let expected = Unmade::Unread(Unread::Unsupported { entry: 1, kind });
     assert_eq!(made.unwrap_err(), expected);
@@ -423,7 +416,7 @@ fn fixture(db: &mut Connection, store: &mut Store<'_>) {
     s.revise_from(&two, 2, Some([6; 32])).unwrap();
     s.revise(&one).unwrap();
     s.revise_from(&two, 1, None).unwrap();
-    let saved = within(db, |tx| save(tx, &begin("plain"), &Bits, &s, None));
+    let saved = within(db, |tx| save(tx, &LINEAGE, "plain", &Bits, &s, None));
     s.hand_over(saved.unwrap()).unwrap();
 }
 fn hex(bytes: &[u8]) -> String {
@@ -570,6 +563,12 @@ fn bytes_for_each_call() {
         within(&mut db, create).unwrap();
         let mut store = Store::new();
         let mut e = start(&mut store);
+        if !name.ends_with("learns") {
+            let nobody = [4, 7].map(|id| Edit::PutNode(id, body("Sum", 0.0)));
+            let first = e.session().revision();
+            let plain = build(&mut store, &[first], &nobody);
+            e.rebase(&mut store, plain).unwrap();
+        }
         for _ in 0..100 {
             quiet(&mut e, &mut store, 0);
         }
@@ -600,6 +599,10 @@ fn bytes_for_each_call() {
                 keep(&mut db, "pupil", &mut e);
             }
         }
+        let ticks = 0..e.session().ticks();
+        let graphs: std::collections::BTreeSet<_> =
+            ticks.map(|tick| e.session().revision_at(tick)).collect();
+        assert_eq!(graphs.len() as u64 > calls, name.ends_with("learns"));
         let written = fs::metadata(dir.0.join("graph.db-wal")).unwrap().len();
         let after = content(&db);
         let each = |bytes: u64| bytes as f64 / calls as f64;

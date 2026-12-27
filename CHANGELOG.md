@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Every cause and provenance is another one.** Each begins with the version of [the rules](docs/causes.md), `knotrail.cause.2`. So a session saved by v0.7.7 or v0.8 keeps its evidence and does not find its results. They run again, once, to the same values and learned commits. `compute::CAUSE_VERSION` is that version.
+- **`Codec::version` is required.** It names how values are written. A saved result is not used under another codec, also if its bytes could be read. Saved evidence does not say yet which codec wrote it.
+
+### Added
+
+- **`Operations::numerics`** names the numerical rules that all results are made under. It is part of every cause and of the version of a `Panel`. By default nothing is declared, and then `version` has to cover them.
+- **`compute::ExecutionContract`** holds the version of the operations, that of the codec and the numerical rules, with bytes that can be stored. The log of a session stores it, and an `Archive` does not.
+- **`compute::Log`: what a session was told, in order.** Every accepted call of a `Session` or an `Evolution` is one entry, with the commit it led to, the logical limit it was accepted under and a digest over all entries before it. Refused calls and probes leave none. `Log::session` and `Log::evolution` make the same one again from it, up to any entry. If another commit comes out, that is refused with the entry and both commits. **A session that is never saved keeps every value that it was told,** also a replacement that no longer holds, until `hand_over`. [How it works](docs/compute.md#the-log).
+- **`compute::tables`** keeps the log in SQLite, with a row for the session and one for every tick, inside a transaction of the caller. A save adds only new entries. It is not connected to `Repository` yet, and `Archive` stays until it is. [Every byte](docs/session-format.md) is described, with a fixture and a reader in Python.
+- **`Session::revise_from`** moves to another commit from a tick on. Earlier ticks keep theirs. It takes the pin of a reason, which goes into the log. `Archive` refuses a session whose ticks run on different commits, since it keeps only one.
+
 ## [v0.8.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.8.0) — 2026-12-27
 
 **A smaller engine with one way to do each thing, and storage that was tested against failure.** Code for v0.7 needs changes. [The API of v0.8](docs/api-0.8.md) shows them side by side. Repositories, packs and sessions that v0.7.7 wrote continue without conversion, except packs of a repository that was opened through a `file:` URI.

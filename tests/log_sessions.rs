@@ -12,7 +12,7 @@ mod random;
 use history::mix;
 use knotrail::{compute::*, ordered2::*, Pin};
 use learning::{base, body, build, wire, LIMITS};
-use logged::{begin, contract, seen, Bits, Pupil, Seen, PROMPT, WAITS};
+use logged::{seen, Bits, Pupil, Seen, LINEAGE, PROMPT, WAITS};
 use random::Random;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -145,7 +145,7 @@ fn commits(store: &mut Store<'_>) -> Vec<Pin> {
 }
 fn remake(log: &Log, store: &Store<'_>, values: u64) -> Session<Pupil> {
     let ops = Pupil::new(values);
-    let made = log.session(ops, &Bits, &contract(), store, LIMITS, Budget::UNLIMITED);
+    let made = log.session(ops, &Bits, store, LIMITS, Budget::UNLIMITED);
     let mut made = made.unwrap();
     let tip = Graph::open(store, made.revision()).unwrap();
     made.settle(&tip).unwrap();
@@ -175,7 +175,7 @@ fn history_of(seed: u64, met: &mut Met) {
     let all = commits(&mut store);
     let open = |pin| Graph::open(&store, pin).unwrap();
     let mut s = Session::new(Pupil::new(values), &open(all[0]), LIMITS).unwrap();
-    let (mut log, saved) = Log::of(begin("s"), &Bits, &s).unwrap();
+    let (mut log, saved) = Log::of(LINEAGE, "s", &Bits, &s).unwrap();
     s.hand_over(saved).unwrap();
     let mut told = Told::default();
     let mut stood: Vec<Seen> = vec![seen(&s)];
@@ -369,7 +369,7 @@ fn earlier_ticks_keep_their_commit_and_the_log_says_why() {
     assert_eq!(late.unwrap_err(), Refusal::Absent(Absent::Tick(5)));
     // Stopping early needs one commit for all ticks.
     assert!(!s.skip_provenance(&open(all[4])).unwrap());
-    let (log, _) = Log::of(begin("s"), &Bits, &s).unwrap();
+    let (log, _) = Log::of(LINEAGE, "s", &Bits, &s).unwrap();
     let last = &log.entries()[5];
     let revise = Fact::Revise {
         from: 2,
@@ -378,14 +378,7 @@ fn earlier_ticks_keep_their_commit_and_the_log_says_why() {
     assert_eq!((last.fact().unwrap(), last.commit()), (revise, all[4]));
     // An evolution finds out for itself what later ticks run on.
     let budget = Budget::UNLIMITED;
-    let made = log.evolution(
-        Pupil::default(),
-        &Bits,
-        &contract(),
-        &mut store,
-        LIMITS,
-        budget,
-    );
+    let made = log.evolution(Pupil::default(), &Bits, &mut store, LIMITS, budget);
     assert!(matches!(
         made,
         Err(Unmade::OtherKind { .. } | Unmade::OtherCommit { .. })
