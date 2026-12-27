@@ -14,8 +14,25 @@ These were found by [simulating a loss of power](docs/ordered2.md#a-simulated-lo
 
 ### Documents
 
+### Changed
+
+- **Every cause and provenance is another one.** Each begins with the version of [the rules](docs/causes.md), `knotrail.cause.2`. So a session saved by v0.7.7 or v0.8 keeps its evidence and does not find its results. They run again, once, to the same values and learned commits. The old results stay in the file, and go as the limit in bytes needs their room. `compute::CAUSE_VERSION` is that version.
+- **`Codec::version` is required.** It names how values are written. A saved result is not used under another codec, also if its bytes could be read. Saved evidence does not say yet which codec wrote it.
+
+### Added
+
+- **`Operations::numerics`** names the numerical rules that all results are made under. It is part of every cause and of the version of a `Panel`. By default nothing is declared, and then `version` has to cover them.
+- **`compute::ExecutionContract`** holds the version of the operations, that of the codec and the numerical rules, with bytes that can be stored. No saved session stores it yet.
 - Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.
 - Say [what a consumer declares to be restored completely](docs/restorable.md).
+
+### Changed
+
+- **`pin` no longer needs the feature `snapshot`.** It has the small feature `digest` now, which `snapshot` and `ordered2` bring along. `ordered2`, `compute` and `sqlite` no longer enable `snapshot`, and `sqlite` enables `ordered2`. **If you use `journal`, `ordered2::import`, `ordered2::export` or `ordered2::Migration`, add `snapshot` to your features.** No stored byte changes.
+
+### New
+
+- **Pattern queries on `ordered2` graphs.** `Query::run` takes a `Graph` and `Limits` and gives an `Answer` with the commit, the visits and what was `Found`, where nodes come with their properties. The plan, the Cypher subset, its limits, the order of the results and the visits are those of `Query::inspect` on ordered1, which stays for now. A small query costs more than on ordered1, and following uses backwards reads the whole rows of their owners, which the visits do not bound. So a second limit bounds the uses that are read and what is kept of them, and is refused as `Unanswered::Reads` with their number. See [the two formats](docs/query-planning.md#the-two-formats) and [the figures](docs/performance.md#a-pattern-query-on-both-formats).
 
 ## [v0.8.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.8.0) — 2026-12-27
 

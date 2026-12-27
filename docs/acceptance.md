@@ -132,11 +132,12 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | Evidence | How |
 |---|---|
 | [Bounded paths and a small Cypher subset](../tests/query.rs) for ordered1. The [CLI](../cli/src/main.rs) and [Workbench](../workbench/bridge/src/lib.rs) use them | Automatic |
+| The same queries on ordered2 graphs, [compared with ordered1 on random graphs](../tests/query_graph.rs) | Automatic |
 | [What reaches what](ordered2.md#what-reaches-what) in an ordered2 graph, the shortest way and an order, [compared with plain searches](../tests/analysis.rs). The [CLI](../cli/tests/live.rs) uses each of the three | Automatic |
 
 | Missing | Who |
 |---|---|
-| Pattern queries on ordered2. They work on ordered1 only. No consumer needs them yet | Engine |
+| A consumer of pattern queries on ordered2. The CLI and Workbench still ask ordered1 | Engine |
 | A consumer outside this repository | QLM, once it needs one |
 
 The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) before this goal.
@@ -162,7 +163,7 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 
 | Evidence | How |
 |---|---|
-| **Upgrades.** [Sessions saved by v0.4.2 and v0.7.7](../tests/saved_by.rs) continue with every result, a repository of v0.4.2 is read and continued, and [receipts of v0.6.1](../tests/verdict.rs) keep their meaning | Automatic |
+| **Upgrades.** [Sessions saved by v0.4.2 and v0.7.7](../tests/saved_by.rs) continue with all evidence and compute their results again, a repository of v0.4.2 is read and continued, and [receipts of v0.6.1](../tests/verdict.rs) keep their meaning | Automatic |
 | **Upgrades.** The [bytes of an ordered2 history](../tests/pinned.rs) stay the same | Automatic |
 | **Faults.** Killed processes in a [repository](../tests/ordered2_recovery.rs) and an [archive](../tests/archive.rs), [every changed byte of a segment](../tests/ordered2.rs), [panics](../tests/panics.rs) and [stops at every point](../tests/budget.rs) | Automatic |
 | **Faults.** [Files that are lost, shared or half written](../tests/repository_faults.rs), and a full disk. Seven defects were found and fixed | Automatic, some of it only on macOS |
@@ -189,6 +190,6 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 | Missing | Who |
 |---|---|
 | A decision on the [compatibility](specification.md#10-compatibility-policy) and [migration](specification.md#11-migration-policy) policies. Both are proposals | The owner of the project |
-| A version for repositories, causes and the JSON of the CLI, or a decision to go without | The owner of the project |
+| A version for repositories and the JSON of the CLI, or a decision to go without | The owner of the project |
 | Every row of the [conformance table](specification.md#13-conformance) that says partly or not yet | Engine |
 | A second review of the specification | Independent review |

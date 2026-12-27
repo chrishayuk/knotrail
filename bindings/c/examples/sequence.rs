@@ -112,6 +112,11 @@ impl Operations for Supply {
 struct Bits;
 impl Codec for Bits {
     type Value = f64;
+    /// The name that the C library gives its own codec, which writes the same
+    /// bytes. Under another one neither would find the results of the other.
+    fn version(&self) -> Pin {
+        pin(b"the bytes themselves")
+    }
     fn encode(&self, value: &f64) -> Vec<u8> {
         value.to_le_bytes().to_vec()
     }
