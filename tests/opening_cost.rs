@@ -1,11 +1,10 @@
 #![cfg(all(
     feature = "ordered2",
     feature = "sqlite",
-    target_os = "macos",
-    target_arch = "aarch64"
+    any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))
 ))]
 //! How many bytes opening a repository reads, and how many publishing writes,
-//! counted at the system calls of this process. What the system keeps in
+//! counted at the system calls of this thread. What the system keeps in
 //! memory counts as read, so the numbers do not depend on what ran before.
 //!
 //! ```sh
@@ -15,37 +14,57 @@
 mod stored;
 
 use knotrail::{ordered2::*, Pin};
-use libc::{c_int, c_void, off_t, size_t, ssize_t};
-use std::{cell::Cell, env, fs, path::Path, time::Instant};
+use std::{env, fs, path::Path, time::Instant};
 use stored::*;
 
-thread_local! {
-    static READ: Cell<u64> = const { Cell::new(0) };
-    static WRITTEN: Cell<u64> = const { Cell::new(0) };
+/// Bytes that this thread has read and written so far.
+#[cfg(target_os = "linux")]
+fn so_far() -> (u64, u64) {
+    let said = fs::read_to_string("/proc/thread-self/io").unwrap();
+    let of = |name: &str| {
+        let line = said.lines().find_map(|line| line.strip_prefix(name));
+        line.unwrap().trim().parse().unwrap()
+    };
+    (of("rchar:"), of("wchar:"))
 }
-fn count(to: &'static std::thread::LocalKey<Cell<u64>>, done: ssize_t) -> ssize_t {
-    // A thread that ends has nothing to count any more.
-    let _ = to.try_with(|sum| sum.set(sum.get() + u64::try_from(done).unwrap_or(0)));
-    done
-}
-macro_rules! counted {
-    ($($sum:ident $name:ident($($arg:ident: $kind:ty),*);)*) => {$(
-        #[no_mangle]
-        unsafe extern "C" fn $name($($arg: $kind),*) -> ssize_t {
-            type System = unsafe extern "C" fn($($kind),*) -> ssize_t;
-            let name = concat!(stringify!($name), "\0");
-            let found = libc::dlsym(libc::RTLD_NEXT, name.as_ptr().cast());
-            assert!(!found.is_null());
-            let system = std::mem::transmute::<*mut c_void, System>(found);
-            count(&$sum, system($($arg),*))
-        }
-    )*};
-}
-counted! {
-    READ read(fd: c_int, bytes: *mut c_void, len: size_t);
-    READ pread(fd: c_int, bytes: *mut c_void, len: size_t, at: off_t);
-    WRITTEN write(fd: c_int, bytes: *const c_void, len: size_t);
-    WRITTEN pwrite(fd: c_int, bytes: *const c_void, len: size_t, at: off_t);
+#[cfg(target_os = "macos")]
+use calls::so_far;
+#[cfg(target_os = "macos")]
+mod calls {
+    use libc::{c_int, c_void, off_t, size_t, ssize_t};
+    use std::cell::Cell;
+
+    thread_local! {
+        static READ: Cell<u64> = const { Cell::new(0) };
+        static WRITTEN: Cell<u64> = const { Cell::new(0) };
+    }
+    fn count(to: &'static std::thread::LocalKey<Cell<u64>>, done: ssize_t) -> ssize_t {
+        // A thread that ends has nothing to count any more.
+        let _ = to.try_with(|sum| sum.set(sum.get() + u64::try_from(done).unwrap_or(0)));
+        done
+    }
+    macro_rules! counted {
+        ($($sum:ident $name:ident($($arg:ident: $kind:ty),*);)*) => {$(
+            #[no_mangle]
+            unsafe extern "C" fn $name($($arg: $kind),*) -> ssize_t {
+                type System = unsafe extern "C" fn($($kind),*) -> ssize_t;
+                let name = concat!(stringify!($name), "\0");
+                let found = libc::dlsym(libc::RTLD_NEXT, name.as_ptr().cast());
+                assert!(!found.is_null());
+                let system = std::mem::transmute::<*mut c_void, System>(found);
+                count(&$sum, system($($arg),*))
+            }
+        )*};
+    }
+    counted! {
+        READ read(fd: c_int, bytes: *mut c_void, len: size_t);
+        READ pread(fd: c_int, bytes: *mut c_void, len: size_t, at: off_t);
+        WRITTEN write(fd: c_int, bytes: *const c_void, len: size_t);
+        WRITTEN pwrite(fd: c_int, bytes: *const c_void, len: size_t, at: off_t);
+    }
+    pub fn so_far() -> (u64, u64) {
+        (READ.get(), WRITTEN.get())
+    }
 }
 struct Cost {
     read: u64,
@@ -53,11 +72,12 @@ struct Cost {
     ms: f64,
 }
 fn cost<T>(run: impl FnOnce() -> T) -> (T, Cost) {
-    let (read, written, start) = (READ.get(), WRITTEN.get(), Instant::now());
+    let ((read, written), start) = (so_far(), Instant::now());
     let out = run();
+    let now = so_far();
     let cost = Cost {
-        read: READ.get() - read,
-        written: WRITTEN.get() - written,
+        read: now.0 - read,
+        written: now.1 - written,
         ms: start.elapsed().as_secs_f64() * 1e3,
     };
     (out, cost)
@@ -79,16 +99,30 @@ fn publish(file: &Path, commits: u64) -> (Pin, u64) {
     }
     (tip.unwrap(), content)
 }
-/// What opening and loading read must not grow with the history.
+/// Opening and loading read as much after many commits as after few. What the
+/// first use reads grows with the number of segments, and slowly. Everything
+/// that was published is more than eight times the last bound.
 #[test]
-fn opening_reads_as_much_after_many_commits_as_after_few() {
-    for commits in [40, 400] {
+fn opening_does_not_read_the_history() {
+    for commits in [40, 1000] {
         let scratch = Scratch::new("opening");
-        publish(&scratch.file(), commits);
-        let (repo, opening) = cost(|| quick(&scratch.file()).unwrap());
-        let (_store, loading) = cost(|| repo.load_mapped(fs::read).unwrap());
-        let read = opening.read + loading.read;
-        assert!(0 < read && read < 100_000, "{commits}: {read}");
+        let ((tip, _), making) = cost(|| publish(&scratch.file(), commits));
+        let (mut repo, opening) = cost(|| quick(&scratch.file()).unwrap());
+        let (store, loading) = cost(|| repo.load_mapped(fs::read).unwrap());
+        let (_, using) = cost(|| {
+            assert!(Graph::open(&store, tip).unwrap().get(5).is_ok());
+            let next = commit(&store, &[tip], &[put(3, -1)]).unwrap();
+            repo.publish(MAIN, &next, &[]).unwrap();
+        });
+        let opened = opening.read + loading.read;
+        assert!(0 < opened && opened < 60_000, "{commits}: {opened}");
+        let used = using.read;
+        assert!(
+            0 < used && used < 250_000 + 100 * commits,
+            "{commits}: {used}"
+        );
+        let each = making.written / commits;
+        assert!(0 < each && each < 50_000, "{commits}: {each}");
     }
 }
 #[test]

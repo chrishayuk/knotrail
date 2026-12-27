@@ -76,6 +76,8 @@ A batch of edits is judged by its final state. Every target must exist, and an e
 
 Preparing a commit publishes nothing. The reference repository stores the new segment and moves a branch in one SQLite transaction, only if the branch still points at the commit's first parent. A store in memory can hold more than was published, such as a trial. Whatever a commit shares with that is stored with it, so a published branch never rests on something that only one process had. A merge is refused unless all its parents are published.
 
+**Not measured yet:** what was published while a compaction wrote its pack is read and written again under the lock for writing. A merge and `branch_at` read every commit of the history under it. For very many megabytes or commits others wait that long.
+
 `branch` starts a branch at the tip of another one, and `branch_at` at any commit that was published, which is how a changed past goes on beside the one that was. The repository itself is asked whether it has a commit, so a store that is older than a compaction will do. Starting such a branch and publishing a merge read every commit behind them, to count them.
 
 A merge combines changes by occurrence and by complete ordered row. Two different changes to one row conflict, because the order of its uses matters. A history with several latest common ancestors is refused. **A clean merge is a valid graph, not a valid computation.** The consumer must requalify it.
