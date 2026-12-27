@@ -73,6 +73,7 @@ fn seen(session: &Session<Desk>, ids: &BTreeSet<Id>) -> Seen {
         let value = match session.status(tick, id)? {
             Status::Value(value) => Some(*value),
             Status::Pending(_) => None,
+            Status::Lost => unreachable!("not made from a log"),
         };
         let pins = (session.cause(tick, id), session.provenance(tick, id));
         Some(((tick, id), (value, pins.0, pins.1)))

@@ -20,7 +20,8 @@ impl<O: Operations> Session<O> {
     /// Make a checkpoint of where this stands, and note it in the log. Save the
     /// log and keep the checkpoint with it.
     ///
-    /// It holds the commits since the checkpoint before it, every result of the
+    /// It holds the commits since the last checkpoint that counts and that this
+    /// session knows to be there, or [all of them](Session::whole_checkpoint) if there is none, every result of the
     /// last tick, and those further back that a use with a delay can read from the
     /// next tick on. Results of these that are in doubt are computed first, as part of this call and its budget.
     /// Nothing else runs, and no entry of the log is read.
@@ -42,6 +43,30 @@ impl<O: Operations> Session<O> {
     where
         C: Codec<Value = O::Value>,
     {
+        let before = self.state.notes.standings().last().copied();
+        self.checkpoint_behind(graph, codec, before)
+    }
+    /// The same with the commits of all ticks, so that it needs no other
+    /// checkpoint. Make one if an earlier one was lost while this session runs.
+    pub fn whole_checkpoint<C>(
+        &mut self,
+        graph: &Graph<'_>,
+        codec: &C,
+    ) -> Result<Checkpoint, Refusal<O::Error>>
+    where
+        C: Codec<Value = O::Value>,
+    {
+        self.checkpoint_behind(graph, codec, None)
+    }
+    fn checkpoint_behind<C>(
+        &mut self,
+        graph: &Graph<'_>,
+        codec: &C,
+        before: Option<Standing>,
+    ) -> Result<Checkpoint, Refusal<O::Error>>
+    where
+        C: Codec<Value = O::Value>,
+    {
         self.start_call();
         self.follow(graph)?;
         let ticks = self.ticks();
@@ -52,7 +77,6 @@ impl<O: Operations> Session<O> {
         let notes = &self.state.notes;
         let end = notes.end().filter(|_| notes.unsaved().is_empty());
         let (_, entries, last) = end.ok_or(Error::Stale)?;
-        let before = notes.standings().last().copied();
         let start = before.map_or(0, |before| before.ticks);
         let content = self.content(graph, codec, start)?;
         let on = (entries - 1, last);
@@ -60,6 +84,7 @@ impl<O: Operations> Session<O> {
         let note = Note::Checkpoint {
             checkpoint: Box::new(checkpoint.digest()),
             ticks,
+            builds_on: before.map(|before| before.entry),
         };
         let (tip, limit) = (self.revision(), self.options.budget.logical);
         self.state.notes.add(note, tip, limit);
@@ -93,7 +118,7 @@ impl<O: Operations> Session<O> {
     }
     /// Every checkpoint of this session, the oldest first.
     pub fn checkpoints(&self) -> &[Standing] {
-        &self.state.notes.standings().0
+        &self.state.notes.standings().all
     }
     /// The commits from a tick on and what later ticks can read, computed where it
     /// is in doubt.
@@ -183,11 +208,12 @@ impl<O: Operations> Session<O> {
         Ok(session)
     }
     /// Take results over as they are. False if the codec cannot read one of them,
-    /// or reads another value than it was.
+    /// or reads another value than it was. The latest checkpoint comes last.
     pub(in crate::compute) fn hold<C>(&mut self, codec: &C, content: &Content) -> bool
     where
         C: Codec<Value = O::Value>,
     {
+        self.went_on_from = content.ticks;
         for (place, saved) in &content.results {
             let held = match &saved.held {
                 StoredAs::Pending(waits) => Held::Pending(waits.clone().into()),

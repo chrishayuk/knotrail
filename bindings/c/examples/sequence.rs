@@ -325,6 +325,7 @@ fn show(session: &Session<Supply>) {
                     })
                     .collect::<Vec<_>>()
                     .join(" "),
+                Some(Status::Lost) => "lost".into(),
                 None => "unknown".into(),
             };
             let cause = session.cause(tick, node).unwrap_or_default();

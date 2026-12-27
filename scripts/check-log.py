@@ -172,8 +172,10 @@ def read_checkpoint(reader):
 class Standing:
     """A checkpoint that an entry names."""
 
-    def __init__(self, on, digest, ticks, before):
-        self.on, self.digest, self.ticks, self.before = on, digest, ticks, before
+    def __init__(self, on, digest, ticks, starts):
+        self.on, self.digest, self.ticks = on, digest, ticks
+        # What it can build on by digest, and the tick from which on it has the commits.
+        self.starts = starts
         self.is_void = self.is_confirmed = self.is_refuted = False
         self.start = 0
 
@@ -248,9 +250,9 @@ class Session:
             self.contract = said
         elif kind == CHECKPOINT:
             require(said[1] == len(self.ticks), "a checkpoint of another tick")
-            holds = [c for c in self.checkpoints.values() if not c.is_void]
+            starts = {c.digest: c.ticks for c in self.checkpoints.values() if c.counts()}
             self.checkpoints[number] = Standing(
-                (number - 1, self.last), *said, holds[-1] if holds else None)
+                (number - 1, self.last), *said, {None: 0, **starts})
         elif kind == VERIFIED:
             checkpoint = self.checkpoints.get(said[0])
             require(checkpoint and checkpoint.digest == said[1], "no such checkpoint")
@@ -278,10 +280,8 @@ class Session:
         require(digest(b"knotrail.checkpoint.4", content) == named.digest,
                 f"checkpoint {number} is damaged")
         *on, before, contract, ticks, runs, places = read_checkpoint(Reader(content))
-        earlier = named.before
         require(tuple(on) == named.on and ticks == named.ticks and contract == self.contract
-                and before == (earlier and earlier.digest)
-                and runs[0][0] == (earlier.ticks if earlier else 0),
+                and before in named.starts and runs[0][0] == named.starts[before],
                 f"checkpoint {number} does not belong here")
         self.lines.append(f"{self.name} checkpoint {number} {ticks} {len(places)} "
                           f"void {named.is_void:d} confirmed {named.is_confirmed:d}")

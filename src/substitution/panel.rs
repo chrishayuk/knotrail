@@ -212,6 +212,7 @@ impl<O: Operations<Value: Clone>, F: Fn() -> O> Panel<O, F> {
                         Some(session.operations().identity(value))
                     }
                     Status::Pending(_) => None,
+                    Status::Lost => return Err(Error::Missing),
                 };
                 Ok((point, Seen { port, value }))
             };

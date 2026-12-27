@@ -102,6 +102,15 @@ impl<O: Evolve> Evolution<O> {
         let tip = self.tip(store)?;
         self.session.checkpoint(&tip, codec)
     }
+    /// See [`Session::whole_checkpoint`].
+    pub fn whole_checkpoint<C>(&mut self, store: &Store<'_>, codec: &C) -> Outcome<Checkpoint, O>
+    where
+        C: Codec<Value = O::Value>,
+    {
+        self.session.restart();
+        let tip = self.tip(store)?;
+        self.session.whole_checkpoint(&tip, codec)
+    }
     /// See [`Session::admit`].
     pub fn admit(&mut self, receipt: &Receipt) -> Result<bool, Unadmitted> {
         self.session.admit(receipt)

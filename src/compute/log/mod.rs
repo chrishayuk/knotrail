@@ -118,7 +118,17 @@ impl Log {
         };
         let on = &self.entries[entry.number() as usize - 1];
         let content = &checkpoint.content;
+        // The commits begin where those of the one that it builds on end.
+        let start = checkpoint.before.map_or(Some(0), |before| {
+            let earlier = &self.entries[..entry.number() as usize];
+            earlier.iter().rev().find_map(|entry| match entry.fact() {
+                Ok(Fact::Checkpoint { checkpoint, ticks }) if checkpoint == before => Some(ticks),
+                _ => None,
+            })
+        });
         let belongs = checkpoint.on == (on.number(), on.digest())
+            && start.is_some()
+            && content.commits.first().map(|(tick, _)| *tick) == start
             && content.ticks == ticks
             && content.contract == self.begin.contract
             && commit_at(&content.commits, ticks) == Some(entry.commit());
@@ -130,7 +140,20 @@ impl Log {
     }
     /// Every checkpoint that the entries name, the oldest first.
     pub fn standings(&self) -> Result<Vec<Standing>, Unread> {
-        Ok(Standings::of(&self.entries)?.0)
+        Ok(Standings::of(&self.entries)?.all)
+    }
+    /// The same, and which of them came with the log.
+    fn known(&self) -> Result<Standings, Unread> {
+        let mut known = Standings::of(&self.entries)?;
+        for (entry, checkpoint) in &self.checkpoints {
+            let is_it = |s: &&Standing| Some(s.checkpoint) == checkpoint.before;
+            let before = known.all.iter().find(is_it).map(|s| s.entry);
+            // Attaching it has found the one that it names.
+            if before.is_some() == checkpoint.before.is_some() {
+                known.held.insert(*entry, before);
+            }
+        }
+        Ok(known)
     }
     fn extend<O, C>(&mut self, codec: &C, session: &Session<O>) -> Saved
     where
@@ -216,5 +239,109 @@ fn following<O: Operations>(
     match state.notes.end() == end.map(|(entries, last)| (first.digest(), entries, last)) {
         true => Ok(first),
         false => Err(Error::Stale),
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CONTRACT: ExecutionContract = ExecutionContract {
+        operations: [1; 32],
+        codec: [2; 32],
+        numerics: None,
+    };
+    fn add(log: &mut Log, commit: u8, fact: &Fact<Vec<u8>>) -> (u64, Pin) {
+        let next = Entry::seal(log.entries.last(), [commit; 32], None, fact);
+        log.entries.push(next);
+        (log.last().number(), log.last().digest())
+    }
+    /// Its entry names it whatever it says, as in a log that somebody made up. So
+    /// only what it says shows that it does not belong there.
+    #[test]
+    fn a_checkpoint_that_does_not_fit_its_entry_is_refused() {
+        let begin = Begin {
+            lineage: [7; 32],
+            subject: Subject::Evolution,
+            name: "s".into(),
+            contract: CONTRACT,
+        };
+        let mut log = Log {
+            begin: begin.clone(),
+            entries: vec![],
+            checkpoints: BTreeMap::new(),
+            ran: BTreeMap::new(),
+        };
+        add(&mut log, 1, &Fact::Begin(begin));
+        let observe = |tick| Fact::Observe {
+            tick,
+            values: vec![],
+        };
+        let content = |ticks, commits: &[(u64, u8)]| Content {
+            contract: CONTRACT,
+            ticks,
+            commits: commits.iter().map(|(t, pin)| (*t, [*pin; 32])).collect(),
+            results: BTreeMap::new(),
+        };
+        let on = add(&mut log, 2, &observe(0));
+        let first = Checkpoint::new(on, None, content(1, &[(0, 1), (1, 2)]));
+        let names = |checkpoint: &Checkpoint, ticks| Fact::Checkpoint {
+            checkpoint: checkpoint.digest(),
+            ticks,
+        };
+        add(&mut log, 2, &names(&first, 1));
+        log.attach(first.clone()).unwrap();
+        let on = add(&mut log, 3, &observe(1));
+
+        let before = Some(first.digest());
+        let mut other = content(2, &[(1, 2), (2, 3)]);
+        other.contract.operations = [9; 32];
+        let all = [
+            (
+                true,
+                Checkpoint::new(on, before, content(2, &[(1, 2), (2, 3)])),
+            ),
+            (
+                true,
+                Checkpoint::new(on, None, content(2, &[(0, 1), (1, 2), (2, 3)])),
+            ),
+            // Another entry, digest there, contract, number of ticks or commit.
+            (
+                false,
+                Checkpoint::new((1, on.1), before, content(2, &[(1, 2), (2, 3)])),
+            ),
+            (
+                false,
+                Checkpoint::new((on.0, [0; 32]), before, content(2, &[(1, 2), (2, 3)])),
+            ),
+            (false, Checkpoint::new(on, before, other)),
+            (
+                false,
+                Checkpoint::new(on, before, content(3, &[(1, 2), (2, 3)])),
+            ),
+            (
+                false,
+                Checkpoint::new(on, before, content(2, &[(1, 2), (2, 4)])),
+            ),
+            // Commits that begin too late or too early, or behind one that no entry
+            // names.
+            (
+                false,
+                Checkpoint::new(on, None, content(2, &[(1, 2), (2, 3)])),
+            ),
+            (
+                false,
+                Checkpoint::new(on, before, content(2, &[(0, 1), (2, 3)])),
+            ),
+            (
+                false,
+                Checkpoint::new(on, Some([8; 32]), content(2, &[(1, 2), (2, 3)])),
+            ),
+        ];
+        for (number, (belongs, checkpoint)) in all.into_iter().enumerate() {
+            let mut log = log.clone();
+            add(&mut log, 3, &names(&checkpoint, 2));
+            let expected = if belongs { Ok(()) } else { Err(Error::Invalid) };
+            assert_eq!(log.attach(checkpoint), expected, "{number}");
+        }
     }
 }

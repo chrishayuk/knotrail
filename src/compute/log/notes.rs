@@ -26,6 +26,8 @@ pub(in crate::compute) enum Note<V> {
     Checkpoint {
         checkpoint: Box<Pin>,
         ticks: u64,
+        /// The entry of the one that it builds on. The checkpoint itself says so.
+        builds_on: Option<u64>,
     },
     Verified(Box<Receipt>),
 }
@@ -66,7 +68,9 @@ impl<V> Noted<V> {
                 reason: reason.as_deref().copied(),
             },
             Note::Rebase { base } => Fact::Rebase { base: **base },
-            Note::Checkpoint { checkpoint, ticks } => Fact::Checkpoint {
+            Note::Checkpoint {
+                checkpoint, ticks, ..
+            } => Fact::Checkpoint {
                 checkpoint: **checkpoint,
                 ticks: *ticks,
             },

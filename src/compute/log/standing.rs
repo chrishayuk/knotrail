@@ -1,7 +1,7 @@
 //! Which checkpoints of a session count.
 use super::{checkpoint::Receipt, Entry, Fact, Note, Unread};
 use crate::{compute::evidence::Correction, Pin};
-use std::fmt;
+use std::{collections::BTreeMap, fmt};
 
 /// Where a checkpoint stands with its session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,8 +26,9 @@ pub struct Standing {
     from: u64,
 }
 impl Standing {
-    /// Whether a session may go on from it. Two receipts that disagree take
-    /// that away for good.
+    /// Whether it counts. A session goes on from it if those that it builds on
+    /// count too and all of them are there. Two receipts that disagree take that
+    /// away for good.
     pub fn has_authority(&self) -> bool {
         self.is_confirmed && !self.is_refuted && !self.is_void
     }
@@ -55,12 +56,19 @@ impl fmt::Display for Unadmitted {
     }
 }
 impl std::error::Error for Unadmitted {}
-/// Every checkpoint of a session, the oldest first.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(in crate::compute) struct Standings(pub Vec<Standing>);
+/// Every checkpoint of a session.
+#[derive(Clone, Debug, Default)]
+pub(in crate::compute) struct Standings {
+    /// The oldest first.
+    pub all: Vec<Standing>,
+    /// The entry of the checkpoint that each one builds on, for those whose
+    /// content is known to have been there: made by this session, or with the log
+    /// that it was made from.
+    pub held: BTreeMap<u64, Option<u64>>,
+}
 impl Standings {
     pub fn add(&mut self, entry: u64, checkpoint: Pin, ticks: u64) {
-        self.0.push(Standing {
+        self.all.push(Standing {
             entry,
             checkpoint,
             ticks,
@@ -70,18 +78,35 @@ impl Standings {
             from: 0,
         });
     }
-    /// The latest one that is not void, whoever verified it.
+    fn at(&self, entry: u64) -> Option<&Standing> {
+        let at = self.all.binary_search_by_key(&entry, |s| s.entry);
+        Some(&self.all[at.ok()?])
+    }
+    /// A checkpoint and all that it builds on, the latest first. None unless each
+    /// of them counts and is there.
+    pub fn chain(&self, entry: u64) -> Option<Vec<u64>> {
+        let (mut chain, mut next) = (vec![], Some(entry));
+        while let Some(entry) = next {
+            self.at(entry).filter(|standing| standing.has_authority())?;
+            next = *self.held.get(&entry)?;
+            chain.push(entry);
+        }
+        Some(chain)
+    }
+    /// The latest one that the next can build on. One that nobody verified yet, or
+    /// that is lost, would make the next one useless too.
     pub fn last(&self) -> Option<&Standing> {
-        self.0.iter().rev().find(|standing| !standing.is_void)
+        let mut all = self.all.iter().rev();
+        all.find(|standing| self.chain(standing.entry).is_some())
     }
     /// A tick changed.
     pub fn changed(&mut self, tick: u64) {
-        let after = self.0.iter_mut().filter(|standing| tick < standing.ticks);
+        let after = self.all.iter_mut().filter(|standing| tick < standing.ticks);
         after.for_each(|standing| standing.is_void = true);
     }
     pub fn find(&self, receipt: &Receipt) -> Result<&Standing, Unadmitted> {
         let is_it = |s: &&Standing| (s.entry, s.checkpoint) == (receipt.entry, receipt.checkpoint);
-        let standing = self.0.iter().find(is_it).ok_or(Unadmitted::Unknown)?;
+        let standing = self.all.iter().find(is_it).ok_or(Unadmitted::Unknown)?;
         match standing.is_void {
             true => Err(Unadmitted::Void),
             false => Ok(standing),
@@ -92,12 +117,12 @@ impl Standings {
         let before = *self.find(receipt)?;
         let counts = |s: &Standing| s.entry == receipt.from && s.has_authority();
         let is_founded =
-            receipt.from < receipt.entry && (receipt.from == 0 || self.0.iter().any(counts));
+            receipt.from < receipt.entry && (receipt.from == 0 || self.all.iter().any(counts));
         if !is_founded {
             return Err(Unadmitted::Unfounded);
         }
-        let at = self.0.iter().position(|s| s.entry == receipt.entry);
-        let now = &mut self.0[at.ok_or(Unadmitted::Unknown)?];
+        let at = self.all.iter().position(|s| s.entry == receipt.entry);
+        let now = &mut self.all[at.ok_or(Unadmitted::Unknown)?];
         match receipt.finding {
             None if !before.is_confirmed || receipt.from < before.from => {
                 (now.is_confirmed, now.from) = (true, receipt.from);
@@ -108,13 +133,13 @@ impl Standings {
                 self.doubt(receipt.entry);
             }
         }
-        Ok(before != self.0[at.unwrap_or_default()])
+        Ok(before != self.all[at.unwrap_or_default()])
     }
     /// What was confirmed from this one, and from that again, is not any more.
     fn doubt(&mut self, entry: u64) {
         let mut from = vec![entry];
         while let Some(entry) = from.pop() {
-            for later in &mut self.0 {
+            for later in &mut self.all {
                 if later.is_confirmed && later.from == entry {
                     later.is_confirmed = false;
                     from.push(later.entry);
@@ -131,7 +156,14 @@ impl Standings {
             }
             Note::Revise { from, .. } => self.changed(*from),
             Note::Rebase { .. } => self.changed(0),
-            Note::Checkpoint { checkpoint, ticks } => self.add(entry, **checkpoint, *ticks),
+            Note::Checkpoint {
+                checkpoint,
+                ticks,
+                builds_on,
+            } => {
+                self.add(entry, **checkpoint, *ticks);
+                self.held.insert(entry, *builds_on);
+            }
         }
     }
     /// The same from a log. A receipt that a session would not have admitted is
