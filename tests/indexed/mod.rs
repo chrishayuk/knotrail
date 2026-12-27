@@ -156,7 +156,7 @@ fn declaration(random: &mut Random, id: Id) -> Edit {
     let mut rarely = |n| random.draw().checked_rem(n).filter(|x| *x <= TOPICS);
     let mut some = || rarely(4 * TOPICS).unwrap_or(0);
     let (has, watches) = ([some(), some()], some());
-    put(id, has, watches, random.draw() % 10 == 0)
+    put(id, has, watches, random.draw().is_multiple_of(10))
 }
 /// Undelayed uses read lower IDs, so there is no cycle.
 fn row(random: &mut Random, id: Id, targets: &[Id]) -> Edit {
@@ -165,7 +165,14 @@ fn row(random: &mut Random, id: Id, targets: &[Id]) -> Edit {
         let target = targets[random.draw() as usize % targets.len()];
         let delay = (random.draw() % 12).saturating_sub(8);
         let is_ordered = delay > 0 || target < id;
-        is_ordered.then(|| wire(id * 10 + slot, target, delay, random.draw() % 3 == 0))
+        is_ordered.then(|| {
+            wire(
+                id * 10 + slot,
+                target,
+                delay,
+                random.draw().is_multiple_of(3),
+            )
+        })
     });
     Edit::SetRow(id, row.collect())
 }
@@ -199,10 +206,11 @@ pub fn edits(random: &mut Random, graph: &Graph<'_>, keep: &BTreeSet<Id>) -> Vec
                 }
             }
             // Only one that nobody reads, and nothing else with it.
-            _ if edits.is_empty() && !keep.contains(&id) => {
-                if graph.incoming(id).unwrap().is_empty() {
-                    return vec![Edit::SetRow(id, vec![]), Edit::RemoveNode(id)];
-                }
+            _ if edits.is_empty()
+                && !keep.contains(&id)
+                && graph.incoming(id).unwrap().is_empty() =>
+            {
+                return vec![Edit::SetRow(id, vec![]), Edit::RemoveNode(id)];
             }
             _ => {}
         }

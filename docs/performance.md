@@ -191,6 +191,50 @@ A third number limits the bytes of results in the file. With 1,000 occurrences, 
 
 Version 0.4.0 took 833 and 977 ms per later save in two runs of the first row, and 9,197 ms in one of the second. Most of what is left is the time until the drive confirms the write.
 
+## Indexes beside a graph
+
+Experimental. [Two indexes](compute.md#opening-without-asking-the-consumer) let a session open without asking about every occurrence.
+
+```sh
+cargo test --release --locked -p knotrail --all-features --lib measure_indexes -- --ignored --nocapture
+```
+
+Each occurrence has one use of an earlier one, chosen at random. Bytes are those of the segments, with 48 for each object in the directory.
+
+| Occurrences | Who reads an earlier tick | Graph, bytes | Declared index, bytes | Objects | Order index, bytes | Objects |
+|---:|---|---:|---:|---:|---:|---:|
+| 10,000 | Nobody | 1,802,128 | 528 | 4 | 58,176 | 326 |
+| | One in ten | 1,829,752 | 19,448 | 64 | 58,176 | 326 |
+| | Everybody | 1,882,176 | 176,968 | 635 | 58,176 | 326 |
+| 100,000 | Nobody | 18,165,272 | 528 | 4 | 582,464 | 3,269 |
+| | One in ten | 18,441,696 | 194,160 | 644 | 582,464 | 3,269 |
+| | Everybody | 18,964,904 | 1,791,016 | 6,523 | 582,464 | 3,269 |
+| 1,000,000 | Nobody | 182,511,440 | 528 | 4 | 5,887,304 | 33,240 |
+| | One in ten | 185,276,864 | 1,952,992 | 6,551 | 5,887,304 | 33,240 |
+| | Everybody | 190,507,960 | 17,999,352 | 65,981 | 5,887,304 | 33,240 |
+
+So the first takes about 18 bytes for each occurrence that reads an earlier tick, and the second about 6 for every occurrence. A topic for one occurrence in ten adds about 94 bytes for each that has one.
+
+**One edit** exchanges the row of one occurrence, so that it reads another one, and an earlier tick if it did not before. These are the new objects of each index.
+
+| Occurrences | Declared: nobody | One in ten | Everybody | Order: nobody and one in ten | Everybody |
+|---:|---:|---:|---:|---:|---:|
+| 10,000 | 416 | 4,296 | 6,912 | 192 | 5,416 |
+| 100,000 | 416 | 7,152 | 11,520 | 192 | 4,856 |
+| 1,000,000 | 416 | 12,072 | 14,824 | 192 | 6,360 |
+
+192 bytes are the root alone: no height had to change. An edit at the start of a long chain changes the heights of all that rests on it, which is not measured here.
+
+**Finding ten readers** reads this many bytes, from the root of the index on:
+
+| Occurrences | Ten of all read an earlier tick | The first ten, if one in ten does | The first ten, if everybody does | Ten under one topic |
+|---:|---:|---:|---:|---:|
+| 10,000 | 228 | 762 | 4,821 | 2,792 |
+| 100,000 | 238 | 936 | 5,570 | 7,992 |
+| 1,000,000 | 388 | 2,473 | 6,333 | 12,171 |
+
+This was one run at commit `f05acec` on an M3 Max that others were using heavily, so no times are given. The bytes do not depend on that.
+
 ## A learner that is stopped and goes on
 
 Experimental. The [learner](../qualify/src/bin/learner/main.rs) predicts a number from eight named sensors. Every error moves its weights, and where errors stay large it adds an input to the graph. It has no storage of its own. The same learner on ordinary vectors, which uses nothing of the engine, says what every tick and every graph must be, bit for bit.

@@ -62,6 +62,7 @@ fn index_of(store: &mut Store<'_>, tip: Pin) -> Pin {
     let index = DeclaredIndex::build(&Desk::default(), &graph).unwrap();
     index.admit(store).unwrap()
 }
+type Call<'c> = dyn Fn(&mut Session<Desk>) -> Result<(), Refusal<()>> + 'c;
 type Seen = BTreeMap<(u64, Id), (Option<u64>, Option<Pin>, Option<Pin>)>;
 fn seen(session: &Session<Desk>, ids: &BTreeSet<Id>) -> Seen {
     let places = (0..session.ticks()).flat_map(|t| ids.iter().map(move |id| (t, *id)));
@@ -123,7 +124,7 @@ fn a_session_with_an_index_never_differs_from_one_without() {
             let after = Graph::open(&store, next).unwrap();
             let values = supplied(&mut random, &ids);
             let value = Some(random.draw() % 9).filter(|value| *value > 2);
-            let mut both = |run: &dyn Fn(&mut Session<Desk>) -> Result<(), Refusal<()>>| {
+            let mut both = |run: &Call| {
                 let (one, other) = (run(&mut plain), run(&mut with_index));
                 assert_eq!(one, other);
                 assert_eq!(plain.spent(), with_index.spent());
@@ -342,10 +343,10 @@ fn operations_that_changed_without_a_version_are_refused_when_they_run() {
             Edit::SetRow(node, vec![wire(90, 1, 2, false)]),
         ];
         let mut other = Store::new();
-        for segment in [compact(&store, &[tip], 9).unwrap()] {
-            let bytes = segment.bytes().to_vec();
-            other.attach(bytes, segment.pin(), Verify::Now).unwrap();
-        }
+        let whole = compact(&store, &[tip], 9).unwrap();
+        other
+            .attach(whole.bytes().to_vec(), whole.pin(), Verify::Now)
+            .unwrap();
         let kept = DeclaredIndex::open(&store, index)
             .unwrap()
             .extract()
