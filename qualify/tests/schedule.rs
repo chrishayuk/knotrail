@@ -157,7 +157,7 @@ fn a_new_record_needs_no_greater_budget() {
     let old = Graph::open(&store, first).unwrap();
     let new = Graph::open(&store, next).unwrap();
     let ready = |skips: bool| {
-        let mut session = Session::new(make(), &old, subject.limits).unwrap();
+        let mut session = Session::new(make(), &old, subject.options.clone()).unwrap();
         for _ in 0..3 {
             session.observe(&old, subject.observed.clone()).unwrap();
         }
@@ -170,12 +170,14 @@ fn a_new_record_needs_no_greater_budget() {
     let mut early = ready(true);
     early.revise(&new).unwrap();
     let mut bounded = ready(true);
-    bounded.set_budget(Budget {
-        logical: Work {
-            operations: enough,
-            ..Work::UNLIMITED
-        },
-        ..Budget::default()
+    bounded.change_options(|o| {
+        o.budget = Budget {
+            logical: Work {
+                operations: enough,
+                ..Work::UNLIMITED
+            },
+            ..Budget::default()
+        }
     });
     bounded.revise(&new).unwrap();
     assert_eq!(bounded.spent().logical.operations, enough);

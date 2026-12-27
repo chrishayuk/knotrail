@@ -13,7 +13,7 @@
 //!
 //! Times are medians on whatever machine this runs on. The counts are exact.
 use knotrail::{
-    compute::{Call, Dependence, Limits, Operations, Refusal, Session, Spent},
+    compute::{Call, Dependence, Operations, Options, Refusal, Session, Spent},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
     snapshot::{pin, Id, Pin},
 };
@@ -28,10 +28,11 @@ const YESTERDAY: &str = "YESTERDAY";
 /// The occurrence that every step touches.
 const SUBJECT: Id = 1;
 const ROUNDS: usize = 21;
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: usize::MAX,
     workers: 1,
     remembered: 0,
+    ..Options::DEFAULT
 };
 
 /// Each occurrence adds what arrives to its own total of yesterday.

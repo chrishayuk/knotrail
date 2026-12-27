@@ -89,11 +89,13 @@ where
         let expected = fs::read_to_string(directory.join(EXPECTED))?;
         let resume = || -> Outcome<(Session<O>, usize, usize)> {
             let ops = (subject.operations)();
-            let session = archive.resume(SESSION, ops, &store, subject.limits)?;
+            let session = archive
+                .resume(SESSION, ops, &store, subject.options.clone())
+                .map_err(|e| format!("{e:?}"))?;
             let mut session = session.ok_or("no session was left here")?;
             let graph = Graph::open(&store, tip)?;
             let trace = session.settle(&graph).map_err(|e| format!("{e:?}"))?;
-            session.set_evaluation(Evaluation::Eager);
+            session.change_options(|o| o.evaluation = Evaluation::Eager);
             Ok((session, trace.ran(), trace.reused()))
         };
         let (early, ran, reused) = resume()?;

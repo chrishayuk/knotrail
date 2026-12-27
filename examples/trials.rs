@@ -6,7 +6,7 @@
 mod support;
 
 use knotrail::{
-    compute::{Call, Limits, Operations, Session},
+    compute::{Call, Operations, Options, Session},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Store},
     snapshot::{pin, Id, Pin},
 };
@@ -18,10 +18,11 @@ const ROLE: &str = "READS";
 /// Operations in one line. Each reads the one before, and lines do not touch.
 const LINE: u64 = 10;
 const ROUNDS: u64 = 200;
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: usize::MAX,
     workers: 1,
     remembered: 0,
+    ..Options::DEFAULT
 };
 struct Sums;
 impl Operations for Sums {

@@ -89,7 +89,8 @@ where
     let graph = Graph::open(store, first)?;
     let before = Meter::live();
     let begin = || -> Outcome<Session<O>> {
-        let mut session = Session::new((subject.operations)(), &graph, subject.limits)?;
+        let mut session = Session::new((subject.operations)(), &graph, subject.options.clone())
+            .map_err(|e| format!("{e:?}"))?;
         let trace = session.observe(&graph, subject.observed.iter().cloned());
         trace.map_err(|e| format!("{e:?}"))?;
         if stops {

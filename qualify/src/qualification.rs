@@ -61,7 +61,8 @@ where
         };
         let begin = || -> Outcome<Session<O>> {
             let graph = Graph::open(&store, state.tip)?;
-            let mut session = Session::new((subject.operations)(), &graph, subject.limits)?;
+            let mut session = Session::new((subject.operations)(), &graph, subject.options.clone())
+                .map_err(|e| format!("{e:?}"))?;
             let observed = subject.observed.iter().cloned();
             let first = session.observe(&graph, observed);
             first.map_err(|e| format!("the first tick was refused: {e:?}"))?;
@@ -327,16 +328,18 @@ where
         loop {
             let asked = Arc::new(AtomicU64::new(0));
             let count = asked.clone();
-            self.early.set_budget(Budget {
-                stop: Some(Arc::new(move || count.fetch_add(1, Relaxed) >= most)),
-                ..Budget::UNLIMITED
+            self.early.change_options(|o| {
+                o.budget = Budget {
+                    stop: Some(Arc::new(move || count.fetch_add(1, Relaxed) >= most)),
+                    ..Budget::UNLIMITED
+                }
             });
             // A probe takes back the call that is not stopped any more.
             let graph = Graph::open(&self.store, tip)?;
             let tried = self
                 .early
                 .probe(|probe| apply(probe, &graph, step.change.clone()));
-            self.early.set_budget(Budget::UNLIMITED);
+            self.early.change_options(|o| o.budget = Budget::UNLIMITED);
             match tried {
                 Err(Refusal::Stopped) => {}
                 Ok(_) => return Ok(()),

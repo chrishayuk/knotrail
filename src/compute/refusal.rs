@@ -1,4 +1,4 @@
-//! Bounds, and why a pass can end without a result.
+//! Why a pass can end without a result.
 use super::budget::{Measure, Resource};
 use crate::{Error, Id};
 use std::{error, fmt};
@@ -10,7 +10,7 @@ pub enum Refusal<E> {
     Graph(Error),
     /// Undelayed uses form a cycle.
     Cycle,
-    /// The pass would examine more operations than [`Limits::operations`].
+    /// The pass would examine more operations than [`super::Options::operations`].
     Limit,
     /// The call would need more than its [`super::Budget`].
     Budget(Measure, Resource),
@@ -56,15 +56,4 @@ impl<E> From<Error> for Refusal<E> {
     fn from(e: Error) -> Self {
         Self::Graph(e)
     }
-}
-/// Bounds on one pass and on memory between passes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Limits {
-    /// Operations examined in one pass, whether run or reused.
-    pub operations: usize,
-    /// Threads used for independent operations. Results do not depend on it.
-    pub workers: usize,
-    /// Bytes of superseded results held in case a later revision needs them,
-    /// as measured by [`super::Operations::size`].
-    pub remembered: usize,
 }
