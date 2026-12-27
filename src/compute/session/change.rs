@@ -217,8 +217,8 @@ impl<O: Operations> Session<O> {
         Ok(trace)
     }
     fn shown(&self, place: Place) -> Shown {
-        let kept = self.state.results.at(place);
         let origin = self.state.results.origin(place);
+        let kept = origin.and_then(|origin| self.state.results.find(&origin.cause));
         Shown {
             value: kept.map(|kept| match &kept.held {
                 Held::Value { identity, .. } => Some(*identity),
