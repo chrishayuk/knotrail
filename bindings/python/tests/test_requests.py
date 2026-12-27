@@ -72,6 +72,8 @@ class Requests(unittest.TestCase):
         self.assertEqual((caught.exception.library, caught.exception.caller), (mine, mine + 1))
         self.assertIn(f"format {mine},", str(caught.exception))
         self.assertIn(f"format {mine + 1}", str(caught.exception))
+        self.refuses({"do": "format", "caller": mine + 1}, f"format {mine + 1}",
+                     kind=kt.WrongFormat)
         # A library that does not look, and one from before there was a format.
         old = {"refused": {"kind": "request", "message": "there is no request format"}}
         for reply, its in (({"done": mine + 6}, mine + 6), (old, None)):
