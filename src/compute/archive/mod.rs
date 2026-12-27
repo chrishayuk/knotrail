@@ -17,7 +17,8 @@ use super::{
     Evolution, Evolve, Evolved, Limits, Operations, Refusal, Session,
 };
 use crate::{
-    ordered2::{Failure, Graph, Store},
+    database::{connect, patiently},
+    ordered2::{place::Place, Failure, Graph, Store},
     snapshot::{Error, Pin},
 };
 use cache::Cache;
@@ -74,6 +75,7 @@ pub trait Codec: Send + Sync {
 /// can write to the file.
 pub struct Archive<C> {
     id: ArchiveId,
+    place: Place,
     db: Mutex<Connection>,
     codec: C,
     capacity: u64,
@@ -94,15 +96,16 @@ impl<C: Codec> Archive<C> {
     /// Create or open an archive that keeps at most this many bytes of
     /// encoded results. Evidence is kept in full and does not count.
     pub fn open(file: &Path, codec: C, capacity: u64) -> Result<Self, Failure> {
-        let mut db = Connection::open(file)?;
-        db.execute_batch(sql::PRAGMAS)?;
-        if db.query_row(sql::IS_READY, [], |r| r.get::<_, i64>(0))? == 0 {
+        let mut db = connect(file)?;
+        patiently(|| db.execute_batch(sql::PRAGMAS))?;
+        if patiently(|| db.query_row(sql::IS_READY, [], |r| r.get::<_, i64>(0)))? == 0 {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute_batch(sql::SCHEMA)?;
             tx.commit()?;
         }
         Ok(Self {
             id: ArchiveId::default(),
+            place: Place::of(&db)?,
             db: Mutex::new(db),
             codec,
             capacity,
@@ -172,6 +175,7 @@ impl<C: Codec> Archive<C> {
         let evidence = &session.state().evidence;
         let mut progress = session.state().progress.lock();
         let mut db = lock(&self.db);
+        self.place.check()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let head: Option<Pin> = tx.query_row(sql::HEAD, [name], |r| r.get(0)).optional()?;
         let last = progress.as_ref();
@@ -238,6 +242,7 @@ impl<C: Codec> Archive<C> {
         };
         let lost = cache.lost()?;
         tx.commit()?;
+        self.place.check()?;
         *lock(&self.written) = quota.written;
         lock(&self.damaged).retain(|cause| !damaged.contains(cause));
         // Changed in place, since far more can wait than this save looked at.

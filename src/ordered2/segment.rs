@@ -3,7 +3,10 @@ use super::wire::{Reader, Writer, PIN, WORD};
 use crate::snapshot::{pin, Error, Pin};
 use std::{
     io::{self, Write},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        OnceLock,
+    },
 };
 
 const MAGIC: &[u8; 8] = b"KTSEG003";
@@ -167,6 +170,8 @@ type Backing<'b> = Box<dyn AsRef<[u8]> + Send + Sync + 'b>;
 pub(crate) struct Mounted<'b> {
     backing: Backing<'b>,
     count: usize,
+    /// Digest of the directory, once somebody has asked.
+    pin: OnceLock<Pin>,
     /// One bit per object whose body has been hashed.
     checked: Vec<AtomicU64>,
 }
@@ -178,6 +183,7 @@ impl<'b> Mounted<'b> {
         Ok(Self {
             backing,
             count,
+            pin: OnceLock::new(),
             checked: std::iter::repeat_with(AtomicU64::default)
                 .take(words)
                 .collect(),
@@ -185,6 +191,12 @@ impl<'b> Mounted<'b> {
     }
     fn bytes(&self) -> &[u8] {
         (*self.backing).as_ref()
+    }
+    /// Whether these bytes are the segment of this pin. The first call reads the
+    /// whole directory.
+    pub fn is(&self, expected: &Pin) -> bool {
+        let directory = || pin(&self.bytes()[..HEADER + ENTRY * self.count]);
+        self.pin.get_or_init(directory) == expected
     }
     pub fn len(&self) -> usize {
         self.count
