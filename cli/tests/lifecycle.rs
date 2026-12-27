@@ -64,6 +64,13 @@ fn a_change_is_a_commit_and_the_earlier_graph_stays() {
     fs::write(home.0.join("empty"), "").unwrap();
     home.refuses(&["demo", "empty"], "empty is there already");
     assert!(fs::read(home.0.join("empty")).unwrap().is_empty());
+    // A link that leads nowhere is a name that is taken, too.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("nowhere", home.0.join("link")).unwrap();
+        home.refuses(&["demo", "link"], "link is there already");
+        assert!(!home.0.join("nowhere").exists());
+    }
     let edited = home.ok(&["repoint", GRID, MAIN, "1", "1", "5", MAIN]);
     let second = edited["commit"].as_str().unwrap();
     assert_eq!(edited["parents"], json!([FIRST]));

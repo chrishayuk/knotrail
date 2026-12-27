@@ -219,3 +219,20 @@ fn changes_name_the_use_and_a_cycle_has_no_columns() {
     let cyclic = session.ask(json!({"op": "edit", "source": "4", "slot": "0", "target": "1"}));
     assert_eq!(cyclic.unwrap()["graph"]["columns"], json!([]));
 }
+#[test]
+fn a_copy_with_a_later_commit_is_refused() {
+    let home = Home::new("between");
+    let (file, saved) = (home.path("graph"), home.path("saved"));
+    let mut session = KtSession::demo().unwrap();
+    session.ask(json!({"op": "save", "path": file})).unwrap();
+    // As if this were published after the first look and before the copy.
+    let between = Repoint {
+        source: "1",
+        slot: "1",
+        target: "5",
+    };
+    between.publish(&file, MAIN, MAIN).unwrap();
+    let from = Repository::open(Path::new(&file), Durability::Device).unwrap();
+    let refused = copied(&from, Path::new(&saved), MAIN, session.history[0]);
+    assert!(refused.err().unwrap().contains("moved while it was saved"));
+}
