@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **A branch can start at any published commit.** `Repository::branch_at` takes the commit and the store that holds it. Before, a branch could only start at the tip of another one, so the guide told you to put a changed past on a branch that nothing could make.
+- Fix publications that rested on the wrong pack. If the callback of `load_mapped` returned another valid pack, or its file had been exchanged, `publish` left out what that pack holds, and the branch could not be read once the right one was back. Now it is written too.
 - **`Repository::open` no longer creates a file.** A mistyped path gave an empty repository, and any other SQLite file got three more tables, an ordered1 journal included. Now both are refused, and `Repository::create` makes a new one. Both take the durability, so `open_with` is gone.
 - **`publish` and `publish_packed` take notes,** and `publish_with` is gone. Before, a commit written straight to a pack could not carry any.
 - **Failures say what was wrong.** The message of a `Failure` includes that of its cause, with the path where a file is missing.

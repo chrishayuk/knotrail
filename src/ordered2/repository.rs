@@ -293,7 +293,7 @@ impl Repository {
     ) -> Result<Pin, Failure> {
         // The identity of something else in the store is no commit.
         crate::ordered2::Graph::open(store, commit)?;
-        let origin = store.origin(&commit).flatten().ok_or(Error::Missing)?;
+        let origin = store.segment_of(&commit).ok_or(Error::Missing)?;
         let tx = self.write()?;
         if !tx.query_row(sql::HAS_SEGMENT, [origin], |r| r.get(0))? {
             return Err(Error::Missing.into());
