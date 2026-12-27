@@ -1,5 +1,9 @@
 //! The outgoing index against a plain list of uses.
+#[path = "random/congruential.rs"]
+mod random;
+
 use knotrail::outgoing::{Outgoing, Related};
+use random::Random;
 use std::{cell::Cell, panic::AssertUnwindSafe};
 
 type Kind = u8;
@@ -29,15 +33,9 @@ fn looks(read: impl FnOnce()) -> usize {
     read();
     LOOKS.with(Cell::get)
 }
-/// A small deterministic generator. Quality does not matter here.
-struct Random(u64);
 impl Random {
     fn below(&mut self, bound: usize) -> usize {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        (self.0 >> 33) as usize % bound
+        self.draw() as usize % bound
     }
     fn kind(&mut self) -> Kind {
         self.below(KINDS.into()) as Kind

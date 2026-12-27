@@ -1,5 +1,9 @@
 //! The incoming index against a plain list of arrivals.
+#[path = "random/congruential.rs"]
+mod random;
+
 use knotrail::incident::Incoming;
+use random::Random;
 
 type Kind = u8;
 type Source = u8;
@@ -16,15 +20,9 @@ enum Done {
     /// the row itself. See the ordering notes in the architecture guide.
     Retyped,
 }
-/// A small deterministic generator. Quality does not matter here.
-struct Random(u64);
 impl Random {
     fn below(&mut self, bound: usize) -> usize {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        (self.0 >> 33) as usize % bound
+        self.draw() as usize % bound
     }
     fn kind(&mut self) -> Kind {
         self.below(KINDS.into()) as Kind
