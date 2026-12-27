@@ -38,6 +38,7 @@
 //! | Layer | Modules |
 //! |---|---|
 //! | What a caller holds | `evolution`, `session`, `probe`, `archive`, `trace` |
+//! | What a session was told | `log` |
 //! | What must run | `reach`, `order`, `pass`, `step`, `trail` |
 //! | What is kept beside a graph | `index` |
 //! | What is known | `state`, `revisions`, `editors`, `evidence`, `timeline`, `stale`, `memo` |
@@ -49,11 +50,14 @@ mod basis;
 mod budget;
 mod cause;
 mod check;
+mod codec;
+mod contract;
 mod editors;
 mod evidence;
 mod evolution;
 mod evolution_probe;
 mod index;
+mod log;
 mod memo;
 mod meter;
 mod operation;
@@ -78,15 +82,20 @@ mod unread;
 mod unwind;
 
 #[cfg(feature = "sqlite")]
-pub use archive::{Archive, Codec, ExecutionContract, Resumed, Unresumed, Written};
+pub use archive::{Archive, Resumed, Unresumed, Written};
 pub use basis::{Basis, Given, Used};
 pub use budget::{Budget, Measure, Resource, Spent, Stop, Work};
 pub use cause::CAUSE_VERSION;
 pub use check::Mismatch;
+pub use codec::Codec;
+pub use contract::ExecutionContract;
 pub use evidence::Observed;
 pub use evolution::{Evolution, Evolve, Evolved};
 pub use evolution_probe::EvolutionProbe;
 pub use index::{DeclaredIndex, Index, OrderIndex};
+#[cfg(feature = "sqlite")]
+pub use log::tables;
+pub use log::{Begin, Entry, Fact, Kind, Log, Saved, Unmade, Unread};
 pub use operation::{Call, Dependence, Input, Operations, Read, Topic, Wait};
 pub use options::Options;
 pub use probe::{Effect, Probe};

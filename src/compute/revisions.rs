@@ -21,6 +21,10 @@ impl Revisions {
             ticks,
         }
     }
+    /// Whether every tick runs on one commit, the next one too.
+    pub fn is_fixed(&self) -> bool {
+        self.pins.len() == 1
+    }
     /// The commit that the next tick will run on.
     pub fn tip(&self) -> Pin {
         *self.pins.last().expect("never empty")
