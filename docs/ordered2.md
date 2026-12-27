@@ -173,8 +173,9 @@ Small revisions go into SQLite. Compaction writes everything reachable from the 
 The database uses a write-ahead log. Do not copy its file alone: use `backup`, then reload the copy with `Verify::Now` and compare its heads with pins kept elsewhere.
 
 - **A backup gets its name last.** One that was stopped is not there under its name, and the same call makes it again. What it leaves begins with the name of the backup and ends in `.pack`, `.partial` or `.partial-journal`. Delete these files while no database of that name exists, or ask the finished backup for `unreferenced`. A name that is taken is refused, a finished backup included. **If two want one name at the same moment, one gets it and the other gets an error,** whether they make a backup or a new repository. That needs a file system with hard links. FAT and exFAT have none, so a backup there fails. Make it on another disk, close it and copy all its files.
-- **A write fails if the database is no longer the file at its path,** because somebody removed, renamed or replaced it. Nobody would find what was written. The same holds for saving a session in an archive. Open it again before you go on.
-- **Packs without their database are not an empty repository.** `create` refuses that name and `open` says that the database is lost. Put a backup of it back. The packs alone do not tell where the branches were.
+- **A write fails if a file of the database is gone,** because somebody removed, renamed or replaced the database, its log (`-wal`) or the index of the log (`-shm`). Nobody would find what was written. The same holds for saving a session in an archive. Open it again before you go on. A database that somebody **overwrites in place**, for example with `cp`, stays the same file, so that is not noticed.
+- **A repository is one, whatever path leads to it.** Links are followed when it is opened, and packs lie beside the database, also after a change of directory. Before v0.8 packs were named after a link. They are still read if you open the repository through that link. Call `compact` once there, and every path works. Packs of the link are not listed as unreferenced, since the link may have led to another repository.
+- **Packs without their database are not an empty repository.** `create` refuses that name and `open` says that the database is lost. Put a backup of it back. The packs alone do not tell where the branches were. In a directory that may not be listed nobody can see the packs, so there is no such warning.
 
 The library has no unsafe code and does not create mappings. The caller supplies one and must keep its bytes unchanged.
 
@@ -203,11 +204,11 @@ The tests cause each fault and then read every branch and all of its history aga
 | A sync fails and goes on failing | An error, **but the commit, or the backup, can be there after reopening**. Look before trying again |
 | Only the full flush of the device fails, and an ordinary sync works | A pack that is being written: an error. The database: SQLite makes the ordinary sync and **reports nothing** |
 | A full disk, or a file that may not grow | An error. Everything published stays, and trying again with room works |
-| A pack that is cut, changed, missing or unreadable | Refused, also by `compact`, which then drops nothing |
+| A pack that is cut, changed, missing or unreadable | Refused, also by `compact`, which then drops nothing. Only `Verify::Now` and `OnRead` look at the zeros between objects, which hold no data |
 | A changed byte in the database | Refused, or the same commits. **A branch can have another name**, because SQLite has no digests |
 | A log that is cut or changed | An earlier state, complete, **without an error** |
 | An old log beside a newer database | The old heads, **without an error** |
-| The database is removed, renamed or replaced while it is open | Every write is an error. What was written since is lost |
+| The database, its log or the index of the log is removed, renamed or replaced while it is open | Every write is an error, also one that is on its way. What was written since is lost, and what was only in the log too |
 | The database is lost and its packs are there | An error, both to open it and to create a new one |
 | Several threads or processes publish and compact at once | Nothing that was reported as done is lost |
 | Two backups to one new name at once, or a backup and a new repository | One gets the name. The other gets an error |

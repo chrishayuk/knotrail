@@ -6,6 +6,7 @@
 ))]
 //! Stops the process, or fails, at every single system call with which the
 //! engine and SQLite change files. This says nothing about a loss of power.
+#[allow(dead_code)]
 #[path = "stored/calls.rs"]
 mod calls;
 #[allow(dead_code)]

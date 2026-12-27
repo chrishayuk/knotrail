@@ -239,6 +239,20 @@ cargo run --release --locked -p knotrail-qualify --bin learner -- measure NEW_DI
 | First graph on disk, MB | both | 1.1 | 10.6 | 107 | 1,077 |
 | Everything since then on disk, KB, after 40 ticks or 6 | both | 307 | 389 | 578 | 127 |
 
+**With 100 million occurrences,** a first graph of 10.9 GB on disk, two processes went on after the one that made it. Each computed and saved three ticks, one run on the busy Mac:
+
+| | The process with the first tick of all | The next one |
+|---|---:|---:|
+| Open, s | 870 | 486 |
+| First tick, ms | 303,179 | 1.2 |
+| Later ticks, ms | 1.1 | 1.0 |
+| Save, ms | 117 to 129 | 89 to 127 |
+| Evidence and results in a save, bytes | 624 | 624 |
+| Graph in a save, bytes | 4,464 | 4,464 |
+| Most memory in use, GB | 48 | 20 |
+
+All six ticks were those of the reference. **So a tick and a save still cost what is new, and a restart costs 8 to 15 minutes and 20 GB.**
+
 - **A tick costs what it touches**, about 25 results. Before, each one marked everything again that never was asked for. The very first tick of a graph still marks everything once, which took 8 s with a million occurrences and 51 s with ten.
 - **The rows from before are single runs on a busy Mac.** A review that took out only the change that matters measured a third to a half of those times. So trust the counts below more than the ratio of the times.
 - **An independent count agrees.** A tick after a restart took 0.95 and 10.6 billion instructions before, with 100,000 and a million occurrences, and 2 to 3.5 million after, whatever the size. The gain comes from [stopping where everything is in doubt already](../CHANGELOG.md).
