@@ -229,7 +229,7 @@ impl<O: Operations> Session<O> {
     /// others, which [`Session::find_provenance`] works out, and a trace leaves
     /// out what a change did not reach. Logical work then counts
     /// only what was reached. So a change is still followed all the way
-    /// while a [`Budget`] bounds logical work, and also on the first tick, on
+    /// while a [budget](Options::budget) bounds logical work, and also on the first tick, on
     /// demand and while any result is in doubt.
     ///
     /// An edit that adds a use that depends on history finds the provenance
