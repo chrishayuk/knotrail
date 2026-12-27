@@ -1,5 +1,5 @@
 //! Running a graph from nothing and comparing results bit for bit.
-use crate::{ops::Wider, program::limits};
+use crate::{ops::Wider, program::options};
 use knotrail::{
     compute::{Refusal, Session},
     ordered2::Graph,
@@ -86,7 +86,7 @@ pub fn cold(ops: &Wider, graph: &Graph<'_>, ticks: &[Tick]) -> Outcome<(Results,
     let start = Instant::now();
     let mut all = Count::default();
     let (session, peak) = Meter::peak(|| -> Result<_, Refused> {
-        let mut session = Session::new(ops.clone(), graph, limits())?;
+        let mut session = Session::new(ops.clone(), graph, options())?;
         for tick in ticks {
             let values = tick.iter().cloned();
             all = all.plus(counted(&mut session, |s| s.observe(graph, values))?);

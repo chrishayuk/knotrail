@@ -17,6 +17,7 @@ mod weights;
 
 mod check;
 mod demo;
+mod later;
 mod ops;
 mod region;
 mod within;
@@ -25,14 +26,14 @@ use check::{held, Outcome};
 use demo::{short, Demo, Expect, MAIN};
 use knotrail::{
     compute::{Dependence, Session},
-    ordered2::{commit, Graph, Repository, Store, Verify},
+    ordered2::{commit, Durability, Graph, Repository, Store, Verify},
     snapshot::pin,
     substitution::{receipts, requalify, resources, Verdict},
 };
 use knotrail_qualify::Meter;
 use model::{backend, Model};
 use ops::{hold_small, hold_table, Shelf, Small, Table, Wider, FUSED, SMALL, TABLE};
-use program::{limits, Part, Plan, Program};
+use program::{options, Part, Plan, Program};
 use region::replaced;
 use std::{
     collections::BTreeSet,
@@ -42,7 +43,7 @@ use std::{
     sync::Arc,
     time::Instant,
 };
-use within::{furthest, Within};
+use within::within;
 
 #[global_allocator]
 static METER: Meter = Meter;
@@ -65,15 +66,15 @@ const SEEN: [Option<(usize, usize)>; 4] =
 const LATER: (usize, usize) = (12, 367);
 /// What arrives after the exact one was.
 const LAST: (usize, usize) = (5, 262);
-/// The largest difference allowed between two scores, unless another is given.
-const TOLERANCE: f32 = 0.1;
+/// The largest difference allowed between two numbers, unless another is given.
+const TOLERANCE: f64 = 0.1;
 
 struct Arguments {
     checkpoint: Option<PathBuf>,
     positions: usize,
     layer: Option<usize>,
     kept: Option<usize>,
-    tolerance: f32,
+    tolerance: f64,
     backend: String,
 }
 fn arguments() -> Outcome<Arguments> {
@@ -164,7 +165,7 @@ fn run() -> Outcome<bool> {
     };
     let scratch = Scratch(env::temp_dir().join(format!("knotrail-substitution-{}", process::id())));
     fs::create_dir_all(&scratch.0)?;
-    let mut repository = Repository::open(&scratch.0.join(GRAPHS))?;
+    let mut repository = Repository::create(&scratch.0.join(GRAPHS), Durability::Device)?;
     let shelf = Shelf::default();
     let ops = Wider {
         program: Program {
@@ -174,11 +175,11 @@ fn run() -> Outcome<bool> {
         shelf: shelf.clone(),
     };
     let first = commit(&Store::new(), &[], &plan.declare(&model, &tokens)?)?;
-    let root = repository.publish(MAIN, &first)?;
+    let root = repository.publish(MAIN, &first, &[])?;
     let store = repository.load(Verify::Now)?;
     let (session, block, operations) = {
         let graph = Graph::open(&store, root)?;
-        let session = Session::new(ops.clone(), &graph, limits())?;
+        let session = Session::new(ops.clone(), &graph, options())?;
         let block = region::block(&graph, &plan, layer)?;
         (session, block, graph.counts()?.0)
     };
@@ -195,6 +196,7 @@ fn run() -> Outcome<bool> {
         names: region::names(&plan),
         root,
         region: block,
+        layer,
         ticks: vec![],
         is_right: true,
     };
@@ -282,27 +284,16 @@ fn run() -> Outcome<bool> {
             "an approximation differs",
         );
         tried.receipt.keep(&mut demo.repository)?;
-        let makes = demo.ops.clone();
-        let within = Within {
-            operations: move || makes.clone(),
-            limits: limits(),
-            observations: seen.clone(),
-            results: vec![plan.scores()],
-            tolerance: arguments.tolerance,
-        };
-        let tried = demo.tried(edits, &within)?;
-        let (before, after) = (&tried.original.evidence, &tried.candidate.evidence);
-        println!(
-            "{what}, scores within {}: {}",
-            arguments.tolerance,
-            tried.verdict()
-        );
-        println!(
-            "  evidence: {} scores at each of {} ticks, the furthest apart by {:?}",
-            before.iter().flatten().flatten().count() / before.len().max(1),
-            before.len(),
-            furthest(before, after)
-        );
+        let close = within(demo.panel(&seen, enough), arguments.tolerance);
+        let tried = demo.tried(edits, &close)?;
+        let found = close.compare(&tried.original.evidence, &tried.candidate.evidence);
+        println!("{what}, with a tolerance: {}", tried.verdict());
+        if let Some(most) = found.furthest {
+            println!("  furthest apart anywhere: {most}");
+        }
+        if let Some((tick, point)) = found.beyond {
+            println!("  first beyond: tick {tick}, {}", demo.point(point)?);
+        }
     }
     let tried = demo.try_out("the table, on all observations", &memorised, &all)?;
     demo.must(
@@ -372,8 +363,10 @@ fn run() -> Outcome<bool> {
     let is_still = *again.trial.verdict() == Verdict::Accepted;
     demo.must(is_still, "the fused block still passes");
     demo.take_back("rolled back to the original", exact, Expect::Same)?;
-    let head = demo.session.revision();
-    let now = held(&demo.session, &Graph::open(&demo.store, head)?)?;
+    let now = held(
+        &demo.session,
+        &Graph::open(&demo.store, demo.session.revision())?,
+    )?;
     let (same, differs) = check::compare(&now[..kept.len()].to_vec(), &kept, &BTreeSet::new());
     println!(
         "against the rows kept in step 1: {}",
@@ -381,7 +374,13 @@ fn run() -> Outcome<bool> {
     );
     demo.must(differs.is_none(), "the original results are back");
 
-    println!("\n7. What is kept");
+    println!("\n7. Edits after publication");
+    let (what, edits, _) = &smalls[1];
+    later::wrong(&mut demo, &memorised, &all)?;
+    later::close(&mut demo, what, edits, &seen, arguments.tolerance)?;
+    later::exact(&mut demo, &fused, &all)?;
+
+    println!("\n8. What is kept");
     let mut listed = BTreeSet::new();
     for about in [root, exact] {
         for receipt in receipts(&demo.repository, about)? {
@@ -397,6 +396,7 @@ fn run() -> Outcome<bool> {
             }
         }
     }
+    let head = demo.session.revision();
     let needed = |commits: &[_]| resources(&demo.store, commits.iter().copied(), region::needs);
     println!(
         "held elsewhere: the head needs {} tables or weights, the head and both published \
