@@ -1,7 +1,6 @@
 //! What a consumer's results rest on, besides the graph and the evidence.
-use super::Codec;
+use super::{Codec, Operations};
 use crate::{
-    compute::Operations,
     ordered2::wire::{Reader, Writer},
     Error, Pin,
 };
@@ -30,6 +29,17 @@ impl ExecutionContract {
             codec: codec.version(),
             numerics: ops.numerics(),
         }
+    }
+    /// The names of the parts in which the two differ.
+    pub(super) fn parts_unlike(&self, other: &Self) -> impl Iterator<Item = &'static str> {
+        let parts = [
+            ("operations", self.operations != other.operations),
+            ("codec", self.codec != other.codec),
+            ("numerics", self.numerics != other.numerics),
+        ];
+        parts
+            .into_iter()
+            .filter_map(|(part, differs)| differs.then_some(part))
     }
     /// Bytes to store. Equal contracts have equal bytes, and others never do.
     pub fn encode(&self) -> Vec<u8> {
