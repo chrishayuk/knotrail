@@ -13,11 +13,15 @@ include = ["src/**", "examples/**", "tests/**", "docs/**", "README.md", "LICENSE
 
 [features]
 default = []
-snapshot = ["dep:sha2"]
-query = ["snapshot"]
-sqlite = ["snapshot", "dep:rusqlite"]
+# Names content by its SHA-256. The features that store graphs bring it along.
+digest = ["dep:sha2"]
+snapshot = ["digest"]
+# Runs over ordered2 graphs, and with `snapshot` over ordered1 snapshots too.
+query = ["ordered2", "snapshot"]
+# Files for ordered2 and compute, and with `snapshot` the journal of ordered1.
+sqlite = ["ordered2", "dep:rusqlite"]
 # Experimental. The bytes and API will change without notice.
-ordered2 = ["snapshot"]
+ordered2 = ["digest"]
 # Experimental. Incremental execution over ordered2 graphs.
 compute = ["ordered2"]
 
@@ -31,7 +35,7 @@ required-features = ["sqlite", "query"]
 
 [[example]]
 name = "evolve"
-required-features = ["ordered2", "sqlite"]
+required-features = ["ordered2", "sqlite", "snapshot"]
 
 [[example]]
 name = "branches"
@@ -39,7 +43,7 @@ required-features = ["ordered2", "sqlite"]
 
 [[example]]
 name = "scale"
-required-features = ["ordered2", "sqlite"]
+required-features = ["ordered2", "sqlite", "snapshot"]
 
 [[example]]
 name = "outgrown"
@@ -47,7 +51,7 @@ required-features = ["ordered2", "sqlite"]
 
 [[example]]
 name = "incremental"
-required-features = ["compute", "sqlite"]
+required-features = ["compute", "sqlite", "snapshot"]
 
 [[example]]
 name = "learning"
