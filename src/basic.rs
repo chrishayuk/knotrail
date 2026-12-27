@@ -24,8 +24,6 @@ pub enum Error {
     Missing,
     /// Declared bounds exhausted.
     Limit,
-    /// Unsupported query syntax.
-    Syntax,
 }
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -35,7 +33,6 @@ impl fmt::Display for Error {
             Self::Invalid => "a record, value or use is malformed",
             Self::Missing => "something required is not there",
             Self::Limit => "a declared bound is exceeded",
-            Self::Syntax => "the query syntax is not supported",
         })
     }
 }
