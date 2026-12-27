@@ -191,4 +191,34 @@ A third number limits the bytes of results in the file. With 1,000 occurrences, 
 
 Version 0.4.0 took 833 and 977 ms per later save in two runs of the first row, and 9,197 ms in one of the second. Most of what is left is the time until the drive confirms the write.
 
+## A learner that is stopped and goes on
+
+Experimental. The [learner](../qualify/src/bin/learner/main.rs) predicts a number from eight named sensors. Every error moves its weights, and where errors stay large it adds an input to the graph. It has no files of its own. This runs it in several processes at one size and compares every tick and every graph with the same learner on ordinary vectors, bit for bit:
+
+```sh
+cargo run --release --locked -p knotrail-qualify --bin learner -- measure NEW_DIRECTORY 1000000 20
+```
+
+The second process, which starts where the first one ended. Each tick is saved, so 20 ticks are 20 saves, or 3 with ten million occurrences. The learner touches about 25 of them at each tick. Medians of one run on a busy Mac:
+
+| Occurrences | 10,000 | 100,000 | 1,000,000 | 10,000,000 |
+|---|---:|---:|---:|---:|
+| Open, s | 0.07 | 0.25 | 4.0 | 71 |
+| One tick, ms | 13 | 144 | 2,235 | 32,000 to 61,000 |
+| One tick, once all results of the last one were asked for, ms | 1.3 | 7.9 | 145 | not run |
+| Save, ms | 23 | 21 | 23 | 57 |
+| Evidence and results written by a save, bytes | 720 | 720 | 720 | 624 |
+| Graph written by a save, bytes | 1,912 | 2,760 | 7,128 | 6,280 |
+| First graph on disk, MB | 1.1 | 10.6 | 107 | 1,077 |
+| Everything since then on disk, KB, after 40 ticks or 6 | 307 | 389 | 578 | 127 |
+| Most memory in use, MB | 5 | 53 | 536 | 5,396 |
+
+- **A save costs what is new.** Its bytes follow the change, and a little the depth of the graph. Its time does not follow the size up to a million occurrences. The three saves at ten million are too few to tell. The evidence and each new graph are written one after the other. Twenty ticks in one save took 124 ms with a million occurrences.
+- **Opening costs the whole graph**, because a session looks at every use once.
+- **A tick costs the whole graph too, and should not.** After a restart nothing is computed until it is asked for, and each tick marks everything that never was asked for again. The count of results put in doubt is the number of occurrences. Asking for all of them once took 37 s with a million occurrences, and saving them 96 s and 186 MB. After that a tick puts 25 in doubt, but still takes longer in a larger graph.
+
+A [test](../qualify/tests/learner.rs) does this at 2,000 occurrences and kills processes with `SIGKILL` while they save, some before the evidence is there and some between two graphs. The next one goes on from the last complete save and publishes the graphs that were missing.
+
+**Not shown:** power loss, more than about a hundred ticks, a learner that touches much of the graph, two learners in one file, and a learned graph that was compacted. The result of the learner is the same whatever the size, so the large runs say nothing new about correctness. A course that starts from an earlier tick is kept as evidence only, because a branch of a `Repository` can only start at the end of another one.
+
 To compare builds, copy each `grid` executable aside and pass them together, as in `python3 scripts/benchmark.py ./before ./after --repeat 15`.
