@@ -14,7 +14,7 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 |---|---|---|
 | [1](#goal-1-embedded-foundation) | Yes | Nothing |
 | [2](#goal-2-faster-hashing-workbench-and-the-first-experiments) | Yes | Nothing |
-| [3](#goal-3-storage-qualification-and-graph-evolution) | No | Power loss, and the chunk size on real graphs of QLM |
+| [3](#goal-3-storage-qualification-and-graph-evolution) | No | Power loss on real devices, and the chunk size on real graphs of QLM |
 | [4](#goal-4-incremental-runtime) | No | An independent review, and a second consumer that goes through the whole test |
 | [5](#goal-5-computational-substitution) | No | An independent review, and a new input that needs no new observation |
 | [6](#goal-6-scale-and-native-persistence) | No | A consumer outside this repository, and an opening that does not go through the whole graph |
@@ -49,6 +49,7 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | An independent reader gives the same verdict on forged histories | Automatic, in the [check script](../scripts/check-ordered2.py) |
 | [A killed writer](../tests/ordered2_recovery.rs) leaves a complete history | Automatic with `System`. [By hand](ordered2.md#measurements) with `Device` |
 | [Seven defects](../tests/repository_faults.rs) in how a repository handled failed, lost and shared files are fixed. A [backup](../tests/repository_faults.rs) is complete or not there wherever the process stops | Automatic. Stopping at every step only on macOS with arm64 |
+| [A simulated loss of power](../tests/power_loss.rs) after every call leaves the old or the new state. With `Durability::System` and a device that has a cache, the newest publications can be gone. It says nothing about real devices | Automatic, on macOS with arm64 |
 | [Every revision of an ordered1 history](../tests/migrate.rs) comes back byte for byte | Automatic |
 | ordered1 bytes [stay the same](../cli/tests/lifecycle.rs) and are still read | Automatic |
 | [The acceptance test](../examples/branches.rs) of this goal | Automatic with 1,000 nodes, as a step of the check script. By hand with a million |
@@ -58,7 +59,7 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 
 | Missing | Who |
 |---|---|
-| Power loss on real devices. Nothing was tried | Engine |
+| Power loss on real devices. Only [a simulation](ordered2.md#a-simulated-loss-of-power) was tried | Engine |
 | The chunk size, measured on real graphs of QLM. The one that exists is too small to decide it | Engine and QLM |
 | A target for scattered walks, agreed with consumers. On git's own history they are 1.8 times slower than ordered1 | Engine and QLM |
 
@@ -173,7 +174,7 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 | Missing | Who |
 |---|---|
 | An independent reader of ordered1, and of the tables of archives | Engine or independent review |
-| Power loss | Engine |
+| Power loss on real devices, and a journal that [a device with a cache can damage](ordered2.md#a-simulated-loss-of-power) | Engine |
 
 ## Goal 10: Stable specification
 

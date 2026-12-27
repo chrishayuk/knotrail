@@ -167,7 +167,7 @@ Small revisions go into SQLite. Compaction writes everything reachable from the 
 
 | `Durability` | A published revision survives |
 |---|---|
-| `System` | A stopped process. On macOS a power loss can still discard it |
+| `System` | A stopped process. On macOS a power loss can still discard the newest ones, back to when SQLite last moved its log to the database |
 | `Device` | Also a request for the device to empty its cache. Slower on macOS |
 
 The database uses a write-ahead log. Do not copy its file alone: use `backup`, then reload the copy with `Verify::Now` and compare its heads with pins kept elsewhere.
@@ -217,12 +217,41 @@ The tests cause each fault and then read every branch and all of its history aga
 
 Only pins kept elsewhere reveal the cases without an error. In [random histories](../tests/storage_histories.rs) of commits, branches, merges, reverts, compactions, backups and restores, every state was read again after each step and equalled a plain model. The Python reader read the same repositories, whole and damaged, and [gave the same answer](ordered2-format.md#a-second-reader) each time. Two processes published to one branch while a third compacted, and no reported publication was lost.
 
-**Not shown.** Killing a process says nothing about a loss of power, and neither does a test that a sync was asked for. The faults at every system call run only on macOS with Apple silicon. Network file systems, two machines on one volume, disks that return wrong data without an error, and Windows were not tried.
+**Not shown.** Killing a process says nothing about a loss of power, which is [only simulated](#a-simulated-loss-of-power). The faults at every system call run only on macOS with Apple silicon. Network file systems, two machines on one volume, disks that return wrong data without an error, and Windows were not tried.
 
 More seeds, steps, rounds and changed bytes:
 
 ```sh
 KNOTRAIL_LONG=1 cargo test --release --all-features --test repository_faults --test storage_steps --test storage_faults --test storage_histories --test storage_processes
+```
+
+### A simulated loss of power
+
+**No power was cut, and nothing here was tried on a real device.** A [test](../tests/power_loss.rs) does some work, writes down every write, new length, sync, rename, link and removal, and works out what a disk may hold if the power fails after any of them. What was synced is there. Of the rest any part may be, in any order, also a part of a write in sectors of 512 bytes. A name can be missing although the file was synced, as long as its directory was not. The test opens each of these states and verifies all of its history.
+
+Two devices are simulated. One keeps whatever was synced. The other has a cache that only `F_FULLFSYNC` empties, as Apple describes for macOS.
+
+| Work | A device that keeps what was synced | A device with a cache |
+|---|---|---|
+| `Durability::Device`: create, `publish`, `publish_packed`, `compact`, `backup` | The state before or after, and nothing acknowledged is lost | The same |
+| `Archive::save` and `save_evolution` | The same | The same |
+| `Durability::System` | The same | **The newest acknowledged steps can be lost.** What is left is an earlier state, complete and without an error |
+| `Journal` of ordered1 | The same | **It can be damaged, also without an error at first** |
+
+**What `System` can lose on macOS** is what was published since the repository was created, opened or compacted, or since SQLite last moved the log to the database, which it does by itself after about a thousand pages and when the last connection closes. Nothing older. **There is no error**, so only a pin that is kept elsewhere shows it.
+
+**The journal is not fixed.** It asks for ordinary syncs only. With a full flush the damage is gone in the simulation, but publishing a graph of 1,000 nodes took 17 to 21 instead of about 1.2 ms on a busy M3 Max. That is a decision for the owner of the project. An ignored test shows the damage:
+
+```sh
+cargo test --all-features --test power_loss -- --ignored a_journal_is_not_damaged
+```
+
+**Not checked:** a device that says that its cache is empty when it is not, sectors that are torn or hold something that nobody wrote, damage to what was safe, a second loss of power during the repair, several writers at once, and a full disk at the same time. Of more than six things that were not safe, not all combinations are tried. The calls are those of macOS with Apple silicon. Those that SQLite makes on Linux were not written down. The [file with the model](../tests/stored/power.rs) lists the rest.
+
+Many more states, which takes long:
+
+```sh
+cargo test --release --all-features --test power_loss -- --ignored --nocapture the_same_with_many_more_states
 ```
 
 ## Carry a history over
@@ -290,7 +319,7 @@ Against the targets:
 | Size under 20% above ordered1 | Met on both graphs |
 | Walks under 25% slower | Met on the synthetic graph. **Not met on the git graph**, where most uses lead to files, which have empty rows |
 | Exact historical reconstruction | Every state in the tests and in the [branch and merge example](../examples/branches.rs) |
-| Recovery from interrupted publication | All process kills in two manual tests of 25 each, plus the interruption tests. Power loss is untested |
+| Recovery from interrupted publication | All process kills in two manual tests of 25 each, plus the interruption tests. Power loss is [only simulated](#a-simulated-loss-of-power) |
 
 **A graph larger than memory.** The [example](../examples/outgrown.rs) ran in a Linux virtual machine with 4 GB of memory on the graph of 100 million nodes, a file of 18.4 GB. It opened in 2.3 ms. A million scattered rows were read and compared with what the graph was made from, at 0.17 ms each on average. The process kept 3 MB of its own and at most 3.3 GB with mapped pages, which the system can take back. The file was shared from the host, which may have had it in its own memory, so the times are not those of a disk. 
 
@@ -382,7 +411,7 @@ These come from the QLM storage experiments (FORMAT-004 to FORMAT-020) and VINDE
 
 - [x] An independent reader [reproduces a pinned history and its refusals](ordered2-format.md#a-second-reader).
 - [x] A process killed while publishing or compacting recovers a complete history.
-- [ ] Power loss tests pass on real devices.
+- [ ] Power loss tests pass on real devices. Only [a simulation](#a-simulated-loss-of-power) was tried.
 - [x] A memory-mapped store opens and reads a large graph in place.
 - [x] The same is shown on a graph [larger than memory](#measurements), and edits, walks and recovery too. Each was one run by hand. A full audit did not fit there, so after a kill the rows that were edited were compared.
 - [ ] Chunk size is chosen from edit, walk and size measurements on real QLM graphs.
