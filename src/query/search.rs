@@ -30,6 +30,10 @@ pub struct Answer<'a> {
     pub commit: Pin,
     /// Starts that were probed and uses that were inspected, misses included.
     pub visits: usize,
+    /// Uses that were read from rows, which the visits do not bound. Forwards
+    /// each is a visit too. Backwards the whole row of every owner is read, so
+    /// one visit can stand for as many as the longest row has.
+    pub reads: usize,
     /// All that matches.
     pub found: Found<'a>,
 }
@@ -47,9 +51,11 @@ impl Query {
     /// cannot be read is refused too. There is never a partial answer.
     ///
     /// Following uses backwards also reads the row of every owner, because only
-    /// that has the slots. This is not charged. The rows of owners with many
-    /// uses are read once and kept until the answer is there, with 24 bytes for
-    /// each use.
+    /// that has the slots. This is not charged, so the limit does not bound it.
+    /// [`Answer::reads`] tells how many uses were read, but a refusal does not.
+    /// A row of more than 16 uses is read once and kept until the answer is
+    /// there, with 24 bytes for each use. So there are never more reads than 16
+    /// for each visit and once all uses in the longer rows.
     ///
     /// ```
     /// use knotrail::{cypher, ordered2::{commit, Body, EdgeDecl, Edit, Graph, Store}, Found};
@@ -97,6 +103,7 @@ impl Query {
         Ok(Answer {
             commit: graph.commit(),
             visits: visits - search.left,
+            reads: search.reads,
             found: search.found,
         })
     }
@@ -113,6 +120,7 @@ struct Search<'q, 'a> {
     query: &'q Query,
     lookups: Lookups<'a>,
     left: usize,
+    reads: usize,
     /// The uses that led here.
     path: Vec<Id>,
     /// Rows with many uses that were read, sorted by target and then by slot.
@@ -125,6 +133,7 @@ impl<'q, 'a> Search<'q, 'a> {
             query,
             lookups: Lookups::new(*graph),
             left: visits,
+            reads: 0,
             path: Vec::with_capacity(query.max.into()),
             long: HashMap::new(),
             found: match query.output {
@@ -190,7 +199,7 @@ impl<'q, 'a> Search<'q, 'a> {
     }
     /// The row of an occurrence. All of it will be charged, so one that is
     /// longer than what is left is refused without reading on.
-    fn inputs(&self, id: Id) -> Result<Vec<Step>, Error> {
+    fn inputs(&mut self, id: Id) -> Result<Vec<Step>, Error> {
         let mut steps = vec![];
         let each = |key: [u64; 3], bytes| {
             if key[0] != id {
@@ -209,6 +218,7 @@ impl<'q, 'a> Search<'q, 'a> {
         if steps.is_empty() {
             self.expect(id)?;
         }
+        self.reads += steps.len();
         Ok(steps)
     }
     /// The uses that lead to an occurrence, by owner and then by slot. They are
@@ -250,6 +260,7 @@ impl<'q, 'a> Search<'q, 'a> {
         };
         if !self.long.contains_key(&owner) {
             let row = self.lookups.uses_of(owner)?;
+            self.reads += row.len();
             let mut row: Vec<_> = row.iter().map(|edge| self.step(edge)).collect();
             if row.len() <= LONG {
                 steps.extend(row.iter().filter(|step| step.next == target).map(back));
@@ -315,5 +326,8 @@ mod tests {
             }
         }
         assert_eq!(search.long.len(), 2);
+        // Six times both short rows with every target, twice the one with a
+        // single use, and once each of the long ones.
+        assert_eq!(search.reads, 6 * (5 + LONG) + 2 + (LONG + 1) + 4 * LONG);
     }
 }

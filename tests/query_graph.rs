@@ -15,6 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 const ROOM: usize = 1 << 26;
 /// Queries that need more visits than this only have to be refused by both.
 const MOST: usize = 2_000;
+/// Rows with more uses than this are read once in a query.
+const KEPT: usize = 16;
 const LABELS: [&str; 2] = ["Pump", "Tank"];
 const ROLES: [&str; 2] = ["FEEDS", "SPARE"];
 
@@ -218,6 +220,13 @@ impl Seen {
         let answer = query.run(graph, expected.visits).unwrap();
         assert_eq!(answer.commit, graph.commit());
         assert_eq!(answer.visits, expected.visits, "{query:?}");
+        let (nodes, uses) = old.counts();
+        if query.reverse {
+            assert!(answer.reads <= KEPT * answer.visits + uses, "{query:?}");
+        } else {
+            let starts = query.from.id.map_or(nodes, |_| 1);
+            assert_eq!(answer.reads, answer.visits - starts, "{query:?}");
+        }
         let same = is_same(&answer.found, &expected.result);
         assert!(same, "{query:?}\n{answer:?}\n{expected:?}");
         assert_eq!(query.run(graph, MOST).as_ref(), Ok(&answer));
@@ -377,30 +386,43 @@ fn small() -> (Store<'static>, Pin) {
 fn a_small_graph_answers_as_worked_out_by_hand() {
     let (store, tip) = small();
     let graph = Graph::open(&store, tip).unwrap();
-    for (text, visits, ids) in [
-        ("MATCH (a {id:1})-[:FEEDS]->(b) RETURN b.id", 4, &[2, 2][..]),
+    for (text, visits, reads, ids) in [
+        (
+            "MATCH (a {id:1})-[:FEEDS]->(b) RETURN b.id",
+            4,
+            3,
+            &[2, 2][..],
+        ),
         (
             "MATCH (a {id:1})-[:FEEDS*1..2]->(b) RETURN b.id",
             6,
+            5,
             &[2, 1, 2, 1],
         ),
         // The third hop can only take the use that the first one left.
         (
             "MATCH (a {id:1})-[:FEEDS*3..3]->(b) RETURN b.id",
             12,
+            11,
             &[2, 2],
         ),
-        ("MATCH (a {id:2})<-[:FEEDS]-(b) RETURN b.id", 4, &[1, 1, 3]),
-        ("MATCH (a {id:3})<-[:FEEDS]-(b) RETURN b.id", 2, &[]),
-        ("MATCH (a {id:3})<-[:SPARE]-(b) RETURN b.id", 2, &[1]),
-        ("MATCH (a:Pump)-[:FEEDS]->(b) RETURN b.id", 7, &[2, 2, 2]),
-        ("MATCH (a {id:9})-[:FEEDS]->(b) RETURN b.id", 1, &[]),
-        ("MATCH (a:Tank {id:1})-[:FEEDS]->(b) RETURN b.id", 1, &[]),
+        (
+            "MATCH (a {id:2})<-[:FEEDS]-(b) RETURN b.id",
+            4,
+            4,
+            &[1, 1, 3],
+        ),
+        ("MATCH (a {id:3})<-[:FEEDS]-(b) RETURN b.id", 2, 3, &[]),
+        ("MATCH (a {id:3})<-[:SPARE]-(b) RETURN b.id", 2, 3, &[1]),
+        ("MATCH (a:Pump)-[:FEEDS]->(b) RETURN b.id", 7, 4, &[2, 2, 2]),
+        ("MATCH (a {id:9})-[:FEEDS]->(b) RETURN b.id", 1, 0, &[]),
+        ("MATCH (a:Tank {id:1})-[:FEEDS]->(b) RETURN b.id", 1, 0, &[]),
     ] {
         let query = parse(text).unwrap();
         let expected = Answer {
             commit: tip,
             visits,
+            reads,
             found: Found::Ids(ids.to_vec()),
         };
         assert_eq!(query.run(&graph, visits), Ok(expected), "{text}");
