@@ -1,0 +1,321 @@
+"""The arithmetic of `Graph`: building, running, editing and history."""
+
+import math
+import struct
+import tempfile
+import threading
+import unittest
+
+import knotrail as kt
+from knotrail import Graph
+
+
+def line():
+    graph = Graph()
+    x = graph.input("x")
+    return graph, x, 3 * x + 7
+
+
+def counts(graph):
+    return graph.work.examined, graph.work.ran
+
+
+def bits(value):
+    return struct.pack(">d", value).hex()
+
+
+class Building(unittest.TestCase):
+    def test_five_lines_run_and_only_what_changed_runs_again(self):
+        graph, _, y = line()
+        self.assertEqual((graph.run(y, x=10), counts(graph)), (37, (5, 5)))
+        self.assertEqual((graph.run(y, x=20), counts(graph)), (67, (3, 2)))
+        graph.swap(y)
+        self.assertEqual((graph.run(y), counts(graph)), (67, (1, 1)))
+        self.assertEqual(str(y), "7 + 3 * x")
+        graph.set_number(y.operands[0], 8)
+        self.assertEqual((graph.run(y), counts(graph)), (68, (2, 2)))
+        self.assertEqual((graph.run(y), counts(graph)), (68, (0, 0)))
+        self.assertEqual([(event.tick, event.node, event.outcome) for event in graph.work.events],
+                         [])
+
+    def test_operands_stay_in_order(self):
+        graph, x, _ = line()
+        z = graph.input("z")
+        for node, expected in [
+                (x - z, 5.0), (z - x, -5.0), (x / z, 2.0), (1 - x, -9.0), (x - 1, 9.0),
+                (1 / x, 0.1), (x / 4, 2.5), (-x, -10.0), (x * z, 50.0), (2 + x, 12.0)]:
+            with self.subTest(str(node)):
+                self.assertEqual(graph.run(node, x=10, z=5), expected)
+        self.assertEqual([one.name for one in (z - x).operands], ["z", "x"])
+        self.assertEqual([one.name for one in (x + x).operands], ["x", "x"])
+        self.assertEqual((x + z) is (x + z), False)
+
+    def test_a_formula_has_the_brackets_that_matter(self):
+        graph, x, _ = line()
+        z = graph.input("z")
+        for node, expected in [
+                (x - (z - 1), "x - (z - 1)"), (x - z - 1, "x - z - 1"),
+                ((x + z) * 2, "(x + z) * 2"), (x / (z / 2), "x / (z / 2)"),
+                (-(x + z), "-(x + z)"), (x - -z, "x - (-z)"), (x * -1.5, "x * (-1.5)"),
+                (x + (z + 1), "x + (z + 1)"), (0.1 + x, "0.1 + x")]:
+            self.assertEqual(str(node), expected)
+        for _ in range(100):
+            x = x + x
+        self.assertLess(len(str(x)), 2000)
+
+    def test_mistakes_are_refused_by_name_and_change_nothing(self):
+        graph, x, y = line()
+        graph.run(y, x=1)
+        other, theirs, _ = line()
+        before = len(graph)
+        for expected, said, run in [
+                (ValueError, "another graph", lambda: x + theirs),
+                (ValueError, "another graph", lambda: graph.run(theirs, x=1)),
+                (kt.UnknownName, "names are: x", lambda: graph.run(y, z=1)),
+                (kt.UnknownName, "names are: x", lambda: graph["z"]),
+                (ValueError, "already", lambda: graph.input("x")),
+                (ValueError, "computed", lambda: graph.run(y, {y: 1})),
+                (ValueError, "twice", lambda: graph.run(y, {x: 1}, x=2)),
+                (ValueError, "no 64-bit float", lambda: graph.run(y, x=2 ** 53 + 1)),
+                (ValueError, "no 64-bit float", lambda: x + 10 ** 400),
+                (ValueError, "finite", lambda: x + math.inf),
+                (ValueError, "finite", lambda: graph.parameter("p", math.nan)),
+                (TypeError, "bool", lambda: graph.run(y, x=True)),
+                (TypeError, "str", lambda: graph.run(y, x="1")),
+                (TypeError, "", lambda: x + "1"), (TypeError, "", lambda: x ** 2),
+                (TypeError, "", lambda: x + True),
+                (TypeError, "neither true nor false", lambda: x and y),
+                (TypeError, "expression", lambda: graph.run("y")),
+                (ValueError, "reads", lambda: graph.remove(x)),
+                (ValueError, "no operands", lambda: graph.swap(x)),
+                (ValueError, "no number", lambda: graph.set_number(y, 1)),
+                (ValueError, "reads 2", lambda: graph.set_operands(y, x))]:
+            with self.subTest(said):
+                with self.assertRaisesRegex(expected, said):
+                    run()
+        self.assertEqual((len(graph), graph.is_edited, graph.value(y)), (before, False, 10))
+        self.assertEqual(len(other), 5)
+
+    def test_edits_wait_and_can_be_discarded(self):
+        graph, x, y = line()
+        graph.run(y, x=2)
+        z = y * x
+        graph.set_operands(y, y.operands[0], x)
+        self.assertTrue(graph.is_edited)
+        graph.discard()
+        self.assertFalse(graph.is_edited)
+        self.assertEqual((str(y), graph.value(y)), ("3 * x + 7", 13))
+        with self.assertRaisesRegex(ValueError, "removed or discarded"):
+            graph.value(z)
+        graph.swap(y)
+        graph.swap(y)
+        self.assertFalse(graph.is_edited)
+        z = y * x
+        self.assertEqual(graph.value(z), 26)
+        graph.remove(z)
+        graph.commit()
+        self.assertEqual(len(graph), 5)
+
+    def test_a_refused_edit_stays_until_it_is_mended(self):
+        graph, x, y = line()
+        graph.run(y, x=0)
+        inverse = 1 / x
+        with self.assertRaises(kt.OperationRefused) as caught:
+            graph.value(inverse)
+        self.assertIsInstance(caught.exception.__cause__, ZeroDivisionError)
+        self.assertEqual((caught.exception.node, caught.exception.tick), (inverse.id, 0))
+        self.assertTrue(graph.is_edited)
+        graph.set_operands(inverse, 1, y)
+        self.assertEqual(graph.value(inverse), 1 / 7)
+        graph.set_operands(y.operands[0], 3, inverse)
+        with self.assertRaises(kt.Cycle):
+            graph.commit()
+        graph.discard()
+        self.assertEqual((graph.value(y), graph.value(inverse)), (7, 1 / 7))
+
+
+class Numbers(unittest.TestCase):
+    def test_special_floats_go_through_as_ieee_754_says(self):
+        graph, x, y = line()
+        half = x * 0.5
+        for given, expected in [(math.inf, math.inf), (-math.inf, -math.inf), (1e308, 5e307),
+                                (5e-324, 0.0), (-0.0, -0.0)]:
+            self.assertEqual(bits(graph.run(half, x=given)), bits(expected))
+        self.assertEqual(graph.run(x * x, x=1e200), math.inf)
+        # Whichever NaN comes in, one comes out, and it does not run again.
+        odd = struct.unpack(">d", bytes.fromhex("fff8000000000123"))[0]
+        self.assertEqual(bits(graph.run(y, x=odd)), "7ff8000000000000")
+        graph.run(y, x=math.nan)
+        self.assertEqual(graph.work.ran, 0)
+
+    def test_dividing_by_zero_refuses_the_whole_change(self):
+        graph = Graph()
+        x, z = graph.input("x"), graph.input("z")
+        quotient = x / z
+        graph.run(quotient, x=1, z=2)
+        with self.assertRaises(kt.OperationRefused):
+            graph.run(quotient, x=5, z=0)
+        self.assertEqual([graph.value(node) for node in (x, z, quotient)], [1, 2, 0.5])
+        with self.assertRaises(kt.OperationRefused):
+            graph.observe(x=1, z=0.0)
+        self.assertEqual(graph.ticks, 1)
+
+    def test_values_that_belong_together_are_changed_together(self):
+        graph = Graph()
+        x, z = graph.input("x"), graph.input("z")
+        inverse = 1 / (x - z)
+        graph.run(inverse, x=1, z=2)
+        # One after the other this would divide by zero on the way.
+        self.assertEqual(graph.run(inverse, x=2, z=3), -1)
+        self.assertEqual(counts(graph), (4, 1))
+        for _ in range(2):
+            with self.assertRaises(kt.OperationRefused):
+                graph.run(inverse, x=5, z=5)
+            self.assertEqual([graph.value(node) for node in (x, z, inverse)], [2, 3, -1])
+        graph.restore(0, x, z)
+        self.assertEqual([graph.value(node) for node in (x, z, inverse)], [1, 2, -1])
+
+
+class Time(unittest.TestCase):
+    def test_a_missing_input_is_waited_for(self):
+        graph, x, y = line()
+        z = y + graph.input("z")
+        with self.assertRaises(kt.Waiting) as caught:
+            graph.run(z, x=1)
+        self.assertEqual((caught.exception.inputs, caught.exception.tick), ([graph["z"]], 0))
+        self.assertEqual((graph.value(y), graph.waits_for(y)), (10, []))
+        self.assertEqual(graph.run(z, z=5), 15)
+        # At the next tick it has to be given again.
+        graph.observe(x=2)
+        self.assertEqual((graph.values(z), graph.waits_for(z)), ([15, None], [graph["z"]]))
+
+    def test_a_parameter_stays_until_it_is_given(self):
+        graph = Graph()
+        x, a = graph.input("x"), graph.parameter("a", 2)
+        y = a * x
+        for given in ({"x": 1}, {x: 2, a: 5}, {"x": 3}, {"x": 4}):
+            graph.observe(given)
+        self.assertEqual(graph.values(y), [2, 10, 15, 20])
+        graph.change(2, a=7)
+        self.assertEqual(graph.values(y), [2, 10, 21, 28])
+        graph.restore(2, a)
+        self.assertEqual(graph.values(y), [2, 10, 15, 20])
+        graph.set_number(a, 3)
+        self.assertEqual(graph.values(y), [3, 10, 15, 20])
+
+    def test_any_result_can_be_replaced_and_restored(self):
+        graph, x, y = line()
+        times = y.operands[0]
+        graph.run(y, x=1)
+        graph.change(0, {times: 100})
+        self.assertEqual(graph.value(y), 107)
+        graph.run(y, x=2)
+        self.assertEqual(graph.value(y), 107)
+        graph.restore(0, times)
+        self.assertEqual(graph.value(y), 13)
+        with self.assertRaises(kt.Absent):
+            graph.change(1, x=5)
+
+    def test_a_probe_leaves_no_trace(self):
+        graph, x, y = line()
+        for value in (1, 2, 3):
+            graph.observe(x=value)
+        held = [graph.result(node, tick) for node in graph.nodes for tick in range(3)]
+        found = graph.probe(y, x=10, tick=1)
+        self.assertEqual((found.value, found.work.examined, found.work.ran), (37, 3, 2))
+        self.assertEqual([(change.tick, change.node, change.before, change.after)
+                          for change in found.changes],
+                         [(1, x, 2, 10), (1, y.operands[0], 6, 30), (1, y, 13, 37)])
+        self.assertEqual(graph.probe(y, x=20, tick=3).value, 67)
+        self.assertIsNone(graph.probe(y, tick=3).value)
+        with self.assertRaises(kt.Absent):
+            graph.probe(y, x=20, tick=4)
+        self.assertEqual(held, [graph.result(node, tick) for node in graph.nodes
+                                for tick in range(3)])
+        self.assertEqual(graph.ticks, 3)
+
+    def test_on_demand_only_what_is_read_runs(self):
+        graph, x, y = line()
+        for value in range(10):
+            graph.observe(x=value)
+        with graph.on_demand():
+            for tick in range(10):
+                graph.change(tick, x=50 + tick)
+                self.assertEqual(graph.work.ran, 0)
+            self.assertEqual(graph.value(y, 9), 184)
+        self.assertEqual((graph.work.ran, graph.values(y)),
+                         (18, [3 * x + 7 for x in range(50, 60)]))
+        with self.assertRaises(KeyError):
+            with graph.on_demand():
+                graph.change(3, x=2)
+                raise KeyError
+        self.assertEqual(graph.value(y, 3), 13)
+
+
+class Histories(unittest.TestCase):
+    def test_a_saved_history_goes_on(self):
+        graph, x, y = line()
+        for value in (1, 2):
+            graph.observe(x=value)
+        with tempfile.TemporaryDirectory() as path:
+            graph.save(path)
+            again = Graph.open(path)
+            self.assertEqual((again.values(again["x"]), len(again)), ([1, 2], 5))
+            self.assertEqual(again.work.ran, 0)
+            again.observe(x=3)
+            graph.swap(y)
+            graph.save(path, "swapped")
+            again.save(path, "longer")
+            self.assertEqual(Graph.histories(path), ["longer", "main", "swapped"])
+            self.assertEqual([Graph.open(path, name).ticks for name in Graph.histories(path)],
+                             [3, 2, 2])
+            self.assertEqual(str(Graph.open(path, "swapped").nodes[4]), "7 + 3 * x")
+            with self.assertRaises(FileExistsError):
+                line()[0].save(path)
+            with self.assertRaisesRegex(LookupError, "longer, main, swapped"):
+                Graph.open(path, "other")
+
+    def test_a_fork_shares_the_past_and_nothing_else(self):
+        graph, x, y = line()
+        for value in (1, 2):
+            graph.observe(x=value)
+        other = graph.fork()
+        other.change(0, x=5)
+        other.swap(other.nodes[4])
+        other.observe(x=3)
+        self.assertEqual((graph.values(y), str(y)), ([10, 13], "3 * x + 7"))
+        self.assertEqual(other.values(other.nodes[4]), [22, 13, 16])
+
+
+class Limits(unittest.TestCase):
+    def test_a_change_beyond_a_limit_is_refused_whole(self):
+        graph, x, y = line()
+        graph.run(y, x=1)
+        graph.limit(operations=2)
+        with self.assertRaises(kt.OutOfBudget):
+            graph.run(y, x=2)
+        self.assertEqual((graph.value(x), graph.value(y)), (1, 10))
+        graph.limit(operations=3)
+        self.assertEqual(graph.run(y, x=2), 13)
+        with self.assertRaises(kt.TooManyOperations):
+            small = Graph(limit=4)
+            small.run(3 * small.input("x") + 7, x=1)
+
+    def test_stop_ends_a_change_from_another_thread(self):
+        graph = Graph()
+        y = graph.input("x")
+        for _ in range(3000):
+            y = y + 1
+        graph.run(y, x=1)
+        held = 1
+        timer = threading.Timer(0.01, graph.stop)
+        timer.start()
+        with self.assertRaises(kt.Stopped):
+            for value in range(1000):
+                graph.run(y, x=value)
+                held = value
+        self.assertEqual(graph.value(y), held + 3000)
+
+
+if __name__ == "__main__":
+    unittest.main()
