@@ -107,4 +107,3 @@ pub mod rows;
 pub mod substitution;
 pub mod undo;
 pub mod walk;
-pub mod watch;
