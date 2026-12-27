@@ -16,7 +16,7 @@ From the tutorial checkout run `cargo run --locked -p knotrail --example increme
 let old = Graph::open(&store, first)?;
 ```
 
-For the ordered1 snapshot equivalent follow the [CLI journal walkthrough](../cli.md). It uses the twelve-node fixture and a separate storage profile.
+To do this from the command line follow the [CLI walkthrough](../cli.md). It uses the twelve-node grid.
 
 ## In Workbench
 
