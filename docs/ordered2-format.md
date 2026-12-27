@@ -33,7 +33,7 @@ A segment can hold objects that no commit of interest reaches. Nothing is asked 
 
 ## Objects
 
-Every object starts with eight bytes: `KTR2`, a kind and three detail bytes. The detail bytes are zero except in a chunk. Nothing may follow the content described here.
+Every object starts with eight bytes: `KTR2`, a kind and three detail bytes. The detail bytes are zero except in a chunk and in the root of an [index](#indexes). Nothing may follow the content described here.
 
 | Kind | Object | Content after the first eight bytes |
 |---|---|---|
@@ -42,6 +42,7 @@ Every object starts with eight bytes: `KTR2`, a kind and three detail bytes. The
 | `X` | Edits | u64 number of edits, then the [edits](#edits) |
 | `I` | Import | The root of the ordered1 snapshot that the graph came from, a pin. Whoever has no such snapshot cannot check it |
 | `T` | Chunk | A piece of a [map](#maps) |
+| `D` | Root of an index | See [indexes](#indexes). No commit names one |
 
 The changes of a commit are edits, or an import if it has no parent. The parents of a commit are all different.
 
@@ -78,7 +79,7 @@ The slots of an owner count from zero without gaps. `R` and `E` follow from `F`.
 
 Each map is a tree of chunks. The leaves, level 0, hold the entries. A chunk one level up holds one entry for each chunk below it: the last key in that chunk, and as its value the chunk's pin and a u64 number of leaf entries below it. A chunk is always exactly one level above those it names. The keys of a level are in strictly ascending order across all of its chunks, so no chunk occurs twice in a map. A reader that checks this as it goes visits each chunk at most once, whatever a file claims.
 
-The three detail bytes of a chunk are the letter of the map, the level and the encoding, which is 1.
+The three detail bytes of a chunk are the letter of the map, the level and the encoding, which is 1 for every map of a graph. Encoding 2 is the same with [keys of up to six words](#indexes).
 
 | Bytes | Content |
 |---|---|
@@ -114,6 +115,32 @@ hash(key, level):  h = level + 1
 ```
 
 `level` is that of the chunk being filled. The last chunk of a level ends with the last entry. While a level has more than one chunk, their entries form the next level in the same way. The chunk that remains is the root. So a chunk above the leaves can have a single entry, but the root cannot.
+
+### Indexes
+
+Experimental. A session can keep [two indexes](compute.md#opening-without-asking-the-consumer) beside a graph. **They are derived and no part of any history.** The kind `D` and the letters below appear in nothing that a commit reaches. So a check of a history never meets them, compaction leaves them out, and a reader of graphs can pass over them. A segment can hold them beside other objects. Whoever loses one makes it again.
+
+The root of an index is an object of the kind `D`. Its first detail byte says which index it is, and the others are zero. The content is the pin of the state that it describes, the 32 bytes of `Operations::version`, a u64 and the pins of its root chunks.
+
+| First detail byte | The u64 | Root chunks |
+|---|---|---|
+| `D` | The longest delay of any use, or zero | `D`, `T`, `L` |
+| `O` | A height that none was ever above | `H` |
+
+| Map | Key | Value |
+|---|---|---|
+| `D` | Occurrence | u64 longest delay of its uses. If it has or watches topics, then u32 number of topics it has, those, and those it watches, 32 bytes each. Both lists are in strictly ascending order of bytes |
+| `T` | Topic (four words), 0 for had or 1 for watched, occurrence | Nothing |
+| `L` | The largest u64 minus the longest delay, occurrence | Nothing |
+| `H` | Occurrence | Twice its height, plus one if its provenance is needed, in the fewest whole bytes that hold it and at least one |
+
+`D` holds only occurrences that declare anything, and `L` only those with a delay above zero. The words of a topic are its 32 bytes, eight at a time as u64. `T` and `L` follow from `D`.
+
+A chunk of `T` has the encoding 2. It has seven widths, for six words and the ends column, and [the hash that ends a chunk](#where-a-chunk-ends) goes over six words. The other three maps have the encoding 1.
+
+The first index follows from the graph and the version alone, so equal ones have equal roots. Heights depend on the order of edits. An index of heights is right if every occurrence of the graph has one and nothing else has, each height is above those of its inputs without a delay, none is above the number in the root, and the inputs of whatever is needed are needed too.
+
+[A test](../tests/index.rs) pins the bytes of both. No second reader reads them.
 
 ## Edits
 

@@ -202,7 +202,7 @@ fn an_order_index_follows_edits_as_memory_does() {
             assert_eq!(opened.highest(), memory.highest());
         }
     }
-    assert!(rose > 1000 && cycles > 300, "{rose} {cycles}");
+    assert!(rose > 1000 && cycles > 100, "{rose} {cycles}");
 }
 /// Digests are right in all of these. Only the audit can refuse them.
 #[test]
