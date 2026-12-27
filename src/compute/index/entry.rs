@@ -40,8 +40,9 @@ pub(super) fn entry_key(id: Id) -> Key {
 }
 pub(super) fn topic_key(topic: &Topic, side: Side, id: Id) -> Key<LONG> {
     let mut key = [0; LONG];
-    for (word, bytes) in key.iter_mut().zip(topic.as_bytes().chunks_exact(WORD)) {
-        *word = u64::from_le_bytes(bytes.try_into().expect("a whole word"));
+    let (words, _) = topic.as_bytes().as_chunks::<WORD>();
+    for (word, bytes) in key.iter_mut().zip(words) {
+        *word = u64::from_le_bytes(*bytes);
     }
     key[LONG - 2] = side as u64;
     key[LONG - 1] = id;
