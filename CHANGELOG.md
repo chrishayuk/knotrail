@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+For a possible v0.8.1. Only faults of storage are fixed. The API and the bytes of all files stay as they are.
+
+### Fixed
+
+These were found by [simulating a loss of power](docs/ordered2.md#a-simulated-loss-of-power). No power was cut, and none of them was seen on a real device. **v0.8.0 has all of them.** Which older releases have each one was read from their source, and not tried.
+
+- **Fix backups that a loss of power could leave without a pack.** The database could have its final name while the name of a pack was lost. Such a backup was refused when it was read, and so was making it again. The opposite was possible too: files of SQLite beside a backup that had lost its name, which also kept the next one from it. In v0.7.8 and v0.8.0. Up to v0.7.7 a backup had its name first and was [worse](#v078--2026-12-27).
+- **Fix `Durability::System` losing more than the newest publications.** On macOS a loss of power after a checkpoint could take everything that was only in the log, also old commits, and leave a repository that looked empty, without an error. A checkpoint now asks the device to empty its cache. SQLite makes one after about a thousand pages of log and when the last connection closes. In v0.2.0 to v0.8.0.
+- **Fix a compaction with `Durability::System` that could be undone after the old packs had been deleted.** Then the history was lost. `compact` now returns only after a full flush. In v0.2.0 to v0.8.0, on macOS.
+- Fix new repositories and archives that a loss of power could leave damaged while they were created. They are now created with a full flush at any durability. In v0.8.0. Older versions create them in another way.
+- **Fix a journal of ordered1 that a loss of power could damage or take back.** Its last publication could be undone although it had been acknowledged. On macOS all of it could be damaged, not always with an error. It now asks the device to empty its cache with each sync, and syncs the directory. **On macOS publishing takes longer.** For a graph of 1,000 nodes the median went from 14 to 15 ms to 41 to 42 ms on an M3 Max with a load of 140 to 210. In v0.1.0 to v0.8.0.
+
 ## [v0.8.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.8.0) — 2026-12-27
 
 **A smaller engine with one way to do each thing, and storage that was tested against failure.** Code for v0.7 needs changes. [The API of v0.8](docs/api-0.8.md) shows them side by side. Repositories, packs and sessions that v0.7.7 wrote continue without conversion, except packs of a repository that was opened through a `file:` URI.
