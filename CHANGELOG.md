@@ -14,6 +14,7 @@
 - **`compute::Log`: what a session was told, in order.** Every accepted call of a `Session` or an `Evolution` is one entry, with the commit it led to, the logical limit it was accepted under and a digest over all entries before it. Refused calls and probes leave none. `Log::session` and `Log::evolution` make the same one again from it, up to any entry. If another commit comes out, that is refused with the entry and both commits. **A session that is never saved keeps every value that it was told,** also a replacement that no longer holds, until `hand_over`. [How it works](docs/compute.md#the-log).
 - **`compute::tables`** keeps the log in SQLite, with a row for the session and one for every tick, inside a transaction of the caller. A save adds only new entries. It is not connected to `Repository` yet, and `Archive` stays until it is. [Every byte](docs/session-format.md) is described, with a fixture and a reader in Python.
 - **`Session::revise_from`** moves to another commit from a tick on. Earlier ticks keep theirs. It takes the pin of a reason, which goes into the log. `Archive` refuses a session whose ticks run on different commits, since it keeps only one.
+- Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.
 
 ## [v0.8.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.8.0) — 2026-12-27
 
