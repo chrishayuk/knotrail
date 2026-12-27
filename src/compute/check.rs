@@ -85,10 +85,12 @@ pub(super) fn run<O: Operations>(
     context: &Context<'_, '_, O>,
     limits: Limits,
     ticks: impl IntoIterator<Item = u64>,
+    // Those that are in doubt at every tick.
+    whole: &[Id],
 ) -> Result<Checked, Refusal<O::Error>> {
     let ticks: BTreeSet<u64> = ticks.into_iter().collect();
     let end = ticks.last().map_or(0, |last| last + 1);
-    let stale = context.stale.places(end);
+    let stale = context.stale.places(end, whole);
     let not_compared = stale.filter(|(tick, _)| ticks.contains(tick)).count();
     let mut wanted = BTreeSet::new();
     for tick in ticks {

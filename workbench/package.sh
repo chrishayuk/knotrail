@@ -40,7 +40,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 lipo -create "${binaries[@]}" -output "$app/Contents/MacOS/KnotrailWorkbench"
 strip -S -x "$app/Contents/MacOS/KnotrailWorkbench"
 cp workbench/Info.plist "$app/Contents/"
-cp LICENSE workbench/Fixtures/supply.ktr "$app/Contents/Resources/"
+cp LICENSE workbench/Fixtures/supply.db "$app/Contents/Resources/"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
 if grep -rqaF -e "$root" -e "$HOME" "$app"; then

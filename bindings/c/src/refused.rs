@@ -66,7 +66,6 @@ impl From<Error> for Refused {
             Error::Invalid => "invalid",
             Error::Missing => "missing",
             Error::Limit => "limit",
-            Error::Syntax => "syntax",
             _ => OTHER,
         };
         Self::new(kind, error)
@@ -86,6 +85,8 @@ impl From<Failure> for Refused {
                 Self::new(kind, error)
             }
             Failure::Database(error) => Self::new("database", error),
+            // It was written. So this is no failure like the one inside.
+            committed @ Failure::Committed(_) => Self::new("committed", committed),
             other => Self::new(OTHER, other),
         }
     }

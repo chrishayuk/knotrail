@@ -48,10 +48,6 @@ class LimitExceeded(Refused):
     """A declared bound of the graph is exceeded."""
 
 
-class WrongSyntax(Refused):
-    """The query syntax is not supported."""
-
-
 class Conflict(Refused):
     """Two histories changed the same `places`."""
 
@@ -74,6 +70,11 @@ class FileExists(FileFailed):
 
 class DatabaseFailed(Refused):
     """SQLite failed. Open the repository again before retrying."""
+
+
+class Committed(Refused):
+    """It was written, and something failed after that: the file was moved or replaced
+    meanwhile. Do not write it again. Open the repository where it is now."""
 
 
 class OtherGraph(Refused):
@@ -156,14 +157,13 @@ class Panicked(Refused):
 
 KINDS = {
     "absent": Absent, "budget": OutOfBudget, "busy": Busy, "closed": Closed,
-    "conflict": Conflict, "cycle": Cycle, "damaged": Damaged,
+    "committed": Committed, "conflict": Conflict, "cycle": Cycle, "damaged": Damaged,
     "database": DatabaseFailed, "file": FileFailed,
     "file_exists": FileExists, "foreign": Foreign, "format": WrongFormat, "invalid": Invalid,
     "limit": LimitExceeded, "missing": Missing, "no_file": NoFile, "operation": OperationRefused,
     "operations": TooManyOperations, "other": Refused, "other_graph": OtherGraph,
     "panicked": Panicked, "request": BadRequest, "stale": Stale, "stopped": Stopped,
-    "stranded": Stranded, "syntax": WrongSyntax, "unread": Unread,
-    "unsupported": Unsupported}
+    "stranded": Stranded, "unread": Unread, "unsupported": Unsupported}
 
 
 def refused(details):

@@ -2,8 +2,8 @@
 
 | File | Contents | How to read it |
 |---|---|---|
-| `.ktr` | One immutable ordered1 snapshot | `inspect`, `verify`, Workbench or Rust `Snapshot::open` |
-| `.db` | Private SQLite journal of complete snapshots | `audit`, `restore`, Workbench read-only or Rust `Journal` |
+| `.ktr` | One immutable ordered1 snapshot | `knotrail-convert` or Rust `Snapshot::open` |
+| `.db` | Private SQLite journal of complete snapshots | `knotrail-convert` or Rust `Journal` |
 | `.html` | Self-contained read-only graph projection with executable viewer code | Open a trusted export in a browser. Retain the original snapshot for restoration |
 
 Extensions are conventions. Check the contents and the expected root. The CLI emits JSON receipts and projections on stdout. Neither HTML nor JSON is a supported graph import format.

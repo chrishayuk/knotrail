@@ -153,6 +153,11 @@ impl Topic {
     pub(super) fn from_bytes(bytes: Pin) -> Self {
         Self(bytes)
     }
+    /// One that was written as its bytes.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn saved(bytes: Pin) -> Self {
+        Self(bytes)
+    }
     pub(super) fn as_bytes(&self) -> &[u8] {
         &self.0
     }

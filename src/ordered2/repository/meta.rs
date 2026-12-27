@@ -45,7 +45,13 @@ impl Need {
     }
 }
 /// Names and highest versions of the features that this version understands.
+#[cfg(feature = "compute")]
+const KNOWN: &[(&str, i64)] = &[(SESSIONS, 1)];
+#[cfg(not(feature = "compute"))]
 const KNOWN: &[(&str, i64)] = &[];
+/// Saved sessions name commits that a compaction has to keep.
+#[cfg(feature = "compute")]
+pub(crate) const SESSIONS: &str = "sessions";
 
 /// Refuse a feature that this version does not know, if it asks for that.
 fn features(db: &Connection, file: &Path, refused: Need) -> Result<(), Failure> {

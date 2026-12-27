@@ -61,8 +61,8 @@ A reply holds `done` or `refused`. A refusal has one of these kinds, a `message`
 | `kind` | Refused because of | Also has |
 |---|---|---|
 | `request`, `format`, `closed`, `busy`, `panicked` | How the call was made | With `format`: `library`, `caller` |
-| `unsupported`, `stale`, `damaged`, `unread`, `invalid`, `missing`, `limit`, `syntax`, `conflict` | The graph or its history | With `conflict`: `places` |
-| `no_file`, `file_exists`, `file`, `database` | A file | |
+| `unsupported`, `stale`, `damaged`, `unread`, `invalid`, `missing`, `limit`, `conflict` | The graph or its history | With `conflict`: `places` |
+| `no_file`, `file_exists`, `file`, `database`, `committed` | A file. After `committed` everything was written, and the file has been moved or replaced since | |
 | `absent`, `stranded`, `foreign` | What a change or an operation names | `node`, `tick`, and with `absent` `what` it is |
 | `operation` | What the host answered or raised | `node`, `tick`, `reason` |
 | `cycle`, `operations`, `budget`, `stopped`, `other_graph` | The computation as a whole | |

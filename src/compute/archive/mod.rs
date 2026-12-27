@@ -355,7 +355,8 @@ impl<C: Codec> Archive<C> {
         else {
             return Ok(None);
         };
-        let resumed = Evolution::resume(session, store).map_err(Unresumed::Refused)?;
+        let base = [(0, session.revision())];
+        let resumed = Evolution::resume(session, store, &base, 0).map_err(Unresumed::Refused)?;
         Ok(Some(resumed))
     }
     fn find_session<O>(

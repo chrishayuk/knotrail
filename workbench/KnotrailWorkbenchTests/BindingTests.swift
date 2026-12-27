@@ -5,15 +5,18 @@ import XCTest
 final class BindingTests: XCTestCase {
   func testGridLab() async throws {
     let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-      .deletingLastPathComponent().appendingPathComponent("Fixtures/supply.ktr")
+      .deletingLastPathComponent().appendingPathComponent("Fixtures/supply.db")
     for (q, ids, budget) in [(GridQuestion.east, ["4"], 2), (.town, ["6"], 3), (.suppliers, ["4", "5"], 3)] {
       let reply = try await q.run(file, budget: budget)
-      XCTAssertEqual(reply.results, ids)
+      XCTAssertEqual(reply.rows, ids)
       XCTAssertEqual(reply.visits, budget)
       do {
         _ = try await q.run(file, budget: budget - 1)
         XCTFail("Should refuse a short visit limit")
-      } catch { XCTAssertEqual(error.localizedDescription, "Limit") }
+      } catch {
+        XCTAssertEqual(
+          error.localizedDescription, "the query needs more than \(budget - 1) visits")
+      }
     }
   }
 
@@ -32,7 +35,7 @@ final class BindingTests: XCTestCase {
     XCTAssertEqual(grid.frames[3].outcomes[4], "new provenance")
     XCTAssertEqual(grid.frames[4].ran, [])
     XCTAssertEqual(grid.frames[5].values[5], 99.9)
-    XCTAssertEqual(grid.frames.first?.root, grid.frames.last?.root)
+    XCTAssertEqual(grid.frames.first?.commit, grid.frames.last?.commit)
   }
 
   func testShopRecording() throws {
@@ -90,43 +93,45 @@ final class BindingTests: XCTestCase {
     let session = Engine()
     let a = try await session.send(["op": "state"])
     let first = try XCTUnwrap(a.graph)
-    XCTAssertEqual(first.root, "7a39d372347530a61260636f63fe9b30c648cd2ba425171c66274313d4657a77")
+    XCTAssertEqual(first.commit, "bf868066043d5d3aecc2e0987583e9463f8fc5ce7e036be860767fababc7382c")
     XCTAssertEqual(first.nodes.count, 12)
-    XCTAssertEqual(first.nodes[3].incoming.count, 3)
+    XCTAssertEqual(first.nodes[3].readBy.count, 3)
     let query = "MATCH (s {id:1})-[:FEEDS]->(t) RETURN t.id"
-    let request = ["op": "query", "text": query, "root": first.root, "budget": "4"]
+    let request = ["op": "query", "text": query, "commit": first.commit, "visits": "4"]
     var short = request
-    short["budget"] = "3"
+    short["visits"] = "3"
     do {
       _ = try await session.send(short)
-      XCTFail("budget")
-    } catch { XCTAssertEqual(error.localizedDescription, "Limit") }
+      XCTFail("visits")
+    } catch {
+      XCTAssertEqual(error.localizedDescription, "the query needs more than 3 visits")
+    }
     let r = try await session.send(request)
-    XCTAssertEqual(r.results, ["4", "4", "5"])
-    let edit = ["op": "edit", "source": "1", "slot": "1", "target": "5", "root": first.root]
+    XCTAssertEqual(r.rows, ["4", "4", "5"])
+    let edit = ["op": "edit", "source": "1", "slot": "1", "target": "5", "commit": first.commit]
     let next = try await session.send(edit)
     let b = try XCTUnwrap(next.graph)
-    XCTAssertEqual(b.parent, first.root)
+    XCTAssertEqual(b.parents, [first.commit])
     do {
       _ = try await session.send(edit)
       XCTFail("stale")
-    } catch { XCTAssertEqual(error.localizedDescription, "Stale selection") }
+    } catch { XCTAssertEqual(error.localizedDescription, "another commit is shown now") }
     var revised = request
-    revised["root"] = b.root
+    revised["commit"] = b.commit
     let s = try await session.send(revised)
-    XCTAssertEqual(s.results, ["4", "5", "5"])
-    let changes = try await session.send(["op": "changes", "root": b.root, "index": "0"])
-    XCTAssertEqual(changes.results?.count, 1)
+    XCTAssertEqual(s.rows, ["4", "5", "5"])
+    let changes = try await session.send(["op": "changes", "commit": b.commit, "index": "0"])
+    XCTAssertEqual(changes.rows?.count, 1)
     XCTAssertEqual(first.columns, [[0, 1, 2], [3, 4], [5, 6, 7], [8, 9, 10, 11]])
-    let snapshot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: snapshot) }
-    _ = try await session.send(["op": "save", "root": b.root, "path": snapshot.path])
-    let reopened = try await Engine().send(["op": "open", "path": snapshot.path])
-    XCTAssertEqual(reopened.graph?.root, b.root)
-    _ = try await session.send(["op": "select", "root": b.root, "index": "0"])
+    let saved = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: saved) }
+    _ = try await session.send(["op": "save", "commit": b.commit, "path": saved.path])
+    let reopened = try await Engine().send(["op": "open", "path": saved.path])
+    XCTAssertEqual(reopened.graph?.commit, b.commit)
+    _ = try await session.send(["op": "select", "commit": b.commit, "index": "0"])
     let restored = try await session.send(request)
-    XCTAssertEqual(restored.results, r.results)
-    let paths = try await session.send(["op": "trace", "root": first.root, "source": "1"])
-    XCTAssertEqual(paths.visits, 9)
+    XCTAssertEqual(restored.rows, r.rows)
+    let paths = try await session.send(["op": "trace", "commit": first.commit, "source": "1"])
+    XCTAssertEqual(paths.lines?.count, 9)
   }
 }

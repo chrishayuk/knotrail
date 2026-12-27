@@ -2,14 +2,13 @@
 use super::Session;
 use crate::{
     compute::{
-        evidence::Evidence,
         log::{Checkpoint, Content, Note, Receipt, Standing, Stored, StoredAs, Unadmitted},
         reach::everything,
         timeline::{Held, Kept, Placed},
-        Codec, ExecutionContract, Operations, Options, Place, Refusal,
+        Codec, ExecutionContract, Operations, Place, Refusal,
     },
-    ordered2::{Graph, Maps, Store},
-    Error, Id, Pin,
+    ordered2::{Graph, Maps},
+    Error, Id,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -26,8 +25,8 @@ impl<O: Operations> Session<O> {
     /// next tick on. Results of these that are in doubt are computed first, as part of this call and its budget.
     /// Nothing else runs, and no entry of the log is read.
     ///
-    /// With an [index](Options::index) this asks about every occurrence that the
-    /// session does not know yet, and does not use the index from then on.
+    /// With an [index](Options::index) this asks about every occurrence that reads an
+    /// earlier tick, once.
     ///
     /// Nobody goes on from it before a [receipt](Session::admit) says that it was
     /// verified.
@@ -73,7 +72,6 @@ impl<O: Operations> Session<O> {
         if self.state.is_probe() || ticks == 0 || !self.traces_provenance() {
             return Err(Error::Unsupported.into());
         }
-        self.know_everything(graph)?;
         let notes = &self.state.notes;
         let end = notes.end().filter(|_| notes.unsaved().is_empty());
         let (_, entries, last) = end.ok_or(Error::Stale)?;
@@ -91,8 +89,9 @@ impl<O: Operations> Session<O> {
         Ok(checkpoint)
     }
     /// Take what came of verifying a checkpoint into the log. If it found a
-    /// difference, the checkpoint is never used, and every result before it is
-    /// given up here and computed again when something needs it.
+    /// difference, the checkpoint is never used. Every result is given up here, also
+    /// those of later ticks, and computed again when something needs it. The save of
+    /// the entry drops the results in the repository too, for every session.
     ///
     /// The session can have gone on since. If a tick before the checkpoint has
     /// changed meanwhile, this is refused. Returns false, and leaves no entry, if
@@ -104,7 +103,6 @@ impl<O: Operations> Session<O> {
         if self.state.is_probe() {
             return Err(Unadmitted::Unknown);
         }
-        let ticks = self.state.notes.standings().find(receipt)?.ticks;
         let note = Note::Verified(Box::new(receipt.clone()));
         let (tip, limit) = (self.revision(), self.options.budget.logical);
         if !self.state.notes.admit(receipt)? {
@@ -112,7 +110,9 @@ impl<O: Operations> Session<O> {
         }
         self.state.notes.add(note, tip, limit);
         if receipt.finding.is_some() {
-            self.state.release(ticks);
+            self.give_up();
+            // They hold in the repository until that is saved.
+            self.state.is_lent = false;
         }
         Ok(true)
     }
@@ -131,6 +131,7 @@ impl<O: Operations> Session<O> {
     where
         C: Codec<Value = O::Value>,
     {
+        self.state.learn_every_reader(graph)?;
         let reach = self.reach(graph)?;
         let in_doubt = reach
             .iter()
@@ -190,24 +191,7 @@ impl<O: Operations> Session<O> {
         }
         Ok(reach)
     }
-    /// A session with this evidence and these commits, and every result in doubt.
-    /// Nothing runs. This compares each commit with the one before it.
-    pub(in crate::compute) fn with_evidence(
-        ops: O,
-        store: &Store<'_>,
-        options: Options,
-        evidence: Evidence<O::Value>,
-        commits: &[(u64, Pin)],
-    ) -> Result<Self, Refusal<O::Error>> {
-        let (first, rest) = commits.split_first().ok_or(Error::Missing)?;
-        let graph = Graph::open(store, first.1)?;
-        let mut session = Self::resume(ops, &graph, options, evidence, None)?;
-        for (tick, pin) in rest {
-            session.redirect_rest(*tick, &Graph::open(store, *pin)?)?;
-        }
-        Ok(session)
-    }
-    /// Take results over as they are. False if the codec cannot read one of them,
+    /// Take results over as they are, where nothing is known. False if the codec cannot read one of them,
     /// or reads another value than it was. The latest checkpoint comes last.
     pub(in crate::compute) fn hold<C>(&mut self, codec: &C, content: &Content) -> bool
     where
@@ -215,6 +199,9 @@ impl<O: Operations> Session<O> {
     {
         self.went_on_from = content.ticks;
         for (place, saved) in &content.results {
+            if !self.state.stale.contains(*place) {
+                continue;
+            }
             let held = match &saved.held {
                 StoredAs::Pending(waits) => Held::Pending(waits.clone().into()),
                 StoredAs::Value { identity, value } => {

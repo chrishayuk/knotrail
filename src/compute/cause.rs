@@ -5,7 +5,7 @@
 use super::{Operations, Topic};
 use crate::{
     ordered2::{Occurrence, Outgoing},
-    Error, Pin,
+    Pin,
 };
 use sha2::{Digest, Sha256};
 
@@ -57,9 +57,15 @@ impl Method {
 pub(super) struct Cause(Sha256);
 impl Cause {
     fn field(&mut self, field: Field, bytes: &[u8]) {
+        self.field_of(field, [bytes, &[]]);
+    }
+    /// One field whose bytes are these two, one after the other.
+    fn field_of(&mut self, field: Field, [first, rest]: [&[u8]; 2]) {
         self.0.update([field as u8]);
-        self.0.update((bytes.len() as u64).to_le_bytes());
-        self.0.update(bytes);
+        self.0
+            .update(((first.len() + rest.len()) as u64).to_le_bytes());
+        self.0.update(first);
+        self.0.update(rest);
     }
     /// The occurrence is included, so equal siblings keep separate results.
     pub fn operation(method: &Method, node: &Occurrence<'_>) -> Self {
@@ -81,8 +87,10 @@ impl Cause {
         self.field(Field::Override, identity);
         self.finish()
     }
-    pub fn input(&mut self, edge: &Outgoing<'_>, source: &Source) -> Result<(), Error> {
-        self.field(Field::Use, &edge.declaration().encode()?);
+    pub fn input(&mut self, edge: &Outgoing<'_>, source: &Source) {
+        // Its stored bytes, without putting them together: this runs for each
+        // input of each operation.
+        self.field_of(Field::Use, [&edge.head(), edge.record.as_bytes()]);
         match source {
             Source::Provenance(pin) => self.field(Field::Caused, pin),
             Source::Identity(pin) => self.field(Field::Identified, pin),
@@ -91,7 +99,6 @@ impl Cause {
             Source::Pending => self.field(Field::Pending, &[]),
             Source::Unread => self.field(Field::Unread, &[]),
         }
-        Ok(())
     }
     /// Everything found under a topic, which may be nothing.
     pub fn found(&mut self, topic: &Topic, nodes: &[Occurrence<'_>]) {
@@ -123,4 +130,28 @@ pub(super) enum Source {
     /// The operation did not look. Never part of a cause, only of what
     /// [`super::unread::Seen`] compares.
     Unread,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ordered2::{Body, EdgeDecl, Value};
+
+    #[test]
+    fn a_use_counts_with_the_bytes_that_are_stored() {
+        let used = EdgeDecl {
+            id: 7,
+            target: 2,
+            port: 3,
+            weight: -0.5,
+            body: Body::new("role", 1, &[("key", Value::Uint(4))]).unwrap(),
+        };
+        let stored = used.encode().unwrap();
+        let read = Outgoing::decode(Default::default(), &stored).unwrap();
+        let (mut parts, mut whole) = (Cause(Sha256::new()), Cause(Sha256::new()));
+        parts.input(&read, &Source::Pending);
+        whole.field(Field::Use, &stored);
+        whole.field(Field::Pending, &[]);
+        assert_eq!(parts.finish(), whole.finish());
+    }
 }

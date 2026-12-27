@@ -132,14 +132,12 @@ impl<E> From<Unread> for Unmade<E> {
         Self::Unread(unread)
     }
 }
-/// Without an index, because a checkpoint and what is lost need every use with a
-/// delay. On demand, so that nothing runs which a learned graph does not need, and
+/// On demand, so that nothing runs which a learned graph does not need, and
 /// bounded only by the budget for all of it.
 fn making(options: &Options, budget: Budget) -> Options {
     Options {
         operations: usize::MAX,
         evaluation: Evaluation::OnDemand,
-        index: None,
         budget,
         ..options.clone()
     }
@@ -322,7 +320,7 @@ impl Log {
     /// Where a session goes on: from the latest checkpoint that it can, with all
     /// earlier ones that count, so that what a call needs of an earlier tick is
     /// made again from the one before that.
-    fn start(&self, store: &Store<'_>) -> Result<Start, Unread> {
+    pub(in crate::compute) fn start(&self, store: &Store<'_>) -> Result<Start, Unread> {
         let standings = self.known()?;
         let Some((entry, commits)) = self.latest(&standings, u64::MAX, store) else {
             return Ok(Start::default());
@@ -378,49 +376,81 @@ impl Log {
         C: Codec<Value = O::Value>,
     {
         let ticks = self.checkpoints[&entry].content.ticks;
-        let mut evidence = Evidence::default();
-        for entry in &self.entries[1..entry as usize] {
-            self.supply(entry, codec, &mut evidence)?;
-        }
+        let evidence = self.evidence(entry as usize, codec, || false)?;
         if evidence.ticks() != ticks {
             return Err(Unread::Damaged { entry }.into());
         }
-        let session = Session::with_evidence(ops, store, options, evidence, &start.commits);
+        let first = start.commits.first().ok_or(Unread::Damaged { entry })?;
+        let graph = Graph::open(store, first.1).map_err(|e| refused(entry)(e.into()))?;
+        let session = Session::resume(ops, &graph, options, evidence, None);
         let mut session = session.map_err(refused(entry))?;
+        session
+            .run_on(store, &start.commits)
+            .map_err(refused(entry))?;
+        self.hold(start, &mut session, codec)?;
+        Ok(session)
+    }
+    /// Take the results of these checkpoints over, where nothing is known.
+    pub(in crate::compute) fn hold<O, C>(
+        &self,
+        start: &Start,
+        session: &mut Session<O>,
+        codec: &C,
+    ) -> Result<(), Unmade<O::Error>>
+    where
+        O: Operations,
+        C: Codec<Value = O::Value>,
+    {
         for entry in start.held.iter().copied() {
             if !session.hold(codec, &self.checkpoints[&entry].content) {
                 return Err(Unmade::Value { entry });
             }
         }
-        Ok(session)
-    }
-    /// What an entry supplied, without following what it led to.
-    fn supply<C: Codec, E>(
-        &self,
-        entry: &Entry,
-        codec: &C,
-        evidence: &mut Evidence<C::Value>,
-    ) -> Result<(), Unmade<E>> {
-        let number = entry.number();
-        let fact = entry.fact()?.with(|bytes| codec.decode(bytes));
-        let (place, correction) = match fact.ok_or(Unmade::Value { entry: number })? {
-            Fact::Observe { tick, values } if tick == evidence.ticks() => {
-                let values = values.into_iter().map(|(id, v)| (id, Arc::new(v)));
-                evidence.observations.push(values.collect());
-                return Ok(());
-            }
-            Fact::Observe { .. } => return Err(Unread::Damaged { entry: number }.into()),
-            Fact::Replace { tick, node, value } => {
-                ((tick, node), Correction::Replace(value.map(Arc::new)))
-            }
-            Fact::Withdraw { tick, node } => ((tick, node), Correction::Withdraw(true)),
-            Fact::Reinstate { tick, node } => ((tick, node), Correction::Withdraw(false)),
-            Fact::ObserveLate { .. } => return Err(other_kind(entry)),
-            // The checkpoint has the commits that these led to.
-            _ => return Ok(()),
-        };
-        evidence.correct(place, correction);
         Ok(())
+    }
+    /// The number of ticks before a checkpoint that is there.
+    #[cfg(feature = "sqlite")]
+    pub(in crate::compute) fn ticks_before(&self, entry: u64) -> u64 {
+        self.checkpoints[&entry].content.ticks
+    }
+    /// What the entries before one supplied, without following what they led to.
+    /// Asks before each whether to stop.
+    pub(in crate::compute) fn evidence<C: Codec, E>(
+        &self,
+        end: usize,
+        codec: &C,
+        stop: impl Fn() -> bool,
+    ) -> Result<Evidence<C::Value>, Unmade<E>> {
+        let mut evidence = Evidence::default();
+        for entry in &self.entries[1..end] {
+            let number = entry.number();
+            if stop() {
+                return Err(refused(number)(Refusal::Stopped));
+            }
+            let fact = entry
+                .fact()?
+                .with(|bytes| codec.decode(bytes).map(Arc::new));
+            let (place, correction) = match fact.ok_or(Unmade::Value { entry: number })? {
+                Fact::Observe { tick, values } if tick == evidence.ticks() => {
+                    evidence.observations.push(values.into_iter().collect());
+                    continue;
+                }
+                Fact::Observe { .. } => return Err(Unread::Damaged { entry: number }.into()),
+                Fact::Replace { tick, node, value } => ((tick, node), Correction::Replace(value)),
+                Fact::Withdraw { tick, node } => ((tick, node), Correction::Withdraw(true)),
+                Fact::Reinstate { tick, node } => ((tick, node), Correction::Withdraw(false)),
+                Fact::ObserveLate { .. } => return Err(other_kind(entry)),
+                // These supply nothing. Somebody else knows the commits.
+                Fact::Begin(_)
+                | Fact::Revise { .. }
+                | Fact::Rebase { .. }
+                | Fact::Contract(_)
+                | Fact::Checkpoint { .. }
+                | Fact::Verified(_) => continue,
+            };
+            evidence.correct(place, correction);
+        }
+        Ok(evidence)
     }
     /// Compute again what a checkpoint of a session holds, from the last one
     /// before it that has authority or from the beginning, and compare all of it.
@@ -499,7 +529,11 @@ impl Log {
     }
     /// Whether this is asked of the right log, and every contract in it is this one. Asked before any value is
     /// decoded, since another codec can read the same bytes as other values.
-    fn agree<E>(&self, subject: Subject, given: &ExecutionContract) -> Result<(), Unmade<E>> {
+    pub(in crate::compute) fn agree<E>(
+        &self,
+        subject: Subject,
+        given: &ExecutionContract,
+    ) -> Result<(), Unmade<E>> {
         let logged = self.begin.subject;
         if logged != subject {
             return Err(Unmade::Subject { logged });
@@ -550,20 +584,20 @@ impl Log {
 }
 /// Where following a log starts. By default that is the beginning.
 #[derive(Default)]
-struct Start {
+pub(in crate::compute) struct Start {
     /// The entries of checkpoints whose results hold, the oldest first. It starts
     /// from the last one.
     held: Vec<u64>,
     /// The commits of all ticks before that one, and of the one after it.
-    commits: Commits,
+    pub commits: Commits,
 }
 impl Start {
-    fn entry(&self) -> Option<u64> {
+    pub fn entry(&self) -> Option<u64> {
         self.held.last().copied()
     }
 }
 /// The first tick of each run and the commit it is on.
-type Commits = Vec<(u64, Pin)>;
+pub(in crate::compute) type Commits = Vec<(u64, Pin)>;
 /// Compare a checkpoint with what the log led to.
 fn receipt(entry: u64, start: &Start, held: &Checkpoint, made: &Content) -> Receipt {
     let ticks = held.content.ticks;
