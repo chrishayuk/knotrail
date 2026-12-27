@@ -6,7 +6,7 @@ mod random;
 use knotrail::{
     compute::{
         Absent, Call, Dependence, Evaluation, Operations, Options, Outcome, Probe, Refusal,
-        Session, Status, Topic, Trace, Wait,
+        Session, Status, Topic, Trace, Wait, Work,
     },
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
     pin, Id, Pin,
@@ -445,4 +445,67 @@ fn a_probe_tells_what_the_session_would_after_the_same_changes() {
     assert_eq!(told_of(&session, &graph), tried);
     // Something waits, or half of it would not be told.
     assert!(session.pending(1).next().is_some());
+}
+/// All that a trial of one change tells, whether or not it is refused.
+fn attempt(
+    session: &mut Session<Sheet>,
+    store: &Store<'_>,
+    tip: Pin,
+    act: &Act,
+    most: Work,
+) -> String {
+    session.change_options(|options| options.budget.physical = most);
+    session.probe(|probe| {
+        let trace = perform!(probe, store, tip, act);
+        let trace = trace.map(|trace| trace.events().collect::<Vec<_>>());
+        format!("{trace:?} {:?} {:?}", probe.spent(), seen!(probe))
+    })
+}
+#[test]
+fn trying_again_tells_and_costs_what_the_first_trial_did() {
+    let (mut stopped, mut tried) = (0, 0);
+    for seed in 0..150 {
+        let random = &mut Random(seed);
+        let mut store = Store::new();
+        let edits: Vec<Edit> = (1..=NODES)
+            .flat_map(|id| declare(random, None, id))
+            .collect();
+        let tip = build(&mut store, &[], &edits);
+        let ticks = 1 + random.below(3);
+        let given: Vec<_> = (0..ticks * GIVENS).map(|_| random.below(9)).collect();
+        // Nothing is remembered, so only what was read can make a difference.
+        let open = |store: &Store<'_>| {
+            let graph = Graph::open(store, tip).unwrap();
+            let mut session = Session::new(Sheet, &graph, LIMITS).unwrap();
+            session.change_options(|options| {
+                options.remembered = 0;
+                if seed % 3 == 0 {
+                    options.evaluation = Evaluation::OnDemand;
+                }
+            });
+            for values in given.chunks(GIVENS as usize) {
+                _ = session.observe(&graph, (1..).zip(values.iter().copied()));
+            }
+            if seed % 2 == 0 {
+                _ = session.skip_provenance(&graph);
+            }
+            session
+        };
+        let mut worn = open(&store);
+        let ticks = worn.ticks();
+        let acts: Vec<_> = (0..6)
+            .map(|_| random_act(random, &mut store, tip, ticks))
+            .collect();
+        for act in acts.iter().chain(&acts).chain(&acts) {
+            let mut most = Work::UNLIMITED;
+            if random.below(3) == 0 {
+                most.reads = random.below(40);
+            }
+            let first = attempt(&mut open(&store), &store, tip, act, most);
+            assert_eq!(attempt(&mut worn, &store, tip, act, most), first);
+            stopped += usize::from(first.starts_with("Err(Budget"));
+            tried += 1;
+        }
+    }
+    assert!(tried > 2000 && stopped > 200, "{tried} {stopped}");
 }

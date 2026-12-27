@@ -2,14 +2,15 @@
 use super::{
     meter::Meter,
     revisions::{Graphs, Opened, Revisions},
-    Dependence, Operations, Place, Refusal,
+    rows::{Known, Readers, Rows, Said},
+    Operations, Place, Refusal,
 };
 use crate::{
     ordered2::{diff_within, Graph, Lookups, Maps},
     Id, Pin,
 };
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{btree_map::Entry, BTreeMap, BTreeSet},
     ops::Range,
 };
 
@@ -68,13 +69,14 @@ pub(super) fn everything<E>(
 ///
 /// No use may read further back than the longest delay. Nothing is followed
 /// beyond a place that is known, and it is not returned, unless it is a seed.
+///
+/// Takes the number of ticks and that delay together.
 pub(super) fn downstream<O: Operations>(
-    ops: &O,
-    meter: &Meter,
+    (ops, meter): (&O, &Meter),
     graphs: &Graphs<'_, '_>,
+    rows: &mut Rows,
     seeds: BTreeSet<Place>,
-    ticks: u64,
-    longest: u64,
+    (ticks, longest): (u64, u64),
     is_known: impl Fn(Place) -> bool,
 ) -> Result<BTreeSet<Place>, Refusal<O::Error>> {
     let Some((first, _)) = seeds.first() else {
@@ -87,7 +89,7 @@ pub(super) fn downstream<O: Operations>(
         // A use belongs to the graph of the tick that reads it.
         let end = tick.saturating_add(longest).saturating_add(1).min(ticks);
         for span in spans.covering(graphs.revisions, tick..end) {
-            for reader in span.readers.of(ops, meter, graphs, id)? {
+            for reader in span.readers.of(ops, meter, graphs, rows, id)? {
                 let place = (tick.saturating_add(reader.delay), reader.id);
                 if span.ticks.contains(&place.0) && !is_known(place) && reached.insert(place) {
                     todo.push(place);
@@ -100,7 +102,7 @@ pub(super) fn downstream<O: Operations>(
 /// Successive ticks that run on the same commit.
 struct Span<'r, 'g> {
     ticks: Range<u64>,
-    readers: Readers<'r, 'g>,
+    readers: Reading<'r, 'g>,
 }
 /// Spans from one tick on, listed only as far as a change turns out to reach.
 struct Spans<'r, 'g> {
@@ -124,7 +126,7 @@ impl<'r, 'g> Spans<'r, 'g> {
                 Some(span) => span.ticks.end = end,
                 None => self.listed.push(Span {
                     ticks: self.next..end,
-                    readers: Readers::new(pin),
+                    readers: Reading::new(pin),
                 }),
             }
             self.next = end;
@@ -134,7 +136,7 @@ impl<'r, 'g> Spans<'r, 'g> {
         &mut self.listed[first..last]
     }
 }
-struct Readers<'r, 'g> {
+struct Reading<'r, 'g> {
     pin: Pin,
     graph: Option<Opened<'r, 'g>>,
     listed: Listed,
@@ -151,11 +153,13 @@ pub(super) struct Reader {
 /// once however many of its targets are asked about.
 #[derive(Default)]
 pub(super) struct Listed {
-    rows: BTreeSet<Id>,
+    /// Rows that were charged for, each with its length if its uses are below.
+    /// The others were kept, and so were all readers of what was asked about.
+    rows: BTreeMap<Id, Option<usize>>,
     asked: BTreeSet<Id>,
     by_target: BTreeMap<Id, BTreeSet<Reader>>,
 }
-impl<'r, 'g> Readers<'r, 'g> {
+impl<'r, 'g> Reading<'r, 'g> {
     fn new(pin: Pin) -> Self {
         Self {
             pin,
@@ -163,51 +167,129 @@ impl<'r, 'g> Readers<'r, 'g> {
             listed: Listed::default(),
         }
     }
-    fn of<O: Operations>(
-        &mut self,
+    fn of<'l, O: Operations>(
+        &'l mut self,
         ops: &O,
         meter: &Meter,
         graphs: &'r Graphs<'_, 'g>,
+        rows: &'l mut Rows,
         id: Id,
-    ) -> Result<&BTreeSet<Reader>, Refusal<O::Error>> {
+    ) -> Result<impl Iterator<Item = Reader> + 'l, Refusal<O::Error>> {
         let graph = match &self.graph {
             Some(graph) => graph,
             None => self.graph.insert(graphs.open(self.pin)?),
         };
-        self.listed.of(ops, meter, graph, id)
+        self.listed.find(ops, meter, graph, rows, id)?;
+        Ok(self.listed.of(rows, self.pin, id))
     }
 }
 impl Listed {
-    pub fn of<O: Operations>(
+    /// Find who reads an occurrence. What was kept is charged like what is read.
+    pub fn find<O: Operations>(
         &mut self,
         ops: &O,
         meter: &Meter,
         graph: &Lookups<'_>,
+        rows: &mut Rows,
         id: Id,
-    ) -> Result<&BTreeSet<Reader>, Refusal<O::Error>> {
-        if self.asked.insert(id) && graph.has_node(id)? {
-            let readers = graph.consumers(id)?;
-            meter.read(readers.len())?;
-            for reader in readers {
-                if !self.rows.insert(reader.owner) {
-                    continue;
-                }
-                let row = graph.complete_row(reader.owner)?;
-                meter.read(row.uses().len())?;
-                for edge in row.uses() {
-                    let target = graph.node(edge.target)?;
-                    let reader = Reader {
-                        id: reader.owner,
-                        delay: ops.delay(edge),
-                        is_told: ops.dependence(edge, &target) == Dependence::History,
-                    };
-                    self.by_target
-                        .entry(edge.target)
-                        .or_default()
-                        .insert(reader);
+    ) -> Result<(), Refusal<O::Error>> {
+        if !self.asked.insert(id) {
+            return Ok(());
+        }
+        let commit = graph.graph().commit();
+        if let Some(readers) = rows.readers(commit, id) {
+            meter.read(readers.uses)?;
+            for (owner, uses) in &readers.owners {
+                if let Entry::Vacant(entry) = self.rows.entry(*owner) {
+                    entry.insert(None);
+                    meter.read(*uses)?;
                 }
             }
+            return Ok(());
         }
-        Ok(self.by_target.entry(id).or_default())
+        if !graph.has_node(id)? {
+            return Ok(());
+        }
+        let readers = graph.consumers(id)?;
+        meter.read(readers.len())?;
+        let keeps = rows.keeps(commit);
+        if keeps && rows.get(commit, id).is_none() {
+            // If it cannot be read, whoever needs it will say so.
+            if let Ok(node) = graph.node(id) {
+                rows.keep(&node, None);
+            }
+        }
+        let mut owners: Vec<(Id, usize)> = vec![];
+        for reader in &readers {
+            let owner = reader.owner;
+            let known = self.rows.get(&owner).copied();
+            let uses = match known.flatten() {
+                Some(uses) => uses,
+                None => self.read(ops, meter, graph, rows, (owner, known.is_some()))?,
+            };
+            if keeps && owners.last().is_none_or(|(last, _)| *last != owner) {
+                owners.push((owner, uses));
+            }
+        }
+        if keeps {
+            let ways = self.by_target.get(&id).into_iter().flatten().copied();
+            let readers = Readers {
+                uses: readers.len(),
+                owners: owners.into(),
+                ways: ways.collect(),
+            };
+            rows.keep_readers(id, readers);
+        }
+        Ok(())
+    }
+    /// Read a row for everyone it reads, and charge for it if that was not done.
+    /// Returns its length.
+    fn read<O: Operations>(
+        &mut self,
+        ops: &O,
+        meter: &Meter,
+        graph: &Lookups<'_>,
+        rows: &mut Rows,
+        (owner, is_charged): (Id, bool),
+    ) -> Result<usize, Refusal<O::Error>> {
+        let row = graph.complete_row(owner)?;
+        let uses = row.uses().len();
+        self.rows.insert(owner, Some(uses));
+        if !is_charged {
+            meter.read(uses)?;
+        }
+        let commit = graph.graph().commit();
+        let is_kept = |known: &Known| known.row().is_some();
+        let keeps = rows.keeps(commit) && !rows.get(commit, owner).is_some_and(is_kept);
+        let mut said = vec![];
+        for edge in row.uses() {
+            let asked = Said::of(ops, graph, edge)?;
+            let by_target = self.by_target.entry(edge.target).or_default();
+            by_target.insert(asked.reader(owner));
+            if keeps {
+                said.push((*edge, asked));
+            }
+        }
+        if keeps {
+            if let Ok(node) = graph.node(owner) {
+                rows.keep(&node, Some(&said));
+            }
+        }
+        Ok(uses)
+    }
+    /// Those who read an occurrence that was asked about, in order.
+    pub fn of<'l>(
+        &'l self,
+        rows: &'l Rows,
+        commit: Pin,
+        id: Id,
+    ) -> impl Iterator<Item = Reader> + 'l {
+        let kept = rows.readers(commit, id).map(|readers| readers.ways.iter());
+        let read = match kept {
+            Some(_) => None,
+            None => self.by_target.get(&id).map(BTreeSet::iter),
+        };
+        let kept = kept.into_iter().flatten();
+        kept.chain(read.into_iter().flatten()).copied()
     }
 }

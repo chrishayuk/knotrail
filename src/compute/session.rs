@@ -7,7 +7,8 @@ use super::{
     memo::{Memo, Recall},
     meter::Meter,
     order::Order,
-    revisions::Graphs,
+    revisions::{Graphs, Opened},
+    rows::Rows,
     state::State,
     step::{Context, Traces},
     timeline::{Held, Kept, Placed},
@@ -19,7 +20,10 @@ use super::{
 };
 #[cfg(feature = "sqlite")]
 use super::{evidence::Evidence, stale::Stale};
-use crate::{ordered2::Graph, Error, Hex, Id, Pin};
+use crate::{
+    ordered2::{Graph, Lookups},
+    Error, Hex, Id, Pin,
+};
 use std::{collections::BTreeSet, fmt, sync::Arc};
 
 mod change;
@@ -91,6 +95,8 @@ pub struct Session<O: Operations> {
     options: Options,
     state: State<O::Value>,
     memo: Memo<O::Value>,
+    /// What trials read of the graph.
+    rows: Rows,
     archive: Option<Arc<dyn Recall<O::Value>>>,
     meter: Meter,
     /// Whether an evolution decides where one call ends and the next begins.
@@ -149,6 +155,7 @@ impl<O: Operations> Session<O> {
             ops,
             state: State::new(graph.commit(), options.budget.logical),
             memo: Memo::new(options.remembered),
+            rows: Rows::default(),
             archive: None,
             meter,
             is_driven: false,
@@ -427,11 +434,13 @@ impl<O: Operations> Session<O> {
         self.state.current((tick, node))
     }
     pub(super) fn begin_probe(&mut self) {
+        self.rows.begin(self.revision());
         self.state.begin_probe();
     }
     /// Take back what a probe did. Its results are remembered, since the caller
     /// may well do the same thing for good.
     pub(super) fn end_probe(&mut self) {
+        self.rows.end();
         let mut dropped = vec![];
         let changes = self.state.end_probe(|kept| dropped.push(kept));
         dropped.into_iter().for_each(|kept| self.remember(kept));
@@ -454,7 +463,15 @@ impl<O: Operations> Session<O> {
         }
     }
     pub(super) fn graphs<'r, 'g>(&'r self, graph: &Graph<'g>) -> Graphs<'r, 'g> {
-        Graphs::new(*graph, &self.state.revisions, self.state.base.as_ref())
+        self.graphs_of(Opened::own(*graph))
+    }
+    /// The same with what was read of the graph already.
+    fn graphs_in<'r, 'g>(&'r self, graph: &'r Lookups<'g>) -> Graphs<'r, 'g> {
+        self.graphs_of(Opened::Shared(graph))
+    }
+    fn graphs_of<'r, 'g>(&'r self, open: Opened<'r, 'g>) -> Graphs<'r, 'g> {
+        let base = self.state.base.as_ref();
+        Graphs::new(open, &self.state.revisions, &self.rows, base)
     }
     fn keep(&mut self, place: Place, result: Option<Placed<O::Value>>) {
         if let Some(old) = self.state.set_result(place, result) {

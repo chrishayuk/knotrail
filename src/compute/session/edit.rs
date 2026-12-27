@@ -186,8 +186,11 @@ impl<O: Operations> Session<O> {
             return Err(Absent::Tick(place.0).into());
         }
         let (tick, node) = place;
-        let unknown = Absent::Occurrence { node, tick };
-        Refusal::unless(self.graphs(graph).at(tick)?.node(node), unknown.into())?;
+        let graphs = self.graphs(graph);
+        if graphs.kept(tick, node).is_none() {
+            let unknown = Absent::Occurrence { node, tick };
+            Refusal::unless(graphs.at(tick)?.node(node), unknown.into())?;
+        }
         let is_judged = matches!(correction, Correction::Withdraw(_));
         if is_judged && self.state.evidence.recorded(place).is_none() {
             return Err(Absent::Observation { node, tick }.into());
