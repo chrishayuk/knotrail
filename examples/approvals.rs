@@ -69,21 +69,21 @@ impl Operations for Office {
         edge.record.label != READS
     }
     /// A product waits for its inputs without a word here.
-    fn waits(&self, call: &Call<'_, f64>) -> Vec<Wait> {
+    fn waits(&self, call: &Call<'_, f64>) -> Result<Vec<Wait>, Self::Error> {
         let arrived = Self::arrived(call);
         let needed = match call.node.record.get(NEEDED) {
             Some(Value::Uint(needed)) => needed as usize,
             _ => 0,
         };
         let is_missing = |read: &Read<'_, f64>| matches!(read, Read::Pending);
-        match call.node.record.label {
+        Ok(match call.node.record.label {
             FACT if call.observed.is_none() && arrived == 0 => vec![Wait::Observation],
             ENOUGH if arrived < needed => {
                 let missing = call.inputs.iter().filter(|i| is_missing(&i.read()));
                 missing.map(|i| Wait::Use(i.edge.id)).collect()
             }
             _ => vec![],
-        }
+        })
     }
     fn run(&self, call: Call<'_, f64>) -> Result<f64, String> {
         let mut values = call

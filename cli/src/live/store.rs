@@ -12,7 +12,6 @@ use knotrail::{
         Archive, Budget, Evaluation, Evolution, Evolved, Options, Outcome, Refusal, Spent, Work,
     },
     ordered2::{commit, Commit, Graph, Occurrence, Repository, Store, Verify},
-    snapshot::Error,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -154,7 +153,7 @@ impl Live {
         self.keeps_inputs(&checked(Graph::open(&self.store, first))?)?;
         let followed = self.evolution.rebase(&mut self.store, first);
         followed.or_else(|refusal| match refusal {
-            Refusal::Graph(Error::Missing) => Err(
+            Refusal::Stranded(_) => Err(
                 "the plan lacks an operation that was observed, corrected or withdrawn. Keep \
                  the operation, or take that back first"
                     .into(),

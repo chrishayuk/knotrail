@@ -76,9 +76,9 @@ impl Operations for Small {
         let offers = offers.filter(|e| self.is_candidate(e) && sum.is_multiple_of(2));
         Ok(offers.map(|e| e.id).collect())
     }
-    fn waits(&self, call: &Call<'_, u64>) -> Vec<Wait> {
+    fn waits(&self, call: &Call<'_, u64>) -> Result<Vec<Wait>, Self::Error> {
         let is_open = call.node.record.label == GIVEN && call.observed.is_none();
-        is_open.then_some(Wait::Observation).into_iter().collect()
+        Ok(is_open.then_some(Wait::Observation).into_iter().collect())
     }
     fn run(&self, call: Call<'_, u64>) -> Result<u64, Id> {
         let sum: u64 = call.inputs.iter().filter_map(|i| i.value()).sum();
