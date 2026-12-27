@@ -66,6 +66,7 @@ A reply holds `done` or `refused`. A refusal has one of these kinds, a `message`
 | `absent`, `stranded`, `foreign` | What a change or an operation names | `node`, `tick`, and with `absent` `what` it is |
 | `operation` | What the host answered or raised | `node`, `tick`, `reason` |
 | `cycle`, `operations`, `budget`, `stopped`, `other_graph` | The computation as a whole | |
+| `other` | Something that this version of the boundary has no name for yet | |
 
 An operation gets its label, properties, ordered inputs and observation. It can also pick candidates and say what it waits for. What a use means, such as its delay, and which method carries out an operation are declared by label when the session starts, because the engine asks that of every use.
 

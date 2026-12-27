@@ -293,7 +293,7 @@ Against the targets:
 
 **A graph larger than memory.** The [example](../examples/outgrown.rs) ran in a Linux virtual machine with 4 GB of memory on the graph of 100 million nodes, a file of 18.4 GB. It opened in 2.3 ms. A million scattered rows were read and compared with what the graph was made from, at 0.17 ms each on average. The process kept 3 MB of its own and at most 3.3 GB with mapped pages, which the system can take back. The file was shared from the host, which may have had it in its own memory, so the times are not those of a disk. 
 
-**Edits, walks and recovery beyond memory.** On 27 December 2026 the same program ran on 40 million nodes with 80 million uses, a file of 7.4 GB, in a Linux container that may use 2 GB, file pages included. The file lay on the disk of the virtual machine. The kernel had to make room 1.6 million times, and nothing was stopped for memory.
+**Edits, walks and recovery beyond memory.** On 27 December 2026 the same program ran on 40 million nodes with 80 million uses, a file of 7.4 GB, in a Linux container that may use 2 GB, file pages included. The file lay on the disk of the virtual machine. The container ran in Docker on a Mac with `--memory 2g --memory-swap 2g`. Its `memory.events` counted 1.6 million times that the kernel had to make room, and none of the steps in the table was stopped for memory. These are single runs.
 
 | | Time | Memory |
 |---|---:|---|
@@ -304,7 +304,7 @@ Against the targets:
 | 1,000 edits, each one commit | 12 ms, slowest of 100 32 ms | 17 MB of its own |
 | Open again, with all 1,000 edits checked | 17 ms to open | |
 
-Then an editing process was killed 25 times at random moments within the same 2 GB. **Each time the last reported commit was there,** or the one being published after it, with every edit up to it, 2,136 in the end. The host was busy and may have kept part of the virtual disk in its own memory, so on a bare disk these times would differ. **A full audit does not fit.** It needs 3.2 GB of its own for this file, 80 bytes for each node, and was stopped by the system within 2 GB. On the Mac it took 72 s and passed.
+Then an editing process was killed 25 times at random moments within the same 2 GB. **Each time the last reported commit was there,** or the one being published after it, with every edit up to it, 2,136 in the end. This compared the rows that were edited, not the whole graph. The host was busy and may have kept part of the virtual disk in its own memory, so on a bare disk these times would differ. **A full audit does not fit.** It needs 3.2 GB of its own for this file, 80 bytes for each node, and was stopped by the system within 2 GB. On the Mac it took 72 s and passed.
 
 At one million nodes, where the file fits into memory, the same was done on a Mac with full disk flushes, and the audit after the last of 3,717 edits passed.
 
