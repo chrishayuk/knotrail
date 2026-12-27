@@ -16,6 +16,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::{Command, Output},
+    sync::atomic::{AtomicBool, Ordering},
     time::SystemTime,
 };
 
@@ -713,11 +714,18 @@ fn a_writer_beside_it_never_makes_an_answer_wrong() {
         ..
     } = made(&home.file(FILE));
     drop(repository);
-    let is_done = std::sync::atomic::AtomicBool::new(false);
+    /// Ends the writer, also when the test fails.
+    struct Done<'a>(&'a AtomicBool);
+    impl Drop for Done<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+    let is_done = AtomicBool::new(false);
     std::thread::scope(|scope| {
         let writer = scope.spawn(|| {
             let (mut tip, mut id) = (last, 100);
-            while !is_done.load(std::sync::atomic::Ordering::Relaxed) {
+            while !is_done.load(Ordering::Relaxed) {
                 // Closing moves the log into the file and removes it.
                 let mut repository =
                     Repository::open(&home.file(FILE), Durability::System).unwrap();
@@ -739,6 +747,7 @@ fn a_writer_beside_it_never_makes_an_answer_wrong() {
             }
             id - 100
         });
+        let done = Done(&is_done);
         let (mut before, mut answers) = (5, 0);
         for _ in 0..60 {
             let out = home.run(&["audit", FILE, "1000000"]);
@@ -752,7 +761,7 @@ fn a_writer_beside_it_never_makes_an_answer_wrong() {
                 assert!(said.contains("keeps changing"), "{said}");
             }
         }
-        is_done.store(true, std::sync::atomic::Ordering::Relaxed);
+        drop(done);
         let published = writer.join().unwrap();
         println!("{answers} answers beside {published} publications");
         assert!(answers > 0 && before > 5);
