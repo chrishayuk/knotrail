@@ -9,7 +9,7 @@ use crate::{
 };
 use knotrail::{
     ordered2::{commit, revert, Edit, Graph, Merged},
-    snapshot::Pin,
+    Pin,
     substitution::{
         checks, receipts, requalify, requalify_at, substitute, Contract, Panel, Proposal, Receipt,
         Refusal, Standing, Verdict,

@@ -10,7 +10,7 @@
 use knotrail::{
     compute::{Call, Evaluation, Evolution, Evolve, Input, Operations, Options},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
-    snapshot::{pin, Id, Pin},
+    pin, Id, Pin,
 };
 use knotrail_qualify::Dice;
 

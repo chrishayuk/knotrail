@@ -4,7 +4,7 @@ use crate::{
     model::{Kind, Model, Node, Use, MODULUS},
     plain::Evidence,
 };
-use knotrail::snapshot::Id;
+use knotrail::Id;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,

@@ -4,7 +4,7 @@
 //! engine.
 use knotrail::{
     ordered2::{Body, EdgeDecl, Edit, Value},
-    snapshot::{Error, Id},
+    Error, Id,
 };
 use std::{collections::BTreeMap, fmt};
 

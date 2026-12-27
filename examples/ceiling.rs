@@ -13,7 +13,7 @@ mod support;
 use knotrail::{
     compute::{Budget, Call, Operations, Options, Refusal, Session},
     ordered2::{load, Body, Declared, EdgeDecl, Graph, Store},
-    snapshot::{pin, Error as GraphError, Id, Pin},
+    pin, Error as GraphError, Id, Pin,
 };
 use std::{env, sync::Arc};
 use support::{finish, Outcome};

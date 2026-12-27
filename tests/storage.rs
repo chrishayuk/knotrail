@@ -1,5 +1,5 @@
 #![cfg(feature = "snapshot")]
-use knotrail::{snapshot::*, visit};
+use knotrail::{pin, snapshot::*, visit, Error, Pin};
 fn bytes(parent: Pin, target: u64) -> Vec<u8> {
     let n = |id| Node {
         id,

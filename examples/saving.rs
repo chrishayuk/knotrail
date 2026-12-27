@@ -9,7 +9,7 @@ mod support;
 use knotrail::{
     compute::{Archive, Call, Codec, Dependence, Operations, Options, Session},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
-    snapshot::{pin, Pin},
+    pin, Pin,
 };
 use std::{env, fs, path::Path, process, time::Instant};
 use support::{finish, percentiles, Outcome};

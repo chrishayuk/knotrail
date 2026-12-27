@@ -9,7 +9,7 @@
 use knotrail::{
     compute::{Operations, Session},
     ordered2::{Graph, Outgoing, Record},
-    snapshot::{pin, Error, Id, Pin},
+    pin, Error, Id, Pin,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},

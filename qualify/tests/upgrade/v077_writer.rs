@@ -36,7 +36,7 @@ use files::{evolution_dir, hex, room, session_dir, Meta};
 use knotrail::{
     compute::{Archive, Call, Dependence, Evolution, Evolve, Limits, Operations, Session, Wait},
     ordered2::{commit, Edit, Graph, Occurrence, Outgoing, Repository, Verify},
-    snapshot::{Id, Pin},
+    Id, Pin,
 };
 use ops::{Bytes, Ops};
 use plain::Evidence;

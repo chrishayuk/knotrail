@@ -3,7 +3,7 @@
 use knotrail::{
     compute::{Call, Operations, Options, Refusal, Session, Trace},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Outgoing, Store},
-    snapshot::{pin, Id, Pin},
+    pin, Id, Pin,
 };
 use std::{
     collections::HashSet,

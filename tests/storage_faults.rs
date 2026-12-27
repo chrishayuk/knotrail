@@ -7,7 +7,7 @@ mod disk;
 mod saved;
 mod stored;
 
-use knotrail::{ordered2::*, snapshot::Pin};
+use knotrail::{ordered2::*, Pin};
 use rusqlite::{Connection, ErrorCode};
 use std::{
     fs,

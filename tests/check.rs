@@ -6,7 +6,7 @@ use knotrail::{
         Session, Wait, Work,
     },
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
-    snapshot::{pin, Id, Pin},
+    pin, Id, Pin,
 };
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 

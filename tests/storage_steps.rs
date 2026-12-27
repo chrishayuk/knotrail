@@ -14,7 +14,7 @@ mod saved;
 mod stored;
 
 use calls::Fault;
-use knotrail::{compute::Session, ordered2::*, snapshot::Pin};
+use knotrail::{compute::Session, ordered2::*, Pin};
 use std::{os::unix::process::ExitStatusExt, path::Path};
 use stored::*;
 

@@ -8,7 +8,7 @@ use crate::{
 use knotrail::{
     compute::{Archive, Budget, Evaluation, Options, Refusal, Session, Work},
     ordered2::{commit, Graph, Store},
-    snapshot::{Id, Pin},
+    Id, Pin,
 };
 use std::{
     collections::BTreeMap,

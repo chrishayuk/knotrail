@@ -10,7 +10,7 @@ use crate::Result;
 use knotrail::{
     compute::{Absent, Evolution, EvolutionProbe, Evolved, Refusal, Session},
     ordered2::Store,
-    snapshot::Id,
+    Id,
 };
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;

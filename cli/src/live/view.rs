@@ -4,7 +4,7 @@ use crate::{checked, hex, Result};
 use knotrail::{
     compute::{Session, Status},
     ordered2::{Graph, Occurrence, Store},
-    snapshot::Id,
+    Id,
 };
 use serde_json::{json, Value};
 

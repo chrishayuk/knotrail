@@ -6,7 +6,7 @@ pub mod live;
 #[doc(hidden)]
 pub mod reach;
 
-use knotrail::snapshot::Pin;
+use knotrail::Pin;
 use std::{fs::File, io::Read};
 
 #[doc(hidden)]

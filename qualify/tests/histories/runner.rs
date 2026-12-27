@@ -13,7 +13,7 @@ use crate::{
 };
 use knotrail::{
     compute::{Evaluation, Options, Refusal, Schedule, Session},
-    snapshot::Pin,
+    Pin,
 };
 use std::{
     any::Any,

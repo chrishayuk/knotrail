@@ -3,7 +3,7 @@ use crate::imported::{Imported, Part};
 use knotrail::{
     compute::{Evaluation, Operations, Options, Refusal, Session},
     ordered2::{Graph, Occurrence, Outgoing},
-    snapshot::{pin, Error, Id, Pin},
+    pin, Error, Id, Pin,
 };
 use std::fmt;
 

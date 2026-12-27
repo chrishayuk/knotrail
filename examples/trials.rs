@@ -8,7 +8,7 @@ mod support;
 use knotrail::{
     compute::{Call, Operations, Options, Session},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Store},
-    snapshot::{pin, Id, Pin},
+    pin, Id, Pin,
 };
 use std::{env, time::Instant};
 use support::{finish, percentiles, report, scatter, Outcome};

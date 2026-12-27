@@ -1,5 +1,5 @@
 //! In-process adapter. Every request operates on a pinned immutable publication.
-use knotrail::{cypher, journal::Journal, snapshot::*, visit, Projection};
+use knotrail::{cypher, journal::Journal, snapshot::*, visit, Projection, pin, Error, Id, Pin};
 use serde_json::{json, Value};
 use std::{
     ffi::{c_char, CStr, CString},

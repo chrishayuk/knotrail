@@ -1,5 +1,5 @@
 //! A small signal graph and its history. Shared by the tests of sessions.
-use knotrail::{compute::*, ordered2::*, snapshot::Pin};
+use knotrail::{compute::*, ordered2::*, Pin};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,

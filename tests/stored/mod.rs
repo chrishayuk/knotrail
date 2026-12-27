@@ -2,7 +2,7 @@
 //! always the same, a check of everything that a repository holds, and copies of
 //! the running test in a process of their own.
 #![allow(dead_code)]
-use knotrail::{ordered2::*, snapshot::Pin};
+use knotrail::{ordered2::*, Pin};
 use std::{
     collections::BTreeMap,
     env, fs, io,

@@ -7,7 +7,7 @@ use crate::{
 use knotrail::{
     compute::{Codec, Evaluation, Operations, Session},
     ordered2::{Graph, Store},
-    snapshot::{Id, Pin},
+    Id, Pin,
 };
 use std::{collections::BTreeMap, fmt::Debug};
 

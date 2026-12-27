@@ -1,6 +1,6 @@
 //! Each operation of the model, carried out by LARQL. Nothing here computes.
 use crate::weights::{Norm, Shape, Weights};
-use knotrail::snapshot::{pin, Pin};
+use knotrail::{pin, Pin};
 use larql_models::{
     config::{Activation, NormType, ParameterFreeQkNorm, PositionPolicy},
     ExpertGatePolicy,

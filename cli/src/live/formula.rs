@@ -3,7 +3,7 @@
 use knotrail::{
     compute::{Call, Codec, Dependence, Evolve, Operations, Read, Wait},
     ordered2::{Body, EdgeDecl, Edit, Occurrence, Outgoing, Record, Value},
-    snapshot::{pin, Error, Id, Pin},
+    pin, Error, Id, Pin,
 };
 use serde::Deserialize;
 
