@@ -1,7 +1,10 @@
 //! Optional SQLite reference journal for the experimental snapshot profile.
 //! Acknowledges one immutable publication and the new head atomically. The
 //! caller owns its trusted head pin and keeps the storage directory private.
-use crate::snapshot::{Error, Pin, Snapshot};
+use crate::{
+    database::{connect, patiently},
+    snapshot::{Error, Pin, Snapshot},
+};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use std::{error, fmt, path::Path};
 
@@ -87,13 +90,12 @@ fn checked<T>(
 impl Journal {
     /// Create or open a dedicated SQLite file. The cap applies per snapshot.
     pub fn open(file: &Path, limit: usize) -> Result<Self, Failure> {
-        let db = Connection::open(file)?;
-        db.execute_batch(
-            "PRAGMA synchronous=FULL;
+        let db = connect(file)?;
+        let tables = "PRAGMA synchronous=FULL;
           CREATE TABLE IF NOT EXISTS qgraph_v1(
            revision INTEGER PRIMARY KEY, root BLOB NOT NULL UNIQUE CHECK(length(root)=32),
-           data BLOB NOT NULL) STRICT;",
-        )?;
+           data BLOB NOT NULL) STRICT;";
+        patiently(|| db.execute_batch(tables))?;
         Ok(Self { db, limit })
     }
     /// Open an existing journal without creating a database or writing its schema.

@@ -11,7 +11,10 @@ use super::{
     store::Origin,
     Commit, Failure, Store,
 };
-use crate::snapshot::{pin, Error, Pin};
+use crate::{
+    database::{connect, patiently},
+    snapshot::{pin, Error, Pin},
+};
 use rusqlite::{
     params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
 };
@@ -302,9 +305,9 @@ impl Repository {
             let what = "the database is lost and its packs are there";
             return Err(at(NotFound, what, file).into());
         }
-        let db = Connection::open(file)?;
+        let db = connect(file)?;
         db.pragma_update(None, sql::FLUSH_DEVICE, durability == Durability::Device)?;
-        db.execute_batch(sql::SCHEMA)?;
+        patiently(|| db.execute_batch(sql::SCHEMA))?;
         let is_link = fs::read_link(file).is_ok();
         Ok(Self {
             place: Place::of(&db)?,
