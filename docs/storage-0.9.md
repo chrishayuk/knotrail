@@ -114,7 +114,7 @@ Features of v0.9: `sessions` (write), `declared-index` and `order-index` (none).
 | Observe late | A tick that exists, and a value for an occurrence that had none |
 | Replace | Tick, occurrence, value |
 | Withdraw, reinstate | Tick, occurrence |
-| Revise | The commit from here on |
+| Revise | The commit, the first tick that runs on it, and optionally a reason |
 | Rebase | The commit an evolution starts from |
 | Checkpoint, verified, cut | See [a long history](#a-long-history) |
 | Contract | The one that holds from here on |
@@ -281,6 +281,17 @@ Opening with another contract than the saved one is refused, and names both. The
 Other numerical rules are another contract and refused in the same way. A new codec has to read what the old one wrote, and then says so by keeping its version. If it cannot, translating the values makes a new session, whose first entry names the digest of the old log.
 
 One version covers all operations. An operation that needs its own already has one: [`method`](causes.md) is part of its cause. So a change to one kind can leave the others alone, and the cause needs no further field for it.
+
+## What replacing a computation needs
+
+v0.10 lets a consumer replace part of a graph by another computation, either because it behaves the same or because the consumer's own objective prefers it. The storage has to carry that without another change:
+
+- **From which tick.** The entry "revise" names the first tick it applies to. Zero means every tick, as today. A later one means "from here on": earlier ticks keep the commit they ran on and the answers they gave.
+- **Why.** The same entry can name a receipt. The commit, the receipt and the entry are written in one transaction.
+- **A preference is no equivalence.** A receipt says which of the two it is. For a preference it holds the name and version of the objective and the scores that the consumer gave. The engine keeps them and never reads them.
+- **A private trial leaves nothing.** Candidates live in memory. A rejected one reaches the file only if its receipt is kept, and a receipt holds edits and not a graph. So a trial can never look like history, and compaction has nothing to tell apart.
+- **Where a trial began.** Evidence that continues a live session names the checkpoint or log entry it started from. Otherwise it started from nothing.
+- **Going back** is one more revise with its own reason. The computation that was replaced, and its receipt, stay in the history.
 
 ## The declared index
 
