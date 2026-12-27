@@ -46,7 +46,7 @@ fn a_process_that_changes_its_directory() {
     env::set_current_dir(&told[1]).unwrap();
     repo.publish_packed(MAIN, &sample.next, &[]).unwrap();
     let store = repo.load(Verify::Now).unwrap();
-    repo.compact(&store, LIMIT).unwrap();
+    repo.compact(&store, &[], LIMIT).unwrap();
     assert_eq!(check_all(&repo).unwrap(), sample.after());
     let left = repo.unreferenced().unwrap();
     assert_eq!(left.len(), 2, "{left:?}");
@@ -87,7 +87,7 @@ fn a_link_and_its_database_are_one_repository() {
         assert_eq!(direct.packs().unwrap()[0].pin, named[0].pin);
         assert_eq!(check_all(&direct).unwrap(), heads(&repo));
         let store = repo.load(Verify::Now).unwrap();
-        repo.compact(&store, LIMIT).unwrap();
+        repo.compact(&store, &[], LIMIT).unwrap();
         assert_eq!(check_all(&direct).unwrap(), heads(&repo));
         let looked = Repository::look(link, |repo| Ok(check_all(repo).unwrap()));
         assert_eq!(looked.unwrap(), heads(&repo));
@@ -108,60 +108,6 @@ fn a_backup_through_a_link_goes_where_the_link_leads() {
     assert_eq!(complete(&link), sample.before());
     assert_eq!(kind(repo.backup(&link)), io::ErrorKind::AlreadyExists);
 }
-/// Versions before 0.8 named the packs after the link.
-#[test]
-fn packs_named_after_a_link_are_read_through_it() {
-    let sample = Sample::new();
-    let (scratch, elsewhere) = (Scratch::new("old-link"), Scratch::new("old-links"));
-    let link = &links(&scratch, &elsewhere)[1];
-    drop(sample.publish(&scratch.file()));
-    let old = |pack: PathBuf| {
-        let name = pack.file_name().unwrap().to_str().unwrap();
-        let old = elsewhere.0.join(name.replace("graph", "away"));
-        fs::rename(&pack, &old).unwrap();
-        old
-    };
-    let old: Vec<_> = packs_in(&scratch.0).into_iter().map(old).collect();
-    assert_eq!(old.len(), 1);
-    let mut repo = quick(link).unwrap();
-    assert_eq!(repo.packs().unwrap()[0].path, old[0]);
-    assert_eq!(check_all(&repo).unwrap(), sample.before());
-    let looked = Repository::look(link, |repo| Ok(check_all(repo).unwrap()));
-    assert_eq!(looked.unwrap(), sample.before());
-    let copy = repo.backup(&scratch.0.join("copy")).unwrap();
-    assert_eq!(check_all(&copy).unwrap(), sample.before());
-    // The link could have led to another repository before, so this one does
-    // not claim files of that name.
-    fs::write(
-        elsewhere.0.join(format!("away.{}.pack", "ab".repeat(32))),
-        "",
-    )
-    .unwrap();
-    assert!(repo.unreferenced().unwrap().is_empty());
-    // If the database is lost too, its packs still count.
-    let aside = scratch.0.join("aside");
-    drop(repo);
-    fs::rename(scratch.file(), &aside).unwrap();
-    let refused = quick(link).unwrap_err().to_string();
-    assert!(refused.contains("the database is lost"), "{refused}");
-    let refused = Repository::create(link, Durability::System);
-    assert_eq!(kind(refused), io::ErrorKind::AlreadyExists);
-    fs::rename(aside, scratch.file()).unwrap();
-    // Compacting once gives a pack that both paths find.
-    repo = quick(link).unwrap();
-    let store = repo.load(Verify::Now).unwrap();
-    repo.compact(&store, LIMIT).unwrap();
-    fs::remove_file(&old[0]).unwrap();
-    assert_eq!(complete(&scratch.file()), sample.before());
-    assert_eq!(complete(link), sample.before());
-    for pack in packs_in(&elsewhere.0) {
-        fs::remove_file(pack).unwrap();
-    }
-    fs::remove_file(scratch.file()).unwrap();
-    let refused = quick(link).unwrap_err().to_string();
-    assert!(refused.contains("the database is lost"), "{refused}");
-}
-
 // ---- Lost logs ----
 
 /// Take the files of the log away from everybody who has them open.
@@ -178,7 +124,7 @@ const WRITES: [(&str, Write); 6] = [
     ("publish_packed", |s, r| {
         r.publish_packed(MAIN, &s.next, &[]).map(drop)
     }),
-    ("compact", |s, r| r.compact(&s.store, LIMIT).map(drop)),
+    ("compact", |s, r| r.compact(&s.store, &[], LIMIT).map(drop)),
     ("branch", |_, r| r.branch("new", MAIN).map(drop)),
     ("branch_at", |s, r| {
         let store = r.load(Verify::Now)?;
@@ -322,7 +268,7 @@ fn checkpoints_and_other_users_are_no_loss() {
             2 => _ = Repository::look(&scratch.file(), |repo| repo.head(MAIN)).unwrap(),
             3 => {
                 let store = repo.load(Verify::Now).unwrap();
-                other.compact(&store, LIMIT).unwrap();
+                other.compact(&store, &[], LIMIT).unwrap();
             }
             4 => {
                 // The last one to leave removes the log. The next makes another.

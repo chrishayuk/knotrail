@@ -2,7 +2,7 @@
 use super::{
     boundary::Part,
     fit::{fit, unused, Misfit},
-    Contract, Displaced, Receipt, Verdict,
+    Contract, Displaced, Effort, Receipt, Verdict, Version,
 };
 use crate::{
     compute::CAUSE_VERSION,
@@ -88,6 +88,8 @@ pub struct Side<T> {
     pub part: Part,
     /// What the contract saw.
     pub evidence: T,
+    /// What looking took, as the contract counted it.
+    pub effort: Effort,
 }
 /// Both versions and the verdict, whatever it is.
 #[derive(Clone, Debug)]
@@ -157,9 +159,17 @@ pub(super) fn look<C: Contract>(
 ) -> Result<Looked<C::Evidence>, Refusal<C::Error>> {
     let placed = fit(old, new, region)?.map_err(Refusal::Misfit)?;
     let observe = |graph, part| {
-        let evidence = contract.observe(graph, &part);
+        let mut version = Version {
+            original: old,
+            graph,
+            part: &part,
+            effort: Effort::default(),
+        };
+        let evidence = contract.observe(&mut version);
+        let effort = version.effort;
         Ok::<_, Refusal<C::Error>>(Side {
             evidence: evidence.map_err(Refusal::Contract)?,
+            effort,
             part,
         })
     };
