@@ -23,6 +23,19 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | [9](#goal-9-hardening-and-compatibility) | No | The rest of the storage faults, and files of more releases |
 | [10](#goal-10-stable-specification) | No | A decision on compatibility |
 
+## What stands before v0.9
+
+The [storage of v0.9](storage-0.9.md) is coming in part by part. **Main cannot be released in this state.** It refuses files that v0.8.0 wrote, by name and without touching them.
+
+| Needed before a tag | State on 27 December 2026 |
+|---|---|
+| **A program that converts repositories of v0.4 to v0.8, and sessions saved in an archive,** with the result compared with what the old version reads | Not there. Until then, keep v0.8.0 for files that matter, and do not point a consumer at main |
+| Graph and session saved together in one repository, and `Archive` removed | In review as [#118](https://github.com/chrishayuk/knotrail/pull/118). `Archive` is still there |
+| Checkpoints that are verified and continue as if nothing had stopped | Begun as [#127](https://github.com/chrishayuk/knotrail/pull/127). Removing old evidence is designed and not built |
+| [The conditions](format-0.9-conditions.md) measured by the reviewer, against v0.8.0 | Measured for v0.8.0. For v0.9 only resuming was: with an index it asks about no use of the graph, where v0.8.0 asks about 2.95 for each occurrence. The first demand after a restart was not shown to meet its condition |
+| The command line and Workbench on ordered2, and ordered1 gone from the engine | The command line is in review as [#126](https://github.com/chrishayuk/knotrail/pull/126). Workbench and its bridge still read ordered1 |
+| All tests on macOS at the commit that is released | By hand. CI gets no Mac most of the time |
+
 ## Goal 1: Embedded foundation
 
 **Condition.** Released as a source preview.
