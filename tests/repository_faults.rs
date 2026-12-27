@@ -344,7 +344,8 @@ fn a_repository_leaves_the_files_of_its_neighbours_alone() {
         "graph.7-0.partial".into(),
         "graph.7.partial".into(),
         "graph.7-0.partial-journal".into(),
-        format!("graph.{pin}.pack"),
+        // A file system may not tell capitals apart.
+        format!("graph.{}.pack", "cd".repeat(32)),
     ];
     let ours: BTreeSet<_> = ours.map(|name: String| scratch.0.join(name)).into();
     for path in &ours {
