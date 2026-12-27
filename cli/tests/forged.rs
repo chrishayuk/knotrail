@@ -78,9 +78,12 @@ fn an_audit_refuses_a_change_that_does_not_lead_to_its_graph() {
     store.attach(bytes.clone(), id, Verify::Now).unwrap();
     assert!(Graph::open(&store, forged).unwrap().get(1).is_ok());
     let database = rusqlite::Connection::open(&file).unwrap();
-    let insert = "INSERT INTO ordered2_segment(pin,data) VALUES(?1,?2)";
-    database.execute(insert, (id, bytes)).unwrap();
-    let publish = "UPDATE ordered2_head SET tip=?1 WHERE branch=?2";
+    let part = "INSERT INTO knotrail_part(part,data) VALUES(1000,?1)";
+    database.execute(part, [&bytes]).unwrap();
+    let insert =
+        "INSERT INTO knotrail_segment(level,pin,length,objects,part) VALUES(0,?1,?2,2,1000)";
+    database.execute(insert, (id, bytes.len() as i64)).unwrap();
+    let publish = "UPDATE knotrail_head SET tip=?1,commits=3 WHERE branch=?2";
     database.execute(publish, (forged, SIDE)).unwrap();
     drop(database);
 

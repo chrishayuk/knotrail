@@ -1,8 +1,8 @@
 //! A panel whose consumer says when two values agree.
-use super::{boundary::Part, Behaviour, Contract, Panel, Point, Span, Terms, Verdict};
+use super::{Behaviour, Contract, Panel, Point, Span, Terms, Verdict, Version};
 use crate::{
     compute::{Operations, Refusal},
-    ordered2::{wire::Writer, Graph},
+    ordered2::wire::Writer,
     pin, Pin,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -112,13 +112,9 @@ where
     fn span(&self) -> Span {
         self.panel.span()
     }
-    fn observe(
-        &self,
-        graph: &Graph<'_>,
-        part: &Part,
-    ) -> Result<Values<O::Value>, Refusal<O::Error>> {
+    fn observe(&self, version: &mut Version<'_>) -> Result<Values<O::Value>, Refusal<O::Error>> {
         let mut held = BTreeMap::new();
-        let behaviour = self.panel.look(graph, part, |tick, point, value| {
+        let behaviour = self.panel.look(version, |tick, point, value| {
             held.insert((tick, point), value.clone());
         })?;
         Ok(Values { behaviour, held })

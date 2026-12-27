@@ -26,6 +26,8 @@ type History = BTreeMap<Pin, Vec<Pin>>;
 pub struct Opened {
     store: Store<'static>,
     branches: Vec<(String, Pin)>,
+    /// How many commits each branch has, as it is written down.
+    commits: Vec<Option<u64>>,
     packs: usize,
 }
 fn number<T: std::str::FromStr>(text: &str, what: &str) -> Result<T> {
@@ -64,9 +66,12 @@ impl Opened {
             let store = repository
                 .load(Verify::Now)
                 .map_err(|e| packs.iter().find_map(unsound).unwrap_or(e))?;
+            let branches = repository.branches()?;
+            let commits = branches.iter().map(|(name, _)| repository.commits(name));
             Ok(Self {
                 store,
-                branches: repository.branches()?,
+                commits: commits.collect::<std::result::Result<_, _>>()?,
+                branches,
                 packs: packs.len(),
             })
         });
@@ -232,6 +237,7 @@ impl Opened {
         let tip = self.commit(at)?;
         let revisions = self.history([tip], most)?.len();
         self.verify(tip, revisions)?;
+        self.counted(tip, revisions)?;
         Ok(json!({"commit": hex(tip), "revisions": revisions}))
     }
     /// The same for every branch.
@@ -243,8 +249,21 @@ impl Opened {
             if !all.values().flatten().any(|parent| *parent == tip) {
                 self.verify(tip, all.len())?;
             }
+            self.counted(tip, self.history([tip], most)?.len())?;
         }
         Ok(json!({"branches": self.branches.len(), "revisions": all.len()}))
+    }
+    /// Compare the number of commits with what is written down for branches.
+    fn counted(&self, tip: Pin, revisions: usize) -> Result<()> {
+        for ((branch, at), commits) in self.branches.iter().zip(&self.commits) {
+            if *at == tip && *commits != Some(revisions as u64) {
+                let said = commits.unwrap_or_default();
+                return Err(format!(
+                    "branch {branch} has {revisions} commits, and the repository says {said}"
+                ));
+            }
+        }
+        Ok(())
     }
     fn verify(&self, tip: Pin, most: usize) -> Result<()> {
         let refused = |e| format!("the history of commit {} does not hold: {e}", hex(tip));

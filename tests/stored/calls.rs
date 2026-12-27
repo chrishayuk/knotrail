@@ -6,6 +6,10 @@
 use libc::{c_char, c_int, c_uint, c_void, off_t, size_t, ssize_t};
 use std::cell::{Cell, RefCell};
 
+/// The same calls can be written down, with all that they change.
+pub mod trace;
+use trace::Reach;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
     /// Only list the calls.
@@ -26,6 +30,18 @@ pub enum Fault {
 thread_local! {
     static ARMED: Cell<Option<(Fault, usize)>> = const { Cell::new(None) };
     static CALLS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+    static SKIPS_SYNCS: Cell<bool> = const { Cell::new(false) };
+}
+/// Let every sync of this thread succeed at once and do nothing. For files that
+/// nobody needs after the test.
+pub fn without_syncs<T>(run: impl FnOnce() -> T) -> T {
+    SKIPS_SYNCS.set(true);
+    let out = run();
+    SKIPS_SYNCS.set(false);
+    out
+}
+unsafe extern "C" fn no_sync(_: c_int) -> c_int {
+    0
 }
 /// Run something with a fault at one of its calls, counted from zero. Returns
 /// the names of the calls too.
@@ -96,13 +112,21 @@ macro_rules! system {
         std::mem::transmute::<*mut c_void, $kind>(found)
     }};
 }
-/// Calls whose arguments pass through as they are.
+/// Calls whose arguments pass through as they are, and what to write down about
+/// one that worked.
 macro_rules! plain {
-    ($($name:ident($($arg:ident: $kind:ty),*);)*) => {$(
+    ($($name:ident($($arg:ident: $kind:ty),*) => $note:expr;)*) => {$(
         #[no_mangle]
         unsafe extern "C" fn $name($($arg: $kind),*) -> c_int {
             match judge(stringify!($name), false) {
-                Verdict::Go => system!($name as unsafe extern "C" fn($($kind),*) -> c_int)($($arg),*),
+                Verdict::Go => {
+                    let system = system!($name as unsafe extern "C" fn($($kind),*) -> c_int);
+                    let out = system($($arg),*);
+                    if out >= 0 {
+                        $note;
+                    }
+                    out
+                }
                 Verdict::Fail(error) => fail(error),
                 Verdict::Half(_) => unreachable!(),
             }
@@ -110,14 +134,29 @@ macro_rules! plain {
     )*};
 }
 plain! {
-    fsync(fd: c_int);
-    ftruncate(fd: c_int, len: off_t);
-    unlink(path: *const c_char);
-    rename(from: *const c_char, to: *const c_char);
-    link(from: *const c_char, to: *const c_char);
-    linkat(from: c_int, old: *const c_char, to: c_int, new: *const c_char, flags: c_int);
-    fclonefileat(from: c_int, dir: c_int, to: *const c_char, flags: u32);
-    fcopyfile(from: c_int, to: c_int, state: *mut c_void, flags: u32);
+    ftruncate(fd: c_int, len: off_t) => trace::cut(fd, len);
+    unlink(path: *const c_char) => trace::unlinked(path);
+    rename(from: *const c_char, to: *const c_char) => trace::renamed(from, to);
+    link(from: *const c_char, to: *const c_char) => trace::linked(to);
+    linkat(from: c_int, old: *const c_char, to: c_int, new: *const c_char, flags: c_int)
+        => trace::linked(new);
+    fclonefileat(from: c_int, dir: c_int, to: *const c_char, flags: u32) => trace::cloned(to);
+    fcopyfile(from: c_int, to: c_int, state: *mut c_void, flags: u32) => trace::copied(from, to);
+}
+#[no_mangle]
+unsafe extern "C" fn fsync(fd: c_int) -> c_int {
+    if let Verdict::Fail(error) = judge("fsync", false) {
+        return fail(error);
+    }
+    let system: unsafe extern "C" fn(c_int) -> c_int = match SKIPS_SYNCS.get() {
+        true => no_sync,
+        false => system!(fsync as unsafe extern "C" fn(c_int) -> c_int),
+    };
+    let out = system(fd);
+    if out >= 0 {
+        trace::synced(fd, Reach::Device);
+    }
+    out
 }
 fn written(name: &'static str, len: size_t, go: impl Fn(size_t) -> ssize_t) -> ssize_t {
     match judge(name, true) {
@@ -134,13 +173,21 @@ fn written(name: &'static str, len: size_t, go: impl Fn(size_t) -> ssize_t) -> s
 #[no_mangle]
 unsafe extern "C" fn write(fd: c_int, bytes: *const c_void, len: size_t) -> ssize_t {
     let system = system!(write as unsafe extern "C" fn(c_int, *const c_void, size_t) -> ssize_t);
-    written("write", len, |len| system(fd, bytes, len))
+    written("write", len, |len| {
+        let out = system(fd, bytes, len);
+        trace::wrote(fd, bytes, out, None);
+        out
+    })
 }
 #[no_mangle]
 unsafe extern "C" fn pwrite(fd: c_int, bytes: *const c_void, len: size_t, at: off_t) -> ssize_t {
     let system =
         system!(pwrite as unsafe extern "C" fn(c_int, *const c_void, size_t, off_t) -> ssize_t);
-    written("pwrite", len, |len| system(fd, bytes, len, at))
+    written("pwrite", len, |len| {
+        let out = system(fd, bytes, len, at);
+        trace::wrote(fd, bytes, out, Some(at));
+        out
+    })
 }
 /// Rust cannot define a function with variable arguments. On this processor and
 /// system they are on the stack, which is where a ninth argument is.
@@ -164,9 +211,20 @@ unsafe extern "C" fn fcntl(
     };
     match verdict {
         Verdict::Fail(error) => fail(error),
-        _ => system!(fcntl as unsafe extern "C" fn(c_int, c_int, ...) -> c_int)(
-            fd, command, argument,
-        ),
+        _ => {
+            let system = system!(fcntl as unsafe extern "C" fn(c_int, c_int, ...) -> c_int);
+            let is_sync = [libc::F_FULLFSYNC, libc::F_BARRIERFSYNC].contains(&command);
+            let out = match is_sync && SKIPS_SYNCS.get() {
+                true => 0,
+                false => system(fd, command, argument),
+            };
+            match command {
+                libc::F_FULLFSYNC if out >= 0 => trace::synced(fd, Reach::Medium),
+                libc::F_BARRIERFSYNC if out >= 0 => trace::synced(fd, Reach::Device),
+                _ => {}
+            }
+            out
+        }
     }
 }
 /// Rust 1.101 refuses any other signature for `open`. This one fits how the
@@ -188,8 +246,14 @@ unsafe extern "C" fn open(
 ) -> c_int {
     match judge("open", false) {
         Verdict::Fail(error) => fail(error),
-        _ => system!(open as unsafe extern "C" fn(*const c_char, c_int, ...) -> c_int)(
-            path, flags, mode,
-        ),
+        _ => {
+            let system = system!(open as unsafe extern "C" fn(*const c_char, c_int, ...) -> c_int);
+            let was_there = trace::is_there(path);
+            let fd = system(path, flags, mode);
+            if fd >= 0 {
+                trace::opened(path, flags, was_there);
+            }
+            fd
+        }
     }
 }

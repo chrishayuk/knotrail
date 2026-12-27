@@ -1,7 +1,7 @@
 //! What a file is, so that a command can say what it was given.
 use knotrail::{
     journal::Journal,
-    ordered2::{Failure, Repository},
+    ordered2::{Recognised, Repository},
 };
 use knotrail_cli::{Result, CAP};
 use std::{
@@ -16,6 +16,8 @@ pub enum Kind {
     Snapshot,
     Journal,
     Repository,
+    /// A repository that a version before 0.9 wrote.
+    Older,
     /// Part of a repository, in a file of its own.
     Pack,
     Database,
@@ -35,6 +37,7 @@ impl fmt::Display for Kind {
             Self::Snapshot => "an ordered1 snapshot",
             Self::Journal => "an ordered1 journal",
             Self::Repository => "an ordered2 repository",
+            Self::Older => "a repository of an older format, written by v0.4 to v0.8",
             Self::Pack => "a pack of an ordered2 repository",
             Self::Database => "a SQLite database of something else",
             Self::Directory => "a directory",
@@ -69,26 +72,23 @@ impl Kind {
         })
     }
     fn of_database(file: &str) -> Result<Self> {
-        let is_empty = Repository::look(Path::new(file), |repository| {
-            Ok(repository.branches()?.is_empty())
-        });
-        match is_empty {
-            Ok(false) => Ok(Self::Repository),
-            // Before 0.8 the library could add its tables to a journal.
-            Ok(true) if is_journal(file) => Ok(Self::Journal),
-            Ok(true) => Ok(Self::Repository),
-            Err(Failure::Io(e)) if e.kind() == ErrorKind::Unsupported => match is_journal(file) {
-                true => Ok(Self::Journal),
-                false => Ok(Self::Database),
+        let what = Repository::recognise(Path::new(file));
+        Ok(
+            match what.map_err(|e| format!("{file} cannot be read: {e}"))? {
+                Recognised::Repository => Self::Repository,
+                // Before 0.8 the library could add its tables to a journal.
+                _ if is_journal(file) => Self::Journal,
+                Recognised::Older => Self::Older,
+                Recognised::Other => Self::Database,
             },
-            Err(e) => Err(format!("{file} cannot be read: {e}")),
-        }
+        )
     }
     /// What can be done with it instead.
     const fn hint(self) -> &'static str {
         match self {
             Self::Snapshot => "Use inspect, verify, query or view",
             Self::Journal => "Use audit, restore or migrate",
+            Self::Older => "knotrail-convert converts it",
             Self::Repository => "Use inspect, log, show, diff, audit, reach or why",
             Self::Pack => {
                 "Name the repository, which is the file beside it that its name begins with"
