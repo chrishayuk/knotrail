@@ -115,7 +115,7 @@ Every command is a new process. It takes a lock, resumes, makes one change, save
 | `live start DIR PLAN.json` | Create your own graph |
 | `live try DIR PLAN.json` | Run another plan on the same observations, report what would change and save nothing |
 | `live revise DIR PLAN.json` | Follow another plan from the first tick on |
-| `live check DIR` | Compare every result with a run from nothing. What differs is listed under `mismatches`, and the exit code is 0 either way |
+| `live check DIR` | Compare every result with a run from nothing. What differs is listed under `mismatches`. `compared` and `not_compared` count the results, and nothing is known about the latter. The exit code is 0 either way |
 | `live observe DIR [NAME=VALUE ...]` | Run one tick. Inputs without a value keep their last one |
 | `live status DIR [TICK]` | Show any tick on the graph it ran on |
 | `live reach DIR NAME` | List all that an operation depends on and all that depends on it |

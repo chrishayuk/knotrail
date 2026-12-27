@@ -56,6 +56,21 @@ impl fmt::Display for Unadmitted {
     }
 }
 impl std::error::Error for Unadmitted {}
+/// Which checkpoints that count serve somebody who goes on from a log.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[must_use = "a session can count on checkpoints that are lost"]
+#[non_exhaustive]
+pub struct Serving {
+    /// The entry of the latest one that a session can go on from, or None if it
+    /// has to begin with the first entry. The store has to have its commits.
+    pub goes_on_from: Option<u64>,
+    /// The entries of those that count and whose content is not with the log. It is
+    /// missing, damaged or does not belong there.
+    pub lost: Vec<u64>,
+    /// The entries of those that count and are there, but build on one that is lost
+    /// or does not count. Nobody can go on from them.
+    pub stranded: Vec<u64>,
+}
 /// Every checkpoint of a session.
 #[derive(Clone, Debug, Default)]
 pub(in crate::compute) struct Standings {
@@ -98,6 +113,16 @@ impl Standings {
     pub fn last(&self) -> Option<&Standing> {
         let mut all = self.all.iter().rev();
         all.find(|standing| self.chain(standing.entry).is_some())
+    }
+    pub fn serving(&self) -> Serving {
+        let counts = self.all.iter().filter(|s| s.has_authority());
+        let useless = counts.map(|s| s.entry).filter(|e| self.chain(*e).is_none());
+        let (stranded, lost) = useless.partition(|entry| self.held.contains_key(entry));
+        Serving {
+            goes_on_from: self.last().map(|standing| standing.entry),
+            lost,
+            stranded,
+        }
     }
     /// A tick changed.
     pub fn changed(&mut self, tick: u64) {

@@ -245,7 +245,7 @@ fn random_history(seed: u64, steps: u64) {
         assert_same(&warm, &cold(&store, first, &history, mix(seed)).unwrap());
         assert_recorded(&warm, &cold(&store, first, &history, 0).unwrap());
         let ticks = 0..warm.session().ticks();
-        assert_eq!(warm.check(&store, ticks).unwrap(), []);
+        assert!(warm.check(&store, ticks).unwrap().is_clean());
     }
 }
 fn base_edits(is_second: bool) -> Vec<Edit> {

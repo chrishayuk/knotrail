@@ -8,7 +8,7 @@ mod logged;
 
 use knotrail::{
     compute::{
-        tables::{create, keep, load, save, Failed},
+        tables::{audit, create, keep, load, save, Failed},
         *,
     },
     ordered2::{Graph, Store},
@@ -301,4 +301,70 @@ fn a_row_of_a_tick_from_an_earlier_save_counts_as_missing() {
     db.execute("DELETE FROM knotrail_tick WHERE tick=1", [])
         .unwrap();
     remake(&read(&mut db), &mut store).unwrap();
+}
+/// One that counts loses its row while the session runs. The later ones go on
+/// building on it and count too, but nobody can go on from them.
+#[test]
+fn a_checkpoint_that_counts_and_has_no_row_is_reported() {
+    let dir = Dir::new("reported");
+    let mut db = dir.connect();
+    within(&mut db, create).unwrap();
+    let (mut store, mut e) = begin();
+    let mut marks = vec![];
+    let mut add = |db: &mut Connection, is_whole: bool| {
+        observe(&mut store, &mut e, 0.5);
+        put(db, &mut e);
+        if is_whole {
+            let checkpoint = e.whole_checkpoint(&store, &Bits).unwrap();
+            let saved = within(db, |tx| {
+                let saved = save(tx, &LINEAGE, "pupil", &Bits, e.session(), None)?;
+                keep(tx, &LINEAGE, "pupil", &checkpoint)?;
+                Ok(saved)
+            });
+            e.hand_over(saved.unwrap()).unwrap();
+        } else {
+            mark(db, &store, &mut e);
+        }
+        let log = read(db);
+        let entry = log.entries().len() as u64 - 1;
+        let (ops, budget) = (Pupil::default(), Budget::UNLIMITED);
+        let receipt = log.verify_evolution(entry, ops, &Bits, &mut store, LIMITS, budget);
+        assert_eq!(e.admit(&receipt.unwrap()), Ok(true));
+        put(db, &mut e);
+        marks.push(entry);
+        entry
+    };
+    let serving = |db: &mut Connection| {
+        let audited = within(db, |tx| audit(tx, &LINEAGE, "pupil")).unwrap();
+        // Whoever only loads the log can see the same.
+        assert_eq!(read(db).serving().unwrap(), audited);
+        (audited.goes_on_from, audited.lost, audited.stranded)
+    };
+    let first = add(&mut db, false);
+    let second = add(&mut db, false);
+    let third = add(&mut db, false);
+    assert_eq!(serving(&mut db), (Some(third), vec![], vec![]));
+    // A damaged row is as good as none.
+    let flip = "UPDATE knotrail_checkpoint SET content=zeroblob(9) WHERE number=?1";
+    let gone = "DELETE FROM knotrail_checkpoint WHERE number=?1";
+    for sql in [flip, gone] {
+        assert_eq!(db.execute(sql, [second as i64]).unwrap(), 1);
+        assert_eq!(serving(&mut db), (Some(first), vec![second], vec![third]));
+    }
+    // The running session does not know of it, and a whole one ends it.
+    let fourth = add(&mut db, false);
+    let stranded = vec![third, fourth];
+    assert_eq!(
+        serving(&mut db),
+        (Some(first), vec![second], stranded.clone())
+    );
+    let whole = add(&mut db, true);
+    let is = (Some(whole), vec![second], stranded);
+    assert_eq!(serving(&mut db), is);
+    // One that nobody verified serves nobody, with its row or without it.
+    mark(&mut db, &store, &mut e);
+    let unverified = read(&mut db).entries().len() as i64 - 1;
+    assert_eq!(serving(&mut db), is);
+    assert_eq!(db.execute(gone, [unverified]).unwrap(), 1);
+    assert_eq!(serving(&mut db), is);
 }

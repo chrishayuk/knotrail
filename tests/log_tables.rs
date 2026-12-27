@@ -136,7 +136,8 @@ fn saves_add_only_entries_and_lost_rows_of_ticks_are_made_again() {
             }
             let after = rows(&db, "knotrail_tick");
             moved += ticks.iter().zip(&after).filter(|(a, b)| a != b).count();
-            within(&mut db, |tx| audit(tx, &LINEAGE, "pupil")).unwrap();
+            let serving = within(&mut db, |tx| audit(tx, &LINEAGE, "pupil"));
+            assert_eq!(serving.unwrap(), Serving::default());
             for tick in 0..e.session().ticks() {
                 let row = within(&mut db, |tx| tables::tick(tx, &LINEAGE, "pupil", tick));
                 assert_eq!(
@@ -162,7 +163,8 @@ fn saves_add_only_entries_and_lost_rows_of_ticks_are_made_again() {
             }
             keep(&mut db, "pupil", &mut fresh);
             assert_eq!(rows(&db, "knotrail_tick"), after, "seed {seed}");
-            within(&mut db, |tx| audit(tx, &LINEAGE, "pupil")).unwrap();
+            let serving = within(&mut db, |tx| audit(tx, &LINEAGE, "pupil"));
+            assert_eq!(serving.unwrap(), Serving::default());
             e = fresh;
         }
     }
@@ -357,7 +359,7 @@ fn inspect(db: &mut Connection, name: &str) -> Result<Option<Log>, Failed> {
     within(db, |tx| {
         look(tx, &LINEAGE, name)?;
         let log = load(tx, &LINEAGE, name)?;
-        audit(tx, &LINEAGE, name)?;
+        assert_eq!(audit(tx, &LINEAGE, name)?.lost, []);
         Ok(log)
     })
 }

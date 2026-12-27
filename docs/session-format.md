@@ -109,6 +109,13 @@ The results are all of the last tick, and of the ticks before it those that a us
 - A Verified speaks for the results and the commits that are in the checkpoint, and not for those of the one it builds on. That one can be lost, and this one is verified all the same.
 - Of several entries that found it equal, the one that was made again from the earliest entry counts. If the checkpoint that this one started from is found different later, the other no longer counts as found equal, until it is verified again. The same then holds for those that started from it, and each of them has to be verified again by itself.
 - A Verified entry starts from the first entry, or from an earlier checkpoint that counts at that point. If its start stopped to count while somebody still verified from it, the receipt says nothing, whatever it found. A session does not take it, so there is no entry, and a log that has one is damaged.
+- **A receipt is trusted.** Whoever can write the file can write one. It guards against faults and not against forgery. The number of the entry it was made again from is taken on its word: a false one lets the checkpoint keep its authority when the real start is found different, or lose it with one that it never rested on. A reader can only check that this entry could have been the start. A receipt on its way from one process to another has no digest until it is an entry, so whoever carries it has to protect it.
+
+Three things that a reader may ask:
+
+- **Is a log damaged in which a checkpoint builds on one that a receipt had found different before?** Yes, as with any that did not count when the later one was made. Only the content of the later one shows it, so without its row there is nothing to refuse. The engine does not look for it. It goes on from the later one only if the earlier one counts.
+- **May a receipt name another commit at a tick that is only in the checkpoint that this one builds on?** It is no damage, and it takes the authority away like any other difference. But the engine never writes one, because it compares only the commits from this checkpoint's first run on. This checkpoint has no commit there to compare the receipt with.
+- **Can a reader check that a checkpoint builds on the last one that counts?** No, not from the log. A session builds on the last one that counts and that it knows to be there, and the log does not say which were lost. A reader can check that the earlier one counted at that point, and no more.
 
 **What says that a checkpoint can be used,** and what each of these rests on:
 
@@ -121,7 +128,7 @@ The results are all of the last tick, and of the ticks before it those that a us
 | The identity of each value | Checked by itself: the value is decoded and named again. If that fails the session is refused, because then the codec is another one than its version says |
 | Void, found equal, found different, and from where | Never stored. Made again from all entries each time the log is read |
 | The row of the checkpoint | If it is missing or damaged, the checkpoint is in doubt and passed over |
-| Which checkpoints a running session knows to be there | Not checked. One that is lost while it runs makes the next ones useless, which costs time, until a whole one is made |
+| Which checkpoints a running session knows to be there | Not checked while it runs. One that is lost then makes the next ones useless, which costs time, until a whole one is made. Whoever reads the file sees it: a checkpoint that counts has no whole row |
 | The commits in the rows of ticks | Checked only all together, by the sum in the row of the session. If one row is missing, damaged or from an earlier save, none is used |
 
 ## The row of a session

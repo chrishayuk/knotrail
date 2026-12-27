@@ -303,6 +303,8 @@ fn a_plan_can_replace_a_graph_that_changed_itself() {
     assert_eq!(status["operations"], learned["operations"]);
     let checked = home.ok("check shop");
     assert_eq!(checked["mismatches"], json!([]));
+    assert_eq!(checked["not_compared"], json!(0));
+    assert!(checked["compared"].as_u64() > Some(0));
     assert!(checked["spent"]["physical"]["operations"].as_u64() > Some(0));
     assert_eq!(home.ok("status shop"), status);
 }

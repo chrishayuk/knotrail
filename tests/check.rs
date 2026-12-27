@@ -2,8 +2,8 @@
 //! A check finds wrong declarations that a normal run cannot notice.
 use knotrail::{
     compute::{
-        Absent, Budget, Call, Dependence, Mismatch, Operations, Options, Refusal, Resource,
-        Session, Wait, Work,
+        Absent, Budget, Call, Checked, Dependence, Mismatch, Operations, Options, Refusal,
+        Resource, Session, Wait, Work,
     },
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
     pin, Id, Pin,
@@ -122,16 +122,17 @@ fn change(dependence: Dependence, before: u64, after: u64) -> (Vec<Named>, Vec<O
     let g = Graph::open(&store, first).unwrap();
     let mut s = Session::new(LastDigit::new(dependence), &g, LIMITS).unwrap();
     s.observe(&g, [(1, before)]).unwrap();
-    assert_eq!(s.check(&g, 0..1).unwrap(), []);
+    assert!(s.check(&g, 0..1).unwrap().is_clean());
     s.intervene(&g, 0, 1, Some(after)).unwrap();
     let values = (1..=5).map(|id| s.value(0, id).copied()).collect();
     (named(s.check(&g, 0..1).unwrap()), values)
 }
 /// Tick, operation, uses of a value alone and uses that were not checked.
 type Named = (u64, Id, Vec<Id>, Vec<Id>);
-fn named(found: Vec<Mismatch>) -> Vec<Named> {
+fn named(checked: Checked) -> Vec<Named> {
     let parts = |m: Mismatch| (m.tick, m.node, m.value_only, m.unchecked);
-    found.into_iter().map(parts).collect()
+    assert_eq!(checked.not_compared, 0);
+    checked.mismatches.into_iter().map(parts).collect()
 }
 fn mismatch(node: Id, value_only: &[Id]) -> Named {
     (0, node, value_only.to_vec(), vec![])

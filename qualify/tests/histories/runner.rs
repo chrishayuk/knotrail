@@ -592,7 +592,7 @@ impl Run {
         for contender in &mut self.contenders {
             let failed = |e| format!("the session {:?} {}", contender.name, during(CHECK)(e));
             let wrong = contender.session.check(&graph, 0..ticks).map_err(failed)?;
-            if !wrong.is_empty() {
+            if !wrong.is_clean() {
                 let name = contender.name;
                 return Err(format!(
                     "Session::check finds wrong results in {name:?}: {wrong:?}"
@@ -612,7 +612,7 @@ impl Run {
                 return Err(format!("{LAST}: {found}"));
             }
             let wrong = session.check(&graph, 0..ticks).map_err(during(CHECK))?;
-            if !wrong.is_empty() {
+            if !wrong.is_clean() {
                 return Err(format!(
                     "{LAST}, Session::check finds wrong results in {name:?}: {wrong:?}"
                 ));

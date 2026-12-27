@@ -317,7 +317,7 @@ fn a_probed_session_never_differs_from_one_that_was_not_probed() {
         let graph = Graph::open(&store, tip).unwrap();
         let ticks = 0..probed.ticks();
         match probed.check(&graph, ticks) {
-            Ok(found) => assert_eq!(found, []),
+            Ok(checked) => assert_eq!(checked.mismatches, []),
             Err(refusal) => assert!(matches!(refusal, Refusal::Operation { .. })),
         }
     }

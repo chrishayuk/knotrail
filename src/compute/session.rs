@@ -17,7 +17,7 @@ use super::{
     trace::Trace,
     trail,
     unwind::concluded,
-    Absent, Mismatch, Operations, Options, Place, Refusal, Wait,
+    Absent, Checked, Operations, Options, Place, Refusal, Wait,
 };
 use crate::{ordered2::Graph, Error, Hex, Id, Pin};
 use std::{
@@ -626,7 +626,9 @@ impl<O: Operations> Session<O> {
     /// tick and holds all of that in memory meanwhile. The
     /// [limit on operations](Options::operations) covers all of it.
     ///
-    /// No result changes. Results that are not current are not compared. A
+    /// No result changes and none is brought back. Results that are not here or not
+    /// current are not compared, and [the answer](Checked::not_compared) says how
+    /// many these are. A
     /// wrong declaration shows only after a change has kept a result that
     /// should have run, so check after changes. Values are compared by
     /// [identity](Operations::identity), so what that leaves out shows only
@@ -635,7 +637,7 @@ impl<O: Operations> Session<O> {
         &mut self,
         graph: &Graph<'_>,
         ticks: impl IntoIterator<Item = u64>,
-    ) -> Result<Vec<Mismatch>, Refusal<O::Error>> {
+    ) -> Result<Checked, Refusal<O::Error>> {
         self.start_call();
         self.follow(graph)?;
         let ticks: Vec<_> = ticks.into_iter().collect();
