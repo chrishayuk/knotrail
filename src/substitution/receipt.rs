@@ -44,7 +44,11 @@ pub struct Receipt {
     /// operation reads [the history](crate::compute::Input::history), and so can
     /// the evidence of your own contract.
     pub causes: u64,
-    /// From which tick the candidate ran, and which ticks were judged. None for
+    /// From which tick the candidate ran, and which ticks were judged, as
+    /// [the contract said](super::Contract::span). The engine keeps this and
+    /// does not check that it ran that way. For a contract of your own it is
+    /// your word. Only a span that cannot be is refused: ticks that run
+    /// backwards, or a first tick after the last judged one. None for
     /// a receipt from before v0.9, which counts as from the start: [`Panel`]
     /// knew nothing else.
     ///
@@ -78,9 +82,9 @@ impl Receipt {
         self.region.iter().for_each(|id| w.u64(*id));
         w.blob(&edit::encode(&self.edits)?);
         w.raw(&self.contract);
-        self.span
-            .iter()
-            .for_each(|span| stored::write_span(&mut w, span));
+        if let Some(span) = &self.span {
+            stored::write_span(&mut w, span)?;
+        }
         w.blob(&self.before);
         w.blob(&self.after);
         stored::write(&mut w, &self.verdict)?;
