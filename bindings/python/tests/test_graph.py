@@ -85,6 +85,8 @@ class Building(unittest.TestCase):
                 (TypeError, "", lambda: x + "1"), (TypeError, "", lambda: x ** 2),
                 (TypeError, "", lambda: x + True),
                 (TypeError, "neither true nor false", lambda: x and y),
+                (TypeError, "only once they have run", lambda: x < 1),
+                (TypeError, "only once they have run", lambda: 1 >= x),
                 (TypeError, "expression", lambda: graph.run("y")),
                 (ValueError, "reads", lambda: graph.remove(x)),
                 (ValueError, "no operands", lambda: graph.swap(x)),
@@ -287,15 +289,80 @@ class Histories(unittest.TestCase):
         self.assertEqual(other.values(other.nodes[4]), [22, 13, 16])
 
 
+class Finding(unittest.TestCase):
+    def test_a_name_is_given_where_the_expression_is_made(self):
+        graph, x, y = line()
+        z = (y - x).named("z")
+        self.assertEqual((graph["z"] is z, z.name, z.operation), (True, "z", "Subtract"))
+        self.assertEqual(str(z * 2), "z * 2")
+        for taken in ("x", "z"):
+            with self.assertRaisesRegex(ValueError, "already"):
+                (x + 1).named(taken)
+        self.assertIs(graph["z"], z)
+
+    def test_a_default_is_for_waiting_and_nothing_else(self):
+        graph, x, y = line()
+        inverse = 1 / x
+        graph.observe()
+        graph.observe(x=2)
+        self.assertIsNone(graph.value(y, 0, default=None))
+        self.assertEqual(graph.value(y, 0, default=5), 5)
+        self.assertEqual((graph.value(y, 1, default=None), graph.value(y, default=0)), (13, 13))
+        with self.assertRaises(kt.Waiting):
+            graph.value(y, 0)
+        other = line()[2]
+        for expected, node, tick in [
+                (kt.Absent, y, 2), (kt.BadRequest, y, -1), (ValueError, other, 0)]:
+            with self.assertRaises(expected):
+                graph.value(node, tick, default=None)
+        with graph.on_demand():
+            graph.change(1, x=0)
+            with self.assertRaises(kt.OperationRefused):
+                graph.value(inverse, 1, default=None)
+            graph.budget(operations=1)
+            with self.assertRaises(kt.OutOfBudget):
+                graph.value(y, 1, default=None)
+            graph.budget()
+            graph.change(1, x=1)
+        graph.remove(inverse)
+        with self.assertRaisesRegex(ValueError, "removed"):
+            graph.value(inverse, 1, default=None)
+
+    def test_a_fork_finds_an_expression_that_neither_has_changed(self):
+        graph, x, y = line()
+        gone = x * 9
+        graph.run(y, x=1)
+        graph.remove(gone)
+        fork = graph.fork()
+        self.assertEqual((fork.value(fork[y]), str(fork[x])), (10, "x"))
+        times, seven = y.operands
+        # Both add an operation. The numbers are the same and the operations are not.
+        mine, its = x + 1, fork[x] + 2
+        self.assertEqual(mine.id, its.id)
+        for node, said in [(mine, "after the fork"), (gone, "removed or discarded")]:
+            with self.assertRaisesRegex(ValueError, said):
+                fork[node]
+        with self.assertRaisesRegex(ValueError, "no fork"):
+            graph[fork[y]]
+        fork.swap(fork[y])
+        graph.set_number(seven, 8)
+        for node in (y, seven):
+            with self.assertRaisesRegex(ValueError, "changed or removed"):
+                fork[node]
+        self.assertEqual(fork[times].id, times.id)
+        with self.assertRaisesRegex(ValueError, "another graph"):
+            fork.value(times)
+
+
 class Limits(unittest.TestCase):
     def test_a_change_beyond_a_limit_is_refused_whole(self):
         graph, x, y = line()
         graph.run(y, x=1)
-        graph.limit(operations=2)
+        graph.budget(operations=2)
         with self.assertRaises(kt.OutOfBudget):
             graph.run(y, x=2)
         self.assertEqual((graph.value(x), graph.value(y)), (1, 10))
-        graph.limit(operations=3)
+        graph.budget(operations=3)
         self.assertEqual(graph.run(y, x=2), 13)
         with self.assertRaises(kt.TooManyOperations):
             small = Graph(limit=4)

@@ -97,7 +97,7 @@ class Event(NamedTuple):
     cause: Optional[bytes]
 
 
-class Work(NamedTuple):
+class Amounts(NamedTuple):
     """Amounts of work. As a bound, None allows anything."""
 
     operations: Optional[int] = None
@@ -112,8 +112,8 @@ class Spent(NamedTuple):
     """What the last call took. `logical` is what the answer takes, whatever was
     held already, and `physical` what was really done."""
 
-    logical: Work
-    physical: Work
+    logical: Amounts
+    physical: Amounts
     # Results newly put in doubt, and changes that were taken back.
     invalidated: int
     undone: int
@@ -149,7 +149,7 @@ def events(raw):
 
 
 def spent(raw):
-    return Spent(Work(**raw["logical"]), Work(**raw["physical"]), raw["invalidated"],
+    return Spent(Amounts(**raw["logical"]), Amounts(**raw["physical"]), raw["invalidated"],
                  raw["undone"])
 
 
@@ -250,7 +250,7 @@ class Session(Handle):
         """Work in another way from the next call on. What is None stays.
 
         `on_demand` lets a change only mark what it puts in doubt, until `demand`
-        or `settle`. `logical` and `physical` are the most `Work` that each call
+        or `settle`. `logical` and `physical` are the most `Amounts` that each call
         may take. One that needs more is refused and changes nothing."""
         bounds = {name: work.raw() for name, work in
                   (("logical", logical), ("physical", physical)) if work is not None}

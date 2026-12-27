@@ -12,7 +12,8 @@ class Expression:
     """One operation of a `Graph`. Arithmetic on it adds operations to the graph.
 
     The order of operands is kept: `x + y` and `y + x` are different graphs.
-    Two expressions are equal only if they are the same operation.
+    Two expressions are equal only if they are the same operation, so that they can
+    be keys: `x == 1` is False, whatever the value of x.
     """
 
     __slots__ = ("graph", "id")
@@ -50,11 +51,23 @@ class Expression:
     def __bool__(self):
         raise TypeError("an expression is neither true nor false. Run it to get a number")
 
+    def _compared(self, _other):
+        raise TypeError("expressions cannot be compared, since they are numbers only once "
+                        "they have run. Compare what `graph.run` or `graph.value` gives")
+
+    __lt__ = __le__ = __gt__ = __ge__ = _compared
+
     def _with(self, label, other, is_right=False):
         if not isinstance(other, Expression) and not is_number(other):
             return NotImplemented
         operands = (other, self) if is_right else (self, other)
         return self.graph._operation(label, *operands)
+
+    def named(self, name):
+        """Name this and return it: `error = (y - prediction).named("error")`. A name
+        that is taken is refused. See `Graph.name`."""
+        self.graph.name(self, name)
+        return self
 
     @property
     def operation(self):

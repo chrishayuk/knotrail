@@ -13,14 +13,14 @@ from .arithmetic import (
 from .expression import Expression
 from .graph import Declaration, PutNode, RemoveNode, SetRow, Store, Use
 from .history import Files
-from .session import Session
-from .session import Work as Bounds
+from .session import Amounts, Session
 from .work import Change, Trial, UnknownName, Waiting, Work
 
 # What `Session` allows too: operations examined in one pass, and bytes of
 # superseded results that are held.
 LIMIT, REMEMBERED = 1 << 20, 1 << 24
 GIVEN = (INPUT, PARAMETER)
+RAISE = object()
 
 
 class Graph(Files):
@@ -294,12 +294,13 @@ class Graph(Files):
 
     # Reading
 
-    def value(self, node, tick=None):
+    def value(self, node, tick=None, *, default=RAISE):
         """The value at a tick, or at the last one. What is not known yet is computed.
-        Raises `Waiting` if an input is missing."""
+        If an input is missing this gives the default, or raises `Waiting` without
+        one. Everything else that goes wrong is raised in both cases."""
         self._own(node)
         self._ready()
-        return self._value(node, self._last(tick))
+        return self._value(node, self._last(tick), default)
 
     def result(self, node, tick=None):
         """The engine's record: value, what it waits for, cause and provenance."""
@@ -336,9 +337,11 @@ class Graph(Files):
             result = self.session.result(tick, node.id)
         return result
 
-    def _value(self, node, tick):
+    def _value(self, node, tick, default=RAISE):
         result = self._result(node, tick)
         if result.waits is not None:
+            if default is not RAISE:
+                return default
             raise Waiting(node, tick, self._blockers(node, tick))
         return result.value
 
@@ -406,11 +409,11 @@ class Graph(Files):
         self._took(self.session.settle())
         self._has_doubt = False
 
-    def limit(self, operations=None, reads=None, bytes=None):
+    def budget(self, operations=None, reads=None, bytes=None):
         """The most that each change may take from now on, whatever is held already:
         operations examined, uses read and bytes of results. None allows any amount.
         A change that needs more raises `OutOfBudget` and changes nothing."""
-        self._bounds = Bounds(operations, reads, bytes)
+        self._bounds = Amounts(operations, reads, bytes)
         if self.session:
             self.session.configure(logical=self._bounds)
 
@@ -423,7 +426,10 @@ class Graph(Files):
     # Finding
 
     def __getitem__(self, name):
-        """The operation with this name."""
+        """The operation with this name. In a fork, also the one that an expression
+        of the graph it came from stands for, if neither has changed it since."""
+        if isinstance(name, Expression):
+            return self._shared(name)
         if name not in self._names:
             known = ", ".join(sorted(self._names)) or "none"
             raise UnknownName(f"nothing is called {name}. The names are: {known}")

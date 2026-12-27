@@ -9,7 +9,9 @@ use crate::{
     wire::{count, hex, list, only, option, pin, text, unhex},
 };
 use knotrail::{
-    compute::{Archive, Evaluation, Options, Outcome, Refusal, Session, Status, Trace, Work},
+    compute::{
+        Archive, Budget, Evaluation, Options, Outcome, Refusal, Session, Status, Trace, Work,
+    },
     ordered2::{Failure, Graph, Store},
     Error, Id, Pin,
 };
@@ -213,7 +215,6 @@ fn on_demand<T>(session: &mut Session<Hosted>, run: impl FnOnce(&mut Session<Hos
 /// of them, and a refusal puts all of them back. What was in doubt before is
 /// computed first, whatever comes of the change.
 pub(crate) fn replace(request: &Value, host: Option<Host>) -> Result<Value> {
-    let running = find(request)?;
     let values = replacements(request)?;
     change(request, host, None, |session, graph| {
         session.settle(graph)?;
@@ -230,21 +231,26 @@ pub(crate) fn replace(request: &Value, host: Option<Host>) -> Result<Value> {
             });
         }
         on_demand(session, |session| {
-            let mut put = |values: Vec<Replacement>| {
+            let put = |session: &mut Session<Hosted>, values: Vec<Replacement>| {
                 for new in values {
                     session.intervene(graph, new.tick, new.node, new.value)?;
                 }
                 session.settle(graph)
             };
-            let refusal = match put(values) {
+            let refusal = match put(session, values) {
                 Ok(trace) => return Ok(trace),
                 Err(refusal) => refusal,
             };
-            // Every result has its old cause again, so this runs nothing. If it
-            // is refused as well, results stay in doubt until something needs
+            // Every result has its old cause again, so this runs nothing. It is no
+            // part of what the change may take, so nothing bounds or stops it. If it
+            // is refused all the same, results stay in doubt until something needs
             // them, and none is wrong.
-            running.stop.store(false, Relaxed);
-            let _ = put(before);
+            let bounded = session.options().clone();
+            session.change_options(|options| {
+                (options.budget, options.operations) = (Budget::UNLIMITED, usize::MAX);
+            });
+            let _ = put(session, before);
+            session.change_options(|options| *options = bounded);
             Err(refusal)
         })
     })

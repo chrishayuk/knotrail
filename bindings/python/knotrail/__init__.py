@@ -16,15 +16,15 @@ from .graph import (
     Declaration, InsertUse, Occurrence, PutNode, RemoveNode, RemoveUse, ReplaceUse,
     Resource, SetRow, Store, Uint, Use)
 from .session import (
-    DECLARATION, OBSERVATION, Call, Effect, Input, Operations, Probed, Result, Role, Session,
-    Spent, Status, Work)
+    DECLARATION, OBSERVATION, Amounts, Call, Effect, Input, Operations, Probed, Result, Role, Session,
+    Spent, Status)
 from .work import UnknownName, Waiting
 
 __all__ = [
-    "Absent", "BadRequest", "Busy", "CAPACITY", "Call", "Closed", "Conflict", "Cycle",
+    "Absent", "Amounts", "BadRequest", "Busy", "CAPACITY", "Call", "Closed", "Conflict", "Cycle",
     "DECLARATION", "DatabaseFailed", "Declaration", "Effect", "Expression", "FileExists", "FileFailed", "Foreign",
     "Graph", "Input", "InsertUse", "Invalid", "LimitExceeded", "Missing", "NoFile", "OBSERVATION",
     "Occurrence", "OperationRefused", "Operations", "OtherGraph", "OutOfBudget", "Panicked",
     "Probed", "PutNode", "Refused", "RemoveNode", "RemoveUse", "ReplaceUse", "Resource", "Result", "Role",
     "Session", "SetRow", "Spent", "Stale", "Status", "Stopped", "Store", "Stranded", "TooManyOperations", "Uint",
-    "UnknownName", "Unsupported", "Use", "Waiting", "Work", "WrongFormat", "WrongSyntax", "pin"]
+    "UnknownName", "Unsupported", "Use", "Waiting", "WrongFormat", "WrongSyntax", "pin"]

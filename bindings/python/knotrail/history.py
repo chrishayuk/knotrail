@@ -6,6 +6,7 @@ A directory has two files: `graph`, a repository with a branch for each history,
 
 import os
 import tempfile
+import weakref
 
 from .arithmetic import LABELS, OPERATIONS
 from .errors import Missing
@@ -26,6 +27,8 @@ class Files:
         self._homes = set()
         # Keeps the files that a fork reads old results from.
         self._kept = None
+        # The graph that this is a fork of, and how the operations were then.
+        self._source, self._forked = None, {}
 
     @property
     def _tip(self):
@@ -118,7 +121,27 @@ class Files:
         other._resume(file, "fork")
         other._read(self._tip)
         other._line = list(self._line)
+        # A number that either gives to something new must not mean an old one.
+        other._last_node, other._last_use = self._last_node, self._last_use
+        other._source = weakref.ref(self)
+        other._forked = {id: other._part(id) for id in other._declared}
         return other
+
+    def _part(self, id):
+        declared = self._declared.get(id)
+        return declared and (declared.raw(), self._rows.get(id))
+
+    def _shared(self, node):
+        """What an expression of the graph this was forked from is here."""
+        if self._source is None or self._source() is not node.graph:
+            raise ValueError(f"this graph is no fork of the one that {node!r} is in")
+        node.graph._own(node)
+        then = self._forked.get(node.id)
+        if then is None:
+            raise ValueError(f"{node!r} was added after the fork")
+        if not then == node.graph._part(node.id) == self._part(node.id):
+            raise ValueError(f"{node!r} was changed or removed since the fork")
+        return self._expression(node.id)
 
     def _resume(self, file, history):
         self._open(Session.resume(self.store, file, history, OPERATIONS, **self._limits))

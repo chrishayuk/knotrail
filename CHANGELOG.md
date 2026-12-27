@@ -4,7 +4,7 @@
 
 ### Added
 
-- **Python: `from knotrail import Graph`.** Write `y = 3 * x + 7`, run it, change an input or the graph, and only what is affected runs again. Every tick is kept: change the past, try something and take it back, fork, save and go on in another process. It is a layer over `Store` and `Session`, which stay as they are. **One name moves:** `knotrail.Graph` was the summary that `Store.graph` returns, and that is `knotrail.graph.Graph` now.
+- **Python: `from knotrail import Graph`.** Write `y = 3 * x + 7`, run it, change an input or the graph, and only what is affected runs again. Every tick is kept: change the past, try something and take it back, fork, save and go on in another process. It is a layer over `Store` and `Session`. **One name of theirs moves:** `knotrail.Graph` was the summary that `Store.graph` returns, and that is `knotrail.graph.Graph` now. Everything else of the low-level package is where it was.
 - **The C library answers seven more requests:** `demand`, `replace`, `probe`, `configure`, `spent` and `blockers`, and `branch` can start at any published commit. `operations` can name labels that wait for an observation. The format of requests is still 1, since every request of before means what it did.
 
 ## [v0.8.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.8.0) — 2026-12-27
