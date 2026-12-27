@@ -147,7 +147,7 @@ An audit of QLM on 25 December 2026 found 71 graph mechanisms in its own code. 2
 
 ### First: the QLM foundation
 
-On 27 December 2026 the two of these four that Knotrail can still help with are W01 and W16. QLM solves W03 itself and keeps its own code for W17. The day before, QLM's [inventory](https://github.com/chrishayuk/qlm/blob/main/docs/architecture/graph-implementations.md) had 55 left, and only four of them still waited for Knotrail. **These four come before wider queries and algorithms.**
+On 27 December 2026 the two of these four that Knotrail can still help with are W01 and W16. QLM is solving W03 itself, in its [pull request 405](https://github.com/chrishayuk/qlm/pull/405), which was open on that day, and keeps its own code for W17, as [the trial below](#a-trial-of-w17-on-qlm) advised. Its inventory records neither decision yet. The day before, QLM's [inventory](https://github.com/chrishayuk/qlm/blob/main/docs/architecture/graph-implementations.md) had 55 left, and only four of them still waited for Knotrail. **These four come before wider queries and algorithms.**
 
 | QLM's name | Need | Knotrail today | Done when |
 |---|---|---|---|
