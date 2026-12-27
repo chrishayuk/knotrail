@@ -7,7 +7,9 @@ final class Studio: ObservableObject {
   @Published var graph: GraphView?
   @Published var selection: String?
   @Published var title = "Power grid"
-  @Published var roots: [String] = []
+  @Published var commits: [String] = []
+  @Published var branch = ""
+  @Published var branches: [String] = []
   @Published var active = 0
   @Published var query = "MATCH (s {id:1})-[:FEEDS]->(t) RETURN t.id"
   @Published var budget = "4096"
@@ -24,32 +26,35 @@ final class Studio: ObservableObject {
     busy = true
     failure = nil
     results = []
-    let request = args.merging(["op": op, "root": graph?.root ?? ""]) { _, new in new }
+    let request = args.merging(["op": op, "commit": graph?.commit ?? ""]) { _, new in new }
     Task {
       defer { busy = false }
       do {
         let reply = try await engine.send(request)
         let time = "\(reply.micros) µs in Rust"
-        if let next = reply.graph, let list = reply.roots, let index = reply.active {
+        if let next = reply.graph, let list = reply.commits, let index = reply.active {
           if let name = newTitle {
             title = name
             filter = ""
             selection = nil
           }
           graph = next
-          roots = list
+          commits = list
+          branch = reply.branch ?? ""
+          branches = reply.branches ?? []
           active = index
           if selected == nil { selection = next.nodes.first?.id }
           caption =
             op == "save"
-            ? "Saved a new snapshot  ·  \(time)"
-            : "Revision \(index + 1)  ·  \(next.bytes.formatted()) bytes  ·  \(time)"
-        } else if reply.root == graph?.root, let rows = reply.results {
+            ? "Saved a new repository  ·  \(time)"
+            : "Commit \(index + 1)  ·  \(next.bytes.formatted()) bytes  ·  \(time)"
+        } else if reply.commit == graph?.commit, let rows = reply.rows {
           results = rows
-          let what = op == "trace" ? "contributions" : op == "changes" ? "slots compared" : "visits"
-          caption = "\(rows.count.formatted()) rows  ·  \(reply.visits ?? 0) \(what)  ·  \(time)"
+          let what = op == "trace" ? "contributions" : op == "changes" ? "changes" : "rows"
+          let visits = reply.visits.map { "  ·  \($0) visits" } ?? ""
+          caption = "\(rows.count.formatted()) \(what)\(visits)  ·  \(time)"
         } else {
-          throw EngineFailure(reason: "Unexpected graph revision")
+          throw EngineFailure(reason: "Unexpected commit")
         }
       } catch {
         failure = error.localizedDescription
@@ -57,21 +62,20 @@ final class Studio: ObservableObject {
       }
     }
   }
-  func open(journal: Bool = false) {
+  func open() {
     let panel = NSOpenPanel()
-    panel.message =
-      journal ? "Choose a trusted Knotrail SQLite journal" : "Open a Knotrail snapshot"
+    panel.message = "Open a Knotrail repository"
     guard panel.runModal() == .OK, let url = panel.url else { return }
-    perform(journal ? "journal" : "open", ["path": url.path], title: url.lastPathComponent)
+    perform("open", ["path": url.path], title: url.lastPathComponent)
   }
   func save() {
     let panel = NSSavePanel()
-    panel.nameFieldStringValue = "snapshot-\(active + 1).ktr"
-    panel.message = "Save to a new file. Existing snapshots cannot be overwritten."
+    panel.nameFieldStringValue = "graph.db"
+    panel.message = "Save everything to a new repository. An existing file cannot be overwritten."
     guard panel.runModal() == .OK, let url = panel.url else { return }
     perform("save", ["path": url.path])
   }
-  func execute() { perform("query", ["text": query, "budget": budget]) }
+  func execute() { perform("query", ["text": query, "visits": budget]) }
   func remember() {
     guard !query.isEmpty, query.utf8.count <= 4096 else { return }
     saved.removeAll { $0 == query }

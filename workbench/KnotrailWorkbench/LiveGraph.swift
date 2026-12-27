@@ -63,7 +63,7 @@ struct LiveGraph: View {
       Button { step(status, 1) } label: { Image(systemName: "chevron.right") }
         .disabled(session.isAtLastTick).help("Next tick")
       Spacer()
-      Text("Graph " + status.root.prefix(9)).font(.system(.callout, design: .monospaced))
+      Text("Commit " + status.commit.prefix(9)).font(.system(.callout, design: .monospaced))
         .foregroundStyle(.secondary).textSelection(.enabled)
     }
   }

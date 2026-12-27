@@ -75,7 +75,7 @@ def record(start, steps):
                     o['waits_for'] = [w['name'] for w in o['waits_for']]
             places = lambda field: [[r['tick'], r['id']] for r in status[field]]
             frames.append(dict(label=label, command='knotrail live ' + command, reason=reason, tick=status['tick'],
-                               root=status['root'], ran=places('ran'), kept=places(KEPT), operations=told))
+                               commit=status['commit'], ran=places('ran'), kept=places(KEPT), operations=told))
     return frames
 
 
@@ -84,14 +84,14 @@ recordings = dict(shop=record('demo shop', shop), audit=record('start sales audi
 frames = recordings['shop']
 reads = lambda frame: next(o['reads'] for o in frame['operations'] if o['name'] == 'stock')
 assert [reads(f) for f in frames[-3:]] == [['8'], ['9', '8'], ['8']]
-assert frames[-1]['root'] == frames[0]['root'] != frames[-2]['root']
+assert frames[-1]['commit'] == frames[0]['commit'] != frames[-2]['commit']
 
 first, swapped, back, changed = recordings['audit']
 TOTAL, BILL, AUDIT = '3', '4', '5'
 ids = lambda pairs: [id for _, id in pairs]
 fingerprint = lambda frame: next(o['value'] for o in frame['operations'] if o['id'] == AUDIT)
 assert (ids(swapped['ran']), ids(swapped['kept'])) == ([TOTAL, AUDIT], [BILL])
-assert back['ran'] == [] and back['operations'] == first['operations'] and back['root'] == first['root']
+assert back['ran'] == [] and back['operations'] == first['operations'] and back['commit'] == first['commit']
 assert fingerprint(swapped) != fingerprint(first) and BILL in ids(changed['ran'])
 
 files = []

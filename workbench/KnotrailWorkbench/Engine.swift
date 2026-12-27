@@ -1,33 +1,82 @@
 import Foundation
 import KnotrailBridge
 
-struct GraphEdge: Decodable {
-  let target, role, weight, origin: String
-  let port: UInt32
+struct GraphProperty: Decodable {
+  let name, type: String
+  /// Written out, whatever its type is.
+  let value: String
+
+  private enum Key: CodingKey { case name, type, value, pin }
+  init(from decoder: Decoder) throws {
+    let fields = try decoder.container(keyedBy: Key.self)
+    name = try fields.decode(String.self, forKey: .name)
+    type = try fields.decode(String.self, forKey: .type)
+    if let text = try? fields.decode(String.self, forKey: .value) {
+      value = text
+    } else if let flag = try? fields.decode(Bool.self, forKey: .value) {
+      value = String(flag)
+    } else {
+      let resource = try fields.nestedContainer(keyedBy: Key.self, forKey: .value)
+      value = "resource " + (try resource.decode(String.self, forKey: .pin))
+    }
+  }
 }
-struct Incoming: Decodable {
-  let id: String
+struct GraphEdge: Decodable, Identifiable {
+  let id, owner, target, label, weight, origin: String
   let slot: Int
+  let port: UInt32
+  let properties: [GraphProperty]
 }
 struct GraphNode: Decodable, Identifiable {
-  let id, label, value, origin: String
-  let edges: [GraphEdge]
-  let incoming: [Incoming]
+  let id, label, origin: String
+  let properties: [GraphProperty]
+  let edges, readBy: [GraphEdge]
+  /// One line for a card or a row.
+  var summary: String { describe(properties, origin) }
+}
+private func describe(_ properties: [GraphProperty], _ origin: String) -> String {
+  (properties.map { $0.name + " " + $0.value } + ["origin " + origin]).joined(separator: " · ")
 }
 struct GraphView: Decodable {
-  let root, parent: String
+  let commit, state: String
+  let parents: [String]
   let columns: [[Int]]
   let nodes: [GraphNode]
-  let edges, bytes, directory, forward, reverse, records: Int
+  let occurrences, uses, objects, bytes: Int
+}
+/// What a query returned: a count, IDs or occurrences.
+struct QueryResult: Decodable {
+  struct Occurrence: Decodable {
+    let id, label, origin: String
+    let properties: [GraphProperty]
+  }
+  let rows: [String]
+
+  init(from decoder: Decoder) throws {
+    let value = try decoder.singleValueContainer()
+    if let count = try? value.decode(Int.self) {
+      rows = [String(count)]
+    } else if let ids = try? value.decode([String].self) {
+      rows = ids
+    } else {
+      rows = try value.decode([Occurrence].self).map {
+        "#\($0.id)  \($0.label) · " + describe($0.properties, $0.origin)
+      }
+    }
+  }
 }
 struct Reply: Decodable {
   let graph: GraphView?
-  let roots: [String]?
-  let root: String?
-  let active, visits: Int?
-  let results: [String]?
+  let commits, branches: [String]?
+  let commit, branch: String?
+  let active, visits, reads: Int?
+  let result: QueryResult?
+  /// Of a trace or a comparison.
+  let lines: [String]?
   let error: String?
   let micros: UInt64
+
+  var rows: [String]? { result?.rows ?? lines }
 }
 struct EngineFailure: LocalizedError {
   let reason: String
@@ -46,14 +95,18 @@ actor Engine {
   deinit { kt_drop(handle) }
 
   func send(_ fields: [String: String]) throws -> Reply {
-    try JSONDecoder().decode(Reply.self, from: call(fields))
+    try answer(call(fields))
   }
 
   /// Run one `knotrail live` command on a graph on disk.
   func live<Answer: Decodable & Sendable>(_ arguments: [String]) throws -> Answer {
+    try answer(call(LiveRequest(arguments: arguments)))
+  }
+
+  private func answer<Answer: Decodable>(_ reply: Data) throws -> Answer {
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
-    return try decoder.decode(Answer.self, from: call(LiveRequest(arguments: arguments)))
+    return try decoder.decode(Answer.self, from: reply)
   }
 
   private func call(_ request: some Encodable) throws -> Data {
