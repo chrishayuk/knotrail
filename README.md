@@ -69,7 +69,6 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `identity` (experimental) | Ids for nodes that are never given again, whatever number the node has. No feature needed |
 | `holders` (experimental) | Owners of a value by attribute, with undo. No feature needed |
 | `undo` (experimental) | Edits in place that are taken back unless all succeed. No feature needed |
-| `replay` (experimental) | Steps that follow each other. After a correction only those that it reaches run again. No feature needed |
 | `walk` (experimental) | What some nodes reach, in one of three orders, charged step by step. No feature needed |
 | `chain` (experimental) | Nodes in the order of their links, or why they are not in one line. No feature needed |
 | `compact` (experimental) | Which of the newest nodes to keep, and their new numbers. No feature needed |
