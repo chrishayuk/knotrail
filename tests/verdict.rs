@@ -1,7 +1,7 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! Accepted, rejected, or not enough to tell.
 use knotrail::{
-    compute::{Call, Operations, Options, Refusal as Stopped, Wait},
+    compute::{Call, Operations, Options, Refusal as Stopped, Wait, CAUSE_VERSION},
     ordered2::*,
     pin,
     substitution::*,
@@ -383,6 +383,9 @@ impl Contract for Earlier<'_> {
         }
         pin(&bytes)
     }
+    fn span(&self) -> Span {
+        panel(self.0, 0).span()
+    }
     fn observe(&self, graph: &Graph<'_>, part: &Part) -> Result<Behaviour, Stopped<()>> {
         panel(self.0, 0).observe(graph, part)
     }
@@ -431,6 +434,17 @@ fn receipts_of_the_first_format_keep_their_exact_meaning() {
         // The same bytes of evidence, under the same contract.
         let again = requalify(&mut store, receipt, &Earlier(ticks)).unwrap();
         assert_eq!(again.is_reproduced, Some(true));
+        // Other evidence can come from other causes, unless these are the same.
+        for (causes, expected) in [(receipt.causes, None), (CAUSE_VERSION, Some(false))] {
+            let other = Receipt {
+                causes,
+                before: vec![],
+                ..receipt.clone()
+            };
+            let again = requalify(&mut store, &other, &Earlier(ticks)).unwrap();
+            assert_eq!(again.is_reproduced, expected);
+            assert_eq!(again.trial.receipt.causes, CAUSE_VERSION);
+        }
         // The panel of today is another contract.
         let today = requalify(&mut store, receipt, &panel(ticks, 1)).unwrap();
         assert_eq!(today.is_reproduced, None);

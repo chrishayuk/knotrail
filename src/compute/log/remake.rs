@@ -70,16 +70,10 @@ impl<E: fmt::Display> fmt::Display for Unmade<E> {
                 logged,
                 given,
             } => {
-                let parts = [
-                    ("operations", logged.operations != given.operations),
-                    ("codec", logged.codec != given.codec),
-                    ("numerics", logged.numerics != given.numerics),
-                ];
                 write!(f, "entry {entry} of the log names another contract:")?;
-                let other = parts.iter().filter(|(_, is_other)| *is_other);
-                other
-                    .into_iter()
-                    .try_for_each(|(part, _)| write!(f, " {part}"))
+                logged
+                    .parts_unlike(given)
+                    .try_for_each(|part| write!(f, " {part}"))
             }
             Self::OtherKind { entry, kind } => {
                 write!(
