@@ -415,8 +415,8 @@ fn a_learned_relationship_wakes_what_waited_for_it() {
     e.reinstate(&mut store, 1, 2).unwrap();
     assert_eq!(e.session().value(2, 5), Some(&6.0));
 }
-/// Names a use that is not its own.
-struct Confused;
+/// Waits for these once something is observed, whether they are its own or not.
+struct Confused(Vec<Wait>);
 impl Operations for Confused {
     type Value = f64;
     type Error = Blown;
@@ -426,21 +426,43 @@ impl Operations for Confused {
     fn identity(&self, v: &f64) -> Pin {
         Office::default().identity(v)
     }
-    fn waits(&self, _: &Call<'_, f64>) -> Result<Vec<Wait>, Self::Error> {
-        Ok(vec![Wait::Use(77)])
+    fn delay(&self, edge: &Outgoing<'_>) -> u64 {
+        number(&edge.record, DELAY)
+    }
+    fn waits(&self, call: &Call<'_, f64>) -> Result<Vec<Wait>, Self::Error> {
+        Ok(call.observed.map_or(vec![], |_| self.0.clone()))
     }
     fn run(&self, _: Call<'_, f64>) -> Result<f64, Blown> {
-        Err(Blown)
+        Ok(3.0)
     }
 }
 #[test]
 fn waiting_for_a_use_of_somebody_else_is_refused() {
     let mut store = Store::new();
-    let tip = build(&mut store, &[], &[node(1, SUM, 0)]);
+    let itself = Edit::SetRow(1, vec![wire(10, 1, READS, 1, 1.0)]);
+    let tip = build(&mut store, &[], &[node(1, SUM, 0), itself]);
     let g = Graph::open(&store, tip).unwrap();
-    let mut s = Session::new(Confused, &g, LIMITS).unwrap();
-    assert!(matches!(s.observe(&g, []), Err(Refusal::Foreign { .. })));
-    assert_eq!(s.ticks(), 0);
+    let start = |waits: &[Wait]| {
+        let mut s = Session::new(Confused(waits.to_vec()), &g, LIMITS).unwrap();
+        s.observe(&g, []).unwrap();
+        s
+    };
+    let (own, foreign) = (Wait::Use(10), Wait::Use(77));
+    let mut s = start(&[own]);
+    s.observe(&g, [(1, 1.0)]).unwrap();
+    assert_eq!(s.status(1, 1), Some(Status::Pending(&[own])));
+    // One of its own beside it excuses nothing, whichever comes first.
+    for waits in [vec![foreign], vec![own, foreign], vec![foreign, own]] {
+        let mut s = start(&waits);
+        let cause = s.cause(0, 1);
+        let refused = s.observe(&g, [(1, 1.0)]);
+        assert!(matches!(
+            refused,
+            Err(Refusal::Foreign { node: 1, tick: 1 })
+        ));
+        assert_eq!((s.ticks(), s.status(1, 1)), (1, None));
+        assert_eq!((s.value(0, 1), s.cause(0, 1)), (Some(&3.0), cause));
+    }
 }
 
 #[derive(Clone, Default)]
