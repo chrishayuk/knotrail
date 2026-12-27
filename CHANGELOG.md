@@ -12,8 +12,6 @@ These were found by [simulating a loss of power](docs/ordered2.md#a-simulated-lo
 - Fix new repositories and archives that a loss of power could leave damaged while they were created. They are now created with a full flush at any durability. In v0.8.0. Older versions create them in another way.
 - **Fix a journal of ordered1 that a loss of power could damage or take back.** Its last publication could be undone although it had been acknowledged. On macOS all of it could be damaged, not always with an error. It now asks the device to empty its cache with each sync, and syncs the directory. **On macOS publishing takes longer.** For a graph of 1,000 nodes the median went from 14 to 15 ms to 41 to 42 ms on an M3 Max with a load of 140 to 210. In v0.1.0 to v0.8.0.
 
-### Documents
-
 ### Changed
 
 - **Every cause and provenance is another one.** Each begins with the version of [the rules](docs/causes.md), `knotrail.cause.2`. So a session saved by v0.7.7 or v0.8 keeps its evidence and does not find its results. They run again, once, to the same values and learned commits. The old results stay in the file, and go as the limit in bytes needs their room. `compute::CAUSE_VERSION` is that version.
@@ -23,6 +21,9 @@ These were found by [simulating a loss of power](docs/ordered2.md#a-simulated-lo
 
 - **`Operations::numerics`** names the numerical rules that all results are made under. It is part of every cause and of the version of a `Panel`. By default nothing is declared, and then `version` has to cover them.
 - **`compute::ExecutionContract`** holds the version of the operations, that of the codec and the numerical rules, with bytes that can be stored. No saved session stores it yet.
+
+### Documents
+
 - Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.
 - Say [what a consumer declares to be restored completely](docs/restorable.md).
 
