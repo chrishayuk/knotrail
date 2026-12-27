@@ -52,7 +52,9 @@ fn a_session_that_was_saved_during_a_compaction_is_whole_after_it() {
     let first = first.admit(&mut store).unwrap();
     let learned = commit(&store, &[first], &[put(2)]).unwrap();
     let orphan = |_: &rusqlite::Transaction<'_>| Ok::<_, Failure>(());
-    repo.save_with(&[&learned], &[], None, orphan).unwrap();
+    let none = |_| Failure::from(Error::Missing);
+    repo.save_with(&[&learned], (&[], none), None, orphan)
+        .unwrap();
     let learned = learned.admit(&mut store).unwrap();
 
     let mut other = Repository::open(&file, Durability::System).unwrap();

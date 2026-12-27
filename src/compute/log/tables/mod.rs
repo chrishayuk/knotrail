@@ -84,6 +84,10 @@ pub enum Failed {
     Derived,
     /// The caller stopped it while it was read.
     Stopped,
+    /// The session follows or followed this commit, and it is not in the repository.
+    /// So the log would name what nobody can find. Nothing was written, and the
+    /// session goes on. Publish the commit there and save again.
+    Unpublished(Pin),
 }
 impl fmt::Display for Failed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -125,6 +129,12 @@ impl fmt::Display for Failed {
                 write!(f, "the result of {cause:?} is damaged. {REPAIR}")
             }
             Self::Stopped => f.write_str("the caller stopped the call"),
+            Self::Unpublished(commit) => write!(
+                f,
+                "nothing was saved, because the session names the commit {:?}, which is not in \
+                 the repository. Publish it there and save again",
+                crate::Hex(commit)
+            ),
             Self::Derived => write!(
                 f,
                 "results or their count are not those that were saved last. {REPAIR}"

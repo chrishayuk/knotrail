@@ -132,7 +132,7 @@ impl<C: Codec> Sessions<C> {
     /// [`audit`](crate::compute::tables::audit) refuses.
     pub fn forget_results(&self, repository: &mut Repository) -> Result<(), Failed> {
         self.belongs(repository)?;
-        repository.save_with(&[], &[], None, tables::forget)
+        repository.save_with(&[], (&[], Failed::Unpublished), None, tables::forget)
     }
     /// Keep an index, and open the session of this name with it from now on, so that
     /// opening asks nobody about every occurrence.
@@ -169,8 +169,9 @@ impl<C: Codec> Sessions<C> {
     }
     /// Save a session under a name. Saving again writes only what is new.
     ///
-    /// Every commit that it follows has to be published here, or this is refused
-    /// as [`Error::Missing`]. It is refused as [`Error::Stale`] if somebody else
+    /// Every commit that it followed since the last save has to be in the repository,
+    /// also one that it no longer follows. Otherwise this is refused as
+    /// [`Failed::Unpublished`], which names it. Publish it and save again. It is refused as [`Error::Stale`] if somebody else
     /// saved under this name since, or if the name is taken by a session that this
     /// one does not go on from. After a refusal the file and the session are as
     /// they were.
@@ -266,27 +267,29 @@ impl<C: Codec> Sessions<C> {
         let named: Vec<Pin> = named.into_iter().collect();
         let lineage = repository.lineage();
         let head = branch.map(|branch| (branch, session.revision()));
-        let (saved, changed) = repository.save_with(&commits, &named, head, |tx| {
-            let mut ledger = Ledger::open(tx)?;
-            let (codec, to) = (&self.codec, branch.map(Some));
-            let mut put = tables::put(&mut ledger, tx, &lineage, name, codec, session, to)?;
-            let (known, before) = (&put.known, ledger.turn(put.known.id()));
-            let lacks = tables::place(&mut ledger, known, codec, session, before, self.capacity)?;
-            let written = tables::vouch(&mut ledger, known, session, lacks);
-            let (bytes, rows, results) = ledger.written;
-            ledger.close()?;
-            let changed = Changed {
-                entries: put.entries,
-                rows,
-                results,
-                bytes: put.bytes + bytes,
-            };
-            if changed.bytes > self.most {
-                return Err(Error::Limit.into());
-            }
-            put.saved.with(written);
-            Ok::<_, Failed>((put.saved, changed))
-        })?;
+        let (saved, changed) =
+            repository.save_with(&commits, (&named, Failed::Unpublished), head, |tx| {
+                let mut ledger = Ledger::open(tx)?;
+                let (codec, to) = (&self.codec, branch.map(Some));
+                let mut put = tables::put(&mut ledger, tx, &lineage, name, codec, session, to)?;
+                let (known, before) = (&put.known, ledger.turn(put.known.id()));
+                let lacks =
+                    tables::place(&mut ledger, known, codec, session, before, self.capacity)?;
+                let written = tables::vouch(&mut ledger, known, session, lacks);
+                let (bytes, rows, results) = ledger.written;
+                ledger.close()?;
+                let changed = Changed {
+                    entries: put.entries,
+                    rows,
+                    results,
+                    bytes: put.bytes + bytes,
+                };
+                if changed.bytes > self.most {
+                    return Err(Error::Limit.into());
+                }
+                put.saved.with(written);
+                Ok::<_, Failed>((put.saved, changed))
+            })?;
         *lock(&self.changed) = changed;
         Ok(saved)
     }
