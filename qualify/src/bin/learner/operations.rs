@@ -1,4 +1,5 @@
 //! What the occurrences compute, and what the learner changes.
+use super::death;
 use knotrail::{
     compute::{Call, Codec, Evolve, Input, Operations},
     ordered2::{Body, EdgeDecl, Edit, Occurrence, Outgoing},
@@ -216,6 +217,7 @@ mod tag {
 impl Codec for Bytes {
     type Value = Value;
     fn encode(&self, value: &Value) -> Vec<u8> {
+        death::encoding();
         let words = match value {
             Value::Number(number) => vec![tag::NUMBER, number.to_bits()],
             Value::Term {

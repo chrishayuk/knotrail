@@ -207,16 +207,16 @@ cargo run --release --locked -p knotrail-qualify --bin learner -- demonstrate NE
 | 2. Execute | 80 ticks. Each prediction and error is that of the reference. |
 | 3. Learn | Weights move at every tick, and six inputs are added. Both are edits that results proposed. |
 | 4. Persist only the changes | Each of 80 saves holds one tick, one graph and at most 24 results. In a graph ten times as large the evidence and results take the same bytes. |
-| 5. Stop | Some processes end by themselves. Others are killed with `SIGKILL`, at least four while they save and about 16 at random moments, some of them before they had opened. |
+| 5. Stop | Some processes end by themselves. Six send themselves `SIGKILL` inside a save, at a chosen value or graph: two before the evidence is there, four between two graphs, and one of these while it publishes what another one had left. |
 | 6. Reopen in another process | The next process to open finds the last complete save, runs nothing again and publishes the graphs that a killed one left. |
 | 7. Continue | Later ticks are those of the reference. |
 | 8. Reconstruct earlier revisions | Every graph is read through its parents and every result from the archive, and nothing runs. |
 | 9. Branch, intervene, compare, roll back | Three changes to the past are compared and taken back. Each is kept on a branch from the graph where it was made, and learns on. One more branch starts at the last graph. |
 | 10. Match an independent reference | Eight courses, of which three are what a trial saw before it was dropped. |
 
-A [test](../qualify/tests/learner.rs) runs this. **Step 5 is shown for processes only**, not for a machine that loses power.
+A [test](../qualify/tests/learner.rs) runs this. **Step 5 is shown for processes only**, not for a machine that loses power. Random moments are a run by hand, `learner kills NEW_DIRECTORY 2000 200`. In one such run 180 of 200 processes were killed in time, 72 of them before they had opened. 32 saves were cut off before the evidence was there and 50 between two graphs. All 1,923 ticks were those of the reference.
 
-**What it costs over the size of the graph.** The second process, which starts where the first one ended. Each tick is saved, so 20 ticks are 20 saves, or 3 with ten million occurrences. Before is `main` without the v0.8 changes, after is with them. Medians of one run each on a busy Mac:
+**What it costs over the size of the graph.** The second process, which starts where the first one ended. Each tick is saved, so 20 ticks are 20 saves, or 3 with ten million occurrences. Before is `main` without the v0.8 changes. After is with them, the fix for going on after a restart included. Medians of one run each on a busy Mac:
 
 ```sh
 cargo run --release --locked -p knotrail-qualify --bin learner -- measure NEW_DIRECTORY 1000000 20 all

@@ -6,8 +6,8 @@
 //! cargo run --release -p knotrail-qualify --bin learner -- measure NEW_DIR 1000000 20
 //!
 //! That creates a graph and learns in several processes. `demonstrate` checks
-//! the ten steps that goal 6 asks for, one by one, and kills processes on the
-//! way. The commands are also there for themselves, for example:
+//! the ten steps that goal 6 asks for, one by one, with processes that die in the
+//! middle of a save. `kills` kills many at random moments. The commands are also there for themselves, for example:
 //!
 //! learner create DIR 1000000
 //! learner learn DIR main 200 1
@@ -19,6 +19,7 @@
 //! With `all`, `learn` first asks for every result there is. Without, nothing
 //! that the learner does not need is computed. With 0 ticks per save it saves
 //! nothing. Measurements go to standard error.
+mod death;
 mod demonstration;
 mod feed;
 mod graph;
@@ -46,6 +47,8 @@ const USAGE: &str = "usage: learner create DIR SIZE
        learner what-if DIR TICK truth|SENSOR VALUE NEW_COURSE
        learner fork DIR truth|SENSOR VALUE NEW_COURSE
        learner compare < PRINTED
+       learner die DIR TICKS value|graph NUMBER
+       learner kills NEW_DIR SIZE COUNT
        learner demonstrate NEW_DIR SIZE
        learner measure NEW_DIR SIZE TICKS [all]";
 
@@ -260,6 +263,14 @@ fn run() -> Outcome<()> {
                 println!("{line}");
             }
             return Ok(());
+        }
+        ["die", dir, ticks, point, number] => {
+            death::choose(point, number.parse()?)?;
+            learn(Path::new(dir), MAIN, ticks.parse()?, u64::MAX, false)?;
+            Err("the process should have died".into())
+        }
+        ["kills", dir, size, count] => {
+            return demonstration::random_kills(Path::new(dir), size, count.parse()?);
         }
         ["demonstrate", dir, size] => {
             return demonstration::run(Path::new(dir), size.parse()?);
