@@ -34,13 +34,15 @@ impl Drop for Scratch {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
-/// Convert the checkpoint as LARQL does, plan it and run it. The time is that
-/// of the fastest of some runs, with loading the weights in each.
-pub fn run(
-    checkpoint: &Path,
-    backend: &Backend,
-    tokens: &[usize],
-) -> Result<(Straight, Duration), Box<dyn Error>> {
+type Ran = Result<(Straight, Duration), Box<dyn Error>>;
+type Runs = Box<dyn Fn(&Backend, &[usize], usize) -> Ran>;
+/// Convert the checkpoint as LARQL does, plan it and run it.
+pub fn run(checkpoint: &Path, backend: &Backend, tokens: &[usize]) -> Ran {
+    open(checkpoint)?(backend, tokens, 5)
+}
+/// The same for running several texts. The time is that of the fastest of some
+/// runs, with loading the weights in each.
+pub fn open(checkpoint: &Path) -> Result<Runs, Box<dyn Error>> {
     let container = Scratch::new("container")?;
     let inventory = larql_models::inventory::build_inventory(checkpoint)?;
     encode_system(&[(COMPONENT.into(), inventory)], &container.0)?;
@@ -48,27 +50,33 @@ pub fn run(
     let outcome = plan_component_ops(&inspection, &container.0, COMPONENT)?;
     let plan = outcome.plan.ok_or("LARQL has no plan for this")?;
     let store = OperandStore::open(&container.0, &inspection)?;
-    let tokens: Vec<u32> = tokens.iter().map(|token| *token as u32).collect();
-    let mut fastest = Duration::MAX;
-    let mut last = None;
-    for _ in 0..5 {
-        let start = Instant::now();
-        let trace = execute_plan(&plan, &store, &tokens, &**backend)?;
-        fastest = fastest.min(start.elapsed());
-        last = Some(trace);
-    }
-    let trace = last.ok_or("nothing ran")?;
-    let mut out = Straight {
-        scores: trace.logits.ok_or("no scores")?,
-        ..Straight::default()
-    };
-    for position in 0..tokens.len() {
-        for layer in &trace.layers {
-            out.attention_sums
-                .push(layer.post_attention.rows()[position].clone());
-            out.feed_sums
-                .push(layer.post_layer.rows()[position].clone());
-        }
-    }
-    Ok((out, fastest))
+    Ok(Box::new(
+        move |backend: &Backend, tokens: &[usize], rounds: usize| {
+            // The operands are read from there.
+            let _ = &container;
+            let tokens: Vec<u32> = tokens.iter().map(|token| *token as u32).collect();
+            let mut fastest = Duration::MAX;
+            let mut last = None;
+            for _ in 0..rounds {
+                let start = Instant::now();
+                let trace = execute_plan(&plan, &store, &tokens, &**backend)?;
+                fastest = fastest.min(start.elapsed());
+                last = Some(trace);
+            }
+            let trace = last.ok_or("nothing ran")?;
+            let mut out = Straight {
+                scores: trace.logits.ok_or("no scores")?,
+                ..Straight::default()
+            };
+            for position in 0..tokens.len() {
+                for layer in &trace.layers {
+                    out.attention_sums
+                        .push(layer.post_attention.rows()[position].clone());
+                    out.feed_sums
+                        .push(layer.post_layer.rows()[position].clone());
+                }
+            }
+            Ok((out, fastest))
+        },
+    ))
 }
