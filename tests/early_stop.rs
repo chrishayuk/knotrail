@@ -392,6 +392,12 @@ fn chain(store: &mut Store<'_>, last: Id) -> Pin {
     edits.extend((4..=last).map(|id| Edit::SetRow(id, vec![wire(READS, id, id - 1, 0, false)])));
     build(store, &[], &edits)
 }
+fn at_most(operations: u64) -> Work {
+    Work {
+        operations,
+        ..Work::UNLIMITED
+    }
+}
 fn swapped(store: &mut Store<'_>, tip: Pin) -> Pin {
     let operands = vec![wire(READS, 2, 2, 0, false), wire(READS, 1, 1, 0, false)];
     build(store, &[tip], &[Edit::SetRow(3, operands)])
@@ -413,19 +419,28 @@ fn what_lies_behind_an_unchanged_value_costs_nothing() {
         assert_eq!((spent.invalidated, spent.logical.operations), (1, 1));
         figures.push(spent.logical);
         // A bound on logical work has to mean the same as ever.
-        s.change_options(|o| {
-            o.budget = Budget {
-                logical: Work {
-                    operations: 5,
-                    ..Work::UNLIMITED
-                },
-                ..Budget::default()
-            }
-        });
+        s.change_options(|o| o.budget.logical = at_most(5));
         assert!(s.revise(&old).is_err());
         assert_eq!(s.revision(), next);
     }
     assert_eq!(figures[0], figures[1]);
+}
+/// 4 and 5 both read 3, and only 5 depends on its history.
+#[test]
+fn a_reader_of_an_unchanged_value_alone_is_not_looked_at() {
+    let mut store = Store::new();
+    let first = chain(&mut store, 5);
+    let audit = Edit::SetRow(5, vec![wire(READS, 5, 3, 0, true)]);
+    let audited = build(&mut store, &[first], &[audit]);
+    let graph = Graph::open(&store, audited).unwrap();
+    let mut s = Session::new(Small, &graph, LIMITS).unwrap();
+    s.observe(&graph, [(1, 1), (2, 0)]).unwrap();
+    assert!(s.skip_provenance(&graph).unwrap());
+    // 1 and 4 leave the same remainder, so the value of 3 stays.
+    let trace = s.intervene(&graph, 0, 1, Some(4)).unwrap();
+    assert_eq!(s.value(0, 3), Some(&1));
+    assert!(trace.events().map(|(_, id, _)| id).eq([1, 3, 5]));
+    assert_eq!(s.spent().logical.operations, 3);
 }
 /// A declaration can decide what its readers depend on, so changing it can
 /// matter to them although their own rows and its value stay the same.
@@ -476,15 +491,7 @@ fn finding_history_for_a_new_use_is_not_a_change() {
     for operations in 0..5 {
         let refused = [false, true].map(|skips| {
             let mut s = start(skips);
-            s.change_options(|o| {
-                o.budget = Budget {
-                    logical: Work {
-                        operations,
-                        ..Work::UNLIMITED
-                    },
-                    ..Budget::default()
-                }
-            });
+            s.change_options(|o| o.budget.logical = at_most(operations));
             s.revise(&open(audited)).is_err()
         });
         assert_eq!(refused, [operations < 3; 2]);
@@ -523,15 +530,7 @@ fn a_late_reader_of_a_new_declaration_needs_no_greater_budget() {
                 s.observe(&open(first), [(1, 1), (2, 0)]).unwrap();
             }
             assert!(!skips || s.skip_provenance(&open(first)).unwrap());
-            s.change_options(|o| {
-                o.budget = Budget {
-                    logical: Work {
-                        operations,
-                        ..Work::UNLIMITED
-                    },
-                    ..Budget::default()
-                }
-            });
+            s.change_options(|o| o.budget.logical = at_most(operations));
             s.revise(&open(loud)).is_err()
         });
         assert_eq!(refused, [operations < 4; 2], "{operations}");
@@ -782,16 +781,7 @@ fn a_refused_edit_makes_nothing_run_twice_later() {
     let mut s = Session::new(Small, &old, LIMITS).unwrap();
     s.observe(&old, [(1, 1)]).unwrap();
     assert!(s.skip_provenance(&old).unwrap());
-    let nothing_runs = Work {
-        operations: 0,
-        ..Work::UNLIMITED
-    };
-    s.change_options(|o| {
-        o.budget = Budget {
-            physical: nothing_runs,
-            ..Budget::default()
-        }
-    });
+    s.change_options(|o| o.budget.physical = at_most(0));
     assert!(s.revise(&new).is_err());
     s.change_options(|o| o.budget = Budget::default());
     s.intervene(&old, 0, 1, Some(2)).unwrap();
