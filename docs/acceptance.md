@@ -158,19 +158,17 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 
 | Evidence | How |
 |---|---|
-| **Upgrades.** A [session saved by v0.7.7](../tests/saved_by.rs) continues with every result, and [receipts of v0.6.1](../tests/verdict.rs) keep their meaning | Automatic |
+| **Upgrades.** [Sessions saved by v0.4.2 and v0.7.7](../tests/saved_by.rs) continue with every result, a repository of v0.4.2 is read and continued, and [receipts of v0.6.1](../tests/verdict.rs) keep their meaning | Automatic |
 | **Upgrades.** The [bytes of an ordered2 history](../tests/pinned.rs) stay the same | Automatic |
 | **Faults.** Killed processes in a [repository](../tests/ordered2_recovery.rs) and an [archive](../tests/archive.rs), [every changed byte of a segment](../tests/ordered2.rs), [panics](../tests/panics.rs) and [stops at every point](../tests/budget.rs) | Automatic |
 | **Faults.** [Files that are lost, shared or half written](../tests/repository_faults.rs), and a full disk. Seven defects were found and fixed | Automatic, some of it only on macOS |
 | **Faults.** [Files that hold something else](../tests/archive_open.rs) are refused and stay as they were | Automatic |
-| **Faults.** More kinds of failing storage, and a reader of whole repositories | Open, on the branch `goal9/storage-faults` |
-| **Readers.** A [Python reader](../scripts/ordered2_reader.py) of ordered2, and one of [causes](causes.md) | Automatic |
+| **Faults.** A process that is killed or [fails at every system call](../tests/storage_steps.rs) that changes a file, [damaged, lost and locked files](../tests/storage_faults.rs), [random histories](../tests/storage_histories.rs) and [several processes](../tests/storage_processes.rs) | Automatic. The system calls and the full disk only on macOS |
+| **Readers.** A [Python reader](../scripts/ordered2_reader.py) of ordered2, one of [whole repositories](ordered2-format.md#repositories) and one of [causes](causes.md) | Automatic |
 
 | Missing | Who |
 |---|---|
-| The tests of `goal9/storage-faults` merged | Engine |
-| A repository file and saved sessions of more than one release | Engine |
-| An independent reader of ordered1, and of the tables of repositories and archives | Engine or independent review |
+| An independent reader of ordered1, and of the tables of archives | Engine or independent review |
 | Power loss | Engine |
 
 ## Goal 10: Stable specification
