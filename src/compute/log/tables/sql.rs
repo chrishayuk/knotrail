@@ -31,12 +31,14 @@ pub const SCHEMA: &str = "CREATE TABLE knotrail_session(
     CREATE INDEX knotrail_placed_until ON knotrail_placed(until);
     CREATE TABLE knotrail_result(
       number INTEGER PRIMARY KEY AUTOINCREMENT,
-      cause BLOB NOT NULL UNIQUE CHECK(length(cause)=32),
+      cause BLOB NOT NULL CHECK(length(cause)=32),
+      codec INTEGER NOT NULL,
       kind INTEGER NOT NULL,
       identity BLOB NOT NULL CHECK(length(identity)=32),
       value BLOB NOT NULL,
       digest BLOB NOT NULL CHECK(length(digest)=32),
-      holders INTEGER NOT NULL) STRICT;
+      holders INTEGER NOT NULL,
+      UNIQUE(cause,codec)) STRICT;
     CREATE INDEX knotrail_result_free ON knotrail_result(number) WHERE holders<=0;
     CREATE TABLE knotrail_derived(
       session INTEGER PRIMARY KEY,
@@ -93,11 +95,12 @@ pub const DROP_PLACED: &str =
 
 pub const RESULT: &str =
     "SELECT cause,kind,identity,value,digest FROM knotrail_result WHERE number=?1";
-pub const RESULT_OF: &str =
-    "SELECT number,kind,identity,value,digest FROM knotrail_result WHERE cause=?1";
+pub const RESULT_OF: &str = "SELECT number,kind,identity,value,digest FROM knotrail_result
+     WHERE cause=?1 AND codec=?2";
 pub const RESULTS: &str = "SELECT number,cause,kind,identity,value,digest FROM knotrail_result";
-pub const ADD_RESULT: &str = "INSERT INTO knotrail_result(cause,kind,identity,value,digest,holders)
-     VALUES(?1,?2,?3,?4,?5,0)";
+pub const ADD_RESULT: &str =
+    "INSERT INTO knotrail_result(cause,codec,kind,identity,value,digest,holders)
+     VALUES(?1,?2,?3,?4,?5,?6,0)";
 pub const SET_RESULT: &str =
     "UPDATE knotrail_result SET kind=?2,identity=?3,value=?4,digest=?5 WHERE number=?1";
 pub const HOLD: &str = "UPDATE knotrail_result SET holders=holders+?2 WHERE number=?1";

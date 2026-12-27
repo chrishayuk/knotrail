@@ -325,7 +325,8 @@ impl<'t> Ledger<'t> {
         room: u64,
     ) -> Result<Option<i64>, Failed> {
         let new = results::Bytes::of(codec, kept);
-        let found = results::find(self.tx, &kept.cause)?;
+        let version = codec.version();
+        let found = results::find(self.tx, &version, &kept.cause)?;
         if let Some((number, bytes)) = found {
             if bytes != new {
                 if new.size() > room {
@@ -341,7 +342,7 @@ impl<'t> Ledger<'t> {
         if new.size() > room {
             return Ok(None);
         }
-        let number = results::add(self.tx, &kept.cause, &new)?;
+        let number = results::add(self.tx, &version, &kept.cause, &new)?;
         self.count(RESULTS, &new.digest, new.size());
         self.written.0 += new.size();
         self.written.2 += 1;
