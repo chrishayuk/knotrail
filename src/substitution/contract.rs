@@ -1,6 +1,6 @@
 //! What a consumer decides.
 use super::{boundary::Part, Verdict};
-use crate::{ordered2::Graph, snapshot::Pin};
+use crate::{ordered2::Graph, Pin};
 
 /// Says when one version of a region may stand in for another.
 ///

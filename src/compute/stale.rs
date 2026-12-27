@@ -1,6 +1,6 @@
 //! Which results are not known to hold.
 use super::Place;
-use crate::snapshot::Id;
+use crate::Id;
 use std::collections::{btree_map::Entry, BTreeMap};
 
 /// Ticks as disjoint half-open ranges, start to end. Most occurrences have one,

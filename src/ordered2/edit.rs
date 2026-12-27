@@ -4,7 +4,7 @@ use super::{
     record::{Body, Record},
     wire::{Kind, Reader, Writer},
 };
-use crate::snapshot::{Error, Id};
+use crate::{Error, Id};
 
 /// One requested change. A batch is judged by its final state.
 #[derive(Clone, Debug, PartialEq)]

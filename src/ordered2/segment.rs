@@ -1,6 +1,6 @@
 //! Immutable files of content-addressed objects.
 use super::wire::{Reader, Writer, PIN, WORD};
-use crate::snapshot::{pin, Error, Pin};
+use crate::{pin, Error, Pin};
 use std::{
     io::{self, Write},
     sync::atomic::{AtomicU64, Ordering},

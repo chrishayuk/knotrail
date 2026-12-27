@@ -134,14 +134,14 @@ ids.close(&new)?;
 
 ## Ids that outlive a number
 
-Experimental, without a feature or dependency. A node number says where a node is. It changes when a region is closed, and it is given again after a node was released or an edit taken back. **Whoever holds on to a number can then read another node without noticing.** `identity::Identities` gives each node an `Id` that is never given again. `number` returns where the node is now, or None if it is gone.
+Experimental, without a feature or dependency. A node number says where a node is. It changes when a region is closed, and it is given again after a node was released or an edit taken back. **Whoever holds on to a number can then read another node without noticing.** `identity::Identities` gives each node a `Handle` that is never given again. `number` returns where the node is now, or None if it is gone.
 
-- An id takes eight bytes for each node. Ids ascend with the numbers, so `number` is a binary search and needs no table. It takes constant time while nothing before the node was released.
-- Taking nodes back does not take back how many ids were given. Store `given` together with the ids.
-- An id says that it is the same node, not that its content is unchanged.
-- **An id belongs to one graph with one history.** Two copies that both go on give the same ids to different nodes. Between graphs or machines, keep a name for the graph and its branch beside the id.
+- A handle takes eight bytes for each node. Handles ascend with the numbers, so `number` is a binary search and needs no table. It takes constant time while nothing before the node was released.
+- Taking nodes back does not take back how many handles were given. Store `given` together with the handles.
+- A handle says that it is the same node, not that its content is unchanged.
+- **A handle belongs to one graph with one history.** Two copies that both go on give the same handles to different nodes. Between graphs or machines, keep a name for the graph and its branch beside the handle.
 
-[The tests](../tests/attributes.rs) compare both with a plain list that is searched in full, through changes, undoing and nested regions, and check that no released id is ever found again.
+[The tests](../tests/attributes.rs) compare both with a plain list that is searched in full, through changes, undoing and nested regions, and check that no released handle is ever found again.
 
 ## Edits in place that can be taken back
 

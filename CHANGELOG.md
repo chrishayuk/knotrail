@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Remove `watch`.** Nothing used `Watches` or `Ruled`: a trial on QLM gained nothing, and QLM keeps its own rule. In `compute`, [topics](docs/compute.md#conclusions-that-rest-on-absence) tell an operation when something absent appears. [v0.7.7](https://github.com/chrishayuk/knotrail/blob/v0.7.7/docs/architecture.md#what-a-conclusion-rests-on) is the last version that has the module, with its tests and the `latest` example.
+- **The names that every layer shares are at the crate root:** `knotrail::{Id, Pin, Error}`, without any feature, and `knotrail::pin` with `snapshot`. The old paths in `snapshot` still work. `identity::Id` is now `identity::Handle` and `Identities::id` is `handle`, because it is not the number of a node.
 - **Remove `replay`.** Nothing used `Replay`. Correcting an earlier step without running all of them stays [a requirement on the roadmap](roadmap.md#the-needs-one-by-one), and comes back when a consumer needs it. [v0.7.7](https://github.com/chrishayuk/knotrail/blob/v0.7.7/docs/architecture.md#correct-an-earlier-step) is the last version that has the module, with its tests and the `correction` example.
 - Measure whether a step of a session costs what it affects or what the session holds. The [example](qualify/examples/held.rs) counts operations examined, uses read and operations run next to the time, for a session of any size.
 

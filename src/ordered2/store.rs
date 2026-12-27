@@ -3,7 +3,7 @@ use super::{
     failure::Failure,
     segment::{self, Entry, Mounted, Segment, Verify},
 };
-use crate::snapshot::{pin, Error, Pin};
+use crate::{pin, Error, Pin};
 use std::{
     borrow::Cow,
     collections::HashMap,

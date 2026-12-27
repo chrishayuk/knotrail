@@ -1,0 +1,177 @@
+# API for v0.8
+
+**Agreed on 27 December 2026 after an independent review, and being built.** It covers `compute` and `ordered2`, and says what happens to the modules around them. The last section lists what was decided and why.
+
+v0.8 should be a small engine whose parts have one way to do each thing. So this proposal mostly removes and joins. It adds one type, `Options`.
+
+## What is wrong today
+
+| Problem | Where it shows |
+|---|---|
+| **Five places to configure a session** | `Limits`, `Budget`, `Evaluation`, `Schedule`, and a second constructor for a budget from the start |
+| **An evolution can do less than a session, silently** | `Evolution::new` cannot start under a budget |
+| **A setting that changes by itself** | A new session is `Eager`. A resumed one is `OnDemand`, whatever it was when it was saved |
+| **Two ways to resume, with different errors** | `resume` returns `Failure`, and `resume_within` returns `Unresumed` |
+| **Methods written out twice** | `Probe` repeats seven reading methods of `Session` |
+| **Three ways to publish** | `publish`, `publish_with` and `publish_packed`. Only one of them can keep notes |
+| **Basic types in the wrong place** | `Id`, `Pin` and `Error` belong to every layer, but live in `snapshot`, the module of the older format |
+
+## Modules and who depends on whom
+
+```text
+substitution      replace a region, with evidence
+     |
+  compute         what must run, and what can be kept
+     |
+  ordered2        what the graph is, and was
+     |
+  Id, Pin, Error  names that every layer shares
+
+structures        linked, attributes, identity, undo, ...   (depend on nothing here)
+```
+
+- **Dependencies point down only.** `ordered2` never learns that anything is computed. `compute` never learns about substitution.
+- **`Id`, `Pin` and `Error` move to the crate root,** without any feature. `pin` moves too, and needs `snapshot` for its digest. The module `snapshot` keeps re-exporting all four, so existing code compiles.
+- **`identity::Id` becomes `identity::Handle`.** It is not the number of a node, and two types called `Id` would be confused.
+- **The structures stay free of both.** An application can use them without storing anything in Knotrail, as QLM does.
+- **`ordered2` keeps its name.** It says which format is meant, and its bytes can still change. A lasting name is a decision for v1.0.
+
+## Who owns what
+
+| Thing | Owner | Why |
+|---|---|---|
+| Operations and what values mean | The consumer. A session holds them until it is dropped | Knotrail never interprets a value |
+| Commits and their bytes | `Store` in memory, `Repository` on disk | One place says what a graph is |
+| Results, evidence and what is in doubt | `Session` | Only it can keep them consistent |
+| The graph a session runs on | The caller, who passes it to each call | A session borrows nothing, so it can be kept anywhere. A graph at another commit is refused |
+| Learned commits | `Evolution` prepares them in the caller's store. The caller publishes them | Learning and publishing are separate decisions |
+| Saved evidence and cached results | `Archive` | Losing a cached result costs time and never changes an answer |
+
+## `compute`
+
+### One set of options
+
+```rust
+pub struct Options {
+    pub operations: usize,      // examined in one pass
+    pub workers: usize,
+    pub remembered: usize,      // bytes of replaced results
+    pub evaluation: Evaluation,
+    pub schedule: Schedule,
+    pub budget: Budget,         // for each call
+}
+
+const OPTIONS: Options = Options { workers: 4, ..Options::DEFAULT };
+let session = Session::new(ops, &graph, OPTIONS)?;
+```
+
+- `Session::new` and `Evolution::new` both take it, and the budget holds from the start. `Session::within` and `Limits` go.
+- `options()` reads it and `set_options()` replaces it. The setters on each type go.
+- **`Options::DEFAULT` bounds nothing,** uses one worker, remembers nothing and computes with the change. Today every caller must choose a bound on operations. That made most programs write a very large number, so it is now a choice.
+- It is a plain struct, so it can be a constant. A new field would break code that writes all of them, so none is added within 0.8.
+
+**The bound on examined operations stays what it is.** It holds for each pass, so it follows the size of the graph and the reach of one change. A bound for a whole call would have to grow with the history of an evolution, or a session that could be resumed yesterday would be refused tomorrow. It never depends on what is cached. It does depend on [stopping early](compute.md#stopping-where-values-stay-the-same), which examines less, and unlike a bound on logical work it leaves that on. It keeps its own refusal, `Refusal::Limit`.
+
+### Session, evolution and probe
+
+| | Session | Evolution |
+|---|---|---|
+| Change | `observe`, `intervene`, `withdraw`, `reinstate`, `revise` | The same, with `rebase` for `revise` |
+| Compute | `demand`, `settle` | The same |
+| Read | `value`, `status`, `pending`, `cause`, `provenance`, `observed`, `blockers`, `basis`, `spent` | Through `session()` |
+| Stop early | `skip_provenance`, `trace_provenance`, `find_provenance` | Not available. The guide says so |
+| Try | `probe` | `probe` |
+| Look after | `check`, `release` | The same |
+
+- **These keep their names and meaning.** They are what consumers already use.
+- **A probe reads as a session.** `Probe` gives read access to its `Session`, and `EvolutionProbe` to its `Evolution`, in place of the copied methods. The changes stay written out, so a probe still cannot save, release or change options.
+- **`Operations` does not change.** Three methods are required, and the others have safe defaults.
+
+### Saving and resuming
+
+```rust
+let archive = Arc::new(Archive::open(&file, codec, capacity)?);
+archive.save("name", &session)?;
+let session = archive.resume("name", ops, &store, options)?;             // Option<Session>
+let resumed = archive.resume_evolution("name", ops, &mut store, options)?; // Option<(Evolution, Evolved)>
+```
+
+- `resume_within` and `Archive::with_budget` go, because the options carry the budget.
+- **Sessions and evolutions keep a pair of methods each.** Joining them would hide a real difference: an evolution derives graphs, so it needs a store that it can write to, and it returns the commits it made.
+- Both return `Unresumed`, which tells a damaged archive from a refusal.
+- **Resuming never computes results by itself,** except those of editors, without which an evolution has no graph. `options.evaluation` applies from the first change on. So the setting is always the one that the caller chose. As today, `settle` brings everything up to date, and [stopping early](compute.md#stopping-where-values-stay-the-same) needs that first.
+- `with_most_written`, `written`, `held` and `rejected` stay as they are.
+- **The two oldest layouts of saved sessions are no longer read.** Nothing since v0.4.2 writes them. Saving once with v0.7.7 moves a session to the present one.
+
+## `ordered2`
+
+| Today | v0.8 |
+|---|---|
+| `Repository::open`, `open_with` | `open(file, durability)`. The choice between surviving a crash and surviving power loss is worth seeing |
+| `publish`, `publish_with`, `publish_packed` | `publish(branch, &commit, &notes)` and `publish_packed` with the same arguments. Which one to use stays the caller's choice, because only the caller knows what comes next |
+| `load`, `load_mapped` | Both stay. One owns its bytes, the other borrows a mapping |
+| `commit`, `merge`, `revert`, `diff`, `audit`, `compact` and the other functions | They stay as they are. Turning them into methods would change every caller and gain nothing |
+| `Graph`, `Store`, `Edit`, `Body`, `EdgeDecl`, `Occurrence`, `Row` | They stay as they are |
+
+## Everything around them
+
+| Module | v0.8 |
+|---|---|
+| `replay`, `watch` | Removed. No consumer uses them. Correcting an earlier step stays on the [roadmap](../roadmap.md) as a requirement, and v0.7.7 is the last version with the code. In `compute`, [topics](compute.md#conclusions-that-rest-on-absence) do what `watch` did |
+| `linked`, `attributes`, `identity` | Stay. They are the way to keep a graph that changes in place |
+| `outgoing`, `incident`, `holders` | Become private **after QLM's main runs on `linked` and `attributes`**. Those two then re-export what a caller must name, such as `Related` |
+| `undo`, `rows`, `chain`, `acyclic`, `compact`, `postings`, `names`, `walk`, `visit` | Stay. QLM runs on them |
+| `substitution` | Stays, and follows the new names. It is not part of what v0.8 promises |
+| `snapshot`, `journal`, `query`, `cypher` | Not part of this round |
+
+## What v0.8 would promise
+
+| | Promise |
+|---|---|
+| **Source** | Code for `compute` and `ordered2` keeps compiling in every 0.8 release. This is less than [settled](adopting.md), which needs an application that runs on it |
+| **Graphs** | v0.8 reads repositories and packs written by v0.7.7, with the same identities |
+| **Saved sessions** | v0.8 resumes what v0.7.7 saved, and finds its cached results. That needs causes to stay the same, bit for bit |
+| **Going back** | Not promised. Keep a copy before you save with v0.8 |
+| **Meaning** | A refused call changes no result. Workers, caches and early stopping change no result and no cause. Equal values never imply equal future computation |
+| **Not promised** | Times, memory, physical work, `substitution`, stopping early in an evolution, and which of several refusals is reported under `Schedule::OneByOne` |
+
+## Several machines
+
+Nothing here is built for them. What must not be lost is in the [roadmap](../roadmap.md#keep-distribution-possible).
+
+## Moving from v0.7.7
+
+| v0.7.7 | v0.8 |
+|---|---|
+| `Limits { operations, workers, remembered }` | `Options { operations, workers, remembered, ..Options::DEFAULT }` |
+| `Session::within(ops, &graph, limits, budget)` | `Session::new(ops, &graph, options)` |
+| `set_limits`, `set_budget`, `set_evaluation`, `set_schedule` | `set_options` |
+| `Archive::resume_within`, `with_budget` | `resume` and `resume_evolution` with options. The budget then stays in force. To bound only the resuming, call `set_options` afterwards |
+| Relying on `OnDemand` after resuming | Say so in the options |
+| `Repository::open(file)` | `open(file, Durability::Device)` |
+| `publish(branch, &commit)`, `publish_with` | `publish(branch, &commit, &notes)`, with `&[]` for none |
+| `identity::Id` | `identity::Handle` |
+| `snapshot::{Id, Pin, Error}` | `knotrail::{Id, Pin, Error}`. The old paths still work |
+
+QLM uses neither `compute` nor `ordered2`, so only the private modules concern it. The command line tool, the importers, the qualification programs and the examples change with each step.
+
+## Order of work
+
+Each step is one pull request with an independent review, and leaves the tests green.
+
+1. Remove `replay` and `watch`.
+2. Move `Id`, `Pin` and `Error`, and rename `identity::Id`.
+3. Add `Options`. Tests pin that every bound refuses where it did, in calls with one pass and with several.
+4. Join the ways to resume, and stop reading the two oldest layouts. A file saved by v0.7.7 becomes a fixture, and its cached results must be found.
+5. Join the ways to open and publish.
+6. After QLM's main has moved: make `outgoing`, `incident` and `holders` private.
+
+Making [wide passes cheaper](../qualify/examples/held.rs) happens alongside and changes no name.
+
+## What was decided
+
+1. **One `Options`, and `Limits` goes.** It touches every program that opens a session, so it happens now or not at all.
+2. **Resuming keeps the evaluation that the caller chose.** A program that relied on `OnDemand` must say so. Otherwise its first change computes what it affects and what that needs, where it computed nothing before.
+3. **`Durability` is named when opening.** The shortest program gets one word longer, and nobody finds out afterwards which one they had.
+4. **A source promise for 0.8 only.** A longer one waits until a consumer runs on `compute`.
+5. **No bound for a whole call on examined operations.** It was proposed, and the review showed why it would be wrong.

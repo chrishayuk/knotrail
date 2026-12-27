@@ -1,6 +1,6 @@
 //! Results of every operation at every tick, stored once per cause.
 use super::{runs::Runs, unread::Seen, Place, Wait};
-use crate::snapshot::{Id, Pin};
+use crate::{Id, Pin};
 use std::{
     borrow::Borrow,
     collections::{BTreeMap, BTreeSet, HashSet},

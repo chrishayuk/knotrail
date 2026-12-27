@@ -9,7 +9,7 @@ use crate::{
         Operations, Place, Refusal, Trace,
     },
     ordered2::{Graph, Maps},
-    snapshot::{Error, Id},
+    Error, Id,
 };
 use std::{collections::BTreeSet, ops::Range, sync::Arc};
 

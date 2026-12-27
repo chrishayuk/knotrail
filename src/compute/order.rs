@@ -4,7 +4,7 @@
 use super::{meter::Meter, reach::Difference, Dependence, Operations, Refusal};
 use crate::{
     ordered2::{Graph, Lookups, Maps},
-    snapshot::Id,
+    Id,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 

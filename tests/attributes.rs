@@ -6,7 +6,7 @@ mod random;
 use knotrail::{
     attributes::{Attributes, Change, Refers},
     compact::keep,
-    identity::{Id, Identities},
+    identity::{Handle, Identities},
     linked::Refused,
 };
 use random::Random;
@@ -43,8 +43,8 @@ fn check(held: &Held, ids: &Identities, plain: &Plain) {
     assert_eq!((held.len(), ids.len()), (plain.0.len(), plain.0.len()));
     for (node, (id, attributes)) in plain.0.iter().enumerate() {
         assert_eq!(held.of(node), attributes);
-        assert_eq!(ids.number(Id::from_stored(*id)), Some(node));
-        assert_eq!(ids.id(node), Some(Id::from_stored(*id)));
+        assert_eq!(ids.number(Handle::from_stored(*id)), Some(node));
+        assert_eq!(ids.handle(node), Some(Handle::from_stored(*id)));
     }
     let mut held_somewhere = 0;
     for attribute in 0..4 {
@@ -127,7 +127,7 @@ fn undo_restores_values_index_and_order_and_never_gives_an_id_again() {
             check(&held, &ids, &plain);
             assert!(gone
                 .iter()
-                .all(|id| ids.number(Id::from_stored(*id)).is_none()));
+                .all(|id| ids.number(Handle::from_stored(*id)).is_none()));
         }
     }
 }
@@ -198,7 +198,7 @@ fn nested_regions_keep_what_is_reached_and_ids_follow_their_nodes() {
             check(&held, &ids, &plain);
             assert!(gone
                 .iter()
-                .all(|id| ids.number(Id::from_stored(*id)).is_none()));
+                .all(|id| ids.number(Handle::from_stored(*id)).is_none()));
         }
     }
     assert!(moved > 200 && released > 800, "{moved} {released}");
@@ -257,7 +257,7 @@ fn stored_ids_are_checked_and_go_on_without_repeats() {
     let mut read = Identities::from_stored(ids.as_slice().to_vec(), ids.given()).unwrap();
     assert_eq!((read.add().get(), read.len()), (3, 2));
     let stored = |ids: &[u64], given| {
-        let ids = ids.iter().copied().map(Id::from_stored).collect();
+        let ids = ids.iter().copied().map(Handle::from_stored).collect();
         Identities::from_stored(ids, given).is_some()
     };
     assert!(stored(&[], 0) && stored(&[0, 5], 6));

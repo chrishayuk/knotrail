@@ -3,10 +3,7 @@ use super::{
     evolution::Evolved, probe::effects, unwind::concluded, Effect, Evolution, Evolve, Refusal,
     Session, Trace,
 };
-use crate::{
-    ordered2::Store,
-    snapshot::{Id, Pin},
-};
+use crate::{ordered2::Store, Id, Pin};
 use std::convert::Infallible;
 
 /// An evolution in which everything is taken back at the end. See
