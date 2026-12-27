@@ -391,8 +391,24 @@ impl Contract for Earlier<'_> {
             false => Verdict::Rejected,
         }
     }
+    /// Every point in full, also those that do not count.
     fn encode(&self, evidence: &Behaviour) -> Vec<u8> {
-        panel(self.0, 0).encode(evidence)
+        let mut bytes = vec![];
+        for tick in &evidence.0 {
+            bytes.extend((tick.len() as u64).to_le_bytes());
+            for (point, seen) in tick {
+                let (kind, id) = match point {
+                    Point::Use(id) => (0, id),
+                    Point::Occurrence(id) => (1, id),
+                };
+                bytes.push(kind);
+                bytes.extend(id.to_le_bytes());
+                bytes.extend(seen.port.to_le_bytes());
+                bytes.push(seen.value.is_some().into());
+                bytes.extend(seen.value.unwrap_or_default());
+            }
+        }
+        bytes
     }
 }
 #[test]
@@ -445,6 +461,49 @@ fn a_first_receipt_with_another_verdict_or_length_is_refused() {
         for len in 0..bytes.len() {
             assert!(Receipt::decode(&bytes[..len]).is_err());
         }
+    }
+}
+#[test]
+fn evidence_does_not_grow_with_the_rest_of_the_graph() {
+    let points = |count: Id| -> Behaviour {
+        let seen = |n: u8| Seen {
+            port: 0,
+            value: Some([n; 32]),
+        };
+        let outside = (100..100 + count).map(|id| (Point::Occurrence(id), seen(1)));
+        let region = [
+            (Point::Use(OUTER_USE), seen(2)),
+            (Point::Occurrence(8), seen(3)),
+        ];
+        Behaviour(vec![outside.chain(region).collect(); 3])
+    };
+    let mut panel = panel(FULL, 1);
+    panel.watched.insert(8);
+    let few = panel.encode(&points(1));
+    let many = panel.encode(&points(1000));
+    assert_eq!(few.len(), many.len());
+    // It still tells apart whatever differs, wherever it is.
+    let known = points(1000);
+    let mut all = BTreeSet::from([many]);
+    for at in [
+        Point::Occurrence(777),
+        Point::Occurrence(8),
+        Point::Use(OUTER_USE),
+    ] {
+        for tick in 0..known.0.len() {
+            let waiting = |seen: &mut Seen| seen.value = None;
+            let ported = |seen: &mut Seen| seen.port = 1;
+            let valued = |seen: &mut Seen| seen.value = Some([9; 32]);
+            for change in [waiting, ported, valued] as [fn(&mut Seen); 3] {
+                let mut other = known.clone();
+                change(other.0[tick].get_mut(&at).unwrap());
+                assert!(all.insert(panel.encode(&other)), "{at} {tick}");
+            }
+        }
+    }
+    for (missing, count) in [(points(999), 28), (Behaviour(vec![]), 29)] {
+        assert!(all.insert(panel.encode(&missing)));
+        assert_eq!(all.len(), count + 1);
     }
 }
 /// The bytes with the digest that belongs to them.

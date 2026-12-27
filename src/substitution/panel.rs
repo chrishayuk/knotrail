@@ -11,7 +11,7 @@ use std::{
 };
 
 /// Leads what a version is the digest of.
-const VERSION: &[u8] = b"knotrail.substitution.panel.2";
+const VERSION: &[u8] = b"knotrail.substitution.panel.3";
 
 /// How much of the graph a [`Panel`] runs and compares.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -60,16 +60,19 @@ pub struct Panel<O: Operations, F> {
     pub needed: u64,
 }
 impl<O: Operations, F> Panel<O, F> {
+    /// Whether a value there is evidence. The others are only compared.
+    fn counts(&self, point: &Point) -> bool {
+        match point {
+            Point::Use(_) => true,
+            Point::Occurrence(id) => self.watched.contains(id),
+        }
+    }
     /// What this behaviour lacks, if both versions show it. This is the reason
     /// in [`Verdict::Insufficient`], for a program to act on.
     pub fn gap(&self, shared: &Behaviour) -> Option<Gap> {
         let mut values = BTreeMap::<Point, u64>::new();
         for (point, seen) in shared.0.iter().flatten() {
-            let counts = match point {
-                Point::Use(_) => true,
-                Point::Occurrence(id) => self.watched.contains(id),
-            };
-            if counts {
+            if self.counts(point) {
                 *values.entry(*point).or_default() += u64::from(seen.value.is_some());
             }
         }
@@ -210,22 +213,34 @@ impl<O: Operations<Value: Clone>, F: Fn() -> O> Contract for Panel<O, F> {
             None => Verdict::Accepted,
         }
     }
+    /// What counts is there in full. Of the other results there is one digest
+    /// for each tick, which shows that one differs and not which. Running the
+    /// trial again does.
     fn encode(&self, evidence: &Behaviour) -> Vec<u8> {
         let mut w = Writer::new();
         for tick in &evidence.0 {
-            w.u64(tick.len() as u64);
-            for (point, seen) in tick {
-                let (kind, id) = match point {
-                    Point::Use(id) => (0, id),
-                    Point::Occurrence(id) => (1, id),
-                };
-                w.byte(kind);
-                w.u64(*id);
-                w.u32(seen.port);
-                w.byte(seen.value.is_some().into());
-                w.raw(&seen.value.unwrap_or_default());
-            }
+            let (counted, others): (Vec<_>, Vec<_>) =
+                tick.iter().partition(|(point, _)| self.counts(point));
+            w.u64(counted.len() as u64);
+            write(&mut w, &counted);
+            let mut rest = Writer::new();
+            write(&mut rest, &others);
+            w.u64(others.len() as u64);
+            w.raw(&pin(&rest.finish()));
         }
         w.finish()
+    }
+}
+fn write(w: &mut Writer, points: &[(&Point, &Seen)]) {
+    for (point, seen) in points {
+        let (kind, id) = match point {
+            Point::Use(id) => (0, id),
+            Point::Occurrence(id) => (1, id),
+        };
+        w.byte(kind);
+        w.u64(*id);
+        w.u32(seen.port);
+        w.byte(seen.value.is_some().into());
+        w.raw(&seen.value.unwrap_or_default());
     }
 }
