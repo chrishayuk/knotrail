@@ -20,7 +20,11 @@ use super::{
     Absent, Mismatch, Operations, Options, Place, Refusal, Wait,
 };
 use crate::{ordered2::Graph, Error, Hex, Id, Pin};
-use std::{collections::BTreeSet, fmt, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    sync::Arc,
+};
 
 mod change;
 mod checkpoint;
@@ -72,6 +76,10 @@ pub enum Status<'s, V> {
     /// It waits for these. Once one arrives it is looked at again, and so is
     /// everything that waits for it in turn.
     Pending(&'s [Wait]),
+    /// It has one of the two, but not here yet: this session was made again from
+    /// its [log](super::Log), and nothing has asked for this result since.
+    /// [`Session::demand`] brings it back.
+    Lost,
 }
 impl<V> Kept<V> {
     pub(super) fn status(&self) -> Status<'_, V> {
@@ -98,6 +106,8 @@ pub struct Session<O: Operations> {
     is_driven: bool,
     /// Whether all calls count as one, because the log is followed again.
     is_remaking: bool,
+    /// The number of ticks before the checkpoint that this was made from, or zero.
+    went_on_from: u64,
     /// What this call of an evolution put in doubt, or would have. Nothing is
     /// followed through these twice. Whoever computes with each change computes
     /// them once the graphs are known.
@@ -158,6 +168,7 @@ impl<O: Operations> Session<O> {
             meter,
             is_driven: false,
             is_remaking: false,
+            went_on_from: 0,
             affected: BTreeSet::new(),
             options,
         }
@@ -565,12 +576,32 @@ impl<O: Operations> Session<O> {
     }
     /// Establish every result at every tick. If this is refused or panics, what
     /// it established before may stay. All of that holds.
+    ///
+    /// In a session that went on from a [checkpoint](Session::checkpoint), results
+    /// before it that are only [lost](Status::Lost) stay lost, so that this does not
+    /// cost the whole past. [`Session::demand`] brings back what is needed.
+    ///
+    /// Lost results come first, one tick after another, and each tick stays. So
+    /// after a refusal by the [limit on restoring](Options::restoring) the next call
+    /// goes on where this one ended, if the limit is enough for one tick.
     pub fn settle(&mut self, graph: &Graph<'_>) -> Result<Trace, Refusal<O::Error>> {
         self.start_call();
         self.follow(graph)?;
         self.noted(|session| {
-            let stale = session.state.stale.places(session.ticks());
-            session.evaluate(graph, stale.collect())
+            let mut lost: BTreeMap<u64, BTreeSet<Place>> = BTreeMap::new();
+            let mut in_doubt = BTreeSet::new();
+            for place in session.state.stale.places(session.ticks()) {
+                match session.state.is_lost(place) {
+                    true if place.0 < session.went_on_from => {}
+                    true => _ = lost.entry(place.0).or_default().insert(place),
+                    false => _ = in_doubt.insert(place),
+                }
+            }
+            let mut trace = Trace::default();
+            for places in lost.into_values().chain([in_doubt]) {
+                trace.extend(session.evaluate(graph, places)?);
+            }
+            Ok(trace)
         })
     }
     /// Give up results at ticks before the given one to save memory. They are

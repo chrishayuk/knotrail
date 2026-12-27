@@ -4,6 +4,9 @@ use crate::learning::{Blown, Toy, LEARNED};
 use knotrail::{compute::*, ordered2::*, Pin};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
+#[allow(dead_code)]
+pub mod kept;
+
 /// Sources. The second one waits at every tick at which nothing is observed.
 pub const PROMPT: u64 = 1;
 pub const WAITS: u64 = 2;
@@ -125,6 +128,7 @@ pub const LINEAGE: Pin = [7; 32];
 pub enum Stands {
     Value(u64),
     Waits(Vec<Wait>),
+    Lost,
 }
 /// Tick, occurrence, status, cause and provenance.
 type Found = (u64, u64, Option<Stands>, Option<Pin>, Option<Pin>);
@@ -149,6 +153,25 @@ impl Seen {
         self.results.iter().filter(pending).count()
     }
 }
+/// Ask for everything that is lost, one occurrence after another from the last
+/// tick on. Returns how many places were.
+#[allow(dead_code)]
+pub fn bring_back<O>(evolution: &mut Evolution<O>, store: &Store<'_>) -> usize
+where
+    O: Evolve<Value = f64, Error = Blown>,
+{
+    let mut lost = 0;
+    for tick in (0..evolution.session().ticks()).rev() {
+        for id in 0..=2 * LEARNED + DECLARED {
+            if evolution.session().status(tick, id) == Some(Status::Lost) {
+                evolution.demand(store, tick, [id]).unwrap();
+                assert!(evolution.session().cause(tick, id).is_some());
+                lost += 1;
+            }
+        }
+    }
+    lost
+}
 pub fn seen<O: Operations<Value = f64>>(session: &Session<O>) -> Seen {
     let ids = || 0..=2 * LEARNED + DECLARED;
     let ticks = 0..session.ticks();
@@ -156,6 +179,7 @@ pub fn seen<O: Operations<Value = f64>>(session: &Session<O>) -> Seen {
         let status = session.status(tick, id).map(|status| match status {
             Status::Value(value) => Stands::Value(value.to_bits()),
             Status::Pending(waits) => Stands::Waits(waits.to_vec()),
+            Status::Lost => Stands::Lost,
         });
         let (cause, provenance) = (session.cause(tick, id), session.provenance(tick, id));
         (tick, id, status, cause, provenance)

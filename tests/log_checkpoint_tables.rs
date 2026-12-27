@@ -15,7 +15,7 @@ use knotrail::{
     pin,
 };
 use learning::{base, build, Blown, LIMITS};
-use logged::{seen, Bits, Pupil, LINEAGE, PROMPT, WAITS};
+use logged::{bring_back, seen, Bits, Pupil, LINEAGE, PROMPT, WAITS};
 use rusqlite::{params, Connection, Transaction};
 use std::{env, fs, path::PathBuf, process};
 
@@ -129,6 +129,7 @@ fn one_connection_verifies_while_another_goes_on_learning() {
             third.settle(&store).unwrap();
             from_the_start.settle(&far).unwrap();
             e.settle(&store).unwrap();
+            bring_back(&mut third, &store);
             assert!(seen(third.session()) == seen(e.session()));
             assert!(seen(from_the_start.session()) == seen(e.session()));
             observe(&mut store, &mut third, 2.0);
@@ -187,6 +188,7 @@ fn a_lost_or_damaged_checkpoint_only_costs_time() {
         let left = &made.session().operations().left;
         ran.push((1 << 30) - left.load(std::sync::atomic::Ordering::Relaxed));
         made.settle(&store).unwrap();
+        bring_back(&mut made, &store);
         assert!(seen(made.session()) == is);
     };
     let end = bytes.len() - 1;
@@ -201,11 +203,16 @@ fn a_lost_or_damaged_checkpoint_only_costs_time() {
     remakes(&mut db);
     assert!(ran[1..].iter().all(|other| *other > ran[0]), "{ran:?}");
 }
-/// The entries name only the commit after the last tick. That of an earlier one,
-/// which a correction learned anew, stands in its row.
+fn words(bytes: &[u8]) -> impl Iterator<Item = u64> + '_ {
+    let words = bytes.chunks_exact(8);
+    words.map(|word| u64::from_le_bytes(word.try_into().unwrap()))
+}
+/// The entries name only the commit after the last tick. That of an earlier one
+/// stands in its row. If all rows are there and add up, one that comes out on another
+/// commit now shows that the learner is not deterministic.
 #[test]
 fn a_tick_that_ran_on_another_commit_is_named() {
-    let dir = Dir::new("rows");
+    let dir = Dir::new("other");
     let mut db = dir.connect();
     within(&mut db, create).unwrap();
     let (mut store, mut e) = begin();
@@ -213,16 +220,33 @@ fn a_tick_that_ran_on_another_commit_is_named() {
         observe(&mut store, &mut e, value);
     }
     put(&mut db, &mut e);
-    let begin = read(&mut db).entries()[0].digest();
-    let one = "SELECT content FROM knotrail_tick WHERE tick=1";
-    let mut row: Vec<u8> = db.query_row(one, [], |r| r.get(0)).unwrap();
+    let columns = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?));
+    let one = "SELECT content,digest FROM knotrail_tick WHERE tick=1";
+    let (mut row, before): (Vec<u8>, Vec<u8>) = db.query_row(one, [], columns).unwrap();
     row[..32].fill(9);
     let mut covered = b"knotrail.tick.4".to_vec();
-    covered.extend(begin);
+    covered.extend(read(&mut db).entries()[0].digest());
     covered.extend(1u64.to_le_bytes());
     covered.extend(&row);
+    let now = pin(&covered);
     let change = "UPDATE knotrail_tick SET content=?1,digest=?2 WHERE tick=1";
-    db.execute(change, params![row, pin(&covered)]).unwrap();
+    db.execute(change, params![row, now]).unwrap();
+    // The sum of all digests is the last thing in the row of the session.
+    let all = "SELECT content,digest FROM knotrail_session";
+    let (mut session, _): (Vec<u8>, Vec<u8>) = db.query_row(all, [], columns).unwrap();
+    let at = session.len() - 32;
+    let changed = words(&before).zip(words(&now));
+    let sum: Vec<u8> = words(&session[at..])
+        .zip(changed)
+        .flat_map(|(sum, (old, new))| sum.wrapping_sub(old).wrapping_add(new).to_le_bytes())
+        .collect();
+    session[at..].copy_from_slice(&sum);
+    let mut covered = b"knotrail.session.4".to_vec();
+    covered.extend(5u64.to_le_bytes());
+    covered.extend(b"pupil");
+    covered.extend(&session);
+    let change = "UPDATE knotrail_session SET content=?1,digest=?2";
+    db.execute(change, params![session, pin(&covered)]).unwrap();
     match remake(&read(&mut db), &mut store) {
         Err(Unmade::OtherCommit {
             tick, logged, made, ..
@@ -232,7 +256,49 @@ fn a_tick_that_ran_on_another_commit_is_named() {
         }
         other => panic!("{:?}", other.map(|_| "made")),
     }
-    // A row that is damaged says nothing.
-    db.execute(change, params![row, [0u8; 32]]).unwrap();
+}
+/// A row of a tick is whole and says that the tick ran on another commit, because
+/// it is from an earlier save or somebody made it up. It is derived, so it counts as
+/// missing and refuses nothing.
+#[test]
+fn a_row_of_a_tick_from_an_earlier_save_counts_as_missing() {
+    let dir = Dir::new("rows");
+    let mut db = dir.connect();
+    within(&mut db, create).unwrap();
+    let (mut store, mut e) = begin();
+    for value in [1.0, 0.75, 0.375] {
+        observe(&mut store, &mut e, value);
+    }
+    put(&mut db, &mut e);
+    let one = "SELECT content,digest FROM knotrail_tick WHERE tick=1";
+    let row = |db: &Connection| -> (Vec<u8>, Vec<u8>) {
+        let columns = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?));
+        db.query_row(one, [], columns).unwrap()
+    };
+    let older = row(&db);
+    let other = build(&mut store, &[], &base(0.5));
+    e.rebase(&mut store, other).unwrap();
+    put(&mut db, &mut e);
+    let is = row(&db);
+    assert_ne!(older.0[..32], is.0[..32]);
+    e.settle(&store).unwrap();
+
+    let mut made_up = is.0.clone();
+    made_up[..32].fill(9);
+    let mut covered = b"knotrail.tick.4".to_vec();
+    covered.extend(read(&mut db).entries()[0].digest());
+    covered.extend(1u64.to_le_bytes());
+    covered.extend(&made_up);
+    let made_up = (made_up, pin(&covered).to_vec());
+    let damaged = (older.0.clone(), vec![0; 32]);
+    for (content, digest) in [older, made_up, damaged, is] {
+        let change = "UPDATE knotrail_tick SET content=?1,digest=?2 WHERE tick=1";
+        db.execute(change, params![content, digest]).unwrap();
+        let mut made = remake(&read(&mut db), &mut store).unwrap();
+        made.settle(&store).unwrap();
+        assert!(seen(made.session()) == seen(e.session()));
+    }
+    db.execute("DELETE FROM knotrail_tick WHERE tick=1", [])
+        .unwrap();
     remake(&read(&mut db), &mut store).unwrap();
 }

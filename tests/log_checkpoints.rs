@@ -12,7 +12,7 @@ mod random;
 use history::mix;
 use knotrail::{compute::*, ordered2::*, Pin};
 use learning::{base, build, LEARNED, LIMITS};
-use logged::{seen, Bits, Pupil, CALLS, LINEAGE, PROMPT, TOO_MUCH, WAITS};
+use logged::{bring_back, kept::Kept, seen, Bits, Pupil, CALLS, LINEAGE, PROMPT, TOO_MUCH, WAITS};
 use random::Random;
 use std::{collections::BTreeSet, sync::atomic::Ordering::Relaxed};
 
@@ -140,6 +140,10 @@ struct Met {
     restored: usize,
     /// Refused by another operation than the one that never stopped names.
     other_operation: usize,
+    /// Rows of ticks from an earlier save.
+    older_rows: usize,
+    /// Lost results that somebody asked for.
+    brought_back: usize,
 }
 #[test]
 fn going_on_from_a_checkpoint_is_never_having_stopped() {
@@ -152,6 +156,11 @@ fn going_on_from_a_checkpoint_is_never_having_stopped() {
     assert!(met.meanwhile > 30 && met.void > 10, "{met:?}");
     assert!(met.refused > 50 && met.before > 30, "{met:?}");
     assert!(met.bounded > 50 && met.restored > 50, "{met:?}");
+    assert!(met.brought_back > 1000, "{met:?}");
+    assert!(
+        met.older_rows > 20 || cfg!(not(feature = "sqlite")),
+        "{met:?}"
+    );
 }
 fn history_of(seed: u64, met: &mut Met) {
     let mut r = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
@@ -160,16 +169,28 @@ fn history_of(seed: u64, met: &mut Met) {
     let bases = [0.0, 0.25, 1.5].map(|extra| build(&mut store, &[], &base(extra)));
     let first = Graph::open(&store, bases[0]).unwrap();
     let mut e = Evolution::new(Pupil::new(values), &first, LIMITS).unwrap();
+    // The same log in tables, where every tick has a row that names its commit.
+    let mut kept = Kept::new();
+    kept.save(&e);
     let (mut log, saved) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
     e.hand_over(saved).unwrap();
+    let save = |log: &mut Log, kept: &mut Kept, e: &mut Evolution<Pupil>| {
+        kept.save(e);
+        save(log, e);
+    };
     let mut twin: Option<(Evolution<Pupil>, Store<'static>, u64)> = None;
     let mut waiting: Vec<(Receipt, usize)> = vec![];
     for _ in 0..STEPS {
         let ticks = e.session().ticks();
         if ticks > 0 && r.next(5) == 0 {
-            let entry = mark(&mut log, &mut e, &store);
+            save(&mut log, &mut kept, &mut e);
+            let checkpoint = e.checkpoint(&store, &Bits).unwrap();
+            save(&mut log, &mut kept, &mut e);
+            kept.keep(&checkpoint);
+            log.attach(checkpoint).unwrap();
+            let entry = log.entries().last().unwrap().number();
             let mut other = store_with(&store, commits(&e).into_iter().chain(bases));
-            let receipt = verify(&log, entry, &mut other, values);
+            let receipt = verify(&kept.load(&log), entry, &mut other, values);
             assert_eq!(receipt.finding, None, "seed {seed}");
             met.verified_on += usize::from(receipt.from > 0);
             waiting.push((receipt, log.entries().len()));
@@ -190,14 +211,14 @@ fn history_of(seed: u64, met: &mut Met) {
                     }
                 }
                 met.void += usize::from(is_void);
-                save(&mut log, &mut e);
+                save(&mut log, &mut kept, &mut e);
                 met.meanwhile += usize::from(!is_void && log.entries().len() > then + 1);
             }
         }
         if r.next(4) == 0 {
             // Nothing tells the other one what was still in doubt here.
             e.settle(&store).unwrap();
-            save(&mut log, &mut e);
+            save(&mut log, &mut kept, &mut e);
             assert_eq!(log.standings().unwrap(), e.session().checkpoints());
             let mut other = store_with(&store, commits(&e).into_iter().chain(bases));
             let mut standings = log.standings().unwrap().into_iter().rev();
@@ -206,7 +227,13 @@ fn history_of(seed: u64, met: &mut Met) {
                 Some(_) => &mut met.from_checkpoint,
                 None => &mut met.from_the_start,
             } += 1;
-            let made = go_on(&log, &mut other, values);
+            let made = go_on(&kept.load(&log), &mut other, values);
+            if r.next(3) == 0 {
+                // Rows of an earlier save count as missing.
+                let (older, rows) = kept.load_with_older_rows(&log);
+                go_on(&older, &mut other, values);
+                met.older_rows += rows;
+            }
             twin = Some((made, other, start.map_or(0, |start| start.ticks)));
         }
         let told = anything(&mut r, ticks, &bases);
@@ -239,10 +266,36 @@ fn history_of(seed: u64, met: &mut Met) {
             }
             twin.settle(other).unwrap();
             e.settle(&store).unwrap();
-            assert!(
-                seen(twin.session()) == seen(e.session()),
-                "seed {seed} {told:?}"
-            );
+            only_the_past_is_lost(twin, &e, *start);
+            // Now and then somebody asks for all of it.
+            if r.next(2) == 0 {
+                met.brought_back += bring_back(twin, other);
+                assert!(
+                    seen(twin.session()) == seen(e.session()),
+                    "seed {seed} {told:?}"
+                );
+            }
+        }
+    }
+}
+/// Whatever the one that never stopped has is here too, or says that it is lost,
+/// and that only before the checkpoint.
+fn only_the_past_is_lost(twin: &Evolution<Pupil>, e: &Evolution<Pupil>, start: u64) {
+    let (twin, e) = (twin.session(), e.session());
+    for tick in 0..e.ticks() {
+        for id in 0..2 * LEARNED + 9 {
+            match twin.status(tick, id) {
+                Some(Status::Lost) => {
+                    assert!(tick < start && e.status(tick, id).is_some(), "{tick} {id}");
+                    let is = (twin.value(tick, id), twin.cause(tick, id));
+                    assert_eq!((is, twin.provenance(tick, id)), ((None, None), None));
+                }
+                status => {
+                    assert_eq!(status, e.status(tick, id), "{tick} {id}");
+                    assert_eq!(twin.cause(tick, id), e.cause(tick, id));
+                    assert_eq!(twin.provenance(tick, id), e.provenance(tick, id));
+                }
+            }
         }
     }
 }
@@ -304,8 +357,10 @@ fn a_checkpoint_can_stand_anywhere() {
             before_learning += usize::from(after == 0 && tip != e.session().revision());
             twin.settle(&other).unwrap();
             e.settle(&store).unwrap();
-            assert!(seen(twin.session()) == seen(e.session()), "{at} {told:?}");
+            only_the_past_is_lost(&twin, &e, last + 1);
         }
+        bring_back(&mut twin, &other);
+        assert!(seen(twin.session()) == seen(e.session()), "{at}");
     }
     println!("learned after {before_learning} and before {after_learning}, waiting {waiting}");
     assert!(before_learning > 3 && after_learning > 3 && waiting > 2);
@@ -452,6 +507,11 @@ fn a_session_goes_on_from_its_checkpoint_and_a_wrong_result_is_named() {
         s.settle(&one).unwrap();
         assert!(s.checkpoints()[0].is_void);
         assert_eq!(s.admit(&honest), Err(Unadmitted::Void));
+    }
+    for (tick, id) in (0..s.ticks()).flat_map(|tick| (1..9).map(move |id| (tick, id))) {
+        if twin.status(tick, id) == Some(Status::Lost) {
+            twin.demand(&one, tick, [id]).unwrap();
+        }
     }
     assert!(seen(&twin) == seen(&s));
 }

@@ -605,6 +605,7 @@ fn assert_true(
             let is = match warm.status(tick, id).unwrap() {
                 Status::Value(v) => Ok(v.to_bits()),
                 Status::Pending(waits) => Err(waits.to_vec()),
+                Status::Lost => unreachable!("not made from a log"),
             };
             *[&mut waiting, &mut done][usize::from(is.is_ok())] += 1;
             assert_eq!(is, expected.map(f64::to_bits), "node {id} tick {tick}");

@@ -81,7 +81,7 @@ What the session was after so many ticks. Its digest is that of `"knotrail.check
 | Content | Must be |
 |---|---|
 | u64 number, Pin | The entry directly before the one that names this checkpoint, and its digest |
-| Optional pin | The digest of the last checkpoint before this one that is not void when this one is made, or nothing if there is none. One that was found different still counts here |
+| Optional pin | The digest of an earlier checkpoint that this one builds on, or nothing if it has the commits of all ticks. The earlier one [counts](#a-checkpoint) when this one is made |
 | u64 version of the rules for causes | 2 |
 | Contract | The one that holds at the entry |
 | u64 number of ticks | That of the entry, at least 1 |
@@ -95,6 +95,7 @@ What the session was after so many ticks. Its digest is that of `"knotrail.check
 
 The results are all of the last tick, and of the ticks before it those that a use with a delay can still read from the tick to come on, by the uses in the commit for that tick. The longest delay in the row of the session does not bound them, since that commit may never have run. An occurrence that the graph of a tick does not have has no result there, also if something was observed for it: learning again can take it away. So a reader without the graphs cannot tell whether a result is left out.
 
+- **Any checkpoint may have all commits.** A session builds on the last one that counts and that it knows to be there, and on none if there is no such one or if the caller wants a whole one. So one that nobody verified, or that was never kept, does not make those after it useless.
 - **Everything is written out,** also results that the checkpoint before has. It does not say how far back it reaches. An evolution started from the commit of tick 0.
 - A result that was replaced is a value with the bytes of the Replace entry, and has no provenance of its own.
 - Two results with the same cause are the same: both wait for the same, or both have the same identity and the same bytes. Only their provenance can differ.
@@ -104,9 +105,24 @@ The results are all of the last tick, and of the ticks before it those that a us
 
 - It is **void** for good as soon as a tick before its number of ticks is corrected or revised, or the evolution is rebased. A Revise from its number of ticks on leaves it as it is.
 - A Verified entry names a checkpoint that is not void at that point. Its finding says whether the log led to the same.
-- A session may go on only from a checkpoint that is not void, that was found equal at least once and never found different. No checkpoint takes the place of the entries before it.
+- It counts if it is not void, was found equal at least once and never found different. A session may go on from it only if it and each one that it builds on, directly or not, counts and is there. No checkpoint takes the place of the entries before it.
+- A Verified speaks for the results and the commits that are in the checkpoint, and not for those of the one it builds on. That one can be lost, and this one is verified all the same.
 - Of several entries that found it equal, the one that was made again from the earliest entry counts. If the checkpoint that this one started from is found different later, the other no longer counts as found equal, until it is verified again. The same then holds for those that started from it, and each of them has to be verified again by itself.
 - A Verified entry starts from the first entry, or from an earlier checkpoint that counts at that point. If its start stopped to count while somebody still verified from it, the receipt says nothing, whatever it found. A session does not take it, so there is no entry, and a log that has one is damaged.
+
+**What says that a checkpoint can be used,** and what each of these rests on:
+
+| Mark | How it is known to be right |
+|---|---|
+| Digest of the content | Checked by itself: the entry names it |
+| The entry it stands on, its contract, its number of ticks, the commit for the tick to come | Checked by themselves against the log, when it is put with the log |
+| What it builds on, and where its commits begin | Checked against the log in the same way: an earlier entry names that digest and that many ticks. A lost one gives doubt, and the session starts further back |
+| Its other commits and its results | Made again from the log by whoever verifies it. Before that they are in doubt, and nobody goes on from them |
+| The identity of each value | Checked by itself: the value is decoded and named again. If that fails the session is refused, because then the codec is another one than its version says |
+| Void, found equal, found different, and from where | Never stored. Made again from all entries each time the log is read |
+| The row of the checkpoint | If it is missing or damaged, the checkpoint is in doubt and passed over |
+| Which checkpoints a running session knows to be there | Not checked. One that is lost while it runs makes the next ones useless, which costs time, until a whole one is made |
+| The commits in the rows of ticks | Checked only all together, by the sum in the row of the session. If one row is missing, damaged or from an earlier save, none is used |
 
 ## The row of a session
 

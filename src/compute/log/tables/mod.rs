@@ -397,14 +397,15 @@ pub fn keep(
 /// session of that name.
 ///
 /// A checkpoint that is lost or damaged is left out, since a session can go on
-/// from an earlier one. What is made from this log is compared with the commit in
-/// each whole row of a tick.
+/// from an earlier one. What is made from this log is compared with the commits in
+/// the rows of ticks, if all of them are there and are those of the last save. If
+/// not, nothing is compared: rows that are derived never refuse a session.
 pub fn load(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<Option<Log>, Failed> {
     let Some((known, row)) = known(tx, lineage, name)? else {
         return Ok(None);
     };
     let mut log = whole(tx, known.id, &row)?.0;
-    log.ran = ticks::ran(tx, &known)?;
+    log.ran = ticks::ran(tx, &known, (row.ticks, row.sum))?;
     let mut statement = tx.prepare_cached(sql::CHECKPOINTS)?;
     let columns = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?));
     for found in statement.query_map([known.id], columns)? {

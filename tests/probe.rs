@@ -206,6 +206,7 @@ macro_rules! seen {
             let (value, waits) = match $on.status(tick, id)? {
                 Status::Value(value) => (Some(*value), vec![]),
                 Status::Pending(waits) => (None, waits.to_vec()),
+                Status::Lost => unreachable!("not made from a log"),
             };
             let pins = ($on.cause(tick, id)?, $on.provenance(tick, id)?);
             Some(((tick, id), (value, waits, pins.0, pins.1)))
@@ -217,6 +218,7 @@ fn told(status: Option<Status<'_, u64>>) -> Option<(Option<u64>, Vec<Wait>)> {
     Some(match status? {
         Status::Value(value) => (Some(*value), vec![]),
         Status::Pending(waits) => (None, waits.to_vec()),
+        Status::Lost => unreachable!("not made from a log"),
     })
 }
 /// Compares what a probe reports with a look at everything.

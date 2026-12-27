@@ -123,19 +123,27 @@ pub(super) fn find(
     let whole = found.filter(|(bytes, is)| digest(&known.begin, tick, bytes) == *is);
     Ok(whole.and_then(|(bytes, is)| Some((TickRow::read(&bytes).ok()?, is))))
 }
-/// The commit of every tick that has a whole row.
-pub(super) fn ran(tx: &Transaction<'_>, known: &Known) -> Result<BTreeMap<u64, Pin>, Failed> {
+/// The commit of every tick, or nothing unless every row is there and all of them
+/// add up to what the row of the session says. One row does not say whether it is
+/// from an earlier save, so none counts by itself.
+pub(super) fn ran(
+    tx: &Transaction<'_>,
+    known: &Known,
+    (ticks, sum): (u64, Sum),
+) -> Result<BTreeMap<u64, Pin>, Failed> {
     let mut statement = tx.prepare_cached(sql::TICKS)?;
     let columns = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
-    let mut ran = BTreeMap::new();
+    let (mut ran, mut added) = (BTreeMap::new(), Sum::default());
     for found in statement.query_map([known.id], columns)? {
         let (tick, bytes, is): (i64, Vec<u8>, Pin) = found?;
         let tick = tick as u64;
         if digest(&known.begin, tick, &bytes) == is {
             ran.extend(TickRow::read(&bytes).ok().map(|row| (tick, row.commit)));
         }
+        added.add(&is);
     }
-    Ok(ran)
+    let is_whole = added == sum && ran.len() as u64 == ticks && ran.keys().copied().eq(0..ticks);
+    Ok(if is_whole { ran } else { BTreeMap::new() })
 }
 fn put(tx: &Transaction<'_>, known: &Known, tick: u64, row: &TickRow) -> Result<Pin, Failed> {
     let bytes = row.write();
