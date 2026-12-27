@@ -70,7 +70,7 @@ class Script:
 
     def told(self):
         work = self.graph.work
-        return f"examined {work.examined}" + "".join(
+        return f"examined {work.examined} reads {work.reads} doubted {work.invalidated}" + "".join(
             f" {event.tick}:{event.node.id}:{event.outcome}" for event in work.events)
 
     def do_input(self, name):
@@ -136,7 +136,7 @@ class Script:
                    for one in found.changes]
         work = found.work
         return shown(found.value) + "".join(changes) + (
-            f" examined {work.examined} ran {work.ran}")
+            f" examined {work.examined} ran {work.ran} doubted {work.invalidated}")
 
     def do_read(self, tick, id):
         return shown(self.graph.value(self.node(id), int(tick), default=None))

@@ -125,8 +125,7 @@ class Random:
                 self.do("change", self.tick(), *other)
             elif kind == "probe":
                 tick = self.random.choice([self.tick(), self.graph.ticks])
-                labels = ("Input", "Parameter") if tick == self.graph.ticks else ()
-                self.do("probe", tick, self.node(), *self.given(*labels))
+                self.do("probe", tick, self.node(), *self.given())
             elif kind == "limit":
                 self.do("limit", self.random.choice(["-", 3, 8, 20]))
             elif kind == "lazy" and not self.lazy():

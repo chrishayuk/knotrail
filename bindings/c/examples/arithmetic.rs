@@ -179,6 +179,9 @@ struct Model {
     /// Of the last step.
     trace: Vec<(u64, Id, &'static str)>,
     examined: u64,
+    reads: u64,
+    /// Results put in doubt.
+    doubted: u64,
 }
 fn when(session: &mut Session<Arithmetic>, evaluation: Evaluation) {
     session.change_options(|options| options.evaluation = evaluation);
@@ -189,9 +192,11 @@ fn together(
     graph: &Graph<'_>,
     tick: u64,
     given: &Given,
+    doubted: &mut u64,
 ) -> Tried {
     for (id, value) in given {
         session.intervene(graph, tick, *id, *value)?;
+        *doubted += session.spent().invalidated;
     }
     session.settle(graph)
 }
@@ -207,6 +212,8 @@ impl Model {
             replaced: BTreeMap::new(),
             trace: vec![],
             examined: 0,
+            reads: 0,
+            doubted: 0,
         }
     }
     fn add(&mut self, label: &str, name: Option<&str>, number: f64, targets: &[Id]) -> Id {
@@ -291,6 +298,8 @@ impl Model {
             .map(Session::spent)
             .unwrap_or_default();
         self.examined += spent.logical.operations;
+        self.reads += spent.logical.reads;
+        self.doubted += spent.invalidated;
     }
     /// The session and the graph that it follows.
     fn parts(&mut self) -> Outcome<(&mut Session<Arithmetic>, Graph<'_>)> {
@@ -317,9 +326,14 @@ impl Model {
         let old: Given = old.collect();
         let (session, graph) = self.parts()?;
         let evaluation = session.options().evaluation;
+        // By all calls but the last.
+        let mut doubted = 0;
         let trace = if evaluation == Evaluation::OnDemand || given.len() == 1 {
             let mut trace = Ok(Trace::default());
-            for (id, value) in given {
+            for (at, (id, value)) in given.iter().enumerate() {
+                if at > 0 {
+                    doubted += session.spent().invalidated;
+                }
                 trace = Ok(session
                     .intervene(&graph, tick, *id, *value)
                     .map_err(refused)?);
@@ -327,17 +341,18 @@ impl Model {
             trace
         } else {
             when(session, Evaluation::OnDemand);
-            let trace = together(session, &graph, tick, given);
+            let trace = together(session, &graph, tick, given, &mut doubted);
             if trace.is_err() {
                 let budget = session.options().budget.clone();
                 session.change_options(|options| options.budget = Budget::UNLIMITED);
-                together(session, &graph, tick, &old).map_err(refused)?;
+                together(session, &graph, tick, &old, &mut 0).map_err(refused)?;
                 session.change_options(|options| options.budget = budget);
             }
             when(session, evaluation);
             trace
         };
         self.took(&trace.map_err(refused)?);
+        self.doubted += doubted;
         for (id, value) in given {
             match value {
                 Some(value) => self.replaced.insert((tick, *id), *value),
@@ -347,18 +362,30 @@ impl Model {
         Ok(())
     }
     fn probe(&mut self, tick: u64, node: Id, given: &Given) -> Outcome<String> {
+        let label = |id| self.committed.get(id).map(|node| node.label.clone());
+        let given_there = given.iter().map(|(id, _)| (*id, label(id)));
+        let given_there = given_there.filter(|(_, label)| {
+            let label = label.as_deref();
+            label == Some("Input") || label == Some("Parameter")
+        });
+        let given_there: BTreeMap<Id, _> = given_there.collect();
+        let is_given = |id: &Id| given_there.contains_key(id);
         let (session, graph) = self.parts()?;
         let evaluation = session.options().evaluation;
         when(session, Evaluation::OnDemand);
         let said = session.probe(|probe| {
-            if tick == probe.ticks() {
-                let values = given
-                    .iter()
-                    .filter_map(|(id, value)| Some((*id, (*value)?)));
+            let mut doubted = 0;
+            let is_next = tick == probe.ticks();
+            if is_next {
+                let values = given.iter().filter(|(id, _)| is_given(id));
+                let values = values.filter_map(|(id, value)| Some((*id, (*value)?)));
                 probe.observe(&graph, values)?;
-            } else {
-                for (id, value) in given {
+                doubted += probe.spent().invalidated;
+            }
+            for (id, value) in given {
+                if !is_next || !is_given(id) {
                     probe.intervene(&graph, tick, *id, *value)?;
+                    doubted += probe.spent().invalidated;
                 }
             }
             let trace = probe.settle(&graph)?;
@@ -372,7 +399,7 @@ impl Model {
                 out += &format!(" {}:{}:{before}:{after}", effect.tick, effect.node);
             }
             let examined = probe.spent().logical.operations;
-            out += &format!(" examined {examined} ran {}", trace.ran());
+            out += &format!(" examined {examined} ran {} doubted {doubted}", trace.ran());
             Ok(out)
         });
         when(session, evaluation);
@@ -480,7 +507,10 @@ fn step(model: &mut Model, line: &str) -> Outcome<String> {
                 }
                 other => return Err(format!("no step is called {other}").into()),
             }
-            let mut out = format!("examined {}", model.examined);
+            let mut out = format!(
+                "examined {} reads {} doubted {}",
+                model.examined, model.reads, model.doubted
+            );
             for (tick, node, word) in &model.trace {
                 write!(out, " {tick}:{node}:{word}")?;
             }
@@ -493,6 +523,7 @@ fn script(file: &str) -> Outcome<()> {
     let mut model = Model::new();
     for line in fs::read_to_string(file)?.lines() {
         (model.trace, model.examined) = (vec![], 0);
+        (model.reads, model.doubted) = (0, 0);
         match step(&mut model, line) {
             Ok(said) => println!("{line}: {said}"),
             Err(refused) => println!("{line}: refused {refused}"),
