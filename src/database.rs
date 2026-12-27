@@ -9,16 +9,26 @@ use std::{
 /// How long to wait for others who open the same file.
 const PATIENCE: Duration = Duration::from_secs(5);
 /// The bundled SQLite reads a name that begins like this as a URI.
+#[cfg(feature = "ordered2")]
 const URI: &[u8] = b"file:";
 
-/// Create or open a file. A URI can name a database that is only in memory.
-/// Whoever gave a path expects a file, so that is refused.
+/// The only name that asks for a database in memory.
+const IN_MEMORY: &str = ":memory:";
+
+#[cfg(feature = "ordered2")]
+pub(crate) fn is_uri(file: &Path) -> bool {
+    file.as_os_str().as_encoded_bytes().starts_with(URI)
+}
+/// Create or open a file. A URI or an empty path can also give a database that
+/// is gone when it is closed. Whoever gave a path expects a file, so that is
+/// refused.
 pub(crate) fn connect(file: &Path) -> rusqlite::Result<Connection> {
     let db = Connection::open(file)?;
-    let is_uri = file.as_os_str().as_encoded_bytes().starts_with(URI);
-    match is_uri && db.path() == Some("") {
-        true => Err(rusqlite::Error::InvalidPath(file.to_path_buf())),
-        false => Ok(db),
+    match db.path() {
+        None | Some("") if file != Path::new(IN_MEMORY) => {
+            Err(rusqlite::Error::InvalidPath(file.to_path_buf()))
+        }
+        _ => Ok(db),
     }
 }
 /// Do this again while others are in the way. SQLite needs the file for a moment

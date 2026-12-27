@@ -12,7 +12,7 @@ use super::{
     Commit, Failure, Store,
 };
 use crate::{
-    database::{connect, patiently},
+    database::{connect, is_uri, patiently},
     snapshot::{pin, Error, Pin},
 };
 use rusqlite::{
@@ -118,7 +118,7 @@ pub struct Repository {
     db: Connection,
     /// With all links followed.
     file: PathBuf,
-    /// The path that was given, if it is a link.
+    /// The path that was given, if it is a link or a URI.
     link: Option<PathBuf>,
     place: Place,
 }
@@ -278,6 +278,20 @@ fn is_lost(file: &Path) -> io::Result<bool> {
     let target = target(file);
     Ok(has_packs(&target)? || target != file && has_packs(file)?)
 }
+fn is_new(file: &Path) -> bool {
+    fs::metadata(file).map_or(true, |found| found.len() == 0)
+}
+/// Refuse to create a database where one was lost. Packs may also be named after
+/// the path that was given.
+fn not_lost(database: &Path, given: &Path) -> Result<(), Failure> {
+    let has_packs = || Ok::<_, io::Error>(is_lost(database)? || is_lost(given)?);
+    // Somebody else may have created it and published a pack since the first look.
+    if is_new(database) && has_packs()? && is_new(database) {
+        let what = "the database is lost and its packs are there";
+        return Err(at(NotFound, what, given).into());
+    }
+    Ok(())
+}
 fn exists(file: &Path) -> Failure {
     let kind = io::ErrorKind::AlreadyExists;
     at(kind, TAKEN, file).into()
@@ -300,19 +314,22 @@ impl Repository {
     /// name lie there. They can be all that is left of a repository whose
     /// database was lost.
     pub fn open_with(file: &Path, durability: Durability) -> Result<Self, Failure> {
-        let is_new = fs::metadata(file).map_or(true, |found| found.len() == 0);
-        if is_new && is_lost(file)? {
-            let what = "the database is lost and its packs are there";
-            return Err(at(NotFound, what, file).into());
+        // Only SQLite knows which file a URI names.
+        let is_uri = is_uri(file);
+        if !is_uri {
+            not_lost(file, file)?;
         }
         let db = connect(file)?;
+        if let Some(database) = path_of(&db).filter(|_| is_uri) {
+            not_lost(&database, file)?;
+        }
         db.pragma_update(None, sql::FLUSH_DEVICE, durability == Durability::Device)?;
         patiently(|| db.execute_batch(sql::SCHEMA))?;
-        let is_link = fs::read_link(file).is_ok();
+        let is_other_name = is_uri || fs::read_link(file).is_ok();
         Ok(Self {
             place: Place::of(&db)?,
             file: path_of(&db).unwrap_or_else(|| file.to_path_buf()),
-            link: is_link.then(|| path::absolute(file)).transpose()?,
+            link: is_other_name.then(|| path::absolute(file)).transpose()?,
             db,
         })
     }
@@ -323,7 +340,7 @@ impl Repository {
     }
     fn pack(&self, pin: Pin) -> Pack {
         let path = pack_of(&self.file, pin);
-        // Versions before 0.7.8 named packs after the link.
+        // Versions before 0.7.8 named packs after the path that was given.
         let old = self.link.as_ref().map(|link| pack_of(link, pin));
         let path = match old {
             Some(old) if old.exists() && !path.exists() => old,
