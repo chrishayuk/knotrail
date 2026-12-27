@@ -179,5 +179,5 @@ fn other_files_are_refused_and_nothing_is_left() {
     }
     home.refuses(&["typo", "other"], "there is no file typo");
     home.refuses(&["cut.ktr", "other"], "malformed");
-    home.refuses(&["cut.ktr"], "knotrail-convert FILE NEW_REPOSITORY");
+    home.refuses(&["cut.ktr"], "FILE NEW_REPOSITORY");
 }

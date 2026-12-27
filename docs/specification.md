@@ -339,7 +339,7 @@ This is a proposal too. The last paragraph says what exists today.
 - **Before a major release drops a format, the last minor release before it can read it and write the next one.** Saved sessions follow the same rule.
 - **What cannot be carried over is refused.** There is one exception, which is documented: `export` leaves out the ids of uses, because ordered1 has none. `Migration` gives them again on the way back.
 
-Today this exists from ordered1 to ordered2, with `Migration` and with [`knotrail-convert`](cli.md#files-of-earlier-versions). Revisions come back byte for byte. The way back works only for a graph that ordered1 can hold. Typed properties, for example, are refused. All sessions since v0.4.2 have one layout, so no save has to move one. Older ones are refused as `Unsupported` and stay in the file. To move one, resume and save it with v0.7.7. That was not tried with a file of such a release, because none was kept.
+Today this exists from ordered1 to ordered2, with `Migration` and with [`knotrail-convert`](cli.md#files-of-earlier-versions), which also converts repositories of v0.4 to v0.8. Revisions come back byte for byte. The way back works only for a graph that ordered1 can hold. Typed properties, for example, are refused. All sessions since v0.4.2 have one layout, so no save has to move one. Older ones are refused as `Unsupported` and stay in the file. To move one, resume and save it with v0.7.7. That was not tried with a file of such a release, because none was kept.
 
 ## 12. Extension boundaries
 
