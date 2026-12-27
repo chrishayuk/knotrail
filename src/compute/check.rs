@@ -33,6 +33,30 @@ pub struct Mismatch {
     /// The difference may have begun there instead.
     pub unchecked: Vec<Id>,
 }
+/// What [`Session::check`](super::Session::check) says about the results at some
+/// ticks.
+///
+/// An empty list of mismatches says nothing about a result that could not be
+/// compared. [`Checked::is_clean`] is only true if there is none of these either.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[must_use = "results that were not compared may be wrong"]
+#[non_exhaustive]
+pub struct Checked {
+    /// Where differences begin.
+    pub mismatches: Vec<Mismatch>,
+    /// Number of results at these ticks that were compared.
+    pub compared: usize,
+    /// Number of results at these ticks that this session does not have now: they
+    /// are [lost](super::Status::Lost), were released or are in doubt. Nothing is
+    /// said about them. Settle or demand them first.
+    pub not_compared: usize,
+}
+impl Checked {
+    /// Whether every result at these ticks was compared and none differs.
+    pub fn is_clean(&self) -> bool {
+        self.mismatches.is_empty() && self.not_compared == 0
+    }
+}
 /// How a held result compares with one established from nothing.
 #[derive(PartialEq, Eq)]
 enum Verdict {
@@ -61,13 +85,18 @@ pub(super) fn run<O: Operations>(
     context: &Context<'_, '_, O>,
     limits: Limits,
     ticks: impl IntoIterator<Item = u64>,
-) -> Result<Vec<Mismatch>, Refusal<O::Error>> {
+) -> Result<Checked, Refusal<O::Error>> {
+    let ticks: BTreeSet<u64> = ticks.into_iter().collect();
+    let end = ticks.last().map_or(0, |last| last + 1);
+    let stale = context.stale.places(end);
+    let not_compared = stale.filter(|(tick, _)| ticks.contains(tick)).count();
     let mut wanted = BTreeSet::new();
     for tick in ticks {
         let held = context.results.during(tick);
         let places = held.map(|(id, _)| (tick, id));
         wanted.extend(places.filter(|place| !context.stale.contains(*place)));
     }
+    let compared = wanted.len();
     let nothing = Nothing::default();
     let nothing = context.without_results(&nothing);
     let cold = pass::run(&nothing, limits, wanted)?;
@@ -82,7 +111,11 @@ pub(super) fn run<O: Operations>(
             found.extend(comparison.origin(*place)?);
         }
     }
-    Ok(found)
+    Ok(Checked {
+        mismatches: found,
+        compared,
+        not_compared,
+    })
 }
 impl<O: Operations> Comparison<'_, '_, '_, O> {
     fn verdict(&self, place: Place) -> Verdict {

@@ -27,7 +27,7 @@ pub use notes::Saved;
 pub(super) use notes::{Note, Notes};
 pub use remake::Unmade;
 pub(super) use standing::Standings;
-pub use standing::{Standing, Unadmitted};
+pub use standing::{Serving, Standing, Unadmitted};
 
 use super::{Codec, ExecutionContract, Operations, Session, Work};
 use crate::{Error, Pin};
@@ -142,7 +142,14 @@ impl Log {
     pub fn standings(&self) -> Result<Vec<Standing>, Unread> {
         Ok(Standings::of(&self.entries)?.all)
     }
-    /// The same, and which of them came with the log.
+    /// Which checkpoints that count can be gone on from, and which are lost. Ask
+    /// this after loading a log: a session that goes on from an earlier entry than it
+    /// could says nothing about that. If the latest one is lost or stranded, make a
+    /// [whole one](Session::whole_checkpoint).
+    pub fn serving(&self) -> Result<Serving, Unread> {
+        Ok(self.known()?.serving())
+    }
+    /// The same as [`Log::standings`], and which of them came with the log.
     fn known(&self) -> Result<Standings, Unread> {
         let mut known = Standings::of(&self.entries)?;
         for (entry, checkpoint) in &self.checkpoints {

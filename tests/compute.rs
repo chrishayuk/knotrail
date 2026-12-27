@@ -270,10 +270,15 @@ fn random_history(seed: u64) {
                 assert_eq!(warm.provenance(tick, id), cold.provenance(tick, id));
             }
             warm.operations().broken.store(NEVER, Ordering::Relaxed);
-            // Some results may still be in doubt, and those are left out.
-            assert_eq!(warm.check(&g, 0..warm.ticks()).unwrap(), []);
+            // Some results may still be in doubt, and those are counted.
+            let checked = warm.check(&g, 0..warm.ticks()).unwrap();
+            assert_eq!(checked.mismatches, []);
+            let places = g.nodes().unwrap().len() * warm.ticks() as usize;
+            assert_eq!(checked.compared + checked.not_compared, places);
             if r.next(2) == 0 {
                 warm.settle(&g).unwrap();
+                let checked = warm.check(&g, 0..warm.ticks()).unwrap();
+                assert!(checked.is_clean() && checked.compared == places);
                 assert_same(&g, &warm, &cold);
             }
         }

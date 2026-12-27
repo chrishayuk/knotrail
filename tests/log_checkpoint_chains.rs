@@ -5,7 +5,7 @@ mod learning;
 #[allow(dead_code)]
 mod logged;
 
-use knotrail::{compute::*, ordered2::*};
+use knotrail::{compute::*, ordered2::*, Id};
 use learning::{base, build, wire, LEARNED, LIMITS, READER};
 use logged::{bring_back, seen, Bits, Pupil, LINEAGE, PROMPT, WAITS};
 use std::sync::atomic::Ordering::Relaxed;
@@ -393,4 +393,49 @@ fn settling_under_a_limit_goes_on_where_it_ended() {
     }
     assert!(refused > 1);
     assert!(seen(twin.session()) == seen(run.e.session()));
+}
+/// Whoever goes on from a checkpoint lacks what was before it. No difference is
+/// found there, and that must not look as if all of it had been compared.
+#[test]
+fn a_check_says_how_many_results_it_could_not_compare() {
+    let mut run = Run::new();
+    run.observe(8);
+    let (entry, checkpoint) = run.mark(false);
+    run.log.attach(checkpoint).unwrap();
+    run.admit(entry);
+    run.observe(4);
+    run.save();
+    run.e.settle(&run.store).unwrap();
+    let ids = || 0..=2 * LEARNED + 9;
+    let places = |tick| ids().map(move |id| (tick, id));
+    let there = |e: &Evolution<Pupil>, tick| {
+        let is_there = |(tick, id): &(u64, Id)| e.session().status(*tick, *id).is_some();
+        places(tick).filter(is_there).count()
+    };
+    let mut made = run.go_on();
+    for _ in 0..2 {
+        made.settle(&run.store).unwrap();
+        let mut lost_in_all = 0;
+        for tick in 0..12 {
+            let is_lost =
+                |(tick, id): &(u64, Id)| made.session().status(*tick, *id) == Some(Status::Lost);
+            let lost = places(tick).filter(is_lost).count();
+            let checked = made.check(&run.store, [tick]).unwrap();
+            assert_eq!(checked.mismatches, []);
+            assert_eq!(checked.not_compared, lost, "tick {tick}");
+            assert_eq!(checked.is_clean(), lost == 0);
+            // None is left out without a word.
+            assert_eq!(checked.compared + lost, there(&run.e, tick), "tick {tick}");
+            lost_in_all += lost;
+        }
+        // A tick that is named twice counts once.
+        let checked = made.check(&run.store, (0..12).chain(0..12)).unwrap();
+        assert_eq!(checked.not_compared, lost_in_all);
+        // The first time results are lost, and the second time all are back.
+        assert_eq!(bring_back(&mut made, &run.store) > 0, lost_in_all > 0);
+        if lost_in_all == 0 {
+            return;
+        }
+    }
+    panic!("results are still lost after all were asked for");
 }

@@ -9,7 +9,7 @@ mod ticks;
 
 pub use ticks::{Counts, TickRow};
 
-use super::{entry::flag, following, Begin, Checkpoint, Entry, Log, Saved, Unread};
+use super::{entry::flag, following, Begin, Checkpoint, Entry, Log, Saved, Serving, Unread};
 use crate::{
     compute::{Codec, ExecutionContract, Operations, Session, CAUSE_VERSION},
     ordered2::{
@@ -397,7 +397,7 @@ pub fn keep(
 /// session of that name.
 ///
 /// A checkpoint that is lost or damaged is left out, since a session can go on
-/// from an earlier one. What is made from this log is compared with the commits in
+/// from an earlier one. [`Log::serving`] says which are missing. What is made from this log is compared with the commits in
 /// the rows of ticks, if all of them are there and are those of the last save. If
 /// not, nothing is compared: rows that are derived never refuse a session.
 pub fn load(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<Option<Log>, Failed> {
@@ -406,6 +406,11 @@ pub fn load(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<Option<Lo
     };
     let mut log = whole(tx, known.id, &row)?.0;
     log.ran = ticks::ran(tx, &known, (row.ticks, row.sum))?;
+    attach_all(tx, &known, &mut log)?;
+    Ok(Some(log))
+}
+/// Put every whole row of a checkpoint with its log.
+fn attach_all(tx: &Transaction<'_>, known: &Known, log: &mut Log) -> Result<(), Failed> {
     let mut statement = tx.prepare_cached(sql::CHECKPOINTS)?;
     let columns = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?));
     for found in statement.query_map([known.id], columns)? {
@@ -420,7 +425,7 @@ pub fn load(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<Option<Lo
             _ = log.attach(checkpoint);
         }
     }
-    Ok(Some(log))
+    Ok(())
 }
 /// The row of one tick. None if there is no such session or tick. A row that
 /// is missing or damaged is refused as [`Failed::Tick`], and the next save of a
@@ -441,11 +446,15 @@ pub fn tick(
 /// Compare the rows of all ticks with the log, and with what the row of the
 /// session says of them together. This reads all of both and runs nothing, so it
 /// cannot tell whether an evolution learned the commit that a row names.
-pub fn audit(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<(), Failed> {
+///
+/// Returns which checkpoints serve. One that counts and whose row is lost is no
+/// error, since a session can be made without it, but that can cost the whole past:
+/// look at [`Serving::lost`] and [`Serving::stranded`].
+pub fn audit(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<Serving, Failed> {
     let Some((known, row)) = known(tx, lineage, name)? else {
-        return Ok(());
+        return Ok(Serving::default());
     };
-    let (_, changes) = whole(tx, known.id, &row)?;
+    let (mut log, changes) = whole(tx, known.id, &row)?;
     let mut sum = Sum::default();
     for tick in 0..row.ticks {
         let (is, digest) = ticks::find(tx, &known, tick)?.ok_or(Failed::Tick(tick))?;
@@ -458,7 +467,10 @@ pub fn audit(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<(), Fail
     let count: i64 = tx.query_row(sql::COUNT_TICKS, [known.id], |r| r.get(0))?;
     match sum == row.sum && count as u64 == row.ticks && row.ticks == changes.observed.len() as u64
     {
-        true => Ok(()),
+        true => {
+            attach_all(tx, &known, &mut log)?;
+            Ok(log.serving()?)
+        }
         false => Err(Failed::Ticks),
     }
 }

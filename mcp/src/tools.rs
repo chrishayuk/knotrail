@@ -101,7 +101,10 @@ impl Tool {
                 "Replace the operations and work everything out again from what was \
                  observed. Operations are recognised by name. Try it first."
             }
-            Self::Check => "Compare every result with a calculation from nothing.",
+            Self::Check => {
+                "Compare every result with a calculation from nothing. Nothing is known about \
+                 those counted as not_compared."
+            }
         }
     }
     pub fn declaration(self) -> Value {

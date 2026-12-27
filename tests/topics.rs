@@ -366,7 +366,10 @@ fn random_history(seed: u64) -> usize {
         let cold = cold(&store, tip, &history);
         assert_true(&store, &session, &cold, &history);
         let graph = Graph::open(&store, tip).unwrap();
-        assert_eq!(session.check(&graph, 0..session.ticks()).unwrap(), []);
+        assert!(session
+            .check(&graph, 0..session.ticks())
+            .unwrap()
+            .is_clean());
     }
     woken
 }

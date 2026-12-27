@@ -198,10 +198,11 @@ fn a_session_with_an_index_never_differs_from_one_without() {
                     assert!(!with_index.is_indexed());
                 }
                 _ => {
-                    for session in [&mut plain, &mut with_index] {
-                        let ticks = 0..session.ticks();
-                        assert_eq!(session.check(&graph, ticks), Ok(vec![]));
-                    }
+                    // Results that were not computed yet are not compared.
+                    let ticks = 0..plain.ticks();
+                    let checked = plain.check(&graph, ticks.clone()).unwrap();
+                    assert_eq!(checked.mismatches, []);
+                    assert_eq!(with_index.check(&graph, ticks), Ok(checked));
                 }
             }
             assert_eq!(
@@ -417,7 +418,7 @@ fn an_index_that_does_not_fit_is_not_used() {
         let mut session = Session::new(ops.clone(), graph, options).unwrap();
         assert_eq!((session.is_indexed(), ops.asked() - before), (false, 5));
         session.observe(graph, []).unwrap();
-        assert_eq!(session.check(graph, [0]), Ok(vec![]));
+        assert!(session.check(graph, [0]).unwrap().is_clean());
     }
 }
 /// A lost part never gives an answer. Without the index everything goes on.
@@ -482,7 +483,7 @@ fn giving_up_an_index_asks_only_about_what_is_not_known() {
     session.forget_index(&after).unwrap();
     assert_eq!((session.is_indexed(), ops.asked() - before), (false, 4));
     session.observe(&after, []).unwrap();
-    assert_eq!(session.check(&after, [0]), Ok(vec![]));
+    assert!(session.check(&after, [0]).unwrap().is_clean());
 }
 /// Opening reads the root of the index, whatever the graph holds.
 #[test]

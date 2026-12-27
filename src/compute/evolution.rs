@@ -1,7 +1,8 @@
 //! A computation whose operations edit the graph they run on.
 use super::{
-    budget::Work, editors::Editors, log::Note, trace::Trace, unwind::concluded, Checkpoint, Codec,
-    Evaluation, Mismatch, Operations, Options, Receipt, Refusal, Saved, Session, Unadmitted,
+    budget::Work, editors::Editors, log::Note, trace::Trace, unwind::concluded, Checked,
+    Checkpoint, Codec, Evaluation, Operations, Options, Receipt, Refusal, Saved, Session,
+    Unadmitted,
 };
 use crate::{
     ordered2::{commit, Commit, Edit, Graph, Occurrence, Store},
@@ -235,7 +236,7 @@ impl<O: Evolve> Evolution<O> {
         &mut self,
         store: &Store<'_>,
         ticks: impl IntoIterator<Item = u64>,
-    ) -> Outcome<Vec<Mismatch>, O> {
+    ) -> Outcome<Checked, O> {
         self.session.restart();
         let tip = self.tip(store)?;
         self.session.check(&tip, ticks)

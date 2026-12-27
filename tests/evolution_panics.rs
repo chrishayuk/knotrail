@@ -160,7 +160,7 @@ const CHANGES: [(&str, Change); 7] = [
         })
     }),
     ("check", |e, s| {
-        assert!(e.check(s, 0..e.session().ticks())?.is_empty());
+        assert!(e.check(s, 0..e.session().ticks())?.is_clean());
         Ok(())
     }),
 ];
