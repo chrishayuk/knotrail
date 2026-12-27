@@ -11,7 +11,7 @@ mod sql;
 mod ticks;
 
 pub(in crate::compute) use ledger::Ledger;
-pub(in crate::compute) use placed::{add as place, Lost, Span};
+pub(in crate::compute) use placed::{add as place, Lost, Span, Spans};
 pub(in crate::compute) use results::recall;
 
 pub use ticks::{Counts, TickRow};
@@ -458,7 +458,7 @@ pub(in crate::compute) struct Opened<V> {
     /// The commit of each tick. None if a row of a tick is damaged or missing, or
     /// if together they are not those that were saved last.
     pub commits: Option<Vec<Pin>>,
-    pub spans: Vec<(Id, Vec<Span<V>>)>,
+    pub spans: Spans<V>,
     /// The save that these rows are from.
     pub turn: i64,
 }

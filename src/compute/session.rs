@@ -21,7 +21,7 @@ use super::{
 use super::{
     evidence::Evidence,
     stale::Stale,
-    tables::{Lost, Span},
+    tables::{Lost, Span, Spans},
 };
 use crate::{ordered2::Graph, Error, Hex, Id, Pin};
 use std::{collections::BTreeSet, fmt, sync::Arc};
@@ -233,7 +233,7 @@ impl<O: Operations> Session<O> {
         &mut self,
         graph: &Graph<'_>,
         turn: i64,
-        spans: Vec<(Id, Vec<Span<O::Value>>)>,
+        spans: Spans<O::Value>,
     ) -> Result<(), Error> {
         let state = &mut self.state;
         let ticks = state.evidence.ticks();

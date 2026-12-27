@@ -86,6 +86,7 @@ pub struct Saved {
     ticks: u64,
     /// The number of the save among those that wrote results, and how much had
     /// changed in the session by then. None if it was not saved into tables.
+    #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
     pub(super) derived: Option<(i64, u64)>,
 }
 impl Saved {

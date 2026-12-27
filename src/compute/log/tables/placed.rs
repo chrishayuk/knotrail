@@ -118,17 +118,19 @@ pub(in crate::compute) struct Span<V> {
     pub until: u64,
     pub held: Result<Placed<V>, Lost>,
 }
-/// Every row of a session by occurrence, in the order of ticks.
+/// What the rows of a session say, by occurrence and in the order of ticks.
+pub(in crate::compute) type Spans<V> = Vec<(Id, Vec<Span<V>>)>;
+/// Every row of a session.
 pub(super) fn read<C: Codec>(
     tx: &Transaction<'_>,
     known: &Known,
     codec: &C,
-) -> Result<Vec<(Id, Vec<Span<C::Value>>)>, Failed> {
+) -> Result<Spans<C::Value>, Failed> {
     let mut find = tx.prepare(sql::PLACED_OF)?;
     // Each result is decoded once, however many rows name it.
     let mut found: BTreeMap<i64, Option<Kept<C::Value>>> = BTreeMap::new();
     let mut rows = find.query([known.id])?;
-    let mut all: Vec<(Id, Vec<Span<C::Value>>)> = vec![];
+    let mut all: Spans<C::Value> = vec![];
     while let Some(r) = rows.next()? {
         let (node, row) = (r.get::<_, i64>(6)? as Id, Row::read(r)?);
         let held = match row.origin(&known.begin, node) {
