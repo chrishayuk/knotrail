@@ -189,6 +189,20 @@ struct Source {
     branch: String,
     branches: Vec<String>,
 }
+/// A copy that is only good if the branch is where it was. Somebody can publish
+/// after the caller looked.
+fn copied(from: &Repository, to: &Path, branch: &str, known: Pin) -> Result<Repository> {
+    let unsaved = |e| format!("{} cannot be saved: {e}", to.display());
+    let copy = from.backup(to).map_err(unsaved)?;
+    if copy.head(branch).map_err(unsaved)? != Some(known) {
+        return Err(format!(
+            "branch {branch} moved while it was saved, so {} has a later commit than the one \
+             shown. Open the repository again",
+            to.display()
+        ));
+    }
+    Ok(copy)
+}
 /// One branch in memory with what was edited here. Nothing is written until it
 /// is saved, and then to a new file.
 pub struct KtSession {
@@ -275,16 +289,7 @@ impl KtSession {
                         "branch {branch} of {file} has moved since it was opened. Open it again"
                     ));
                 }
-                let copy = from.backup(to).map_err(unsaved)?;
-                // Somebody can publish between the two.
-                if copy.head(branch).map_err(unsaved)? != Some(known) {
-                    return Err(format!(
-                        "branch {branch} of {file} moved while it was saved, so {} has a later \
-                         commit than the one shown. Open it again",
-                        to.display()
-                    ));
-                }
-                (copy, branch.as_str())
+                (copied(&from, to, branch, known)?, branch.as_str())
             }
         };
         for made in &self.made {
