@@ -5,6 +5,7 @@ mod change;
 mod comparison;
 mod formula;
 mod plan;
+mod reach;
 mod store;
 mod view;
 
@@ -43,11 +44,15 @@ pub const HELP: &str = r#"Experimental: a graph that computes, waits for what is
   knotrail live check DIR
   knotrail live observe DIR [NAME=VALUE ...]
   knotrail live status DIR [TICK]
+  knotrail live reach DIR NAME
+  knotrail live why DIR NAME INPUT
   knotrail live correct DIR TICK NAME VALUE|original
   knotrail live withdraw DIR TICK NAME
   knotrail live reinstate DIR TICK NAME
 
-try reports what revise would change and saves nothing.
+try reports what revise would change and saves nothing. reach lists all that an
+operation depends on and all that depends on it. why shows the shortest way by which
+it depends on another one.
 
 Put --most N before try, revise, observe, correct, withdraw or reinstate to refuse a
 change that would take more than N operations, everything it wakes included.
@@ -63,6 +68,8 @@ pub fn run(args: &[&str]) -> Result<Value> {
         ["start", dir, plan] => Live::start(Path::new(dir), &read(plan)?)?.status(None),
         ["status", dir] => Live::resume(Path::new(dir))?.status(None),
         ["status", dir, at] => Live::resume(Path::new(dir))?.status(Some(number(at)?)),
+        ["reach", dir, node] => Live::resume(Path::new(dir))?.view().reach(node),
+        ["why", dir, node, input] => Live::resume(Path::new(dir))?.view().why(node, input),
         _ => change(args, u64::MAX),
     }
 }
