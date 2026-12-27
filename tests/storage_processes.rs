@@ -2,7 +2,7 @@
 //! Several processes work on one repository at the same time.
 mod stored;
 
-use knotrail::{ordered2::*, snapshot::Error, snapshot::Pin};
+use knotrail::{ordered2::*, Error, Pin};
 use std::{
     collections::BTreeSet,
     fs,

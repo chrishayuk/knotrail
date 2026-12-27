@@ -2,7 +2,8 @@
 use knotrail::{
     journal::Journal,
     ordered2::{export, Durability, Graph, Migration, Repository, Store},
-    snapshot::{Pin, Snapshot},
+    snapshot::Snapshot,
+    Pin,
 };
 use knotrail_cli::{checked, hex, Result, CAP};
 use serde_json::{json, Value};

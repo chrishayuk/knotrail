@@ -6,7 +6,7 @@ use crate::{
 use knotrail::{
     compute::{Call, Dependence, Evolve, Operations, Wait},
     ordered2::{Edit, Occurrence, Outgoing},
-    snapshot::{Error, Id, Pin},
+    Error, Id, Pin,
 };
 use std::collections::BTreeMap;
 

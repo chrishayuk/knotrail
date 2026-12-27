@@ -6,7 +6,7 @@ use knotrail::{
         analysis::{order, Unordered},
         commit, Edit, Graph, Outgoing, Store,
     },
-    snapshot::{pin, Id},
+    pin, Id,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};

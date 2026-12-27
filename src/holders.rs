@@ -7,16 +7,6 @@ use std::{borrow::Borrow, collections::HashMap, hash::Hash};
 /// It holds no attributes itself. Whoever stores them reports each change, and
 /// taking a change back restores the index exactly: nothing remains of a value
 /// that nobody holds.
-///
-/// ```
-/// use knotrail::holders::Holders;
-/// let mut colours = Holders::new();
-/// colours.insert("paint", "red", 7);
-/// colours.insert("paint", "red", 3);
-/// assert_eq!(colours.of(&"paint", "red").collect::<Vec<_>>(), [3, 7]);
-/// colours.remove(&"paint", "red", 7);
-/// assert_eq!(colours.of(&"paint", "red").collect::<Vec<_>>(), [3]);
-/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Holders<A: Eq + Hash, V: Eq + Hash, O: Ord>(HashMap<A, HashMap<V, Owners<O>>>);
 impl<A: Eq + Hash, V: Eq + Hash, O: Ord> Default for Holders<A, V, O> {
@@ -25,10 +15,6 @@ impl<A: Eq + Hash, V: Eq + Hash, O: Ord> Default for Holders<A, V, O> {
     }
 }
 impl<A: Eq + Hash, V: Eq + Hash, O: Ord + Copy> Holders<A, V, O> {
-    /// An index of nothing.
-    pub fn new() -> Self {
-        Self::default()
-    }
     /// The owner now holds this value. Returns whether that is news. A value
     /// it held before under the same attribute has to be removed separately.
     pub fn insert(&mut self, attribute: A, value: V, owner: O) -> bool {
@@ -66,8 +52,55 @@ impl<A: Eq + Hash, V: Eq + Hash, O: Ord + Copy> Holders<A, V, O> {
         let owners = self.0.get(attribute).and_then(|values| values.get(value));
         owners.into_iter().flat_map(Owners::iter).copied()
     }
-    /// Whether nobody holds anything.
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    struct Random(u64);
+    impl Random {
+        fn next(&mut self, below: u64) -> u64 {
+            let next = self.0.wrapping_mul(6364136223846793005);
+            self.0 = next.wrapping_add(1442695040888963407);
+            (self.0 >> 33) % below
+        }
+    }
+    #[test]
+    fn holders_match_a_plain_list_and_every_change_can_be_undone() {
+        for seed in 0..100 {
+            let mut r = Random(seed);
+            let mut index = Holders::default();
+            let mut held: BTreeSet<(u64, u64, u64)> = BTreeSet::new();
+            for _ in 0..60 {
+                let before = index.clone();
+                let (attribute, value, owner) = (r.next(3), r.next(4), r.next(6));
+                if r.next(2) == 0 {
+                    let is_new = held.insert((attribute, value, owner));
+                    assert_eq!(index.insert(attribute, value, owner), is_new);
+                    if is_new && r.next(2) == 0 {
+                        assert!(index.remove(&attribute, &value, owner));
+                        held.remove(&(attribute, value, owner));
+                        assert_eq!(index, before);
+                    }
+                } else {
+                    let was_held = held.remove(&(attribute, value, owner));
+                    assert_eq!(index.remove(&attribute, &value, owner), was_held);
+                    if was_held && r.next(2) == 0 {
+                        assert!(index.insert(attribute, value, owner));
+                        held.insert((attribute, value, owner));
+                        assert_eq!(index, before);
+                    }
+                }
+                for attribute in 0..3 {
+                    for value in 0..4 {
+                        let all = held.iter().filter(|h| (h.0, h.1) == (attribute, value));
+                        let all: Vec<_> = all.map(|h| h.2).collect();
+                        assert_eq!(index.of(&attribute, &value).collect::<Vec<_>>(), all);
+                    }
+                }
+                assert_eq!(index.0.is_empty(), held.is_empty());
+            }
+        }
     }
 }

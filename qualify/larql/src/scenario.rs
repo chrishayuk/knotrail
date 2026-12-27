@@ -1,6 +1,6 @@
 //! What is done to the model. Each group asks one question.
 use crate::program::{put, Part, Plan, Program, Rows, ADD, NORM, SUBTRACT, TOKEN};
-use knotrail::snapshot::Id;
+use knotrail::Id;
 use knotrail_qualify::{exchanged, Change, Dice, Expect, Outcome, Qualification, Step, Way};
 
 pub type Model<'s> = Qualification<'s, Program, Rows>;

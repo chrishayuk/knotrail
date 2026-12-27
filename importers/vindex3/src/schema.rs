@@ -1,6 +1,6 @@
 //! The metadata as stored. Unknown fields are refused, or kept so that they can
 //! be reported.
-use knotrail::snapshot::Pin;
+use knotrail::Pin;
 use serde::{
     de::{value::MapAccessDeserializer, Error, IgnoredAny, MapAccess, SeqAccess, Visitor},
     Deserialize, Deserializer,

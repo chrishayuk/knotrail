@@ -1,4 +1,7 @@
-use crate::snapshot::{Error, Id, Node, Pin, Snapshot, Use};
+use crate::{
+    snapshot::{Node, Snapshot, Use},
+    Error, Id, Pin,
+};
 
 /// Conjunctive endpoint predicate. Absent fields accept all values.
 #[derive(Default, Debug, PartialEq, Eq, Clone)]

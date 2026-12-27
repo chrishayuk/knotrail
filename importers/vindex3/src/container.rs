@@ -5,7 +5,7 @@ use crate::{
     schema::{Digest, Index, Representation, Strict, SystemGraph},
     segment, FORMAT,
 };
-use knotrail::snapshot::{pin, Pin};
+use knotrail::{pin, Pin};
 use knotrail_import::{Attribute, Attributes, Model, Segment, Tensor};
 use serde::de::DeserializeOwned;
 use std::{

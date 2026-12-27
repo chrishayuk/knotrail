@@ -11,7 +11,7 @@ mod support;
 #[path = "support/synthetic.rs"]
 mod synthetic;
 
-use knotrail::{ordered2::*, snapshot::Pin};
+use knotrail::{ordered2::*, Pin};
 use std::{collections::BTreeMap, env, fs, hint::black_box, path::Path, time::Instant};
 use support::*;
 use synthetic::*;

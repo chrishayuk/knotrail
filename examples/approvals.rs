@@ -8,7 +8,7 @@ mod support;
 use knotrail::{
     compute::{Archive, Call, Codec, Dependence, Operations, Options, Read, Session, Status, Wait},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
-    snapshot::{pin, Error as GraphError, Id, Pin},
+    pin, Error as GraphError, Id, Pin,
 };
 use std::{env, fs, path::Path, process, sync::Arc};
 use support::{finish, Outcome};

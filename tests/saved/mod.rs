@@ -3,7 +3,7 @@
 use knotrail::{
     compute::{Archive, Call, Codec, Evolve, Operations, Options, Session},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
-    snapshot::{pin, Id, Pin},
+    pin, Id, Pin,
 };
 use rusqlite::{types::Value, Connection};
 use std::{

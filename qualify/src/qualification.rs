@@ -9,7 +9,7 @@ use crate::{
 use knotrail::{
     compute::{Budget, Codec, Operations, Refusal, Session},
     ordered2::{commit, diff, Commit, Graph, Store},
-    snapshot::{Error, Id, Pin},
+    Error, Id, Pin,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},

@@ -48,7 +48,7 @@ use files::{evolution_dir, hex, room, session_dir, Meta};
 use knotrail::{
     compute::{Archive, Evaluation, Options, Session},
     ordered2::{commit, Durability, Graph, Repository, Store, Verify},
-    snapshot::{Id, Pin},
+    Id, Pin,
 };
 use learn::{admitted, learn, Learned};
 use learner::Learner;

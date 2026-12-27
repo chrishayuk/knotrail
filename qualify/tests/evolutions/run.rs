@@ -12,7 +12,7 @@ use crate::{
 use knotrail::{
     compute::{Evaluation, Evolution},
     ordered2::Store,
-    snapshot::{Id, Pin},
+    Id, Pin,
 };
 use std::{
     any::Any,

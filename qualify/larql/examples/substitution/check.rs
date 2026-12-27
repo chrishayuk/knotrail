@@ -3,7 +3,7 @@ use crate::{ops::Wider, program::options};
 use knotrail::{
     compute::{Refusal, Session},
     ordered2::Graph,
-    snapshot::Id,
+    Id,
 };
 use knotrail_qualify::Meter;
 use std::{

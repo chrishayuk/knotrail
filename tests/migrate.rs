@@ -3,7 +3,7 @@
 #[path = "random/xorshift.rs"]
 mod random;
 
-use knotrail::{ordered2::*, snapshot::*};
+use knotrail::{ordered2::*, snapshot::*, Error, Id, Pin};
 use random::Random;
 use std::collections::{BTreeMap, BTreeSet};
 

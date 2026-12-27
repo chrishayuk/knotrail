@@ -4,8 +4,8 @@
 mod random;
 
 use knotrail::{ordered2::*, snapshot, visit};
+use knotrail::{snapshot::Snapshot, Error, Pin};
 use random::Random;
-use snapshot::{Error, Pin, Snapshot};
 use std::collections::BTreeMap;
 
 impl Random {

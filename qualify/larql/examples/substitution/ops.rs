@@ -9,7 +9,7 @@ use crate::{
 use knotrail::{
     compute::{Call, Codec, Dependence, Operations},
     ordered2::{Occurrence, Outgoing, Value},
-    snapshot::{pin, Pin},
+    pin, Pin,
 };
 use std::{
     collections::BTreeMap,

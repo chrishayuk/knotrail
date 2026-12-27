@@ -1,5 +1,5 @@
 //! Spells out graphs as text, just as scripts/ordered2_reader.py does.
-use knotrail::{ordered2::*, snapshot::Pin};
+use knotrail::{ordered2::*, Pin};
 
 pub fn hex(pin: Pin) -> String {
     pin.iter().map(|b| format!("{b:02x}")).collect()

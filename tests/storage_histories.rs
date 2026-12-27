@@ -6,10 +6,7 @@ mod listing;
 mod random;
 mod stored;
 
-use knotrail::{
-    ordered2::*,
-    snapshot::{Error, Id, Pin},
-};
+use knotrail::{ordered2::*, Error, Id, Pin};
 use listing::{hex, list};
 use random::Random;
 use std::{

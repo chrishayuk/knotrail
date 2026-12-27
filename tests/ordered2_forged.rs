@@ -2,7 +2,7 @@
 #![cfg(feature = "ordered2")]
 use knotrail::{
     ordered2::{audit, commit, compact, Body, Edit, Graph, Store, Value, Verify},
-    snapshot::{pin, Pin},
+    pin, Pin,
 };
 
 const NODES: u64 = 2000;

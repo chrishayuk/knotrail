@@ -5,7 +5,7 @@ use crate::{
 };
 use knotrail::{
     ordered2::{Graph, Occurrence, Value},
-    snapshot::{Error, Id, Pin},
+    Error, Id, Pin,
 };
 
 /// Read a list that [`crate::Attribute::uints`] wrote.

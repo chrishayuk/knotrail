@@ -9,7 +9,7 @@ mod support;
 use knotrail::{
     compute::{Call, Dependence, Operations, Options, Session, Wait},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
-    snapshot::{pin, Error as GraphError, Id, Pin},
+    pin, Error as GraphError, Id, Pin,
 };
 use support::{finish, Outcome};
 

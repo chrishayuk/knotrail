@@ -3,7 +3,7 @@ use crate::support::{floats, CONTRACT};
 use knotrail::{
     compute::{Call, Operations, Options},
     ordered2::{Occurrence, Outgoing, Value as Property},
-    snapshot::{pin, Pin},
+    pin, Pin,
 };
 use knotrail_import::{Model, Part, Provider};
 use std::{

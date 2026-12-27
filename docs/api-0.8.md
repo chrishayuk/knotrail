@@ -1,10 +1,10 @@
-# API for v0.8
+# API of v0.8
 
-**Agreed on 27 December 2026 after an independent review, and being built.** It covers `compute` and `ordered2`, and says what happens to the modules around them. The last section lists what was decided and why.
+**What v0.8.0 changed, and [how to move to it from v0.7.7](#moving-from-v077).** It covers `compute` and `ordered2`, and says what happened to the modules around them. The last section lists what was decided and why.
 
-v0.8 should be a small engine whose parts have one way to do each thing. So this proposal mostly removes and joins. It adds one type, `Options`.
+v0.8 is a smaller engine whose parts have one way to do each thing. So it mostly removes and joins. It adds `Options`, names for what a refusal was about, and a few functions that the [changelog](../CHANGELOG.md) lists.
 
-## What is wrong today
+## What was wrong in v0.7
 
 | Problem | Where it shows |
 |---|---|
@@ -67,8 +67,8 @@ let session = Session::new(ops, &graph, OPTIONS)?;
 
 - `Session::new` and `Evolution::new` both take it, and the budget holds from the start. `Session::within` and `Limits` go.
 - `options()` reads it, and `change_options(|options| options.budget = budget)` changes any part of it. The setters on each type go.
-- **`Options::DEFAULT` bounds nothing,** uses one worker, remembers nothing and computes with the change. Today every caller must choose a bound on operations. That made most programs write a very large number, so it is now a choice.
-- It is a plain struct, so it can be a constant. A new field would break code that writes all of them, so none is added within 0.8. `Resource` and `Measure`, which say in a refusal what ran out, are `#[non_exhaustive]`, so a `match` on them needs an arm for the rest.
+- **`Options::DEFAULT` bounds nothing,** uses one worker, remembers nothing and computes with the change. In v0.7 every caller had to choose a bound on operations. Most programs wrote a very large number, so it is now a choice.
+- It is a plain struct, so it can be a constant. It is `Clone` and not `Copy`, because it holds the budget. A new field would break code that writes all of them, so none is added within 0.8. `Resource` and `Measure`, which say in a refusal what ran out, are `#[non_exhaustive]`, so a `match` on them needs an arm for the rest.
 
 **The bound on examined operations stays what it is.** It holds for each pass, so it follows the size of the graph and the reach of one change. A bound for a whole call would have to grow with the history of an evolution, or a session that could be resumed yesterday would be refused tomorrow. It never depends on what is cached. It does depend on [stopping early](compute.md#stopping-where-values-stay-the-same), which examines less, and unlike a bound on logical work it leaves that on. It keeps its own refusal, `Refusal::Limit`.
 
@@ -93,20 +93,21 @@ let session = Session::new(ops, &graph, OPTIONS)?;
 ```rust
 let archive = Arc::new(Archive::open(&file, codec, capacity)?);
 archive.save("name", &session)?;
+archive.save_evolution("learner", &evolution)?;
 let session = archive.resume("name", ops, &store, options)?;             // Option<Session>
-let resumed = archive.resume_evolution("name", ops, &mut store, options)?; // Option<(Evolution, Evolved)>
+let resumed = archive.resume_evolution("learner", ops, &mut store, options)?; // Option<(Evolution, Evolved)>
 ```
 
 - `resume_within` and `Archive::with_budget` go, because the options carry the budget.
 - **Sessions and evolutions keep a pair of methods each.** Joining them would hide a real difference: an evolution derives graphs, so it needs a store that it can write to, and it returns the commits it made.
 - Both return `Unresumed`, which tells a damaged archive from a refusal.
-- **Resuming never computes results by itself,** except those of editors, without which an evolution has no graph. `options.evaluation` applies from the first change on: that one computes what it affects, and a new tick also whatever is in doubt at it, which after resuming is every occurrence once. So the setting is always the one that the caller chose. As today, `settle` brings everything up to date, and [stopping early](compute.md#stopping-where-values-stay-the-same) needs that first.
+- **Resuming never computes results by itself,** except those of editors, without which an evolution has no graph. `options.evaluation` applies from the first change on: that one computes what it affects, and a new tick also whatever is in doubt at it, which after resuming is every occurrence once. So the setting is always the one that the caller chose. As before, `settle` brings everything up to date, and [stopping early](compute.md#stopping-where-values-stay-the-same) needs that first.
 - `with_most_written`, `written`, `held` and `rejected` stay as they are.
 - **The two oldest layouts of saved sessions are no longer read.** Nothing since v0.4.2 writes them. Saving once with v0.7.7 moves a session to the present one.
 
 ## `ordered2`
 
-| Today | v0.8 |
+| v0.7.7 | v0.8 |
 |---|---|
 | `Repository::open`, `open_with` | `create(file, durability)` for a new one and `open(file, durability)` for one that is there. The choice between surviving a crash and surviving power loss is worth seeing. `look(file, \|repository\| ...)` is new, for whoever only reads. It hands out no handle, since one that leaves no trace would not see later commits |
 | `publish`, `publish_with`, `publish_packed` | `publish(branch, &commit, &notes)` and `publish_packed` with the same arguments. Which one to use stays the caller's choice, because only the caller knows what comes next |
@@ -120,12 +121,12 @@ let resumed = archive.resume_evolution("name", ops, &mut store, options)?; // Op
 |---|---|
 | `replay`, `watch` | Removed. No consumer uses them. Correcting an earlier step stays on the [roadmap](../roadmap.md) as a requirement, and v0.7.7 is the last version with the code. In `compute`, [topics](compute.md#conclusions-that-rest-on-absence) do what `watch` did |
 | `linked`, `attributes`, `identity` | Stay. They are the way to keep a graph that changes in place |
-| `outgoing`, `incident`, `holders` | Become private **after QLM's main runs on `linked` and `attributes`**. Those two then re-export what a caller must name, such as `Related` |
-| `undo`, `rows`, `chain`, `acyclic`, `compact`, `postings`, `names`, `walk`, `visit` | Stay. QLM runs on them |
+| `outgoing`, `incident`, `holders` | Private. Name `Outgoing`, `Related` and `Incoming` from `linked`. For `Holders` see [below](#moving-from-v077) |
+| `undo`, `rows`, `chain`, `acyclic`, `compact`, `postings`, `names`, `walk` and the function `visit` | Stay. QLM runs on them |
 | `substitution` | Stays, and follows the new names. It is not part of what v0.8 promises |
 | `snapshot`, `journal`, `query`, `cypher` | Not part of this round |
 
-## What v0.8 would promise
+## What v0.8 promises
 
 | | Promise |
 |---|---|
@@ -150,10 +151,16 @@ Nothing here is built for them. What must not be lost is in the [roadmap](../roa
 | `set_limits`, `set_budget`, `set_evaluation`, `set_schedule` | `change_options` |
 | `Archive::resume_within`, `with_budget` | `resume` and `resume_evolution` with options. The budget then stays in force. To bound only the resuming, call `change_options` afterwards |
 | Relying on `OnDemand` after resuming | Say so in the options |
-| `Repository::open(file)` | `create(file, Durability::Device)` if there is none yet, otherwise `open(file, Durability::Device)`. A path is never read as a URI |
+| `Repository::open(file)` | `create(file, Durability::Device)` if there is none yet, otherwise `open(file, Durability::Device)`. `open` fails with `NotFound` if nothing is there. A path is never read as a URI, and `open` takes no `:memory:`. A repository that you opened through a `file:` URI and that has packs needs one `compact` with v0.7.8 under that name first |
+| `Repository::open_with(file, durability)` | `open(file, durability)`, or `create` |
+| `backup` to a name that is there, such as an empty file from `mktemp` | Refused. Give a name that is free, with no `-wal` or `-journal` beside it |
 | `publish(branch, &commit)`, `publish_with` | `publish(branch, &commit, &notes)`, with `&[]` for none |
-| `identity::Id` | `identity::Handle` |
-| `snapshot::{Id, Pin, Error}` | `knotrail::{Id, Pin, Error}`. The old paths still work |
+| `identity::Id`, `Identities::id(node)` | `identity::Handle`, `Identities::handle(node)` |
+| `incident::Incoming`, `outgoing::{Outgoing, Related}` | `linked::{Incoming, Outgoing, Related}`, with the same methods |
+| `holders::Holders` | [`Attributes`](architecture.md#attributes-and-who-holds-a-value) or [`Postings`](architecture.md#values-in-order-of-arrival) |
+| `Panel { limits, .. }` | `Panel { options, .. }` |
+| Passing one `Limits` twice | `options.clone()`, or a constant |
+| `snapshot::{Id, Pin, Error}` | `knotrail::{Id, Pin, Error}` |
 | `Operations::waits` returns a list | It returns a `Result`, so wrap that in `Ok` |
 | `Refusal::Graph` with `Missing`, `Stale` or `Invalid` for a mistake in the call | `Absent`, `OtherGraph`, `Stranded` and `Foreign` name the mistake and the place. **The old patterns still compile and no longer match** |
 | A `match` that names every variant of an error | One more arm for the rest. The types that say why something was refused are `#[non_exhaustive]`, so a new reason breaks nothing later |
@@ -164,20 +171,7 @@ Nothing here is built for them. What must not be lost is in the [roadmap](../roa
 | A session saved before v0.4.2 | Resume it with v0.7.7 and save it again |
 | Branching from the past by making a branch at each step | `branch_at` starts one at any published commit |
 
-QLM uses neither `compute` nor `ordered2`, so only the private modules concern it. The command line tool, the importers, the qualification programs and the examples change with each step.
-
-## Order of work
-
-Each step is one pull request with an independent review, and leaves the tests green.
-
-1. Remove `replay` and `watch`.
-2. Move `Id`, `Pin` and `Error`, and rename `identity::Id`.
-3. Add `Options`. Tests pin that every bound refuses where it did, in calls with one pass and with several.
-4. Join the ways to resume, and stop reading the two oldest layouts. A file saved by v0.7.7 becomes a fixture, and its cached results must be found.
-5. Join the ways to open and publish.
-6. After QLM's main has moved: make `outgoing`, `incident` and `holders` private.
-
-Making [wide passes cheaper](../qualify/examples/held.rs) happens alongside and changes no name.
+QLM uses neither `compute` nor `ordered2`, so only the private modules concern it.
 
 ## What was decided
 

@@ -8,7 +8,7 @@ mod support;
 use knotrail::{
     compute::{Call, Operations, Options, Session, Status, Topic, Wait},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
-    snapshot::{pin, Id, Pin},
+    pin, Id, Pin,
 };
 use std::convert::Infallible;
 use support::{finish, Outcome};

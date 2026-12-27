@@ -7,7 +7,7 @@ use crate::{
 use knotrail::{
     compute::{Archive, Evolution, Options, Session},
     ordered2::{commit, Graph, Outgoing, Store, Value},
-    snapshot::{Id, Pin},
+    Id, Pin,
 };
 use knotrail_qualify::expect::{key, Expected, Shown, Tally};
 use std::{

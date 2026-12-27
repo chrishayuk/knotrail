@@ -1,7 +1,7 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! Bounds and stops. A refused call must leave everything as it was wherever
 //! it ends, and what a caller may do must not depend on what is cached.
-use knotrail::{compute::*, ordered2::*, snapshot::Pin};
+use knotrail::{compute::*, ordered2::*, Pin};
 use std::{
     collections::BTreeMap,
     env, fs, process,
@@ -50,7 +50,7 @@ impl Operations for Toy {
         [9; 32]
     }
     fn identity(&self, v: &f64) -> Pin {
-        knotrail::snapshot::pin(&v.to_bits().to_le_bytes())
+        knotrail::pin(&v.to_bits().to_le_bytes())
     }
     fn delay(&self, edge: &Outgoing<'_>) -> u64 {
         match edge.record.get(DELAY) {
@@ -767,8 +767,8 @@ fn resuming_can_stop_at_every_point_and_then_be_repeated() {
         }
         stops += 1;
     };
-    // Before each tick, each row and each mark.
-    assert!(stops >= TICKS + 2 * NODES, "{stops}");
+    // Before each tick and each row. Marking them all takes no walk of its own.
+    assert!(stops >= TICKS + NODES, "{stops}");
     back.change_options(|o| o.budget = Budget::UNLIMITED);
     back.settle(&graph).unwrap();
     assert_eq!(back.ticks(), TICKS);

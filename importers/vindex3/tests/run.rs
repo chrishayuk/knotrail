@@ -4,7 +4,7 @@ mod support;
 use knotrail::{
     compute::{Budget, Measure, Options, Refusal, Resource, Work},
     ordered2::Store,
-    snapshot::Id,
+    Id,
 };
 use knotrail_import::{
     names::role, segment_id, tensor_id, Executable, Imported, Mismatch, Tick, Unfit,
@@ -19,7 +19,7 @@ const TOKENS: [(Id, Held); 2] = [(1, Held::Row(1)), (2, Held::Row(0))];
 const ANSWER: [f32; 2] = [3.5, -3.25];
 
 fn expected(values: &[f32]) -> [u8; 32] {
-    knotrail::snapshot::pin(&floats(values))
+    knotrail::pin(&floats(values))
 }
 #[test]
 fn a_program_qualifies_only_on_the_right_results() {

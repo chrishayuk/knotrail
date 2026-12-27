@@ -6,7 +6,7 @@ mod migrate;
 mod repository;
 
 use kind::Kind;
-use knotrail::{cypher, journal::Journal, snapshot::*, Projection};
+use knotrail::{cypher, journal::Journal, pin, snapshot::*, Id, Pin, Projection};
 use knotrail_cli::{checked, hex, live, read, Result, CAP};
 use repository::Opened;
 use serde_json::{json, Value};

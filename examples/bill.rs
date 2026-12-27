@@ -1,7 +1,7 @@
 //! The first program of the getting started guide, word for word.
 //!
 //! cargo run --example bill --features compute
-use knotrail::{compute::*, ordered2::*, snapshot::pin, snapshot::Pin};
+use knotrail::{compute::*, ordered2::*, pin, Pin};
 use std::error::Error;
 
 /// Your rules. Knotrail decides when to use them.

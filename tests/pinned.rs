@@ -3,7 +3,7 @@
 //! and other readers have something to agree with.
 mod listing;
 
-use knotrail::{ordered2::*, snapshot::*};
+use knotrail::{ordered2::*, pin, snapshot::*, Id, Pin};
 use listing::{hex, list};
 use std::{env, fs, path::Path};
 

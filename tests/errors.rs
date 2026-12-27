@@ -3,8 +3,8 @@
 use knotrail::{
     compute::{Measure, Refusal, Resource},
     ordered2::Failure,
-    snapshot::Error,
     substitution::{self, Misfit},
+    Error,
 };
 use std::error;
 
