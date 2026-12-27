@@ -164,11 +164,6 @@ impl<O: Operations> Session<O> {
         place: Place,
         is_withdrawn: bool,
     ) -> Result<Trace, Refusal<O::Error>> {
-        self.start_call();
-        if self.state.evidence.recorded(place).is_none() {
-            let (tick, node) = place;
-            return Err(Absent::Observation { node, tick }.into());
-        }
         self.correct(graph, place, Correction::Withdraw(is_withdrawn))
     }
     fn correct(
@@ -185,6 +180,10 @@ impl<O: Operations> Session<O> {
         let (tick, node) = place;
         let unknown = Absent::Occurrence { node, tick };
         Refusal::unless(self.graphs(graph).at(tick)?.node(node), unknown.into())?;
+        let is_judged = matches!(correction, Correction::Withdraw(_));
+        if is_judged && self.state.evidence.recorded(place).is_none() {
+            return Err(Absent::Observation { node, tick }.into());
+        }
         self.attempt(|session| {
             session.state.correct(place, correction);
             session.change(graph, BTreeSet::from([place]))
