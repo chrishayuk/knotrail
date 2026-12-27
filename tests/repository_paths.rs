@@ -46,7 +46,7 @@ fn a_process_that_changes_its_directory() {
     env::set_current_dir(&told[1]).unwrap();
     repo.publish_packed(MAIN, &sample.next, &[]).unwrap();
     let store = repo.load(Verify::Now).unwrap();
-    repo.compact(&store, LIMIT).unwrap();
+    repo.compact(&store, &[], LIMIT).unwrap();
     assert_eq!(check_all(&repo).unwrap(), sample.after());
     let left = repo.unreferenced().unwrap();
     assert_eq!(left.len(), 2, "{left:?}");
@@ -87,7 +87,7 @@ fn a_link_and_its_database_are_one_repository() {
         assert_eq!(direct.packs().unwrap()[0].pin, named[0].pin);
         assert_eq!(check_all(&direct).unwrap(), heads(&repo));
         let store = repo.load(Verify::Now).unwrap();
-        repo.compact(&store, LIMIT).unwrap();
+        repo.compact(&store, &[], LIMIT).unwrap();
         assert_eq!(check_all(&direct).unwrap(), heads(&repo));
         let looked = Repository::look(link, |repo| Ok(check_all(repo).unwrap()));
         assert_eq!(looked.unwrap(), heads(&repo));
@@ -150,7 +150,7 @@ fn packs_named_after_a_link_are_read_through_it() {
     // Compacting once gives a pack that both paths find.
     repo = quick(link).unwrap();
     let store = repo.load(Verify::Now).unwrap();
-    repo.compact(&store, LIMIT).unwrap();
+    repo.compact(&store, &[], LIMIT).unwrap();
     fs::remove_file(&old[0]).unwrap();
     assert_eq!(complete(&scratch.file()), sample.before());
     assert_eq!(complete(link), sample.before());
@@ -178,7 +178,7 @@ const WRITES: [(&str, Write); 6] = [
     ("publish_packed", |s, r| {
         r.publish_packed(MAIN, &s.next, &[]).map(drop)
     }),
-    ("compact", |s, r| r.compact(&s.store, LIMIT).map(drop)),
+    ("compact", |s, r| r.compact(&s.store, &[], LIMIT).map(drop)),
     ("branch", |_, r| r.branch("new", MAIN).map(drop)),
     ("branch_at", |s, r| {
         let store = r.load(Verify::Now)?;
@@ -322,7 +322,7 @@ fn checkpoints_and_other_users_are_no_loss() {
             2 => _ = Repository::look(&scratch.file(), |repo| repo.head(MAIN)).unwrap(),
             3 => {
                 let store = repo.load(Verify::Now).unwrap();
-                other.compact(&store, LIMIT).unwrap();
+                other.compact(&store, &[], LIMIT).unwrap();
             }
             4 => {
                 // The last one to leave removes the log. The next makes another.

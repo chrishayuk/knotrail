@@ -1,32 +1,47 @@
 //! Named branch heads over SQLite segments and packed files.
 //!
-//! Small revisions go into SQLite. Compaction moves everything reachable into
-//! one immutable pack file beside the database, which can be memory mapped.
-//! SQLite alone decides which files count, so a file that no row names is
-//! harmless whatever state it is in.
+//! Small revisions go into SQLite, and are joined there as they become many.
+//! Compaction moves everything reachable into one immutable pack file beside the
+//! database, which can be memory mapped. SQLite alone decides which files count,
+//! so a file that no row names is harmless whatever state it is in.
+//!
+//! | Module | What it does |
+//! |---|---|
+//! | `meta` | Format, lineage, copy, state and features |
+//! | `files` | Names of the files beside the database |
+//! | `segments` | Finds and reads one object |
+//! | `levels` | Adds segments and joins them |
+//! | `shelf` | Lends the segments to a store |
+//! | `publish` | Branches, commits, notes and compaction |
+//! | `backup` | Copies, and files that nobody needs |
 mod backup;
 mod files;
+mod levels;
+mod meta;
 mod publish;
+mod segments;
+mod shelf;
 mod sql;
 
 use super::{
+    history::ancestry,
+    outside::Outside,
     place::{at, path_of, Place},
     segment::Verify,
     Failure, Store,
 };
 use crate::{
-    database::{connect, has_table, is_empty, log_ahead},
+    database::{connect, is_empty, log_ahead},
     read_only, Pin,
 };
-use files::{exists, found, is_lost, pack_of, unread};
+use files::{exists, found, is_lost, unread, Files};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
+use segments::{packs, Listing};
+use shelf::Shelf;
 use std::{
     fs, io,
-    path::{self, Path, PathBuf},
+    path::{Path, PathBuf},
 };
-
-/// Every repository has it, also one of an earlier version.
-const HEADS: &str = "ordered2_head";
 
 /// What an acknowledged publication has reached.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,24 +69,28 @@ pub struct Pack {
     pub pin: Pin,
     /// Location beside the database.
     pub path: PathBuf,
+    /// Length of the file in bytes.
+    pub length: u64,
+    /// Number of objects in it.
+    pub objects: u64,
 }
 /// Experimental reference repository in a dedicated private directory.
 /// Heads are discovery aids. Keep trusted commit pins elsewhere.
 #[derive(Debug)]
 pub struct Repository {
     db: Connection,
-    /// With all links followed.
-    file: PathBuf,
-    /// The path that was given, if it is a link.
-    link: Option<PathBuf>,
+    files: Files,
+    lineage: Pin,
     place: Place,
 }
-fn tip(db: &Connection, branch: &str) -> Result<Option<Pin>, Failure> {
-    Ok(db.query_row(sql::HEAD, [branch], |r| r.get(0)).optional()?)
+/// The tip of a branch and the number of commits that it reaches.
+fn tip(db: &Connection, branch: &str) -> Result<Option<(Pin, i64)>, Failure> {
+    let found = db.query_row(sql::HEAD, [branch], |r| Ok((r.get(0)?, r.get(1)?)));
+    Ok(found.optional()?)
 }
-fn pins(db: &Connection, query: &str) -> Result<Vec<Pin>, Failure> {
-    let mut stmt = db.prepare(query)?;
-    let rows = stmt.query_map([], |r| r.get(0))?;
+fn heads(db: &Connection) -> Result<Vec<(String, Pin, i64)>, Failure> {
+    let mut stmt = db.prepare(sql::HEADS)?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 impl Repository {
@@ -94,20 +113,29 @@ impl Repository {
         if !is_empty(&tx)? {
             return Err(exists(file));
         }
-        tx.execute_batch(sql::SCHEMA)?;
+        meta::begin(&tx)?;
         tx.commit()?;
         Self::ready(db, file, durability)
     }
     /// Open a repository that is there. This never creates one, so a mistyped
     /// path is [`io::ErrorKind::NotFound`]. Any other database is
-    /// [`io::ErrorKind::Unsupported`] and keeps its content.
+    /// [`io::ErrorKind::Unsupported`] and keeps its content. So is a repository
+    /// that a version before 0.9 wrote, one of a later format, and one with a
+    /// feature that this version has to know to read it. The message says which.
+    /// One that was never finished is [`io::ErrorKind::Interrupted`].
+    ///
+    /// Every pack must be there with its length. If the database is there and
+    /// empty beside packs of its name, it is refused as lost.
+    ///
+    /// A feature that this version has to know to write is refused by each write
+    /// and not here.
     ///
     /// Do not call it while another thread of this process is in
     /// [`Self::look`] at the same file. Writes would be refused.
     pub fn open(file: &Path, durability: Durability) -> Result<Self, Failure> {
         found(file)?;
         let db = connect(file, OpenFlags::empty())?;
-        Self::expect(&db, file)?;
+        meta::read(&db, file, PathBuf::new())?;
         Self::ready(db, file, durability)
     }
     /// Read a repository and leave no trace: no file is created or changed, not
@@ -169,15 +197,8 @@ impl Repository {
         found(file)?;
         read_only::look(file, |db| {
             db.execute_batch(sql::ONE_MOMENT)?;
-            Self::expect(&db, file)?;
             read(&Self::with(db, file)?)
         })
-    }
-    fn expect(db: &Connection, file: &Path) -> Result<(), Failure> {
-        match has_table(db, HEADS)? {
-            true => Ok(()),
-            false => Err(at(io::ErrorKind::Unsupported, "not a repository", file).into()),
-        }
     }
     fn ready(db: Connection, file: &Path, durability: Durability) -> Result<Self, Failure> {
         db.pragma_update(None, sql::FLUSH_DEVICE, durability == Durability::Device)?;
@@ -185,37 +206,67 @@ impl Repository {
         Self::with(db, file)
     }
     fn with(db: Connection, file: &Path) -> Result<Self, Failure> {
-        let is_link = fs::read_link(file).is_ok();
+        let real = path_of(&db).unwrap_or_else(|| file.to_path_buf());
+        let (lineage, files) = meta::read(&db, file, real)?;
+        let place = Place::of(&db)?;
+        packs(&db, &files)?.iter().try_for_each(Pack::check)?;
         Ok(Self {
-            place: Place::of(&db)?,
-            file: path_of(&db).unwrap_or_else(|| file.to_path_buf()),
-            link: is_link.then(|| path::absolute(file)).transpose()?,
             db,
+            files,
+            lineage,
+            place,
         })
     }
-    fn pack(&self, pin: Pin) -> Pack {
-        let path = pack_of(&self.file, pin);
-        // Versions before 0.8 named packs after the link.
-        let old = self.link.as_ref().map(|link| pack_of(link, pin));
-        let path = match old {
-            Some(old) if old.exists() && !path.exists() => old,
-            _ => path,
-        };
-        Pack { pin, path }
+    /// Whether a file is a repository of a version before 0.9, which
+    /// `knotrail-convert` converts. This leaves no trace.
+    pub fn is_older(file: &Path) -> Result<bool, Failure> {
+        meta::is_older_file(file)
+    }
+    /// 32 random bytes from when the repository was created. Its backups have
+    /// the same.
+    pub fn lineage(&self) -> Pin {
+        self.lineage
+    }
+    /// 32 random bytes that only this copy has. A backup gets its own. A copy
+    /// made with the file system cannot be told from its original.
+    pub fn copy(&self) -> Pin {
+        self.files.copy
     }
     /// Whether this is lent by [`Self::look`], in a read of its own.
     fn is_looking(&self) -> bool {
         !self.db.is_autocommit()
     }
-    /// Read everything into memory under one verification policy.
+    /// Whether a second connection can read the same.
+    fn can_lend(&self) -> bool {
+        !self.is_looking() && path_of(&self.db).is_some()
+    }
+    /// Read everything into memory and check it, or read it when it is used.
+    ///
+    /// With [`Verify::Now`] the store has all of it, and needs the files no
+    /// more. That takes the time and memory of the whole history.
+    ///
+    /// With [`Verify::OnRead`] this reads a line for each segment. An object is
+    /// read and checked when somebody first asks for it, and stays in memory
+    /// from then on. The store keeps the database open for that, and sees what
+    /// the repository holds by then: also what was published later, and no
+    /// longer what a compaction dropped. If the files cannot be read,
+    /// its answer is [`Error::Unread`](crate::Error::Unread). Inside
+    /// [`Self::look`], and for a database in memory, all of it is read at once.
     pub fn load(&self, verify: Verify) -> Result<Store<'static>, Failure> {
-        self.assemble(verify, |store, pack| {
+        let mut store = Store::new();
+        if verify == Verify::OnRead && self.can_lend() {
+            self.lend(&mut store, &[])?;
+            return Ok(store);
+        }
+        self.copy_to(&mut store, verify, |store, pack| {
             let bytes = fs::read(&pack.path).map_err(|e| unread(&e, &pack.path))?;
             Ok(store.attach(bytes, pack.pin, verify)?)
-        })
+        })?;
+        Ok(store)
     }
-    /// Read packs in place through the caller's mapping. Small segments are
-    /// copied and checked now. Pack contents are checked when first used.
+    /// Read packs in place through the caller's mapping, and the segments in
+    /// the database as [`Self::load`] does with [`Verify::OnRead`]. Everything
+    /// is checked when it is first used.
     ///
     /// A concurrent compaction can retire a pack before it is opened. Retry
     /// if the file is missing.
@@ -226,44 +277,83 @@ impl Repository {
     where
         B: AsRef<[u8]> + Send + Sync + 'static,
     {
-        self.assemble(Verify::Now, |store, pack| {
-            Ok(store.mount_from(Some(pack.pin), map(pack.path.clone())?)?)
-        })
+        let mut store = Store::new();
+        let mount = |store: &mut Store<'static>, pack: &Pack| {
+            let mapped = map(pack.path.clone())?;
+            if mapped.as_ref().len() as u64 != pack.length {
+                return Err(at(io::ErrorKind::InvalidData, "a pack was cut", &pack.path).into());
+            }
+            Ok(store.mount(mapped)?)
+        };
+        if self.can_lend() {
+            let packs = self.packs()?;
+            packs.iter().try_for_each(|pack| mount(&mut store, pack))?;
+            self.lend(&mut store, &packs)?;
+        } else {
+            self.copy_to(&mut store, Verify::Now, mount)?;
+        }
+        Ok(store)
     }
-    fn assemble(
+    /// Let a store read what it does not have from these files.
+    fn lend(&self, store: &mut Store<'static>, held: &[Pack]) -> Result<(), Failure> {
+        self.place.check()?;
+        let shelf = Shelf::open(&self.files, held.iter().map(|pack| pack.pin).collect())?;
+        // It opened the files by their names.
+        self.place.check()?;
+        store.read_from(Outside::new(shelf));
+        Ok(())
+    }
+    /// Bring every segment into memory.
+    fn copy_to(
         &self,
+        store: &mut Store<'static>,
         verify: Verify,
         mut add: impl FnMut(&mut Store<'static>, &Pack) -> Result<(), Failure>,
-    ) -> Result<Store<'static>, Failure> {
+    ) -> Result<(), Failure> {
         // One read transaction sees either side of a compaction, never both.
         let is_looking = self.is_looking();
         let _tx = (!is_looking)
             .then(|| self.db.unchecked_transaction())
             .transpose()?;
-        let mut store = Store::new();
-        for pin in pins(&self.db, sql::PACKS)? {
-            add(&mut store, &self.pack(pin))?;
+        for pack in packs(&self.db, &self.files)? {
+            add(store, &pack)?;
         }
-        let mut stmt = self.db.prepare(sql::SEGMENTS)?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            store.attach(row.get::<_, Vec<u8>>(1)?, row.get(0)?, verify)?;
+        let mut listing = Listing::read(&self.db, &self.files, Listing::default(), |_| false)?;
+        for held in listing.0.iter_mut().rev() {
+            store.attach(held.whole(&self.db)?, held.pin, verify)?;
         }
-        Ok(store)
+        Ok(())
     }
     /// Packed files in use.
     pub fn packs(&self) -> Result<Vec<Pack>, Failure> {
-        let pins = pins(&self.db, sql::PACKS)?;
-        Ok(pins.into_iter().map(|pin| self.pack(pin)).collect())
+        packs(&self.db, &self.files)
     }
     /// Current tip of a branch.
     pub fn head(&self, branch: &str) -> Result<Option<Pin>, Failure> {
-        tip(&self.db, branch)
+        Ok(tip(&self.db, branch)?.map(|(tip, _)| tip))
+    }
+    /// How many commits the tip of a branch reaches, itself included, as the
+    /// repository has it written down. [`Self::check_heads`] counts them.
+    pub fn commits(&self, branch: &str) -> Result<Option<u64>, Failure> {
+        let commits = tip(&self.db, branch)?.map(|(_, commits)| u64::try_from(commits));
+        Ok(commits.transpose().map_err(|_| crate::Error::Invalid)?)
     }
     /// Branch names and tips in name order.
     pub fn branches(&self) -> Result<Vec<(String, Pin)>, Failure> {
-        let mut stmt = self.db.prepare(sql::HEADS)?;
-        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        let heads = heads(&self.db)?.into_iter();
+        Ok(heads.map(|(branch, tip, _)| (branch, tip)).collect())
+    }
+    /// Count what each branch reaches, and refuse a number that is written down
+    /// wrong as [`io::ErrorKind::InvalidData`]. This reads every commit of the
+    /// history, but no graph. No history may have more commits than the limit.
+    pub fn check_heads(&self, store: &Store<'_>, limit: usize) -> Result<(), Failure> {
+        for (branch, tip, commits) in heads(&self.db)? {
+            let found = ancestry(store, &[tip], limit)?.len();
+            if i64::try_from(found) != Ok(commits) {
+                let what = format!("branch {branch} has {found} commits and not {commits}");
+                return Err(at(io::ErrorKind::InvalidData, what, &self.files.file).into());
+            }
+        }
+        Ok(())
     }
 }

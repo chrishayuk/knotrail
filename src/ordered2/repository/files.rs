@@ -1,51 +1,170 @@
 //! The files beside a database: their names, how they get them, and which of
 //! them are ours.
+use super::Pack;
 use crate::{
     database::{sibling, JOURNAL},
     ordered2::{
         place::{at, directory, target, with_suffix},
-        Failure,
+        segment, Failure,
     },
-    Pin,
+    Error, Pin,
 };
 use std::{
     fs::{self, File},
     io::{
-        self,
+        self, BufWriter,
         ErrorKind::{NotFound, PermissionDenied},
+        Read,
     },
     path::{Path, PathBuf},
     process,
     sync::atomic::{AtomicU64, Ordering},
 };
 
-pub(super) const PACK: &str = "pack";
+const PACK: &str = "pack";
 /// Packs still being written.
-pub(super) const PARTIAL: &str = "partial";
-pub(super) const PARTIAL_JOURNAL: &str = "partial-journal";
+const PARTIAL: &str = "partial";
+const PARTIAL_JOURNAL: &str = "partial-journal";
 const TAKEN: &str = "there is something already";
 
-pub(super) fn pack_of(file: &Path, pin: Pin) -> PathBuf {
-    let stem: String = pin.iter().map(|b| format!("{b:02x}")).collect();
-    sibling(file, &format!(".{stem}.{PACK}"))
+/// How many bytes of the copy stand in the name of a file.
+const NAMED: usize = 8;
+const WRITE_BUFFER: usize = 1 << 20;
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
-/// Give a file its name when it is complete. `write` gets a new file that
-/// nobody else uses and says which name it is to have.
-pub(super) fn write_new<T>(
-    beside: &Path,
-    give: fn(&Path, &Path) -> io::Result<()>,
-    write: impl FnOnce(&Path, File) -> Result<(PathBuf, T), Failure>,
-) -> Result<T, Failure> {
-    let (partial, file) = unfinished(beside)?;
-    let done = write(&partial, file).and_then(|(name, out)| {
-        give(&partial, &name)?;
+/// A database and the names of what lies beside it. They carry a part of the
+/// random number of this copy, so nobody takes the files of another one for
+/// its own.
+#[derive(Clone, Debug)]
+pub(super) struct Files {
+    /// With all links followed.
+    pub file: PathBuf,
+    pub copy: Pin,
+}
+impl Files {
+    fn beside(&self, rest: &str) -> PathBuf {
+        let copy = hex(&self.copy[..NAMED]);
+        sibling(&self.file, &format!(".{copy}.{rest}"))
+    }
+    pub fn pack(&self, pin: &Pin) -> PathBuf {
+        self.beside(&format!("{}.{PACK}", hex(pin)))
+    }
+    /// Write a complete pack under its final name before any row names it.
+    pub fn install(
+        &self,
+        fill: impl FnOnce(&mut BufWriter<File>) -> Result<Pin, Failure>,
+    ) -> Result<Pack, Failure> {
+        let pack = self.write_new(replace, |partial, file| {
+            let mut out = BufWriter::with_capacity(WRITE_BUFFER, file);
+            let pin = fill(&mut out)?;
+            out.into_inner()
+                .map_err(io::IntoInnerError::into_error)?
+                .sync_all()?;
+            let pack = Pack::measure(partial, pin, self.pack(&pin))?;
+            Ok((pack.path.clone(), pack))
+        })?;
+        File::open(directory(&self.file))?.sync_all()?;
+        Ok(pack)
+    }
+    /// Give a file its name when it is complete. `write` gets a new file that
+    /// nobody else uses and says which name it is to have.
+    pub fn write_new<T>(
+        &self,
+        give: fn(&Path, &Path) -> io::Result<()>,
+        write: impl FnOnce(&Path, File) -> Result<(PathBuf, T), Failure>,
+    ) -> Result<T, Failure> {
+        let (partial, file) = self.unfinished()?;
+        let done = write(&partial, file).and_then(|(name, out)| {
+            give(&partial, &name)?;
+            Ok(out)
+        });
+        done.inspect_err(|_| {
+            // Best effort. A leftover is harmless and is listed as unreferenced.
+            let _ = fs::remove_file(&partial);
+            let _ = fs::remove_file(sibling(&partial, JOURNAL));
+        })
+    }
+    /// Find out whether [`take`] can work, before much is written for nothing.
+    pub fn has_links(&self, partial: &Path) -> io::Result<()> {
+        let (second, _) = self.unfinished()?;
+        fs::remove_file(&second)?;
+        let linked = fs::hard_link(partial, &second);
+        let _ = fs::remove_file(&second);
+        match linked {
+            Err(e) if e.kind() == io::ErrorKind::StorageFull => Err(e),
+            // Both names were made here, so it is the file system that has none.
+            Err(e) => Err(at(io::ErrorKind::Unsupported, no_link(&e), &self.file)),
+            Ok(()) => Ok(()),
+        }
+    }
+    /// Processes on several machines can have the same number and share a volume,
+    /// so a name that is taken is left alone.
+    fn unfinished(&self) -> io::Result<(PathBuf, File)> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        loop {
+            let next = NEXT.fetch_add(1, Ordering::Relaxed);
+            let partial = self.beside(&format!("{}-{next}.{PARTIAL}", process::id()));
+            // SQLite would take an old journal for that of the new file.
+            if sibling(&partial, JOURNAL).try_exists()? {
+                continue;
+            }
+            match File::create_new(&partial) {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                made => return Ok((partial, made?)),
+            }
+        }
+    }
+    /// Every pack of this copy, and every file that it began to write.
+    pub fn all(&self) -> io::Result<Vec<PathBuf>> {
+        let mut prefix = self.file.file_name().unwrap_or_default().to_os_string();
+        prefix.push(format!(".{}.", hex(&self.copy[..NAMED])));
+        let mut out = vec![];
+        for entry in fs::read_dir(directory(&self.file))? {
+            let name = entry?.file_name();
+            let rest = name.as_encoded_bytes();
+            let rest = rest.strip_prefix(prefix.as_encoded_bytes());
+            let rest = rest.and_then(|rest| str::from_utf8(rest).ok());
+            let parts = rest.and_then(|rest| rest.rsplit_once('.'));
+            let is_ours = |(stem, extension)| match extension {
+                PACK => is_hex(stem, size_of::<Pin>()),
+                PARTIAL | PARTIAL_JOURNAL => is_unfinished(stem),
+                _ => false,
+            };
+            if parts.is_some_and(is_ours) {
+                out.push(self.file.with_file_name(name));
+            }
+        }
+        out.sort();
         Ok(out)
-    });
-    done.inspect_err(|_| {
-        // Best effort. A leftover is harmless and is listed as unreferenced.
-        let _ = fs::remove_file(&partial);
-        let _ = fs::remove_file(sibling(&partial, JOURNAL));
-    })
+    }
+}
+impl Pack {
+    /// What a file holds that will have this name.
+    fn measure(written: &Path, pin: Pin, path: PathBuf) -> Result<Self, Failure> {
+        let mut file = File::open(written)?;
+        let length = file.metadata()?.len();
+        let mut head = [0; segment::HEADER];
+        file.read_exact(&mut head)?;
+        let size = usize::try_from(length).map_err(|_| Error::Limit)?;
+        let (objects, _) = segment::measure(&head, size)?;
+        Ok(Self {
+            pin,
+            path,
+            length,
+            objects: objects as u64,
+        })
+    }
+    /// Notice a pack that is not there or was cut. This reads none of it.
+    pub(super) fn check(&self) -> Result<(), Failure> {
+        let found = fs::metadata(&self.path).map_err(|e| unread(&e, &self.path))?;
+        if found.len() != self.length {
+            let what = format!("a pack has {} bytes and not {}", found.len(), self.length);
+            return Err(at(io::ErrorKind::InvalidData, what, &self.path).into());
+        }
+        Ok(())
+    }
 }
 /// For a pack, whose name says what is in it.
 pub(super) fn replace(partial: &Path, name: &Path) -> io::Result<()> {
@@ -54,21 +173,8 @@ pub(super) fn replace(partial: &Path, name: &Path) -> io::Result<()> {
 pub(super) fn unread(e: &io::Error, pack: &Path) -> io::Error {
     at(e.kind(), format!("a pack cannot be read ({e})"), pack)
 }
-pub(super) fn no_link(e: &io::Error) -> String {
+fn no_link(e: &io::Error) -> String {
     format!("a backup takes its name with a hard link, which failed ({e})")
-}
-/// Find out whether [`take`] can work, before much is written for nothing.
-pub(super) fn has_links(partial: &Path, name: &Path) -> io::Result<()> {
-    let (second, _) = unfinished(name)?;
-    fs::remove_file(&second)?;
-    let linked = fs::hard_link(partial, &second);
-    let _ = fs::remove_file(&second);
-    match linked {
-        Err(e) if e.kind() == io::ErrorKind::StorageFull => Err(e),
-        // Both names were made here, so it is the file system that has none.
-        Err(e) => Err(at(io::ErrorKind::Unsupported, no_link(&e), name)),
-        Ok(()) => Ok(()),
-    }
 }
 /// Give a file its name only if nobody has it. A rename would replace what
 /// somebody else put there meanwhile. A second name for the file cannot, and it
@@ -83,59 +189,19 @@ pub(super) fn take(partial: &Path, name: &Path) -> io::Result<()> {
     let _ = fs::remove_file(partial);
     Ok(())
 }
-/// Processes on several machines can have the same number and share a volume,
-/// so a name that is taken is left alone.
-pub(super) fn unfinished(file: &Path) -> io::Result<(PathBuf, File)> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    loop {
-        let next = NEXT.fetch_add(1, Ordering::Relaxed);
-        let partial = sibling(file, &format!(".{}-{next}.{PARTIAL}", process::id()));
-        // SQLite would take an old journal for that of the new file.
-        if sibling(&partial, JOURNAL).try_exists()? {
-            continue;
-        }
-        match File::create_new(&partial) {
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-            made => return Ok((partial, made?)),
-        }
-    }
-}
-pub(super) fn is_pin(stem: &str) -> bool {
+fn is_hex(text: &str, bytes: usize) -> bool {
     let is_digit = |b: u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
-    stem.len() == 2 * size_of::<Pin>() && stem.bytes().all(is_digit)
+    text.len() == 2 * bytes && text.bytes().all(is_digit)
 }
-/// Versions before 0.8 used only the number of the process.
-pub(super) fn is_unfinished(stem: &str) -> bool {
+fn is_unfinished(stem: &str) -> bool {
     let is_number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    let (process, next) = stem.split_once('-').unwrap_or((stem, "0"));
-    is_number(process) && is_number(next)
-}
-/// Files of a repository, chosen by what is between its name and the extension
-/// and by the extension. The name of another one can begin with the same name.
-pub(super) fn files_of(
-    file: &Path,
-    is_wanted: impl Fn(&str, &str) -> bool,
-) -> io::Result<Vec<PathBuf>> {
-    let mut prefix = file.file_name().unwrap_or_default().to_os_string();
-    prefix.push(".");
-    let mut out = vec![];
-    for entry in fs::read_dir(directory(file))? {
-        let name = entry?.file_name();
-        let rest = name.as_encoded_bytes();
-        let rest = rest.strip_prefix(prefix.as_encoded_bytes());
-        let rest = rest.and_then(|rest| str::from_utf8(rest).ok());
-        let parts = rest.and_then(|rest| rest.rsplit_once('.'));
-        if parts.is_some_and(|(stem, extension)| is_wanted(stem, extension)) {
-            out.push(file.with_file_name(name));
-        }
-    }
-    out.sort();
-    Ok(out)
+    let numbers = stem.split_once('-');
+    numbers.is_some_and(|(process, next)| is_number(process) && is_number(next))
 }
 /// Whether the packs of a lost database may lie there. The file system decides
 /// which spellings are one name. Where it tells nobody what is in a directory,
 /// nobody is warned.
-pub(super) fn has_packs(file: &Path) -> io::Result<bool> {
+fn has_packs(file: &Path) -> io::Result<bool> {
     let entries = match fs::read_dir(directory(file)) {
         Err(e) if [NotFound, PermissionDenied].contains(&e.kind()) => return Ok(false),
         entries => entries?,
@@ -146,10 +212,15 @@ pub(super) fn has_packs(file: &Path) -> io::Result<bool> {
         let Some((rest, PACK)) = name.rsplit_once('.') else {
             continue;
         };
-        let stem = rest.rsplit_once('.').map(|(_, stem)| stem);
-        let is_ours = |stem| with_suffix(file, &format!(".{stem}.{PACK}")).try_exists();
-        if let Some(stem) = stem.filter(|stem| is_pin(stem)) {
-            if is_ours(stem)? {
+        let mut parts = rest.rsplit('.');
+        let Some(pin) = parts.next().filter(|part| is_hex(part, size_of::<Pin>())) else {
+            continue;
+        };
+        // Versions before 0.9 named no copy.
+        let copy = parts.next().filter(|part| is_hex(part, NAMED));
+        let copied = copy.map(|copy| format!(".{copy}.{pin}.{PACK}"));
+        for name in copied.into_iter().chain([format!(".{pin}.{PACK}")]) {
+            if with_suffix(file, &name).try_exists()? {
                 return Ok(true);
             }
         }
@@ -171,9 +242,12 @@ pub(super) fn found(file: &Path) -> Result<(), Failure> {
     if file.try_exists()? {
         return Ok(());
     }
-    let what = match is_lost(file)? {
-        true => "the database is lost and its packs are there",
-        false => "no such file",
-    };
-    Err(at(io::ErrorKind::NotFound, what, file).into())
+    if is_lost(file)? {
+        return Err(lost(file));
+    }
+    Err(at(io::ErrorKind::NotFound, "no such file", file).into())
+}
+pub(super) fn lost(file: &Path) -> Failure {
+    let what = "the database is lost and its packs are there";
+    at(io::ErrorKind::NotFound, what, file).into()
 }

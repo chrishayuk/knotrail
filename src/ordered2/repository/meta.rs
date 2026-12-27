@@ -1,0 +1,148 @@
+//! What a repository says about itself: its format, who it is, whether it is
+//! complete, and what a reader has to understand.
+use super::{
+    files::{is_lost, lost, Files},
+    sql,
+};
+use crate::{
+    database::{has_table, is_empty},
+    ordered2::{place::at, Failure},
+    read_only, Pin,
+};
+use rusqlite::{params, Connection};
+use std::{
+    io::ErrorKind::{Interrupted, InvalidData, Unsupported},
+    path::{Path, PathBuf},
+};
+
+/// "KTRL". SQLite keeps it in the header of the file.
+const APPLICATION: i64 = 0x4b54_524c;
+const FORMAT: i64 = 1;
+/// The table that versions before 0.9 always made.
+const OLDER: &str = "ordered2_head";
+
+/// Whether everything that belongs to a repository is there.
+#[derive(Clone, Copy)]
+pub(super) enum State {
+    BeingMade = 0,
+    Complete = 1,
+}
+/// What the features of a repository ask of a program that does not know them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Need {
+    Read,
+    Write,
+    Nothing,
+}
+impl Need {
+    /// A need that nobody knows may be the strictest.
+    fn of(text: &str) -> Self {
+        match text {
+            "write" => Self::Write,
+            "none" => Self::Nothing,
+            _ => Self::Read,
+        }
+    }
+}
+/// Names and highest versions of the features that this version understands.
+const KNOWN: &[(&str, i64)] = &[];
+
+/// Refuse a feature that this version does not know, if it asks for that.
+fn features(db: &Connection, file: &Path, refused: Need) -> Result<(), Failure> {
+    let mut stmt = db.prepare_cached(sql::FEATURES)?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let (name, version): (String, i64) = (row.get(0)?, row.get(1)?);
+        let need = Need::of(row.get_ref(2)?.as_str().unwrap_or_default());
+        let is_known = |known: &(&str, i64)| known.0 == name && version <= known.1;
+        if need == refused && !KNOWN.iter().any(is_known) {
+            let verb = match need {
+                Need::Write => "written",
+                _ => "read",
+            };
+            let what = format!(
+                "it cannot be {verb} without the feature {name}, version {version}, \
+                 which this version does not know"
+            );
+            return Err(at(Unsupported, what, file).into());
+        }
+    }
+    Ok(())
+}
+/// Ask this in the transaction that is going to write.
+pub(super) fn may_write(db: &Connection, file: &Path) -> Result<(), Failure> {
+    // Somebody else may have added either kind since it was opened.
+    features(db, file, Need::Read)?;
+    features(db, file, Need::Write)
+}
+pub(super) fn random(db: &Connection) -> Result<Pin, Failure> {
+    Ok(db.query_row(sql::RANDOM, [], |r| r.get(0))?)
+}
+/// Make an empty and complete repository of this database.
+pub(super) fn begin(db: &Connection) -> Result<(), Failure> {
+    db.execute_batch(sql::SCHEMA)?;
+    db.pragma_update(None, sql::APPLICATION, APPLICATION)?;
+    let (lineage, copy) = (random(db)?, random(db)?);
+    let complete = State::Complete as i64;
+    db.execute(sql::BEGIN_META, params![FORMAT, lineage, copy, complete])?;
+    Ok(())
+}
+fn is_older(db: &Connection) -> rusqlite::Result<bool> {
+    has_table(db, OLDER)
+}
+/// Whether a file is a repository that a version before 0.9 wrote. This leaves
+/// no trace.
+pub(super) fn is_older_file(file: &Path) -> Result<bool, Failure> {
+    read_only::look(file, |db| Ok(is_older(&db)?))
+}
+/// Lineage and copy of a complete repository that this version can read.
+pub(super) fn read(db: &Connection, file: &Path, real: PathBuf) -> Result<(Pin, Files), Failure> {
+    let refuse = |kind, what: &str| Err(at(kind, what, file).into());
+    let application: i64 = db.pragma_query_value(None, sql::APPLICATION, |r| r.get(0))?;
+    if application != APPLICATION {
+        return match () {
+            () if is_older(db)? => refuse(
+                Unsupported,
+                "a repository of an older format, written by v0.4 to v0.8. \
+                 knotrail-convert converts it",
+            ),
+            () if is_empty(db)? && is_lost(file)? => Err(lost(file)),
+            () => refuse(Unsupported, "not a repository"),
+        };
+    }
+    let format: i64 = db.query_row(sql::FORMAT, [], |r| r.get(0))?;
+    if format != FORMAT {
+        let what = format!("a repository of format {format}, and this version reads {FORMAT}");
+        return refuse(Unsupported, &what);
+    }
+    let mut stmt = db.prepare(sql::META)?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    let rows = rows.collect::<Result<Vec<(Pin, Pin, i64)>, _>>()?;
+    let &[(lineage, copy, state)] = &rows[..] else {
+        return refuse(InvalidData, "it does not say once who it is");
+    };
+    if state != State::Complete as i64 {
+        let what = "it is unfinished. Whoever was making it has stopped or is still at it";
+        return refuse(Interrupted, what);
+    }
+    features(db, file, Need::Read)?;
+    Ok((lineage, Files { file: real, copy }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_need_that_nobody_knows_is_the_strictest() {
+        for (text, need) in [
+            ("read", Need::Read),
+            ("write", Need::Write),
+            ("none", Need::Nothing),
+            ("None", Need::Read),
+            ("", Need::Read),
+        ] {
+            assert_eq!(Need::of(text), need, "{text}");
+        }
+    }
+}

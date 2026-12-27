@@ -27,7 +27,7 @@ pub fn substitute<C: Contract>(
     if repository.head(branch)? != Some(proposal.original) {
         return Err(Error::Stale.into());
     }
-    let mut store = repository.load(Verify::Now)?;
+    let mut store = repository.load(Verify::OnRead)?;
     // Prepared before the trial adds anything, so that it holds all that is new.
     let commit = commit(&store, &[proposal.original], proposal.edits)?;
     let done = trial(&mut store, proposal, contract)?;

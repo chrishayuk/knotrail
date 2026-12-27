@@ -150,7 +150,7 @@ fn made(file: &Path) -> Made {
     };
     repository.publish(MAIN, &both, &[]).unwrap();
     let merged = both.admit(&mut store).unwrap();
-    repository.compact(&store, LIMIT).unwrap();
+    repository.compact(&store, &[], LIMIT).unwrap();
     let mut store = repository.load(Verify::Now).unwrap();
     let edits = [Edit::ReplaceEdge(edge(21, 1, 0.5)), put(5, "Last")];
     let last = next(&mut repository, &mut store, MAIN, &[merged], &edits);
@@ -744,7 +744,7 @@ fn a_writer_beside_it_never_makes_an_answer_wrong() {
                     &[put(id, "More")],
                 );
                 if id % 5 == 0 {
-                    repository.compact(&store, 1 << 20).unwrap();
+                    repository.compact(&store, &[], 1 << 20).unwrap();
                     for old in repository.unreferenced().unwrap() {
                         fs::remove_file(old).unwrap();
                     }

@@ -1,0 +1,288 @@
+//! Finding and reading one object in the segments of a repository, without
+//! reading the rest of them.
+//!
+//! A segment in the database is kept in parts of one size, so its middle can be
+//! read without what comes before. A pack is read at a position of its file.
+use super::{
+    files::{unread, Files},
+    sql, Pack,
+};
+use crate::{
+    ordered2::{
+        segment::{self, Entry, ENTRY, HEADER},
+        wire::Reader,
+        Failure,
+    },
+    pin, Error, Pin,
+};
+use rusqlite::{Connection, OptionalExtension};
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io::{Read, Seek, SeekFrom},
+};
+
+/// Bytes in every part of a segment but the last. With what SQLite adds, one
+/// part fills one page of 4,096 bytes.
+pub(super) const PART: usize = 4032;
+
+enum Bytes {
+    /// The first part, and the one after the last.
+    Parts(i64, i64),
+    Pack(File),
+}
+/// One segment and what was read of its directory.
+pub(super) struct Held {
+    /// None for a pack.
+    pub row: Option<Row>,
+    pub pin: Pin,
+    pub length: usize,
+    pub objects: usize,
+    bytes: Bytes,
+    /// Windows of the directory by number. They stay, since every search needs
+    /// some of them.
+    directory: BTreeMap<usize, Vec<u8>>,
+    /// The last other window.
+    last: Option<(usize, Vec<u8>)>,
+    is_measured: bool,
+    /// Whether the whole directory has the digest that names the segment.
+    is_checked: bool,
+}
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Row {
+    pub sequence: i64,
+    pub level: i64,
+    pub part: i64,
+}
+fn size(number: i64) -> Result<usize, Error> {
+    usize::try_from(number).map_err(|_| Error::Invalid)
+}
+/// How many parts a segment has.
+fn parts(length: usize) -> i64 {
+    length.div_ceil(PART) as i64
+}
+impl Held {
+    fn new(
+        row: Option<Row>,
+        pin: Pin,
+        (length, objects): (i64, i64),
+        bytes: Bytes,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            row,
+            pin,
+            length: size(length)?,
+            objects: size(objects)?,
+            bytes,
+            directory: BTreeMap::new(),
+            last: None,
+            is_measured: false,
+            is_checked: false,
+        })
+    }
+    /// Where the bodies begin.
+    fn start(&self) -> Result<usize, Error> {
+        let start = self
+            .objects
+            .checked_mul(ENTRY)
+            .and_then(|n| n.checked_add(HEADER));
+        start.filter(|n| *n <= self.length).ok_or(Error::Invalid)
+    }
+    fn load(&self, db: &Connection, window: usize) -> Result<Vec<u8>, Failure> {
+        let at = window * PART;
+        let len = self.length.saturating_sub(at).min(PART);
+        let found: Vec<u8> = match &self.bytes {
+            Bytes::Parts(first, end) => {
+                let part = Some(first + window as i64).filter(|part| part < end);
+                let mut stmt = db.prepare_cached(sql::PART)?;
+                let found = stmt.query_row([part], |r| r.get(0)).optional()?;
+                found.ok_or(Error::Invalid)?
+            }
+            Bytes::Pack(file) => {
+                let mut file = file;
+                let mut bytes = vec![0; len];
+                file.seek(SeekFrom::Start(at as u64))?;
+                file.read_exact(&mut bytes)?;
+                bytes
+            }
+        };
+        (found.len() == len)
+            .then_some(found)
+            .ok_or(Error::Invalid.into())
+    }
+    fn window(&mut self, db: &Connection, window: usize) -> Result<&[u8], Failure> {
+        if (window * PART) < self.start()? {
+            if !self.directory.contains_key(&window) {
+                let bytes = self.load(db, window)?;
+                self.directory.insert(window, bytes);
+            }
+            return Ok(&self.directory[&window]);
+        }
+        if self.last.as_ref().is_none_or(|(held, _)| *held != window) {
+            self.last = Some((window, self.load(db, window)?));
+        }
+        Ok(self.last.as_ref().map_or(&[], |(_, bytes)| bytes))
+    }
+    /// Some bytes of the segment, which must have them.
+    fn range(&mut self, db: &Connection, at: usize, len: usize) -> Result<Vec<u8>, Failure> {
+        let end = at.checked_add(len).filter(|end| *end <= self.length);
+        let end = end.ok_or(Error::Invalid)?;
+        let (mut out, mut at) = (Vec::with_capacity(len), at);
+        while at < end {
+            let window = self.window(db, at / PART)?;
+            let from = at % PART;
+            let to = window.len().min(from + end - at);
+            out.extend(&window[from..to]);
+            at += to - from;
+        }
+        Ok(out)
+    }
+    /// See once that the segment begins as its row says.
+    fn measure(&mut self, db: &Connection) -> Result<(), Failure> {
+        if !self.is_measured {
+            let head = self.range(db, 0, HEADER)?;
+            if segment::measure(&head, self.length)? != (self.objects, self.start()?) {
+                return Err(Error::Invalid.into());
+            }
+            self.is_measured = true;
+        }
+        Ok(())
+    }
+    fn find(&mut self, db: &Connection, id: &Pin) -> Result<Option<Entry>, Failure> {
+        self.measure(db)?;
+        let found = segment::search(self.objects, id, |i| {
+            let bytes = self.range(db, HEADER + ENTRY * i, ENTRY)?;
+            Ok::<_, Failure>(Entry::read(&mut Reader::new(&bytes))?)
+        })?;
+        Ok(found.map(|(_, entry)| entry))
+    }
+    /// An object, compared with its digest.
+    pub fn body(&mut self, db: &Connection, entry: &Entry) -> Result<Vec<u8>, Failure> {
+        let body = self.range(db, entry.offset, entry.len)?;
+        if pin(&body) != entry.pin {
+            return Err(Error::Stale.into());
+        }
+        Ok(body)
+    }
+    /// The whole directory, compared with the pin of the segment.
+    pub fn entries(&mut self, db: &Connection) -> Result<Vec<Entry>, Failure> {
+        let head = self.range(db, 0, self.start()?)?;
+        let entries = segment::entries(&head, self.length, self.pin)?;
+        self.is_checked = true;
+        Ok(entries)
+    }
+    /// Everything, not compared with anything.
+    pub fn whole(&mut self, db: &Connection) -> Result<Vec<u8>, Failure> {
+        self.range(db, 0, self.length)
+    }
+    /// Which parts it has, from the first up to this one.
+    pub fn parts(&self) -> Option<(i64, i64)> {
+        match self.bytes {
+            Bytes::Parts(first, end) => Some((first, end)),
+            Bytes::Pack(_) => None,
+        }
+    }
+}
+/// Packs as the database lists them.
+pub(super) fn packs(db: &Connection, files: &Files) -> Result<Vec<Pack>, Failure> {
+    let mut stmt = db.prepare_cached(sql::PACKS)?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    let read = |row: rusqlite::Result<(Pin, i64, i64)>| {
+        let (pin, length, objects) = row?;
+        let sizes = [length, objects].map(u64::try_from);
+        let [Ok(length), Ok(objects)] = sizes else {
+            return Err(Error::Invalid.into());
+        };
+        Ok(Pack {
+            pin,
+            path: files.pack(&pin),
+            length,
+            objects,
+        })
+    };
+    rows.map(read).collect()
+}
+/// All segments of a repository at one moment, the newest first and the packs
+/// last. Use it inside one transaction, or read it again.
+#[derive(Default)]
+pub(super) struct Listing(pub Vec<Held>);
+impl Listing {
+    /// Read the list and nothing of the segments. `before` is an older one, and
+    /// what was read for it is kept. Packs that the caller has are left out.
+    pub fn read(
+        db: &Connection,
+        files: &Files,
+        before: Self,
+        is_wanted: impl Fn(&Pin) -> bool,
+    ) -> Result<Self, Failure> {
+        let mut before: BTreeMap<_, _> =
+            before.0.into_iter().map(|held| (held.pin, held)).collect();
+        let mut out = vec![];
+        let mut stmt = db.prepare_cached(sql::SEGMENTS)?;
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let row = Row {
+                sequence: r.get(0)?,
+                level: r.get(1)?,
+                part: r.get(5)?,
+            };
+            let (pin, length): (Pin, i64) = (r.get(2)?, r.get(3)?);
+            let end = row
+                .part
+                .checked_add(parts(size(length)?))
+                .ok_or(Error::Invalid)?;
+            let bytes = Bytes::Parts(row.part, end);
+            let mut held = Held::new(Some(row), pin, (length, r.get(4)?), bytes)?;
+            if let Some(before) = before.remove(&pin).filter(|b| b.length == held.length) {
+                held.directory = before.directory;
+                held.is_checked = before.is_checked;
+            }
+            out.push(held);
+        }
+        for pack in packs(db, files)?
+            .into_iter()
+            .filter(|pack| is_wanted(&pack.pin))
+        {
+            out.push(match before.remove(&pack.pin) {
+                Some(held) if held.row.is_none() => held,
+                _ => {
+                    pack.check()?;
+                    let file = File::open(&pack.path).map_err(|e| unread(&e, &pack.path))?;
+                    let sizes = [pack.length, pack.objects].map(i64::try_from);
+                    let [Ok(length), Ok(objects)] = sizes else {
+                        return Err(Error::Invalid.into());
+                    };
+                    Held::new(None, pack.pin, (length, objects), Bytes::Pack(file))?
+                }
+            });
+        }
+        Ok(Self(out))
+    }
+    /// Which segment has an object, and where.
+    pub fn find(&mut self, db: &Connection, id: &Pin) -> Result<Option<(usize, Entry)>, Failure> {
+        for (i, held) in self.0.iter_mut().enumerate() {
+            if let Some(entry) = held.find(db, id)? {
+                return Ok(Some((i, entry)));
+            }
+        }
+        Ok(None)
+    }
+    /// An object that has to be there.
+    ///
+    /// Damage in a directory can hide one. So before one of the database counts
+    /// as missing, every directory there is compared with its pin, once. That
+    /// of a pack can be very long, and is not.
+    pub fn get(&mut self, db: &Connection, id: &Pin) -> Result<Vec<u8>, Failure> {
+        if let Some((i, entry)) = self.find(db, id)? {
+            return self.0[i].body(db, &entry);
+        }
+        for held in self
+            .0
+            .iter_mut()
+            .filter(|held| held.row.is_some() && !held.is_checked)
+        {
+            held.entries(db)?;
+        }
+        Err(Error::Missing.into())
+    }
+}

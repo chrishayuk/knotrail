@@ -354,7 +354,7 @@ fn what_0_4_2_published_is_read_and_continued() {
     let next = commit(&store, &[tip], &[Edit::PutNode(4, body("Step"))]).unwrap();
     repository.publish(MAIN, &next, &[]).unwrap();
     let next = next.admit(&mut store).unwrap();
-    repository.compact(&store, 1 << 20).unwrap();
+    repository.compact(&store, &[], 1 << 20).unwrap();
     let store = repository.load(Verify::Now).unwrap();
     verify_history(&store, next, 4).unwrap();
     assert_eq!(repository.head(MAIN).unwrap(), Some(next));

@@ -1,20 +1,19 @@
 //! Copies of a repository, and files that it does not need.
 use super::{
-    files::{
-        exists, files_of, has_links, is_pin, is_unfinished, pack_of, replace, take, unread,
-        write_new, PACK, PARTIAL, PARTIAL_JOURNAL,
-    },
-    pins, sql, Durability, Repository,
+    files::{exists, replace, take, unread, Files},
+    meta::{may_write, random, State},
+    segments::packs,
+    sql, Durability, Repository,
 };
 use crate::{
     database::{connect, plain, sibling, JOURNAL, LOG_FILE},
     ordered2::{
-        place::{directory, target},
+        place::{at, directory, target},
         Failure,
     },
     Error,
 };
-use rusqlite::OpenFlags;
+use rusqlite::{params, OpenFlags};
 use std::{
     fs::{self, File},
     io,
@@ -28,10 +27,14 @@ impl Repository {
     /// its write-ahead log. Check a backup by loading it with
     /// [`Verify::Now`] and comparing its heads with trusted pins.
     ///
+    /// The copy has the lineage of this repository and a random number of its
+    /// own, which its packs have in their names.
+    ///
     /// The database gets its name last, so an interrupted backup is no backup
     /// and the same call makes it again. It can leave packs of the new name and
     /// files that end in `.partial` or `.partial-journal`, all of them safe to
-    /// delete while there is no database of that name. Refuses a name that is
+    /// delete while there is no database of that name. A later backup has another
+    /// number and does not list them as its own. Refuses a name that is
     /// taken as [`io::ErrorKind::AlreadyExists`], also if somebody takes it
     /// meanwhile.
     ///
@@ -44,46 +47,59 @@ impl Repository {
         if self.is_looking() {
             return Err(Error::Unsupported.into());
         }
-        let to = &path::absolute(target(to))?;
+        // Whoever does not know everything may not make another repository of it.
+        may_write(&self.db, &self.files.file)?;
+        let to = path::absolute(target(to))?;
         // SQLite would take an old log for that of the new file.
-        for taken in ["", LOG_FILE, JOURNAL].map(|suffix| sibling(to, suffix)) {
+        for taken in ["", LOG_FILE, JOURNAL].map(|suffix| sibling(&to, suffix)) {
             if taken.try_exists()? {
                 return Err(exists(&taken));
             }
         }
-        write_new(to, take, |partial, file| {
-            has_links(partial, to)?;
-            let name = plain(partial);
-            let name = name.to_str().ok_or(io::ErrorKind::InvalidFilename)?;
-            self.db.execute(sql::COPY, [name])?;
-            for pin in pins(&connect(partial, OpenFlags::empty())?, sql::PACKS)? {
-                write_new(to, replace, |partial, file| {
-                    let from = self.pack(pin).path;
-                    fs::copy(&from, partial).map_err(|e| unread(&e, &from))?;
-                    file.sync_all()?;
-                    Ok((pack_of(to, pin), ()))
-                })?;
-            }
+        let copy = random(&self.db)?;
+        let files = Files { file: to, copy };
+        files.write_new(take, |partial, file| {
+            files.has_links(partial)?;
+            self.copy_into(partial, &files)?;
             file.sync_all()?;
-            Ok((to.to_path_buf(), ()))
+            Ok((files.file.clone(), ()))
         })?;
-        let copy = Self::open(to, Durability::Device)?;
-        File::open(directory(to))?.sync_all()?;
+        let copy = Self::open(&files.file, Durability::Device)?;
+        File::open(directory(&files.file))?.sync_all()?;
         Ok(copy)
     }
-    /// Pack files beside the database that no row names: superseded packs and
+    /// Fill an empty file, which is complete only when its packs are there.
+    fn copy_into(&self, partial: &Path, files: &Files) -> Result<(), Failure> {
+        let name = plain(partial);
+        let name = name.to_str().ok_or(io::ErrorKind::InvalidFilename)?;
+        self.db.execute(sql::COPY, [name])?;
+        let db = connect(partial, OpenFlags::empty())?;
+        db.execute_batch(sql::NO_JOURNAL)?;
+        db.execute(sql::NEW_COPY, params![files.copy, State::BeingMade as i64])?;
+        for pack in packs(&db, files)? {
+            files.write_new(replace, |partial, file| {
+                let from = self.files.pack(&pack.pin);
+                let copied = fs::copy(&from, partial).map_err(|e| unread(&e, &from))?;
+                if copied != pack.length {
+                    return Err(at(io::ErrorKind::InvalidData, "a pack was cut", &from).into());
+                }
+                file.sync_all()?;
+                Ok((pack.path.clone(), ()))
+            })?;
+        }
+        db.execute(sql::SET_STATE, [State::Complete as i64])?;
+        db.close().map_err(|(_, e)| e)?;
+        Ok(())
+    }
+    /// Files beside the database that no row names: superseded packs and
     /// leftovers of interrupted work. Delete them only while nobody else is
     /// packing. Existing mappings of a deleted file stay valid on Unix.
     ///
-    /// Packs that an earlier version named after a link are not listed, since the
-    /// link can have led to another repository.
+    /// Only files with the random number of this copy in their name are listed.
+    /// Those of another repository never are, whatever its name.
     pub fn unreferenced(&self) -> Result<Vec<PathBuf>, Failure> {
         let named: Vec<_> = self.packs()?.into_iter().map(|p| p.path).collect();
-        let mut out = files_of(&self.file, |stem, extension| match extension {
-            PACK => is_pin(stem),
-            PARTIAL | PARTIAL_JOURNAL => is_unfinished(stem),
-            _ => false,
-        })?;
+        let mut out = self.files.all()?;
         out.retain(|path| !named.contains(path));
         Ok(out)
     }

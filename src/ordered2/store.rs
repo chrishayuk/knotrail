@@ -1,6 +1,7 @@
 //! Object lookup across immutable segments, and staging of new objects.
 use super::{
     failure::Failure,
+    outside::Outside,
     segment::{self, Entry, Mounted, Segment, Verify},
 };
 use crate::{pin, Error, Pin};
@@ -43,11 +44,8 @@ impl Hasher for Prefix {
     }
 }
 type ByPin<T> = HashMap<Pin, T, BuildHasherDefault<Prefix>>;
-/// The segment that an object was found in. None if its pin is not known.
-pub(crate) type Origin = Option<Pin>;
 
 struct Attached<'b> {
-    pin: Pin,
     bytes: Cow<'b, [u8]>,
     verify: Verify,
 }
@@ -58,7 +56,9 @@ struct Attached<'b> {
 pub struct Store<'b> {
     segments: Vec<Attached<'b>>,
     index: ByPin<(usize, Entry)>,
-    mounted: Vec<(Origin, Mounted<'b>)>,
+    mounted: Vec<Mounted<'b>>,
+    /// What a repository holds besides, read when it is asked for.
+    outside: Option<Outside>,
 }
 impl fmt::Debug for Store<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -83,7 +83,7 @@ impl<'b> Store<'b> {
     ) -> Result<(), Error> {
         let bytes = bytes.into();
         let entries = segment::open(&bytes, expected, verify)?;
-        self.insert(expected, bytes, entries, verify);
+        self.insert(bytes, entries, verify);
         Ok(())
     }
     /// Read a large segment in place, for example through a memory mapping.
@@ -92,71 +92,56 @@ impl<'b> Store<'b> {
     /// Each object is hashed when first used. The bytes must not change
     /// afterwards. Damage surfaces as a refused read, not at this call.
     pub fn mount(&mut self, bytes: impl AsRef<[u8]> + Send + Sync + 'b) -> Result<(), Error> {
-        self.mount_from(None, bytes)
-    }
-    /// Mount a segment that should have this pin. [`Store::segment_of`] checks it.
-    pub(crate) fn mount_from(
-        &mut self,
-        origin: Origin,
-        bytes: impl AsRef<[u8]> + Send + Sync + 'b,
-    ) -> Result<(), Error> {
-        let mounted = Mounted::open(Box::new(bytes))?;
-        self.mounted.push((origin, mounted));
+        self.mounted.push(Mounted::open(Box::new(bytes))?);
         Ok(())
+    }
+    /// Look there for everything that is not here.
+    #[cfg(feature = "sqlite")]
+    pub(crate) fn read_from(&mut self, outside: Outside) {
+        self.outside = Some(outside);
     }
     /// Admit a segment sealed in this process. Its bodies were just hashed.
     pub(crate) fn admit(&mut self, segment: Segment) -> Result<(), Error> {
         let pin = segment.pin();
         let entries = segment::open(segment.bytes(), pin, Verify::OnRead)?;
-        self.insert(pin, Cow::Owned(segment.into_bytes()), entries, Verify::Now);
+        self.insert(Cow::Owned(segment.into_bytes()), entries, Verify::Now);
         Ok(())
     }
-    fn insert(&mut self, pin: Pin, bytes: Cow<'b, [u8]>, entries: Vec<Entry>, verify: Verify) {
+    fn insert(&mut self, bytes: Cow<'b, [u8]>, entries: Vec<Entry>, verify: Verify) {
         let segment = self.segments.len();
-        self.segments.push(Attached { pin, bytes, verify });
+        self.segments.push(Attached { bytes, verify });
         for e in entries {
             self.index.entry(e.pin).or_insert((segment, e));
         }
     }
-    /// Stored objects and total segment bytes. An object held by both a
-    /// mounted segment and another one counts twice.
+    /// Stored objects and total segment bytes. An object that several segments
+    /// hold can count more than once.
     pub fn size(&self) -> (usize, usize) {
         let attached: usize = self.segments.iter().map(|s| s.bytes.len()).sum();
-        let mounted: usize = self.mounted.iter().map(|(_, m)| m.size()).sum();
-        let in_mounted: usize = self.mounted.iter().map(|(_, m)| m.len()).sum();
-        let objects = in_mounted + self.index.len();
-        (objects, attached + mounted)
+        let mounted: usize = self.mounted.iter().map(Mounted::size).sum();
+        let in_mounted: usize = self.mounted.iter().map(Mounted::len).sum();
+        let (outside, more) = self.outside.as_ref().map_or((0, 0), Outside::size);
+        let objects = in_mounted + self.index.len() + outside;
+        (objects, attached + mounted + more)
     }
-    /// Where an object is held, or None if it is not. Of a mounted segment
-    /// nobody has proved which one it is, so it is no known place.
-    fn origin(&self, id: &Pin) -> Option<Origin> {
-        if let Some((segment, _)) = self.index.get(id) {
-            return Some(Some(self.segments[*segment].pin));
-        }
-        let is_mounted = self.mounted.iter().any(|(_, m)| m.find(id).is_some());
-        is_mounted.then_some(None)
-    }
-    /// The segment that holds an object. For a mounted one this reads its whole
-    /// directory once, to see that it is the one it was mounted as.
-    pub(crate) fn segment_of(&self, id: &Pin) -> Origin {
-        self.origin(id)?.or_else(|| {
-            let mut holding = self.mounted.iter().filter(|(_, m)| m.find(id).is_some());
-            holding.find_map(|(origin, m)| origin.filter(|pin| m.is(pin)))
-        })
-    }
-    fn length(&self, id: &Pin) -> Result<usize, Error> {
+    /// The length of an object, or None if it is not here.
+    fn length(&self, id: &Pin) -> Result<Option<usize>, Error> {
         if let Some((_, entry)) = self.index.get(id) {
-            return Ok(entry.len);
+            return Ok(Some(entry.len));
         }
-        let found = self.mounted.iter().find_map(|(_, m)| m.find(id));
-        found.map(|(_, entry)| entry.len).ok_or(Error::Missing)
+        let mounted = self.mounted.iter().find_map(|m| m.find(id));
+        match (mounted, &self.outside) {
+            (Some((_, entry)), _) => Ok(Some(entry.len)),
+            (None, Some(outside)) => outside.length(id),
+            (None, None) => Ok(None),
+        }
     }
     /// Write distinct objects as one segment, bodies in the given order, and
     /// return its pin. Each body is rehashed so that damage never spreads.
     pub(crate) fn pack(&self, ids: &[Pin], out: &mut impl Write) -> Result<Pin, Failure> {
         let sizes = ids
             .iter()
-            .map(|id| Ok((*id, self.length(id)?)))
+            .map(|id| Ok((*id, self.length(id)?.ok_or(Error::Missing)?)))
             .collect::<Result<Vec<_>, Error>>()?;
         let (directory, _) = segment::directory(&sizes);
         out.write_all(&directory)?;
@@ -173,12 +158,12 @@ impl<'b> Store<'b> {
 impl Objects for Store<'_> {
     fn get(&self, id: &Pin) -> Result<&[u8], Error> {
         let Some((segment, entry)) = self.index.get(id) else {
-            let found = self
-                .mounted
-                .iter()
-                .find_map(|(_, m)| Some((m, m.find(id)?)));
-            let (mounted, (i, entry)) = found.ok_or(Error::Missing)?;
-            return mounted.body(i, &entry);
+            let found = self.mounted.iter().find_map(|m| Some((m, m.find(id)?)));
+            return match (found, &self.outside) {
+                (Some((mounted, (i, entry))), _) => mounted.body(i, &entry),
+                (None, Some(outside)) => outside.get(id),
+                (None, None) => Err(Error::Missing),
+            };
         };
         let segment = &self.segments[*segment];
         let body = entry.body(&segment.bytes);
@@ -193,7 +178,6 @@ impl Objects for Store<'_> {
 #[derive(Clone, Debug)]
 #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
 pub(crate) struct Shared {
-    pub origin: Origin,
     pub pin: Pin,
     pub bytes: Vec<u8>,
 }
@@ -205,7 +189,7 @@ pub(crate) struct Stage<'s> {
     positions: ByPin<usize>,
     /// Made again although the store has them. Whoever publishes them has to know
     /// whether they are published already.
-    shared: ByPin<(Origin, Vec<u8>)>,
+    shared: ByPin<Vec<u8>>,
 }
 impl<'s> Stage<'s> {
     pub fn new(store: &'s Store<'s>) -> Self {
@@ -215,9 +199,6 @@ impl<'s> Stage<'s> {
             positions: ByPin::default(),
             shared: ByPin::default(),
         }
-    }
-    pub fn store(&self) -> &'s Store<'s> {
-        self.store
     }
     /// Take back an object that nothing refers to after all. A segment holds
     /// only what its commit needs, so compaction never drops part of one.
@@ -236,7 +217,7 @@ impl<'s> Stage<'s> {
     }
     pub fn seal(self) -> (Segment, Vec<Shared>) {
         let shared = self.shared.into_iter();
-        let shared = shared.map(|(pin, (origin, bytes))| Shared { origin, pin, bytes });
+        let shared = shared.map(|(pin, bytes)| Shared { pin, bytes });
         let mut shared: Vec<_> = shared.collect();
         shared.sort_unstable_by_key(|s| s.pin);
         (Segment::seal(self.new), shared)
@@ -248,11 +229,12 @@ impl Sink for Stage<'_> {
         if self.positions.contains_key(&id) || self.shared.contains_key(&id) {
             return id;
         }
-        match self.store.origin(&id) {
-            Some(origin) => {
-                self.shared.insert(id, (origin, bytes));
+        match self.store.length(&id) {
+            Ok(Some(_)) => {
+                self.shared.insert(id, bytes);
             }
-            None => {
+            // If the store cannot tell, a second copy does no harm.
+            Ok(None) | Err(_) => {
                 self.positions.insert(id, self.new.len());
                 self.new.push((id, bytes));
             }
