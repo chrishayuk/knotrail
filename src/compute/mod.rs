@@ -99,7 +99,7 @@ pub use log::{Begin, Entry, Fact, Kind, Log, Saved, Unmade, Unread};
 pub use operation::{Call, Dependence, Input, Operations, Read, Topic, Wait};
 pub use options::Options;
 pub use probe::{Effect, Probe};
-pub use refusal::{Absent, Refusal};
+pub use refusal::{Absent, Refusal, Unindexed};
 pub use session::{Evaluation, Schedule, Session, Status};
 pub use trace::{Outcome, Trace};
 

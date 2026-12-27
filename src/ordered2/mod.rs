@@ -32,7 +32,7 @@ mod header;
 mod history;
 mod merge;
 mod migrate;
-mod outside;
+pub(crate) mod outside;
 #[cfg(feature = "sqlite")]
 pub(crate) mod place;
 mod record;
