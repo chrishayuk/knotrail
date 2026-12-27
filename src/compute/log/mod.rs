@@ -115,6 +115,23 @@ impl Log {
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
+    /// The commit of every tick of a session, last the one for the next tick. For
+    /// an evolution the log does not say it.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn followed(&self) -> Vec<Pin> {
+        let mut commits = vec![self.entries[0].commit()];
+        for entry in &self.entries[1..] {
+            match entry.fact() {
+                Ok(Fact::Observe { .. }) => commits.push(entry.commit()),
+                Ok(Fact::Revise { from, .. }) => {
+                    let rest = commits.iter_mut().skip(from as usize);
+                    rest.for_each(|commit| *commit = entry.commit());
+                }
+                _ => {}
+            }
+        }
+        commits
+    }
     /// The commit and the limit that the session began with.
     fn base(&self) -> (Pin, Option<Work>) {
         (self.entries[0].commit(), self.entries[0].limit())

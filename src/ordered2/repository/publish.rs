@@ -112,11 +112,7 @@ fn lacking(
 /// Commits that saved sessions name.
 #[cfg(feature = "compute")]
 fn saved(db: &Connection) -> Result<Vec<Pin>, Failure> {
-    crate::compute::tables::named(db).map_err(|failed| match failed {
-        crate::compute::tables::Failed::Store(failure) => failure,
-        // A damaged log may name something that must not be dropped.
-        _ => Error::Damaged.into(),
-    })
+    crate::compute::tables::named(db)
 }
 #[cfg(not(feature = "compute"))]
 fn saved(_: &Connection) -> Result<Vec<Pin>, Failure> {

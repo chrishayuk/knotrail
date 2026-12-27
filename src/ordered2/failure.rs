@@ -13,6 +13,15 @@ pub enum Failure {
     /// SQLite failed. Reopen and check the head before retrying.
     #[cfg(feature = "sqlite")]
     Database(rusqlite::Error),
+    /// It cannot be read which commits a saved session needs. So a compaction
+    /// dropped nothing.
+    #[cfg(feature = "sqlite")]
+    Unnamed {
+        /// The name of the session.
+        session: String,
+        /// What cannot be read.
+        why: Box<dyn error::Error + Send + Sync>,
+    },
 }
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -21,6 +30,12 @@ impl fmt::Display for Failure {
             Self::Io(e) => write!(f, "a file or other destination failed: {e}"),
             #[cfg(feature = "sqlite")]
             Self::Database(e) => write!(f, "the database failed: {e}"),
+            #[cfg(feature = "sqlite")]
+            Self::Unnamed { session, why } => write!(
+                f,
+                "nothing was dropped, because it is not known which commits the saved session \
+                 {session:?} needs: {why}"
+            ),
         }
     }
 }
@@ -31,7 +46,7 @@ impl error::Error for Failure {
             Self::Graph(e) => e.source(),
             Self::Io(e) => e.source(),
             #[cfg(feature = "sqlite")]
-            Self::Database(_) => None,
+            Self::Database(_) | Self::Unnamed { .. } => None,
         }
     }
 }

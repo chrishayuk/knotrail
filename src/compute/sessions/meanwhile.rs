@@ -5,7 +5,6 @@ use crate::{
     ordered2::{commit, Body, Durability, Edit, Failure, Graph, Repository, Store, Verify},
     pin, Error, Pin,
 };
-use rusqlite::Connection;
 use std::{env, fs, process, sync::Arc};
 
 struct Given;
@@ -38,9 +37,6 @@ impl Codec for Bytes {
 fn put(id: u64) -> Edit {
     Edit::PutNode(id, Body::new("Given", id, &[]).unwrap())
 }
-fn named(db: &Connection) -> Result<Vec<Pin>, Failure> {
-    tables::named(db).map_err(|_| Error::Damaged.into())
-}
 /// The session follows a commit that is in the repository but that nothing named
 /// when the compaction began. The save finds it there and does not write it again,
 /// so the compaction must not drop it.
@@ -66,7 +62,7 @@ fn a_session_that_was_saved_during_a_compaction_is_whole_after_it() {
     session.observe(&graph, [(1, 5), (2, 6)]).unwrap();
     let mut is_saved = false;
     let compacted = repo.compact_with(&store, 9, |db| {
-        let roots = named(db)?;
+        let roots = tables::named(db)?;
         if !is_saved {
             sessions.save(&mut other, "late", &mut session).unwrap();
             is_saved = true;

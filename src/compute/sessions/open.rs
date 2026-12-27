@@ -49,7 +49,7 @@ impl<C: Codec + 'static> Sessions<C> {
             return Ok(None);
         };
         // The log alone says on which commit each tick of a session ran.
-        let commits = followed(&found);
+        let commits = found.log.followed();
         let is_right = found.commits.as_deref() == commits.split_last().map(|(_, ticks)| ticks);
         let mut session = self.begin(ops, store, options, &found, commits[0], is_right)?;
         session.run_on(store, &commits).map_err(Unopened::Refused)?;
@@ -174,21 +174,6 @@ impl<C: Codec + 'static> Sessions<C> {
             .fetch_add(damaged.count() as u64, Ordering::Relaxed);
         session.restore(found.written, found.spans, found.is_whole);
     }
-}
-/// The commit of every tick of a session, last the one for the next tick.
-fn followed<V>(found: &Opened<V>) -> Vec<Pin> {
-    let mut commits = vec![found.log.entries()[0].commit()];
-    for entry in &found.log.entries()[1..] {
-        match entry.fact() {
-            Ok(Fact::Observe { .. }) => commits.push(entry.commit()),
-            Ok(Fact::Revise { from, .. }) => {
-                let rest = commits.iter_mut().skip(from as usize);
-                rest.for_each(|commit| *commit = entry.commit());
-            }
-            _ => {}
-        }
-    }
-    commits
 }
 /// The commit that an evolution starts from.
 fn based<V>(found: &Opened<V>) -> Pin {
