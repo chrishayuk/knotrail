@@ -20,6 +20,7 @@ The review contract for the 0.3 development line covers ordered traversal, the o
 10. [Import computations from other formats](importing.md). Know what an imported model can and cannot do.
 11. [Publish the crates](releasing.md).
 12. [Check compatibility](conformance.md). Exercise refusal, malformed bytes, process interruption, causal edits and rollback.
+13. [Read the draft specification](specification.md). See what v1.0 could promise, and which of it is shown today.
 
 ## Design rules
 
