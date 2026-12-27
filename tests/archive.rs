@@ -481,7 +481,8 @@ fn an_evolution_is_not_saved_as_a_session() {
     let tip = graph(&mut store);
     let mut e = Evolution::new(Sums, &Graph::open(&store, tip).unwrap(), LIMITS).unwrap();
     e.observe(&mut store, [(1, 4)]).unwrap();
-    let archive = File::new().open(ROOMY);
+    let file = File::new();
+    let archive = file.open(ROOMY);
     assert!(archive.save(NAME, e.session()).is_err());
     archive.save_evolution(NAME, &e).unwrap();
 }

@@ -6,6 +6,7 @@
 //! harmless whatever state it is in.
 use super::{
     history::compact_to,
+    place::{at, Place},
     segment::{Segment, Verify},
     store::Origin,
     Commit, Failure, Store,
@@ -16,16 +17,20 @@ use rusqlite::{
 };
 use std::{
     collections::BTreeMap,
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fs::{self, File},
     io::{self, BufWriter, Write},
     path::{Path, PathBuf},
     process,
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 const PACK: &str = "pack";
 /// Packs still being written.
 const PARTIAL: &str = "partial";
+/// What SQLite puts behind the name of a database for its journal.
+const JOURNAL: &str = "-journal";
+const PARTIAL_JOURNAL: &str = "partial-journal";
 const WRITE_BUFFER: usize = 1 << 20;
 
 mod sql {
@@ -106,6 +111,7 @@ pub struct Pack {
 pub struct Repository {
     db: Connection,
     file: PathBuf,
+    place: Place,
 }
 fn tip(db: &Connection, branch: &str) -> Result<Option<Pin>, Failure> {
     Ok(db.query_row(sql::HEAD, [branch], |r| r.get(0)).optional()?)
@@ -127,8 +133,57 @@ fn add_notes(tx: &Transaction<'_>, notes: &[Note]) -> rusqlite::Result<()> {
     }
     Ok(())
 }
-fn at(kind: io::ErrorKind, file: &Path) -> Failure {
-    io::Error::new(kind, format!("{kind}: {}", file.display())).into()
+fn directory(file: &Path) -> &Path {
+    match file.parent() {
+        Some(parent) if parent != Path::new("") => parent,
+        _ => Path::new("."),
+    }
+}
+fn with_suffix(file: &Path, suffix: &str) -> PathBuf {
+    let mut name = OsString::from(file);
+    name.push(suffix);
+    name.into()
+}
+fn pack_of(file: &Path, pin: Pin) -> PathBuf {
+    let stem: String = pin.iter().map(|b| format!("{b:02x}")).collect();
+    with_suffix(file, &format!(".{stem}.{PACK}"))
+}
+/// A name that nobody else uses, in this process or in another one.
+fn unfinished(file: &Path) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let next = NEXT.fetch_add(1, Ordering::Relaxed);
+    with_suffix(file, &format!(".{}-{next}.{PARTIAL}", process::id()))
+}
+/// Best effort. A leftover is harmless and is listed as unreferenced.
+fn discard(partial: &Path) {
+    let _ = fs::remove_file(partial);
+    let _ = fs::remove_file(with_suffix(partial, JOURNAL));
+}
+/// Files of a repository that have such an extension.
+fn files_of(file: &Path, is_wanted: impl Fn(&OsStr) -> bool) -> io::Result<Vec<PathBuf>> {
+    let mut prefix = file.file_name().unwrap_or_default().to_os_string();
+    prefix.push(".");
+    let mut out = vec![];
+    for entry in fs::read_dir(directory(file))? {
+        let path = file.with_file_name(entry?.file_name());
+        let ours = path.file_name().is_some_and(|name| {
+            name.as_encoded_bytes()
+                .starts_with(prefix.as_encoded_bytes())
+        });
+        if ours && path.extension().is_some_and(&is_wanted) {
+            out.push(path);
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+/// Whether the packs of a lost database may lie there.
+fn has_packs(file: &Path) -> io::Result<bool> {
+    Ok(!files_of(file, |e| e == PACK)?.is_empty())
+}
+fn exists(file: &Path) -> Failure {
+    let kind = io::ErrorKind::AlreadyExists;
+    at(kind, kind, file).into()
 }
 /// A head write that matched no row lost a race or named a taken branch.
 fn moved(rows: usize) -> Result<(), Failure> {
@@ -142,11 +197,17 @@ impl Repository {
     ///
     /// Refuses a file that holds anything as [`io::ErrorKind::AlreadyExists`].
     /// An empty one is taken, since creating may have been interrupted there.
+    /// Refuses in the same way while packs of that name lie there. They can be
+    /// all that is left of a repository whose database was lost.
     pub fn create(file: &Path, durability: Durability) -> Result<Self, Failure> {
+        if directory(file).try_exists()? && has_packs(file)? {
+            let what = "there are packs of a repository with this name";
+            return Err(at(io::ErrorKind::AlreadyExists, what, file).into());
+        }
         let mut db = Connection::open(file)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if !tx.query_row(sql::IS_EMPTY, [], |r| r.get(0))? {
-            return Err(at(io::ErrorKind::AlreadyExists, file));
+            return Err(exists(file));
         }
         tx.execute_batch(sql::SCHEMA)?;
         tx.commit()?;
@@ -157,7 +218,13 @@ impl Repository {
     /// [`Error::Unsupported`] and stays as it was.
     pub fn open(file: &Path, durability: Durability) -> Result<Self, Failure> {
         if !file.try_exists()? {
-            return Err(at(io::ErrorKind::NotFound, file));
+            let kind = io::ErrorKind::NotFound;
+            let is_lost = directory(file).try_exists()? && has_packs(file)?;
+            return Err(match is_lost {
+                true => at(kind, "the database is lost and its packs are there", file),
+                false => at(kind, kind, file),
+            }
+            .into());
         }
         let flags = OpenFlags::default() - OpenFlags::SQLITE_OPEN_CREATE;
         let db = Connection::open_with_flags(file, flags)?;
@@ -170,6 +237,7 @@ impl Repository {
         db.pragma_update(None, sql::FLUSH_DEVICE, durability == Durability::Device)?;
         db.execute_batch(sql::LOG)?;
         Ok(Self {
+            place: Place::of(&db)?,
             db,
             file: file.to_path_buf(),
         })
@@ -178,14 +246,8 @@ impl Repository {
         let mode = TransactionBehavior::Immediate;
         Ok(self.db.transaction_with_behavior(mode)?)
     }
-    fn beside(&self, stem: &str, extension: &str) -> PathBuf {
-        let mut name = OsString::from(&self.file);
-        name.push(format!(".{stem}.{extension}"));
-        name.into()
-    }
     fn pack(&self, pin: Pin) -> Pack {
-        let stem: String = pin.iter().map(|b| format!("{b:02x}")).collect();
-        let path = self.beside(&stem, PACK);
+        let path = pack_of(&self.file, pin);
         Pack { pin, path }
     }
     /// Read everything into memory under one verification policy.
@@ -249,6 +311,7 @@ impl Repository {
         let start = tip(&tx, from)?.ok_or(Error::Missing)?;
         moved(tx.execute(sql::CREATE_HEAD, params![name, start])?)?;
         tx.commit()?;
+        self.place.check()?;
         Ok(start)
     }
     /// Append a commit's segment and advance the branch from the commit's
@@ -317,7 +380,8 @@ impl Repository {
     pub fn add_notes(&mut self, notes: &[Note]) -> Result<(), Failure> {
         let tx = self.write()?;
         add_notes(&tx, notes)?;
-        Ok(tx.commit()?)
+        tx.commit()?;
+        Ok(self.place.check()?)
     }
     /// The content of all notes of one kind, oldest first. A damaged one is an
     /// error.
@@ -380,6 +444,7 @@ impl Repository {
             None => tx.execute(sql::CREATE_HEAD, params![branch, pin])?,
         })?;
         tx.commit()?;
+        self.place.check()?;
         Ok(pin)
     }
     /// Write a complete pack under its final name before any row names it.
@@ -387,31 +452,25 @@ impl Repository {
         &self,
         fill: impl FnOnce(&mut BufWriter<File>) -> Result<Pin, Failure>,
     ) -> Result<Pack, Failure> {
-        let partial = self.beside(&process::id().to_string(), PARTIAL);
-        let mut out = BufWriter::with_capacity(WRITE_BUFFER, File::create(&partial)?);
-        let filled = fill(&mut out).inspect_err(|_| {
-            // Best effort. A leftover is harmless and is listed as unreferenced.
-            let _ = fs::remove_file(&partial);
-        });
-        let pack = self.pack(filled?);
-        out.into_inner()
-            .map_err(io::IntoInnerError::into_error)?
-            .sync_all()?;
-        fs::rename(&partial, &pack.path)?;
-        File::open(self.directory())?.sync_all()?;
+        let partial = unfinished(&self.file);
+        let write = || -> Result<Pack, Failure> {
+            let mut out = BufWriter::with_capacity(WRITE_BUFFER, File::create(&partial)?);
+            let pack = self.pack(fill(&mut out)?);
+            out.into_inner()
+                .map_err(io::IntoInnerError::into_error)?
+                .sync_all()?;
+            fs::rename(&partial, &pack.path)?;
+            Ok(pack)
+        };
+        let pack = write().inspect_err(|_| discard(&partial))?;
+        File::open(directory(&self.file))?.sync_all()?;
         Ok(pack)
-    }
-    fn directory(&self) -> &Path {
-        match self.file.parent() {
-            Some(parent) if parent != Path::new("") => parent,
-            _ => Path::new("."),
-        }
     }
     /// Pack all history reachable from every branch and drop what it covers.
     ///
     /// Publications may continue meanwhile. They stay in SQLite until the
-    /// next compaction. Commit identities do not change. Run one compaction
-    /// per process at a time. The store must hold every current head.
+    /// next compaction. Commit identities do not change. The store must hold
+    /// every current head.
     ///
     /// The database file does not shrink. SQLite uses the space again.
     pub fn compact(&mut self, store: &Store<'_>, limit: usize) -> Result<Pack, Failure> {
@@ -433,6 +492,7 @@ impl Repository {
         }
         tx.execute(sql::ADD_PACK, [pack.pin])?;
         tx.commit()?;
+        self.place.check()?;
         Ok(pack)
     }
     /// Copy a consistent snapshot to a new file, with its packs beside it.
@@ -440,37 +500,50 @@ impl Repository {
     /// Do not copy the database file alone. Recent commits can still be in
     /// its write-ahead log. Check a backup by loading it with
     /// [`Verify::Now`] and comparing its heads with trusted pins.
+    ///
+    /// The database gets its name last, so an interrupted backup is no backup
+    /// and the same call makes it again. It can leave packs of the new name and
+    /// files that end in `.partial` or `.partial-journal`, all of them safe to
+    /// delete while there is no database of that name. Refuses a name that is
+    /// taken as [`io::ErrorKind::AlreadyExists`].
     pub fn backup(&self, to: &Path) -> Result<Repository, Failure> {
-        let name = to.to_str().ok_or(io::ErrorKind::InvalidFilename)?;
-        self.db.execute(sql::COPY, [name])?;
-        let copy = Self::open(to, Durability::Device)?;
-        for pack in copy.packs()? {
-            fs::copy(self.pack(pack.pin).path, &pack.path)?;
-            File::open(&pack.path)?.sync_all()?;
+        // SQLite would take an old log for that of the new file.
+        for taken in ["", "-wal", JOURNAL].map(|suffix| with_suffix(to, suffix)) {
+            if taken.try_exists()? {
+                return Err(exists(&taken));
+            }
         }
-        File::open(copy.directory())?.sync_all()?;
+        let partial = unfinished(to);
+        // Left by an earlier process with the same number.
+        discard(&partial);
+        self.copy_to(&partial, to)
+            .inspect_err(|_| discard(&partial))?;
+        let copy = Self::open(to, Durability::Device)?;
+        File::open(directory(to))?.sync_all()?;
         Ok(copy)
+    }
+    fn copy_to(&self, partial: &Path, to: &Path) -> Result<(), Failure> {
+        let name = partial.to_str().ok_or(io::ErrorKind::InvalidFilename)?;
+        self.db.execute(sql::COPY, [name])?;
+        for pin in pins(&Connection::open(partial)?, sql::PACKS)? {
+            let pack = pack_of(to, pin);
+            fs::copy(self.pack(pin).path, &pack)?;
+            File::open(&pack)?.sync_all()?;
+        }
+        File::open(partial)?.sync_all()?;
+        Ok(fs::rename(partial, to)?)
     }
     /// Pack files beside the database that no row names: superseded packs and
     /// leftovers of interrupted work. Delete them only while nobody else is
     /// packing. Existing mappings of a deleted file stay valid on Unix.
     pub fn unreferenced(&self) -> Result<Vec<PathBuf>, Failure> {
         let named: Vec<_> = self.packs()?.into_iter().map(|p| p.path).collect();
-        let mut prefix = self.file.file_name().unwrap_or_default().to_os_string();
-        prefix.push(".");
-        let mut out = vec![];
-        for entry in fs::read_dir(self.directory())? {
-            let path = self.file.with_file_name(entry?.file_name());
-            let ours = path.file_name().is_some_and(|name| {
-                name.as_encoded_bytes()
-                    .starts_with(prefix.as_encoded_bytes())
-            });
-            let packed = path.extension().is_some_and(|e| e == PACK || e == PARTIAL);
-            if ours && packed && !named.contains(&path) {
-                out.push(path);
-            }
-        }
-        out.sort();
+        let mut out = files_of(&self.file, |e| {
+            [PACK, PARTIAL, PARTIAL_JOURNAL]
+                .iter()
+                .any(|ours| e == *ours)
+        })?;
+        out.retain(|path| !named.contains(path));
         Ok(out)
     }
 }
