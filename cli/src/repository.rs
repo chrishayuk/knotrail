@@ -24,6 +24,8 @@ use std::{
 const LISTED: usize = 100;
 /// The fewest digits that can stand for a commit.
 const DIGITS: usize = 4;
+/// All digits of a commit.
+const WHOLE: usize = 2 * size_of::<Pin>();
 
 /// Commits with their parents.
 type History = BTreeMap<Pin, Vec<Pin>>;
@@ -143,9 +145,20 @@ impl Opened {
         let found = self.branches.iter().find(|(name, _)| name == branch);
         found.map(|(_, tip)| *tip)
     }
-    /// One commit, whose graph is built again from its rows.
-    pub fn verify_one(&self, at: &str) -> Result<Value> {
-        let commit = self.commit(at)?;
+    /// One commit, whose graph is built again from its rows. It has to be named
+    /// in full, because whatever a branch or a few digits lead to would hold.
+    pub fn verify_one(&self, whole: &str) -> Result<Value> {
+        let is_whole = whole.len() == WHOLE && whole.bytes().all(|b| b.is_ascii_hexdigit());
+        if !is_whole {
+            return Err(format!(
+                "verify compares with a commit that you kept, so it needs all {WHOLE} digits and not {whole}"
+            ));
+        }
+        let commit = self.commit(whole)?;
+        // A branch can have a name that looks like a commit.
+        if !hex(commit).eq_ignore_ascii_case(whole) {
+            return Err(format!("there is no commit {whole}"));
+        }
         let refused = |e| format!("commit {} does not hold: {e}", hex(commit));
         audit(&self.store, commit).map_err(refused)?;
         self.summary(commit)

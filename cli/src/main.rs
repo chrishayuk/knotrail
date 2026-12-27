@@ -29,7 +29,7 @@ const HELP: &str = r#"Knotrail · persistent computational graphs
   knotrail live                          (experimental, lists its commands)
 
 COMMIT is a branch, or a commit by at least its first four digits.
-Only demo, repoint and live write. repoint publishes on a branch that ends at
+verify needs all 64 digits. Only demo, repoint and live write. repoint publishes on a branch that ends at
 COMMIT, or begins a new one there. Slots start at zero. knotrail-convert turns
 the snapshots and journals of earlier versions into repositories. See docs/cli.md."#;
 

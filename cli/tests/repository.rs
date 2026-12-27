@@ -486,12 +486,27 @@ fn a_commit_is_named_by_a_branch_or_by_its_first_digits() {
     made.repository.branch(&hex(made.side), SIDE).unwrap();
     assert_eq!(commit(&hex(made.side)), hex(made.side));
 }
+#[test]
+fn verify_takes_a_whole_commit_only() {
+    let home = Home::new("whole");
+    let mut made = made(&home.file(FILE));
+    let (tip, unknown) = (hex(made.side), "0".repeat(64));
+    home.ok(&["verify", FILE, &tip]);
+    for part in [MAIN, SIDE, &tip[..8], &tip[..63], &format!("{tip}0"), ""] {
+        home.refuses(&["verify", FILE, part], "needs all 64 digits");
+    }
+    home.refuses(&["verify", FILE, &unknown], "there is no branch or commit");
+    // The name of a branch does not stand for a commit either.
+    made.repository.branch(&unknown, SIDE).unwrap();
+    home.refuses(&["verify", FILE, &unknown], "there is no commit");
+}
 /// Everything that can be asked without writing.
 fn ask_everything(home: &Home, file: &str) {
+    let tip = home.ok(&["inspect", file, MAIN]);
     for args in [
         &["inspect", file][..],
         &["inspect", file, SIDE],
-        &["verify", file, MAIN],
+        &["verify", file, tip["commit"].as_str().unwrap()],
         &[
             "query",
             file,

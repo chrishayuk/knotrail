@@ -86,9 +86,8 @@ impl Kind {
     /// What can be done with it instead.
     const fn hint(self) -> &'static str {
         match self {
-            Self::Snapshot | Self::Journal | Self::Older => {
-                "Turn it into one with knotrail-convert"
-            }
+            Self::Snapshot | Self::Journal => "Turn it into one with knotrail-convert",
+            Self::Older => "knotrail-convert converts it",
             Self::Pack => {
                 "Name the repository, which is the file beside it that its name begins with"
             }
@@ -100,6 +99,7 @@ impl Kind {
     pub fn expect_repository(file: &str) -> Result<()> {
         match Self::of(file)? {
             Self::Repository => Ok(()),
+            older @ Self::Older => Err(format!("{file} is {older}. {}", older.hint())),
             found => Err(format!(
                 "{file} is {found} and not a repository. {}",
                 found.hint()
