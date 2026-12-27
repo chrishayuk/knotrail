@@ -42,6 +42,20 @@ impl Runs {
             Self::Evolution(e) => _ = e.settle(store).unwrap(),
         }
     }
+    pub fn intervene(
+        &mut self,
+        store: &mut Store<'_>,
+        (tick, node): (u64, u64),
+        value: Option<f64>,
+    ) -> Told {
+        match self {
+            Self::Session(s) => {
+                let done = s.intervene(&tip(store, s), tick, node, value);
+                told(done, |_| vec![])
+            }
+            Self::Evolution(e) => told(e.intervene(store, tick, node, value), learned),
+        }
+    }
     fn demand(&mut self, store: &Store<'_>, tick: u64, node: u64) -> Told {
         match self {
             Self::Session(s) => told(s.demand(&tip(store, s), tick, [node]), |_| vec![]),
@@ -113,13 +127,7 @@ impl Call {
         match (self.choice, runs) {
             (0..=11, runs) => runs.observe(store, self.observed()),
             (choice @ 12..=15, runs) => {
-                let value = (choice < 15).then_some(value);
-                match runs {
-                    Runs::Evolution(e) => told(e.intervene(store, tick, node, value), learned),
-                    Runs::Session(s) => {
-                        told(s.intervene(&tip(store, s), tick, node, value), nothing)
-                    }
-                }
+                runs.intervene(store, (tick, node), (choice < 15).then_some(value))
             }
             (16, Runs::Evolution(e)) => told(e.withdraw(store, tick, source), learned),
             (16, Runs::Session(s)) => told(s.withdraw(&tip(store, s), tick, source), nothing),
