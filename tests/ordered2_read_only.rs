@@ -152,7 +152,7 @@ fn a_publication_meanwhile_is_not_missed() {
         runs += 1;
         let found = heads(repository);
         writer.branch(&format!("later {runs}"), MAIN)?;
-        writer.compact(&store, LIMIT)?;
+        writer.compact(&store, &[], LIMIT)?;
         // Still the same moment, whatever is read first.
         assert_eq!(check_all(repository)?, found);
         Ok(found)
@@ -169,7 +169,7 @@ fn a_pack_that_goes_meanwhile_is_not_taken_for_lost() {
     let dir = Scratch::new("look-pack");
     let mut writer = sample.publish(&dir.file());
     let store = writer.load(Verify::Now).unwrap();
-    let pack = writer.compact(&store, LIMIT).unwrap().path;
+    let pack = writer.compact(&store, &[], LIMIT).unwrap().path;
     let away = dir.0.join("away");
     let look = |is_lost: bool| {
         let mut runs = 0;

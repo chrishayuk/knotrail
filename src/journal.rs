@@ -21,7 +21,12 @@ const TABLE: &str = "qgraph_v1";
 const SCHEMA: &str = "CREATE TABLE qgraph_v1(
     revision INTEGER PRIMARY KEY, root BLOB NOT NULL UNIQUE CHECK(length(root)=32),
     data BLOB NOT NULL) STRICT;";
-const FLUSH: &str = "PRAGMA synchronous=FULL;";
+/// Ask the device to empty its cache with each sync, also while a file is created.
+/// Otherwise a page can be there and the journal that could restore it not.
+const FLUSH_DEVICE: &str = "PRAGMA fullfsync=1;";
+/// Not only FULL. A commit removes SQLite's own journal, and if a loss of power
+/// brings that name back, the commit is undone. This syncs the directory too.
+const FLUSH: &str = "PRAGMA synchronous=EXTRA;";
 
 /// A failed operation never yields a partially decoded view.
 #[derive(Debug)]
@@ -95,6 +100,16 @@ enum Access {
     Reader(PathBuf),
 }
 const ZERO: Pin = [0; 32];
+/// On macOS SQLite syncs the directory only as far as the cache of the device, and
+/// a commit is final once the name of its journal is gone for good.
+fn flush_names(db: &Connection) -> Result<(), Failure> {
+    let directory = db.path().map(Path::new).and_then(Path::parent);
+    if let Some(directory) = directory.filter(|_| cfg!(target_os = "macos")) {
+        let synced = fs::File::open(directory).and_then(|names| names.sync_all());
+        synced.map_err(|e| Failure::refused(e.kind(), "it could not be synced", directory))?;
+    }
+    Ok(())
+}
 fn head(db: &Connection) -> Result<Pin, Failure> {
     match db
         .query_row(
@@ -139,6 +154,7 @@ impl Journal {
     /// keeps its content. One that is empty or not there becomes a journal.
     pub fn open(file: &Path, limit: usize) -> Result<Self, Failure> {
         let mut db = connect(file, OpenFlags::SQLITE_OPEN_CREATE)?;
+        db.execute_batch(FLUSH_DEVICE)?;
         create(&mut db, SCHEMA)?;
         if !patiently(|| has_table(&db, TABLE))? {
             return Err(Error::Unsupported.into());
@@ -208,6 +224,7 @@ impl Journal {
             rusqlite::params![root, bytes],
         )?;
         tx.commit()?;
+        flush_names(db)?;
         Ok(root)
     }
     /// Recheck the complete linear history at a pinned head. Counts revisions
