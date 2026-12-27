@@ -162,7 +162,7 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 
 | Evidence | How |
 |---|---|
-| **Upgrades.** [Sessions saved by v0.4.2 and v0.7.7](../tests/saved_by.rs) continue with every result, a repository of v0.4.2 is read and continued, and [receipts of v0.6.1](../tests/verdict.rs) keep their meaning | Automatic |
+| **Upgrades.** [Sessions saved by v0.4.2 and v0.7.7](../tests/saved_by.rs) continue with all evidence and compute their results again, a repository of v0.4.2 is read and continued, and [receipts of v0.6.1](../tests/verdict.rs) keep their meaning | Automatic |
 | **Upgrades.** The [bytes of an ordered2 history](../tests/pinned.rs) stay the same | Automatic |
 | **Faults.** Killed processes in a [repository](../tests/ordered2_recovery.rs) and an [archive](../tests/archive.rs), [every changed byte of a segment](../tests/ordered2.rs), [panics](../tests/panics.rs) and [stops at every point](../tests/budget.rs) | Automatic |
 | **Faults.** [Files that are lost, shared or half written](../tests/repository_faults.rs), and a full disk. Seven defects were found and fixed | Automatic, some of it only on macOS |
@@ -189,6 +189,6 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 | Missing | Who |
 |---|---|
 | A decision on the [compatibility](specification.md#10-compatibility-policy) and [migration](specification.md#11-migration-policy) policies. Both are proposals | The owner of the project |
-| A version for repositories, causes and the JSON of the CLI, or a decision to go without | The owner of the project |
+| A version for repositories and the JSON of the CLI, or a decision to go without | The owner of the project |
 | Every row of the [conformance table](specification.md#13-conformance) that says partly or not yet | Engine |
 | A second review of the specification | Independent review |
