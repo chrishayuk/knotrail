@@ -13,6 +13,7 @@
 - **`Operations::version` has to cover `delay`, `topics` and `watches`.** With an index they are compared before each run, and `Refusal::Redeclared` says that the operations changed and their version did not. Without an index nothing changes.
 - `Options` has a new field, `index`. Code that lists every field needs it, or `..Options::DEFAULT`.
 - **`pin` no longer needs the feature `snapshot`.** It has the small feature `digest` now, which `snapshot` and `ordered2` bring along. `ordered2`, `compute` and `sqlite` no longer enable `snapshot`, and `sqlite` enables `ordered2`. **If you use `journal`, `ordered2::import`, `ordered2::export` or `ordered2::Migration`, add `snapshot` to your features.** No stored byte changes.
+- **Less work for the cause of each operation.** The bytes of its uses were copied and encoded again to be hashed. Now they are hashed as they are stored. No cause and no stored byte changes. A consumer found it.
 
 ### Added
 

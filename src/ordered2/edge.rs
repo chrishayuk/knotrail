@@ -2,9 +2,12 @@
 use super::{
     record::{finite, Body, Record},
     tree::Key,
-    wire::{Reader, Writer},
+    wire::Reader,
 };
 use crate::{Error, Id};
+
+/// Bytes of a use before its body.
+const HEAD: usize = 28;
 
 /// A directed use to store. The ID names this use for as long as it exists,
 /// including when its slot, target or properties change.
@@ -26,18 +29,22 @@ impl EdgeDecl {
         if self.id == 0 {
             return Err(Error::Invalid);
         }
-        let mut w = Writer::new();
-        w.u64(self.id);
-        w.u64(self.target);
-        w.u64(finite(self.weight)?.to_bits());
-        w.u32(self.port);
-        w.raw(self.body.as_bytes());
-        Ok(w.finish())
+        let head = head(self.id, self.target, finite(self.weight)?, self.port);
+        Ok([&head, self.body.as_bytes()].concat())
     }
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self, Error> {
         // Position is not part of a declaration.
         Outgoing::decode(Key::default(), bytes).map(|u| u.declaration())
     }
+}
+/// The bytes of a use before its body. Causes hash them too.
+fn head(id: Id, target: Id, weight: f64, port: u32) -> [u8; HEAD] {
+    let mut out = [0; HEAD];
+    out[..8].copy_from_slice(&id.to_le_bytes());
+    out[8..16].copy_from_slice(&target.to_le_bytes());
+    out[16..24].copy_from_slice(&weight.to_bits().to_le_bytes());
+    out[24..].copy_from_slice(&port.to_le_bytes());
+    out
 }
 /// One directed use in a pinned graph.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -73,6 +80,12 @@ impl<'a> Outgoing<'a> {
             port: r.u32()?,
             record: Record::decode(r.rest())?,
         })
+    }
+    /// Its stored bytes are these and then its record. Reading it has checked
+    /// what [`EdgeDecl::encode`] checks.
+    #[cfg(feature = "compute")]
+    pub(crate) fn head(&self) -> [u8; HEAD] {
+        head(self.id, self.target, self.weight, self.port)
     }
     /// Copy into an editable declaration.
     pub fn declaration(&self) -> EdgeDecl {
