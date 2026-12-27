@@ -63,6 +63,22 @@ fn a_changed_past_goes_on_beside_the_one_that_was() {
     assert!(repo.branch_at("other", past[1], &store).is_err());
     assert_eq!(repo.head("other").unwrap(), Some(other.pin()));
 }
+/// Two writers go on from the same commit. The one that comes second is told so
+/// and moves nothing.
+#[test]
+fn a_second_writer_on_the_same_parent_is_stale() {
+    let dir = Dir::new("stale");
+    let (mut repo, mut store) = (dir.create(), Store::new());
+    let past = published(&mut repo, &mut store);
+    let mut late = Repository::open(&dir.0.join("graph"), Durability::System).unwrap();
+    let [first, second] = [10, 20].map(|id| commit(&store, &[past[2]], &[add(id)]).unwrap());
+    repo.publish(MAIN, &first, &[]).unwrap();
+    let refused = late.publish(MAIN, &second, &[]);
+    assert!(matches!(refused, Err(Failure::Graph(Error::Stale))));
+    for repo in [&repo, &late] {
+        assert_eq!(repo.head(MAIN).unwrap(), Some(first.pin()));
+    }
+}
 #[test]
 fn a_commit_that_was_never_published_starts_no_branch() {
     let dir = Dir::new("trial");

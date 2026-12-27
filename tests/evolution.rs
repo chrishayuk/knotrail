@@ -273,6 +273,20 @@ fn an_edit_holds_from_the_next_tick_and_never_before() {
     assert_eq!(e.session().value(0, LEARNED + 4), None);
 }
 #[test]
+fn the_tick_after_a_learned_edit_has_no_revision_before_it_ran() {
+    let mut store = Store::new();
+    let (first, mut e) = start(&mut store);
+    assert_eq!(e.session().revision_at(0), None);
+    e.observe(&mut store, [(1, 0.125), (2, -0.375)]).unwrap();
+    let learned = e.session().revision();
+    assert_ne!(learned, first);
+    assert_eq!(e.session().revision_at(0), Some(first));
+    assert_eq!(e.session().revision_at(1), None);
+    e.observe(&mut store, []).unwrap();
+    assert_eq!(e.session().revision_at(1), Some(learned));
+    assert_eq!(e.session().revision_at(2), None);
+}
+#[test]
 fn changing_what_was_learned_changes_every_later_graph_and_can_be_undone() {
     let mut store = Store::new();
     let (first, mut e) = start(&mut store);
