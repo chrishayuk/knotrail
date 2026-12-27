@@ -750,11 +750,14 @@ impl Repository {
                 })?;
             }
             file.sync_all()?;
+            // The packs keep their names before the database gets its own.
+            File::open(directory(to))?.sync_all()?;
             Ok((to.to_path_buf(), ()))
         })?;
-        let copy = Self::open(to, Durability::Device)?;
+        // SQLite makes files beside it when it is opened, and those without the
+        // database would keep the next backup from its name.
         File::open(directory(to))?.sync_all()?;
-        Ok(copy)
+        Self::open(to, Durability::Device)
     }
     /// Pack files beside the database that no row names: superseded packs and
     /// leftovers of interrupted work. Delete them only while nobody else is
