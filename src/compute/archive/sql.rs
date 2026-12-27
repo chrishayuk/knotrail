@@ -1,7 +1,11 @@
 //! Statements and tables.
+/// The cache is in KiB and takes only what is touched. Results are found by a
+/// digest, so a save of very many goes all over the index. Once that outgrows the
+/// cache, SQLite writes pages out and reads them again for nearly every row.
 pub const PRAGMAS: &str = "PRAGMA journal_mode=WAL;
     PRAGMA synchronous=FULL;
-    PRAGMA fullfsync=1;";
+    PRAGMA fullfsync=1;
+    PRAGMA cache_size=-65536;";
 /// One row if the tables below are all there.
 pub const IS_READY: &str =
     "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='compute_size'";
@@ -52,9 +56,10 @@ pub const TICKS: &str = "SELECT tick,observations FROM compute_tick WHERE name=?
 pub const LAST_USE: &str = "SELECT coalesce(max(used),0) FROM compute_result";
 pub const FORGET_USE: &str = "UPDATE compute_result SET used=1";
 pub const TOUCH: &str = "UPDATE compute_result SET used=?2 WHERE cause=?1 RETURNING length(value)";
-pub const ADD: &str =
-    "INSERT INTO compute_result(cause,digest,identity,used,value) VALUES(?1,?2,?3,?4,?5)
-     ON CONFLICT(cause) DO NOTHING";
+/// Not `ON CONFLICT DO NOTHING`, with which SQLite keeps a journal for each row
+/// to take back what the trigger did. It is written to a file once it was large.
+pub const ADD: &str = "INSERT OR IGNORE INTO compute_result(cause,digest,identity,used,value)
+     VALUES(?1,?2,?3,?4,?5)";
 pub const RESULT: &str = "SELECT digest,identity,value FROM compute_result WHERE cause=?1";
 pub const DROP: &str = "DELETE FROM compute_result WHERE cause=?1";
 pub const DROP_OLDEST: &str = "DELETE FROM compute_result WHERE sequence=(
