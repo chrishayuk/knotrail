@@ -96,8 +96,9 @@ pub struct Session<O: Operations> {
     meter: Meter,
     /// Whether an evolution decides where one call ends and the next begins.
     is_driven: bool,
-    /// What this call of an evolution put in doubt, or would have. Whoever
-    /// computes with each change computes these once the graphs are known.
+    /// What this call of an evolution put in doubt, or would have. Nothing is
+    /// followed through these twice. Whoever computes with each change computes
+    /// them once the graphs are known.
     affected: BTreeSet<Place>,
 }
 fn longest_delay<O: Operations>(ops: &O, row: &Row<'_>) -> u64 {
