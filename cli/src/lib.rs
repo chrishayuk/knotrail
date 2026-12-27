@@ -4,9 +4,15 @@
 #[doc(hidden)]
 pub mod answer;
 #[doc(hidden)]
+pub mod change;
+#[doc(hidden)]
+pub mod kind;
+#[doc(hidden)]
 pub mod live;
 #[doc(hidden)]
 pub mod reach;
+#[doc(hidden)]
+pub mod repository;
 
 use knotrail::Pin;
 use std::{fmt::Display, fs::File, io::Read};

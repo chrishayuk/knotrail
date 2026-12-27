@@ -8,7 +8,7 @@ struct GridRecording: Decodable {
     let weight: Double
   }
   struct Frame: Decodable {
-    let step, root, label, reason, formula: String
+    let step, commit, label, reason, formula: String
     let tick: Int
     let values: [Double?]
     let ran: [[Int]]
@@ -67,7 +67,7 @@ struct GridTour: View {
             HStack {
               Text(step.label).font(.title2.bold())
               Spacer()
-              Text("Tick \(step.tick)  ·  \(step.ran.count) runs  ·  \(step.root.prefix(9))")
+              Text("Tick \(step.tick)  ·  \(step.ran.count) runs  ·  \(step.commit.prefix(9))")
                 .font(.system(.body, design: .monospaced))
             }
             Text(step.reason).frame(height: 54, alignment: .topLeading)
@@ -165,9 +165,9 @@ enum GridQuestion: String, CaseIterable {
   func run(_ file: URL, budget: Int) async throws -> Reply {
     let engine = Engine()
     let opened = try await engine.send(["op": "open", "path": file.path])
-    guard let root = opened.graph?.root else { throw EngineFailure(reason: "Missing snapshot") }
+    guard let commit = opened.graph?.commit else { throw EngineFailure(reason: "Missing graph") }
     return try await engine.send([
-      "op": "query", "root": root, "text": query, "budget": String(budget)
+      "op": "query", "commit": commit, "text": query, "visits": String(budget)
     ])
   }
 }
@@ -194,13 +194,13 @@ private struct GridLab: View {
           running = true
           Task {
             defer { running = false }
-            guard let file = Bundle.main.url(forResource: "supply", withExtension: "ktr") else {
-              output = "Missing supply.ktr. Rebuild with workbench/build.sh."
+            guard let file = Bundle.main.url(forResource: "supply", withExtension: "db") else {
+              output = "Missing supply.db. Rebuild with workbench/build.sh."
               return
             }
             do {
               let reply = try await question.run(file, budget: budget)
-              let ids = (reply.results ?? []).joined(separator: ", ")
+              let ids = (reply.rows ?? []).joined(separator: ", ")
               output = "IDs [\(ids)] · \(reply.visits ?? 0) visits"
             } catch {
               output = "Refused · " + error.localizedDescription

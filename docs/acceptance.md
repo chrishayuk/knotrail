@@ -147,13 +147,12 @@ The [storage of v0.9](storage-0.9.md) is coming in part by part. **Main cannot b
 
 | Evidence | How |
 |---|---|
-| [Bounded paths and a small Cypher subset](../tests/query.rs) for ordered1. [Workbench](../workbench/bridge/src/lib.rs) uses them | Automatic |
-| The same queries on ordered2 graphs, [compared with ordered1 on random graphs](../tests/query_graph.rs) and with [what v0.8.0 answered](../convert/tests/convert.rs), with a second limit on the [uses that are read](../tests/query_costs.rs), because one visit against the direction of the uses can read many. The [CLI](../cli/src/answer.rs) uses them | Automatic |
+| [Bounded paths and a small Cypher subset](../tests/query.rs) for ordered1. Nothing but the library offers them | Automatic |
+| The same queries on ordered2 graphs, [compared with ordered1 on random graphs](../tests/query_graph.rs) and with [what v0.8.0 answered](../convert/tests/convert.rs), with a second limit on the [uses that are read](../tests/query_costs.rs), because one visit against the direction of the uses can read many. The CLI and Workbench use them through [one function](../cli/src/answer.rs) | Automatic |
 | [What reaches what](ordered2.md#what-reaches-what) in an ordered2 graph, the shortest way and an order, [compared with plain searches](../tests/analysis.rs). The [CLI](../cli/tests/live.rs) uses each of the three | Automatic |
 
 | Missing | Who |
 |---|---|
-| Workbench still asks ordered1 | Engine |
 | A consumer outside this repository | QLM, once it needs one |
 
 The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) before this goal.
