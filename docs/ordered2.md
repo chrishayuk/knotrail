@@ -76,7 +76,7 @@ A batch of edits is judged by its final state. Every target must exist, and an e
 
 Preparing a commit publishes nothing. The reference repository stores the new segment and moves a branch in one SQLite transaction, only if the branch still points at the commit's first parent. A store in memory can hold more than was published, such as a trial. Whatever a commit shares with that is stored with it, so a published branch never rests on something that only one process had. A merge is refused unless all its parents are published.
 
-`branch` starts a branch at the tip of another one, and `branch_at` at any commit that was published, which is how a changed past goes on beside the one that was. The store you give it says where that commit is kept. After a compaction load it again first. If a store was loaded with `load_mapped`, starting such a branch or merging a commit from a pack reads the pack's whole directory once, 48 bytes for each object, to see that it is the pack it should be.
+`branch` starts a branch at the tip of another one, and `branch_at` at any commit that was published, which is how a changed past goes on beside the one that was. The store you give it says where that commit is kept. After a compaction load it again first. If a store was loaded with `load_mapped`, starting such a branch or merging a commit from a pack reads the pack's whole directory once, 48 bytes for each object, to see that it is the pack it should be. A commit that comes back to something only a mapped pack holds, as a merge or a revert does, writes those objects again. On 20,000 occurrences that was 5 to 6 KB, and the next compaction drops the copies.
 
 A merge combines changes by occurrence and by complete ordered row. Two different changes to one row conflict, because the order of its uses matters. A history with several latest common ancestors is refused. **A clean merge is a valid graph, not a valid computation.** The consumer must requalify it.
 
@@ -177,6 +177,37 @@ The database uses a write-ahead log. Do not copy its file alone: use `backup`, t
 - **Packs without their database are not an empty repository.** `create` refuses that name and `open` says that the database is lost. Put a backup of it back. The packs alone do not tell where the branches were.
 
 The library has no unsafe code and does not create mappings. The caller supplies one and must keep its bytes unchanged.
+
+### What faults do
+
+The tests cause each fault and then read every branch and all of its history again. No commit that was reported as done was lost, except where the table says that heads go back.
+
+| Fault | Outcome |
+|---|---|
+| The process is killed before any system call that changes a file, or halfway through a write | The old or the new state, complete. Tried at every call of publishing both ways, compaction, backup and saving a session, on macOS |
+| Any of these calls fails, once or from then on | An error, or the work is done. Trying again works, with the same repository or a new one |
+| A sync fails and goes on failing | An error, **but the commit, or the backup, can be there after reopening**. Look before trying again |
+| Only the full flush of the device fails, and an ordinary sync works | A pack that is being written: an error. The database: SQLite makes the ordinary sync and **reports nothing** |
+| A full disk, or a file that may not grow | An error. Everything published stays, and trying again with room works |
+| A pack that is cut, changed, missing or unreadable | Refused, also by `compact`, which then drops nothing |
+| A changed byte in the database | Refused, or the same commits. **A branch can have another name**, because SQLite has no digests |
+| A log that is cut or changed | An earlier state, complete, **without an error** |
+| An old log beside a newer database | The old heads, **without an error** |
+| The database is removed, renamed or replaced while it is open | Every write is an error. What was written since is lost |
+| The database is lost and its packs are there | An error, both to open it and to create a new one |
+| Several threads or processes publish and compact at once | Nothing that was reported as done is lost |
+| A lock held by another process | An error after five seconds. Readers go on |
+| Files opened while they were read-only | SQLite can leave a log and an index that are read-only too. Make those writable as well |
+
+Only pins kept elsewhere reveal the cases without an error. In [random histories](../tests/storage_histories.rs) of commits, branches, merges, reverts, compactions, backups and restores, every state was read again after each step and equalled a plain model. The Python reader read the same repositories, whole and damaged, and [gave the same answer](ordered2-format.md#a-second-reader) each time. Two processes published to one branch while a third compacted, and no reported publication was lost.
+
+**Not shown.** Killing a process says nothing about a loss of power, and neither does a test that a sync was asked for. The faults at every system call run only on macOS with Apple silicon. Network file systems, two machines on one volume, two backups to one new name at the same moment, disks that return wrong data without an error, and Windows were not tried.
+
+More seeds, steps, rounds and changed bytes:
+
+```sh
+KNOTRAIL_LONG=1 cargo test --release --all-features --test repository_faults --test storage_steps --test storage_faults --test storage_histories --test storage_processes
+```
 
 ## Carry a history over
 
