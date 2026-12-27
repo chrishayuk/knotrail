@@ -260,12 +260,14 @@ fn field(work: &mut Work, resource: Resource) -> &mut u64 {
         Resource::Cost => &mut work.cost,
         Resource::Bytes => &mut work.bytes,
         Resource::Edits => &mut work.edits,
+        other => panic!("no field for {other}"),
     }
 }
 fn measured(spent: &mut Spent, measure: Measure) -> &mut Work {
     match measure {
         Measure::Logical => &mut spent.logical,
         Measure::Physical => &mut spent.physical,
+        other => panic!("no such work: {other}"),
     }
 }
 fn only(measure: Measure, resource: Resource, most: u64) -> Budget {
@@ -273,6 +275,7 @@ fn only(measure: Measure, resource: Resource, most: u64) -> Budget {
     let work = match measure {
         Measure::Logical => &mut budget.logical,
         Measure::Physical => &mut budget.physical,
+        other => panic!("no such work: {other}"),
     };
     *field(work, resource) = most;
     budget
