@@ -233,9 +233,9 @@ impl Operations for Formulas {
     fn accepts_pending(&self, edge: &Outgoing<'_>) -> bool {
         !matches!(Role::of(edge), Some(Role::Needs | Role::Audits))
     }
-    fn waits(&self, call: &Call<'_, f64>) -> Vec<Wait> {
+    fn waits(&self, call: &Call<'_, f64>) -> Result<Vec<Wait>, Self::Error> {
         let is_known = |input: &knotrail::compute::Input<'_, f64>| input.value().is_some();
-        match Does::of(&call.node.record) {
+        Ok(match Does::of(&call.node.record) {
             Some(Does::Input) if call.observed.is_none() && !call.inputs.iter().any(is_known) => {
                 vec![Wait::Observation]
             }
@@ -249,7 +249,7 @@ impl Operations for Formulas {
                 missing.map(|input| Wait::Use(input.edge.id)).collect()
             }
             _ => vec![],
-        }
+        })
     }
     fn run(&self, call: Call<'_, f64>) -> Result<f64, String> {
         let does = Does::of(&call.node.record).ok_or("unknown operation")?;

@@ -59,13 +59,13 @@ impl Operations for Plan {
         let is_release = node.record.label == RELEASE;
         is_release.then(|| blocks(node.id)).into_iter().collect()
     }
-    fn waits(&self, call: &Call<'_, String>) -> Vec<Wait> {
+    fn waits(&self, call: &Call<'_, String>) -> Result<Vec<Wait>, Self::Error> {
         let topic = blocks(call.node.id);
         let is_blocked = call.found(&topic).is_some_and(|issues| !issues.is_empty());
-        is_blocked
+        Ok(is_blocked
             .then_some(Wait::Topic(topic))
             .into_iter()
-            .collect()
+            .collect())
     }
     fn run(&self, call: Call<'_, String>) -> Result<String, Infallible> {
         Ok(match call.node.record.label {

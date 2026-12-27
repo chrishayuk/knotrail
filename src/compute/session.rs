@@ -15,7 +15,7 @@ use super::{
     trace::Trace,
     trail,
     unwind::concluded,
-    Mismatch, Operations, Options, Place, Refusal, Wait,
+    Absent, Mismatch, Operations, Options, Place, Refusal, Wait,
 };
 use crate::{
     ordered2::{Graph, Occurrence, Row},
@@ -353,10 +353,14 @@ impl<O: Operations> Session<O> {
             self.memo.add(size.saturating_add(note), old);
         }
     }
-    pub(super) fn follow(&self, graph: &Graph<'_>) -> Result<(), Error> {
-        (graph.commit() == self.revision())
-            .then_some(())
-            .ok_or(Error::Stale)
+    fn follows(&self, graph: &Graph<'_>) -> bool {
+        graph.commit() == self.revision()
+    }
+    pub(super) fn follow(&self, graph: &Graph<'_>) -> Result<(), Refusal<O::Error>> {
+        match self.follows(graph) {
+            true => Ok(()),
+            false => Err(Refusal::OtherGraph),
+        }
     }
     pub(super) fn graphs<'r, 'g>(&'r self, graph: &Graph<'g>) -> Graphs<'r, 'g> {
         Graphs::new(*graph, &self.state.revisions)
@@ -408,12 +412,13 @@ impl<O: Operations> Session<O> {
         nodes: impl IntoIterator<Item = Id>,
     ) -> Result<Trace, Refusal<O::Error>> {
         if tick >= self.ticks() {
-            return Err(Error::Missing.into());
+            return Err(Absent::Tick(tick).into());
         }
         let at = *self.graphs(graph).at(tick)?.graph();
         let mut wanted = BTreeSet::new();
         for id in nodes {
-            at.get(id)?;
+            let unknown = Absent::Occurrence { node: id, tick };
+            Refusal::unless(at.get(id), unknown.into())?;
             if self.state.stale.contains((tick, id)) {
                 wanted.insert((tick, id));
             }
@@ -432,7 +437,9 @@ impl<O: Operations> Session<O> {
     /// Give up results at ticks before the given one to save memory. They are
     /// computed again if something needs them. Evidence is always kept.
     pub fn release(&mut self, graph: &Graph<'_>, before: u64) -> Result<(), Error> {
-        self.follow(graph)?;
+        if !self.follows(graph) {
+            return Err(Error::Stale);
+        }
         let before = before.min(self.ticks());
         self.state.release(before);
         Ok(())
@@ -458,8 +465,8 @@ impl<O: Operations> Session<O> {
         self.start_call();
         self.follow(graph)?;
         let ticks: Vec<_> = ticks.into_iter().collect();
-        if ticks.iter().any(|tick| *tick >= self.ticks()) {
-            return Err(Error::Missing.into());
+        if let Some(tick) = ticks.iter().find(|tick| **tick >= self.ticks()) {
+            return Err(Absent::Tick(*tick).into());
         }
         check::run(
             &self.context(&self.graphs(graph)),

@@ -46,9 +46,9 @@ impl Operations for Sheet {
     fn delay(&self, edge: &Outgoing<'_>) -> u64 {
         (edge.record.label == BEFORE).into()
     }
-    fn waits(&self, call: &Call<'_, i64>) -> Vec<Wait> {
+    fn waits(&self, call: &Call<'_, i64>) -> Result<Vec<Wait>, Self::Error> {
         let is_open = call.node.record.label == GIVEN && call.observed.is_none();
-        is_open.then_some(Wait::Observation).into_iter().collect()
+        Ok(is_open.then_some(Wait::Observation).into_iter().collect())
     }
     fn run(&self, call: Call<'_, i64>) -> Result<i64, ()> {
         let sum: i64 = call.inputs.iter().filter_map(|input| input.value()).sum();

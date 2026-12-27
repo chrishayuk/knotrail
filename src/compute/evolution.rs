@@ -272,7 +272,7 @@ impl<O: Evolve> Evolution<O> {
             .follow(ops, meter, graph.store(), graph.commit())?;
         // Evidence can name an occurrence that no longer exists by then.
         for id in self.session.state().evidence.at(tick) {
-            graph.get(id)?;
+            Refusal::unless(graph.get(id), Refusal::Stranded(id))?;
         }
         let nodes = self.editors.now().iter().copied();
         trace.extend(self.session.establish(graph, tick, nodes)?);

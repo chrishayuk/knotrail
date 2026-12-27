@@ -77,12 +77,14 @@ impl Operations for Toy {
         let chosen = edges.filter(|e| self.is_candidate(e) && e.weight > plain);
         Ok(chosen.map(|e| e.id).collect())
     }
-    fn waits(&self, call: &Call<'_, f64>) -> Vec<Wait> {
+    fn waits(&self, call: &Call<'_, f64>) -> Result<Vec<Wait>, Self::Error> {
         let is_given = call.node.record.label == GIVEN;
-        match is_given && call.observed.is_none() && values(call).count() == 0 {
-            true => vec![Wait::Observation],
-            false => vec![],
-        }
+        Ok(
+            match is_given && call.observed.is_none() && values(call).count() == 0 {
+                true => vec![Wait::Observation],
+                false => vec![],
+            },
+        )
     }
     fn cost(&self, call: &Call<'_, f64>) -> u64 {
         COST * call.inputs.len() as u64
