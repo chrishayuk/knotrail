@@ -1,0 +1,328 @@
+#![cfg(all(
+    feature = "compute",
+    feature = "sqlite",
+    target_os = "macos",
+    target_arch = "aarch64"
+))]
+//! Stops the process, or fails, at every single system call with which the
+//! engine and SQLite change files. This says nothing about a loss of power.
+#[path = "stored/calls.rs"]
+mod calls;
+#[allow(dead_code)]
+mod saved;
+mod stored;
+
+use calls::Fault;
+use knotrail::{compute::Session, ordered2::*, snapshot::Pin};
+use std::{os::unix::process::ExitStatusExt, path::Path};
+use stored::*;
+
+/// What each kind of work starts from.
+struct Start {
+    sample: Sample,
+    /// The graph that the saved session runs on.
+    store: Store<'static>,
+    tip: Pin,
+}
+impl Start {
+    fn new() -> Self {
+        let mut store = Store::new();
+        let tip = saved::graph(&mut store);
+        let sample = Sample::new();
+        Self { sample, store, tip }
+    }
+    /// A repository and a saved session, both as a stopped process leaves them.
+    fn files(&self) -> Scratch {
+        let left = self.sample.left_behind("steps");
+        let live = saved::File::new();
+        let archive = live.open(saved::ROOMY);
+        archive.save(saved::NAME, &self.session(TICKS)).unwrap();
+        copy_files(&live.0, &left.0);
+        assert!(left.0.join("archive-wal").exists());
+        left
+    }
+    fn graph(&self) -> Graph<'_> {
+        Graph::open(&self.store, self.tip).unwrap()
+    }
+    fn session(&self, ticks: u64) -> Session<saved::Sums> {
+        saved::observed(&self.graph(), 1..=ticks)
+    }
+    /// Opens, works, says that the work was reported as done, and closes.
+    fn work(&self, work: Work, dir: &Path, done: impl FnOnce()) -> Result<(), Failure> {
+        if work == Work::Save {
+            let file = dir.join("archive");
+            let archive = knotrail::compute::Archive::open(&file, saved::Bytes, saved::ROOMY)?;
+            let archive = std::sync::Arc::new(archive);
+            let g = self.graph();
+            let resumed = archive.resume(saved::NAME, saved::Sums, &self.store, saved::LIMITS);
+            let resumed = resumed.map_err(|e| match e {
+                knotrail::compute::Unresumed::Archive(failure) => failure,
+                other => panic!("{other:?}"),
+            })?;
+            let mut session = resumed.expect("a saved session is never missing");
+            session.observe(&g, [(1, TICKS + 1)]).unwrap();
+            archive.save(saved::NAME, &session)?;
+            calls::aside(done);
+            return Ok(());
+        }
+        let mut repo = Repository::open(&dir.join("graph"), Durability::Device)?;
+        self.sample.act(&mut repo, work, dir)?;
+        calls::aside(done);
+        Ok(())
+    }
+    /// Everything that was there before is there and complete. Returns whether
+    /// the work took effect, as far as that shows.
+    fn check(&self, dir: &Path, work: Work) -> bool {
+        if work != Work::Save {
+            return self.sample.check(dir);
+        }
+        let file = saved::File(dir.into());
+        let mut session = saved::resume(&file.open(saved::ROOMY), &self.store);
+        let ticks = session.ticks();
+        assert!(ticks == TICKS || ticks == TICKS + 1, "{ticks}");
+        session.settle(&self.graph()).unwrap();
+        assert_eq!(saved::live(&session), saved::live(&self.session(ticks)));
+        // Whoever owns the directory removes it.
+        std::mem::forget(file);
+        ticks > TICKS
+    }
+    /// Whatever was reported as done is there.
+    fn check_reported(&self, dir: &Path, work: Work, is_after: bool) {
+        assert_eq!(is_after, work.shows(), "reported and lost");
+        if work == Work::Backup {
+            assert_eq!(complete(&backup_in(dir)), self.sample.before());
+        }
+    }
+    /// The same again, by somebody who first looks how far it came.
+    fn retry(&self, dir: &Path, work: Work, is_after: bool) {
+        if work != Work::Save {
+            return self.sample.retry(work, dir, is_after);
+        }
+        if !is_after {
+            self.work(work, dir, || ()).unwrap();
+        }
+        assert_eq!(self.check(dir, work), work.shows());
+    }
+}
+const TICKS: u64 = 2;
+const FAILURES: [Fault; 3] = [
+    Fault::Fail(libc::EIO),
+    Fault::FailFrom(libc::ENOSPC),
+    Fault::FailAlike(libc::EIO),
+];
+
+/// What a copy of these tests does until it is stopped.
+#[test]
+fn a_process_that_is_stopped() {
+    let Some(told) = told() else { return };
+    let [work, how, at, dir] = &told[..] else {
+        panic!("{told:?}")
+    };
+    let fault = match &how[..] {
+        "kill" => Fault::Kill,
+        "tear" => Fault::Tear,
+        _ => Fault::None,
+    };
+    let start = Start::new();
+    let work = Work::ALL[work.parse::<usize>().unwrap()];
+    let run = || start.work(work, Path::new(dir), || println!("done"));
+    let (out, names) = calls::with(fault, at.parse().unwrap(), run);
+    out.unwrap();
+    println!("calls {}", names.join(","));
+}
+/// Work in a process that stops at one call. Returns what it said.
+fn stopped(work: Work, how: &str, at: usize, dir: &Path) -> (Option<i32>, String) {
+    let tell = [&(work as usize).to_string(), how, &at.to_string()];
+    let tell = [&tell[..], &[dir.to_str().unwrap()]].concat();
+    let test = "a_process_that_is_stopped";
+    let out = again(test, &tell).output().unwrap();
+    let said = String::from_utf8(out.stdout).unwrap();
+    (out.status.signal(), said)
+}
+/// Stop at every call, just before it and in the middle of what it writes.
+fn stop_everywhere(work: Work) {
+    let start = Start::new();
+    let files = start.files();
+    let counted = files.copy("counted");
+    let (signal, said) = stopped(work, "count", 0, &counted.0);
+    assert_eq!(signal, None);
+    let names = said.lines().find_map(|l| l.strip_prefix("calls "));
+    let names: Vec<_> = names.unwrap().split(',').collect();
+    assert!(names.contains(&"full sync") && names.contains(&"pwrite"));
+    let (mut points, mut took_effect, mut unreported) = (0, 0, 0);
+    for (at, name) in names.iter().enumerate() {
+        for how in ["kill", "tear"] {
+            if how == "tear" && !name.ends_with("write") {
+                continue;
+            }
+            let scratch = files.copy("stopped");
+            let (signal, said) = stopped(work, how, at, &scratch.0);
+            assert_eq!(signal, Some(libc::SIGKILL), "{how} {at} {name}: {said}");
+            let was_reported = said.contains("done");
+            let is_after = start.check(&scratch.0, work);
+            points += 1;
+            took_effect += usize::from(is_after);
+            unreported += usize::from(is_after && !was_reported);
+            if was_reported {
+                start.check_reported(&scratch.0, work, is_after);
+            }
+            start.retry(&scratch.0, work, is_after);
+        }
+    }
+    println!("{work:?}: {points} stops, {took_effect} after it took effect, {unreported} of those not reported");
+}
+#[test]
+fn a_publication_is_there_or_not_wherever_the_process_stops() {
+    stop_everywhere(Work::Publish);
+}
+#[test]
+fn a_packed_publication_is_there_or_not_wherever_the_process_stops() {
+    stop_everywhere(Work::PublishPacked);
+}
+#[test]
+fn a_compaction_loses_nothing_wherever_the_process_stops() {
+    stop_everywhere(Work::Compact);
+}
+#[test]
+fn a_backup_is_there_or_not_wherever_the_process_stops() {
+    stop_everywhere(Work::Backup);
+}
+#[test]
+fn a_saved_session_is_the_old_or_the_new_one_wherever_the_process_stops() {
+    stop_everywhere(Work::Save);
+}
+/// Fail at every call, once and from then on.
+fn fail_everywhere(work: Work) {
+    let start = Start::new();
+    let files = start.files();
+    let run = |fault, at, dir: &Path| {
+        let mut was_reported = false;
+        let (out, names) = calls::with(fault, at, || start.work(work, dir, || was_reported = true));
+        // Closing cannot report anything.
+        assert_eq!(out.is_ok(), was_reported);
+        (out, names)
+    };
+    let counted = files.copy("counted");
+    // SQLite does some things only once in a process.
+    run(Fault::None, 0, &counted.0).0.unwrap();
+    let (mut refused, mut uncertain, mut calls) = (0, vec![], 0);
+    for fault in FAILURES {
+        let fresh = files.copy("counted");
+        let (_, names) = run(Fault::None, 0, &fresh.0);
+        calls = names.len();
+        for (at, name) in names.iter().enumerate() {
+            let scratch = files.copy("failed");
+            let out = run(fault, at, &scratch.0).0;
+            let is_after = start.check(&scratch.0, work);
+            match out {
+                Ok(()) => start.check_reported(&scratch.0, work, is_after),
+                Err(_) => {
+                    refused += 1;
+                    if is_after {
+                        uncertain.push(format!("{fault:?} {name}"));
+                    }
+                }
+            }
+            start.retry(&scratch.0, work, is_after);
+        }
+    }
+    println!("{work:?}: {calls} calls, {refused} errors, took effect all the same: {uncertain:?}");
+    assert!(refused > 0);
+    // The commit was written and only its sync failed.
+    assert!(uncertain.iter().all(|u| u.ends_with("sync")));
+}
+#[test]
+fn failing_calls_of_a_publication_are_reported_and_lose_nothing() {
+    fail_everywhere(Work::Publish);
+}
+#[test]
+fn failing_calls_of_a_packed_publication_are_reported_and_lose_nothing() {
+    fail_everywhere(Work::PublishPacked);
+}
+#[test]
+fn failing_calls_of_a_compaction_are_reported_and_lose_nothing() {
+    fail_everywhere(Work::Compact);
+}
+#[test]
+fn failing_calls_of_a_backup_are_reported_and_lose_nothing() {
+    fail_everywhere(Work::Backup);
+}
+#[test]
+fn failing_calls_of_a_save_are_reported_and_lose_nothing() {
+    fail_everywhere(Work::Save);
+}
+/// This shows that the syncs are asked for, not what a device does with them.
+#[test]
+fn a_pack_is_synced_before_it_gets_its_name_and_before_a_row_names_it() {
+    let start = Start::new();
+    let files = start.files();
+    for work in [Work::PublishPacked, Work::Compact] {
+        let scratch = files.copy("order");
+        let mut repo = Repository::open(&scratch.file(), Durability::Device).unwrap();
+        let act = || start.sample.act(&mut repo, work, &scratch.0);
+        let (out, mut names) = calls::with(Fault::None, 0, act);
+        out.unwrap();
+        names.retain(|name| *name != "open");
+        let expected = ["write", "full sync", "rename", "full sync", "pwrite"];
+        assert_eq!(names[..5], expected);
+        assert!(names[5..].contains(&"full sync"));
+    }
+}
+/// The caller keeps the repository open and tries again with it.
+#[test]
+fn a_repository_goes_on_after_any_failed_call() {
+    let start = Start::new();
+    let files = start.files();
+    for work in [Work::Publish, Work::PublishPacked, Work::Compact] {
+        for fault in FAILURES {
+            for at in 0.. {
+                let scratch = files.copy("open");
+                let mut repo = Repository::open(&scratch.file(), Durability::Device).unwrap();
+                let (out, names) =
+                    calls::with(fault, at, || start.sample.act(&mut repo, work, &scratch.0));
+                if names.len() <= at {
+                    break;
+                }
+                let seen = heads(&repo);
+                match out {
+                    Ok(()) if work.shows() => assert_eq!(seen, start.sample.after()),
+                    Ok(()) => {}
+                    Err(_) => {
+                        assert_eq!(seen, start.sample.before(), "{fault:?} {at} {names:?}");
+                        start.sample.act(&mut repo, work, &scratch.0).unwrap();
+                    }
+                }
+                drop(repo);
+                assert_eq!(start.check(&scratch.0, work), work.shows());
+            }
+        }
+    }
+}
+/// A repository that cannot be read in full is refused. It is never shorter.
+#[test]
+fn reading_reports_every_failed_call() {
+    let sample = Sample::new();
+    let files = sample.left_behind("read");
+    let read =
+        |file: &Path| Repository::open(file, Durability::Device).and_then(|repo| check_all(&repo));
+    let (mut refused, mut read_all) = (0, 0);
+    for fault in [Fault::Fail(libc::EACCES), Fault::FailFrom(libc::EMFILE)] {
+        for at in 0.. {
+            let scratch = files.copy("unread");
+            let (out, names) = calls::with(fault, at, || read(&scratch.file()));
+            if names.len() <= at {
+                break;
+            }
+            match out {
+                Ok(heads) => {
+                    assert_eq!(heads, sample.before());
+                    read_all += 1;
+                }
+                Err(_) => refused += 1,
+            }
+            assert_eq!(complete(&scratch.file()), sample.before());
+        }
+    }
+    println!("{refused} refused, {read_all} read in full");
+    assert!(refused > 0);
+}

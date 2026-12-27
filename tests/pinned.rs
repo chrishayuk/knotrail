@@ -1,7 +1,10 @@
 #![cfg(feature = "ordered2")]
 //! Pins the bytes of a small history, so that they cannot change unnoticed
 //! and other readers have something to agree with.
+mod listing;
+
 use knotrail::{ordered2::*, snapshot::*};
+use listing::{hex, list};
 use std::{env, fs, path::Path};
 
 const SEGMENT: &str = "tests/data/ordered2-history.seg";
@@ -17,9 +20,6 @@ const COMMITS: usize = 8;
 /// Enough for maps of three levels.
 const GROWN: Id = 1100;
 
-fn hex(pin: Pin) -> String {
-    pin.iter().map(|b| format!("{b:02x}")).collect()
-}
 /// Numbers that look scattered but are always the same.
 fn scatter(n: u64) -> u64 {
     n.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 17
@@ -171,42 +171,6 @@ impl History {
         };
         self.commits.iter().map(line).collect()
     }
-}
-/// Text as UTF-8 bytes and floats as bits, so that nothing is rounded.
-fn value(value: Value<'_>) -> String {
-    let bytes = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
-    match value {
-        Value::Bool(v) => format!("bool {v}"),
-        Value::Int(v) => format!("int {v}"),
-        Value::Uint(v) => format!("uint {v}"),
-        Value::Float(v) => format!("float {:016x}", v.to_bits()),
-        Value::Text(v) => format!("text {}", bytes(v.as_bytes())),
-        Value::Bytes(v) => format!("bytes {}", bytes(v)),
-        Value::Resource(pin, len) => format!("resource {} {len}", hex(pin)),
-    }
-}
-fn list(graph: &Graph<'_>) -> String {
-    let record = |r: Record<'_>| {
-        let line = |(name, v): (&str, _)| format!("  {name} {}\n", value(v));
-        let properties: String = r.properties().map(line).collect();
-        format!("{} {}\n{properties}", r.origin, r.label)
-    };
-    let mut out = String::new();
-    for node in graph.nodes().unwrap() {
-        out += &format!("node {} {}", node.id, record(node.record));
-        for u in graph.row(node.id).unwrap().uses() {
-            let weight = u.weight.to_bits();
-            out += &format!(
-                "use {} {} {} {} {weight:016x} {}",
-                u.slot,
-                u.id,
-                u.target,
-                u.port,
-                record(u.record)
-            );
-        }
-    }
-    out
 }
 #[test]
 fn the_bytes_of_a_history_stay_the_same() {

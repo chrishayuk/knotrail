@@ -26,6 +26,7 @@
 - CLI: `live reach` lists what an operation depends on and what depends on it, and `live why` shows the shortest way between two.
 - CLI: a plan that is refused for a cycle now names the operations of one cycle, in order. Before, the message also listed operations that only depend on the cycle.
 - Measure whether a step of a session costs what it affects or what the session holds. The [example](qualify/examples/held.rs) counts operations examined, uses read and operations run next to the time, for a session of any size.
+- **Test what storage does when things fail.** The process is killed, or fails, at every system call of publishing, compaction, backup and saving. Files are damaged, lost or locked, and a disk is full. Random histories are compared with a plain model after each step, and the Python reader reads the same repositories. See [what faults do](docs/ordered2.md#what-faults-do).
 
 ## [v0.7.7](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.7) — 2026-12-27
 
