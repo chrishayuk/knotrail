@@ -124,6 +124,15 @@ impl<C: Codec> Sessions<C> {
         self.belongs(repository)?;
         repository.read(tables::held)
     }
+    /// Drop every result and all that says where one holds, for all sessions. No
+    /// answer changes, and whoever saves next writes what it knows again.
+    ///
+    /// This is the repair for derived data that
+    /// [`audit`](crate::compute::tables::audit) refuses.
+    pub fn forget_results(&self, repository: &mut Repository) -> Result<(), Failed> {
+        self.belongs(repository)?;
+        repository.save_with(&[], &[], None, tables::forget)
+    }
     /// Keep an index, and open the session of this name with it from now on, so that
     /// opening asks nobody about every occurrence.
     ///

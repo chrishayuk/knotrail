@@ -10,7 +10,7 @@ mod results;
 mod sql;
 mod ticks;
 
-pub(in crate::compute) use ledger::Ledger;
+pub(in crate::compute) use ledger::{held, Ledger};
 pub(in crate::compute) use placed::{add as place, vouch, Lost, Span, Spans};
 pub(in crate::compute) use results::recall;
 
@@ -34,6 +34,10 @@ use ticks::{Changes, Sum};
 /// The format of a saved session that this reads and writes.
 pub const FORMAT: i64 = 4;
 const DOMAIN: &[u8] = b"knotrail.session.4";
+
+/// What helps against damaged results.
+const REPAIR: &str = "No answer depends on it. `Sessions::forget_results` drops all results, \
+                      and the next saves write them again";
 
 /// Why a saved session cannot be read or added to.
 #[derive(Debug)]
@@ -112,10 +116,16 @@ impl fmt::Display for Failed {
             Self::Kind => f.write_str("a session was saved here, or an evolution, but not both"),
             Self::Placed { node, first } => write!(
                 f,
-                "the row of occurrence {node} from tick {first} on is damaged"
+                "the row of occurrence {node} from tick {first} on is damaged. {REPAIR}"
             ),
-            Self::Result(cause) => write!(f, "the result of {:?} is damaged", crate::Hex(cause)),
-            Self::Derived => f.write_str("results are not those that were saved last"),
+            Self::Result(cause) => {
+                let cause = crate::Hex(cause);
+                write!(f, "the result of {cause:?} is damaged. {REPAIR}")
+            }
+            Self::Derived => write!(
+                f,
+                "results or their count are not those that were saved last. {REPAIR}"
+            ),
         }
     }
 }
@@ -517,9 +527,9 @@ pub(in crate::compute) fn branch(
 ) -> Result<Option<Option<String>>, Failed> {
     Ok(find(tx, name)?.map(|(_, row)| row.branch))
 }
-/// Bytes of everything derived.
-pub(in crate::compute) fn held(tx: &Transaction<'_>) -> Result<u64, Failed> {
-    Ok(Ledger::open(tx)?.held())
+/// Drop every result and every row that names one, for all sessions.
+pub(in crate::compute) fn forget(tx: &Transaction<'_>) -> Result<(), Failed> {
+    Ok(tx.execute_batch(sql::FORGET)?)
 }
 /// All that opening a session reads.
 pub(in crate::compute) struct Opened<V> {
@@ -529,11 +539,9 @@ pub(in crate::compute) struct Opened<V> {
     /// if together they are not those that were saved last.
     pub commits: Option<Vec<Pin>>,
     pub spans: Spans<V>,
-    /// What the last save wrote down about these rows.
-    pub written: Written,
-    /// Whether nothing that held at the last tick is missing here, and nothing
-    /// in doubt there was under a result that held.
-    pub is_whole: bool,
+    /// What the last save wrote down about these rows. None if they are not those
+    /// that it left behind, or if that is not known. Then none is to be used.
+    pub written: Option<Written>,
 }
 /// Read a session, or None if there is none of that name. No value is decoded if
 /// `is_ours` refuses the contract.
@@ -551,21 +559,15 @@ pub(in crate::compute) fn open<C: Codec>(
         Err(Failed::Tick(_) | Failed::Ticks) => None,
         commits => Some(commits?),
     };
-    let counted = Ledger::open(tx)?.tally(known.id);
-    let (spans, is_all) = match is_ours(&row) {
-        true => placed::read(tx, &known, codec, counted)?,
-        false => (vec![], false),
+    let (spans, written) = match is_ours(&row) {
+        true => placed::read(tx, &known, codec)?,
+        false => (vec![], None),
     };
     Ok(Some(Opened {
         log: whole(tx, known.id, &row)?.0,
         commits,
         spans,
-        written: Written {
-            turn: counted.turn,
-            gaps: counted.gaps,
-            ..Written::default()
-        },
-        is_whole: is_all && counted.gaps == 0,
+        written,
         row,
     }))
 }
@@ -600,7 +602,12 @@ pub(crate) fn named(db: &Connection) -> Result<Vec<Pin>, Failure> {
 fn named_by(db: &Connection, name: &str) -> Result<Vec<Pin>, Failed> {
     let (id, row) = find(db, name)?.ok_or(Failed::Session)?;
     let (log, _) = whole(db, id, &row)?;
-    let mut named = log.followed();
+    // What an evolution had learned after an earlier entry can be learned otherwise
+    // since. Then nobody needs that, and it can be gone.
+    let mut named = match row.is_evolution {
+        true => vec![],
+        false => log.followed(),
+    };
     for entry in log.entries() {
         match entry.fact()? {
             Fact::Begin(_) | Fact::Revise { .. } => named.push(entry.commit()),

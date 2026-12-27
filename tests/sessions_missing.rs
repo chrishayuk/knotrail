@@ -58,7 +58,7 @@ enum Room {
     Any,
 }
 /// Everything derived that a row of the file can lose.
-const HARM: [&str; 9] = [
+const HARM: [&str; 11] = [
     "DELETE FROM knotrail_placed WHERE (node*7+first+?1)%?2=0",
     "UPDATE knotrail_placed SET digest=zeroblob(32) WHERE (node*7+first+?1)%?2=0",
     "UPDATE knotrail_placed SET result=result+1 WHERE (node*7+first+?1)%?2=0",
@@ -68,6 +68,8 @@ const HARM: [&str; 9] = [
     "DELETE FROM knotrail_tick WHERE (tick+?1)%?2=0",
     "UPDATE knotrail_tick SET digest=zeroblob(32) WHERE (tick+?1)%?2=0",
     "DELETE FROM knotrail_derived WHERE (session+?1)%?2>=0",
+    "UPDATE knotrail_derived SET gaps=0 WHERE (session+?1)%?2>=0",
+    "UPDATE knotrail_result SET holders=0 WHERE (number+?1)%?2=0",
 ];
 impl<'a> Saves<'a> {
     fn new(history: &'a History<'a>, room: Room, opens: u64, loses: bool) -> Self {
@@ -135,7 +137,11 @@ impl GoesOn for Saves<'_> {
             // Somebody else drops every commit that nothing names. Whoever goes on
             // without opening again has read some of what is gone.
             let whole = self.repo.load(Verify::OnRead).unwrap();
-            self.repo.compact(&whole, &[], 1 << 20).unwrap();
+            match self.repo.compact(&whole, &[], 1 << 20) {
+                // A row of a tick was damaged, and nobody has opened it since.
+                Err(Failure::Unnamed { .. }) if self.loses => {}
+                done => _ = done.unwrap(),
+            }
         }
         if !self.loses {
             let tx = self.db.transaction().unwrap();
@@ -234,6 +240,190 @@ fn no_answer_depends_on_how_often_results_are_dropped_and_come_again() {
     let (met, _) = under(|_| Room::Any, 2, true, 12);
     assert!(met.lossy > 100, "{met:?}");
 }
+/// Everything by which it is told whether a saved result can be used, damaged. The
+/// list is in `docs/session-format.md`.
+const MARKS: [&str; 19] = [
+    "UPDATE knotrail_derived SET gaps=0",
+    "UPDATE knotrail_derived SET gaps=gaps+1",
+    "UPDATE knotrail_derived SET turn=turn+1",
+    "UPDATE knotrail_derived SET rows=rows-1",
+    "UPDATE knotrail_derived SET sum=zeroblob(32)",
+    "UPDATE knotrail_derived SET bytes=0",
+    "UPDATE knotrail_derived SET digest=zeroblob(32)",
+    "DELETE FROM knotrail_derived",
+    // As it was some saves before, in part and all of it.
+    "INSERT OR REPLACE INTO knotrail_derived SELECT * FROM kept_derived",
+    "INSERT OR REPLACE INTO knotrail_placed SELECT * FROM kept_placed",
+    "DELETE FROM knotrail_placed; INSERT INTO knotrail_placed SELECT * FROM kept_placed;
+     INSERT OR REPLACE INTO knotrail_derived SELECT * FROM kept_derived",
+    "DELETE FROM knotrail_placed; INSERT INTO knotrail_placed SELECT * FROM kept_placed;
+     DELETE FROM knotrail_result; INSERT INTO knotrail_result SELECT * FROM kept_result;
+     INSERT OR REPLACE INTO knotrail_derived SELECT * FROM kept_derived",
+    // What belongs to another session.
+    "UPDATE knotrail_placed SET session=-session; UPDATE knotrail_placed SET session=3+session",
+    "UPDATE knotrail_derived SET session=-session WHERE session>0;
+     UPDATE knotrail_derived SET session=3+session WHERE session<0",
+    "UPDATE knotrail_placed SET session=-session; UPDATE knotrail_placed SET session=3+session;
+     UPDATE knotrail_derived SET session=-session WHERE session>0;
+     UPDATE knotrail_derived SET session=3+session WHERE session<0",
+    // What a single row says of itself.
+    "UPDATE knotrail_placed SET until=until-1",
+    "UPDATE knotrail_placed SET result=(SELECT min(number) FROM knotrail_result)",
+    "UPDATE knotrail_result SET holders=0",
+    "UPDATE knotrail_result SET codec=codec+1",
+];
+/// How a session comes to its last save.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Path {
+    /// With too little room for all rows.
+    Short,
+    /// And once more, with room but nothing new.
+    ShortTwice,
+    /// It was opened from a short one and saved while the lost result was in doubt.
+    OpenedShort,
+    /// It was opened from a short one, computed what was lost and saved without results.
+    WithoutResults,
+    /// Somebody else needed the room of its rows. It saves with nothing new.
+    Crowded,
+}
+const PATHS: [Path; 5] = [
+    Path::Short,
+    Path::ShortTwice,
+    Path::OpenedShort,
+    Path::WithoutResults,
+    Path::Crowded,
+];
+impl Saves<'_> {
+    fn is_open(&self, node: u64) -> bool {
+        let sql = "SELECT count(*) FROM knotrail_placed WHERE node=?1 AND until=?2 AND session=1";
+        let found = self
+            .db
+            .query_row(sql, [node as i64, i64::MAX], |r| r.get(0));
+        found.map(|n: i64| n > 0).unwrap()
+    }
+    /// Save with ever less room, until there is none for a result of 3. Those above
+    /// it still have a row.
+    /// `most` is where to begin, and afterwards how much it was.
+    fn save_short(&mut self, runs: &mut Runs, name: &str, most: &mut u64) -> Arc<Sessions<Bits>> {
+        for room in (0..=*most).rev().step_by(64) {
+            let sessions = Arc::new(Sessions::of(&mut self.repo, Bits, room).unwrap());
+            match runs {
+                Runs::Session(s) => sessions.save(&mut self.repo, name, s).unwrap(),
+                Runs::Evolution(e) => sessions.save_evolution(&mut self.repo, name, e).unwrap(),
+            }
+            if !self.is_open(3) {
+                assert!(self.is_open(9) && self.is_open(10));
+                *most = room;
+                return sessions;
+            }
+        }
+        panic!("it had room for everything");
+    }
+    fn take(&mut self, path: Path, one: &mut Runs, most: &mut u64) -> Arc<Sessions<Bits>> {
+        if path == Path::Crowded {
+            let (mut other, _) = self.history.begin_again(&self.repo);
+            self.save_short(&mut other, "other", most);
+            return self.save(one);
+        }
+        let sessions = self.save_short(one, NAME, most);
+        match path {
+            Path::Short | Path::Crowded => sessions,
+            Path::ShortTwice => self.save(one),
+            Path::OpenedShort => {
+                let (mut other, _) = self.open(&sessions);
+                self.save(&mut other)
+            }
+            Path::WithoutResults => {
+                let (mut other, store) = self.open(&sessions);
+                other.settle(&store);
+                let lineage = self.repo.lineage();
+                let tx = self.db.transaction().unwrap();
+                _ = tables::save(&tx, &lineage, NAME, &Bits, other.session(), None).unwrap();
+                tx.commit().unwrap();
+                sessions
+            }
+        }
+    }
+    fn audit(&mut self) -> Result<(), tables::Failed> {
+        let tx = self.db.transaction().unwrap();
+        tables::audit(&tx, &self.repo.lineage(), NAME)
+    }
+}
+/// The limit takes the result of 3 at the last tick, and 9 and 10 above it still hold.
+/// A row says that something is missing. Whatever happens to that row, the next
+/// ticks are right.
+#[test]
+fn a_tick_after_a_dropped_result_is_right_whatever_the_file_says_of_it() {
+    for (seed, evolves) in [(0, true), (1, false)] {
+        let history = History {
+            seed,
+            calls: 0,
+            evolves,
+            evaluation: Evaluation::Eager,
+            extra: &[],
+        };
+        // The room that is too little, alone and with somebody else in it.
+        let mut most = [1 << 14; 2];
+        let damages = [None].into_iter().chain(MARKS.map(Some));
+        let all = PATHS.into_iter().flat_map(|path| {
+            let damages = damages.clone();
+            damages.map(move |damage| (path, damage))
+        });
+        for (number, (path, damage)) in all.enumerate() {
+            // Each of them with one of the two histories.
+            if damage.is_some() && number as u64 % 2 != seed {
+                continue;
+            }
+            let at = format!("{seed} {evolves} {path:?} {damage:?}");
+            let mut way = Saves::new(&history, Room::Is(ROOMY), 1, false);
+            let (mut one, mut store) = history.begin(&mut way);
+            for tick in 0..4 {
+                one.observe(&mut store, vec![]).unwrap();
+                one.settle(&store);
+                way.save(&mut one);
+                if tick == 2 {
+                    let sql = "CREATE TABLE kept_derived AS SELECT * FROM knotrail_derived;
+                               CREATE TABLE kept_placed AS SELECT * FROM knotrail_placed;
+                               CREATE TABLE kept_result AS SELECT * FROM knotrail_result";
+                    way.db.execute_batch(sql).unwrap();
+                }
+            }
+            let sessions = way.take(
+                path,
+                &mut one,
+                &mut most[usize::from(path == Path::Crowded)],
+            );
+            way.audit().unwrap();
+            if let Some(damage) = damage {
+                way.db.execute_batch(damage).unwrap();
+                let refused = way.audit();
+                use tables::Failed::{Derived, Placed, Result};
+                let is_noticed = matches!(refused, Err(Derived | Placed { .. } | Result(_)));
+                assert!(is_noticed, "{at} {refused:?}");
+            }
+            let (mut other, mut left) = way.open(&sessions);
+            for _ in 0..2 {
+                one.observe(&mut store, vec![]).unwrap();
+                other.observe(&mut left, vec![]).unwrap();
+            }
+            one.settle(&store);
+            other.settle(&left);
+            let right = seen(one.session());
+            assert!(seen(other.session()) == right, "{at}");
+            // Saving it repairs what was damaged, but what no answer rests on.
+            let mut sessions = way.save(&mut other);
+            if way.audit().is_err() {
+                let sql = damage.unwrap();
+                assert!(sql.contains("holders") || sql.contains("codec"), "{at}");
+                sessions.forget_results(&mut way.repo).unwrap();
+                way.audit().unwrap_err();
+                sessions = way.save(&mut other);
+                way.audit().unwrap();
+            }
+            assert!(seen(way.open(&sessions).0.session()) == right, "{at}");
+        }
+    }
+}
 /// 3 reads itself one tick ago, 9 reads 3 and 10 reads 9. Only the result of 3 is
 /// lost. The other two still hold, and they change with the next tick all the same.
 #[test]
@@ -271,7 +461,10 @@ fn a_tick_after_one_lost_result_is_right_and_so_is_what_is_saved_then() {
             let (mut other, mut left) = way.open(&sessions);
             let status = |runs: &Runs, node| runs.session().value(2, node).copied();
             assert_eq!(status(&other, 3), None, "{loss}");
-            assert_eq!(status(&other, 10), status(&one, 10), "{loss}");
+            // With a row gone, or another digest, none of them speaks any more.
+            let is_counted = loss.contains("knotrail_result");
+            let expected = status(&one, 10).filter(|_| is_counted);
+            assert_eq!(status(&other, 10), expected, "{loss}");
             // Trying a tick out says nothing about the next one.
             if let Runs::Session(s) = &mut other {
                 let graph = Graph::open(&left, s.revision()).unwrap();

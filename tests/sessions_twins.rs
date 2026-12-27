@@ -290,6 +290,9 @@ fn an_evolution_goes_back_to_a_graph_that_somebody_dropped() {
                 other.compact(&whole, &[], 1 << 20).unwrap();
             }
         }
+        // Nobody needs what was learned in between and dropped.
+        let whole = repo.load(Verify::Now).unwrap();
+        repo.compact(&whole, &[], 1 << 20).unwrap();
         // What was saved then is whole.
         let mut fresh = repo.load(Verify::Now).unwrap();
         let opened = sessions.open_evolution(&repo, NAME, Pupil::new(0), &mut fresh, LIMITS);

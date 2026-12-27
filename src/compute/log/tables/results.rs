@@ -118,7 +118,7 @@ fn read_waits(bytes: &[u8]) -> Result<Arc<[Wait]>, Error> {
 /// A codec in the key of a result: the first eight bytes of its version. The cause
 /// says nothing of the codec, so two codecs have a result each. If two versions
 /// began alike, the digest, which covers all of the version, would tell them apart.
-fn number_of(codec: &Pin) -> i64 {
+pub(super) fn number_of(codec: &Pin) -> i64 {
     i64::from_le_bytes(*codec.first_chunk().expect("a pin has more"))
 }
 pub(super) fn find(
@@ -141,6 +141,18 @@ pub(in crate::compute) fn recall<C: Codec>(
         return Ok(None);
     };
     Ok(Some(bytes.read(codec, *cause).ok_or(Error::Invalid)?))
+}
+/// Every result: its number, its cause, the number of its codec and the rest.
+pub(super) fn each(
+    db: &Connection,
+    mut with: impl FnMut(i64, Pin, i64, Bytes) -> Result<(), super::Failed>,
+) -> Result<(), super::Failed> {
+    let mut find = db.prepare_cached(sql::RESULTS)?;
+    let mut rows = find.query([])?;
+    while let Some(r) = rows.next()? {
+        with(r.get(0)?, r.get(1)?, r.get(6)?, Bytes::columns(r, 2)?)?;
+    }
+    Ok(())
 }
 /// The result with a number, which is there. None if it is damaged.
 pub(super) fn numbered<C: Codec>(

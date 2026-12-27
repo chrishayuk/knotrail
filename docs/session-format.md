@@ -22,7 +22,7 @@ A reader that meets something this page does not allow must stop instead of gues
 | `knotrail_tick` | `session`, `tick`, `content`, `digest` | One for each tick, without gaps |
 | `knotrail_placed` | `session`, `node`, `first`, `until`, `provenance`, `digest`, `result` | One for each occurrence and span of ticks at which one result holds |
 | `knotrail_result` | `number`, `cause`, `codec`, `kind`, `identity`, `value`, `digest`, `holders` | One for each result of a codec, whichever sessions use it. `cause` and `codec` together are unique |
-| `knotrail_derived` | `session`, `turn`, `rows`, `sum`, `bytes`, `gaps` | One for each session, and one with `session` 0 for all results |
+| `knotrail_derived` | `session`, `turn`, `rows`, `sum`, `bytes`, `gaps`, `digest` | One for each session, and one with `session` 0 for all results |
 
 `name` is TEXT. `entry`, `content` and `digest` are BLOB, and a digest has 32 bytes. `provenance`, `cause`, `identity` and `sum` are BLOB with 32 bytes, and `value` is a BLOB. All others are INTEGER. Only `provenance` can be NULL. A database of this library has other tables beside these, which a reader leaves alone.
 
@@ -115,17 +115,43 @@ A row of `knotrail_placed` says that one result holds for the occurrence `node` 
 
 `result` is the `number` of a row in `knotrail_result`. `provenance` is NULL if it is the same as the cause. The digest is that of `"knotrail.placed.4"`, the digest of the first entry of the log, the u64 occurrence, `first` and `until` as 8 bytes each, the cause of the result and the provenance. So neither a row of another session nor one that names another result passes.
 
-A result has `kind` 0 if it is a value: `value` is what the codec wrote, and `identity` what `Operations::identity` gives for it. Its `kind` is 1 if the operation waits. `identity` is zero then, and `value` holds what it waits for, one after the other: a u8 0 for an observation, 1 and a u64 for a use, 2 for a declaration, 3 and a pin for a topic. The digest is that of `"knotrail.result.4"`, the pin of the codec, the cause, `kind` as 8 bytes, the identity and the value. `codec` is the first eight bytes of the pin of the codec as a signed number, little endian. The cause does not depend on how a value is written, so sessions with two codecs have a result each. `holders` is how many rows of `knotrail_placed` name it. It is not under the digest, and only says what goes first when room is short.
+A result has `kind` 0 if it is a value: `value` is what the codec wrote, and `identity` what `Operations::identity` gives for it. Its `kind` is 1 if the operation waits. `identity` is zero then, and `value` holds what it waits for, one after the other: a u8 0 for an observation, 1 and a u64 for a use, 2 for a declaration, 3 and a pin for a topic. The digest is that of `"knotrail.result.4"`, the pin of the codec, the cause, `kind` as 8 bytes, the identity and the value. `codec` is the first eight bytes of the pin of the codec as a signed number, little endian. The cause does not depend on how a value is written, so sessions with two codecs have a result each. `holders` is how many rows of `knotrail_placed` name it.
 
-A row whose digest does not match says nothing. It is counted as damage and written anew by the next save. A row that names a result that is gone is no damage.
+A row whose digest does not match says nothing, and neither does one that names a result that is gone. The next save writes all rows of that session anew.
 
 **What a save does to them.** In the transaction that adds the entries of the log, every row that speaks for a place that changed is ended or dropped. Only then are new ones added, as far as there is room. A program that adds entries and knows nothing of results has to do the first part too, or drop all rows of the session.
 
-`knotrail_derived` counts: `rows`, their `bytes` and in `sum` their digests added up as for the ticks, four u64 one after the other. A row of `knotrail_placed` counts as 72 bytes, or 104 with a provenance, and a result as 121 bytes and its value. `turn` goes up with each save of the session that wrote results. Whoever finds another number than after his own last save writes all rows anew. All `bytes` together stay below the limit that the consumer sets. The results that no row names go first, then the rows whose span ends earliest.
+`knotrail_derived` counts: `rows`, their `bytes` and in `sum` their digests added up as for the ticks, four u64 one after the other. A row of `knotrail_placed` counts as 72 bytes, or 104 with a provenance, and a result as 121 bytes and its value. `turn` goes up with each save of the session that wrote results. Whoever finds another number than after his own last save writes all rows anew. The digest is that of `"knotrail.derived.4"`, `session` as 8 bytes, the digest of the last entry of the log of that session, or 32 zero bytes for the row of the results, and `turn`, `rows`, `sum`, `bytes` and `gaps`, each number as 8 bytes. All `bytes` together stay below the limit that the consumer sets. The results that no row names go first, then the rows whose span ends earliest.
 
 **`gaps` says whether a result can rest on one that is in doubt and changes by itself.** An occurrence that reads an earlier tick has a new result at each tick. A result above it that holds at the last tick then does not hold at the next one, although nobody touched it. So `gaps` is zero only if every result that held at the last tick when the session was saved still has its row, and nothing in doubt was under one that held. A save counts from there: each row with an open `until` that is dropped for room adds one, in the row of the session it belonged to. Its value means nothing else.
 
-Whoever opens a session has to take every result as undermined that rests on such an occurrence, if `gaps` is not zero, if `rows`, `bytes` or `sum` are not what the rows add up to, or if any row or its result is missing or damaged. The results hold at the ticks that they are saved for. At the next tick everything above an occurrence that reads an earlier tick is in doubt, also if that occurrence itself is in doubt already. A program that ends or drops rows without adding all new ones has to raise `gaps`.
+**Whoever opens a session must not use any of its rows unless all of them together are what `knotrail_derived` says of them,** in number, bytes and sum, and that row is there with a right digest. A row can be whole and still be wrong: an older one can speak for a tick at which it was closed since. Without the rows every result is in doubt, and can still be found by its cause. That is always right, because a cause names all that a result follows from.
+
+If the rows are right, every result that rests on an occurrence that reads an earlier tick is undermined if `gaps` is not zero, or if any single row or its result is missing or damaged. It holds at the ticks that it is saved for. At the next tick everything above such an occurrence is in doubt, also if that occurrence itself is in doubt already. A program that ends or drops rows without adding all new ones has to raise `gaps`.
+
+## What says that something can be used
+
+**No missing, damaged or inconsistent derived state may change a result without a refusal, and that includes what tells whether it is valid.** So everything that says that something is complete, current or absent is one of three. It can be **checked** by itself, it can be **made again** from what has authority, or it is **doubted**, which means that whoever cannot establish it takes the more expensive way.
+
+| What | Says that | Which | If it is wrong |
+|---|---|---|---|
+| No row in `knotrail_placed` | A result is not known to hold | Doubted | It is looked for by its cause or computed |
+| `first`, `until` and `result` of a row | A result holds at these ticks | Checked by the digest of the row, and against older rows by `sum` | One damaged row says nothing. If the sum differs, no row does |
+| `rows`, `bytes`, `sum` | These are all rows, and no older ones | Checked against the rows, and by the digest of their row | No row is used |
+| `gaps` | No result that holds can rest on one in doubt | Checked by the digest, which covers the last entry of the log. Else doubted | No row is used |
+| `turn` | Nobody else saved results since | Checked by the same digest. Else doubted | The next save writes all rows anew |
+| No row in `knotrail_derived` | Nothing | Doubted | No row is used |
+| The row of the results there | How much room they take | Made again by counting them | A save counts again. No answer rests on it |
+| `cause`, `codec` and `digest` of a result | This is the result of that cause | Checked by the digest, with the whole pin of the codec | It is missing |
+| `holders` | Who needs a result | Made again by counting. Only what goes first when room is short rests on it | A result goes too early, or too late |
+| The rows of ticks | On which commit a tick ran, and what counts there | Checked by digest and by the sum in the row of the session. Made again from the log | They are written anew. An evolution learns again, and until then a compaction is refused |
+| The row of a session | Where the log ends, and that sum | Checked by its digest and against the log | The session is refused by name |
+| `delay` in it | How far back a use reaches | Nobody relies on it | Nothing |
+| `index` in it | Who reads what in that graph | Checked: it is found by its pin and names the graph and the version of the operations | The graph is read instead |
+
+A log that ends too early together with an older row of its session is an older file, and nothing in it says otherwise.
+
+**The repair** for derived data that the audit refuses is `Sessions::forget_results`. It drops the last three tables, and the next save of each session writes again what it knows. Opening and saving a session repairs its own rows as well.
 
 ## What a complete check does
 

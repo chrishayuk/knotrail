@@ -163,7 +163,8 @@ impl<C: Codec + 'static> Sessions<C> {
         session.state_mut().notes = Notes::opened(first, last, found.row.ticks, is_right);
         Ok(session)
     }
-    /// Take over every result whose row is whole.
+    /// Take over every result whose row is whole, if all rows are those that the last
+    /// save left behind.
     fn fill<O>(&self, session: &mut Session<O>, found: Opened<C::Value>)
     where
         O: Operations<Value = C::Value>,
@@ -172,7 +173,7 @@ impl<C: Codec + 'static> Sessions<C> {
         let damaged = spans.filter(|span| matches!(span.held, Err(Lost::Damaged)));
         self.rejected
             .fetch_add(damaged.count() as u64, Ordering::Relaxed);
-        session.restore(found.written, found.spans, found.is_whole);
+        session.restore(found.written, found.spans);
     }
 }
 /// The commit that an evolution starts from.

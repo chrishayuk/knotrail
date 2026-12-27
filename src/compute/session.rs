@@ -21,7 +21,7 @@ use super::{
 use super::{
     dirty::Written,
     evidence::Evidence,
-    tables::{Lost, Span, Spans},
+    tables::{Span, Spans},
 };
 use crate::{ordered2::Graph, Error, Hex, Id, Pin};
 use std::{collections::BTreeSet, fmt, sync::Arc};
@@ -218,21 +218,32 @@ impl<O: Operations> Session<O> {
     /// doubt, also under a result that holds. Unless all is there that held at the
     /// last tick, the next tick has to [know](super::state::Delays::undermined).
     #[cfg(feature = "sqlite")]
-    pub(super) fn restore(&mut self, last: Written, spans: Spans<O::Value>, is_whole: bool) {
+    pub(super) fn restore(&mut self, last: Option<Written>, spans: Spans<O::Value>) {
         let state = &mut self.state;
         let ticks = state.evidence.ticks();
         let changes = state.dirty.changes();
-        state.dirty.saved(Written { changes, ..last });
-        let mut is_whole = is_whole;
+        let mut is_whole = last.is_some_and(|last| last.gaps == 0);
+        let spans = match last {
+            Some(last) => {
+                state.dirty.saved(Written { changes, ..last });
+                spans
+            }
+            // Every result is in doubt, and found by its cause or computed.
+            None => {
+                state.dirty.everything();
+                vec![]
+            }
+        };
         // What was computed to get here may have no row that says so. The next save
         // writes one.
         for node in state.results.nodes() {
             state.dirty.note(node, 0, u64::MAX, ticks);
         }
-        // A damaged row can be in the place of another one, or belong nowhere. The
-        // next save writes all of them.
+        // A damaged row can be in the place of another one, or belong nowhere, and
+        // what counts the results is wrong if one of them is gone. The next save
+        // writes and counts all of it.
         let mut held = spans.iter().flat_map(|(_, spans)| spans).map(|s| &s.held);
-        if held.any(|held| matches!(held, Err(Lost::Damaged))) {
+        if held.any(Result::is_err) {
             state.dirty.everything();
         }
         for (node, spans) in spans {
