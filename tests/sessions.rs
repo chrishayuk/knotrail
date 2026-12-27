@@ -1,87 +1,29 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! What is saved with a graph, what may be lost of it, and what is refused.
+#[path = "saved/desk.rs"]
+mod desk;
 #[allow(dead_code)]
 mod saved;
 #[path = "saved/scratch.rs"]
 mod scratch;
 
+use desk::{wider, Desk, NAME, OTHER, ROOMY};
 use knotrail::{
     compute::{
         tables::{self, Failed},
-        Codec, DeclaredIndex, Evaluation, Evolution, ExecutionContract, Options, Refusal, Session,
-        Sessions, Unmade, Unopened, Unread,
+        Codec, DeclaredIndex, Evaluation, Evolution, ExecutionContract, Options, Session, Sessions,
+        Unmade, Unopened,
     },
-    ordered2::{commit, Body, Commit, Durability, Edit, Failure, Graph, Repository, Store, Verify},
+    ordered2::{Failure, Graph, Verify},
     pin, Error, Pin,
 };
-use rusqlite::{Connection, TransactionBehavior};
-use saved::{graph, live, observed, Bytes, Sums, LIMITS, NODES};
-use scratch::Scratch;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-use std::{thread, time::Duration};
+use saved::{live, observed, Bytes, Sums, LIMITS, NODES};
+use std::sync::Arc;
 
-const NAME: &str = "main";
-const OTHER: &str = "other";
-const ROOMY: u64 = 1 << 20;
 const ON_DEMAND: Options = Options {
     evaluation: Evaluation::OnDemand,
     ..LIMITS
 };
-
-struct Desk {
-    scratch: Scratch,
-    repo: Repository,
-    store: Store<'static>,
-    tip: Pin,
-}
-impl Desk {
-    /// The graph of the other tests, published.
-    fn new() -> Self {
-        let scratch = Scratch::new();
-        let file = scratch.0.join("graph");
-        let mut repo = Repository::create(&file, Durability::System).unwrap();
-        let mut store = Store::new();
-        let tip = graph(&mut store);
-        // No branch has it, so that a branch can be made with a session.
-        repo.compact(&store, &[tip], 9).unwrap();
-        Self {
-            scratch,
-            repo,
-            store,
-            tip,
-        }
-    }
-    fn sessions(&mut self, room: u64) -> Arc<Sessions<Bytes>> {
-        Arc::new(Sessions::of(&mut self.repo, Bytes, room).unwrap())
-    }
-    fn graph(&self) -> Graph<'_> {
-        Graph::open(&self.store, self.tip).unwrap()
-    }
-    fn db(&self) -> Connection {
-        Connection::open(self.scratch.0.join("graph")).unwrap()
-    }
-    fn run(&self, sql: &str) -> usize {
-        self.db().execute(sql, []).unwrap()
-    }
-    fn count(&self, sql: &str) -> i64 {
-        self.db().query_row(sql, [], |r| r.get(0)).unwrap()
-    }
-    fn audit(&self) -> Result<(), Failed> {
-        self.audit_of(NAME)
-    }
-    fn audit_of(&self, name: &str) -> Result<(), Failed> {
-        let mut db = self.db();
-        let tx = db.transaction().unwrap();
-        tables::audit(&tx, &self.repo.lineage(), name)
-    }
-    fn open(&self, sessions: &Arc<Sessions<Bytes>>, options: Options) -> Session<Sums> {
-        let opened = sessions.open(&self.repo, NAME, Sums, &self.store, options);
-        opened.unwrap().unwrap()
-    }
-}
 /// How many places have a result that is known to hold.
 fn settled(s: &Session<Sums>) -> usize {
     let places = (0..s.ticks()).flat_map(|t| (1..=NODES).map(move |n| (t, n)));
@@ -280,10 +222,6 @@ fn rows_of_another_one_with_the_same_log_do_not_speak_for_later_ticks() {
     one.observe(&g, []).unwrap();
     assert_eq!(live(&again), live(&one));
 }
-fn wider(store: &Store<'_>, tip: Pin) -> Commit {
-    let edit = Edit::PutNode(NODES + 1, Body::new("Sum", 1, &[]).unwrap());
-    commit(store, &[tip], &[edit]).unwrap()
-}
 #[test]
 fn a_session_names_only_commits_that_are_there() {
     let mut desk = Desk::new();
@@ -386,212 +324,6 @@ fn compaction_keeps_what_a_session_names() {
     let again = again.unwrap().unwrap();
     assert_eq!(live(again.session()), live(e.session()));
     assert_eq!(again.session().spent().physical.operations, 0);
-}
-/// The commits of a session are in its log. Those of an evolution are only in the
-/// rows of its ticks, so nothing is dropped unless these can be trusted.
-#[test]
-fn compaction_drops_nothing_because_of_a_wrong_row() {
-    let whole = "content=(SELECT content FROM knotrail_tick t WHERE t.tick=1 AND t.session=";
-    for damage in [
-        "DELETE FROM knotrail_tick WHERE tick=2".to_string(),
-        "UPDATE knotrail_tick SET content=zeroblob(48) WHERE tick=2".into(),
-        "UPDATE knotrail_tick SET content=zeroblob(9) WHERE tick=2".into(),
-        // That of another tick.
-        format!("UPDATE knotrail_tick SET {whole}knotrail_tick.session) WHERE tick=2"),
-        // As it was before the last save, with a right digest.
-        "UPDATE knotrail_tick SET content=k.content,digest=k.digest
-         FROM kept k WHERE k.session=knotrail_tick.session AND k.tick=knotrail_tick.tick"
-            .into(),
-    ] {
-        let mut desk = Desk::new();
-        let sessions = desk.sessions(ROOMY);
-        let next = wider(&desk.store, desk.tip);
-        desk.repo.branch_at("main", desk.tip, &desk.store).unwrap();
-        desk.repo.publish("main", &next, &[]).unwrap();
-        let to = next.admit(&mut desk.store).unwrap();
-        let mut s = observed(&desk.graph(), [1, 2, 3]);
-        let mut e = Evolution::new(Sums, &desk.graph(), LIMITS).unwrap();
-        for value in [1, 2, 3] {
-            e.observe(&mut desk.store, [(1, value)]).unwrap();
-        }
-        let save = |desk: &mut Desk, s: &mut _, e: &mut _| {
-            sessions.save(&mut desk.repo, NAME, s).unwrap();
-            sessions.save_evolution(&mut desk.repo, OTHER, e).unwrap();
-        };
-        save(&mut desk, &mut s, &mut e);
-        desk.run("CREATE TABLE kept AS SELECT * FROM knotrail_tick");
-        let moved = Graph::open(&desk.store, to).unwrap();
-        s.revise_from(&moved, 1, None).unwrap();
-        e.intervene(&mut desk.store, 1, 2, Some(7)).unwrap();
-        save(&mut desk, &mut s, &mut e);
-        assert!(desk.run(&damage) >= 2);
-
-        let store = desk.repo.load(Verify::Now).unwrap();
-        let before = desk.repo.commits("main").unwrap();
-        let refused = desk.repo.compact(&store, &[], 1 << 20);
-        let Err(Failure::Unnamed { session, .. }) = refused else {
-            panic!("{damage}: {refused:?}");
-        };
-        assert_eq!(session, OTHER, "{damage}");
-        assert_eq!(desk.repo.commits("main").unwrap(), before);
-        // Whoever opens and saves it makes the rows again.
-        let mut store = desk.repo.load(Verify::Now).unwrap();
-        let again = sessions.open_evolution(&desk.repo, OTHER, Sums, &mut store, LIMITS);
-        let mut again = again.unwrap().unwrap();
-        sessions
-            .save_evolution(&mut desk.repo, OTHER, &mut again)
-            .unwrap();
-        desk.audit_of(OTHER).unwrap();
-        desk.repo.compact(&store, &[], 1 << 20).unwrap();
-        let mut fresh = desk.repo.load(Verify::Now).unwrap();
-        let one = sessions.open(&desk.repo, NAME, Sums, &fresh, LIMITS);
-        assert_eq!(live(&one.unwrap().unwrap()), live(&s), "{damage}");
-        let other = sessions.open_evolution(&desk.repo, OTHER, Sums, &mut fresh, LIMITS);
-        let mut other = other.unwrap().unwrap();
-        other.settle(&fresh).unwrap();
-        e.settle(&desk.store).unwrap();
-        assert_eq!(live(other.session()), live(e.session()), "{damage}");
-    }
-}
-/// Whoever is asked to stop at any moment gets that answer and nothing else.
-#[test]
-fn opening_can_be_stopped_before_anything_is_read() {
-    let mut desk = Desk::new();
-    let sessions = desk.sessions(ROOMY);
-    let mut s = observed(&desk.graph(), [1; 20]);
-    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
-    let rows = desk.count("SELECT count(*) FROM knotrail_placed") as u64;
-    let asked = Arc::new(AtomicU64::new(0));
-    let open = |desk: &Desk, most: u64| {
-        let count = asked.clone();
-        count.store(0, Ordering::Relaxed);
-        let mut options = LIMITS;
-        options.budget.stop = Some(Arc::new(move || {
-            count.fetch_add(1, Ordering::Relaxed) >= most
-        }));
-        let opened = sessions.open(&desk.repo, NAME, Sums, &desk.store, options);
-        (opened.map(|_| ()), asked.load(Ordering::Relaxed))
-    };
-    let (opened, all) = open(&desk, u64::MAX);
-    opened.unwrap();
-    // Each tick, each entry and each row of a result.
-    assert!(all > 20 + 21 + rows, "{all} {rows}");
-    for most in 0..all {
-        let (opened, asked) = open(&desk, most);
-        let is_stopped = matches!(opened, Err(Unopened::Refused(Refusal::Stopped)));
-        assert!(
-            is_stopped && asked == most + 1,
-            "{most} of {all}: {opened:?}"
-        );
-    }
-    // It was not even looked at.
-    desk.run("UPDATE knotrail_session SET digest=zeroblob(32)");
-    let (opened, _) = open(&desk, 0);
-    assert!(matches!(opened, Err(Unopened::Refused(Refusal::Stopped))));
-}
-/// Somebody else moves the session to a branch while a save waits for its turn. That
-/// save names no branch, so it leaves this one.
-#[test]
-fn a_save_without_a_branch_keeps_the_one_that_is_there_when_it_writes() {
-    let mut desk = Desk::new();
-    let sessions = desk.sessions(ROOMY);
-    let mut s = observed(&desk.graph(), [1, 2]);
-    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
-    let lineage = desk.repo.lineage();
-    let mut db = desk.db();
-    let twin = desk.open(&sessions, LIMITS);
-    let tx = db
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .unwrap();
-    thread::scope(|scope| {
-        let saves = scope.spawn(|| sessions.save(&mut desk.repo, NAME, &mut s));
-        // It has read by now whatever it reads before it writes.
-        thread::sleep(Duration::from_millis(400));
-        _ = tables::save(&tx, &lineage, NAME, &Bytes, &twin, Some("moved")).unwrap();
-        tx.commit().unwrap();
-        saves.join().unwrap().unwrap();
-    });
-    let tx = db.transaction().unwrap();
-    let row = tables::look(&tx, &lineage, NAME).unwrap().unwrap();
-    assert_eq!(row.branch.as_deref(), Some("moved"));
-}
-/// That says nothing against it.
-#[test]
-fn a_result_that_cannot_be_read_now_is_not_counted_as_damaged() {
-    let mut desk = Desk::new();
-    let sessions = desk.sessions(ROOMY);
-    let mut s = observed(&desk.graph(), [1, 2]);
-    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
-    desk.run("DELETE FROM knotrail_placed");
-    let mut again = desk.open(&sessions, LIMITS);
-    desk.db()
-        .execute_batch("ALTER TABLE knotrail_result RENAME TO away")
-        .unwrap();
-    again.settle(&desk.graph()).unwrap();
-    assert_eq!(live(&again), live(&s));
-    assert_eq!(sessions.rejected(), 0);
-}
-/// A later version can write another format of a session or another kind of entry,
-/// and name a feature that whoever reads has to know. This one says which it is, and
-/// no compaction drops what such a session needs.
-#[test]
-fn what_a_later_version_writes_is_refused_by_name() {
-    let mut desk = Desk::new();
-    let sessions = desk.sessions(ROOMY);
-    let mut s = observed(&desk.graph(), [1, 2]);
-    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
-    let whole = desk.repo.load(Verify::Now).unwrap();
-    let refused = |desk: &mut Desk| {
-        let opened = sessions.open(&desk.repo, NAME, Sums, &desk.store, LIMITS);
-        let compacted = desk.repo.compact(&whole, &[], 1 << 20);
-        assert!(matches!(compacted, Err(Failure::Unnamed { session, .. }) if session == NAME));
-        let Err(Unopened::Saved(failed)) = opened.map(|_| ()) else {
-            panic!("it was opened");
-        };
-        failed
-    };
-    desk.run("UPDATE knotrail_session SET format=5");
-    let failed = refused(&mut desk);
-    assert!(matches!(failed, Failed::Format(5)));
-    assert!(failed.to_string().contains("format 5"));
-    desk.run("UPDATE knotrail_session SET format=4");
-
-    let db = desk.db();
-    let read = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?));
-    let entry = "SELECT entry,digest FROM knotrail_log WHERE number=?1";
-    let (_, before): (Vec<u8>, Pin) = db.query_row(entry, [1], read).unwrap();
-    let (mut bytes, _): (Vec<u8>, Pin) = db.query_row(entry, [2], read).unwrap();
-    bytes[8] = 13;
-    let digest = pin(&[&b"knotrail.log.4"[..], &before, &bytes].concat());
-    let set = "UPDATE knotrail_log SET entry=?1,digest=?2 WHERE number=2";
-    db.execute(set, rusqlite::params![bytes, digest]).unwrap();
-    let failed = refused(&mut desk);
-    let expected = Unread::Unknown { entry: 2, kind: 13 };
-    assert!(matches!(&failed, Failed::Unread(unread) if *unread == expected));
-    assert!(failed.to_string().contains("kind 13"));
-
-    let feature = "INSERT INTO knotrail_feature(name,version,need) VALUES('spans',1,'read')";
-    desk.run(feature);
-    let opened = Repository::open(&desk.scratch.0.join("graph"), Durability::System);
-    let told = opened.map(|_| ()).unwrap_err().to_string();
-    assert!(told.contains("spans") && told.contains("read"), "{told}");
-}
-/// It is whole and from an earlier time. So it names an entry that is no longer the
-/// last one.
-#[test]
-fn an_older_row_of_a_session_is_refused() {
-    let mut desk = Desk::new();
-    let sessions = desk.sessions(ROOMY);
-    let mut s = observed(&desk.graph(), [1, 2]);
-    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
-    desk.run("CREATE TABLE kept AS SELECT * FROM knotrail_session");
-    s.observe(&desk.graph(), [(1, 3)]).unwrap();
-    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
-    desk.run("INSERT OR REPLACE INTO knotrail_session SELECT * FROM kept");
-    let refused = sessions.open(&desk.repo, NAME, Sums, &desk.store, LIMITS);
-    assert!(matches!(refused, Err(Unopened::Saved(Failed::Unread(_)))));
-    s.observe(&desk.graph(), [(1, 4)]).unwrap();
-    assert!(sessions.save(&mut desk.repo, NAME, &mut s).is_err());
 }
 /// The rows of the ticks follow from the log, and so do the learned commits.
 #[test]
