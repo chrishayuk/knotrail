@@ -1,6 +1,7 @@
 //! One entry of a log as bytes.
 use super::contract::{flag, optional, put_optional, Contract};
 use crate::{
+    compute::Work,
     ordered2::wire::{Reader, Writer},
     Error, Hex, Id, Pin,
 };
@@ -273,6 +274,7 @@ pub struct Entry {
     number: u64,
     kind: Kind,
     commit: Pin,
+    limit: Option<Work>,
     digest: Pin,
     bytes: Vec<u8>,
 }
@@ -286,8 +288,55 @@ impl fmt::Debug for Entry {
             .finish_non_exhaustive()
     }
 }
-/// Bytes before the content: number, kind and commit.
-const HEAD: usize = 8 + 1 + 32;
+/// What stands before the content.
+struct Head {
+    number: u64,
+    kind: u8,
+    commit: Pin,
+    limit: Option<Work>,
+}
+impl Head {
+    fn write(&self, w: &mut Writer) {
+        w.u64(self.number);
+        w.byte(self.kind);
+        w.raw(&self.commit);
+        w.byte(self.limit.is_some().into());
+        if let Some(limit) = &self.limit {
+            let Work {
+                operations,
+                reads,
+                cost,
+                bytes,
+                edits,
+            } = *limit;
+            let all = [operations, reads, cost, bytes, edits];
+            all.into_iter().for_each(|most| w.u64(most));
+        }
+    }
+    fn read(r: &mut Reader<'_>) -> Result<Self, Error> {
+        let (number, kind, commit) = (r.u64()?, r.byte()?, r.pin()?);
+        let limit = match flag(r)? {
+            true => Some(Work {
+                operations: r.u64()?,
+                reads: r.u64()?,
+                cost: r.u64()?,
+                bytes: r.u64()?,
+                edits: r.u64()?,
+            }),
+            false => None,
+        };
+        // There is one way to say that nothing was bounded.
+        if limit == Some(Work::UNLIMITED) {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            number,
+            kind,
+            commit,
+            limit,
+        })
+    }
+}
 
 fn digest(before: &Pin, bytes: &[u8]) -> Pin {
     let h = Sha256::new_with_prefix(DOMAIN);
@@ -295,19 +344,29 @@ fn digest(before: &Pin, bytes: &[u8]) -> Pin {
 }
 impl Entry {
     /// The entry behind this one, or the first.
-    pub(super) fn seal<T: AsRef<[u8]>>(before: Option<&Self>, commit: Pin, fact: &Fact<T>) -> Self {
+    pub(super) fn seal<T: AsRef<[u8]>>(
+        before: Option<&Self>,
+        commit: Pin,
+        limit: Option<Work>,
+        fact: &Fact<T>,
+    ) -> Self {
         let number = before.map_or(0, |before| before.number + 1);
         let kind = fact.kind();
         let mut w = Writer::new();
-        w.u64(number);
-        w.byte(kind as u8);
-        w.raw(&commit);
+        let head = Head {
+            number,
+            kind: kind as u8,
+            commit,
+            limit,
+        };
+        head.write(&mut w);
         fact.write(&mut w);
         let bytes = w.finish();
         Self {
             number,
             kind,
             commit,
+            limit,
             digest: digest(&before.map_or(START, |before| before.digest), &bytes),
             bytes,
         }
@@ -328,20 +387,20 @@ impl Entry {
         if digest(before, &bytes) != expected {
             return Err(damaged(Error::Invalid));
         }
-        let mut r = Reader::new(&bytes);
-        let mut head = || Ok::<_, Error>((r.u64()?, r.byte()?, r.pin()?));
-        let (is, kind, commit) = head().map_err(damaged)?;
+        let head = Head::read(&mut Reader::new(&bytes)).map_err(damaged)?;
+        let kind = head.kind;
         let known = Kind::of(kind).ok_or(Unread::Unknown {
             entry: number,
             kind,
         })?;
-        if is != number || (known == Kind::Begin) != (number == 0) {
+        if head.number != number || (known == Kind::Begin) != (number == 0) {
             return Err(damaged(Error::Invalid));
         }
         let entry = Self {
             number,
             kind: known,
-            commit,
+            commit: head.commit,
+            limit: head.limit,
             digest: expected,
             bytes,
         };
@@ -360,6 +419,12 @@ impl Entry {
     pub fn commit(&self) -> Pin {
         self.commit
     }
+    /// The logical work that the call was allowed, or None if that was not
+    /// bounded. It is kept for whoever computes the call again. Making a session
+    /// from its log does not hold anything to it yet.
+    pub fn limit(&self) -> Option<Work> {
+        self.limit
+    }
     /// Covers this entry and every one before it.
     pub fn digest(&self) -> Pin {
         self.digest
@@ -373,7 +438,7 @@ impl Entry {
         let entry = self.number;
         let damaged = |_| Unread::Damaged { entry };
         let mut r = Reader::new(&self.bytes);
-        r.raw(HEAD).map_err(damaged)?;
+        Head::read(&mut r).map_err(damaged)?;
         let fact = Fact::read(self.kind, &mut r).map_err(damaged)?;
         let kind = self.kind;
         let fact = fact.ok_or(Unread::Unsupported { entry, kind })?;

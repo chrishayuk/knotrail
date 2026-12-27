@@ -131,7 +131,8 @@ fn following<O: Operations>(
     if state.is_probe() || begin.contract.operations != session.operations().version() {
         return Err(Error::Unsupported);
     }
-    let first = Entry::seal::<Vec<u8>>(None, state.notes.base(), &Fact::Begin(begin.clone()));
+    let (base, limit) = state.notes.base();
+    let first = Entry::seal::<Vec<u8>>(None, base, limit, &Fact::Begin(begin.clone()));
     match state.notes.end() == end.map(|(entries, last)| (first.digest(), entries, last)) {
         true => Ok(first),
         false => Err(Error::Stale),

@@ -42,6 +42,7 @@ impl Pupil {
             version: [2; 32],
         }
     }
+    #[allow(dead_code)]
     /// Panic after so many more calls, or never with None.
     pub fn burn_after(&self, calls: Option<u64>) {
         self.left.store(calls.unwrap_or(NEVER), Relaxed);
@@ -132,7 +133,13 @@ pub struct Seen {
     observed: Vec<(u64, u64, u64, bool)>,
     results: Vec<Found>,
 }
+#[allow(dead_code)]
 impl Seen {
+    /// Everything but provenance.
+    pub fn causes(&self) -> impl Iterator<Item = (u64, u64, &Option<Stands>, Option<Pin>)> {
+        let results = self.results.iter();
+        results.map(|(tick, id, status, cause, _)| (*tick, *id, status, *cause))
+    }
     pub fn pending(&self) -> usize {
         let pending = |found: &&Found| matches!(found.2, Some(Stands::Waits(_)));
         self.results.iter().filter(pending).count()

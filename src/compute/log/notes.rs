@@ -3,7 +3,7 @@ use super::{Entry, Fact};
 use crate::{
     compute::{
         evidence::{Correction, Evidence},
-        Codec, Place,
+        Codec, Place, Work,
     },
     Error, Pin,
 };
@@ -24,10 +24,12 @@ pub(in crate::compute) enum Note<V> {
         base: Box<Pin>,
     },
 }
-/// A note and the commit for the next tick after that call.
+/// A note, the commit for the next tick after that call and the logical work that
+/// it was allowed, if that was bounded.
 pub(in crate::compute) struct Noted<V> {
     note: Note<V>,
     commit: Pin,
+    limit: Option<Box<Work>>,
 }
 impl<V> Noted<V> {
     pub(super) fn sealed<C>(&self, before: &Entry, codec: &C, evidence: &Evidence<V>) -> Entry
@@ -60,7 +62,12 @@ impl<V> Noted<V> {
             },
             Note::Rebase { base } => Fact::Rebase { base: **base },
         };
-        Entry::seal(Some(before), self.commit, &fact)
+        Entry::seal(
+            Some(before),
+            self.commit,
+            self.limit.as_deref().copied(),
+            &fact,
+        )
     }
 }
 /// How far a save got. Give it to [`super::super::Session::hand_over`] once the
@@ -94,33 +101,41 @@ pub(in crate::compute) struct Moved {
     pub is_all: bool,
     pub ticks: BTreeSet<u64>,
 }
+fn bounded(limit: Work) -> Option<Work> {
+    Some(limit).filter(|limit| *limit != Work::UNLIMITED)
+}
 pub(in crate::compute) struct Notes<V> {
     /// Tells this session from others.
     session: Arc<()>,
-    /// The commit that the session began with.
-    base: Pin,
+    /// The commit that the session began with, and the logical work that
+    /// beginning was allowed.
+    base: (Pin, Option<Work>),
     unsaved: Vec<Noted<V>>,
     saved: Option<Saved>,
     moved: Moved,
 }
 impl<V> Notes<V> {
-    pub fn new(base: Pin) -> Self {
+    pub fn new(base: Pin, limit: Work) -> Self {
         Self {
             session: Arc::default(),
-            base,
+            base: (base, bounded(limit)),
             unsaved: vec![],
             saved: None,
             moved: Moved::default(),
         }
     }
-    pub fn base(&self) -> Pin {
+    pub fn base(&self) -> (Pin, Option<Work>) {
         self.base
     }
     pub fn unsaved(&self) -> &[Noted<V>] {
         &self.unsaved
     }
-    pub fn add(&mut self, note: Note<V>, commit: Pin) {
-        self.unsaved.push(Noted { note, commit });
+    pub fn add(&mut self, note: Note<V>, commit: Pin, limit: Work) {
+        self.unsaved.push(Noted {
+            note,
+            commit,
+            limit: bounded(limit).map(Box::new),
+        });
     }
     /// A tick runs on another commit now. Only one that was saved matters.
     pub fn moved(&mut self, tick: u64) {
