@@ -69,7 +69,7 @@ A reply holds `done` or `refused`. A refusal has one of these kinds, a `message`
 | `kind` | Refused because of | Also has |
 |---|---|---|
 | `request`, `format`, `closed`, `busy`, `panicked` | How the call was made | With `format`: `library`, `caller` |
-| `unsupported`, `stale`, `damaged`, `unread`, `invalid`, `missing`, `limit`, `syntax`, `conflict` | The graph or its history | With `conflict`: `places` |
+| `unsupported`, `stale`, `damaged`, `unread`, `invalid`, `missing`, `limit`, `conflict` | The graph or its history | With `conflict`: `places` |
 | `no_file`, `file_exists`, `file`, `database` | A file | |
 | `absent`, `stranded`, `foreign` | What a change or an operation names | `node`, `tick`, and with `absent` `what` it is |
 | `misfit` | Edits that do not replace a region and nothing else | `what`, `id` |

@@ -10,7 +10,7 @@ from .errors import (
     Absent, BadRequest, Busy, Closed, Conflict, Cycle, Damaged, DatabaseFailed, FileExists,
     FileFailed, Foreign, Invalid, LimitExceeded, Misfit, Missing, NoFile, OperationRefused, OtherGraph,
     OutOfBudget, Panicked, Refused, Stale, Stopped, Stranded, TooManyOperations, Unread, Unsupported,
-    WrongFormat, WrongSyntax)
+    WrongFormat)
 from .expression import Expression
 from .graph import (
     Declaration, InsertUse, Occurrence, PutNode, RemoveNode, RemoveUse, ReplaceUse,
@@ -31,4 +31,4 @@ __all__ = [
     "PutNode", "Refused", "RemoveNode", "RemoveUse", "ReplaceUse", "Resource", "Result", "Role",
     "Session", "SetRow", "Spent", "Stale", "Status", "Stopped", "Store", "Stranded",
     "TooManyOperations", "Tried", "Uint", "UnknownName", "Unread", "Unsupported", "Use", "Waiting",
-    "WrongFormat", "WrongSyntax", "pin"]
+    "WrongFormat", "pin"]

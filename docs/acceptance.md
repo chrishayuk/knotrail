@@ -65,7 +65,7 @@ The [storage of v0.9](storage-0.9.md) is coming in part by part. **Main cannot b
 | [Seven defects](../tests/repository_faults.rs) in how a repository handled failed, lost and shared files are fixed. A [backup](../tests/repository_faults.rs) is complete or not there wherever the process stops | Automatic. Stopping at every step only on macOS with arm64 |
 | [A simulated loss of power](../tests/power_loss.rs) after every call leaves the old or the new state. With `Durability::System` and a device that has a cache, the newest publications can be gone. It says nothing about real devices | Automatic, on macOS with arm64 |
 | [Every revision of an ordered1 history](../tests/migrate.rs) comes back byte for byte | Automatic |
-| ordered1 bytes [stay the same](../cli/tests/lifecycle.rs) and are still read | Automatic |
+| ordered1 bytes [stay the same](../convert/tests/convert.rs) and are still read | Automatic |
 | [The acceptance test](../examples/branches.rs) of this goal | Automatic with 1,000 nodes, as a step of the check script. By hand with a million |
 | [A mapped graph of 100 million nodes](ordered2.md#measurements) is read in place | By hand |
 | [A graph larger than memory](ordered2.md#measurements), 7.4 GB within 2 GB, is walked and edited, and each of 25 killed writers left the last reported commit. What was compared after a kill are the rows that were edited: a full audit did not fit | By hand, one run of each step in a container. The page names the limit and the program, and no output was kept. The steps without the limit and without kills are automatic at 2,000 nodes, in the check script. The kills were repeated at a million nodes, where a full audit fits and passed |
@@ -147,13 +147,12 @@ The [storage of v0.9](storage-0.9.md) is coming in part by part. **Main cannot b
 
 | Evidence | How |
 |---|---|
-| [Bounded paths and a small Cypher subset](../tests/query.rs) for ordered1. The [CLI](../cli/src/main.rs) and [Workbench](../workbench/bridge/src/lib.rs) use them | Automatic |
-| The same queries on ordered2 graphs, [compared with ordered1 on random graphs](../tests/query_graph.rs), with a second limit on the [uses that are read](../tests/query_costs.rs), because one visit against the direction of the uses can read many | Automatic |
+| [Bounded paths and a small Cypher subset](../tests/query.rs) for ordered1. Nothing but the library offers them | Automatic |
+| The same queries on ordered2 graphs, [compared with ordered1 on random graphs](../tests/query_graph.rs) and with [what v0.8.0 answered](../convert/tests/convert.rs), with a second limit on the [uses that are read](../tests/query_costs.rs), because one visit against the direction of the uses can read many. The CLI and Workbench use them through [one function](../cli/src/answer.rs) | Automatic |
 | [What reaches what](ordered2.md#what-reaches-what) in an ordered2 graph, the shortest way and an order, [compared with plain searches](../tests/analysis.rs). The [CLI](../cli/tests/live.rs) uses each of the three | Automatic |
 
 | Missing | Who |
 |---|---|
-| A consumer of pattern queries on ordered2. The CLI and Workbench still ask ordered1 | Engine |
 | A consumer outside this repository | QLM, once it needs one |
 
 The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) before this goal.

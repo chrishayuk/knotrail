@@ -138,7 +138,7 @@ impl<'k, V> Ready<'k, V> {
     ) -> Result<Pin, Error> {
         let mut cause = Cause::operation(method, &self.node);
         for (input, source) in self.inputs.iter().zip(sources) {
-            cause.input(&input.edge, &source)?;
+            cause.input(&input.edge, &source);
         }
         if let Some(witness) = &self.witness {
             cause.observed(witness);

@@ -48,10 +48,6 @@ class LimitExceeded(Refused):
     """A declared bound of the graph is exceeded."""
 
 
-class WrongSyntax(Refused):
-    """The query syntax is not supported."""
-
-
 class Conflict(Refused):
     """Two histories changed the same `places`."""
 
@@ -173,8 +169,7 @@ KINDS = {
     "limit": LimitExceeded, "misfit": Misfit, "missing": Missing, "no_file": NoFile, "operation": OperationRefused,
     "operations": TooManyOperations, "other": Refused, "other_graph": OtherGraph,
     "panicked": Panicked, "request": BadRequest, "stale": Stale, "stopped": Stopped,
-    "stranded": Stranded, "syntax": WrongSyntax, "unread": Unread,
-    "unsupported": Unsupported}
+    "stranded": Stranded, "unread": Unread, "unsupported": Unsupported}
 
 
 def refused(details):

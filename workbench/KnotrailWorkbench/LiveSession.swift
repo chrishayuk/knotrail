@@ -25,7 +25,7 @@ struct LiveStatus: Decodable, Sendable {
   /// Nil before the first tick.
   let tick: Int?
   let ticks: Int
-  let root: String
+  let commit: String
   let operations: [Operation]
   // Only after a change.
   let ran, keptWithNewProvenance: [Place]?
