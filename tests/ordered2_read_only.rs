@@ -78,10 +78,11 @@ fn reading_changes_nothing_when_closed_and_after_a_stop() {
     drop(repository);
     assert_eq!(log_len(&dir.file()), None);
     assert_eq!(look_at(&dir.0).unwrap(), sample.before());
-    // A copy that can be changed is still made.
+    // The closure can run twice, and a second copy would be refused.
     let copy = Scratch::new("look-copy");
-    Repository::look(&dir.file(), |repository| repository.backup(&copy.file())).unwrap();
-    assert_eq!(complete(&copy.file()), sample.before());
+    let refused = Repository::look(&dir.file(), |repository| repository.backup(&copy.file()));
+    assert!(matches!(refused, Err(Failure::Graph(Error::Unsupported))));
+    assert!(content(&copy.0).is_empty());
 }
 #[test]
 fn nothing_else_is_opened_and_nothing_is_created() {
@@ -136,12 +137,16 @@ fn a_publication_meanwhile_is_not_missed() {
     });
     assert_eq!((found.unwrap(), runs), (sample.after(), 2));
 
+    let store = writer.load(Verify::Now).unwrap();
     // Now there is a log, and SQLite keeps reader and writer apart.
     let mut runs = 0;
     let found = Repository::look(&dir.file(), |repository| {
         runs += 1;
         let found = heads(repository);
         writer.branch(&format!("later {runs}"), MAIN)?;
+        writer.compact(&store, LIMIT)?;
+        // Still the same moment, whatever is read first.
+        assert_eq!(check_all(repository)?, found);
         Ok(found)
     });
     assert_eq!((found.unwrap(), runs), (sample.after(), 1));
@@ -175,10 +180,12 @@ fn a_file_without_a_log_is_read_under_locks() {
     let mode = "PRAGMA journal_mode=DELETE";
     other.query_row(mode, [], |_| Ok(())).unwrap();
     assert_eq!(look_at(&dir.0).unwrap(), sample.before());
+    other.busy_timeout(Duration::ZERO).unwrap();
     let mut runs = 0;
     let found = Repository::look(&dir.file(), |repository| {
         runs += 1;
-        other.execute_batch(&format!("PRAGMA user_version={runs}"))?;
+        let write = other.execute_batch("PRAGMA user_version=1");
+        assert!(write.unwrap_err().to_string().contains("locked"));
         Ok(heads(repository))
     });
     assert_eq!((found.unwrap(), runs), (sample.before(), 1));

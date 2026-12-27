@@ -56,6 +56,8 @@ mod sql {
     pub const ADD_NOTE: &str =
         "INSERT INTO ordered2_note(kind,pin,data) VALUES(?1,?2,?3) ON CONFLICT DO NOTHING";
     pub const NOTES: &str = "SELECT pin,data FROM ordered2_note WHERE kind=?1 ORDER BY sequence";
+    /// All later reads see the database as the first one does.
+    pub const ONE_MOMENT: &str = "BEGIN DEFERRED";
     pub const FLUSH_DEVICE: &str = "fullfsync";
     pub const SEGMENTS: &str = "SELECT pin,data FROM ordered2_segment ORDER BY sequence";
     pub const SEGMENT_PINS: &str = "SELECT pin FROM ordered2_segment";
@@ -272,7 +274,8 @@ impl Repository {
     /// [`Self::open`].
     ///
     /// The repository is there only inside `read`, which cannot write to it.
-    /// Take out what you need, such as pins and a loaded [`Store`]:
+    /// Everything that it reads is of one moment. Take out what you need, such as
+    /// pins and a loaded [`Store`]:
     ///
     /// ```
     /// # use knotrail::ordered2::{Failure, Repository, Verify};
@@ -312,6 +315,7 @@ impl Repository {
     ) -> Result<T, Failure> {
         found(file)?;
         read_only::look(file, |db| {
+            db.execute_batch(sql::ONE_MOMENT)?;
             Self::expect(&db, file)?;
             read(&Self {
                 place: Place::of(&db)?,
@@ -343,6 +347,10 @@ impl Repository {
         let path = pack_of(&self.file, pin);
         Pack { pin, path }
     }
+    /// Whether this is lent by [`Self::look`], in a read of its own.
+    fn is_looking(&self) -> bool {
+        !self.db.is_autocommit()
+    }
     /// Read everything into memory under one verification policy.
     pub fn load(&self, verify: Verify) -> Result<Store<'static>, Failure> {
         self.assemble(verify, |store, pack| {
@@ -371,12 +379,15 @@ impl Repository {
         mut add: impl FnMut(&mut Store<'static>, &Pack) -> Result<(), Failure>,
     ) -> Result<Store<'static>, Failure> {
         // One read transaction sees either side of a compaction, never both.
-        let tx = self.db.unchecked_transaction()?;
+        let is_looking = self.is_looking();
+        let _tx = (!is_looking)
+            .then(|| self.db.unchecked_transaction())
+            .transpose()?;
         let mut store = Store::new();
-        for pin in pins(&tx, sql::PACKS)? {
+        for pin in pins(&self.db, sql::PACKS)? {
             add(&mut store, &self.pack(pin))?;
         }
-        let mut stmt = tx.prepare(sql::SEGMENTS)?;
+        let mut stmt = self.db.prepare(sql::SEGMENTS)?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             store.attach(row.get::<_, Vec<u8>>(1)?, row.get(0)?, verify)?;
@@ -620,7 +631,12 @@ impl Repository {
     /// files that end in `.partial` or `.partial-journal`, all of them safe to
     /// delete while there is no database of that name. Refuses a name that is
     /// taken as [`io::ErrorKind::AlreadyExists`].
+    ///
+    /// Inside [`Self::look`] this is refused as [`Error::Unsupported`].
     pub fn backup(&self, to: &Path) -> Result<Repository, Failure> {
+        if self.is_looking() {
+            return Err(Error::Unsupported.into());
+        }
         // SQLite would take an old log for that of the new file.
         for taken in ["", LOG_FILE, JOURNAL].map(|suffix| sibling(to, suffix)) {
             if taken.try_exists()? {
