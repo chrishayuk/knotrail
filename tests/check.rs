@@ -2,8 +2,8 @@
 //! A check finds wrong declarations that a normal run cannot notice.
 use knotrail::{
     compute::{
-        Budget, Call, Dependence, Mismatch, Operations, Options, Refusal, Resource, Session, Wait,
-        Work,
+        Absent, Budget, Call, Dependence, Mismatch, Operations, Options, Refusal, Resource,
+        Session, Wait, Work,
     },
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
     snapshot::{pin, Id, Pin},
@@ -71,11 +71,11 @@ impl Operations for LastDigit {
         let offers = call.inputs.iter().filter(|i| self.is_candidate(&i.edge));
         Ok(offers.filter(|_| is_open).map(|i| i.edge.id).collect())
     }
-    fn waits(&self, call: &Call<'_, u64>) -> Vec<Wait> {
-        match (call.node.record.label, call.observed) {
+    fn waits(&self, call: &Call<'_, u64>) -> Result<Vec<Wait>, Self::Error> {
+        Ok(match (call.node.record.label, call.observed) {
             (GIVEN, None) => vec![Wait::Observation],
             _ => vec![],
-        }
+        })
     }
     fn run(&self, call: Call<'_, u64>) -> Result<u64, ()> {
         let mut inputs = call.inputs.iter().filter_map(|i| i.value());
@@ -204,7 +204,10 @@ fn a_change_from_outside_shows_without_a_suspect_use() {
         Err(Refusal::Budget(_, Resource::Operations))
     ));
     s.change_options(|o| o.budget = Budget::UNLIMITED);
-    assert!(matches!(s.check(&g, 0..2), Err(Refusal::Graph(_))));
+    assert!(matches!(
+        s.check(&g, 0..2),
+        Err(Refusal::Absent(Absent::Tick(1)))
+    ));
 }
 
 #[test]

@@ -77,13 +77,13 @@ impl Operations for Board {
             _ => vec![],
         }
     }
-    fn waits(&self, call: &Call<'_, u64>) -> Vec<Wait> {
+    fn waits(&self, call: &Call<'_, u64>) -> Result<Vec<Wait>, Self::Error> {
         let topic = with_key(number(&call.node.record, KEY));
         let is_clear = || call.found(&topic).unwrap().is_empty();
-        match call.node.record.label == CLEAR && !is_clear() {
+        Ok(match call.node.record.label == CLEAR && !is_clear() {
             true => vec![Wait::Topic(topic)],
             false => vec![],
-        }
+        })
     }
     fn run(&self, call: Call<'_, u64>) -> Result<u64, ()> {
         let record = &call.node.record;
@@ -357,7 +357,7 @@ fn random_history(seed: u64) -> usize {
                         }
                         // It would take away an occurrence with a replacement.
                         Err(refused) => {
-                            assert_eq!(refused, Refusal::Graph(knotrail::snapshot::Error::Missing))
+                            assert!(matches!(refused, Refusal::Stranded(_)))
                         }
                     }
                 }

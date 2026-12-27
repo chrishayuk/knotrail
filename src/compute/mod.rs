@@ -86,7 +86,7 @@ pub use evolution_probe::EvolutionProbe;
 pub use operation::{Call, Dependence, Input, Operations, Read, Topic, Wait};
 pub use options::Options;
 pub use probe::{Effect, Probe};
-pub use refusal::Refusal;
+pub use refusal::{Absent, Refusal};
 pub use session::{Evaluation, Schedule, Session, Status};
 pub use trace::{Outcome, Trace};
 

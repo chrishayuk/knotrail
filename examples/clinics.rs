@@ -70,9 +70,9 @@ impl Operations for Region {
     fn dependence(&self, _: &Outgoing<'_>, _: &Occurrence<'_>) -> Dependence {
         Dependence::Value
     }
-    fn waits(&self, call: &Call<'_, Answer>) -> Vec<Wait> {
+    fn waits(&self, call: &Call<'_, Answer>) -> Result<Vec<Wait>, Self::Error> {
         let is_empty = call.node.record.label == REGISTER && call.inputs.is_empty();
-        is_empty.then_some(Wait::Declaration).into_iter().collect()
+        Ok(is_empty.then_some(Wait::Declaration).into_iter().collect())
     }
     fn run(&self, call: Call<'_, Answer>) -> Result<Answer, &'static str> {
         match call.node.record.label {

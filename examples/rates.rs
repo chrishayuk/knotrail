@@ -39,12 +39,12 @@ impl Operations for Chains {
     fn identity(&self, value: &f64) -> Pin {
         pin(&value.to_bits().to_le_bytes())
     }
-    fn waits(&self, call: &Call<'_, f64>) -> Vec<Wait> {
+    fn waits(&self, call: &Call<'_, f64>) -> Result<Vec<Wait>, Self::Error> {
         let is_missing = call.inputs.is_empty() && call.observed.is_none();
-        is_missing
+        Ok(is_missing
             .then_some(Wait::Observation)
             .into_iter()
-            .collect()
+            .collect())
     }
     fn run(&self, call: Call<'_, f64>) -> Result<f64, String> {
         let inputs = call.inputs.iter();

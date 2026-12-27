@@ -114,7 +114,8 @@ fn one<O: Operations>(
         inputs.push(Input::new(*edge, Read::Value(value), history));
     }
     let call = Call::new(node, &inputs, observed);
-    if !ops.watches(&node).is_empty() || !ops.waits(&call).is_empty() {
+    let waits = ops.waits(&call).map_err(|e| Unrun::Refused(id, e))?;
+    if !ops.watches(&node).is_empty() || !waits.is_empty() {
         return Err(Unrun::Unsupported(id));
     }
     ops.run(call).map_err(|e| Unrun::Refused(id, e))
