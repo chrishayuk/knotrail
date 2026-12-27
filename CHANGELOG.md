@@ -4,7 +4,7 @@
 
 ### Changed
 
-- **Every cause and provenance is another one.** Each begins with the version of [the rules](docs/causes.md), `knotrail.cause.2`. So a session saved by v0.7.7 or v0.8 keeps its evidence and does not find its results. They run again, once, to the same values and learned commits. `compute::CAUSE_VERSION` is that version.
+- **Every cause and provenance is another one.** Each begins with the version of [the rules](docs/causes.md), `knotrail.cause.2`. So a session saved by v0.7.7 or v0.8 keeps its evidence and does not find its results. They run again, once, to the same values and learned commits. The old results stay in the file, and go as the limit in bytes needs their room. `compute::CAUSE_VERSION` is that version.
 - **`Codec::version` is required.** It names how values are written. A saved result is not used under another codec, also if its bytes could be read. Saved evidence does not say yet which codec wrote it.
 
 ### Added
