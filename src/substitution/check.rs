@@ -7,6 +7,9 @@ use crate::{
 
 /// Leads the bytes of a check.
 const MAGIC: &[u8] = b"knotrail.substitution.check.1";
+/// Leads checks that found a preference, so that a version that knows none
+/// refuses them.
+const PREFERRED: &[u8] = b"knotrail.substitution.check.2";
 
 /// What a contract concluded about a recorded replacement as it stood in a
 /// later commit. It says nothing about any other commit.
@@ -32,7 +35,7 @@ impl Check {
     /// Bytes to store. [`Check::decode`] reads them.
     pub fn encode(&self) -> Result<Vec<u8>, Error> {
         let mut w = Writer::new();
-        w.blob(MAGIC);
+        w.blob(magic(&self.verdict));
         w.raw(&self.receipt);
         w.raw(&self.commit);
         w.raw(&self.without);
@@ -45,7 +48,8 @@ impl Check {
     /// Read what [`Check::encode`] wrote. A digest at the end shows damage.
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
         let mut r = Reader::new(bytes);
-        if r.blob()? != MAGIC {
+        let format = r.blob()?;
+        if ![MAGIC, PREFERRED].contains(&format) {
             return Err(Error::Unsupported);
         }
         let check = Self {
@@ -57,8 +61,17 @@ impl Check {
             after: r.blob()?.to_vec(),
             verdict: stored::read(&mut r)?,
         };
+        if magic(&check.verdict) != format {
+            return Err(Error::Invalid);
+        }
         stored::unseal(bytes, r)?;
         Ok(check)
+    }
+}
+fn magic(verdict: &Verdict) -> &'static [u8] {
+    match verdict {
+        Verdict::Preferred { .. } => PREFERRED,
+        _ => MAGIC,
     }
 }
 impl Receipt {

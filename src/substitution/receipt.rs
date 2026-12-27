@@ -1,6 +1,7 @@
 //! What is kept of a trial.
 use super::{stored, Verdict};
 use crate::{
+    compute::CAUSE_VERSION,
     ordered2::{
         commit, edit,
         wire::{Reader, Writer},
@@ -13,11 +14,16 @@ use std::collections::BTreeSet;
 /// Leads receipts from before a verdict could be insufficient. They have no
 /// digest at the end. Still read, no longer written.
 const FIRST: &[u8] = b"knotrail.substitution.receipt.1";
-/// Leads the bytes of a receipt.
-const MAGIC: &[u8] = b"knotrail.substitution.receipt.2";
-/// Leads receipts of a replacement that was accepted within a tolerance, so
-/// that a version that knows no tolerance refuses them.
+/// Leads receipts of v0.7 and v0.8. Written only for a receipt that was read in
+/// this format, so that it keeps its identity.
+const SECOND: &[u8] = b"knotrail.substitution.receipt.2";
+/// The same for one of a replacement that was accepted within a tolerance.
 const TOLERANT: &[u8] = b"knotrail.substitution.receipt.3";
+/// Leads the bytes of a receipt whose evidence was made under
+/// [`CAUSE_VERSION`], whatever its verdict.
+const MAGIC: &[u8] = b"knotrail.substitution.receipt.4";
+/// The version of the causes before they had one.
+const UNNAMED: u64 = 1;
 
 /// A trial and its verdict. It is enough to build the candidate again, also
 /// one that was never published.
@@ -31,6 +37,13 @@ pub struct Receipt {
     pub region: BTreeSet<Id>,
     /// What was proposed.
     pub edits: Vec<Edit>,
+    /// The rules of the causes that the evidence was made under, which is
+    /// [`CAUSE_VERSION`] for a new receipt and 1 for one from before v0.9.
+    ///
+    /// The engine puts no cause into a receipt. But a value can hold one, if an
+    /// operation reads [the history](crate::compute::Input::history), and so can
+    /// the evidence of your own contract.
+    pub causes: u64,
     /// See [`super::Contract::version`].
     pub contract: Pin,
     /// Encoded evidence about the original.
@@ -44,9 +57,13 @@ impl Receipt {
     /// Bytes to store. [`Receipt::decode`] reads them.
     pub fn encode(&self) -> Result<Vec<u8>, Error> {
         let mut w = Writer::new();
-        w.blob(match self.verdict {
-            Verdict::Within { .. } => TOLERANT,
-            _ => MAGIC,
+        w.blob(match (self.causes, &self.verdict) {
+            (CAUSE_VERSION, _) => MAGIC,
+            // There was none then.
+            (UNNAMED, Verdict::Preferred { .. }) => return Err(Error::Invalid),
+            (UNNAMED, Verdict::Within { .. }) => TOLERANT,
+            (UNNAMED, _) => SECOND,
+            _ => return Err(Error::Unsupported),
         });
         w.raw(&self.original);
         w.raw(&self.candidate);
@@ -65,7 +82,7 @@ impl Receipt {
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
         let mut r = Reader::new(bytes);
         let format = r.blob()?;
-        if ![FIRST, MAGIC, TOLERANT].contains(&format) {
+        if ![FIRST, SECOND, TOLERANT, MAGIC].contains(&format) {
             return Err(Error::Unsupported);
         }
         let (original, candidate, ids) = (r.pin()?, r.pin()?, r.u64()?);
@@ -78,18 +95,23 @@ impl Receipt {
             candidate,
             region: ids.into_iter().collect(),
             edits: edit::decode(r.blob()?)?,
+            causes: match format == MAGIC {
+                true => CAUSE_VERSION,
+                false => UNNAMED,
+            },
             contract: r.pin()?,
             before: r.blob()?.to_vec(),
             after: r.blob()?.to_vec(),
             verdict: stored::read(&mut r)?,
         };
-        // Each format holds the verdicts that it was made for and no other.
+        // Each older format holds the verdicts that it was made for and no other.
         let is_known = match receipt.verdict {
             Verdict::Accepted | Verdict::Rejected => format != TOLERANT,
-            Verdict::Insufficient(_) => format == MAGIC,
+            Verdict::Insufficient(_) => format == SECOND,
             Verdict::Within { .. } => format == TOLERANT,
+            Verdict::Preferred { .. } => false,
         };
-        if !is_known {
+        if !is_known && format != MAGIC {
             return Err(Error::Invalid);
         }
         match format == FIRST {
