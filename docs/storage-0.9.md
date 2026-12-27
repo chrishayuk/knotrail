@@ -101,7 +101,8 @@ Features of v0.9: `sessions` (write), `declared-index` (none). Reserved, and not
 | Withdraw, reinstate | Tick, occurrence |
 | Revise | The commit from here on |
 | Rebase | The commit an evolution starts from |
-| Checkpoint | What later ticks can still read from before a tick, see [a long history](#a-long-history) |
+| Checkpoint, verified, cut | See [a long history](#a-long-history) |
+| Contract | The one that holds from here on |
 
 Each entry has a sequence number that counts from zero, and a digest over the digest of the entry before it, its number, its kind and its content. Probes and refused calls leave no entry.
 
@@ -152,7 +153,7 @@ It holds for deterministic operations only, which the consumer declares by its v
 | A whole result in the wrong place | Its cause does not match the row, so as missing |
 | A value that was wrong when it was saved, with a right digest | **No storage can notice this.** Only a cold run can. `Session::check` and the audit compare with one |
 
-A cached value never enters the log by itself. The one place where results become evidence is a checkpoint, and that has its own check.
+A cached value never enters the log by itself. The one place where results gain authority is a checkpoint, and only after it was [verified](#verifying-it).
 
 ## A long history
 
@@ -160,13 +161,62 @@ Going on after a restart never replays the log, because the derived tables are s
 
 1. **Rows of old ticks can go.** The consumer says for how many ticks results stay placed. Older ones are then in doubt, which costs time if somebody asks, and no evidence.
 2. **Old entries can be sealed.** A run of entries moves from the database into a pack of its own. Nothing is lost, and the database stays small.
-3. **A checkpoint bounds the replay.** At a tick, it records in the log the commit, the evidence that still counts, and the value, cause and provenance of every result that a later tick can read through a delay. Reconstruction starts at the latest checkpoint and not at the first tick.
+3. **A checkpoint bounds the replay.** Reconstruction starts at the latest verified one and not at the first tick.
 
-Before a checkpoint is written, each value in it is settled, and compared with a cold run of its operation on the same inputs. From then on it is evidence, protected by the digest of the log.
+### What has authority
 
-Entries before a checkpoint may be **cut**, by an explicit call and never by itself. Then those ticks can no longer be computed again, changed or audited, and what was believed then is gone. A question about them is refused by that name. The digest of what was cut stays, so the cut is visible for ever.
+| Kind | Examples | Authority |
+|---|---|---|
+| Evidence | Observations, replacements, corrections, chosen commits | Always |
+| Verified checkpoint | What a session was at one tick | Within the contract that it names |
+| Derived | Results, rows, indexes, a checkpoint nobody has verified yet | None. It can be made again |
 
-A change to a tick before a checkpoint that was not cut is allowed. It makes the checkpoint and later ones void, and the replay starts earlier.
+### What a checkpoint holds
+
+- The number of the log entry it stands on, and the digest of the log up to there.
+- The tick, the commit for the next tick, and for an evolution the base.
+- The contract: version of the operations, of the codec, and a new pin for the numerical rules that the consumer declares.
+- The evidence that still counts.
+- Its **reach**: for how many ticks back, and for which occurrences, it holds results. That is at least everything that a use with a delay can read in this commit. The consumer can ask for more.
+- Each of those results with status, value, cause and provenance. What is pending is stored as pending, with what it waits for. What is in doubt is settled first.
+- The digest of the checkpoint before it, if there is one.
+
+What a consumer has learned is in the graph or in results. If it keeps state anywhere else, no checkpoint knows of it.
+
+### Equal today is not enough
+
+**A session that goes on from a checkpoint must behave from then on as the one that never stopped,** or refuse. It may never answer differently. The hard case is a later edit that reads something outside the reach, for example through a longer delay than there was before:
+
+| | Entries before it are there | They were cut |
+|---|---|---|
+| A read within the reach | From the checkpoint | From the checkpoint |
+| A read outside it | Computed from the log | Refused, naming the tick and the cut |
+| A change to an earlier tick | Computed from the log. This checkpoint and later ones are void | Refused in the same way |
+
+An empty history is never put in the place of one that was cut.
+
+This is a permanent condition with a test. Random sessions are continued from a checkpoint and beside it without one, and compared after every call: observations, edits, learned edits, pending results that arrive, corrections on both sides of the checkpoint, refusals, probes and rollback. Checkpoints are set right before and right after an edit that a result proposed.
+
+### Verifying it
+
+Making a checkpoint takes the results that hold, so it costs its reach and never a replay. Verifying it is a call of its own, which can run in another process:
+
+- It computes from the checkpoint before, or from the start, with nothing taken from the cache, and compares every field.
+- If all are equal, an entry in the log says so, with the contract and the range it covered. Only then has the checkpoint authority.
+- If one differs, the entry names it, and the checkpoint is never used.
+
+Running each operation once on its saved inputs would be cheaper, but a wrong input would pass. So that does not count as verified.
+
+### Dropping and cutting
+
+These are two calls with two names, and the audit reports them apart:
+
+| | Drop | Cut |
+|---|---|---|
+| What goes | Derived state | Evidence before a verified checkpoint |
+| Costs | Time, if somebody asks | Those ticks can never be computed again, changed or audited, and what was believed then is gone |
+| Happens | At a limit that the consumer sets | Only when called, and only behind a verified checkpoint |
+| Leaves | Nothing | An entry with the digest, the number of entries and the ticks that went |
 
 ## When the consumer's code changes
 
@@ -175,7 +225,7 @@ Opening with another contract than the saved one is refused, and names both. The
 | Choice | Meaning |
 |---|---|
 | Compute again | The new code runs over the whole log. Old results are not used. This is what a new `version` does today, but silently |
-| Go on from here | Needs a checkpoint at the last tick. Its values stand as the old code made them, and the new code computes what follows. The log says at which entry the contract changed. Ticks before are read only |
+| Go on from here | Needs a checkpoint at the last tick, verified with the old code. Its values stand as the old code made them, and the new code computes what follows. The log says at which entry the contract changed. Ticks before are read only |
 
 "Go on from here" is for a learner whose code is improved while its past stays what it was. If the codec changed too, the consumer has to translate the values, and the engine only refuses to guess.
 
@@ -288,7 +338,9 @@ The reviewer wrote the conditions before seeing this page. They are counts print
 - Opening together with the first useful result is what is compared, so that work cannot move from one into the other.
 - The same content takes at most 1.25 times the space of v0.8.0. **A session with small values in which everything is settled may miss this.** Then it is reported as missed.
 - Four moments are reported apart, beside their sum: opening, the first demand, the first change to the past and the first save.
-- **Growth with the number of events.** A learner runs for up to a million ticks. Reported are the bytes of the file for each tick, divided by the bytes of what was observed and what changed, with and without old rows dropped. It must be a straight line. The factor is for the review to set.
+- **Growth with the number of events.** A learner runs for up to a million ticks. Reported are bytes for each observation, each learned edit and each checkpoint: as content, as size of the files, and as bytes really written to the drive. It must be a straight line. The factor is for the review to set.
+- **An ordinary tick or save never replays history** because of a checkpoint. Making one and verifying one are measured by themselves.
+- [Continuing from a checkpoint](#equal-today-is-not-enough) equals never having stopped.
 - Every kind of damage above has a test, for opening or for the audit.
 - Values, statuses and graphs equal those of v0.8.0 on the same random histories. Two places share a cause exactly where they did before.
 - Somebody else writes a reader from the specification alone.
