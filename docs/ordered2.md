@@ -84,7 +84,7 @@ A merge combines changes by occurrence and by complete ordered row. Two differen
 
 `revert` takes back one commit and keeps what came later, under the same rules for conflicts. The result is a new commit, and the history keeps the one that was taken back. A merge commit is taken back towards its first parent.
 
-A repository can also keep notes, such as why a commit was accepted. They are published together with a commit or on their own, belong to no graph and stay through compaction and backup. [Replacing part of a graph](substitution.md) uses them for its receipts.
+A repository can also keep notes, such as why a commit was accepted. They are published together with a commit or on their own, belong to no graph and stay through compaction and backup. Kinds that begin with `knotrail.` are kept for the engine and refused from anybody else. [Replacing part of a graph](substitution.md) uses them for its receipts.
 
 ## What reaches what
 
@@ -182,6 +182,7 @@ The database uses a write-ahead log. Do not copy its file alone: use `backup`, t
 - **A write fails if a file of the database is gone,** because somebody removed, renamed or replaced the database, its log (`-wal`) or the index of the log (`-shm`). Nobody would find what was written. The same holds for saving a session in an archive. Open it again before you go on. A database that somebody **overwrites in place**, for example with `cp`, stays the same file, so that is not noticed.
 - **A repository is one, whatever path leads to it.** Links are followed when it is opened, and packs lie beside the database, also after a change of directory. Their names carry a random number of this copy, and `unreferenced` lists only those.
 - **A repository says what it is.** One of an older format, of a later one, one that was never finished and one with an unknown feature are each refused by name.
+- **A branch, a note or a session that is lost is not taken for one that never was.** The repository knows [how many there have to be and their sum](ordered2-format.md#the-seal). If a list was changed, everything that asks for it is refused as `Failure::Damaged`, and nothing is copied. The commits are whole all the same: load, and open one by a pin that you kept elsewhere. Asking for one branch reads the list of all: 8 ms with 10,000 branches and 0.1 ms with 100, on an M3 Max with other work. Whoever asks often calls `branches` once.
 - **Packs without their database are not an empty repository.** `create` refuses that name and `open` says that the database is lost. Put a backup of it back. The packs alone do not tell where the branches were. In a directory that may not be listed nobody can see the packs, so there is no such warning.
 
 The library has no unsafe code and does not create mappings. The caller supplies one and must keep its bytes unchanged.

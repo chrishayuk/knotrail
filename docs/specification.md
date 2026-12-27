@@ -271,7 +271,7 @@ For a database `F`:
 | JSON of the CLI | `format`, now 1 |
 | Cause and provenance | The first field: `knotrail.cause.2` |
 | Contract of a consumer | Its first field: `knotrail.contract.1`. The [log of a session](session-format.md) stores it |
-| Repository | Format 1, in `knotrail_meta`, and a version for each feature |
+| Repository | Format 2, in `knotrail_meta`, and a version for each feature |
 
 An unknown version is refused as `Unsupported`. Nothing guesses. If the bytes of ordered2 change before v1.0, the number in question changes with them.
 

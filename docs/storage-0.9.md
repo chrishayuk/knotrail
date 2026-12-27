@@ -362,6 +362,8 @@ Costs that remain:
 | Another program's file, an unknown format or feature, an unfinished repository | Opening |
 | A missing pack, or one of another length | Opening |
 | A pack of the same length with other content | The first read of each object. Comparing its directory at opening would read 48 bytes for every object |
+| A changed or lost name of a branch, a note or a session, also an older row that was whole | The first question for any of that list, `check_heads`, a backup, and a compaction for branches and sessions |
+| Damage in what the repository says about itself, its features or its packs | Opening |
 | An empty database, new or found, beside packs whose names begin with its own | Opening and creating. It is refused as lost, unless the caller says that it is meant |
 | A session of another lineage, contract or cause version | Opening |
 | The end of the log missing | Opening, by count and digest |

@@ -28,7 +28,7 @@ A reader that meets something this page does not allow must stop instead of gues
 
 The log has authority. The rows of the session and its ticks follow from it and from the graphs, except for the branch and the index. **The last three tables are [derived](#results-and-where-they-hold).** Losing any row of them costs time and nothing else.
 
-These tables stand in the repository of the graphs, whose table of features then has `sessions` with version 1. Whoever does not know them can read the repository and must not write to it, because a compaction has to keep every commit that a session names. The log names all of them for a session. For an evolution those that its ticks ran on are only in `knotrail_tick`, so **a compaction has to refuse unless all these rows are whole and add up to the sum in the row of the session.**
+These tables stand in the repository of the graphs, whose table of features then has `sessions` with version 1. Whoever does not know them can read the repository and must not write to it, because a compaction has to keep every commit that a session names. The repository also has [a sum over the list of sessions](ordered2-format.md#the-seal), so a lost one is never taken for one that was not there. A database that is no repository has no such sum. The log names all of them for a session. For an evolution those that its ticks ran on are only in `knotrail_tick`, so **a compaction has to refuse unless all these rows are whole and add up to the sum in the row of the session.**
 
 ## The log
 

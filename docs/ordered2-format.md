@@ -224,12 +224,12 @@ Commits and graphs have their digests. What names them has none of its own: a ch
 
 For the sum a digest counts as four u64, little endian. Each of them is added up by itself and wraps around at 2^64. No rows give 32 zero bytes. A row is taken out by subtracting its digest, whichever table it is in, so what is left does not have to be read.
 
-**The list is open.** A later version can add a part together with a feature that names it, and the format keeps its number. Refuse a part that is not in this table, unless a feature that you know names it. So the need of a feature that adds a part is `read`. A part that should be there and is not is damage, and does not mean that there is nothing.
+**The list is open.** A later version can add a part together with a feature that names it, and the format keeps its number. Refuse a part that is not in this table, unless a feature that you know names it. So the need of a feature that adds a part is `read`: a reader that did not know what was let go would call it damage, and a refusal that names the feature is better. A part that should be there and is not is damage, and does not mean that there is nothing.
 
 **A reader**
 
 - compares the digest of `knotrail_meta` before it believes anything else.
-- compares the number of rows and their sum with the whole table before it uses any row, and refuses the table otherwise. Rows of branches are compared with their own digest too, which says which one is damaged.
+- compares the number of rows and their sum with the whole table before it uses any row, and refuses the table otherwise. Each branch is compared with its own digest too, so that a writer can check the one that it moves.
 - **believes "there is none" only of the rows that it has just added up, and never of a second query.** SQLite may answer that from an index, which is another copy of the names. So the rows are read from the table itself, with `NOT INDEXED`.
 - does all of this in one read transaction. Between two, somebody else can have written, and a whole file would seem damaged.
 - takes `knotrail_session` that is missing for damage if the feature `sessions` is there.
@@ -238,7 +238,7 @@ For the sum a digest counts as four u64, little endian. Each of them is added up
 
 - reads `knotrail_meta` in the transaction that writes and compares its digest, each time that it changes something here. Nothing of it is kept in memory.
 - takes the digest of the row as it was found out of the sum, adds that of the new one, and writes the sum and the digest of `knotrail_meta` in the same transaction. So whatever undoes the change undoes these too, and moving a branch costs the same however many there are.
-- compares the whole table before it says that there is no such row, or makes one.
+- compares the whole table before it says that there is no such row, and before it makes a branch or a session. A note is only added, and what is wrong with the others stays visible.
 - **never makes a sum again from the rows to put a difference right.** That would seal the damage. A damaged row that is written later leaves the sum wrong for good, and that is meant.
 
 **Can two changes cancel out?** Each digest covers a key that no other row has, so no two are equal, and equal ones would add up, where an exclusive or would lose both. Two rows that swap their tips have two other digests. For damage that knows nothing of the digests, the chance to fit the sum is 1 in 2^256.
