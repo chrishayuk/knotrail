@@ -43,7 +43,7 @@ fn perform(request: Option<&[u8]>, host: Option<Host>) -> Result<Value, Refused>
         "open" => with(&["path"], &stores::open),
         "create" => with(&["path"], &stores::create),
         "heads" => with(&["store"], &stores::heads),
-        "branch" => with(&["store", "name", "from"], &stores::branch),
+        "branch" => with(&["store", "name", "from", "commit"], &stores::branch),
         "attach" => with(&["store", "segment", "pin"], &stores::attach),
         "import" => with(
             &["store", "snapshot", "pin", "branch"],
@@ -74,7 +74,20 @@ fn perform(request: Option<&[u8]>, host: Option<Host>) -> Result<Value, Refused>
             sessions::intervene(r, host)
         }),
         "revise" => with(&["session", "commit"], &|r| sessions::revise(r, host)),
+        "replace" => with(&["session", "values"], &|r| sessions::replace(r, host)),
+        "demand" => with(&["session", "tick", "nodes"], &|r| {
+            sessions::demand(r, host)
+        }),
         "settle" => with(&["session"], &|r| sessions::settle(r, host)),
+        "probe" => with(&["session", "steps", "tick", "nodes"], &|r| {
+            sessions::probe(r, host)
+        }),
+        "configure" => with(
+            &["session", "on_demand", "logical", "physical"],
+            &sessions::configure,
+        ),
+        "spent" => with(&["session"], &sessions::spent),
+        "blockers" => with(&["session", "tick", "node"], &sessions::blockers),
         "describe_session" => with(&["session"], &sessions::describe),
         "results" => with(&["session", "tick", "nodes"], &sessions::results),
         "save" => with(&["session", "path", "name", "capacity"], &sessions::save),

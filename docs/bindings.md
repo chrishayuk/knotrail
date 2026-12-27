@@ -49,11 +49,15 @@ Every request and reply is one JSON object, so a new request needs no new C func
 | `format` | Agreeing on the format of requests, now 1. The package asks when it loads the library, and either side refuses another number and names both |
 | `create`, `open`, `close` | A new repository, one that is there, or without a path a store in memory. `close` also ends a session |
 | `commit`, `merge`, `import`, `attach` | New commits, an ordered1 snapshot, or a finished segment |
-| `heads`, `branch` | Branches of a repository |
+| `heads`, `branch` | Branches of a repository. A new one starts at the tip of another, or at any published commit |
 | `describe`, `nodes`, `row`, `verify` | Reading a commit in order, and checking its history |
 | `session`, `resume`, `save` | Starting, continuing and keeping a computation |
-| `observe`, `intervene`, `revise`, `settle` | Changing it. Each says what happened to every operation it looked at |
-| `results`, `describe_session` | Values, waiting, causes and provenance |
+| `observe`, `intervene`, `revise`, `settle`, `demand` | Changing it, or computing what is not known yet. Each says what happened to every operation it looked at |
+| `replace` | Several interventions as one change. Nothing is computed with only some of them, and a refusal leaves none |
+| `probe` | Trying several changes together, and taking them back |
+| `configure` | Computing with each change or on demand, and the most that each change may take |
+| `spent` | What the last change took, logically and physically |
+| `results`, `blockers`, `describe_session` | Values, waiting and where it starts, causes and provenance |
 | `stop`, `is_stopped` | Ending the change that is running. A stop that comes before the change has begun is lost |
 
 A reply holds `done` or `refused`. A refusal has one of these kinds, a `message`, and where the last column says so more fields. Python has an exception for each.

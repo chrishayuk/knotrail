@@ -45,9 +45,14 @@ class Operations:
     methods: dict = field(default_factory=dict)
     encode: Callable = bytes
     decode: Callable = bytes
+    # Labels of occurrences that wait until something is observed there. The
+    # library knows this without asking, which `waits` takes a call for.
+    observed: frozenset = frozenset()
 
     def raw(self):
+        observed = {"observed": sorted(self.observed)} if self.observed else {}
         return {
+            **observed,
             "version": self.version.hex(),
             "roles": {label: vars(role) for label, role in self.roles.items()},
             "methods": {label: method.hex() for label, method in self.methods.items()},
@@ -90,6 +95,62 @@ class Event(NamedTuple):
     node: int
     outcome: str
     cause: Optional[bytes]
+
+
+class Work(NamedTuple):
+    """Amounts of work. As a bound, None allows anything."""
+
+    operations: Optional[int] = None
+    reads: Optional[int] = None
+    bytes: Optional[int] = None
+
+    def raw(self):
+        return {name: most for name, most in self._asdict().items() if most is not None}
+
+
+class Spent(NamedTuple):
+    """What the last call took. `logical` is what the answer takes, whatever was
+    held already, and `physical` what was really done."""
+
+    logical: Work
+    physical: Work
+    # Results newly put in doubt, and changes that were taken back.
+    invalidated: int
+    undone: int
+
+
+class Status(NamedTuple):
+    """Either a value or what is waited for."""
+
+    value: object
+    waits: Optional[list]
+
+
+class Effect(NamedTuple):
+    """An operation that would stand differently. None where there is no result."""
+
+    tick: int
+    node: int
+    before: Optional[Status]
+    after: Optional[Status]
+
+
+class Probed(NamedTuple):
+    """What some changes would do. All of them were taken back."""
+
+    events: list
+    effects: list
+    results: list
+    spent: Spent
+
+
+def events(raw):
+    return [Event(tick, node, outcome, optional(cause)) for tick, node, outcome, cause in raw]
+
+
+def spent(raw):
+    return Spent(Work(**raw["logical"]), Work(**raw["physical"]), raw["invalidated"],
+                 raw["undone"])
 
 
 class Session(Handle):
@@ -144,19 +205,30 @@ class Session(Handle):
         return raw.hex()
 
     def _change(self, do, **fields):
-        events = self._call(do, answer=self._answer, **fields)
-        return [Event(tick, node, outcome, optional(cause))
-                for tick, node, outcome, cause in events]
+        return events(self._call(do, answer=self._answer, **fields))
+
+    def _observed(self, values):
+        return [{"node": node, "value": self._encode(value)}
+                for node, value in dict(values).items()]
+
+    def _replaced(self, tick, node, value):
+        return {"tick": tick, "node": node,
+                "value": None if value is None else self._encode(value)}
 
     def observe(self, values=()):
         """Start the next tick with these values, by occurrence. Like every change
         it says what happened to each operation that was looked at."""
-        return self._change("observe", values=[
-            {"node": node, "value": self._encode(value)} for node, value in dict(values).items()])
+        return self._change("observe", values=self._observed(values))
 
     def intervene(self, tick, node, value):
         """Put a value in place of a result."""
         return self._change("intervene", tick=tick, node=node, value=self._encode(value))
+
+    def replace(self, values):
+        """Put several values in place of results as one change, given as (tick,
+        node, value). None takes one back. Nothing is computed with only some of
+        them, and a refusal leaves none. Whatever is in doubt is computed first."""
+        return self._change("replace", values=[self._replaced(*value) for value in values])
 
     def restore(self, tick, node):
         """Take an intervention back."""
@@ -170,16 +242,59 @@ class Session(Handle):
         """Compute whatever is not known yet, as after `resume`."""
         return self._change("settle")
 
+    def demand(self, tick, nodes):
+        """Compute what is not known yet of these at a tick, and what they need."""
+        return self._change("demand", tick=tick, nodes=list(nodes))
+
+    def configure(self, on_demand=None, logical=None, physical=None):
+        """Work in another way from the next call on. What is None stays.
+
+        `on_demand` lets a change only mark what it puts in doubt, until `demand`
+        or `settle`. `logical` and `physical` are the most `Work` that each call
+        may take. One that needs more is refused and changes nothing."""
+        bounds = {name: work.raw() for name, work in
+                  (("logical", logical), ("physical", physical)) if work is not None}
+        self._call("configure", on_demand=on_demand, **bounds)
+
+    def spent(self):
+        """What the last change took, also if it was refused."""
+        return spent(self._call("spent"))
+
+    def probe(self, steps, tick=None, nodes=()):
+        """Try some changes together, and take them back. A step is ("observe",
+        values), ("replace", (tick, node, value)) or ("revise", commit). `nodes`
+        are read at a tick, or at the last one. Whatever is in doubt is computed
+        first, and that stays."""
+        write = {"observe": self._observed, "replace": lambda new: self._replaced(*new),
+                 "revise": bytes.hex}
+        raw = self._call("probe", answer=self._answer, tick=tick, nodes=list(nodes),
+                         steps=[{name: write[name](what)} for name, what in steps])
+        return Probed(
+            events(raw["events"]),
+            [Effect(one["tick"], one["node"], self._status(one["before"]),
+                    self._status(one["after"])) for one in raw["effects"]],
+            [self._result(one) for one in raw["results"]], spent(raw["spent"]))
+
+    def blockers(self, tick, node):
+        """Where the waiting of an operation starts, as ticks and occurrences."""
+        return [tuple(place) for place in self._call("blockers", tick=tick, node=node)]
+
+    def _status(self, raw):
+        if raw is None:
+            return None
+        value = raw["value"]
+        return Status(None if value is None else self._operations.decode(bytes.fromhex(value)),
+                      raw["waits"])
+
+    def _result(self, raw):
+        if raw is None:
+            return None
+        return Result(*self._status(raw), bytes.fromhex(raw["cause"]), optional(raw["provenance"]))
+
     def results(self, tick, nodes):
         """The result of each occurrence at a tick, or None where none is known."""
-        def result(raw):
-            value = None if raw["value"] is None else self._operations.decode(
-                bytes.fromhex(raw["value"]))
-            return Result(value, raw["waits"], bytes.fromhex(raw["cause"]),
-                          optional(raw["provenance"]))
-
         found = self._call("results", tick=tick, nodes=list(nodes))
-        return [None if raw is None else result(raw) for raw in found]
+        return [self._result(raw) for raw in found]
 
     def result(self, tick, node):
         return self.results(tick, [node])[0]

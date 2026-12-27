@@ -9,8 +9,8 @@ use crate::{
     wire::{count, hex, list, only, option, pin, text, unhex},
 };
 use knotrail::{
-    compute::{Archive, Outcome, Refusal, Session, Status, Trace},
-    ordered2::{Failure, Graph},
+    compute::{Archive, Evaluation, Options, Outcome, Refusal, Session, Status, Trace, Work},
+    ordered2::{Failure, Graph, Store},
     Error, Id, Pin,
 };
 use serde_json::{json, Value};
@@ -89,13 +89,26 @@ pub(crate) fn resume(request: &Value) -> Result<Value> {
     let archive = Some((path, capacity, archive));
     Ok(start(shelf, stop, Active { session, archive }))
 }
-/// Change a session with the host at hand.
+/// Change a session with the host at hand, and say what happened.
 fn change(
     request: &Value,
     host: Option<Host>,
     commit: Option<Pin>,
-    run: impl FnOnce(&mut Session<Hosted>, &Graph<'_>) -> std::result::Result<Trace, Refusal<String>>,
+    run: impl FnOnce(&mut Session<Hosted>, &Graph<'_>) -> Changed<Trace>,
 ) -> Result<Value> {
+    let trace = attached(request, host, commit, |session, graph, _| {
+        run(session, graph)
+    })?;
+    Ok(trace.events().map(event).collect())
+}
+type Changed<T> = std::result::Result<T, Refusal<String>>;
+/// Lend a session the host for as long as this runs.
+fn attached<T>(
+    request: &Value,
+    host: Option<Host>,
+    commit: Option<Pin>,
+    run: impl FnOnce(&mut Session<Hosted>, &Graph<'_>, &Store<'static>) -> Changed<T>,
+) -> Result<T> {
     let running = find(request)?;
     let mut active = taken(running.active.try_lock())?;
     let computing = running.shelf.compute()?;
@@ -103,9 +116,9 @@ fn change(
     let graph = Graph::open(&computing.store, commit.unwrap_or(session.revision()))?;
     running.stop.store(false, Relaxed);
     session.operations().attach(host);
-    let outcome = run(session, &graph);
+    let outcome = run(session, &graph, &computing.store);
     session.operations().attach(None);
-    Ok(outcome?.events().map(event).collect())
+    Ok(outcome?)
 }
 fn event((tick, node, outcome): (u64, Id, Outcome)) -> Value {
     let (name, cause) = match outcome {
@@ -124,15 +137,20 @@ fn event((tick, node, outcome): (u64, Id, Outcome)) -> Value {
     json!([tick, node, name, hex(&cause)])
 }
 pub(crate) fn observe(request: &Value, host: Option<Host>) -> Result<Value> {
-    let values = list(request, "values")?.iter();
-    let values = values.map(|value| {
-        only(value, "a value", &["node", "value"])?;
-        Ok((count(value, "node")?, unhex(&value["value"])?))
-    });
-    let values = values.collect::<Result<Vec<_>>>()?;
+    let values = observations(&request["values"])?;
     change(request, host, None, |session, graph| {
         session.observe(graph, values)
     })
+}
+/// The values of one tick, by occurrence.
+pub(crate) fn observations(values: &Value) -> Result<Vec<(Id, Vec<u8>)>> {
+    let values = values.as_array();
+    let values = values.ok_or_else(|| Refused::request("values must be a list"))?;
+    let values = values.iter().map(|value| {
+        only(value, "a value", &["node", "value"])?;
+        Ok((count(value, "node")?, unhex(&value["value"])?))
+    });
+    values.collect()
 }
 pub(crate) fn intervene(request: &Value, host: Option<Host>) -> Result<Value> {
     let (tick, node) = (count(request, "tick")?, count(request, "node")?);
@@ -150,6 +168,186 @@ pub(crate) fn revise(request: &Value, host: Option<Host>) -> Result<Value> {
 pub(crate) fn settle(request: &Value, host: Option<Host>) -> Result<Value> {
     change(request, host, None, |session, graph| session.settle(graph))
 }
+pub(crate) fn demand(request: &Value, host: Option<Host>) -> Result<Value> {
+    let (tick, nodes) = (count(request, "tick")?, ids(request, "nodes")?);
+    change(request, host, None, |session, graph| {
+        session.demand(graph, tick, nodes)
+    })
+}
+fn ids(from: &Value, name: &str) -> Result<Vec<Id>> {
+    let ids: Option<_> = list(from, name)?.iter().map(Value::as_u64).collect();
+    ids.ok_or_else(|| Refused::request("an occurrence is named by its ID"))
+}
+/// Something put in place of a result, or None to take that back.
+struct Replacement {
+    tick: u64,
+    node: Id,
+    value: Option<Vec<u8>>,
+}
+impl Replacement {
+    fn read(from: &Value) -> Result<Self> {
+        only(from, "a value", &["tick", "node", "value"])?;
+        Ok(Self {
+            tick: count(from, "tick")?,
+            node: count(from, "node")?,
+            value: option(&from["value"], unhex)?,
+        })
+    }
+}
+fn replacements(request: &Value) -> Result<Vec<Replacement>> {
+    let values = list(request, "values")?.iter();
+    values.map(Replacement::read).collect()
+}
+/// Run something that marks what it changes, and compute later.
+fn on_demand<T>(session: &mut Session<Hosted>, run: impl FnOnce(&mut Session<Hosted>) -> T) -> T {
+    let before = session.options().evaluation;
+    let compute = |session: &mut Session<Hosted>, when: Evaluation| {
+        session.change_options(|options| options.evaluation = when);
+    };
+    compute(session, Evaluation::OnDemand);
+    let out = run(session);
+    compute(session, before);
+    out
+}
+/// Replace several results as one change: nothing is computed with only some
+/// of them, and a refusal puts all of them back. What was in doubt before is
+/// computed first, whatever comes of the change.
+pub(crate) fn replace(request: &Value, host: Option<Host>) -> Result<Value> {
+    let running = find(request)?;
+    let values = replacements(request)?;
+    change(request, host, None, |session, graph| {
+        session.settle(graph)?;
+        let mut before = vec![];
+        for new in &values {
+            let (tick, node) = (new.tick, new.node);
+            let basis = session.basis(graph, tick, node)?;
+            let old = basis.filter(|basis| basis.is_replaced);
+            let old = old.and_then(|_| session.value(tick, node).cloned());
+            before.push(Replacement {
+                tick,
+                node,
+                value: old,
+            });
+        }
+        on_demand(session, |session| {
+            let mut put = |values: Vec<Replacement>| {
+                for new in values {
+                    session.intervene(graph, new.tick, new.node, new.value)?;
+                }
+                session.settle(graph)
+            };
+            let refusal = match put(values) {
+                Ok(trace) => return Ok(trace),
+                Err(refusal) => refusal,
+            };
+            // Every result has its old cause again, so this runs nothing. If it
+            // is refused as well, results stay in doubt until something needs
+            // them, and none is wrong.
+            running.stop.store(false, Relaxed);
+            let _ = put(before);
+            Err(refusal)
+        })
+    })
+}
+/// One step of a probe.
+enum Tried {
+    Observe(Vec<(Id, Vec<u8>)>),
+    Replace(Replacement),
+    Revise(Pin),
+}
+/// Try some steps as one change, say what they would do and take them back.
+/// What was in doubt before is computed first and stays.
+pub(crate) fn probe(request: &Value, host: Option<Host>) -> Result<Value> {
+    let (tick, nodes) = (
+        option(&request["tick"], |_| count(request, "tick"))?,
+        ids(request, "nodes")?,
+    );
+    let steps = list(request, "steps")?;
+    let read = steps.iter().map(|step| {
+        only(step, "a step", &["observe", "replace", "revise"])?;
+        let named: Vec<_> = step.as_object().into_iter().flatten().collect();
+        let [(name, value)] = named[..] else {
+            return Err(Refused::request("a step does one thing"));
+        };
+        Ok(match name.as_str() {
+            "observe" => Tried::Observe(observations(value)?),
+            "replace" => Tried::Replace(Replacement::read(value)?),
+            _ => Tried::Revise(pin(value)?),
+        })
+    });
+    let steps = read.collect::<Result<Vec<_>>>()?;
+    attached(request, host, None, |session, graph, store| {
+        session.settle(graph)?;
+        on_demand(session, |session| {
+            session.probe(|probe| {
+                let mut graph = *graph;
+                for step in steps {
+                    match step {
+                        Tried::Observe(values) => probe.observe(&graph, values)?,
+                        Tried::Replace(new) => {
+                            probe.intervene(&graph, new.tick, new.node, new.value)?
+                        }
+                        Tried::Revise(commit) => {
+                            graph = Graph::open(store, commit)?;
+                            probe.revise(&graph)?
+                        }
+                    };
+                }
+                let trace = probe.settle(&graph)?;
+                let tick = tick.unwrap_or(probe.ticks().saturating_sub(1));
+                let effects = probe.effects();
+                let effects = effects.iter().map(|effect| {
+                    json!({
+                        "tick": effect.tick,
+                        "node": effect.node,
+                        "before": effect.before.as_ref().map(stands),
+                        "after": effect.after.as_ref().map(stands),
+                    })
+                });
+                Ok(json!({
+                    "events": trace.events().map(event).collect::<Vec<_>>(),
+                    "effects": effects.collect::<Vec<_>>(),
+                    "results": nodes.iter().map(|node| result(probe, tick, *node)).collect::<Vec<_>>(),
+                    "spent": amounts(probe),
+                }))
+            })
+        })
+    })
+}
+/// What the last call spent, also if it was refused.
+pub(crate) fn spent(request: &Value) -> Result<Value> {
+    let running = find(request)?;
+    let active = taken(running.active.try_lock())?;
+    Ok(amounts(&active.session))
+}
+fn amounts(session: &Session<Hosted>) -> Value {
+    let spent = session.spent();
+    let work = |work: Work| json!({"operations": work.operations, "reads": work.reads, "bytes": work.bytes});
+    json!({
+        "logical": work(spent.logical),
+        "physical": work(spent.physical),
+        "invalidated": spent.invalidated,
+        "undone": spent.undone,
+    })
+}
+/// Compute at another time or within other bounds from the next call on.
+pub(crate) fn configure(request: &Value) -> Result<Value> {
+    let running = find(request)?;
+    let session = &mut taken(running.active.try_lock())?.session;
+    let changed: Options = bounds::changed(request, session.options())?;
+    session.change_options(|options| *options = changed);
+    Ok(Value::Null)
+}
+/// Where the waiting of an operation starts, as ticks and occurrences.
+pub(crate) fn blockers(request: &Value) -> Result<Value> {
+    let (tick, node) = (count(request, "tick")?, count(request, "node")?);
+    let running = find(request)?;
+    let active = taken(running.active.try_lock())?;
+    let store = running.shelf.read()?;
+    let graph = Graph::open(&store, active.session.revision())?;
+    let blockers = active.session.blockers(&graph, tick, node)?;
+    Ok(blockers.into_iter().map(|place| json!(place)).collect())
+}
 /// What a defect in the engine would do, for the tests.
 #[cfg(any(test, feature = "panic"))]
 pub(crate) fn panic(request: &Value) -> Result<Value> {
@@ -164,25 +362,28 @@ pub(crate) fn describe(request: &Value) -> Result<Value> {
 pub(crate) fn results(request: &Value) -> Result<Value> {
     let (running, tick) = (find(request)?, count(request, "tick")?);
     let active = taken(running.active.try_lock())?;
-    let session = &active.session;
-    let result = |node: &Value| {
-        let node = node.as_u64();
-        let node = node.ok_or_else(|| Refused::request("an occurrence is named by its ID"))?;
-        let Some(status) = session.status(tick, node) else {
-            return Ok(Value::Null);
-        };
-        let (value, waits) = match status {
-            Status::Value(value) => (Some(hex(value)), None),
-            Status::Pending(waits) => (None, Some(waits.iter().map(named).collect::<Vec<_>>())),
-        };
-        Ok(json!({
-            "value": value,
-            "waits": waits,
-            "cause": session.cause(tick, node).map(|pin| hex(&pin)),
-            "provenance": session.provenance(tick, node).map(|pin| hex(&pin)),
-        }))
+    let nodes = ids(request, "nodes")?.into_iter();
+    Ok(nodes
+        .map(|node| result(&active.session, tick, node))
+        .collect())
+}
+fn stands(status: &Status<'_, Vec<u8>>) -> Value {
+    match status {
+        Status::Value(value) => json!({"value": hex(value), "waits": null}),
+        Status::Pending(waits) => {
+            json!({"value": null, "waits": waits.iter().map(named).collect::<Vec<_>>()})
+        }
+    }
+}
+/// Null if none is known.
+fn result(session: &Session<Hosted>, tick: u64, node: Id) -> Value {
+    let Some(status) = session.status(tick, node) else {
+        return Value::Null;
     };
-    list(request, "nodes")?.iter().map(result).collect()
+    let mut result = stands(&status);
+    result["cause"] = session.cause(tick, node).map(|pin| hex(&pin)).into();
+    result["provenance"] = session.provenance(tick, node).map(|pin| hex(&pin)).into();
+    result
 }
 pub(crate) fn save(request: &Value) -> Result<Value> {
     let (path, name) = (Path::new(text(request, "path")?), text(request, "name")?);

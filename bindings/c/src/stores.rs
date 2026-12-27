@@ -129,8 +129,15 @@ pub(crate) fn heads(request: &Value) -> Result<Value> {
 }
 pub(crate) fn branch(request: &Value) -> Result<Value> {
     let shelf = find(request)?;
-    let mut repository = waited(shelf.repository()?.lock())?;
-    let tip = repository.branch(text(request, "name")?, text(request, "from")?)?;
+    let name = text(request, "name")?;
+    let tip = match (&request["from"], option(&request["commit"], pin)?) {
+        (Value::Null, Some(commit)) => {
+            let store = shelf.read()?;
+            waited(shelf.repository()?.lock())?.branch_at(name, commit, &store)?
+        }
+        (_, None) => waited(shelf.repository()?.lock())?.branch(name, text(request, "from")?)?,
+        _ => return Err(Refused::request("a branch starts in one place")),
+    };
     Ok(hex(&tip).into())
 }
 pub(crate) fn attach(request: &Value) -> Result<Value> {

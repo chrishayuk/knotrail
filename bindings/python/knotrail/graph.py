@@ -194,7 +194,9 @@ class Store(Handle):
         return {name: bytes.fromhex(tip) for name, tip in self._call("heads")}
 
     def start_branch(self, name, origin):
-        return bytes.fromhex(self._call("branch", name=name, **{"from": origin}))
+        """Start a branch at the tip of another one, or at any published commit."""
+        where = {"from": origin} if isinstance(origin, str) else {"commit": origin.hex()}
+        return bytes.fromhex(self._call("branch", name=name, **where))
 
     def verify(self, commit, commits=COMMITS):
         """Check a commit and everything before it. Returns the number of commits."""

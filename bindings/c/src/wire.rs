@@ -83,6 +83,14 @@ pub(crate) fn option<'v, T>(
     (!value.is_null()).then(|| read(value)).transpose()
 }
 
+/// False if it is left out.
+pub(crate) fn flag(from: &Value, name: &str) -> Result<bool> {
+    let flag = option(&from[name], |value| {
+        value.as_bool().ok_or_else(|| wrong(name, "true or false"))
+    })?;
+    Ok(flag.unwrap_or(false))
+}
+
 /// A property as it crosses: its name, its type and its value.
 struct Property<'v> {
     name: &'v str,

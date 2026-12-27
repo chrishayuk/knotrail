@@ -2,7 +2,7 @@
 use crate::{
     boundary::Host,
     refused::Refused,
-    wire::{a_use, count, hex, list, node, only, option, pin, text, unhex},
+    wire::{a_use, count, flag, hex, list, node, only, option, pin, text, unhex},
 };
 use knotrail::{
     compute::{Call, Codec, Dependence, Input, Operations, Read, Wait},
@@ -11,7 +11,7 @@ use knotrail::{
 };
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Mutex, PoisonError},
 };
 
@@ -29,16 +29,11 @@ pub(crate) struct Hosted {
     roles: HashMap<String, Role>,
     /// By the label of the occurrence.
     methods: HashMap<String, Pin>,
+    /// Labels of occurrences that wait until something is observed there.
+    observed: HashSet<String>,
     selects: bool,
     waits: bool,
     host: Mutex<Option<Host>>,
-}
-fn flag(from: &Value, name: &str) -> Result<bool, Refused> {
-    let flag = option(&from[name], |value| {
-        let flag = value.as_bool();
-        flag.ok_or_else(|| Refused::request(format!("{name} must be true or false")))
-    })?;
-    Ok(flag.unwrap_or(false))
 }
 fn entries<T>(
     from: &Value,
@@ -69,12 +64,15 @@ fn role(from: &Value) -> Result<Role, Refused> {
 }
 impl Hosted {
     pub fn new(from: &Value) -> Result<Self, Refused> {
-        let fields = ["version", "roles", "methods", "selects", "waits"];
+        let fields = [
+            "version", "roles", "methods", "observed", "selects", "waits",
+        ];
         only(from, "operations", &fields)?;
         Ok(Self {
             version: pin(&from["version"])?,
             roles: entries(from, "roles", role)?,
             methods: entries(from, "methods", pin)?,
+            observed: option(&from["observed"], |_| labels(from, "observed"))?.unwrap_or_default(),
             selects: flag(from, "selects")?,
             waits: flag(from, "waits")?,
             host: Mutex::default(),
@@ -112,6 +110,11 @@ impl Hosted {
             _ => Err("error must be text".into()),
         }
     }
+}
+fn labels(from: &Value, name: &str) -> Result<HashSet<String>, Refused> {
+    let labels = list(from, name)?.iter().map(Value::as_str);
+    let labels: Option<_> = labels.map(|label| label.map(String::from)).collect();
+    labels.ok_or_else(|| Refused::request(format!("{name} must be a list of labels")))
 }
 fn message(refused: Refused) -> String {
     let message = text(&refused.0, "message").map(String::from);
@@ -184,6 +187,9 @@ impl Operations for Hosted {
         ids.ok_or_else(|| "a selected use is named by its ID".into())
     }
     fn waits(&self, call: &Call<'_, Vec<u8>>) -> Result<Vec<Wait>, String> {
+        if call.observed.is_none() && self.observed.contains(call.node.record.label) {
+            return Ok(vec![Wait::Observation]);
+        }
         if !self.waits {
             return Ok(vec![]);
         }
