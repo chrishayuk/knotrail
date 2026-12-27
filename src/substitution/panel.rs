@@ -1,5 +1,5 @@
 //! Running both versions on the same observations.
-use super::{boundary::Part, Contract, Gap, Verdict};
+use super::{boundary::Part, Contract, Gap, Span, Verdict};
 use crate::{
     compute::{Evaluation, Operations, Options, Refusal, Session, Status},
     ordered2::{wire::Writer, Graph},
@@ -33,6 +33,10 @@ pub enum Scope {
 }
 /// Accepts a replacement if nothing outside the region gives another result,
 /// and nothing that is watched does, after each of some observations.
+///
+/// **Both versions run from the first tick.** That says nothing about a
+/// replacement that an [`Evolution`](crate::compute::Evolution) takes up later,
+/// because its delayed reads then find no past.
 ///
 /// Values are compared by [identity](Operations::identity), so one bit is a
 /// difference. [`Tolerant`](super::Tolerant) allows more. A use that now reads
@@ -207,6 +211,12 @@ impl<O: Operations<Value: Clone>, F: Fn() -> O> Contract for Panel<O, F> {
             }
         }
         pin(&w.finish())
+    }
+    fn span(&self) -> Span {
+        Span {
+            from: 0,
+            judged: 0..self.observations.len() as u64,
+        }
     }
     fn observe(&self, graph: &Graph<'_>, part: &Part) -> Result<Behaviour, Refusal<O::Error>> {
         self.look(graph, part, |_, _, _| {})

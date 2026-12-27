@@ -48,6 +48,14 @@ pub enum Failed {
     Format(i64),
     /// The row of the session is damaged.
     Session,
+    /// The session is saved under another contract than that of the operations and
+    /// the codec given.
+    Contract {
+        /// The one it is saved under.
+        saved: Box<ExecutionContract>,
+        /// The one that the caller has.
+        given: Box<ExecutionContract>,
+    },
     /// The session belongs to another lineage, which this names.
     Lineage(Pin),
     /// The row of this tick is missing, damaged or not what the log says.
@@ -81,6 +89,12 @@ impl fmt::Display for Failed {
                 "the session is saved in format {format}, and this version reads {FORMAT}"
             ),
             Self::Session => f.write_str("the row of the session is damaged"),
+            Self::Contract { saved, given } => {
+                f.write_str("the session is saved under another contract:")?;
+                saved
+                    .parts_unlike(given)
+                    .try_for_each(|part| write!(f, " {part}"))
+            }
             Self::Lineage(lineage) => write!(
                 f,
                 "the session belongs to another lineage, {:?}",
@@ -221,12 +235,17 @@ fn find(tx: &Transaction<'_>, name: &str) -> Result<Option<(i64, SessionRow)>, F
 /// Save what a session was told since its last save, and what follows for its
 /// row and those of its ticks. For an evolution give [`super::super::Evolution::session`].
 ///
+/// This reads the row of the session, the last entry and the rows of ticks that
+/// change. So it does not notice damage further back in the log, and adds to it all
+/// the same. [`load`] and [`audit`] do.
+///
 /// The branch is the one that the session follows, if any. Nothing is written
 /// about it beyond its name.
 ///
 /// Refused as [`Error::Stale`] if the saved log does not end where this session
-/// was saved last, or if it was saved with another codec or for another lineage,
-/// and as [`Error::Unsupported`] in a probe. After any refusal, roll the transaction back.
+/// was saved last, or if it was saved for another lineage, as
+/// [`Failed::Contract`] if it was saved with another codec or other operations, and
+/// as [`Error::Unsupported`] in a probe. After any refusal, roll the transaction back.
 ///
 /// Saved results of places that changed since are given up here. New ones are
 /// only written by [`super::super::Sessions`].
@@ -280,6 +299,15 @@ where
         contract: ExecutionContract::of(session.operations(), codec),
     };
     let found = find(tx, name)?;
+    if let Some((_, row)) = found
+        .as_ref()
+        .filter(|(_, row)| row.contract != begin.contract)
+    {
+        return Err(Failed::Contract {
+            saved: Box::new(row.contract),
+            given: Box::new(begin.contract),
+        });
+    }
     let end = found.as_ref().map(|(_, row)| (row.entries, row.last));
     let first = following(&begin, session, end)?;
     let state = session.state();

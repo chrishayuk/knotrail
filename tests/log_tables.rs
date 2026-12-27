@@ -240,6 +240,117 @@ fn a_session_of_another_lineage_format_or_name_is_refused() {
     let looked = within(&mut db, |tx| look(tx, &LINEAGE, "pupil"));
     assert!(matches!(looked, Err(Failed::Format(5))));
 }
+#[test]
+fn a_save_goes_on_whatever_limit_it_began_and_was_made_again_under() {
+    let bounded = Work {
+        operations: 10_000,
+        ..Work::UNLIMITED
+    };
+    let none = Work::UNLIMITED;
+    for (at, (began, again)) in [(bounded, none), (none, bounded), (bounded, bounded)]
+        .into_iter()
+        .enumerate()
+    {
+        let dir = Dir::new(&format!("limit-{at}"));
+        let mut db = dir.database();
+        within(&mut db, create).unwrap();
+        let mut store = Store::new();
+        let first = build(&mut store, &[], &base(0.0));
+        let graph = Graph::open(&store, first).unwrap();
+        let budget = |logical| Budget {
+            logical,
+            ..Budget::UNLIMITED
+        };
+        let options = Options {
+            budget: budget(began),
+            ..LIMITS
+        };
+        let mut e = Evolution::new(Pupil::default(), &graph, options).unwrap();
+        e.observe(&mut store, [(PROMPT, 1.0)]).unwrap();
+        keep(&mut db, "pupil", &mut e);
+        let log = inspect(&mut db, "pupil").unwrap().unwrap();
+        let made = log.evolution(Pupil::default(), &Bits, &mut store, LIMITS, budget(again));
+        let mut made = made.unwrap();
+        made.observe(&mut store, [(PROMPT, 2.0)]).unwrap();
+        keep(&mut db, "pupil", &mut made);
+        assert_eq!(
+            inspect(&mut db, "pupil").unwrap().unwrap().entries().len(),
+            3
+        );
+    }
+}
+/// Reads the same bytes and says that it does not.
+struct Other;
+impl Codec for Other {
+    type Value = f64;
+    fn version(&self) -> Pin {
+        [9; 32]
+    }
+    fn encode(&self, value: &f64) -> Vec<u8> {
+        Bits.encode(value)
+    }
+    fn decode(&self, bytes: &[u8]) -> Option<f64> {
+        Bits.decode(bytes)
+    }
+}
+#[test]
+fn a_save_under_another_contract_is_refused_by_name() {
+    let dir = Dir::new("contract");
+    let mut db = dir.database();
+    within(&mut db, create).unwrap();
+    let mut store = Store::new();
+    let mut e = start(&mut store);
+    e.observe(&mut store, [(PROMPT, 1.0)]).unwrap();
+    keep(&mut db, "pupil", &mut e);
+    let before = rows(&db, "knotrail_log");
+    let tip = Graph::open(&store, e.session().revision()).unwrap();
+    // A new session under a name that is taken.
+    let new = |version, numerics| {
+        let ops = Pupil {
+            version,
+            numerics,
+            ..Pupil::default()
+        };
+        Evolution::new(ops, &tip, LIMITS).unwrap()
+    };
+    let is = Pupil::default();
+    let refused = [
+        (
+            within(&mut db, |tx| {
+                save(tx, &LINEAGE, "pupil", &Other, e.session(), None)
+            }),
+            " codec",
+        ),
+        (
+            within(&mut db, |tx| {
+                let other = new([8; 32], is.numerics);
+                save(tx, &LINEAGE, "pupil", &Bits, other.session(), None)
+            }),
+            " operations",
+        ),
+        (
+            within(&mut db, |tx| {
+                let other = new(is.version, None);
+                save(tx, &LINEAGE, "pupil", &Bits, other.session(), None)
+            }),
+            " numerics",
+        ),
+    ];
+    for (saved, part) in refused {
+        let failed = saved.unwrap_err();
+        assert!(matches!(failed, Failed::Contract { .. }), "{failed}");
+        assert!(
+            failed.to_string().ends_with(&format!("contract:{part}")),
+            "{failed}"
+        );
+    }
+    assert_eq!(rows(&db, "knotrail_log"), before);
+    // The same contract under a taken name is still somebody else.
+    let same = new(is.version, is.numerics);
+    assert!(is_stale(within(&mut db, |tx| {
+        save(tx, &LINEAGE, "pupil", &Bits, same.session(), None)
+    })));
+}
 /// Look, read the log and audit, as somebody would who wants to be sure.
 fn inspect(db: &mut Connection, name: &str) -> Result<Option<Log>, Failed> {
     within(db, |tx| {

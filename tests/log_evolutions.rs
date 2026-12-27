@@ -282,26 +282,37 @@ fn another_contract_is_refused_by_name() {
 /// The beginning keeps the limit that it was made under, whatever budget makes
 /// it again.
 #[test]
-fn a_session_that_began_under_a_limit_is_saved_again_after_it_was_made_again() {
-    let mut store = Store::new();
-    let first = build(&mut store, &[], &base(0.0));
-    let graph = Graph::open(&store, first).unwrap();
-    let mut limits = LIMITS;
-    limits.budget.logical.operations = 10_000;
-    let mut e = Evolution::new(Pupil::default(), &graph, limits).unwrap();
-    e.observe(&mut store, [(PROMPT, 1.0)]).unwrap();
-    let (mut log, _) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
-    let made = log.evolution(
-        Pupil::default(),
-        &Bits,
-        &mut store,
-        LIMITS,
-        Budget::UNLIMITED,
-    );
-    let mut made = made.unwrap();
-    made.observe(&mut store, [(PROMPT, 2.0)]).unwrap();
-    let saved = log.add(&Bits, made.session()).unwrap();
-    assert_eq!(saved.entries(), 3);
+fn it_can_be_saved_again_whatever_limit_it_began_and_was_made_again_under() {
+    let limited = |operations| {
+        let mut budget = Budget::UNLIMITED;
+        budget.logical.operations = operations;
+        budget
+    };
+    let none = Budget::UNLIMITED;
+    for (began, again) in [
+        (limited(10_000), none.clone()),
+        (none.clone(), limited(1_000_000)),
+        (limited(10_000), limited(1_000_000)),
+        (none.clone(), none),
+    ] {
+        let mut store = Store::new();
+        let first = build(&mut store, &[], &base(0.0));
+        let graph = Graph::open(&store, first).unwrap();
+        let options = Options {
+            budget: began.clone(),
+            ..LIMITS
+        };
+        let mut e = Evolution::new(Pupil::default(), &graph, options).unwrap();
+        e.observe(&mut store, [(PROMPT, 1.0)]).unwrap();
+        let (mut log, _) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
+        let bounded = Some(began.logical).filter(|limit| *limit != Work::UNLIMITED);
+        assert_eq!(log.entries()[0].limit(), bounded);
+        let made = log.evolution(Pupil::default(), &Bits, &mut store, LIMITS, again);
+        let mut made = made.unwrap();
+        made.observe(&mut store, [(PROMPT, 2.0)]).unwrap();
+        let saved = log.add(&Bits, made.session()).unwrap();
+        assert_eq!(saved.entries(), 3);
+    }
 }
 #[test]
 fn making_it_again_has_one_budget_of_its_own() {

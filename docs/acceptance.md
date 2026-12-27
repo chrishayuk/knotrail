@@ -2,7 +2,7 @@
 
 [Roadmap](../roadmap.md#goals) · [Draft specification](specification.md) · [Conformance](conformance.md)
 
-This page takes the condition of each goal from the roadmap and says what shows it today, what is missing and who works on it. It was written on 27 December 2026 against v0.8.0, which was released on that day.
+This page takes the condition of each goal from the roadmap and says what shows it today, what is missing and who works on it. It was written on 27 December 2026 against v0.8.0, which was released on that day. Rows that name v0.9 or a pull request were added later on that day.
 
 - **Automatic** means that CI shows it at every change, on Linux and on macOS: a test that `cargo test` runs, or a step of the [check script](../scripts/check.sh). Where it is a step of the script and no test, the row says so. A test that is ignored, or that needs files of its own, is not automatic, and the row says who runs it.
 - **By hand** means that somebody ran it and wrote down the result. Unless the linked page gives the command and says how often it ran, it is one run whose output was not kept, and nobody else repeated it. The figures are quoted from the linked pages and were not repeated for this one.
@@ -79,7 +79,7 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | Missing | Who |
 |---|---|
 | A review of the acceptance test itself by somebody who did not write it | Independent review |
-| QLM's own review, and QLM running on `compute`. Its main branch does not use it | QLM |
+| QLM's own review, and QLM running on `compute`. Its main branch does not use it. Of two candidates, building the frame again for every token was measured by QLM and dropped: it is 0.7% of the time. Correcting an earlier turn of a session is the one that is left | QLM |
 | A second consumer that goes through the whole sequence. The learner on TinyStories lacks the four cases after a restart, compared with a cold run from storage, and the trace. An [independent review](https://github.com/chrishayuk/knotrail/pull/96) found no wrong result, and that this learner [notices few mistakes of the engine](performance.md#a-trained-model-that-learns-while-it-reads) | Engine |
 | Learning on a trained QLM model | QLM |
 
@@ -100,7 +100,7 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 |---|---|
 | An independent review of `requalify_at` and of tolerances | Independent review |
 | Evidence that covers a new input. It [needs a new observation](substitution.md#a-new-input-needs-a-new-observation) | Engine |
-| A panel that continues a live session. Panels start from an empty history | Engine |
+| A panel that starts at a tick of a given history. **A replacement that a panel accepted from the start can give wrong values when a session takes it up at a later tick.** The independent review found this on v0.8.0: a delayed read of the new part is then "before the start", and neither the panel nor `requalify` notices | Engine, in [#122](https://github.com/chrishayuk/knotrail/pull/122) |
 | A program that is not made of the model's own weights and holds in place of a neural part. [On TinyStories](substitution.md#evidence), tried by hand, none has | Engine |
 
 ## Goal 6: Scale and native persistence
@@ -119,6 +119,7 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 
 | Missing | Who |
 |---|---|
+| A place in this repository for the reviewer's test of continuing. It compared sessions of v0.8.0 that were stopped 39,808 times and killed in a save 8,754 times with ones that never stopped, over 2,460 random histories, and found no difference. Right after opening, before `settle`, 16% of the values read as nothing | Independent review |
 | The learner measured again on the released v0.8, on a machine that does nothing else | Engine |
 | Opening in less time than the whole graph takes, 8 to 15 minutes at 100 million | Engine |
 | A consumer outside this repository that opens a real model, learns and goes on | QLM |
@@ -131,7 +132,7 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | Evidence | How |
 |---|---|
 | [Bounded paths and a small Cypher subset](../tests/query.rs) for ordered1. The [CLI](../cli/src/main.rs) and [Workbench](../workbench/bridge/src/lib.rs) use them | Automatic |
-| The same queries on ordered2 graphs, [compared with ordered1 on random graphs](../tests/query_graph.rs) | Automatic |
+| The same queries on ordered2 graphs, [compared with ordered1 on random graphs](../tests/query_graph.rs), with a second limit on the [uses that are read](../tests/query_costs.rs), because one visit against the direction of the uses can read many | Automatic |
 | [What reaches what](ordered2.md#what-reaches-what) in an ordered2 graph, the shortest way and an order, [compared with plain searches](../tests/analysis.rs). The [CLI](../cli/tests/live.rs) uses each of the three | Automatic |
 
 | Missing | Who |
@@ -174,7 +175,7 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 | Missing | Who |
 |---|---|
 | An independent reader of ordered1, and of the tables of archives | Engine or independent review |
-| Power loss | Engine |
+| Power loss. A simulation is in review as [#115](https://github.com/chrishayuk/knotrail/pull/115) and found defects | Engine |
 
 ## Goal 10: Stable specification
 
@@ -189,6 +190,6 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 | Missing | Who |
 |---|---|
 | A decision on the [compatibility](specification.md#10-compatibility-policy) and [migration](specification.md#11-migration-policy) policies. Both are proposals | The owner of the project |
-| A version for repositories and the JSON of the CLI, or a decision to go without | The owner of the project |
+| A version for repositories and the JSON of the CLI. The owner decided on 27 December 2026 that v0.9 gets them. Causes have one | Engine |
 | Every row of the [conformance table](specification.md#13-conformance) that says partly or not yet | Engine |
 | A second review of the specification | Independent review |
