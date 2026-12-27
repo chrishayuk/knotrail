@@ -73,7 +73,7 @@ cargo add knotrail@0.8 --features compute
 Replace `src/main.rs` with this program. It adds up a bill of three numbers and two steps.
 
 ```rust
-use knotrail::{compute::*, ordered2::*, snapshot::pin, snapshot::Pin};
+use knotrail::{compute::*, ordered2::*, pin, Pin};
 use std::error::Error;
 
 /// Your rules. Knotrail decides when to use them.

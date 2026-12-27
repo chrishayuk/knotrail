@@ -3,7 +3,7 @@
 //! graphs it has learned.
 mod learning;
 
-use knotrail::{compute::*, ordered2::*, snapshot::Pin};
+use knotrail::{compute::*, ordered2::*, Pin};
 use learning::{base, build, Blown, Toy, LEARNED, LIMITS, SOURCE};
 use std::{
     panic::{catch_unwind, AssertUnwindSafe},

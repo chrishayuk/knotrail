@@ -1,7 +1,7 @@
 #![cfg(all(feature = "ordered2", feature = "sqlite"))]
 //! Packed files, compaction and killed writers. This covers a stopped
 //! process. It cannot show what a device keeps after power loss.
-use knotrail::{ordered2::*, snapshot::Pin};
+use knotrail::{ordered2::*, Pin};
 use std::{
     env, fs,
     io::{BufRead, BufReader},

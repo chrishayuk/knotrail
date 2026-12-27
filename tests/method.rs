@@ -1,10 +1,6 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! A result is only used again under the method that made it.
-use knotrail::{
-    compute::*,
-    ordered2::*,
-    snapshot::{pin, Pin},
-};
+use knotrail::{compute::*, ordered2::*, pin, Pin};
 use std::{
     env, fs, process,
     sync::{Arc, Mutex},

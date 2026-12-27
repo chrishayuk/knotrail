@@ -3,7 +3,7 @@ use crate::model::{Kind, ALONE, DELAY, MAYBE, MODULUS, NEEDED};
 use knotrail::{
     compute::{Call, Codec, Dependence, Input, Operations, Read, Wait},
     ordered2::{Occurrence, Outgoing, Value},
-    snapshot::{pin, Pin},
+    pin, Pin,
 };
 
 const VERSION: u8 = 7;

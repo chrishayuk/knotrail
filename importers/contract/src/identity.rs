@@ -1,5 +1,5 @@
 //! Identities that stay the same from one import to the next.
-use knotrail::snapshot::{pin, Id};
+use knotrail::{pin, Id};
 
 /// Set in every identity that is not a declared operation number.
 const DERIVED: Id = 1 << 63;

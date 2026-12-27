@@ -272,7 +272,7 @@ fn a_catalogue_says_what_it_left_alone() {
     assert_eq!(model.attributes["uninterpreted"], left);
     // The companion file is pinned although it is not read.
     let words = fs::read(dir.0.join("words.txt")).unwrap();
-    let companion = Attribute::Resource(knotrail::snapshot::pin(&words), words.len() as u64);
+    let companion = Attribute::Resource(knotrail::pin(&words), words.len() as u64);
     assert_eq!(model.attributes["weight_patches"], companion);
     let codec = &model.segments[2].attributes["codec"];
     assert_eq!(*codec, Attribute::Text(r#"{"family":"Q8"}"#.into()));

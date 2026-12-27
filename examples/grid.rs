@@ -1,6 +1,6 @@
 //! A tiny dependency grid and a reproducible CPU microbenchmark.
 //! Usage: cargo run -p knotrail --example grid --all-features --release -- 10000
-use knotrail::{cypher, journal::Journal, snapshot::*, visit};
+use knotrail::{cypher, journal::Journal, snapshot::*, visit, Pin};
 use std::{env, fs, time::Instant};
 
 fn publish(n: u64, parent: Pin, edited: bool) -> Vec<u8> {

@@ -3,10 +3,7 @@
 //! The test keeps them in its own terms, so that its plain evaluator can
 //! apply them to its own graph without asking the engine.
 use crate::model::{Kind, Model, Node, Use};
-use knotrail::{
-    ordered2::Edit,
-    snapshot::{Error, Id},
-};
+use knotrail::{ordered2::Edit, Error, Id};
 use std::{collections::BTreeMap, fmt};
 
 const ABSENT_OWNER: &str = "uses are left whose owner is not there";

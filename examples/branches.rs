@@ -4,10 +4,7 @@
 //! cargo run --release --all-features --example branches -- 1000000
 mod support;
 
-use knotrail::{
-    ordered2::*,
-    snapshot::{self, Pin},
-};
+use knotrail::{ordered2::*, Pin};
 use std::{collections::BTreeMap, env, fs, path::Path, process, time::Instant};
 use support::*;
 
@@ -18,7 +15,7 @@ const EDITS: u64 = 100;
 const LIMIT: usize = 1_000;
 const FANOUT: u64 = 2;
 
-fn edge(id: u64, target: u64, weight: f64) -> Result<EdgeDecl, snapshot::Error> {
+fn edge(id: u64, target: u64, weight: f64) -> Result<EdgeDecl, knotrail::Error> {
     Ok(EdgeDecl {
         id,
         target,

@@ -8,7 +8,7 @@ mod support;
 use knotrail::{
     compute::{Call, Dependence, Operations, Options, Outcome as Event, Session, Trace},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
-    snapshot::{pin, Error as GraphError, Id, Pin},
+    pin, Error as GraphError, Id, Pin,
 };
 use support::{finish, short, Outcome};
 

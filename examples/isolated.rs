@@ -10,7 +10,7 @@ mod support;
 use knotrail::{
     compute::{Budget, Call, Operations, Options, Refusal, Session, Work},
     ordered2::{commit, load, Body, Declared, EdgeDecl, Edit, Graph, Store},
-    snapshot::{pin, Error as GraphError, Id, Pin},
+    pin, Error as GraphError, Id, Pin,
 };
 use std::{
     env,

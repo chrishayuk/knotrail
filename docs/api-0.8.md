@@ -157,10 +157,10 @@ Nothing here is built for them. What must not be lost is in the [roadmap](../roa
 | `publish(branch, &commit)`, `publish_with` | `publish(branch, &commit, &notes)`, with `&[]` for none |
 | `identity::Id`, `Identities::id(node)` | `identity::Handle`, `Identities::handle(node)` |
 | `incident::Incoming`, `outgoing::{Outgoing, Related}` | `linked::{Incoming, Outgoing, Related}`, with the same methods |
-| `holders::Holders` | Where it stood beside your own values, use [`postings::Postings`](architecture.md#values-in-order-of-arrival) with the pair of attribute and value as its value, and `remove_and_release` in place of `remove`. A question then needs an owned pair, and two indexes cannot be compared with `==`. [`Attributes`](architecture.md#attributes-and-who-holds-a-value) replaces it where the owners are nodes that it numbers, with one value for each attribute. |
+| `holders::Holders` | [`Attributes`](architecture.md#attributes-and-who-holds-a-value) or [`Postings`](architecture.md#values-in-order-of-arrival) |
 | `Panel { limits, .. }` | `Panel { options, .. }` |
 | Passing one `Limits` twice | `options.clone()`, or a constant |
-| `snapshot::{Id, Pin, Error}` | `knotrail::{Id, Pin, Error}`. The old paths still work |
+| `snapshot::{Id, Pin, Error}` | `knotrail::{Id, Pin, Error}` |
 | `Operations::waits` returns a list | It returns a `Result`, so wrap that in `Ok` |
 | `Refusal::Graph` with `Missing`, `Stale` or `Invalid` for a mistake in the call | `Absent`, `OtherGraph`, `Stranded` and `Foreign` name the mistake and the place. **The old patterns still compile and no longer match** |
 | A `match` that names every variant of an error | One more arm for the rest. The types that say why something was refused are `#[non_exhaustive]`, so a new reason breaks nothing later |

@@ -1,6 +1,6 @@
 //! A large graph whose rows can be told from their IDs, and how to map it.
 use super::support::scatter;
-use knotrail::{ordered2::*, snapshot::Error};
+use knotrail::{ordered2::*, Error};
 use memmap2::Mmap;
 use std::{fs::File, io, path::PathBuf};
 

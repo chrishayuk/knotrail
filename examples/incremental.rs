@@ -12,7 +12,7 @@ use knotrail::{
     ordered2::{
         commit, Body, Durability, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Repository, Verify,
     },
-    snapshot::{Error as GraphError, Id, Pin},
+    Error as GraphError, Id, Pin,
 };
 use std::{env, fs, path::Path, process, sync::Arc};
 use support::{finish, Outcome};

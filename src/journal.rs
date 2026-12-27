@@ -4,7 +4,8 @@
 use crate::{
     database::{connect, create, has_table, patiently},
     read_only::{self, Refusal},
-    snapshot::{Error, Pin, Snapshot},
+    snapshot::Snapshot,
+    Error, Pin,
 };
 use rusqlite::{
     ffi::{SQLITE_BUSY, SQLITE_CANTOPEN, SQLITE_READONLY_ROLLBACK},

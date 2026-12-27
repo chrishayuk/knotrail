@@ -10,7 +10,7 @@ use knotrail::{
         Session, Status, Topic, Wait,
     },
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Record, Store, Value},
-    snapshot::{pin, Id, Pin},
+    pin, Id, Pin,
 };
 use random::Random;
 use std::collections::{BTreeMap, BTreeSet};

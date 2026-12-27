@@ -5,7 +5,7 @@ use crate::{
 };
 use knotrail::{
     ordered2::{Body, Edit, Graph, Value},
-    snapshot::{Error, Id},
+    Error, Id,
     substitution::{between, boundary, Connection},
 };
 use std::collections::{BTreeMap, BTreeSet};

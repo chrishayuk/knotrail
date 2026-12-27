@@ -11,7 +11,7 @@ mod view;
 
 use crate::{checked, read, Result};
 pub use change::Change;
-use knotrail::{compute::Refusal, snapshot::Error};
+use knotrail::{compute::Refusal, Error};
 use serde_json::Value;
 use std::path::Path;
 pub use store::Live;

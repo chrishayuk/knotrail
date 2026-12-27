@@ -2,7 +2,7 @@
 //! What a change reaches in a session, what it leaves alone and what it runs.
 mod signals;
 
-use knotrail::{compute::*, ordered2::*, snapshot::Pin};
+use knotrail::{compute::*, ordered2::*, Pin};
 use signals::{
     assert_same, audit, build, cell, circuit, cold, edit, node, offer, out, ran, wire, Blown,
     History, Signals, LIMITS, NEVER, SOURCE, SUM,

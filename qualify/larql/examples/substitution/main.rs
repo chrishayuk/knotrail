@@ -27,7 +27,7 @@ use demo::{short, Demo, Expect, MAIN};
 use knotrail::{
     compute::{Dependence, Session},
     ordered2::{commit, Durability, Graph, Repository, Store, Verify},
-    snapshot::pin,
+    pin,
     substitution::{receipts, requalify, resources, Verdict},
 };
 use knotrail_qualify::Meter;

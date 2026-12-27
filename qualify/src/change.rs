@@ -1,7 +1,7 @@
 //! Changes and what is expected of them.
 use knotrail::{
     ordered2::{EdgeDecl, Edit, Graph},
-    snapshot::{Error, Id},
+    Error, Id,
 };
 
 /// One change.

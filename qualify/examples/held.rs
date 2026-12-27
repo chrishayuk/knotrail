@@ -15,7 +15,7 @@
 use knotrail::{
     compute::{Call, Dependence, Operations, Options, Refusal, Session, Spent},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
-    snapshot::{pin, Id, Pin},
+    pin, Id, Pin,
 };
 use knotrail_qualify::{Meter, Outcome};
 use std::{env, time::Instant};

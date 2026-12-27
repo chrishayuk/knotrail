@@ -5,7 +5,7 @@ mod saved;
 use knotrail::{
     compute::{Call, Evaluation, Evolution, Evolve, Operations, Options, Session, Unresumed},
     ordered2::{commit, Body, EdgeDecl, Edit, Failure, Graph, Occurrence, Outgoing, Store},
-    snapshot::{pin, Error, Id, Pin},
+    pin, Error, Id, Pin,
 };
 use rusqlite::types::Value;
 use saved::*;

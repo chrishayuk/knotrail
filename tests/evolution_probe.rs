@@ -7,7 +7,7 @@ mod learning;
 mod random;
 
 use history::{cold, mix, start, History, Refused, NOBODY, NODES};
-use knotrail::{compute::*, ordered2::*, snapshot::Pin};
+use knotrail::{compute::*, ordered2::*, Pin};
 use learning::{base, build, Toy, LEARNED, LIMITS};
 use random::Random;
 use std::{collections::BTreeMap, path::Path, sync::atomic::Ordering};

@@ -3,7 +3,7 @@
 use knotrail::{
     compute::{Budget, Call, Evaluation, Operations, Options, Session},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Outgoing, Store},
-    snapshot::{pin, Id, Pin},
+    pin, Id, Pin,
 };
 use std::sync::{
     atomic::{AtomicUsize, Ordering},

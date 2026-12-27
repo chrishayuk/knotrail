@@ -3,8 +3,9 @@
 use knotrail::{
     compute::{Call, Operations, Options},
     ordered2::*,
-    snapshot::{pin, Id, Pin},
+    pin,
     substitution::*,
+    Id, Pin,
 };
 use std::{collections::BTreeSet, fmt::Debug};
 

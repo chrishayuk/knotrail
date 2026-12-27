@@ -9,8 +9,8 @@ mod synthetic;
 
 use knotrail::{
     ordered2::*,
-    snapshot::{self, Pin, Snapshot},
-    visit,
+    snapshot::{self, Snapshot},
+    visit, Pin,
 };
 use memmap2::Mmap;
 use std::{
@@ -196,7 +196,7 @@ fn compare(store: &Store, tip: Pin, n: u64) -> Outcome<()> {
             row.uses()
                 .iter()
                 .map(edge)
-                .collect::<Result<Vec<_>, snapshot::Error>>()
+                .collect::<Result<Vec<_>, knotrail::Error>>()
         })
         .collect::<Result<Vec<_>, _>>()?;
     let plain = |id| snapshot::Node {

@@ -2,7 +2,7 @@
 use knotrail::{
     compute::{Codec, Operations, Options},
     ordered2::Edit,
-    snapshot::Id,
+    Id,
 };
 
 /// A graph, its operations and how to write down their values.

@@ -2,7 +2,7 @@
 //! What edits do to the ticks after them, and what corrections of editors reach.
 mod learning;
 
-use knotrail::{compute::*, ordered2::*, snapshot::Pin};
+use knotrail::{compute::*, ordered2::*, Pin};
 use learning::{base, body, build, wire, Blown, Toy, LEARNED, LIMITS, READER, SOURCE};
 
 /// An editor that some graphs have and others do not.

@@ -1,8 +1,7 @@
 //! An opt-in typed profile of the QLMCSR01 experimental layout.
 //! Opening borrows immutable bytes, checks a caller-held digest, then verifies
 //! every forward and reverse use before returning any row. No scoring policy.
-use crate::ScoredRow;
-pub use crate::{pin, Error, Id, Pin};
+use crate::{pin, Error, Id, Pin, ScoredRow};
 
 /// A single directed relationship. Position within its owner's ordered
 /// list is significant, even when every field compares equal.

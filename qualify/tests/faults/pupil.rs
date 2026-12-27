@@ -9,7 +9,7 @@
 use knotrail::{
     compute::{Call, Codec, Dependence, Evolve, Operations, Topic},
     ordered2::{Body, EdgeDecl, Edit, Occurrence, Outgoing, Value},
-    snapshot::{pin, Id, Pin},
+    pin, Id, Pin,
 };
 use knotrail_qualify::expect::Tally;
 use std::sync::Arc;

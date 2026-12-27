@@ -4,7 +4,7 @@
 use knotrail::{
     compute::{Call, Codec, Dependence, Operations, Options},
     ordered2::{Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Value},
-    snapshot::{pin, Id, Pin},
+    pin, Id, Pin,
 };
 use knotrail_qualify::{
     exchanged, Change, Dice, Expect, Outcome, Qualification, Step, Subject, Way,
