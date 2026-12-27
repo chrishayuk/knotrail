@@ -1,5 +1,5 @@
 //! The files that can be converted.
-use knotrail::{journal::Journal, snapshot::Snapshot, Pin};
+use knotrail_old::{journal::Journal, snapshot::Snapshot, Pin};
 use knotrail_cli::{checked, hex, read, Result, CAP};
 use std::path::Path;
 

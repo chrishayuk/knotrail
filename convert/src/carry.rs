@@ -1,10 +1,13 @@
 //! Carries ordered1 revisions over to commits.
 use crate::old::Old;
 use knotrail::{
-    ordered2::{export, Durability, Graph, Migration, Note, Repository, Store},
-    snapshot::Snapshot,
-    Pin,
+    ordered2::{
+        commit, load, Body, Commit, Declared, Durability, EdgeDecl, Edit, Note, Repository, Store,
+        Value as Property,
+    },
+    Id, Pin,
 };
+use knotrail_old::{ordered2 as before, snapshot::Snapshot};
 use knotrail_cli::{checked, hex, Result, CAP};
 use serde_json::{json, Value};
 use std::{fs, io::ErrorKind, path::Path};
@@ -49,25 +52,110 @@ pub fn carry_over(old: &Old, head: Option<Pin>, to: &str) -> Result<Value> {
     }
     carried
 }
-/// Each revision is turned back into a snapshot before it is published, and
-/// must give the same bytes.
+/// A value of the version that wrote the file, as this version has it.
+fn value(value: before::Value<'_>) -> Property<'_> {
+    match value {
+        before::Value::Bool(v) => Property::Bool(v),
+        before::Value::Int(v) => Property::Int(v),
+        before::Value::Uint(v) => Property::Uint(v),
+        before::Value::Float(v) => Property::Float(v),
+        before::Value::Text(v) => Property::Text(v),
+        before::Value::Bytes(v) => Property::Bytes(v),
+        before::Value::Resource(pin, len) => Property::Resource(pin, len),
+    }
+}
+fn body(record: before::Record<'_>) -> Result<Body> {
+    let properties: Vec<_> = record.properties().map(|(name, v)| (name, value(v))).collect();
+    checked(Body::new(record.label, record.origin, &properties))
+}
+/// A row, with the bits of each weight so that no two zeros are taken for one.
+fn row(graph: &before::Graph<'_>, id: Id) -> Result<Vec<(EdgeDecl, u64)>> {
+    let declare = |u: &before::Outgoing<'_>| {
+        let declared = EdgeDecl {
+            id: u.id,
+            target: u.target,
+            port: u.port,
+            weight: u.weight,
+            body: body(u.record)?,
+        };
+        Ok((declared, u.weight.to_bits()))
+    };
+    checked(graph.row(id))?.uses().iter().map(declare).collect()
+}
+fn declared(row: Vec<(EdgeDecl, u64)>) -> Vec<EdgeDecl> {
+    row.into_iter().map(|(declared, _)| declared).collect()
+}
+/// Make the commit of the version that wrote the file again with this one, from
+/// the graph before it and the graph that it gave: the first one whole, and
+/// each later one with what it changed, in the order of the IDs.
+fn again(
+    store: &Store<'_>,
+    earlier: Option<&before::Graph<'_>>,
+    graph: &before::Graph<'_>,
+    root: Pin,
+) -> Result<Commit> {
+    let nodes = checked(graph.nodes())?;
+    let Some(earlier) = earlier else {
+        let whole = |node: &before::Occurrence<'_>| -> Result<Declared> {
+            Ok((node.id, body(node.record)?, declared(row(graph, node.id)?)))
+        };
+        let rows = nodes.iter().map(whole).collect::<Result<Vec<_>>>()?;
+        return checked(load(store, root, rows.into_iter().map(Ok)));
+    };
+    let mut edits = vec![];
+    let mut old = checked(earlier.nodes())?.into_iter().peekable();
+    let gone = |id| [Edit::SetRow(id, vec![]), Edit::RemoveNode(id)];
+    for node in nodes {
+        while let Some(removed) = old.next_if(|old| old.id < node.id) {
+            edits.extend(gone(removed.id));
+        }
+        let same = old.next_if(|old| old.id == node.id);
+        if same.is_none_or(|old| old.record != node.record) {
+            edits.push(Edit::PutNode(node.id, body(node.record)?));
+        }
+        let was = match same {
+            Some(_) => row(earlier, node.id)?,
+            None => vec![],
+        };
+        let now = row(graph, node.id)?;
+        if was != now {
+            edits.push(Edit::SetRow(node.id, declared(now)));
+        }
+    }
+    edits.extend(old.flat_map(|old| gone(old.id)));
+    checked(commit(store, &[earlier.commit()], &edits))
+}
+/// The version that wrote the file reads each revision, makes its commit and
+/// turns that back into a snapshot, which must give the same bytes. This
+/// version then makes the commit again, which must be the same commit.
 fn carry(old: &Old, roots: Vec<Pin>, to: &Path) -> Result<Value> {
     let mut repository = checked(Repository::create(to, Durability::Device))?;
-    let (mut store, mut migration) = (Store::new(), Migration::new());
+    let (mut read, mut migration) = (before::Store::new(), before::Migration::new());
+    let (mut store, mut last) = (Store::new(), None);
     let (mut before, mut after) = (0, 0);
     let mut carried = vec![];
     for root in roots {
         let bytes = old.read(root)?;
         let source = checked(Snapshot::open(&bytes, root, CAP))?;
         let parent = source.parent();
-        let commit = checked(migration.next(&store, source))?;
+        let made = checked(migration.next(&read, source))?;
+        let made = checked(made.admit(&mut read))?;
+        let graph = checked(before::Graph::open(&read, made))?;
+        if checked(before::export(&graph, parent, CAP))? != bytes {
+            return Err(format!("revision {} does not come back", hex(root)));
+        }
+        let earlier = last.map(|pin| checked(before::Graph::open(&read, pin)));
+        let commit = again(&store, earlier.transpose()?.as_ref(), &graph, root)?;
+        if commit.pin() != made {
+            return Err(format!(
+                "revision {} is another commit in this version",
+                hex(root)
+            ));
+        }
+        last = Some(made);
         before += bytes.len();
         after += commit.segment().bytes().len();
         checked(commit.clone().admit(&mut store))?;
-        let graph = checked(Graph::open(&store, commit.pin()))?;
-        if checked(export(&graph, parent, CAP))? != bytes {
-            return Err(format!("revision {} does not come back", hex(root)));
-        }
         let became = Note {
             kind: CONVERTED.into(),
             data: [root, commit.pin()].concat(),
