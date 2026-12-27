@@ -1,9 +1,11 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! What an earlier release saved continues, with every result that it stored.
 //!
-//! To add a release, run the ignored test in a checkout of its tag. Up to v0.7.7,
-//! `Options` is `Limits` with its first three fields only, and `waits` returns
-//! the list itself.
+//! To add a release, copy this file and its files in `tests/data` into a
+//! checkout of its tag. Run the ignored test there, with KNOTRAIL_WRITE_SAVED
+//! naming a directory. Use what that release has: up to v0.7.7, `Options` is
+//! `Limits` with its first three fields only, and `waits` returns the list
+//! itself.
 //!
 //! A result is found by its cause. So the example has a use of every kind that a
 //! cause can hold, or a change of one would go unnoticed here.
