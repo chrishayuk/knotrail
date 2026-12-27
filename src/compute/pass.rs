@@ -5,7 +5,7 @@ use super::{
     step::{Context, Done, Fresh, Prepared, Step},
     Limits, Operations, Outcome, Place, Refusal, Schedule,
 };
-use crate::snapshot::Pin;
+use crate::Pin;
 use std::{
     collections::{btree_map::Entry, BTreeMap, BTreeSet},
     panic::resume_unwind,

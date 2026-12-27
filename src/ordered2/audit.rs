@@ -9,7 +9,7 @@ use super::{
     store::{Digests, Objects, Stage, Store},
     view::Graph,
 };
-use crate::snapshot::{Error, Pin};
+use crate::{Error, Pin};
 
 /// Rebuild a commit's complete graph from its declarations and forward rows
 /// and require the same state identity. This checks references, slot order,
@@ -67,7 +67,7 @@ mod tests {
             schema::{edge_key, use_key},
             tree, Body, Commit, EdgeDecl, Edit, Verify,
         },
-        snapshot::Id,
+        Id,
     };
 
     fn chain(store: &mut Store<'_>, len: Id) -> Pin {

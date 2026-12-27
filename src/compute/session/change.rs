@@ -9,7 +9,7 @@ use crate::{
         trail, Limits, Operations, Place, Refusal, Trace,
     },
     ordered2::{Graph, Lookups},
-    snapshot::{Id, Pin},
+    Id, Pin,
 };
 use std::collections::{BTreeMap, BTreeSet};
 

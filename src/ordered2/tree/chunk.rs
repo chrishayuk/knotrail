@@ -5,7 +5,7 @@ use crate::{
         store::Objects,
         wire::{Kind, Reader, Writer, PIN, WORD},
     },
-    snapshot::{Error, Pin},
+    Error, Pin,
 };
 use std::cmp::Ordering;
 

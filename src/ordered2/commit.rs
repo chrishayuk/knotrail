@@ -9,7 +9,7 @@ use super::{
     store::{Objects, Origin, Shared, Sink, Stage, Store},
     view::Graph,
 };
-use crate::snapshot::{Error, Pin};
+use crate::{Error, Pin};
 
 /// A new publication. Persist the segment, then retain the commit pin.
 #[derive(Clone, Debug)]

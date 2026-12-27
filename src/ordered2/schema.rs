@@ -4,7 +4,7 @@ use super::{
     tree::{Key, Shape},
     wire::{Kind, Reader, Writer},
 };
-use crate::snapshot::{Error, Id, Pin};
+use crate::{Error, Id, Pin};
 use std::ops::{Index, IndexMut};
 
 /// The four maps of a graph. Forward rows and declarations are authoritative.

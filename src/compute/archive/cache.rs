@@ -3,7 +3,7 @@
 //! Results that a session replaced go first, then the ones used longest ago.
 //! Every step costs what it adds, marks or drops, however much is held.
 use super::{digest, layout, sql, Codec, Failure, Held, Kept, Quota};
-use crate::snapshot::Pin;
+use crate::Pin;
 use rusqlite::{params, OptionalExtension, Transaction};
 use std::collections::{BTreeSet, HashSet};
 
@@ -234,7 +234,7 @@ impl<'t, C: Codec> Cache<'t, C> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::snapshot::pin;
+    use crate::pin;
     use rusqlite::Connection;
     use std::{cell::Cell, sync::Arc};
 

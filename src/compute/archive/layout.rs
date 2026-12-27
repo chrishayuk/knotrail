@@ -3,7 +3,7 @@ use super::Codec;
 use crate::{
     compute::evidence::{ByOccurrence, Evidence},
     ordered2::wire::{Reader, Writer},
-    snapshot::{Error, Pin},
+    Error, Pin,
 };
 use sha2::{Digest, Sha256};
 use std::sync::Arc;

@@ -2,7 +2,7 @@
 use super::boundary::{boundary, Boundary, Part};
 use crate::{
     ordered2::{diff, Change, Graph, Outgoing},
-    snapshot::{Error, Id},
+    Error, Id,
 };
 use std::{collections::BTreeSet, error, fmt};
 

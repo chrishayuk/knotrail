@@ -7,7 +7,10 @@ use super::{
     store::Store,
     view::Graph,
 };
-use crate::snapshot::{Edge, Error, Id, Pin, Snapshot};
+use crate::{
+    snapshot::{Edge, Snapshot},
+    Error, Id, Pin,
+};
 
 /// Turns the revisions of an `ordered1` journal into commits, oldest first.
 ///

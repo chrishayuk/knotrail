@@ -89,4 +89,4 @@ pub use session::{Evaluation, Schedule, Session, Status};
 pub use trace::{Outcome, Trace};
 
 /// One operation at one tick, ordered by tick.
-type Place = (u64, crate::snapshot::Id);
+type Place = (u64, crate::Id);

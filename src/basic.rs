@@ -1,0 +1,46 @@
+//! Names that every layer shares.
+#[cfg(feature = "snapshot")]
+use sha2::{Digest, Sha256};
+use std::{error, fmt};
+
+/// Names content by its SHA-256. Equal content has an equal pin.
+pub type Pin = [u8; 32];
+/// Names an occurrence or a use within one graph. Always positive.
+///
+/// Two graphs can give the same number to different things, so a reference
+/// from outside needs the graph's commit or root as well.
+pub type Id = u64;
+/// Why content was refused. Discard any partial output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    /// Required representation or operation unsupported.
+    Unsupported,
+    /// Incorrect expected identity.
+    Stale,
+    /// Malformed directory, value or directed use.
+    Invalid,
+    /// A required occurrence is unavailable.
+    Missing,
+    /// Declared bounds exhausted.
+    Limit,
+    /// Unsupported query syntax.
+    Syntax,
+}
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Unsupported => "this representation or operation is not supported",
+            Self::Stale => "the content does not have the expected identity",
+            Self::Invalid => "a record, value or use is malformed",
+            Self::Missing => "something required is not there",
+            Self::Limit => "a declared bound is exceeded",
+            Self::Syntax => "the query syntax is not supported",
+        })
+    }
+}
+impl error::Error for Error {}
+/// Content identity. Callers must obtain trusted expectations independently.
+#[cfg(feature = "snapshot")]
+pub fn pin(bytes: &[u8]) -> Pin {
+    Sha256::digest(bytes).into()
+}
