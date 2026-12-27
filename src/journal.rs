@@ -21,7 +21,9 @@ const TABLE: &str = "qgraph_v1";
 const SCHEMA: &str = "CREATE TABLE qgraph_v1(
     revision INTEGER PRIMARY KEY, root BLOB NOT NULL UNIQUE CHECK(length(root)=32),
     data BLOB NOT NULL) STRICT;";
-const FLUSH: &str = "PRAGMA synchronous=FULL;";
+/// Not only FULL. A commit removes SQLite's own journal, and if a loss of power
+/// brings that name back, the commit is undone. This syncs the directory too.
+const FLUSH: &str = "PRAGMA synchronous=EXTRA;";
 
 /// A failed operation never yields a partially decoded view.
 #[derive(Debug)]

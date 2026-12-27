@@ -161,7 +161,7 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 
 | Evidence | How |
 |---|---|
-| **Upgrades.** [Sessions saved by v0.4.2 and v0.7.7](../tests/saved_by.rs) continue with all evidence and compute their results again, a repository of v0.4.2 is read and continued, and [receipts of v0.6.1](../tests/verdict.rs) keep their meaning | Automatic |
+| **Upgrades.** [Sessions saved by v0.4.2 and v0.7.7](../tests/saved_by.rs) continue with all evidence and compute their results again, [a repository of v0.4.2](../tests/repository_format.rs) is refused by name and left as it was, and [receipts of v0.6.1](../tests/verdict.rs) keep their meaning | Automatic |
 | **Upgrades.** The [bytes of an ordered2 history](../tests/pinned.rs) stay the same | Automatic |
 | **Faults.** Killed processes in a [repository](../tests/ordered2_recovery.rs) and an [archive](../tests/archive.rs), [every changed byte of a segment](../tests/ordered2.rs), [panics](../tests/panics.rs) and [stops at every point](../tests/budget.rs) | Automatic |
 | **Faults.** [Files that are lost, shared or half written](../tests/repository_faults.rs), and a full disk. Seven defects were found and fixed | Automatic, some of it only on macOS |

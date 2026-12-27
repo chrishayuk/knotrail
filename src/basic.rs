@@ -26,6 +26,9 @@ pub enum Error {
     Limit,
     /// Unsupported query syntax.
     Syntax,
+    /// A file or database that holds the content could not be read. This says
+    /// nothing about what is in it.
+    Unread,
 }
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -36,6 +39,7 @@ impl fmt::Display for Error {
             Self::Missing => "something required is not there",
             Self::Limit => "a declared bound is exceeded",
             Self::Syntax => "the query syntax is not supported",
+            Self::Unread => "the storage could not be read",
         })
     }
 }
