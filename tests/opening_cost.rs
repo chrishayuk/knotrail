@@ -79,6 +79,18 @@ fn publish(file: &Path, commits: u64) -> (Pin, u64) {
     }
     (tip.unwrap(), content)
 }
+/// What opening and loading read must not grow with the history.
+#[test]
+fn opening_reads_as_much_after_many_commits_as_after_few() {
+    for commits in [40, 400] {
+        let scratch = Scratch::new("opening");
+        publish(&scratch.file(), commits);
+        let (repo, opening) = cost(|| quick(&scratch.file()).unwrap());
+        let (_store, loading) = cost(|| repo.load_mapped(fs::read).unwrap());
+        let read = opening.read + loading.read;
+        assert!(0 < read && read < 100_000, "{commits}: {read}");
+    }
+}
 #[test]
 #[ignore = "a measurement, see above"]
 fn opening_after_many_small_commits() {

@@ -156,10 +156,17 @@ impl Held {
         })?;
         Ok(found.map(|(_, entry)| entry))
     }
+    /// Read it again next time. Somebody may have repaired what was damaged.
+    fn forget(&mut self) {
+        self.directory.clear();
+        self.last = None;
+        self.is_measured = false;
+    }
     /// An object, compared with its digest.
     pub fn body(&mut self, db: &Connection, entry: &Entry) -> Result<Vec<u8>, Failure> {
         let body = self.range(db, entry.offset, entry.len)?;
         if pin(&body) != entry.pin {
+            self.forget();
             return Err(Error::Stale.into());
         }
         Ok(body)
@@ -167,7 +174,8 @@ impl Held {
     /// The whole directory, compared with the pin of the segment.
     pub fn entries(&mut self, db: &Connection) -> Result<Vec<Entry>, Failure> {
         let head = self.range(db, 0, self.start()?)?;
-        let entries = segment::entries(&head, self.length, self.pin)?;
+        let entries = segment::entries(&head, self.length, self.pin);
+        let entries = entries.inspect_err(|_| self.forget())?;
         self.is_checked = true;
         Ok(entries)
     }
