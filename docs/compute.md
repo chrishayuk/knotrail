@@ -24,6 +24,14 @@ cargo run --locked -p knotrail --example incremental --all-features
 
 A consumer implements `Operations`. Knotrail never interprets a label, a value or a delay.
 
+## What surprises at first
+
+- **By default everything behind a change runs again.** A use depends on the whole [history](#values-and-evidence) of its target unless `dependence` says otherwise. An occurrence that reads its own last value has a new history at every tick, so whatever reads it runs at every tick. If the value says all that its readers need, answer `Dependence::Value`.
+- **Examined is not ran.** `spent().logical.operations` counts what was looked at, `trace.ran()` what ran.
+- **Take each change back with its own call.** `withdraw` is for an observation. A replacement goes with `intervene` and `None`.
+- **After resuming, nothing is computed yet.** Ask with `demand` or `settle`.
+- **Who holds what.** A session owns its operations and borrows no graph. You pass the graph to each call. An archive is shared through an `Arc`, because a resumed session reads saved results from it later. It holds no graph, so publish the commit as well.
+
 ## Causes
 
 > Equal current outputs never imply equivalent future computation.

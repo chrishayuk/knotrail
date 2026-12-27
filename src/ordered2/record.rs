@@ -119,6 +119,11 @@ fn read_name<'a>(r: &mut Reader<'a>) -> Result<&'a str, Error> {
 pub struct Body(Vec<u8>);
 impl Body {
     /// Declare a label or role, its source record and unique properties.
+    ///
+    /// The origin says which record of the application this came from. It is
+    /// positive and otherwise free, so pass 1 if there is no such record.
+    /// Names are ASCII letters, digits and underscores, and do not start with a
+    /// digit.
     pub fn new(label: &str, origin: Id, properties: &[(&str, Value<'_>)]) -> Result<Self, Error> {
         let mut sorted: Vec<_> = properties.iter().collect();
         sorted.sort_by_key(|(name, _)| *name);
