@@ -1,9 +1,8 @@
 //! Looks into an ordered2 repository and never writes to it.
-use crate::kind::steady;
 use knotrail::{
     ordered2::{
-        diff as differences, verify_history, Graph, Occurrence, Outgoing, Record, Repository,
-        Store, Value as Property, Verify,
+        diff as differences, verify_history, Failure, Graph, Occurrence, Outgoing, Pack, Record,
+        Repository, Store, Value as Property, Verify,
     },
     Error, Id, Pin,
 };
@@ -11,7 +10,7 @@ use knotrail_cli::{hex, reach::Reach, Result};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
-    fs,
+    fs, io,
     path::Path,
 };
 
@@ -39,34 +38,37 @@ fn id(text: &str) -> Result<Id> {
 pub fn count(text: &str) -> Result<usize> {
     number(text, "a number of commits")
 }
+/// What is wrong with a pack, if anything is.
+fn unsound(pack: &Pack) -> Option<Failure> {
+    let name = pack.path.display();
+    let what = match fs::read(&pack.path) {
+        Err(e) => format!("{name}, which this repository needs, cannot be read: {e}"),
+        Ok(bytes) => {
+            let read = Store::new().attach(bytes, pack.pin, Verify::Now);
+            format!("{name} is damaged: {}", read.err()?)
+        }
+    };
+    Some(io::Error::other(what).into())
+}
 
 impl Opened {
     /// Read everything.
     pub fn read(file: &str) -> Result<Self> {
-        steady(file, || Self::try_read(file))
-    }
-    fn try_read(file: &str) -> Result<Self> {
-        let unread = |e| format!("{file} cannot be read: {e}");
-        let repository = Repository::read_only(Path::new(file)).map_err(unread)?;
-        let branches = repository.branches().map_err(unread)?;
-        let packs = repository.packs().map_err(unread)?;
-        // Only to say which one it is, since loading does not.
-        let is_sound = |pack: &knotrail::ordered2::Pack| {
-            let name = pack.path.display();
-            let bytes = fs::read(&pack.path)
-                .map_err(|e| format!("{name}, which this repository needs, cannot be read: {e}"))?;
-            Store::new()
-                .attach(bytes, pack.pin, Verify::Now)
-                .map_err(|e| format!("{name} is damaged: {e}"))
-        };
-        let store = repository.load(Verify::Now).map_err(|e| {
-            let pack = packs.iter().map(is_sound).find_map(Result::err);
-            pack.unwrap_or_else(|| format!("{file} is damaged: {e}"))
-        })?;
-        Ok(Self {
-            store,
-            branches,
-            packs: packs.len(),
+        let read = Repository::look(Path::new(file), |repository| {
+            let packs = repository.packs()?;
+            // Loading does not say which pack it is.
+            let store = repository
+                .load(Verify::Now)
+                .map_err(|e| packs.iter().find_map(unsound).unwrap_or(e))?;
+            Ok(Self {
+                store,
+                branches: repository.branches()?,
+                packs: packs.len(),
+            })
+        });
+        read.map_err(|e| match e {
+            Failure::Graph(e) => format!("{file} is damaged: {e}"),
+            e => format!("{file} cannot be read: {e}"),
         })
     }
     fn graph(&self, commit: Pin) -> Result<Graph<'_>> {
