@@ -73,6 +73,8 @@ pub fn visit<N: Copy, H: Copy, R: ScoredRow<H>, E>(
 mod basic;
 #[cfg(feature = "snapshot")]
 pub use basic::pin;
+#[cfg(feature = "ordered2")]
+pub(crate) use basic::Hex;
 pub use basic::{Error, Id, Pin};
 #[cfg(feature = "snapshot")]
 pub mod snapshot;

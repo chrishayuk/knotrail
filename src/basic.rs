@@ -39,6 +39,15 @@ impl fmt::Display for Error {
     }
 }
 impl error::Error for Error {}
+/// A pin as it is written down.
+#[cfg(feature = "ordered2")]
+pub(crate) struct Hex<'a>(pub &'a Pin);
+#[cfg(feature = "ordered2")]
+impl fmt::Debug for Hex<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
+    }
+}
 /// Content identity. Callers must obtain trusted expectations independently.
 #[cfg(feature = "snapshot")]
 pub fn pin(bytes: &[u8]) -> Pin {

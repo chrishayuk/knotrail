@@ -112,6 +112,7 @@ pub struct Pack {
 }
 /// Experimental reference repository in a dedicated private directory.
 /// Heads are discovery aids. Keep trusted commit pins elsewhere.
+#[derive(Debug)]
 pub struct Repository {
     db: Connection,
     file: PathBuf,

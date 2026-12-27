@@ -118,6 +118,15 @@ impl Budget {
         stop: None,
     };
 }
+impl fmt::Debug for Budget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Budget")
+            .field("logical", &self.logical)
+            .field("physical", &self.physical)
+            .field("can_stop", &self.stop.is_some())
+            .finish()
+    }
+}
 impl Default for Budget {
     fn default() -> Self {
         Self::UNLIMITED
