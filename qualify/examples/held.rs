@@ -85,8 +85,16 @@ impl Line {
 }
 type Step<'a> = dyn FnMut(&mut Session<Totals>, usize) -> Result<(), Refusal<String>> + 'a;
 fn measure(name: &'static str, session: &mut Session<Totals>, step: &mut Step<'_>) -> Outcome<()> {
+    measure_for(ROUNDS, name, session, step)
+}
+fn measure_for(
+    rounds: usize,
+    name: &'static str,
+    session: &mut Session<Totals>,
+    step: &mut Step<'_>,
+) -> Outcome<()> {
     let (mut millis, mut spent) = (vec![], Spent::default());
-    for round in 0..ROUNDS {
+    for round in 0..rounds {
         let start = Instant::now();
         step(session, round).map_err(|e| format!("{name}: {e:?}"))?;
         millis.push(start.elapsed().as_secs_f64() * 1e3);
@@ -131,7 +139,8 @@ fn steps(session: &mut Session<Totals>, graph: &Graph<'_>) -> Outcome<()> {
             _ => s.reinstate(graph, last(s), SUBJECT).map(drop),
         },
     )?;
-    measure("check the last tick", session, &mut |s, _| {
+    // It runs everything behind the tick, which is all that is held here.
+    measure_for(3, "check the last tick", session, &mut |s, _| {
         s.check(graph, [last(s)]).map(drop)
     })?;
     measure("observe one more tick", session, &mut |s, round| {
