@@ -15,6 +15,11 @@
 - **`compute::tables`** keeps the log in SQLite, with a row for the session and one for every tick, inside a transaction of the caller. A save adds only new entries. It is not connected to `Repository` yet, and `Archive` stays until it is. [Every byte](docs/session-format.md) is described, with a fixture and a reader in Python.
 - **`Session::revise_from`** moves to another commit from a tick on. Earlier ticks keep theirs. It takes the pin of a reason, which goes into the log. `Archive` refuses a session whose ticks run on different commits, since it keeps only one.
 - Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.
+- **Open a session without asking the consumer about every occurrence.** `DeclaredIndex` keeps who reads an earlier tick, who has a topic and who watches one, beside the graph and in the same kind of segment. Following an edit costs what was edited and gives the index that making it again gives. Name one in `Options::index`. See [the guide](docs/compute.md#opening-without-asking-the-consumer).
+- **`Operations::version` has to cover `delay`, `topics` and `watches`.** With an index they are compared before each run, and `Refusal::Redeclared` says that the operations changed and their version did not. Without an index nothing changes.
+- `OrderIndex` keeps the heights that stopping early needs. Sessions do not read it yet.
+- `Options` has a new field, `index`. Code that lists every field needs it, or `..Options::DEFAULT`.
+- The bytes of graphs, commits and packs are the same. The two indexes add [an object kind and four maps](docs/ordered2-format.md#indexes) that no commit names.
 
 ## [v0.8.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.8.0) — 2026-12-27
 

@@ -39,8 +39,8 @@ mod record;
 mod repository;
 mod schema;
 mod segment;
-mod store;
-mod tree;
+pub(crate) mod store;
+pub(crate) mod tree;
 mod view;
 pub(crate) mod wire;
 

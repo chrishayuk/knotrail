@@ -5,15 +5,16 @@ use super::{
     budget::Work,
     evidence::{Correction, Evidence},
     log::{Note, Notes},
+    index::{Base, Side},
     order::Order,
     progress::Progress,
     revisions::Revisions,
     stale::Stale,
     timeline::{Kept, Placed, Timeline},
-    topics::{Before, Declared, Topics},
-    Place,
+    topics::{Before, Declared, Topics, FOREVER},
+    Place, Topic,
 };
-use crate::{Id, Pin};
+use crate::{ordered2::Graph, Error, Id, Pin};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Range,
@@ -21,6 +22,9 @@ use std::{
 
 /// Changes go through the methods, so that a trial can be taken back.
 pub(super) struct State<V> {
+    /// Answers for whatever the delays and topics here do not know yet. None if
+    /// they know all occurrences.
+    pub base: Option<Base>,
     pub revisions: Revisions,
     pub evidence: Evidence<V>,
     pub results: Timeline<V>,
@@ -132,6 +136,7 @@ impl<V> Trial<V> {
 impl<V> State<V> {
     pub fn new(revision: Pin, limit: Work) -> Self {
         Self {
+            base: None,
             revisions: Revisions::fixed(revision, 0),
             evidence: Evidence::default(),
             results: Timeline::default(),
@@ -278,6 +283,45 @@ impl<V> State<V> {
             }
         }
         changes
+    }
+    /// Take what these declare from the index, before anything here is asked or
+    /// told about them. This only brings to memory what was so all along, so no
+    /// trial takes it back.
+    pub fn learn(
+        &mut self,
+        graph: &Graph<'_>,
+        ids: impl IntoIterator<Item = Id>,
+    ) -> Result<(), Error> {
+        let Some(base) = &self.base else {
+            return Ok(());
+        };
+        for (id, declared) in base.learn(graph, ids)? {
+            self.know(id, &declared);
+        }
+        Ok(())
+    }
+    /// Note what an occurrence declares in every commit so far.
+    pub fn know(&mut self, id: Id, declared: &Declared) {
+        self.lengthen(declared.delay);
+        self.delays.set(id, declared.delay > 0);
+        self.sort_reader(id);
+        self.topics.set(id, &(0..FOREVER), declared);
+        if let Some(base) = &mut self.base {
+            base.know(id);
+        }
+    }
+    /// Everyone who depends on what is under any of these.
+    pub fn watchers(
+        &self,
+        graph: &Graph<'_>,
+        topics: &BTreeSet<Topic>,
+        tick: u64,
+    ) -> Result<BTreeSet<Id>, Error> {
+        let mut watchers = self.topics.watchers(topics, tick);
+        if let Some(base) = &self.base {
+            watchers.extend(base.related(graph, topics, Side::Watched)?);
+        }
+        Ok(watchers)
     }
     /// Whether an occurrence reads an earlier tick at the next one.
     pub fn set_delayed(&mut self, id: Id, is_reader: bool) {

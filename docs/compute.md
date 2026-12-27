@@ -386,6 +386,31 @@ The last two shared the machine with other work. A correction that no editor rea
 - **Resuming and releasing leave results in doubt, and a change does not make up for that.** With `Evaluation::Eager` a session or an evolution computes what the change affects, and at a new tick also what is still in doubt there. Whatever else is in doubt in the past waits until something needs it, or for `settle`.
 - `Archive` saves a session to SQLite. A new process resumes it by name against the same commit and continues.
 
+### Opening without asking the consumer
+
+A session has to know who reads an earlier tick, who has a topic and who watches one. Without help it asks about every occurrence when it opens. A **`DeclaredIndex`** keeps the answers for one graph and one `version`. Make one with `build`, admit it to the store and name it in `Options::index`:
+
+```rust
+let index = DeclaredIndex::build(&ops, &graph)?.admit(&mut store)?;
+let graph = Graph::open(&store, tip)?;
+let options = Options { index: Some(index), ..Options::DEFAULT };
+let session = Session::new(ops, &graph, options)?; // asks about no occurrence
+```
+
+- **`follow` gives the index of an edited graph** at the cost of what was edited. It is the same one, bit for bit, as `build` gives.
+- An index that is missing, or that describes another graph or another `version`, is not used. Then opening asks about everything, as without one. `Session::is_indexed` tells which it was.
+- **`version` has to cover `delay`, `topics` and `watches`.** Before an operation runs, the engine asks for them again and compares. A difference is refused as `Redeclared`: the operations changed and their version did not. A result that is found and does not run is not compared. `check` compares it.
+- The index holds the longest delay of an occurrence. If two of its uses exchange their delays without a new `version`, that is not noticed here.
+- If a part of the index is damaged, a call that needs it is refused and changes nothing. `Session::forget_index` goes on without the index.
+- For an `Evolution` the index is that of the commit it starts from. The engine still asks `is_editor` about every occurrence.
+- Resuming still lists the ID of every occurrence, eight bytes each, because all of them are in doubt.
+
+An **`OrderIndex`** keeps what [stopping early](#stopping-where-values-stay-the-same) needs: a height for each occurrence and whether its provenance is needed. `follow` changes it as an edit changes it in memory. `audit` checks every height against the graph. **`skip_provenance` does not read it yet** and still looks at every use.
+
+Both go into segments like those of a graph, and neither is history: compaction leaves them out, and `extract` copies one so that it can be kept. A `Repository` does not store them by itself yet. See [their bytes](ordered2-format.md#indexes) and [their size](performance.md#indexes-beside-a-graph).
+
+### Two files
+
 **A repository and an archive are two files, and a process can stop between them.** Which one to write first depends on where the graph comes from:
 
 | | Write first | After a stop in between |
