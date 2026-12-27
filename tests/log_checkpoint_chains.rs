@@ -6,8 +6,9 @@ mod learning;
 mod logged;
 
 use knotrail::{compute::*, ordered2::*};
-use learning::{base, build, LEARNED, LIMITS};
+use learning::{base, build, wire, LEARNED, LIMITS, READER};
 use logged::{bring_back, seen, Bits, Pupil, LINEAGE, PROMPT, WAITS};
+use std::sync::atomic::Ordering::Relaxed;
 
 struct Run {
     store: Store<'static>,
@@ -225,6 +226,85 @@ fn a_later_checkpoint_says_on_which_commit_its_first_tick_ran() {
     assert_eq!([0, 1].map(|tick| twin.revision_at(tick)), pins.map(Some));
     assert!(twin.value(0, 5).is_some(), "the first one holds this");
     assert!(seen(&twin) == seen(&s));
+}
+/// A receipt names one checkpoint that it was made again from. If the verification
+/// took results from another one too, that one could be found different later and the
+/// receipt would still count.
+#[test]
+fn a_verification_rests_only_on_the_checkpoint_that_its_receipt_names() {
+    const SUM: u64 = 5;
+    let mut store = Store::new();
+    let one = build(&mut store, &[], &base(0.0));
+    // From tick 6 on somebody reads the sum of tick 2.
+    let far = Edit::SetRow(READER, vec![wire(9, SUM, 1.0, 4), wire(8, SUM, 1.0, 0)]);
+    let two = build(&mut store, &[one], &[far]);
+    let [one, two] = [one, two].map(|pin| Graph::open(&store, pin).unwrap());
+    let save = |log: &mut Log, s: &mut Session<Pupil>| {
+        let saved = log.add(&Bits, s).unwrap();
+        s.hand_over(saved).unwrap();
+        log.entries().last().unwrap().number()
+    };
+    let observe = |s: &mut Session<Pupil>, graph: &Graph<'_>| {
+        // Another value at each tick, so that no two results have the same cause.
+        let values = [(PROMPT, 1.0 + s.ticks() as f64), (WAITS, 1.0)];
+        s.observe(graph, values).unwrap();
+    };
+    let verify = |log: &Log, entry| {
+        let (ops, budget) = (Pupil::default(), Budget::UNLIMITED);
+        let receipt = log.verify_session(entry, ops, &Bits, &store, LIMITS, budget);
+        receipt.unwrap()
+    };
+    let go_on = |log: &Log| {
+        let (ops, budget) = (Pupil::default(), Budget::UNLIMITED);
+        let made = log.session(ops, &Bits, &store, LIMITS, budget);
+        made.unwrap()
+    };
+
+    // The last tick of the first checkpoint is computed wrongly.
+    let mut s = Session::new(Pupil::default(), &one, LIMITS).unwrap();
+    let (mut log, saved) = Log::of(LINEAGE, "s", &Bits, &s).unwrap();
+    s.hand_over(saved).unwrap();
+    observe(&mut s, &one);
+    observe(&mut s, &one);
+    s.operations().drift.store(1, Relaxed);
+    observe(&mut s, &one);
+    save(&mut log, &mut s);
+    let wrong = s.checkpoint(&one, &Bits).unwrap();
+    let first = save(&mut log, &mut s);
+    log.attach(wrong).unwrap();
+
+    // Nobody goes on from it yet, so this one is right, and so is the second.
+    let mut s = go_on(&log);
+    (0..3).for_each(|_| observe(&mut s, &one));
+    save(&mut log, &mut s);
+    let whole = s.whole_checkpoint(&one, &Bits).unwrap();
+    let second = save(&mut log, &mut s);
+    log.attach(whole).unwrap();
+    let receipt = verify(&log, second);
+    assert_eq!((receipt.from, receipt.finding), (0, None));
+    assert_eq!(s.admit(&receipt), Ok(true));
+
+    // Then somebody says that the first one is right.
+    let mut lie = verify(&log, first);
+    assert!(lie.finding.is_some());
+    lie.finding = None;
+    assert_eq!(s.admit(&lie), Ok(true));
+    assert!(s.checkpoints().iter().all(Standing::has_authority));
+
+    s.revise_from(&two, 6, None).unwrap();
+    observe(&mut s, &two);
+    s.settle(&two).unwrap();
+    save(&mut log, &mut s);
+    let last = s.checkpoint(&two, &Bits).unwrap();
+    let third = save(&mut log, &mut s);
+    log.attach(last).unwrap();
+    // Whoever goes on takes the wrong result over, as the receipt allows.
+    let twin = go_on(&log);
+    assert!(twin.value(2, SUM).is_some());
+    assert_ne!(twin.value(2, SUM), s.value(2, SUM));
+    // Whoever verifies from the second does not, although it has to read there.
+    let receipt = verify(&log, third);
+    assert_eq!((receipt.from, receipt.finding), (second, None));
 }
 /// What was lost says so, and what there is not says nothing.
 #[test]
