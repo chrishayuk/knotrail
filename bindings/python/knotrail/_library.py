@@ -8,7 +8,10 @@ import struct
 import sys
 import weakref
 
-from .errors import refused
+from .errors import BadRequest, WrongFormat, refused
+
+# The format of requests and replies that this package speaks.
+FORMAT = 1
 
 # Names the library file if it is not beside this package.
 VARIABLE = "KNOTRAIL_LIBRARY"
@@ -36,10 +39,8 @@ def load():
     library.knotrail_call.restype = None
     library.knotrail_free.argtypes = [ctypes.POINTER(Bytes)]
     library.knotrail_free.restype = None
+    check_format(library)
     return library
-
-
-LIBRARY = load()
 
 
 class Host:
@@ -62,27 +63,43 @@ class Host:
         reply[0].length = len(self.reply)
 
 
-def exchange(request, callback):
+def exchange(library, request, callback):
     request = json.dumps(request).encode()
     reply = Bytes()
     try:
-        LIBRARY.knotrail_call(request, len(request), callback, 0, ctypes.byref(reply))
+        library.knotrail_call(request, len(request), callback, 0, ctypes.byref(reply))
         answer = json.loads(ctypes.string_at(reply.data, reply.length))
     finally:
-        LIBRARY.knotrail_free(ctypes.byref(reply))
+        library.knotrail_free(ctypes.byref(reply))
     if "refused" in answer:
         raise refused(answer["refused"])
     return answer["done"]
+
+
+def check_format(library):
+    """Refuse a library that speaks another format than this package."""
+    try:
+        its = exchange(library, {"do": "format", "caller": FORMAT}, NOBODY)
+        said = f"format {its}"
+    except BadRequest:
+        its, said = None, "a format from before they had numbers"
+    if its != FORMAT:
+        raise WrongFormat({
+            "kind": "format", "library": its, "caller": FORMAT,
+            "message": f"this library speaks {said}, the caller format {FORMAT}"})
+
+
+LIBRARY = load()
 
 
 def call(do, answer=None, **fields):
     """Make one request. `answer` runs what the library asks for meanwhile."""
     request = {"do": do, **fields}
     if answer is None:
-        return exchange(request, NOBODY)
+        return exchange(LIBRARY, request, NOBODY)
     host = Host(answer)
     try:
-        return exchange(request, CALLBACK(host))
+        return exchange(LIBRARY, request, CALLBACK(host))
     except Exception as refusal:
         if host.raised is None:
             raise

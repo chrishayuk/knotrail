@@ -6,7 +6,7 @@ use crate::{
     operations::{named, Hosted, Raw},
     refused::Refused,
     stores::{self, Shelf},
-    wire::{count, hex, list, option, pin, text, unhex},
+    wire::{count, hex, list, only, option, pin, text, unhex},
 };
 use knotrail::{
     compute::{Archive, Outcome, Refusal, Session, Status, Trace},
@@ -33,6 +33,17 @@ struct Active {
     session: Session<Hosted>,
     /// Where it was last saved. Saving there again writes only what is new.
     archive: Option<(PathBuf, u64, Arc<Archive<Raw>>)>,
+}
+#[cfg(test)]
+impl Running {
+    pub fn is_attached(&self) -> bool {
+        self.active
+            .lock()
+            .unwrap()
+            .session
+            .operations()
+            .is_attached()
+    }
 }
 fn find(request: &Value) -> Result<Arc<Running>> {
     match handles::find(count(request, "session")?)? {
@@ -87,9 +98,9 @@ fn change(
 ) -> Result<Value> {
     let running = find(request)?;
     let mut active = taken(running.active.try_lock())?;
-    let store = running.shelf.read()?;
+    let computing = running.shelf.compute()?;
     let session = &mut active.session;
-    let graph = Graph::open(&store, commit.unwrap_or(session.revision()))?;
+    let graph = Graph::open(&computing.store, commit.unwrap_or(session.revision()))?;
     running.stop.store(false, Relaxed);
     session.operations().attach(host);
     let outcome = run(session, &graph);
@@ -112,7 +123,10 @@ fn event((tick, node, outcome): (u64, Id, Outcome)) -> Value {
 }
 pub(crate) fn observe(request: &Value, host: Option<Host>) -> Result<Value> {
     let values = list(request, "values")?.iter();
-    let values = values.map(|value| Ok((count(value, "node")?, unhex(&value["value"])?)));
+    let values = values.map(|value| {
+        only(value, "a value", &["node", "value"])?;
+        Ok((count(value, "node")?, unhex(&value["value"])?))
+    });
     let values = values.collect::<Result<Vec<_>>>()?;
     change(request, host, None, |session, graph| {
         session.observe(graph, values)
@@ -133,6 +147,11 @@ pub(crate) fn revise(request: &Value, host: Option<Host>) -> Result<Value> {
 }
 pub(crate) fn settle(request: &Value, host: Option<Host>) -> Result<Value> {
     change(request, host, None, |session, graph| session.settle(graph))
+}
+/// What a defect in the engine would do, for the tests.
+#[cfg(any(test, feature = "panic"))]
+pub(crate) fn panic(request: &Value) -> Result<Value> {
+    change(request, None, None, |_, _| panic!("asked to panic"))
 }
 pub(crate) fn describe(request: &Value) -> Result<Value> {
     let running = find(request)?;

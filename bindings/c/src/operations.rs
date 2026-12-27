@@ -2,7 +2,7 @@
 use crate::{
     boundary::Host,
     refused::Refused,
-    wire::{a_use, count, hex, list, node, option, pin, text, unhex},
+    wire::{a_use, count, hex, list, node, only, option, pin, text, unhex},
 };
 use knotrail::{
     compute::{Call, Codec, Dependence, Input, Operations, Read, Wait},
@@ -55,6 +55,8 @@ fn entries<T>(
         .collect()
 }
 fn role(from: &Value) -> Result<Role, Refused> {
+    let fields = ["delay", "candidate", "accepts_pending", "value_only"];
+    only(from, "a role", &fields)?;
     Ok(Role {
         delay: option(&from["delay"], |_| count(from, "delay"))?.unwrap_or(0),
         is_candidate: flag(from, "candidate")?,
@@ -67,6 +69,8 @@ fn role(from: &Value) -> Result<Role, Refused> {
 }
 impl Hosted {
     pub fn new(from: &Value) -> Result<Self, Refused> {
+        let fields = ["version", "roles", "methods", "selects", "waits"];
+        only(from, "operations", &fields)?;
         Ok(Self {
             version: pin(&from["version"])?,
             roles: entries(from, "roles", role)?,
@@ -80,10 +84,15 @@ impl Hosted {
     pub fn attach(&self, host: Option<Host>) {
         *self.host.lock().unwrap_or_else(PoisonError::into_inner) = host;
     }
+    #[cfg(test)]
+    pub fn is_attached(&self) -> bool {
+        self.host.lock().unwrap().is_some()
+    }
     fn role(&self, edge: &Outgoing<'_>) -> Option<&Role> {
         self.roles.get(edge.record.label)
     }
-    fn ask(&self, what: &str, call: &Call<'_, Vec<u8>>) -> Result<Value, String> {
+    /// The reply has this field, or an error.
+    fn ask(&self, what: &str, field: &str, call: &Call<'_, Vec<u8>>) -> Result<Value, String> {
         let host = *self.host.lock().unwrap_or_else(PoisonError::into_inner);
         let host = host.ok_or("this call came without a function to run operations")?;
         let request = json!({
@@ -93,11 +102,14 @@ impl Hosted {
             "observed": call.observed.map(|value| hex(value)),
         });
         let reply = host.ask(request.to_string().as_bytes());
+        let reply = reply.ok_or("the length of the reply is impossible")?;
         let reply: Value = serde_json::from_slice(&reply)
             .map_err(|error| format!("the reply to {what} cannot be read: {error}"))?;
-        match reply["error"].as_str() {
-            Some(error) => Err(error.into()),
-            None => Ok(reply),
+        only(&reply, &format!("the reply to {what}"), &[field, "error"]).map_err(message)?;
+        match &reply["error"] {
+            Value::Null => Ok(reply),
+            Value::String(error) => Err(error.clone()),
+            _ => Err("error must be text".into()),
         }
     }
 }
@@ -146,7 +158,7 @@ impl Operations for Hosted {
         self.methods.get(node.record.label).copied()
     }
     fn run(&self, call: Call<'_, Vec<u8>>) -> Result<Vec<u8>, String> {
-        let reply = self.ask("run", &call)?;
+        let reply = self.ask("run", "value", &call)?;
         unhex(&reply["value"]).map_err(message)
     }
     fn identity(&self, value: &Vec<u8>) -> Pin {
@@ -166,7 +178,7 @@ impl Operations for Hosted {
         if candidates.next().is_none() {
             return Ok(vec![]);
         }
-        let reply = self.ask("select", call)?;
+        let reply = self.ask("select", "uses", call)?;
         let uses = list(&reply, "uses").map_err(message)?.iter();
         let ids: Option<_> = uses.map(Value::as_u64).collect();
         ids.ok_or_else(|| "a selected use is named by its ID".into())
@@ -175,7 +187,7 @@ impl Operations for Hosted {
         if !self.waits {
             return Ok(vec![]);
         }
-        let reply = self.ask("waits", call)?;
+        let reply = self.ask("waits", "waits", call)?;
         let waits = list(&reply, "waits").map_err(message)?;
         waits.iter().map(wait).collect()
     }

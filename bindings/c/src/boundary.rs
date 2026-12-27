@@ -37,27 +37,34 @@ pub(crate) struct Host {
     context: u64,
 }
 impl Host {
-    /// Empty if the host gave no reply.
-    pub fn ask(&self, request: &[u8]) -> Vec<u8> {
+    /// Empty if the host gave no reply, and none if its length is impossible.
+    pub fn ask(&self, request: &[u8]) -> Option<Vec<u8>> {
         let mut reply = Bytes::NONE;
         // SAFETY: only knotrail_call makes a host, from a function that its
         // caller promises to be a [`Callback`]. Before that call returns, the
-        // session forgets it, or a panic has locked the session for good. The reply is copied at once, on the same thread.
+        // session forgets it, or a panic has locked the session for good. The
+        // reply is copied at once, on the same thread.
         unsafe {
             (self.callback)(self.context, request.as_ptr(), request.len(), &mut reply);
             copied(reply.data, reply.length)
         }
     }
 }
+/// None if nothing can be that long, as when a host gives a negative length.
+///
 /// # Safety
 /// Unless data is null, that many bytes must be readable there, and nobody
 /// may write to them meanwhile.
-unsafe fn copied(data: *const u8, length: usize) -> Vec<u8> {
+unsafe fn copied(data: *const u8, length: usize) -> Option<Vec<u8>> {
     if data.is_null() || length == 0 {
-        return vec![];
+        return Some(vec![]);
     }
-    // SAFETY: neither null nor empty, and the caller vouches for the rest.
-    unsafe { slice::from_raw_parts(data, length) }.to_vec()
+    if length > isize::MAX as usize {
+        return None;
+    }
+    // SAFETY: not null, no longer than a slice may be, and the caller vouches
+    // for the rest.
+    Some(unsafe { slice::from_raw_parts(data, length) }.to_vec())
 }
 /// Answer one request. The reply is written to `reply` and belongs to the
 /// caller, who gives it back with [`knotrail_free`]. No panic leaves this
@@ -65,11 +72,12 @@ unsafe fn copied(data: *const u8, length: usize) -> Vec<u8> {
 ///
 /// Any thread may call it. The callback is used only until it returns, and
 /// only on the calling thread. It may be null for requests that run nothing.
+/// Without a place for the reply, nothing is done.
 ///
 /// # Safety
 /// `request` must point to `length` readable bytes that nobody writes to
 /// meanwhile. `callback` must be null or keep to [`Callback`]. `reply` must
-/// be writable. What was there is overwritten and not freed.
+/// be null or writable. What was there is overwritten and not freed.
 #[no_mangle]
 pub unsafe extern "C" fn knotrail_call(
     request: *const u8,
@@ -78,10 +86,13 @@ pub unsafe extern "C" fn knotrail_call(
     context: u64,
     reply: *mut Bytes,
 ) {
+    if reply.is_null() {
+        return;
+    }
     // SAFETY: the caller vouches for the request.
     let request = unsafe { copied(request, length) };
     let host = callback.map(|callback| Host { callback, context });
-    let answer = Bytes::give(requests::answer(&request, host));
+    let answer = Bytes::give(requests::answer(request.as_deref(), host));
     // SAFETY: the caller vouches that this can be written.
     unsafe { reply.write(answer) }
 }
@@ -89,10 +100,13 @@ pub unsafe extern "C" fn knotrail_call(
 /// does nothing.
 ///
 /// # Safety
-/// `reply` must point to a reply that [`knotrail_call`] wrote, or to an empty
-/// one, and there must be no other copy of it.
+/// `reply` must be null or point to a reply that [`knotrail_call`] wrote, or to
+/// an empty one, and there must be no other copy of it.
 #[no_mangle]
 pub unsafe extern "C" fn knotrail_free(reply: *mut Bytes) {
+    if reply.is_null() {
+        return;
+    }
     // SAFETY: the caller vouches for the pointer. A reply that is not null came
     // from Box::into_raw with this length, and is taken out before it is freed.
     unsafe {

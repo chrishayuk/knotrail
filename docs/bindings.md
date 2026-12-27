@@ -8,7 +8,7 @@
 bindings/check.sh
 ```
 
-This builds the library, runs the tests and shows which file `KNOTRAIL_LIBRARY` has to name. A program looks like this:
+This builds the library, runs the tests and shows which file `KNOTRAIL_LIBRARY` has to name. Python 3.9 or newer is needed. A program looks like this:
 
 ```python
 import knotrail as kt
@@ -42,10 +42,11 @@ with kt.Store.create("graphs") as store:
 
 The host supplies the third function. The library calls it to run an operation: `callback(context, request, length, reply)`.
 
-Every request and reply is one JSON object, so a new request needs no new C function and every language can write it. Values, digests and segments are lower-case hex. So are the eight bytes of a float, highest first, and nothing is rounded. A reply holds `done` or `refused`. A refusal has a `kind` and a `message`, and where it applies the `node` and `tick` as fields of their own.
+Every request and reply is one JSON object, so a new request needs no new C function and every language can write it. Values, digests and segments are lower-case hex. So are the eight bytes of a float, highest first, and nothing is rounded. A field that a request does not have is refused by its name, so a misspelt one is not taken for one left out.
 
 | `do` | For |
 |---|---|
+| `format` | Agreeing on the format of requests, now 1. The package asks when it loads the library, and either side refuses another number and names both |
 | `create`, `open`, `close` | A new repository, one that is there, or without a path a store in memory. `close` also ends a session |
 | `commit`, `merge`, `import`, `attach` | New commits, an ordered1 snapshot, or a finished segment |
 | `heads`, `branch` | Branches of a repository |
@@ -55,17 +56,29 @@ Every request and reply is one JSON object, so a new request needs no new C func
 | `results`, `describe_session` | Values, waiting, causes and provenance |
 | `stop`, `is_stopped` | Ending the change that is running. A stop that comes before the change has begun is lost |
 
+A reply holds `done` or `refused`. A refusal has one of these kinds, a `message`, and where the last column says so more fields. Python has an exception for each.
+
+| `kind` | Refused because of | Also has |
+|---|---|---|
+| `request`, `format`, `closed`, `busy`, `panicked` | How the call was made | With `format`: `library`, `caller` |
+| `unsupported`, `stale`, `invalid`, `missing`, `limit`, `syntax`, `conflict` | The graph or its history | With `conflict`: `places` |
+| `no_file`, `file_exists`, `file`, `database` | A file | |
+| `absent`, `stranded`, `foreign` | What a change or an operation names | `node`, `tick`, and with `absent` `what` it is |
+| `operation` | What the host answered or raised | `node`, `tick`, `reason` |
+| `cycle`, `operations`, `budget`, `stopped`, `other_graph` | The computation as a whole | |
+
 An operation gets its label, properties, ordered inputs and observation. It can also pick candidates and say what it waits for. What a use means, such as its delay, and which method carries out an operation are declared by label when the session starts, because the engine asks that of every use.
 
 ## Who owns what
 
 - **Memory.** A request belongs to its writer, and the reader copies it before returning. A reply of the library belongs to the caller until `knotrail_free`. A reply of the host stays the host's. It must stay unchanged until the library asks again or returns.
-- **Handles** are numbers that are never given twice, not pointers. One that was closed is refused. Closing during a call lets that call end first. In Python the last reference closes. Do not use a handle after a fork.
-- **Threads.** Any thread may call. The callback runs on the thread that called, and only until that call returns. A session has one worker, because the callback takes Python's lock and others would only wait. A second call on a session, also one from its own operation, is refused as `Busy` instead of waiting for itself. The same goes for a commit while a session of that store computes. Reading and other sessions go on.
+- **Handles** are numbers that are never given twice, not pointers. They are the same for the whole process and protect nothing: whoever guesses one can close it. One that was closed is refused. Closing during a call lets that call end first. In Python the last reference closes. Do not use a handle after a fork.
+- **Threads.** Any thread may call. The callback runs on the thread that called, and only until that call returns. A session has one worker, because the callback takes Python's lock and others would only wait.- **Waiting and `Busy`.** Reading a store, committing to it and starting sessions wait for each other, since none of them asks the host anything. Two things are refused as `Busy` instead: a second call on a session, and a commit while a session of that store computes. The caller may be an operation of that session, or a thread that such an operation waits for, and would wait for itself. From elsewhere, try again. In a debug build, four threads that read and four that commit made 24,000 calls without a refusal. Against one session that changes without a pause, 25% of 1,400 tries to commit were refused, and against two 28% of 1,239.
 - **Exceptions.** What an operation raises ends the change, which leaves the session as it was. Python then raises `OperationRefused` with it as the cause. `KeyboardInterrupt` comes through as itself.
 - **Panics** become the refusal `Panicked`. What the call had locked for a change is refused from then on.
+- **Null and lengths.** Without a place for the reply, nothing is done. A length that no memory can have is refused.
 
-All unsafe code is in [one file](../bindings/c/src/boundary.rs), with the reason why it is sound.
+Outside the tests, all unsafe code is in [one file](../bindings/c/src/boundary.rs), with the reason why it is sound.
 
 ## A contract for accelerated operations
 
@@ -97,19 +110,29 @@ What the names cannot do: `Operations::method` is asked per occurrence, but thes
 
 ## What was checked
 
+The tests are evidence for three different things:
+
+| Claim | Compared with |
+|---|---|
+| **Results are right** | A [plain Python evaluation](../bindings/python/tests/plain.py) that shares nothing with the engine and works out every tick again after each step. It covers the 15 steps below, and three random histories of 400 steps with delays of up to three ticks, chosen and pending inputs, observations, replacements and edits. Values and what waits are equal. It knows no causes |
+| **The boundary loses nothing** | A Rust program on the same engine, for values, waits, causes, provenance and traces. A fault in the engine would be in both |
+| **Stored graphs are what they were** | Digests and listings recorded in this repository |
+
+They are not evidence for a real accelerator, for a second reader of the storage format, since Python reads through the library, or for speed on other machines.
+
 The Python tests read the [grid and the pinned history](conformance.md), build all later commits of that history again from edits, and get the same digests. They also run the [goal 4 sequence](../roadmap.md#goal-4-acceptance-test) on a small water supply. After each of 15 steps, all values, waits, causes, provenance and the trace equal those of a [Rust program](../bindings/c/examples/sequence.rs) that does the same without the boundary. A new process that starts from nothing after any step, and goes on from there, agrees too. Each of the two resumes what the other one saved.
 
-Costs on an M3 Max with a load of 88 to 136 on 16 cores, in a release build, from [`measure.py`](../bindings/python/measure.py). All include Python's own work:
+Costs on an M3 Max with a load of 84 to 90 on 16 cores, in a release build, three runs of nine rounds, from [`measure.py`](../bindings/python/measure.py). All include Python's own work:
 
-| | Fastest | Median |
+| | Fastest | Median of each run |
 |---|---:|---:|
-| A request that does nothing | 5.7 µs | 12 µs |
-| Read one result | 17 µs | 44 µs |
-| Run one of 2,000 operations with one input of 8 bytes | 30 µs | 80 µs |
-| The same with one operation and 1 KB, in and out | 64 µs | 67 µs |
-| With 1 MB | 19 ms | 62 ms |
+| A request that does nothing | 5.5 µs | 6 to 22 µs |
+| Read one result | 11 µs | 29 to 76 µs |
+| Run one of 2,000 operations with one input of 8 bytes | 26 µs | 95 to 125 µs |
+| The same with one operation and 1 KB, in and out | 57 µs | 62 to 65 µs |
+| With 1 MB | 17 ms | 50 to 116 ms |
 
-So the boundary suits operations that take much longer than 80 µs and have small values. In a million calls, a sixteenth of them refused, resident memory went from 26.3 to 27.1 MB in the first quarter and grew by 0.1 MB in the other three.
+So the boundary suits operations that take much longer than 125 µs and have small values. In a million calls, a sixteenth of them refused, resident memory went from 26.3 to 27.1 MB in the first quarter and grew by 0.1 MB in the other three.
 
 ## What is missing
 
