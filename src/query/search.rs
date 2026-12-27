@@ -3,11 +3,10 @@ use super::{Output, Query};
 use crate::{
     ordered2::{
         node_key, slot_key, use_key, Graph, Incoming, Lookups, Map, Maps, Occurrence, Outgoing,
-        START,
     },
     Error, Id, Pin,
 };
-use std::collections::HashMap;
+use std::{collections::HashMap, error, fmt};
 
 /// Towards the readers, rows with more uses than this are kept once read. A
 /// shorter one costs less to read again than to keep.
@@ -23,6 +22,39 @@ pub enum Found<'a> {
     /// How many paths there are. Parallel uses make paths of their own.
     Count(usize),
 }
+/// How much a query may do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// Starts that are probed and uses that are inspected.
+    pub visits: usize,
+    /// Uses that are read from rows, see [`Answer::reads`]. This also bounds
+    /// what is kept of long rows, which is 24 bytes for a use.
+    pub reads: usize,
+}
+/// Why there is no answer. What was found until then is dropped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Unanswered {
+    /// The graph cannot be read, or the plan or its visits are out of bounds,
+    /// which is [`Error::Limit`].
+    Graph(Error),
+    /// This many uses were read, and the next one is over [`Limits::reads`].
+    Reads(usize),
+}
+impl From<Error> for Unanswered {
+    fn from(error: Error) -> Self {
+        Self::Graph(error)
+    }
+}
+impl fmt::Display for Unanswered {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Graph(error) => error.fmt(f),
+            Self::Reads(read) => write!(f, "{read} uses were read, and no more may be"),
+        }
+    }
+}
+impl error::Error for Unanswered {}
 /// The complete answer to a query about one commit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Answer<'a> {
@@ -38,7 +70,7 @@ pub struct Answer<'a> {
     pub found: Found<'a>,
 }
 impl Query {
-    /// Everything that this plan matches in a graph, within a number of visits.
+    /// Everything that this plan matches in a graph, within limits.
     ///
     /// Paths are followed depth first, and there is one result for each. No path
     /// takes the same use twice, but it may meet an occurrence again. Starts
@@ -51,14 +83,15 @@ impl Query {
     /// cannot be read is refused too. There is never a partial answer.
     ///
     /// Following uses backwards also reads the row of every owner, because only
-    /// that has the slots. This is not charged, so the limit does not bound it.
-    /// [`Answer::reads`] tells how many uses were read, but a refusal does not.
-    /// A row of more than 16 uses is read once and kept until the answer is
-    /// there, with 24 bytes for each use. So there are never more reads than 16
-    /// for each visit and once all uses in the longer rows.
+    /// that has the slots. Those uses are no visits. They count as reads, and so
+    /// does each use on the way forwards. The use over [`Limits::reads`] is not
+    /// read, and [`Unanswered::Reads`] says how many were. A row of more than 16
+    /// uses is read once and kept until the answer is there. So there are never
+    /// more reads than 16 for each visit and once all uses in the longer rows.
     ///
     /// ```
-    /// use knotrail::{cypher, ordered2::{commit, Body, EdgeDecl, Edit, Graph, Store}, Found};
+    /// use knotrail::ordered2::{commit, Body, EdgeDecl, Edit, Graph, Store};
+    /// use knotrail::{cypher, Found, Limits, Unanswered};
     ///
     /// // A town is fed twice by the same plant.
     /// let (plant, town) = (1, 2);
@@ -77,14 +110,17 @@ impl Query {
     ///
     /// let query = cypher::parse("MATCH (a:Town)<-[:FEEDS]-(b) RETURN b.id")?;
     /// // Two starts, of which one is a town, and two uses.
-    /// let answer = query.run(&graph, 4)?;
-    /// assert_eq!((answer.visits, answer.found), (4, Found::Ids(vec![plant, plant])));
-    /// assert!(query.run(&graph, 3).is_err());
-    /// # Ok::<(), knotrail::Error>(())
+    /// let limits = Limits { visits: 4, reads: 2 };
+    /// let answer = query.run(&graph, limits)?;
+    /// assert_eq!((answer.visits, answer.reads), (4, 2));
+    /// assert_eq!(answer.found, Found::Ids(vec![plant, plant]));
+    /// let less = Limits { reads: 1, ..limits };
+    /// assert_eq!(query.run(&graph, less), Err(Unanswered::Reads(1)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn run<'a>(&self, graph: &Graph<'a>, visits: usize) -> Result<Answer<'a>, Error> {
+    pub fn run<'a>(&self, graph: &Graph<'a>, limits: Limits) -> Result<Answer<'a>, Unanswered> {
         self.check()?;
-        let mut search = Search::new(self, graph, visits);
+        let mut search = Search::new(self, graph, limits);
         match self.from.id {
             Some(id) => {
                 search.charge()?;
@@ -94,15 +130,14 @@ impl Query {
                     search.start(Occurrence::decode(key, bytes)?)?;
                 }
             }
-            None => graph.scan(Map::Nodes, &START, |key, bytes| {
+            None => graph.visit_nodes(|node| {
                 search.charge()?;
-                search.start(Occurrence::decode(key, bytes)?)?;
-                Ok(true)
+                search.start(node)
             })?,
         }
         Ok(Answer {
             commit: graph.commit(),
-            visits: visits - search.left,
+            visits: limits.visits - search.left,
             reads: search.reads,
             found: search.found,
         })
@@ -119,8 +154,10 @@ struct Step {
 struct Search<'q, 'a> {
     query: &'q Query,
     lookups: Lookups<'a>,
+    /// Visits that are left.
     left: usize,
     reads: usize,
+    most_reads: usize,
     /// The uses that led here.
     path: Vec<Id>,
     /// Rows with many uses that were read, sorted by target and then by slot.
@@ -128,12 +165,13 @@ struct Search<'q, 'a> {
     found: Found<'a>,
 }
 impl<'q, 'a> Search<'q, 'a> {
-    fn new(query: &'q Query, graph: &Graph<'a>, visits: usize) -> Self {
+    fn new(query: &'q Query, graph: &Graph<'a>, limits: Limits) -> Self {
         Self {
             query,
             lookups: Lookups::new(*graph),
-            left: visits,
+            left: limits.visits,
             reads: 0,
+            most_reads: limits.reads,
             path: Vec::with_capacity(query.max.into()),
             long: HashMap::new(),
             found: match query.output {
@@ -147,14 +185,14 @@ impl<'q, 'a> Search<'q, 'a> {
         self.left = self.left.checked_sub(1).ok_or(Error::Limit)?;
         Ok(())
     }
-    fn start(&mut self, node: Occurrence<'a>) -> Result<(), Error> {
+    fn start(&mut self, node: Occurrence<'a>) -> Result<(), Unanswered> {
         match self.query.from.accepts(node.id, node.record.label) {
             true => self.follow(node.id),
             false => Ok(()),
         }
     }
     /// At most as deep as the plan has hops.
-    fn follow(&mut self, id: Id) -> Result<(), Error> {
+    fn follow(&mut self, id: Id) -> Result<(), Unanswered> {
         let steps = match self.query.reverse {
             true => self.readers(id)?,
             false => self.inputs(id)?,
@@ -169,7 +207,7 @@ impl<'q, 'a> Search<'q, 'a> {
         }
         Ok(())
     }
-    fn arrive(&mut self, id: Id) -> Result<(), Error> {
+    fn arrive(&mut self, id: Id) -> Result<(), Unanswered> {
         if self.path.len() >= self.query.min.into() {
             let node = self.lookups.node(id)?;
             if self.query.to.accepts(id, node.record.label) {
@@ -197,33 +235,46 @@ impl<'q, 'a> Search<'q, 'a> {
             fits: edge.record.label == self.query.role,
         }
     }
-    /// The row of an occurrence. All of it will be charged, so one that is
-    /// longer than what is left is refused without reading on.
-    fn inputs(&mut self, id: Id) -> Result<Vec<Step>, Error> {
-        let mut steps = vec![];
+    /// Read a row that may be empty, without reading a use over either limit.
+    fn row(&mut self, owner: Id, most: usize) -> Result<Vec<Step>, Unanswered> {
+        let (mut steps, left) = (vec![], self.most_reads - self.reads);
+        let mut is_over = false;
         let each = |key: [u64; 3], bytes| {
-            if key[0] != id {
+            if key[0] != owner {
                 return Ok(false);
             }
-            if steps.len() == self.left {
+            if steps.len() == most {
                 return Err(Error::Limit);
             }
-            if key != slot_key(id, steps.len()) {
+            is_over = steps.len() == left;
+            if is_over {
+                return Ok(false);
+            }
+            if key != slot_key(owner, steps.len()) {
                 return Err(Error::Invalid);
             }
             steps.push(self.step(&Outgoing::decode(key, bytes)?));
             Ok(true)
         };
-        self.lookups.walk(Map::Forward, &slot_key(id, 0), each)?;
+        self.lookups.walk(Map::Forward, &slot_key(owner, 0), each)?;
+        self.reads += steps.len();
+        match is_over {
+            true => Err(Unanswered::Reads(self.reads)),
+            false => Ok(steps),
+        }
+    }
+    /// The row of an occurrence. Each use in it will be a visit, so one that is
+    /// longer than the visits that are left is refused without reading on.
+    fn inputs(&mut self, id: Id) -> Result<Vec<Step>, Unanswered> {
+        let steps = self.row(id, self.left)?;
         if steps.is_empty() {
             self.expect(id)?;
         }
-        self.reads += steps.len();
         Ok(steps)
     }
     /// The uses that lead to an occurrence, by owner and then by slot. They are
-    /// stored by owner and edge ID. Bounded like [`Search::inputs`].
-    fn readers(&mut self, id: Id) -> Result<Vec<Step>, Error> {
+    /// stored by owner and edge ID. Bounded by visits like [`Search::inputs`].
+    fn readers(&mut self, id: Id) -> Result<Vec<Step>, Unanswered> {
         let (mut incoming, left) = (vec![], self.left);
         let each = |[target, owner, edge]: [u64; 3], _: &[u8]| {
             if target != id {
@@ -247,21 +298,19 @@ impl<'q, 'a> Search<'q, 'a> {
             let uses = &steps[start..];
             // The index is derived from the rows, so both must say the same.
             if uses.len() != stored.len() || uses.iter().any(|step| is_stored(step).is_err()) {
-                return Err(Error::Invalid);
+                return Err(Error::Invalid.into());
             }
         }
         Ok(steps)
     }
     /// Add the uses that an owner has of one target, in slot order.
-    fn add_uses(&mut self, owner: Id, target: Id, steps: &mut Vec<Step>) -> Result<(), Error> {
+    fn add_uses(&mut self, owner: Id, target: Id, steps: &mut Vec<Step>) -> Result<(), Unanswered> {
         let back = |step: &Step| Step {
             next: owner,
             ..*step
         };
         if !self.long.contains_key(&owner) {
-            let row = self.lookups.uses_of(owner)?;
-            self.reads += row.len();
-            let mut row: Vec<_> = row.iter().map(|edge| self.step(edge)).collect();
+            let mut row = self.row(owner, usize::MAX)?;
             if row.len() <= LONG {
                 steps.extend(row.iter().filter(|step| step.next == target).map(back));
                 return Ok(());
@@ -310,7 +359,11 @@ mod tests {
         let first = first.admit(&mut store).unwrap();
         let graph = Graph::open(&store, first).unwrap();
         let query = crate::cypher::parse("MATCH (a)<-[:FEEDS]-(b) RETURN b").unwrap();
-        let mut search = Search::new(&query, &graph, usize::MAX);
+        let mut limits = Limits {
+            visits: usize::MAX,
+            reads: usize::MAX,
+        };
+        let mut search = Search::new(&query, &graph, limits);
         for target in 1..=TARGETS as Id {
             let mut expected = vec![];
             for owner in graph.nodes().unwrap() {
@@ -329,5 +382,11 @@ mod tests {
         // Six times both short rows with every target, twice the one with a
         // single use, and once each of the long ones.
         assert_eq!(search.reads, 6 * (5 + LONG) + 2 + (LONG + 1) + 4 * LONG);
+        // Of a row that is over the limit nothing is kept.
+        limits.reads = 1 + 5 + LONG + (LONG + 1) + 4 * LONG - 1;
+        let mut search = Search::new(&query, &graph, limits);
+        let refused = search.readers(1).err();
+        assert_eq!(refused, Some(Unanswered::Reads(limits.reads)));
+        assert_eq!(search.long.len(), 1);
     }
 }
