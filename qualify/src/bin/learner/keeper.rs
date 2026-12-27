@@ -1,6 +1,6 @@
 //! A learner between two processes: open, go on, save what is new.
 use super::{
-    feed,
+    death, feed,
     graph::{inputs, sensors},
     operations::{Bytes, Rules, Value, LEARNER, MODEL, TERMS, TRUTH},
 };
@@ -13,7 +13,7 @@ use knotrail_qualify::Outcome;
 use std::{fs, path::Path, sync::Arc, time::Instant};
 
 pub const GRAPH: &str = "graph";
-const RESULTS: &str = "results";
+pub const RESULTS: &str = "results";
 /// Bytes of results that the archive may keep.
 const CAPACITY: u64 = 1 << 32;
 /// Nothing is computed that the learner does not need.
@@ -180,7 +180,7 @@ impl Keeper {
         let ticks = self.ticks();
         println!("saving {ticks}");
         let start = Instant::now();
-        self.archive.save_evolution(&self.name, &self.evolution)?;
+        death::while_saving(|| self.archive.save_evolution(&self.name, &self.evolution))?;
         println!("evidence {ticks}");
         let graphs = self.unpublished.len();
         let segments = self.unpublished.iter().map(|c| c.segment().bytes().len());
@@ -201,6 +201,7 @@ impl Keeper {
     fn publish(&mut self) -> Outcome<()> {
         for commit in self.unpublished.drain(..) {
             self.repository.publish(&self.name, &commit, &[])?;
+            death::GRAPH.pass();
         }
         Ok(())
     }

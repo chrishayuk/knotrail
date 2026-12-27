@@ -357,7 +357,8 @@ cargo run --locked -p knotrail --example supply_chain --all-features
 
 - **Edits never reach back.** Each tick keeps the commit it ran on, so earlier results stay what they were. A use that reads a tick before its target existed gets `BeforeStart`.
 - **The past can change.** Replace an earlier result with `intervene`, or start from another commit with `rebase`. Every later graph is then derived again, and only results that this affects run.
-- **Learned graphs are derived data.** The first commit and the evidence give the same commits every time. An archive saves only those, with results as a cache.
+- **Learned graphs are derived data.** The first commit and the evidence give the same commits every time. An archive saves only those, with results as a cache. So `resume_evolution` derives every learned graph again, and opening takes longer with every tick there ever was. See [what that took](performance.md#a-learner-that-is-stopped-and-goes-on).
+- **A name has evidence of its own.** Saving an evolution under another name writes the evidence of all its ticks once more. Results and published graphs are shared.
 - **All or nothing.** An edit that does not apply refuses the whole call, and the evolution stays as it was. Undoing costs time for what changed, not for what is held.
 - **Rivals have an order.** All edits of a tick form one commit, in ascending order of the occurrences that proposed them. If two replace the same row, the later one stands. A consumer that wants another policy lets one operation decide for both.
 - **Try it first.** `Evolution::probe` takes everything back at the end, later graphs included.
