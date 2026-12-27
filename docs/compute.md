@@ -398,12 +398,13 @@ let session = Session::new(ops, &graph, options)?; // asks about no occurrence
 ```
 
 - **`follow` gives the index of an edited graph** at the cost of what was edited. It is the same one, bit for bit, as `build` gives.
-- An index that is missing, or that describes another graph or another `version`, is not used. Then opening asks about everything, as without one. `Session::is_indexed` tells which it was.
+- An index that is missing, or that describes another graph or another `version`, is not used. Then opening asks about everything, as without one. `Session::is_indexed` tells which it was. With `Options::needs_index` opening is refused instead, and `Refusal::Unindexed` says why: no index was named, it is lost or damaged, or it describes another graph or version. Opening reads only the root of the index, so damage further down shows later.
 - **`version` has to cover `delay`, `topics` and `watches`.** Before an operation runs, the engine asks for them again and compares. A difference is refused as `Redeclared`: the operations changed and their version did not. A result that is found and does not run is not compared. `check` compares it.
 - The index holds the longest delay of an occurrence. If two of its uses exchange their delays without a new `version`, that is not noticed here.
 - If a part of the index is damaged, a call that needs it is refused and changes nothing. `Session::forget_index` goes on without the index.
 - For an `Evolution` the index is that of the commit it starts from. The engine still asks `is_editor` about every occurrence.
-- Resuming still lists the ID of every occurrence, eight bytes each, because all of them are in doubt.
+- **Resuming puts everything in doubt without a list.** The graph lists the occurrences once a call goes through all of them: `settle`, or a new tick with `Evaluation::Eager`. On demand the first tick of a graph costs nothing for each occurrence either.
+- Once results at the last tick hold, the next tick starts from those who read an earlier one. The session takes them from the index the first time, which costs as much as there are such readers.
 
 An **`OrderIndex`** keeps what [stopping early](#stopping-where-values-stay-the-same) needs: a height for each occurrence and whether its provenance is needed. `follow` changes it as an edit changes it in memory. `audit` checks every height against the graph. **`skip_provenance` does not read it yet** and still looks at every use.
 

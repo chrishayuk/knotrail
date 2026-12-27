@@ -1,6 +1,6 @@
 //! Which results are not known to hold.
 use super::Place;
-use crate::Id;
+use crate::{Id, Pin};
 use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 
 /// The end of a range that reaches the last tick. It goes on through whatever
@@ -107,42 +107,70 @@ pub(super) struct Stale {
     open: BTreeSet<Id>,
 }
 /// Occurrences that are marked at every tick. After resuming that is all of
-/// them, and most are never asked for, so each takes no more than its ID.
+/// them, and most are never asked for, so nothing here lists them.
 #[derive(Default)]
 struct Whole {
-    /// Ascending.
-    ids: Vec<Id>,
-    /// Those of them that are no longer marked everywhere.
+    /// The commit whose occurrences these are, or None if there are none. The
+    /// graph lists them when somebody has to go through all.
+    commit: Option<Pin>,
+    /// How many of them are still marked everywhere.
+    rest: u64,
+    /// Everything else: those that are no longer marked everywhere, and those
+    /// that came later.
     left: BTreeSet<Id>,
 }
 impl Whole {
     fn contains(&self, node: Id) -> bool {
-        self.ids.binary_search(&node).is_ok() && !self.left.contains(&node)
+        self.commit.is_some() && !self.left.contains(&node)
     }
     /// Returns whether it was there.
     fn remove(&mut self, node: Id) -> bool {
         let was_there = self.contains(node);
         if was_there {
             self.left.insert(node);
-            if self.left.len() == self.ids.len() {
+            self.rest -= 1;
+            if self.rest == 0 {
                 *self = Self::default();
             }
         }
         was_there
     }
-    fn iter(&self) -> impl Iterator<Item = Id> + '_ {
-        let ids = self.ids.iter().copied();
-        ids.filter(|id| !self.left.contains(id))
-    }
 }
 impl Stale {
-    /// All ticks of these occurrences, which are in ascending order.
-    #[cfg(feature = "sqlite")]
-    pub fn everywhere(ids: Vec<Id>) -> Self {
-        let left = BTreeSet::new();
+    /// All ticks of every occurrence in a commit, which has so many.
+    pub fn everywhere(commit: Pin, count: u64) -> Self {
+        let whole = Whole {
+            commit: Some(commit).filter(|_| count > 0),
+            rest: count,
+            left: BTreeSet::new(),
+        };
         Self {
-            whole: Whole { ids, left },
+            whole,
             ..Self::default()
+        }
+    }
+    /// The commit to list, if some of its occurrences are marked everywhere.
+    /// Those are the ones for which [`Stale::is_everywhere`] holds.
+    pub fn listed_in(&self) -> Option<Pin> {
+        self.whole.commit
+    }
+    /// Asked only about occurrences of that commit and those that were
+    /// [announced](Stale::announce).
+    pub fn is_everywhere(&self, node: Id) -> bool {
+        self.whole.contains(node)
+    }
+    /// An occurrence that the listed commit does not have. It is marked only
+    /// where somebody marks it. Call this before anything else about it.
+    pub fn announce(&mut self, node: Id) {
+        if self.whole.commit.is_some() {
+            self.whole.left.insert(node);
+        }
+    }
+    /// List them from another commit, which has every one that is still marked
+    /// everywhere. All others in it were announced or are no longer whole.
+    pub fn list_in(&mut self, commit: Pin) {
+        if let Some(listed) = &mut self.whole.commit {
+            *listed = commit;
         }
     }
     /// Keep the marks of an occurrence one by one, before some of them change.
@@ -235,19 +263,24 @@ impl Stale {
         self.open.remove(&node);
     }
     pub fn is_empty(&self) -> bool {
-        self.ranges.is_empty() && self.whole.ids.is_empty()
+        self.ranges.is_empty() && self.whole.commit.is_none()
     }
     /// Whether an occurrence is marked at the last tick.
     pub fn is_at_last(&self, node: Id) -> bool {
         self.open.contains(&node) || self.whole.contains(node)
     }
-    /// Occurrences marked at the last tick, in no particular order.
-    pub fn at_last(&self) -> impl Iterator<Item = Id> + '_ {
-        self.whole.iter().chain(self.open.iter().copied())
+    /// How much is held for single occurrences.
+    #[cfg(all(test, feature = "sqlite"))]
+    pub fn entries(&self) -> usize {
+        self.whole.left.len() + self.ranges.len() + self.open.len()
     }
-    /// All that is marked in so many ticks.
-    pub fn places(&self, ticks: u64) -> impl Iterator<Item = Place> + '_ {
-        let whole = self.whole.iter();
+    /// Occurrences marked at the last tick, except for those marked everywhere.
+    pub fn at_last(&self) -> impl Iterator<Item = Id> + '_ {
+        self.open.iter().copied()
+    }
+    /// All that is marked in so many ticks, given those marked everywhere.
+    pub fn places<'s>(&'s self, ticks: u64, whole: &'s [Id]) -> impl Iterator<Item = Place> + 's {
+        let whole = whole.iter().copied();
         let whole = whole.flat_map(move |id| (0..ticks).map(move |tick| (tick, id)));
         let ranges = self.ranges.iter();
         whole.chain(ranges.flat_map(move |(id, r)| r.within(ticks).map(|tick| (tick, *id))))
@@ -264,16 +297,11 @@ mod tests {
         compare(Stale::default(), BTreeSet::new(), 1);
     }
     /// The same from where resuming begins.
-    #[cfg(feature = "sqlite")]
     #[test]
     fn marks_everywhere_match_a_plain_set() {
         for ticks in 1..200 {
             let plain = (0..ticks % 9 + 1).flat_map(|tick| (0..NODES).map(move |id| (tick, id)));
-            compare(
-                Stale::everywhere((0..NODES).collect()),
-                plain.collect(),
-                ticks,
-            );
+            compare(Stale::everywhere([1; 32], NODES), plain.collect(), ticks);
         }
     }
     const NODES: u64 = 3;
@@ -323,11 +351,12 @@ mod tests {
                     assert_eq!(ranges.remove((tick, id), ticks), was_marked);
                 }
             }
-            let mut listed: Vec<Place> = ranges.places(ticks).collect();
+            let whole: Vec<Id> = (0..NODES).filter(|id| ranges.is_everywhere(*id)).collect();
+            let mut listed: Vec<Place> = ranges.places(ticks, &whole).collect();
             listed.sort();
             assert!(listed.iter().eq(&plain));
             let last = (0..NODES).filter(|id| plain.contains(&(ticks - 1, *id)));
-            let mut listed: Vec<Id> = ranges.at_last().collect();
+            let mut listed: Vec<Id> = ranges.at_last().chain(whole).collect();
             listed.sort();
             assert!(listed.into_iter().eq(last));
             assert_eq!(ranges.is_empty(), plain.is_empty());

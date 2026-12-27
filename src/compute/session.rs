@@ -1,4 +1,6 @@
 //! A computation that follows a graph through revisions and observations.
+#[cfg(feature = "sqlite")]
+use super::evidence::Evidence;
 use super::{
     budget::Spent,
     check,
@@ -15,16 +17,18 @@ use super::{
     trace::Trace,
     trail,
     unwind::concluded,
-    Absent, Mismatch, Operations, Options, Place, Refusal, Wait,
+    Absent, Mismatch, Operations, Options, Place, Refusal, Unindexed, Wait,
 };
-#[cfg(feature = "sqlite")]
-use super::{evidence::Evidence, stale::Stale};
 use crate::{ordered2::Graph, Error, Hex, Id, Pin};
 use std::{collections::BTreeSet, fmt, sync::Arc};
 
 mod change;
+#[cfg(all(test, feature = "sqlite"))]
+mod cost;
 mod edit;
 mod read;
+#[cfg(test)]
+mod settled;
 
 /// Where it stands. Results are read with its methods.
 impl<O: Operations> fmt::Debug for Session<O> {
@@ -109,21 +113,21 @@ impl<O: Operations> Session<O> {
     /// asked before each row.
     pub fn new(ops: O, graph: &Graph<'_>, options: Options) -> Result<Self, Refusal<O::Error>> {
         let mut session = Self::blank(ops, graph, options);
-        if !session.open_index(graph) {
-            session.declare(graph, |_| ())?;
+        if let Err(why) = session.open_index(graph) {
+            if session.options.needs_index {
+                return Err(Refusal::Unindexed(why));
+            }
+            session.declare(graph)?;
         }
         Ok(session)
     }
     /// Use the index that the options name, if it fits.
-    fn open_index(&mut self, graph: &Graph<'_>) -> bool {
-        let pin = self.options.index;
-        let base = pin.and_then(|pin| Base::open(&self.ops, graph, pin));
-        let Some((base, longest)) = base else {
-            return false;
-        };
+    fn open_index(&mut self, graph: &Graph<'_>) -> Result<(), Unindexed> {
+        let pin = self.options.index.ok_or(Unindexed::Unnamed)?;
+        let (base, longest) = Base::open(&self.ops, graph, pin)?;
         self.state.base = Some(base);
         self.state.lengthen(longest);
-        true
+        Ok(())
     }
     /// Whether this rests on an [index](Options::index) and so has not asked the
     /// consumer about every occurrence.
@@ -137,7 +141,7 @@ impl<O: Operations> Session<O> {
         self.start_call();
         self.follow(graph)?;
         if self.state.base.is_some() {
-            self.declare(graph, |_| ())?;
+            self.declare(graph)?;
             self.state.base = None;
         }
         Ok(())
@@ -157,16 +161,11 @@ impl<O: Operations> Session<O> {
             options,
         }
     }
-    /// Note what every occurrence declares, and name each. Asks before looking at
-    /// a number of uses.
-    fn declare(
-        &mut self,
-        graph: &Graph<'_>,
-        mut name: impl FnMut(Id),
-    ) -> Result<(), Refusal<O::Error>> {
+    /// Note what every occurrence declares. Asks before looking at a number of
+    /// uses.
+    fn declare(&mut self, graph: &Graph<'_>) -> Result<(), Refusal<O::Error>> {
         graph.visit_rows(|node, row| {
             self.meter.read(row.uses().len())?;
-            name(node.id);
             // Whatever an edit changed has been asked about since.
             let is_known = |base: &Base| base.is_known(node.id);
             if !self.state.base.as_ref().is_some_and(is_known) {
@@ -185,21 +184,10 @@ impl<O: Operations> Session<O> {
         evidence: Evidence<O::Value>,
         archive: Arc<dyn Recall<O::Value>>,
     ) -> Result<Self, Refusal<O::Error>> {
-        let mut session = Self::blank(ops, graph, options);
-        let mut nodes = vec![];
-        match session.open_index(graph) {
-            // This asks nobody.
-            true => graph.visit_nodes(|node| {
-                session.meter.proceed()?;
-                nodes.push(node.id);
-                Ok::<_, Refusal<O::Error>>(())
-            })?,
-            false => session.declare(graph, |id| nodes.push(id))?,
-        }
+        let mut session = Self::new(ops, graph, options)?;
         if evidence.ticks() > 0 {
-            session.state.stale = Stale::everywhere(nodes);
-            // No result at the last tick is known.
-            session.state.delays.settled.clear();
+            let (count, _) = graph.counts()?;
+            session.state.doubt_everything(graph.commit(), count);
         }
         session.state.revisions =
             super::revisions::Revisions::fixed(graph.commit(), evidence.ticks());
@@ -527,8 +515,10 @@ impl<O: Operations> Session<O> {
         let mut wanted = std::mem::take(&mut self.affected);
         // What an earlier graph had and the final one lacks is not in doubt.
         wanted.retain(|place| self.state.stale.contains(*place));
-        let in_doubt = added.map(|tick| self.state.stale.at_last().map(move |id| (tick, id)));
-        wanted.extend(in_doubt.into_iter().flatten());
+        if let Some(tick) = added {
+            let in_doubt = self.in_doubt_at_last(graph)?;
+            wanted.extend(in_doubt.into_iter().map(|id| (tick, id)));
+        }
         self.evaluate(graph, wanted)
     }
     /// Establish every result at every tick. If this is refused or panics, what
@@ -537,9 +527,32 @@ impl<O: Operations> Session<O> {
         self.start_call();
         self.follow(graph)?;
         self.noted(|session| {
-            let stale = session.state.stale.places(session.ticks());
+            let whole = session.in_doubt_everywhere(graph)?;
+            let stale = session.state.stale.places(session.ticks(), &whole);
             session.evaluate(graph, stale.collect())
         })
+    }
+    /// Every occurrence that is in doubt at each tick because nobody asked for
+    /// it yet. The graph lists them, so only a call that really goes through all
+    /// of them asks this.
+    fn in_doubt_everywhere(&self, graph: &Graph<'_>) -> Result<Vec<Id>, Refusal<O::Error>> {
+        let mut nodes = vec![];
+        let Some(commit) = self.state.stale.listed_in() else {
+            return Ok(nodes);
+        };
+        Graph::open(graph.store(), commit)?.visit_nodes(|node| {
+            self.meter.proceed()?;
+            nodes.extend(Some(node.id).filter(|id| self.state.stale.is_everywhere(*id)));
+            Ok::<_, Refusal<O::Error>>(())
+        })?;
+        Ok(nodes)
+    }
+    /// Every occurrence that is in doubt at the last tick, in no particular
+    /// order.
+    fn in_doubt_at_last(&self, graph: &Graph<'_>) -> Result<Vec<Id>, Refusal<O::Error>> {
+        let mut nodes = self.in_doubt_everywhere(graph)?;
+        nodes.extend(self.state.stale.at_last());
+        Ok(nodes)
     }
     /// Give up results at ticks before the given one to save memory. They are
     /// computed again if something needs them. Evidence is always kept.
