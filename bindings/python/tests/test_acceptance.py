@@ -1,11 +1,15 @@
 """Run, intervene, recompute, compare with a cold run in a fresh process, go on
-and return, with every line equal to that of a Rust program."""
+and return, with every line equal to that of a Rust program. Values and waiting
+are also compared with plain.py, which shares nothing with the engine."""
 
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+
+import plain
+from sequence import FIRST_GRAPH, STEPS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PYTHON = [sys.executable, os.path.join(HERE, "sequence.py")]
@@ -58,6 +62,11 @@ class Acceptance(unittest.TestCase):
         restarted = [line for line in before.splitlines() if not line.startswith("trace ")]
         self.assertEqual(restarted, steps[7])
         self.covers(steps, warm + resumed)
+        supply = plain.Supply(FIRST_GRAPH)
+        for number, step in enumerate(STEPS):
+            supply.take(step)
+            given = [line.rsplit(" ", 2)[0] for line in steps[number] if line[0].isdigit()]
+            self.assertEqual(given, supply.lines(), f"step {number}")
         for last, lines in steps.items():
             commit = next(line.split()[1] for line in lines if line.startswith("commit "))
             cold = output(PYTHON, "cold", self.python, str(last), commit)

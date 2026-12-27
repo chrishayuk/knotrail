@@ -11,9 +11,12 @@ use super::{
     store::Origin,
     Commit, Failure, Store,
 };
-use crate::{pin, Error, Pin};
+use crate::{
+    database::{connect, has_table, is_empty, log_ahead, plain},
+    pin, Error, Pin,
+};
 use rusqlite::{
-    params, Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
+    params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, MAIN_DB,
 };
 use std::{
     collections::BTreeMap,
@@ -23,8 +26,6 @@ use std::{
     path::{Path, PathBuf},
     process,
     sync::atomic::{AtomicU64, Ordering},
-    thread,
-    time::{Duration, Instant},
 };
 
 const PACK: &str = "pack";
@@ -34,15 +35,10 @@ const PARTIAL: &str = "partial";
 const JOURNAL: &str = "-journal";
 const PARTIAL_JOURNAL: &str = "partial-journal";
 const WRITE_BUFFER: usize = 1 << 20;
-/// How long to wait for others who open or create the same file.
-const PATIENCE: Duration = Duration::from_secs(5);
+/// Every repository has it, also one of an earlier version.
+const HEADS: &str = "ordered2_head";
 
 mod sql {
-    /// The write-ahead log needs one flush per commit instead of several.
-    pub const LOG: &str = "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;";
-    pub const IS_EMPTY: &str = "SELECT NOT EXISTS(SELECT 1 FROM sqlite_schema)";
-    pub const HAS_HEADS: &str = "SELECT EXISTS(SELECT 1 FROM sqlite_schema
-        WHERE type='table' AND name='ordered2_head')";
     pub const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS ordered2_segment(
           sequence INTEGER PRIMARY KEY,
           pin BLOB NOT NULL UNIQUE CHECK(length(pin)=32),
@@ -225,26 +221,16 @@ fn exists(file: &Path) -> Failure {
     let kind = io::ErrorKind::AlreadyExists;
     at(kind, "there is something already", file).into()
 }
-/// A path is only ever a path, never a URI.
-fn connect(file: &Path, more: OpenFlags) -> rusqlite::Result<Connection> {
-    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX | more;
-    Connection::open_with_flags(file, flags)
-}
-fn is_busy(error: &rusqlite::Error) -> bool {
-    error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy)
-}
-/// Turning on the write-ahead log needs the file for a moment without anybody
-/// else, and SQLite does not wait for that.
-fn log_ahead(db: &Connection) -> rusqlite::Result<()> {
-    let start = Instant::now();
-    loop {
-        match db.execute_batch(sql::LOG) {
-            Err(e) if is_busy(&e) && start.elapsed() < PATIENCE => {
-                thread::sleep(Duration::from_millis(1));
-            }
-            done => return done,
-        }
+/// Refuse a path where nothing is.
+fn found(file: &Path) -> Result<(), Failure> {
+    if file.try_exists()? {
+        return Ok(());
     }
+    let what = match directory(file).try_exists()? && has_packs(file)? {
+        true => "the database is lost and its packs are there",
+        false => "no such file",
+    };
+    Err(at(io::ErrorKind::NotFound, what, file).into())
 }
 /// A head write that matched no row lost a race or named a taken branch.
 fn moved(rows: usize) -> Result<(), Failure> {
@@ -260,6 +246,9 @@ impl Repository {
     /// An empty one is taken, since creating may have been interrupted there.
     /// Refuses in the same way while packs of that name lie there. They can be
     /// all that is left of a repository whose database was lost.
+    ///
+    /// If somebody else reads the new file for more than five seconds just then,
+    /// this fails as busy, and the repository is there. Open it.
     pub fn create(file: &Path, durability: Durability) -> Result<Self, Failure> {
         if directory(file).try_exists()? && has_packs(file)? {
             let what = "there are packs of a repository with this name";
@@ -267,7 +256,7 @@ impl Repository {
         }
         let mut db = connect(file, OpenFlags::SQLITE_OPEN_CREATE)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if !tx.query_row(sql::IS_EMPTY, [], |r| r.get(0))? {
+        if !is_empty(&tx)? {
             return Err(exists(file));
         }
         tx.execute_batch(sql::SCHEMA)?;
@@ -278,20 +267,34 @@ impl Repository {
     /// path is [`io::ErrorKind::NotFound`]. Any other database is
     /// [`io::ErrorKind::Unsupported`] and keeps its content.
     pub fn open(file: &Path, durability: Durability) -> Result<Self, Failure> {
-        if !file.try_exists()? {
-            let kind = io::ErrorKind::NotFound;
-            let is_lost = directory(file).try_exists()? && has_packs(file)?;
-            return Err(match is_lost {
-                true => at(kind, "the database is lost and its packs are there", file),
-                false => at(kind, "no such file", file),
-            }
-            .into());
-        }
+        found(file)?;
         let db = connect(file, OpenFlags::empty())?;
-        if !db.query_row(sql::HAS_HEADS, [], |r| r.get(0))? {
-            return Err(at(io::ErrorKind::Unsupported, "not a repository", file).into());
-        }
+        Self::expect(&db, file)?;
         Self::ready(db, file, durability)
+    }
+    /// Open a repository only to read it. No file is created or changed, not even
+    /// for a moment, and everything that would write is refused. A missing or
+    /// foreign file is refused as by [`Self::open`].
+    ///
+    /// Another process may have it open. What that one writes later may be
+    /// missed or spoil a read. A commit that was read still matches its pin. If
+    /// it is this process that has it open, SQLite shares the index of its log
+    /// between both, and notes there what is being read.
+    pub fn read_only(file: &Path) -> Result<Self, Failure> {
+        found(file)?;
+        let db = crate::read_only::open(file)?;
+        Self::expect(&db, file)?;
+        Ok(Self {
+            place: Place::of(&db)?,
+            db,
+            file: file.to_path_buf(),
+        })
+    }
+    fn expect(db: &Connection, file: &Path) -> Result<(), Failure> {
+        match has_table(db, HEADS)? {
+            true => Ok(()),
+            false => Err(at(io::ErrorKind::Unsupported, "not a repository", file).into()),
+        }
     }
     fn ready(db: Connection, file: &Path, durability: Durability) -> Result<Self, Failure> {
         db.pragma_update(None, sql::FLUSH_DEVICE, durability == Durability::Device)?;
@@ -388,7 +391,7 @@ impl Repository {
     ) -> Result<Pin, Failure> {
         // The identity of something else in the store is no commit.
         crate::ordered2::Graph::open(store, commit)?;
-        let origin = store.origin(&commit).flatten().ok_or(Error::Missing)?;
+        let origin = store.segment_of(&commit).ok_or(Error::Missing)?;
         let tx = self.write()?;
         if !tx.query_row(sql::HAS_SEGMENT, [origin], |r| r.get(0))? {
             return Err(Error::Missing.into());
@@ -536,6 +539,9 @@ impl Repository {
         &self,
         fill: impl FnOnce(&mut BufWriter<File>) -> Result<Pin, Failure>,
     ) -> Result<Pack, Failure> {
+        if self.db.is_readonly(MAIN_DB)? {
+            return Err(Error::Unsupported.into());
+        }
         let pack = write_new(&self.file, |_, file| {
             let mut out = BufWriter::with_capacity(WRITE_BUFFER, file);
             let pack = self.pack(fill(&mut out)?);
@@ -595,7 +601,8 @@ impl Repository {
             }
         }
         write_new(to, |partial, file| {
-            let name = partial.to_str().ok_or(io::ErrorKind::InvalidFilename)?;
+            let name = plain(partial);
+            let name = name.to_str().ok_or(io::ErrorKind::InvalidFilename)?;
             self.db.execute(sql::COPY, [name])?;
             for pin in pins(&connect(partial, OpenFlags::empty())?, sql::PACKS)? {
                 write_new(to, |partial, file| {

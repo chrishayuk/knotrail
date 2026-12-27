@@ -26,10 +26,10 @@ A consumer implements `Operations`. Knotrail never interprets a label, a value o
 
 ## What surprises at first
 
-- **By default everything behind a change runs again.** A use depends on the whole [history](#values-and-evidence) of its target unless `dependence` says otherwise. An occurrence that reads its own last value has a new history at every tick, so whatever reads it runs at every tick. If the value says all that its readers need, answer `Dependence::Value`.
+- **By default an equal value stops nothing.** A use depends on the whole [history](#values-and-evidence) of its target unless `dependence` says otherwise. So every operation behind a change runs again if it looks at an input whose history changed, though all values are as before. An occurrence that reads its own last value has a new history at every tick, and so has whatever looks at it. If the value says all that its readers need, answer `Dependence::Value`.
 - **Examined is not ran.** `spent().logical.operations` counts what was looked at, `trace.ran()` what ran.
 - **Take each change back with its own call.** `withdraw` is for an observation. A replacement goes with `intervene` and `None`.
-- **After resuming, nothing is computed yet.** Ask with `demand` or `settle`.
+- **After resuming, nothing is computed yet,** except for the editors of an evolution, without which it has no graph. Ask with `demand` or `settle`.
 - **Who holds what.** A session owns its operations and borrows no graph. You pass the graph to each call. An archive is shared through an `Arc`, because a resumed session reads saved results from it later. It holds no graph, so publish the commit as well.
 
 ## Causes
@@ -392,7 +392,7 @@ The archive keeps evidence in full and treats results as a cache with a byte lim
 
 ## Evidence
 
-- Twelve random histories of 40 steps mix graph edits, observations, replacements, refusals, evaluation modes, thread counts, released results, memory limits and restarts through a file. After each step the results equal a run from repacked storage and a separate evaluator that shares no engine code. Another 602 histories passed by hand.
+- Sixteen random histories of 40 steps mix graph edits, observations, replacements, refusals, evaluation modes, thread counts, released results, memory limits and restarts through a file. After each step the results equal a run from repacked storage and a separate evaluator that shares no engine code. Another 602 histories passed by hand.
 - Sixteen random histories let operations add, rewire and retype occurrences, new editors included, while the past is changed, refused and resumed. Results, causes and learned commits equal a cold run, and a separate evaluator gives the same values and commits. Another 300 longer histories passed by hand.
 - In all random histories below, uses depend on values, on history or on a mix of both. Whatever the mix, provenance equals the causes of a cold run in which every use depends on history.
 - Forty random histories mix waiting operations, partial inputs, missing and barring relationships, withdrawals, edits, refusals and restarts. Statuses and what each operation waits for equal a separate evaluator, and causes equal a cold run. Another 2,000 longer histories passed by hand.
@@ -402,7 +402,7 @@ The archive keeps evidence in full and treats results as a cache with a byte lim
 - A process is killed 20 times while it saves after every tick. No saved tick is lost, nothing runs again after a restart, and causes equal a cold run.
 - A learning process was killed 40 times by hand while it saved after every tick. No acknowledged tick was lost, and each resumed evolution equalled a cold run. Power loss is untested.
 - 500 random sessions that skip provenance agree after every call with sessions that do not, all provenance included, through edits that turn uses around, refusals, corrections and results left in doubt.
-- Nine changes that wait, wake, learn and correct the past are stopped at every point where the engine asks, and refused at every smaller bound that can matter in both measures. No result, cause or graph changes, and the same change then gives the same results and logical figures.
+- Eleven changes that wait, wake, learn and correct the past are stopped at every point where the engine asks, and refused at every smaller bound that can matter in both measures. No result, cause or graph changes, and the same change then gives the same results and logical figures.
 - Deliberate faults in accounting, invalidation, reuse, eviction, release, resuming and damage checks each fail at least one test.
 
 The acceptance sequence was also run by hand on a trained QLM model, with QLM's code as the operations. After every step a new process rebuilt all results from storage and compared each distribution with QLM's ordinary run. All matched bit for bit. Times are single runs on a busy machine and exclude loading.
@@ -451,6 +451,6 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 - A save over the byte limit goes through all results that hold, to decide what to drop.
 - Operations run one at a time from the engine's view. A consumer whose runtime executes a whole subgraph at once must declare it as one operation.
 - A dependency the consumer forgets to declare is noticed only if `check` runs after it has changed a result.
-- Budgets do not count creating a session or saving it, nor the memory used while a call runs.
+- Budgets count neither saving a session nor the memory used while a call runs.
 - A stop is noticed only when the engine asks. An operation that never asks runs to its end.
 - A call refused while it learned can leave unreferenced commits in the store in memory. Nothing is published.

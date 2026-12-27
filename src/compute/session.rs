@@ -154,6 +154,7 @@ impl<O: Operations> Session<O> {
             session.meter.proceed()?;
             let ticks = evidence.ticks();
             session.state.stale.insert(node.id, 0, ticks, ticks);
+            session.state.sort_reader(node.id);
             Ok::<_, Refusal<O::Error>>(())
         })?;
         session.state.revisions =

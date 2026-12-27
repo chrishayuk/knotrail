@@ -9,7 +9,11 @@ repository = "https://github.com/chrishayuk/knotrail"
 publish = false
 
 [lib]
-crate-type = ["cdylib", "rlib"]
+crate-type = ["cdylib"]
+
+[features]
+# Adds a request that panics, for the tests.
+panic = []
 
 [dependencies]
 knotrail = { path = "../..", version = "=0.7.7", features = ["compute", "sqlite"] }
