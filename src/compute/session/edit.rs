@@ -6,7 +6,7 @@ use crate::{
         reach::{between, everything, Difference},
         topics::{moved, Declared, FOREVER},
         unwind::concluded,
-        Operations, Place, Refusal, Trace,
+        Evaluation, Operations, Place, Refusal, Trace,
     },
     ordered2::{Graph, Maps},
     Error, Id,
@@ -102,9 +102,13 @@ impl<O: Operations> Session<O> {
                         moved(before.collect(), &after.collect(), is_rewritten)
                     })
                     .collect();
+                // What was in doubt stays so by itself. Only a change that is
+                // computed at once has to go through it.
+                let is_eager = self.evaluation() == Evaluation::Eager;
+                let in_doubt = is_eager.then(|| self.state.stale.at_last());
                 let seeds: BTreeSet<Id> = supplied
                     .chain(delayed)
-                    .chain(self.state.stale.at(last))
+                    .chain(in_doubt.into_iter().flatten())
                     .chain(topics.watchers(&touched, tick))
                     .chain(difference.changed)
                     .collect();

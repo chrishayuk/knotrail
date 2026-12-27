@@ -6,7 +6,7 @@
 mod support;
 
 use knotrail::{
-    compute::{Archive, Call, Codec, Dependence, Limits, Operations, Read, Session, Status, Wait},
+    compute::{Archive, Call, Codec, Dependence, Operations, Options, Read, Session, Status, Wait},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
     snapshot::{pin, Error as GraphError, Id, Pin},
 };
@@ -36,10 +36,11 @@ const YESTERDAY: &str = "YESTERDAY";
 const QUANTITY: f64 = 12.0;
 const YES: f64 = 1.0;
 const SAVED: &str = "order";
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 1_000,
     workers: 1,
     remembered: 1 << 20,
+    ..Options::DEFAULT
 };
 
 struct Office;
@@ -175,7 +176,7 @@ fn run(dir: &Path) -> Outcome<()> {
     let resumed = Arc::new(open()?).resume(SAVED, Office, &store, LIMITS)?;
     let mut order = resumed.ok_or("nothing was saved")?;
     order.settle(&graph)?;
-    order.set_evaluation(Default::default());
+    order.change_options(|o| o.evaluation = Default::default());
     assert_eq!(show(&order, &graph, "after a restart")?, None);
 
     order.observe(&graph, [(PRICE, 2.5)])?;

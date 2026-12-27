@@ -82,6 +82,64 @@ A merge combines changes by occurrence and by complete ordered row. Two differen
 
 A repository can also keep notes, such as why a commit was accepted. They are published together with a commit or on their own, belong to no graph and stay through compaction and backup. [Replacing part of a graph](substitution.md) uses them for its receipts.
 
+## What reaches what
+
+`ordered2::analysis` answers three questions about one version of a graph.
+
+| Function | Answer | Order |
+|---|---|---|
+| `reach` | All that some occurrences depend on, or all that depends on them, themselves included | The nearest first |
+| `path` | The fewest uses through which one depends on another | From the reader on. Of several, the one with the lower slot where they part |
+| `order` | Every occurrence after all that it reads, or one cycle by name | Of those that could come next, the lowest ID |
+
+The graph does not know which uses are delayed, so the caller says which ones count:
+
+```rust
+use knotrail::ordered2::analysis::{order, path, Unordered};
+use knotrail::ordered2::{commit, Body, EdgeDecl, Edit, Graph, Store};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // A total reads a price. The price reads its own last value.
+    let (price, total) = (1, 2);
+    let read = |id, label| -> Result<_, knotrail::Error> {
+        let body = Body::new(label, 1, &[])?;
+        Ok(EdgeDecl { id, target: price, port: 0, weight: 1.0, body })
+    };
+    let edits = [
+        Edit::PutNode(price, Body::new("Input", 1, &[])?),
+        Edit::PutNode(total, Body::new("Sum", 1, &[])?),
+        Edit::SetRow(price, vec![read(10, "YESTERDAY")?]),
+        Edit::SetRow(total, vec![read(20, "NEEDS")?]),
+    ];
+    let mut store = Store::new();
+    let tip = commit(&store, &[], &edits)?.admit(&mut store)?;
+    let graph = Graph::open(&store, tip)?;
+
+    // At most 100 uses may be read.
+    assert_eq!(order(&graph, |edge| edge.record.label == "NEEDS", 100)?, [price, total]);
+    assert_eq!(order(&graph, |_| true, 100), Err(Unordered::Cycle(vec![price])));
+    let why = path(&graph, total, price, |_| true, 100)?.ok_or("no way")?;
+    assert_eq!((why.len(), why[0].id), (1, 20));
+    Ok(())
+}
+```
+
+A use that does not count is still read and charged for. The first use beyond the limit is refused with `Limit`. The limit does not bound the occurrences, and `order` lists them all. Towards the readers each use is read twice, so allow twice as many.
+
+One million nodes with two million uses in memory, on the same shared Mac with a load above 50. Middle of three runs, printed by `cargo test --release --features ordered2 --test analysis -- --ignored --nocapture costs`:
+
+| Question | Time |
+|---|---:|
+| `order` of the whole graph | 1.3 s |
+| `reach` to all 1,000,000 readers of the first node | 4.8 s |
+| `reach` to the 1,856 inputs of the last node | 1.5 ms |
+| `path` of 8 uses | 0.5 ms |
+| A refusal after 1,000 uses | 0.8 ms |
+
+A search costs what it reads. Only `order` always reads the whole graph.
+
+The CLI uses `order` to refuse a plan that could wait for itself, and the other two for [`live reach` and `live why`](cli.md#ask-what-depends-on-what). Strongly connected components are left out, because nothing here needs them.
+
 ## Repository, packs and recovery
 
 Small revisions go into SQLite. Compaction writes everything reachable from the branches into one pack file beside the database. A mapped load reads the pack in place and copies only the revisions made since. SQLite alone decides which packs count, so an unfinished or unnamed file is harmless.

@@ -6,7 +6,7 @@
 mod support;
 
 use knotrail::{
-    compute::{Archive, Call, Codec, Dependence, Evolution, Evolve, Input, Limits, Operations},
+    compute::{Archive, Call, Codec, Dependence, Evolution, Evolve, Input, Operations, Options},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Repository, Verify},
     snapshot::{Error as GraphError, Id, Pin},
 };
@@ -37,10 +37,11 @@ const FOLLOWED_BY: &str = "FOLLOWED_BY";
 
 const MAIN: &str = "main";
 const SAVED: &str = "words";
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 1_000,
     workers: 1,
     remembered: 1 << 20,
+    ..Options::DEFAULT
 };
 
 /// Words and counts: one word heard, or those that follow a word.

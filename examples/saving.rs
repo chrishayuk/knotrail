@@ -7,7 +7,7 @@
 mod support;
 
 use knotrail::{
-    compute::{Archive, Call, Codec, Dependence, Limits, Operations, Session},
+    compute::{Archive, Call, Codec, Dependence, Operations, Options, Session},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
     snapshot::{pin, Pin},
 };
@@ -19,10 +19,11 @@ const YESTERDAY: &str = "YESTERDAY";
 const SAVED: &str = "totals";
 const SAVES: u64 = 50;
 const CACHE: u64 = 1 << 30;
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 100_000_000,
     workers: 1,
     remembered: 0,
+    ..Options::DEFAULT
 };
 
 /// Each occurrence adds what arrives to its own total of yesterday.

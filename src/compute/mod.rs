@@ -55,6 +55,7 @@ mod evolution_probe;
 mod memo;
 mod meter;
 mod operation;
+mod options;
 mod order;
 mod pass;
 mod probe;
@@ -83,8 +84,9 @@ pub use evidence::Observed;
 pub use evolution::{Evolution, Evolve, Evolved};
 pub use evolution_probe::EvolutionProbe;
 pub use operation::{Call, Dependence, Input, Operations, Read, Topic, Wait};
+pub use options::Options;
 pub use probe::{Effect, Probe};
-pub use refusal::{Limits, Refusal};
+pub use refusal::Refusal;
 pub use session::{Evaluation, Schedule, Session, Status};
 pub use trace::{Outcome, Trace};
 

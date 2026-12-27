@@ -11,7 +11,7 @@ mod counting;
 mod support;
 
 use knotrail::{
-    compute::{Call, Evaluation, Limits, Operations, Session},
+    compute::{Call, Evaluation, Operations, Options, Session},
     ordered2::{load, Body, Declared, EdgeDecl, Graph, Store},
     snapshot::{pin, Error as GraphError, Id, Pin},
 };
@@ -25,10 +25,11 @@ const READS: u64 = 3;
 const SOURCE: Pin = [1; 32];
 const LABEL: &str = "Sum";
 const ROLE: &str = "READS";
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: usize::MAX,
     workers: 1,
     remembered: 0,
+    ..Options::DEFAULT
 };
 /// More than this for each operation is a mistake. It is about 710 at
 /// 100,000 and 750 at the most, depending on how full the tables happen to be.
@@ -84,14 +85,14 @@ fn run() -> Outcome<()> {
     report("graph", operations);
 
     if let Some(parts) = parts {
-        session.set_evaluation(Evaluation::OnDemand);
+        session.change_options(|o| o.evaluation = Evaluation::OnDemand);
         session.observe(&graph, [])?;
         report("marked", operations);
         for part in 0..parts {
             let ids = part * operations / parts + 1..=(part + 1) * operations / parts;
             session.demand(&graph, 0, ids)?;
         }
-        session.set_evaluation(Evaluation::Eager);
+        session.change_options(|o| o.evaluation = Evaluation::Eager);
     } else {
         session.observe(&graph, [])?;
     }

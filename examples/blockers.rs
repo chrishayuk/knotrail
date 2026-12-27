@@ -6,7 +6,7 @@
 mod support;
 
 use knotrail::{
-    compute::{Call, Limits, Operations, Session, Status, Topic, Wait},
+    compute::{Call, Operations, Options, Session, Status, Topic, Wait},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
     snapshot::{pin, Id, Pin},
 };
@@ -27,10 +27,11 @@ const ISSUE: &str = "Issue";
 const ABOUT: &str = "about";
 const OPEN: &str = "open";
 const READS: &str = "READS";
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 1000,
     workers: 1,
     remembered: 1 << 16,
+    ..Options::DEFAULT
 };
 
 fn blocks(release: Id) -> Topic {
