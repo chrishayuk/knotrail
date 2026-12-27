@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **One `Options` in place of `Limits`, four setters and two extra constructors.** `Session::new`, `Evolution::new`, `Archive::resume` and `Archive::resume_evolution` take it, and `change_options` changes any part of it later. A budget now holds from the start in all four, so an evolution can be created under one. `Session::within`, `Archive::resume_within` and `Archive::with_budget` are gone.
+- **A resumed session keeps the evaluation that its options name.** Before, it was always on demand. Resuming still computes nothing by itself, except what editors need.
+- **Both ways to resume fail with `Unresumed`,** which now is an error type with a message.
 - **Remove `watch`.** Nothing used `Watches` or `Ruled`: a trial on QLM gained nothing, and QLM keeps its own rule. In `compute`, [topics](docs/compute.md#conclusions-that-rest-on-absence) tell an operation when something absent appears. [v0.7.7](https://github.com/chrishayuk/knotrail/blob/v0.7.7/docs/architecture.md#what-a-conclusion-rests-on) is the last version that has the module, with its tests and the `latest` example.
 - **The names that every layer shares are at the crate root:** `knotrail::{Id, Pin, Error}`, without any feature, and `knotrail::pin` with `snapshot`. The old paths in `snapshot` still work. `identity::Id` is now `identity::Handle` and `Identities::id` is `handle`, because it is not the number of a node.
 - **Remove `replay`.** Nothing used `Replay`. Correcting an earlier step without running all of them stays [a requirement on the roadmap](roadmap.md#the-needs-one-by-one), and comes back when a consumer needs it. [v0.7.7](https://github.com/chrishayuk/knotrail/blob/v0.7.7/docs/architecture.md#correct-an-earlier-step) is the last version that has the module, with its tests and the `correction` example.

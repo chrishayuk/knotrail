@@ -8,7 +8,7 @@ mod counting;
 mod support;
 
 use knotrail::{
-    compute::{Call, Dependence, Limits, Operations, Session},
+    compute::{Call, Dependence, Operations, Options, Session},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
     snapshot::{pin, Error as GraphError, Id, Pin},
 };
@@ -24,10 +24,11 @@ const ROLE: &str = "READS";
 /// Like READS, by someone who needs to know where a value is from.
 const AUDITS: &str = "AUDITS";
 const ROUNDS: usize = 5;
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: usize::MAX,
     workers: 1,
     remembered: 1 << 30,
+    ..Options::DEFAULT
 };
 
 #[derive(Clone, Copy, Debug)]

@@ -5,8 +5,8 @@ mod random;
 
 use knotrail::{
     compute::{
-        Call, Dependence, Evaluation, Limits, Operations, Outcome, Probe, Refusal, Session, Status,
-        Topic, Trace, Wait,
+        Call, Dependence, Evaluation, Operations, Options, Outcome, Probe, Refusal, Session,
+        Status, Topic, Trace, Wait,
     },
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
     snapshot::{pin, Error, Id, Pin},
@@ -29,10 +29,11 @@ const PICKY: &str = "Picky";
 const NUMBER: &str = "number";
 const DELAY: &str = "delay";
 const VALUE_ONLY: &str = "value_only";
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 1 << 20,
     workers: 1,
     remembered: 1 << 12,
+    ..Options::DEFAULT
 };
 const NODES: u64 = 14;
 const GIVENS: u64 = 4;
@@ -261,8 +262,8 @@ fn a_probed_session_never_differs_from_one_that_was_not_probed() {
         };
         let (mut probed, mut plain) = (open(&store), open(&store));
         if seed % 3 == 0 {
-            probed.set_evaluation(Evaluation::OnDemand);
-            plain.set_evaluation(Evaluation::OnDemand);
+            probed.change_options(|o| o.evaluation = Evaluation::OnDemand);
+            plain.change_options(|o| o.evaluation = Evaluation::OnDemand);
         }
         for _ in 0..12 {
             // Try a few things in a row, some of which are refused.

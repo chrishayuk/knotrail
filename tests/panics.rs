@@ -1,7 +1,7 @@
 #![cfg(feature = "compute")]
 //! A panic in any call to the consumer leaves a session as it was.
 use knotrail::{
-    compute::{Call, Limits, Operations, Refusal, Session, Trace},
+    compute::{Call, Operations, Options, Refusal, Session, Trace},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Outgoing, Store},
     snapshot::{pin, Id, Pin},
 };
@@ -87,10 +87,11 @@ fn build(store: &mut Store<'_>) -> [Pin; 2] {
     [first, second.admit(store).unwrap()]
 }
 fn session(graph: &Graph<'_>) -> Session<Fuse> {
-    let limits = Limits {
+    let limits = Options {
         operations: 100,
         workers: 1,
         remembered: 100,
+        ..Options::DEFAULT
     };
     let mut session = Session::new(Fuse(AtomicU64::new(NEVER)), graph, limits).unwrap();
     for tick in 0..TICKS {

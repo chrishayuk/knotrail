@@ -5,7 +5,7 @@
 mod support;
 
 use knotrail::{
-    compute::{Call, Evolution, Evolve, Limits, Operations, Session, Wait},
+    compute::{Call, Evolution, Evolve, Operations, Options, Session, Wait},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Store},
     snapshot::{pin, Error as GraphError, Id, Pin},
 };
@@ -21,10 +21,11 @@ const WEIGHTS: u64 = 1 << 22;
 const DECLARED: f64 = 0.5;
 const LABEL: &str = "Cell";
 const ROLE: &str = "READS";
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: usize::MAX,
     workers: 1,
     remembered: 1 << 26,
+    ..Options::DEFAULT
 };
 
 /// Adds its inputs. The first of a chain needs an observation.

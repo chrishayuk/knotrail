@@ -6,7 +6,7 @@ mod random;
 
 use knotrail::{
     compute::{
-        Budget, Call, Evolution, Evolve, Limits, Measure, Operations, Refusal, Resource, Schedule,
+        Budget, Call, Evolution, Evolve, Measure, Operations, Options, Refusal, Resource, Schedule,
         Session, Status, Topic, Wait,
     },
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Record, Store, Value},
@@ -31,10 +31,11 @@ const MOVER: &str = "Mover";
 const KEY: &str = "key";
 const NUMBER: &str = "number";
 const DELAY: &str = "delay";
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 1 << 20,
     workers: 1,
     remembered: 1 << 10,
+    ..Options::DEFAULT
 };
 const KEYS: u64 = 3;
 
@@ -280,12 +281,14 @@ fn random_history(seed: u64) -> usize {
     };
     let mut woken = 0;
     for _ in 0..40 {
-        session.set_schedule(match random.below(2) {
-            0 => Schedule::Waves,
-            _ => Schedule::OneByOne,
+        session.change_options(|o| {
+            o.schedule = match random.below(2) {
+                0 => Schedule::Waves,
+                _ => Schedule::OneByOne,
+            }
         });
         // Some calls are refused first and must leave nothing behind.
-        let few = Limits {
+        let few = Options {
             operations: 1 + random.below(3) as usize,
             ..LIMITS
         };
@@ -296,11 +299,15 @@ fn random_history(seed: u64) -> usize {
                 let id = 1 + random.below(GIVENS);
                 let values = BTreeMap::from([(id, random.below(5))]);
                 if is_tried {
-                    session.set_limits(few);
+                    session.change_options(|o| {
+                        o.operations = few.operations;
+                    });
                     if session.observe(&graph, values.clone()).is_ok() {
                         history.observed.push(values.clone());
                     }
-                    session.set_limits(LIMITS);
+                    session.change_options(|o| {
+                        o.operations = LIMITS.operations;
+                    });
                 }
                 session.observe(&graph, values.clone()).unwrap();
                 history.observed.push(values);
@@ -322,9 +329,13 @@ fn random_history(seed: u64) -> usize {
                 let next = build(&mut store, &[tip], &edits);
                 let graph = Graph::open(&store, next).unwrap();
                 if is_tried {
-                    session.set_limits(few);
+                    session.change_options(|o| {
+                        o.operations = few.operations;
+                    });
                     let is_done = session.revise(&graph).is_ok();
-                    session.set_limits(LIMITS);
+                    session.change_options(|o| {
+                        o.operations = LIMITS.operations;
+                    });
                     if is_done {
                         tip = next;
                     }
@@ -409,16 +420,20 @@ fn learned_graphs_and_corrected_pasts_are_followed_at_every_tick() {
                 let place = (random.below(ticks), 1 + random.below(GIVENS));
                 let value = random.below(5);
                 if random.below(3) == 0 {
-                    let few = Limits {
+                    let few = Options {
                         operations: 2,
                         ..LIMITS
                     };
-                    evolution.set_limits(few);
+                    evolution.change_options(|o| {
+                        o.operations = few.operations;
+                    });
                     let tried = evolution.intervene(&mut store, place.0, place.1, Some(value));
                     if tried.is_ok() {
                         history.replaced.insert(place, value);
                     }
-                    evolution.set_limits(LIMITS);
+                    evolution.change_options(|o| {
+                        o.operations = LIMITS.operations;
+                    });
                 } else {
                     evolution
                         .intervene(&mut store, place.0, place.1, Some(value))
@@ -501,7 +516,7 @@ fn what_is_found_is_paid_for_before_it_is_read() {
     let mut session = Session::new(Board, &graph, LIMITS).unwrap();
     let mut budget = Budget::UNLIMITED;
     budget.logical.reads = 50;
-    session.set_budget(budget);
+    session.change_options(|o| o.budget = budget);
     let refused = session.observe(&graph, []).unwrap_err();
     assert_eq!(refused, Refusal::Budget(Measure::Logical, Resource::Reads));
     assert_eq!(session.ticks(), 0);

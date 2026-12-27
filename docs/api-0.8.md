@@ -66,7 +66,7 @@ let session = Session::new(ops, &graph, OPTIONS)?;
 ```
 
 - `Session::new` and `Evolution::new` both take it, and the budget holds from the start. `Session::within` and `Limits` go.
-- `options()` reads it and `set_options()` replaces it. The setters on each type go.
+- `options()` reads it, and `change_options(|options| options.budget = budget)` changes any part of it. The setters on each type go.
 - **`Options::DEFAULT` bounds nothing,** uses one worker, remembers nothing and computes with the change. Today every caller must choose a bound on operations. That made most programs write a very large number, so it is now a choice.
 - It is a plain struct, so it can be a constant. A new field would break code that writes all of them, so none is added within 0.8.
 
@@ -145,8 +145,8 @@ Nothing here is built for them. What must not be lost is in the [roadmap](../roa
 |---|---|
 | `Limits { operations, workers, remembered }` | `Options { operations, workers, remembered, ..Options::DEFAULT }` |
 | `Session::within(ops, &graph, limits, budget)` | `Session::new(ops, &graph, options)` |
-| `set_limits`, `set_budget`, `set_evaluation`, `set_schedule` | `set_options` |
-| `Archive::resume_within`, `with_budget` | `resume` and `resume_evolution` with options. The budget then stays in force. To bound only the resuming, call `set_options` afterwards |
+| `set_limits`, `set_budget`, `set_evaluation`, `set_schedule` | `change_options` |
+| `Archive::resume_within`, `with_budget` | `resume` and `resume_evolution` with options. The budget then stays in force. To bound only the resuming, call `change_options` afterwards |
 | Relying on `OnDemand` after resuming | Say so in the options |
 | `Repository::open(file)` | `open(file, Durability::Device)` |
 | `publish(branch, &commit)`, `publish_with` | `publish(branch, &commit, &notes)`, with `&[]` for none |
