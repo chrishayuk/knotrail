@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Ask whether a published replacement still holds today.** `substitution::requalify_at` compares a later commit with the same commit with the replacement taken back, under your contract. The answer names the receipt and the commit, and can be kept with `Check::keep` and found with `checks`. A replacement that later edits changed or took back is refused with the reason. Before, `requalify` always started from the original commit, so an edit made since could not expose a wrong replacement. See [after later edits](docs/substitution.md#after-later-edits).
+- **A tolerance for replacements.** `substitution::Tolerant` wraps a `Panel` and lets you say which values are close enough. The verdict is `Verdict::Within`, with the name and version of your terms and the largest difference you reported, and never `Accepted`. A `match` on `Verdict` needs an arm for it, and `Verdict` is no longer `Eq`. See [a tolerance](docs/substitution.md#a-tolerance).
+- **Changed:** `substitution::Refusal` has a new variant, `Displaced`.
+- **Receipts of a `Panel` over the whole graph are much smaller.** Results that are compared but do not count as evidence are kept as one digest a tick. On TinyStories-1M that is 1.6 KB a tick instead of 99 KB. Old receipts are still read. The panel's version changed, so asking them again is a new judgement.
 - **A branch can start at any published commit.** `Repository::branch_at` takes the commit and the store that holds it. Before, a branch could only start at the tip of another one, so the guide told you to put a changed past on a branch that nothing could make.
 - **`Repository::open` no longer creates a file.** A mistyped path gave an empty repository, and any other SQLite file got three more tables, an ordered1 journal included. Now both are refused, and `Repository::create` makes a new one. Both take the durability, so `open_with` is gone.
 - **`publish` and `publish_packed` take notes,** and `publish_with` is gone. Before, a commit written straight to a pack could not carry any.
