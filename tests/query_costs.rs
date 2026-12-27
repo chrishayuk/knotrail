@@ -92,9 +92,9 @@ fn worst() {
         .collect();
     let bytes = encode(&rows, Pin::default(), usize::MAX).unwrap();
     let old = Snapshot::identify(&bytes, usize::MAX).unwrap();
-    let mut store = Store::new();
     let made = import(&Store::new(), old).unwrap();
     let segment = made.segment();
+    let mut store = Store::new();
     store
         .attach(segment.bytes(), segment.pin(), Verify::Now)
         .unwrap();

@@ -166,7 +166,7 @@ Instructions of one query on ordered1 and on ordered2, for the same graph. Every
 
 **A small query costs 12 to 43 times as much on ordered2,** and up to 80 times where it meets the long row. It finds its way through several levels of chunks for every node, and each query begins without any of them. Over many visits the chunks are there already, and it is 1.2 to 1.6 times forwards and about 4 times backwards. Ten times the nodes cost a small query on ordered2 up to 1.6 times as much, and on ordered1 next to nothing.
 
-**A long row costs whoever asks for its targets.** The slots are only in the row, so five visits read all 10,000 uses. A query does so once. Where three hops backwards meet that row, they pay for it too, which is more often in the smaller graph.
+**A long row costs whoever asks for its targets.** The slots are only in the row, so five visits read all 10,000 uses. A query does so once. **In the worst case measured, two visits read a row of 1,000,000 uses.** That took 518 million instructions, against 10,000 on ordered1. The limit does not prevent this. `Answer::reads` shows it afterwards. Where three hops backwards meet that row, they pay for it too, which is more often in the smaller graph.
 
 **Opening is the other way round.** `Snapshot::open` checks the whole graph, with 0.31 and 2.9 billion instructions. Attaching the segment and checking it takes 0.07 and 0.69 billion. Mounted, it took 8,000 to 21,000, and then each chunk is checked when a query reads it, which adds up to 18 percent to the small queries here.
 

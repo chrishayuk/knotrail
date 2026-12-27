@@ -17,12 +17,12 @@ Both give the same results in the same order for the same number of visits, and 
 
 | | ordered2, `run` | ordered1, `inspect` |
 |---|---|---|
-| The answer | `Answer` with the commit | `Report` with the root |
+| The answer | `Answer` with the commit, and the number of uses read | `Report` with the root |
 | `RETURN v` | Occurrences with all their properties | Nodes with their one value |
 | Damage | Found when a chunk is read, and then the whole answer is refused | Found when the snapshot is opened |
 | Backwards | Also reads the row of each owner, because only that has the slots. This is not charged | The slots are in the inverse |
 
-So a budget of visits bounds the work forwards. Backwards, one visit can read a row of any length. Rows of more than 16 uses are read once in a query and kept until it ends. See [what a query costs](performance.md#a-pattern-query-on-both-formats).
+So a budget of visits bounds the work forwards. Backwards it does not: one visit can read a row of any length. `Answer::reads` says how many uses were read, but only once the answer is there. A refusal does not tell. Rows of more than 16 uses are read once in a query and kept until it ends, so there are at most 16 reads for each visit, and once all uses in longer rows. See [what a query costs](performance.md#a-pattern-query-on-both-formats).
 
 ## Not for execution
 
