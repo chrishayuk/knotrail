@@ -72,7 +72,8 @@ macro_rules! learns {
     ($subject:ty) => {
         impl Learns for $subject {
             fn session(&self) -> &Session<Formulas> {
-                self.session()
+                // Also what a probe reads.
+                Evolution::session(self)
             }
             fn observe(&mut self, store: &mut Store<'_>, values: BTreeMap<Id, f64>) -> Outcome {
                 self.observe(store, values)

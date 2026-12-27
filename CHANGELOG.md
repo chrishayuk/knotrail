@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **A branch can start at any published commit.** `Repository::branch_at` takes the commit and the store that holds it. Before, a branch could only start at the tip of another one, so the guide told you to put a changed past on a branch that nothing could make.
+- **Sessions saved before v0.4.2 are no longer read.** They are refused as `Unsupported` and stay in the file. To move one, resume it with v0.7.7 and save it again. Files from v0.4.2 on continue as before, which a file written by v0.7.7 now shows in the tests.
+- **A probe reads like the session it probes.** `Probe` and `EvolutionProbe` dereference to `Session` and `Evolution`, so every method that only reads is there, `basis` and `pending` too. The seven copied ones are gone.
 - **`Repository::open` no longer creates a file.** A mistyped path gave an empty repository, and any other SQLite file got three more tables, an ordered1 journal included. Now both are refused, and `Repository::create` makes a new one. Both take the durability, so `open_with` is gone.
 - **`publish` and `publish_packed` take notes,** and `publish_with` is gone. Before, a commit written straight to a pack could not carry any.
 - **Failures say what was wrong.** The message of a `Failure` includes that of its cause, with the path where a file is missing.
