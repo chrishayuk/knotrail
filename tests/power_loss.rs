@@ -184,6 +184,10 @@ fn rows_of_the_caller_are_there_with_the_head_or_not_at_all() {
     keeps_all(&on_device(&[Step::Rows]), SOME);
 }
 #[test]
+fn a_store_that_closes_the_database_last_loses_nothing() {
+    keeps_all(&on_device(&[Step::Next, Step::Lend]), SOME);
+}
+#[test]
 fn a_compaction_loses_nothing() {
     keeps_all(&on_device(&COMPACT), SOME);
 }

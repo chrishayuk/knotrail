@@ -213,6 +213,7 @@ def check_session(tables, row):
     causes, contract, entries = reader.number(), reader.contract(), reader.number()
     last, ticks, delay = reader.pin(), reader.number(), reader.number()
     branch, commit = reader.optional(reader.text), reader.pin()
+    reader.optional(reader.pin)  # an index, which can be lost
     total = [reader.number() for _ in range(4)]
     reader.finish()
 

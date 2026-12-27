@@ -151,6 +151,10 @@ impl<C: Codec + 'static> Sessions<C> {
             .log
             .evidence(&self.codec, || stop.as_ref().is_some_and(|stop| stop()))?;
         let graph = Graph::open(store, commit).map_err(|e| Unopened::Refused(e.into()))?;
+        let options = Options {
+            index: options.index.or(found.row.index),
+            ..options
+        };
         let is_lent = self.reader.is_some();
         let recall = is_lent.then(|| self.clone() as Arc<dyn Recall<C::Value>>);
         let session = Session::resume(ops, &graph, options, evidence, recall);

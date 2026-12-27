@@ -110,6 +110,7 @@ pub const SET_TALLY: &str = "INSERT INTO knotrail_derived(session,turn,rows,sum,
      VALUES(?1,?2,?3,?4,?5) ON CONFLICT(session)
      DO UPDATE SET turn=excluded.turn,rows=excluded.rows,sum=excluded.sum,bytes=excluded.bytes";
 /// Every tick of every session, for the commits that they name.
+pub const ALL_SESSIONS: &str = "SELECT content FROM knotrail_session";
 pub const ALL_TICKS: &str = "SELECT content FROM knotrail_tick";
 pub const ALL_ENTRIES: &str =
     "SELECT session,entry,digest FROM knotrail_log ORDER BY session,number";

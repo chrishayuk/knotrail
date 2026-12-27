@@ -74,6 +74,9 @@ pub enum Step {
     Backup,
     /// Delete the packs that a compaction replaced, as its caller may.
     Sweep,
+    /// Close, while a store that reads on use still has the database open. When it
+    /// goes, it is the last one and moves the log to the database.
+    Lend,
     /// Close and open. Nobody is told that anything was kept.
     Reopen,
     /// What SQLite does by itself once the log has a thousand pages: move them to
@@ -82,7 +85,10 @@ pub enum Step {
 }
 impl Step {
     fn is_told(&self) -> bool {
-        !matches!(self, Step::Sweep | Step::Reopen | Step::Checkpoint)
+        !matches!(
+            self,
+            Step::Sweep | Step::Lend | Step::Reopen | Step::Checkpoint
+        )
     }
 }
 /// Everything that a repository shows, all of it verified.
@@ -172,6 +178,12 @@ impl History {
             *repo = None;
             *repo = Some(self.open(dir)?);
         }
+        if step == Step::Lend {
+            let store = repo.as_ref().unwrap().load(Verify::OnRead)?;
+            *repo = None;
+            drop(store);
+            return Ok(());
+        }
         let repo = repo.as_mut().unwrap();
         let sample = &self.sample;
         let note = Note {
@@ -179,7 +191,7 @@ impl History {
             data: WHY.into(),
         };
         match step {
-            Step::Create | Step::Reopen => {}
+            Step::Create | Step::Lend | Step::Reopen => {}
             Step::Import => _ = repo.publish_packed(MAIN, &sample.first, &[])?,
             Step::Branch => _ = repo.branch(SIDE, MAIN)?,
             Step::Main => _ = repo.publish(MAIN, &sample.main, &[])?,
@@ -292,8 +304,8 @@ impl Work for History {
                 break;
             }
             told += usize::from(step.is_told());
-            use Step::{Checkpoint, Compact, Create, Reopen};
-            if matches!(step, Create | Compact | Checkpoint | Reopen) {
+            use Step::{Checkpoint, Compact, Create, Lend, Reopen};
+            if matches!(step, Create | Compact | Checkpoint | Lend | Reopen) {
                 safe = told;
             }
         }

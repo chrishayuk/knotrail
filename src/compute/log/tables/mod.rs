@@ -164,6 +164,9 @@ pub struct SessionRow {
     pub branch: Option<String>,
     /// The commit for the next tick.
     pub commit: Pin,
+    /// An [index](super::super::DeclaredIndex) to open with. It can be lost, and it
+    /// can describe another commit. Then it is not used.
+    pub index: Option<Pin>,
     /// Of the rows of all ticks.
     sum: Sum,
 }
@@ -180,6 +183,8 @@ impl SessionRow {
         w.byte(self.branch.is_some().into());
         self.branch.iter().for_each(|b| w.blob(b.as_bytes()));
         w.raw(&self.commit);
+        w.byte(self.index.is_some().into());
+        self.index.iter().for_each(|pin| w.raw(pin));
         self.sum.0.iter().for_each(|word| w.u64(*word));
         w.finish()
     }
@@ -198,6 +203,7 @@ impl SessionRow {
                 false => None,
             },
             commit: r.pin()?,
+            index: flag(&mut r)?.then(|| r.pin()).transpose()?,
             sum: Sum([r.u64()?, r.u64()?, r.u64()?, r.u64()?]),
         };
         r.finish()?;
@@ -321,6 +327,7 @@ where
         delay: state.delays.longest,
         branch: branch.map(Into::into),
         commit: session.revision(),
+        index: found.as_ref().and_then(|(_, row)| row.index),
         sum: Sum::default(),
     };
     let mut written = (0, 0);
@@ -369,16 +376,43 @@ where
         // knows.
         None => whole(tx, id, &row)?.1.put_all(tx, &known, commit)?,
     };
-    let content = row.write();
-    let digest = digest(name, &content);
-    tx.execute(sql::SET_SESSION, params![id, content, digest])?;
+    let bytes = set(tx, id, name, &row)?;
     placed::close(ledger, &known, session)?;
     Ok(Put {
         saved: state.notes.saved((first.digest(), &last), row.ticks),
         known,
-        bytes: written.0 + content.len() as u64,
+        bytes: written.0 + bytes,
         entries: written.1,
     })
+}
+/// Returns how many bytes that is.
+fn set(tx: &Transaction<'_>, id: i64, name: &str, row: &SessionRow) -> Result<u64, Failed> {
+    let content = row.write();
+    let digest = digest(name, &content);
+    tx.execute(sql::SET_SESSION, params![id, content, digest])?;
+    Ok(content.len() as u64)
+}
+/// Let a session open with this index from now on.
+pub(in crate::compute) fn set_index(
+    tx: &Transaction<'_>,
+    lineage: &Pin,
+    name: &str,
+    index: Pin,
+) -> Result<(), Failed> {
+    let (known, mut row) = known(tx, lineage, name)?.ok_or(Error::Missing)?;
+    row.index = Some(index);
+    set(tx, known.id, name, &row).map(|_| ())
+}
+/// The indexes that sessions open with. One in a damaged row is lost.
+pub(crate) fn indexes(db: &Connection) -> rusqlite::Result<Vec<Pin>> {
+    if !are_there(db)? {
+        return Ok(vec![]);
+    }
+    let mut statement = db.prepare(sql::ALL_SESSIONS)?;
+    let contents = statement.query_map([], |r| r.get::<_, Vec<u8>>(0))?;
+    let contents = contents.collect::<rusqlite::Result<Vec<_>>>()?;
+    let rows = contents.iter().filter_map(|c| SessionRow::read(c).ok());
+    Ok(rows.filter_map(|row| row.index).collect())
 }
 fn add(tx: &Transaction<'_>, id: i64, entry: &Entry) -> Result<(), Failed> {
     let number = entry.number() as i64;

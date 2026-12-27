@@ -127,7 +127,7 @@ pub(crate) fn open(bytes: &[u8], expected: Pin, verify: Verify) -> Result<Vec<En
         return Err(Error::Invalid);
     }
     if verify == Verify::Now && entries.iter().any(|e| pin(e.body(bytes)) != e.pin) {
-        return Err(Error::Stale);
+        return Err(Error::Damaged);
     }
     Ok(entries)
 }
@@ -138,7 +138,7 @@ pub(crate) fn entries(head: &[u8], size: usize, expected: Pin) -> Result<Vec<Ent
         return Err(Error::Invalid);
     }
     if pin(head) != expected {
-        return Err(Error::Stale);
+        return Err(Error::Damaged);
     }
     let mut r = Reader::new(&head[HEADER..]);
     let mut entries: Vec<Entry> = Vec::with_capacity(count);
@@ -244,7 +244,7 @@ impl<'b> Mounted<'b> {
         let (word, bit) = (i / u64::BITS as usize, 1 << (i % u64::BITS as usize));
         if self.checked[word].load(Ordering::Relaxed) & bit == 0 {
             if pin(body) != entry.pin {
-                return Err(Error::Stale);
+                return Err(Error::Damaged);
             }
             self.checked[word].fetch_or(bit, Ordering::Relaxed);
         }
