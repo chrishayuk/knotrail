@@ -55,6 +55,11 @@ pub struct Options {
     /// about every occurrence. [`super::Refusal::Unindexed`] then says why it
     /// cannot be used. Later changes of this have no effect.
     pub needs_index: bool,
+    /// An [`super::OrderIndex`] of the commit for which
+    /// [`super::Session::skip_provenance`] is called. With one that fits, that
+    /// call looks at no use. It still reads the whole index into memory. One that
+    /// is lost, damaged or of something else is not used.
+    pub order: Option<Pin>,
 }
 impl Options {
     /// Bounds nothing, uses one worker, remembers nothing that was superseded
@@ -68,6 +73,7 @@ impl Options {
         budget: Budget::UNLIMITED,
         index: None,
         needs_index: false,
+        order: None,
     };
     pub(super) fn limits(&self) -> Limits {
         Limits {

@@ -22,6 +22,7 @@
 - **`Operations::version` has to cover `delay`, `topics` and `watches`.** With an index they are compared before each run, and `Refusal::Redeclared` says that the operations changed and their version did not. Without an index nothing changes.
 - **Resuming and a first tick on demand cost nothing for each occurrence.** Everything is in doubt without a list of it, and the graph is asked once a call goes through all. With an index, resuming, the first demand, tick and correction look at what they concern: the same uses, calls and entries in memory with 1,000 and 100,000 occurrences. The first tick on demand therefore counts no physical reads any more.
 - **An evolution finds its editors in the index** if it was made with `DeclaredIndex::build_evolving`. An index made without that question says so, and then the graph is asked. `Evolve::is_editor` is compared before each run as well.
+- `Options::order` names an `OrderIndex` for `skip_provenance`, which then looks at no use. It still reads the whole index into memory.
 - `Options::needs_index` refuses to open without a usable index, and `Refusal::Unindexed` says why.
 - `OrderIndex` keeps the heights that stopping early needs. Sessions do not read it yet.
 - `Options` has a new field, `index`. Code that lists every field needs it, or `..Options::DEFAULT`.

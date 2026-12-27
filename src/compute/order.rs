@@ -120,6 +120,10 @@ impl Order {
     pub fn height(&self, id: Id) -> u64 {
         self.heights.get(&id).copied().unwrap_or(0)
     }
+    /// Some height may have been this high once.
+    pub fn raise(&mut self, highest: u64) {
+        self.highest = self.highest.max(highest);
+    }
     /// Returns the height before.
     pub fn set(&mut self, id: Id, height: Option<u64>) -> Option<u64> {
         self.highest = self.highest.max(height.unwrap_or(0));

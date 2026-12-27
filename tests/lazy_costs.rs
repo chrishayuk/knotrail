@@ -9,9 +9,15 @@ use knotrail::{
         Archive, Call, Codec, DeclaredIndex, Dependence, Evaluation, Operations, Options, Session,
     },
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
-    pin, Id, Pin,
+    pin, Pin,
 };
-use std::{env, fs, process, sync::Arc};
+use std::{
+    env, fs, process,
+    sync::{
+        atomic::{AtomicU64, Ordering::Relaxed},
+        Arc,
+    },
+};
 
 const LAYERS: u64 = 20;
 const INPUTS: u64 = 10;
@@ -87,16 +93,28 @@ fn layers(width: u64) -> Vec<Edit> {
 }
 /// Uses looked at by one step after another.
 struct Looked {
-    resume: u64,
-    /// Each tick, and then what is demanded there.
+    /// Each time that a session was opened again.
+    resumed: Vec<u64>,
+    /// Each tick after the first, and then what is demanded there.
     ticks: Vec<(u64, u64)>,
 }
-/// Ten inputs change at every tick, and what is above them is demanded.
-fn looked(width: u64, is_indexed: bool, ticks: u64, input: impl Fn(u64) -> u64) -> Looked {
+struct Case {
+    width: u64,
+    is_indexed: bool,
+    /// Whether everything has a result before the second tick.
+    is_all_held: bool,
+    ticks: u64,
+    /// After which ticks the session is saved and opened again.
+    restarts: &'static [u64],
+}
+/// All inputs are observed at the first tick, and from then on the same ten.
+/// What lies above those is demanded.
+fn looked(case: &Case, input: impl Fn(u64) -> u64) -> Looked {
+    let width = case.width;
     let mut store = Store::new();
     let tip = commit(&store, &[], &layers(width)).unwrap();
     let tip = tip.admit(&mut store).unwrap();
-    let index = is_indexed.then(|| {
+    let index = case.is_indexed.then(|| {
         let index = DeclaredIndex::build(&Sums, &Graph::open(&store, tip).unwrap());
         index.unwrap().admit(&mut store).unwrap()
     });
@@ -104,40 +122,47 @@ fn looked(width: u64, is_indexed: bool, ticks: u64, input: impl Fn(u64) -> u64) 
     let options = Options {
         evaluation: Evaluation::OnDemand,
         index,
-        needs_index: is_indexed,
+        needs_index: case.is_indexed,
         ..Options::DEFAULT
     };
-    let file = env::temp_dir().join(format!(
-        "knotrail-lazy-costs-{}-{width}-{is_indexed}",
-        process::id()
-    ));
-    let archive = Arc::new(Archive::open(&file, Numbers, 1 << 20).unwrap());
+    static FILES: AtomicU64 = AtomicU64::new(0);
+    let number = FILES.fetch_add(1, Relaxed);
+    let file = env::temp_dir().join(format!("knotrail-lazy-costs-{}-{number}", process::id()));
+    let archive = Arc::new(Archive::open(&file, Numbers, 1 << 36).unwrap());
     let mut session = Session::new(Sums, &graph, options.clone()).unwrap();
-    let all = (1..=width).map(|id| (id, id % 97 + 1));
-    session.observe(&graph, all).unwrap();
-    archive.save("main", &session).unwrap();
-    let mut session = archive.resume("main", Sums, &store, options);
-    let session = session.as_mut().unwrap().as_mut().unwrap();
-    let resume = session.spent().physical.reads;
-    let mut looked = vec![];
+    let above = |at: u64| 1 + (LAYERS - 1) * width + at;
     let changed: Vec<u64> = (0..INPUTS).map(input).collect();
-    for tick in 1..=ticks {
-        let values = changed.iter().map(|at| (1 + at, tick * 13 + at));
-        session.observe(&graph, values).unwrap();
-        let observed = session.spent().physical.reads;
-        let above = changed.iter().map(|at| 1 + (LAYERS - 1) * width + at);
-        let above: Vec<Id> = above.collect();
-        session.demand(&graph, tick, above).unwrap();
-        looked.push((observed, session.spent().physical.reads));
+    let (mut resumed, mut looked) = (vec![], vec![]);
+    for tick in 0..=case.ticks {
+        if tick == 0 {
+            let all = (1..=width).map(|id| (id, id % 97 + 1));
+            session.observe(&graph, all).unwrap();
+            if case.is_all_held {
+                session.demand(&graph, 0, (0..width).map(above)).unwrap();
+            }
+        } else {
+            let values = changed.iter().map(|at| (1 + at, tick * 13 + at));
+            session.observe(&graph, values).unwrap();
+            let observed = session.spent().physical.reads;
+            let above = changed.iter().map(|at| above(*at));
+            session.demand(&graph, tick, above).unwrap();
+            looked.push((observed, session.spent().physical.reads));
+        }
+        if case.restarts.contains(&tick) {
+            archive.save("main", &session).unwrap();
+            let again = archive.resume("main", Sums, &store, options.clone());
+            session = again.unwrap().unwrap();
+            resumed.push(session.spent().physical.reads);
+        }
     }
-    drop(archive);
+    drop((session, archive));
     for end in ["", "-wal", "-shm"] {
         let mut name = file.clone().into_os_string();
         name.push(end);
         _ = fs::remove_file(name);
     }
     Looked {
-        resume,
+        resumed,
         ticks: looked,
     }
 }
@@ -145,25 +170,66 @@ fn looked(width: u64, is_indexed: bool, ticks: u64, input: impl Fn(u64) -> u64) 
 fn a_restart_looks_at_no_more_in_a_larger_graph() {
     // Wide enough that what is above two inputs never meets.
     let [small, large] = [1_000, 4_000].map(|width| {
-        let apart = width / INPUTS;
-        looked(width, true, 3, |n| n * apart)
+        let case = Case {
+            width,
+            is_indexed: true,
+            is_all_held: false,
+            ticks: 3,
+            restarts: &[0],
+        };
+        looked(&case, |n| n * (width / INPUTS))
     });
-    assert_eq!((small.resume, large.resume), (0, 0));
+    assert_eq!((small.resumed, large.resumed), (vec![0], vec![0]));
     assert_eq!(small.ticks, large.ticks);
     assert_eq!(small.ticks[0].0, 0);
+}
+/// The second tick after everything was observed is a change of everything,
+/// also for a session that never stops. Later ones are not.
+#[test]
+fn a_restart_between_like_ticks_costs_no_more_than_going_on() {
+    let [small, large] = [1_000, 4_000].map(|width| {
+        let [never, once] = [&[][..], &[6]].map(|restarts| {
+            let case = Case {
+                width,
+                is_indexed: true,
+                is_all_held: true,
+                ticks: 8,
+                restarts,
+            };
+            looked(&case, |n| n * (width / INPUTS))
+        });
+        assert_eq!((never.resumed, once.resumed), (vec![], vec![0]));
+        assert_eq!(never.ticks[..6], once.ticks[..6]);
+        // Opening again never makes a tick look at more.
+        for tick in 6..8 {
+            assert!(once.ticks[tick].0 <= never.ticks[tick].0);
+        }
+        [never.ticks[6..].to_vec(), once.ticks[6..].to_vec()]
+    });
+    assert_eq!(small, large);
 }
 #[test]
 #[ignore = "a measurement, see above"]
 fn a_restart_at_large_sizes() {
-    let sizes = env::var("SIZES").unwrap_or("100000 1000000".into());
+    let sizes = env::var("SIZES").unwrap_or("100000".into());
     for occurrences in sizes.split(' ').map(|size| size.parse::<u64>().unwrap()) {
         let width = occurrences / LAYERS;
         for is_indexed in [false, true] {
-            let looked = looked(width, is_indexed, 100, |n| n * 7919 % (width / 4));
-            println!(
-                "{occurrences} occurrences, index {is_indexed}: resume {}, first tick and demand {:?}, second {:?}, hundredth {:?}",
-                looked.resume, looked.ticks[0], looked.ticks[1], looked.ticks[99]
-            );
+            for restarts in [&[][..], &[0], &[100]] {
+                let case = Case {
+                    width,
+                    is_indexed,
+                    is_all_held: true,
+                    ticks: 102,
+                    restarts,
+                };
+                let looked = looked(&case, |n| n * 7919 % (width / 4));
+                let ticks = [1, 2, 100, 101, 102].map(|tick| (tick, looked.ticks[tick - 1]));
+                println!(
+                    "{occurrences} occurrences, index {is_indexed}, opened again after {restarts:?}: resume {:?}, ticks {ticks:?}",
+                    looked.resumed
+                );
+            }
         }
     }
 }

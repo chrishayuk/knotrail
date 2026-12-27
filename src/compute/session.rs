@@ -301,8 +301,17 @@ impl<O: Operations> Session<O> {
         if self.is_driven || !self.state.revisions.is_fixed() {
             return Ok(false);
         }
-        self.state.order = Order::of(&self.ops, &self.meter, graph)?;
+        self.state.order = match self.indexed_order(graph) {
+            Some(order) => Some(order),
+            None => Order::of(&self.ops, &self.meter, graph)?,
+        };
         Ok(self.state.order.is_some())
+    }
+    /// The order that an index holds, if it fits and is whole.
+    fn indexed_order(&self, graph: &Graph<'_>) -> Option<Order> {
+        let index = super::OrderIndex::open(graph.store(), self.options.order?).ok()?;
+        let fits = (index.state(), index.version()) == (graph.state(), self.ops.version());
+        fits.then(|| index.order().ok()).flatten()
     }
     /// Work out all provenance again and keep it from now on. No operation runs
     /// whose result is held.

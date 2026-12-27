@@ -125,6 +125,18 @@ impl<'a> OrderIndex<'a> {
     pub fn at(&self, id: Id) -> Result<Option<(u64, bool)>, Error> {
         self.heights.get(&key(id))?.map(decode).transpose()
     }
+    /// All of it, as a session keeps it.
+    pub(in crate::compute) fn order(&self) -> Result<Order, Error> {
+        let mut order = Order::default();
+        self.heights.scan(&Key::default(), |key, bytes| {
+            let (height, is_heard) = decode(bytes)?;
+            order.set(key[0], Some(height));
+            order.set_heard(key[0], is_heard);
+            Ok(true)
+        })?;
+        order.raise(self.root.most);
+        Ok(order)
+    }
     /// The index of an edited graph. It changes the heights that it has to, which
     /// is what was edited and sometimes all that rests on it. None if undelayed
     /// uses form a cycle now.
