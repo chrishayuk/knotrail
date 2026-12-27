@@ -94,7 +94,7 @@ Nothing is sorted by weight, and equal uses are never merged. The formats do not
 
 **What a result depends on.** A result depends on:
 
-- the version of the operations, and the method of this one if it names one
+- the version of the operations, the numerical rules if they are declared, and the method of this one if it names one
 - its own declaration, and the declarations of its uses in order
 - what each use reads, or why it reads nothing
 - the value observed for it at this tick
@@ -264,9 +264,11 @@ The tables are `ordered2_segment` (`sequence`, `pin`, `data`), `ordered2_pack` (
 | Saved session | The name in its digest: `knotrail.compute.evidence.3`, or `evolution.3` |
 | Receipt of a replacement | Format 1 is read, 2 is written, and 3 for a verdict within a tolerance |
 | Request to the C library | Format 1 |
-| **Repository, cause, JSON of the CLI** | **None. This is an open point** |
+| Cause and provenance | The first field: `knotrail.cause.2` |
+| Contract of a consumer | Its first field: `knotrail.contract.1`. Nothing stores it yet |
+| **Repository, JSON of the CLI** | **None. This is an open point** |
 
-An unknown version is refused as `Unsupported`. Nothing guesses. If the bytes of ordered2 change before v1.0, the number in question changes with them. A repository, a cause and the JSON cannot do this today: a change of their layout or rules would not be recognised as one. That has to be decided before v1.0, since adding a version to a cause changes every cause.
+An unknown version is refused as `Unsupported`. Nothing guesses. If the bytes of ordered2 change before v1.0, the number in question changes with them. A repository and the JSON cannot do this today: a change of their layout would not be recognised as one. That has to be decided before v1.0.
 
 ### Trust
 
@@ -315,7 +317,7 @@ This is a proposal. None of it holds before v1.0.
 |---|---|---|
 | **Source API** | Code that uses what is [inside the promise](#2-public-api-boundary) compiles and means the same in every 1.x release. New functions can come. Raising the oldest Rust version is a minor release and is named in the changelog | [One test](../tests/settled.rs) uses every function of the five settled modules. There is none for `ordered2`, `compute`, `snapshot` or `journal` |
 | **Storage bytes** | Every 1.x release reads what any earlier 1.x release wrote, with the same pins. The bytes of a commit do not change within a format. A new format gets a new name, and old ones stay readable | The digest of one ordered1 graph is [pinned](../cli/tests/lifecycle.rs). An ordered2 [history](../tests/pinned.rs) kept since v0.5.2 is still written byte for byte. A [second reader](../scripts/ordered2_reader.py) agrees. The tables of a repository have no fixture |
-| **Saved sessions** | Every 1.x release resumes what an earlier one saved, with the same evidence and causes. Cached results are found again. Going back to an older version is not promised | A [file that v0.7.7 wrote](../tests/saved_by.rs) resumes with every value, cause and provenance, and runs nothing again. No file of another release is kept. Two causes from v0.6.1 are [pinned](../tests/method.rs), and [82 causes and provenances](causes.md) have a second reader |
+| **Saved sessions** | Every 1.x release resumes what an earlier one saved, with the same evidence and causes. Cached results are found again. Going back to an older version is not promised | A [file that v0.7.7 wrote](../tests/saved_by.rs) resumes with all of its evidence. Its results run again, because causes changed for v0.9. Saved once more, it runs nothing again. No file of another release is kept. Two causes are [pinned](../tests/method.rs), and [82 causes and provenances](causes.md) have a second reader |
 | **JSON of the CLI** | Fields keep their name, type and meaning. New ones can come, so readers must ignore what they do not know. Ids stay strings. Errors go to the error stream with exit code 1 | [Tests](../cli/tests/lifecycle.rs) read many fields, and [one complete output](../cli/tests/data/live-status.json) is pinned. The JSON names no version |
 
 **New reasons can come.** The types that say why something was refused, such as `Error`, `Failure`, `Refusal`, `Resource`, `Measure`, `Absent` and `Unresumed`, are marked `#[non_exhaustive]`, so a `match` on them needs an arm for the rest. `Verdict` is not, because a new kind of verdict should make a consumer decide what it means. Structures that a caller fills in, such as `Options`, are not either. **A new field there is a change for a new major version,** unless `..Options::DEFAULT` becomes part of the promise.
@@ -341,9 +343,9 @@ These are the traits that a consumer implements. The library cannot check most o
 
 | Trait | What it must keep to |
 |---|---|
-| `Operations` | Every method is deterministic. `version` names the code and every outside resource. `version` and `method` stay the same while a session is open. `identity` covers every bit that can be read. `select` and `waits` name only uses and topics of the operation itself. `cost` rests only on what the operation reads, since a logical bound rests on it. `select`, `waits` and `run` can refuse |
+| `Operations` | Every method is deterministic. `version` names the code and every outside resource. `numerics` names the numerical rules, or `version` covers them. `version`, `numerics` and `method` stay the same while a session is open. `identity` covers every bit that can be read. `select` and `waits` name only uses and topics of the operation itself. `cost` rests only on what the operation reads, since a logical bound rests on it. `select`, `waits` and `run` can refuse |
 | `Evolve` | `edits` is deterministic and rests on what `identity` covers. `is_editor` is true for everything that can return an edit. The consumer chooses new ids |
-| `Codec` | `encode` keeps every bit that `identity` covers. `decode` returns nothing for bytes that it does not understand |
+| `Codec` | `encode` keeps every bit that `identity` covers. `decode` returns nothing for bytes that it does not understand. `version` changes whenever `decode` would read earlier bytes as something else |
 | `ScoredRow` | Yields all eligible uses in order. Every error is reported when the row is obtained. A missing row is not an empty one |
 | `Reversal` | An edit that fails or panics has changed nothing yet. Taking back does not panic |
 | `Link`, `Related`, `Refers` | The answer depends only on the value. Setting a target changes nothing else |
@@ -476,7 +478,8 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 | A branch starts at any published commit and at nothing else | [`a_changed_past_goes_on_beside_the_one_that_was`, `a_commit_that_was_never_published_starts_no_branch`](../tests/ordered2_branch.rs) | Proven |
 | Source code keeps compiling | [The settled interface](../tests/settled.rs) | Partly. Five modules, of which two become private |
 | A repository written by an earlier release can be read | [`the_bytes_of_a_history_stay_the_same`](../tests/pinned.rs) | Partly. A segment is kept, but no repository file |
-| A session saved by an earlier release resumes and finds its results | [`what_0_7_7_saved_continues_without_running_anything_again`](../tests/saved_by.rs), [`causes_without_a_method_are_those_of_earlier_versions`](../tests/method.rs) | Proven for v0.7.7. No file of another release is kept |
+| A session saved by v0.7.7 or v0.8 resumes with its evidence. Its results are not found and are computed again, to the same values and commits | [`what_0_7_7_saved_continues_and_computes_its_results_again`, `so_does_what_0_4_2_saved`](../tests/saved_by.rs) | Proven for v0.7.7 and v0.4.2. No file of another release is kept |
+| A result is used only under the numerical rules and the codec that made it | [`a_result_is_used_only_under_the_numerics_and_the_codec_that_made_it`](../tests/contract.rs) | Proven for results. Saved evidence does not say which codec wrote it |
 | A layout that is no longer read is refused and left in place | [`what_versions_before_0_4_2_saved_is_refused_as_unsupported`](../tests/archive.rs) | Partly. This test writes an old row into a file of the present layout, and [another](../tests/archive_open.rs) makes the old tables by hand. No file of such a release is kept |
 | The CLI's JSON keeps its fields | [`a_whole_status_stays_as_it_was`](../cli/tests/live.rs), [`edit_verify_publish_restore_and_inspect`](../cli/tests/lifecycle.rs) | Partly. One output is compared whole, `live status`. Of the others only some fields are checked |
 | An ordered1 history survives migration | [`every_revision_of_a_random_history_comes_back_byte_for_byte`](../tests/migrate.rs), [the CLI](../cli/tests/lifecycle.rs) | Proven |

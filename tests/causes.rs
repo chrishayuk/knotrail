@@ -47,6 +47,7 @@ mod role {
 /// Kind and key. Nothing is ever found under the second.
 const TOPICS: [(&str, &[u8]); 2] = [("shelf", b"a"), ("shelf", b"\xff\0")];
 const METHOD: &[u8] = b"left to right, binary64";
+const NUMERICS: &[u8] = b"wrapping, 64 bits";
 
 struct Rules;
 impl Operations for Rules {
@@ -54,6 +55,9 @@ impl Operations for Rules {
     type Error = String;
     fn version(&self) -> Pin {
         pin(b"causes 1")
+    }
+    fn numerics(&self) -> Option<Pin> {
+        Some(pin(NUMERICS))
     }
     fn method(&self, node: &Occurrence<'_>) -> Option<Pin> {
         (node.record.label == does::FAST).then(|| pin(METHOD))
@@ -257,8 +261,9 @@ fn fixture(store: &Store<'_>, session: &Session<Rules>) -> String {
         list(all.map(|(kind, key)| format!(r#"["{kind}","{}"]"#, hex(key))))
     };
     let mut out = format!(
-        "{{\"version\":{},\"ticks\":[",
-        quoted(Some(Rules.version()))
+        "{{\"version\":{},\"numerics\":{},\"ticks\":[",
+        quoted(Some(Rules.version())),
+        quoted(Rules.numerics())
     );
     for tick in 0..session.ticks() {
         let graph = Graph::open(store, session.revision_at(tick).unwrap()).unwrap();

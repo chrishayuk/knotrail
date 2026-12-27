@@ -283,6 +283,9 @@ fn random_history(seed: u64) {
 struct Bits;
 impl Codec for Bits {
     type Value = Cell;
+    fn version(&self) -> knotrail::Pin {
+        knotrail::pin(b"two binary64, little endian")
+    }
     fn encode(&self, v: &Cell) -> Vec<u8> {
         [v.out, v.state]
             .iter()
