@@ -330,7 +330,7 @@ fn a_repository_leaves_the_files_of_its_neighbours_alone() {
         "graph.v2.7-0.partial".into(),
         format!("graph.v2.{pin}.pack"),
         format!("graph.{pin}0.pack"),
-        format!("graph.{}.pack", pin.to_uppercase()),
+        format!("graph.{}.pack", "EF".repeat(32)),
         "graph.old.pack".into(),
         "graph.7-.partial".into(),
         "graph.7-0-0.partial".into(),
@@ -351,7 +351,8 @@ fn a_repository_leaves_the_files_of_its_neighbours_alone() {
         // A file system may not tell capitals apart.
         format!("graph.{}.pack", "cd".repeat(32)),
     ];
-    let ours: BTreeSet<_> = ours.map(|name: String| scratch.0.join(name)).into();
+    let dir = fs::canonicalize(&scratch.0).unwrap();
+    let ours: BTreeSet<_> = ours.map(|name: String| dir.join(name)).into();
     for path in &ours {
         fs::write(path, "left").unwrap();
     }

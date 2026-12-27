@@ -6,7 +6,7 @@
 //! harmless whatever state it is in.
 use super::{
     history::compact_to,
-    place::{at, Place},
+    place::{at, directory, path_of, target, with_suffix, Place},
     segment::{Segment, Verify},
     store::Origin,
     Commit, Failure, Store,
@@ -20,10 +20,13 @@ use rusqlite::{
 };
 use std::{
     collections::BTreeMap,
-    ffi::OsString,
     fs::{self, File},
-    io::{self, BufWriter, Write},
-    path::{Path, PathBuf},
+    io::{
+        self, BufWriter,
+        ErrorKind::{NotFound, PermissionDenied},
+        Write,
+    },
+    path::{self, Path, PathBuf},
     process,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -112,7 +115,10 @@ pub struct Pack {
 #[derive(Debug)]
 pub struct Repository {
     db: Connection,
+    /// With all links followed.
     file: PathBuf,
+    /// The path that was given, if it is a link.
+    link: Option<PathBuf>,
     place: Place,
 }
 fn tip(db: &Connection, branch: &str) -> Result<Option<Pin>, Failure> {
@@ -134,17 +140,6 @@ fn add_notes(tx: &Transaction<'_>, notes: &[Note]) -> rusqlite::Result<()> {
         add.execute(params![note.kind, pin(&note.data), note.data])?;
     }
     Ok(())
-}
-fn directory(file: &Path) -> &Path {
-    match file.parent() {
-        Some(parent) if parent != Path::new("") => parent,
-        _ => Path::new("."),
-    }
-}
-fn with_suffix(file: &Path, suffix: &str) -> PathBuf {
-    let mut name = OsString::from(file);
-    name.push(suffix);
-    name.into()
 }
 fn pack_of(file: &Path, pin: Pin) -> PathBuf {
     let stem: String = pin.iter().map(|b| format!("{b:02x}")).collect();
@@ -234,10 +229,35 @@ fn files_of(file: &Path, is_wanted: impl Fn(&str, &str) -> bool) -> io::Result<V
     out.sort();
     Ok(out)
 }
-/// Whether the packs of a lost database may lie there.
+/// Whether the packs of a lost database may lie there. The file system decides
+/// which spellings are one name. Where it tells nobody what is in a directory,
+/// nobody is warned.
 fn has_packs(file: &Path) -> io::Result<bool> {
-    let packs = files_of(file, |stem, extension| extension == PACK && is_pin(stem))?;
-    Ok(!packs.is_empty())
+    let entries = match fs::read_dir(directory(file)) {
+        Err(e) if [NotFound, PermissionDenied].contains(&e.kind()) => return Ok(false),
+        entries => entries?,
+    };
+    for entry in entries {
+        let name = entry?.file_name();
+        let name = name.to_string_lossy();
+        let Some((rest, PACK)) = name.rsplit_once('.') else {
+            continue;
+        };
+        let stem = rest.rsplit_once('.').map(|(_, stem)| stem);
+        let is_ours = |stem| with_suffix(file, &format!(".{stem}.{PACK}")).try_exists();
+        if let Some(stem) = stem.filter(|stem| is_pin(stem)) {
+            if is_ours(stem)? {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+/// The same for what a link leads to and for the link, since versions before
+/// 0.8 named packs after it.
+fn is_lost(file: &Path) -> io::Result<bool> {
+    let target = target(file);
+    Ok(has_packs(&target)? || target != file && has_packs(file)?)
 }
 fn exists(file: &Path) -> Failure {
     let kind = io::ErrorKind::AlreadyExists;
@@ -248,7 +268,7 @@ fn found(file: &Path) -> Result<(), Failure> {
     if file.try_exists()? {
         return Ok(());
     }
-    let what = match directory(file).try_exists()? && has_packs(file)? {
+    let what = match is_lost(file)? {
         true => "the database is lost and its packs are there",
         false => "no such file",
     };
@@ -272,7 +292,7 @@ impl Repository {
     /// If somebody else reads the new file for more than five seconds just then,
     /// this fails as busy, and the repository is there. Open it.
     pub fn create(file: &Path, durability: Durability) -> Result<Self, Failure> {
-        if directory(file).try_exists()? && has_packs(file)? {
+        if is_lost(file)? {
             let what = "there are packs of a repository with this name";
             return Err(at(io::ErrorKind::AlreadyExists, what, file).into());
         }
@@ -306,11 +326,7 @@ impl Repository {
         found(file)?;
         let db = crate::read_only::open(file)?;
         Self::expect(&db, file)?;
-        Ok(Self {
-            place: Place::of(&db)?,
-            db,
-            file: file.to_path_buf(),
-        })
+        Self::with(db, file)
     }
     fn expect(db: &Connection, file: &Path) -> Result<(), Failure> {
         match has_table(db, HEADS)? {
@@ -321,18 +337,30 @@ impl Repository {
     fn ready(db: Connection, file: &Path, durability: Durability) -> Result<Self, Failure> {
         db.pragma_update(None, sql::FLUSH_DEVICE, durability == Durability::Device)?;
         log_ahead(&db)?;
+        Self::with(db, file)
+    }
+    fn with(db: Connection, file: &Path) -> Result<Self, Failure> {
+        let is_link = fs::read_link(file).is_ok();
         Ok(Self {
             place: Place::of(&db)?,
+            file: path_of(&db).unwrap_or_else(|| file.to_path_buf()),
+            link: is_link.then(|| path::absolute(file)).transpose()?,
             db,
-            file: file.to_path_buf(),
         })
     }
     fn write(&mut self) -> Result<Transaction<'_>, Failure> {
+        self.place.check()?;
         let mode = TransactionBehavior::Immediate;
         Ok(self.db.transaction_with_behavior(mode)?)
     }
     fn pack(&self, pin: Pin) -> Pack {
         let path = pack_of(&self.file, pin);
+        // Versions before 0.8 named packs after the link.
+        let old = self.link.as_ref().map(|link| pack_of(link, pin));
+        let path = match old {
+            Some(old) if old.exists() && !path.exists() => old,
+            _ => path,
+        };
         Pack { pin, path }
     }
     /// Read everything into memory under one verification policy.
@@ -566,7 +594,9 @@ impl Repository {
         }
         let pack = write_new(&self.file, replace, |_, file| {
             let mut out = BufWriter::with_capacity(WRITE_BUFFER, file);
-            let pack = self.pack(fill(&mut out)?);
+            let pin = fill(&mut out)?;
+            let path = pack_of(&self.file, pin);
+            let pack = Pack { pin, path };
             out.into_inner()
                 .map_err(io::IntoInnerError::into_error)?
                 .sync_all()?;
@@ -620,6 +650,7 @@ impl Repository {
     /// The file system must have hard links. FAT and exFAT do not, and there a
     /// backup fails. Make it elsewhere, close it and copy all its files.
     pub fn backup(&self, to: &Path) -> Result<Repository, Failure> {
+        let to = &path::absolute(target(to))?;
         // SQLite would take an old log for that of the new file.
         for taken in ["", "-wal", JOURNAL].map(|suffix| with_suffix(to, suffix)) {
             if taken.try_exists()? {
@@ -647,6 +678,9 @@ impl Repository {
     /// Pack files beside the database that no row names: superseded packs and
     /// leftovers of interrupted work. Delete them only while nobody else is
     /// packing. Existing mappings of a deleted file stay valid on Unix.
+    ///
+    /// Packs that an earlier version named after a link are not listed, since the
+    /// link can have led to another repository.
     pub fn unreferenced(&self) -> Result<Vec<PathBuf>, Failure> {
         let named: Vec<_> = self.packs()?.into_iter().map(|p| p.path).collect();
         let mut out = files_of(&self.file, |stem, extension| match extension {
