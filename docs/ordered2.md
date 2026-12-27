@@ -187,7 +187,7 @@ let (tip, store) = Repository::look(path, |repository| {
 })?;
 ```
 
-- **Everything read in the closure is of one moment,** whatever another process publishes meanwhile.
+- **Everything read in the closure is of one moment,** whatever another process publishes meanwhile. The one exception is a file system that cannot tell that a file was written, such as FAT, whose times have steps of two seconds. There the head can be newer than the store, and is then missing in it.
 - **The repository exists only inside the closure,** and nothing there can write to it or back it up. Pins and a loaded store may leave it. For what was published later, look again.
 - **If another process spoiled the read, the closure runs again,** so let it do nothing but read. After about twenty times this gives up with `ResourceBusy`.
 - **No other thread of the same process may open the repository for writing meanwhile.** SQLite has one index of its log for each file and process. If looking came first, that index is only for reading, and the writer is refused until it is opened again. A repository that was open before is not disturbed.

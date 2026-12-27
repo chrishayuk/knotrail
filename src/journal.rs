@@ -148,7 +148,7 @@ impl Journal {
     /// first read.
     ///
     /// Every call opens the file anew, so it sees what others have published by
-    /// then. No other thread of this process may open the journal for writing
+    /// then. So two calls can see two heads. No other thread of this process may open the journal for writing
     /// during a call. If a process was stopped while it published, the calls are
     /// refused until the journal is opened once with [`Self::open`].
     pub fn read_only(file: &Path, limit: usize) -> Result<Self, Failure> {

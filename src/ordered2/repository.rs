@@ -167,6 +167,22 @@ fn write_new<T>(
 fn replace(partial: &Path, name: &Path) -> io::Result<()> {
     fs::rename(partial, name)
 }
+fn no_link(e: &io::Error) -> String {
+    format!("a backup takes its name with a hard link, which failed ({e})")
+}
+/// Find out whether [`take`] can work, before much is written for nothing.
+fn has_links(partial: &Path, name: &Path) -> io::Result<()> {
+    let (second, _) = unfinished(name)?;
+    fs::remove_file(&second)?;
+    let linked = fs::hard_link(partial, &second);
+    let _ = fs::remove_file(&second);
+    match linked {
+        Err(e) if e.kind() == io::ErrorKind::StorageFull => Err(e),
+        // Both names were made here, so it is the file system that has none.
+        Err(e) => Err(at(io::ErrorKind::Unsupported, no_link(&e), name)),
+        Ok(()) => Ok(()),
+    }
+}
 /// Give a file its name only if nobody has it. A rename would replace what
 /// somebody else put there meanwhile. A second name for the file cannot, and it
 /// is there with all its content or not at all.
@@ -174,10 +190,7 @@ fn take(partial: &Path, name: &Path) -> io::Result<()> {
     use io::ErrorKind::AlreadyExists;
     fs::hard_link(partial, name).map_err(|e| match e.kind() {
         AlreadyExists => at(AlreadyExists, TAKEN, name),
-        kind => {
-            let what = format!("a backup takes its name with a hard link, which failed ({e})");
-            at(kind, what, name)
-        }
+        kind => at(kind, no_link(&e), name),
     })?;
     // Best effort, since the backup is there. The other name is unreferenced.
     let _ = fs::remove_file(partial);
@@ -346,6 +359,12 @@ impl Repository {
     /// **Another process may write meanwhile.** If that can have spoiled what was
     /// read, `read` runs again, so let it do nothing else. After about twenty
     /// times this gives up with [`io::ErrorKind::ResourceBusy`].
+    ///
+    /// **It has to be able to tell that somebody wrote.** If the repository has
+    /// no log at that moment, only the length and time of its files can say so.
+    /// FAT keeps times to two seconds, so there a head and a store can come from
+    /// two moments, as they can wherever somebody sets the time back. Then a
+    /// head may be missing in the store. A commit that loads still has its pin.
     ///
     /// **No other thread of this process may open the repository for writing
     /// meanwhile.** SQLite has one index of the log for each file and process.
@@ -692,7 +711,8 @@ impl Repository {
     /// meanwhile.
     ///
     /// The file system must have hard links. FAT and exFAT do not, and there a
-    /// backup fails. Make it elsewhere, close it and copy all its files.
+    /// backup fails as [`io::ErrorKind::Unsupported`] and leaves nothing. Make it
+    /// elsewhere, close it and copy all its files.
     ///
     /// Inside [`Self::look`] this is refused as [`Error::Unsupported`].
     pub fn backup(&self, to: &Path) -> Result<Repository, Failure> {
@@ -707,6 +727,7 @@ impl Repository {
             }
         }
         write_new(to, take, |partial, file| {
+            has_links(partial, to)?;
             let name = plain(partial);
             let name = name.to_str().ok_or(io::ErrorKind::InvalidFilename)?;
             self.db.execute(sql::COPY, [name])?;
