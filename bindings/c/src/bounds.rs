@@ -1,7 +1,7 @@
 //! What a session may use. Everything about the engine's options is here.
 use crate::{
     refused::Refused,
-    wire::{count, size},
+    wire::{count, only, size},
 };
 use knotrail::compute::{Budget, Evaluation, Options};
 use serde_json::Value;
@@ -20,6 +20,7 @@ const WORKERS: usize = 1;
 /// Compute with each change, also after a restart, and stop when asked.
 pub(crate) fn options(request: &Value, stop: &Flag) -> Result<Options, Refused> {
     let (limits, stop) = (&request["limits"], stop.clone());
+    only(limits, "limits", &["operations", "remembered"])?;
     Ok(Options {
         operations: size(limits, "operations")?,
         workers: WORKERS,

@@ -1,6 +1,6 @@
 //! Requests about graphs.
 use crate::{
-    handles::{self, taken, Held},
+    handles::{self, waited, Held},
     refused::Refused,
     wire::{a_use, count, edit, hex, list, node, option, pin, size, text, unhex},
 };
@@ -15,7 +15,7 @@ use knotrail::{
 use serde_json::{json, Value};
 use std::{
     path::Path,
-    sync::{Arc, Mutex, RwLock, RwLockReadGuard},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard},
 };
 
 type Result<T> = std::result::Result<T, Refused>;
@@ -23,11 +23,50 @@ type Result<T> = std::result::Result<T, Refused>;
 /// Graphs in memory, and the repository they came from if there is one.
 pub(crate) struct Shelf {
     store: RwLock<Store<'static>>,
+    /// Changes of sessions that read the store while the host runs. Whoever
+    /// starts one or wants to write holds this until it has the store. So a
+    /// writer waits only if there are none, for calls that end by themselves.
+    computing: Mutex<usize>,
     repository: Option<Mutex<Repository>>,
 }
+/// The store for as long as a session changes.
+pub(crate) struct Computing<'s> {
+    // Counts down before the store is let go.
+    _count: Count<'s>,
+    pub store: Reading<'s>,
+}
+type Reading<'s> = RwLockReadGuard<'s, Store<'static>>;
+struct Count<'s>(&'s Mutex<usize>);
+impl Drop for Count<'_> {
+    fn drop(&mut self) {
+        *counted(self.0) -= 1;
+    }
+}
+/// Nothing can panic under this lock.
+fn counted(count: &Mutex<usize>) -> MutexGuard<'_, usize> {
+    count.lock().unwrap_or_else(PoisonError::into_inner)
+}
 impl Shelf {
-    pub fn read(&self) -> Result<RwLockReadGuard<'_, Store<'static>>> {
-        taken(self.store.try_read())
+    /// For a call that asks nothing of the host. It waits for a commit.
+    pub fn read(&self) -> Result<Reading<'_>> {
+        waited(self.store.read())
+    }
+    /// For a call that may ask the host.
+    pub fn compute(&self) -> Result<Computing<'_>> {
+        let mut computing = counted(&self.computing);
+        let store = self.read()?;
+        *computing += 1;
+        drop(computing);
+        let _count = Count(&self.computing);
+        Ok(Computing { _count, store })
+    }
+    /// Wait for other calls, but refuse while a session computes: this may be
+    /// one of its operations, or something that an operation waits for.
+    fn write(&self) -> Result<RwLockWriteGuard<'_, Store<'static>>> {
+        match *counted(&self.computing) {
+            0 => waited(self.store.write()),
+            _ => Err(Refused::busy()),
+        }
     }
     /// Publish a prepared commit if a branch is named, and keep it in memory.
     fn add(
@@ -35,14 +74,14 @@ impl Shelf {
         branch: &Value,
         prepare: impl FnOnce(&Store<'_>) -> Result<Commit>,
     ) -> Result<Value> {
-        let mut store = taken(self.store.try_write())?;
+        let mut store = self.write()?;
         let branch = option(branch, |name| {
             let name = name.as_str();
             name.ok_or_else(|| Refused::request("branch must be text"))
         })?;
         let commit = prepare(&store)?;
         if let Some(branch) = branch {
-            taken(self.repository()?.try_lock())?.publish(branch, &commit, &[])?;
+            waited(self.repository()?.lock())?.publish(branch, &commit, &[])?;
         }
         Ok(hex(&commit.admit(&mut store)?).into())
     }
@@ -77,26 +116,27 @@ fn shelve(repository: Option<Repository>) -> Result<Value> {
     };
     Ok(handles::open(Held::Store(Arc::new(Shelf {
         store: RwLock::new(store),
+        computing: Mutex::default(),
         repository: repository.map(Mutex::new),
     })))
     .into())
 }
 pub(crate) fn heads(request: &Value) -> Result<Value> {
     let shelf = find(request)?;
-    let heads = taken(shelf.repository()?.try_lock())?.branches()?;
+    let heads = waited(shelf.repository()?.lock())?.branches()?;
     let head = |(name, tip): (String, Pin)| json!([name, hex(&tip)]);
     Ok(heads.into_iter().map(head).collect())
 }
 pub(crate) fn branch(request: &Value) -> Result<Value> {
     let shelf = find(request)?;
-    let mut repository = taken(shelf.repository()?.try_lock())?;
+    let mut repository = waited(shelf.repository()?.lock())?;
     let tip = repository.branch(text(request, "name")?, text(request, "from")?)?;
     Ok(hex(&tip).into())
 }
 pub(crate) fn attach(request: &Value) -> Result<Value> {
     let (bytes, expected) = (unhex(&request["segment"])?, pin(&request["pin"])?);
     let shelf = find(request)?;
-    taken(shelf.store.try_write())?.attach(bytes, expected, Verify::Now)?;
+    shelf.write()?.attach(bytes, expected, Verify::Now)?;
     Ok(Value::Null)
 }
 pub(crate) fn import_snapshot(request: &Value) -> Result<Value> {

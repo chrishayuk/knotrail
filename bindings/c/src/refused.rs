@@ -25,6 +25,14 @@ impl Refused {
     pub fn busy() -> Self {
         Self::new("busy", "another call is using this")
     }
+    /// The caller and this library do not speak the same requests.
+    pub fn format(library: u64, caller: u64) -> Self {
+        let message = format!("this library speaks format {library}, the caller format {caller}");
+        let mut refused = Self::new("format", message);
+        refused.0["library"] = library.into();
+        refused.0["caller"] = caller.into();
+        refused
+    }
     pub fn panicked(message: impl Display) -> Self {
         Self::new("panicked", message)
     }
@@ -65,6 +73,7 @@ impl From<Failure> for Refused {
                 let kind = match error.kind() {
                     ErrorKind::NotFound => "no_file",
                     ErrorKind::AlreadyExists => "file_exists",
+                    ErrorKind::Unsupported => "unsupported",
                     _ => "file",
                 };
                 Self::new(kind, error)

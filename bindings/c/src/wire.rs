@@ -47,6 +47,16 @@ fn float(value: &Value) -> Result<f64> {
 fn bits(value: f64) -> String {
     hex(&value.to_bits().to_be_bytes())
 }
+/// Refuse all but an object with some of these fields, so that a misspelt one
+/// cannot pass for one that was left out.
+pub(crate) fn only(from: &Value, what: &str, fields: &[&str]) -> Result<()> {
+    let object = from.as_object();
+    let object = object.ok_or_else(|| wrong(what, "an object"))?;
+    match object.keys().find(|key| !fields.contains(&key.as_str())) {
+        Some(key) => Err(Refused::request(format!("{what} has no field {key}"))),
+        None => Ok(()),
+    }
+}
 pub(crate) fn text<'v>(from: &'v Value, name: &str) -> Result<&'v str> {
     from[name].as_str().ok_or_else(|| wrong(name, "text"))
 }
@@ -109,10 +119,13 @@ impl<'v> Property<'v> {
             "float" => Some(Typed::Float(float(value)?)),
             "text" => value.as_str().map(Typed::Text),
             "bytes" => Some(Typed::Bytes(&self.bytes)),
-            "resource" => value[1]
-                .as_u64()
-                .map(|length| Ok::<_, Refused>(Typed::Resource(pin(&value[0])?, length)))
-                .transpose()?,
+            "resource" => match value.as_array().map(Vec::as_slice) {
+                Some([name, length]) => {
+                    let name = pin(name)?;
+                    length.as_u64().map(|length| Typed::Resource(name, length))
+                }
+                _ => None,
+            },
             _ => None,
         };
         let typed =
@@ -132,6 +145,16 @@ fn body(from: &Value) -> Result<Body> {
     )?)
 }
 fn declared_use(from: &Value) -> Result<EdgeDecl> {
+    let fields = [
+        "id",
+        "target",
+        "port",
+        "weight",
+        "label",
+        "origin",
+        "properties",
+    ];
+    only(from, "a use", &fields)?;
     let port = count(from, "port")?.try_into();
     Ok(EdgeDecl {
         id: count(from, "id")?,
@@ -142,7 +165,17 @@ fn declared_use(from: &Value) -> Result<EdgeDecl> {
     })
 }
 pub(crate) fn edit(from: &Value) -> Result<Edit> {
-    Ok(match text(from, "edit")? {
+    let kind = text(from, "edit")?;
+    let fields: &[&str] = match kind {
+        "put_node" => &["edit", "id", "label", "origin", "properties"],
+        "remove_node" | "remove_use" => &["edit", "id"],
+        "insert_use" => &["edit", "owner", "slot", "use"],
+        "replace_use" => &["edit", "use"],
+        "set_row" => &["edit", "owner", "uses"],
+        other => return Err(Refused::request(format!("there is no edit {other}"))),
+    };
+    only(from, kind, fields)?;
+    Ok(match kind {
         "put_node" => Edit::PutNode(count(from, "id")?, body(from)?),
         "remove_node" => Edit::RemoveNode(count(from, "id")?),
         "insert_use" => Edit::InsertEdge(
@@ -152,11 +185,10 @@ pub(crate) fn edit(from: &Value) -> Result<Edit> {
         ),
         "replace_use" => Edit::ReplaceEdge(declared_use(&from["use"])?),
         "remove_use" => Edit::RemoveEdge(count(from, "id")?),
-        "set_row" => {
+        _ => {
             let uses = list(from, "uses")?.iter().map(declared_use);
             Edit::SetRow(count(from, "owner")?, uses.collect::<Result<_>>()?)
         }
-        other => return Err(Refused::request(format!("there is no edit {other}"))),
     })
 }
 fn property((name, value): (&str, ordered2::Value<'_>)) -> Value {

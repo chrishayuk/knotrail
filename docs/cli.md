@@ -38,9 +38,43 @@ Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered res
 | `restore DATABASE ROOT NEW_FILE` | Verify and copy a single immutable revision |
 | `migrate DATABASE HEAD NEW_REPOSITORY` | Experimental. Carry every revision up to HEAD over to [ordered2 commits](ordered2.md#carry-a-history-over). The journal is only read |
 
-Results are JSON on stdout. IDs and node values use decimal strings to preserve 64-bit precision in JavaScript. Errors use stderr and exit code 1. Only publish opens a writable SQLite connection. Use a private dedicated journal. Other output paths must be new. Discard incomplete files after failed writes. A computed root describes observed bytes. Verify independently pinned roots before relying on content and compare the returned root on each use.
+Results are JSON on stdout. IDs and node values use decimal strings to preserve 64-bit precision in JavaScript. Errors use stderr and exit code 1. Of the commands above, only publish and migrate write to a SQLite file, and migrate only to a new one. A command that is given a file of another kind says what the file is and which commands read it. Use a private dedicated journal. Other output paths must be new. Discard incomplete files after failed writes. A computed root describes observed bytes. Verify independently pinned roots before relying on content and compare the returned root on each use.
 
 The commands above share these bounds. The CLI caps snapshots at 64 MiB and queries at 100,000 visits. The HTML viewer accepts 1–512 nodes and at most 4,096 uses. It embeds all displayed data in one file, so keep that file as private as the input. There is no network service. The visual overview may group parallel connections. Inspect the slots for their separate identities.
+
+## Look into an ordered2 repository
+
+**Experimental,** like the [format](ordered2.md). These commands read a repository that the library wrote with `ordered2::Repository`, that `migrate` made, or that a live graph keeps in `graph.db`:
+
+```text
+knotrail migrate grid.db "$head" grid.commits
+knotrail inspect grid.commits
+knotrail log grid.commits main
+knotrail show grid.commits main 4
+knotrail diff grid.commits 3f9a main
+knotrail audit grid.commits 1000
+```
+
+| Command | Result |
+|---|---|
+| `inspect REPOSITORY` | Every branch with its tip, the state of the graph there and its size |
+| `log REPOSITORY COMMIT [MOST]` | The commit and those before it, with parents and sizes, each after all that continue it. It lists 100 unless told otherwise, and `revisions` counts all |
+| `show REPOSITORY COMMIT ID` | One occurrence: its declaration, what it `reads` in slot order and what it is `read_by` |
+| `diff REPOSITORY COMMIT COMMIT` | Occurrences and uses that the two declare differently, before and after |
+| `reach REPOSITORY COMMIT ID` | All that an occurrence depends on and all that depends on it, the nearest first |
+| `why REPOSITORY COMMIT ID INPUT` | The shortest way by which the first depends on the second |
+| `audit REPOSITORY [COMMIT] STEPS` | Rebuild every graph and replay every change, up to a commit or for all branches. Refuses if there are more commits than STEPS |
+
+**COMMIT** is the name of a branch, or a commit by at least its first four hexadecimal digits. Whatever could mean two commits is refused.
+
+**Nothing is changed.** No command here creates or changes a file, not even the files that SQLite puts beside a database. Another process may have the repository open and publish meanwhile. If that spoils a read, the command reads again, and gives up if the file keeps changing.
+
+**Everything is read into memory and checked first,** packs included. A repository larger than memory needs the library, which can [map its packs](ordered2.md#repository-packs-and-recovery).
+
+- IDs, origins, weights and numbers in properties are decimal strings. A property names its `type`: `bool`, `int`, `uint`, `float`, `text`, `bytes` or `resource`. Bytes and pins are hexadecimal.
+- `reach` and `why` follow every use. The repository does not know which ones an application delays.
+- An audit does not say who published a history. Give it a commit from a trusted place. A branch only says where the file ends.
+- `verify`, `query`, `view`, `repoint`, `publish`, `restore` and `migrate` work on ordered1 only.
 
 ## Run a graph that waits and changes
 
@@ -159,12 +193,19 @@ Use `knotrail --help` for syntax and `knotrail --version` for the build version.
 |---|---|
 | Snapshot creation, inspection, verification, edit, publication, HTML export and restore | `root`, `parent`, `nodes`, `edges`, `profile` |
 | Query | `root`, `query`, `visits`, `result` (IDs, node objects or a numeric count) |
-| Audit | `root`, `revisions` |
+| Audit of a journal | `root`, `revisions` |
+| Inspect a repository | `profile`, `packs`, `branches` with `name`, `commit`, `state`, `nodes` and `edges` |
+| Log | `commit`, `revisions`, `log` with `commit`, `parents`, `state`, `nodes` and `edges` |
+| Show | `commit`, `id`, `label`, `origin`, `properties`, `reads`, `read_by` |
+| Diff | `from`, `to`, and `nodes` and `edges` with `id`, `before` and `after`. Null means that it is not there |
+| Reach | `commit`, `id`, `label`, `depends_on`, `needed_by` |
+| Why | `commit`, `id`, `label`, `on`, `is_dependent`, `path` |
+| Audit of a repository | `commit` or the number of `branches`, `revisions` |
 | Migrate | `branch`, `revisions` with the `commit` for each `root`, `journal_bytes`, `commit_bytes` |
 | Live status | `tick`, `ticks`, `root`, `operations` with `reads` and either `value` or `waits_for` |
 | Live change | Also `changed_tick`, `ran` and `graphs_derived` |
 
-Roots use 64 hexadecimal digits. Use the literal `genesis` only as the first publication's expected parent. An audit limit counts revisions including the tip and genesis. Restore writes a new snapshot file and leaves the journal head unchanged.
+Roots of ordered1 use all 64 hexadecimal digits. Use the literal `genesis` only as the first publication's expected parent. An audit limit counts revisions including the tip and genesis. Restore writes a new snapshot file and leaves the journal head unchanged.
 
 - If a query reports `Limit`, count the starting lookup and all inspected slots. Retry with a larger bounded budget or narrow the pattern.
 - On a stale parent, compare the expected tip with a trusted receipt before publishing again. An audit needs the actual expected tip.
