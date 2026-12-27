@@ -19,6 +19,8 @@ type Known = (Option<u64>, Option<Pin>, Option<Pin>);
 struct Seen {
     ticks: u64,
     graphs: Vec<Option<Pin>>,
+    /// What the last tick learned.
+    tip: Pin,
     results: BTreeMap<(u64, u64), Known>,
 }
 fn seen(session: &Session<Toy>) -> Seen {
@@ -31,7 +33,8 @@ fn seen(session: &Session<Toy>) -> Seen {
     };
     Seen {
         ticks,
-        graphs: (0..=ticks).map(|tick| session.revision_at(tick)).collect(),
+        graphs: (0..ticks).map(|tick| session.revision_at(tick)).collect(),
+        tip: session.revision(),
         results: places.map(result).collect(),
     }
 }
