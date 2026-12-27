@@ -1,5 +1,6 @@
 #![cfg(all(
     feature = "compute",
+    feature = "snapshot",
     feature = "sqlite",
     any(
         all(target_os = "macos", target_arch = "aarch64"),
@@ -187,7 +188,9 @@ fn a_compaction_loses_nothing() {
 }
 #[test]
 fn a_backup_is_complete_or_has_no_name() {
+    // It is safe whatever the durability of what is copied.
     keeps_all(&on_device(&[Step::Backup]), SOME);
+    keeps_all(&on_system(&[Step::Backup]), SOME);
 }
 #[test]
 fn a_new_repository_is_there_with_all_that_was_published() {
@@ -239,6 +242,7 @@ fn the_same_with_many_more_states() {
     for steps in [&[Step::Next][..], &[Step::NextPacked], &COMPACT, &LIFE] {
         keeps_all(&on_device(steps), MORE);
     }
+    keeps_all(&on_system(&[Step::Backup]), MORE);
     for what in [Saves::Sessions, Saves::Evolutions] {
         keeps_all(&Saving::new(what, 2, 1), MORE);
         keeps_all(&Saving::new(what, 0, 3), MORE);
