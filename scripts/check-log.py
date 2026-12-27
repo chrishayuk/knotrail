@@ -174,8 +174,11 @@ class Standing:
 
     def __init__(self, on, digest, ticks, before):
         self.on, self.digest, self.ticks, self.before = on, digest, ticks, before
-        self.is_void = self.is_confirmed = False
+        self.is_void = self.is_confirmed = self.is_refuted = False
         self.start = 0
+
+    def counts(self):
+        return self.is_confirmed and not self.is_refuted and not self.is_void
 
 class Session:
     """What a log says when it is followed without the consumer's operations."""
@@ -252,7 +255,11 @@ class Session:
             checkpoint = self.checkpoints.get(said[0])
             require(checkpoint and checkpoint.digest == said[1], "no such checkpoint")
             require(not checkpoint.is_void, "a void checkpoint was verified")
+            start = self.checkpoints.get(said[2])
+            require(said[2] == 0 or start and said[2] < said[0] and start.counts(),
+                    "verified from a checkpoint that does not count")
             if said[3] != SAME:
+                checkpoint.is_refuted = True
                 self.doubt(said[0])
             elif not checkpoint.is_confirmed or said[2] < checkpoint.start:
                 checkpoint.is_confirmed, checkpoint.start = True, said[2]

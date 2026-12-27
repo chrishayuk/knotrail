@@ -41,12 +41,16 @@ pub enum Unadmitted {
     /// A tick before the checkpoint changed since. It stays void also after the
     /// change was taken back.
     Void,
+    /// The checkpoint that it was made again from does not count, or not any
+    /// more. So the receipt says nothing, whatever it found.
+    Unfounded,
 }
 impl fmt::Display for Unadmitted {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Unknown => "the session has no such checkpoint",
             Self::Void => "a tick before the checkpoint has changed since",
+            Self::Unfounded => "the checkpoint it was made again from does not count",
         })
     }
 }
@@ -86,6 +90,12 @@ impl Standings {
     /// Returns whether this changes anything.
     pub fn admit(&mut self, receipt: &Receipt) -> Result<bool, Unadmitted> {
         let before = *self.find(receipt)?;
+        let counts = |s: &Standing| s.entry == receipt.from && s.has_authority();
+        let is_founded =
+            receipt.from < receipt.entry && (receipt.from == 0 || self.0.iter().any(counts));
+        if !is_founded {
+            return Err(Unadmitted::Unfounded);
+        }
         let at = self.0.iter().position(|s| s.entry == receipt.entry);
         let now = &mut self.0[at.ok_or(Unadmitted::Unknown)?];
         match receipt.finding {
