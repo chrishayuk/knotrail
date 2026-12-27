@@ -91,3 +91,47 @@ fn a_compacted_past_can_be_branched_from_after_loading_it_again() {
     let store = repo.load(Verify::Now).unwrap();
     assert_eq!(nodes(&store, past[1]), 2);
 }
+/// Two repositories, each with all of its history in one pack. Whoever maps the
+/// packs of the first one gets that of the second.
+fn mixed_up(ours: &Dir, theirs: &Dir) -> (Repository, Store<'static>, Vec<Pin>, Vec<Pin>) {
+    let (mut repo, mut store) = (ours.create(), Store::new());
+    let past = published(&mut repo, &mut store);
+    repo.compact(&store, LIMIT).unwrap();
+    let (mut other, mut store) = (theirs.create(), Store::new());
+    let root = commit(&store, &[], &[add(50)]).unwrap();
+    other.publish(MAIN, &root, &[]).unwrap();
+    let root = root.admit(&mut store).unwrap();
+    let next = commit(&store, &[root], &[add(51)]).unwrap();
+    other.publish(MAIN, &next, &[]).unwrap();
+    let foreign = vec![root, next.admit(&mut store).unwrap()];
+    other.compact(&store, LIMIT).unwrap();
+    let pack = other.packs().unwrap().remove(0).path;
+    let store = repo.load_mapped(|_| fs::read(&pack)).unwrap();
+    (repo, store, past, foreign)
+}
+/// Otherwise the branch would lead nowhere, and no compaction could ever finish.
+#[test]
+fn a_pack_of_another_repository_starts_no_branch() {
+    let (ours, theirs) = (Dir::new("ours"), Dir::new("theirs"));
+    let (mut repo, store, past, foreign) = mixed_up(&ours, &theirs);
+    assert_eq!(nodes(&store, foreign[1]), 2);
+    for tip in &foreign {
+        assert!(is_missing(repo.branch_at("dangling", *tip, &store)));
+    }
+    let store = repo.load_mapped(fs::read).unwrap();
+    repo.branch_at("early", past[0], &store).unwrap();
+    repo.compact(&store, LIMIT).unwrap();
+    assert_eq!(nodes(&repo.load(Verify::Now).unwrap(), past[0]), 1);
+}
+/// What such a pack holds counts as nowhere, so a publication brings it along.
+#[test]
+fn a_publication_relies_on_no_pack_of_another_repository() {
+    let (ours, theirs) = (Dir::new("ours-new"), Dir::new("theirs-new"));
+    let (mut repo, store, _, foreign) = mixed_up(&ours, &theirs);
+    let same = commit(&store, &[], &[add(50)]).unwrap();
+    assert_eq!(same.pin(), foreign[0]);
+    repo.publish("same", &same, &[]).unwrap();
+    let store = repo.load(Verify::Now).unwrap();
+    assert_eq!(nodes(&store, same.pin()), 1);
+    repo.compact(&store, LIMIT).unwrap();
+}
