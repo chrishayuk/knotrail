@@ -14,7 +14,7 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 |---|---|---|
 | [1](#goal-1-embedded-foundation) | Yes | Nothing |
 | [2](#goal-2-faster-hashing-workbench-and-the-first-experiments) | Yes | Nothing |
-| [3](#goal-3-storage-qualification-and-graph-evolution) | No | Power loss, and a graph larger than memory |
+| [3](#goal-3-storage-qualification-and-graph-evolution) | No | Power loss, and the chunk size on real graphs of QLM |
 | [4](#goal-4-incremental-runtime) | No | An independent review, and a second consumer |
 | [5](#goal-5-computational-substitution) | No | An independent review, and a new input that needs no new observation |
 | [6](#goal-6-scale-and-native-persistence) | No | A run at 100 million, and a real model |
@@ -45,7 +45,7 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 
 | Evidence | How |
 |---|---|
-| Five of the nine points on the list are ticked | See the list |
+| Six of the nine points on the list are ticked | See the list |
 | An independent reader gives the same verdict on forged histories | Automatic, in the [check script](../scripts/check-ordered2.py) |
 | [A killed writer](../tests/ordered2_recovery.rs) leaves a complete history | Automatic with `System`. [By hand](ordered2.md#measurements) with `Device` |
 | [Seven defects](../tests/repository_faults.rs) in how a repository handled failed, lost and shared files are fixed. A [backup](../tests/repository_faults.rs) is complete or not there wherever the process stops | Automatic. Stopping at every step only on macOS with arm64 |
@@ -53,12 +53,12 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | ordered1 bytes [stay the same](../cli/tests/lifecycle.rs) and are still read | Automatic |
 | [The acceptance test](../examples/branches.rs) of this goal | Automatic with 1,000 nodes. By hand with a million |
 | [A mapped graph of 100 million nodes](ordered2.md#measurements) is read in place | By hand |
+| [A graph larger than memory](ordered2.md#measurements), 7.4 GB within 2 GB, is walked and edited, and each of 25 killed writers left every reported commit | By hand |
 | [A graph of QLM](ordered2.md#a-trained-qlm-graph) keeps its behaviour through edits, a merge and compaction | By hand, with 56 operations |
 
 | Missing | Who |
 |---|---|
 | Power loss on real devices. Nothing was tried | Engine |
-| Edits, walks and recovery on a graph larger than memory. Only opening and reading rows was tried, by hand | Engine |
 | The chunk size, measured on real graphs of QLM. The one that exists is too small to decide it | Engine and QLM |
 | A target for scattered walks, agreed with consumers. On git's own history they are 1.8 times slower than ordered1 | Engine and QLM |
 
