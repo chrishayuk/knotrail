@@ -34,6 +34,7 @@
 - `linked` names all that its users need: `Related`, `Outgoing` and `Incoming` are there too. `incident` and `outgoing` become private once QLM has moved.
 - Build tests with a little optimisation, and give CI 45 minutes. macOS jobs were cut off at 20 without a failure.
 - Draft a [specification](docs/specification.md) of what v1.0 would promise. It names the test behind each promise, and says plainly which have none. It promises nothing until v1.0. A second page says [where the ten goals stand](docs/acceptance.md).
+- Specify [how a cause is built](docs/causes.md), byte for byte. A fixture holds 82 causes and provenances, and a Python reader computes them without the Rust code. No cause changes.
 - Say in [one place](docs/adopting.md#replace-your-own-graph-structures) which modules are settled and which are experimental. Several guides contradicted it, each other or the code.
 - **A new tick on demand no longer costs the size of the graph.** Each tick marked again every result that was never asked for, which after resuming is all of them. A mark at the last tick now holds for the next ones.
 - **A new tick on demand no longer costs the size of the graph.** Each tick marked again every result that was never asked for, which after resuming is all of them. A mark at the last tick now holds for the next ones, and an occurrence that reads its own past and is in doubt already is passed by: at 100,000 such occurrences a tick took 107 ms and now takes 0.007 ms.

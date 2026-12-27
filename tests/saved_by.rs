@@ -1,7 +1,10 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! What an earlier release saved continues, with every result that it stored.
 //!
-//! To add a release, run the ignored test in a checkout of its tag.
+//! To add a release, copy this file and its two files in `tests/data` into a
+//! checkout of its tag. Run the ignored test there, with KNOTRAIL_WRITE_SAVED
+//! naming a directory. Use what that release has: v0.7.7 knows `Limits` with
+//! the first three fields, and no `Options`.
 use knotrail::{
     compute::{Archive, Call, Codec, Evolution, Evolve, Operations, Options, Session},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
