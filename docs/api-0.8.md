@@ -1,20 +1,19 @@
-# Proposed API for v0.8
+# API for v0.8
 
-**A proposal. Nothing here is built, and nothing breaks before it is agreed.** It covers `compute` and `ordered2`, and says what happens to the modules around them. The last section lists the decisions to make.
+**Agreed on 27 December 2026 after an independent review, and being built.** It covers `compute` and `ordered2`, and says what happens to the modules around them. The last section lists what was decided and why.
 
-v0.8 should be a small engine whose parts have one way to do each thing. So this proposal mostly removes and joins. It adds two names: `Options` and one measure of work.
+v0.8 should be a small engine whose parts have one way to do each thing. So this proposal mostly removes and joins. It adds one type, `Options`.
 
 ## What is wrong today
 
 | Problem | Where it shows |
 |---|---|
 | **Five places to configure a session** | `Limits`, `Budget`, `Evaluation`, `Schedule`, and a second constructor for a budget from the start |
-| **Two bounds on nearly the same thing** | `Limits::operations` and `Budget::logical.operations` refuse with different errors. Only the first leaves early stopping on |
 | **An evolution can do less than a session, silently** | `Evolution::new` cannot start under a budget |
 | **A setting that changes by itself** | A new session is `Eager`. A resumed one is `OnDemand`, whatever it was when it was saved |
 | **Two ways to resume, with different errors** | `resume` returns `Failure`, and `resume_within` returns `Unresumed` |
 | **Methods written out twice** | `Probe` repeats seven reading methods of `Session` |
-| **Three ways to publish** | `publish`, `publish_with` and `publish_packed`. The last one cannot keep notes |
+| **Three ways to publish** | `publish`, `publish_with` and `publish_packed`. Only one of them can keep notes |
 | **Basic types in the wrong place** | `Id`, `Pin` and `Error` belong to every layer, but live in `snapshot`, the module of the older format |
 
 ## Modules and who depends on whom
@@ -32,7 +31,8 @@ structures        linked, attributes, identity, undo, ...   (depend on nothing h
 ```
 
 - **Dependencies point down only.** `ordered2` never learns that anything is computed. `compute` never learns about substitution.
-- **`Id`, `Pin`, `pin` and `Error` move to the crate root.** `snapshot` keeps re-exporting them, so existing code compiles.
+- **`Id`, `Pin` and `Error` move to the crate root,** without any feature. `pin` moves too, and needs `snapshot` for its digest. The module `snapshot` keeps re-exporting all four, so existing code compiles.
+- **`identity::Id` becomes `identity::Handle`.** It is not the number of a node, and two types called `Id` would be confused.
 - **The structures stay free of both.** An application can use them without storing anything in Knotrail, as QLM does.
 - **`ordered2` keeps its name.** It says which format is meant, and its bytes can still change. A lasting name is a decision for v1.0.
 
@@ -52,40 +52,25 @@ structures        linked, attributes, identity, undo, ...   (depend on nothing h
 ### One set of options
 
 ```rust
-#[non_exhaustive]
 pub struct Options {
-    pub workers: usize,         // 1
-    pub remembered: usize,      // bytes of replaced results, 0
-    pub evaluation: Evaluation, // Eager
-    pub schedule: Schedule,     // Waves
-    pub budget: Budget,         // UNLIMITED
+    pub operations: usize,      // examined in one pass
+    pub workers: usize,
+    pub remembered: usize,      // bytes of replaced results
+    pub evaluation: Evaluation,
+    pub schedule: Schedule,
+    pub budget: Budget,         // for each call
 }
 
-let mut options = Options::default();
-options.workers = 4;
-let session = Session::new(ops, &graph, options)?;
+const OPTIONS: Options = Options { workers: 4, ..Options::DEFAULT };
+let session = Session::new(ops, &graph, OPTIONS)?;
 ```
 
-- `Session::new` and `Evolution::new` both take it, and the budget holds from the start. `Session::within` goes.
-- `options()` reads it and `set_options()` replaces it. The four setters on each type go.
-- It is `non_exhaustive`, so a later option breaks nobody.
+- `Session::new` and `Evolution::new` both take it, and the budget holds from the start. `Session::within` and `Limits` go.
+- `options()` reads it and `set_options()` replaces it. The setters on each type go.
+- **`Options::DEFAULT` bounds nothing,** uses one worker, remembers nothing and computes with the change. Today every caller must choose a bound on operations. That made most programs write a very large number, so it is now a choice.
+- It is a plain struct, so it can be a constant. A new field would break code that writes all of them, so none is added within 0.8.
 
-### One way to bound work
-
-`Limits` goes. Its `operations` becomes a third measure in `Budget`, next to logical and physical work:
-
-```rust
-pub struct Budget {
-    pub logical: Work,     // what the answer takes, whatever is cached
-    pub physical: Work,    // what was really done
-    pub examined: u64,     // operations looked at
-    pub stop: Option<Stop>,
-}
-```
-
-It has to stay separate. A logical bound must refuse the same calls whatever is held, so it suspends [stopping early](compute.md#stopping-where-values-stay-the-same). A bound on what is examined does not. `Refusal::Limit` goes, and this refuses with `Refusal::Budget` like the others.
-
-**One change of meaning:** the old limit holds for each pass, and one call of an evolution can take several. The new one holds for the whole call.
+**The bound on examined operations stays what it is.** It holds for each pass, so it follows the size of the graph and the reach of one change. A bound for a whole call would have to grow with the history of an evolution, or a session that could be resumed yesterday would be refused tomorrow. It never depends on what is cached. It does depend on [stopping early](compute.md#stopping-where-values-stay-the-same), which examines less, and unlike a bound on logical work it leaves that on. It keeps its own refusal, `Refusal::Limit`.
 
 ### Session, evolution and probe
 
@@ -94,7 +79,7 @@ It has to stay separate. A logical bound must refuse the same calls whatever is 
 | Change | `observe`, `intervene`, `withdraw`, `reinstate`, `revise` | The same, with `rebase` for `revise` |
 | Compute | `demand`, `settle` | The same |
 | Read | `value`, `status`, `pending`, `cause`, `provenance`, `observed`, `blockers`, `basis`, `spent` | Through `session()` |
-| Stop early | `skip_provenance`, `trace_provenance`, `find_provenance` | Not available, and documented as such |
+| Stop early | `skip_provenance`, `trace_provenance`, `find_provenance` | Not available. The guide says so |
 | Try | `probe` | `probe` |
 | Look after | `check`, `release` | The same |
 
@@ -112,8 +97,10 @@ let resumed = archive.resume_evolution("name", ops, &mut store, options)?; // Op
 ```
 
 - `resume_within` and `Archive::with_budget` go, because the options carry the budget.
+- **Sessions and evolutions keep a pair of methods each.** Joining them would hide a real difference: an evolution derives graphs, so it needs a store that it can write to, and it returns the commits it made.
 - Both return `Unresumed`, which tells a damaged archive from a refusal.
 - **Resuming never computes results by itself,** except those of editors, without which an evolution has no graph. `options.evaluation` applies from the first change on. So the setting is always the one that the caller chose. As today, `settle` brings everything up to date, and [stopping early](compute.md#stopping-where-values-stay-the-same) needs that first.
+- `with_most_written`, `written`, `held` and `rejected` stay as they are.
 - **The two oldest layouts of saved sessions are no longer read.** Nothing since v0.4.2 writes them. Saving once with v0.7.7 moves a session to the present one.
 
 ## `ordered2`
@@ -121,7 +108,7 @@ let resumed = archive.resume_evolution("name", ops, &mut store, options)?; // Op
 | Today | v0.8 |
 |---|---|
 | `Repository::open`, `open_with` | `open(file, durability)`. The choice between surviving a crash and surviving power loss is worth seeing |
-| `publish`, `publish_with`, `publish_packed` | `publish(branch, &commit, &notes)`. A commit too large for SQLite goes to a pack file by itself |
+| `publish`, `publish_with`, `publish_packed` | `publish(branch, &commit, &notes)` and `publish_packed` with the same arguments. Which one to use stays the caller's choice, because only the caller knows what comes next |
 | `load`, `load_mapped` | Both stay. One owns its bytes, the other borrows a mapping |
 | `commit`, `merge`, `revert`, `diff`, `audit`, `compact` and the other functions | They stay as they are. Turning them into methods would change every caller and gain nothing |
 | `Graph`, `Store`, `Edit`, `Body`, `EdgeDecl`, `Occurrence`, `Row` | They stay as they are |
@@ -146,30 +133,24 @@ let resumed = archive.resume_evolution("name", ops, &mut store, options)?; // Op
 | **Saved sessions** | v0.8 resumes what v0.7.7 saved, and finds its cached results. That needs causes to stay the same, bit for bit |
 | **Going back** | Not promised. Keep a copy before you save with v0.8 |
 | **Meaning** | A refused call changes no result. Workers, caches and early stopping change no result and no cause. Equal values never imply equal future computation |
-| **Not promised** | Times, memory, physical work, `substitution`, and which of several refusals is reported when the schedule changes |
+| **Not promised** | Times, memory, physical work, `substitution`, stopping early in an evolution, and which of several refusals is reported under `Schedule::OneByOne` |
 
-## Room for several machines
+## Several machines
 
-Nothing here is built for distribution. These properties make it possible later, and v0.8 must not lose them:
-
-- **Commits, states and causes name content, not places.** No path, address, thread or time may enter a cause.
-- **A result can already be handed over.** The archive finds one by its cause and stores it through `Codec`. Another machine would need no more than that.
-- **What crosses a boundary is explicit.** The inputs of an operation are its ordered uses, its observation and the topics it watches.
-- **Evidence and one commit are enough to rebuild a session,** wherever that happens.
-
-One gap stays open: an `Id` is unique only within one graph. Across graphs a reference needs the commit as well, and moving a region between graphs would give up its ids. No consumer needs that yet, so nothing is added.
+Nothing here is built for them. What must not be lost is in the [roadmap](../roadmap.md#keep-distribution-possible).
 
 ## Moving from v0.7.7
 
 | v0.7.7 | v0.8 |
 |---|---|
-| `Limits { operations, workers, remembered }` | `Options`, with `budget.examined` for `operations` |
+| `Limits { operations, workers, remembered }` | `Options { operations, workers, remembered, ..Options::DEFAULT }` |
 | `Session::within(ops, &graph, limits, budget)` | `Session::new(ops, &graph, options)` |
 | `set_limits`, `set_budget`, `set_evaluation`, `set_schedule` | `set_options` |
-| `Refusal::Limit` | `Refusal::Budget(Measure::Examined, Resource::Operations)` |
-| `Archive::resume_within`, `with_budget` | `resume` and `resume_evolution` with options |
+| `Archive::resume_within`, `with_budget` | `resume` and `resume_evolution` with options. The budget then stays in force. To bound only the resuming, call `set_options` afterwards |
+| Relying on `OnDemand` after resuming | Say so in the options |
 | `Repository::open(file)` | `open(file, Durability::Device)` |
-| `publish_with`, `publish_packed` | `publish(branch, &commit, &notes)` |
+| `publish(branch, &commit)`, `publish_with` | `publish(branch, &commit, &notes)`, with `&[]` for none |
+| `identity::Id` | `identity::Handle` |
 | `snapshot::{Id, Pin, Error}` | `knotrail::{Id, Pin, Error}`. The old paths still work |
 
 QLM uses neither `compute` nor `ordered2`, so only the private modules concern it. The command line tool, the importers, the qualification programs and the examples change with each step.
@@ -180,16 +161,17 @@ Each step is one pull request with an independent review, and leaves the tests g
 
 1. Remove `replay` and `watch`.
 2. Move `Id`, `Pin` and `Error`.
-3. Add `Options` and the bound on examined operations. Pin with tests that the new bound refuses exactly where the old one did for a single pass.
+3. Add `Options`. Tests pin that every bound refuses where it did, in calls with one pass and with several.
 4. Join the ways to resume, and stop reading the two oldest layouts. A file saved by v0.7.7 becomes a fixture, and its cached results must be found.
 5. Join the ways to open and publish.
 6. After QLM's main has moved: make `outgoing`, `incident` and `holders` private.
 
 Making [wide passes cheaper](../qualify/examples/held.rs) happens alongside and changes no name.
 
-## Decisions to make
+## What was decided
 
-1. **One `Options`, with `Limits` gone.** Recommended. It touches every program that opens a session, which is why it should happen now or not at all.
-2. **Resuming keeps the evaluation that the caller chose.** Recommended. A program that relied on `OnDemand` after resuming must now say so. Otherwise its first change computes what it affects and what that needs, where it computed nothing before.
-3. **`Durability` must be named when opening.** Recommended, though it makes the shortest program one word longer.
-4. **A source promise for 0.8 only.** Recommended. A longer one should wait until a consumer runs on `compute`.
+1. **One `Options`, and `Limits` goes.** It touches every program that opens a session, so it happens now or not at all.
+2. **Resuming keeps the evaluation that the caller chose.** A program that relied on `OnDemand` must say so. Otherwise its first change computes what it affects and what that needs, where it computed nothing before.
+3. **`Durability` is named when opening.** The shortest program gets one word longer, and nobody finds out afterwards which one they had.
+4. **A source promise for 0.8 only.** A longer one waits until a consumer runs on `compute`.
+5. **No bound for a whole call on examined operations.** It was proposed, and the review showed why it would be wrong.
