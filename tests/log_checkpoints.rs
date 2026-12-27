@@ -346,6 +346,8 @@ fn a_refuted_checkpoint_takes_those_confirmed_from_it_along() {
     assert_eq!(e.admit(&unknown), Err(Unadmitted::Unknown));
     let before = seen(e.session());
     assert_eq!(e.admit(&receipt), Ok(true));
+    // What was held there is given up and computed again.
+    assert!(e.session().value(0, 5).is_none());
     save(&mut log, &mut e);
     assert_eq!(log.standings().unwrap(), e.session().checkpoints());
     assert_eq!(authority(&e), [false; 3]);
@@ -413,6 +415,70 @@ fn a_session_goes_on_from_its_checkpoint_and_a_wrong_result_is_named() {
     assert!(seen(&twin) == seen(&s));
 }
 
+/// Says that it is [`Bits`] and reads something else.
+struct Shifted;
+impl Codec for Shifted {
+    type Value = f64;
+    fn version(&self) -> Pin {
+        Bits.version()
+    }
+    fn encode(&self, value: &f64) -> Vec<u8> {
+        Bits.encode(value)
+    }
+    fn decode(&self, bytes: &[u8]) -> Option<f64> {
+        Bits.decode(bytes).map(|value| value + 1.0)
+    }
+}
+#[test]
+fn a_result_that_reads_as_another_value_is_not_taken_over() {
+    let mut store = Store::new();
+    let first = build(&mut store, &[], &base(0.0));
+    let graph = Graph::open(&store, first).unwrap();
+    let mut e = Evolution::new(Pupil::default(), &graph, LIMITS).unwrap();
+    e.observe(&mut store, [(PROMPT, 1.0)]).unwrap();
+    let (mut log, saved) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
+    e.hand_over(saved).unwrap();
+    let entry = mark(&mut log, &mut e, &store);
+    let receipt = verify(&log, entry, &mut store, 0);
+    e.admit(&receipt).unwrap();
+    save(&mut log, &mut e);
+    let (ops, budget) = (Pupil::default(), Budget::UNLIMITED);
+    let made = log.evolution(ops, &Shifted, &mut store, LIMITS, budget);
+    assert_eq!(made.map(|_| ()).unwrap_err(), Unmade::Value { entry });
+}
+/// An index answers for occurrences that nobody asked about yet, also for those
+/// that read an earlier tick, and a checkpoint has to hold what these read.
+#[test]
+fn a_checkpoint_holds_the_same_with_an_index() {
+    let mut store = Store::new();
+    let first = build(&mut store, &[], &base(0.0));
+    let index = DeclaredIndex::build(&Pupil::default(), &Graph::open(&store, first).unwrap());
+    let index = index.unwrap().admit(&mut store).unwrap();
+    let graph = Graph::open(&store, first).unwrap();
+    let mut all = vec![];
+    for index in [None, Some(index)] {
+        let options = Options { index, ..LIMITS };
+        let mut s = Session::new(Pupil::default(), &graph, options).unwrap();
+        assert_eq!(s.is_indexed(), index.is_some());
+        for value in [1.0, 0.75, 0.375] {
+            s.observe(&graph, [(PROMPT, value), (WAITS, 1.0)]).unwrap();
+        }
+        let (mut log, saved) = Log::of(LINEAGE, "s", &Bits, &s).unwrap();
+        s.hand_over(saved).unwrap();
+        let checkpoint = s.checkpoint(&graph, &Bits).unwrap();
+        let saved = log.add(&Bits, &s).unwrap();
+        s.hand_over(saved).unwrap();
+        log.attach(checkpoint.clone()).unwrap();
+        let options = Options { index, ..LIMITS };
+        let budget = Budget::UNLIMITED;
+        let receipt = log.verify_session(4, Pupil::default(), &Bits, &store, options, budget);
+        assert_eq!(receipt.unwrap().finding, None);
+        all.push(checkpoint);
+    }
+    // Two ticks back reads one occurrence and one tick back another.
+    assert!(all[0].results() > 8);
+    assert!(all[0] == all[1]);
+}
 /// Restoring what was lost has a limit of its own, for each call. A call that
 /// needs more is refused by that name and changes nothing.
 #[test]

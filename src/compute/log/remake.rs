@@ -132,12 +132,14 @@ impl<E> From<Unread> for Unmade<E> {
         Self::Unread(unread)
     }
 }
-/// On demand, so that nothing runs which a learned graph does not need, and
+/// Without an index, because a checkpoint and what is lost need every use with a
+/// delay. On demand, so that nothing runs which a learned graph does not need, and
 /// bounded only by the budget for all of it.
 fn making(options: &Options, budget: Budget) -> Options {
     Options {
         operations: usize::MAX,
         evaluation: Evaluation::OnDemand,
+        index: None,
         budget,
         ..options.clone()
     }
@@ -580,5 +582,45 @@ fn other_kind<E>(entry: &Entry) -> Unmade<E> {
     match kind {
         Kind::ObserveLate => Unread::Unsupported { entry, kind }.into(),
         _ => Unmade::OtherKind { entry, kind },
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    /// Entries name only the commit for the next tick, so nothing else notices a
+    /// commit in between that a correction led to and that is another one now.
+    #[test]
+    fn a_receipt_names_the_first_tick_on_another_commit() {
+        let content = |commits: &[(u64, u8)]| Content {
+            contract: ExecutionContract {
+                operations: [1; 32],
+                codec: [2; 32],
+                numerics: None,
+            },
+            ticks: 4,
+            commits: commits
+                .iter()
+                .map(|(tick, pin)| (*tick, [*pin; 32]))
+                .collect(),
+            results: BTreeMap::new(),
+        };
+        let held = Checkpoint::new((7, [0; 32]), None, content(&[(0, 1), (2, 2), (4, 3)]));
+        let all = held.content.commits.clone();
+        let of = |made| receipt(8, None, &held, &all, &content(made)).finding;
+        assert_eq!(of(&[(0, 1), (2, 2), (4, 3)]), None);
+        for (made, tick, is, was) in [
+            (&[(0, 1), (3, 2), (4, 3)][..], 2, 1, 2),
+            (&[(0, 1), (2, 5), (3, 2), (4, 3)], 2, 5, 2),
+            (&[(0, 1), (2, 2)], 4, 2, 3),
+        ] {
+            let finding = Finding::OtherCommit {
+                tick,
+                held: [was; 32],
+                made: [is; 32],
+            };
+            assert_eq!(of(made), Some(finding));
+        }
     }
 }

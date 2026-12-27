@@ -25,6 +25,11 @@ pub trait Operations: Sync {
     type Error: Send;
 
     /// Names the implementation and every outside resource it reads.
+    ///
+    /// This covers [`Operations::delay`], [`Operations::topics`] and
+    /// [`Operations::watches`] too. A [`super::DeclaredIndex`] keeps what they said
+    /// under this version, and a session that opens with one asks again only
+    /// when an operation runs.
     fn version(&self) -> Pin;
     /// Names the numerical rules that every result is made under, such as the
     /// rounding, the order of a sum or what becomes of very small numbers.
@@ -145,8 +150,7 @@ impl Topic {
         let length = (kind.len() as u64).to_le_bytes();
         Self(pin(&[&length[..], kind.as_bytes(), key].concat()))
     }
-    /// The topic with these bytes, for saved state.
-    pub(super) fn of(bytes: Pin) -> Self {
+    pub(super) fn from_bytes(bytes: Pin) -> Self {
         Self(bytes)
     }
     pub(super) fn as_bytes(&self) -> &[u8] {

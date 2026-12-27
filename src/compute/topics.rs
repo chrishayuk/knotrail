@@ -1,6 +1,9 @@
 //! Who is found under a topic, and who depends on that, at each tick.
-use super::Topic;
-use crate::{ordered2::Occurrence, Id};
+use super::{Operations, Topic};
+use crate::{
+    ordered2::{Occurrence, Outgoing},
+    Id,
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     iter,
@@ -183,12 +186,24 @@ impl Span {
     }
 }
 /// What one occurrence declares.
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Declared {
+    /// The longest delay of any of its uses.
+    pub delay: u64,
     /// Where it is found.
     pub topics: BTreeSet<Topic>,
     /// What it depends on.
     pub watches: BTreeSet<Topic>,
+}
+impl Declared {
+    /// Ask the consumer.
+    pub fn of<O: Operations>(ops: &O, node: &Occurrence<'_>, uses: &[Outgoing<'_>]) -> Self {
+        Self {
+            delay: uses.iter().map(|u| ops.delay(u)).max().unwrap_or(0),
+            topics: ops.topics(node, uses).into_iter().collect(),
+            watches: ops.watches(node).into_iter().collect(),
+        }
+    }
 }
 /// How to undo one [`Topics::set`].
 pub(super) struct Before {

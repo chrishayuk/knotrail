@@ -442,8 +442,12 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
     /// What there is under the topics that an operation watches.
     fn find(&self, graph: &Lookups<'g>, (tick, id): Place) -> Result<Found<'g>, Refusal<O::Error>> {
         let mut found = Found::new();
-        for topic in self.topics.watched_by(id, tick) {
-            let mut ids = vec![];
+        let index = self.graphs.index.as_ref();
+        let watched = index.map_or(Ok(None), |index| index.watched_by(id))?;
+        let watched = watched.unwrap_or_else(|| self.topics.watched_by(id, tick).collect());
+        for topic in watched {
+            let mut ids = index.map_or(Ok(vec![]), |index| index.under(&topic))?;
+            self.meter.read(ids.len())?;
             for id in self.topics.under(topic, tick) {
                 self.meter.read(1)?;
                 ids.push(id);
@@ -477,6 +481,13 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         }
         let call = ready.call();
         let (tick, node) = ready.place;
+        if let Some(index) = &self.graphs.index {
+            let uses: Vec<_> = ready.inputs.iter().map(|input| input.edge).collect();
+            let state = || Ok(self.graphs.at(tick)?.graph().state());
+            if !index.agrees(self.ops, &ready.node, &uses, state)? {
+                return Err(Refusal::Redeclared { node, tick });
+            }
+        }
         let refuse = |error| Refusal::Operation { node, tick, error };
         let waits = self.ops.waits(&call).map_err(refuse)?;
         if !waits.is_empty() {

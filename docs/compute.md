@@ -386,6 +386,31 @@ The last two shared the machine with other work. A correction that no editor rea
 - **Resuming and releasing leave results in doubt, and a change does not make up for that.** With `Evaluation::Eager` a session or an evolution computes what the change affects, and at a new tick also what is still in doubt there. Whatever else is in doubt in the past waits until something needs it, or for `settle`.
 - `Archive` saves a session to SQLite. A new process resumes it by name against the same commit and continues.
 
+### Opening without asking the consumer
+
+A session has to know who reads an earlier tick, who has a topic and who watches one. Without help it asks about every occurrence when it opens. A **`DeclaredIndex`** keeps the answers for one graph and one `version`. Make one with `build`, admit it to the store and name it in `Options::index`:
+
+```rust
+let index = DeclaredIndex::build(&ops, &graph)?.admit(&mut store)?;
+let graph = Graph::open(&store, tip)?;
+let options = Options { index: Some(index), ..Options::DEFAULT };
+let session = Session::new(ops, &graph, options)?; // asks about no occurrence
+```
+
+- **`follow` gives the index of an edited graph** at the cost of what was edited. It is the same one, bit for bit, as `build` gives.
+- An index that is missing, or that describes another graph or another `version`, is not used. Then opening asks about everything, as without one. `Session::is_indexed` tells which it was.
+- **`version` has to cover `delay`, `topics` and `watches`.** Before an operation runs, the engine asks for them again and compares. A difference is refused as `Redeclared`: the operations changed and their version did not. A result that is found and does not run is not compared. `check` compares it.
+- The index holds the longest delay of an occurrence. If two of its uses exchange their delays without a new `version`, that is not noticed here.
+- If a part of the index is damaged, a call that needs it is refused and changes nothing. `Session::forget_index` goes on without the index. An `Evolution` has no such call: resume it without one.
+- For an `Evolution` the index is that of the commit it starts from. The engine still asks `is_editor` about every occurrence.
+- Resuming still lists the ID of every occurrence, eight bytes each, because all of them are in doubt.
+
+An **`OrderIndex`** keeps what [stopping early](#stopping-where-values-stay-the-same) needs: a height for each occurrence and whether its provenance is needed. `follow` changes it as an edit changes it in memory. `audit` checks every height against the graph. **`skip_provenance` does not read it yet** and still looks at every use.
+
+Both go into segments like those of a graph, and neither is history: compaction leaves them out, and `extract` copies one so that it can be kept. A `Repository` does not store them by itself yet. See [their bytes](ordered2-format.md#indexes) and [their size](performance.md#indexes-beside-a-graph).
+
+### Two files
+
 **A repository and an archive are two files, and a process can stop between them.** Which one to write first depends on where the graph comes from:
 
 | | Write first | After a stop in between |
@@ -442,7 +467,7 @@ evolution.admit(&receipt)?;
 - **Making one costs its reach, not the history.** It computes only what is in doubt there, under the budget of the options, and can be refused by it as `settle` can.
 - **Nobody goes on from one that was not verified.** Verifying computes the same again from the last checkpoint that counts, or from the beginning, and compares every commit and every result. It either gives a receipt, which says that all is the same or names the first difference, or it is refused and says nothing. Then try again.
 - **Whatever changes a tick before it makes it void for good,** also if the change is taken back. A receipt for it is then refused as `Unadmitted::Void`.
-- **A receipt that finds a difference takes the authority away,** also from those that were confirmed from that checkpoint. The session gives up its results before that tick and computes them again.
+- **A receipt that finds a difference takes the authority away,** also from those that were confirmed from that checkpoint. The session gives up its results before that tick and computes them again. Those of later ticks stay, and `check` compares them.
 - **`Log::session` and `Log::evolution` start from the last one that counts.** Nothing before it runs. Reading or changing an earlier tick computes what it needs from the log. A checkpoint that is lost or damaged is passed over.
 
 **What goes on from a checkpoint answers and refuses as one that never stopped.** What it lacks and the other one still has, for example results before the checkpoint, is restored by the call that needs it. That is no logical work of the call: `Spent::restoring` counts it apart, and `Options::restoring` bounds it for each call. A call that needs more is refused as `Measure::Restoring` and changes nothing. The same holds for a session made from the whole log. **Settle before the last save.** A result that was in doubt there counts as lost afterwards, because nothing in the log says that it was never computed.
