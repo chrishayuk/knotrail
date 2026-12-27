@@ -175,7 +175,7 @@ fn show(step: &str, graph: &Graph<'_>, session: &Session<Grid>, trace: &Trace) -
         .map(|v| v.map_or("null".into(), |n| n.to_string()))
         .collect::<Vec<_>>()
         .join(",");
-    let root = session
+    let revision = session
         .revision()
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -191,7 +191,7 @@ fn show(step: &str, graph: &Graph<'_>, session: &Session<Grid>, trace: &Trace) -
     }
     let edges = edges.join(",");
     println!(
-        r#"{{"step":"{step}","root":"{root}","tick":{tick},"values":[{shown}],"ran":{ran:?},"outcomes":{outcomes:?},"edges":[{edges}]}}"#
+        r#"{{"step":"{step}","commit":"{revision}","tick":{tick},"values":[{shown}],"ran":{ran:?},"outcomes":{outcomes:?},"edges":[{edges}]}}"#
     );
     Ok(())
 }

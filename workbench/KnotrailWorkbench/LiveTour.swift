@@ -4,7 +4,7 @@ import SwiftUI
 struct LiveRecording: Decodable {
   typealias Operation = LiveOperation
   struct Frame: Decodable {
-    let label, command, reason, root: String
+    let label, command, reason, commit: String
     let tick: Int
     let operations: [Operation]
     /// Names of the operations that ran for this step, at any tick.
@@ -12,7 +12,7 @@ struct LiveRecording: Decodable {
     /// Names of those that were kept although something behind them changed.
     let kept: Set<String>
 
-    private enum Key: CodingKey { case label, command, reason, root, tick, operations, ran, kept }
+    private enum Key: CodingKey { case label, command, reason, commit, tick, operations, ran, kept }
     private struct Run: Decodable {
       let id: String
       init(from decoder: Decoder) throws {
@@ -26,7 +26,7 @@ struct LiveRecording: Decodable {
       label = try fields.decode(String.self, forKey: .label)
       command = try fields.decode(String.self, forKey: .command)
       reason = try fields.decode(String.self, forKey: .reason)
-      root = try fields.decode(String.self, forKey: .root)
+      commit = try fields.decode(String.self, forKey: .commit)
       tick = try fields.decode(Int.self, forKey: .tick)
       operations = try fields.decode([Operation].self, forKey: .operations)
       ran = Set(try fields.decode([Run].self, forKey: .ran).map(\.id))
@@ -74,7 +74,7 @@ struct LiveTour: View {
             HStack {
               Text(step.label).font(.title2.bold())
               Spacer()
-              Text("Tick \(step.tick)  ·  \(step.ran.count) ran  ·  \(step.root.prefix(9))")
+              Text("Tick \(step.tick)  ·  \(step.ran.count) ran  ·  \(step.commit.prefix(9))")
                 .font(.system(.body, design: .monospaced))
             }
             Text(step.reason).frame(height: 40, alignment: .topLeading)
