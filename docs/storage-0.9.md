@@ -101,19 +101,20 @@ Features of v0.9: `sessions` (write), `declared-index` (none). Reserved, and not
 | Withdraw, reinstate | Tick, occurrence |
 | Revise | The commit from here on |
 | Rebase | The commit an evolution starts from |
+| Checkpoint | What later ticks can still read from before a tick, see [a long history](#a-long-history) |
 
 Each entry has a sequence number that counts from zero, and a digest over the digest of the entry before it, its number, its kind and its content. Probes and refused calls leave no entry.
 
 - A save adds the new entries. Replacements are no longer written in full each time.
 - **What was believed at the time can be worked out again:** the entries up to a number give the session as it was then. No second log is needed. This costs a computation and is not a stored answer.
 - "Observe late" is for a target that arrives after its prediction. The call for it is a separate proposal. The format has room so that it need not change for it.
-- The log only grows. Dropping its beginning would lose the evidence, so that is no part of this proposal.
+- The log grows with every call. See [a long history](#a-long-history).
 
 ### The session row
 
 Name, format, version of its causes, the consumer's contract, number of entries and digest of the last one, number of ticks, branch if it follows one, and the commit for the next tick.
 
-The **contract** is the digest of `Operations::version` and a new `Codec::version`. Today a value can be decoded by the wrong codec without anybody noticing. With another contract, the log can still be read if the codec is the same, and nothing derived is used.
+The **contract** is the digest of `Operations::version` and a new `Codec::version`. Today a value can be decoded by the wrong codec without anybody noticing. See [when the consumer's code changes](#when-the-consumers-code-changes).
 
 ### Derived tables
 
@@ -126,7 +127,7 @@ The **contract** is the digest of `Operations::version` and a new `Codec::versio
 
 A row of `knotrail_placed` says from which tick to which the same result holds: the first tick, the tick after the last one or "open", whether it is a value, pending or absent, the number of the result, its provenance if that differs from the cause, whether the occurrence reads an earlier tick, and a digest. The digest covers the cause as well, so a row that points at another whole result is noticed.
 
-Values are a cache with a limit, as today. Over the limit a value is dropped, while its cause and identity stay as long as a row points at them. So what reads it can still be checked without running it.
+Values are a cache with a limit, as today. Over the limit a value is dropped, while its cause and identity stay as long as a row points at them, and go when no row does. So what reads it can still be checked without running it.
 
 **Where there is no row, the result is in doubt.** That is what makes it lazy and what makes loss harmless:
 
@@ -135,6 +136,48 @@ Values are a cache with a limit, as today. Over the limit a value is dropped, wh
 - A row with a wrong digest counts as no row.
 
 An older version of the whole database, put back by hand, is not noticed by this. It is a complete earlier state.
+
+### Made again from the log
+
+**With every derived table deleted, the log, the graphs and the consumer's code give the same session:** the same statuses, values, causes and provenances, and for an evolution the same commit at each tick. This is a condition with a test: delete the tables, open, settle, and compare with the session that was never cut.
+
+It holds for deterministic operations only, which the consumer declares by its version. If a learned graph comes out with another commit than `knotrail_tick` names, that is refused with the tick and both commits. Neither is silently chosen. The learned commits themselves are in the repository, so they can be read even then.
+
+### A missing result and a wrong one
+
+| Case | What happens |
+|---|---|
+| Missing, dropped or never asked for | It runs again when needed |
+| Bytes that do not match the digest of the row or value | As missing, and reported by the audit |
+| A whole result in the wrong place | Its cause does not match the row, so as missing |
+| A value that was wrong when it was saved, with a right digest | **No storage can notice this.** Only a cold run can. `Session::check` and the audit compare with one |
+
+A cached value never enters the log by itself. The one place where results become evidence is a checkpoint, and that has its own check.
+
+## A long history
+
+Going on after a restart never replays the log, because the derived tables are saved with it. Replay is needed when they are lost, when an old tick is asked for, or with other code. Three things keep that and the file bounded:
+
+1. **Rows of old ticks can go.** The consumer says for how many ticks results stay placed. Older ones are then in doubt, which costs time if somebody asks, and no evidence.
+2. **Old entries can be sealed.** A run of entries moves from the database into a pack of its own. Nothing is lost, and the database stays small.
+3. **A checkpoint bounds the replay.** At a tick, it records in the log the commit, the evidence that still counts, and the value, cause and provenance of every result that a later tick can read through a delay. Reconstruction starts at the latest checkpoint and not at the first tick.
+
+Before a checkpoint is written, each value in it is settled, and compared with a cold run of its operation on the same inputs. From then on it is evidence, protected by the digest of the log.
+
+Entries before a checkpoint may be **cut**, by an explicit call and never by itself. Then those ticks can no longer be computed again, changed or audited, and what was believed then is gone. A question about them is refused by that name. The digest of what was cut stays, so the cut is visible for ever.
+
+A change to a tick before a checkpoint that was not cut is allowed. It makes the checkpoint and later ones void, and the replay starts earlier.
+
+## When the consumer's code changes
+
+Opening with another contract than the saved one is refused, and names both. The caller then chooses:
+
+| Choice | Meaning |
+|---|---|
+| Compute again | The new code runs over the whole log. Old results are not used. This is what a new `version` does today, but silently |
+| Go on from here | Needs a checkpoint at the last tick. Its values stand as the old code made them, and the new code computes what follows. The log says at which entry the contract changed. Ticks before are read only |
+
+"Go on from here" is for a learner whose code is improved while its past stays what it was. If the codec changed too, the consumer has to translate the values, and the engine only refuses to guess.
 
 ## The declared index
 
@@ -236,7 +279,6 @@ What changes for users, and what does not:
 - Distributed execution, replication and merging of copies.
 - Several writers for one session. A save still refuses if somebody else saved since.
 - A stored order for stopping early.
-- Shortening the log.
 
 ## What it must reach
 
@@ -245,6 +287,8 @@ The reviewer wrote the conditions before seeing this page. They are counts print
 - Opening, the first demand, the first tick and the first save cost at most twice as much at the largest size as at the smallest: bytes read, instructions and memory of its own.
 - Opening together with the first useful result is what is compared, so that work cannot move from one into the other.
 - The same content takes at most 1.25 times the space of v0.8.0. **A session with small values in which everything is settled may miss this.** Then it is reported as missed.
+- Four moments are reported apart, beside their sum: opening, the first demand, the first change to the past and the first save.
+- **Growth with the number of events.** A learner runs for up to a million ticks. Reported are the bytes of the file for each tick, divided by the bytes of what was observed and what changed, with and without old rows dropped. It must be a straight line. The factor is for the review to set.
 - Every kind of damage above has a test, for opening or for the audit.
 - Values, statuses and graphs equal those of v0.8.0 on the same random histories. Two places share a cause exactly where they did before.
 - Somebody else writes a reader from the specification alone.
@@ -253,7 +297,9 @@ Not possible, and said before anything was measured: a complete older copy of a 
 
 ## Questions for the review
 
+The owner asks for five to be challenged in particular: reconstruction from the log alone, missing against wrong results, a history without bound, opening that is really lazy, and code that changes.
+
 1. Is one file right for graph and results? The cache can grow to its limit inside the repository, and a backup has to leave it out or carry it.
 2. Is a closed row enough to make a lost row visible, or is there a loss that still shows an old answer?
 3. Can a reader for a small file be written from this page and its byte tables? Those tables follow once the layout is agreed.
-4. Can the conditions below be met by this layout?
+4. Can the conditions above be met by this layout?
