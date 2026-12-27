@@ -1,6 +1,6 @@
 # Changelog
 
-## [v0.8.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.8.0)
+## [v0.8.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.8.0) — 2026-12-27
 
 **A smaller engine with one way to do each thing, and storage that was tested against failure.** Code for v0.7 needs changes. [The API of v0.8](docs/api-0.8.md) shows them side by side. Repositories, packs and sessions that v0.7.7 wrote continue without conversion, except packs of a repository that was opened through a `file:` URI.
 
