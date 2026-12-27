@@ -48,6 +48,10 @@ class Expression:
     def __neg__(self):
         return self.graph._operation(NEGATE, self)
 
+    def __reduce_ex__(self, _):
+        raise TypeError("an expression is part of its graph and cannot be copied. "
+                        "`graph.fork()` copies the graph, and `fork[node]` finds this in it")
+
     def __bool__(self):
         raise TypeError("an expression is neither true nor false. Run it to get a number")
 

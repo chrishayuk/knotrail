@@ -98,7 +98,7 @@ class Attempts(unittest.TestCase):
         self.graph.budget()
         self.assertEqual(self.state(), was)
         # If only the change itself is refused, and not the probe before it.
-        with mock.patch.object(self.graph, "_commit", side_effect=KeyboardInterrupt):
+        with mock.patch.object(self.graph, "_follow", side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 attempt.apply()
         self.assertEqual(self.state(), was)

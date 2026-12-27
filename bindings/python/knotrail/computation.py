@@ -6,15 +6,20 @@ is the engine's. A change made through those two is not seen by the `Graph`.
 """
 
 import contextlib
+import threading
+from collections.abc import Mapping
 
 from . import arithmetic
 from .arithmetic import (
-    BEFORE, INPUT, NAME, NUMBER, OPERAND, OPERATIONS, PARAMETER, START, VALUE, exact, finite)
+    BEFORE, INPUT, NAME, NUMBER, OPERAND, OPERATIONS, PARAMETER, START, VALUE, exact, finite,
+    whole)
+from .edits import edits_from, names_in, replaced
 from .expression import Expression
-from .graph import Declaration, PutNode, RemoveNode, SetRow, Store, Use
+from .graph import Declaration, Store, Use
 from .history import Files
 from .session import Amounts, Session
 from .substitution import Substituting
+from .turns import in_turn
 from .work import Change, Trial, UnknownName, Waiting, Work
 
 # What `Session` allows too: operations examined in one pass, and bytes of
@@ -22,6 +27,8 @@ from .work import Change, Trial, UnknownName, Waiting, Work
 LIMIT, REMEMBERED = 1 << 20, 1 << 24
 GIVEN = (INPUT, PARAMETER)
 RAISE = object()
+# The largest amount that a request can name.
+MOST = (1 << 64) - 1
 
 
 class Graph(Files, Substituting):
@@ -35,53 +42,64 @@ class Graph(Files, Substituting):
     def __init__(self, *, limit=LIMIT, remembered=REMEMBERED):
         """`limit` is the most operations that one pass may examine, and
         `remembered` the bytes of old results held in case they are needed again."""
-        self._begin(Store(), limit, remembered)
-
-    def _begin(self, store, limit, remembered):
-        self.store, self.session = store, None
+        self.store, self.session = Store(), None
+        self._lock = threading.RLock()
         #: What the last call that changed or computed something did. A read that has
         #: to compute is one too. A read that finds its result leaves this as it is.
         self._begin_work()
-        self._limits = {"limit": limit, "remembered": remembered}
-        self._bounds = None
+        self._limits = {"limit": whole(limit, "limit", 0, MOST),
+                        "remembered": whole(remembered, "remembered", 0, MOST)}
+        self._bounds = Amounts()
         self._is_on_demand = self._has_doubt = False
+        # The bounds and the mode that the session is known to have.
+        self._set = None
         # The graph with all edits, by ID, and how each edited part was before.
         self._declared, self._rows, self._before = {}, {}, {}
+        # A commit that the session is about to follow: its digest, its edits, and
+        # how the edited parts are in it.
+        self._pending = None
         self._names, self._expressions = {}, {}
         self._last_node = self._last_use = 0
         self._start_files()
 
     # Building
 
+    @in_turn
     def input(self, name):
         """A number that is given at each tick. What depends on it waits until then."""
         return self._add(INPUT, {NAME: self._new_name(name)})
 
+    @in_turn
     def parameter(self, name, start=0.0):
         """A number that stays what it was at the tick before, unless it is given.
         It begins with `start`."""
         properties = {NAME: self._new_name(name), START: finite(start)}
-        node = self._add(PARAMETER, properties)
-        self._set_row(node.id, [self._use(node.id, BEFORE)])
-        return node
+        return self._add(PARAMETER, properties, [self._use(self._last_node + 1, BEFORE)])
 
+    @in_turn
     def number(self, value):
         """A number written into the graph. Arithmetic does this by itself."""
         return self._add(NUMBER, {VALUE: finite(value)})
 
+    @in_turn
     def _operation(self, label, *operands):
         operands = [self._operand(operand) for operand in operands]
-        node = self._add(label, {})
-        self._set_row(node.id, [self._use(operand.id, OPERAND) for operand in operands])
-        return node
+        return self._add(label, {}, [self._use(operand.id, OPERAND) for operand in operands])
 
     def _operand(self, operand):
         return self._own(operand) if isinstance(operand, Expression) else self.number(operand)
 
-    def _add(self, label, properties):
+    def _add(self, label, properties, row=()):
         self._last_node += 1
-        self._declare(self._last_node, Declaration(label, properties))
-        return self._expression(self._last_node)
+        id = self._last_node
+        try:
+            self._declare(id, Declaration(label, properties))
+            if row:
+                self._set_row(id, row)
+        except BaseException:  # Half an operation could not run.
+            self._drop(id)
+            raise
+        return self._expression(id)
 
     def _use(self, target, label):
         self._last_use += 1
@@ -96,10 +114,12 @@ class Graph(Files, Substituting):
 
     # Changing the graph
 
+    @in_turn
     def _name(self, node, name):
         self._new_name(name)
         self._redeclare(node, NAME, name)
 
+    @in_turn
     def set_number(self, node, value):
         """Write another number in place of one that is part of the graph, also of
         what a parameter starts with."""
@@ -108,6 +128,7 @@ class Graph(Files, Substituting):
             raise ValueError(f"{node} is no number in the graph")
         self._redeclare(node, which, finite(value))
 
+    @in_turn
     def set_operands(self, node, *operands):
         """Let an operation read these instead, in this order."""
         row = self._operand_row(node)
@@ -118,6 +139,7 @@ class Graph(Files, Substituting):
             use if use.target == operand.id else Use(use.id, operand.id, OPERAND)
             for use, operand in zip(row, operands)])
 
+    @in_turn
     def swap(self, node):
         """Exchange the two operands of an operation. That is another graph, whether
         or not the result is the same."""
@@ -126,17 +148,24 @@ class Graph(Files, Substituting):
             raise ValueError(f"{node.operation} does not read two operands")
         self._set_row(node.id, row[::-1])
 
+    @in_turn
     def remove(self, node):
-        """Take an operation out that nothing reads. Its number is not used again."""
+        """Take an operation out that nothing reads. As long as this graph is open its
+        number is not used again."""
         self._own(node)
         readers = [id for id, row in self._rows.items() if id != node.id
                    and any(use.target == node.id for use in row)]
         if readers:
             raise ValueError(f"{self._expression(readers[0])!r} reads {node!r}")
         self._touch(node.id)
-        name = self._declared.pop(node.id).properties.get(NAME)
-        self._names.pop(name, None)
-        self._rows.pop(node.id, None)
+        self._drop(node.id)
+
+    def _drop(self, id):
+        try:
+            self._declared.pop(id, None)
+        finally:
+            self._rows.pop(id, None)
+            self._name_all()
 
     def _operand_row(self, node):
         if self._declaration(node).label not in (*arithmetic.BINARY, arithmetic.NEGATE):
@@ -164,25 +193,21 @@ class Graph(Files, Substituting):
         self._rows[id] = row
 
     @property
+    @in_turn
     def is_edited(self):
         """Whether edits wait to be committed."""
         return bool(self._edits())
 
     def _edits(self):
         """What has changed since the last commit."""
-        puts, rows, removed = [], [], []
-        for id, (declaration, row) in sorted(self._before.items()):
-            if id not in self._declared:
-                if declaration is not None:
-                    rows += [SetRow(id, [])] if row else []
-                    removed.append(RemoveNode(id))
-                continue
-            if same(self._declared[id], declaration) is False:
-                puts.append(PutNode(id, self._declared[id]))
-            if self._rows.get(id) != row:
-                rows.append(SetRow(id, self._rows[id]))
-        return puts + rows + removed
+        return edits_from(self._before, self._declared, self._rows)
 
+    def _install(self, declared, rows):
+        """Take another graph in one step, so that an interrupt cannot leave a half."""
+        names = names_in(declared)
+        self._declared, self._rows, self._names = declared, rows, names
+
+    @in_turn
     def commit(self):
         """Apply the edits to all ticks, and run what they affect. If that is refused
         the edits stay as they are, to be changed or discarded, and results stay those
@@ -192,34 +217,55 @@ class Graph(Files, Substituting):
         return self._tip
 
     def _commit(self):
+        self._set_up()
         edits = self._edits()
         if edits or self._tip is None:
             tip = self.store.commit(edits, parents=[self._tip] if self._tip else [])
-            if self.session:
-                self._took(self.session.revise(tip))
-            else:
-                self._open(Session(self.store, tip, OPERATIONS, **self._limits))
-            self._note_commit(tip, edits)
+            self._follow(tip, edits, self._declared, self._rows)
         self._before = {}
+
+    def _follow(self, tip, edits, declared, rows):
+        """Let the session go on with a commit, whose graph is this."""
+        self._pending = (tip, edits, declared, rows)
+        if self.session:
+            self._took(self.session.revise(tip))
+        else:
+            self._open(Session(self.store, tip, OPERATIONS, **self._limits))
+        self._catch_up()
+
+    def _catch_up(self):
+        """Note the last commit if the session follows it. An interrupt can end this
+        too, so every step can be taken twice, and nothing is edited before."""
+        if self._pending is None:
+            return
+        tip, edits, declared, rows = self._pending
+        if self.session is not None and self.session.commit == tip:
+            if self._tip != tip:
+                self._note_commit(tip, edits)
+            self._install(declared, rows)
+            self._before = {}
+        self._pending = None
 
     def _open(self, session):
-        self.session = session
-        session.configure(on_demand=self._is_on_demand, logical=self._bounds)
+        self._set, self.session = None, session
+        self._set_up()
 
+    def _set_up(self):
+        """Give the session its bounds and mode if it may have others."""
+        wanted = (self._is_on_demand, self._bounds)
+        if self.session and self._set != wanted:
+            self._set = None
+            self.session.configure(on_demand=wanted[0], logical=wanted[1])
+            self._set = wanted
+
+    @in_turn
     def discard(self):
         """Forget the edits since the last commit."""
-        for id, (declaration, row) in self._before.items():
-            for held, old in ((self._declared, declaration), (self._rows, row)):
-                held.pop(id, None)
-                if old is not None:
-                    held[id] = old
+        self._install(*replaced(self._declared, self._rows, self._before))
         self._before = {}
-        self._name_all()
 
     def _name_all(self):
-        self._names = {declaration.properties[NAME]: id
-                       for id, declaration in self._declared.items()
-                       if NAME in declaration.properties}
+        self._names = names_in(self._declared)
 
     # Running
 
@@ -227,6 +273,7 @@ class Graph(Files, Substituting):
         self.work = Work(self)
         self._is_read = False
 
+    @in_turn
     def run(self, node, values=None, /, **named):
         """The value of an operation at the last tick, with these inputs and
         parameters given there. The first call starts the first tick. A later one
@@ -242,6 +289,7 @@ class Graph(Files, Substituting):
             self._replace(self.session.ticks - 1, given)
         return self._value(node, self.session.ticks - 1)
 
+    @in_turn
     def observe(self, values=None, /, **named):
         """Start the next tick with these inputs and parameters, and return its
         number. Inputs that are left out are waited for. Parameters stay."""
@@ -252,19 +300,21 @@ class Graph(Files, Substituting):
         self._took(self.session.observe(given))
         return tick
 
+    @in_turn
     def change(self, tick, values=None, /, **named):
         """Put values in place of what was given or computed at a tick, past ones
         too, all of them or none. What follows from them runs again."""
         given = self._given(values, named, is_any=True)
         self._begin_work()
         self._commit()
-        self._replace(tick, given)
+        self._replace(whole(tick, "a tick"), given)
 
+    @in_turn
     def restore(self, tick, *nodes):
         """Take back what `change` or `run` put in place at a tick."""
         self._begin_work()
         self._commit()
-        self._replace(tick, {self._own(node).id: None for node in nodes})
+        self._replace(whole(tick, "a tick"), {self._own(node).id: None for node in nodes})
 
     def _replace(self, tick, given):
         if len(given) == 1:
@@ -278,8 +328,11 @@ class Graph(Files, Substituting):
 
     def _clear_doubt(self):
         if self._has_doubt or self._is_on_demand:
-            self._took(self.session.settle())
-            self._has_doubt = False
+            self._settle()
+
+    def _settle(self):
+        self._took(self.session.settle())
+        self._has_doubt = self._is_on_demand
 
     def _took(self, events):
         self.work._add(events, self.session.spent())
@@ -287,7 +340,7 @@ class Graph(Files, Substituting):
     def _given(self, values, named, is_any=False):
         """Numbers by ID. Names and expressions can both be keys."""
         given = {}
-        for key, value in [*dict(values or {}).items(), *named.items()]:
+        for key, value in [*pairs(values), *named.items()]:
             node = self[key] if isinstance(key, str) else self._own(key)
             if not is_any and node.operation not in GIVEN:
                 raise ValueError(f"{node} is computed. `change` can replace it")
@@ -298,6 +351,7 @@ class Graph(Files, Substituting):
 
     # Reading
 
+    @in_turn
     def value(self, node, tick=None, *, default=RAISE):
         """The value at a tick, or at the last one. What is not known yet is computed.
         If an input is missing this gives the default, or raises `Waiting` without
@@ -306,18 +360,21 @@ class Graph(Files, Substituting):
         self._ready()
         return self._value(node, self._last(tick), default)
 
+    @in_turn
     def result(self, node, tick=None):
         """The engine's record: value, what it waits for, cause and provenance."""
         self._own(node)
         self._ready()
         return self._result(node, self._last(tick))
 
+    @in_turn
     def values(self, node):
         """The value at every tick, None where it waits."""
         self._own(node)
         self._ready()
         return [self._result(node, tick).value for tick in range(self.session.ticks)]
 
+    @in_turn
     def waits_for(self, node, tick=None):
         """The inputs at a tick that a result waits for. Empty if it has a value."""
         self._own(node)
@@ -331,10 +388,11 @@ class Graph(Files, Substituting):
             self._begin_work()
             self._commit()
         else:
+            self._set_up()
             self._is_read = True
 
     def _last(self, tick):
-        return max(self.session.ticks - 1, 0) if tick is None else tick
+        return max(self.session.ticks - 1, 0) if tick is None else whole(tick, "a tick")
 
     def _result(self, node, tick):
         result = self.session.result(tick, node.id)
@@ -358,27 +416,37 @@ class Graph(Files, Substituting):
         return [self._expression(id) for _, id in places]
 
     @property
+    @in_turn
     def ticks(self):
         """How many ticks there are."""
         return self.session.ticks if self.session else 0
 
     # Trying
 
+    @in_turn
     def probe(self, node, values=None, /, *, tick=None, **named):
         """What the value of an operation at a tick would be with these values there,
         and everything else that would differ. All of it is taken back. With the
-        number of the next tick, it is as if that were observed."""
+        number of the next tick, it is as if that were observed.
+
+        `tick` is always the time. A value for an input of that name goes into
+        `values`, by its expression."""
         given = self._given(values, named, is_any=True)
+        if tick is not None and self._names.get("tick", None) not in (None, *given):
+            raise ValueError("tick is the time here, and this graph has something else called "
+                             "tick. Give that a value too, as {expression: value}")
         self._own(node)
         self._begin_work()
         self._commit()
         self._clear_doubt()
         ticks = self.session.ticks
         tick = self._last(tick)
+        steps = [("replace", (tick, *pair)) for pair in given.items()]
         if tick == ticks:
-            steps = [("observe", given)]
-        else:
-            steps = [("replace", (tick, *pair)) for pair in given.items()]
+            # What is computed cannot be observed, but it can be replaced then.
+            seen = {id: value for id, value in given.items()
+                    if self._declared[id].label in GIVEN}
+            steps = [("observe", seen)] + [step for step in steps if step[1][1] not in seen]
         probed = self.session.probe(steps, tick, [node.id])
         work = Work(self)
         work._add(probed.events, probed.spent)
@@ -395,35 +463,39 @@ class Graph(Files, Substituting):
         """Inside this, a change only marks what it puts in doubt. Reading a value
         computes what that needs. At the end the rest is computed, unless an error
         ends the block: then it is computed when it is read."""
-        before, self._is_on_demand = self._is_on_demand, True
-        if self.session:
-            self.session.configure(on_demand=True)
-        is_done = False
+        before = self._is_on_demand
+        # Said twice at the end, since an interrupt can come before the first.
         try:
-            yield self
-            is_done = True
+            try:
+                self._has_doubt = self._is_on_demand = True
+                with self._lock:
+                    self._set_up()
+                yield self
+            finally:
+                self._is_on_demand = before
         finally:
             self._is_on_demand = before
-            self._has_doubt = True
-            if self.session:
-                self.session.configure(on_demand=before)
-        if is_done and not before and self.session:
+            with self._lock:
+                self._set_up()
+        if not before and self.session:
             self.settle()
 
+    @in_turn
     def settle(self):
         """Compute everything that is not known yet, at every tick."""
         self._begin_work()
         self._commit()
-        self._took(self.session.settle())
-        self._has_doubt = False
+        self._settle()
 
+    @in_turn
     def budget(self, operations=None, reads=None, bytes=None):
         """The most that each change may take from now on, whatever is held already:
         operations examined, uses read and bytes of results. None allows any amount.
         A change that needs more raises `OutOfBudget` and changes nothing."""
-        self._bounds = Amounts(operations, reads, bytes)
-        if self.session:
-            self.session.configure(logical=self._bounds)
+        most = Amounts(operations, reads, bytes)._asdict()
+        self._bounds = Amounts(**{kind: amount if amount is None else whole(amount, kind, 0, MOST)
+                                  for kind, amount in most.items()})
+        self._set_up()
 
     def stop(self):
         """End the change that is running, from another thread. It raises `Stopped`
@@ -433,6 +505,7 @@ class Graph(Files, Substituting):
 
     # Finding
 
+    @in_turn
     def __getitem__(self, name):
         """The operation with this name. In a fork, also the one that an expression
         of the graph it came from stands for, if neither has changed it since."""
@@ -446,11 +519,19 @@ class Graph(Files, Substituting):
     def __contains__(self, name):
         return name in self._names
 
+    def __bool__(self):
+        return True
+
+    def __reduce_ex__(self, _):
+        raise TypeError("a copy would share this graph's computation. `fork()` gives a second "
+                        "graph with the same history, and `save` keeps it on file")
+
     def __len__(self):
         """How many operations there are, those included that nothing reads."""
         return len(self._declared)
 
     @property
+    @in_turn
     def nodes(self):
         """All operations, in the order in which they were added."""
         return [self._expression(id) for id in sorted(self._declared)]
@@ -484,6 +565,16 @@ class Graph(Files, Substituting):
                 if use.label == OPERAND]
 
 
-def same(one, other):
-    """Whether two declarations have the same bits, so -0.0 is not 0.0."""
-    return other is not None and one.raw() == other.raw()
+def pairs(values):
+    """What was given, as a list of keys and values. Nothing given twice is lost."""
+    if values is None:
+        return []
+    if isinstance(values, Mapping):
+        return list(values.items())
+    said = "values are given as a dict, or as a list of pairs"
+    if isinstance(values, (str, bytes)) or not hasattr(values, "__iter__"):
+        raise TypeError(f"{said}, not {type(values).__name__}")
+    values = list(values)
+    if not all(isinstance(pair, (tuple, list)) and len(pair) == 2 for pair in values):
+        raise TypeError(said)
+    return values

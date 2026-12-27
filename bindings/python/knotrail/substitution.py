@@ -7,7 +7,9 @@ What agrees there can differ elsewhere, so nothing here says more than that.
 from typing import NamedTuple
 
 from .arithmetic import BINARY, INPUT, NAME, NEGATE, OPERAND, PARAMETER, encode
+from .edits import edits_from, replaced
 from .graph import Declaration
+from .turns import in_turn
 
 VERDICTS = {"accepted": "same", "rejected": "different", "insufficient": "not enough"}
 
@@ -38,8 +40,8 @@ class Attempt:
     """What came of trying a replacement. It holds for these cases and says nothing
     about others. `print` shows how many they were."""
 
-    def __init__(self, graph, node, parts, tried, cases, unused):
-        self._graph, self._tip, self._parts = graph, graph._tip, parts
+    def __init__(self, graph, node, parts, edits, tried, cases, unused):
+        self._graph, self._tip, self._parts, self._edits = graph, graph._tip, parts, edits
         self._commit, self._unused = tried.commit, unused
         #: What would be replaced.
         self.node = node
@@ -73,24 +75,27 @@ class Attempt:
         The past was not among the cases, so it is computed first in a probe. If any
         value of any tick would differ, or the graph has changed since the attempt, or
         the verdict is not `same`, this raises `CannotReplace` and changes nothing."""
+        self._graph._apply(self)
+
+    def _apply(self):
         graph = self._graph
         if self.verdict != "same":
             raise CannotReplace(f"{self.node} is not replaced: {self}")
         if graph._tip != self._tip or graph.is_edited:
             raise CannotReplace("the graph has changed since this was tried. Try again")
         graph._begin_work()
+        graph._set_up()
         graph._clear_doubt()
         probed = graph.session.probe([("revise", self._commit)])
         graph.work._add(probed.events, probed.spent)
         for effect in probed.effects:
             if effect.node not in self._parts or effect.node == self.node.id:
                 self._refuse(effect)
-        graph._put(self._parts)
-        try:
-            graph._commit()
-        except BaseException:
-            graph.discard()
-            raise
+        graph._follow(self._commit, self._edits, *graph._with_parts(self._parts))
+
+    def __reduce_ex__(self, _):
+        raise TypeError("an attempt belongs to its graph and cannot be copied. "
+                        "`fork()` copies the graph, and it can be tried there again")
 
     def _refuse(self, effect):
         node = self._graph._expression(effect.node)
@@ -104,6 +109,11 @@ class Attempt:
 class Substituting:
     """Replacing a part of the graph, as part of `Graph`."""
 
+    @in_turn
+    def _apply(self, attempt):
+        attempt._apply()
+
+    @in_turn
     def try_instead(self, old, new, cases, needed=None):
         """Try `new` in place of `old` on some cases, and return an `Attempt`.
 
@@ -117,15 +127,17 @@ class Substituting:
             raise ValueError(f"{new} computes nothing. Only an operation can replace another")
         if new.name is not None:
             raise ValueError(f"{new!r} has a name. A replacement gets that of what it replaces")
-        if old.id in self._below([new.id]):
+        if old.id in self._below([new.id], self._rows):
             raise ValueError(f"{new} reads what it would replace")
         cases = [self._given(case, {}) for case in cases]
         self._begin_work()
-        parts = self._take_out(new)
+        whole, parts = (self._declared, self._rows), self._only_for(new)
+        # They leave the graph, and come back only if it is refused without them.
+        self._install(*replaced(*whole, dict.fromkeys(parts, (None, None))))
         try:
             self._commit()
         except BaseException:
-            self._put(parts)
+            self._install(*whole)
             raise
         # The new operation takes the place of the old one, with its number and name.
         root = parts.pop(new.id) if new.id in parts else (self._declared[new.id],
@@ -135,10 +147,10 @@ class Substituting:
         parts[old.id] = (Declaration(root[0].label, names),
                          [self._use(use.target, OPERAND) for use in root[1]])
         read = {use.target for _, row in parts.values() for use in row} - set(parts)
-        region = self._below([old.id], read)
-        self._put(parts)
-        edits, still_read = self._edits(), self._below([old.id])
-        self.discard()
+        region = self._below([old.id], self._rows, read)
+        declared, rows = self._with_parts(parts)
+        before = {id: (self._declared.get(id), self._rows.get(id)) for id in parts}
+        edits, still_read = edits_from(before, declared, rows), self._below([old.id], rows)
         tried = self.session.trial(region, edits, cases, [old.id],
                                    len(cases) if needed is None else needed)
         shown = []
@@ -148,34 +160,31 @@ class Substituting:
             shown.append(Case({self._expression(id): value for id, value in given.items()},
                               before, after, is_same))
         unused = [id for id in tried.unused if id not in still_read]
-        return Attempt(self, old, parts, tried, shown, unused)
+        return Attempt(self, old, parts, edits, tried, shown, unused)
 
-    def _below(self, ids, but=()):
+    @staticmethod
+    def _below(ids, rows, but=()):
         """These and all that they read, without some and what only those read."""
         todo, found = list(ids), set()
         while todo:
             id = todo.pop()
             if id not in found and id not in but:
                 found.add(id)
-                todo += [use.target for use in self._rows.get(id, ())]
+                todo += [use.target for use in rows.get(id, ())]
         return found
 
-    def _take_out(self, new):
-        """Remove what was added for the replacement alone, and return it by ID."""
-        parts = {id for id in self._below([new.id]) if self._before.get(id, (True,))[0] is None
+    def _only_for(self, new):
+        """What was added for the replacement alone, by ID."""
+        parts = {id for id in self._below([new.id], self._rows)
+                 if self._before.get(id, (True,))[0] is None
                  and self._declared[id].label not in (INPUT, PARAMETER)}
         readers = {}
         for id, row in self._rows.items():
             for use in row:
                 readers.setdefault(use.target, set()).add(id)
         shared = [id for id in parts if readers.get(id, set()) - parts]
-        parts -= self._below(shared)
-        taken = {id: (self._declared.pop(id), self._rows.pop(id, None) or []) for id in parts}
-        self._name_all()
-        return taken
+        parts -= self._below(shared, self._rows)
+        return {id: (self._declared[id], self._rows.get(id, [])) for id in parts}
 
-    def _put(self, parts):
-        for id, (declaration, row) in parts.items():
-            self._declare(id, declaration)
-            if row:
-                self._set_row(id, row)
+    def _with_parts(self, parts):
+        return replaced(self._declared, self._rows, parts)

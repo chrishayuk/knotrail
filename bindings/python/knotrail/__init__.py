@@ -15,7 +15,7 @@ from .expression import Expression
 from .graph import (
     Declaration, InsertUse, Occurrence, PutNode, RemoveNode, RemoveUse, ReplaceUse,
     Resource, SetRow, Store, Uint, Use)
-from .history import HistoryChanged
+from .history import HistoryChanged, OpenedElsewhere
 from .session import (
     DECLARATION, OBSERVATION, Amounts, Call, Effect, Input, Operations, Probed, Result, Role, Session,
     Spent, Status, Tried)
@@ -27,7 +27,7 @@ __all__ = [
     "Conflict", "Cycle", "DECLARATION", "DatabaseFailed", "Declaration", "Effect", "Expression",
     "FileExists", "FileFailed", "Foreign", "Graph", "HistoryChanged", "Input", "InsertUse",
     "Invalid", "LimitExceeded", "Misfit", "Missing", "NoFile", "OBSERVATION", "Occurrence",
-    "OperationRefused", "Operations", "OtherGraph", "OutOfBudget", "Panicked", "Probed",
+    "OpenedElsewhere", "OperationRefused", "Operations", "OtherGraph", "OutOfBudget", "Panicked", "Probed",
     "PutNode", "Refused", "RemoveNode", "RemoveUse", "ReplaceUse", "Resource", "Result", "Role",
     "Session", "SetRow", "Spent", "Stale", "Status", "Stopped", "Store", "Stranded",
     "TooManyOperations", "Tried", "Uint", "UnknownName", "Unsupported", "Use", "Waiting",

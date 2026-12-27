@@ -80,6 +80,16 @@ def exact(value):
     return rounded
 
 
+def whole(value, what, least=None, most=None):
+    """An integer of any kind, such as one of NumPy, as Python's own."""
+    if isinstance(value, bool) or not hasattr(value, "__index__"):
+        raise TypeError(f"{what} is an integer, not {type(value).__name__}")
+    value = operator.index(value)
+    if least is not None and not least <= value <= most:
+        raise ValueError(f"{what} is from {least} to {most}, not {value}")
+    return value
+
+
 def is_number(value):
     return isinstance(value, float) or (
         hasattr(value, "__index__") and not isinstance(value, bool))

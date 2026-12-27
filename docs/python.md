@@ -73,6 +73,8 @@ examined 3, ran 2
 | `ran` | Those that it ran |
 | `reused` | Those whose result was found instead |
 | `events` | What happened to each, with its tick |
+| `reads` | Uses that it looked at |
+| `invalidated` | Results that the change put in doubt, each counted once |
 
 An operation runs because it is in the graph, whether or not anything reads it. `run` returns one value and computes all, except [on demand](#compute-only-what-is-read).
 
@@ -129,7 +131,7 @@ examined 2, ran 2
 | `graph.set_number(node, value)` | Another number in place of one in the graph, or another start of a parameter |
 | `graph.set_operands(node, a, b)` | Read something else, in this order |
 | `graph.swap(node)` | Exchange two operands |
-| `graph.remove(node)` | Take out what nothing reads |
+| `graph.remove(node)` | Take out what nothing reads. Its number, `node.id`, is not used again until the graph is saved and opened. After that it can be |
 | `node.named("error")` | Name an operation and get it back. The name is part of the graph, so the operation runs again |
 | `graph.discard()` | Forget the edits since the last commit |
 
@@ -255,7 +257,9 @@ print(learner.ticks)
 3
 ```
 
-`graph.fork()` gives a second graph with the same past, for a history that should stay. From then on neither sees what happens to the other. `fork[node]` finds an expression of the first graph in the fork, as long as neither has changed that operation.
+With the number of the next tick, a probe takes a value for a computed operation too, as it does at a tick that is there. `tick` is always the time: if an input has that name, give its value as `{expression: value}`.
+
+`graph.fork()` gives a second graph with the same past, for a history that should stay. From then on neither sees what happens to the other. `fork[node]` finds an expression of the first graph in the fork, as long as neither has changed that operation. A `copy` or `pickle` of a graph is refused with `TypeError`, since both would work on one history.
 
 ```python
 other = graph.fork()
@@ -325,7 +329,11 @@ Names are part of the graph, so `graph["x"]` finds an operation after opening. A
 
 **A save does not overwrite what it does not know.** A history that this graph did not open or save is refused with `FileExistsError`. One that somebody else has saved since then is refused with `HistoryChanged`, and nothing is written. Save under another name, or insist with `replace=True`, which throws away the ticks and values that are there. A graph that somebody else has changed is refused even then.
 
-**There is a gap until v0.9.** The engine of v0.8.0 cannot make a save depend on what is there, so `Graph` looks first and saves then, and it looks into a private table of the engine's file. Somebody who saves in the moment between is overwritten. Somebody who saves right after, before this graph has noted what it wrote, is not noticed by its next save. If several processes write one history, let them take turns. The store of v0.9 is to refuse this by itself, and both the gap and the look into the table go then.
+**A graph that was opened stays in its directory.** It knows its edits only since then, and a history cannot begin in the middle. Saving it, or a fork of it, elsewhere raises `OpenedElsewhere` before anything is written. Save it under another name there, or copy the directory as a whole, while nobody writes to it, and save into the copy under a new name.
+
+A path means what it means when you call. A later `os.chdir` changes nothing. The numbers of operations stay the same in a file.
+
+**There is a gap until v0.9.** The engine of v0.8.0 cannot make a save depend on what is there, so `Graph` looks first and saves then, and it looks into a private table of the engine's file. Somebody who saves in the moment between is overwritten. Somebody who saves right after, before the library has looked at what it wrote, is not noticed by the next save. If several processes write one history, let them take turns. The store of v0.9 is to refuse this by itself, and both the gap and the look into the table go then.
 
 ## Replace a part on evidence
 
@@ -439,6 +447,8 @@ x + x + x [68.0, 11.0, 14.0]
 - **Infinities and NaN** go through as IEEE 754 says, as inputs and results. All NaNs are kept as one. A number that is written into the graph has to be finite.
 - **Division by zero** is refused, as Python does, and not infinite.
 - **`-0.0` and `0.0`** are different values.
+- **`sum([a, b])`** begins with 0, so it builds `0 + a + b`. That is one operation more, and it turns `-0.0` into `0.0`. `sum([b], a)` builds `a + b`.
+- **Integers of NumPy** are integers here, as values, ticks and budgets. Of its floats only `float64` is a value, since that is a Python float.
 - **`**` is left out**, since its last bit can depend on the platform.
 
 ## When something is refused
@@ -489,6 +499,9 @@ None
 | A name that the graph does not have | `UnknownName`, with the names it has |
 | A name that is taken | `ValueError` |
 | A value for something that is computed, in `run` or `observe` | `ValueError`. `change` can do it |
+| Something given twice | `ValueError` |
+| Values that are no dict and no list of pairs, such as `run(y, 0)` | `TypeError` |
+| A budget that is no integer, or below 0 | `TypeError` or `ValueError`, at once. The one before still holds |
 | A tick that is not there | `Absent` |
 | A cycle | `Cycle` |
 | Removing something that has a value of its own at some tick | `Stranded` |
@@ -497,6 +510,12 @@ None
 | `if x`, `x < 1` | `TypeError`, since an expression has no value of its own |
 
 **`x == 1` is `False`** and builds nothing. Expressions can be keys, so two are equal only if they are the same operation. Compare what `run` or `value` gives.
+
+### Interrupts and threads
+
+**Ctrl-C can come after a change has taken effect.** The call then raises `KeyboardInterrupt` although the tick is there or the edits are committed. Nothing is half done, so look before you repeat a call: `graph.ticks` tells whether `observe` started a tick, and `graph.is_edited` whether edits still wait. `discard` takes back only those. After an interrupted `save`, save again. If the interrupt comes just as an operation is called, Python can lose it, and the change is refused with `OperationRefused` instead.
+
+**Calls from several threads take turns.** An edit made while another thread runs the graph waits until that has ended, and belongs to the next commit. Only `graph.stop()` does not wait. A stop that comes when nothing runs is lost, so send it again until the change has ended. What needs several calls, such as reading a value and then changing it, needs a lock of yours. `on_demand` is a way of working of the graph and holds for all threads.
 
 ### Limits
 
