@@ -14,6 +14,7 @@ mod stored;
 
 use knotrail::{ordered2::*, Error, Pin};
 use std::{
+    collections::BTreeSet,
     fmt::Debug,
     fs, io,
     path::{Path, PathBuf},
@@ -311,6 +312,103 @@ fn a_lost_database_is_not_an_empty_repository() {
     fs::remove_file(scratch.file()).unwrap();
     fs::remove_file(&packs[0].path).unwrap();
     create().unwrap();
+}
+
+// ---- Files of others ----
+
+/// Another repository whose name begins with ours is not ours.
+#[test]
+fn a_repository_leaves_the_files_of_its_neighbours_alone() {
+    let sample = Sample::new();
+    let scratch = Scratch::new("neighbours");
+    let pin = "ab".repeat(32);
+    let others = [
+        "graph.v2.7-0.partial".into(),
+        format!("graph.v2.{pin}.pack"),
+        format!("graph.{pin}0.pack"),
+        format!("graph.{}.pack", pin.to_uppercase()),
+        "graph.old.pack".into(),
+        "graph.7-.partial".into(),
+        "graph.7-0-0.partial".into(),
+        "graph.partial".into(),
+    ];
+    let next = sample.publish(&scratch.0.join("graph.v2"));
+    let packs = next.packs().unwrap();
+    for name in &others {
+        fs::write(scratch.0.join(name), "of somebody else").unwrap();
+    }
+    let repo = sample.publish(&scratch.file());
+    assert_eq!(repo.unreferenced().unwrap(), Vec::<PathBuf>::new());
+    // The second is how versions before 0.8 named theirs.
+    let ours = [
+        "graph.7-0.partial".into(),
+        "graph.7.partial".into(),
+        "graph.7-0.partial-journal".into(),
+        format!("graph.{pin}.pack"),
+    ];
+    let ours: BTreeSet<_> = ours.map(|name: String| scratch.0.join(name)).into();
+    for path in &ours {
+        fs::write(path, "left").unwrap();
+    }
+    let found: BTreeSet<_> = repo.unreferenced().unwrap().into_iter().collect();
+    assert_eq!(found, ours);
+    assert_eq!(next.packs().unwrap(), packs);
+    assert_eq!(check_all(&next).unwrap(), sample.before());
+}
+/// In a process that has not packed yet, so its numbers begin at zero.
+#[test]
+fn a_process_whose_names_are_taken() {
+    let Some(told) = told() else { return };
+    let dir = Path::new(&told[0]);
+    let sample = Sample::new();
+    let taken = |name: &str, n: u64, end: &str| {
+        dir.join(format!("{name}.{}-{n}.{end}", std::process::id()))
+    };
+    // As if another process with this number wrote them on the same volume.
+    let mut others = vec![];
+    for name in ["graph", "copy"] {
+        for n in 0..9 {
+            others.push(taken(name, n, "partial"));
+        }
+        others.push(taken(name, 9, "partial-journal"));
+    }
+    for path in &others {
+        fs::write(path, "of somebody else").unwrap();
+    }
+    let mut repo = quick(&dir.join("graph")).unwrap();
+    repo.publish_packed(MAIN, &sample.next, &[]).unwrap();
+    let store = repo.load(Verify::Now).unwrap();
+    repo.compact(&store, LIMIT).unwrap();
+    repo.backup(&backup_in(dir)).unwrap();
+    for path in &others {
+        assert_eq!(fs::read(path).unwrap(), b"of somebody else", "{path:?}");
+    }
+}
+#[test]
+fn nobody_writes_to_an_unfinished_file_of_somebody_else() {
+    let sample = Sample::new();
+    let scratch = sample.left_behind("numbers");
+    let tell = [scratch.0.to_str().unwrap()];
+    let out = again("a_process_whose_names_are_taken", &tell).output();
+    assert!(out.as_ref().unwrap().status.success(), "{out:?}");
+    assert_eq!(complete(&scratch.file()), sample.after());
+    assert_eq!(complete(&backup_in(&scratch.0)), sample.after());
+}
+/// A stopped backup can leave part of a pack. The next one replaces the file
+/// and does not write into it, since somebody can have it open.
+#[test]
+fn a_backup_replaces_the_packs_of_a_stopped_one() {
+    let sample = Sample::new();
+    let scratch = Scratch::new("leftover");
+    let repo = sample.publish(&scratch.file());
+    let pack = repo.packs().unwrap().remove(0).path;
+    let name = pack.file_name().unwrap().to_str().unwrap();
+    let left = scratch.0.join(name.replace("graph", "copy"));
+    fs::write(&left, "part of a pack").unwrap();
+    let mut open = fs::File::open(&left).unwrap();
+    let copy = repo.backup(&backup_in(&scratch.0)).unwrap();
+    assert_eq!(check_all(&copy).unwrap(), sample.before());
+    assert_eq!(io::read_to_string(&mut open).unwrap(), "part of a pack");
 }
 
 // ---- A full disk ----
