@@ -154,7 +154,7 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 
 | Evidence | How |
 |---|---|
-| **Upgrades.** A [session saved by v0.7.7](../tests/saved_by.rs) continues with every result, and [receipts of v0.6.1](../tests/verdict.rs) keep their meaning | Automatic |
+| **Upgrades.** [Sessions saved by v0.4.2 and v0.7.7](../tests/saved_by.rs) continue with every result, a repository of v0.4.2 is read and continued, and [receipts of v0.6.1](../tests/verdict.rs) keep their meaning | Automatic |
 | **Upgrades.** The [bytes of an ordered2 history](../tests/pinned.rs) stay the same | Automatic |
 | **Faults.** Killed processes in a [repository](../tests/ordered2_recovery.rs) and an [archive](../tests/archive.rs), [every changed byte of a segment](../tests/ordered2.rs), [panics](../tests/panics.rs) and [stops at every point](../tests/budget.rs) | Automatic |
 | **Faults.** Storage that fails, is full, locked, damaged or lost | Open, on the branch `goal9/storage-faults`. It found six defects, which are being fixed |
@@ -163,7 +163,6 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 | Missing | Who |
 |---|---|
 | The six defects fixed, and their tests merged | Engine |
-| A repository file and saved sessions of more than one release | Engine |
 | An independent reader of ordered1, and of the tables of repositories and archives | Engine or independent review |
 | Power loss | Engine |
 
