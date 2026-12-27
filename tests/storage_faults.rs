@@ -33,22 +33,29 @@ fn reads_nothing_wrong(sample: &Sample, store: &Store<'_>, tip: Pin) {
         }
     }
 }
-/// Reads everything, and packs what it read. Neither may hide damage.
-fn refuses_all(sample: &Sample, file: &Path) {
+/// Reads everything, and packs what it read. Neither may hide damage. Gives
+/// whether a mapped load found all data whole, since it does not look at the
+/// zeros between objects.
+fn is_whole_when_mapped(sample: &Sample, file: &Path) -> bool {
     let mut repo = quick(file).unwrap();
     assert!(repo.load(Verify::Now).is_err());
     let packs = repo.packs().unwrap();
     let stores = [repo.load(Verify::OnRead), repo.load_mapped(fs::read)];
-    for store in stores.into_iter().flatten() {
+    for (is_mapped, store) in [false, true].into_iter().zip(stores) {
+        let Ok(store) = store else { continue };
         let tips: Vec<_> = sample.before().into_values().collect();
-        let found = tips.iter().map(|tip| verify_history(&store, *tip, LIMIT));
-        assert!(found.into_iter().any(|found| found.is_err()));
+        let mut found = tips.iter().map(|tip| verify_history(&store, *tip, LIMIT));
+        if found.all(|found| found.is_ok()) {
+            assert!(is_mapped);
+            return true;
+        }
         tips.iter()
             .for_each(|tip| reads_nothing_wrong(sample, &store, *tip));
         assert!(repo.compact(&store, LIMIT).is_err());
     }
     assert_eq!(repo.packs().unwrap(), packs);
     assert_eq!(heads(&repo), sample.before());
+    false
 }
 #[test]
 fn a_damaged_pack_is_refused_and_never_packed_again() {
@@ -62,16 +69,16 @@ fn a_damaged_pack_is_refused_and_never_packed_again() {
     for at in (0..places).map(|n| n * whole.len() / places) {
         let mut changed = whole.clone();
         changed[at] ^= 1 << (at % 8);
-        for bytes in [&changed[..], &whole[..at]] {
-            fs::write(&pack, bytes).unwrap();
-            refuses_all(&sample, &scratch.file());
-        }
+        fs::write(&pack, changed).unwrap();
+        assert!(!is_whole_when_mapped(&sample, &scratch.file()) || whole[at] == 0);
+        fs::write(&pack, &whole[..at]).unwrap();
+        assert!(!is_whole_when_mapped(&sample, &scratch.file()));
     }
     fs::remove_file(&pack).unwrap();
-    refuses_all(&sample, &scratch.file());
+    assert!(!is_whole_when_mapped(&sample, &scratch.file()));
     fs::write(&pack, &whole).unwrap();
     fs::set_permissions(&pack, PermissionsExt::from_mode(0o000)).unwrap();
-    refuses_all(&sample, &scratch.file());
+    assert!(!is_whole_when_mapped(&sample, &scratch.file()));
     // Nothing was made worse on the way.
     fs::set_permissions(&pack, PermissionsExt::from_mode(0o600)).unwrap();
     sample.retry(Work::Compact, &scratch.0, false);

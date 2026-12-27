@@ -190,7 +190,7 @@ The tests cause each fault and then read every branch and all of its history aga
 | A sync fails and goes on failing | An error, **but the commit, or the backup, can be there after reopening**. Look before trying again |
 | Only the full flush of the device fails, and an ordinary sync works | A pack that is being written: an error. The database: SQLite makes the ordinary sync and **reports nothing** |
 | A full disk, or a file that may not grow | An error. Everything published stays, and trying again with room works |
-| A pack that is cut, changed, missing or unreadable | Refused, also by `compact`, which then drops nothing |
+| A pack that is cut, changed, missing or unreadable | Refused, also by `compact`, which then drops nothing. Only `Verify::Now` and `OnRead` look at the zeros between objects, which hold no data |
 | A changed byte in the database | Refused, or the same commits. **A branch can have another name**, because SQLite has no digests |
 | A log that is cut or changed | An earlier state, complete, **without an error** |
 | An old log beside a newer database | The old heads, **without an error** |
