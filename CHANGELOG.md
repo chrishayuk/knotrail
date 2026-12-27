@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.
+- Settle 22 questions about checkpoints that an independent test asked of the [storage of v0.9](docs/storage-0.9.md): what makes one void, when a receipt counts, what a cut refuses, and how to go on after each.
+- Bring the page on [where the goals stand](docs/acceptance.md) up to date with what the reviews of 27 December 2026 found.
 - Say [what a consumer declares to be restored completely](docs/restorable.md).
 
 ### Changed
