@@ -125,16 +125,20 @@ impl<V> Eq for ByCause<V> {}
 /// Every result that some run holds.
 struct Live<V>(HashSet<ByCause<V>, BuildHasherDefault<Prefix>>);
 impl<V> Live<V> {
-    fn hold(&mut self, kept: Option<&Kept<V>>) {
+    fn hold(&mut self, kept: Option<Kept<V>>) {
         let Some(kept) = kept else { return };
-        if let Some(ByCause(shared)) = self.0.get(&kept.cause) {
-            shared.holders.fetch_add(1, Relaxed);
-            return;
+        if !self.hold_again(&kept.cause) {
+            self.0.insert(ByCause(Box::new(Shared {
+                kept,
+                holders: AtomicUsize::new(1),
+            })));
         }
-        self.0.insert(ByCause(Box::new(Shared {
-            kept: kept.clone(),
-            holders: AtomicUsize::new(1),
-        })));
+    }
+    /// Returns false if nothing holds it yet.
+    fn hold_again(&self, cause: &Pin) -> bool {
+        let held = self.0.get(cause);
+        held.map(|ByCause(shared)| shared.holders.fetch_add(1, Relaxed))
+            .is_some()
     }
     /// Returns the result once nothing holds it.
     fn drop(&mut self, cause: Option<Pin>) -> Option<Kept<V>> {
@@ -213,36 +217,41 @@ impl<V> Timeline<V> {
         if before == origin {
             return None;
         }
-        let old = self.at((tick, node)).cloned();
         if new.as_ref().is_some_and(|new| new.kept.waits().is_some()) {
             self.waited.insert(node);
         }
-        let new = new.map(|new| new.kept);
-        let cause = origin.map(|origin| origin.cause);
         let stored = origin.map(Stored::from);
-        // Hold it throughout, so that joining runs cannot drop it.
-        self.live.hold(new.as_ref());
         let runs = self.runs.entry(node).or_default();
         let next = tick + 1;
-        let removed = runs.remove(tick).flatten();
-        if next < ticks && runs.starting(next).is_none() {
+        let removed = runs.remove(tick).flatten().map(|removed| removed.cause);
+        let is_split = next < ticks && runs.starting(next).is_none();
+        if is_split {
             runs.insert(next, before.map(Stored::from));
-            self.live.hold(old.as_ref());
         }
-        if runs.starting(next) == Some(&stored) {
+        let is_joined = runs.starting(next) == Some(&stored);
+        if is_joined {
             runs.remove(next);
-            self.live.drop(cause);
         }
         let last = tick.checked_sub(1);
-        if last.and_then(|last| latest(runs, last)) != origin {
+        let is_start = last.and_then(|last| latest(runs, last)) != origin;
+        if is_start {
             runs.insert(tick, stored);
-            self.live.hold(new.as_ref());
         }
         if runs.is_empty() {
             self.runs.remove(&node);
         }
-        self.live.drop(cause);
-        self.live.drop(removed.map(|removed| removed.cause))
+        // A run that takes the place of another one holds what that one held.
+        // What is held more often comes first, so that nothing is lost between.
+        if is_start && !is_joined {
+            self.live.hold(new.map(|new| new.kept));
+        }
+        if is_split && removed.is_none() {
+            before.map(|before| self.live.hold_again(&before.cause));
+        }
+        if is_joined && !is_start {
+            self.live.drop(origin.map(|origin| origin.cause));
+        }
+        self.live.drop(removed.filter(|_| !is_split))
     }
     /// Drop results that only ticks before the given one use. Returns every
     /// range of ticks that lost its result.
