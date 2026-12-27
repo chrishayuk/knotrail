@@ -16,8 +16,6 @@ The deterministic grid snapshot contains 12 nodes and 16 uses. Its byte length i
 | Experimental: a check names the operation at which a wrong declaration or an outside change shows, and finds nothing in the random histories above | [Check controls](../tests/check.rs) |
 | Experimental: edits in place restore a graph and its indexes after stopping at every edit, at every limit and in a panic | [Undo controls](../tests/undo.rs) |
 | Experimental: a line is found exactly when trying every order finds one, and kept nodes take exactly what they reach | [Structure controls](../tests/structure.rs) |
-| Experimental: conclusions that still hold after a change are right, also those about absent things, and undo restores them | [Watch controls](../tests/watch.rs) |
-| Experimental: with every change reported and every conclusion recorded for undo, an error, a panic or any limit brings back exactly what held, and a number given to another node brings no conclusion along, also after a region is closed | [Watch and undo controls](../tests/watch_undo.rs) |
 | Experimental: in `compute`, what is found under a topic, or that nothing is, equals a cold run and a plain recursion, for edits, learned graphs, corrected pasts and refused calls | [Topic controls](../tests/topics.rs) and the [blockers example](../examples/blockers.rs) |
 | Experimental: a probed session never differs from one that was not probed, also after refusals and panics, and its effects are those of a look at everything | [Probe controls](../tests/probe.rs) |
 | Experimental: a result kept because its operation had not looked at what changed equals that of a cold run, with its cause and provenance | [Unread controls](../tests/unread.rs) |
@@ -29,6 +27,7 @@ The deterministic grid snapshot contains 12 nodes and 16 uses. Its byte length i
 | Bounded paths, parallel slots, reverse traversal, retry | [Plan parity](../tests/query.rs) and [syntax](../src/cypher.rs) |
 | Causal edit, immutable history, root verification, browser export | [Fresh CLI processes](../cli/tests/lifecycle.rs) |
 | Experimental: ordered2 bytes stay the same, and a second reader gives the same verdict on forged histories | [Pinned history](../tests/pinned.rs) and the [byte specification](ordered2-format.md#a-second-reader) |
+| Experimental: what an ordered2 graph reaches, the shortest way, the order and a cycle equal plain searches on random graphs, and one use fewer than needed is refused | [Analysis controls](../tests/analysis.rs) |
 | Experimental: every revision of an ordered1 history comes back from ordered2 commits | [Migration controls](../tests/migrate.rs) and the [CLI](../cli/tests/lifecycle.rs) |
 | Experimental: ordered2 commits, branches, merges, damage | [ordered2 controls](../tests/ordered2.rs) and the [branching example](../examples/branches.rs) |
 | Experimental: uses that depend on a value or on its history, in any mix, keep results and provenance equal to a cold run | Random histories in the [execution](../tests/compute.rs), [waiting](../tests/defer.rs) and [learning](../tests/evolution.rs) controls, and the [audit example](../examples/audit.rs) |
