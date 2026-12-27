@@ -5,7 +5,7 @@ use super::{
     record::Record,
     schema::{edge_key, node_key, slot_key, use_key, Map, Roots, START},
     store::Store,
-    tree::{self, Entries, Key, Opened},
+    tree::{self, Key, Opened},
     wire::Reader,
 };
 use crate::{Error, Hex, Id, Pin, ScoredRow};
@@ -218,7 +218,7 @@ impl<'a> Graph<'a> {
         mut each: impl FnMut(Occurrence<'a>, Row<'a>) -> Result<(), E>,
     ) -> Result<(), E> {
         let map = Map::Forward;
-        let mut uses = Entries::new(self.store, map.shape(), &self.roots[map], &START)?;
+        let mut uses = tree::Entries::new(self.store, map.shape(), &self.roots[map], &START)?;
         let mut next = uses.next()?;
         self.visit_nodes(|node| {
             let mut row = Collect::new(node.id);
