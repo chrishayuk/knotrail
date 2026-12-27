@@ -12,7 +12,7 @@ use super::{
     Commit, Failure, Store,
 };
 use crate::{
-    database::{connect, is_uri, patiently},
+    database::{connect, is_uri, patiently, IN_MEMORY},
     snapshot::{pin, Error, Pin},
 };
 use rusqlite::{
@@ -600,7 +600,14 @@ impl Repository {
     /// The file system must have hard links. FAT and exFAT do not, and there a
     /// backup fails as [`io::ErrorKind::Unsupported`] and leaves nothing. Make it
     /// elsewhere, close it and copy all its files.
+    ///
+    /// Refuses a URI and `:memory:` as [`io::ErrorKind::InvalidInput`].
     pub fn backup(&self, to: &Path) -> Result<Repository, Failure> {
+        if is_uri(to) || to == Path::new(IN_MEMORY) {
+            // The same name would open something else.
+            let what = "a backup needs a path, not a name that SQLite reads otherwise";
+            return Err(at(io::ErrorKind::InvalidInput, what, to).into());
+        }
         let to = &path::absolute(target(to))?;
         // SQLite would take an old log for that of the new file.
         for taken in ["", LOG_FILE, JOURNAL].map(|suffix| with_suffix(to, suffix)) {
@@ -630,8 +637,8 @@ impl Repository {
     /// leftovers of interrupted work. Delete them only while nobody else is
     /// packing. Existing mappings of a deleted file stay valid on Unix.
     ///
-    /// Packs that an earlier version named after a link are not listed, since the
-    /// link can have led to another repository.
+    /// Packs that an earlier version named after a link or a URI are not listed,
+    /// since that can have led to another repository.
     pub fn unreferenced(&self) -> Result<Vec<PathBuf>, Failure> {
         let named: Vec<_> = self.packs()?.into_iter().map(|p| p.path).collect();
         let mut out = files_of(&self.file, |stem, extension| match extension {

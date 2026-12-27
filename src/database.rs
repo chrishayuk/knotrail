@@ -13,7 +13,7 @@ const PATIENCE: Duration = Duration::from_secs(5);
 const URI: &[u8] = b"file:";
 
 /// The only name that asks for a database in memory.
-const IN_MEMORY: &str = ":memory:";
+pub(crate) const IN_MEMORY: &str = ":memory:";
 
 #[cfg(feature = "ordered2")]
 pub(crate) fn is_uri(file: &Path) -> bool {
