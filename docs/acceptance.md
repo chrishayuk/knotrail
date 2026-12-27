@@ -68,19 +68,19 @@ An item is done when its change is in main, and somebody who did not write it ha
 
 **Where the figures come from.** Those with a link can be followed there. The others were found by reviewers who did not write the change, in reports that are not published. Each was measured once unless the row says more, and a reader cannot check them yet.
 
-**Beside the list.** A cheaper way to compute causes in [#136](https://github.com/chrishayuk/knotrail/pull/136) is reviewed and goes into v0.9. The Python interface in [#134](https://github.com/chrishayuk/knotrail/pull/134) and its packages in [#135](https://github.com/chrishayuk/knotrail/pull/135) come in when they are ready and do not hold up v0.9. [#128](https://github.com/chrishayuk/knotrail/pull/128) is for a possible v0.8.1 and never goes into main.
+**Beside the list.** A cheaper way to compute causes in [#136](https://github.com/chrishayuk/knotrail/pull/136) is in main. The Python interface in [#134](https://github.com/chrishayuk/knotrail/pull/134) and its packages in [#135](https://github.com/chrishayuk/knotrail/pull/135) come in when they are ready and do not hold up v0.9. [#128](https://github.com/chrishayuk/knotrail/pull/128) is for a possible v0.8.1 and never goes into main.
 
 ### No wrong answer and no lost work
 
 | | Needed | State on the evening of 27 December 2026 |
 |---|---|---|
 | ☐ | **Missing, damaged or inconsistent derived data never silently changes an answer.** It may cost time, or lead to a refusal by name. The same history has to give the same values, graphs, causes and later predictions with results without a limit, exactly enough room, too little, room for one, none, results left out at random, and a restart after every tick. With delayed uses, learning, corrections, substitution and checkpoints | **Broken in [#118](https://github.com/chrishayuk/knotrail/pull/118), which is not in main.** After opening a session with one lost result, the next tick could give wrong values, and they were saved. A limit that is too small is enough. A first repair gave no wrong value in about 210 random histories, where the state before it fails 28 of 120. It is not accepted, see the next item |
-| ☐ | **The same holds for what says whether a result can be trusted.** Each such mark can be checked by itself, can be made again from the evidence, or is taken as doubt when neither is possible. Tests damage each, alone and together with missing results, and every planted fault that changes a meaning is noticed | **Not yet.** The repair keeps a mark of what is missing without protection. Set wrongly it gave wrong answers in 4 of 60 histories, and the audit did not notice. The tests of the repair missed 6 of 13 planted faults |
-| ☑ | Whether v0.8.0 has the same fault | No wrong answer in 330 random histories of 25 ticks, with 32,943 reopenings and results lost in nine ways. The same test notices the fault when it is planted. That is evidence and not a proof, and longer histories are being run |
+| ☐ | **The same holds for what says whether a result can be trusted.** Each such mark can be checked by itself, can be made again from the evidence, or is taken as doubt when neither is possible. Tests damage each, alone and together with missing results, and every planted fault that changes a meaning is noticed | Repaired in [#118](https://github.com/chrishayuk/knotrail/pull/118) and not in main. A digest covers the rows that say where results hold, and if anything does not fit, none of them is used. A review found no wrong answer at the commit with the repair, and all 13 planted faults are noticed. Later commits are in review. A file that somebody rewrites on purpose, digests too, is not noticed |
+| ☑ | Whether v0.8.0 has the same fault | No wrong answer in 540 random histories, 60 of them with 60 ticks, with results lost in nine ways. The same test notices the fault when it is planted. That is evidence and not a proof |
 | ☐ | Graph and session saved together in one repository, and `Archive` removed | [#118](https://github.com/chrishayuk/knotrail/pull/118), blocked by the first item. Saving both or neither, refusing an outdated save and several processes at once held in the review. `Archive` is still there |
-| ☐ | **A program that converts repositories of v0.4 to v0.8,** compared with what the old version reads | [#131](https://github.com/chrishayuk/knotrail/pull/131), blocked. The 2,591 commits that branches reach came through equal from each of four old versions. Through a symbolic link the newest commits could be lost without a word. That and other parts that were left out silently are being repaired |
+| ☐ | **A program that converts repositories of v0.4 to v0.8,** compared with what the old version reads | [#131](https://github.com/chrishayuk/knotrail/pull/131), in its second review. The first review found that the newest commits could be lost without a word through a symbolic link, and other parts that were left out silently. The author has repaired all of it, and the same reviewer checks the repairs |
 | ☐ | Sessions that an older version saved are refused by name, the original file stays as it is, and a tool carries over what is practical | The owner decided for a clean break: no code that runs old sessions stays in the engine, and results may be computed again. How much a tool can carry over is not studied. The refusal exists for repositories |
-| ☐ | Checkpoints that are verified and go on as if nothing had stopped | [#127](https://github.com/chrishayuk/knotrail/pull/127), not reviewed. It has to pass the first item too. Removing old evidence is designed and not built, and whether v0.9 needs it is open |
+| ☐ | Checkpoints that are verified and go on as if nothing had stopped | [#127](https://github.com/chrishayuk/knotrail/pull/127). The first review found no wrong value and asked for repairs, which are made and in review. It has to pass the first item too. Removing old evidence is designed and not built, and whether v0.9 needs it is open |
 | ☐ | **A check of the names of branches in a repository,** since the format changes only once | Not there, in v0.8.0 neither. One changed bit of 321 changed the name of a branch, and audit accepted it. With the last byte of the file cut off, `main` was gone and audit accepted that as well. Commits and graphs are not concerned, they have their digests. Until then, keep the commit you trust outside the repository |
 
 ### One format, and nothing kept twice
@@ -89,8 +89,8 @@ This follows the [rule until version 1.0](../CONTRIBUTING.md#until-version-10-on
 
 | | Needed | State |
 |---|---|---|
-| ☐ | The command line and Workbench on ordered2 | [#126](https://github.com/chrishayuk/knotrail/pull/126) and [#133](https://github.com/chrishayuk/knotrail/pull/133), reviewed and not yet in main. Answers were compared with those of v0.8.0 |
-| ☐ | ordered1 gone from the engine, and only in the converter | Being prepared. About 980 lines: `snapshot`, `journal`, the queries over them, and the two modules that convert them. The C and Python interfaces import snapshots too, and `README.md` and `docs/README.md` still describe ordered1 as supported |
+| ☑ | The command line and Workbench on ordered2 | [#126](https://github.com/chrishayuk/knotrail/pull/126) and [#133](https://github.com/chrishayuk/knotrail/pull/133), both reviewed and in main. Answers were compared with those of v0.8.0 |
+| ☐ | ordered1 gone from the engine, and only in the converter | [#141](https://github.com/chrishayuk/knotrail/pull/141), a draft that waits for #131. About 980 lines: `snapshot`, `journal`, the queries over them, and the two modules that convert them. The C and Python interfaces import snapshots too, and `README.md` and `docs/README.md` still describe ordered1 as supported |
 | ☐ | `Archive` gone, and one way to save a session | Waits for [#118](https://github.com/chrishayuk/knotrail/pull/118). 1,113 lines. The converter has to do what is practical for old sessions first |
 | ☐ | Old layouts of receipts and checks gone from the engine | Not begun. `substitution` still reads those of v0.7 and v0.8. Whether the converter should rewrite them or they are refused is open |
 
@@ -187,7 +187,7 @@ Substitution inside a learning session, prepared execution and faster aggregatio
 | Merging | Tests only | |
 | Backup | Experiment only | The second program |
 | Publishing as a pack | Experiment only | An older unpublished experiment |
-| Verifying a whole history | Experiment only | Two unpublished experiments |
+| Verifying a whole history | Experiment only | An unpublished experiment on v0.7.3 and an older one |
 | Compaction, mapped graphs and audit | Tests only | |
 | Carrying ordered1 over | Tests only | |
 | Graphs of 100 million nodes, or larger than memory | Tests only | By hand, here |

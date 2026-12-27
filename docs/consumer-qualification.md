@@ -60,6 +60,7 @@ Found by programs in their own work, for after v0.9:
 - Publishing a commit to a new branch takes two calls, `branch` and `publish`. A stop between them leaves a branch at the old commit, which the program has to recognise. One call should do both. (The second program)
 - A program cannot ask whether an occurrence exists. It asks for it and takes `Missing` as the answer. (The second program)
 - A store in memory keeps every commit. One call should let go of what the named commits do not need. (QLM)
+- A branch cannot be removed. Candidates that were rejected and kept on branches stay for good, and compaction keeps all that they reach. (The second program)
 
 ## Who does what
 
