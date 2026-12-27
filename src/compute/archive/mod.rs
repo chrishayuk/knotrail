@@ -28,7 +28,7 @@ use cache::Cache;
 use layout::{digest, Kind};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     error, fmt, io,
     path::Path,
     sync::{
@@ -253,7 +253,7 @@ impl<C: Codec> Archive<C> {
             Some(last) => {
                 // First, because what holds again is marked as used below.
                 cache.replaced(&last.replaced)?;
-                cache.reserve(last.found);
+                cache.found(&last.found, &last.unmarked)?;
                 let mut left = cache.add(&mut quota, last.fresh.iter().filter_map(find))?;
                 left.extend(&damaged);
                 let waiting = left.iter().chain(&last.waiting);
@@ -268,14 +268,21 @@ impl<C: Codec> Archive<C> {
                 (left, filled)
             }
         };
-        let lost = cache.lost()?;
+        let (lost, now, is_marked) = (cache.lost()?, cache.now(), cache.is_marked());
         tx.commit()?;
         self.place.check()?;
         *lock(&self.written) = quota.written;
         lock(&self.damaged).retain(|cause| !damaged.contains(cause));
         // Changed in place, since far more can wait than this save looked at.
-        let waiting = progress.take().filter(|_| is_next).map(|s| s.waiting);
-        let mut waiting = waiting.unwrap_or_default();
+        let before = progress.take().filter(|_| is_next);
+        let (mut waiting, mut unmarked) = (BTreeSet::new(), BTreeMap::new());
+        if let Some(before) = before {
+            waiting = before.waiting;
+            if !is_marked {
+                unmarked = before.unmarked;
+                unmarked.extend(before.found.into_keys().map(|cause| (cause, now)));
+            }
+        }
         waiting.extend(left);
         filled.settled.iter().for_each(|cause| {
             waiting.remove(cause);
@@ -290,7 +297,8 @@ impl<C: Codec> Archive<C> {
             lost,
             chain,
             fresh: BTreeSet::new(),
-            found: 0,
+            found: BTreeMap::new(),
+            unmarked,
             waiting,
             replaced: BTreeSet::new(),
         });
@@ -419,7 +427,8 @@ impl<C: Codec> Archive<C> {
             lost: tx.query_row(sql::LOST, [], |r| r.get(0))?,
             chain,
             fresh: BTreeSet::new(),
-            found: 0,
+            found: BTreeMap::new(),
+            unmarked: BTreeMap::new(),
             waiting: BTreeSet::new(),
             replaced: BTreeSet::new(),
         };

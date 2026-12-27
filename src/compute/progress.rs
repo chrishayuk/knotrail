@@ -2,7 +2,7 @@
 #![cfg_attr(not(feature = "sqlite"), allow(dead_code))]
 use crate::Pin;
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
@@ -35,9 +35,14 @@ pub(super) struct Saved {
     pub lost: i64,
     /// Causes of results that came to hold since then.
     pub fresh: BTreeSet<Pin>,
-    /// Encoded bytes of results that came to hold since then and that the
-    /// archive had in use. Nothing new may take their room.
-    pub found: u64,
+    /// Causes and encoded bytes of results that came to hold since then and that
+    /// the archive had in use. Nothing new may take their room.
+    pub found: BTreeMap<Pin, u64>,
+    /// Causes of those found before earlier saves, and when that was. The file
+    /// does not say yet that they were used again. It has to before it drops
+    /// anything, or what every restart reads would go first. Until then nobody
+    /// needs to know, and to say it costs a write for each.
+    pub unmarked: BTreeMap<Pin, i64>,
     /// Causes of results that hold and had no room.
     pub waiting: BTreeSet<Pin>,
     /// Causes of results that ceased to hold since then. Some may hold again.
@@ -68,7 +73,7 @@ impl Progress {
         if let Some(saved) = saved.filter(|saved| Arc::ptr_eq(&saved.archive, &place.archive)) {
             // Several places can share it.
             if saved.fresh.remove(cause) {
-                saved.found += place.bytes;
+                saved.found.insert(*cause, place.bytes);
             }
             // The last save does not know yet that it ever ceased to hold.
             saved.replaced.remove(cause);
@@ -79,6 +84,8 @@ impl Progress {
         if let Some(saved) = self.saved() {
             saved.fresh.remove(cause);
             saved.waiting.remove(cause);
+            saved.found.remove(cause);
+            saved.unmarked.remove(cause);
             saved.replaced.insert(*cause);
         }
     }
@@ -86,7 +93,9 @@ impl Progress {
     pub fn retain(&mut self, holds: impl Fn(&Pin) -> bool) {
         if let Some(saved) = self.saved() {
             saved.fresh.retain(&holds);
-            saved.waiting.retain(holds);
+            saved.waiting.retain(&holds);
+            saved.found.retain(|cause, _| holds(cause));
+            saved.unmarked.retain(|cause, _| holds(cause));
         }
     }
     /// Ticks from this one on are forgotten.
