@@ -150,14 +150,13 @@ impl Log {
         O: Operations,
         C: Codec<Value = O::Value>,
     {
-        let contract = ExecutionContract::of(&ops, codec);
-        same(0, &self.begin.contract, &contract)?;
+        self.agree(&ExecutionContract::of(&ops, codec))?;
         let first = |e: Error| refused(0)(e.into());
         let graph = Graph::open(store, self.entries[0].commit()).map_err(first)?;
         let session = Session::new(ops, &graph, making(&options, budget));
         let mut session = session.map_err(refused(0))?;
         session.make();
-        self.follow(codec, &contract, |entry, fact| {
+        self.follow(codec, |entry, fact| {
             let number = entry.number();
             let open = |pin| Graph::open(store, pin).map_err(|e| refused(number)(e.into()));
             let graph = open(session.revision())?;
@@ -200,14 +199,13 @@ impl Log {
         O: Evolve,
         C: Codec<Value = O::Value>,
     {
-        let contract = ExecutionContract::of(&ops, codec);
-        same(0, &self.begin.contract, &contract)?;
+        self.agree(&ExecutionContract::of(&ops, codec))?;
         let first = |e: Error| refused(0)(e.into());
         let graph = Graph::open(store, self.entries[0].commit()).map_err(first)?;
         let evolution = Evolution::new(ops, &graph, making(&options, budget));
         let mut evolution = evolution.map_err(refused(0))?;
         evolution.session_mut().make();
-        self.follow(codec, &contract, |entry, fact| {
+        self.follow(codec, |entry, fact| {
             let number = entry.number();
             let done = match fact {
                 Fact::Observe { tick, values } if tick == evolution.session().ticks() => {
@@ -230,24 +228,35 @@ impl Log {
         evolution.session_mut().made(options, saved);
         Ok(evolution)
     }
+    /// Whether every contract in the log is this one. Asked before any value is
+    /// decoded, since another codec can read the same bytes as other values.
+    fn agree<E>(&self, given: &ExecutionContract) -> Result<(), Unmade<E>> {
+        same(0, &self.begin.contract, given)?;
+        for entry in &self.entries[1..] {
+            if entry.kind() == Kind::Contract {
+                if let Fact::Contract(logged) = entry.fact()? {
+                    same(entry.number(), &logged, given)?;
+                }
+            }
+        }
+        Ok(())
+    }
     /// Go through all entries behind the first. Each has to lead to the commit
     /// that it names.
     fn follow<C: Codec, E>(
         &self,
         codec: &C,
-        contract: &ExecutionContract,
         mut call: impl FnMut(&Entry, Fact<C::Value>) -> Result<Pin, Unmade<E>>,
     ) -> Result<(), Unmade<E>> {
         for entry in &self.entries[1..] {
             let number = entry.number();
             let fact = entry.fact()?.with(|bytes| codec.decode(bytes));
-            let made = match fact.ok_or(Unmade::Value { entry: number })? {
-                Fact::Contract(logged) => {
-                    same(number, &logged, contract)?;
-                    continue;
-                }
-                fact => call(entry, fact)?,
-            };
+            let fact = fact.ok_or(Unmade::Value { entry: number })?;
+            // Its contract was compared before anything was decoded.
+            if matches!(fact, Fact::Contract(_)) {
+                continue;
+            }
+            let made = call(entry, fact)?;
             if made != entry.commit() {
                 return Err(Unmade::OtherCommit {
                     entry: number,
