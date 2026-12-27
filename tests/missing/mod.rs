@@ -12,7 +12,7 @@ use crate::{
 };
 use knotrail::{compute::*, ordered2::*, Pin};
 
-pub const NODES: u64 = 12;
+pub const NODES: u64 = 14;
 /// Ticks after which nothing is lost any more. What is predicted then has to be
 /// right too.
 const AFTER: usize = 3;
@@ -64,7 +64,7 @@ pub trait GoesOn {
     /// Every commit of the graphs to begin with.
     fn begin(&mut self, commits: &[Commit]) -> Store<'static>;
     /// Go on after a call. None if there was no interruption.
-    fn go_on(&mut self, runs: &mut Runs) -> Option<Next>;
+    fn go_on(&mut self, runs: &mut Runs, store: &mut Store<'static>) -> Option<Next>;
 }
 /// A call besides those that every history has.
 pub type Extra = fn(&mut Runs, &mut Store<'_>, &Call) -> Told;
@@ -177,6 +177,11 @@ fn graphs(store: &mut Store<'_>) -> Vec<Commit> {
         Edit::SetRow(11, vec![wire(93, 8, 0.5, 0)]),
         Edit::PutNode(12, body("Sum", 1.0)),
         Edit::SetRow(12, vec![wire(94, 11, 1.0, 0), wire(95, 10, 0.5, 1)]),
+        // Further back than most of what is saved in between.
+        Edit::PutNode(13, body("Sum", 0.0)),
+        Edit::SetRow(13, vec![wire(96, 9, 1.0, 7)]),
+        Edit::PutNode(14, body("Sum", 0.0)),
+        Edit::SetRow(14, vec![wire(97, 13, 1.0, 0)]),
     ];
     let graph = |extra| {
         let edits: Vec<_> = base(extra).into_iter().chain(more.clone()).collect();
@@ -273,7 +278,7 @@ impl History<'_> {
             if is_over {
                 continue;
             }
-            if let Some((next, store)) = way.go_on(&mut other) {
+            if let Some((next, store)) = way.go_on(&mut other, &mut left) {
                 (other, left) = (next, store);
                 let now = seen(other.session());
                 now.assert_part_of(&right, &at);

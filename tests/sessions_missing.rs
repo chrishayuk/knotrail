@@ -12,7 +12,7 @@ mod scratch;
 #[path = "missing/mod.rs"]
 mod together;
 
-use knotrail::{compute::*, ordered2::*};
+use knotrail::{compute::*, ordered2::*, Pin};
 use logged::{seen, Bits, Seen};
 use random::Random;
 use rusqlite::{params, Connection};
@@ -47,6 +47,9 @@ struct Saves<'a> {
     loses: bool,
     /// The most bytes that a save left there.
     held: u64,
+    /// Of the graphs to begin with, for every other history. Then nobody is asked
+    /// who reads an earlier tick when it opens.
+    indexes: Vec<(Pin, Index)>,
 }
 #[derive(Clone, Copy)]
 enum Room {
@@ -81,6 +84,7 @@ impl<'a> Saves<'a> {
             opens,
             loses,
             held: 0,
+            indexes: vec![],
         }
     }
     fn save(&mut self, runs: &mut Runs) -> Arc<Sessions<Bits>> {
@@ -92,6 +96,11 @@ impl<'a> Saves<'a> {
         match runs {
             Runs::Session(s) => sessions.save(&mut self.repo, NAME, s).unwrap(),
             Runs::Evolution(e) => sessions.save_evolution(&mut self.repo, NAME, e).unwrap(),
+        }
+        let session = runs.session();
+        let first = session.revision_at(0).unwrap_or(session.revision());
+        for (_, index) in self.indexes.iter().filter(|(graph, _)| *graph == first) {
+            sessions.save_index(&mut self.repo, NAME, index).unwrap();
         }
         self.held = self.held.max(sessions.held(&self.repo).unwrap());
         assert!(self.held <= room || matches!(self.room, Room::Any));
@@ -112,9 +121,15 @@ impl GoesOn for Saves<'_> {
             let branch = format!("base {number}");
             self.repo.publish(&branch, commit, &[]).unwrap();
         }
-        self.repo.load(Verify::OnRead).unwrap()
+        let store = self.repo.load(Verify::OnRead).unwrap();
+        for commit in commits.iter().filter(|_| self.history.seed % 2 == 1) {
+            let graph = Graph::open(&store, commit.pin()).unwrap();
+            let index = DeclaredIndex::build(&self.history.pupil(), &graph).unwrap();
+            self.indexes.push((commit.pin(), index));
+        }
+        store
     }
-    fn go_on(&mut self, runs: &mut Runs) -> Option<Next> {
+    fn go_on(&mut self, runs: &mut Runs, _: &mut Store<'static>) -> Option<Next> {
         let sessions = self.save(runs);
         if !self.loses {
             let tx = self.db.transaction().unwrap();
