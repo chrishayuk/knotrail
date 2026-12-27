@@ -133,6 +133,8 @@ class Effect(NamedTuple):
     node: int
     before: Optional[Status]
     after: Optional[Status]
+    # Where the waiting afterwards starts, as ticks and occurrences, if that was asked.
+    blockers: Optional[list] = None
 
 
 class Probed(NamedTuple):
@@ -163,6 +165,10 @@ class Tried(NamedTuple):
 
 def events(raw):
     return [Event(tick, node, outcome, optional(cause)) for tick, node, outcome, cause in raw]
+
+
+def places(raw):
+    return None if raw is None else [tuple(place) for place in raw]
 
 
 def spent(raw):
@@ -278,19 +284,21 @@ class Session(Handle):
         """What the last change took, also if it was refused."""
         return spent(self._call("spent"))
 
-    def probe(self, steps, tick=None, nodes=()):
+    def probe(self, steps, tick=None, nodes=(), blockers=False):
         """Try some changes together, and take them back. A step is ("observe",
         values), ("replace", (tick, node, value)) or ("revise", commit). `nodes`
         are read at a tick, or at the last one. Whatever is in doubt is computed
-        first, and that stays."""
+        first, and that stays. With `blockers`, each effect that waits says for what."""
         write = {"observe": self._observed, "replace": lambda new: self._replaced(*new),
                  "revise": bytes.hex}
         raw = self._call("probe", answer=self._answer, tick=tick, nodes=list(nodes),
+                         blockers=blockers,
                          steps=[{name: write[name](what)} for name, what in steps])
         return Probed(
             events(raw["events"]),
             [Effect(one["tick"], one["node"], self._status(one["before"]),
-                    self._status(one["after"])) for one in raw["effects"]],
+                    self._status(one["after"]), places(one.get("blockers")))
+             for one in raw["effects"]],
             [self._result(one) for one in raw["results"]], spent(raw["spent"]))
 
     def trial(self, region, edits, cases, watched=(), needed=0):
@@ -317,7 +325,12 @@ class Session(Handle):
 
     def blockers(self, tick, node):
         """Where the waiting of an operation starts, as ticks and occurrences."""
-        return [tuple(place) for place in self._call("blockers", tick=tick, node=node)]
+        return places(self._call("blockers", tick=tick, node=node))
+
+    def replaced(self, nodes):
+        """Where a value was put in place of the result of these occurrences, as ticks
+        and occurrences. A result in doubt is not listed."""
+        return places(self._call("replaced", nodes=list(nodes)))
 
     def _status(self, raw):
         if raw is None:

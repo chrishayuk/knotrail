@@ -57,11 +57,11 @@ Every request and reply is one JSON object, so a new request needs no new C func
 | `observe`, `intervene`, `revise`, `settle`, `demand` | Changing it, or computing what is not known yet. Each says what happened to every operation it looked at |
 | `replace` | Several interventions as one change. Nothing is computed with only some of them, and a refusal leaves none |
 | `saved` | The digest of what is saved under a name, to see whether somebody else saved there. `save` does not look at it. With a `session`, the digest of what that session last saved there |
-| `probe` | Trying several changes together, and taking them back |
+| `probe` | Trying several changes together, and taking them back. With `blockers`, every effect that waits says where that starts |
 | `trial` | Comparing a graph with an edited one that replaces a region, on cases that the caller supplies. Until it ends, everybody else who needs the store is refused as `busy` |
 | `configure` | Computing with each change or on demand, and the most that each change may take |
 | `spent` | What the last change took, logically and physically. For `replace` that is all its values together |
-| `results`, `blockers`, `describe_session` | Values, waiting and where it starts, causes and provenance |
+| `results`, `blockers`, `replaced`, `describe_session` | Values, waiting and where it starts, where a value was put in place of a result, causes and provenance |
 | `stop`, `is_stopped` | Ending the change that is running. A stop that comes before the change has begun is lost |
 
 A reply holds `done` or `refused`. A refusal has one of these kinds, a `message`, and where the last column says so more fields. Python has an exception for each.

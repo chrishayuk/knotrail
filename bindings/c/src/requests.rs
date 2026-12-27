@@ -79,7 +79,7 @@ fn perform(request: Option<&[u8]>, host: Option<Host>) -> Result<Value, Refused>
             sessions::demand(r, host)
         }),
         "settle" => with(&["session"], &|r| sessions::settle(r, host)),
-        "probe" => with(&["session", "steps", "tick", "nodes"], &|r| {
+        "probe" => with(&["session", "steps", "tick", "nodes", "blockers"], &|r| {
             sessions::probe(r, host)
         }),
         "trial" => with(
@@ -92,6 +92,7 @@ fn perform(request: Option<&[u8]>, host: Option<Host>) -> Result<Value, Refused>
         ),
         "spent" => with(&["session"], &sessions::spent),
         "blockers" => with(&["session", "tick", "node"], &sessions::blockers),
+        "replaced" => with(&["session", "nodes"], &sessions::replaced),
         "describe_session" => with(&["session"], &sessions::describe),
         "results" => with(&["session", "tick", "nodes"], &sessions::results),
         "save" => with(&["session", "path", "name", "capacity"], &sessions::save),

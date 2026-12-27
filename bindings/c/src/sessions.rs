@@ -6,7 +6,7 @@ use crate::{
     operations::{named, Hosted, Raw},
     refused::Refused,
     stores::{self, Shelf},
-    wire::{count, hex, list, only, option, pin, text, unhex},
+    wire::{count, flag, hex, list, only, option, pin, text, unhex},
 };
 use knotrail::{
     compute::{
@@ -376,6 +376,8 @@ pub(crate) fn probe(request: &Value, host: Option<Host>) -> Result<Value> {
         option(&request["tick"], |_| count(request, "tick"))?,
         ids(request, "nodes")?,
     );
+    let is_waiting_traced = option(&request["blockers"], |_| flag(request, "blockers"))?;
+    let is_waiting_traced = is_waiting_traced.unwrap_or(false);
     let steps = list(request, "steps")?;
     let read = steps.iter().map(|step| {
         only(step, "a step", &["observe", "replace", "revise"])?;
@@ -413,16 +415,22 @@ pub(crate) fn probe(request: &Value, host: Option<Host>) -> Result<Value> {
                 let tick = tick.unwrap_or(probe.ticks().saturating_sub(1));
                 let effects = probe.effects();
                 let effects = effects.iter().map(|effect| {
-                    json!({
+                    let mut told = json!({
                         "tick": effect.tick,
                         "node": effect.node,
                         "before": effect.before.as_ref().map(stands),
                         "after": effect.after.as_ref().map(stands),
-                    })
+                    });
+                    if is_waiting_traced && matches!(effect.after, Some(Status::Pending(_))) {
+                        let blockers = probe.blockers(&graph, effect.tick, effect.node)?;
+                        told["blockers"] = places(blockers);
+                    }
+                    Ok::<_, Refusal<String>>(told)
                 });
+                let effects = effects.collect::<std::result::Result<Vec<_>, _>>()?;
                 Ok(json!({
                     "events": trace.events().map(event).collect::<Vec<_>>(),
-                    "effects": effects.collect::<Vec<_>>(),
+                    "effects": effects,
                     "results": nodes.iter().map(|node| result(probe, tick, *node)).collect::<Vec<_>>(),
                     "spent": amounts(spent.unwrap_or_default()),
                 }))
@@ -461,7 +469,28 @@ pub(crate) fn blockers(request: &Value) -> Result<Value> {
     let store = running.shelf.read()?;
     let graph = Graph::open(&store, active.session.revision())?;
     let blockers = active.session.blockers(&graph, tick, node)?;
-    Ok(blockers.into_iter().map(|place| json!(place)).collect())
+    Ok(places(blockers))
+}
+fn places(places: impl IntoIterator<Item = (u64, Id)>) -> Value {
+    places.into_iter().map(|place| json!(place)).collect()
+}
+/// At which ticks a value was put in place of the result of these occurrences.
+pub(crate) fn replaced(request: &Value) -> Result<Value> {
+    let nodes = ids(request, "nodes")?;
+    let running = find(request)?;
+    let active = taken(running.active.try_lock())?;
+    let store = running.shelf.read()?;
+    let graph = Graph::open(&store, active.session.revision())?;
+    let mut found = vec![];
+    for tick in 0..active.session.ticks() {
+        for node in &nodes {
+            let basis = active.session.basis(&graph, tick, *node)?;
+            if basis.is_some_and(|basis| basis.is_replaced) {
+                found.push((tick, *node));
+            }
+        }
+    }
+    Ok(places(found))
 }
 /// What a defect in the engine would do, for the tests.
 #[cfg(any(test, feature = "panic"))]
