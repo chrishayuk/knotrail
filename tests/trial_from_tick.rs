@@ -162,18 +162,19 @@ fn panel(from: u64, scope: Scope) -> Panel<Sheet, fn() -> Sheet> {
 }
 impl Case {
     fn stored(&self, store: &mut Store<'_>) -> Pin {
+        let first = commit(store, &[], &self.first()).unwrap();
+        first.admit(store).unwrap()
+    }
+    fn first(&self) -> Vec<Edit> {
         let (label, uses) = self.original;
-        let edits = [
+        vec![
             node(GIVEN, cell::SUM),
             node(PART, label),
             node(READER, cell::SUM),
             node(TAKES_UP, cell::SUM),
             row(PART, 10, uses),
             row(READER, READS[0], &[(PART, NOW), (PART, BEFORE)]),
-        ];
-        // The uses of the part come first and there are at most two.
-        let first = commit(store, &[], &edits).unwrap();
-        first.admit(store).unwrap()
+        ]
     }
     fn tried(&self, store: &mut Store<'_>, root: Pin, contract: &impl Tries) -> Verdict {
         let proposal = Proposal {
@@ -185,7 +186,7 @@ impl Case {
     }
     /// What the reader gives in an evolution that takes the replacement up at a
     /// tick, or never.
-    fn served(&self, store: &mut Store<'_>, root: Pin, from: Option<u64>) -> Vec<Pin> {
+    fn served(&self, store: &mut Store<'_>, root: Pin, from: Option<u64>) -> Vec<i64> {
         let base = Graph::open(store, root).unwrap();
         let ops = Sheet(self.edits.clone());
         let mut evolution = Evolution::new(ops, &base, Options::DEFAULT).unwrap();
@@ -195,9 +196,8 @@ impl Case {
             evolution.observe(store, values).unwrap();
         }
         let session = evolution.session();
-        let value = |tick| session.value(tick, READER).unwrap();
-        let sheet = session.operations();
-        (0..TICKS).map(|tick| sheet.identity(value(tick))).collect()
+        let value = |tick| *session.value(tick, READER).unwrap();
+        (0..TICKS).map(value).collect()
     }
 }
 trait Tries {
@@ -264,7 +264,8 @@ fn a_panel_sees_what_an_evolution_serves() {
                 let done = trial(&mut store, proposal, &panel(from, scope)).unwrap();
                 let (old, new) = (&done.original.evidence, &done.candidate.evidence);
                 for tick in 0..TICKS {
-                    let expected = [&right, &served].map(|all| all[tick as usize]);
+                    let expected =
+                        [&right, &served].map(|all| pin(&all[tick as usize].to_le_bytes()));
                     let expected = expected.map(|pin| (tick >= from).then_some(pin));
                     let seen = [old, new].map(|seen| read(seen, tick));
                     assert_eq!(seen, expected, "{} {from} {tick}", case.name);
@@ -349,4 +350,79 @@ fn it_can_be_asked_again_in_a_later_commit() {
     let asked = requalify_at(&mut store, &receipt, tip, 100, &contract).unwrap();
     assert_eq!(asked.check.verdict, Verdict::Accepted);
     assert_eq!(asked.check.span, receipt.span);
+}
+/// Any difference up to this one is allowed.
+fn tolerant(most: i64) -> impl Contract<Error: std::fmt::Debug> {
+    Tolerant {
+        panel: panel(FROM, Scope::Readers),
+        terms: Terms {
+            name: format!("up to {most}"),
+            version: 1,
+        },
+        agree: move |a: &i64, b: &i64| Agreement {
+            is_within: (a - b).abs() <= most,
+            difference: Some((a - b).abs() as f64),
+        },
+    }
+}
+#[test]
+fn a_tolerance_measures_what_differs_from_the_later_tick_on() {
+    // Its part always gives the same, and its reader lacks one tick.
+    let case = &cases()[2];
+    let mut store = Store::new();
+    let root = case.stored(&mut store);
+    let [right, late] = [None, Some(FROM)].map(|from| case.served(&mut store, root, from));
+    let differences = right.iter().zip(&late).map(|(a, b)| (a - b).abs());
+    let most = differences.max().unwrap();
+    assert_eq!(most, given(FROM - 1));
+    let proposal = Proposal {
+        original: root,
+        region: &[PART].into(),
+        edits: &case.edits,
+    };
+    let done = trial(&mut store, proposal, &tolerant(most)).unwrap();
+    let Verdict::Within { furthest, .. } = done.verdict() else {
+        panic!("{}", done.verdict());
+    };
+    assert_eq!(*furthest, Some(most as f64));
+    let again = requalify(&mut store, &done.receipt, &tolerant(most)).unwrap();
+    assert_eq!(again.is_reproduced, Some(true));
+    let strict = trial(&mut store, proposal, &tolerant(most - 1)).unwrap();
+    assert_eq!(*strict.verdict(), Verdict::Rejected);
+}
+#[test]
+fn it_is_published_with_a_receipt_that_names_the_later_tick() {
+    const MAIN: &str = "main";
+    let contract = panel(FROM, Scope::Graph);
+    for case in [&cases()[0], &cases()[3]] {
+        let mut db =
+            Repository::create(std::path::Path::new(":memory:"), Durability::Device).unwrap();
+        let first = commit(&Store::new(), &[], &case.first()).unwrap();
+        db.publish(MAIN, &first, &[]).unwrap();
+        let root = first.pin();
+        let proposal = Proposal {
+            original: root,
+            region: &[PART].into(),
+            edits: &case.edits,
+        };
+        let done = substitute(&mut db, MAIN, proposal, &contract).unwrap();
+        if !case.is_same_later {
+            assert_eq!(*done.verdict(), Verdict::Rejected);
+            assert_eq!(db.head(MAIN).unwrap(), Some(root));
+            continue;
+        }
+        let made = done.receipt.candidate;
+        assert_eq!(db.head(MAIN).unwrap(), Some(made));
+        let kept = receipts(&db, made).unwrap().remove(0);
+        assert_eq!(kept, done.receipt);
+        let span = kept.span.clone().unwrap();
+        assert_eq!((span.from, span.judged), (FROM, FROM..TICKS));
+        // Asked again from what is stored, and only about that tick.
+        let mut store = db.load(Verify::Now).unwrap();
+        let again = requalify(&mut store, &kept, &contract).unwrap();
+        assert_eq!(*again.trial.verdict(), Verdict::Accepted);
+        assert_eq!(again.is_reproduced, Some(true));
+        let start = requalify(&mut store, &kept, &panel(0, Scope::Graph));
+        assert!(matches!(start, Err(Refusal::OtherStart { .. })));
+    }
 }

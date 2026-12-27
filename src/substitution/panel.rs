@@ -62,6 +62,10 @@ pub struct Panel<O: Operations, F> {
     /// that takes it up then. Before it both versions run on the original. Ticks
     /// from there on are compared, and only they count towards
     /// [`Panel::needed`]. With zero the candidate is there from the start.
+    ///
+    /// Judge at least as many ticks as the longest delay plus one, and add the
+    /// delays of uses that follow one another. Nothing checks that. A running
+    /// total can still differ after any number of ticks.
     pub from: u64,
     /// How much to run and compare.
     pub scope: Scope,
