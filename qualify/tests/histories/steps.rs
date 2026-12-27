@@ -90,6 +90,60 @@ pub struct Step {
     pub again: bool,
     /// Publish a row that differs in one use as an edit of that use.
     pub fine: bool,
+    /// What happens to the sessions that compute on demand.
+    pub unasked: Unasked,
+}
+/// Which tick a single result is asked for at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Asked {
+    /// The last tick, which is the one just added after an observation.
+    Last,
+    /// Some tick, chosen by the number.
+    Earlier(u64),
+}
+/// Before which tick results are given up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cut {
+    /// Before the number of ticks, so all of them.
+    All,
+    /// Before the last tick.
+    OneLess,
+    /// Before the first tick, so none.
+    Zero,
+}
+/// What a step does to a session that computes on demand, around its change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unasked {
+    /// Compute with each change from now on, or on demand, without settling.
+    pub eager: Option<bool>,
+    /// A probe that adds so many ticks and asks for results in them. The
+    /// second number chooses what.
+    pub probe: Option<(u64, u64)>,
+    /// How an observation is refused or stopped before it is made for good.
+    pub refusal: Attack,
+    /// Single results asked for after the change, each at an occurrence that
+    /// the number chooses.
+    pub demands: Vec<(Asked, u64)>,
+    pub release: Option<Cut>,
+    /// Save and resume afterwards, and compute nothing.
+    pub restart: bool,
+    /// Ask to skip provenance: after a settle, or as things stand.
+    pub skip: Option<bool>,
+    pub settle: bool,
+}
+impl Default for Unasked {
+    fn default() -> Self {
+        Self {
+            eager: None,
+            probe: None,
+            refusal: Attack::Nothing,
+            demands: vec![],
+            release: None,
+            restart: false,
+            skip: None,
+            settle: false,
+        }
+    }
 }
 impl fmt::Display for Step {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -97,6 +151,7 @@ impl fmt::Display for Step {
         write!(f, "\n    attack {:?}", self.attack)?;
         write!(f, ", restart {:?}", self.restart)?;
         write!(f, ", again {}, fine {}", self.again, self.fine)?;
+        write!(f, "\n    on demand {:?}", self.unasked)?;
         for probe in &self.probes {
             write!(f, "\n    probe: {probe}")?;
         }
@@ -284,6 +339,34 @@ impl Maker {
                 .then(|| self.dice.pick(&CAPACITIES).unwrap_or(0)),
             again: self.dice.chance(8),
             fine: self.dice.chance(2),
+            unasked: self.unasked(),
+        }
+    }
+    fn unasked(&mut self) -> Unasked {
+        let mut demands = vec![];
+        for _ in 0..self.dice.below(3).saturating_sub(self.dice.below(2)) {
+            let asked = match self.dice.chance(2) {
+                true => Asked::Last,
+                false => Asked::Earlier(self.dice.roll()),
+            };
+            demands.push((asked, self.dice.roll()));
+        }
+        let cuts = [Cut::All, Cut::OneLess, Cut::Zero];
+        Unasked {
+            eager: self.dice.chance(6).then(|| self.dice.chance(3)),
+            probe: self
+                .dice
+                .chance(5)
+                .then(|| (1 + self.dice.below(3), self.dice.roll())),
+            refusal: match self.attack() {
+                Attack::Lazy(_) | Attack::Release(_) => Attack::Nothing,
+                attack => attack,
+            },
+            demands,
+            release: self.dice.pick(&cuts).filter(|_| self.dice.chance(8)),
+            restart: self.dice.chance(10),
+            skip: self.dice.chance(6).then(|| self.dice.chance(2)),
+            settle: self.dice.chance(12),
         }
     }
     fn attack(&mut self) -> Attack {

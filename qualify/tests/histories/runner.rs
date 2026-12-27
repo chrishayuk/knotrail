@@ -4,14 +4,15 @@ use crate::{
     model::{Model, Use},
     ops::Ops,
     plain::{Evidence, Place, Plain, Stand},
-    steps::{Attack, Change, Step},
+    steps::{Attack, Change, Step, Unasked},
+    unasked::{Counts, Lazy},
     view::{
         against_cold, against_plain, capture, found_against, seen_by, seen_plainly, short, unsound,
         Differ, Provenance, View,
     },
 };
 use knotrail::{
-    compute::{Evaluation, Limits, Refusal, Schedule, Session},
+    compute::{Evaluation, Options, Refusal, Schedule, Session},
     snapshot::Pin,
 };
 use std::{
@@ -36,6 +37,9 @@ const REPLAY: &str = "make the changes of the history again in a cold session";
 const SUPPLY: &str = "give a cold session on the last commit the evidence as it stands";
 const FIND: &str = "work out provenance";
 const CHECK: &str = "check itself";
+const ON_DEMAND: &str = "on demand";
+const ON_DEMAND_SKIPPING: &str = "on demand, skipping provenance at times";
+const LAST: &str = "after a last settle";
 const SCRATCH: &str = "knotrail-histories";
 const CYCLE_ACCEPTED: &str = "accepted a commit whose undelayed uses form a cycle";
 const UNKNOWN_PANIC: &str = "a panic without a message";
@@ -65,6 +69,8 @@ pub struct Stats {
     pub equals: u64,
     pub trials: Trials,
     pub shape: Shape,
+    /// What the sessions on demand went through.
+    pub unasked: Counts,
 }
 /// What the graphs of the histories contained, counted at every step, and
 /// what their revisions did to rows.
@@ -156,6 +162,7 @@ impl Stats {
         self.trials.released += other.trials.released;
         self.trials.restarts += other.trials.restarts;
         self.shape.add(other.shape);
+        self.unasked.add(other.unasked);
     }
 }
 /// Why a history failed, and at which of its steps.
@@ -179,6 +186,8 @@ struct Run {
     /// Every change that was made, with the commit it led to.
     applied: Vec<(Change, Pin)>,
     contenders: Vec<Contender>,
+    /// Sessions that compute on demand and need not show every result.
+    lazy: Vec<Lazy>,
     stats: Stats,
     /// What the plain evaluator gave after the step before.
     last: BTreeMap<Place, Stand>,
@@ -199,10 +208,11 @@ impl Run {
         fs::create_dir_all(&dir).map_err(text)?;
         let (arena, tip) = Arena::new(first)?;
         let graph = arena.graph(tip)?;
-        let limits = |workers, remembered| Limits {
+        let limits = |workers, remembered| Options {
             operations: OPERATIONS,
             workers,
             remembered,
+            ..Options::DEFAULT
         };
         let mut contenders = vec![];
         // Name, whether it skips provenance, is attacked and restarts, its
@@ -228,22 +238,30 @@ impl Run {
                 true => Schedule::OneByOne,
                 false => Schedule::Waves,
             };
+            let options = Options { schedule, ..limits };
             let mut contender = Contender {
                 name,
-                session: Session::new(ops, &graph, limits).map_err(text)?,
+                session: Session::new(ops, &graph, options.clone()).map_err(text)?,
                 skips,
                 is_attacked,
                 restarts,
-                limits,
-                schedule,
+                options,
                 file: dir.join(at.to_string()),
             };
-            contender.session.set_schedule(schedule);
             if skips {
                 contender.skip(&graph)?;
             }
             contenders.push(contender);
         }
+        let lazy = vec![
+            Lazy::new(ON_DEMAND, &graph, false, dir.join(ON_DEMAND))?,
+            Lazy::new(
+                ON_DEMAND_SKIPPING,
+                &graph,
+                true,
+                dir.join(ON_DEMAND_SKIPPING),
+            )?,
+        ];
         Ok(Self {
             arena,
             tip,
@@ -251,6 +269,7 @@ impl Run {
             evidence: Evidence::default(),
             applied: vec![],
             contenders,
+            lazy,
             stats: Stats::default(),
             last: BTreeMap::new(),
             silent: None,
@@ -267,6 +286,9 @@ impl Run {
             message,
         };
         self.audit().map_err(failed)?;
+        for lazy in &self.lazy {
+            self.stats.unasked.add(lazy.counts);
+        }
         Ok(self.stats)
     }
     /// The changes of a probe that make sense one after the other, each with
@@ -310,6 +332,13 @@ impl Run {
             let name = self.contenders[at].name;
             let failed = |e| format!("the session {name:?} {e}");
             self.drive(at, step, next, &trials).map_err(failed)?;
+        }
+        for lazy in &mut self.lazy {
+            let name = lazy.name;
+            let failed = |e| format!("the session {name:?} {e}");
+            let commits = (self.tip, next);
+            let driven = lazy.drive(&self.arena, &self.model, &self.evidence, commits, step);
+            driven.map_err(failed)?;
         }
         let before = self.model.clone();
         if is_cycle {
@@ -381,15 +410,14 @@ impl Run {
     /// A session that makes every change of the history again, computing only
     /// at the end.
     fn replay(&self) -> Outcome<Session<Ops>> {
-        let limits = Limits {
+        let limits = Options {
             operations: OPERATIONS,
-            workers: 1,
-            remembered: 0,
+            evaluation: Evaluation::OnDemand,
+            ..Options::DEFAULT
         };
         let mut tip = self.arena.first();
         let ops = Ops { all_history: false };
         let mut cold = Session::new(ops, &self.arena.graph(tip)?, limits).map_err(during(BEGIN))?;
-        cold.set_evaluation(Evaluation::OnDemand);
         for (change, pin) in &self.applied {
             let (now, next) = (self.arena.graph(tip)?, self.arena.graph(*pin)?);
             act!(cold, &now, &next, change).map_err(during(REPLAY))?;
@@ -397,22 +425,21 @@ impl Run {
         }
         cold.settle(&self.arena.graph(tip)?)
             .map_err(during(REPLAY))?;
-        cold.set_evaluation(Evaluation::Eager);
+        cold.change_options(|options| options.evaluation = Evaluation::Eager);
         Ok(cold)
     }
     /// A session that never saw a revision: it starts on the last commit, is
     /// given the evidence as it stands now, and lets every use depend on
     /// history.
     fn net(&self) -> Outcome<Session<Ops>> {
-        let limits = Limits {
+        let limits = Options {
             operations: OPERATIONS,
-            workers: 1,
-            remembered: 0,
+            evaluation: Evaluation::OnDemand,
+            ..Options::DEFAULT
         };
         let graph = self.arena.graph(self.tip)?;
         let ops = Ops { all_history: true };
         let mut net = Session::new(ops, &graph, limits).map_err(during(BEGIN))?;
-        net.set_evaluation(Evaluation::OnDemand);
         for values in &self.evidence.observed {
             let values = values.iter().map(|(node, value)| (*node, *value));
             net.observe(&graph, values).map_err(during(SUPPLY))?;
@@ -425,7 +452,7 @@ impl Run {
             replaced.map_err(during(SUPPLY))?;
         }
         net.settle(&graph).map_err(during(SUPPLY))?;
-        net.set_evaluation(Evaluation::Eager);
+        net.change_options(|options| options.evaluation = Evaluation::Eager);
         Ok(net)
     }
     /// Compare every contender at every tick and occurrence.
@@ -465,6 +492,9 @@ impl Run {
                 let unkept = view.held.values().filter(|held| held.provenance.is_none());
                 self.stats.unkept += unkept.count() as u64;
             }
+        }
+        for lazy in &mut self.lazy {
+            differ.extend(lazy.differences(&cold_view, &plain, &self.model));
         }
         let compared = self.contenders.len() + [PLAIN_TOO, COLD, NET].len();
         self.stats.places += (plain.len() * compared) as u64;
@@ -548,6 +578,7 @@ impl Run {
         out += &format!("\ninputs and dependencies of occurrence {node} at tick {tick}, as each contender sees them:\n");
         out += &seen_plainly(&self.model, &self.evidence, plain, at);
         let sessions = self.contenders.iter().map(|c| (c.name, &c.session));
+        let sessions = sessions.chain(self.lazy.iter().map(|lazy| (lazy.name, lazy.session())));
         for (name, session) in [(COLD, cold), (NET, net)].into_iter().chain(sessions) {
             out += "\n";
             out += &seen_by(name, session, &graph, at);
@@ -565,6 +596,25 @@ impl Run {
                 let name = contender.name;
                 return Err(format!(
                     "Session::check finds wrong results in {name:?}: {wrong:?}"
+                ));
+            }
+        }
+        let cold = capture(&self.replay()?, &self.model);
+        for lazy in &mut self.lazy {
+            let name = lazy.name;
+            let rule = match name == ON_DEMAND {
+                true => Provenance::Kept,
+                false => Provenance::Skipped,
+            };
+            let failed = |e| format!("the session {name:?} {e}");
+            let session = lazy.settle(&graph).map_err(failed)?;
+            if let Some(found) = against_cold(&cold, name, &capture(session, &self.model), rule) {
+                return Err(format!("{LAST}: {found}"));
+            }
+            let wrong = session.check(&graph, 0..ticks).map_err(during(CHECK))?;
+            if !wrong.is_empty() {
+                return Err(format!(
+                    "{LAST}, Session::check finds wrong results in {name:?}: {wrong:?}"
                 ));
             }
         }
@@ -615,7 +665,8 @@ pub fn shrink(
             (steps, failure) = (without, found);
         }
     }
-    let plainer: [fn(&mut Step); 5] = [
+    let plainer: [fn(&mut Step); 6] = [
+        |step| step.unasked = Unasked::default(),
         |step| step.probes.clear(),
         |step| step.attack = Attack::Nothing,
         |step| step.restart = None,
