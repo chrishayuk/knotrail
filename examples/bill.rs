@@ -75,8 +75,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut store = Store::new();
     let first = commit(&store, &[], &edits)?.admit(&mut store)?;
     let options = Options {
-        operations: 1000,
-        workers: 1,
         remembered: 1 << 20,
         ..Options::DEFAULT
     };
