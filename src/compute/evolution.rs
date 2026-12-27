@@ -115,7 +115,8 @@ impl<O: Evolve> Evolution<O> {
         })
     }
     /// Replace the result of an operation at one tick, or restore it with
-    /// None, and derive again every graph that followed from it.
+    /// None, and derive again every graph that followed from it. The operation
+    /// has to be in the graph of that tick, whether or not it is in the last one.
     pub fn intervene(
         &mut self,
         store: &mut Store<'_>,
