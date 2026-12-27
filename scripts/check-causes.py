@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Compute the causes of the fixture without the Rust code and compare them.
+"""Compute the causes of the fixtures without the Rust code and compare them.
 
 This follows docs/causes.md and what that page takes from docs/ordered2-format.md.
-It needs nothing but the standard library. tests/causes.rs compares the same file
+It needs nothing but the standard library. tests/causes.rs compares the same files
 with what the Rust code gives.
 """
 
@@ -11,8 +11,9 @@ import json
 import os
 import sys
 
-FIXTURE = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "../tests/data/causes.json")
+DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../tests/data")
+# With numerical rules that are declared, and without.
+FIXTURES = ("causes.json", "causes-undeclared.json")
 
 (OPERATION, USE, CAUSED, IDENTIFIED, BEFORE_START, OBSERVED, REPLACED, BLOCKED, PENDING, WATCHED,
  FOUND) = range(11)
@@ -90,7 +91,7 @@ class Digest:
 class Causes:
     def __init__(self, given):
         self.version = bytes.fromhex(given["version"])
-        self.numerics = bytes.fromhex(given["numerics"])
+        self.numerics = given["numerics"]
         self.ticks = [{node["id"]: node for node in tick} for tick in given["ticks"]]
         self.known = {}
 
@@ -123,7 +124,8 @@ class Causes:
         node, out = self.ticks[tick][number], Digest()
         out.field(VERSION, LEAD)
         out.field(OPERATION, self.version)
-        out.field(NUMERICS, self.numerics)
+        if self.numerics:
+            out.field(NUMERICS, bytes.fromhex(self.numerics))
         out.field(OPERATION, u64(number))
         out.field(OPERATION, declaration(node))
         if node["method"]:
@@ -147,18 +149,22 @@ class Causes:
 
 
 def main():
-    with open(FIXTURE, encoding="utf-8") as file:
-        given = json.load(file)
-    causes, differ, count = Causes(given), [], 0
-    for tick, nodes in enumerate(causes.ticks):
-        for number, node in nodes.items():
-            for what, is_provenance in (("cause", False), ("provenance", True)):
-                count += 1
-                if causes.digest(tick, number, is_provenance).hex() != node[what]:
-                    differ.append(f"{what} of {number} at tick {tick} differs")
+    differ, count, declared = [], 0, set()
+    for fixture in FIXTURES:
+        with open(os.path.join(DATA, fixture), encoding="utf-8") as file:
+            causes = Causes(json.load(file))
+        declared.add(causes.numerics is not None)
+        for tick, nodes in enumerate(causes.ticks):
+            for number, node in nodes.items():
+                for what, is_provenance in (("cause", False), ("provenance", True)):
+                    count += 1
+                    if causes.digest(tick, number, is_provenance).hex() != node[what]:
+                        differ.append(f"{fixture}: {what} of {number} at tick {tick} differs")
+    if len(declared) != 2:
+        differ.append("numerical rules are not both declared and left out")
     # A fixture that leaves out a rule would show nothing about it.
     differ += [f"no cause has a field {tag}" for tag in sorted(TAGS - Digest.met)]
-    print("\n".join(differ) or f"{count} causes and provenances as in the fixture")
+    print("\n".join(differ) or f"{count} causes and provenances as in the fixtures")
     return 1 if differ or not count else 0
 
 
