@@ -3,7 +3,7 @@ use super::{
     build::{raise, Builder},
     chunk::{Chunk, Link},
     read::Cursor,
-    Key, Shape,
+    Key, Shape, WORDS,
 };
 use crate::{
     ordered2::store::{Objects, Stage},
@@ -12,18 +12,18 @@ use crate::{
 use std::collections::BTreeMap;
 
 /// New values by key. None removes an entry that must exist.
-pub(crate) type Changes = BTreeMap<Key, Option<Vec<u8>>>;
+pub(crate) type Changes<const W: usize = WORDS> = BTreeMap<Key<W>, Option<Vec<u8>>>;
 
 /// Chunks replaced at one level.
-struct Replaced {
-    old: Vec<Link>,
-    new: Vec<Link>,
+struct Replaced<const W: usize> {
+    old: Vec<Link<W>>,
+    new: Vec<Link<W>>,
 }
-impl Replaced {
+impl<const W: usize> Replaced<W> {
     /// The same replacement seen as edits to the parent level.
-    fn into_changes(self) -> Changes {
-        let mut out: Changes = self.old.iter().map(|l| (l.last, None)).collect();
-        let old: BTreeMap<Key, Link> = self.old.iter().map(|l| (l.last, *l)).collect();
+    fn into_changes(self) -> Changes<W> {
+        let mut out: Changes<W> = self.old.iter().map(|l| (l.last, None)).collect();
+        let old: BTreeMap<Key<W>, Link<W>> = self.old.iter().map(|l| (l.last, *l)).collect();
         for link in self.new {
             if old.get(&link.last) == Some(&link) {
                 out.remove(&link.last);
@@ -35,13 +35,13 @@ impl Replaced {
     }
 }
 /// Replay changes over one level, reading only the chunks they affect.
-fn rechunk(
+fn rechunk<const W: usize>(
     stage: &mut Stage,
-    mut at: Cursor<'_, impl Objects>,
-    shape: Shape,
+    mut at: Cursor<'_, impl Objects, W>,
+    shape: Shape<W>,
     level: u8,
-    changes: Changes,
-) -> Result<Replaced, Error> {
+    changes: Changes<W>,
+) -> Result<Replaced<W>, Error> {
     let mut b = Builder::new(shape, level);
     let mut old = vec![];
     let mut todo = changes.into_iter().peekable();
@@ -81,12 +81,12 @@ fn rechunk(
     })
 }
 /// Apply changes. The result equals a fresh build of the final map.
-pub(crate) fn update(
+pub(crate) fn update<const W: usize>(
     stage: &mut Stage,
     store: &impl Objects,
-    shape: Shape,
+    shape: Shape<W>,
     root: &Pin,
-    mut changes: Changes,
+    mut changes: Changes<W>,
 ) -> Result<Pin, Error> {
     let height = Chunk::open(store.get(root)?, shape)?.level;
     for level in 0..height {
@@ -105,7 +105,7 @@ pub(crate) fn update(
     shrink(stage, shape, root)
 }
 /// Removals can leave a chain of single children above the real root.
-fn shrink(stage: &mut Stage, shape: Shape, mut root: Pin) -> Result<Pin, Error> {
+fn shrink<const W: usize>(stage: &mut Stage, shape: Shape<W>, mut root: Pin) -> Result<Pin, Error> {
     loop {
         let c = Chunk::open(stage.get(&root)?, shape)?;
         if c.level == 0 || c.len > 1 {

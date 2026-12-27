@@ -25,6 +25,11 @@ pub trait Operations: Sync {
     type Error: Send;
 
     /// Names the implementation and every outside resource it reads.
+    ///
+    /// This covers [`Operations::delay`], [`Operations::topics`] and
+    /// [`Operations::watches`] too. A [`super::DeclaredIndex`] keeps what they said
+    /// under this version, and a session that opens with one asks again only
+    /// when an operation runs.
     fn version(&self) -> Pin;
     /// Names how this one operation is carried out, if that can differ between
     /// operations: a kernel, a memory layout, a precision or a batch size.
@@ -133,6 +138,9 @@ impl Topic {
     pub fn new(kind: &str, key: &[u8]) -> Self {
         let length = (kind.len() as u64).to_le_bytes();
         Self(pin(&[&length[..], kind.as_bytes(), key].concat()))
+    }
+    pub(super) fn from_bytes(bytes: Pin) -> Self {
+        Self(bytes)
     }
     pub(super) fn as_bytes(&self) -> &[u8] {
         &self.0
