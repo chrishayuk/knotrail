@@ -9,9 +9,10 @@ use crate::{Error, Id};
 /// One requested change. A batch is judged by its final state.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Edit {
-    /// Declare or replace an occurrence.
+    /// Declare or replace an occurrence. Its row stays as it is.
     PutNode(Id, Body),
-    /// Remove an occurrence. Nothing may refer to it afterwards.
+    /// Remove an occurrence. Nothing may refer to it afterwards, and its own row
+    /// must be empty, so add `SetRow(id, vec![])` to the batch if it has uses.
     RemoveNode(Id),
     /// Insert a new use before the given slot. Later slots move, IDs do not.
     InsertEdge(Id, usize, EdgeDecl),

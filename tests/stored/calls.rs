@@ -164,7 +164,8 @@ unsafe extern "C" fn fcntl(
     }
 }
 /// Rust 1.101 refuses any other signature for `open`. This one fits how the
-/// arguments arrive here. Older versions do not know that lint.
+/// arguments arrive here, and only here: this file is built for macOS on
+/// arm64 alone. Older versions do not know that lint.
 #[no_mangle]
 #[allow(unknown_lints, invalid_runtime_symbol_definitions)]
 #[allow(clippy::too_many_arguments)]
