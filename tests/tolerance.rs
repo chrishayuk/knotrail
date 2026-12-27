@@ -106,6 +106,7 @@ fn exact(ticks: &[f64], needed: u64) -> Panel<Sheet, impl Fn() -> Sheet> {
             ..Options::DEFAULT
         },
         observations: ticks.iter().map(|n| vec![(1, *n)]).collect(),
+        from: 0,
         scope: Scope::Graph,
         watched: BTreeSet::new(),
         needed,

@@ -167,6 +167,7 @@ impl Demo {
             operations: move || ops.clone(),
             options: options(),
             observations: ticks.to_vec(),
+            from: 0,
             scope: Scope::Graph,
             watched: BTreeSet::new(),
             needed,
