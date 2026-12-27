@@ -66,6 +66,46 @@ fn graph(nodes: Id) -> Vec<u8> {
         .collect();
     encode(&rows, Pin::default(), usize::MAX).unwrap()
 }
+/// One owner uses every other node once, and somebody asks who reads one of them.
+/// That is two visits.
+#[test]
+#[ignore = "a measurement"]
+fn worst() {
+    const OWNER: Id = 1;
+    const USES: Id = 1_000_000;
+    let node = |id| Node {
+        id,
+        label: "Op",
+        value: 1,
+        origin: 1,
+    };
+    let edge = |target| Edge {
+        target,
+        port: 0,
+        role: "FEEDS",
+        weight: 1.0,
+        origin: 1,
+    };
+    let row: Vec<_> = (0..USES).map(|n| edge(OWNER + 1 + n)).collect();
+    let rows: Vec<_> = (OWNER..=OWNER + USES)
+        .map(|id| (node(id), if id == OWNER { &row[..] } else { &[] }))
+        .collect();
+    let bytes = encode(&rows, Pin::default(), usize::MAX).unwrap();
+    let old = Snapshot::identify(&bytes, usize::MAX).unwrap();
+    let mut store = Store::new();
+    let made = import(&Store::new(), old).unwrap();
+    let segment = made.segment();
+    store
+        .attach(segment.bytes(), segment.pin(), Verify::Now)
+        .unwrap();
+    let graph = Graph::open(&store, made.pin()).unwrap();
+    let plan = parse("MATCH (a {id:5})<-[:FEEDS]-(b) RETURN b.id").unwrap();
+    let on_ordered1 = cost(|| assert_eq!(plan.inspect(old, 2).unwrap().visits, 2));
+    let mut reads = 0;
+    let on_ordered2 = cost(|| reads = plan.run(&graph, 2).unwrap().reads);
+    assert_eq!(reads as Id, USES);
+    println!("2 visits, {reads} reads: {on_ordered1} and {on_ordered2} instructions");
+}
 #[test]
 #[ignore = "a measurement"]
 fn costs() {
