@@ -12,7 +12,7 @@ const KIND: &str = "substitution";
 const CHECK: &str = "substitution.check";
 
 /// Try a replacement of what a branch holds and publish it if the contract
-/// accepts, be it within a tolerance. The commit and its receipt are published
+/// accepts it, be it within a tolerance, or prefers it. The commit and its receipt are published
 /// together or not at all.
 ///
 /// Any other verdict writes nothing. Neither does a refusal, or a branch that
@@ -31,7 +31,11 @@ pub fn substitute<C: Contract>(
     // Prepared before the trial adds anything, so that it holds all that is new.
     let commit = commit(&store, &[proposal.original], proposal.edits)?;
     let done = trial(&mut store, proposal, contract)?;
-    if matches!(done.verdict(), Verdict::Accepted | Verdict::Within { .. }) {
+    let is_wanted = match done.verdict() {
+        Verdict::Accepted | Verdict::Within { .. } | Verdict::Preferred { .. } => true,
+        Verdict::Rejected | Verdict::Insufficient(_) => false,
+    };
+    if is_wanted {
         let note = done.receipt.note()?;
         repository.publish(branch, &commit, &[note])?;
     }

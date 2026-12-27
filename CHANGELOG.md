@@ -2,21 +2,42 @@
 
 ## Unreleased
 
+**The first parts of v0.9.** They follow the [design of its storage](docs/storage-0.9.md) and are not joined yet: a session is still saved with `Archive`.
+
+### Changed
+
 - **Breaking: repositories have a new format.** One written by v0.4 to v0.8 is refused by name and stays as it was. `knotrail-convert` is to convert it and does not exist yet. [Every table](docs/ordered2-format.md#repositories) is described. A repository now has a format, a lineage, a number of its own for each copy, a state, features with what they need, the length of every pack and the number of commits of every branch.
 - **Loading no longer reads every small segment.** They are joined in levels of 16, and `load_mapped` and `Verify::OnRead` read an object when it is asked for. After 20,000 small commits `load_mapped` read 16 KB in place of 50.5 MB. That is opening alone, which costs the same after any number of commits. Opening, loading, reading one occurrence, preparing one commit and publishing it read 144 KB together after 200 commits and 811 KB after 20,000. Publishing the 20,000 commits wrote 1.38 times as many bytes as with v0.8.0.
 - **Breaking: damage is `Error::Damaged` and no longer `Error::Stale`,** which now means only that something moved on. Whoever answered `Stale` by loading the head and trying again would do so for ever.
 - A refused `publish_packed` leaves no pack file.
 - **Breaking:** `Repository::compact` takes further commits to keep. A store that reads on use no longer finds what a compaction dropped. New: `Error::Unread`, `Error::Damaged`, `Repository::recognise`, `lineage`, `copy`, `commits` and `check_heads`, and `length` and `objects` of a `Pack`. Packs that versions before v0.8 named after a link are no longer looked for.
-- Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.
-- Say [what a consumer declares to be restored completely](docs/restorable.md).
-
-### Changed
-
+- **Every cause and provenance is another one.** Each begins with the version of [the rules](docs/causes.md), `knotrail.cause.2`. So a session saved by v0.7.7 or v0.8 keeps its evidence and does not find its results. They run again, once, to the same values and learned commits. The old results stay in the file, and go as the limit in bytes needs their room. `compute::CAUSE_VERSION` is that version.
+- **`Codec::version` is required.** It names how values are written. A saved result is not used under another codec, also if its bytes could be read. Saved evidence does not say yet which codec wrote it.
+- **`Contract::span` is required.** It says from which tick the candidate runs and which ticks are judged. Receipts and checks hold it, and `requalify` and `requalify_at` refuse a contract for another first tick as `Refusal::OtherStart`. **A replacement that `Panel` accepts can serve other values if an evolution takes it up later.** [What to do](docs/substitution.md#taken-up-at-a-later-tick) is described, and nothing prevents it yet.
+- **New receipts have format 4,** and `Receipt` has a new field, `causes`. Formats 1 to 3 are still read and keep their meaning. If such an older receipt has other evidence than a repeated trial, `is_reproduced` is now `None`, because other causes can be the reason. Versions before v0.9 cannot read format 4: once a repository holds one, they cannot list any of its receipts.
+- **`Operations::version` has to cover `delay`, `topics` and `watches`.** With an index they are compared before each run, and `Refusal::Redeclared` says that the operations changed and their version did not. Without an index nothing changes.
+- `Options` has a new field, `index`. Code that lists every field needs it, or `..Options::DEFAULT`.
 - **`pin` no longer needs the feature `snapshot`.** It has the small feature `digest` now, which `snapshot` and `ordered2` bring along. `ordered2`, `compute` and `sqlite` no longer enable `snapshot`, and `sqlite` enables `ordered2`. **If you use `journal`, `ordered2::import`, `ordered2::export` or `ordered2::Migration`, add `snapshot` to your features.** No stored byte changes.
 
-### New
+### Added
 
-- **Pattern queries on `ordered2` graphs.** `Query::run` takes a `Graph` and gives an `Answer` with the commit, the visits and what was `Found`, where nodes come with their properties. The plan, the Cypher subset, its limits, the order of the results and the visits are those of `Query::inspect` on ordered1, which stays for now. A small query costs more than on ordered1, and following uses backwards reads the whole rows of their owners, which the limit on visits does not bound. `Answer::reads` tells how many uses were read. See [the two formats](docs/query-planning.md#the-two-formats) and [the figures](docs/performance.md#a-pattern-query-on-both-formats).
+- **`compute::Log`: what a session was told, in order.** Every accepted call of a `Session` or an `Evolution` is one entry, with the commit it led to, the logical limit it was accepted under and a digest over all entries before it. Refused calls and probes leave none. `Log::session` and `Log::evolution` make the same one again from it, up to any entry. If another commit comes out, that is refused with the entry and both commits. Another version of the operations, the codec or the numerical rules is refused by name before any value is decoded. **A session that is never saved keeps every value that it was told,** also a replacement that no longer holds, until `hand_over`. [How it works](docs/compute.md#the-log).
+- **`compute::tables`** keeps the log in SQLite, with a row for the session and one for every tick, inside a transaction of the caller. A save adds only new entries, and one with another codec or other operations than before is refused by name. It is not connected to `Repository` yet, and `Archive` stays until it is. [Every byte](docs/session-format.md) is described, with a fixture and a reader in Python.
+- **`Session::revise_from`** moves to another commit from a tick on. Earlier ticks keep theirs. It takes the pin of a reason, which goes into the log. `Archive` refuses a session whose ticks run on different commits, since it keeps only one.
+- **Open a session without asking the consumer about every occurrence.** `DeclaredIndex` keeps who reads an earlier tick, who has a topic and who watches one, beside the graph and in the same kind of segment. Following an edit costs what was edited and gives the index that making it again gives. Name one in `Options::index`. See [the guide](docs/compute.md#opening-without-asking-the-consumer).
+- `OrderIndex` keeps the heights that stopping early needs. Sessions do not read it yet.
+- The bytes of graphs, commits and packs are the same. The two indexes add [an object kind and four maps](docs/ordered2-format.md#indexes) that no commit names.
+- **Pattern queries on `ordered2` graphs.** `Query::run` takes a `Graph` and `Limits` and gives an `Answer` with the commit, the visits and what was `Found`, where nodes come with their properties. The plan, the Cypher subset, its limits, the order of the results and the visits are those of `Query::inspect` on ordered1, which stays for now. A small query costs more than on ordered1, and following uses backwards reads the whole rows of their owners, which the visits do not bound. So a second limit bounds the uses that are read and what is kept of them, and is refused as `Unanswered::Reads` with their number. See [the two formats](docs/query-planning.md#the-two-formats) and [the figures](docs/performance.md#a-pattern-query-on-both-formats).
+- **`Operations::numerics`** names the numerical rules that all results are made under. It is part of every cause and of the version of a `Panel`. By default nothing is declared, and then `version` has to cover them.
+- **`compute::ExecutionContract`** holds the version of the operations, that of the codec and the numerical rules, with bytes that can be stored. The log of a session stores it, and an `Archive` does not.
+- **`Verdict::Preferred`** is for a replacement that behaves otherwise on purpose, because [the consumer's own objective](docs/substitution.md#a-preference) prefers it. It names the objective and both scores, is published, and never looks like an accepted one. `Panel` and `Tolerant` do not return it. A `match` on `Verdict` needs an arm for it.
+
+### Documents
+
+- Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.
+- Settle 22 questions about checkpoints that an independent test asked of the [storage of v0.9](docs/storage-0.9.md): what makes one void, when a receipt counts, what a cut refuses, and how to go on after each.
+- Say [what a consumer declares to be restored completely](docs/restorable.md).
+- Bring the page on [where the goals stand](docs/acceptance.md) up to date with what the reviews of 27 December 2026 found.
 
 ## [v0.8.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.8.0) — 2026-12-27
 

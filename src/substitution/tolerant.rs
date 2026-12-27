@@ -1,5 +1,5 @@
 //! A panel whose consumer says when two values agree.
-use super::{boundary::Part, Behaviour, Contract, Panel, Point, Terms, Verdict};
+use super::{boundary::Part, Behaviour, Contract, Panel, Point, Span, Terms, Verdict};
 use crate::{
     compute::{Operations, Refusal},
     ordered2::{wire::Writer, Graph},
@@ -108,6 +108,9 @@ where
         w.raw(&self.panel.version());
         self.name(&mut w);
         pin(&w.finish())
+    }
+    fn span(&self) -> Span {
+        self.panel.span()
     }
     fn observe(
         &self,
