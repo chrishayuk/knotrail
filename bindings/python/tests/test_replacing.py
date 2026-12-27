@@ -134,16 +134,17 @@ class Random:
     def apply(self, attempt, old, reader, was, then, puts, seen):
         graph = self.graph
         held = [{**given, **put} for given, put in zip(self.given, puts)]
-        differs, hidden = [], []
+        differs, on_it, inside = [], [], []
         for tick, values in enumerate(held):
             # What is put in place of the operation itself stands in both.
             own = {node: value for node, value in values.items() if node is not old}
             if old in values:
-                hidden.append(tick)
+                on_it.append(tick)
             elif stands(was, own) != stands(then, {**own, **self.given[tick]}):
                 differs.append(tick)
             elif stands(was, self.given[tick]) != stands(then, self.given[tick]):
-                hidden.append(tick)
+                inside.append(tick)
+        hidden = on_it or inside  # The first reason is told, with its first tick.
         text, values = str(old), graph.values(reader)
         try:
             attempt.apply()

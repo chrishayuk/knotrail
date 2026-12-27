@@ -164,10 +164,22 @@ class Random:
             outcome = self.script.instead(fork, node.id, new, given)
         except (kt.Misfit, kt.OperationRefused):
             return
+        except ValueError:
+            # An operation that reads itself, while a value at each tick hides that.
+            return self.assert_cycle(node)
         if outcome is not None:
             self.do("instead", node.id, new, *case)
             [said] = self.said[-1:]
             self.instead_said[said.split(": ")[1].split()[0]] += 1
+
+    def assert_cycle(self, node):
+        todo, seen = list(node.operands), set()
+        while todo:
+            one = todo.pop()
+            if one.id not in seen:
+                seen.add(one.id)
+                todo += one.operands
+        assert node.id in seen, node
 
     def lazy(self):
         self.do("limit", "-")
