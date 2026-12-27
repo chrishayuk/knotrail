@@ -59,14 +59,15 @@ pub trait Operations: Sync {
         let candidates = call.inputs.iter().filter(|i| self.is_candidate(&i.edge));
         Ok(candidates.map(|i| i.edge.id).collect())
     }
-    /// What this operation still waits for. It runs once this is empty.
+    /// What this operation still waits for. It runs once this is empty. An error
+    /// refuses the call, like one from [`Operations::run`].
     ///
     /// The engine asks again whenever anything the operation could read has
     /// changed, whatever is named here. The answer only explains the wait, so
     /// a wrong one cannot lose a wake-up. Keep this cheap. It does not count
     /// as a run and is never archived.
-    fn waits(&self, _call: &Call<'_, Self::Value>) -> Vec<Wait> {
-        vec![]
+    fn waits(&self, _call: &Call<'_, Self::Value>) -> Result<Vec<Wait>, Self::Error> {
+        Ok(vec![])
     }
     /// Whether the operation can go on while this input is pending, as
     /// [`Read::Pending`]. Otherwise it waits for the input by itself, and

@@ -4,7 +4,7 @@
 mod random;
 
 use knotrail::{
-    compute::{Call, Dependence, Given, Limits, Operations, Outcome, Read, Session},
+    compute::{Call, Dependence, Given, Operations, Options, Outcome, Read, Session},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
     snapshot::{pin, Id, Pin},
 };
@@ -28,10 +28,11 @@ const MAYBE: &str = "MAYBE";
 const LATE: &str = "LATE";
 const USES: [&str; 3] = [PLAIN, MAYBE, LATE];
 
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 1 << 20,
     workers: 1,
     remembered: 0,
+    ..Options::DEFAULT
 };
 
 #[derive(Default)]
@@ -408,7 +409,7 @@ fn notes_count_towards_what_may_be_remembered() {
     let commit = commit(&store, &[], &edits).unwrap();
     let tip = commit.admit(&mut store).unwrap();
     let graph = Graph::open(&store, tip).unwrap();
-    let limits = Limits {
+    let limits = Options {
         remembered: 1 << 20,
         ..LIMITS
     };

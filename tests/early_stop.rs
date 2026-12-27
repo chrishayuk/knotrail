@@ -5,8 +5,8 @@ mod random;
 
 use knotrail::{
     compute::{
-        Budget, Call, Dependence, Evaluation, Limits, Operations, Outcome, Refusal, Session, Trace,
-        Wait, Work,
+        Budget, Call, Dependence, Evaluation, Operations, Options, Outcome, Refusal, Session,
+        Trace, Wait, Work,
     },
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
     snapshot::{pin, Id, Pin},
@@ -31,10 +31,11 @@ const PICKY: &str = "Picky";
 const LOUD: &str = "Loud";
 const GIVENS: u64 = 3;
 const NODES: u64 = 14;
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 1 << 20,
     workers: 1,
     remembered: 1 << 20,
+    ..Options::DEFAULT
 };
 
 struct Small;
@@ -75,9 +76,9 @@ impl Operations for Small {
         let offers = offers.filter(|e| self.is_candidate(e) && sum.is_multiple_of(2));
         Ok(offers.map(|e| e.id).collect())
     }
-    fn waits(&self, call: &Call<'_, u64>) -> Vec<Wait> {
+    fn waits(&self, call: &Call<'_, u64>) -> Result<Vec<Wait>, Self::Error> {
         let is_open = call.node.record.label == GIVEN && call.observed.is_none();
-        is_open.then_some(Wait::Observation).into_iter().collect()
+        Ok(is_open.then_some(Wait::Observation).into_iter().collect())
     }
     fn run(&self, call: Call<'_, u64>) -> Result<u64, Id> {
         let sum: u64 = call.inputs.iter().filter_map(|i| i.value()).sum();
@@ -238,11 +239,12 @@ fn stopping_early_changes_nothing_but_what_is_looked_at() {
             .partition(|e| matches!(e, Edit::PutNode(..)));
         let all: Vec<Edit> = [nodes, rows].concat();
         let mut tip = build(&mut store, &[], &all);
-        let limits = Limits {
+        let limits = Options {
             remembered: [0, LIMITS.remembered][seed as usize % 3 % 2],
             ..LIMITS
         };
-        let new = |tip| Session::new(Small, &Graph::open(&store, tip).unwrap(), limits).unwrap();
+        let new =
+            |tip| Session::new(Small, &Graph::open(&store, tip).unwrap(), limits.clone()).unwrap();
         let (mut plain, mut early) = (new(tip), new(tip));
         early
             .skip_provenance(&Graph::open(&store, tip).unwrap())
@@ -305,8 +307,8 @@ fn stopping_early_changes_nothing_but_what_is_looked_at() {
                 true => Evaluation::OnDemand,
                 false => Evaluation::Eager,
             };
-            plain.set_evaluation(evaluation);
-            early.set_evaluation(evaluation);
+            plain.change_options(|o| o.evaluation = evaluation);
+            early.change_options(|o| o.evaluation = evaluation);
             let called = (act(&mut plain), act(&mut early));
             if in_doubt || is_later {
                 let has_ended = was_skipping && early.traces_provenance();
@@ -359,8 +361,8 @@ fn stopping_early_changes_nothing_but_what_is_looked_at() {
             }
         }
         let graph = Graph::open(&store, tip).unwrap();
-        plain.set_evaluation(Evaluation::Eager);
-        early.set_evaluation(Evaluation::Eager);
+        plain.change_options(|o| o.evaluation = Evaluation::Eager);
+        early.change_options(|o| o.evaluation = Evaluation::Eager);
         // What is still in doubt may be refused.
         if plain.settle(&graph).is_err() {
             continue;
@@ -411,12 +413,14 @@ fn what_lies_behind_an_unchanged_value_costs_nothing() {
         assert_eq!((spent.invalidated, spent.logical.operations), (1, 1));
         figures.push(spent.logical);
         // A bound on logical work has to mean the same as ever.
-        s.set_budget(Budget {
-            logical: Work {
-                operations: 5,
-                ..Work::UNLIMITED
-            },
-            ..Budget::default()
+        s.change_options(|o| {
+            o.budget = Budget {
+                logical: Work {
+                    operations: 5,
+                    ..Work::UNLIMITED
+                },
+                ..Budget::default()
+            }
         });
         assert!(s.revise(&old).is_err());
         assert_eq!(s.revision(), next);
@@ -472,12 +476,14 @@ fn finding_history_for_a_new_use_is_not_a_change() {
     for operations in 0..5 {
         let refused = [false, true].map(|skips| {
             let mut s = start(skips);
-            s.set_budget(Budget {
-                logical: Work {
-                    operations,
-                    ..Work::UNLIMITED
-                },
-                ..Budget::default()
+            s.change_options(|o| {
+                o.budget = Budget {
+                    logical: Work {
+                        operations,
+                        ..Work::UNLIMITED
+                    },
+                    ..Budget::default()
+                }
             });
             s.revise(&open(audited)).is_err()
         });
@@ -485,7 +491,7 @@ fn finding_history_for_a_new_use_is_not_a_change() {
     }
     let [mut plain, mut early] = [false, true].map(|skips| {
         let mut s = start(skips);
-        s.set_evaluation(Evaluation::OnDemand);
+        s.change_options(|o| o.evaluation = Evaluation::OnDemand);
         s.revise(&open(audited)).unwrap();
         assert_eq!(s.spent().invalidated, 3);
         let known = (0..3).flat_map(|tick| (1..=20).map(move |id| (tick, id)));
@@ -517,12 +523,14 @@ fn a_late_reader_of_a_new_declaration_needs_no_greater_budget() {
                 s.observe(&open(first), [(1, 1), (2, 0)]).unwrap();
             }
             assert!(!skips || s.skip_provenance(&open(first)).unwrap());
-            s.set_budget(Budget {
-                logical: Work {
-                    operations,
-                    ..Work::UNLIMITED
-                },
-                ..Budget::default()
+            s.change_options(|o| {
+                o.budget = Budget {
+                    logical: Work {
+                        operations,
+                        ..Work::UNLIMITED
+                    },
+                    ..Budget::default()
+                }
             });
             s.revise(&open(loud)).is_err()
         });
@@ -701,12 +709,14 @@ fn a_call_that_is_stopped_leaves_the_order_as_it_was() {
             s.skip_provenance(&open(first)).unwrap();
             let asked = AtomicU64::new(0);
             let stop = move || asked.fetch_add(1, Relaxed) >= at;
-            s.set_budget(Budget {
-                stop: Some(std::sync::Arc::new(stop)),
-                ..Budget::default()
+            s.change_options(|o| {
+                o.budget = Budget {
+                    stop: Some(std::sync::Arc::new(stop)),
+                    ..Budget::default()
+                }
             });
             let is_done = s.revise(&open(next)).is_ok();
-            s.set_budget(Budget::default());
+            s.change_options(|o| o.budget = Budget::default());
             if !is_done {
                 stops += 1;
                 assert!(!s.traces_provenance());
@@ -736,10 +746,10 @@ fn results_in_doubt_are_followed_all_the_way() {
     s.observe(&old, [(1, 1), (2, 1)]).unwrap();
     s.skip_provenance(&old).unwrap();
     let same = s.value(0, 3).copied();
-    s.set_evaluation(Evaluation::OnDemand);
+    s.change_options(|o| o.evaluation = Evaluation::OnDemand);
     s.intervene(&old, 0, 3, same).unwrap();
     assert_eq!(s.value(0, 10), None);
-    s.set_evaluation(Evaluation::Eager);
+    s.change_options(|o| o.evaluation = Evaluation::Eager);
     s.revise(&new).unwrap();
     let mut cold = Session::new(Small, &new, LIMITS).unwrap();
     cold.observe(&new, [(1, 1), (2, 1)]).unwrap();
@@ -776,12 +786,14 @@ fn a_refused_edit_makes_nothing_run_twice_later() {
         operations: 0,
         ..Work::UNLIMITED
     };
-    s.set_budget(Budget {
-        physical: nothing_runs,
-        ..Budget::default()
+    s.change_options(|o| {
+        o.budget = Budget {
+            physical: nothing_runs,
+            ..Budget::default()
+        }
     });
     assert!(s.revise(&new).is_err());
-    s.set_budget(Budget::default());
+    s.change_options(|o| o.budget = Budget::default());
     s.intervene(&old, 0, 1, Some(2)).unwrap();
     assert_eq!(s.spent().physical.operations, 2);
     assert_eq!((s.value(0, 3), s.value(0, 4)), (Some(&2), Some(&1)));

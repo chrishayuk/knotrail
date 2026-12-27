@@ -6,7 +6,7 @@
 mod support;
 
 use knotrail::{
-    compute::{Call, Limits, Operations, Session, Status, Topic, Wait},
+    compute::{Call, Operations, Options, Session, Status, Topic, Wait},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
     snapshot::{pin, Id, Pin},
 };
@@ -27,10 +27,11 @@ const ISSUE: &str = "Issue";
 const ABOUT: &str = "about";
 const OPEN: &str = "open";
 const READS: &str = "READS";
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 1000,
     workers: 1,
     remembered: 1 << 16,
+    ..Options::DEFAULT
 };
 
 fn blocks(release: Id) -> Topic {
@@ -58,13 +59,13 @@ impl Operations for Plan {
         let is_release = node.record.label == RELEASE;
         is_release.then(|| blocks(node.id)).into_iter().collect()
     }
-    fn waits(&self, call: &Call<'_, String>) -> Vec<Wait> {
+    fn waits(&self, call: &Call<'_, String>) -> Result<Vec<Wait>, Self::Error> {
         let topic = blocks(call.node.id);
         let is_blocked = call.found(&topic).is_some_and(|issues| !issues.is_empty());
-        is_blocked
+        Ok(is_blocked
             .then_some(Wait::Topic(topic))
             .into_iter()
-            .collect()
+            .collect())
     }
     fn run(&self, call: Call<'_, String>) -> Result<String, Infallible> {
         Ok(match call.node.record.label {

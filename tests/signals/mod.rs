@@ -17,10 +17,11 @@ pub const SUM: &str = "Sum";
 pub const LATCH: &str = "Latch";
 pub const GATE: &str = "Gate";
 pub const NEVER: u64 = 0;
-pub const LIMITS: Limits = Limits {
+pub const LIMITS: Options = Options {
     operations: 1 << 20,
     workers: 1,
     remembered: 1 << 12,
+    ..Options::DEFAULT
 };
 
 /// Output and hidden state. Only the output reaches undelayed readers' sums,

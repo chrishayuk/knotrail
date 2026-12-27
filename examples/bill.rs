@@ -74,14 +74,13 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut store = Store::new();
     let first = commit(&store, &[], &edits)?.admit(&mut store)?;
-    let limits = Limits {
-        operations: 1000,
-        workers: 1,
+    let options = Options {
         remembered: 1 << 20,
+        ..Options::DEFAULT
     };
 
     println!("First run");
-    let mut bill = Session::new(Bill, &Graph::open(&store, first)?, limits)?;
+    let mut bill = Session::new(Bill, &Graph::open(&store, first)?, options)?;
     bill.observe(&Graph::open(&store, first)?, [])?;
     println!("  total {:?}", bill.value(0, TOTAL));
 

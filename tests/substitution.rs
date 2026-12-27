@@ -1,7 +1,7 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! Replacing part of a graph, checked against graphs built from nothing.
 use knotrail::{
-    compute::{Call, Limits, Operations, Refusal as Stopped, Session},
+    compute::{Call, Operations, Options, Refusal as Stopped, Session},
     ordered2::*,
     snapshot::{pin, Error, Id, Pin},
     substitution::*,
@@ -9,10 +9,11 @@ use knotrail::{
 use std::{collections::BTreeSet, path::Path};
 
 const MAIN: &str = "main";
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 1000,
     workers: 1,
     remembered: 0,
+    ..Options::DEFAULT
 };
 /// Reads its first input of the tick before.
 const BEFORE: &str = "Before";
@@ -90,7 +91,7 @@ fn stored() -> (Repository, Pin) {
 fn panel(ticks: &[(i64, i64)]) -> Panel<Sheet, impl Fn() -> Sheet> {
     Panel {
         operations: || Sheet,
-        limits: LIMITS,
+        options: LIMITS,
         observations: ticks.iter().map(|(a, b)| vec![(1, *a), (2, *b)]).collect(),
         scope: Scope::Readers,
         watched: BTreeSet::new(),

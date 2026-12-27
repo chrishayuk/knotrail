@@ -37,9 +37,9 @@ where
 {
     let ops = (subject.operations)();
     let refused = |e: &dyn Debug| format!("a cold session refused: {e:?}");
-    let mut cold = Session::new(ops, graph, subject.limits).map_err(|e| refused(&e))?;
+    let mut cold = Session::new(ops, graph, subject.options.clone()).map_err(|e| refused(&e))?;
     // Everything supplied is known before anything runs, so each runs once.
-    cold.set_evaluation(Evaluation::OnDemand);
+    cold.change_options(|o| o.evaluation = Evaluation::OnDemand);
     let trace = cold.observe(graph, subject.observed.iter().cloned());
     trace.map_err(|e| refused(&e))?;
     for (id, value) in &state.replaced {
@@ -47,7 +47,7 @@ where
         trace.map_err(|e| refused(&e))?;
     }
     let trace = cold.settle(graph).map_err(|e| refused(&e))?;
-    cold.set_evaluation(Evaluation::Eager);
+    cold.change_options(|o| o.evaluation = Evaluation::Eager);
     let ran = trace.ran();
     Ok((cold, ran as u64))
 }

@@ -39,7 +39,9 @@ impl<O: Operations> Session<O> {
         tick: u64,
         node: Id,
     ) -> Result<BTreeSet<(u64, Id)>, Error> {
-        self.follow(graph)?;
+        if !self.follows(graph) {
+            return Err(Error::Stale);
+        }
         let (mut todo, mut seen) = (vec![(tick, node)], BTreeSet::new());
         let mut blockers = BTreeSet::new();
         while let Some(place) = todo.pop() {

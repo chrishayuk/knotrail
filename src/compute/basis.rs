@@ -2,7 +2,7 @@
 use super::{
     meter::Meter,
     step::{Context, Fresh, Step},
-    Dependence, Operations, Read, Refusal, Session, Topic,
+    Absent, Dependence, Operations, Read, Refusal, Session, Topic,
 };
 use crate::{
     ordered2::{Graph, Maps, Occurrence},
@@ -61,7 +61,7 @@ impl<O: Operations> Session<O> {
     /// runs. Its [`Operations::select`] is asked again, and nothing of this
     /// counts towards a [budget](super::Budget).
     ///
-    /// Refuses with [`Error::Missing`] if a result that it read was
+    /// Refuses with [`Absent::Result`] if a result that it read was
     /// [released](Session::release).
     pub fn basis(
         &self,
@@ -88,7 +88,13 @@ impl<O: Operations> Session<O> {
                     ..Basis::default()
                 }))
             }
-            Step::Needs(_) => return Err(Error::Missing.into()),
+            Step::Needs(places) => {
+                let released = places.first().map(|(tick, node)| Absent::Result {
+                    node: *node,
+                    tick: *tick,
+                });
+                return Err(released.map_or(Error::Missing.into(), Refusal::Absent));
+            }
         };
         let mut uses = Vec::with_capacity(ready.inputs.len());
         for (slot, input) in ready.inputs.iter().enumerate() {

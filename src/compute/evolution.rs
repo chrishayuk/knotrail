@@ -1,10 +1,7 @@
 //! A computation whose operations edit the graph they run on.
 use super::{
-    budget::{Budget, Work},
-    editors::Editors,
-    trace::Trace,
-    unwind::concluded,
-    Evaluation, Limits, Mismatch, Operations, Refusal, Schedule, Session,
+    budget::Work, editors::Editors, trace::Trace, unwind::concluded, Evaluation, Mismatch,
+    Operations, Options, Refusal, Session,
 };
 use crate::{
     ordered2::{commit, Commit, Edit, Graph, Occurrence, Store},
@@ -47,24 +44,21 @@ pub struct Evolved {
 /// The learned graphs follow from the first commit and the evidence. The same
 /// inputs always give the same commits.
 pub struct Evolution<O: Evolve> {
-    /// Always on demand, because results must wait for the graph they run on.
     session: Session<O>,
-    evaluation: Evaluation,
     editors: Editors,
 }
 type Outcome<T, O> = Result<T, Refusal<<O as Operations>::Error>>;
 impl<O: Evolve> Evolution<O> {
-    /// Start from a graph before its first tick. Nothing runs yet.
-    pub fn new(ops: O, graph: &Graph<'_>, limits: Limits) -> Result<Self, Error> {
-        Self::follow(Session::new(ops, graph, limits)?, graph)
+    /// Start from a graph before its first tick. Nothing runs yet. See
+    /// [`Session::new`].
+    pub fn new(ops: O, graph: &Graph<'_>, options: Options) -> Outcome<Self, O> {
+        Ok(Self::follow(Session::new(ops, graph, options)?, graph)?)
     }
     fn follow(mut session: Session<O>, graph: &Graph<'_>) -> Result<Self, Error> {
-        session.set_evaluation(Evaluation::OnDemand);
         session.drive();
         Ok(Self {
             editors: Editors::of(session.operations(), graph)?,
             session,
-            evaluation: Evaluation::default(),
         })
     }
     /// Derive every learned graph again from saved evidence, on demand.
@@ -75,7 +69,6 @@ impl<O: Evolve> Evolution<O> {
     ) -> Outcome<(Self, Evolved), O> {
         let base = Graph::open(store, session.pin(0)?)?;
         let mut evolution = Self::follow(session, &base)?;
-        evolution.evaluation = Evaluation::OnDemand;
         let evolved = evolution.derive(store, 0)?;
         Ok((evolution, evolved))
     }
@@ -86,23 +79,16 @@ impl<O: Evolve> Evolution<O> {
     pub(super) fn session_mut(&mut self) -> &mut Session<O> {
         &mut self.session
     }
-    /// See [`Session::set_limits`].
-    pub fn set_limits(&mut self, limits: Limits) {
-        self.session.set_limits(limits);
+    /// How this evolution works.
+    pub fn options(&self) -> &Options {
+        self.session.options()
     }
-    /// See [`Session::set_budget`]. Deriving later graphs again is part of the
-    /// call that made it necessary. For what a call spent, see
-    /// [`Session::spent`].
-    pub fn set_budget(&mut self, budget: Budget) {
-        self.session.set_budget(budget);
-    }
-    /// Choose when results other than those of editors are computed.
-    pub fn set_evaluation(&mut self, evaluation: Evaluation) {
-        self.evaluation = evaluation;
-    }
-    /// See [`Session::set_schedule`].
-    pub fn set_schedule(&mut self, schedule: Schedule) {
-        self.session.set_schedule(schedule);
+    /// See [`Session::change_options`]. Editors run with the call that needs them
+    /// whatever [`Options::evaluation`] says. Deriving later graphs again is
+    /// part of the call that made it necessary, and of its budget. For what a
+    /// call spent, see [`Session::spent`].
+    pub fn change_options(&mut self, change: impl FnOnce(&mut Options)) {
+        self.session.change_options(change);
     }
     /// Run the next tick and prepare the graph for the one after it.
     pub fn observe(
@@ -216,7 +202,7 @@ impl<O: Evolve> Evolution<O> {
     }
     fn advance(&mut self, store: &mut Store<'_>, from: u64) -> Outcome<Evolved, O> {
         let mut evolved = self.derive(store, from)?;
-        if self.evaluation == Evaluation::Eager {
+        if self.options().evaluation == Evaluation::Eager {
             evolved.trace.extend(self.settle_rest(store)?);
         }
         Ok(evolved)
@@ -286,7 +272,7 @@ impl<O: Evolve> Evolution<O> {
             .follow(ops, meter, graph.store(), graph.commit())?;
         // Evidence can name an occurrence that no longer exists by then.
         for id in self.session.state().evidence.at(tick) {
-            graph.get(id)?;
+            Refusal::unless(graph.get(id), Refusal::Stranded(id))?;
         }
         let nodes = self.editors.now().iter().copied();
         trace.extend(self.session.establish(graph, tick, nodes)?);

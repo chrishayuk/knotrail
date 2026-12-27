@@ -1,7 +1,7 @@
 //! The model as a graph: one occurrence for each operation at each position.
 use crate::model::{Answer, Model};
 use knotrail::{
-    compute::{Call, Codec, Dependence, Limits, Operations},
+    compute::{Call, Codec, Dependence, Operations, Options},
     ordered2::{Body, EdgeDecl, Edit, Occurrence, Outgoing, Value},
     snapshot::{pin, Error, Id, Pin},
 };
@@ -177,12 +177,13 @@ pub fn put(id: Id, label: &str, at: usize) -> Result<Edit, Error> {
     let body = Body::new(label, 1, &[(AT, Value::Uint(at as u64))])?;
     Ok(Edit::PutNode(id, body))
 }
-pub const fn limits() -> Limits {
-    Limits {
+pub const fn options() -> Options {
+    Options {
         operations: 1 << 24,
         workers: 1,
         // So that going back to an earlier graph is not free.
         remembered: 0,
+        ..Options::DEFAULT
     }
 }
 fn bytes(row: &[f32]) -> Vec<u8> {

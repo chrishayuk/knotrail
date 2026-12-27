@@ -14,7 +14,7 @@ use super::{
     memo::Recall,
     progress::{ArchiveId, Saved},
     timeline::{Held, Kept},
-    Evolution, Evolve, Evolved, Limits, Operations, Refusal, Session,
+    Evolution, Evolve, Evolved, Operations, Options, Refusal, Session,
 };
 use crate::{
     ordered2::{Failure, Graph, Store},
@@ -25,6 +25,7 @@ use layout::{digest, Kind, Layout};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use std::{
     collections::BTreeSet,
+    error, fmt,
     path::Path,
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -36,13 +37,30 @@ pub use written::Written;
 
 /// An evolution and what deriving it again took, or None if none was saved.
 pub type Resumed<O> = Result<Option<(Evolution<O>, Evolved)>, Unresumed<<O as Operations>::Error>>;
-/// Why a saved evolution could not continue.
+/// Why a saved session or evolution could not continue.
 #[derive(Debug)]
 pub enum Unresumed<E> {
     /// The archive or the first commit could not be read.
     Archive(Failure),
-    /// A learned graph could not be derived again.
+    /// The budget did not allow it, or a learned graph could not be derived
+    /// again.
     Refused(Refusal<E>),
+}
+impl<E: fmt::Display> fmt::Display for Unresumed<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Archive(e) => write!(f, "nothing could be resumed: {e}"),
+            Self::Refused(e) => write!(f, "resuming was refused: {e}"),
+        }
+    }
+}
+impl<E: fmt::Debug + fmt::Display + 'static> error::Error for Unresumed<E> {
+    fn source(&self) -> Option<&(dyn error::Error + 'static)> {
+        Some(match self {
+            Self::Archive(e) => e,
+            Self::Refused(e) => e,
+        })
+    }
 }
 impl<E, F: Into<Failure>> From<F> for Unresumed<E> {
     fn from(e: F) -> Self {
@@ -80,8 +98,6 @@ pub struct Archive<C> {
     /// The most bytes that a save may write.
     most: u64,
     written: Mutex<Written>,
-    /// For deriving the graphs of an evolution again.
-    budget: Budget,
     /// Results found damaged, to be replaced by the next save.
     damaged: Mutex<BTreeSet<Pin>>,
     rejected: AtomicU64,
@@ -108,17 +124,9 @@ impl<C: Codec> Archive<C> {
             capacity,
             most: u64::MAX,
             written: Mutex::default(),
-            budget: Budget::UNLIMITED,
             damaged: Mutex::default(),
             rejected: AtomicU64::new(0),
         })
-    }
-    /// Bound what each [`Archive::resume_evolution`] may take. Without this it
-    /// is unlimited. Creating the session and deriving the graphs again count
-    /// together, as one call. A refused one leaves the archive as it was, and
-    /// the evolution that comes back is not bounded.
-    pub fn with_budget(self, budget: Budget) -> Self {
-        Self { budget, ..self }
     }
     /// Refuse a save with [`Error::Limit`] before it writes more bytes than
     /// this, as [`Written::bytes`] counts them. The file then stays as it was,
@@ -265,86 +273,83 @@ impl<C: Codec> Archive<C> {
     /// Continue a saved session from the graph revision it followed, or None
     /// if there is no session of that name. A saved evolution is refused.
     ///
-    /// It starts [`super::Evaluation::OnDemand`] with nothing computed. Saved
-    /// results are read as evaluation needs them. The rest runs again.
+    /// Nothing is computed yet, whatever [`Options::evaluation`] says. That
+    /// applies from the first change on, and [`Session::settle`] brings
+    /// everything up to date. Saved results are read as evaluation needs them.
+    /// The rest runs again.
+    ///
+    /// Resuming is the first call that [`Options::budget`] bounds, as with
+    /// [`Session::new`]. [`Budget::stop`] is also asked before each saved tick
+    /// is read. The archive stays as it was if this is refused.
     pub fn resume<O>(
         self: &Arc<Self>,
         name: &str,
         ops: O,
         store: &Store<'_>,
-        limits: Limits,
-    ) -> Result<Option<Session<O>>, Failure>
-    where
-        O: Operations<Value = C::Value>,
-        C: 'static,
-    {
-        let resumed = self.resume_within(name, ops, store, limits, Budget::UNLIMITED);
-        resumed.map_err(|unresumed| match unresumed {
-            Unresumed::Archive(failure) => failure,
-            Unresumed::Refused(Refusal::Graph(error)) => error.into(),
-            // Only a budget refuses in any other way.
-            Unresumed::Refused(_) => Error::Limit.into(),
-        })
-    }
-    /// Like [`Archive::resume`], under a budget from the start.
-    /// [`Budget::stop`] is asked before each saved tick is read, and the rest is
-    /// as with [`Session::within`]. The archive stays as it was if this is
-    /// refused.
-    pub fn resume_within<O>(
-        self: &Arc<Self>,
-        name: &str,
-        ops: O,
-        store: &Store<'_>,
-        limits: Limits,
-        budget: Budget,
+        options: Options,
     ) -> Result<Option<Session<O>>, Unresumed<O::Error>>
     where
         O: Operations<Value = C::Value>,
         C: 'static,
     {
-        let Some(found) = self.find_session(name, &layout::SESSION, &budget)? else {
-            return Ok(None);
-        };
-        let graph = Graph::open(store, found.revision)?;
-        for id in found.evidence.occurrences() {
-            graph.get(id)?;
+        let found = self.find_session(name, &layout::SESSION, ops, store, options)?;
+        if let Some(session) = &found {
+            let graph = Graph::open(store, session.revision())?;
+            for id in session.state().evidence.occurrences() {
+                Refusal::unless(graph.get(id), Refusal::Stranded(id))
+                    .map_err(Unresumed::Refused)?;
+            }
         }
-        let (evidence, archive) = (found.evidence, self.clone());
-        let session = Session::resume(ops, &graph, limits, evidence, archive, budget)
-            .map_err(Unresumed::Refused)?;
-        *session.state().progress.lock() = found.saved;
-        Ok(Some(session))
+        Ok(found)
     }
     /// Continue a saved evolution from its first commit, or None if nothing
     /// has that name. A saved session is refused.
     ///
     /// This derives every learned graph again, so it reads the results of
-    /// editors or runs them. Other results wait until they are needed.
+    /// editors or runs them. Other results wait until they are needed, as with
+    /// [`Archive::resume`]. Creating the session and deriving the graphs again
+    /// count together as the first call that [`Options::budget`] bounds. A
+    /// refused one leaves the archive as it was.
     pub fn resume_evolution<O>(
         self: &Arc<Self>,
         name: &str,
         ops: O,
         store: &mut Store<'_>,
-        limits: Limits,
+        options: Options,
     ) -> Resumed<O>
     where
         O: Evolve<Value = C::Value>,
         C: 'static,
     {
-        let budget = self.budget.clone();
-        let Some(found) = self.find_session(name, &layout::EVOLUTION, &budget)? else {
+        let Some(session) = self.find_session(name, &layout::EVOLUTION, ops, store, options)?
+        else {
+            return Ok(None);
+        };
+        let resumed = Evolution::resume(session, store).map_err(Unresumed::Refused)?;
+        Ok(Some(resumed))
+    }
+    fn find_session<O>(
+        self: &Arc<Self>,
+        name: &str,
+        kind: &Kind,
+        ops: O,
+        store: &Store<'_>,
+        options: Options,
+    ) -> Result<Option<Session<O>>, Unresumed<O::Error>>
+    where
+        O: Operations<Value = C::Value>,
+        C: 'static,
+    {
+        let Some(found) = self.find_evidence(name, kind, &options.budget)? else {
             return Ok(None);
         };
         let graph = Graph::open(store, found.revision)?;
-        let (evidence, archive) = (found.evidence, self.clone());
-        let session = Session::resume(ops, &graph, limits, evidence, archive, budget)
+        let session = Session::resume(ops, &graph, options, found.evidence, self.clone())
             .map_err(Unresumed::Refused)?;
         *session.state().progress.lock() = found.saved;
-        let mut resumed = Evolution::resume(session, store).map_err(Unresumed::Refused)?;
-        resumed.0.set_budget(Budget::UNLIMITED);
-        Ok(Some(resumed))
+        Ok(Some(session))
     }
-    fn find_session<E>(
+    fn find_evidence<E>(
         &self,
         name: &str,
         kind: &Kind,

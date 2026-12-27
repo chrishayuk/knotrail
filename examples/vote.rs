@@ -7,7 +7,7 @@
 mod support;
 
 use knotrail::{
-    compute::{Call, Dependence, Limits, Operations, Probe, Session, Trace},
+    compute::{Call, Dependence, Operations, Options, Probe, Session, Trace},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
     snapshot::{pin, Id, Pin},
 };
@@ -45,10 +45,11 @@ const fn voice(member: Id) -> Id {
 }
 const BEN: Id = 1;
 const CLEO: Id = 2;
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 1000,
     workers: 1,
     remembered: 0,
+    ..Options::DEFAULT
 };
 
 struct Council;

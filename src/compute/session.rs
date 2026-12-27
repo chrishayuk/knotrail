@@ -2,7 +2,7 @@
 #[cfg(feature = "sqlite")]
 use super::evidence::Evidence;
 use super::{
-    budget::{Budget, Spent},
+    budget::Spent,
     check,
     memo::{Memo, Recall},
     meter::Meter,
@@ -15,7 +15,7 @@ use super::{
     trace::Trace,
     trail,
     unwind::concluded,
-    Limits, Mismatch, Operations, Place, Refusal, Wait,
+    Absent, Mismatch, Operations, Options, Place, Refusal, Wait,
 };
 use crate::{
     ordered2::{Graph, Occurrence, Row},
@@ -79,9 +79,7 @@ impl<V> Kept<V> {
 /// [`super::Evolution`].
 pub struct Session<O: Operations> {
     ops: O,
-    limits: Limits,
-    evaluation: Evaluation,
-    schedule: Schedule,
+    options: Options,
     state: State<O::Value>,
     memo: Memo<O::Value>,
     archive: Option<Arc<dyn Recall<O::Value>>>,
@@ -101,50 +99,30 @@ fn declared<O: Operations>(ops: &O, node: &Occurrence<'_>, row: &Row<'_>) -> Dec
 }
 impl<O: Operations> Session<O> {
     /// Follow a graph from before its first tick. Nothing runs yet, but this
-    /// looks at every use once. See [`Session::within`] to bound that.
-    pub fn new(ops: O, graph: &Graph<'_>, limits: Limits) -> Result<Self, Error> {
-        let mut session = Self::before(ops, graph, limits);
-        session.declare(graph, |_, _| Ok::<_, Error>(()))?;
-        Ok(session)
-    }
-    /// Like [`Session::new`], under a budget from the start. Creating the
-    /// session is the first call that it bounds: every use counts as a physical
-    /// read, and [`Budget::stop`] is asked before each row. The budget stays
-    /// in force, as if passed to [`Session::set_budget`].
-    pub fn within(
-        ops: O,
-        graph: &Graph<'_>,
-        limits: Limits,
-        budget: Budget,
-    ) -> Result<Self, Refusal<O::Error>> {
-        let mut session = Self::before(ops, graph, limits);
-        session.set_budget(budget);
-        session.declare(graph, Meter::read)?;
-        Ok(session)
-    }
-    fn before(ops: O, graph: &Graph<'_>, limits: Limits) -> Self {
-        Self {
+    /// looks at every use once. That is the first call that [`Options::budget`]
+    /// bounds: every use counts as a physical read, and [`super::Budget::stop`] is
+    /// asked before each row.
+    pub fn new(ops: O, graph: &Graph<'_>, options: Options) -> Result<Self, Refusal<O::Error>> {
+        let mut meter = Meter::default();
+        meter.set_budget(options.budget.clone());
+        let mut session = Self {
             ops,
-            limits,
-            evaluation: Evaluation::default(),
-            schedule: Schedule::default(),
             state: State::new(graph.commit()),
-            memo: Memo::new(limits.remembered),
+            memo: Memo::new(options.remembered),
             archive: None,
-            meter: Meter::default(),
+            meter,
             is_driven: false,
-        }
+            options,
+        };
+        session.declare(graph)?;
+        Ok(session)
     }
     /// Note what every occurrence declares. Asks before looking at a number of
     /// uses.
-    fn declare<E: From<Error>>(
-        &mut self,
-        graph: &Graph<'_>,
-        read: impl Fn(&Meter, usize) -> Result<(), E>,
-    ) -> Result<(), E> {
+    fn declare(&mut self, graph: &Graph<'_>) -> Result<(), Refusal<O::Error>> {
         graph.visit_nodes(|node| {
             let row = graph.row(node.id)?;
-            read(&self.meter, row.uses().len())?;
+            self.meter.read(row.uses().len())?;
             let delay = longest_delay(&self.ops, &row);
             self.state.note_delay(node.id, delay);
             let declared = declared(&self.ops, &node, &row);
@@ -152,27 +130,26 @@ impl<O: Operations> Session<O> {
             Ok(())
         })
     }
-    /// Continue from saved evidence, on demand, with nothing computed yet.
+    /// Continue from saved evidence, with nothing computed yet.
     #[cfg(feature = "sqlite")]
     pub(super) fn resume(
         ops: O,
         graph: &Graph<'_>,
-        limits: Limits,
+        options: Options,
         evidence: Evidence<O::Value>,
         archive: Arc<dyn Recall<O::Value>>,
-        budget: Budget,
     ) -> Result<Self, Refusal<O::Error>> {
-        let mut session = Self::within(ops, graph, limits, budget)?;
+        let mut session = Self::new(ops, graph, options)?;
         graph.visit_nodes(|node| {
             session.meter.proceed()?;
-            session.state.stale.insert(node.id, 0, evidence.ticks());
+            let ticks = evidence.ticks();
+            session.state.stale.insert(node.id, 0, ticks, ticks);
             Ok::<_, Refusal<O::Error>>(())
         })?;
         session.state.revisions =
             super::revisions::Revisions::fixed(graph.commit(), evidence.ticks());
         session.state.evidence = evidence;
         session.archive = Some(archive);
-        session.evaluation = Evaluation::OnDemand;
         Ok(session)
     }
     /// The consumer's operations.
@@ -192,20 +169,31 @@ impl<O: Operations> Session<O> {
     pub fn ticks(&self) -> u64 {
         self.state.evidence.ticks()
     }
-    /// Change the bounds for later passes.
-    pub fn set_limits(&mut self, limits: Limits) {
-        self.memo.resize(limits.remembered);
-        self.limits = limits;
+    /// How this session works.
+    pub fn options(&self) -> &Options {
+        &self.options
     }
-    /// Bound each later call and everything it wakes. The default allows
-    /// everything.
+    /// Work in another way from the next call on. This runs nothing by itself.
+    /// After a time on demand, call [`Session::settle`] to catch up.
     ///
-    /// Following a commit counts as well: physical reads include the uses
-    /// compared with the commit before and those searched for delays. What a
-    /// budget does not cover is creating a session, which looks at every use
-    /// once, and saving it.
-    pub fn set_budget(&mut self, budget: Budget) {
-        self.meter.set_budget(budget);
+    /// ```
+    /// # use knotrail::compute::{Budget, Operations, Session};
+    /// # fn bound<O: Operations>(session: &mut Session<O>, budget: Budget) {
+    /// session.change_options(|options| options.budget = budget);
+    /// # }
+    /// ```
+    pub fn change_options(&mut self, change: impl FnOnce(&mut Options)) {
+        change(&mut self.options);
+        self.memo.resize(self.options.remembered);
+        self.meter.set_budget(self.options.budget.clone());
+    }
+    /// On demand in an evolution, because results must wait for the graph that
+    /// they run on.
+    fn evaluation(&self) -> Evaluation {
+        match self.is_driven {
+            true => Evaluation::OnDemand,
+            false => self.options.evaluation,
+        }
     }
     /// What the last call spent, also if it was refused.
     pub fn spent(&self) -> Spent {
@@ -230,15 +218,6 @@ impl<O: Operations> Session<O> {
         if !self.is_driven {
             self.restart();
         }
-    }
-    /// Choose when later changes are computed. This runs nothing by itself.
-    /// Call [`Session::settle`] to catch up.
-    pub fn set_evaluation(&mut self, evaluation: Evaluation) {
-        self.evaluation = evaluation;
-    }
-    /// Change in which order operations run. Nothing is computed by this.
-    pub fn set_schedule(&mut self, schedule: Schedule) {
-        self.schedule = schedule;
     }
     /// Stop following a change where it leaves a value as it was, and keep
     /// provenance only where a use that depends on history can tell. There a
@@ -306,7 +285,7 @@ impl<O: Operations> Session<O> {
         let values = self.state.results.values();
         values.map(|value| self.ops.size(value)).sum()
     }
-    /// Bytes of superseded results held. See [`Limits::remembered`].
+    /// Bytes of superseded results held. See [`Options::remembered`].
     pub fn remembered(&self) -> usize {
         self.memo.held()
     }
@@ -374,10 +353,14 @@ impl<O: Operations> Session<O> {
             self.memo.add(size.saturating_add(note), old);
         }
     }
-    pub(super) fn follow(&self, graph: &Graph<'_>) -> Result<(), Error> {
-        (graph.commit() == self.revision())
-            .then_some(())
-            .ok_or(Error::Stale)
+    fn follows(&self, graph: &Graph<'_>) -> bool {
+        graph.commit() == self.revision()
+    }
+    pub(super) fn follow(&self, graph: &Graph<'_>) -> Result<(), Refusal<O::Error>> {
+        match self.follows(graph) {
+            true => Ok(()),
+            false => Err(Refusal::OtherGraph),
+        }
     }
     pub(super) fn graphs<'r, 'g>(&'r self, graph: &Graph<'g>) -> Graphs<'r, 'g> {
         Graphs::new(*graph, &self.state.revisions)
@@ -429,12 +412,13 @@ impl<O: Operations> Session<O> {
         nodes: impl IntoIterator<Item = Id>,
     ) -> Result<Trace, Refusal<O::Error>> {
         if tick >= self.ticks() {
-            return Err(Error::Missing.into());
+            return Err(Absent::Tick(tick).into());
         }
         let at = *self.graphs(graph).at(tick)?.graph();
         let mut wanted = BTreeSet::new();
         for id in nodes {
-            at.get(id)?;
+            let unknown = Absent::Occurrence { node: id, tick };
+            Refusal::unless(at.get(id), unknown.into())?;
             if self.state.stale.contains((tick, id)) {
                 wanted.insert((tick, id));
             }
@@ -445,12 +429,17 @@ impl<O: Operations> Session<O> {
     pub fn settle(&mut self, graph: &Graph<'_>) -> Result<Trace, Refusal<O::Error>> {
         self.start_call();
         self.follow(graph)?;
-        self.noted(|session| session.evaluate(graph, session.state.stale.places().collect()))
+        self.noted(|session| {
+            let stale = session.state.stale.places(session.ticks());
+            session.evaluate(graph, stale.collect())
+        })
     }
     /// Give up results at ticks before the given one to save memory. They are
     /// computed again if something needs them. Evidence is always kept.
     pub fn release(&mut self, graph: &Graph<'_>, before: u64) -> Result<(), Error> {
-        self.follow(graph)?;
+        if !self.follows(graph) {
+            return Err(Error::Stale);
+        }
         let before = before.min(self.ticks());
         self.state.release(before);
         Ok(())
@@ -461,7 +450,7 @@ impl<O: Operations> Session<O> {
     /// not functions of their inputs. It is meant for tests and for an
     /// occasional audit, as it runs everything behind those results once per
     /// tick and holds all of that in memory meanwhile. The
-    /// [limit on operations](Limits::operations) covers all of it.
+    /// [limit on operations](Options::operations) covers all of it.
     ///
     /// No result changes. Results that are not current are not compared. A
     /// wrong declaration shows only after a change has kept a result that
@@ -476,10 +465,14 @@ impl<O: Operations> Session<O> {
         self.start_call();
         self.follow(graph)?;
         let ticks: Vec<_> = ticks.into_iter().collect();
-        if ticks.iter().any(|tick| *tick >= self.ticks()) {
-            return Err(Error::Missing.into());
+        if let Some(tick) = ticks.iter().find(|tick| **tick >= self.ticks()) {
+            return Err(Absent::Tick(*tick).into());
         }
-        check::run(&self.context(&self.graphs(graph)), self.limits, ticks)
+        check::run(
+            &self.context(&self.graphs(graph)),
+            self.options.limits(),
+            ticks,
+        )
     }
     pub(super) fn context<'c, 'g>(&'c self, graphs: &'c Graphs<'c, 'g>) -> Context<'c, 'g, O> {
         Context {
@@ -493,7 +486,7 @@ impl<O: Operations> Session<O> {
             archive: self.archive.as_deref(),
             meter: &self.meter,
             shares: true,
-            schedule: self.schedule,
+            schedule: self.options.schedule,
             traces: self.traces(),
         }
     }

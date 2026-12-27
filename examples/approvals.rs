@@ -6,7 +6,7 @@
 mod support;
 
 use knotrail::{
-    compute::{Archive, Call, Codec, Dependence, Limits, Operations, Read, Session, Status, Wait},
+    compute::{Archive, Call, Codec, Dependence, Operations, Options, Read, Session, Status, Wait},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
     snapshot::{pin, Error as GraphError, Id, Pin},
 };
@@ -36,10 +36,11 @@ const YESTERDAY: &str = "YESTERDAY";
 const QUANTITY: f64 = 12.0;
 const YES: f64 = 1.0;
 const SAVED: &str = "order";
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: 1_000,
     workers: 1,
     remembered: 1 << 20,
+    ..Options::DEFAULT
 };
 
 struct Office;
@@ -68,21 +69,21 @@ impl Operations for Office {
         edge.record.label != READS
     }
     /// A product waits for its inputs without a word here.
-    fn waits(&self, call: &Call<'_, f64>) -> Vec<Wait> {
+    fn waits(&self, call: &Call<'_, f64>) -> Result<Vec<Wait>, Self::Error> {
         let arrived = Self::arrived(call);
         let needed = match call.node.record.get(NEEDED) {
             Some(Value::Uint(needed)) => needed as usize,
             _ => 0,
         };
         let is_missing = |read: &Read<'_, f64>| matches!(read, Read::Pending);
-        match call.node.record.label {
+        Ok(match call.node.record.label {
             FACT if call.observed.is_none() && arrived == 0 => vec![Wait::Observation],
             ENOUGH if arrived < needed => {
                 let missing = call.inputs.iter().filter(|i| is_missing(&i.read()));
                 missing.map(|i| Wait::Use(i.edge.id)).collect()
             }
             _ => vec![],
-        }
+        })
     }
     fn run(&self, call: Call<'_, f64>) -> Result<f64, String> {
         let mut values = call
@@ -175,7 +176,7 @@ fn run(dir: &Path) -> Outcome<()> {
     let resumed = Arc::new(open()?).resume(SAVED, Office, &store, LIMITS)?;
     let mut order = resumed.ok_or("nothing was saved")?;
     order.settle(&graph)?;
-    order.set_evaluation(Default::default());
+    order.change_options(|o| o.evaluation = Default::default());
     assert_eq!(show(&order, &graph, "after a restart")?, None);
 
     order.observe(&graph, [(PRICE, 2.5)])?;

@@ -1,7 +1,7 @@
 #![cfg(feature = "compute")]
 //! After an operation refuses, the consumer's code is not called again.
 use knotrail::{
-    compute::{Budget, Call, Evaluation, Limits, Operations, Refusal, Schedule, Session, Wait},
+    compute::{Budget, Call, Evaluation, Operations, Options, Refusal, Schedule, Session, Wait},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Outgoing, Store},
     snapshot::{pin, Id, Pin},
 };
@@ -16,10 +16,11 @@ const WIDTH: u64 = 128;
 /// Reads all of them.
 const TOTAL: Id = WIDTH + 1;
 const NOBODY: Id = 0;
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: usize::MAX,
     workers: 1,
     remembered: 1 << 20,
+    ..Options::DEFAULT
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,9 +63,9 @@ impl Operations for Logged {
             false => Ok(call.inputs.iter().map(|input| input.edge.id).collect()),
         }
     }
-    fn waits(&self, call: &Call<'_, u64>) -> Vec<Wait> {
+    fn waits(&self, call: &Call<'_, u64>) -> Result<Vec<Wait>, Self::Error> {
         self.note(Asked::Waits, call.node.id);
-        vec![]
+        Ok(vec![])
     }
     fn cost(&self, call: &Call<'_, u64>) -> u64 {
         self.note(Asked::Cost, call.node.id);
@@ -119,7 +120,7 @@ fn nothing_is_asked_after_the_first_refusal() {
                 _ => &log.fails_to_select,
             };
             place.store(fails, SeqCst);
-            let limits = Limits { workers, ..LIMITS };
+            let limits = Options { workers, ..LIMITS };
             let mut session = Session::new(Logged(log.clone()), &graph, limits).unwrap();
             let refused = Refusal::Operation {
                 node: fails,
@@ -166,12 +167,12 @@ fn a_bound_on_reads_gives_the_same_answer_with_any_number_of_workers() {
             let reads = enough - behind;
             let mut refused = |workers| {
                 let log = Arc::new(Log::default());
-                let limits = Limits { workers, ..LIMITS };
+                let limits = Options { workers, ..LIMITS };
                 let mut session = Session::new(Logged(log.clone()), &graph, limits).unwrap();
                 log.fails_to_select.store(fails, SeqCst);
                 let mut budget = Budget::UNLIMITED;
                 budget.physical.reads = reads;
-                session.set_budget(budget);
+                session.change_options(|o| o.budget = budget);
                 let refused = session.observe(&graph, []).unwrap_err();
                 enough = enough.min(session.spent().physical.reads);
                 refused
@@ -205,9 +206,9 @@ fn one_by_one_nothing_is_asked_about_a_later_operation() {
         for fails in 1..=WIDTH {
             let log = Arc::new(Log::default());
             log.fails_to_run.store(fails, SeqCst);
-            let limits = Limits { workers, ..LIMITS };
+            let limits = Options { workers, ..LIMITS };
             let mut session = Session::new(Logged(log.clone()), &graph, limits).unwrap();
-            session.set_schedule(Schedule::OneByOne);
+            session.change_options(|o| o.schedule = Schedule::OneByOne);
             let refused = session.observe(&graph, []).unwrap_err();
             assert!(matches!(refused, Refusal::Operation { node, .. } if node == fails));
 
@@ -237,8 +238,8 @@ fn both_schedules_run_and_charge_the_same() {
     let took = |schedule| {
         let log = Arc::new(Log::default());
         let mut session = Session::new(Logged(log.clone()), &graph, LIMITS).unwrap();
-        session.set_evaluation(Evaluation::OnDemand);
-        session.set_schedule(schedule);
+        session.change_options(|o| o.evaluation = Evaluation::OnDemand);
+        session.change_options(|o| o.schedule = schedule);
         for _ in 0..TICKS {
             session.observe(&graph, []).unwrap();
         }
