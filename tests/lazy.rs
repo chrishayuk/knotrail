@@ -52,7 +52,7 @@ fn doubt_without_a_list_never_differs_from_a_list() {
         };
         let index = index.admit(&mut store).unwrap();
         let options = Options {
-            index: Some(index).filter(|_| seed % 3 > 0),
+            index: (seed % 3 > 0).then_some(index),
             needs_index: seed % 3 > 0,
             evaluation,
             ..LIMITS
