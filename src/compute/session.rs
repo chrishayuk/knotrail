@@ -3,6 +3,7 @@ use super::{
     budget::Spent,
     check,
     log::{Note, Saved},
+    index::Base,
     memo::{Memo, Recall},
     meter::Meter,
     order::Order,
@@ -10,7 +11,7 @@ use super::{
     state::State,
     step::{Context, Traces},
     timeline::{Held, Kept, Placed},
-    topics::{Declared, FOREVER},
+    topics::Declared,
     trace::Trace,
     trail,
     unwind::concluded,
@@ -18,10 +19,7 @@ use super::{
 };
 #[cfg(feature = "sqlite")]
 use super::{evidence::Evidence, stale::Stale};
-use crate::{
-    ordered2::{Graph, Occurrence, Row},
-    Error, Hex, Id, Pin,
-};
+use crate::{ordered2::Graph, Error, Hex, Id, Pin};
 use std::{collections::BTreeSet, fmt, sync::Arc};
 
 mod change;
@@ -104,25 +102,45 @@ pub struct Session<O: Operations> {
     /// them once the graphs are known.
     affected: BTreeSet<Place>,
 }
-fn longest_delay<O: Operations>(ops: &O, row: &Row<'_>) -> u64 {
-    let delays = row.uses().iter().map(|u| ops.delay(u));
-    delays.max().unwrap_or(0)
-}
-fn declared<O: Operations>(ops: &O, node: &Occurrence<'_>, row: &Row<'_>) -> Declared {
-    Declared {
-        topics: ops.topics(node, row.uses()).into_iter().collect(),
-        watches: ops.watches(node).into_iter().collect(),
-    }
-}
 impl<O: Operations> Session<O> {
-    /// Follow a graph from before its first tick. Nothing runs yet, but this
-    /// looks at every use once. That is the first call that [`Options::budget`]
+    /// Follow a graph from before its first tick. Nothing runs yet, but without
+    /// an [index](Options::index) this looks at every use once. That is the first call that [`Options::budget`]
     /// bounds: every use counts as a physical read, and [`super::Budget::stop`] is
     /// asked before each row.
     pub fn new(ops: O, graph: &Graph<'_>, options: Options) -> Result<Self, Refusal<O::Error>> {
         let mut session = Self::blank(ops, graph, options);
-        session.declare(graph, |_| ())?;
+        if !session.open_index(graph) {
+            session.declare(graph, |_| ())?;
+        }
         Ok(session)
+    }
+    /// Use the index that the options name, if it fits.
+    fn open_index(&mut self, graph: &Graph<'_>) -> bool {
+        let pin = self.options.index;
+        let base = pin.and_then(|pin| Base::open(&self.ops, graph, pin));
+        let Some((base, longest)) = base else {
+            return false;
+        };
+        self.state.base = Some(base);
+        self.state.lengthen(longest);
+        true
+    }
+    /// Whether this rests on an [index](Options::index) and so has not asked the
+    /// consumer about every occurrence.
+    pub fn is_indexed(&self) -> bool {
+        self.state.base.is_some()
+    }
+    /// Go on without the index, for example after a call was refused because a
+    /// part of it is lost or damaged. This asks the consumer about every
+    /// occurrence that the session does not know yet.
+    pub fn forget_index(&mut self, graph: &Graph<'_>) -> Result<(), Refusal<O::Error>> {
+        self.start_call();
+        self.follow(graph)?;
+        if self.state.base.is_some() {
+            self.declare(graph, |_| ())?;
+            self.state.base = None;
+        }
+        Ok(())
     }
     fn blank(ops: O, graph: &Graph<'_>, options: Options) -> Self {
         let mut meter = Meter::default();
@@ -149,10 +167,12 @@ impl<O: Operations> Session<O> {
         graph.visit_rows(|node, row| {
             self.meter.read(row.uses().len())?;
             name(node.id);
-            let delay = longest_delay(&self.ops, &row);
-            self.state.note_delay(node.id, delay);
-            let declared = declared(&self.ops, &node, &row);
-            self.state.set_topics(node.id, &(0..FOREVER), &declared);
+            // Whatever an edit changed has been asked about since.
+            let is_known = |base: &Base| base.is_known(node.id);
+            if !self.state.base.as_ref().is_some_and(is_known) {
+                let declared = Declared::of(&self.ops, &node, row.uses());
+                self.state.know(node.id, &declared);
+            }
             Ok(())
         })
     }
@@ -167,7 +187,15 @@ impl<O: Operations> Session<O> {
     ) -> Result<Self, Refusal<O::Error>> {
         let mut session = Self::blank(ops, graph, options);
         let mut nodes = vec![];
-        session.declare(graph, |id| nodes.push(id))?;
+        match session.open_index(graph) {
+            // This asks nobody.
+            true => graph.visit_nodes(|node| {
+                session.meter.proceed()?;
+                nodes.push(node.id);
+                Ok::<_, Refusal<O::Error>>(())
+            })?,
+            false => session.declare(graph, |id| nodes.push(id))?,
+        }
         if evidence.ticks() > 0 {
             session.state.stale = Stale::everywhere(nodes);
             // No result at the last tick is known.
@@ -426,7 +454,7 @@ impl<O: Operations> Session<O> {
         }
     }
     pub(super) fn graphs<'r, 'g>(&'r self, graph: &Graph<'g>) -> Graphs<'r, 'g> {
-        Graphs::new(*graph, &self.state.revisions)
+        Graphs::new(*graph, &self.state.revisions, self.state.base.as_ref())
     }
     fn keep(&mut self, place: Place, result: Option<Placed<O::Value>>) {
         if let Some(old) = self.state.set_result(place, result) {
