@@ -3,7 +3,7 @@
 use super::{
     death,
     plan::Plan,
-    rules::{encoded, Rows, Rules},
+    rules::{self, encoded, Rows, Rules},
     Outcome,
 };
 use knotrail::{
@@ -75,11 +75,12 @@ impl Keeper {
         let mut store = repository.load(Verify::Now)?;
         let head = repository.head(name)?;
         let archive = Arc::new(Archive::open(&directory.join(RESULTS), Rows, CAPACITY)?);
+        let since = rules::ran();
         let resumed =
             archive.resume_evolution(name, rules.clone(), &mut store, Options::DEFAULT)?;
         let (evolution, mut commits) = match resumed {
             Some((evolution, evolved)) => {
-                nothing_ran(&evolved.trace)?;
+                nothing_ran_since(&evolved.trace, since)?;
                 (evolution, evolved.commits)
             }
             None => {
@@ -115,8 +116,8 @@ impl Keeper {
     }
     /// Read every result there is. All of them must have been saved.
     pub fn recall(&mut self) -> Outcome<()> {
-        let start = Instant::now();
-        nothing_ran(&self.evolution.settle(&self.store)?)?;
+        let (start, since) = (Instant::now(), rules::ran());
+        nothing_ran_since(&self.evolution.settle(&self.store)?, since)?;
         println!("recall_ms {:.1}", millis(start));
         Ok(())
     }
@@ -193,5 +194,14 @@ pub fn nothing_ran(trace: &Trace) -> Outcome<()> {
     match trace.ran() {
         0 => Ok(()),
         ran => Err(format!("{ran} operations ran again").into()),
+    }
+}
+/// The same, and by the operations' own count since then too. The trace is
+/// the engine's word about itself.
+pub fn nothing_ran_since(trace: &Trace, since: u64) -> Outcome<()> {
+    nothing_ran(trace)?;
+    match rules::ran() - since {
+        0 => Ok(()),
+        ran => Err(format!("{ran} operations ran again, which the engine does not say").into()),
     }
 }
