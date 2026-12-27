@@ -12,15 +12,14 @@ use super::{
     Commit, Failure, Store,
 };
 use crate::{
-    database::{connect, has_table, is_empty, log_ahead, plain},
-    pin, Error, Pin,
+    database::{connect, has_table, is_empty, log_ahead, plain, sibling, JOURNAL, LOG_FILE},
+    pin, read_only, Error, Pin,
 };
 use rusqlite::{
-    params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, MAIN_DB,
+    params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
 };
 use std::{
     collections::BTreeMap,
-    ffi::OsString,
     fs::{self, File},
     io::{self, BufWriter, Write},
     path::{Path, PathBuf},
@@ -31,8 +30,6 @@ use std::{
 const PACK: &str = "pack";
 /// Packs still being written.
 const PARTIAL: &str = "partial";
-/// What SQLite puts behind the name of a database for its journal.
-const JOURNAL: &str = "-journal";
 const PARTIAL_JOURNAL: &str = "partial-journal";
 const WRITE_BUFFER: usize = 1 << 20;
 /// Every repository has it, also one of an earlier version.
@@ -140,14 +137,9 @@ fn directory(file: &Path) -> &Path {
         _ => Path::new("."),
     }
 }
-fn with_suffix(file: &Path, suffix: &str) -> PathBuf {
-    let mut name = OsString::from(file);
-    name.push(suffix);
-    name.into()
-}
 fn pack_of(file: &Path, pin: Pin) -> PathBuf {
     let stem: String = pin.iter().map(|b| format!("{b:02x}")).collect();
-    with_suffix(file, &format!(".{stem}.{PACK}"))
+    sibling(file, &format!(".{stem}.{PACK}"))
 }
 /// Give a file its name when it is complete. `write` gets a new file that
 /// nobody else uses and says which name it is to have.
@@ -163,7 +155,7 @@ fn write_new<T>(
     done.inspect_err(|_| {
         // Best effort. A leftover is harmless and is listed as unreferenced.
         let _ = fs::remove_file(&partial);
-        let _ = fs::remove_file(with_suffix(&partial, JOURNAL));
+        let _ = fs::remove_file(sibling(&partial, JOURNAL));
     })
 }
 /// Processes on several machines can have the same number and share a volume,
@@ -172,9 +164,9 @@ fn unfinished(file: &Path) -> io::Result<(PathBuf, File)> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     loop {
         let next = NEXT.fetch_add(1, Ordering::Relaxed);
-        let partial = with_suffix(file, &format!(".{}-{next}.{PARTIAL}", process::id()));
+        let partial = sibling(file, &format!(".{}-{next}.{PARTIAL}", process::id()));
         // SQLite would take an old journal for that of the new file.
-        if with_suffix(&partial, JOURNAL).try_exists()? {
+        if sibling(&partial, JOURNAL).try_exists()? {
             continue;
         }
         match File::create_new(&partial) {
@@ -266,28 +258,66 @@ impl Repository {
     /// Open a repository that is there. This never creates one, so a mistyped
     /// path is [`io::ErrorKind::NotFound`]. Any other database is
     /// [`io::ErrorKind::Unsupported`] and keeps its content.
+    ///
+    /// Do not call it while another thread of this process is in
+    /// [`Self::look`] at the same file. Writes would be refused.
     pub fn open(file: &Path, durability: Durability) -> Result<Self, Failure> {
         found(file)?;
         let db = connect(file, OpenFlags::empty())?;
         Self::expect(&db, file)?;
         Self::ready(db, file, durability)
     }
-    /// Open a repository only to read it. No file is created or changed, not even
-    /// for a moment, and everything that would write is refused. A missing or
-    /// foreign file is refused as by [`Self::open`].
+    /// Read a repository and leave no trace: no file is created or changed, not
+    /// even for a moment. A missing or foreign file is refused as by
+    /// [`Self::open`].
     ///
-    /// Another process may have it open. What that one writes later may be
-    /// missed or spoil a read. A commit that was read still matches its pin. If
-    /// it is this process that has it open, SQLite shares the index of its log
-    /// between both, and notes there what is being read.
-    pub fn read_only(file: &Path) -> Result<Self, Failure> {
+    /// The repository is there only inside `read`, which cannot write to it.
+    /// Take out what you need, such as pins and a loaded [`Store`]:
+    ///
+    /// ```
+    /// # use knotrail::ordered2::{Failure, Repository, Verify};
+    /// # fn tip(file: &std::path::Path) -> Result<(), Failure> {
+    /// let (tip, store) = Repository::look(file, |repository| {
+    ///     Ok((repository.head("main")?, repository.load(Verify::Now)?))
+    /// })?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// ```compile_fail,E0596
+    /// # use knotrail::ordered2::{Failure, Repository};
+    /// # fn write(file: &std::path::Path) -> Result<(), Failure> {
+    /// Repository::look(file, |repository| repository.branch("new", "main"))?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// **Another process may write meanwhile.** If that can have spoiled what was
+    /// read, `read` runs again, so let it do nothing else. After about twenty
+    /// times this gives up with [`io::ErrorKind::ResourceBusy`].
+    ///
+    /// **No other thread of this process may open the repository for writing
+    /// meanwhile.** SQLite has one index of the log for each file and process.
+    /// If looking came first, that index is only for reading, and the writer is
+    /// refused until it is opened again. A repository that was open before is
+    /// not disturbed.
+    ///
+    /// **A process that was stopped** can leave files that only a writer can put
+    /// in order. This refuses them as [`io::ErrorKind::Interrupted`]. Opening
+    /// the repository once with [`Self::open`] repairs them, or with
+    /// [`Self::create`] if it was stopped while creating.
+    pub fn look<T>(
+        file: &Path,
+        mut read: impl FnMut(&Self) -> Result<T, Failure>,
+    ) -> Result<T, Failure> {
         found(file)?;
-        let db = crate::read_only::open(file)?;
-        Self::expect(&db, file)?;
-        Ok(Self {
-            place: Place::of(&db)?,
-            db,
-            file: file.to_path_buf(),
+        read_only::look(file, |db| {
+            Self::expect(&db, file)?;
+            read(&Self {
+                place: Place::of(&db)?,
+                db,
+                file: file.to_path_buf(),
+            })
         })
     }
     fn expect(db: &Connection, file: &Path) -> Result<(), Failure> {
@@ -539,9 +569,6 @@ impl Repository {
         &self,
         fill: impl FnOnce(&mut BufWriter<File>) -> Result<Pin, Failure>,
     ) -> Result<Pack, Failure> {
-        if self.db.is_readonly(MAIN_DB)? {
-            return Err(Error::Unsupported.into());
-        }
         let pack = write_new(&self.file, |_, file| {
             let mut out = BufWriter::with_capacity(WRITE_BUFFER, file);
             let pack = self.pack(fill(&mut out)?);
@@ -595,7 +622,7 @@ impl Repository {
     /// taken as [`io::ErrorKind::AlreadyExists`].
     pub fn backup(&self, to: &Path) -> Result<Repository, Failure> {
         // SQLite would take an old log for that of the new file.
-        for taken in ["", "-wal", JOURNAL].map(|suffix| with_suffix(to, suffix)) {
+        for taken in ["", LOG_FILE, JOURNAL].map(|suffix| sibling(to, suffix)) {
             if taken.try_exists()? {
                 return Err(exists(&taken));
             }

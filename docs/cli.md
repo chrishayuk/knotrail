@@ -69,6 +69,8 @@ knotrail audit grid.commits 1000
 
 **Nothing is changed.** No command here creates or changes a file, not even the files that SQLite puts beside a database. Another process may have the repository open and publish meanwhile. If that spoils a read, the command reads again, and gives up if the file keeps changing.
 
+**A repository left by a stopped process** can usually be read as it is. If its log has no index, or if there is a journal to undo, only a writer can put that in order. The command then says so at once. Open the repository with `Repository::open` in the library, which repairs it.
+
 **Everything is read into memory and checked first,** packs included. A repository larger than memory needs the library, which can [map its packs](ordered2.md#repository-packs-and-recovery).
 
 - IDs, origins, weights and numbers in properties are decimal strings. A property names its `type`: `bool`, `int`, `uint`, `float`, `text`, `bytes` or `resource`. Bytes and pins are hexadecimal.

@@ -55,3 +55,18 @@ impl From<rusqlite::Error> for Failure {
         Self::Database(e)
     }
 }
+#[cfg(feature = "sqlite")]
+impl crate::read_only::Refusal for Failure {
+    const REPAIR: &'static str = "opening it once with Repository::open repairs it, \
+        or with Repository::create if it was stopped while creating";
+
+    fn refused(kind: io::ErrorKind, what: &str, file: &std::path::Path) -> Self {
+        super::place::at(kind, what, file).into()
+    }
+    fn database(&self) -> Option<&rusqlite::Error> {
+        match self {
+            Self::Database(e) => Some(e),
+            _ => None,
+        }
+    }
+}
