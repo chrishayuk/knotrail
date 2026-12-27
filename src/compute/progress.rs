@@ -8,6 +8,13 @@ use std::{
 
 /// Tells one open archive from another.
 pub(super) type ArchiveId = Arc<()>;
+/// Where a result was read from that is in use there.
+#[derive(Clone, Debug)]
+pub(super) struct SavedIn {
+    pub archive: ArchiveId,
+    /// Its encoded size.
+    pub bytes: u64,
+}
 
 /// The last save, as long as everything it wrote still describes the session.
 /// Others can have changed the file since, which only the file can tell.
@@ -28,6 +35,9 @@ pub(super) struct Saved {
     pub lost: i64,
     /// Causes of results that came to hold since then.
     pub fresh: BTreeSet<Pin>,
+    /// Encoded bytes of results that came to hold since then and that the
+    /// archive had in use. Nothing new may take their room.
+    pub found: u64,
     /// Causes of results that hold and had no room.
     pub waiting: BTreeSet<Pin>,
     /// Causes of results that ceased to hold since then. Some may hold again.
@@ -50,6 +60,18 @@ impl Progress {
     pub fn add(&mut self, cause: Pin) {
         if let Some(saved) = self.saved() {
             saved.fresh.insert(cause);
+        }
+    }
+    /// A result that came to hold was read from an archive.
+    pub fn found(&mut self, cause: &Pin, place: &SavedIn) {
+        let saved = self.saved();
+        if let Some(saved) = saved.filter(|saved| Arc::ptr_eq(&saved.archive, &place.archive)) {
+            // Several places can share it.
+            if saved.fresh.remove(cause) {
+                saved.found += place.bytes;
+            }
+            // The last save does not know yet that it ever ceased to hold.
+            saved.replaced.remove(cause);
         }
     }
     /// A result holds nowhere any more.
