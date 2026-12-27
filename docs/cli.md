@@ -82,6 +82,8 @@ Every command is a new process. It takes a lock, resumes, makes one change, save
 | `live check DIR` | Compare every result with a run from nothing. What differs is listed under `mismatches`, and the exit code is 0 either way |
 | `live observe DIR [NAME=VALUE ...]` | Run one tick. Inputs without a value keep their last one |
 | `live status DIR [TICK]` | Show any tick on the graph it ran on |
+| `live reach DIR NAME` | List all that an operation depends on and all that depends on it |
+| `live why DIR NAME INPUT` | Show the shortest way by which an operation depends on another |
 | `live correct DIR TICK NAME VALUE` | Replace a result at one tick. Use `original` as the value to undo it |
 | `live withdraw DIR TICK NAME` | Let an observation stop counting |
 | `live reinstate DIR TICK NAME` | Let it count again |
@@ -89,6 +91,14 @@ Every command is a new process. It takes a lock, resumes, makes one change, save
 Put `--most N` first, as in `live --most 20 observe DIR price=3`, to refuse a change that would take more than N operations, everything it wakes included. `spent` in the output shows what a change took. `logical` counts the same whatever was cached, and `physical` counts what ran. See [budgets](compute.md#what-a-call-may-spend).
 
 An input keeps the last value it was told. `correct` and `withdraw` at one tick therefore also reach later ticks, up to the next observation of that input.
+
+### Ask what depends on what
+
+`live why shop payment grace` says that `payment` reads `approval` in slot 1, and `approval` reads `grace` in slot 1. If there is no way, `is_dependent` is false and `path` is null.
+
+`live reach shop grace` lists under `needed_by` what a change of `grace` can affect, the nearest first, and under `depends_on` what `grace` itself rests on.
+
+Both look at the graph as it is now, with every connection that it has made so far. An operation that made a connection is not listed for that, because the graph holds the connection and not its reason. Neither command changes anything.
 
 ### Change the computation and not the answer
 
@@ -137,7 +147,7 @@ A plan lists operations with an ID, a unique name, what they do and what they re
 | `"none"` | 1 as long as nothing it reads is known to be other than zero, else 0. What has no value yet does not count, so this rests on absence and never waits |
 | `{"connect": {"below": 10, "from": 9, "to": 10}}` | The first time its weighted sum is below the bound, makes a sum or product read one more operation. Reports 0 before, 1 at that tick and 2 afterwards |
 
-A plan holds up to 4,096 operations. One that could ever read itself in a circle is refused, connections included. Values must be finite.
+A plan holds up to 4,096 operations. One that could ever read itself in a circle is refused, connections included, and the refusal lists the IDs of one such circle in the order in which they read each other. Values must be finite.
 
 These calculations belong to the CLI. To run your own code, implement [`Operations`](compute.md) in Rust. A command resumes the whole history first, so its cost grows with the number of ticks.
 
