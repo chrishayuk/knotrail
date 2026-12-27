@@ -139,6 +139,9 @@ struct Bits;
 const ENTRY: usize = 16;
 impl Codec for Bits {
     type Value = Words;
+    fn version(&self) -> Pin {
+        knotrail::pin(b"words, little endian")
+    }
     fn encode(&self, value: &Words) -> Vec<u8> {
         let entry = |(word, count): &(Id, f64)| [word.to_le_bytes(), count.to_le_bytes()];
         value.iter().flat_map(entry).flatten().collect()

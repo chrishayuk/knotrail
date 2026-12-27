@@ -9,9 +9,9 @@ mod ticks;
 
 pub use ticks::{Counts, TickRow};
 
-use super::{contract::flag, following, Begin, Contract, Entry, Log, Saved, Unread};
+use super::{entry::flag, following, Begin, Entry, Log, Saved, Unread};
 use crate::{
-    compute::{Codec, Operations, Session},
+    compute::{Codec, ExecutionContract, Operations, Session, CAUSE_VERSION},
     ordered2::{
         wire::{Reader, Writer},
         Failure,
@@ -25,9 +25,6 @@ use ticks::{Changes, Sum};
 
 /// The format of a saved session that this reads and writes.
 pub const FORMAT: i64 = 4;
-/// Which rules the causes of a session follow. This version has those of
-/// v0.8.0, which had no number.
-const CAUSES: u64 = 1;
 const DOMAIN: &[u8] = b"knotrail.session.4";
 
 /// Why a saved session cannot be read or added to.
@@ -99,10 +96,11 @@ struct Known {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SessionRow {
-    /// The version of the rules that its causes follow.
+    /// The version of the rules that its causes follow. If it is not
+    /// [`CAUSE_VERSION`], no saved result of it will be found.
     pub causes: u64,
     /// The contract that holds now.
-    pub contract: Contract,
+    pub contract: ExecutionContract,
     /// Number of entries, the beginning included.
     pub entries: u64,
     /// Digest of the last one.
@@ -122,7 +120,7 @@ impl SessionRow {
     fn write(&self) -> Vec<u8> {
         let mut w = Writer::new();
         w.u64(self.causes);
-        self.contract.write(&mut w);
+        w.blob(&self.contract.encode());
         w.u64(self.entries);
         w.raw(&self.last);
         w.u64(self.ticks);
@@ -137,7 +135,7 @@ impl SessionRow {
         let mut r = Reader::new(bytes);
         let row = Self {
             causes: r.u64()?,
-            contract: Contract::read(&mut r)?,
+            contract: ExecutionContract::decode(r.blob()?)?,
             entries: r.u64()?,
             last: r.pin()?,
             ticks: r.u64()?,
@@ -184,11 +182,12 @@ fn find(tx: &Transaction<'_>, name: &str) -> Result<Option<(i64, SessionRow)>, F
 /// about it beyond its name.
 ///
 /// Refused as [`Error::Stale`] if the saved log does not end where this session
-/// was saved last, and as [`Error::Unsupported`] in a probe or if the contract
-/// is not that of the operations. After any refusal, roll the transaction back.
+/// was saved last, or if it was saved with another codec or for another lineage,
+/// and as [`Error::Unsupported`] in a probe. After any refusal, roll the transaction back.
 pub fn save<O, C>(
     tx: &Transaction<'_>,
-    begin: &Begin,
+    lineage: &Pin,
+    name: &str,
     codec: &C,
     session: &Session<O>,
     branch: Option<&str>,
@@ -197,13 +196,18 @@ where
     O: Operations,
     C: Codec<Value = O::Value>,
 {
-    let found = find(tx, &begin.name)?;
+    let begin = Begin {
+        lineage: *lineage,
+        name: name.into(),
+        contract: ExecutionContract::of(session.operations(), codec),
+    };
+    let found = find(tx, name)?;
     let end = found.as_ref().map(|(_, row)| (row.entries, row.last));
-    let first = following(begin, session, end)?;
+    let first = following(&begin, session, end)?;
     let state = session.state();
     let mut row = SessionRow {
-        causes: CAUSES,
-        contract: begin.contract.clone(),
+        causes: CAUSE_VERSION,
+        contract: begin.contract,
         entries: 1,
         last: first.digest(),
         ticks: session.ticks(),
@@ -218,7 +222,7 @@ where
             (id, found.sum, last)
         }
         None => {
-            let columns = params![begin.name, FORMAT, [0u8; 0], [0u8; 32]];
+            let columns = params![name, FORMAT, [0u8; 0], [0u8; 32]];
             tx.execute(sql::ADD_SESSION, columns)?;
             let id = tx.last_insert_rowid();
             add(tx, id, &first)?;
@@ -252,7 +256,7 @@ where
         None => whole(tx, id, &row)?.1.put_all(tx, &known, commit)?,
     };
     let content = row.write();
-    let digest = digest(&begin.name, &content);
+    let digest = digest(name, &content);
     tx.execute(sql::SET_SESSION, params![id, content, digest])?;
     Ok(state.notes.saved((first.digest(), &last), row.ticks))
 }

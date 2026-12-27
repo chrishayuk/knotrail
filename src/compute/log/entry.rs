@@ -1,7 +1,6 @@
 //! One entry of a log as bytes.
-use super::contract::{flag, optional, put_optional, Contract};
 use crate::{
-    compute::Work,
+    compute::{ExecutionContract, Work},
     ordered2::wire::{Reader, Writer},
     Error, Hex, Id, Pin,
 };
@@ -70,7 +69,7 @@ pub struct Begin {
     /// The name of the session.
     pub name: String,
     /// The consumer's code.
-    pub contract: Contract,
+    pub contract: ExecutionContract,
 }
 /// What one entry says, with values as `T`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -133,7 +132,7 @@ pub enum Fact<T> {
         base: Pin,
     },
     /// The contract that holds from here on. No call makes this yet.
-    Contract(Contract),
+    Contract(ExecutionContract),
 }
 impl<T> Fact<T> {
     pub(super) fn kind(&self) -> Kind {
@@ -185,7 +184,7 @@ impl<T: AsRef<[u8]>> Fact<T> {
             Self::Begin(begin) => {
                 w.raw(&begin.lineage);
                 w.blob(begin.name.as_bytes());
-                begin.contract.write(w);
+                w.blob(&begin.contract.encode());
             }
             Self::Observe { tick, values } => {
                 w.u64(*tick);
@@ -215,7 +214,7 @@ impl<T: AsRef<[u8]>> Fact<T> {
                 put_optional(w, reason.as_ref());
             }
             Self::Rebase { base } => w.raw(base),
-            Self::Contract(contract) => contract.write(w),
+            Self::Contract(contract) => w.blob(&contract.encode()),
         }
     }
 }
@@ -226,7 +225,7 @@ impl<'a> Fact<&'a [u8]> {
             Kind::Begin => Self::Begin(Begin {
                 lineage: r.pin()?,
                 name: String::from_utf8(r.blob()?.into()).map_err(|_| Error::Invalid)?,
-                contract: Contract::read(r)?,
+                contract: ExecutionContract::decode(r.blob()?)?,
             }),
             Kind::Observe => {
                 let (tick, count) = (r.u64()?, r.u64()?);
@@ -263,9 +262,25 @@ impl<'a> Fact<&'a [u8]> {
                 reason: optional(r)?,
             },
             Kind::Rebase => Self::Rebase { base: r.pin()? },
-            Kind::Contract => Self::Contract(Contract::read(r)?),
+            Kind::Contract => Self::Contract(ExecutionContract::decode(r.blob()?)?),
             Kind::Checkpoint | Kind::Verified | Kind::Cut => return Ok(None),
         }))
+    }
+}
+/// A pin, or a zero byte if there is none.
+fn put_optional(w: &mut Writer, pin: Option<&Pin>) {
+    w.byte(pin.is_some().into());
+    pin.into_iter().for_each(|pin| w.raw(pin));
+}
+fn optional(r: &mut Reader<'_>) -> Result<Option<Pin>, Error> {
+    flag(r)?.then(|| r.pin()).transpose()
+}
+/// Whether something follows.
+pub(super) fn flag(r: &mut Reader<'_>) -> Result<bool, Error> {
+    match r.byte()? {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(Error::Invalid),
     }
 }
 /// One entry, whole and with the right digest.
@@ -437,10 +452,14 @@ impl Entry {
     pub fn fact(&self) -> Result<Fact<&[u8]>, Unread> {
         let entry = self.number;
         let damaged = |_| Unread::Damaged { entry };
+        let kind = self.kind;
         let mut r = Reader::new(&self.bytes);
         Head::read(&mut r).map_err(damaged)?;
-        let fact = Fact::read(self.kind, &mut r).map_err(damaged)?;
-        let kind = self.kind;
+        let fact = Fact::read(kind, &mut r).map_err(|error| match error {
+            // A contract of a later format.
+            Error::Unsupported => Unread::Unsupported { entry, kind },
+            error => damaged(error),
+        })?;
         let fact = fact.ok_or(Unread::Unsupported { entry, kind })?;
         r.finish().map_err(damaged)?;
         Ok(fact)

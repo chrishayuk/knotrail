@@ -164,11 +164,11 @@ A run that left something out keeps a note of about 50 bytes and one bit for eac
 
 ## Which method made a result
 
-`Operations::version` covers everything that all operations share. If single ones can be carried out in different ways, by another kernel, memory layout, precision or batch size, name that in `Operations::method`. The two names mean different things to a change:
+`Operations::version` covers everything that all operations share. Numerical rules that hold for all of them, such as the rounding, can be named apart in `Operations::numerics`. They are part of every cause, so other rules make everything run again. If single ones can be carried out in different ways, by another kernel, memory layout, precision or batch size, name that in `Operations::method`. A change of each means something else:
 
 | Changed | Runs again after a restart |
 |---|---|
-| `version` | Everything |
+| `version` or `numerics` | Everything |
 | `method` of some operations | Those, and what reads their history. A reader that [depends on the value alone](#values-and-evidence) runs only if the value differs |
 
 Methods that agree on paper can differ in the last bits, so a result is never used again under another one. Knotrail compares the names and does not interpret them.
@@ -402,6 +402,30 @@ Saving again writes only the new ticks and results. It adds about 5 ms after 1,0
 The archive keeps evidence in full and treats results as a cache with a byte limit. Over the limit, results that the session being saved has replaced go first, then the ones saved or read back longest ago. A save never writes more results than fit. Those without room are remembered, and are written once something replaced can go. A save marks only what it writes as used, so a session that saves rarely can lose results to one that saves often. An evicted or damaged result runs again, so a loss costs time and never changes an answer. Damaged evidence is refused.
 
 **For very cheap operations, reading results back can take longer than running them.** Settling 4.7 million sums after a restart took 75 s from the archive and 28 s by running them, in one run by hand of the [shapes example](../qualify/examples/shapes.rs) on a busy M3 Max. Measured again at commit `c2f9782` on the same kind of machine, with `shapes resumed 100000 4` four times and `shapes on-demand 100000 4` three times, the line `settle everything` took 25.9 to 34.3 s from the archive and 15.3 to 15.5 s by running them. The whole process took 339 billion instructions for the first and 203 to 205 billion for the second. The first settles 4.70 million sums and runs none, the second runs 4.60 million. An archive that keeps no results holds the evidence all the same, and everything then runs again.
+
+### The log
+
+**A session notes what it was told.** Each accepted `observe`, `intervene`, `withdraw`, `reinstate`, `revise` and `rebase` is one entry, with the commit for the next tick after it. Refused calls, probes and calls that only compute leave none. Everything else follows from the entries, the graphs and your operations.
+
+```rust,ignore
+let (mut log, saved) = Log::of(lineage, "learner", &codec, evolution.session())?;
+evolution.hand_over(saved)?;
+// Later, with what was told since.
+let saved = log.add(&codec, evolution.session())?;
+evolution.hand_over(saved)?;
+// In another process.
+let evolution = log.evolution(operations, &codec, &mut store, options, budget)?;
+```
+
+- **Saving has two steps,** because a transaction can fail. The session keeps its entries until `hand_over`. If that is left out, the next save is refused as `Stale`, and nothing is lost.
+- **Values are not kept twice.** Entries share them with the evidence. A session that is never saved keeps all of them all the same, also replacements that no longer hold.
+- **`Log::until`** gives the log as it was after any entry, so what was believed then can be worked out again, with the same code. Another version of the operations, of the codec or of the numerical rules is refused and named.
+- **Making a session again computes only what learning needs.** Settle it, or go on. The budget for it is apart from the one in the options, and covers all of it. If a call leads to another commit than the entry names, that is refused with both. Each call is followed as it came, so a history with many corrections of a distant past costs that much again.
+- **`compute::tables`** has functions that keep the log in SQLite, in a transaction of yours: `create`, `save`, `look`, `load`, `tick` and `audit`. A save writes the new entries, the rows of ticks that changed and one row for the session. After `revise` that can be the rows of all ticks, because each names its commit.
+
+[Every byte](session-format.md) is described apart. With values of 8 bytes, a tick with two observations takes 138 bytes in the log and 80 in its row, and a replacement 107 in the log. That a tick learned adds nothing to that, since every entry names a commit. The commit itself is stored with the graph.
+
+**Not done:** results are not kept with the log, so everything runs again after opening. There is no call for an observation that arrives late, and none that takes over a session under another contract. The logical limit of a call is stored, and making a session again does not hold the call to it. A commit is compared after each call and for the next tick only, so operations that are not deterministic can change an earlier learned graph unnoticed, if a correction reaches it and the last graph comes out the same.
 
 ## Evidence
 

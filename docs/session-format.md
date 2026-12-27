@@ -63,7 +63,7 @@ Calls that were refused, probes, and calls that only compute leave no entry.
 
 ### A contract
 
-Pin of the operations, pin of the codec, optional pin of the numerical rules.
+A blob, and in it a blob with `"knotrail.contract.1"`, the pin of the operations, the pin of the codec and the optional pin of the numerical rules. These are `Operations::version`, `Codec::version` and `Operations::numerics`. A reader refuses any other text at the front as another format.
 
 ## The row of a session
 
@@ -71,7 +71,7 @@ Pin of the operations, pin of the codec, optional pin of the numerical rules.
 
 | Content | Must be |
 |---|---|
-| u64 version of the rules for [causes](causes.md) | 1 for those of v0.8.0 |
+| u64 version of the rules for [causes](causes.md) | 2 |
 | Contract | The one that the log names last |
 | u64 number of entries | That of the log, at least 1 |
 | Pin | The digest of the last entry |

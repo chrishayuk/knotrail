@@ -10,20 +10,18 @@
 //! | `notes` | Entries of a running session that no save has taken yet |
 //! | `remake` | A session or an evolution from its log |
 //! | `tables` | The log and what is derived from it in SQLite |
-mod contract;
 mod entry;
 mod notes;
 mod remake;
 #[cfg(feature = "sqlite")]
 pub mod tables;
 
-pub use contract::Contract;
 pub use entry::{Begin, Entry, Fact, Kind, Unread};
 pub use notes::Saved;
 pub(super) use notes::{Note, Notes};
 pub use remake::Unmade;
 
-use super::{Codec, Operations, Session};
+use super::{Codec, ExecutionContract, Operations, Session};
 use crate::{Error, Pin};
 
 /// The entries of one session, whole and in order.
@@ -34,18 +32,27 @@ pub struct Log {
     entries: Vec<Entry>,
 }
 impl Log {
-    /// Everything that a session was told since it began, for example to keep it
-    /// elsewhere than in a database. Then [`Session::hand_over`] frees what is
+    /// Everything that a session of this lineage and name was told since it began,
+    /// for example to keep it elsewhere than in a database. Then [`Session::hand_over`] frees what is
     /// in the log.
     ///
     /// Refused if an earlier save took some of it already, as [`Error::Stale`],
-    /// or in a probe or with the contract of other operations, as
-    /// [`Error::Unsupported`].
-    pub fn of<O, C>(begin: Begin, codec: &C, session: &Session<O>) -> Result<(Self, Saved), Error>
+    /// or in a probe, as [`Error::Unsupported`].
+    pub fn of<O, C>(
+        lineage: Pin,
+        name: &str,
+        codec: &C,
+        session: &Session<O>,
+    ) -> Result<(Self, Saved), Error>
     where
         O: Operations,
         C: Codec<Value = O::Value>,
     {
+        let begin = Begin {
+            lineage,
+            name: name.into(),
+            contract: ExecutionContract::of(session.operations(), codec),
+        };
         let first = following(&begin, session, None)?;
         let mut log = Self {
             begin,
@@ -55,12 +62,16 @@ impl Log {
         Ok((log, saved))
     }
     /// Add what the session was told since it handed over the last of these.
-    /// Refused as [`Error::Stale`] if that is not where this ends.
+    /// Refused as [`Error::Stale`] if that is not where this ends, and as
+    /// [`Error::Unsupported`] in a probe or with another codec.
     pub fn add<O, C>(&mut self, codec: &C, session: &Session<O>) -> Result<Saved, Error>
     where
         O: Operations,
         C: Codec<Value = O::Value>,
     {
+        if self.begin.contract != ExecutionContract::of(session.operations(), codec) {
+            return Err(Error::Unsupported);
+        }
         let last = self.last();
         let end = (last.number() + 1, last.digest());
         following(&self.begin, session, Some(end))?;
@@ -128,7 +139,7 @@ fn following<O: Operations>(
     end: Option<(u64, Pin)>,
 ) -> Result<Entry, Error> {
     let state = session.state();
-    if state.is_probe() || begin.contract.operations != session.operations().version() {
+    if state.is_probe() {
         return Err(Error::Unsupported);
     }
     let (base, limit) = state.notes.base();

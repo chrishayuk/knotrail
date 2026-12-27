@@ -304,6 +304,9 @@ impl Evolve for Formulas {
 pub struct Bits;
 impl Codec for Bits {
     type Value = f64;
+    fn version(&self) -> Pin {
+        pin(b"binary64, little endian")
+    }
     fn encode(&self, value: &f64) -> Vec<u8> {
         value.to_bits().to_le_bytes().to_vec()
     }

@@ -18,6 +18,7 @@ pub struct Pupil {
     /// deterministic.
     pub drift: AtomicU64,
     pub version: Pin,
+    pub numerics: Option<Pin>,
 }
 impl std::fmt::Display for Blown {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -40,6 +41,7 @@ impl Pupil {
             left: AtomicU64::new(NEVER),
             drift: AtomicU64::new(0),
             version: [2; 32],
+            numerics: Some([4; 32]),
         }
     }
     #[allow(dead_code)]
@@ -61,6 +63,9 @@ impl Operations for Pupil {
     type Error = Blown;
     fn version(&self) -> Pin {
         self.version
+    }
+    fn numerics(&self) -> Option<Pin> {
+        self.numerics
     }
     fn run(&self, call: Call<'_, f64>) -> Result<f64, Blown> {
         let drift = self.drift.load(Relaxed) as f64;
@@ -95,6 +100,9 @@ impl Evolve for Pupil {
 pub struct Bits;
 impl Codec for Bits {
     type Value = f64;
+    fn version(&self) -> Pin {
+        [3; 32]
+    }
     fn encode(&self, value: &f64) -> Vec<u8> {
         value.to_bits().to_le_bytes().to_vec()
     }
@@ -103,20 +111,6 @@ impl Codec for Bits {
     }
 }
 pub const LINEAGE: Pin = [7; 32];
-pub fn contract() -> Contract {
-    Contract {
-        operations: [2; 32],
-        codec: [3; 32],
-        numerics: Some([4; 32]),
-    }
-}
-pub fn begin(name: &str) -> Begin {
-    Begin {
-        lineage: LINEAGE,
-        name: name.into(),
-        contract: contract(),
-    }
-}
 #[derive(Debug, PartialEq)]
 pub enum Stands {
     Value(u64),

@@ -12,7 +12,7 @@ mod random;
 use history::mix;
 use knotrail::{compute::*, ordered2::*, Pin};
 use learning::{base, build, LEARNED, LIMITS};
-use logged::{begin, contract, seen, Bits, Pupil, Seen, PROMPT, WAITS};
+use logged::{seen, Bits, Pupil, Seen, LINEAGE, PROMPT, WAITS};
 use random::Random;
 use std::{
     panic::{catch_unwind, AssertUnwindSafe},
@@ -27,7 +27,7 @@ const CALLS: usize = 45;
 
 fn remake(log: &Log, store: &mut Store<'_>, values: u64) -> Evolution<Pupil> {
     let ops = Pupil::new(values);
-    let made = log.evolution(ops, &Bits, &contract(), store, LIMITS, Budget::UNLIMITED);
+    let made = log.evolution(ops, &Bits, store, LIMITS, Budget::UNLIMITED);
     let mut made = made.unwrap();
     made.settle(store).unwrap();
     made
@@ -137,7 +137,7 @@ fn history_of(seed: u64, met: &mut Met) {
     let bases = [0.0, 0.25, 1.5].map(|extra| build(&mut store, &[], &base(extra)));
     let first = Graph::open(&store, bases[0]).unwrap();
     let mut e = Evolution::new(Pupil::new(values), &first, LIMITS).unwrap();
-    let (mut log, saved) = Log::of(begin("pupil"), &Bits, e.session()).unwrap();
+    let (mut log, saved) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
     e.hand_over(saved).unwrap();
     // How it stood after each entry.
     let mut stood: Vec<Seen> = vec![seen(e.session())];
@@ -214,7 +214,7 @@ fn short(store: &mut Store<'_>) -> (Evolution<Pupil>, Log) {
         e.observe(store, [(PROMPT, value), (WAITS, 1.0)]).unwrap();
     }
     e.intervene(store, 1, PROMPT, Some(2.0)).unwrap();
-    let (log, _) = Log::of(begin("pupil"), &Bits, e.session()).unwrap();
+    let (log, _) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
     (e, log)
 }
 #[test]
@@ -223,14 +223,7 @@ fn a_learner_that_is_not_deterministic_is_refused_with_both_commits() {
     let (e, log) = short(&mut store);
     let ops = Pupil::default();
     ops.drift.store(1, Relaxed);
-    let made = log.evolution(
-        ops,
-        &Bits,
-        &contract(),
-        &mut store,
-        LIMITS,
-        Budget::UNLIMITED,
-    );
+    let made = log.evolution(ops, &Bits, &mut store, LIMITS, Budget::UNLIMITED);
     match made.unwrap_err() {
         Unmade::OtherCommit {
             entry,
@@ -244,49 +237,47 @@ fn a_learner_that_is_not_deterministic_is_refused_with_both_commits() {
         other => panic!("{other}"),
     }
 }
+/// Reads the same bytes and says that it does not.
+struct Other;
+impl Codec for Other {
+    type Value = f64;
+    fn version(&self) -> Pin {
+        [9; 32]
+    }
+    fn encode(&self, value: &f64) -> Vec<u8> {
+        Bits.encode(value)
+    }
+    fn decode(&self, bytes: &[u8]) -> Option<f64> {
+        Bits.decode(bytes)
+    }
+}
 #[test]
 fn another_contract_is_refused_by_name() {
     let mut store = Store::new();
-    let (_, log) = short(&mut store);
-    let codec = Contract {
-        codec: [9; 32],
-        ..contract()
-    };
-    let numerics = Contract {
-        numerics: None,
-        ..contract()
-    };
+    let (mut e, mut log) = short(&mut store);
+    let budget = Budget::UNLIMITED;
     let new = Pupil {
         version: [8; 32],
         ..Pupil::default()
     };
-    let given = Contract {
-        operations: [8; 32],
-        ..contract()
+    let numerics = Pupil {
+        numerics: None,
+        ..Pupil::default()
     };
-    for (ops, given, part) in [
-        (Pupil::default(), codec, " codec"),
-        (Pupil::default(), numerics, " numerics"),
-        (new, given, " operations"),
-    ] {
-        let made = log.evolution(ops, &Bits, &given, &mut store, LIMITS, Budget::UNLIMITED);
+    for (ops, part) in [(new, " operations"), (numerics, " numerics")] {
+        let made = log.evolution(ops, &Bits, &mut store, LIMITS, budget.clone());
         let message = made.unwrap_err().to_string();
         assert!(message.ends_with(part), "{message}");
     }
-    // One that does not say which operations it is about.
-    let new = Pupil {
-        version: [8; 32],
-        ..Pupil::default()
-    };
-    let made = log.evolution(
-        new,
-        &Bits,
-        &contract(),
-        &mut store,
-        LIMITS,
-        Budget::UNLIMITED,
-    );
-    assert!(matches!(made, Err(Unmade::Contract { entry: 0, .. })));
+    let made = log.evolution(Pupil::default(), &Other, &mut store, LIMITS, budget);
+    let message = made.unwrap_err().to_string();
+    assert!(message.ends_with(" codec"), "{message}");
+    // Nor does another codec go on with it.
+    let (_, saved) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
+    e.hand_over(saved).unwrap();
+    let added = log.add(&Other, e.session());
+    assert_eq!(added.unwrap_err(), knotrail::Error::Unsupported);
+    let _ = log.add(&Bits, e.session()).unwrap();
 }
 #[test]
 fn making_it_again_has_one_budget_of_its_own() {
@@ -301,14 +292,7 @@ fn making_it_again_has_one_budget_of_its_own() {
             physical,
             ..Budget::UNLIMITED
         };
-        log.evolution(
-            Pupil::default(),
-            &Bits,
-            &contract(),
-            &mut store,
-            LIMITS,
-            budget,
-        )
+        log.evolution(Pupil::default(), &Bits, &mut store, LIMITS, budget)
     };
     let spent = make(u64::MAX)
         .unwrap()
@@ -335,9 +319,9 @@ fn making_it_again_has_one_budget_of_its_own() {
 fn a_log_from_a_probe_or_out_of_order_is_refused() {
     let mut store = Store::new();
     let (mut e, mut log) = short(&mut store);
-    let (_, saved) = Log::of(begin("pupil"), &Bits, e.session()).unwrap();
+    let (_, saved) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
     e.probe(|probe| {
-        let of = Log::of(begin("pupil"), &Bits, probe.session());
+        let of = Log::of(LINEAGE, "pupil", &Bits, probe.session());
         assert_eq!(of.unwrap_err(), knotrail::Error::Unsupported);
     });
     // This one was never handed over.
@@ -357,7 +341,7 @@ fn a_log_from_a_probe_or_out_of_order_is_refused() {
         knotrail::Error::Stale
     );
     e.hand_over(saved).unwrap();
-    assert!(Log::of(begin("pupil"), &Bits, e.session()).is_err());
+    assert!(Log::of(LINEAGE, "pupil", &Bits, e.session()).is_err());
     // What was made from a part of the log cannot go on where the log ends.
     let part = log.until(3).unwrap();
     let old = remake(&part, &mut store, 0);
