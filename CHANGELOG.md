@@ -3,9 +3,16 @@
 ## Unreleased
 
 - Build tests with a little optimisation, and give CI 45 minutes. macOS jobs were cut off at 20 without a failure.
+- **A new tick on demand no longer costs the size of the graph.** Each tick marked again every result that was never asked for, which after resuming is all of them. A mark at the last tick now holds for the next ones.
+- **One `Options` in place of `Limits`, four setters and two extra constructors.** `Session::new`, `Evolution::new`, `Archive::resume` and `Archive::resume_evolution` take it, and `change_options` changes any part of it later. A budget now holds from the start in all four, so an evolution can be created under one. `Session::within`, `Archive::resume_within` and `Archive::with_budget` are gone.
+- **A resumed session keeps the evaluation that its options name.** Before, it was always on demand. Resuming still computes nothing by itself, except what editors need.
+- **Both ways to resume fail with `Unresumed`,** which now is an error type with a message.
 - **Remove `watch`.** Nothing used `Watches` or `Ruled`: a trial on QLM gained nothing, and QLM keeps its own rule. In `compute`, [topics](docs/compute.md#conclusions-that-rest-on-absence) tell an operation when something absent appears. [v0.7.7](https://github.com/chrishayuk/knotrail/blob/v0.7.7/docs/architecture.md#what-a-conclusion-rests-on) is the last version that has the module, with its tests and the `latest` example.
 - **The names that every layer shares are at the crate root:** `knotrail::{Id, Pin, Error}`, without any feature, and `knotrail::pin` with `snapshot`. The old paths in `snapshot` still work. `identity::Id` is now `identity::Handle` and `Identities::id` is `handle`, because it is not the number of a node.
 - **Remove `replay`.** Nothing used `Replay`. Correcting an earlier step without running all of them stays [a requirement on the roadmap](roadmap.md#the-needs-one-by-one), and comes back when a consumer needs it. [v0.7.7](https://github.com/chrishayuk/knotrail/blob/v0.7.7/docs/architecture.md#correct-an-earlier-step) is the last version that has the module, with its tests and the `correction` example.
+- **Ask an `ordered2` graph what reaches what.** `ordered2::analysis` lists all that some occurrences depend on or all that depends on them, finds the shortest way from one to another, and puts a graph in an order in which everything comes after what it reads. The caller says which uses count and how many may be read. See [what reaches what](docs/ordered2.md#what-reaches-what).
+- CLI: `live reach` lists what an operation depends on and what depends on it, and `live why` shows the shortest way between two.
+- CLI: a plan that is refused for a cycle now names the operations of one cycle, in order. Before, the message also listed operations that only depend on the cycle.
 - Measure whether a step of a session costs what it affects or what the session holds. The [example](qualify/examples/held.rs) counts operations examined, uses read and operations run next to the time, for a session of any size.
 
 ## [v0.7.7](https://github.com/chrishayuk/knotrail/releases/tag/v0.7.7) — 2026-12-27

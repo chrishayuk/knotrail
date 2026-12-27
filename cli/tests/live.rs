@@ -170,10 +170,14 @@ fn a_plan_is_checked_before_anything_is_created() {
         (json!([input(1, "7")]), "letter"),
         (json!([input(1, "a=b")]), "letter"),
         (json!([sum(1, "a", 5)]), "does not exist"),
-        (json!([sum(1, "a", 2), sum(2, "b", 1)]), "cycle"),
+        (
+            // 5 only leads to the cycle, so it is not named.
+            json!([sum(1, "a", 2), sum(2, "b", 1), sum(5, "d", 2)]),
+            "a cycle runs through 1, 2\n",
+        ),
         (
             json!([input(1, "a"), sum(2, "b", 1), sum(3, "d", 2), connect(3, 2)]),
-            "cycle",
+            "a cycle runs through 2, 3\n",
         ),
         (
             json!([{"id": 1, "name": "a", "does": {"at_least": {"needed": 1}}}]),
@@ -489,4 +493,47 @@ fn a_long_chain_is_checked_as_fast_as_a_wide_plan() {
     home.refuses("start chain plan.json", "a cycle runs through 4095, 4096");
     assert!(began.elapsed().as_secs() < 4, "{:?}", began.elapsed());
     assert!(!home.0.join("chain").exists());
+}
+#[test]
+fn a_way_through_the_graph_explains_a_dependency() {
+    let home = Home::new("why");
+    home.ok("demo shop");
+    let names = |found: &Value| -> Vec<String> {
+        let each = found.as_array().unwrap().iter();
+        each.map(|o| o["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let payment = home.ok("reach shop payment");
+    assert_eq!(
+        names(&payment["depends_on"]),
+        ["total", "approval", "price", "ada", "grace", "edsger"]
+    );
+    assert_eq!(payment["needed_by"], json!([]));
+    let ada = home.ok("reach shop 2");
+    assert_eq!(names(&ada["needed_by"]), ["approval", "payment"]);
+    assert_eq!(ada["depends_on"], json!([]));
+
+    let named = |id: u64, name: &str| json!({"id": id.to_string(), "name": name});
+    let why = home.ok("why shop payment grace");
+    assert_eq!(
+        why,
+        json!({
+            "id": "7", "name": "payment", "on": named(3, "grace"), "is_dependent": true,
+            "path": [
+                {"id": "7", "name": "payment", "slot": 1, "reads": named(5, "approval")},
+                {"id": "5", "name": "approval", "slot": 1, "reads": named(3, "grace")},
+            ],
+        })
+    );
+    // The other way round there is nothing, until a connection is learned.
+    let none = |found: &Value| found["is_dependent"] == false && found["path"].is_null();
+    assert!(none(&home.ok("why shop grace payment")));
+    assert!(none(&home.ok("why shop stock backup")));
+    home.ok("observe shop delivery=3 backup=4");
+    home.ok("observe shop");
+    let learned = home.ok("why shop stock backup");
+    assert_eq!(names(&learned["path"]), ["stock"]);
+    assert_eq!(home.ok("why shop stock stock")["path"], json!([]));
+    home.refuses("why shop stock nothing", "there is no operation nothing");
+    home.refuses("reach shop nothing", "there is no operation nothing");
 }

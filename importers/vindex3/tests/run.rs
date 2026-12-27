@@ -2,7 +2,7 @@
 mod small;
 mod support;
 use knotrail::{
-    compute::{Budget, Limits, Measure, Refusal, Resource, Work},
+    compute::{Budget, Measure, Options, Refusal, Resource, Work},
     ordered2::Store,
     snapshot::Id,
 };
@@ -47,7 +47,7 @@ fn a_program_qualifies_only_on_the_right_results() {
     };
     let one = ready.qualify(&graph, LIMITS, history(&ANSWER)).unwrap();
     assert_eq!((one.checked, one.state), (3, graph.state()));
-    let three = Limits {
+    let three = Options {
         workers: 3,
         ..LIMITS
     };
@@ -123,19 +123,21 @@ fn budgets_and_stops_apply_to_imported_programs() {
         },
         ..Budget::UNLIMITED
     };
-    session.set_budget(budget(3 * 16 - 1));
+    session.change_options(|o| o.budget = budget(3 * 16 - 1));
     let refused = session.demand(&graph, 0, [5]).unwrap_err();
     assert_eq!(refused, Refusal::Budget(Measure::Logical, Resource::Cost));
-    session.set_budget(Budget {
-        stop: Some(Arc::new(|| true)),
-        ..Budget::UNLIMITED
+    session.change_options(|o| {
+        o.budget = Budget {
+            stop: Some(Arc::new(|| true)),
+            ..Budget::UNLIMITED
+        }
     });
     assert_eq!(
         session.demand(&graph, 0, [5]).unwrap_err(),
         Refusal::Stopped
     );
     assert_eq!(session.value(0, 5), None);
-    session.set_budget(budget(3 * 16));
+    session.change_options(|o| o.budget = budget(3 * 16));
     session.demand(&graph, 0, [5]).unwrap();
     assert_eq!(session.value(0, 5), Some(&Held::Vector(ANSWER.to_vec())));
 }

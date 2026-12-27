@@ -1,6 +1,6 @@
 //! What a consumer supplies.
 use knotrail::{
-    compute::{Codec, Limits, Operations},
+    compute::{Codec, Operations, Options},
     ordered2::Edit,
     snapshot::Id,
 };
@@ -18,7 +18,7 @@ pub struct Subject<'s, O: Operations, C> {
     /// Values supplied at the only tick.
     pub observed: Vec<(Id, O::Value)>,
     /// Bounds for each session.
-    pub limits: Limits,
+    pub options: Options,
 }
 impl<O: Operations, C: Codec<Value = O::Value>> Subject<'_, O, C> {
     pub(crate) fn encode(&self, value: &O::Value) -> Vec<u8> {

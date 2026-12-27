@@ -2,8 +2,9 @@
 use super::{
     budget::Work,
     meter::Meter,
+    options::Limits,
     step::{Context, Done, Fresh, Prepared, Step},
-    Limits, Operations, Outcome, Place, Refusal, Schedule,
+    Operations, Outcome, Place, Refusal, Schedule,
 };
 use crate::Pin;
 use std::{
