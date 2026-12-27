@@ -1,5 +1,7 @@
 //! A session or an evolution from its log.
 use super::{Entry, Fact, Kind, Log, Unread};
+#[cfg(feature = "sqlite")]
+use crate::compute::evidence::{Correction, Evidence};
 use crate::{
     compute::{
         Budget, Codec, Evaluation, Evolution, Evolve, ExecutionContract, Operations, Options,
@@ -8,6 +10,8 @@ use crate::{
     ordered2::{Graph, Store},
     Error, Hex, Pin,
 };
+#[cfg(feature = "sqlite")]
+use std::sync::Arc;
 use std::{error, fmt};
 
 /// Why a log did not become a session again.
@@ -228,9 +232,41 @@ impl Log {
         evolution.session_mut().made(options, saved);
         Ok(evolution)
     }
+    /// Everything that the log says was observed and corrected.
+    #[cfg(feature = "sqlite")]
+    pub(in crate::compute) fn evidence<C: Codec, E>(
+        &self,
+        codec: &C,
+        stop: impl Fn() -> bool,
+    ) -> Result<Evidence<C::Value>, Unmade<E>> {
+        let mut evidence = Evidence::default();
+        for entry in &self.entries[1..] {
+            let number = entry.number();
+            if stop() {
+                return Err(refused(number)(Refusal::Stopped));
+            }
+            let fact = entry
+                .fact()?
+                .with(|bytes| codec.decode(bytes).map(Arc::new));
+            let (place, correction) = match fact.ok_or(Unmade::Value { entry: number })? {
+                Fact::Observe { tick, values } if tick == evidence.ticks() => {
+                    evidence.observations.push(values.into_iter().collect());
+                    continue;
+                }
+                Fact::Observe { .. } => return Err(Unread::Damaged { entry: number }.into()),
+                Fact::Replace { tick, node, value } => ((tick, node), Correction::Replace(value)),
+                Fact::Withdraw { tick, node } => ((tick, node), Correction::Withdraw(true)),
+                Fact::Reinstate { tick, node } => ((tick, node), Correction::Withdraw(false)),
+                Fact::Revise { .. } | Fact::Rebase { .. } | Fact::Contract(_) => continue,
+                _ => return Err(other_kind(entry)),
+            };
+            evidence.correct(place, correction);
+        }
+        Ok(evidence)
+    }
     /// Whether every contract in the log is this one. Asked before any value is
     /// decoded, since another codec can read the same bytes as other values.
-    fn agree<E>(&self, given: &ExecutionContract) -> Result<(), Unmade<E>> {
+    pub(in crate::compute) fn agree<E>(&self, given: &ExecutionContract) -> Result<(), Unmade<E>> {
         same(0, &self.begin.contract, given)?;
         for entry in &self.entries[1..] {
             if entry.kind() == Kind::Contract {

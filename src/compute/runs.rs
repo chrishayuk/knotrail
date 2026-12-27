@@ -78,6 +78,22 @@ impl Runs {
             Self::Many(runs) => Box::new(runs.values()),
         }
     }
+    /// The run that a tick belongs to and all that follow, with their first ticks.
+    #[cfg(feature = "sqlite")]
+    pub fn from(&self, tick: u64) -> Box<dyn Iterator<Item = (u64, &Held)> + '_> {
+        match self {
+            Self::Few(runs) => {
+                let end = runs.partition_point(|(start, _)| *start <= tick);
+                let rest = runs[end.saturating_sub(1)..].iter();
+                Box::new(rest.map(|(start, held)| (*start, held)))
+            }
+            Self::Many(runs) => {
+                let first = runs.range(..=tick).next_back();
+                let first = first.map_or(0, |(start, _)| *start);
+                Box::new(runs.range(first..).map(|(start, held)| (*start, held)))
+            }
+        }
+    }
     pub fn into_map(self) -> BTreeMap<u64, Held> {
         match self {
             Self::Few(runs) => runs.into_iter().collect(),

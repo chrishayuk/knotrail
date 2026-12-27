@@ -88,4 +88,9 @@ pub const CREATE_HEAD: &str =
 /// With one parent the tip reaches one commit more than before.
 pub const MOVE_HEAD: &str = "UPDATE knotrail_head SET tip=?2,commits=commits+1
     WHERE branch=?1 AND tip=?3";
+#[cfg(feature = "compute")]
+pub const SET_HEAD: &str = "UPDATE knotrail_head SET tip=?2,commits=?3 WHERE branch=?1";
+#[cfg(feature = "compute")]
+pub const ADD_FEATURE: &str =
+    "INSERT INTO knotrail_feature(name,version,need) VALUES(?1,?2,?3) ON CONFLICT DO NOTHING";
 pub const COUNT_HEAD: &str = "UPDATE knotrail_head SET commits=?2 WHERE branch=?1";

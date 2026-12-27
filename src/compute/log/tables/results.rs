@@ -1,0 +1,171 @@
+//! Results by cause, whichever sessions they hold in.
+use super::sql;
+use crate::{
+    compute::{
+        timeline::{Held, Kept},
+        Codec, Topic, Wait,
+    },
+    ordered2::wire::{Reader, Writer},
+    Error, Pin,
+};
+use rusqlite::{params, Connection, OptionalExtension};
+use sha2::{Digest, Sha256};
+use std::sync::Arc;
+
+const RESULT: &[u8] = b"knotrail.result.4";
+/// What a result takes besides its value: number, kind, holders and three pins.
+const ENTRY: u64 = 2 * 8 + 1 + 3 * 32;
+const VALUE: i64 = 0;
+const PENDING: i64 = 1;
+
+/// A result as it is stored, without its cause.
+#[derive(PartialEq, Eq)]
+pub(super) struct Bytes {
+    kind: i64,
+    identity: Pin,
+    value: Vec<u8>,
+    pub digest: Pin,
+}
+impl Bytes {
+    pub fn of<C: Codec>(codec: &C, kept: &Kept<C::Value>) -> Self {
+        let (kind, identity, value) = match &kept.held {
+            Held::Value { identity, value } => (VALUE, *identity, codec.encode(value)),
+            Held::Pending(waits) => (PENDING, [0; 32], write_waits(waits)),
+        };
+        let mut bytes = Self {
+            kind,
+            identity,
+            value,
+            digest: [0; 32],
+        };
+        bytes.digest = bytes.sealed(&codec.version(), &kept.cause);
+        bytes
+    }
+    /// It covers the codec, so that no other one reads it.
+    fn sealed(&self, codec: &Pin, cause: &Pin) -> Pin {
+        let h = Sha256::new_with_prefix(RESULT).chain_update(codec);
+        let h = h.chain_update(cause).chain_update(self.kind.to_le_bytes());
+        let h = h.chain_update(self.identity);
+        h.chain_update(&self.value).finalize().into()
+    }
+    pub fn is_whole(&self, codec: &Pin, cause: &Pin) -> bool {
+        self.sealed(codec, cause) == self.digest
+    }
+    pub fn size(&self) -> u64 {
+        ENTRY + self.value.len() as u64
+    }
+    /// None if it is damaged, or was written by another codec.
+    fn read<C: Codec>(&self, codec: &C, cause: Pin) -> Option<Kept<C::Value>> {
+        if !self.is_whole(&codec.version(), &cause) {
+            return None;
+        }
+        let held = match self.kind {
+            VALUE => Held::Value {
+                identity: self.identity,
+                value: Arc::new(codec.decode(&self.value)?),
+            },
+            PENDING => Held::Pending(read_waits(&self.value).ok()?),
+            _ => return None,
+        };
+        Some(Kept {
+            cause,
+            held,
+            seen: None,
+        })
+    }
+    /// From four columns, of which this is the first.
+    pub fn columns(r: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<Self> {
+        Ok(Self {
+            kind: r.get(first)?,
+            identity: r.get(first + 1)?,
+            value: r.get(first + 2)?,
+            digest: r.get(first + 3)?,
+        })
+    }
+}
+fn write_waits(waits: &[Wait]) -> Vec<u8> {
+    let mut w = Writer::new();
+    for wait in waits {
+        match wait {
+            Wait::Observation => w.byte(0),
+            Wait::Use(id) => {
+                w.byte(1);
+                w.u64(*id);
+            }
+            Wait::Declaration => w.byte(2),
+            Wait::Topic(topic) => {
+                w.byte(3);
+                w.raw(topic.as_bytes());
+            }
+        }
+    }
+    w.finish()
+}
+fn read_waits(bytes: &[u8]) -> Result<Arc<[Wait]>, Error> {
+    let (mut r, mut waits) = (Reader::new(bytes), vec![]);
+    while !r.is_empty() {
+        waits.push(match r.byte()? {
+            0 => Wait::Observation,
+            1 => Wait::Use(r.u64()?),
+            2 => Wait::Declaration,
+            3 => Wait::Topic(Topic::saved(r.pin()?)),
+            _ => return Err(Error::Invalid),
+        });
+    }
+    Ok(waits.into())
+}
+pub(super) fn find(db: &Connection, cause: &Pin) -> rusqlite::Result<Option<(i64, Bytes)>> {
+    let mut find = db.prepare_cached(sql::RESULT_OF)?;
+    let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, Bytes::columns(r, 1)?));
+    find.query_row([cause], row).optional()
+}
+/// The result of a cause. None if there is none, and an error if it is damaged.
+pub(in crate::compute) fn recall<C: Codec>(
+    db: &Connection,
+    codec: &C,
+    cause: &Pin,
+) -> Result<Option<Kept<C::Value>>, crate::ordered2::Failure> {
+    let Some((_, bytes)) = find(db, cause)? else {
+        return Ok(None);
+    };
+    Ok(Some(bytes.read(codec, *cause).ok_or(Error::Invalid)?))
+}
+/// The result with a number, which is there. None if it is damaged.
+pub(super) fn numbered<C: Codec>(
+    db: &Connection,
+    codec: &C,
+    number: i64,
+) -> rusqlite::Result<Option<Kept<C::Value>>> {
+    let mut find = db.prepare_cached(sql::RESULT)?;
+    let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, Bytes::columns(r, 1)?));
+    let (cause, bytes): (Pin, Bytes) = find.query_row([number], row)?;
+    Ok(bytes.read(codec, cause))
+}
+pub(super) fn add(db: &Connection, cause: &Pin, new: &Bytes) -> rusqlite::Result<i64> {
+    let mut add = db.prepare_cached(sql::ADD_RESULT)?;
+    add.insert(params![
+        cause,
+        new.kind,
+        new.identity,
+        new.value,
+        new.digest
+    ])
+}
+/// Put a whole result in the place of a damaged one of the same cause.
+pub(super) fn replace(db: &Connection, number: i64, new: &Bytes) -> rusqlite::Result<()> {
+    let mut set = db.prepare_cached(sql::SET_RESULT)?;
+    set.execute(params![
+        number,
+        new.kind,
+        new.identity,
+        new.value,
+        new.digest
+    ])?;
+    Ok(())
+}
+/// Drop the oldest result that holds at no tick. Returns its digest and size.
+pub(super) fn drop_free(db: &Connection) -> rusqlite::Result<Option<(Pin, u64)>> {
+    let mut drop = db.prepare_cached(sql::DROP_FREE)?;
+    let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, ENTRY + r.get::<_, i64>(1)? as u64));
+    drop.query_row([], row).optional()
+}

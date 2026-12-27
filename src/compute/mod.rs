@@ -52,6 +52,7 @@ mod cause;
 mod check;
 mod codec;
 mod contract;
+mod dirty;
 mod editors;
 mod evidence;
 mod evolution;
@@ -71,6 +72,8 @@ mod refusal;
 mod revisions;
 mod runs;
 mod session;
+#[cfg(feature = "sqlite")]
+mod sessions;
 mod stale;
 mod state;
 mod step;
@@ -101,6 +104,8 @@ pub use options::Options;
 pub use probe::{Effect, Probe};
 pub use refusal::{Absent, Refusal};
 pub use session::{Evaluation, Schedule, Session, Status};
+#[cfg(feature = "sqlite")]
+pub use sessions::{Changed, Sessions, Unopened};
 pub use trace::{Outcome, Trace};
 
 /// One operation at one tick, ordered by tick.

@@ -115,7 +115,7 @@ impl Log {
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
-    fn last(&self) -> &Entry {
+    pub(super) fn last(&self) -> &Entry {
         self.entries.last().expect("never empty")
     }
     /// The log as it was when the entry of this number was its last one. None if
