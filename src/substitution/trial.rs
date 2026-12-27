@@ -2,10 +2,10 @@
 use super::{
     boundary::Part,
     fit::{fit, unused, Misfit},
-    Contract, Receipt, Verdict,
+    Contract, Displaced, Receipt, Verdict,
 };
 use crate::{
-    ordered2::{commit, Edit, Failure, Graph, Store},
+    ordered2::{commit, Commit, Edit, Failure, Graph, Store},
     Error, Id, Pin,
 };
 use std::{collections::BTreeSet, error, fmt};
@@ -26,6 +26,9 @@ pub struct Proposal<'a> {
 pub enum Refusal<E> {
     /// The proposal does not replace its region and nothing else.
     Misfit(Misfit),
+    /// The recorded replacement is not in this commit as it was made, so there
+    /// is nothing to compare. Only [`super::requalify_at`] says so.
+    Displaced(Displaced),
     /// The contract could not observe one of the versions.
     Contract(E),
     /// Reading, building or publishing failed.
@@ -35,6 +38,7 @@ impl<E: fmt::Display> fmt::Display for Refusal<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Misfit(e) => write!(f, "the proposal does not replace just its region: {e}"),
+            Self::Displaced(e) => write!(f, "it cannot be compared in this commit: {e}"),
             Self::Contract(error) => write!(f, "the contract could not observe it: {error}"),
             Self::Failed(e) => write!(f, "reading, building or publishing failed: {e}"),
         }
@@ -46,6 +50,7 @@ impl<E: fmt::Debug + fmt::Display> error::Error for Refusal<E> {
     fn source(&self) -> Option<&(dyn error::Error + 'static)> {
         match self {
             Self::Misfit(e) => e.source(),
+            Self::Displaced(e) => e.source(),
             Self::Contract(_) => None,
             Self::Failed(e) => e.source(),
         }
@@ -98,17 +103,11 @@ pub fn trial<C: Contract>(
     let candidate = admit(store, commit(store, &[proposal.original], proposal.edits)?)?;
     let old = Graph::open(store, proposal.original)?;
     let new = Graph::open(store, candidate)?;
-    let placed = fit(&old, &new, proposal.region)?.map_err(Refusal::Misfit)?;
-    let observe = |graph, part| {
-        let evidence = contract.observe(graph, &part);
-        Ok::<_, Refusal<C::Error>>(Side {
-            evidence: evidence.map_err(Refusal::Contract)?,
-            part,
-        })
-    };
-    let unused = unused(&new, &placed.after)?;
-    let before = observe(&old, placed.before)?;
-    let after = observe(&new, placed.after)?;
+    let Looked {
+        before,
+        after,
+        unused,
+    } = look(&old, &new, proposal.region, contract)?;
     let receipt = Receipt {
         original: proposal.original,
         candidate,
@@ -126,8 +125,35 @@ pub fn trial<C: Contract>(
         receipt,
     })
 }
+/// What a contract saw of two versions.
+pub(super) struct Looked<T> {
+    pub before: Side<T>,
+    pub after: Side<T>,
+    pub unused: BTreeSet<Id>,
+}
+/// Show both versions to a contract if they differ only inside the region.
+pub(super) fn look<C: Contract>(
+    old: &Graph<'_>,
+    new: &Graph<'_>,
+    region: &BTreeSet<Id>,
+    contract: &C,
+) -> Result<Looked<C::Evidence>, Refusal<C::Error>> {
+    let placed = fit(old, new, region)?.map_err(Refusal::Misfit)?;
+    let observe = |graph, part| {
+        let evidence = contract.observe(graph, &part);
+        Ok::<_, Refusal<C::Error>>(Side {
+            evidence: evidence.map_err(Refusal::Contract)?,
+            part,
+        })
+    };
+    Ok(Looked {
+        unused: unused(new, &placed.after)?,
+        before: observe(old, placed.before)?,
+        after: observe(new, placed.after)?,
+    })
+}
 /// The commit may be there already, from an earlier trial or publication.
-fn admit(store: &mut Store<'_>, commit: crate::ordered2::Commit) -> Result<Pin, Error> {
+pub(super) fn admit(store: &mut Store<'_>, commit: Commit) -> Result<Pin, Error> {
     let pin = commit.pin();
     match Graph::open(store, pin) {
         Ok(_) => Ok(pin),
@@ -147,6 +173,9 @@ pub struct Requalified<T> {
 /// Repeat a recorded trial with the same contract, or with a stricter one that
 /// has learned something since. What was accepted can turn out rejected or lack
 /// evidence, and the receipt stays as it was. The store must hold the original.
+///
+/// This starts from the original commit again and knows nothing of later edits.
+/// To ask about the graph as it is today, use [`super::requalify_at`].
 pub fn requalify<C: Contract>(
     store: &mut Store<'_>,
     receipt: &Receipt,

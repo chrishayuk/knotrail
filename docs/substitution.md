@@ -18,6 +18,7 @@ The [example](../examples/substitute.rs) replaces two spreadsheet cells by one. 
 | Try a replacement | `trial` in memory, `substitute` on a branch | Whether it fits, and whether the contract accepts it, rejects it or cannot tell |
 | Keep the receipt | Published with the commit | What was replaced, by which edits, on what evidence |
 | Ask again | `requalify` | Whether the evidence is reproduced, or what a contract with more observations or higher demands concludes |
+| Ask in a later commit | `requalify_at` | Whether the replacement still holds in the graph as it is today, with everything others changed since |
 | Take it back | `ordered2::revert` | The earlier region returns and later work stays |
 | Release what it used | `resources` | Whether any commit you keep still needs a file or a weight |
 
@@ -37,15 +38,16 @@ Anything else is a `Misfit` that names the occurrence or use. The trial also lis
 
 A `Contract` observes one version at a time and compares what it saw. Its version must identify everything that decides, because a receipt is only comparable with evidence from the same contract.
 
-It reaches one of three verdicts:
+It reaches one of these verdicts:
 
 | `Verdict` | Means | `substitute` |
 |---|---|---|
 | `Accepted` | The candidate may replace the original | Publishes the commit and the receipt |
+| `Within { terms, furthest }` | The same, within [a tolerance](#a-tolerance) that you name | Publishes the commit and the receipt |
 | `Rejected` | The evidence speaks against it | Writes nothing |
 | `Insufficient(text)` | The evidence decides neither way | Writes nothing |
 
-The text says what is missing, in your words. It is text so that a stored receipt explains itself without your code. Knotrail keeps it and never reads it. A program that has to act on the reason can work it out from the evidence, as `Panel::gap` does. There is no yes-or-no shortcut, because either answer would be wrong for the third verdict.
+The text says what is missing, in your words. It is text so that a stored receipt explains itself without your code. Knotrail keeps it and never reads it. A program that has to act on the reason can work it out from the evidence, as `Panel::gap` does. There is no yes-or-no shortcut, because either answer would be wrong for insufficient evidence.
 
 `Panel` is a ready-made contract. It runs both versions on the same observations with your operations and compares results after every tick. An operation that refuses ends the trial without a verdict. Name further occurrences in `watched`, for example results in the region that nothing reads.
 
@@ -65,13 +67,65 @@ One difference rejects, however little else was seen. Agreement is only enough i
 
 **A panel covers its own observations and nothing else.** Two versions can agree on every number so far and differ after the next one, because an operation can read earlier ticks. Put the longest history you have into the panel, and requalify when something new turns up.
 
+## A tolerance
+
+`Panel` compares identities, so one bit is a difference. `Tolerant` wraps a panel and asks your function about every two values whose identities differ. Scope, watched occurrences and `needed` stay those of the panel.
+
+```rust
+Tolerant {
+    panel,
+    terms: Terms { name: "absolute difference up to 0.1".into(), version: 1 },
+    agree: |a: &f64, b: &f64| {
+        let difference = (a - b).abs();
+        Agreement { is_within: difference <= 0.1, difference: Some(difference) }
+    },
+}
+```
+
+- **It never looks exact.** The best verdict is `Within`, even if nothing differed. It carries the name and version that you gave and the largest difference that you reported. The evidence names them too, whatever the verdict.
+- **Knotrail does no arithmetic on values.** It only keeps the largest of the differences you report. If you report one that is not a number, the values do not agree, whatever else you say.
+- **You answer for the name.** Change the version whenever the function changes. Knotrail cannot see that it did.
+- **Some differences no terms allow:** a value on one side only, and another port.
+- **Everything compared has to be within the terms.** With `Scope::Graph` that includes what later operations made of the difference. With `Scope::Readers` it does not.
+- **Tolerances add up.** Two replacements can each be within the terms while both together are not. Each receipt is true and neither says so. To find out, try both as one replacement of the graph that has neither.
+
+It holds a copy of every compared value of both versions for every tick while it runs. The receipt holds only their identities.
+
 ## Publishing
 
 `substitute` publishes the commit and its receipt in one transaction. Anything that is not accepted writes nothing, and `Receipt::keep` stores the receipt of such a trial if you want it. One with insufficient evidence can be asked again with `requalify` when there is more. No lock is held while the contract observes. If the branch moves meanwhile, the proposal is refused.
 
 A receipt holds the edits, so the candidate of any trial can be built again and gets the same identity. Backups and compaction keep receipts.
 
-Receipts are written in format 2, which can hold the third verdict and ends with a digest that shows damage. The digest does not show who wrote it. Receipts in format 1, from v0.6.1 and before, are still read and keep the verdict that they recorded. Earlier versions cannot read format 2. `Panel` judges differently now, so its version is another one, and requalifying an old receipt with it is a new judgement and not a reproduction.
+Receipts are written in format 2, which ends with a digest that shows damage. The digest does not show who wrote it. A receipt within a tolerance has format 3, so a version that knows no tolerance refuses it and cannot take it for an exact one. Receipts in format 1, from v0.6.1 and before, are still read and keep the verdict that they recorded.
+
+What counts is in the evidence in full: each use of the region and each watched occurrence, for every tick. Of the other results that `Scope::Graph` compares there is one digest for each tick. It shows that one of them differs and not which. To see which, run the trial again. Up to v0.7.7 all of them were listed. `Panel` has another version since, so requalifying an old receipt with it is a new judgement and not a reproduction.
+
+## After later edits
+
+`requalify` starts from the original commit again and knows nothing of what others did since. `requalify_at` asks about a commit you name, such as the head. It compares that commit with **the same commit with the replacement taken back**, which is what `revert` would give. Both have every later edit, so what differs is due to the replacement.
+
+It runs your contract anew. Nothing of the old evidence counts, and uses that were added later count like the others.
+
+The answer holds a `Check`: which receipt it is about, by digest, the commit it was checked at, the commit it was compared with, the evidence and the verdict. `Check::keep` stores it and `checks` lists those of a receipt. It says nothing about any other commit, so ask again after the next edit. Nothing is published or taken back by itself.
+
+| Later edit | Result |
+|---|---|
+| Changes what the region reads | Compared, on the new inputs |
+| Reads the region in a new place | Compared there too. Without a value there, the evidence is insufficient |
+| Reads something that only the replacement has | `Displaced::Read` names the use. Without the replacement there is nothing to compare it with |
+| Changes a part that the replacement left alone, also inside the region | Compared |
+| Changes a part of the replacement, takes back half of it or replaces it again | `Displaced::Changed` names the parts. Ask the receipt of the newer replacement, or try a new one |
+| Removes what only the original needed | `Displaced::Changed`, because the original cannot come back |
+| Takes the replacement back | `Displaced::Gone` |
+
+As in a merge, a row is one part. If the replacement pointed a reader at another occurrence, any later change to the row of that reader counts as a change of the replacement. A commit that does not come after the replacement gives `Displaced::Never`. None of these is a verdict.
+
+A second replacement elsewhere is one more later edit. Each can then be asked in the presence of the other.
+
+## A new input needs a new observation
+
+A later edit can add an input that your panel does not observe. If the operation gives a value without an observation, the panel sees one and may accept, though the input never varied. **Add observations for whatever was added before you ask.**
 
 ## Taking it back
 
@@ -95,13 +149,35 @@ Knotrail deletes nothing by itself.
 - Evidence that is too short becomes enough with another tick, and one more observation then refutes the replacement.
 - Receipts written by v0.6.1 keep their verdict, and their evidence is reproduced byte for byte.
 - A receipt is refused when cut anywhere, when extended, with any single bit changed or with an unknown verdict. In format 1 a changed bit in the evidence shows only through the repository, which hashes every note.
+- 2,000 random series of later edits, on one right, one wrong and one restructured replacement: whenever there is an answer, the commit it was compared with is the original graph with those edits, and the verdict is that of running both graphs from nothing.
+- A wrong replacement that agreed on every observation is rejected after an edit of something else, on the same observations, while `requalify` still reproduces its receipt. Another is found only by an input that did no harm before the edit.
+- **TinyStories-1M with its trained weights, 1,089 operations at 16 positions, run by [a program](../qualify/larql/examples/substitution/main.rs) with LARQL's operations.** The 32 operations of the feed-forward block of layer 4 were replaced by 16:
+
+  | Replacement | Verdict on 4 prompts | After a later edit of the graph |
+  |---|---|---|
+  | The same arithmetic in one operation | Accepted, bit for bit | Accepted |
+  | Weights in 16 bits | Rejected bit for bit. Within 0.1 for every number of every row, the furthest apart by 0.00202 | Within, by 0.00202 |
+  | Half of the hidden units | Rejected, also within 0.1. The furthest apart by 15.19 | Not published |
+  | A table of the inputs it met | Accepted, and wrong | Rejected |
+
+  The 16-bit block was published under its terms, checked again after an edit that also read the block in a new place, and taken back to exactly the commit it had been compared with. Layers 0 and 7 gave the same verdicts.
+- There the evidence of a receipt for 4 ticks takes 6,272 bytes, where it took 394,928.
+- Receipts written by v0.7.7 are read and written again byte for byte.
 - An independent review attacked the first version with 25 tests. Its findings are fixed or described above, and the tests for them are part of the suite.
+
+## Not shown
+
+- That a replacement holds on anything but the observations that were run. The trials on TinyStories used 4 prompts that differ in one token.
+- That the 16-bit block is good enough for any use of the model, or faster. It is smaller in bytes and computes in 32 bits.
+- How far several replacements within a tolerance are from the original together.
+- An independent review of `requalify_at` and `Tolerant`.
 
 ## Not done yet
 
-- No program or smaller model has taken the place of a neural part. The trials on a trained model merged operations and removed reads.
+- No program that is not itself made of the model's weights has taken the place of a neural part and held. The table above did not.
 - Each call loads and verifies the whole repository.
-- A receipt stores all of its evidence.
+- A check runs both versions wholly, however small the later edit was.
+- A check of a replacement whose reader's row was changed later has to be made as a new trial.
 - Dependencies that a consumer keeps in its own code are invisible here.
 - Panels start from an empty history. They do not continue a live session.
 - In the CLI and Workbench you can [try another plan](cli.md#try-a-plan-first) on the history of a live graph. That keeps no receipt.
