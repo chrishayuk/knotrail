@@ -306,7 +306,7 @@ No check shows who wrote the bytes, or that a repository was not replaced by an 
 
 **Creating and opening are apart.** `Repository::create` makes a new repository and refuses a file that holds something. `Repository::open` never creates one, and refuses a file that is something else, which keeps its content. `branch_at` starts a branch at any commit that was published. `Archive::open` and `Journal::open` create one only where nothing is. They refuse a file that holds something else, or an old layout, and leave it as it was. An empty file is taken. `Repository::read_only` and `Journal::read_only` write nothing, and create no file beside the database either.
 
-To copy a repository, use `backup`, since the database file alone is not all of it. Then compare the heads of the copy with pins kept elsewhere.
+To copy a repository, use `backup`, since the database file alone is not all of it. It never replaces anything: whoever wants a name that somebody else has or just took gets `AlreadyExists`. It needs a file system with hard links. Then compare the heads of the copy with pins kept elsewhere.
 
 ## 10. Compatibility policy
 
