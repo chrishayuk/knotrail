@@ -34,9 +34,9 @@ pub enum Refusal<E> {
 impl<E: fmt::Display> fmt::Display for Refusal<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Misfit(_) => f.write_str("the proposal does not replace just its region"),
+            Self::Misfit(e) => write!(f, "the proposal does not replace just its region: {e}"),
             Self::Contract(error) => write!(f, "the contract could not observe it: {error}"),
-            Self::Failed(_) => f.write_str("reading, building or publishing failed"),
+            Self::Failed(e) => write!(f, "reading, building or publishing failed: {e}"),
         }
     }
 }
@@ -45,9 +45,9 @@ impl<E: fmt::Display> fmt::Display for Refusal<E> {
 impl<E: fmt::Debug + fmt::Display> error::Error for Refusal<E> {
     fn source(&self) -> Option<&(dyn error::Error + 'static)> {
         match self {
-            Self::Misfit(e) => Some(e),
+            Self::Misfit(e) => e.source(),
             Self::Contract(_) => None,
-            Self::Failed(e) => Some(e),
+            Self::Failed(e) => e.source(),
         }
     }
 }
