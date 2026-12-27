@@ -16,6 +16,10 @@ pub(crate) enum Kind {
     Commit = b'C',
     Edits = b'X',
     Import = b'I',
+    /// The root of an index. No commit names one, so it is no part of any
+    /// history, and whatever is below it can be made again.
+    #[cfg(feature = "compute")]
+    Index = b'D',
 }
 
 /// Append-only encoder.

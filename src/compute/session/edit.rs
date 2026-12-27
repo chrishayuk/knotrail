@@ -1,5 +1,5 @@
 //! What a caller changes: observations, corrections and revisions.
-use super::{declared, longest_delay, Session};
+use super::Session;
 use crate::{
     compute::{
         evidence::{ByOccurrence, Correction},
@@ -25,6 +25,11 @@ impl<O: Operations> Session<O> {
         ticks: Range<u64>,
     ) -> Result<BTreeSet<Id>, Refusal<O::Error>> {
         let mut touched = BTreeSet::new();
+        let edited = || difference.changed.iter().chain(&difference.removed);
+        self.state.learn(graph, edited().copied())?;
+        if let Some(base) = &mut self.state.base {
+            base.note_edits(edited());
+        }
         for id in &difference.removed {
             touched.extend(self.state.topics.of(*id, ticks.start));
             self.state.set_topics(*id, &ticks, &Declared::default());
@@ -35,19 +40,18 @@ impl<O: Operations> Session<O> {
         for id in &difference.changed {
             let row = graph.row(*id)?;
             self.meter.read(row.uses().len())?;
-            let delay = longest_delay(&self.ops, &row);
+            let declared = Declared::of(&self.ops, &graph.get(*id)?, row.uses());
             match ticks.end == FOREVER {
-                true => self.state.note_delay(*id, delay),
+                true => self.state.note_delay(*id, declared.delay),
                 // The next tick does not run on this graph.
-                false => self.state.lengthen(delay),
+                false => self.state.lengthen(declared.delay),
             }
             let before = self.state.topics.of(*id, ticks.start).collect();
-            let declared = declared(&self.ops, &graph.get(*id)?, &row);
             self.state.set_topics(*id, &ticks, &declared);
             let is_rewritten = difference.rewritten.contains(id);
             touched.extend(moved(before, &declared.topics, is_rewritten));
         }
-        Ok(self.state.topics.watchers(&touched, ticks.start))
+        Ok(self.state.watchers(graph, &touched, ticks.start)?)
     }
     /// Start the next tick with the given values supplied to occurrences.
     pub fn observe(
@@ -114,7 +118,7 @@ impl<O: Operations> Session<O> {
                 let seeds: BTreeSet<Id> = supplied
                     .chain(delayed)
                     .chain(in_doubt.into_iter().flatten())
-                    .chain(topics.watchers(&touched, tick))
+                    .chain(self.state.watchers(graph, &touched, tick)?)
                     .chain(difference.changed)
                     .collect();
                 self.clear(tick, &difference.removed);
