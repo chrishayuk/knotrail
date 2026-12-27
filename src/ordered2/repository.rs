@@ -358,7 +358,9 @@ impl Repository {
     ///
     /// **Another process may write meanwhile.** If that can have spoiled what was
     /// read, `read` runs again, so let it do nothing else. After about twenty
-    /// times this gives up with [`io::ErrorKind::ResourceBusy`].
+    /// times this gives up with [`io::ErrorKind::ResourceBusy`]. After
+    /// [`io::ErrorKind::NotFound`] it reads up to three times, whether a pack
+    /// was missing or `read` said so for a reason of its own.
     ///
     /// **It has to be able to tell that somebody wrote.** If the repository has
     /// no log at that moment, only the length and time of its files can say so.
