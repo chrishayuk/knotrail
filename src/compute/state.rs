@@ -2,6 +2,7 @@
 #[cfg(feature = "sqlite")]
 use super::reach::Difference;
 use super::{
+    budget::Work,
     evidence::{Correction, Evidence},
     log::{Note, Notes},
     order::Order,
@@ -129,7 +130,7 @@ impl<V> Trial<V> {
     }
 }
 impl<V> State<V> {
-    pub fn new(revision: Pin) -> Self {
+    pub fn new(revision: Pin, limit: Work) -> Self {
         Self {
             revisions: Revisions::fixed(revision, 0),
             evidence: Evidence::default(),
@@ -139,7 +140,7 @@ impl<V> State<V> {
             order: None,
             topics: Topics::default(),
             progress: Progress::default(),
-            notes: Notes::new(revision),
+            notes: Notes::new(revision, limit),
             told: None,
             trial: None,
             probe: None,
@@ -159,8 +160,8 @@ impl<V> State<V> {
         self.told = Some(note);
     }
     /// End the trial and keep its changes, at least until a probe ends. Only
-    /// what is kept for good is noted.
-    pub fn accept(&mut self, added: Option<u64>) {
+    /// what is kept for good is noted, with the logical work it was allowed.
+    pub fn accept(&mut self, added: Option<u64>, limit: Work) {
         let (trial, told) = (self.trial.take(), self.told.take());
         let Some(trial) = trial else { return };
         if let Some(probe) = &mut self.probe {
@@ -175,7 +176,7 @@ impl<V> State<V> {
             }
         }
         if let Some(note) = told {
-            self.notes.add(note, self.revisions.tip());
+            self.notes.add(note, self.revisions.tip(), limit);
         }
     }
     /// End the trial and take its changes back, the last one first. Returns
@@ -481,7 +482,7 @@ mod tests {
     }
     #[test]
     fn undoing_any_changes_gives_back_the_state_before_them() {
-        let mut state = State::new([0; 32]);
+        let mut state = State::new([0; 32], Work::UNLIMITED);
         state.evidence.observations = (0..TICKS).map(|_| Default::default()).collect();
         state.revisions = Revisions::fixed([0; 32], TICKS);
         let mut x = 1u64;
@@ -517,7 +518,7 @@ mod tests {
                 }
             }
             match (x >> 33) & 1 {
-                0 => state.accept(None),
+                0 => state.accept(None, Work::UNLIMITED),
                 _ => {
                     state.undo();
                     assert_eq!(seen(&state), before);

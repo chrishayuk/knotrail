@@ -129,7 +129,7 @@ impl<O: Operations> Session<O> {
         meter.set_budget(options.budget.clone());
         Self {
             ops,
-            state: State::new(graph.commit()),
+            state: State::new(graph.commit(), options.budget.logical),
             memo: Memo::new(options.remembered),
             archive: None,
             meter,
@@ -375,7 +375,7 @@ impl<O: Operations> Session<O> {
     }
     fn conclude(&mut self, added: Option<u64>, is_kept: bool) {
         match is_kept {
-            true => self.state.accept(added),
+            true => self.state.accept(added, self.options.budget.logical),
             false => {
                 let changes = self.state.undo();
                 self.meter.undid(changes);
