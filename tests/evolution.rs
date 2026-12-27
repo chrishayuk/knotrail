@@ -432,17 +432,17 @@ fn a_resumed_evolution_derives_its_graphs_without_running_anything() {
 fn learned_commits_publish_to_a_repository_in_order() {
     let dir = env::temp_dir().join(format!("knotrail-learned-{}", process::id()));
     fs::create_dir(&dir).unwrap();
-    let mut repo = Repository::open(&dir.join("graph")).unwrap();
+    let mut repo = Repository::create(&dir.join("graph"), Durability::Device).unwrap();
     let mut store = Store::new();
     let first = commit(&store, &[], &base(0.0)).unwrap();
-    repo.publish(NAME, &first).unwrap();
+    repo.publish(NAME, &first, &[]).unwrap();
     let pin = first.admit(&mut store).unwrap();
     let g = Graph::open(&store, pin).unwrap();
     let mut e = Evolution::new(Toy::default(), &g, LIMITS).unwrap();
     for n in 0..12 {
         let evolved = e.observe(&mut store, [(1, n as f64 / 8.0)]).unwrap();
         for commit in &evolved.commits {
-            repo.publish(NAME, commit).unwrap();
+            repo.publish(NAME, commit, &[]).unwrap();
         }
     }
     let loaded = repo.load(Verify::Now).unwrap();

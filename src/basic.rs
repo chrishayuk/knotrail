@@ -30,7 +30,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Unsupported => "this representation or operation is not supported",
-            Self::Stale => "the content does not have the expected identity",
+            Self::Stale => "something moved on, or this is not the one expected",
             Self::Invalid => "a record, value or use is malformed",
             Self::Missing => "something required is not there",
             Self::Limit => "a declared bound is exceeded",

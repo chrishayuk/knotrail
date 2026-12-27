@@ -49,18 +49,18 @@ fn step(store: &Store<'_>, tip: Pin) -> i64 {
 fn start(file: &Path) -> Pin {
     let edits: Vec<_> = (1..=NODES).map(|id| put(id, 0)).collect();
     let first = commit(&Store::new(), &[], &edits).unwrap();
-    let mut repo = Repository::open_with(file, Durability::System).unwrap();
-    repo.publish(MAIN, &first).unwrap()
+    let mut repo = Repository::create(file, Durability::System).unwrap();
+    repo.publish(MAIN, &first, &[]).unwrap()
 }
 /// Publish and compact until killed, reporting each acknowledged step.
 fn write_forever(file: &Path) -> ! {
-    let mut repo = Repository::open_with(file, Durability::System).unwrap();
+    let mut repo = Repository::open(file, Durability::System).unwrap();
     let mut store = repo.load_mapped(fs::read).unwrap();
     let mut tip = repo.head(MAIN).unwrap().unwrap();
     for n in step(&store, tip) + 1..=i64::MAX {
         let other = 2 + n as u64 % (NODES - 1);
         let next = commit(&store, &[tip], &[put(1, n), put(other, n)]).unwrap();
-        tip = repo.publish(MAIN, &next).unwrap();
+        tip = repo.publish(MAIN, &next, &[]).unwrap();
         println!("step {n}");
         next.admit(&mut store).unwrap();
         if n % COMPACT_EVERY == 0 {
@@ -102,7 +102,7 @@ fn killed_writers_leave_a_complete_acknowledged_history() {
         acknowledged = steps.last().unwrap_or(first);
         child.wait().unwrap();
 
-        let repo = Repository::open_with(&file, Durability::System).unwrap();
+        let repo = Repository::open(&file, Durability::System).unwrap();
         let tip = repo.head(MAIN).unwrap().unwrap();
         for store in [repo.load(Verify::Now), repo.load_mapped(fs::read)] {
             let store = store.unwrap();
@@ -127,16 +127,16 @@ fn compaction_keeps_identities_branches_and_later_publications() {
     let scratch = Scratch::new("compaction");
     let file = scratch.file();
     let first = start(&file);
-    let mut repo = Repository::open(&file).unwrap();
+    let mut repo = Repository::open(&file, Durability::Device).unwrap();
     repo.branch("side", MAIN).unwrap();
     let mut store = repo.load(Verify::Now).unwrap();
     let a = commit(&store, &[first], &[put(1, 1)]).unwrap();
     let b = commit(&store, &[first], &[put(2, 2)]).unwrap();
-    repo.publish(MAIN, &a).unwrap();
+    repo.publish(MAIN, &a, &[]).unwrap();
     // The store must hold every head before anything can be dropped.
     assert!(repo.compact(&store, LIMIT).is_err());
     assert!(repo.packs().unwrap().is_empty());
-    repo.publish("side", &b).unwrap();
+    repo.publish("side", &b, &[]).unwrap();
     let tips = [a.pin(), b.pin()];
     a.admit(&mut store).unwrap();
     b.admit(&mut store).unwrap();
@@ -157,7 +157,7 @@ fn compaction_keeps_identities_branches_and_later_publications() {
     let c = commit(&packed, &[tips[0]], &[put(3, 3)]).unwrap();
     let direct = commit(&store, &[tips[0]], &[put(3, 3)]).unwrap();
     assert_eq!((c.pin(), c.segment()), (direct.pin(), direct.segment()));
-    let tip = repo.publish(MAIN, &c).unwrap();
+    let tip = repo.publish(MAIN, &c, &[]).unwrap();
     c.admit(&mut packed).unwrap();
     for store in [&packed, &repo.load(Verify::Now).unwrap()] {
         assert_eq!(verify_history(store, tip, LIMIT), Ok(3));
@@ -177,17 +177,17 @@ fn compaction_keeps_identities_branches_and_later_publications() {
 #[test]
 fn a_backup_is_complete_and_independent() {
     let scratch = Scratch::new("backup");
-    let mut repo = Repository::open(&scratch.file()).unwrap();
+    let mut repo = Repository::create(&scratch.file(), Durability::Device).unwrap();
     let first = commit(&Store::new(), &[], &[put(1, 0), put(2, 0)]).unwrap();
-    let base = repo.publish_packed(MAIN, &first).unwrap();
+    let base = repo.publish_packed(MAIN, &first, &[]).unwrap();
     let store = repo.load(Verify::Now).unwrap();
     let a = commit(&store, &[base], &[put(1, 1)]).unwrap();
-    let tip = repo.publish(MAIN, &a).unwrap();
+    let tip = repo.publish(MAIN, &a, &[]).unwrap();
     let to = scratch.0.join("copy");
     let copy = repo.backup(&to).unwrap();
     assert!(repo.backup(&to).is_err(), "never overwrite a backup");
     let b = commit(&copy.load(Verify::Now).unwrap(), &[tip], &[put(2, 2)]).unwrap();
-    repo.publish(MAIN, &b).unwrap();
+    repo.publish(MAIN, &b, &[]).unwrap();
     drop(repo);
     for path in fs::read_dir(&scratch.0).unwrap().map(|e| e.unwrap().path()) {
         if path
@@ -210,11 +210,11 @@ fn a_backup_is_complete_and_independent() {
 #[test]
 fn a_packed_publication_equals_one_in_the_database() {
     let scratch = Scratch::new("packed");
-    let mut repo = Repository::open(&scratch.file()).unwrap();
+    let mut repo = Repository::create(&scratch.file(), Durability::Device).unwrap();
     let edits: Vec<_> = (1..=NODES).map(|id| put(id, 0)).collect();
     let first = commit(&Store::new(), &[], &edits).unwrap();
-    let tip = repo.publish_packed(MAIN, &first).unwrap();
-    assert!(repo.publish_packed(MAIN, &first).is_err());
+    let tip = repo.publish_packed(MAIN, &first, &[]).unwrap();
+    assert!(repo.publish_packed(MAIN, &first, &[]).is_err());
     assert_eq!(repo.packs().unwrap()[0].pin, first.segment().pin());
     let store = repo.load_mapped(fs::read).unwrap();
     assert_eq!(audit(&store, tip), Ok((NODES, 0)));

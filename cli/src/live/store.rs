@@ -11,7 +11,7 @@ use knotrail::{
     compute::{
         Archive, Budget, Evaluation, Evolution, Evolved, Options, Outcome, Refusal, Spent, Work,
     },
-    ordered2::{commit, Commit, Graph, Occurrence, Repository, Store, Verify},
+    ordered2::{commit, Commit, Durability, Graph, Occurrence, Repository, Store, Verify},
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -66,10 +66,15 @@ fn prepare(plan: &[u8]) -> Result<Commit> {
 /// commit, so each has a branch of its own, named after it. One that no session
 /// follows, because the process ended too early, does no harm.
 fn publish(dir: &Path, graph: &Commit) -> Result<()> {
-    let mut graphs = checked(Repository::open(&dir.join(files::GRAPH)))?;
+    let file = dir.join(files::GRAPH);
+    let graphs = match file.exists() {
+        true => Repository::open(&file, Durability::Device),
+        false => Repository::create(&file, Durability::Device),
+    };
+    let mut graphs = checked(graphs)?;
     let known = checked(graphs.branches())?;
     if !known.iter().any(|(_, pin)| *pin == graph.pin()) {
-        checked(graphs.publish(&hex(graph.pin()), graph))?;
+        checked(graphs.publish(&hex(graph.pin()), graph, &[]))?;
     }
     Ok(())
 }
@@ -108,7 +113,10 @@ impl Live {
             return Err("this is not a live graph, or creating it was interrupted".into());
         }
         let lock = lock(dir)?;
-        let graphs = checked(Repository::open(&dir.join(files::GRAPH)))?;
+        let graphs = checked(Repository::open(
+            &dir.join(files::GRAPH),
+            Durability::Device,
+        ))?;
         let mut store = checked(graphs.load(Verify::Now))?;
         let archive = archive(dir)?;
         let resumed = archive.resume_evolution(SAVED, Formulas, &mut store, LIMITS);

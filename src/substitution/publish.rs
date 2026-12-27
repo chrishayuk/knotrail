@@ -29,7 +29,7 @@ pub fn substitute<C: Contract>(
     let done = trial(&mut store, proposal, contract)?;
     if *done.verdict() == Verdict::Accepted {
         let note = done.receipt.note()?;
-        repository.publish_with(branch, &commit, &[note])?;
+        repository.publish(branch, &commit, &[note])?;
     }
     Ok(done)
 }

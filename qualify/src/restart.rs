@@ -55,9 +55,9 @@ where
     /// every result has to be to an empty directory.
     pub fn leave(&self, directory: &Path) -> Outcome<()> {
         let file = directory.join(GRAPH);
-        let mut repository = Repository::open_with(&file, Durability::System)?;
+        let mut repository = Repository::create(&file, Durability::System)?;
         for commit in &self.kept {
-            repository.publish(BRANCH, commit)?;
+            repository.publish(BRANCH, commit, &[])?;
         }
         let file = directory.join(RESULTS);
         let archive = Archive::open(&file, (self.subject.codec)(), CAPACITY)?;
@@ -81,7 +81,7 @@ where
     ///
     /// A report starts anew. Leaving again from here is not supported.
     pub fn take_up(subject: Subject<'s, O, C>, directory: &Path) -> Outcome<(Self, Restart)> {
-        let repository = Repository::open(&directory.join(GRAPH))?;
+        let repository = Repository::open(&directory.join(GRAPH), Durability::Device)?;
         let store: Store<'static> = repository.load(Verify::Now)?;
         let tip = repository.head(BRANCH)?.ok_or("no graph was left here")?;
         let codec = (subject.codec)();

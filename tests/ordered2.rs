@@ -569,22 +569,22 @@ fn branches_publish_atomically_and_refuse_stale_writers() {
     let dir = std::env::temp_dir().join(format!("knotrail-ordered2-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
     let file = dir.join("graph");
-    let mut repo = Repository::open(&file).unwrap();
+    let mut repo = Repository::create(&file, Durability::Device).unwrap();
     let mut store = Store::new();
     let first = commit(&store, &[], &[Edit::PutNode(1, body("Op"))]).unwrap();
     assert!(repo.branch("main", "none").is_err());
-    let base = repo.publish("main", &first).unwrap();
-    assert!(repo.publish("main", &first).is_err());
+    let base = repo.publish("main", &first, &[]).unwrap();
+    assert!(repo.publish("main", &first, &[]).is_err());
     first.admit(&mut store).unwrap();
     assert_eq!(repo.branch("experiment", "main").unwrap(), base);
     assert!(repo.branch("experiment", "main").is_err());
     let edit = |id| commit(&store, &[base], &[Edit::PutNode(id, body("Op"))]).unwrap();
     let (a, b, late) = (edit(2), edit(3), edit(4));
-    repo.publish("main", &a).unwrap();
-    repo.publish("experiment", &b).unwrap();
-    assert!(repo.publish("main", &late).is_err());
+    repo.publish("main", &a, &[]).unwrap();
+    repo.publish("experiment", &b, &[]).unwrap();
+    assert!(repo.publish("main", &late, &[]).is_err());
     drop(repo);
-    let repo = Repository::open(&file).unwrap();
+    let repo = Repository::open(&file, Durability::Device).unwrap();
     assert_eq!(
         repo.branches().unwrap(),
         [("experiment".into(), b.pin()), ("main".into(), a.pin())]
