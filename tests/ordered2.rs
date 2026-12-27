@@ -602,3 +602,43 @@ fn branches_publish_atomically_and_refuse_stale_writers() {
     drop(repo);
     std::fs::remove_dir_all(dir).unwrap();
 }
+/// The slots run against the ids of the uses, so no other order passes for it.
+#[test]
+fn readers_come_by_owner_and_then_by_use() {
+    const HUB: u64 = 1;
+    const ELSEWHERE: u64 = 2;
+    const OWNERS: u64 = 150;
+    let mut r = Random(7);
+    let mut ids: Vec<u64> = (1..=4 * OWNERS).collect();
+    for i in (1..ids.len()).rev() {
+        ids.swap(i, r.next(i as u64 + 1) as usize);
+    }
+    let owners = (0..OWNERS).map(|i| OWNERS + 9 - i);
+    let mut wanted: Vec<(u64, u64)> = vec![];
+    let mut edits = vec![Edit::PutNode(HUB, body("Hub"))];
+    edits.push(Edit::PutNode(ELSEWHERE, body("Op")));
+    for (owner, uses) in owners.zip(ids.chunks_mut(4)) {
+        uses.sort_by(|a, b| b.cmp(a));
+        wanted.extend(uses.iter().map(|id| (owner, *id)));
+        edits.push(Edit::PutNode(owner, body("Op")));
+        let row = uses.iter().map(|id| edge(*id, HUB)).collect();
+        edits.push(Edit::SetRow(owner, row));
+    }
+    wanted.sort();
+    let mut store = Store::new();
+    let all = commit(&store, &[], &edits).unwrap();
+    let all = all.admit(&mut store).unwrap();
+    let away: Vec<_> = (1..=OWNERS).map(|id| edge(id, ELSEWHERE)).collect();
+    let away: Vec<_> = away.into_iter().map(Edit::ReplaceEdge).collect();
+    let fewer = commit(&store, &[all], &away).unwrap();
+    let fewer = fewer.admit(&mut store).unwrap();
+
+    let readers = |commit, of| -> Vec<(u64, u64)> {
+        let readers = Graph::open(&store, commit).unwrap().incoming(of).unwrap();
+        readers.iter().map(|i| (i.owner, i.edge)).collect()
+    };
+    assert_eq!(readers(all, HUB), wanted);
+    let (gone, left): (Vec<_>, Vec<_>) = wanted.iter().partition(|(_, id)| *id <= OWNERS);
+    assert_eq!(readers(fewer, HUB), left);
+    assert_eq!(readers(fewer, ELSEWHERE), gone);
+}
