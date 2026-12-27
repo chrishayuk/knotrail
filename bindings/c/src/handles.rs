@@ -3,7 +3,7 @@
 use crate::{refused::Refused, sessions::Running, stores::Shelf};
 use std::{
     collections::HashMap,
-    sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, TryLockError},
+    sync::{Arc, LazyLock, LockResult, Mutex, MutexGuard, PoisonError, TryLockError},
 };
 
 #[derive(Clone)]
@@ -41,11 +41,16 @@ pub(crate) fn close(handle: u64) -> Result<(), Refused> {
     let held = handles().held.remove(&handle);
     held.map(drop).ok_or_else(Refused::closed)
 }
-/// Take a lock or refuse. Waiting could last forever, because the call that
-/// has the lock may be the one that led here through the host.
+/// Take a lock or refuse, where the call that has the lock may be the one that
+/// led here through the host. Waiting for that would last forever.
 pub(crate) fn taken<G>(lock: Result<G, TryLockError<G>>) -> Result<G, Refused> {
     lock.map_err(|error| match error {
         TryLockError::WouldBlock => Refused::busy(),
-        TryLockError::Poisoned(_) => Refused::panicked("an earlier call panicked in this"),
+        TryLockError::Poisoned(_) => Refused::panicked(PANICKED),
     })
 }
+/// Wait for a lock that nobody keeps while the host runs.
+pub(crate) fn waited<G>(lock: LockResult<G>) -> Result<G, Refused> {
+    lock.map_err(|_| Refused::panicked(PANICKED))
+}
+const PANICKED: &str = "an earlier call panicked in this";
