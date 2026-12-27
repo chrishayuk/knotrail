@@ -65,6 +65,15 @@ impl<O: Operations> Probe<'_, O> {
     pub fn revise(&mut self, graph: &Graph<'_>) -> Result<Trace, Refusal<O::Error>> {
         self.0.revise(graph)
     }
+    /// See [`Session::revise_from`]. Nothing is logged, so there is no reason to
+    /// give.
+    pub fn revise_from(
+        &mut self,
+        graph: &Graph<'_>,
+        from: u64,
+    ) -> Result<Trace, Refusal<O::Error>> {
+        self.0.revise_from(graph, from, None)
+    }
     /// See [`Session::intervene`].
     pub fn intervene(
         &mut self,

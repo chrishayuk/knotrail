@@ -166,7 +166,7 @@ Instructions of one query on ordered1 and on ordered2, for the same graph. Every
 
 **A small query costs 12 to 43 times as much on ordered2,** and up to 80 times where it meets the long row. It finds its way through several levels of chunks for every node, and each query begins without any of them. Over many visits the chunks are there already, and it is 1.2 to 1.6 times forwards and about 4 times backwards. Ten times the nodes cost a small query on ordered2 up to 1.6 times as much, and on ordered1 next to nothing.
 
-**A long row costs whoever asks for its targets.** The slots are only in the row, so five visits read all 10,000 uses. A query does so once. **In the worst case measured, two visits read a row of 1,000,000 uses.** That took 518 million instructions, against 10,000 on ordered1. The limit does not prevent this. `Answer::reads` shows it afterwards. Where three hops backwards meet that row, they pay for it too, which is more often in the smaller graph.
+**A long row costs whoever asks for its targets.** The slots are only in the row, so five visits read all 10,000 uses. A query does so once. **In the worst case measured, two visits read a row of 1,000,000 uses.** That took 518 million instructions, against 10,000 on ordered1. The visits do not prevent this, and `Limits::reads` does. `Answer::reads` shows how many there were. Where three hops backwards meet that row, they pay for it too, which is more often in the smaller graph.
 
 **Opening is the other way round.** `Snapshot::open` checks the whole graph, with 0.31 and 2.9 billion instructions. Attaching the segment and checking it takes 0.07 and 0.69 billion. Mounted, it took 8,000 to 21,000, and then each chunk is checked when a query reads it, which adds up to 18 percent to the small queries here.
 
@@ -215,6 +215,50 @@ The same machine, shared with other work. Each figure is the median of three pro
 A third number limits the bytes of results in the file. With 1,000 occurrences, 10,000 ticks and room for half of the results, a later save took 8 ms and wrote 2 results, in one run on a busy machine. Before the limit was handled in steps, it took 125 ms and wrote 16,596.
 
 Version 0.4.0 took 833 and 977 ms per later save in two runs of the first row, and 9,197 ms in one of the second. Most of what is left is the time until the drive confirms the write.
+
+## Indexes beside a graph
+
+Experimental. [Two indexes](compute.md#opening-without-asking-the-consumer) let a session open without asking about every occurrence.
+
+```sh
+cargo test --release --locked -p knotrail --all-features --lib measure_indexes -- --ignored --nocapture
+```
+
+Each occurrence has one use of an earlier one, chosen at random. Bytes are those of the segments, with 48 for each object in the directory.
+
+| Occurrences | Who reads an earlier tick | Graph, bytes | Declared index, bytes | Objects | Order index, bytes | Objects |
+|---:|---|---:|---:|---:|---:|---:|
+| 10,000 | Nobody | 1,802,128 | 528 | 4 | 58,176 | 326 |
+| | One in ten | 1,829,752 | 19,448 | 64 | 58,176 | 326 |
+| | Everybody | 1,882,176 | 176,968 | 635 | 58,176 | 326 |
+| 100,000 | Nobody | 18,165,272 | 528 | 4 | 582,464 | 3,269 |
+| | One in ten | 18,441,696 | 194,160 | 644 | 582,464 | 3,269 |
+| | Everybody | 18,964,904 | 1,791,016 | 6,523 | 582,464 | 3,269 |
+| 1,000,000 | Nobody | 182,511,440 | 528 | 4 | 5,887,304 | 33,240 |
+| | One in ten | 185,276,864 | 1,952,992 | 6,551 | 5,887,304 | 33,240 |
+| | Everybody | 190,507,960 | 17,999,352 | 65,981 | 5,887,304 | 33,240 |
+
+So the first takes about 18 bytes for each occurrence that reads an earlier tick, and the second about 6 for every occurrence. A topic for one occurrence in ten adds about 94 bytes for each that has one.
+
+**One edit** exchanges the row of one occurrence, so that it reads another one, and an earlier tick if it did not before. These are the new objects of each index.
+
+| Occurrences | Declared: nobody | One in ten | Everybody | Order: nobody and one in ten | Everybody |
+|---:|---:|---:|---:|---:|---:|
+| 10,000 | 416 | 4,296 | 6,912 | 192 | 5,416 |
+| 100,000 | 416 | 7,152 | 11,520 | 192 | 4,856 |
+| 1,000,000 | 416 | 12,072 | 14,824 | 192 | 6,360 |
+
+192 bytes are the root alone: no height had to change. An edit at the start of a long chain changes the heights of all that rests on it, which is not measured here.
+
+**Finding ten readers** reads this many bytes, from the root of the index on:
+
+| Occurrences | Ten of all read an earlier tick | The first ten, if one in ten does | The first ten, if everybody does | Ten under one topic |
+|---:|---:|---:|---:|---:|
+| 10,000 | 228 | 762 | 4,821 | 2,792 |
+| 100,000 | 238 | 936 | 5,570 | 7,992 |
+| 1,000,000 | 388 | 2,473 | 6,333 | 12,171 |
+
+This was one run at commit `f05acec` on an M3 Max that others were using heavily, so no times are given. The bytes do not depend on that.
 
 ## A learner that is stopped and goes on
 

@@ -7,7 +7,7 @@ use crate::{Error, Id};
 
 #[cfg(feature = "snapshot")]
 pub use ordered1::{Projection, Report};
-pub use search::{Answer, Found};
+pub use search::{Answer, Found, Limits, Unanswered};
 
 /// Most hops that a plan may ask for.
 pub(crate) const MOST_HOPS: u8 = 16;

@@ -1,5 +1,7 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
-//! What an earlier release saved continues, with every result that it stored.
+//! What an earlier release saved continues with all of its evidence. Its results
+//! are not found, because causes are built by other rules since v0.9. They are
+//! computed again, to the same values, statuses and learned commits.
 //!
 //! To add a release, copy this file and its files in `tests/data` into a
 //! checkout of its tag and change it until it compiles there. Then run the
@@ -9,7 +11,7 @@
 //! more: leave out the tests that read files, and use `oldest_graph` for v0.4.2.
 //!
 //! A result is found by its cause. So the example has a use of every kind that a
-//! cause can hold, or a change of one would go unnoticed here.
+//! cause can hold.
 use knotrail::{
     compute::{
         Archive, Call, Codec, Dependence, Evolution, Evolve, Input, Operations, Options, Read,
@@ -140,6 +142,9 @@ impl Evolve for Totals {
 struct Bytes;
 impl Codec for Bytes {
     type Value = u64;
+    fn version(&self) -> Pin {
+        pin(b"u64, little endian")
+    }
     fn encode(&self, value: &u64) -> Vec<u8> {
         value.to_le_bytes().to_vec()
     }
@@ -270,7 +275,7 @@ fn write() {
     fs::write(dir.join(RESULTS), text).unwrap();
 }
 #[test]
-fn what_0_7_7_saved_continues_without_running_anything_again() {
+fn what_0_7_7_saved_continues_and_computes_its_results_again() {
     let expected = include_str!("data/saved-0.7.7.txt");
     let saved = include_bytes!("data/saved-0.7.7.db");
     continues("saved-0.7.7", saved, expected, graph);
@@ -280,6 +285,20 @@ fn so_does_what_0_4_2_saved() {
     let expected = include_str!("data/saved-0.4.2.txt");
     let saved = include_bytes!("data/saved-0.4.2.db");
     continues("saved-0.4.2", saved, expected, oldest_graph);
+}
+/// Where, value and commit are those of the earlier release. No cause and no
+/// provenance is.
+fn is_the_same_under_other_causes(found: &str, expected: &str) {
+    const NONE: &str = "-";
+    assert_eq!(found.lines().count(), expected.lines().count());
+    for (found, expected) in found.lines().zip(expected.lines()) {
+        let [found, expected] = [found, expected].map(|line| line.split(' ').collect::<Vec<_>>());
+        assert_eq!(found[..5], expected[..5]);
+        for (new, old) in found[5..].iter().zip(&expected[5..]) {
+            assert_eq!(*new == NONE, *old == NONE);
+            assert!(*new == NONE || new != old);
+        }
+    }
 }
 fn continues(name: &str, saved: &[u8], expected: &str, graph: fn(&mut Store<'_>) -> Pin) {
     let dir = scratch(name);
@@ -295,9 +314,17 @@ fn continues(name: &str, saved: &[u8], expected: &str, graph: fn(&mut Store<'_>)
         .unwrap();
     let graph = Graph::open(&store, first).unwrap();
     let trace = resumed.settle(&graph).unwrap();
-    assert_eq!((trace.ran(), trace.reused() > 0), (0, true));
-    assert_eq!(RUNS.get(), 0);
+    assert!(trace.ran() > 0);
+    assert_eq!(RUNS.get(), trace.ran() as u64);
     let mut found = results(NAMES[0], &store, &resumed);
+    // Saved again, everything is found.
+    archive.save(NAMES[0], &resumed).unwrap();
+    RUNS.set(0);
+    let again = archive.resume(NAMES[0], Totals, &store, LIMITS);
+    let mut again = again.unwrap().unwrap();
+    assert_eq!(again.settle(&graph).unwrap().ran(), 0);
+    assert_eq!(RUNS.get(), 0);
+    assert_eq!(results(NAMES[0], &store, &again), found);
     // It goes on as the session that was never saved does.
     let mut unsaved = session(&graph);
     for session in [&mut resumed, &mut unsaved] {
@@ -311,10 +338,16 @@ fn continues(name: &str, saved: &[u8], expected: &str, graph: fn(&mut Store<'_>)
     let resumed = archive.resume_evolution(NAMES[1], Totals, &mut store, LIMITS);
     let (mut resumed, _) = resumed.unwrap().unwrap();
     resumed.settle(&store).unwrap();
-    assert_eq!(resumed.session().spent().physical.operations, 0);
-    assert_eq!(RUNS.get(), 0);
+    assert!(RUNS.get() > 0);
     found += &results(NAMES[1], &store, resumed.session());
-    assert_eq!(found, expected);
+    is_the_same_under_other_causes(&found, expected);
+    // The old results were not there to be found, which is not damage.
+    assert_eq!(archive.rejected(), 0);
+    archive.save_evolution(NAMES[1], &resumed).unwrap();
+    RUNS.set(0);
+    let again = archive.resume_evolution(NAMES[1], Totals, &mut store, LIMITS);
+    again.unwrap().unwrap().0.settle(&store).unwrap();
+    assert_eq!(RUNS.get(), 0);
     let mut unsaved = evolution(&mut store, first);
     for evolution in [&mut resumed, &mut unsaved] {
         evolution.observe(&mut store, [(GIVEN, 70)]).unwrap();

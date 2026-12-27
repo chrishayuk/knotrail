@@ -254,6 +254,9 @@ pub fn encoded() -> u64 {
 }
 impl Codec for Rows {
     type Value = Vec<f32>;
+    fn version(&self) -> knotrail::Pin {
+        knotrail::pin(b"binary32, little endian")
+    }
     fn encode(&self, row: &Vec<f32>) -> Vec<u8> {
         ENCODED.fetch_add(1, Relaxed);
         death::encoding();

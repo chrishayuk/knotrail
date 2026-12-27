@@ -7,7 +7,7 @@ mod random;
 
 use knotrail::{
     cypher::parse, ordered2::*, snapshot, snapshot::Snapshot, Answer, Error, Filter, Found, Id,
-    Output, Pin, Projection, Query,
+    Limits, Output, Pin, Projection, Query, Unanswered,
 };
 use random::Random;
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,6 +17,14 @@ const ROOM: usize = 1 << 26;
 const MOST: usize = 2_000;
 /// Rows with more uses than this are read once in a query.
 const KEPT: usize = 16;
+/// No limit on reads.
+fn visits(visits: usize) -> Limits {
+    let reads = usize::MAX;
+    Limits { visits, reads }
+}
+fn over_visits<T>() -> Result<T, Unanswered> {
+    Err(Error::Limit.into())
+}
 const LABELS: [&str; 2] = ["Pump", "Tank"];
 const ROLES: [&str; 2] = ["FEEDS", "SPARE"];
 
@@ -213,11 +221,11 @@ struct Seen {
 impl Seen {
     fn compare(&mut self, query: &Query, graph: &Graph<'_>, old: Snapshot<'_>) {
         let Ok(expected) = query.inspect(old, MOST) else {
-            assert_eq!(query.run(graph, MOST), Err(Error::Limit), "{query:?}");
+            assert_eq!(query.run(graph, visits(MOST)), over_visits(), "{query:?}");
             self.refusals += 1;
             return;
         };
-        let answer = query.run(graph, expected.visits).unwrap();
+        let answer = query.run(graph, visits(expected.visits)).unwrap();
         assert_eq!(answer.commit, graph.commit());
         assert_eq!(answer.visits, expected.visits, "{query:?}");
         let (nodes, uses) = old.counts();
@@ -229,9 +237,19 @@ impl Seen {
         }
         let same = is_same(&answer.found, &expected.result);
         assert!(same, "{query:?}\n{answer:?}\n{expected:?}");
-        assert_eq!(query.run(graph, MOST).as_ref(), Ok(&answer));
+        assert_eq!(query.run(graph, visits(MOST)).as_ref(), Ok(&answer));
         if let Some(short) = expected.visits.checked_sub(1) {
-            assert_eq!(query.run(graph, short), Err(Error::Limit), "{query:?}");
+            assert_eq!(query.run(graph, visits(short)), over_visits(), "{query:?}");
+        }
+        let mut limits = Limits {
+            visits: expected.visits,
+            reads: answer.reads,
+        };
+        assert_eq!(query.run(graph, limits).as_ref(), Ok(&answer));
+        if let Some(short) = answer.reads.checked_sub(1) {
+            limits.reads = short;
+            let refused = Err(Unanswered::Reads(short));
+            assert_eq!(query.run(graph, limits), refused, "{query:?}");
         }
         if let Found::Nodes(nodes) = &answer.found {
             for node in nodes {
@@ -386,7 +404,7 @@ fn small() -> (Store<'static>, Pin) {
 fn a_small_graph_answers_as_worked_out_by_hand() {
     let (store, tip) = small();
     let graph = Graph::open(&store, tip).unwrap();
-    for (text, visits, reads, ids) in [
+    for (text, cost, reads, ids) in [
         (
             "MATCH (a {id:1})-[:FEEDS]->(b) RETURN b.id",
             4,
@@ -421,12 +439,67 @@ fn a_small_graph_answers_as_worked_out_by_hand() {
         let query = parse(text).unwrap();
         let expected = Answer {
             commit: tip,
-            visits,
+            visits: cost,
             reads,
             found: Found::Ids(ids.to_vec()),
         };
-        assert_eq!(query.run(&graph, visits), Ok(expected), "{text}");
-        assert_eq!(query.run(&graph, visits - 1), Err(Error::Limit), "{text}");
+        assert_eq!(query.run(&graph, visits(cost)), Ok(expected), "{text}");
+        assert_eq!(query.run(&graph, visits(cost - 1)), over_visits(), "{text}");
+    }
+}
+/// The counts are written down, so that they are the same on every platform. One
+/// owner has a long row, and ten others read what it reads.
+#[test]
+fn visits_and_reads_are_these_counts() {
+    const LONG: Id = 1_000;
+    const FIRST: Id = 100;
+    let wire = |target| Wire {
+        edge: 0,
+        target,
+        role: ROLES[0],
+    };
+    let mut plain: Plain = (FIRST..FIRST + LONG)
+        .map(|id| (id, (LABELS[1], vec![])))
+        .collect();
+    plain.insert(1, (LABELS[0], (FIRST..FIRST + LONG).map(wire).collect()));
+    for id in 2..=11 {
+        let row = [FIRST, FIRST + 1, FIRST, FIRST + id].map(wire);
+        plain.insert(id, (LABELS[0], row.to_vec()));
+    }
+    let both = Both::import(plain);
+    let graph = both.graph();
+    for (text, cost, reads, paths) in [
+        // A start and one use, for which the whole row is read.
+        ("(a {id:900})<-[:FEEDS]-(b)", 2, 1_000, 1),
+        ("(a {id:101})<-[:FEEDS]-(b)", 12, 1_040, 11),
+        ("(a {id:100})<-[:FEEDS]-(b)", 22, 1_040, 21),
+        ("(a {id:1})-[:FEEDS]->(b)", 1_001, 1_000, 1_000),
+        ("(a {id:2})-[:FEEDS]->(b)", 5, 4, 4),
+        // The long row once, and each of the short ones for three targets.
+        ("(a:Tank)<-[:FEEDS]-(b)", 2_051, 1_120, 1_040),
+        ("(a)-[:FEEDS]->(b)", 2_051, 1_040, 1_040),
+    ] {
+        let query = parse(&format!("MATCH {text} RETURN count(b)")).unwrap();
+        let limits = Limits {
+            visits: cost,
+            reads,
+        };
+        let expected = Answer {
+            commit: both.tip,
+            visits: cost,
+            reads,
+            found: Found::Count(paths),
+        };
+        assert_eq!(query.run(&graph, limits), Ok(expected), "{text}");
+        let fewer_visits = Limits {
+            visits: cost - 1,
+            ..limits
+        };
+        assert_eq!(query.run(&graph, fewer_visits), over_visits(), "{text}");
+        for reads in [0, reads / 2, reads - 1] {
+            let fewer = Limits { reads, ..limits };
+            assert_eq!(query.run(&graph, fewer), Err(Unanswered::Reads(reads)));
+        }
     }
 }
 #[test]
@@ -440,7 +513,7 @@ fn plans_out_of_bounds_are_refused() {
             max,
             ..query.clone()
         };
-        assert_eq!(query.run(&graph, MOST), Err(Error::Limit));
+        assert_eq!(query.run(&graph, visits(MOST)), over_visits());
     }
 }
 /// Damage anywhere either changes nothing or refuses the whole answer, also when
@@ -464,7 +537,9 @@ fn a_damaged_chunk_gives_no_partial_answer() {
     for arrow in ["-[:FEEDS]->", "<-[:FEEDS]-"] {
         let queries = [whole(arrow), first(arrow)];
         let graph = both.graph();
-        let expected = queries.each_ref().map(|q| q.run(&graph, MOST).unwrap());
+        let expected = queries
+            .each_ref()
+            .map(|q| q.run(&graph, visits(MOST)).unwrap());
         assert_eq!(expected[0].visits as Id, 3 * NODES);
         let mut in_the_middle = 0;
         for at in (0..segment.bytes().len()).step_by(97) {
@@ -477,7 +552,7 @@ fn a_damaged_chunk_gives_no_partial_answer() {
             let Ok(graph) = Graph::open(&store, both.tip) else {
                 continue;
             };
-            let answers = queries.each_ref().map(|q| q.run(&graph, MOST));
+            let answers = queries.each_ref().map(|q| q.run(&graph, visits(MOST)));
             for (answer, expected) in answers.iter().zip(&expected) {
                 if let Ok(answer) = answer {
                     assert_eq!(answer, expected);
@@ -502,6 +577,10 @@ fn a_lost_chunk_is_not_taken_for_a_miss() {
     let graph = Graph::open(&only, next.pin()).unwrap();
     for start in ["(a)", "(a {id:1})", "(a {id:9})"] {
         let query = parse(&format!("MATCH {start}-[:FEEDS]->(b) RETURN b")).unwrap();
-        assert_eq!(query.run(&graph, MOST), Err(Error::Missing), "{start}");
+        assert_eq!(
+            query.run(&graph, visits(MOST)),
+            Err(Error::Missing.into()),
+            "{start}"
+        );
     }
 }

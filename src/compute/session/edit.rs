@@ -1,15 +1,16 @@
 //! What a caller changes: observations, corrections and revisions.
-use super::{declared, longest_delay, Session};
+use super::Session;
 use crate::{
     compute::{
         evidence::{ByOccurrence, Correction},
+        log::Note,
         reach::{between, everything, Difference},
         topics::{moved, Declared, FOREVER},
         unwind::concluded,
         Absent, Evaluation, Operations, Place, Refusal, Trace,
     },
     ordered2::{Graph, Maps},
-    Id,
+    Id, Pin,
 };
 use std::{collections::BTreeSet, ops::Range, sync::Arc};
 
@@ -24,6 +25,11 @@ impl<O: Operations> Session<O> {
         ticks: Range<u64>,
     ) -> Result<BTreeSet<Id>, Refusal<O::Error>> {
         let mut touched = BTreeSet::new();
+        let edited = || difference.changed.iter().chain(&difference.removed);
+        self.state.learn(graph, edited().copied())?;
+        if let Some(base) = &mut self.state.base {
+            base.note_edits(edited());
+        }
         for id in &difference.removed {
             touched.extend(self.state.topics.of(*id, ticks.start));
             self.state.set_topics(*id, &ticks, &Declared::default());
@@ -34,19 +40,18 @@ impl<O: Operations> Session<O> {
         for id in &difference.changed {
             let row = graph.row(*id)?;
             self.meter.read(row.uses().len())?;
-            let delay = longest_delay(&self.ops, &row);
+            let declared = Declared::of(&self.ops, &graph.get(*id)?, row.uses());
             match ticks.end == FOREVER {
-                true => self.state.note_delay(*id, delay),
+                true => self.state.note_delay(*id, declared.delay),
                 // The next tick does not run on this graph.
-                false => self.state.lengthen(delay),
+                false => self.state.lengthen(declared.delay),
             }
             let before = self.state.topics.of(*id, ticks.start).collect();
-            let declared = declared(&self.ops, &graph.get(*id)?, &row);
             self.state.set_topics(*id, &ticks, &declared);
             let is_rewritten = difference.rewritten.contains(id);
             touched.extend(moved(before, &declared.topics, is_rewritten));
         }
-        Ok(self.state.topics.watchers(&touched, ticks.start))
+        Ok(self.state.watchers(graph, &touched, ticks.start)?)
     }
     /// Start the next tick with the given values supplied to occurrences.
     pub fn observe(
@@ -71,6 +76,7 @@ impl<O: Operations> Session<O> {
             self.begin();
         }
         self.state.evidence.observations.push(values);
+        self.state.tell(Note::Observe { tick });
         let run = |session: &mut Self| session.next_tick(graph, tick);
         concluded(self, run, |session, is_done| {
             if is_done {
@@ -112,7 +118,7 @@ impl<O: Operations> Session<O> {
                 let seeds: BTreeSet<Id> = supplied
                     .chain(delayed)
                     .chain(in_doubt.into_iter().flatten())
-                    .chain(topics.watchers(&touched, tick))
+                    .chain(self.state.watchers(graph, &touched, tick)?)
                     .chain(difference.changed)
                     .collect();
                 self.clear(tick, &difference.removed);
@@ -187,6 +193,7 @@ impl<O: Operations> Session<O> {
             return Err(Absent::Observation { node, tick }.into());
         }
         self.attempt(|session| {
+            session.state.tell(Note::Correct(place, correction.clone()));
             session.state.correct(place, correction);
             session.change(graph, BTreeSet::from([place]))
         })
@@ -194,7 +201,79 @@ impl<O: Operations> Session<O> {
     /// Move to another revision in the same store. Only operations within
     /// reach of a difference are affected.
     pub fn revise(&mut self, graph: &Graph<'_>) -> Result<Trace, Refusal<O::Error>> {
+        self.revise_from(graph, 0, None)
+    }
+    /// Move to another revision from a tick on. Earlier ticks keep the commit
+    /// they ran on, with their results. Zero moves all of them, as
+    /// [`Session::revise`] does, and the number of ticks only those to come.
+    ///
+    /// The reason is the pin of something that the caller keeps, such as a
+    /// [receipt](crate::substitution). It goes into the log as it is.
+    ///
+    /// While ticks run on different commits, [`Session::skip_provenance`] is not
+    /// possible. If it was on, this ends it and works out all provenance first.
+    /// The cost is that of comparing the two revisions once for each tick.
+    pub fn revise_from(
+        &mut self,
+        graph: &Graph<'_>,
+        from: u64,
+        reason: Option<Pin>,
+    ) -> Result<Trace, Refusal<O::Error>> {
         self.start_call();
+        if from > self.ticks() {
+            return Err(Absent::Tick(from).into());
+        }
+        let note = Note::Revise {
+            from,
+            reason: reason.map(Box::new),
+        };
+        match from == 0 && self.state.revisions.is_fixed() {
+            true => self.revise_all(graph, note),
+            false => self.revise_rest(graph, from, note),
+        }
+    }
+    fn revise_rest(
+        &mut self,
+        graph: &Graph<'_>,
+        from: u64,
+        note: Note<O::Value>,
+    ) -> Result<Trace, Refusal<O::Error>> {
+        let ticks = self.ticks();
+        let supplied: BTreeSet<Id> = (from..ticks)
+            .flat_map(|tick| self.state.evidence.at(tick))
+            .collect();
+        for id in supplied {
+            Refusal::unless(graph.get(id), Refusal::Stranded(id))?;
+        }
+        self.attempt(|session| {
+            session.state.tell(note);
+            let mut trace = Trace::default();
+            if !session.traces_provenance() {
+                // There is an order only while all ticks run on one commit.
+                let before = Graph::open(graph.store(), session.revision())?;
+                session.state.drop_order();
+                trace = session.change_everywhere(&before)?;
+            }
+            let mut affected = BTreeSet::new();
+            for tick in from..=ticks {
+                affected.extend(session.redirect(tick, graph)?);
+            }
+            if from == 0 {
+                session.state.fix_revision(graph.commit());
+            }
+            // What an earlier graph had and this one lacks is not in doubt.
+            affected.retain(|place| session.state.stale.contains(*place));
+            if session.evaluation() == Evaluation::Eager {
+                trace.extend(session.evaluate(graph, affected)?);
+            }
+            Ok(trace)
+        })
+    }
+    fn revise_all(
+        &mut self,
+        graph: &Graph<'_>,
+        note: Note<O::Value>,
+    ) -> Result<Trace, Refusal<O::Error>> {
         let before = Graph::open(graph.store(), self.revision())?;
         let difference = between(&self.meter, &before, graph)?;
         // A cold run could not supply a value to an occurrence that is gone.
@@ -204,6 +283,7 @@ impl<O: Operations> Session<O> {
         }
         let ticks = self.ticks();
         let trace = self.attempt(|session| {
+            session.state.tell(note);
             let watchers = session.follow_rows(graph, &difference, 0..FOREVER)?;
             session.state.fix_revision(graph.commit());
             if session.state.is_probe() {
@@ -235,18 +315,18 @@ impl<O: Operations> Session<O> {
         Ok(trace)
     }
     /// Run one tick on another commit, or the next one if it is still to
-    /// come. This marks what that can affect and runs nothing.
+    /// come. This marks what that can affect, returns it and runs nothing.
     pub(in crate::compute) fn redirect(
         &mut self,
         tick: u64,
         graph: &Graph<'_>,
-    ) -> Result<Difference, Refusal<O::Error>> {
+    ) -> Result<BTreeSet<Place>, Refusal<O::Error>> {
         let before = *self.graphs(graph).at(tick)?.graph();
         let difference = between(&self.meter, &before, graph)?;
         if tick == self.ticks() {
             self.follow_rows(graph, &difference, tick..FOREVER)?;
             self.state.set_revision(tick, graph.commit());
-            return Ok(difference);
+            return Ok(BTreeSet::new());
         }
         let watchers = self.follow_rows(graph, &difference, tick..tick + 1)?;
         self.state.set_revision(tick, graph.commit());
@@ -257,8 +337,8 @@ impl<O: Operations> Session<O> {
         let seeds = ids.map(|id| (tick, *id)).collect();
         let mut affected = self.further_downstream(graph, seeds)?;
         affected.retain(|(at, id)| *at > tick || !difference.removed.contains(id));
-        self.mark(affected);
-        Ok(difference)
+        self.mark(affected.iter().copied());
+        Ok(affected)
     }
     /// Run this tick and all after it on another commit, while nothing is known
     /// from there on. This costs what is different, however many ticks follow.

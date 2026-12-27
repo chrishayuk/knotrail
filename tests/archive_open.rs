@@ -32,6 +32,9 @@ const OLD: &str = "CREATE TABLE compute_session(
 struct Bytes;
 impl Codec for Bytes {
     type Value = Vec<u8>;
+    fn version(&self) -> knotrail::Pin {
+        knotrail::pin(b"the bytes themselves")
+    }
     fn encode(&self, value: &Vec<u8>) -> Vec<u8> {
         value.clone()
     }

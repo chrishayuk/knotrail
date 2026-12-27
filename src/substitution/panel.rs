@@ -1,5 +1,5 @@
 //! Running both versions on the same observations.
-use super::{boundary::Part, Contract, Gap, Verdict};
+use super::{boundary::Part, Contract, Gap, Span, Verdict};
 use crate::{
     compute::{Evaluation, Operations, Options, Refusal, Session, Status},
     ordered2::{wire::Writer, Graph},
@@ -12,6 +12,8 @@ use std::{
 
 /// Leads what a version is the digest of.
 const VERSION: &[u8] = b"knotrail.substitution.panel.3";
+/// Leads the numerical rules in there, if they are declared.
+const NUMERICS: u8 = 2;
 
 /// How much of the graph a [`Panel`] runs and compares.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,6 +33,10 @@ pub enum Scope {
 }
 /// Accepts a replacement if nothing outside the region gives another result,
 /// and nothing that is watched does, after each of some observations.
+///
+/// **Both versions run from the first tick.** That says nothing about a
+/// replacement that an [`Evolution`](crate::compute::Evolution) takes up later,
+/// because its delayed reads then find no past.
 ///
 /// Values are compared by [identity](Operations::identity), so one bit is a
 /// difference. [`Tolerant`](super::Tolerant) allows more. A use that now reads
@@ -185,6 +191,11 @@ impl<O: Operations<Value: Clone>, F: Fn() -> O> Contract for Panel<O, F> {
         let mut w = Writer::new();
         w.raw(VERSION);
         w.raw(&ops.version());
+        // No scope has this number, so nothing without them gives these bytes.
+        if let Some(numerics) = ops.numerics() {
+            w.byte(NUMERICS);
+            w.raw(&numerics);
+        }
         w.byte(match self.scope {
             Scope::Graph => 0,
             Scope::Readers => 1,
@@ -200,6 +211,12 @@ impl<O: Operations<Value: Clone>, F: Fn() -> O> Contract for Panel<O, F> {
             }
         }
         pin(&w.finish())
+    }
+    fn span(&self) -> Span {
+        Span {
+            from: 0,
+            judged: 0..self.observations.len() as u64,
+        }
     }
     fn observe(&self, graph: &Graph<'_>, part: &Part) -> Result<Behaviour, Refusal<O::Error>> {
         self.look(graph, part, |_, _, _| {})

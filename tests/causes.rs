@@ -7,9 +7,18 @@ use knotrail::{
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Record, Store, Value},
     pin, Id, Pin,
 };
-use std::{collections::BTreeSet, env, fmt::Write, fs};
+use std::{collections::BTreeSet, env, fmt::Write, fs, path::Path};
 
 const OUT: &str = "KNOTRAIL_WRITE_CAUSES";
+/// With numerical rules that are declared, and without.
+const FIXTURES: [(Rules, &str, &str); 2] = [
+    (RULES, "causes.json", include_str!("data/causes.json")),
+    (
+        UNDECLARED,
+        "causes-undeclared.json",
+        include_str!("data/causes-undeclared.json"),
+    ),
+];
 const TICKS: u64 = 3;
 const GIVEN: Id = 1;
 const TWINS: [Id; 2] = [2, 3];
@@ -48,12 +57,19 @@ mod role {
 const TOPICS: [(&str, &[u8]); 2] = [("shelf", b"a"), ("shelf", b"\xff\0")];
 const METHOD: &[u8] = b"left to right, binary64";
 
-struct Rules;
+/// The operations, and the numerical rules that they declare.
+#[derive(Clone, Copy)]
+struct Rules(Option<&'static [u8]>);
+const RULES: Rules = Rules(Some(b"wrapping, 64 bits"));
+const UNDECLARED: Rules = Rules(None);
 impl Operations for Rules {
     type Value = u64;
     type Error = String;
     fn version(&self) -> Pin {
         pin(b"causes 1")
+    }
+    fn numerics(&self) -> Option<Pin> {
+        self.0.map(pin)
     }
     fn method(&self, node: &Occurrence<'_>) -> Option<Pin> {
         (node.record.label == does::FAST).then(|| pin(METHOD))
@@ -194,10 +210,10 @@ fn first() -> Vec<Edit> {
     ]);
     edits
 }
-fn computed(store: &mut Store<'_>) -> Evolution<Rules> {
+fn computed(store: &mut Store<'_>, rules: Rules) -> Evolution<Rules> {
     let base = commit(store, &[], &first()).unwrap().admit(store).unwrap();
     let base = Graph::open(store, base).unwrap();
-    let mut evolution = Evolution::new(Rules, &base, Options::DEFAULT).unwrap();
+    let mut evolution = Evolution::new(rules, &base, Options::DEFAULT).unwrap();
     let given = [
         vec![(GIVEN, 5)],
         vec![(GIVEN, 6), (ASKS, 1), (TWINS[1], 8)],
@@ -244,9 +260,9 @@ fn declared(record: &Record<'_>) -> String {
 fn used(edge: &Outgoing<'_>, target: &Occurrence<'_>, is_selected: bool) -> String {
     let (id, to, port) = (edge.id, edge.target, edge.port);
     let (weight, record) = (edge.weight.to_bits(), declared(&edge.record));
-    let delay = Rules.delay(edge);
-    let value_only = Rules.dependence(edge, target) == Dependence::Value;
-    let (candidate, optional) = (Rules.is_candidate(edge), Rules.accepts_pending(edge));
+    let delay = RULES.delay(edge);
+    let value_only = RULES.dependence(edge, target) == Dependence::Value;
+    let (candidate, optional) = (RULES.is_candidate(edge), RULES.accepts_pending(edge));
     format!(
         r#"{{"id":{id},"target":{to},"weight":"{weight:016x}","port":{port},{record},"delay":{delay},"value_only":{value_only},"candidate":{candidate},"selected":{is_selected},"goes_on_without":{optional}}}"#
     )
@@ -257,8 +273,9 @@ fn fixture(store: &Store<'_>, session: &Session<Rules>) -> String {
         list(all.map(|(kind, key)| format!(r#"["{kind}","{}"]"#, hex(key))))
     };
     let mut out = format!(
-        "{{\"version\":{},\"ticks\":[",
-        quoted(Some(Rules.version()))
+        "{{\"version\":{},\"numerics\":{},\"ticks\":[",
+        quoted(Some(RULES.version())),
+        quoted(session.operations().numerics())
     );
     for tick in 0..session.ticks() {
         let graph = Graph::open(store, session.revision_at(tick).unwrap()).unwrap();
@@ -266,20 +283,20 @@ fn fixture(store: &Store<'_>, session: &Session<Rules>) -> String {
         for (i, node) in graph.nodes().unwrap().iter().enumerate() {
             let row = graph.row(node.id).unwrap();
             let row = row.uses();
-            let candidates = row.iter().filter(|edge| Rules.is_candidate(edge));
+            let candidates = row.iter().filter(|edge| RULES.is_candidate(edge));
             let selected = candidates.map(|edge| edge.id).min();
             let uses = row.iter().map(|edge| {
                 let target = graph.get(edge.target).unwrap();
                 format!("\n   {}", used(edge, &target, selected == Some(edge.id)))
             });
             let (uses, record) = (list(uses), declared(&node.record));
-            let (found, watches) = (Rules.topics(node, row), Rules.watches(node));
+            let (found, watches) = (RULES.topics(node, row), RULES.watches(node));
             let mut observed = session.observed(node.id);
             let observed = observed.find(|o| o.tick == tick && o.counts);
-            let observed = quoted(observed.map(|o| Rules.identity(o.value)));
+            let observed = quoted(observed.map(|o| RULES.identity(o.value)));
             let is_replaced = (tick, node.id) == (REPLACED.0, REPLACED.1);
-            let replaced = quoted(is_replaced.then(|| Rules.identity(&REPLACED.2)));
-            let value = session.value(tick, node.id).map(|v| Rules.identity(v));
+            let replaced = quoted(is_replaced.then(|| RULES.identity(&REPLACED.2)));
+            let value = session.value(tick, node.id).map(|v| RULES.identity(v));
             let (id, comma) = (node.id, if i == 0 { "" } else { "," });
             write!(
                 out,
@@ -289,7 +306,7 @@ fn fixture(store: &Store<'_>, session: &Session<Rules>) -> String {
   "cause":{},
   "provenance":{},
   "uses":{uses}}}"#,
-                quoted(Rules.method(node)),
+                quoted(RULES.method(node)),
                 topics(found),
                 topics(watches),
                 quoted(value),
@@ -303,24 +320,32 @@ fn fixture(store: &Store<'_>, session: &Session<Rules>) -> String {
     out + "]}\n"
 }
 #[test]
-#[ignore = "writes the fixture to the file named by KNOTRAIL_WRITE_CAUSES"]
+#[ignore = "writes the fixtures into the directory named by KNOTRAIL_WRITE_CAUSES"]
 fn write() {
-    let mut store = Store::new();
-    let evolution = computed(&mut store);
-    let text = fixture(&store, evolution.session());
-    fs::write(env::var_os(OUT).unwrap(), text).unwrap();
+    let dir = env::var_os(OUT).unwrap();
+    for (rules, name, _) in FIXTURES {
+        let mut store = Store::new();
+        let evolution = computed(&mut store, rules);
+        let text = fixture(&store, evolution.session());
+        fs::write(Path::new(&dir).join(name), text).unwrap();
+    }
 }
 #[test]
 fn causes_are_those_of_the_fixture() {
+    for (rules, _, expected) in FIXTURES {
+        is_as_expected(rules, expected);
+    }
+}
+fn is_as_expected(rules: Rules, expected: &str) {
     let mut store = Store::new();
-    let evolution = computed(&mut store);
+    let evolution = computed(&mut store, rules);
     let session = evolution.session();
     assert_eq!(session.ticks(), TICKS);
     let found = fixture(&store, session);
-    for (found, expected) in found.lines().zip(include_str!("data/causes.json").lines()) {
+    for (found, expected) in found.lines().zip(expected.lines()) {
         assert_eq!(found, expected);
     }
-    assert_eq!(found, include_str!("data/causes.json"));
+    assert_eq!(found, expected);
 
     // The graph meets what it is meant to meet.
     let cause = |tick, id| session.cause(tick, id).unwrap();

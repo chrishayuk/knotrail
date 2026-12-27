@@ -5,7 +5,7 @@ use knotrail::{
     cypher::parse,
     ordered2::{import, Graph, Store, Verify},
     snapshot::{encode, Edge, Node, Snapshot},
-    Found, Id, Pin, Projection,
+    Found, Id, Limits, Pin, Projection,
 };
 use std::{hint::black_box, mem::zeroed};
 
@@ -24,6 +24,11 @@ fn instructions() -> u64 {
         assert_eq!(failed, 0);
         usage.ri_instructions
     }
+}
+/// No limit on reads, because all of them are to be measured.
+fn within(visits: usize) -> Limits {
+    let reads = usize::MAX;
+    Limits { visits, reads }
 }
 fn cost(work: impl FnOnce()) -> u64 {
     let before = instructions();
@@ -102,7 +107,7 @@ fn worst() {
     let plan = parse("MATCH (a {id:5})<-[:FEEDS]-(b) RETURN b.id").unwrap();
     let on_ordered1 = cost(|| assert_eq!(plan.inspect(old, 2).unwrap().visits, 2));
     let mut reads = 0;
-    let on_ordered2 = cost(|| reads = plan.run(&graph, 2).unwrap().reads);
+    let on_ordered2 = cost(|| reads = plan.run(&graph, within(2)).unwrap().reads);
     assert_eq!(reads as Id, USES);
     println!("2 visits, {reads} reads: {on_ordered1} and {on_ordered2} instructions");
 }
@@ -175,7 +180,7 @@ fn costs() {
             for (at, graph) in (1..).zip(&graphs) {
                 costs[at] = cost(|| {
                     for plan in &plans {
-                        let answer = plan.run(graph, limit).unwrap();
+                        let answer = plan.run(graph, within(limit)).unwrap();
                         visits[at] += answer.visits;
                         results[at] += match answer.found {
                             Found::Nodes(nodes) => nodes.len(),
@@ -200,8 +205,8 @@ fn costs() {
         };
         let refused = [
             often(&|| plan.inspect(old, 10).is_err()),
-            often(&|| plan.run(&graphs[0], 10).is_err()),
-            often(&|| plan.run(&graphs[1], 10).is_err()),
+            often(&|| plan.run(&graphs[0], within(10)).is_err()),
+            often(&|| plan.run(&graphs[1], within(10)).is_err()),
         ];
         println!("the long row, refused after 10 visits: {refused:?}");
     }

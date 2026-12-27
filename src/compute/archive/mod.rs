@@ -14,7 +14,7 @@ use super::{
     memo::{Recall, Recalled},
     progress::{ArchiveId, Saved, SavedIn},
     timeline::{Held, Kept},
-    Evolution, Evolve, Evolved, Operations, Options, Refusal, Session,
+    Codec, Evolution, Evolve, Evolved, Operations, Options, Refusal, Session,
 };
 use crate::{
     database::{connect, create, has_table, log_ahead, patiently},
@@ -25,7 +25,7 @@ use crate::{
     Error, Pin,
 };
 use cache::Cache;
-use layout::{digest, Kind};
+use layout::Kind;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -82,15 +82,6 @@ struct Found<V> {
     saved: Option<Saved>,
 }
 
-/// Converts a consumer's values to and from bytes.
-pub trait Codec: Send + Sync {
-    /// The same type as [`Operations::Value`].
-    type Value;
-    /// Every bit that [`Operations::identity`] covers.
-    fn encode(&self, value: &Self::Value) -> Vec<u8>;
-    /// None for bytes this codec does not understand.
-    fn decode(&self, bytes: &[u8]) -> Option<Self::Value>;
-}
 /// Experimental store for sessions and their results, in a private file.
 ///
 /// Digests catch accidental damage. They do not protect against someone who
@@ -170,13 +161,16 @@ impl<C: Codec> Archive<C> {
     /// full each time.
     ///
     /// The session of an evolution is refused, because its edits would be
-    /// missing. Use [`Archive::save_evolution`]. A probe is refused too, because
+    /// missing. Use [`Archive::save_evolution`]. So is one whose ticks ran on
+    /// different commits, after [`Session::revise_from`]. A probe is refused too, because
     /// nothing of it may remain.
     pub fn save<O>(&self, name: &str, session: &Session<O>) -> Result<(), Failure>
     where
         O: Operations<Value = C::Value>,
     {
-        if session.is_driven() {
+        // It keeps one commit, and that of an evolution or of a session that
+        // moved on at a later tick is not all there is to know.
+        if session.is_driven() || !session.state().revisions.is_fixed() {
             return Err(Error::Unsupported.into());
         }
         self.store(name, &layout::SESSION, session)
@@ -460,7 +454,7 @@ impl<C: Codec> Archive<C> {
         let Some((id, identity, bytes, used)): Option<Found> = found else {
             return Ok(None);
         };
-        let is_intact = digest(layout::RESULT, [cause, &identity, &bytes]) == id;
+        let is_intact = layout::result(&self.codec, cause, &identity, &bytes) == id;
         let value = is_intact.then(|| self.codec.decode(&bytes)).flatten();
         let value = Arc::new(value.ok_or(Error::Invalid)?);
         let kept = Kept {
