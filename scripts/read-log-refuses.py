@@ -5,7 +5,7 @@ was left alone.
 
 Standard library only. Usage: read-log-refuses.py FILE.db
 """
-import os, shutil, sqlite3, subprocess, sys, tempfile
+import hashlib, os, shutil, sqlite3, struct, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 READER = os.path.join(HERE, "read-log.py")
@@ -82,10 +82,29 @@ def a_row_of_a_tick_dropped(db, s):
     db.execute("delete from knotrail_tick where session=? and tick=1", (s,))
 
 
+def a_commit_of_a_tick_with_every_digest_made_to_fit(db, s):
+    """What no digest shows: only the rule for the commit of a tick does. This
+    writes as a writer would, so it follows the format page for three digests."""
+    def words(d): return struct.unpack("<4Q", d)
+    first = row(db, s, 0)[1]
+    content, old = db.execute("select content, digest from knotrail_tick where session=? and tick=0", (s,)).fetchone()
+    content = bytearray(content); content[3] ^= 0x20; content = bytes(content)
+    new = hashlib.sha256(b"knotrail.tick.4" + bytes(first) + struct.pack("<Q", 0) + content).digest()
+    db.execute("update knotrail_tick set content=?, digest=? where session=? and tick=0", (content, new, s))
+    name, held = db.execute("select name, content from knotrail_session where id=?", (s,)).fetchone()
+    sums = struct.unpack("<4Q", held[-32:])
+    sums = [(a - b + c) % 2**64 for a, b, c in zip(sums, words(bytes(old)), words(new))]
+    held = bytes(held[:-32]) + struct.pack("<4Q", *sums)
+    name = name.encode()
+    digest = hashlib.sha256(b"knotrail.session.4" + struct.pack("<Q", len(name)) + name + held).digest()
+    db.execute("update knotrail_session set content=?, digest=? where id=?", (held, digest, s))
+
+
 FAULTS = [a_byte_of_an_entry, a_byte_of_a_commit, a_byte_of_a_digest, a_byte_of_the_last_entry,
           two_entries_swapped, the_last_entry_dropped, a_middle_entry_dropped,
           a_middle_entry_dropped_and_the_rest_renumbered, one_entry_more_behind_the_end,
-          the_log_of_another_session, a_row_of_a_tick_dropped]
+          the_log_of_another_session, a_row_of_a_tick_dropped,
+          a_commit_of_a_tick_with_every_digest_made_to_fit]
 
 
 def main():

@@ -7,8 +7,8 @@ it that way: change it from the page, not from the other reader.
 
 Standard library only. Usage: read-log.py FILE.db [-v]
 Exit status 0 if every session checks, 1 otherwise.
-Where the page left a choice open, this reader tries the readings in ALTS and
-says which one reproduced the stored digest.
+Commits of ticks that the page lets no reader check without the operations are
+counted and printed as NOT CHECKED, so that nobody takes them for checked.
 """
 import hashlib, sqlite3, struct, sys
 
@@ -114,12 +114,9 @@ def check_session(db, sid, name, fmt, content, digest, verbose):
     P = []; N = []
     if fmt != 4: return ["format is %r, not 4" % (fmt,)], N
     nb = name.encode() if isinstance(name, str) else bytes(name)
-    alts = {"blob(name)+content": sha(b"knotrail.session.4", u64b(len(nb)), nb, content),
-            "name+content": sha(b"knotrail.session.4", nb, content),
-            "blob(name)+blob(content)": sha(b"knotrail.session.4", u64b(len(nb)), nb, u64b(len(content)), content)}
-    hit = [k for k, v in alts.items() if v == bytes(digest)]
-    if hit: N.append("session digest reproduced with reading: " + hit[0])
-    else: P.append("digest of the session row is not reproduced by any reading")
+    # The name as a text, so with its length, then the content without one.
+    if sha(b"knotrail.session.4", u64b(len(nb)), nb, content) != bytes(digest):
+        P.append("digest of the session row is not reproduced")
     try:
         r = Rd(content)
         causes = r.u64(); rc = contract(r); nent = r.u64(); last = r.pin(); nticks = r.u64()
@@ -149,6 +146,7 @@ def check_session(db, sid, name, fmt, content, digest, verbose):
     # replay
     nobs = 0; cur = None; tick_commit = []; tick_entry = []; corr = []  # corr[t] = {occ: {"r":n|None,"w":n|None}}
     occs = []; rebase = None; begin_commit = None
+    revises = False; learns = False; corrects = False
     for i, e in enumerate(ents):
         if e is None: continue
         k = e["kind"]
@@ -173,6 +171,10 @@ def check_session(db, sid, name, fmt, content, digest, verbose):
             for t in range(e["first"], nobs): tick_commit[t] = e["commit"]
         elif k == 8:
             rebase = e["from"]
+        if k == 7: revises = True
+        elif k == 8 or (i > 0 and e["commit"] != cur): learns = True
+        if k in (3, 4, 5, 6): corrects = True
+        if i == 0: begin_commit = e["commit"]
         cur = e["commit"]
     good = [e for e in ents if e is not None]
     if len(rows) != nent: P.append("row says %d entries, the log has %d" % (nent, len(rows)))
@@ -183,7 +185,13 @@ def check_session(db, sid, name, fmt, content, digest, verbose):
     # ticks
     trs = db.execute("select tick, content, digest from knotrail_tick where session=? order by tick", (sid,)).fetchall()
     if [t for t, _, _ in trs] != list(range(nobs)): P.append("rows of ticks are %s, expected 0..%d" % ([t for t, _, _ in trs], nobs - 1))
-    tot = [0, 0, 0, 0]; evo = rebase is not None; mism = 0
+    # Session or evolution, by the rule of the page. Only a session revises and
+    # only an evolution learns. With neither sign the rule for sessions holds
+    # as long as nothing was corrected; otherwise the commits stay unchecked.
+    if revises and learns: P.append("the log revises as a session and learns as an evolution")
+    evo = learns and not revises
+    unknown = not revises and not learns and corrects
+    tot = [0, 0, 0, 0]; unchecked = 0
     for t, c, dg in trs:
         c = bytes(c); dg = bytes(dg)
         if first_digest and sha(b"knotrail.tick.4", first_digest, u64b(t), c) != dg: P.append("tick %d: digest not reproduced" % t)
@@ -199,13 +207,17 @@ def check_session(db, sid, name, fmt, content, digest, verbose):
             if corr[t][o]["r"] is not None: exp.append((o, 0, corr[t][o]["r"]))
             if corr[t][o]["w"] is not None: exp.append((o, 1, corr[t][o]["w"]))
         if got != exp: P.append("tick %d: corrections %s, the log gives %s" % (t, got, exp))
-        if tc != tick_commit[t]: mism += 1
+        if evo:
+            start = rebase if rebase is not None else begin_commit
+            if t == 0 and tc != start: P.append("tick 0: its commit is not the one the evolution started from")
+            elif t > 0: unchecked += 1
+        elif unknown: unchecked += 1
+        elif tc != tick_commit[t]: P.append("tick %d: its commit is not the one the log gives" % t)
         if verbose: print("    tick %d commit %s observe-entry %d corrections %s" % (t, tc.hex()[:12], oe, got))
-    if mism:
-        N.append("%d of %d ticks have a commit other than the session rule gives; %s" % (
-            mism, len(trs), "the log has a Rebase, so read as an evolution (not checkable without the operations)" if evo
-            else "no Rebase in the log: cannot tell an evolution from damage"))
-        if not evo: N.append("UNDECIDED: commits of ticks")
+    if unchecked:
+        N.append("NOT CHECKED: the commits of %d of %d ticks (%s)" % (unchecked, len(trs),
+            "an evolution, whose commits follow from the operations" if evo
+            else "neither a session nor an evolution by the log, and it corrects"))
     if tot != sums: P.append("sum of the digests of the rows of ticks differs")
     N.append("entries %d ticks %d delay %d branch %s commit %s" % (nent, nticks, delay, branch, commit.hex()[:12]))
     return P, N
