@@ -15,7 +15,6 @@ knotrail = { version = "0.7.7", default-features = false }
 | Both of these, kept in step by hand | [`linked::Linked`](architecture.md#both-directions-together) | Everything else that belongs to a node, and the limits |
 | Who holds a value | [`holders::Holders`](architecture.md#owners-of-a-value) | The attributes themselves |
 | A journal that takes edits back | [`undo::attempt`](architecture.md#edits-in-place-that-can-be-taken-back) | How to undo each kind of edit |
-| A log that is run again from the start after a correction | [`replay::Replay`](architecture.md#correct-an-earlier-step) | What a step does, and names that do not depend on other steps |
 | A search for everything that some nodes reach | [`walk::walk`](architecture.md#what-some-nodes-reach) | Neighbours, where to stop, and the budget |
 | A check that links form one line | [`chain::follow`](architecture.md#one-line-in-the-order-of-its-links) | Which nodes belong to it |
 | Numeric features of nodes | [`rows::Rows`](architecture.md#one-row-of-values-per-owner) | Which values are valid |
@@ -30,7 +29,7 @@ All but `OrderedCsr` are experimental. How far you can rely on them differs:
 | | Modules | What you can count on |
 |---|---|---|
 | **Settled** | `incident`, `outgoing`, `undo`, `rows`, `chain` | Code that uses them keeps compiling and means the same in every 0.7 release. v0.8 removes what something newer replaces, and says what to use instead. New functions can be added, and are settled only once an application runs on them. For `Incoming` that is still open for `take`, `remove_where` and `any` |
-| **Moving** | `acyclic`, `attributes`, `compact`, `holders`, `identity`, `linked`, `names`, `postings`, `replay`, `walk`, `watch` | A minor release can change them, and the changelog says how. Pin the version |
+| **Moving** | `acyclic`, `attributes`, `compact`, `holders`, `identity`, `linked`, `names`, `postings`, `walk`, `watch` | A minor release can change them, and the changelog says how. Pin the version |
 
 A module is settled once its interface has not changed since it was released, and an application has deleted its own version for it and runs on it. [A test](../tests/settled.rs) uses every function and type of the settled modules, so breaking one breaks the build. `compute`, `ordered2` and `substitution` are moving too.
 
