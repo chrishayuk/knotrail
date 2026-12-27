@@ -31,6 +31,8 @@ fn a_question_mark_turns_every_failure_into_a_boxed_error() {
 fn a_failure_names_its_cause_once() {
     let missing = Error::Missing.to_string();
     // The message is enough by itself, and so is a report of the whole chain.
+    let file = told(Failure::from(std::io::ErrorKind::NotFound));
+    assert!(file[0].starts_with("a file or other destination failed: "));
     let pass = told(Refusal::<String>::from(Error::Missing));
     assert_eq!(pass, [format!("the graph cannot be used: {missing}")]);
     let not_found = std::io::Error::from(std::io::ErrorKind::NotFound).to_string();
