@@ -92,7 +92,7 @@ pub(super) fn begin(db: &Connection) -> Result<(), Failure> {
 pub enum Recognised {
     /// A repository, of whatever format since v0.9.
     Repository,
-    /// A repository written by v0.4 to v0.8. `knotrail-convert` converts it.
+    /// A repository written by v0.4 to v0.8. v0.8.0 reads it.
     Older,
     /// Something else, or nothing yet.
     Other,
@@ -114,7 +114,7 @@ pub(super) fn read(db: &Connection, file: &Path, real: PathBuf) -> Result<(Pin, 
             return refuse(
                 Unsupported,
                 "a repository of an older format, written by v0.4 to v0.8. \
-                 knotrail-convert converts it",
+                 v0.8.0 reads it",
             )
         }
         Recognised::Other if is_empty(db)? && is_lost(file)? => return Err(lost(file)),

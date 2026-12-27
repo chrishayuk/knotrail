@@ -88,7 +88,7 @@ impl Kind {
         match self {
             Self::Snapshot => "Use inspect, verify, query or view",
             Self::Journal => "Use audit, restore or migrate",
-            Self::Older => "knotrail-convert converts it",
+            Self::Older => "v0.8.0 reads it",
             Self::Repository => "Use inspect, log, show, diff, audit, reach or why",
             Self::Pack => {
                 "Name the repository, which is the file beside it that its name begins with"
