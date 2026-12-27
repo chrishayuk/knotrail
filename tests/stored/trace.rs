@@ -6,7 +6,7 @@
 use libc::{c_char, c_int, c_void, off_t, ssize_t};
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     ffi::{CStr, OsStr},
     fs, io, mem,
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
@@ -16,14 +16,16 @@ use std::{
 
 const INDEX: &str = "-shm";
 
-/// What the file system calls a file, whatever names it has.
+/// What the file system calls a file, whatever names it has. It gives the number of
+/// a file that is gone to a new one, so the trace gives each new file its own.
 pub type Inode = u64;
 /// How far a sync asks for the bytes to go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reach {
-    /// `fsync` and `F_BARRIERFSYNC`. The device has them, maybe in its cache.
+    /// On macOS `fsync` and `F_BARRIERFSYNC`. The device has them, maybe in its cache.
     Device,
-    /// `F_FULLFSYNC`. The device was asked to empty its cache as well.
+    /// On macOS `F_FULLFSYNC`, on Linux any sync. The device was asked to empty its
+    /// cache as well.
     Medium,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,7 +106,10 @@ struct Tape {
     dir: PathBuf,
     /// Of the directory.
     inode: Inode,
-    known: BTreeSet<Inode>,
+    /// What the trace calls each file.
+    known: BTreeMap<Inode, Inode>,
+    /// Goes down, while a file system begins with low numbers.
+    next: Inode,
     ops: Vec<Op>,
 }
 thread_local! {
@@ -116,7 +121,8 @@ pub fn record<T>(dir: &Path, run: impl FnOnce() -> T) -> (T, Trace) {
     let tape = Tape {
         dir: dir.into(),
         inode: fs::metadata(dir).unwrap().ino(),
-        known: before.names.values().copied().collect(),
+        known: before.names.values().map(|n| (*n, *n)).collect(),
+        next: Inode::MAX,
         ops: vec![],
     };
     TAPE.set(Some(tape));
@@ -130,15 +136,11 @@ pub fn done() {
 }
 /// The note itself may use the system, so nothing is written down meanwhile. A
 /// thread that is ending has no tape any more.
-fn note(op: impl FnOnce(&Tape) -> Option<Op>) {
+fn note(op: impl FnOnce(&mut Tape) -> Option<Op>) {
     let tape = TAPE.try_with(RefCell::take);
     let Ok(Some(mut tape)) = tape else { return };
-    if let Some(op) = op(&tape) {
-        if let Op::Create { inode, .. } = &op {
-            tape.known.insert(*inode);
-        }
-        tape.ops.push(op);
-    }
+    let op = op(&mut tape);
+    tape.ops.extend(op);
     TAPE.set(Some(tape));
 }
 impl Tape {
@@ -153,7 +155,14 @@ impl Tape {
         Some(path.file_name()?.to_str().unwrap().into())
     }
     fn inode_of(&self, name: &str) -> Inode {
-        fs::symlink_metadata(self.dir.join(name)).unwrap().ino()
+        let inode = fs::symlink_metadata(self.dir.join(name)).unwrap().ino();
+        self.known[&inode]
+    }
+    fn create(&mut self, name: &str) -> Inode {
+        let inode = fs::symlink_metadata(self.dir.join(name)).unwrap().ino();
+        self.next -= 1;
+        self.known.insert(inode, self.next);
+        self.next
     }
     fn file(&self, fd: c_int) -> Option<Inode> {
         // SAFETY: a zeroed one is valid, and the system only fills it in.
@@ -162,7 +171,7 @@ impl Tape {
             assert_eq!(libc::fstat(fd, &mut found), 0);
             found.st_ino
         };
-        self.known.contains(&inode).then_some(inode)
+        self.known.get(&inode).copied()
     }
 }
 fn path_of<'a>(path: *const c_char) -> &'a Path {
@@ -178,11 +187,12 @@ pub fn is_there(path: *const c_char) -> bool {
 pub fn opened(path: *const c_char, flags: c_int, was_there: bool) {
     note(|tape| {
         let name = tape.name(path)?;
-        let inode = tape.inode_of(&name);
-        match was_there {
-            false => Some(Op::Create { name, inode }),
-            true => (flags & libc::O_TRUNC != 0).then_some(Op::Length { inode, len: 0 }),
+        if !was_there {
+            let inode = tape.create(&name);
+            return Some(Op::Create { name, inode });
         }
+        let inode = tape.inode_of(&name);
+        (flags & libc::O_TRUNC != 0).then_some(Op::Length { inode, len: 0 })
     });
 }
 /// `at` is None for a write at the position of the file.
@@ -264,6 +274,20 @@ pub fn copied(from: c_int, to: c_int) {
             at: 0,
             bytes,
         })
+    });
+}
+/// The same, a part at a time, from where both files are.
+pub fn copied_on(from: c_int, to: c_int, len: ssize_t) {
+    if len <= 0 {
+        return;
+    }
+    note(|tape| {
+        let inode = tape.file(to)?;
+        // SAFETY: both files are open.
+        let now = [from, to].map(|fd| unsafe { libc::lseek(fd, 0, libc::SEEK_CUR) } - len as off_t);
+        let [start, at] = now.map(|at| at as usize);
+        let bytes = whole(from).unwrap()[start..start + len as usize].to_vec();
+        Some(Op::Write { inode, at, bytes })
     });
 }
 fn whole(fd: c_int) -> io::Result<Vec<u8>> {
