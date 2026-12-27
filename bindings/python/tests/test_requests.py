@@ -243,7 +243,7 @@ class Threads(unittest.TestCase):
     def test_nothing_gets_stuck_while_sessions_of_the_store_compute(self):
         store = kt.Store()
         commit = store.commit([kt.PutNode(node, kt.Declaration("Op")) for node in range(1, 4)])
-        counts = {"busy": 0, "committed": 0}
+        committed = []
         done = threading.Event()
 
         def run(call):
@@ -251,6 +251,9 @@ class Threads(unittest.TestCase):
             store.row(commit, call.node.id)
             nested = kt.Session(store, commit, kt.Operations(bytes(32), lambda call: b"y"))
             nested.observe()
+            # Whether a writer meets a session depends on the machine. This always does.
+            with self.assertRaises(kt.Busy):
+                store.commit([], [commit])
             return b"x"
 
         def compute():
@@ -259,12 +262,11 @@ class Threads(unittest.TestCase):
                 session.observe()
 
         def write():
-            while not done.is_set() or not counts["committed"]:
+            while not done.is_set() or not committed:
                 try:
-                    store.commit([], [commit])
-                    counts["committed"] += 1
+                    committed.append(store.commit([], [commit]))
                 except kt.Busy:
-                    counts["busy"] += 1
+                    pass
 
         writers = [threading.Thread(target=write, daemon=True) for _ in range(2)]
         for thread in writers:
@@ -276,7 +278,7 @@ class Threads(unittest.TestCase):
         for thread in writers:
             thread.join(60)
             self.assertFalse(thread.is_alive(), "stuck")
-        self.assertGreater(min(counts.values()), 0, counts)
+        self.assertTrue(committed)
 
 
 if __name__ == "__main__":

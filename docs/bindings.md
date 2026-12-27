@@ -47,6 +47,7 @@ Every request and reply is one JSON object, so a new request needs no new C func
 | `do` | For |
 |---|---|
 | `format` | Agreeing on the format of requests, now 1. The package asks when it loads the library, and either side refuses another number and names both |
+| `version` | The version of the library. The package refuses every other than its own, and one that does not know this request |
 | `create`, `open`, `close` | A new repository, one that is there, or without a path a store in memory. `close` also ends a session |
 | `commit`, `merge`, `import`, `attach` | New commits, an ordered1 snapshot, or a finished segment |
 | `heads`, `branch` | Branches of a repository |
