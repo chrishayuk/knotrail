@@ -1,13 +1,11 @@
-//! Complete graphs in and out, including the `ordered1` snapshot profile.
+//! The `ordered1` snapshot profile in and out.
 use super::{
-    assemble::Assembler,
     commit::Commit,
     edge::EdgeDecl,
+    load::load,
     record::{Body, Value},
-    schema::{node_key, slot_key},
-    store::{Stage, Store},
+    store::Store,
     view::{Graph, Occurrence},
-    wire::{Kind, Reader, Writer},
 };
 use crate::{
     snapshot::{encode, Edge, Node, Snapshot, Use},
@@ -17,32 +15,6 @@ use crate::{
 /// Property holding the integer that every `ordered1` node carries.
 const NODE_VALUE: &str = "value";
 
-/// One occurrence with its complete ordered row, ready to store.
-pub type Declared = (Id, Body, Vec<EdgeDecl>);
-
-/// Build a parentless commit from a complete graph in ascending ID order.
-///
-/// Rows are encoded as they arrive, which suits graphs far larger than a
-/// batch of edits. The commit records the digest that names the source.
-/// History checks cannot replay it without that source.
-pub fn load(
-    store: &Store<'_>,
-    source: Pin,
-    rows: impl IntoIterator<Item = Result<Declared, Error>>,
-) -> Result<Commit, Error> {
-    let (mut stage, mut graph) = (Stage::new(store), Assembler::new());
-    for row in rows {
-        let (id, body, uses) = row?;
-        graph.node(&mut stage, node_key(id), body.as_bytes())?;
-        for (slot, edge) in uses.iter().enumerate() {
-            graph.edge(&mut stage, slot_key(id, slot), &edge.encode()?)?;
-        }
-    }
-    let roots = graph.finish(&mut stage)?;
-    let mut changes = Writer::object(Kind::Import);
-    changes.raw(&source);
-    Ok(Commit::seal(stage, &[], &roots, changes.finish()))
-}
 /// Convert a verified `ordered1` snapshot into a parentless commit.
 ///
 /// Edge IDs count from one in owner and slot order. That correspondence is
@@ -74,13 +46,6 @@ pub(crate) fn declare_use(id: Id, edge: &Edge<'_>) -> Result<EdgeDecl, Error> {
         weight: edge.weight,
         body: Body::new(edge.role, edge.origin, &[])?,
     })
-}
-/// The source named by an import record.
-pub(crate) fn source(changes: &[u8]) -> Result<Pin, Error> {
-    let mut r = Reader::object(changes, Kind::Import)?;
-    let root = r.pin()?;
-    r.finish()?;
-    Ok(root)
 }
 /// Encode a graph as an `ordered1` snapshot. Edge IDs are not part of it.
 ///

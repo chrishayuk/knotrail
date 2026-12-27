@@ -1,4 +1,4 @@
-#![cfg(all(feature = "ordered2", feature = "sqlite"))]
+#![cfg(all(feature = "ordered2", feature = "sqlite", feature = "snapshot"))]
 //! Reading a repository leaves no trace, whoever else has it open, and shows
 //! what was published.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]

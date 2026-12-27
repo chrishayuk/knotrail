@@ -1,5 +1,5 @@
 //! Names that every layer shares.
-#[cfg(feature = "snapshot")]
+#[cfg(feature = "digest")]
 use sha2::{Digest, Sha256};
 use std::{error, fmt};
 
@@ -54,7 +54,7 @@ impl fmt::Debug for Hex<'_> {
     }
 }
 /// Content identity. Callers must obtain trusted expectations independently.
-#[cfg(feature = "snapshot")]
+#[cfg(feature = "digest")]
 pub fn pin(bytes: &[u8]) -> Pin {
     Sha256::digest(bytes).into()
 }
