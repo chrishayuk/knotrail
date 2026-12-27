@@ -183,7 +183,7 @@ fn a_session_in_memory_repairs_lost_and_changed_ticks() {
         "DELETE FROM knotrail_tick WHERE tick=1",
         "UPDATE knotrail_tick SET tick=9 WHERE tick=2",
         "UPDATE knotrail_tick SET content=(SELECT content FROM knotrail_tick WHERE tick=0) WHERE tick=1",
-        "INSERT INTO knotrail_tick SELECT session,3,content,digest FROM knotrail_tick WHERE tick=0",
+        "INSERT INTO knotrail_tick SELECT session,3,digest,content FROM knotrail_tick WHERE tick=0",
     ] {
         let mut desk = Desk::new();
         let sessions = desk.sessions(ROOMY);
