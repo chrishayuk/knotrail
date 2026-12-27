@@ -16,5 +16,5 @@ crate-type = ["cdylib"]
 panic = []
 
 [dependencies]
-knotrail = { path = "../..", version = "=0.8.0", features = ["compute", "sqlite"] }
+knotrail = { path = "../..", version = "=0.8.0", features = ["compute", "sqlite", "snapshot"] }
 serde_json = "1"
