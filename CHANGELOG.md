@@ -3,6 +3,7 @@
 ## Unreleased
 
 **The first parts of v0.9.** They follow the [design of its storage](docs/storage-0.9.md) and are not joined yet: a session is still saved with `Archive`.
+
 ### Fixed
 
 These were found by [simulating a loss of power](docs/ordered2.md#a-simulated-loss-of-power). No power was cut, and none of them was seen on a real device. **v0.8.0 has all of them.** Which older releases have each one was read from their source, and not tried.
@@ -36,23 +37,6 @@ These were found by [simulating a loss of power](docs/ordered2.md#a-simulated-lo
 - **Open a session without asking the consumer about every occurrence.** `DeclaredIndex` keeps who reads an earlier tick, who has a topic and who watches one, beside the graph and in the same kind of segment. Following an edit costs what was edited and gives the index that making it again gives. Name one in `Options::index`. See [the guide](docs/compute.md#opening-without-asking-the-consumer).
 - `OrderIndex` keeps the heights that stopping early needs. Sessions do not read it yet.
 - The bytes of graphs, commits and packs are the same. The two indexes add [an object kind and four maps](docs/ordered2-format.md#indexes) that no commit names.
-- **`Operations::numerics`** names the numerical rules that all results are made under. It is part of every cause and of the version of a `Panel`. By default nothing is declared, and then `version` has to cover them.
-- **`compute::ExecutionContract`** holds the version of the operations, that of the codec and the numerical rules, with bytes that can be stored. No saved session stores it yet.
-
-### Documents
-
-- **Breaking: repositories have a new format.** One written by v0.4 to v0.8 is refused by name and stays as it was. `knotrail-convert` is to convert it and does not exist yet. [Every table](docs/ordered2-format.md#repositories) is described. A repository now has a format, a lineage, a number of its own for each copy, a state, features with what they need, the length of every pack and the number of commits of every branch.
-- **Loading no longer reads every small segment.** They are joined in levels of 16, and `load_mapped` and `Verify::OnRead` read an object when it is asked for. After 20,000 small commits `load_mapped` read 16 KB in place of 50.5 MB. Publishing them wrote 1.38 times as many bytes.
-- **Breaking:** `Repository::compact` takes further commits to keep. A store that reads on use no longer finds what a compaction dropped. New: `Error::Unread`, `Repository::recognise`, `lineage`, `copy`, `commits` and `check_heads`, and `length` and `objects` of a `Pack`. Packs that versions before v0.8 named after a link are no longer looked for.
-- Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.
-- Say [what a consumer declares to be restored completely](docs/restorable.md).
-
-### Changed
-
-- **`pin` no longer needs the feature `snapshot`.** It has the small feature `digest` now, which `snapshot` and `ordered2` bring along. `ordered2`, `compute` and `sqlite` no longer enable `snapshot`, and `sqlite` enables `ordered2`. **If you use `journal`, `ordered2::import`, `ordered2::export` or `ordered2::Migration`, add `snapshot` to your features.** No stored byte changes.
-
-### New
-
 - **Pattern queries on `ordered2` graphs.** `Query::run` takes a `Graph` and `Limits` and gives an `Answer` with the commit, the visits and what was `Found`, where nodes come with their properties. The plan, the Cypher subset, its limits, the order of the results and the visits are those of `Query::inspect` on ordered1, which stays for now. A small query costs more than on ordered1, and following uses backwards reads the whole rows of their owners, which the visits do not bound. So a second limit bounds the uses that are read and what is kept of them, and is refused as `Unanswered::Reads` with their number. See [the two formats](docs/query-planning.md#the-two-formats) and [the figures](docs/performance.md#a-pattern-query-on-both-formats).
 - **`Operations::numerics`** names the numerical rules that all results are made under. It is part of every cause and of the version of a `Panel`. By default nothing is declared, and then `version` has to cover them.
 - **`compute::ExecutionContract`** holds the version of the operations, that of the codec and the numerical rules, with bytes that can be stored. The log of a session stores it, and an `Archive` does not.
