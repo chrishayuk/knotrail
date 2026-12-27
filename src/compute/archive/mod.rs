@@ -21,7 +21,7 @@ use crate::{
     Error, Pin,
 };
 use cache::Cache;
-use layout::{digest, Kind, Layout};
+use layout::{digest, Kind};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use std::{
     collections::BTreeSet,
@@ -366,19 +366,7 @@ impl<C: Codec> Archive<C> {
         let Some((id, bytes)): Option<(Pin, Vec<u8>)> = found else {
             return Ok(None);
         };
-        let whole = |has_withdrawn| {
-            let (revision, evidence) = layout::read_whole(&self.codec, &bytes, has_withdrawn)?;
-            Ok(Some(Found {
-                revision,
-                evidence,
-                saved: None,
-            }))
-        };
-        match kind.layout(name, &bytes, id).ok_or(Error::Invalid)? {
-            Layout::Whole => return whole(false),
-            Layout::Withdrawn => return whole(true),
-            Layout::Ticks => {}
-        }
+        kind.check(name, &bytes, id)?;
         let mut head = layout::read_head(&self.codec, &bytes)?;
         let mut chain = layout::START;
         let mut ticks = tx.prepare(sql::TICKS)?;
