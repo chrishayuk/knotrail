@@ -40,6 +40,7 @@ Anyone who uses `ordered2::Repository` or `compute::Archive` should upgrade. Of 
 
 ### Changed
 
+- **A change to the past of an evolution costs the ticks that follow, no longer their square.** Each graph that was learned again went through all later ticks once more, although they were in doubt already. With 3,200 ticks another first tick took 9.7 s on one M3 Max and now takes 0.19 s, with the same operations run and the same graphs. Learning forward costs what it did.
 - `Journal::read_only` leaves no trace either if the journal's database has a write-ahead log. Every call opens the file anew, so it sees what others have published. Publishing through it is refused as `Unsupported`.
 - **A probe reads like the session it probes.** `Probe` and `EvolutionProbe` dereference to `Session` and `Evolution`, so every method that only reads is there, `basis` and `pending` too. The seven copied ones are gone.
 - `Session`, `Evolution`, `Graph`, `Store`, `Repository`, `Options` and `Budget` implement `Debug`, with pins in hexadecimal. `Body::new` and `export` say what they require.

@@ -98,18 +98,41 @@ impl<O: Operations> Session<O> {
         graph: &Graph<'_>,
         seeds: BTreeSet<Place>,
     ) -> Result<BTreeSet<Place>, Refusal<O::Error>> {
+        self.downstream_until(graph, seeds, |_| false)
+    }
+    /// The same without what this call of an evolution has put in doubt already
+    /// and what follows from that, once the graph of a tick has changed.
+    ///
+    /// An evolution goes from tick to tick and computes nothing ahead of itself.
+    /// So whatever reads a place that is still in doubt is still in doubt too.
+    /// The only new readers are in the graph that has changed, and whoever
+    /// asks this has to name them as seeds.
+    pub(super) fn further_downstream(
+        &self,
+        graph: &Graph<'_>,
+        seeds: BTreeSet<Place>,
+    ) -> Result<BTreeSet<Place>, Refusal<O::Error>> {
+        let is_known = |place| self.affected.contains(&place) && self.state.stale.contains(place);
+        self.downstream_until(graph, seeds, is_known)
+    }
+    fn downstream_until(
+        &self,
+        graph: &Graph<'_>,
+        seeds: BTreeSet<Place>,
+        is_known: impl Fn(Place) -> bool,
+    ) -> Result<BTreeSet<Place>, Refusal<O::Error>> {
         let longest = self.state.delays.longest;
         let graphs = self.graphs(graph);
         let ticks = self.ticks();
-        let affected = downstream(&self.ops, &self.meter, &graphs, seeds, ticks, longest)?;
-        Ok(affected)
+        let (ops, meter) = (&self.ops, &self.meter);
+        downstream(ops, meter, &graphs, seeds, ticks, longest, is_known)
     }
     /// Put results in doubt and return those that were not before.
     pub(super) fn mark(&mut self, places: impl IntoIterator<Item = Place>) -> Vec<Place> {
-        let is_computed_later = self.is_driven && self.options.evaluation == Evaluation::Eager;
+        let is_driven = self.is_driven;
         let affected = &mut self.affected;
         let places = places.into_iter().inspect(|place| {
-            if is_computed_later {
+            if is_driven {
                 affected.insert(*place);
             }
         });
