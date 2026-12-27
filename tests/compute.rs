@@ -172,14 +172,15 @@ fn random_history(seed: u64) {
         };
         for step in 0..40 {
             let remembered = [0, 100, 1 << 16][step / 14];
-            warm.set_limits(Limits {
-                workers: 1 + step % 3,
-                remembered,
-                ..LIMITS
+            warm.change_options(|o| {
+                o.workers = 1 + step % 3;
+                o.remembered = remembered;
             });
-            warm.set_evaluation(match r.next(2) {
-                0 => Evaluation::Eager,
-                _ => Evaluation::OnDemand,
+            warm.change_options(|o| {
+                o.evaluation = match r.next(2) {
+                    0 => Evaluation::Eager,
+                    _ => Evaluation::OnDemand,
+                }
             });
             if r.next(8) == 0 {
                 let g = Graph::open(&store, tip).unwrap();
@@ -377,7 +378,7 @@ fn released_results_return_when_they_are_needed() {
     let mut store = Store::new();
     let tip = circuit(&mut store);
     let g = Graph::open(&store, tip).unwrap();
-    let limits = Limits {
+    let limits = Options {
         remembered: 0,
         ..LIMITS
     };

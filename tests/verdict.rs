@@ -1,7 +1,7 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! Accepted, rejected, or not enough to tell.
 use knotrail::{
-    compute::{Call, Limits, Operations, Refusal as Stopped, Wait},
+    compute::{Call, Operations, Options, Refusal as Stopped, Wait},
     ordered2::*,
     snapshot::{pin, Error, Id, Pin},
     substitution::*,
@@ -96,10 +96,11 @@ fn panel(ticks: &[Tick], needed: u64) -> Panel<Sheet, impl Fn() -> Sheet> {
     let observe = |tick| given(tick).filter_map(|(id, value)| Some((id, value?)));
     Panel {
         operations: || Sheet,
-        limits: Limits {
+        options: Options {
             operations: 1000,
             workers: 1,
             remembered: 0,
+            ..Options::DEFAULT
         },
         observations: ticks.iter().map(|tick| observe(tick).collect()).collect(),
         scope: Scope::Graph,

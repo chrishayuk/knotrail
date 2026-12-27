@@ -15,7 +15,7 @@ use knotrail_qualify::{
     repeat, Cost, Dice, Expect, Meter, Outcome, Qualification, Report, Step, Subject, Who,
 };
 use model::{backend, Model};
-use program::{limits, straight, Plan, Program, Rows, Straight};
+use program::{options, straight, Plan, Program, Rows, Straight};
 use std::{
     env,
     path::{Path, PathBuf},
@@ -111,7 +111,7 @@ fn run() -> Outcome<bool> {
             codec: &|| Rows,
             graph: plan.declare(&model, &tokens)?,
             observed: vec![],
-            limits: limits(),
+            options: options(),
         })
     };
     if let Some(directory) = &arguments.resume {

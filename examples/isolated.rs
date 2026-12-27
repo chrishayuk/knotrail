@@ -8,7 +8,7 @@
 mod support;
 
 use knotrail::{
-    compute::{Budget, Call, Limits, Operations, Refusal, Session, Work},
+    compute::{Budget, Call, Operations, Options, Refusal, Session, Work},
     ordered2::{commit, load, Body, Declared, EdgeDecl, Edit, Graph, Store},
     snapshot::{pin, Error as GraphError, Id, Pin},
 };
@@ -30,10 +30,11 @@ const ROUNDS: u64 = 50;
 /// Parts that a run is divided into, with a stop between each two.
 const STOPS: u32 = 20;
 const STOPS_ONLY: &str = "stops";
-const LIMITS: Limits = Limits {
+const LIMITS: Options = Options {
     operations: usize::MAX,
     workers: 1,
     remembered: 1 << 20,
+    ..Options::DEFAULT
 };
 
 struct Sums;
@@ -103,9 +104,11 @@ fn stops(graph: &Graph<'_>) -> Outcome<()> {
             let now = Instant::now();
             now >= due && *note.get_or_init(|| now) <= now
         };
-        session.set_budget(Budget {
-            stop: Some(Arc::new(is_due)),
-            ..Budget::default()
+        session.change_options(|o| {
+            o.budget = Budget {
+                stop: Some(Arc::new(is_due)),
+                ..Budget::default()
+            }
         });
         let trace = session.observe(graph, []);
         let end = Instant::now();
@@ -161,12 +164,14 @@ fn run() -> Outcome<()> {
         assert!(trace?.ran() as u64 <= 2 * BLOCK);
         Ok(ms)
     })?;
-    session.set_budget(Budget {
-        logical: Work {
-            operations: BLOCK / 2,
-            ..Work::UNLIMITED
-        },
-        ..Budget::default()
+    session.change_options(|o| {
+        o.budget = Budget {
+            logical: Work {
+                operations: BLOCK / 2,
+                ..Work::UNLIMITED
+            },
+            ..Budget::default()
+        }
     });
     repeat("refused", blocks, |_, id| {
         let (trace, ms) = timed(|| session.observe(&graph, [(id, -2.0)]));
@@ -174,7 +179,7 @@ fn run() -> Outcome<()> {
         assert!(session.spent().undone <= 4 * BLOCK);
         Ok(ms)
     })?;
-    session.set_budget(Budget::default());
+    session.change_options(|o| o.budget = Budget::default());
     let tick = session.ticks() - 1;
     repeat("intervene", blocks, |_, id| {
         let (trace, ms) = timed(|| session.intervene(&graph, tick, id, Some(-1.0)));

@@ -2,11 +2,12 @@
 use super::{Evaluation, Session};
 use crate::{
     compute::{
+        options::Limits,
         order::Plan,
         pass,
         reach::{downstream, everything, Difference, Listed},
         timeline::{Held, Placed},
-        trail, Limits, Operations, Place, Refusal, Trace,
+        trail, Operations, Place, Refusal, Trace,
     },
     ordered2::{Graph, Lookups},
     Id, Pin,
@@ -124,7 +125,7 @@ impl<O: Operations> Session<O> {
     /// Whether a change has to be followed only as far as it can be told.
     pub(super) fn can_stop(&self) -> bool {
         self.state.order.is_some()
-            && self.evaluation == Evaluation::Eager
+            && self.evaluation() == Evaluation::Eager
             && self.state.stale.is_empty()
             && !self.meter.bounds_logical_work()
     }
@@ -146,7 +147,7 @@ impl<O: Operations> Session<O> {
             todo.entry(level).or_default().insert(place);
         }
         let (mut listed, mut trace) = (Listed::default(), Trace::default());
-        let mut limits = self.limits;
+        let mut limits = self.options.limits();
         while let Some((_, wave)) = todo.pop_first() {
             let before: Vec<_> = wave
                 .iter()
@@ -203,7 +204,7 @@ impl<O: Operations> Session<O> {
         affected: BTreeSet<Place>,
     ) -> Result<Trace, Refusal<O::Error>> {
         self.mark(affected.iter().copied());
-        if self.evaluation == Evaluation::OnDemand {
+        if self.evaluation() == Evaluation::OnDemand {
             return Ok(Trace::default());
         }
         self.evaluate(graph, affected)
@@ -213,7 +214,7 @@ impl<O: Operations> Session<O> {
         graph: &Graph<'_>,
         wanted: BTreeSet<Place>,
     ) -> Result<Trace, Refusal<O::Error>> {
-        self.evaluate_within(graph, wanted, self.limits)
+        self.evaluate_within(graph, wanted, self.options.limits())
     }
     fn evaluate_within(
         &mut self,
