@@ -510,6 +510,52 @@ fn another_contract_is_refused_by_name() {
     assert_eq!(*logged, ExecutionContract::of(&Sums, &Bytes));
     assert_eq!(*given, ExecutionContract::of(&Sums, &Halves));
 }
+/// Moves the repository away while a result is written.
+struct Moving {
+    from: std::path::PathBuf,
+    to: std::path::PathBuf,
+}
+impl Codec for Moving {
+    type Value = u64;
+    fn version(&self) -> Pin {
+        Bytes.version()
+    }
+    fn encode(&self, value: &u64) -> Vec<u8> {
+        if self.from.exists() {
+            std::fs::rename(&self.from, &self.to).unwrap();
+        }
+        Bytes.encode(value)
+    }
+    fn decode(&self, bytes: &[u8]) -> Option<u64> {
+        Bytes.decode(bytes)
+    }
+}
+#[test]
+fn a_failure_after_a_save_says_that_it_was_saved() {
+    let mut desk = Desk::new();
+    let [from, to] = ["graph", "away"].map(|name| desk.scratch.0.join(name));
+    // All that was written is in the file itself.
+    let codec = Moving {
+        from: from.clone(),
+        to: to.clone(),
+    };
+    let sessions = Sessions::of(&mut desk.repo, codec, ROOMY).unwrap();
+    let mut s = observed(&desk.graph(), [1]);
+    let done = sessions.save(&mut desk.repo, NAME, &mut s);
+    let Err(Failed::Store(Failure::Committed(why))) = done else {
+        panic!("{done:?}");
+    };
+    assert!(matches!(*why, Failure::Io(_)));
+    // Before anything is written it is an ordinary refusal.
+    let done = sessions.save(&mut desk.repo, NAME, &mut s);
+    assert!(
+        matches!(done, Err(Failed::Store(Failure::Io(_)))),
+        "{done:?}"
+    );
+    std::fs::rename(&to, &from).unwrap();
+    let sessions = desk.sessions(ROOMY);
+    assert_eq!(live(&desk.open(&sessions, LIMITS)), live(&s));
+}
 /// The same numbers, the other way round.
 struct Backwards;
 impl Codec for Backwards {

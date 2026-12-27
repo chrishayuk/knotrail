@@ -24,7 +24,7 @@ use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use std::{
     collections::{BTreeSet, HashSet},
     fs::{self, File},
-    io::Write,
+    io::{self, Write},
 };
 
 fn add_notes(tx: &Transaction<'_>, notes: &[Note]) -> rusqlite::Result<()> {
@@ -196,6 +196,11 @@ impl Repository {
     ) -> Result<T, Failure> {
         self.transact_as(write)
     }
+    /// Do what is left after a transaction was committed. The caller has to be able to
+    /// tell a failure from one that left everything as it was.
+    fn committed(&self, rest: impl FnOnce() -> io::Result<()>) -> Result<(), Failure> {
+        rest().map_err(|e| Failure::Committed(Box::new(e.into())))
+    }
     /// The same for a caller with refusals of its own.
     fn transact_as<T, E: From<Failure>>(
         &mut self,
@@ -204,7 +209,7 @@ impl Repository {
         let tx = begin(&mut self.db, &self.place, &self.files)?;
         let out = write(&tx)?;
         tx.commit().map_err(Failure::from)?;
-        self.place.check().map_err(Failure::from)?;
+        self.committed(|| self.place.check())?;
         Ok(out)
     }
     /// Write commits that a session learned, move a branch, and write to other
@@ -538,8 +543,10 @@ impl Repository {
         });
         done.inspect_err(|_| self.discard(&made))?;
         // Whatever the durability, since the caller may delete the old packs now.
-        File::open(sibling(&self.files.file, LOG_FILE))?.sync_all()?;
-        self.place.check()?;
+        self.committed(|| {
+            File::open(sibling(&self.files.file, LOG_FILE))?.sync_all()?;
+            self.place.check()
+        })?;
         Ok(pack)
     }
 }
@@ -548,7 +555,7 @@ impl Repository {
 mod tests {
     use super::*;
     use crate::ordered2::{commit, verify_history, Body, Durability, Edit, Verify};
-    use std::{env, fs, io, path::PathBuf, process};
+    use std::{env, path::PathBuf, process};
 
     struct Scratch(PathBuf);
     impl Scratch {

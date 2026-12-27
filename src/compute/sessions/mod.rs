@@ -165,6 +165,10 @@ impl<C: Codec> Sessions<C> {
     /// one does not go on from. After a refusal the file and the session are as
     /// they were.
     ///
+    /// **[`Failure::Committed`] is no refusal.** Everything was saved, and the file was
+    /// moved or replaced meanwhile. Open the session again where it is now. This one
+    /// cannot be saved any more.
+    ///
     /// Nothing of a probe can be saved. For the session of an evolution use
     /// [`Sessions::save_evolution`].
     pub fn save<O>(
