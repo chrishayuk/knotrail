@@ -1,7 +1,7 @@
-//! What indexes of owners and cycle checks ask for.
+//! What `Postings` and cycle checks ask for.
 //!
-//! Indexes are compared with a table of trees while they are built and while they
-//! lose owners again.
+//! `Postings` is compared with a table of trees while it is built and while it
+//! loses owners again.
 use knotrail::{
     acyclic::{closes_cycle, Dependencies},
     compact::keep_at_most,
@@ -89,7 +89,7 @@ const LISTED: usize = 64;
 const MOVED: usize = 5;
 
 #[test]
-fn indexes_never_need_more_than_trees_at_any_size() {
+fn postings_never_need_more_than_trees_at_any_size() {
     // Around sizes at which a table grows, and between them.
     let sizes = (0..13).flat_map(|power| {
         let full = (8 << power) / 8 * 7;

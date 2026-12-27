@@ -1,7 +1,7 @@
 //! Which owners hold a value, with values in the order of their arrival.
 //!
-//! [`Holders`](crate::holders::Holders) forgets a value that nobody holds. Here
-//! a value keeps its place until it is [released](Postings::release), because
+//! [`Attributes`](crate::attributes::Attributes) forgets a value that nobody
+//! holds. Here a value keeps its place until it is [released](Postings::release), because
 //! the order can matter to the application: a sum of scores depends on it in
 //! the last bits.
 //!

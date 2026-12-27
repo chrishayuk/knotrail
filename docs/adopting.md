@@ -31,7 +31,7 @@ How far you can rely on them differs. **This is the only place that says so. Oth
 
 A module is settled once its interface has not changed since it was released, and an application has deleted its own version for it and runs on it in production. [A test](../tests/settled.rs) uses every function and type of the settled modules, so breaking one breaks the build.
 
-v0.8 made `holders`, `incident` and `outgoing` private. `linked` and `attributes` replace them. See the [API for v0.8](api-0.8.md#everything-around-them).
+v0.8 made `holders`, `incident` and `outgoing` private. `linked` has everything of the last two. Where `Holders` stood beside your own values, use [`postings::Postings`](architecture.md#values-in-order-of-arrival) with the pair of attribute and value as its value, and `remove_and_release` in place of `remove`. A question then needs an owned pair, and two indexes cannot be compared with `==`. [`Attributes`](architecture.md#attributes-and-who-holds-a-value) replaces it where the owners are nodes that it numbers, with one value for each attribute. See the [API of v0.8](api-0.8.md#everything-around-them).
 
 The visitor and the [ordered1 format](storage-format.md) with its journal are supported. They are not structures to replace your own with, so they are not in this table.
 
