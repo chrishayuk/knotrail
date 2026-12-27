@@ -74,6 +74,12 @@ impl<C: Codec> Sessions<C> {
     /// many bytes. That covers the rows that say where each holds. What a session
     /// was told is kept in full and does not count.
     ///
+    /// **This limit also decides what opening costs,** in time and in memory. Opening
+    /// reads and holds every saved result that the limit let stay, so without a limit
+    /// it grows with the history. Results that were dropped are computed again when a
+    /// correction reaches them, so a small limit costs work there. It never changes an
+    /// answer.
+    ///
     /// The first call makes the tables. From then on a version of Knotrail that
     /// does not know them can read the repository but not write to it.
     pub fn of(repository: &mut Repository, codec: C, capacity: u64) -> Result<Self, Failure> {
