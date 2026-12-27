@@ -5,10 +5,14 @@
 use super::{digest, layout, sql, Codec, Failure, Held, Kept, Quota};
 use crate::Pin;
 use rusqlite::{params, OptionalExtension, Transaction};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+/// What was read back since the last save with its bytes, and what before that
+/// with when it was.
+type Unmarked<'t> = (&'t BTreeMap<Pin, u64>, &'t BTreeMap<Pin, i64>);
 
 /// Marks what a session replaced. Everything else is used later than that.
-const REPLACED: i64 = 0;
+pub(super) const REPLACED: i64 = 0;
 /// How many results that have no room are tried before giving up on the rest.
 const MISFITS: usize = 16;
 
@@ -30,6 +34,9 @@ pub(super) struct Cache<'t, C> {
     /// Bytes that this save wrote or found in use. It never writes what would
     /// have to go again to make room for the rest.
     taken: u64,
+    /// What this session read back since its last save, and what before that and
+    /// when. None once the file knows it.
+    unmarked: Option<Unmarked<'t>>,
 }
 impl<'t, C: Codec> Cache<'t, C> {
     pub fn new(tx: &'t Transaction<'t>, codec: &'t C, capacity: u64) -> Result<Self, Failure> {
@@ -48,11 +55,47 @@ impl<'t, C: Codec> Cache<'t, C> {
             capacity,
             now,
             taken: 0,
+            unmarked: None,
         })
     }
     /// How many results the file ever lost, whoever dropped them.
     pub fn lost(&self) -> Result<i64, Failure> {
         Ok(self.tx.query_row(sql::LOST, [], |r| r.get(0))?)
+    }
+    /// When this save uses results.
+    pub fn now(&self) -> i64 {
+        self.now
+    }
+    /// Keep the room of what was read back since the last save, and remember
+    /// that it was used, together with what was read back before.
+    pub fn found(
+        &mut self,
+        found: &'t BTreeMap<Pin, u64>,
+        before: &'t BTreeMap<Pin, i64>,
+    ) -> Result<(), Failure> {
+        let mut restore = self.tx.prepare_cached(sql::RESTORE)?;
+        for (cause, bytes) in found {
+            restore.execute(params![cause, self.now])?;
+            self.taken += bytes;
+        }
+        self.unmarked = Some((found, before));
+        Ok(())
+    }
+    /// Whether the file knows of everything that was read back.
+    pub fn is_marked(&self) -> bool {
+        self.unmarked.is_none()
+    }
+    /// Say what was used before anything goes for not being used.
+    fn mark(&mut self) -> Result<(), Failure> {
+        let Some((found, before)) = self.unmarked.take() else {
+            return Ok(());
+        };
+        let mut mark = self.tx.prepare_cached(sql::USED_AT)?;
+        let found = found.keys().map(|cause| (cause, self.now));
+        for (cause, at) in before.iter().map(|(cause, at)| (cause, *at)).chain(found) {
+            mark.execute(params![cause, at])?;
+        }
+        Ok(())
     }
     fn held(&self) -> Result<u64, Failure> {
         let held: i64 = self.tx.query_row(sql::HELD, [], |r| r.get(0))?;
@@ -116,6 +159,7 @@ impl<'t, C: Codec> Cache<'t, C> {
             }
         }
         while self.held()? > self.capacity {
+            self.mark()?;
             let Some(cause) = self.drop_oldest(i64::MAX)? else {
                 break;
             };

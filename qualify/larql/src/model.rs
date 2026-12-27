@@ -66,6 +66,16 @@ impl Model {
     pub fn shape(&self) -> &Shape {
         &self.weights.shape
     }
+    /// A row for each token, one after the other. Only a learner needs this.
+    #[allow(dead_code)]
+    pub fn table(&self) -> &[f32] {
+        &self.weights.tokens
+    }
+    /// What the last norm multiplies with. Only a learner needs this.
+    #[allow(dead_code)]
+    pub fn last_gain(&self) -> &[f32] {
+        &self.weights.last_norm.gain
+    }
     pub fn token(&self, token: usize) -> Answer {
         let shape = self.shape();
         if token >= shape.vocabulary {
@@ -96,11 +106,14 @@ impl Model {
         }
         Ok(sum)
     }
+    pub fn scale(&self, row: &[f32], by: f32) -> Vec<f32> {
+        let mut scaled = row.to_vec();
+        self.backend.scale_row(&mut scaled, by);
+        scaled
+    }
     /// The first row minus the second.
     pub fn subtract(&self, rows: [&[f32]; 2]) -> Answer {
-        let mut other = rows[1].to_vec();
-        self.backend.scale_row(&mut other, -1.0);
-        self.add(&[rows[0], &other])
+        self.add(&[rows[0], &self.scale(rows[1], -1.0)])
     }
     fn normed(&self, norm: &Norm, x: &[f32]) -> Vec<f32> {
         self.backend.norm(NormCall {

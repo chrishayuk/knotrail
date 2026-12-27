@@ -106,6 +106,13 @@ impl<O: Operations> Session<O> {
     }
     /// Put results in doubt and return those that were not before.
     pub(super) fn mark(&mut self, places: impl IntoIterator<Item = Place>) -> Vec<Place> {
+        let is_computed_later = self.is_driven && self.options.evaluation == Evaluation::Eager;
+        let affected = &mut self.affected;
+        let places = places.into_iter().inspect(|place| {
+            if is_computed_later {
+                affected.insert(*place);
+            }
+        });
         let marked = self.state.mark(places);
         self.meter.invalidated(marked.len());
         marked
@@ -228,7 +235,11 @@ impl<O: Operations> Session<O> {
             trace.record(place, &done);
             self.state.unmark(place);
             let (kept, provenance) = (done.kept, done.provenance);
+            let cause = kept.cause;
             self.keep(place, Some(Placed { kept, provenance }));
+            if let Some(place) = done.saved_in {
+                self.state.progress.found(&cause, &place);
+            }
         }
         Ok(trace)
     }

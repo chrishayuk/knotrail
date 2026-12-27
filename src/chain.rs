@@ -54,6 +54,7 @@ pub trait Links {
 
 /// Why the nodes are not in one line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Broken {
     /// A node to be put in order is not inside.
     Outside,

@@ -15,6 +15,7 @@ use std::collections::BTreeSet;
 
 /// A place where both sides made different changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Conflict {
     /// Different declarations of one occurrence.
     Node(Id),

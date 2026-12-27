@@ -9,7 +9,6 @@ knotrail = { version = "0.7.7", default-features = false }
 
 | You keep | Replace it with | What you still decide |
 |---|---|---|
-| Neighbours in order, in one array | `OrderedCsr` (supported) | What nodes and edges mean |
 | Who refers to a node, in order of arrival | [`incident::Incoming`](architecture.md#uses-in-order-of-arrival) | When a use arrives and leaves |
 | Outgoing uses by relationship | [`outgoing::Outgoing`](architecture.md#outgoing-uses-by-relationship) | What counts as a relationship |
 | Both of these, kept in step by hand | [`linked::Linked`](architecture.md#both-directions-together) | Everything else that belongs to a node, and the limits |
@@ -23,14 +22,18 @@ knotrail = { version = "0.7.7", default-features = false }
 | Closing a temporary region | [`compact::keep`](architecture.md#keep-part-of-the-newest-nodes) | What to keep, and moving the data |
 | A cycle check before writing | [`acyclic::closes_cycle`](architecture.md#would-a-plan-close-a-cycle) | What a dependency is, and the budget |
 
-All but `OrderedCsr` are experimental. How far you can rely on them differs:
+How far you can rely on them differs. **This is the only place that says so. Other pages refer to it.**
 
 | | Modules | What you can count on |
 |---|---|---|
-| **Settled** | `incident`, `outgoing`, `undo`, `rows`, `chain` | Code that uses them keeps compiling and means the same in every 0.7 release. v0.8 removes what something newer replaces, and says what to use instead. New functions can be added, and are settled only once an application runs on them. For `Incoming` that is still open for `take`, `remove_where` and `any` |
-| **Moving** | `acyclic`, `attributes`, `compact`, `holders`, `identity`, `linked`, `names`, `postings`, `walk` | A minor release can change them, and the changelog says how. Pin the version |
+| **Settled, for 0.7 only** | `incident`, `outgoing`, `undo`, `rows`, `chain` | Code that uses them keeps compiling and means the same in every 0.7 release. New functions can be added, and are settled only once an application runs on them. For `Incoming` that is still open for `take`, `remove_where` and `any` |
+| **Experimental** | Everything else: `acyclic`, `attributes`, `compact`, `holders`, `identity`, `linked`, `names`, `postings`, `walk`, and also `compute`, `ordered2` and `substitution` | A minor release can change them, and the changelog says how. Pin the version |
 
-A module is settled once its interface has not changed since it was released, and an application has deleted its own version for it and runs on it. [A test](../tests/settled.rs) uses every function and type of the settled modules, so breaking one breaks the build. `compute`, `ordered2` and `substitution` are moving too.
+A module is settled once its interface has not changed since it was released, and an application has deleted its own version for it and runs on it in production. [A test](../tests/settled.rs) uses every function and type of the settled modules, so breaking one breaks the build.
+
+**v0.8 makes `holders`, `incident` and `outgoing` private** once QLM has moved to `linked` and `attributes`, which replace them. See the [API for v0.8](api-0.8.md#everything-around-them).
+
+The visitor and the [ordered1 format](storage-format.md) with its journal are supported. They are not structures to replace your own with, so they are not in this table.
 
 ## How to go about it
 
@@ -41,4 +44,4 @@ A module is settled once its interface has not changed since it was released, an
 
 ## Example: QLM
 
-QLM is a language model that works on its own graph. It uses `Incoming` and `Outgoing` and has deleted its own indexes. A trial copy also replaced its attribute index, journal, token order, region closing, cycle check, names and dense rows. All of its 1,850 tests pass on that, with 214 lines fewer. The trial is not adopted.
+QLM is a language model that works on its own graph. Its main branch of 27 December 2026 builds on v0.7.3. It uses `Incoming` and `Outgoing` for its connections, `undo` for its journal, `chain` for token order, `rows` for numeric features, `holders` and `postings` as indexes, and `acyclic`, `compact`, `names` and `walk`. It does not use `linked`, `attributes` or `identity` yet. [Trial copies](architecture.md#both-directions-together) do.

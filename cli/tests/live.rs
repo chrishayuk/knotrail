@@ -322,6 +322,14 @@ fn commands_at_the_same_time_lose_nothing() {
     assert_eq!(home.ok("status shop")["ticks"], done);
 }
 
+/// SQLite would read the path of the lock as a URI and look somewhere else.
+#[test]
+fn a_directory_that_looks_like_a_uri_is_a_path() {
+    let home = Home::new("uri");
+    home.ok("demo file:shop");
+    assert_eq!(home.ok("observe file:shop price=1")["ticks"], 1);
+    assert!(home.0.join("file:shop/lock.db").is_file());
+}
 #[test]
 fn a_change_that_takes_too_much_is_refused() {
     let home = Home::new("most");
@@ -536,4 +544,14 @@ fn a_way_through_the_graph_explains_a_dependency() {
     assert_eq!(home.ok("why shop stock stock")["path"], json!([]));
     home.refuses("why shop stock nothing", "there is no operation nothing");
     home.refuses("reach shop nothing", "there is no operation nothing");
+}
+/// Programs read this output, so a field that goes, moves or changes its type
+/// breaks them. Whoever changes this file on purpose has to say so.
+#[test]
+fn a_whole_status_stays_as_it_was() {
+    let home = Home::new("whole");
+    home.ok("demo shop");
+    home.ok("observe shop ada=1 price=2.5");
+    let expected: Value = serde_json::from_str(include_str!("data/live-status.json")).unwrap();
+    assert_eq!(home.ok("status shop"), expected);
 }

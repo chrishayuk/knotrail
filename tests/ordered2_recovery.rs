@@ -148,7 +148,10 @@ fn compaction_keeps_identities_branches_and_later_publications() {
     assert_eq!(pack.pin, expected.pin());
     assert_eq!(repo.packs().unwrap(), std::slice::from_ref(&pack));
     assert!(repo.unreferenced().unwrap().is_empty());
-    for name in ["graph.1.partial", "graph.00.pack"] {
+    for name in [
+        "graph.1.partial",
+        &format!("graph.{}.pack", "00".repeat(32)),
+    ] {
         fs::write(scratch.0.join(name), b"torn").unwrap();
     }
     assert_eq!(repo.unreferenced().unwrap().len(), 2);

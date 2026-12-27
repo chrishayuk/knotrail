@@ -4,6 +4,7 @@ use std::{error, fmt, io};
 
 /// Why reading from or writing to an outside place did not complete.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Failure {
     /// Missing, invalid, stale or oversized graph content.
     Graph(Error),
@@ -53,5 +54,23 @@ impl From<io::ErrorKind> for Failure {
 impl From<rusqlite::Error> for Failure {
     fn from(e: rusqlite::Error) -> Self {
         Self::Database(e)
+    }
+}
+#[cfg(feature = "sqlite")]
+impl crate::read_only::Refusal for Failure {
+    const REPAIR: &'static str = "opening it once with Repository::open repairs it, \
+        or with Repository::create if it was stopped while creating";
+
+    fn refused(kind: io::ErrorKind, what: &str, file: &std::path::Path) -> Self {
+        super::place::at(kind, what, file).into()
+    }
+    fn database(&self) -> Option<&rusqlite::Error> {
+        match self {
+            Self::Database(e) => Some(e),
+            _ => None,
+        }
+    }
+    fn is_missing(&self) -> bool {
+        matches!(self, Self::Io(e) if e.kind() == io::ErrorKind::NotFound)
     }
 }

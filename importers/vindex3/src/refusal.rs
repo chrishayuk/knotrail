@@ -4,6 +4,7 @@ use std::{fmt, io, path::PathBuf};
 
 /// Why a container is not imported.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Refusal {
     /// A file could not be read.
     File(PathBuf, io::Error),

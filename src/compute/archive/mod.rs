@@ -11,21 +11,25 @@ mod written;
 use super::{
     budget::Budget,
     evidence::Evidence,
-    memo::Recall,
-    progress::{ArchiveId, Saved},
+    memo::{Recall, Recalled},
+    progress::{ArchiveId, Saved, SavedIn},
     timeline::{Held, Kept},
     Evolution, Evolve, Evolved, Operations, Options, Refusal, Session,
 };
 use crate::{
-    ordered2::{Failure, Graph, Store},
+    database::{connect, create, has_table, log_ahead, patiently},
+    ordered2::{
+        place::{at, Place},
+        Failure, Graph, Store,
+    },
     Error, Pin,
 };
 use cache::Cache;
-use layout::{digest, Kind, Layout};
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use layout::{digest, Kind};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use std::{
-    collections::BTreeSet,
-    error, fmt,
+    collections::{BTreeMap, BTreeSet},
+    error, fmt, io,
     path::Path,
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -39,6 +43,7 @@ pub use written::Written;
 pub type Resumed<O> = Result<Option<(Evolution<O>, Evolved)>, Unresumed<<O as Operations>::Error>>;
 /// Why a saved session or evolution could not continue.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Unresumed<E> {
     /// The archive or the first commit could not be read.
     Archive(Failure),
@@ -93,6 +98,7 @@ pub trait Codec: Send + Sync {
 pub struct Archive<C> {
     id: ArchiveId,
     db: Mutex<Connection>,
+    place: Place,
     codec: C,
     capacity: u64,
     /// The most bytes that a save may write.
@@ -109,16 +115,27 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl<C: Codec> Archive<C> {
     /// Create or open an archive that keeps at most this many bytes of
     /// encoded results. Evidence is kept in full and does not count.
+    ///
+    /// A file that holds anything else is refused as
+    /// [`io::ErrorKind::Unsupported`] and keeps its content. SQLite may move a
+    /// log that a stopped process left into it. So is an archive from before
+    /// v0.4.2. A file that is there but empty is taken. A file that is not there is created, so a mistyped
+    /// path gives an archive in which nothing is saved.
     pub fn open(file: &Path, codec: C, capacity: u64) -> Result<Self, Failure> {
-        let mut db = Connection::open(file)?;
-        db.execute_batch(sql::PRAGMAS)?;
-        if db.query_row(sql::IS_READY, [], |r| r.get::<_, i64>(0))? == 0 {
-            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            tx.execute_batch(sql::SCHEMA)?;
-            tx.commit()?;
+        let mut db = connect(file, OpenFlags::SQLITE_OPEN_CREATE)?;
+        create(&mut db, sql::SCHEMA)?;
+        if !patiently(|| has_table(&db, sql::SIZE))? {
+            let what = match patiently(|| has_table(&db, sql::SESSIONS))? {
+                true => "an archive from before v0.4.2, to be saved again with v0.7.7",
+                false => "not an archive",
+            };
+            return Err(at(io::ErrorKind::Unsupported, what, file).into());
         }
+        log_ahead(&db)?;
+        db.execute_batch(sql::PRAGMAS)?;
         Ok(Self {
             id: ArchiveId::default(),
+            place: Place::of(&db)?,
             db: Mutex::new(db),
             codec,
             capacity,
@@ -152,7 +169,8 @@ impl<C: Codec> Archive<C> {
     /// full each time.
     ///
     /// The session of an evolution is refused, because its edits would be
-    /// missing. Use [`Archive::save_evolution`].
+    /// missing. Use [`Archive::save_evolution`]. A probe is refused too, because
+    /// nothing of it may remain.
     pub fn save<O>(&self, name: &str, session: &Session<O>) -> Result<(), Failure>
     where
         O: Operations<Value = C::Value>,
@@ -167,6 +185,8 @@ impl<C: Codec> Archive<C> {
     ///
     /// Only its first commit must be published. The learned graphs are derived
     /// again from the evidence.
+    ///
+    /// A probe is refused, because nothing of it may remain.
     pub fn save_evolution<O>(&self, name: &str, evolution: &Evolution<O>) -> Result<(), Failure>
     where
         O: Evolve<Value = C::Value>,
@@ -177,9 +197,13 @@ impl<C: Codec> Archive<C> {
     where
         O: Operations<Value = C::Value>,
     {
+        if session.state().is_probe() {
+            return Err(Error::Unsupported.into());
+        }
         let evidence = &session.state().evidence;
         let mut progress = session.state().progress.lock();
         let mut db = lock(&self.db);
+        self.place.check()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let head: Option<Pin> = tx.query_row(sql::HEAD, [name], |r| r.get(0)).optional()?;
         let last = progress.as_ref();
@@ -230,6 +254,7 @@ impl<C: Codec> Archive<C> {
             Some(last) => {
                 // First, because what holds again is marked as used below.
                 cache.replaced(&last.replaced)?;
+                cache.found(&last.found, &last.unmarked)?;
                 let mut left = cache.add(&mut quota, last.fresh.iter().filter_map(find))?;
                 left.extend(&damaged);
                 let waiting = left.iter().chain(&last.waiting);
@@ -244,13 +269,21 @@ impl<C: Codec> Archive<C> {
                 (left, filled)
             }
         };
-        let lost = cache.lost()?;
+        let (lost, now, is_marked) = (cache.lost()?, cache.now(), cache.is_marked());
         tx.commit()?;
+        self.place.check()?;
         *lock(&self.written) = quota.written;
         lock(&self.damaged).retain(|cause| !damaged.contains(cause));
         // Changed in place, since far more can wait than this save looked at.
-        let waiting = progress.take().filter(|_| is_next).map(|s| s.waiting);
-        let mut waiting = waiting.unwrap_or_default();
+        let before = progress.take().filter(|_| is_next);
+        let (mut waiting, mut unmarked) = (BTreeSet::new(), BTreeMap::new());
+        if let Some(before) = before {
+            waiting = before.waiting;
+            if !is_marked {
+                unmarked = before.unmarked;
+                unmarked.extend(before.found.into_keys().map(|cause| (cause, now)));
+            }
+        }
         waiting.extend(left);
         filled.settled.iter().for_each(|cause| {
             waiting.remove(cause);
@@ -265,6 +298,8 @@ impl<C: Codec> Archive<C> {
             lost,
             chain,
             fresh: BTreeSet::new(),
+            found: BTreeMap::new(),
+            unmarked,
             waiting,
             replaced: BTreeSet::new(),
         });
@@ -363,19 +398,7 @@ impl<C: Codec> Archive<C> {
         let Some((id, bytes)): Option<(Pin, Vec<u8>)> = found else {
             return Ok(None);
         };
-        let whole = |has_withdrawn| {
-            let (revision, evidence) = layout::read_whole(&self.codec, &bytes, has_withdrawn)?;
-            Ok(Some(Found {
-                revision,
-                evidence,
-                saved: None,
-            }))
-        };
-        match kind.layout(name, &bytes, id).ok_or(Error::Invalid)? {
-            Layout::Whole => return whole(false),
-            Layout::Withdrawn => return whole(true),
-            Layout::Ticks => {}
-        }
+        kind.check(name, &bytes, id)?;
         let mut head = layout::read_head(&self.codec, &bytes)?;
         let mut chain = layout::START;
         let mut ticks = tx.prepare(sql::TICKS)?;
@@ -405,6 +428,8 @@ impl<C: Codec> Archive<C> {
             lost: tx.query_row(sql::LOST, [], |r| r.get(0))?,
             chain,
             fresh: BTreeSet::new(),
+            found: BTreeMap::new(),
+            unmarked: BTreeMap::new(),
             waiting: BTreeSet::new(),
             replaced: BTreeSet::new(),
         };
@@ -424,28 +449,36 @@ impl<C: Codec> Archive<C> {
     pub fn rejected(&self) -> u64 {
         self.rejected.load(Ordering::Relaxed)
     }
-    fn find(&self, cause: &Pin) -> Result<Option<Kept<C::Value>>, Failure> {
-        type Found = (Pin, Pin, Vec<u8>);
-        let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
+    fn find(&self, cause: &Pin) -> Result<Option<Recalled<C::Value>>, Failure> {
+        type Found = (Pin, Pin, Vec<u8>, i64);
+        let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?));
         let found = lock(&self.db)
             .prepare_cached(sql::RESULT)?
             .query_row([cause], row)
             .optional()?;
-        let Some((id, identity, bytes)): Option<Found> = found else {
+        let Some((id, identity, bytes, used)): Option<Found> = found else {
             return Ok(None);
         };
         let is_intact = digest(layout::RESULT, [cause, &identity, &bytes]) == id;
         let value = is_intact.then(|| self.codec.decode(&bytes)).flatten();
         let value = Arc::new(value.ok_or(Error::Invalid)?);
-        Ok(Some(Kept {
+        let kept = Kept {
             cause: *cause,
             held: Held::Value { identity, value },
             seen: None,
+        };
+        let place = SavedIn {
+            archive: self.id.clone(),
+            bytes: bytes.len() as u64,
+        };
+        Ok(Some(Recalled {
+            kept,
+            saved_in: (used > cache::REPLACED).then_some(place),
         }))
     }
 }
 impl<C: Codec> Recall<C::Value> for Archive<C> {
-    fn recall(&self, cause: &Pin) -> Option<Kept<C::Value>> {
+    fn recall(&self, cause: &Pin) -> Option<Recalled<C::Value>> {
         self.find(cause).unwrap_or_else(|_| {
             self.rejected.fetch_add(1, Ordering::Relaxed);
             lock(&self.damaged).insert(*cause);

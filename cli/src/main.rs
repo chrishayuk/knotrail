@@ -1,10 +1,14 @@
 //! Local, bounded operations over immutable graph publications.
 #![forbid(unsafe_code)]
 
+mod kind;
 mod migrate;
+mod repository;
 
+use kind::Kind;
 use knotrail::{cypher, journal::Journal, snapshot::*, Projection};
 use knotrail_cli::{checked, hex, live, read, Result, CAP};
+use repository::Opened;
 use serde_json::{json, Value};
 use std::{
     env,
@@ -27,8 +31,19 @@ const HELP: &str = r#"Knotrail · persistent computational graphs
   knotrail migrate DATABASE HEAD NEW_REPOSITORY  (experimental)
   knotrail live                          (experimental, lists its commands)
 
+Look into an ordered2 repository, which is only read (experimental):
+
+  knotrail inspect REPOSITORY
+  knotrail log REPOSITORY COMMIT [MOST]
+  knotrail show REPOSITORY COMMIT ID
+  knotrail diff REPOSITORY COMMIT COMMIT
+  knotrail reach REPOSITORY COMMIT ID
+  knotrail why REPOSITORY COMMIT ID INPUT
+  knotrail audit REPOSITORY [COMMIT] STEPS
+
+COMMIT is a branch, or a commit by at least its first four digits.
 Roots are 64 hex digits. Use genesis for the first parent. Slots start at zero.
-Files are capped at 64 MiB. Output files must be new. See docs/cli.md."#;
+Snapshots are capped at 64 MiB. Output files must be new. See docs/cli.md."#;
 /// In place of the parent of a first revision.
 const GENESIS: &str = "genesis";
 fn digest(text: &str) -> Result<Pin> {
@@ -147,14 +162,34 @@ fn repoint(g: Snapshot<'_>, source: Id, slot: usize, target: Id, out: &str) -> R
     let b = checked(g.repoint(source, slot, target, CAP))?;
     write_graph(out, &b, pin(&b))
 }
-fn existing(file: &str) -> Result<Journal> {
-    if !Path::new(file).is_file() {
-        return Err("missing journal".into());
-    }
+fn existing(file: &str, command: &str) -> Result<Journal> {
+    Kind::Journal.expect(file, command)?;
     checked(Journal::read_only(Path::new(file), CAP))
+}
+fn opened(file: &str, command: &str) -> Result<Opened> {
+    Kind::Repository.expect(file, command)?;
+    Opened::read(file)
+}
+/// A snapshot whose content is not checked yet.
+fn snapshot(file: &str, command: &str) -> Result<Vec<u8>> {
+    Kind::Snapshot.expect(file, command)?;
+    read(file)
 }
 fn run(args: &[&str]) -> Result<Value> {
     match args {
+        ["inspect", file] if Kind::of(file)? == Kind::Repository => Opened::read(file)?.inspect(),
+        ["log", file, at] => opened(file, "log")?.log(at, None),
+        ["log", file, at, most] => opened(file, "log")?.log(at, Some(repository::count(most)?)),
+        ["show", file, at, node] => opened(file, "show")?.show(at, node),
+        ["diff", file, from, to] => opened(file, "diff")?.diff(from, to),
+        ["reach", file, at, node] => opened(file, "reach")?.reach(at, node),
+        ["why", file, at, node, input] => opened(file, "why")?.why(at, node, input),
+        ["audit", file, steps] => {
+            opened(file, "audit without a head")?.audit_all(repository::count(steps)?)
+        }
+        ["audit", file, at, steps] if Kind::of(file)? == Kind::Repository => {
+            Opened::read(file)?.audit(at, repository::count(steps)?)
+        }
         ["live", rest @ ..] => live::run(rest),
         ["demo", out] => {
             let b = demo()?;
@@ -162,21 +197,26 @@ fn run(args: &[&str]) -> Result<Value> {
         }
         ["restore", file, id, out] => {
             let root = digest(id)?;
-            write_graph(out, &checked(existing(file)?.read(root))?, root)
+            write_graph(out, &checked(existing(file, "restore")?.read(root))?, root)
         }
         ["audit", file, id, steps] => {
+            let mut journal = existing(file, "audit")?;
             let root = digest(id)?;
-            let revisions = checked(existing(file)?.audit(root, checked(steps.parse())?))?;
+            let revisions = checked(journal.audit(root, checked(steps.parse())?))?;
             Ok(json!({"root":hex(root),"revisions":revisions}))
         }
-        ["migrate", file, id, to] => migrate::migrate(&existing(file)?, digest(id)?, to),
+        ["migrate", file, id, to] => migrate::migrate(&existing(file, "migrate")?, digest(id)?, to),
         ["publish", db, file, parent] => {
             let p = if *parent == GENESIS {
                 [0; 32]
             } else {
                 digest(parent)?
             };
-            let b = read(file)?;
+            let b = snapshot(file, "publish")?;
+            // An empty file holds nothing that a journal could be added to.
+            if fs::metadata(db).is_ok_and(|info| info.len() > 0 || info.is_dir()) {
+                Kind::Journal.expect(db, "publish")?;
+            }
             let g = checked(Snapshot::identify(&b, CAP))?;
             if g.parent() != p {
                 return Err("parent mismatch".into());
@@ -197,8 +237,8 @@ fn run(args: &[&str]) -> Result<Value> {
             published?;
             Ok(describe(g))
         }
-        ["verify" | "repoint", file, root, ..] => {
-            let b = read(file)?;
+        [command @ ("verify" | "repoint"), file, root, ..] => {
+            let b = snapshot(file, command)?;
             let g = checked(Snapshot::open(&b, digest(root)?, CAP))?;
             match args {
                 ["verify", _, _] => Ok(describe(g)),
@@ -212,8 +252,8 @@ fn run(args: &[&str]) -> Result<Value> {
                 _ => Err(HELP.into()),
             }
         }
-        ["inspect" | "view" | "query", file, ..] => {
-            let b = read(file)?;
+        [command @ ("inspect" | "view" | "query"), file, ..] => {
+            let b = snapshot(file, command)?;
             let g = checked(Snapshot::identify(&b, CAP))?;
             match args {
                 ["inspect", _] => Ok(describe(g)),

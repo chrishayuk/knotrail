@@ -1,12 +1,30 @@
 //! Optional SQLite reference journal for the experimental snapshot profile.
 //! Acknowledges one immutable publication and the new head atomically. The
 //! caller owns its trusted head pin and keeps the storage directory private.
-use crate::snapshot::{Error, Pin, Snapshot};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
-use std::{error, fmt, path::Path};
+use crate::{
+    database::{connect, create, has_table, patiently},
+    read_only::{self, Refusal},
+    snapshot::{Error, Pin, Snapshot},
+};
+use rusqlite::{
+    ffi::{SQLITE_BUSY, SQLITE_CANTOPEN, SQLITE_READONLY_ROLLBACK},
+    Connection, OpenFlags, OptionalExtension, TransactionBehavior,
+};
+use std::{
+    error, fmt, fs,
+    io::ErrorKind,
+    path::{self, Path, PathBuf},
+};
+
+const TABLE: &str = "qgraph_v1";
+const SCHEMA: &str = "CREATE TABLE qgraph_v1(
+    revision INTEGER PRIMARY KEY, root BLOB NOT NULL UNIQUE CHECK(length(root)=32),
+    data BLOB NOT NULL) STRICT;";
+const FLUSH: &str = "PRAGMA synchronous=FULL;";
 
 /// A failed operation never yields a partially decoded view.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Failure {
     /// A storage failure. Reopen and check the head before retrying a commit.
     Database(rusqlite::Error),
@@ -34,6 +52,29 @@ impl From<rusqlite::Error> for Failure {
         Self::Database(e)
     }
 }
+impl Refusal for Failure {
+    const REPAIR: &'static str = "opening it once with Journal::open repairs it";
+
+    fn refused(kind: ErrorKind, what: &str, file: &Path) -> Self {
+        let code = match kind {
+            ErrorKind::ResourceBusy => SQLITE_BUSY,
+            ErrorKind::Interrupted => SQLITE_READONLY_ROLLBACK,
+            _ => SQLITE_CANTOPEN,
+        };
+        let message = format!("{what}: {}", file.display());
+        rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), Some(message)).into()
+    }
+    fn database(&self) -> Option<&rusqlite::Error> {
+        match self {
+            Self::Database(e) => Some(e),
+            Self::Graph(_) => None,
+        }
+    }
+    /// A journal has no other files.
+    fn is_missing(&self) -> bool {
+        false
+    }
+}
 impl From<Error> for Failure {
     fn from(e: Error) -> Self {
         Self::Graph(e)
@@ -43,8 +84,14 @@ impl From<Error> for Failure {
 /// Connection to a private journal. All published snapshots are immutable.
 /// This reference adapter writes complete snapshots, with no pruning.
 pub struct Journal {
-    db: Connection,
+    access: Access,
     limit: usize,
+}
+enum Access {
+    Writer(Connection),
+    /// Opened anew for every read. A connection that leaves no trace would not
+    /// see what others publish later.
+    Reader(PathBuf),
 }
 const ZERO: Pin = [0; 32];
 fn head(db: &Connection) -> Result<Pin, Failure> {
@@ -86,34 +133,60 @@ fn checked<T>(
 }
 impl Journal {
     /// Create or open a dedicated SQLite file. The cap applies per snapshot.
+    ///
+    /// A file that holds anything else is refused as [`Error::Unsupported`] and
+    /// keeps its content. One that is empty or not there becomes a journal.
     pub fn open(file: &Path, limit: usize) -> Result<Self, Failure> {
-        let db = Connection::open(file)?;
-        db.execute_batch(
-            "PRAGMA synchronous=FULL;
-          CREATE TABLE IF NOT EXISTS qgraph_v1(
-           revision INTEGER PRIMARY KEY, root BLOB NOT NULL UNIQUE CHECK(length(root)=32),
-           data BLOB NOT NULL) STRICT;",
-        )?;
-        Ok(Self { db, limit })
+        let mut db = connect(file, OpenFlags::SQLITE_OPEN_CREATE)?;
+        create(&mut db, SCHEMA)?;
+        if !patiently(|| has_table(&db, TABLE))? {
+            return Err(Error::Unsupported.into());
+        }
+        db.execute_batch(FLUSH)?;
+        let access = Access::Writer(db);
+        Ok(Self { access, limit })
     }
-    /// Open an existing journal without creating a database or writing its schema.
-    /// An absent or incompatible table fails on the first read.
+    /// Read an existing journal without creating a database or writing its schema.
+    /// Nothing beside it is created or changed either, and publishing is refused
+    /// as [`Error::Unsupported`]. An absent or incompatible table fails on the
+    /// first read.
+    ///
+    /// Every call opens the file anew, so it sees what others have published by
+    /// then. So two calls can see two heads. No other thread of this process may open the journal for writing
+    /// during a call. If a process was stopped while it published, the calls are
+    /// refused until the journal is opened once with [`Self::open`].
     pub fn read_only(file: &Path, limit: usize) -> Result<Self, Failure> {
-        let db = Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        Ok(Self { db, limit })
+        if !fs::exists(file).unwrap_or(false) {
+            return Err(Failure::refused(ErrorKind::NotFound, "no such file", file));
+        }
+        let file = path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
+        let access = Access::Reader(file);
+        Ok(Self { access, limit })
+    }
+    fn with<T>(
+        &self,
+        mut read: impl FnMut(&Connection) -> Result<T, Failure>,
+    ) -> Result<T, Failure> {
+        match &self.access {
+            Access::Writer(db) => read(db),
+            Access::Reader(file) => read_only::look(file, |db| read(&db)),
+        }
     }
     /// The visible head. All zeroes means no publications. Discovery alone
     /// does not establish that a backup is current or that history is intact.
     pub fn head(&self) -> Result<Pin, Failure> {
-        head(&self.db)
+        self.with(head)
     }
     /// Verify a single historical publication. Check parent closure with audit.
     pub fn read(&self, root: Pin) -> Result<Vec<u8>, Failure> {
-        checked(&self.db, root, self.limit, |b, _| b.to_vec())
+        self.with(|db| checked(db, root, self.limit, |b, _| b.to_vec()))
     }
     /// Validate, compare the expected head, recheck the immediate parent
     /// and append one complete snapshot in a single writer transaction.
     pub fn publish(&mut self, expected: Pin, bytes: &[u8]) -> Result<Pin, Failure> {
+        let Access::Writer(db) = &mut self.access else {
+            return Err(Error::Unsupported.into());
+        };
         if bytes.len() > self.limit {
             return Err(Error::Limit.into());
         }
@@ -122,9 +195,7 @@ impl Journal {
         if view.parent() != expected || root == ZERO {
             return Err(Error::Stale.into());
         }
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if head(&tx)? != expected {
             return Err(Error::Stale.into());
         }
@@ -141,27 +212,30 @@ impl Journal {
     /// Recheck the complete linear history at a pinned head. Counts revisions
     /// including genesis. No trust in an earlier successful live read.
     pub fn audit(&mut self, expected: Pin, steps: usize) -> Result<usize, Failure> {
-        let tx = self.db.transaction()?;
-        if head(&tx)? != expected {
+        self.with(|db| audit(db, expected, steps, self.limit))
+    }
+}
+fn audit(db: &Connection, expected: Pin, steps: usize, limit: usize) -> Result<usize, Failure> {
+    let tx = db.unchecked_transaction()?;
+    if head(&tx)? != expected {
+        return Err(Error::Stale.into());
+    }
+    let mut next = expected;
+    let mut n = 0;
+    let mut stmt = tx.prepare("SELECT root FROM qgraph_v1 ORDER BY revision DESC")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        if n == steps {
+            return Err(Error::Limit.into());
+        }
+        if next == ZERO || row.get::<_, Pin>(0)? != next {
             return Err(Error::Stale.into());
         }
-        let mut next = expected;
-        let mut n = 0;
-        let mut stmt = tx.prepare("SELECT root FROM qgraph_v1 ORDER BY revision DESC")?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            if n == steps {
-                return Err(Error::Limit.into());
-            }
-            if next == ZERO || row.get::<_, Pin>(0)? != next {
-                return Err(Error::Stale.into());
-            }
-            next = checked(&tx, next, self.limit, |_, v| v.parent())?;
-            n += 1;
-        }
-        if next != ZERO {
-            return Err(Error::Missing.into());
-        }
-        Ok(n)
+        next = checked(&tx, next, limit, |_, v| v.parent())?;
+        n += 1;
     }
+    if next != ZERO {
+        return Err(Error::Missing.into());
+    }
+    Ok(n)
 }
