@@ -73,7 +73,13 @@ fn carry(old: &Old, roots: Vec<Pin>, to: &Path) -> Result<Value> {
             data: [root, commit.pin()].concat(),
         };
         checked(repository.publish(BRANCH, &commit, &[became]))?;
-        carried.push(json!({"root": hex(root), "commit": hex(commit.pin())}));
+        let mut became = json!({"root": hex(root), "commit": hex(commit.pin())});
+        // A snapshot alone can name one before it. The commit cannot, and that
+        // root is needed to get the same bytes back.
+        if carried.is_empty() && parent != Pin::default() {
+            became["parent_left_out"] = json!(hex(parent));
+        }
+        carried.push(became);
     }
     Ok(json!({
         "branch": BRANCH,

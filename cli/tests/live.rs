@@ -130,7 +130,7 @@ fn a_correction_removes_what_was_learned() {
     let undone = home.ok("correct shop 1 delivery original");
     assert_eq!(home.ok("status shop 3")["operations"], again["operations"]);
     assert_eq!(undone["tick"], 4);
-    assert_eq!(home.ok("status shop 0")["root"], short["root"]);
+    assert_eq!(home.ok("status shop 0")["commit"], short["commit"]);
 }
 #[test]
 fn refusals_change_nothing() {
@@ -225,15 +225,15 @@ fn swapping_operands_runs_the_audit_and_keeps_the_bill() {
         (json!(7.0), json!(70.0))
     );
     assert_ne!(value(&after, "audit"), value(&before, "audit"));
-    assert_ne!(after["root"], before["root"]);
+    assert_ne!(after["commit"], before["commit"]);
     assert_eq!(ids(&after, "ran"), ["3", "5"]);
     assert_eq!(ids(&after, "kept_with_new_provenance"), ["4"]);
     assert_eq!(after["spent"]["invalidated"], 3);
 
     let back = home.ok(&format!("revise sales {first}"));
     assert_eq!(
-        (&back["operations"], &back["root"]),
-        (&before["operations"], &before["root"])
+        (&back["operations"], &back["commit"]),
+        (&before["operations"], &before["commit"])
     );
     assert_eq!(ids(&back, "ran"), [""; 0]);
 

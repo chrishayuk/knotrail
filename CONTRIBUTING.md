@@ -4,4 +4,23 @@ Run `scripts/check.sh` with stable Rust, Python 3 and a C compiler. Keep the def
 
 For a traversal change, supply an independent expected order and an adversarial case such as duplicate uses, cancellation or a one-short budget. For storage, include malformed input with a recomputed digest, a valid historical read and a failed publication. Document additions to the [contract](docs/README.md), resource costs and compatibility limits. Examples must run in CI.
 
+## Until version 1.0: one way for each thing
+
+Breaking changes are welcome when they make the architecture simpler, remove a second way of doing something or make a guarantee stronger. There is one storage format, one way to execute, one life cycle of a session and one supported way to express each capability.
+
+- When a replacement becomes the authority, the old implementation goes, and so do its uses in consumers. A migration that adds the new one and keeps the old one without an end is not finished.
+- No compatibility layers, fallbacks while running, second engines or parallel storage only to keep old behaviour.
+- Old implementations stay available as tagged releases. Converting data belongs in a tool of its own, such as `knotrail-convert`.
+- A faster way to execute is welcome as an optimisation of the same computation, checked against it. It is not a second meaning.
+
+Every pull request that replaces something says what is now the authority, what was deleted, which behaviour stayed and which changed on purpose, and what independent evidence shows it. If the old implementation cannot go yet, it names what is in the way and the release that removes it.
+
+## Derived data never changes an answer
+
+No missing, damaged or inconsistent derived data may silently change the result of a computation. This includes the data that says whether other data is valid. Such a mark must be one that can be checked by itself, or be made again from the evidence, or count as doubt when neither is possible. Doubt costs work or ends in a refusal by name.
+
+A change that stores a new mark of this kind says which of the three it is, and comes with a test that damages it.
+
+## Evidence
+
 Describe the previous implementation, what can be removed, the conformance gate and remaining gaps. Never claim equivalence from final values alone. Do not include private model data, credentials, local captures or build products.

@@ -1,4 +1,5 @@
 //! Make a graph, ask it, change it and go back, each in a process of its own.
+use knotrail::ordered2::{commit, Body, Durability, Edit, Repository, Store, Value as Property};
 use knotrail_cli::FORMAT;
 use serde_json::{json, Value};
 use std::{fs, path::PathBuf, process::Command};
@@ -59,6 +60,17 @@ fn a_change_is_a_commit_and_the_earlier_graph_stays() {
     });
     assert_eq!(base, expected);
     home.refuses(&["demo", GRID], GRID);
+    // An empty file can be somebody's.
+    fs::write(home.0.join("empty"), "").unwrap();
+    home.refuses(&["demo", "empty"], "empty is there already");
+    assert!(fs::read(home.0.join("empty")).unwrap().is_empty());
+    // A link that leads nowhere is a name that is taken, too.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("nowhere", home.0.join("link")).unwrap();
+        home.refuses(&["demo", "link"], "link is there already");
+        assert!(!home.0.join("nowhere").exists());
+    }
     let edited = home.ok(&["repoint", GRID, MAIN, "1", "1", "5", MAIN]);
     let second = edited["commit"].as_str().unwrap();
     assert_eq!(edited["parents"], json!([FIRST]));
@@ -114,6 +126,10 @@ fn a_refused_change_publishes_nothing() {
             &["repoint", GRID, MAIN, source, slot, target, branch],
             reason,
         );
+    }
+    for branch in ["", " ", FIRST] {
+        let call = ["repoint", GRID, MAIN, "1", "0", "5", branch];
+        home.refuses(&call, "a branch cannot be called");
     }
     // The branch has gone on from there.
     let earlier = ["repoint", GRID, FIRST, "1", "0", "5", MAIN];
@@ -184,4 +200,21 @@ fn a_page_holds_the_graph_of_its_commit() {
     }
     // It never replaces a file.
     home.refuses(&view, "view.html cannot be written");
+}
+#[test]
+fn a_text_cannot_end_the_script_of_the_page() {
+    let home = Home::new("page");
+    let text = "</script><script>alert(1)</script>";
+    let body = Body::new("node", 1, &[("text", Property::Text(text))]).unwrap();
+    let first = commit(&Store::new(), &[], &[Edit::PutNode(1, body)]).unwrap();
+    let mut repository = Repository::create(&home.0.join(GRID), Durability::Device).unwrap();
+    repository.publish(MAIN, &first, &[]).unwrap();
+    drop(repository);
+    home.ok(&["view", GRID, MAIN, "page.html"]);
+    let page = fs::read_to_string(home.0.join("page.html")).unwrap();
+    assert!(!page.contains(text));
+    let (_, data) = page.split_once(r#"id="snapshotData">"#).unwrap();
+    let (data, _) = data.split_once("</script>").unwrap();
+    let data: Value = serde_json::from_str(data).unwrap();
+    assert_eq!(data["nodes"][0]["properties"][0]["value"], text);
 }

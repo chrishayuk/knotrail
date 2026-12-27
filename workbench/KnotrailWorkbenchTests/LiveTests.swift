@@ -22,7 +22,7 @@ final class LiveTests: XCTestCase {
       words = words.map { $0.hasSuffix(".json") ? plans + $0 : $0 }
       let status: LiveStatus = try await engine.live(words)
       XCTAssertEqual(status.tick, frame.tick, frame.label)
-      XCTAssertEqual(status.root, frame.root, frame.label)
+      XCTAssertEqual(status.commit, frame.commit, frame.label)
       XCTAssertEqual(Set(status.ran?.map(\.id) ?? []), frame.ran, frame.label)
       XCTAssertEqual(Set(status.keptWithNewProvenance?.map(\.id) ?? []), frame.kept, frame.label)
       for (now, told) in zip(status.operations.map(\.card), frame.operations) {
@@ -57,12 +57,12 @@ final class LiveTests: XCTestCase {
     XCTAssertEqual(session.declared["10"], ["8"])
 
     // A refusal says why and changes nothing.
-    let shown = session.status?.root
+    let shown = session.status?.commit
     session.most = "1"
     session.next = ["delivery": "20"]
     await session.observe()
     XCTAssertNotNil(session.failure)
-    XCTAssertEqual(session.status?.root, shown)
+    XCTAssertEqual(session.status?.commit, shown)
     XCTAssertEqual(session.next, ["delivery": "20"])
     session.most = ""
 
@@ -90,7 +90,7 @@ final class LiveTests: XCTestCase {
     // Another process, or another window, continues where this one stopped.
     let other = LiveSession()
     await other.open(directory)
-    XCTAssertEqual(other.status?.root, session.status?.root)
+    XCTAssertEqual(other.status?.commit, session.status?.commit)
     await other.open(place)
     XCTAssertNotNil(other.failure)
     XCTAssertEqual(other.directory, directory)
@@ -109,7 +109,7 @@ final class LiveTests: XCTestCase {
     session.next = ["left": "3", "right": "4"]
     await session.observe()
     XCTAssertNil(session.tried)
-    let root = session.status?.root
+    let commit = session.status?.commit
     await session.attempt(swapped)
     XCTAssertNil(session.failure)
     let found = try XCTUnwrap(session.tried?.found)
@@ -118,10 +118,10 @@ final class LiveTests: XCTestCase {
     XCTAssertEqual(found.noticed.map(\.name), ["audit"])
     XCTAssertEqual(found.noticed.first?.firstDifference?.tick, 0)
     await session.go(to: 0)
-    XCTAssertEqual(session.status?.root, root)
+    XCTAssertEqual(session.status?.commit, commit)
     XCTAssertNotNil(session.tried)
     await session.revise(swapped)
-    XCTAssertNotEqual(session.status?.root, root)
+    XCTAssertNotEqual(session.status?.commit, commit)
     XCTAssertNil(session.tried)
   }
 
