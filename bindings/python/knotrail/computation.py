@@ -58,6 +58,8 @@ class Graph(Files, Substituting):
         # A commit that the session is about to follow: its digest, its edits, and
         # how the edited parts are in it.
         self._pending = None
+        # An edit that has begun, see `_edit`.
+        self._editing = None
         self._names, self._expressions = {}, {}
         self._last_node = self._last_use = 0
         self._start_files()
@@ -92,13 +94,7 @@ class Graph(Files, Substituting):
     def _add(self, label, properties, row=()):
         self._last_node += 1
         id = self._last_node
-        try:
-            self._declare(id, Declaration(label, properties))
-            if row:
-                self._set_row(id, row)
-        except BaseException:  # Half an operation could not run.
-            self._drop(id)
-            raise
+        self._edit(id, Declaration(label, properties), row or None)
         return self._expression(id)
 
     def _use(self, target, label):
@@ -135,7 +131,7 @@ class Graph(Files, Substituting):
         if len(operands) != len(row):
             raise ValueError(f"{node.operation} reads {len(row)}, not {len(operands)}")
         operands = [self._operand(operand) for operand in operands]
-        self._set_row(node.id, [
+        self._set_row(node, [
             use if use.target == operand.id else Use(use.id, operand.id, OPERAND)
             for use, operand in zip(row, operands)])
 
@@ -146,7 +142,10 @@ class Graph(Files, Substituting):
         row = self._operand_row(node)
         if len(row) != 2:
             raise ValueError(f"{node.operation} does not read two operands")
-        self._set_row(node.id, row[::-1])
+        self._set_row(node, row[::-1])
+
+    def _set_row(self, node, row):
+        self._edit(node.id, self._declared[node.id], row)
 
     @in_turn
     def remove(self, node):
@@ -157,15 +156,7 @@ class Graph(Files, Substituting):
                    and any(use.target == node.id for use in row)]
         if readers:
             raise ValueError(f"{self._expression(readers[0])!r} reads {node!r}")
-        self._touch(node.id)
-        self._drop(node.id)
-
-    def _drop(self, id):
-        try:
-            self._declared.pop(id, None)
-        finally:
-            self._rows.pop(id, None)
-            self._name_all()
+        self._edit(node.id, None, None)
 
     def _operand_row(self, node):
         if self._declaration(node).label not in (*arithmetic.BINARY, arithmetic.NEGATE):
@@ -174,23 +165,36 @@ class Graph(Files, Substituting):
 
     def _redeclare(self, node, key, value):
         old = self._declaration(node)
-        self._declare(node.id, Declaration(old.label, {**old.properties, key: value}))
+        new = Declaration(old.label, {**old.properties, key: value})
+        self._edit(node.id, new, self._rows.get(node.id))
 
-    def _touch(self, id):
-        self._before.setdefault(id, (self._declared.get(id), self._rows.get(id)))
-
-    def _declare(self, id, declaration):
-        self._touch(id)
+    def _edit(self, id, declaration, row):
+        """Let an operation be this, or let it go. Once it is noted it happens, also if
+        an interrupt ends this: the next call begins with it."""
         old = self._declared.get(id)
-        if old is not None:
-            self._names.pop(old.properties.get(NAME), None)
-        self._declared[id] = declaration
-        if NAME in declaration.properties:
-            self._names[declaration.properties[NAME]] = id
+        self._before.setdefault(id, (old, self._rows.get(id)))
+        try:
+            self._editing = (id, declaration, row, old and old.properties.get(NAME))
+            self._finish_edit()
+        finally:
+            self._finish_edit()  # Does nothing unless that was interrupted.
 
-    def _set_row(self, id, row):
-        self._touch(id)
-        self._rows[id] = row
+    def _finish_edit(self):
+        """Every step can be taken twice."""
+        if self._editing is None:
+            return
+        id, declaration, row, old_name = self._editing
+        for held, new in ((self._declared, declaration), (self._rows, row)):
+            if new is None:
+                held.pop(id, None)
+            else:
+                held[id] = new
+        name = declaration and declaration.properties.get(NAME)
+        if old_name != name:
+            self._names.pop(old_name, None)
+        if name is not None:
+            self._names[name] = id
+        self._editing = None
 
     @property
     @in_turn
@@ -231,9 +235,14 @@ class Graph(Files, Substituting):
             self._took(self.session.revise(tip))
         else:
             self._open(Session(self.store, tip, OPERATIONS, **self._limits))
-        self._catch_up()
+        self._note_followed()
 
     def _catch_up(self):
+        """Finish what an interrupt may have left."""
+        self._finish_edit()
+        self._note_followed()
+
+    def _note_followed(self):
         """Note the last commit if the session follows it. An interrupt can end this
         too, so every step can be taken twice, and nothing is edited before."""
         if self._pending is None:
@@ -307,14 +316,14 @@ class Graph(Files, Substituting):
         given = self._given(values, named, is_any=True)
         self._begin_work()
         self._commit()
-        self._replace(whole(tick, "a tick"), given)
+        self._replace(whole(tick, "a tick", 0, MOST), given)
 
     @in_turn
     def restore(self, tick, *nodes):
         """Take back what `change` or `run` put in place at a tick."""
         self._begin_work()
         self._commit()
-        self._replace(whole(tick, "a tick"), {self._own(node).id: None for node in nodes})
+        self._replace(whole(tick, "a tick", 0, MOST), {self._own(node).id: None for node in nodes})
 
     def _replace(self, tick, given):
         if len(given) == 1:
@@ -392,7 +401,7 @@ class Graph(Files, Substituting):
             self._is_read = True
 
     def _last(self, tick):
-        return max(self.session.ticks - 1, 0) if tick is None else whole(tick, "a tick")
+        return max(self.session.ticks - 1, 0) if tick is None else whole(tick, "a tick", 0, MOST)
 
     def _result(self, node, tick):
         result = self.session.result(tick, node.id)

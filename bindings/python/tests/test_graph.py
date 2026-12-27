@@ -422,7 +422,7 @@ class Finding(unittest.TestCase):
             graph.value(y, 0)
         other = line()[2]
         for expected, node, tick in [
-                (kt.Absent, y, 2), (kt.BadRequest, y, -1), (ValueError, other, 0)]:
+                (kt.Absent, y, 2), (ValueError, y, -1), (ValueError, other, 0)]:
             with self.assertRaises(expected):
                 graph.value(node, tick, default=None)
         with graph.on_demand():

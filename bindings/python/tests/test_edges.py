@@ -140,6 +140,46 @@ class Interrupts(Directory):
 
         self.everywhere(build, lambda graph, y: graph.discard(), check)
 
+    def test_an_edit_is_there_or_not(self):
+        def build():
+            graph, x, y = line()
+            spare = (y * 2).named("spare")
+            graph.run(y, x=1)
+            return graph, x, y, spare
+
+        def check(graph, x, y, spare):
+            self.assertIn(len(graph.nodes), (6, 7, 8, 9))
+            named = [node.name for node in graph.nodes if node.name is not None]
+            self.assertEqual(sorted(named), sorted(set(named)))
+            self.assertEqual({name: graph[name].name for name in named},
+                             {name: name for name in named})
+            for node in graph.nodes:
+                self.assertEqual(node.operation in ("Input", "Number", "Parameter"),
+                                 not node.operands)
+                str(node)
+            for name in ("x", "y", "spare", "other", "p"):
+                if name not in named:
+                    graph.input(name)
+            graph.observe({node: 1 for node in graph.nodes if node.operation == "Input"})
+            if self.count % 10 == 1:
+                self.is_kept(graph)
+
+        for do in (lambda graph, x, y, spare: spare.named("other"),
+                   lambda graph, x, y, spare: graph.remove(spare),
+                   lambda graph, x, y, spare: graph.parameter("p", 1),
+                   lambda graph, x, y, spare: graph.set_operands(spare, x, 5),
+                   lambda graph, x, y, spare: graph.set_number(spare.operands[1], 5),
+                   lambda graph, x, y, spare: x - 5):
+            self.everywhere(build, do, check)
+
+    def is_kept(self, graph):
+        path = tempfile.mkdtemp(dir=self.path)
+        graph.save(path)
+        again = Graph.open(path)
+        self.assertEqual([(node.id, str(node), node.name, again.values(node)) for node in again.nodes],
+                         [(node.id, str(node), node.name, graph.values(node)) for node in graph.nodes])
+        shutil.rmtree(path)
+
     def test_going_on_after_an_interrupted_commit(self):
         def check(graph, y):
             self.assertEqual(graph.run(y), 103)
@@ -443,6 +483,26 @@ class Giving(unittest.TestCase):
         self.assertEqual([(one.tick, one.node, one.after) for one in coming.changes
                           if one.node is y], [(1, y, 5)])
 
+    def test_a_session_says_what_was_put_in_place_and_what_waits(self):
+        graph, x, y = line()
+        z = graph.input("z")
+        both = y + z
+        graph.observe({x: 1, z: 1})
+        graph.observe({x: 2, z: 1})
+        graph.change(1, {y: 5})
+        graph.change(0, {both: 5, z: 7})
+        session, all = graph.session, [node.id for node in graph.nodes]
+        self.assertEqual(session.replaced(all), [(0, z.id), (0, both.id), (1, y.id)])
+        self.assertEqual(session.replaced([y.id]), [(1, y.id)])
+        self.assertEqual(session.replaced([]), [])
+        self.assertEqual(session.replaced([1000]), [])
+        steps = [("observe", [])]
+        for asked in (False, True):
+            waits = {one.node: one.blockers for one in session.probe(steps, blockers=asked).effects}
+            self.assertEqual(waits[both.id], [(2, x.id), (2, z.id)] if asked else None)
+        graph.restore(1, y)
+        self.assertEqual(session.replaced([y.id]), [])
+
     def test_a_probe_reads_at_its_tick(self):
         graph, x, y = line()
         for value in (1, 2, 3):
@@ -490,9 +550,13 @@ class Giving(unittest.TestCase):
         self.assertEqual(graph.probe(y, x=4, tick=Whole()).value, 19)
         graph.restore(Whole(), x)
         self.assertEqual(graph.values(y), [10, 13])
-        for wrong in (0.0, True, "0"):
-            with self.assertRaisesRegex(TypeError, "tick"):
-                graph.value(y, wrong)
+        for wrong, error in [(0.0, TypeError), (True, TypeError), ("0", TypeError),
+                             (-1, ValueError), (1 << 64, ValueError)]:
+            for do in (lambda: graph.value(y, wrong), lambda: graph.change(wrong, x=1),
+                       lambda: graph.restore(wrong, x), lambda: graph.result(y, wrong),
+                       lambda: graph.waits_for(y, wrong), lambda: graph.probe(y, x=1, tick=wrong)):
+                with self.assertRaisesRegex(error, "a tick is"):
+                    do()
         graph.budget(operations=Whole())
         with self.assertRaises(kt.OutOfBudget):
             graph.run(y, x=1)
