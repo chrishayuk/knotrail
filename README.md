@@ -72,7 +72,6 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `walk` (experimental) | What some nodes reach, in one of three orders, charged step by step. No feature needed |
 | `chain` (experimental) | Nodes in the order of their links, or why they are not in one line. No feature needed |
 | `compact` (experimental) | Which of the newest nodes to keep, and their new numbers. No feature needed |
-| `watch` (experimental) | Which conclusions rest on a change, also on something absent. Either each lists what it rests on, or a rule works it out. No feature needed |
 | `rows` (experimental) | One row of values per owner, in one array. No feature needed |
 | `postings` (experimental) | Owners of a value, with values in order of arrival. No feature needed |
 | `names` (experimental) | Numbers for names, and whether they still mean the same. No feature needed |
