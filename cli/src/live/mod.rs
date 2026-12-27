@@ -82,7 +82,7 @@ fn change(args: &[&str], most: u64) -> Result<Value> {
     };
     match args {
         ["try", dir, plan] => resume(dir)?.compare(&read(plan)?),
-        ["revise", dir, plan] => resume(dir)?.revise(Path::new(dir), &read(plan)?),
+        ["revise", dir, plan] => resume(dir)?.revise(&read(plan)?),
         ["check", dir] => resume(dir)?.check(),
         ["observe", dir, values @ ..] => resume(dir)?.change(&Change::observed(values)?),
         ["correct", dir, at, node, value] => {

@@ -1,7 +1,8 @@
 //! Every reason to refuse a request, by a name that a host can turn into a
 //! type of its own.
+use crate::wire::hex;
 use knotrail::{
-    compute::{Absent, Refusal, Unresumed},
+    compute::{tables::Failed, Absent, Refusal, Unmade, Unopened, Unread},
     ordered2::{Conflict, Failure},
     Error, Id,
 };
@@ -128,11 +129,40 @@ impl From<Refusal<String>> for Refused {
         Self::new(kind, refusal).at(node, tick)
     }
 }
-impl From<Unresumed<String>> for Refused {
-    fn from(unresumed: Unresumed<String>) -> Self {
-        match unresumed {
-            Unresumed::Archive(failure) => failure.into(),
-            Unresumed::Refused(refusal) => refusal.into(),
+/// Why a session was not saved, or what was saved cannot be read.
+impl From<Failed> for Refused {
+    fn from(failed: Failed) -> Self {
+        let kind = match failed {
+            Failed::Store(failure) => return failure.into(),
+            Failed::Unpublished(commit) => {
+                let mut refused = Self::new("unpublished", failed);
+                refused.0["commit"] = hex(&commit).into();
+                return refused;
+            }
+            Failed::Contract { .. } => "contract",
+            Failed::Stopped => "stopped",
+            Failed::Format(_)
+            | Failed::Kind
+            | Failed::Unread(Unread::Unknown { .. } | Unread::Unsupported { .. }) => "unsupported",
+            Failed::Unread(_)
+            | Failed::Session
+            | Failed::Tick(_)
+            | Failed::Ticks
+            | Failed::Placed { .. }
+            | Failed::Result(_)
+            | Failed::Derived => "damaged",
+            _ => OTHER,
+        };
+        Self::new(kind, failed)
+    }
+}
+impl From<Unopened<String>> for Refused {
+    fn from(unopened: Unopened<String>) -> Self {
+        match unopened {
+            Unopened::Saved(failed) => failed.into(),
+            Unopened::Refused(refusal) => refusal.into(),
+            Unopened::Unmade(Unmade::Contract { .. }) => Self::new("contract", unopened),
+            Unopened::Unmade(Unmade::Unread(unread)) => Failed::Unread(unread).into(),
             other => Self::new(OTHER, other),
         }
     }
