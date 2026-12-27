@@ -71,6 +71,13 @@ impl Ranges {
             _ => Some(Self::Many(ranges)),
         }
     }
+    #[cfg(any(feature = "sqlite", test))]
+    fn list(&self) -> Vec<(u64, u64)> {
+        match self {
+            Self::One(start, end) => vec![(*start, *end)],
+            Self::Many(ranges) => ranges.iter().map(|(start, end)| (*start, *end)).collect(),
+        }
+    }
     fn is_open(&self) -> bool {
         match self {
             Self::One(_, end) => *end == OPEN,
@@ -215,19 +222,52 @@ impl Stale {
     /// Unmark an occurrence from one tick on.
     #[cfg(any(feature = "sqlite", test))]
     pub fn cut(&mut self, node: Id, tick: u64) {
+        self.clear(node, tick, OPEN);
+    }
+    /// Unmark a range of ticks. One that goes on through whatever ticks follow
+    /// ends with the highest number there is.
+    #[cfg(any(feature = "sqlite", test))]
+    pub fn clear(&mut self, node: Id, start: u64, end: u64) {
         self.single_out(node);
         let Some(ranges) = self.ranges.remove(&node) else {
             return;
         };
         self.open.remove(&node);
-        let all = match ranges {
-            Ranges::One(start, end) => BTreeMap::from([(start, end)]),
-            Ranges::Many(ranges) => ranges,
-        };
-        for (start, end) in all.range(..tick) {
-            // It ends before a later tick, so it does not reach the last one.
-            self.insert(node, *start, tick.min(*end), OPEN);
+        for (from, to) in ranges.list() {
+            // What ends before the last tick keeps its end, and an open one goes on.
+            self.insert(node, from, start.min(to), OPEN);
+            self.insert(node, end.max(from), to, OPEN);
         }
+    }
+    /// All marks as ranges of ticks. One that reaches the last tick ends with
+    /// the highest number there is.
+    #[cfg(any(feature = "sqlite", test))]
+    pub fn ranges(&self) -> impl Iterator<Item = (Id, u64, u64)> + '_ {
+        let whole = self.whole.iter().map(|id| (id, 0, OPEN));
+        let ranges = self.ranges.iter();
+        whole.chain(ranges.flat_map(|(id, ranges)| {
+            let ranges = ranges.list().into_iter();
+            ranges.map(|(start, end)| (*id, start, end))
+        }))
+    }
+    /// The parts of a range of ticks at which an occurrence is not marked.
+    #[cfg(any(feature = "sqlite", test))]
+    pub fn gaps(&self, node: Id, start: u64, end: u64) -> Vec<(u64, u64)> {
+        if self.whole.contains(node) {
+            return vec![];
+        }
+        let marked = self.ranges.get(&node).map_or(vec![], Ranges::list);
+        let (mut gaps, mut from) = (vec![], start);
+        for (low, high) in marked {
+            if from < low.min(end) {
+                gaps.push((from, low.min(end)));
+            }
+            from = from.max(high);
+        }
+        if from < end {
+            gaps.push((from, end));
+        }
+        gaps
     }
     pub fn forget(&mut self, node: Id) {
         self.whole.remove(node);
@@ -313,6 +353,11 @@ mod tests {
                     ranges.cut(id, tick);
                     plain.retain(|(at, other)| *other != id || *at < tick);
                 }
+                18..=19 => {
+                    let end = tick + len;
+                    ranges.clear(id, tick, if end < ticks { end } else { OPEN });
+                    plain.retain(|(at, other)| *other != id || *at < tick || *at >= end);
+                }
                 7..=17 => {
                     let end = (tick + len).min(ticks);
                     ranges.insert(id, tick, end, ticks);
@@ -338,6 +383,9 @@ mod tests {
                 assert_eq!(ranges.next(id, tick).filter(|tick| *tick < ticks), next);
                 let is_marked = |tick| plain.contains(&(tick, id));
                 assert!((0..ticks).all(|t| ranges.contains((t, id)) == is_marked(t)));
+                let gaps = ranges.gaps(id, tick, OPEN).into_iter();
+                let free = gaps.flat_map(|(start, end)| start..end.min(ticks));
+                assert!(free.eq((tick..ticks).filter(|t| !is_marked(*t))));
             }
         }
     }

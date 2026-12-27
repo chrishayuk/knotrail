@@ -3,6 +3,7 @@
 use super::reach::Difference;
 use super::{
     budget::Work,
+    dirty::Dirty,
     evidence::{Correction, Evidence},
     index::{Base, Side},
     log::{Note, Notes},
@@ -29,6 +30,8 @@ pub(super) struct State<V> {
     pub evidence: Evidence<V>,
     pub results: Timeline<V>,
     pub stale: Stale,
+    /// Kept only for the next save.
+    pub dirty: Dirty,
     pub delays: Delays,
     /// Kept only while changes may be followed less than all the way. See
     /// [`super::Session::skip_provenance`].
@@ -141,6 +144,7 @@ impl<V> State<V> {
             evidence: Evidence::default(),
             results: Timeline::default(),
             stale: Stale::default(),
+            dirty: Dirty::default(),
             delays: Delays::default(),
             order: None,
             topics: Topics::default(),
@@ -279,7 +283,10 @@ impl<V> State<V> {
             match before {
                 Reordered::Height(id, height) => self.set_height(id, height),
                 Reordered::Heard(id, is_heard) => self.set_heard(id, is_heard),
-                Reordered::All(order) => self.order = Some(order),
+                Reordered::All(order) => {
+                    self.order = Some(order);
+                    self.dirty.everything();
+                }
             }
         }
         changes
@@ -354,6 +361,7 @@ impl<V> State<V> {
             let old = self.results.placed(place).map(Box::new);
             trial.results.push((place, old));
         }
+        self.touch(place);
         let cause = new.as_ref().map(|new| new.kept.cause);
         if let Some(cause) = cause.filter(|cause| self.results.find(cause).is_none()) {
             self.progress.add(cause);
@@ -364,9 +372,19 @@ impl<V> State<V> {
         }
         dropped
     }
+    /// Whatever a saved row says of a place no longer counts.
+    fn touch(&mut self, (tick, node): Place) {
+        let ticks = self.evidence.ticks();
+        self.dirty.note(node, tick, tick.saturating_add(1), ticks);
+    }
     /// Mark places as stale and return those that were not marked before.
     pub fn mark(&mut self, places: impl IntoIterator<Item = Place>) -> Vec<Place> {
         let ticks = self.evidence.ticks();
+        let dirty = &mut self.dirty;
+        // Also those that are marked already, in case a row speaks for one.
+        let places = places
+            .into_iter()
+            .inspect(|(tick, node)| dirty.note(*node, *tick, tick.saturating_add(1), ticks));
         let fresh = self.stale.mark(places, ticks);
         // Only a mark at the last tick can change what is in doubt there.
         for (_, id) in fresh.iter().filter(|(tick, _)| is_last(*tick, ticks)) {
@@ -381,6 +399,7 @@ impl<V> State<V> {
     }
     pub fn unmark(&mut self, place: Place) {
         let ticks = self.evidence.ticks();
+        self.touch(place);
         let was_stale = self.stale.remove(place, ticks);
         if was_stale && is_last(place.0, ticks) {
             self.sort_reader(place.1);
@@ -408,6 +427,10 @@ impl<V> State<V> {
     pub fn set_heard(&mut self, id: Id, is_heard: bool) {
         let Some(order) = &mut self.order else { return };
         let was_heard = order.set_heard(id, is_heard);
+        if was_heard != is_heard {
+            // Only of what is heard is the provenance kept, and saved.
+            self.dirty.note(id, 0, u64::MAX, self.evidence.ticks());
+        }
         if let Some(trial) = &mut self.trial {
             trial.order.push(Reordered::Heard(id, was_heard));
         }
@@ -415,6 +438,9 @@ impl<V> State<V> {
     /// Give up the order.
     pub fn drop_order(&mut self) {
         let old = self.order.take();
+        if old.is_some() {
+            self.dirty.everything();
+        }
         if let Some((trial, old)) = self.trial.as_mut().zip(old) {
             trial.order.push(Reordered::All(old));
         }
@@ -435,6 +461,7 @@ impl<V> State<V> {
         // What is in doubt at the last tick goes on being so until there is another.
         for id in difference.removed.iter().filter(|_| tick < ticks) {
             self.stale.cut(*id, tick);
+            self.dirty.note(*id, tick, u64::MAX, ticks);
             self.sort_reader(*id);
         }
         for id in &difference.changed {
@@ -460,12 +487,15 @@ impl<V> State<V> {
     }
     /// Put an occurrence in doubt over a range of ticks, outside any trial.
     pub fn doubt(&mut self, node: Id, start: u64, end: u64) {
-        self.stale.insert(node, start, end, self.evidence.ticks());
+        let ticks = self.evidence.ticks();
+        self.stale.insert(node, start, end, ticks);
+        self.dirty.note(node, start, end, ticks);
         self.sort_reader(node);
     }
     /// Forget the marks of an occurrence that is gone from every tick.
     pub fn forget_marks(&mut self, node: Id) {
         self.stale.forget(node);
+        self.dirty.note(node, 0, u64::MAX, self.evidence.ticks());
         self.sort_reader(node);
     }
     /// Give up results that only earlier ticks use.

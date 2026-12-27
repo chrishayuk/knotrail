@@ -58,6 +58,8 @@ pub use history::{compact, compact_to};
 pub use merge::{merge, revert, Conflict, Merged};
 pub use migrate::Migration;
 pub use record::{Body, Record, Value};
+#[cfg(all(feature = "compute", feature = "sqlite"))]
+pub(crate) use repository::SESSIONS;
 #[cfg(feature = "sqlite")]
 pub use repository::{Durability, Note, Pack, Recognised, Repository};
 pub use segment::{Segment, Verify};

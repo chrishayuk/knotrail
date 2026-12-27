@@ -1,4 +1,6 @@
 //! What changes a repository: branches, publications, notes and compaction.
+#[cfg(feature = "compute")]
+use super::files::connect_safely;
 use super::{
     files::Files,
     heads,
@@ -15,6 +17,8 @@ use crate::{
     },
     pin, Error, Pin,
 };
+#[cfg(feature = "compute")]
+use rusqlite::OpenFlags;
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use std::{
     collections::{BTreeSet, HashSet},
@@ -98,6 +102,70 @@ fn lacking(
     }
     Ok((!lacking.is_empty()).then(|| Segment::seal(lacking)))
 }
+/// Commits that saved sessions name.
+#[cfg(feature = "compute")]
+fn saved(db: &Connection) -> Result<Vec<Pin>, Failure> {
+    crate::compute::tables::named(db).map_err(|failed| match failed {
+        crate::compute::tables::Failed::Store(failure) => failure,
+        // A damaged log may name something that must not be dropped.
+        _ => Error::Invalid.into(),
+    })
+}
+#[cfg(not(feature = "compute"))]
+fn saved(_: &Connection) -> Result<Vec<Pin>, Failure> {
+    Ok(vec![])
+}
+#[cfg(feature = "compute")]
+fn write_commits(
+    tx: &Transaction<'_>,
+    files: &Files,
+    commits: &[&Commit],
+    named: &[Pin],
+) -> Result<(), Failure> {
+    let mut here = Contents::of(tx, files)?;
+    let mut added = HashSet::new();
+    for commit in commits {
+        if here.has(&commit.pin())? {
+            continue;
+        }
+        if let Some(lacking) = lacking(tx, files, commit)? {
+            add_segment(tx, &lacking)?;
+        }
+        add_segment(tx, commit.segment())?;
+        added.insert(commit.pin());
+    }
+    for pin in named {
+        if !added.contains(pin) && !here.has(pin)? {
+            return Err(Error::Missing.into());
+        }
+    }
+    if !added.is_empty() {
+        settle(tx, files)?;
+    }
+    Ok(())
+}
+/// Move a branch to a commit that is here and descends from its tip through first
+/// parents, or make it there.
+#[cfg(feature = "compute")]
+fn advance(tx: &Transaction<'_>, files: &Files, branch: &str, to: Pin) -> Result<(), Failure> {
+    let mut here = Contents::of(tx, files)?;
+    let Some((tip, commits)) = tip(tx, branch)? else {
+        let commits = here.count(to)?;
+        return moved(tx.execute(sql::CREATE_HEAD, params![branch, to, commits])?);
+    };
+    let (mut next, mut steps, mut merges) = (to, 0, false);
+    while next != tip {
+        let header = Header::decode(&here.listing.get(tx, &next)?)?;
+        merges |= header.parents.len() > 1;
+        next = *header.parents.first().ok_or(Error::Stale)?;
+        steps += 1;
+    }
+    let commits = match merges {
+        true => here.count(to)?,
+        false => commits + steps,
+    };
+    moved(tx.execute(sql::SET_HEAD, params![branch, to, commits])?)
+}
 impl Repository {
     /// Write to other tables of this database, all of it or nothing.
     ///
@@ -108,11 +176,78 @@ impl Repository {
         &mut self,
         write: impl FnOnce(&Transaction<'_>) -> Result<T, Failure>,
     ) -> Result<T, Failure> {
+        self.transact_as(write)
+    }
+    /// The same for a caller with refusals of its own.
+    fn transact_as<T, E: From<Failure>>(
+        &mut self,
+        write: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
         let tx = begin(&mut self.db, &self.place, &self.files)?;
         let out = write(&tx)?;
-        tx.commit()?;
-        self.place.check()?;
+        tx.commit().map_err(Failure::from)?;
+        self.place.check().map_err(Failure::from)?;
         Ok(out)
+    }
+    /// Write commits that a session learned, move a branch, and write to other
+    /// tables, all in one transaction. The commits come in the order in which
+    /// they were made. Those that are here already are left out.
+    ///
+    /// Everything in `named` has to be here afterwards, or this is refused as
+    /// [`Error::Missing`]. The branch moves to a commit that descends from its tip,
+    /// or is made there. If the tip is elsewhere, this is refused as
+    /// [`Error::Stale`].
+    #[cfg(feature = "compute")]
+    pub(crate) fn save_with<T, E: From<Failure>>(
+        &mut self,
+        commits: &[&Commit],
+        named: &[Pin],
+        branch: Option<(&str, Pin)>,
+        more: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let files = self.files.clone();
+        self.transact_as(|tx| {
+            write_commits(tx, &files, commits, named)?;
+            if let Some((branch, to)) = branch {
+                advance(tx, &files, branch, to)?;
+            }
+            more(tx)
+        })
+    }
+    /// Read other tables of this database at one moment. Refused inside
+    /// [`Self::look`], which lends its own.
+    #[cfg(feature = "compute")]
+    pub(crate) fn read<T, E: From<Failure>>(
+        &self,
+        read: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        if self.is_looking() {
+            return Err(Failure::from(Error::Unsupported).into());
+        }
+        self.place.check().map_err(Failure::from)?;
+        let tx = self.db.unchecked_transaction().map_err(Failure::from)?;
+        read(&tx)
+    }
+    /// Another connection that only reads, or None for a database in memory.
+    #[cfg(feature = "compute")]
+    pub(crate) fn reader(&self) -> Result<Option<Connection>, Failure> {
+        if !self.can_lend() {
+            return Ok(None);
+        }
+        let db = connect_safely(&self.files.file, OpenFlags::empty())?;
+        db.pragma_update(None, sql::ONLY_READ, true)?;
+        self.place.check()?;
+        Ok(Some(db))
+    }
+    /// Say in the file what whoever writes to it has to understand.
+    #[cfg(feature = "compute")]
+    pub(crate) fn add_feature(
+        tx: &Transaction<'_>,
+        name: &str,
+        version: i64,
+    ) -> Result<(), Failure> {
+        tx.execute(sql::ADD_FEATURE, params![name, version, "write"])?;
+        Ok(())
     }
     /// Start a branch at the current tip of another one.
     pub fn branch(&mut self, name: &str, from: &str) -> Result<Pin, Failure> {
@@ -251,7 +386,8 @@ impl Repository {
         })
     }
     /// Pack all history reachable from every branch and from these further
-    /// commits, and drop what that covers. What nothing names is gone then.
+    /// commits, and drop what that covers. What nothing names is gone then. A
+    /// saved session names every commit that it cannot do without.
     ///
     /// Publications may continue meanwhile. They stay in SQLite until the
     /// next compaction. Commit identities do not change. The store must hold
@@ -264,7 +400,11 @@ impl Repository {
         roots: &[Pin],
         limit: usize,
     ) -> Result<Pack, Failure> {
-        self.compact_with(store, limit, |_| Ok(roots.to_vec()))
+        self.compact_with(store, limit, |db| {
+            let mut all = roots.to_vec();
+            all.extend(saved(db)?);
+            Ok(all)
+        })
     }
     /// The same with commits that other tables of the database name. `roots`
     /// reads them at the moment for which the branches are read too, so nobody

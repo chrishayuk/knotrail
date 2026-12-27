@@ -46,6 +46,9 @@ pub struct Evolved {
 pub struct Evolution<O: Evolve> {
     session: Session<O>,
     editors: Editors,
+    /// Commits that were learned and that no save has taken yet.
+    #[cfg(feature = "sqlite")]
+    learned: Vec<Commit>,
 }
 impl<O: Evolve> fmt::Debug for Evolution<O> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -64,7 +67,33 @@ impl<O: Evolve> Evolution<O> {
         Ok(Self {
             editors: Editors::of(session.operations(), graph)?,
             session,
+            #[cfg(feature = "sqlite")]
+            learned: vec![],
         })
+    }
+    /// Go on from what each tick ran on, last the commit for the next one. The
+    /// session is at the first of them and knows no result. This runs nothing.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn open(
+        session: Session<O>,
+        store: &Store<'_>,
+        commits: &[Pin],
+    ) -> Outcome<Self, O> {
+        let mut evolution = Self::follow(session, &Graph::open(store, commits[0])?)?;
+        evolution.session.run_on(store, commits)?;
+        let Self {
+            session, editors, ..
+        } = &mut evolution;
+        for commits in commits.windows(2).filter(|pair| pair[0] != pair[1]) {
+            let (ops, meter) = (session.operations(), session.meter());
+            editors.follow(ops, meter, store, commits[1])?;
+        }
+        Ok(evolution)
+    }
+    /// Commits that a save has to write if it names them.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn learned(&self) -> &[Commit] {
+        &self.learned
     }
     /// Derive every learned graph again from saved evidence, on demand.
     #[cfg(feature = "sqlite")]
@@ -87,7 +116,12 @@ impl<O: Evolve> Evolution<O> {
     }
     /// See [`Session::hand_over`].
     pub fn hand_over(&mut self, saved: Saved) -> Result<(), Error> {
-        self.session.hand_over(saved)
+        self.session.hand_over(saved)?;
+        #[cfg(feature = "sqlite")]
+        if self.session.unsaved() == 0 {
+            self.learned.clear();
+        }
+        Ok(())
     }
     /// How this evolution works.
     pub fn options(&self) -> &Options {
@@ -253,6 +287,11 @@ impl<O: Evolve> Evolution<O> {
                     commit.clone().admit(store)?;
                 }
                 if next != recorded {
+                    // Nothing of a probe remains, so nobody saves its commits.
+                    #[cfg(feature = "sqlite")]
+                    if !self.session.state().is_probe() {
+                        self.learned.push(commit.clone());
+                    }
                     evolved.commits.push(commit);
                 }
             }
