@@ -5,7 +5,7 @@ mod saved;
 mod stored;
 
 use knotrail::{compute::Archive, journal::Journal, ordered2::*, snapshot::Error};
-use std::{env, fs, path::Path, sync::Barrier, thread, time::Duration};
+use std::{env, fs, io, path::Path, sync::Barrier, thread, time::Duration};
 use stored::*;
 
 const LIMIT: usize = 1 << 20;
@@ -109,11 +109,23 @@ fn a_uri_that_names_a_file_still_opens_it() {
     let repo = Repository::open(named).unwrap();
     let store = repo.load(Verify::Now).unwrap();
     assert_eq!(verify_history(&store, tip, LIMIT), Ok(1));
+    // The name of a backup has to open that backup.
+    for name in ["file:copy", ":memory:"] {
+        let refused = repo.backup(Path::new(name)).map(drop).unwrap_err();
+        assert!(matches!(refused, Failure::Io(e) if e.kind() == io::ErrorKind::InvalidInput));
+        assert!(!fs::exists(name).unwrap());
+    }
     drop(repo);
-    // Without the database, the pack still tells that there was one.
+    // Without the database, a pack still tells that there was one, whichever of
+    // the two names it has.
     fs::remove_file("graph").unwrap();
-    for _ in 0..2 {
-        let refused = format!("{:?}", Repository::open(named).map(drop).unwrap_err());
-        assert!(refused.contains("the database is lost"), "{refused}");
+    for name in [Path::new(&old), &pack] {
+        for _ in 0..2 {
+            let refused = format!("{:?}", Repository::open(named).map(drop).unwrap_err());
+            assert!(refused.contains("the database is lost"), "{refused}");
+        }
+        if name != pack {
+            fs::rename(name, &pack).unwrap();
+        }
     }
 }
