@@ -445,7 +445,7 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 - An operation can wait only for what it declares: its own observation, uses and row. Something elsewhere in the graph has to be reached by a use, for example [through a register](#loops-and-absent-things).
 - Alternatives with equal inputs run separately unless they share an occurrence, because the occurrence is part of the cause.
 - Each step of a loop takes a tick, which is kept.
-- No trained model has learned through `Evolution` yet. Only small synthetic consumers have.
+- One trained model has [learned through `Evolution`](performance.md#a-trained-model-that-learns-while-it-reads), on scales and a bonus of its own. Its trained weights did not change, and no consumer outside this repository has done it.
 - A correction that changes a graph derives every later graph again, one commit per tick, and holds the results it replaces until it succeeds. Nothing bounds that memory yet.
 - A change examines everything downstream, even where [only the evidence can have changed](#values-and-evidence), unless the session [skips provenance](#stopping-where-values-stay-the-same).
 - Provenance does not say why a learned graph has the uses it has. A wrong `dependence` is found only by `check`, once it has had an effect.
