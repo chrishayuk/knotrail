@@ -1,10 +1,10 @@
 //! Results of every operation at every tick, stored once per cause.
 use super::{runs::Runs, unread::Seen, Place, Wait};
-use crate::{Id, Pin};
+use crate::{ordered2::Prefix, Id, Pin};
 use std::{
     borrow::Borrow,
     collections::{BTreeMap, BTreeSet, HashSet},
-    hash::{Hash, Hasher},
+    hash::{BuildHasherDefault, Hash, Hasher},
     sync::{
         atomic::{AtomicUsize, Ordering::Relaxed},
         Arc,
@@ -91,7 +91,7 @@ impl<V> Default for Timeline<V> {
     fn default() -> Self {
         Self {
             runs: BTreeMap::new(),
-            live: Live(HashSet::new()),
+            live: Live(HashSet::default()),
             waited: BTreeSet::new(),
         }
     }
@@ -123,7 +123,7 @@ impl<V> PartialEq for ByCause<V> {
 impl<V> Eq for ByCause<V> {}
 
 /// Every result that some run holds.
-struct Live<V>(HashSet<ByCause<V>>);
+struct Live<V>(HashSet<ByCause<V>, BuildHasherDefault<Prefix>>);
 impl<V> Live<V> {
     fn hold(&mut self, kept: Option<&Kept<V>>) {
         let Some(kept) = kept else { return };

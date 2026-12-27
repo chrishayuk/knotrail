@@ -1,7 +1,7 @@
 //! Results found by cause.
 use super::{progress::SavedIn, timeline::Kept};
-use crate::Pin;
-use std::collections::{HashMap, HashSet, VecDeque};
+use crate::{ordered2::ByPin, Pin};
+use std::collections::{HashSet, VecDeque};
 
 /// Somewhere outside the session that may still hold a result. Returning
 /// None is always safe.
@@ -20,7 +20,7 @@ pub(super) struct Recalled<V> {
 pub(super) struct Memo<V> {
     capacity: usize,
     held: usize,
-    results: HashMap<Pin, (usize, Kept<V>)>,
+    results: ByPin<(usize, Kept<V>)>,
     oldest: VecDeque<Pin>,
     /// Whether nothing is given up for now.
     keeps_all: bool,
@@ -32,7 +32,7 @@ impl<V> Memo<V> {
         Self {
             capacity,
             held: 0,
-            results: HashMap::new(),
+            results: ByPin::default(),
             oldest: VecDeque::new(),
             keeps_all: false,
             oversized: HashSet::new(),
