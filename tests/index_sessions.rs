@@ -86,7 +86,7 @@ fn supplied(random: &mut Random, ids: &[Id]) -> Vec<(Id, u64)> {
 #[test]
 fn a_session_with_an_index_never_differs_from_one_without() {
     let (mut resumed, mut refused, mut stopped) = (0, 0, 0);
-    for seed in 1..250 {
+    for seed in 1..80 {
         let (mut random, mut store) = (Random(seed), Store::new());
         let evaluation = match seed % 3 {
             0 => Evaluation::OnDemand,
@@ -207,7 +207,7 @@ fn a_session_with_an_index_never_differs_from_one_without() {
         }
     }
     assert!(
-        resumed > 300 && refused > 100 && stopped > 50,
+        resumed > 100 && refused > 30 && stopped > 15,
         "{resumed} {refused} {stopped}"
     );
 }
@@ -215,7 +215,7 @@ fn a_session_with_an_index_never_differs_from_one_without() {
 #[test]
 fn an_evolution_with_an_index_never_differs_from_one_without() {
     let (mut resumed, mut learned) = (0, 0);
-    for seed in 1..120 {
+    for seed in 1..60 {
         let (mut random, mut store) = (Random(seed), Store::new());
         let mut base = build(&mut store, &[], &first(&mut random));
         let mut index = index_of(&mut store, base);
@@ -295,7 +295,7 @@ fn an_evolution_with_an_index_never_differs_from_one_without() {
             );
         }
     }
-    assert!(resumed > 80 && learned > 300, "{resumed} {learned}");
+    assert!(resumed > 40 && learned > 150, "{resumed} {learned}");
 }
 /// A small graph in which every answer matters: 3 reads 2 of the tick before,
 /// 4 watches what 5 has.

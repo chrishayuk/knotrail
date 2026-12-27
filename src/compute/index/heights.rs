@@ -17,7 +17,7 @@ use crate::{
 };
 use std::fmt;
 
-const HEIGHTS: Shape = Shape {
+pub(super) const HEIGHTS: Shape = Shape {
     tag: b'H',
     width: 1,
 };
@@ -26,7 +26,7 @@ fn key(id: Id) -> Key {
 }
 /// Twice the height, and one more if somebody needs the provenance, in as few
 /// bytes as hold it.
-fn encode(height: u64, is_heard: bool) -> Result<Vec<u8>, Error> {
+pub(super) fn encode(height: u64, is_heard: bool) -> Result<Vec<u8>, Error> {
     let twice = height.checked_mul(2).ok_or(Error::Limit)?;
     let mut bytes = (twice | u64::from(is_heard)).to_le_bytes().to_vec();
     while bytes.len() > 1 && bytes.last() == Some(&0) {
