@@ -109,15 +109,15 @@ Work falls to three sides: the **engine**, which is this repository, an **indepe
 | Evidence | How |
 |---|---|
 | [A later save writes only what is new](../tests/archive.rs), and [a killed process loses no saved tick](../tests/archive.rs) | Automatic |
-| [A learner](../qualify/tests/learner.rs) that is killed while it saves, goes on, branches from its past and equals a reference without the engine | Automatic, with 500 and 5,000 occurrences. On a busy machine the test can fail because it kills no process at the moment wanted |
+| [A learner](../qualify/tests/learner.rs) that is killed while it saves, goes on, branches from its past and equals a reference without the engine | Automatic, with 500 and 5,000 occurrences. The processes are killed at chosen points of a save |
 | [After a restart](../tests/resuming.rs) a save writes only what is new, and [a tick](../tests/unasked.rs) costs nothing for what was never asked for | Automatic |
-| [Costs of that learner](performance.md#a-learner-that-is-stopped-and-goes-on) with up to 10 million occurrences | By hand, from before the row above held |
+| [Costs of that learner](performance.md#a-learner-that-is-stopped-and-goes-on) with up to 10 million occurrences | By hand, on the state of 27 December 2026 before the last changes to v0.8 |
 | Costs of [storage alone](ordered2.md#measurements) at 1 and 100 million nodes | By hand |
 | Costs of [small changes](performance.md#one-small-change-in-a-graph-of-any-size) with up to 4.2 million operations | By hand |
 
 | Missing | Who |
 |---|---|
-| The learner measured again on v0.8 | Engine |
+| The learner measured again on the released v0.8, on a machine that does nothing else | Engine |
 | Any learning at 100 million nodes | Engine |
 | A consumer that opens a real model. The learner is synthetic | Engine and QLM |
 

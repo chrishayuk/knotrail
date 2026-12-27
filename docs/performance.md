@@ -240,6 +240,7 @@ cargo run --release --locked -p knotrail-qualify --bin learner -- measure NEW_DI
 | Everything since then on disk, KB, after 40 ticks or 6 | both | 307 | 389 | 578 | 127 |
 
 - **A tick costs what it touches**, about 25 results. Before, each one marked everything again that never was asked for. The very first tick of a graph still marks everything once, which took 8 s with a million occurrences and 51 s with ten.
+- **The rows from before are single runs on a busy Mac.** A review that took out only the change that matters measured a third to a half of those times. So trust the counts below more than the ratio of the times.
 - **An independent count agrees.** A tick after a restart took 0.95 and 10.6 billion instructions before, with 100,000 and a million occurrences, and 2 to 3.5 million after, whatever the size. The gain comes from [stopping where everything is in doubt already](../CHANGELOG.md).
 - **Opening costs the whole graph**, because a session looks at every use once. It takes 4 to 6 percent more instructions than before, 188.6 instead of 177.6 billion with ten million occurrences. The longer times in the table show how busy the Mac was.
 - **The time of a save does not follow the size up to a million.** It is mostly the wait for the disk. Three saves at ten million are too few to tell.

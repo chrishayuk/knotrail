@@ -9,6 +9,7 @@ use std::{
     io::{BufRead, BufReader, Read},
     path::Path,
     process::{Child, ChildStdout},
+    thread,
     time::{Duration, Instant},
 };
 use stored::*;
@@ -172,7 +173,13 @@ fn no_reported_publication_is_lost_among_processes() {
     let publishers: Vec<_> = (0..PUBLISHERS)
         .map(|who| Worker::start(&scratch.0, &who.to_string(), times))
         .collect();
-    let said: Vec<_> = publishers.into_iter().map(Worker::finish).collect();
+    // All are read at once. One that nobody reads stops at a full pipe, and the
+    // others would wait for it to come in their way.
+    let said: Vec<_> = publishers
+        .into_iter()
+        .map(|publisher| thread::spawn(|| publisher.finish()))
+        .collect();
+    let said: Vec<_> = said.into_iter().map(|said| said.join().unwrap()).collect();
     fs::write(scratch.0.join("stop"), "").unwrap();
     let packed = number_after(&packer.finish(), "packed ");
     let late: u64 = said.iter().map(|lines| number_after(lines, "late ")).sum();
