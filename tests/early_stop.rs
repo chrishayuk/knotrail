@@ -1,5 +1,8 @@
 #![cfg(feature = "compute")]
 //! A session that stops where values stay the same agrees with one that goes on.
+#[path = "random/congruential.rs"]
+mod random;
+
 use knotrail::{
     compute::{
         Budget, Call, Dependence, Evaluation, Limits, Operations, Outcome, Refusal, Session, Trace,
@@ -8,6 +11,7 @@ use knotrail::{
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
     snapshot::{pin, Id, Pin},
 };
+use random::Random;
 use std::{
     collections::BTreeSet,
     sync::atomic::{AtomicU64, Ordering::Relaxed},
@@ -105,14 +109,9 @@ fn wire(label: &str, id: Id, target: Id, delay: u64, is_history: bool) -> EdgeDe
 fn build(store: &mut Store<'_>, parents: &[Pin], edits: &[Edit]) -> Pin {
     commit(store, parents, edits).unwrap().admit(store).unwrap()
 }
-struct Random(u64);
 impl Random {
     fn below(&mut self, n: u64) -> u64 {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        (self.0 >> 33) % n
+        self.draw() % n
     }
 }
 /// One in so many.

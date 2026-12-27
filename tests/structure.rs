@@ -1,17 +1,19 @@
 //! Structural helpers against plain models that are easy to check by eye.
+#[path = "random/congruential_one.rs"]
+mod random;
+
 use knotrail::{
     acyclic::{closes_cycle, Dependencies},
     chain::{follow, Broken, Links},
     compact::{keep, keep_at_most, NotKept, Outside},
     holders::Holders,
 };
+use random::Random;
 use std::{cell::Cell, collections::BTreeSet, convert::Infallible};
 
-struct Random(u64);
 impl Random {
     fn next(&mut self, below: u64) -> u64 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1);
-        (self.0 >> 33) % below
+        self.draw() % below
     }
 }
 

@@ -1,6 +1,9 @@
 #![cfg(feature = "compute")]
 //! Conclusions that rest on what is found under a topic, or on finding nothing.
 //! Every warm result must equal a cold run and a plain recursion.
+#[path = "random/congruential.rs"]
+mod random;
+
 use knotrail::{
     compute::{
         Budget, Call, Evolution, Evolve, Limits, Measure, Operations, Refusal, Resource, Schedule,
@@ -9,6 +12,7 @@ use knotrail::{
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Record, Store, Value},
     snapshot::{pin, Id, Pin},
 };
+use random::Random;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Shows what was observed, or else 1.
@@ -209,14 +213,9 @@ fn cold(store: &Store<'_>, tip: Pin, history: &History) -> Session<Board> {
     }
     session
 }
-struct Random(u64);
 impl Random {
     fn below(&mut self, end: u64) -> u64 {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        (self.0 >> 33) % end
+        self.draw() % end
     }
 }
 const GIVENS: Id = 2;

@@ -1,5 +1,9 @@
 //! Every order against a plain version of it, stopped at every charge.
+#[path = "random/xorshift_high.rs"]
+mod random;
+
 use knotrail::walk::{walk, Held, Order, Step};
+use random::Random;
 use std::{cell::RefCell, collections::BTreeSet};
 
 type Graph = Vec<Vec<usize>>;
@@ -15,13 +19,9 @@ enum Kind {
     Closed,
     Goal,
 }
-struct Random(u64);
 impl Random {
     fn next(&mut self, most: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 20) as usize % most
+        self.draw() as usize % most
     }
 }
 fn held(seen: &BTreeSet<usize>, waiting: &[usize]) -> Event {
