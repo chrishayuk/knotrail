@@ -120,7 +120,7 @@ let resumed = archive.resume_evolution("name", ops, &mut store, options)?; // Op
 |---|---|
 | `replay`, `watch` | Removed. No consumer uses them. Correcting an earlier step stays on the [roadmap](../roadmap.md) as a requirement, and v0.7.7 is the last version with the code. In `compute`, [topics](compute.md#conclusions-that-rest-on-absence) do what `watch` did |
 | `linked`, `attributes`, `identity` | Stay. They are the way to keep a graph that changes in place |
-| `outgoing`, `incident`, `holders` | Become private **after QLM's main runs on `linked` and `attributes`**. Those two then re-export what a caller must name, such as `Related` |
+| `outgoing`, `incident`, `holders` | Private. Name `Outgoing`, `Related` and `Incoming` from `linked`. [`Attributes`](architecture.md#attributes-and-who-holds-a-value) keeps the values and finds their holders |
 | `undo`, `rows`, `chain`, `acyclic`, `compact`, `postings`, `names`, `walk`, `visit` | Stay. QLM runs on them |
 | `substitution` | Stays, and follows the new names. It is not part of what v0.8 promises |
 | `snapshot`, `journal`, `query`, `cypher` | Not part of this round |
@@ -175,7 +175,7 @@ Each step is one pull request with an independent review, and leaves the tests g
 3. Add `Options`. Tests pin that every bound refuses where it did, in calls with one pass and with several.
 4. Join the ways to resume, and stop reading the two oldest layouts. A file saved by v0.7.7 becomes a fixture, and its cached results must be found.
 5. Join the ways to open and publish.
-6. After QLM's main has moved: make `outgoing`, `incident` and `holders` private.
+6. Make `outgoing`, `incident` and `holders` private. QLM's main moved to `linked` and `attributes` on 27 December 2026.
 
 Making [wide passes cheaper](../qualify/examples/held.rs) happens alongside and changes no name.
 

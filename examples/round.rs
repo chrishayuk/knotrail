@@ -2,7 +2,7 @@
 //! separately, and a change of plan can be taken back.
 //!
 //! cargo run --example round
-use knotrail::outgoing::{Outgoing, Related};
+use knotrail::linked::{Outgoing, Related};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Load {

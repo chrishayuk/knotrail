@@ -49,7 +49,6 @@ This is the proposal for v1.0. Today the visitor and the ordered1 profile with i
 | `linked`, `attributes`, `identity`, `acyclic`, `compact`, `names`, `postings`, `walk` | Inside, one by one, when each is [settled](adopting.md#replace-your-own-graph-structures) |
 | `substitution` | Stays experimental. It is outside the [v0.8 promise](api-0.8.md#everything-around-them) too |
 | `query`, `cypher`, `ordered2::analysis` | Not decided |
-| `outgoing`, `incident`, `holders` | Become private, after QLM uses `linked` and `attributes` |
 | Importers, `knotrail-qualify` and Workbench | Outside |
 
 The features are `snapshot`, `query`, `sqlite`, `ordered2` and `compute`. None is on by default, and without any the library has no dependencies.
