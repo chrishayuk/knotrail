@@ -120,7 +120,7 @@ memmap2 = "0.9"
 
 [workspace]
 resolver = "2"
-members = ["cli", "importers/contract", "importers/vindex3", "mcp", "qualify"]
+members = ["bindings/c", "cli", "importers/contract", "importers/vindex3", "mcp", "qualify"]
 default-members = [".", "cli"]
 
 [package.metadata.docs.rs]

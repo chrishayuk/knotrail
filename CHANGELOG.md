@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Use Knotrail from Python.** A shared library with two C functions, and a Python package on it that needs only the standard library. Operations are Python functions. It reads the declared fixtures and gives the same values and causes as Rust in the goal 4 sequence. Neither is published yet. The guide also says [what an accelerated operation has to promise](docs/bindings.md#a-contract-for-accelerated-operations).
 - **`Repository::open` no longer creates a file.** A mistyped path gave an empty repository, and any other SQLite file got three more tables, an ordered1 journal included. Now both are refused, and `Repository::create` makes a new one. Both take the durability, so `open_with` is gone.
 - **`publish` and `publish_packed` take notes,** and `publish_with` is gone. Before, a commit written straight to a pack could not carry any.
 - **Failures say what was wrong.** The message of a `Failure` includes that of its cause, with the path where a file is missing.
