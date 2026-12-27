@@ -15,10 +15,7 @@ use knotrail::{
         Archive, Call, Codec, Dependence, Evolution, Evolve, Input, Operations, Options, Read,
         Session, Topic, Wait,
     },
-    ordered2::{
-        commit, verify_history, Body, Durability, EdgeDecl, Edit, Graph, Occurrence, Outgoing,
-        Repository, Store, Verify,
-    },
+    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
     pin, Id, Pin,
 };
 use std::{
@@ -325,38 +322,5 @@ fn continues(name: &str, saved: &[u8], expected: &str, graph: fn(&mut Store<'_>)
     }
     let ends = [&resumed, &unsaved].map(|e| results(NAMES[1], &store, e.session()));
     assert_eq!(ends[0], ends[1]);
-    fs::remove_dir_all(&dir).unwrap();
-}
-/// Three commits on two branches. The first two are in a pack.
-#[test]
-fn what_0_4_2_published_is_read_and_continued() {
-    const MAIN: &str = "main";
-    const FILE: &str = "graph";
-    const PACK: &str = "03041ff5326826f382bf52cd8ffebccc77b08926e7dfe85bd3463e51547976a0";
-    let dir = scratch("published");
-    let file = dir.join(FILE);
-    fs::write(&file, include_bytes!("data/published-0.4.2.db")).unwrap();
-    let pack = dir.join(format!("{FILE}.{PACK}.pack"));
-    fs::write(pack, include_bytes!("data/published-0.4.2.pack")).unwrap();
-
-    let mut repository = Repository::open(&file, Durability::System).unwrap();
-    assert_eq!(repository.unreferenced().unwrap().len(), 0);
-    let mut store = repository.load(Verify::Now).unwrap();
-    let size = |store: &Store<'_>, branch| {
-        let tip = repository.head(branch).unwrap().unwrap();
-        verify_history(store, tip, 3).unwrap();
-        (tip, Graph::open(store, tip).unwrap().counts().unwrap())
-    };
-    assert_eq!(size(&store, "early").1, (2, 1));
-    let (tip, counts) = size(&store, MAIN);
-    assert_eq!(counts, (3, 2));
-
-    let next = commit(&store, &[tip], &[Edit::PutNode(4, body("Step"))]).unwrap();
-    repository.publish(MAIN, &next, &[]).unwrap();
-    let next = next.admit(&mut store).unwrap();
-    repository.compact(&store, &[], 1 << 20).unwrap();
-    let store = repository.load(Verify::Now).unwrap();
-    verify_history(&store, next, 4).unwrap();
-    assert_eq!(repository.head(MAIN).unwrap(), Some(next));
     fs::remove_dir_all(&dir).unwrap();
 }

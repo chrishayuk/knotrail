@@ -224,6 +224,14 @@ impl Sample {
         left
     }
 }
+/// The name of a file that lies beside a repository and belongs to it.
+pub fn named(repo: &Repository, rest: &str) -> String {
+    let copy: String = repo.copy()[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("graph.{copy}.{rest}")
+}
 pub fn is_missing(failure: &Failure) -> bool {
     matches!(failure, Failure::Io(e) if e.kind() == io::ErrorKind::NotFound)
 }

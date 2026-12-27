@@ -7,7 +7,7 @@ use super::{
 use crate::{
     database::{has_table, is_empty},
     ordered2::{place::at, Failure},
-    read_only, Pin,
+    Pin,
 };
 use rusqlite::{params, Connection};
 use std::{
@@ -87,28 +87,38 @@ pub(super) fn begin(db: &Connection) -> Result<(), Failure> {
     db.execute(sql::BEGIN_META, params![FORMAT, lineage, copy, complete])?;
     Ok(())
 }
-fn is_older(db: &Connection) -> rusqlite::Result<bool> {
-    has_table(db, OLDER)
+/// What a SQLite database is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recognised {
+    /// A repository, of whatever format since v0.9.
+    Repository,
+    /// A repository written by v0.4 to v0.8. `knotrail-convert` converts it.
+    Older,
+    /// Something else, or nothing yet.
+    Other,
 }
-/// Whether a file is a repository that a version before 0.9 wrote. This leaves
-/// no trace.
-pub(super) fn is_older_file(file: &Path) -> Result<bool, Failure> {
-    read_only::look(file, |db| Ok(is_older(&db)?))
+pub(super) fn recognise(db: &Connection) -> rusqlite::Result<Recognised> {
+    let application: i64 = db.pragma_query_value(None, sql::APPLICATION, |r| r.get(0))?;
+    Ok(match application {
+        APPLICATION => Recognised::Repository,
+        _ if has_table(db, OLDER)? => Recognised::Older,
+        _ => Recognised::Other,
+    })
 }
 /// Lineage and copy of a complete repository that this version can read.
 pub(super) fn read(db: &Connection, file: &Path, real: PathBuf) -> Result<(Pin, Files), Failure> {
     let refuse = |kind, what: &str| Err(at(kind, what, file).into());
-    let application: i64 = db.pragma_query_value(None, sql::APPLICATION, |r| r.get(0))?;
-    if application != APPLICATION {
-        return match () {
-            () if is_older(db)? => refuse(
+    match recognise(db)? {
+        Recognised::Repository => {}
+        Recognised::Older => {
+            return refuse(
                 Unsupported,
                 "a repository of an older format, written by v0.4 to v0.8. \
                  knotrail-convert converts it",
-            ),
-            () if is_empty(db)? && is_lost(file)? => Err(lost(file)),
-            () => refuse(Unsupported, "not a repository"),
-        };
+            )
+        }
+        Recognised::Other if is_empty(db)? && is_lost(file)? => return Err(lost(file)),
+        Recognised::Other => return refuse(Unsupported, "not a repository"),
     }
     let format: i64 = db.query_row(sql::FORMAT, [], |r| r.get(0))?;
     if format != FORMAT {

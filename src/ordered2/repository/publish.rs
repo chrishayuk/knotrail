@@ -298,3 +298,99 @@ impl Repository {
         Ok(pack)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ordered2::{commit, Body, Durability, Edit, Verify};
+    use std::{env, fs, io, path::PathBuf, process};
+
+    struct Scratch(PathBuf);
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let dir = env::temp_dir().join(format!("knotrail-{name}-{}", process::id()));
+            fs::create_dir(&dir).unwrap();
+            Self(dir)
+        }
+    }
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    fn put(id: u64) -> Edit {
+        Edit::PutNode(id, Body::new("Op", id, &[]).unwrap())
+    }
+    const TABLE: &str = "CREATE TABLE IF NOT EXISTS other(tip BLOB) STRICT;";
+    fn count(repo: &Repository) -> i64 {
+        let sql = "SELECT count(*) FROM other";
+        repo.db.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+    /// A session is saved with the head that it rests on, or neither is.
+    #[test]
+    fn other_tables_are_written_with_the_head_or_not_at_all() {
+        let scratch = Scratch::new("with");
+        let mut repo = Repository::create(&scratch.0.join("graph"), Durability::System).unwrap();
+        repo.transact(|tx| Ok(tx.execute_batch(TABLE)?)).unwrap();
+        let mut store = Store::new();
+        let first = commit(&store, &[], &[put(1)]).unwrap();
+        // The closure sees the head that the same transaction has moved.
+        let save = |tx: &Transaction<'_>| -> Result<Pin, Failure> {
+            let (tip, commits) = tip(tx, "main")?.ok_or(Error::Missing)?;
+            assert_eq!(commits, 1);
+            tx.execute("INSERT INTO other VALUES(?1)", [tip])?;
+            Ok(tip)
+        };
+        let saved = repo.publish_with("main", &first, &[], save).unwrap();
+        assert_eq!((saved, count(&repo)), (first.pin(), 1));
+        let first = first.admit(&mut store).unwrap();
+        // It fails after it wrote: the commit is not published either.
+        let next = commit(&store, &[first], &[put(2)]).unwrap();
+        let refused = repo.publish_with("main", &next, &[], |tx| -> Result<(), _> {
+            tx.execute("INSERT INTO other VALUES(x'00')", [])?;
+            Err(Error::Limit.into())
+        });
+        assert!(matches!(refused, Err(Failure::Graph(Error::Limit))));
+        assert_eq!((repo.head("main").unwrap(), count(&repo)), (Some(first), 1));
+        // The head does not move, so nothing else is written.
+        let stale = commit(&store, &[], &[put(3)]).unwrap();
+        let refused = repo.publish_with("main", &stale, &[], |tx| {
+            Ok(tx.execute("INSERT INTO other VALUES(x'00')", [])?)
+        });
+        assert!(matches!(refused, Err(Failure::Graph(Error::Stale))));
+        assert_eq!(count(&repo), 1);
+        // A lost file is noticed before anything is asked of the caller.
+        fs::remove_file(scratch.0.join("graph")).unwrap();
+        let refused = repo.transact(|_| -> Result<(), _> { panic!("too late") });
+        assert!(matches!(refused, Err(Failure::Io(e)) if e.kind() == io::ErrorKind::NotFound));
+    }
+    /// The commits that other tables name are read with the branches.
+    #[test]
+    fn compaction_reads_the_roots_of_other_tables() {
+        let mut repo = Repository::create(":memory:".as_ref(), Durability::System).unwrap();
+        let refused = repo.compact_with(&Store::new(), 9, |_| Err(Error::Limit.into()));
+        assert!(matches!(refused, Err(Failure::Graph(Error::Limit))));
+        let scratch = Scratch::new("named");
+        let mut repo = Repository::create(&scratch.0.join("graph"), Durability::System).unwrap();
+        repo.transact(|tx| Ok(tx.execute_batch(TABLE)?)).unwrap();
+        let mut store = Store::new();
+        let learned = commit(&store, &[], &[put(1)]).unwrap();
+        repo.transact(|tx| {
+            add_segment(tx, learned.segment())?;
+            Ok(tx.execute("INSERT INTO other VALUES(?1)", [learned.pin()])?)
+        })
+        .unwrap();
+        let learned = learned.admit(&mut store).unwrap();
+        let roots = |db: &Connection| -> Result<Vec<Pin>, Failure> {
+            Ok(vec![
+                db.query_row("SELECT tip FROM other", [], |r| r.get(0))?
+            ])
+        };
+        repo.compact_with(&store, 9, roots).unwrap();
+        let kept = repo.load(Verify::Now).unwrap();
+        assert!(Graph::open(&kept, learned).unwrap().get(1).is_ok());
+        repo.compact(&store, &[], 9).unwrap();
+        let kept = repo.load(Verify::Now).unwrap();
+        assert!(Graph::open(&kept, learned).is_err());
+    }
+}

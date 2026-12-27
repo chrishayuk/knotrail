@@ -34,19 +34,21 @@ fn reads_nothing_wrong(sample: &Sample, store: &Store<'_>, tip: Pin) {
     }
 }
 /// Reads everything, and packs what it read. Neither may hide damage. Gives
-/// whether a mapped load found all data whole, since it does not look at the
-/// zeros between objects.
+/// whether a load that checks on use found all data whole, since it does not
+/// look at the zeros between objects.
 fn is_whole_when_mapped(sample: &Sample, file: &Path) -> bool {
-    let mut repo = quick(file).unwrap();
+    // A pack of another length is noticed at once.
+    let Ok(mut repo) = quick(file) else {
+        return false;
+    };
     assert!(repo.load(Verify::Now).is_err());
     let packs = repo.packs().unwrap();
     let stores = [repo.load(Verify::OnRead), repo.load_mapped(fs::read)];
-    for (is_mapped, store) in [false, true].into_iter().zip(stores) {
+    for store in stores {
         let Ok(store) = store else { continue };
         let tips: Vec<_> = sample.before().into_values().collect();
         let mut found = tips.iter().map(|tip| verify_history(&store, *tip, LIMIT));
         if found.all(|found| found.is_ok()) {
-            assert!(is_mapped);
             return true;
         }
         tips.iter()

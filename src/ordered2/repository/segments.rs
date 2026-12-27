@@ -171,8 +171,9 @@ impl Held {
         self.is_checked = true;
         Ok(entries)
     }
-    /// Everything, not compared with anything.
+    /// Everything. Only its header is compared with the row.
     pub fn whole(&mut self, db: &Connection) -> Result<Vec<u8>, Failure> {
+        self.measure(db)?;
         self.range(db, 0, self.length)
     }
     /// Which parts it has, from the first up to this one.
