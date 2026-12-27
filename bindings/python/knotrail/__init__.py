@@ -8,7 +8,7 @@ from .errors import (
     Absent, BadRequest, Busy, Closed, Committed, Conflict, Cycle, Damaged, DatabaseFailed,
     FileExists, FileFailed, Foreign, Invalid, LimitExceeded, Missing, NoFile, OperationRefused,
     OtherGraph, OutOfBudget, Panicked, Refused, Stale, Stopped, Stranded, TooManyOperations, Unread,
-    Unsupported, WrongFormat, WrongSyntax)
+    Unsupported, WrongFormat)
 from .graph import (
     Declaration, Graph, InsertUse, Occurrence, PutNode, RemoveNode, RemoveUse, ReplaceUse,
     Resource, SetRow, Store, Uint, Use)
@@ -21,4 +21,4 @@ __all__ = [
     "Occurrence", "OperationRefused", "Operations", "OtherGraph", "OutOfBudget", "Panicked",
     "PutNode", "Refused", "RemoveNode", "RemoveUse", "ReplaceUse", "Resource", "Result", "Role",
     "Session", "SetRow", "Stale", "Stopped", "Store", "Stranded", "TooManyOperations", "Uint",
-    "Unread", "Unsupported", "Use", "WrongFormat", "WrongSyntax", "pin"]
+    "Unread", "Unsupported", "Use", "WrongFormat", "pin"]

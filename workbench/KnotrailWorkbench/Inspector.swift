@@ -14,7 +14,7 @@ struct Inspector: View {
             Spacer()
             Text("#" + n.id).monospaced()
           }
-          field("Value", n.value)
+          ForEach(n.properties, id: \.name) { field($0.name, $0.value) }
           field("Origin", n.origin)
           Button {
             m.perform("trace", ["source": n.id])
@@ -31,7 +31,7 @@ struct Inspector: View {
             VStack(alignment: .leading, spacing: 5) {
               HStack {
                 Text("[\(i)]").foregroundStyle(.secondary).monospaced()
-                Text(edge.role).lineLimit(1).bold()
+                Text(edge.label).lineLimit(1).bold()
                 Spacer()
                 Button("→ #" + edge.target) { m.selection = edge.target }.buttonStyle(.link)
               }
@@ -50,7 +50,7 @@ struct Inspector: View {
                     Image(systemName: "xmark")
                   }
                 }
-              } else if m.active == m.roots.count - 1 {
+              } else if m.active == m.commits.count - 1 {
                 Button("Repoint…") {
                   target = edge.target
                   slot = i
@@ -58,31 +58,31 @@ struct Inspector: View {
               }
             }.padding(9).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
           }
-          Text("Incoming · \(n.incoming.count)").font(.headline)
-          ForEach(n.incoming.indices, id: \.self) { i in
-            let use = n.incoming[i]
-            Button("From #\(use.id)   ·   slot \(use.slot)") { m.selection = use.id }.buttonStyle(
+          Text("Incoming · \(n.readBy.count)").font(.headline)
+          ForEach(n.readBy) { use in
+            Button("From #\(use.owner)   ·   slot \(use.slot)") { m.selection = use.owner }.buttonStyle(
               .link)
           }
         }
         if let g = m.graph {
           Divider()
           Label("Storage", systemImage: "internaldrive").font(.headline)
-          field("Profile", "ordered1")
-          field("Snapshot", "\(g.bytes.formatted()) B")
-          field("Directory", "\(g.directory.formatted()) B")
-          field("Forward", "\(g.forward.formatted()) B")
-          field("Reverse", "\(g.reverse.formatted()) B")
-          field("Records", "\(g.records.formatted()) B")
-          Text("Revision root").bold()
-          Text(g.root).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-          Text("Parent").bold()
-          Text(g.parent).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+          field("Profile", "ordered2")
+          field("Occurrences", g.occurrences.formatted())
+          field("Uses", g.uses.formatted())
+          field("Objects", g.objects.formatted())
+          field("Bytes", g.bytes.formatted())
+          Text("Commit").bold()
+          Text(g.commit).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+          if !g.parents.isEmpty { Text(g.parents.count == 1 ? "Parent" : "Parents").bold() }
+          ForEach(g.parents, id: \.self) {
+            Text($0).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+          }
         }
       }.padding(16)
     }.background(.bar)
       .onChange(of: m.selection) { slot = nil }
-      .onChange(of: m.graph?.root) { slot = nil }
+      .onChange(of: m.graph?.commit) { slot = nil }
   }
   private func field(_ key: String, _ value: String) -> some View {
     HStack {

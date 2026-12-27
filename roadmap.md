@@ -46,14 +46,16 @@ QLM integration proceeds alongside these goals.
 
 In short. The [acceptance register](docs/acceptance.md) names the evidence for each goal, what is missing and who has to supply it.
 
+By the rule of 27 December 2026, a capability counts as demonstrated only when an independent consumer uses it through the public API. **Today that holds for ordered traversal and ten structures in memory, which QLM uses.** So goals 1 and 2 are released, but goal 1 is demonstrated only in part and goal 2 not at all. Nothing in the table below is demonstrated yet. What it says has passed was run by programs of this project.
+
 | Goal | Available as an experimental feature | Still open |
 |---|---|---|
 | **3** | Everything listed below, with compaction run on request. The acceptance test passes at a million nodes | Power-loss tests, the chunk size on large graphs of QLM, and a target for scattered walks |
-| **4** | Every capability listed below. Evolution and deferral came with v0.3.0. The acceptance sequence passes on a trained QLM model | Independent review, a [settled API](docs/adopting.md), learning on a trained QLM model, [stopping early where only evidence changes](#three-kinds-of-change), qualified caches and a second consumer that is fully qualified. Resource accounting is a prototype |
+| **4** | Every capability listed below. Evolution and deferral came with v0.3.0. The acceptance sequence passes on a trained QLM model | Independent review, a [settled API](docs/adopting.md), a first consumer that runs on it in its normal work, learning on a trained QLM model, [stopping early where only evidence changes](#three-kinds-of-change), qualified caches and a second consumer that is fully qualified. Resource accounting is a prototype |
 | **5** | [Replacing a region of any shape](docs/substitution.md) with a contract, a receipt and a way back. A replacement can be asked again with later observations and [in a later commit](docs/substitution.md#after-later-edits), exactly or within a declared tolerance. Resources that kept commits still need can be listed | Independent review of the later checks, a program in place of a neural part, panels that continue a live session, finding regions by behaviour, and CLI and Workbench views |
 | **6** | A [learner](docs/performance.md#a-learner-that-is-stopped-and-goes-on) that keeps everything in Knotrail, is killed and goes on, and equals a reference without the engine | Opening after a restart takes time for every tick and for the whole graph, 8 to 15 minutes at 100 million nodes. A consumer outside this repository |
 | **7** | [What reaches what](docs/ordered2.md#what-reaches-what), the shortest way and an order, used by the CLI. [Bounded patterns](docs/query-planning.md) on ordered1 and ordered2 | A consumer outside this repository. Strongly connected components and wider patterns wait for one |
-| **8** | A C interface of two functions and a [Python package](docs/bindings.md) that runs the conformance fixture. A contract for accelerated operations | Publishing them, and a real accelerator under that contract |
+| **8** | A C interface of two functions and a [Python package](docs/bindings.md) that runs the conformance fixture. A contract for accelerated operations | Publishing them, a program outside this repository that uses them, and a real accelerator under that contract |
 | **9** | [Faults at every system call](docs/ordered2.md#what-faults-do), files of v0.4.2 and v0.7.7, and Python readers of repositories and causes | Power loss, Windows, and an independent reader of ordered1 |
 | **10** | A draft [specification](docs/specification.md) that names the test behind each promise | The owner's decision on what is promised, and the promises that have no test yet |
 
@@ -66,7 +68,7 @@ Planned contents, without dates.
 | Release | Focus |
 |---|---|
 | **v0.9** | One storage format, opening without reading everything, and computation that persists. See the [proposal](docs/storage-0.9.md) |
-| **v0.10** | Consumers that run on the engine, and computational substitution |
+| **v0.10** | Consumers that run on the engine, computational substitution, and speed where a consumer needs it |
 | **v0.11** | Acceleration, interoperability and qualification |
 | **v1.0** | A stable specification, and guarantees that somebody else has verified |
 
@@ -75,6 +77,18 @@ Decided on 27 December 2026:
 - **ordered1 goes before v1.0.** The CLI, the Workbench and Cypher queries first move to ordered2 and must answer as before. A converter that stands alone keeps old files readable.
 - **v0.9 may break the saved format once.** The specification is written and reviewed before any code.
 - **Power loss is simulated first.** Real power cuts need hardware that may break.
+
+Each release before v1.0 also has to leave less behind than it found, by the [rule of one way for each thing](CONTRIBUTING.md#until-version-10-one-way-for-each-thing): v0.9 for how things are stored, v0.10 for how a computation is changed and revised, v0.11 for how it is made faster. Consumers move with it and delete what was replaced.
+
+What stands before v0.9 is in [one list](docs/acceptance.md#what-stands-before-v09). Its scope is closed. Then three programs [do their own work on the engine](docs/consumer-qualification.md), which has to be reached before v0.10. After it come these, in this order. The first three are about cost and come before anything new about replacing computations. Each needs a consumer that uses it through the public API:
+
+| For v0.10 | Who needs it | What is known |
+|---|---|---|
+| Executions that are prepared once and repeated | A program that tries many changes and keeps few | A study found that most of the cost of such a trial can go with every guarantee kept. No second consumer gained enough from a mode of its own |
+| The cause of an operation with many inputs built from what changed | QLM | Today it is built over all inputs. In a synthetic test with 360 inputs and one that changed, following the change took about 0.8 ms |
+| Changes in memory that are published at chosen points, and not one commit for each step | QLM, for training | About 45 of 50 KB for each step were the steps between, in a synthetic test. A session can move to a copy of the present graph without parents today, at a price that follows the size of the graph. A study recommends one call that lets go of every commit in memory that the named ones do not need. As a trial of 36 lines, not reviewed, it kept 100,000 steps in 296 MB and not 7,171 MB, for 8% more instructions, with equal results. It changes no format |
+| One replacement after another inside a session that learns | QLM and a program that changes its own graph | A session can take up one replacement in [a pull request](https://github.com/chrishayuk/knotrail/pull/132), and a session that learns none |
+| A consumer that learns, saves, stops, goes on and uses what it learned, through the public API alone | A program that changes its own graph | It needs the storage of v0.9 |
 
 ### Goal 3 — Graph evolution
 

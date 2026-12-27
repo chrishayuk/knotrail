@@ -66,7 +66,6 @@ impl From<Error> for Refused {
             Error::Invalid => "invalid",
             Error::Missing => "missing",
             Error::Limit => "limit",
-            Error::Syntax => "syntax",
             _ => OTHER,
         };
         Self::new(kind, error)

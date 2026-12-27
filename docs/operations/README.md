@@ -14,7 +14,7 @@ In [Workbench](../../workbench/README.md), choose **Learn → Grid operations**.
 
 Run the [Rust example](../../examples/incremental.rs) with `cargo run --locked -p knotrail --example incremental --all-features`. The table counts operation calls across all ticks. Each row records a step in the example. The West edit starts a second session at the original inputs.
 
-| Step | Tick | Town | Calls | Graph root prefix |
+| Step | Tick | Town | Calls | Commit prefix |
 |---|---:|---:|---:|---|
 | Run computation | 0 | 129.6 | 6 | `128913e14` |
 | Change a weight | 0 | 138.6 | 1 | `d230754df` |
@@ -29,7 +29,7 @@ Run the [Rust example](../../examples/incremental.rs) with `cargo run --locked -
 
 Each pair in the Rust run list is [tick, node ID]. It records which calls ran, without claiming a parallel completion order.
 
-A tick records inputs. A commit records a graph revision. The same graph root can yield different answers at different ticks. The short root shown here is for display only.
+A tick records inputs. A commit records a graph revision. The same commit can yield different answers at different ticks. The short commit shown here is for display only.
 
 ## Find an operation
 
