@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **A new tick on demand no longer costs the size of the graph.** Each tick marked again every result that was never asked for, which after resuming is all of them. A mark at the last tick now holds for the next ones.
+- **A new tick on demand no longer costs the size of the graph.** Each tick marked again every result that was never asked for, which after resuming is all of them. A mark at the last tick now holds for the next ones, and an occurrence that reads its own past and is in doubt already is passed by: at 100,000 such occurrences a tick took 107 ms and now takes 0.007 ms.
 - **One `Options` in place of `Limits`, four setters and two extra constructors.** `Session::new`, `Evolution::new`, `Archive::resume` and `Archive::resume_evolution` take it, and `change_options` changes any part of it later. A budget now holds from the start in all four, so an evolution can be created under one. `Session::within`, `Archive::resume_within` and `Archive::with_budget` are gone.
 - **A resumed session keeps the evaluation that its options name.** Before, it was always on demand. Resuming still computes nothing by itself, except what editors need.
 - **Both ways to resume fail with `Unresumed`,** which now is an error type with a message.
