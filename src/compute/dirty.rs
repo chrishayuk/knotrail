@@ -2,12 +2,27 @@
 use super::stale::Stale;
 use crate::Id;
 
+/// What a save left behind of results, as the session that made it remembers it.
+#[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
+pub(super) struct Written {
+    /// The number of the save among those that wrote results.
+    pub turn: i64,
+    /// How much had changed in the session by then.
+    pub changes: u64,
+    /// What it wrote into the column of that name. If there is another number
+    /// now, rows were dropped since.
+    pub gaps: i64,
+    /// Whether something that holds at the last tick may have no row.
+    pub is_short: bool,
+}
+
 /// Ticks of each occurrence at which something changed since the last save. A
 /// change that was taken back stays in here, which costs time and no more.
 #[derive(Default)]
 pub(super) struct Dirty {
     /// The save that this counts from. None means that no row can be relied on.
-    turn: Option<i64>,
+    last: Option<Written>,
     marks: Stale,
     /// Goes up with each change, also while nothing is relied on.
     #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
@@ -17,14 +32,14 @@ impl Dirty {
     /// Another range of ticks, of so many.
     pub fn note(&mut self, node: Id, start: u64, end: u64, ticks: u64) {
         self.changes += 1;
-        if self.turn.is_some() {
+        if self.last.is_some() {
             self.marks.insert(node, start, end, ticks);
         }
     }
     /// Every occurrence at every tick.
     pub fn everything(&mut self) {
         self.changes += 1;
-        self.turn = None;
+        self.last = None;
         self.marks = Stale::default();
     }
     #[cfg(feature = "sqlite")]
@@ -34,13 +49,18 @@ impl Dirty {
     /// The save of this number took all that had changed by then. If something
     /// changed since, nobody knows what, and nothing is relied on.
     #[cfg(feature = "sqlite")]
-    pub fn saved(&mut self, turn: i64, changes: u64) {
-        self.turn = (self.changes == changes).then_some(turn);
+    pub fn saved(&mut self, last: Written) {
+        self.last = (self.changes == last.changes).then_some(last);
         self.marks = Stale::default();
+    }
+    /// The last save, if it was the one of this number.
+    #[cfg(feature = "sqlite")]
+    pub fn last(&self, turn: i64) -> Option<Written> {
+        self.last.filter(|last| last.turn == turn)
     }
     /// Ranges of ticks, if the save of this number was the last one.
     #[cfg(feature = "sqlite")]
     pub fn since(&self, turn: i64) -> Option<Vec<(Id, u64, u64)>> {
-        (self.turn == Some(turn)).then(|| self.marks.ranges().collect())
+        self.last(turn).map(|_| self.marks.ranges().collect())
     }
 }

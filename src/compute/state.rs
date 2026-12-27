@@ -63,6 +63,43 @@ fn is_last(tick: u64, ticks: u64) -> bool {
     tick.saturating_add(1) >= ticks
 }
 /// Uses that read an earlier tick.
+///
+/// # What can be in doubt under a result that holds
+///
+/// A result **holds** at a place if it is what a session that never stopped has
+/// there. One that holds at the last tick goes on into ticks to come until
+/// something puts it in doubt. It reads others at its own tick and, with a delay,
+/// at earlier ones. Those can be in doubt in these cases:
+///
+/// 1. **At any tick before the last:** after a release, and after opening a session
+///    of which results were lost. The past does not change by itself, so the result
+///    above still holds.
+/// 2. **At the last tick, if nothing reads an earlier tick on the way from what is
+///    in doubt to its own sources:** after losing results. It says at the next tick
+///    what it says now, unless evidence or the graph changes, and that is followed.
+/// 3. **At the last tick, if something does:** only while [`Delays::undermined`]
+///    says so. What is in doubt changes by itself with the next tick, and the
+///    result above it with it.
+///
+/// Who relies on this:
+///
+/// - **A new tick** starts from every occurrence that can change by itself. If one is
+///   in doubt, everything above it is too, so only [`Delays::settled`] are news. In
+///   case 3 all [`Delays::readers`] are. That puts all in doubt which rests on one,
+///   and so ends case 3. An evolution does the same for its ticks.
+/// - **A correction, another commit from a tick on, a probe and going back** follow
+///   the uses of the graph through whatever is in doubt already, to the end. They
+///   rely on nothing here. An evolution leaves out what the same call put in doubt,
+///   with everything above it. A probe that adds a tick leaves case 3 as it was.
+/// - **Stopping early** where values stay the same needs that nothing is in doubt.
+/// - **Establishing** a result establishes what it reads first. So it never makes a
+///   new case, and once nothing is in doubt there is none.
+/// - **A save** writes down whether case 3 is possible after opening: if a result that
+///   holds at the last tick has no row, or if it is the case already. Dropping such a
+///   row later for room writes it down too, and opening compares the rows with their
+///   count.
+/// - **An audit** compares rows, digests and counts. It does not know the uses, so it
+///   says nothing about this.
 #[derive(Default)]
 pub(super) struct Delays {
     /// Occurrences with such a use at the next tick, which can always reach
@@ -71,6 +108,9 @@ pub(super) struct Delays {
     /// Those of them whose result at the last tick is not in doubt. Only these
     /// are news at the next tick: the others are in doubt there as they were.
     pub settled: BTreeSet<Id>,
+    /// Whether one of the others can be under a result that holds. Until the next
+    /// tick, after opening a session of which something was lost.
+    pub undermined: bool,
     /// At least the longest delay of any use at any tick.
     pub longest: u64,
 }
@@ -181,6 +221,8 @@ impl<V> State<V> {
             probe.done.push(Step { added, trial });
             return;
         }
+        // Everything above any reader that is in doubt was put in doubt.
+        self.delays.undermined &= added.is_none();
         for change in &trial.revisions {
             match change {
                 Redirected::One(tick, old) if self.revisions.at(*tick) == Some(*old) => {}
@@ -315,12 +357,17 @@ impl<V> State<V> {
         }
         Ok(())
     }
+    /// Whether a result that holds at the last tick can rest on one in doubt that
+    /// changes by itself with the next tick. See [`Delays`].
+    pub fn is_undermined(&self) -> bool {
+        self.delays.undermined && !self.stale.is_empty()
+    }
     /// Learn who reads an earlier tick, before the next one starts from those
     /// whose result is not in doubt. While whoever was never asked about is in
     /// doubt, nobody is missing. Otherwise this costs all readers, once.
     pub fn learn_readers(&mut self, graph: &Graph<'_>) -> Result<(), Error> {
-        let are_in_doubt = self.stale.listed_in().is_some();
-        let is_needed = |base: &&Base| !base.has_readers && (base.has_strangers || !are_in_doubt);
+        let is_sound = self.stale.listed_in().is_some() && !self.is_undermined();
+        let is_needed = |base: &&Base| !base.has_readers && (base.has_strangers || !is_sound);
         let Some(base) = self.base.as_ref().filter(is_needed) else {
             return Ok(());
         };
@@ -528,9 +575,7 @@ impl<V> State<V> {
     /// A save vouches for the results of an occurrence at these ticks, outside any
     /// trial.
     ///
-    /// **What it read can still be in doubt.** The limit in bytes drops the results
-    /// of the oldest ticks first, and those of later ticks that rest on them hold all
-    /// the same. So a reader in doubt does not follow from an input in doubt here.
+    /// What it read can still be in doubt. See [`Delays`].
     #[cfg(feature = "sqlite")]
     pub fn settle_between(&mut self, node: Id, start: u64, end: u64) {
         debug_assert!(self.trial.is_none());
