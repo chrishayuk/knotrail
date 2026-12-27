@@ -23,6 +23,7 @@
 - `OrderIndex` keeps the heights that stopping early needs. Sessions do not read it yet.
 - `Options` has a new field, `index`. Code that lists every field needs it, or `..Options::DEFAULT`.
 - The bytes of graphs, commits and packs are the same. The two indexes add [an object kind and four maps](docs/ordered2-format.md#indexes) that no commit names.
+- Say [what a consumer declares to be restored completely](docs/restorable.md).
 
 ## [v0.8.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.8.0) — 2026-12-27
 
