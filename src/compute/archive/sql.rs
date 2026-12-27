@@ -60,7 +60,7 @@ pub const TOUCH: &str = "UPDATE compute_result SET used=?2 WHERE cause=?1 RETURN
 /// to take back what the trigger did. It is written to a file once it was large.
 pub const ADD: &str = "INSERT OR IGNORE INTO compute_result(cause,digest,identity,used,value)
      VALUES(?1,?2,?3,?4,?5)";
-pub const RESULT: &str = "SELECT digest,identity,value FROM compute_result WHERE cause=?1";
+pub const RESULT: &str = "SELECT digest,identity,value,used FROM compute_result WHERE cause=?1";
 pub const DROP: &str = "DELETE FROM compute_result WHERE cause=?1";
 pub const DROP_OLDEST: &str = "DELETE FROM compute_result WHERE sequence=(
     SELECT sequence FROM compute_result WHERE used<=?1 ORDER BY used,sequence LIMIT 1)

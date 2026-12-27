@@ -11,8 +11,8 @@ mod written;
 use super::{
     budget::Budget,
     evidence::Evidence,
-    memo::Recall,
-    progress::{ArchiveId, Saved},
+    memo::{Recall, Recalled},
+    progress::{ArchiveId, Saved, SavedIn},
     timeline::{Held, Kept},
     Evolution, Evolve, Evolved, Operations, Options, Refusal, Session,
 };
@@ -232,6 +232,7 @@ impl<C: Codec> Archive<C> {
             Some(last) => {
                 // First, because what holds again is marked as used below.
                 cache.replaced(&last.replaced)?;
+                cache.reserve(last.found);
                 let mut left = cache.add(&mut quota, last.fresh.iter().filter_map(find))?;
                 left.extend(&damaged);
                 let waiting = left.iter().chain(&last.waiting);
@@ -268,6 +269,7 @@ impl<C: Codec> Archive<C> {
             lost,
             chain,
             fresh: BTreeSet::new(),
+            found: 0,
             waiting,
             replaced: BTreeSet::new(),
         });
@@ -396,6 +398,7 @@ impl<C: Codec> Archive<C> {
             lost: tx.query_row(sql::LOST, [], |r| r.get(0))?,
             chain,
             fresh: BTreeSet::new(),
+            found: 0,
             waiting: BTreeSet::new(),
             replaced: BTreeSet::new(),
         };
@@ -415,28 +418,36 @@ impl<C: Codec> Archive<C> {
     pub fn rejected(&self) -> u64 {
         self.rejected.load(Ordering::Relaxed)
     }
-    fn find(&self, cause: &Pin) -> Result<Option<Kept<C::Value>>, Failure> {
-        type Found = (Pin, Pin, Vec<u8>);
-        let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
+    fn find(&self, cause: &Pin) -> Result<Option<Recalled<C::Value>>, Failure> {
+        type Found = (Pin, Pin, Vec<u8>, i64);
+        let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?));
         let found = lock(&self.db)
             .prepare_cached(sql::RESULT)?
             .query_row([cause], row)
             .optional()?;
-        let Some((id, identity, bytes)): Option<Found> = found else {
+        let Some((id, identity, bytes, used)): Option<Found> = found else {
             return Ok(None);
         };
         let is_intact = digest(layout::RESULT, [cause, &identity, &bytes]) == id;
         let value = is_intact.then(|| self.codec.decode(&bytes)).flatten();
         let value = Arc::new(value.ok_or(Error::Invalid)?);
-        Ok(Some(Kept {
+        let kept = Kept {
             cause: *cause,
             held: Held::Value { identity, value },
             seen: None,
+        };
+        let place = SavedIn {
+            archive: self.id.clone(),
+            bytes: bytes.len() as u64,
+        };
+        Ok(Some(Recalled {
+            kept,
+            saved_in: (used > cache::REPLACED).then_some(place),
         }))
     }
 }
 impl<C: Codec> Recall<C::Value> for Archive<C> {
-    fn recall(&self, cause: &Pin) -> Option<Kept<C::Value>> {
+    fn recall(&self, cause: &Pin) -> Option<Recalled<C::Value>> {
         self.find(cause).unwrap_or_else(|_| {
             self.rejected.fetch_add(1, Ordering::Relaxed);
             lock(&self.damaged).insert(*cause);
