@@ -14,7 +14,7 @@
 //!
 //! | Layer | Modules |
 //! |---|---|
-//! | Histories | `merge`, `history`, `audit`, `migrate`, `convert`, `repository` |
+//! | Histories | `merge`, `history`, `audit`, `migrate`, `convert`, `load`, `repository` |
 //! | Graph | `commit`, `apply`, `diff`, `view`, `assemble`, `edit`, `header`, `schema` |
 //! | Declarations | `edge`, `record` |
 //! | Storage | `tree`, `store`, `outside`, `segment`, `failure`, `place`, `wire` |
@@ -23,6 +23,7 @@ mod apply;
 mod assemble;
 mod audit;
 mod commit;
+#[cfg(feature = "snapshot")]
 mod convert;
 mod diff;
 mod edge;
@@ -30,7 +31,9 @@ pub(crate) mod edit;
 mod failure;
 mod header;
 mod history;
+mod load;
 mod merge;
+#[cfg(feature = "snapshot")]
 mod migrate;
 mod outside;
 #[cfg(feature = "sqlite")]
@@ -47,7 +50,8 @@ pub(crate) mod wire;
 
 pub use audit::{audit, verify_history};
 pub use commit::{commit, Commit};
-pub use convert::{export, import, load, Declared};
+#[cfg(feature = "snapshot")]
+pub use convert::{export, import};
 #[cfg(feature = "compute")]
 pub(crate) use diff::diff_within;
 pub use diff::{diff, Change, Diff};
@@ -55,15 +59,19 @@ pub use edge::{EdgeDecl, Incoming, Outgoing};
 pub use edit::Edit;
 pub use failure::Failure;
 pub use history::{compact, compact_to};
+pub use load::{load, Declared};
 pub use merge::{merge, revert, Conflict, Merged};
+#[cfg(feature = "snapshot")]
 pub use migrate::Migration;
 pub use record::{Body, Record, Value};
 #[cfg(all(feature = "compute", feature = "sqlite"))]
 pub(crate) use repository::SESSIONS;
 #[cfg(feature = "sqlite")]
 pub use repository::{Durability, Note, Pack, Recognised, Repository};
+#[cfg(feature = "query")]
+pub(crate) use schema::{node_key, slot_key, use_key, Map, START};
 pub use segment::{Segment, Verify};
 pub use store::Store;
 pub use view::{Graph, Occurrence, Row, Rows};
-#[cfg(feature = "compute")]
+#[cfg(any(feature = "compute", feature = "query"))]
 pub(crate) use view::{Lookups, Maps};

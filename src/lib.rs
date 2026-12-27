@@ -71,7 +71,7 @@ pub fn visit<N: Copy, H: Copy, R: ScoredRow<H>, E>(
 }
 
 mod basic;
-#[cfg(feature = "snapshot")]
+#[cfg(feature = "digest")]
 pub use basic::pin;
 #[cfg(feature = "ordered2")]
 pub(crate) use basic::Hex;
@@ -81,7 +81,7 @@ pub mod snapshot;
 
 #[cfg(feature = "sqlite")]
 mod database;
-#[cfg(feature = "sqlite")]
+#[cfg(all(feature = "sqlite", feature = "snapshot"))]
 pub mod journal;
 #[cfg(feature = "sqlite")]
 mod read_only;
@@ -95,7 +95,9 @@ pub mod compute;
 #[cfg(feature = "query")]
 mod query;
 #[cfg(feature = "query")]
-pub use query::{Filter, Output, Projection, Query, Report};
+pub use query::{Answer, Filter, Found, Output, Query};
+#[cfg(all(feature = "query", feature = "snapshot"))]
+pub use query::{Projection, Report};
 pub mod acyclic;
 pub mod attributes;
 pub mod chain;

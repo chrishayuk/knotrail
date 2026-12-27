@@ -1,4 +1,4 @@
-#![cfg(feature = "ordered2")]
+#![cfg(all(feature = "ordered2", feature = "snapshot"))]
 //! A history carried over from `ordered1` gives every revision back.
 #[path = "random/xorshift.rs"]
 mod random;
