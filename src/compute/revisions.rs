@@ -1,4 +1,5 @@
 //! Which commit each tick runs on.
+use super::index::{Base, Reader};
 use crate::{
     ordered2::{Graph, Lookups},
     Error, Pin,
@@ -19,6 +20,10 @@ impl Revisions {
             pins: vec![pin],
             ticks,
         }
+    }
+    /// Whether every tick runs on one commit, the next one too.
+    pub fn is_fixed(&self) -> bool {
+        self.pins.len() == 1
     }
     /// The commit that the next tick will run on.
     pub fn tip(&self) -> Pin {
@@ -56,10 +61,13 @@ impl Revisions {
 pub(super) struct Graphs<'r, 'g> {
     open: Lookups<'g>,
     pub revisions: &'r Revisions,
+    /// What the session has not asked the consumer about.
+    pub index: Option<Reader<'r, 'g>>,
 }
 impl<'r, 'g> Graphs<'r, 'g> {
-    pub fn new(open: Graph<'g>, revisions: &'r Revisions) -> Self {
+    pub fn new(open: Graph<'g>, revisions: &'r Revisions, base: Option<&'r Base>) -> Self {
         Self {
+            index: base.map(|base| Reader::new(base, open)),
             open: Lookups::new(open),
             revisions,
         }

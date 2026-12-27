@@ -1,7 +1,7 @@
 //! Canonical construction from sorted entries.
 use super::{
     chunk::{Entries, Link, MAX_ENTRIES},
-    Key, Shape,
+    Key, Shape, WORDS,
 };
 use crate::{ordered2::store::Sink, Error, Pin};
 
@@ -17,21 +17,21 @@ fn mix(mut h: u64) -> u64 {
 }
 /// Whether a chunk ends after this key. Values are ignored, so replacing a
 /// value never moves a boundary.
-fn boundary(key: &Key, level: u8) -> bool {
+fn boundary<const W: usize>(key: &Key<W>, level: u8) -> bool {
     let seed = u64::from(level) + 1;
     key.iter().fold(seed, |h, word| mix(h ^ word)) & BOUNDARY_MASK == 0
 }
 
 /// Streams sorted entries into canonical chunks at one level.
-pub(super) struct Builder {
-    shape: Shape,
+pub(super) struct Builder<const W: usize = WORDS> {
+    shape: Shape<W>,
     level: u8,
-    entries: Entries,
+    entries: Entries<W>,
     count: u64,
-    links: Vec<Link>,
+    links: Vec<Link<W>>,
 }
-impl Builder {
-    pub fn new(shape: Shape, level: u8) -> Self {
+impl<const W: usize> Builder<W> {
+    pub fn new(shape: Shape<W>, level: u8) -> Self {
         Self {
             shape,
             level,
@@ -40,10 +40,10 @@ impl Builder {
             links: vec![],
         }
     }
-    pub fn push(&mut self, sink: &mut impl Sink, key: Key, value: &[u8]) -> Result<(), Error> {
+    pub fn push(&mut self, sink: &mut impl Sink, key: Key<W>, value: &[u8]) -> Result<(), Error> {
         let below = match self.level {
             0 => 1,
-            _ => Link::decode(key, value)?.count,
+            _ => Link::<W>::decode(key, value)?.count,
         };
         self.count = self.count.checked_add(below).ok_or(Error::Invalid)?;
         self.entries.push(key, value)?;
@@ -64,16 +64,16 @@ impl Builder {
             self.entries.clear();
         }
     }
-    pub fn finish(mut self, sink: &mut impl Sink) -> Vec<Link> {
+    pub fn finish(mut self, sink: &mut impl Sink) -> Vec<Link<W>> {
         self.flush(sink);
         self.links
     }
 }
 /// Build upper levels until one chunk remains.
-pub(super) fn raise(
+pub(super) fn raise<const W: usize>(
     sink: &mut impl Sink,
-    shape: Shape,
-    mut links: Vec<Link>,
+    shape: Shape<W>,
+    mut links: Vec<Link<W>>,
     mut level: u8,
 ) -> Result<Pin, Error> {
     while links.len() > 1 {
@@ -91,18 +91,18 @@ pub(super) fn raise(
 }
 /// Builds a complete map from strictly ascending entries. Only one unfinished
 /// chunk and the references to finished ones are held here.
-pub(crate) struct MapBuilder {
-    leaves: Builder,
-    last: Option<Key>,
+pub(crate) struct MapBuilder<const W: usize = WORDS> {
+    leaves: Builder<W>,
+    last: Option<Key<W>>,
 }
-impl MapBuilder {
-    pub fn new(shape: Shape) -> Self {
+impl<const W: usize> MapBuilder<W> {
+    pub fn new(shape: Shape<W>) -> Self {
         Self {
             leaves: Builder::new(shape, 0),
             last: None,
         }
     }
-    pub fn push(&mut self, sink: &mut impl Sink, key: Key, value: &[u8]) -> Result<(), Error> {
+    pub fn push(&mut self, sink: &mut impl Sink, key: Key<W>, value: &[u8]) -> Result<(), Error> {
         if self.last.is_some_and(|last| last >= key) {
             return Err(Error::Invalid);
         }

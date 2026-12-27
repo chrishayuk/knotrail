@@ -1,7 +1,9 @@
 //! A computation that follows a graph through revisions and observations.
 use super::{
-    budget::Spent,
+    budget::{Spent, Work},
     check,
+    index::Base,
+    log::{Note, Saved},
     memo::{Memo, Recall},
     meter::Meter,
     order::Order,
@@ -9,7 +11,7 @@ use super::{
     state::State,
     step::{Context, Traces},
     timeline::{Held, Kept, Placed},
-    topics::{Declared, FOREVER},
+    topics::Declared,
     trace::Trace,
     trail,
     unwind::concluded,
@@ -17,10 +19,7 @@ use super::{
 };
 #[cfg(feature = "sqlite")]
 use super::{evidence::Evidence, stale::Stale};
-use crate::{
-    ordered2::{Graph, Occurrence, Row},
-    Error, Hex, Id, Pin,
-};
+use crate::{ordered2::Graph, Error, Hex, Id, Pin};
 use std::{collections::BTreeSet, fmt, sync::Arc};
 
 mod change;
@@ -96,41 +95,64 @@ pub struct Session<O: Operations> {
     meter: Meter,
     /// Whether an evolution decides where one call ends and the next begins.
     is_driven: bool,
+    /// Whether all calls count as one, because the log is followed again.
+    is_remaking: bool,
     /// What this call of an evolution put in doubt, or would have. Nothing is
     /// followed through these twice. Whoever computes with each change computes
     /// them once the graphs are known.
     affected: BTreeSet<Place>,
 }
-fn longest_delay<O: Operations>(ops: &O, row: &Row<'_>) -> u64 {
-    let delays = row.uses().iter().map(|u| ops.delay(u));
-    delays.max().unwrap_or(0)
-}
-fn declared<O: Operations>(ops: &O, node: &Occurrence<'_>, row: &Row<'_>) -> Declared {
-    Declared {
-        topics: ops.topics(node, row.uses()).into_iter().collect(),
-        watches: ops.watches(node).into_iter().collect(),
-    }
-}
 impl<O: Operations> Session<O> {
-    /// Follow a graph from before its first tick. Nothing runs yet, but this
-    /// looks at every use once. That is the first call that [`Options::budget`]
+    /// Follow a graph from before its first tick. Nothing runs yet, but without
+    /// an [index](Options::index) this looks at every use once. That is the first call that [`Options::budget`]
     /// bounds: every use counts as a physical read, and [`super::Budget::stop`] is
     /// asked before each row.
     pub fn new(ops: O, graph: &Graph<'_>, options: Options) -> Result<Self, Refusal<O::Error>> {
         let mut session = Self::blank(ops, graph, options);
-        session.declare(graph, |_| ())?;
+        if !session.open_index(graph) {
+            session.declare(graph, |_| ())?;
+        }
         Ok(session)
+    }
+    /// Use the index that the options name, if it fits.
+    fn open_index(&mut self, graph: &Graph<'_>) -> bool {
+        let pin = self.options.index;
+        let base = pin.and_then(|pin| Base::open(&self.ops, graph, pin));
+        let Some((base, longest)) = base else {
+            return false;
+        };
+        self.state.base = Some(base);
+        self.state.lengthen(longest);
+        true
+    }
+    /// Whether this rests on an [index](Options::index) and so has not asked the
+    /// consumer about every occurrence.
+    pub fn is_indexed(&self) -> bool {
+        self.state.base.is_some()
+    }
+    /// Go on without the index, for example after a call was refused because a
+    /// part of it is lost or damaged. This asks the consumer about every
+    /// occurrence that the session does not know yet.
+    pub fn forget_index(&mut self, graph: &Graph<'_>) -> Result<(), Refusal<O::Error>> {
+        self.start_call();
+        self.follow(graph)?;
+        if self.state.base.is_some() {
+            self.declare(graph, |_| ())?;
+            self.state.base = None;
+        }
+        Ok(())
     }
     fn blank(ops: O, graph: &Graph<'_>, options: Options) -> Self {
         let mut meter = Meter::default();
         meter.set_budget(options.budget.clone());
         Self {
             ops,
-            state: State::new(graph.commit()),
+            state: State::new(graph.commit(), options.budget.logical),
             memo: Memo::new(options.remembered),
             archive: None,
             meter,
             is_driven: false,
+            is_remaking: false,
             affected: BTreeSet::new(),
             options,
         }
@@ -145,10 +167,12 @@ impl<O: Operations> Session<O> {
         graph.visit_rows(|node, row| {
             self.meter.read(row.uses().len())?;
             name(node.id);
-            let delay = longest_delay(&self.ops, &row);
-            self.state.note_delay(node.id, delay);
-            let declared = declared(&self.ops, &node, &row);
-            self.state.set_topics(node.id, &(0..FOREVER), &declared);
+            // Whatever an edit changed has been asked about since.
+            let is_known = |base: &Base| base.is_known(node.id);
+            if !self.state.base.as_ref().is_some_and(is_known) {
+                let declared = Declared::of(&self.ops, &node, row.uses());
+                self.state.know(node.id, &declared);
+            }
             Ok(())
         })
     }
@@ -163,7 +187,15 @@ impl<O: Operations> Session<O> {
     ) -> Result<Self, Refusal<O::Error>> {
         let mut session = Self::blank(ops, graph, options);
         let mut nodes = vec![];
-        session.declare(graph, |id| nodes.push(id))?;
+        match session.open_index(graph) {
+            // This asks nobody.
+            true => graph.visit_nodes(|node| {
+                session.meter.proceed()?;
+                nodes.push(node.id);
+                Ok::<_, Refusal<O::Error>>(())
+            })?,
+            false => session.declare(graph, |id| nodes.push(id))?,
+        }
         if evidence.ticks() > 0 {
             session.state.stale = Stale::everywhere(nodes);
             // No result at the last tick is known.
@@ -238,7 +270,9 @@ impl<O: Operations> Session<O> {
         self.is_driven
     }
     pub(super) fn restart(&mut self) {
-        self.meter.restart();
+        if !self.is_remaking {
+            self.meter.restart();
+        }
         self.affected.clear();
     }
     fn start_call(&mut self) {
@@ -250,7 +284,7 @@ impl<O: Operations> Session<O> {
     /// provenance only where a use that depends on history can tell. There a
     /// change of provenance alone is still followed. This looks at every use.
     /// Returns false and changes nothing if undelayed uses form a cycle, even
-    /// one that is never selected.
+    /// one that is never selected, or if ticks run on different commits.
     ///
     /// Results, causes and statuses are the same as without it. Until
     /// [`Session::trace_provenance`], [`Session::provenance`] is None for all
@@ -266,7 +300,7 @@ impl<O: Operations> Session<O> {
     pub fn skip_provenance(&mut self, graph: &Graph<'_>) -> Result<bool, Refusal<O::Error>> {
         self.start_call();
         self.follow(graph)?;
-        if self.is_driven {
+        if self.is_driven || !self.state.revisions.is_fixed() {
             return Ok(false);
         }
         self.state.order = Order::of(&self.ops, &self.meter, graph)?;
@@ -329,6 +363,36 @@ impl<O: Operations> Session<O> {
     pub(super) fn state(&self) -> &State<O::Value> {
         &self.state
     }
+    /// Let go of what a save has written. Call this once the save is certain,
+    /// so after its transaction is committed. Until then every entry stays here,
+    /// and the next save is refused if this was left out.
+    ///
+    /// Refused as [`Error::Stale`] if it is not the next save of this session.
+    pub fn hand_over(&mut self, saved: Saved) -> Result<(), Error> {
+        self.state.notes.hand_over(saved)
+    }
+    /// Entries that no save has taken yet, without the first one.
+    pub fn unsaved(&self) -> usize {
+        self.state.notes.unsaved().len()
+    }
+    /// Follow a log again. Every call until [`Session::made`] counts as one.
+    pub(super) fn make(&mut self) {
+        self.is_remaking = true;
+    }
+    /// Forget what following an entry noted, since the log has it.
+    pub(super) fn followed(&mut self) {
+        self.state.notes.clear();
+    }
+    /// End what [`Session::make`] began, and work as the caller wants.
+    pub(super) fn made(&mut self, options: Options, saved: Saved, base: (Pin, Option<Work>)) {
+        self.is_remaking = false;
+        self.affected.clear();
+        self.state.notes.made(saved, base);
+        self.change_options(|now| *now = options);
+    }
+    pub(super) fn tell(&mut self, note: Note<O::Value>) {
+        self.state.tell(note);
+    }
     /// Start changes of which either all are kept or none.
     pub(super) fn begin(&mut self) {
         self.state.begin();
@@ -339,7 +403,7 @@ impl<O: Operations> Session<O> {
     }
     fn conclude(&mut self, added: Option<u64>, is_kept: bool) {
         match is_kept {
-            true => self.state.accept(added),
+            true => self.state.accept(added, self.options.budget.logical),
             false => {
                 let changes = self.state.undo();
                 self.meter.undid(changes);
@@ -390,7 +454,7 @@ impl<O: Operations> Session<O> {
         }
     }
     pub(super) fn graphs<'r, 'g>(&'r self, graph: &Graph<'g>) -> Graphs<'r, 'g> {
-        Graphs::new(*graph, &self.state.revisions)
+        Graphs::new(*graph, &self.state.revisions, self.state.base.as_ref())
     }
     fn keep(&mut self, place: Place, result: Option<Placed<O::Value>>) {
         if let Some(old) = self.state.set_result(place, result) {
