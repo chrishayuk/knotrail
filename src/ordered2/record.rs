@@ -158,23 +158,21 @@ impl From<Record<'_>> for Body {
 /// The result of having checked the bytes of a record, which then need not be
 /// checked again.
 #[cfg(feature = "compute")]
-#[derive(Clone, Copy)]
 pub(crate) struct Checked {
     origin: Id,
-    label: u8,
+    label: Box<str>,
 }
 #[cfg(feature = "compute")]
 impl Checked {
     /// The record in a copy of the bytes that this was made from.
-    pub fn record<'a>(&self, bytes: &'a [u8]) -> Record<'a> {
+    pub fn record<'a>(&'a self, bytes: &'a [u8]) -> Record<'a> {
         // The origin and the length of the label come first.
-        let start = size_of::<Id>() + 1;
-        let (head, properties) = bytes.split_at(start + usize::from(self.label));
+        let start = size_of::<Id>() + 1 + self.label.len();
         Record {
-            label: utf8(&head[start..]).expect("checked before"),
+            label: &self.label,
             origin: self.origin,
             bytes,
-            properties,
+            properties: &bytes[start..],
         }
     }
 }
@@ -228,7 +226,7 @@ impl<'a> Record<'a> {
     pub(crate) fn checked(&self) -> Checked {
         Checked {
             origin: self.origin,
-            label: self.label.len() as u8,
+            label: self.label.into(),
         }
     }
     /// Properties in ascending name order.
