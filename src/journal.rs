@@ -15,18 +15,18 @@ pub enum Failure {
 }
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Database(_) => "the journal's database failed",
-            Self::Graph(_) => "the journal's content was refused",
-        })
+        match self {
+            Self::Database(e) => write!(f, "the journal's database failed: {e}"),
+            Self::Graph(e) => write!(f, "the journal's content was refused: {e}"),
+        }
     }
 }
 impl error::Error for Failure {
     fn source(&self) -> Option<&(dyn error::Error + 'static)> {
-        Some(match self {
-            Self::Database(e) => e,
-            Self::Graph(e) => e,
-        })
+        match self {
+            Self::Database(e) => e.source(),
+            Self::Graph(e) => e.source(),
+        }
     }
 }
 impl From<rusqlite::Error> for Failure {
