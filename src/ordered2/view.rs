@@ -8,7 +8,8 @@ use super::{
     tree::{self, Key, Opened},
     wire::Reader,
 };
-use crate::{Error, Id, Pin, ScoredRow};
+use crate::{Error, Hex, Id, Pin, ScoredRow};
+use std::fmt;
 
 /// One occurrence in a pinned graph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,6 +120,15 @@ impl<'a> Maps<'a> for Graph<'a> {
         each: impl FnMut(Key, &'a [u8]) -> Result<bool, Error>,
     ) -> Result<(), Error> {
         tree::scan(self.store, map.shape(), &self.roots[map], from, each)
+    }
+}
+/// Which version it is. Read the content with its methods.
+impl fmt::Debug for Graph<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Graph")
+            .field("commit", &Hex(&self.commit))
+            .field("state", &Hex(&self.state))
+            .finish_non_exhaustive()
     }
 }
 impl<'a> Graph<'a> {

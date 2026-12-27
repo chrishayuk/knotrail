@@ -191,4 +191,170 @@ A third number limits the bytes of results in the file. With 1,000 occurrences, 
 
 Version 0.4.0 took 833 and 977 ms per later save in two runs of the first row, and 9,197 ms in one of the second. Most of what is left is the time until the drive confirms the write.
 
+## A learner that is stopped and goes on
+
+Experimental. The [learner](../qualify/src/bin/learner/main.rs) predicts a number from eight named sensors. Every error moves its weights, and where errors stay large it adds an input to the graph. It has no storage of its own. The same learner on ordinary vectors, which uses nothing of the engine, says what every tick and every graph must be, bit for bit.
+
+This goes through the ten steps of a consumer that learns, one by one, and prints what it found:
+
+```sh
+cargo run --release --locked -p knotrail-qualify --bin learner -- demonstrate NEW_DIRECTORY 500
+```
+
+| Step | Checked |
+|---|---|
+| 1. Create | One process writes the graph, another one opens it. |
+| 2. Execute | 80 ticks. Each prediction and error is that of the reference. |
+| 3. Learn | Weights move at every tick, and six inputs are added. Both are edits that results proposed. |
+| 4. Persist only the changes | Each of 80 saves holds one tick, one graph and at most 24 results. In a graph ten times as large the evidence and results take the same bytes. |
+| 5. Stop | Some processes end by themselves. Seven send themselves `SIGKILL` inside a save, at a chosen value or graph: three before the evidence is there, among its ticks and among its results, four between two graphs, and one of these while it publishes what another one had left. |
+| 6. Reopen in another process | The next process to open finds the last complete save, runs nothing again and publishes the graphs that a killed one left. |
+| 7. Continue | Later ticks are those of the reference. |
+| 8. Reconstruct earlier revisions | Every graph is read through its parents and every result from the archive, and nothing runs. |
+| 9. Branch, intervene, compare, roll back | Three changes to the past are compared and taken back. Each is kept on a branch from the graph where it was made, and learns on. One more branch starts at the last graph. |
+| 10. Match an independent reference | Eight courses, of which three are what a trial saw before it was dropped. |
+
+A [test](../qualify/tests/learner.rs) runs this. **Step 5 is shown for processes only**, not for a machine that loses power. Random moments are a run by hand, `learner kills NEW_DIRECTORY 2000 200`. In one such run 180 of 200 processes were killed in time, 72 of them before they had opened. 32 saves were cut off before the evidence was there and 50 between two graphs. All 1,923 ticks were those of the reference.
+
+**What it costs over the size of the graph.** The second process, which starts where the first one ended. Each tick is saved, so 20 ticks are 20 saves, or 3 with ten million occurrences. Before is `main` without the v0.8 changes, and after is with them. Medians of one run each on a busy Mac:
+
+```sh
+cargo run --release --locked -p knotrail-qualify --bin learner -- measure NEW_DIRECTORY 1000000 20 all
+```
+
+| Occurrences | | 10,000 | 100,000 | 1,000,000 | 10,000,000 |
+|---|---|---:|---:|---:|---:|
+| One tick, ms | before | 12.9 | 309 | 2,576 | 25,373 |
+| | after | 0.45 | 0.66 | 0.93 | 0.73 |
+| One tick, once every result of the last one was asked for, ms | before | 1.1 | 7.3 | 139 | not run |
+| | after | 0.72 | 0.88 | 1.3 | 0.84 and 13.6 |
+| Save, ms | before | 30 | 26 | 20 | 15 |
+| | after | 15 | 14 | 41 | 114 |
+| Open, s | before | 0.04 | 0.47 | 3.9 | 36 |
+| | after | 0.03 | 0.96 | 12.1 | 62 |
+| Most memory in use, MB | before | 5 | 53 | 536 | 5,396 |
+| | after | 2 | 19 | 196 | 1,961 |
+| Evidence and results in a save, bytes | both | 720 | 720 | 720 | 624 |
+| Graph in a save, bytes | both | 1,912 | 2,760 | 7,128 | 6,280 |
+| First graph on disk, MB | both | 1.1 | 10.6 | 107 | 1,077 |
+| Everything since then on disk, KB, after 40 ticks or 6 | both | 307 | 389 | 578 | 127 |
+
+**With 100 million occurrences,** a first graph of 10.9 GB on disk, two processes went on after the one that made it. Each computed and saved three ticks, one run on the busy Mac:
+
+| | The process with the first tick of all | The next one |
+|---|---:|---:|
+| Open, s | 870 | 486 |
+| First tick, ms | 303,179 | 1.2 |
+| Later ticks, ms | 1.1 | 1.0 |
+| Save, ms | 117 to 129 | 89 to 127 |
+| Evidence and results in a save, bytes | 624 | 624 |
+| Graph in a save, bytes | 4,464 | 4,464 |
+| Most memory in use, GB | 48 | 20 |
+
+All six ticks were those of the reference. **So a tick and a save still cost what is new, and a restart costs 8 to 15 minutes and 20 GB.**
+
+- **A tick costs what it touches**, about 25 results. Before, each one marked everything again that never was asked for. The very first tick of a graph still marks everything once, which took 8 s with a million occurrences and 51 s with ten.
+- **The rows from before are single runs on a busy Mac.** A review that took out only the change that matters measured a third to a half of those times. So trust the counts below more than the ratio of the times.
+- **An independent count agrees.** A tick after a restart took 0.95 and 10.6 billion instructions before, with 100,000 and a million occurrences, and 2 to 3.5 million after, whatever the size. The gain comes from [stopping where everything is in doubt already](../CHANGELOG.md).
+- **Opening costs the whole graph**, because a session looks at every use once. It takes 4 to 6 percent more instructions than before, 188.6 instead of 177.6 billion with ten million occurrences. The longer times in the table show how busy the Mac was.
+- **The time of a save does not follow the size up to a million.** It is mostly the wait for the disk. Three saves at ten million are too few to tell.
+- **Saving very many results at once is slow.** The first save after asking for all results took 209 s with a million, and wrote 186 MB for 16 MB of values. Asking took 66 s. Why was not measured there. A similar save, of a million results in the [saving example](../examples/saving.rs), was sampled while it ran. It was waiting for writes to the disk, and a plain loop of writes on the same busy Mac reached only 4 to 5 MB each second.
+
+**What it costs over the number of ticks before.** A new process with 2,000 occurrences that computes three ticks and saves each. Before is v0.8 without the fix for going on after a restart. Medians of three alternating runs, but one run before with 20,000 ticks:
+
+```sh
+learner create DIRECTORY 2000
+learner learn DIRECTORY main 20000 1000
+learner learn DIRECTORY main 3 1
+```
+
+| Ticks before | | 20 | 200 | 2,000 | 20,000 |
+|---|---|---:|---:|---:|---:|
+| Open, s | before | 0.02 | 0.12 to 0.34 | 2.8 to 4.5 | 134 |
+| | after | 0.01 | 0.13 | 2.4 | 18 |
+| First save, ms | before | 49 | 181 | 1,739 | 7,437 |
+| | after | 37 | 100 | 69 | 65 |
+| Written by it to the file of evidence and results, KB | before | 95 | 647 | 5,385 | 39,297 |
+| | after | 41 | 95 | 78 | 70 |
+| Next saves, ms | before | 24 | 25 | 36 | 18 |
+| | after | 25 | 35 | 39 | 33 |
+| Most memory in use, MB | before | under 1 | 3 | 32 | 313 |
+| | after | under 1 | 3 | 30 | 302 |
+| Evidence and results on disk, MB | both | 0.1 | 0.7 | 7.0 | 56 |
+| Learned graphs on disk, MB | both | 0.1 | 1.0 | 8.4 | 83 |
+
+- **A save costs what is new, the first one of a process too.** Before, that one wrote most of the file again.
+- **Many ticks in one save do not save much time**, because each graph is published in a transaction of its own. A thousand ticks at once took 8 to 11 s.
+- **Opening grows with the number of ticks.** It derives every learned graph again from the first one and the evidence. That took about 1 ms for each tick. Nothing shortens it yet.
+- **Another name writes all evidence once more.** Starting a course under a new name after 20,000 ticks added 7.6 MB to the file and took 65 s, most of it for opening twice. Published graphs are shared.
+
+**Not shown:** power loss, more than 20,000 ticks, a learner that touches much of the graph, two learners in one file, a process killed while it starts a branch or tries a change, merging two courses, and a learned graph that was compacted. The rest of the graph is there to be large: the reference does not compare its values. The learner does the same whatever the size, so the large runs say nothing new about correctness.
+
+## A trained model that learns while it reads
+
+Experimental. [`trained_learner`](../qualify/larql/examples/trained_learner/main.rs) runs TinyStories as a graph that reads one more token at each tick, and learns from every token that comes. Attention reads the keys and values of earlier ticks through delayed uses, so nothing of an earlier position runs again. LARQL computes the model's operations.
+
+**What it learns.** The trained weights stay in the checkpoint. The graph has weights of its own on uses:
+
+- 17 scales, one for the start and one for what each attention and feed-forward part adds to the row before the last norm. At 1 they are the model as it was trained.
+- A bonus for the token that followed the last time the present one came. The learner adds this use by itself after three losses in a row above 4.
+
+At each tick one operation compares the last scores with the token that came, [works out the slope](../qualify/larql/examples/trained_learner/gradient.rs) and proposes the edits. The next tick runs on them.
+
+```sh
+cargo run --release --locked --manifest-path qualify/larql/Cargo.toml \
+    --example trained_learner -- CHECKPOINT NEW_DIRECTORY
+```
+
+`random` in place of `CHECKPOINT` makes a small model of random weights, which [a test](../qualify/larql/tests/trained_learner.rs) uses. [Another one](../qualify/larql/tests/slope.rs) compares the slope with differences of the loss, since a formula that is wrong in both the learner and its reference would agree with itself. The crate is not in the workspace, so CI does not run it.
+
+| Step | Checked on the 1M and 8M models, each with 75 operations and 180 tokens |
+|---|---|
+| Run | The scores of the first tick are those of LARQL's own run. So are all 2,880 rows that the layers pass on, and the scores without learning at 20 lengths of the text. |
+| Learn | All results, learned weights and graphs of every tick are those of a [reference](../qualify/larql/examples/trained_learner/reference.rs) of plain loops and LARQL, bit for bit. |
+| Save | Each of 141 single saves wrote one tick, one graph and exactly the results that ran in it. |
+| Stop | Seven processes sent themselves `SIGKILL`: one among the ticks of a save, two among its results, three between two of its graphs, and one while it opened and published what the sixth had left. The next process found what was saved and ran nothing of it again. |
+| Correct the past | A token heard wrong at tick 40 was corrected at tick 80. 40 graphs were derived again and 2,684 operations ran. All was then as if it had been heard right, and the graphs had the same names. |
+| Branch | One feed-forward part was silenced at tick 90, tried, compared, kept on a branch that learned on, and taken back. |
+| [The four cases](../roadmap.md#goal-4-acceptance-test) | An edit that showed only at a later tick, one of two equal uses changed, a token that made the bonus eligible, and 12 stopped ticks and a refused one before the same tick went well. These ran in memory on the first 18 tokens. |
+
+**Does it learn anything useful?** On one text yes, on the other no. Each token counts before anything was learned from it. The rates and limits were set before either text was run, and not changed. Mean loss in nats:
+
+| Text | Tokens | Model | As trained | Learning | Lower at |
+|---|---:|---|---:|---:|---:|
+| Instructions for a pump, unlike what the model knows | 179 | 1M | 6.223 | 5.939 | 100 |
+| | | 8M | 4.932 | 4.778 | 99 |
+| A story, like what it was trained on | 193 | 1M | 3.353 | 3.419 | 91 |
+| | | 8M | 2.463 | 2.469 | 105 |
+
+The story ran through the reference alone.
+
+**What it costs.** One run each on an M3 Max with a load between 44 and 72 from other work, so take the times as rough. Medians of the last 42 ticks:
+
+| | 1M | 8M |
+|---|---:|---:|
+| One tick with learning, ms | 12.7 | 15.1 |
+| Operations examined and run | 75 and 73 | 75 and 73 |
+| Save, ms | 99 | 81 |
+| Evidence and results in a save, bytes | 219,376 | 271,600 |
+| Graph in a save, bytes | 7,848 | 7,848 |
+| Open after 180 ticks, ms | 1,989 | 1,288 |
+| The reference, which also keeps keys and values and learns, ms a tick | 3.3 | 6.0 |
+| The whole text of 180 tokens again without learning, in a plain loop, ms | 58 | 146 |
+| The same by LARQL, loading its weights, ms | 72 | 141 |
+
+- **A tick is cheaper than running the text again, and dearer than a loop that keeps the same rows.** The engine looks at 2,900 uses in each tick, most of them for attention.
+- **Opening costs more than running the text again.** Every graph is derived again, which needs the learner and so nearly every result of every tick.
+- **Most of a save is the scores**, 201,028 bytes for 50,257 tokens.
+
+**Not shown:**
+
+- Learning in the trained weights themselves. Only scales on what they give, and one bonus, are learned.
+- That it helps on other texts. There are two, and no test of significance. Which of the scales and the bonus helped was not measured apart.
+- A text longer than 180 tokens. Attention in the graph looks back 179 ticks, and a longer text is refused.
+- That it would notice a mistake of the engine. An [independent review](https://github.com/chrishayuk/knotrail/pull/96) repeated the counts and found no wrong result. But of four mistakes that it planted in the engine, these steps noticed one. Two of the others were in what is in doubt after a restart. Each tick brings a new token and changes a weight, so 73 of 75 operations run anyway. The tests of the engine notice these two.
+- That each step goes downhill. A step that goes uphill in both the learner and its reference passes all of this. Only the slope is tested by itself, at one point.
+- A process killed between the evidence and its first graph, or inside a commit of the database.
+- Power loss and larger models. The reference takes the model's operations and the names of occurrences from the same code as the graph.
+
 To compare builds, copy each `grid` executable aside and pass them together, as in `python3 scripts/benchmark.py ./before ./after --repeat 15`.

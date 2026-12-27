@@ -1,0 +1,311 @@
+//! Looks into an ordered2 repository and never writes to it.
+use knotrail::{
+    ordered2::{
+        diff as differences, verify_history, Failure, Graph, Occurrence, Outgoing, Pack, Record,
+        Repository, Store, Value as Property, Verify,
+    },
+    Error, Id, Pin,
+};
+use knotrail_cli::{hex, reach::Reach, Result};
+use serde_json::{json, Value};
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    fs, io,
+    path::Path,
+};
+
+/// Commits that a log lists unless told otherwise.
+const LISTED: usize = 100;
+/// The fewest digits that can stand for a commit.
+const DIGITS: usize = 4;
+
+/// Commits with their parents.
+type History = BTreeMap<Pin, Vec<Pin>>;
+
+/// A repository as it was at one moment, in memory and checked.
+pub struct Opened {
+    store: Store<'static>,
+    branches: Vec<(String, Pin)>,
+    packs: usize,
+}
+fn number<T: std::str::FromStr>(text: &str, what: &str) -> Result<T> {
+    text.parse()
+        .map_err(|_| format!("expected {what}, not {text}"))
+}
+fn id(text: &str) -> Result<Id> {
+    number(text, "an ID")
+}
+pub fn count(text: &str) -> Result<usize> {
+    number(text, "a number of commits")
+}
+/// What is wrong with a pack, if anything is.
+fn unsound(pack: &Pack) -> Option<Failure> {
+    let name = pack.path.display();
+    let what = match fs::read(&pack.path) {
+        Err(e) => {
+            // The kind tells `look` that a compaction may have come between.
+            let what = format!("{name}, which this repository needs, cannot be read: {e}");
+            return Some(io::Error::new(e.kind(), what).into());
+        }
+        Ok(bytes) => {
+            let read = Store::new().attach(bytes, pack.pin, Verify::Now);
+            format!("{name} is damaged: {}", read.err()?)
+        }
+    };
+    Some(io::Error::other(what).into())
+}
+
+impl Opened {
+    /// Read everything.
+    pub fn read(file: &str) -> Result<Self> {
+        let read = Repository::look(Path::new(file), |repository| {
+            let packs = repository.packs()?;
+            // Loading does not say which pack it is.
+            let store = repository
+                .load(Verify::Now)
+                .map_err(|e| packs.iter().find_map(unsound).unwrap_or(e))?;
+            Ok(Self {
+                store,
+                branches: repository.branches()?,
+                packs: packs.len(),
+            })
+        });
+        read.map_err(|e| match e {
+            Failure::Graph(e) => format!("{file} is damaged: {e}"),
+            e => format!("{file} cannot be read: {e}"),
+        })
+    }
+    fn graph(&self, commit: Pin) -> Result<Graph<'_>> {
+        Graph::open(&self.store, commit).map_err(unreadable(commit))
+    }
+    /// Some commits and all that came before them.
+    fn history(&self, tips: impl IntoIterator<Item = Pin>, most: usize) -> Result<History> {
+        let mut found = History::new();
+        let mut todo: Vec<Pin> = tips.into_iter().collect();
+        while let Some(commit) = todo.pop() {
+            if found.contains_key(&commit) {
+                continue;
+            }
+            if found.len() == most {
+                return Err(format!("there are more than {most} commits"));
+            }
+            let parents = self.graph(commit)?.parents();
+            let parents = parents.map_err(unreadable(commit))?;
+            todo.extend(&parents);
+            found.insert(commit, parents);
+        }
+        Ok(found)
+    }
+    /// A commit by a branch or by its first digits. Never a guess: whatever
+    /// could mean two commits is refused.
+    fn commit(&self, at: &str) -> Result<Pin> {
+        let branch = self.branches.iter().find(|(name, _)| name == at);
+        let mut meant: BTreeSet<Pin> = branch.map(|(_, tip)| *tip).into_iter().collect();
+        if at.len() >= DIGITS && at.bytes().all(|b| b.is_ascii_hexdigit()) {
+            let digits = at.to_ascii_lowercase();
+            let all = self.history(self.tips(), usize::MAX)?.into_keys();
+            meant.extend(all.filter(|commit| hex(*commit).starts_with(&digits)));
+        }
+        let mut meant = meant.into_iter();
+        match (meant.next(), meant.next()) {
+            (Some(commit), None) => Ok(commit),
+            (None, _) => Err(format!(
+                "there is no branch or commit {at}. A commit needs at least {DIGITS} digits"
+            )),
+            _ => Err(format!(
+                "{at} means more than one commit. Give more digits, or all 64"
+            )),
+        }
+    }
+    fn tips(&self) -> impl Iterator<Item = Pin> + '_ {
+        self.branches.iter().map(|(_, tip)| *tip)
+    }
+    fn summary(&self, commit: Pin) -> Result<Value> {
+        let graph = self.graph(commit)?;
+        let (nodes, edges) = graph.counts().map_err(unreadable(commit))?;
+        Ok(
+            json!({"commit": hex(commit), "state": hex(graph.state()), "nodes": nodes, "edges": edges}),
+        )
+    }
+    /// All branches with their tips.
+    pub fn inspect(&self) -> Result<Value> {
+        let one = |(name, tip): &(String, Pin)| {
+            let mut branch = self.summary(*tip)?;
+            branch["name"] = json!(name);
+            Ok(branch)
+        };
+        let branches: Vec<Value> = self.branches.iter().map(one).collect::<Result<_>>()?;
+        Ok(json!({"profile": "ordered2", "branches": branches, "packs": self.packs}))
+    }
+    /// A commit and those before it, each after all that continue it.
+    pub fn log(&self, at: &str, most: Option<usize>) -> Result<Value> {
+        let tip = self.commit(at)?;
+        let history = self.history([tip], usize::MAX)?;
+        let mut open: BTreeMap<Pin, usize> = BTreeMap::new();
+        for parent in history.values().flatten() {
+            *open.entry(*parent).or_default() += 1;
+        }
+        let (mut ready, mut log) = (VecDeque::from([tip]), vec![]);
+        while let Some(commit) = ready.pop_front() {
+            if log.len() == most.unwrap_or(LISTED) {
+                break;
+            }
+            let parents = &history[&commit];
+            let mut entry = self.summary(commit)?;
+            entry["parents"] = parents.iter().map(|parent| hex(*parent)).collect();
+            log.push(entry);
+            for parent in parents {
+                let left = open.entry(*parent).or_default();
+                *left -= 1;
+                if *left == 0 {
+                    ready.push_back(*parent);
+                }
+            }
+        }
+        Ok(json!({"commit": hex(tip), "revisions": history.len(), "log": log}))
+    }
+    /// One occurrence with its declaration, what it reads and what reads it.
+    pub fn show(&self, at: &str, node: &str) -> Result<Value> {
+        let commit = self.commit(at)?;
+        let (graph, id) = (self.graph(commit)?, id(node)?);
+        let mut found = declaration(present(&graph, id)?.record);
+        let reads = graph.row(id).map_err(unreadable(commit))?;
+        // The readers come sorted by owner, so each row is read once.
+        let mut read_by: Vec<Value> = vec![];
+        let mut row: Vec<Outgoing<'_>> = vec![];
+        for reader in graph.incoming(id).map_err(unreadable(commit))? {
+            if row.first().is_none_or(|edge| edge.owner != reader.owner) {
+                let read = graph.row(reader.owner).map_err(unreadable(commit))?;
+                row = read.uses().to_vec();
+            }
+            let edge = row.iter().find(|edge| edge.id == reader.edge);
+            read_by.push(usage(
+                edge.ok_or_else(|| unreadable(commit)(Error::Invalid))?,
+            ));
+        }
+        found["commit"] = json!(hex(commit));
+        found["id"] = json!(id.to_string());
+        found["reads"] = reads.uses().iter().map(usage).collect();
+        found["read_by"] = json!(read_by);
+        Ok(found)
+    }
+    /// What is declared differently in two commits.
+    pub fn diff(&self, from: &str, to: &str) -> Result<Value> {
+        let (from, to) = (self.commit(from)?, self.commit(to)?);
+        let changes = differences(&self.graph(from)?, &self.graph(to)?);
+        let changes = changes.map_err(unreadable(to))?;
+        let nodes = changes.nodes.iter().map(|change| {
+            let side = |node: Option<Occurrence<'_>>| node.map(|node| declaration(node.record));
+            json!({"id": change.id.to_string(), "before": side(change.before), "after": side(change.after)})
+        });
+        let edges = changes.edges.iter().map(|change| {
+            let side = |edge: &Option<Outgoing<'_>>| edge.as_ref().map(usage);
+            json!({"id": change.id.to_string(), "before": side(&change.before), "after": side(&change.after)})
+        });
+        Ok(json!({
+            "from": hex(from),
+            "to": hex(to),
+            "nodes": nodes.collect::<Vec<_>>(),
+            "edges": edges.collect::<Vec<_>>(),
+        }))
+    }
+    pub fn reach(&self, at: &str, node: &str) -> Result<Value> {
+        let commit = self.commit(at)?;
+        let (graph, id) = (self.graph(commit)?, id(node)?);
+        present(&graph, id)?;
+        let mut found = within(&graph)?.around(id)?;
+        found["commit"] = json!(hex(commit));
+        Ok(found)
+    }
+    pub fn why(&self, at: &str, from: &str, to: &str) -> Result<Value> {
+        let commit = self.commit(at)?;
+        let (graph, from, to) = (self.graph(commit)?, id(from)?, id(to)?);
+        for id in [from, to] {
+            present(&graph, id)?;
+        }
+        let mut found = within(&graph)?.why(from, to)?;
+        found["commit"] = json!(hex(commit));
+        Ok(found)
+    }
+    /// Rebuild a commit and all before it, and replay every change.
+    pub fn audit(&self, at: &str, most: usize) -> Result<Value> {
+        let tip = self.commit(at)?;
+        let revisions = self.history([tip], most)?.len();
+        self.verify(tip, revisions)?;
+        Ok(json!({"commit": hex(tip), "revisions": revisions}))
+    }
+    /// The same for every branch.
+    pub fn audit_all(&self, most: usize) -> Result<Value> {
+        let all = self.history(self.tips(), most)?;
+        let tips: BTreeSet<Pin> = self.tips().collect();
+        // Another branch covers a tip that it has gone on from.
+        for tip in tips {
+            if !all.values().flatten().any(|parent| *parent == tip) {
+                self.verify(tip, all.len())?;
+            }
+        }
+        Ok(json!({"branches": self.branches.len(), "revisions": all.len()}))
+    }
+    fn verify(&self, tip: Pin, most: usize) -> Result<()> {
+        let refused = |e| format!("the history of commit {} does not hold: {e}", hex(tip));
+        verify_history(&self.store, tip, most).map_err(refused)?;
+        Ok(())
+    }
+}
+fn unreadable(commit: Pin) -> impl Fn(Error) -> String {
+    move |e| format!("commit {} cannot be read: {e}", hex(commit))
+}
+fn present<'a>(graph: &Graph<'a>, id: Id) -> Result<Occurrence<'a>> {
+    graph.get(id).map_err(|e| match e {
+        Error::Missing => {
+            let commit = hex(graph.commit());
+            format!("there is no occurrence {id} in commit {commit}")
+        }
+        e => unreadable(graph.commit())(e),
+    })
+}
+/// A search towards the readers reads each use twice.
+fn within<'g, 'a>(graph: &'g Graph<'a>) -> Result<Reach<'g, 'a>> {
+    let (_, edges) = graph.counts().map_err(unreadable(graph.commit()))?;
+    Ok(Reach {
+        graph,
+        named: |node| json!({"id": node.id.to_string(), "label": node.record.label}),
+        limit: edges.saturating_mul(2),
+    })
+}
+/// Numbers of 64 bits are text, because JavaScript would round them.
+fn declaration(record: Record<'_>) -> Value {
+    let properties = record.properties().map(|(name, value)| {
+        let (kind, value) = match value {
+            Property::Bool(value) => ("bool", json!(value)),
+            Property::Int(value) => ("int", json!(value.to_string())),
+            Property::Uint(value) => ("uint", json!(value.to_string())),
+            Property::Float(value) => ("float", json!(value.to_string())),
+            Property::Text(value) => ("text", json!(value)),
+            Property::Bytes(value) => ("bytes", json!(digits(value))),
+            Property::Resource(pin, length) => (
+                "resource",
+                json!({"pin": hex(pin), "length": length.to_string()}),
+            ),
+        };
+        json!({"name": name, "type": kind, "value": value})
+    });
+    json!({
+        "label": record.label,
+        "origin": record.origin.to_string(),
+        "properties": properties.collect::<Vec<_>>(),
+    })
+}
+fn digits(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+fn usage(edge: &Outgoing<'_>) -> Value {
+    let mut found = declaration(edge.record);
+    found["id"] = json!(edge.id.to_string());
+    found["owner"] = json!(edge.owner.to_string());
+    found["slot"] = json!(edge.slot);
+    found["target"] = json!(edge.target.to_string());
+    found["port"] = json!(edge.port);
+    found["weight"] = json!(edge.weight.to_string());
+    found
+}

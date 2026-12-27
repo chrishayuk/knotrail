@@ -42,11 +42,18 @@ QLM integration proceeds alongside these goals.
 
 ### Where it stands
 
+In short. The [acceptance register](docs/acceptance.md) names the evidence for each goal, what is missing and who has to supply it.
+
 | Goal | Available as an experimental feature | Still open |
 |---|---|---|
-| **3** | Everything listed below, with compaction run on request. The acceptance test passes at a million nodes | Power-loss tests, an independent reader and slower reads on some real graphs |
-| **4** | Every capability listed below. Evolution and deferral came with v0.3.0. The acceptance sequence passes on a trained QLM model | Independent review, a [settled API](docs/adopting.md), learning on a trained model, [stopping early where only evidence changes](#three-kinds-of-change), qualified caches and a second consumer that is fully qualified. Resource accounting is a prototype |
-| **5** | [Replacing a region of any shape](docs/substitution.md) with a contract, a receipt, later requalification and a way back. Resources that kept commits still need can be listed | A program or smaller model in place of a neural part, panels that continue a live session, finding regions by behaviour, and CLI and Workbench views |
+| **3** | Everything listed below, with compaction run on request. The acceptance test passes at a million nodes | Power-loss tests, the chunk size on large graphs of QLM, and a target for scattered walks |
+| **4** | Every capability listed below. Evolution and deferral came with v0.3.0. The acceptance sequence passes on a trained QLM model | Independent review, a [settled API](docs/adopting.md), learning on a trained QLM model, [stopping early where only evidence changes](#three-kinds-of-change), qualified caches and a second consumer that is fully qualified. Resource accounting is a prototype |
+| **5** | [Replacing a region of any shape](docs/substitution.md) with a contract, a receipt and a way back. A replacement can be asked again with later observations and [in a later commit](docs/substitution.md#after-later-edits), exactly or within a declared tolerance. Resources that kept commits still need can be listed | Independent review of the later checks, a program in place of a neural part, panels that continue a live session, finding regions by behaviour, and CLI and Workbench views |
+| **6** | A [learner](docs/performance.md#a-learner-that-is-stopped-and-goes-on) that keeps everything in Knotrail, is killed and goes on, and equals a reference without the engine | Opening after a restart takes time for every tick and for the whole graph, 8 to 15 minutes at 100 million nodes. A consumer outside this repository |
+| **7** | [What reaches what](docs/ordered2.md#what-reaches-what), the shortest way and an order, used by the CLI | A consumer outside this repository. Strongly connected components and structural patterns wait for one |
+| **8** | A C interface of two functions and a [Python package](docs/bindings.md) that runs the conformance fixture. A contract for accelerated operations | Publishing them, and a real accelerator under that contract |
+| **9** | [Faults at every system call](docs/ordered2.md#what-faults-do), files of v0.4.2 and v0.7.7, and Python readers of repositories and causes | Power loss, Windows, and an independent reader of ordered1 |
+| **10** | A draft [specification](docs/specification.md) that names the test behind each promise | The owner's decision on what is promised, and the promises that have no test yet |
 
 Experimental means opt-in, with an API and bytes that will change. 
 
@@ -83,10 +90,12 @@ The [acceptance test](#goal-4-acceptance-test) uses a real QLM graph. QLM and Gl
 | Evidence | Does whatever reads the region see the same? | Prototype. The consumer supplies the contract |
 | Publication | Are the change and its evidence kept together? | Prototype, in one transaction |
 | Requalification | Does the evidence still hold with observations made later? | Prototype |
+| Later edits | Does it still hold in the graph as others have changed it since? | Prototype. A check names its receipt and its commit. A replacement that was itself changed is refused, not judged |
+| Tolerance | Is it close enough, in the consumer's terms? | Prototype. A receipt names the terms and never looks exact. How far several such replacements add up is not tracked |
 | Way back | Can a replacement be taken back without losing later work? | Prototype |
 | Release | When may the weights of the old part be deleted? | The references are listed. Deleting is the consumer's |
 | Discovery | Which parts could be replaced? | A region can be found between chosen results and inputs. Finding one by its behaviour is open |
-| Real use | Can a program take the place of a neural part? | Open. [On a trained QLM model](docs/substitution.md#evidence), operations were merged and learned reads removed |
+| Real use | Can a program take the place of a neural part? | Open. [On trained models](docs/substitution.md#evidence), operations were merged, learned reads removed, and one feed-forward block of TinyStories-1M replaced by itself in 16 bits within a tolerance. A table in its place was found out |
 
 ### Deferral
 
@@ -138,7 +147,7 @@ An audit of QLM on 25 December 2026 found 71 graph mechanisms in its own code. 2
 
 ### First: the QLM foundation
 
-On 26 December 2026 QLM's [inventory](https://github.com/chrishayuk/qlm/blob/main/docs/architecture/graph-implementations.md) has 55 left, and only four of them still wait for Knotrail. **These four come before wider queries and algorithms.**
+On 27 December 2026 the two of these four that Knotrail can still help with are W01 and W16. QLM solves W03 itself and keeps its own code for W17. The day before, QLM's [inventory](https://github.com/chrishayuk/qlm/blob/main/docs/architecture/graph-implementations.md) had 55 left, and only four of them still waited for Knotrail. **These four come before wider queries and algorithms.**
 
 | QLM's name | Need | Knotrail today | Done when |
 |---|---|---|---|
@@ -222,7 +231,7 @@ Four needs cut across that list. Each is done when it is measured, not when an A
 
 | Need | Today | Evidence wanted |
 |---|---|---|
-| Complete resource accounting | Operations, reads, declared cost, result bytes and edits are bounded, logically and physically. Comparing commits and preparing learned ones count too. Changes taken back are counted. [How soon a stop takes effect](docs/performance.md#how-soon-a-stop-takes-effect) is measured. A save [counts and bounds](docs/compute.md#memory-and-restarts) the bytes it writes, and a commit's size is known before it is published. [A ceiling on memory](docs/performance.md#a-ceiling-on-memory) works through `Budget::stop`, also while a session is created or resumed | An evolution can be resumed under a budget but not created under one |
+| Complete resource accounting | Operations, reads, declared cost, result bytes and edits are bounded, logically and physically. Comparing commits and preparing learned ones count too. Changes taken back are counted. [How soon a stop takes effect](docs/performance.md#how-soon-a-stop-takes-effect) is measured. A save [counts and bounds](docs/compute.md#memory-and-restarts) the bytes it writes, and a commit's size is known before it is published. [A ceiling on memory](docs/performance.md#a-ceiling-on-memory) works through `Budget::stop`, also while a session or an evolution is created or resumed | Budgets count neither saving nor the memory used while a call runs |
 | Work that depends only on what changed | [Measured](docs/performance.md#one-small-change-in-a-graph-of-any-size) with synthetic blocks: a change among ten million uses takes about 0.1 ms, a refused one too. Later slots of a long row still move | The same on a large graph of QLM |
 | Incremental persistence | The supported journal stores whole snapshots. ordered2 and saved sessions store changes and are experimental | The ordered2 qualification list, and QLM's own publication cost |
 | Deferral on real requests | QLM's requests in random sessions, beside synthetic controls and small examples | QLM's own deferral, addressing and acquired-program controls |

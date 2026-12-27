@@ -624,11 +624,23 @@ fn deriving_saved_graphs_again_can_be_bounded_and_repeated() {
     let (mut back, _) = resume(exact).unwrap().unwrap();
     assert_eq!(back.session().revision(), world.e.session().revision());
     let mut store = world.store;
-    // The bound holds from then on, until it is lifted.
-    let refusal = back.observe(&mut store, []).unwrap_err();
+    // The bound stays until it is changed. A tick runs only what is new, so it
+    // needs less than resuming did.
+    assert_eq!(back.options().budget.physical.operations, whole);
+    back.observe(&mut store, []).unwrap();
+    // A tick is refused under every bound below what it needs.
     let expected = Refusal::Budget(Measure::Physical, Resource::Operations);
-    assert_eq!(refusal, expected);
+    let needed = (0..=whole).find(|most| {
+        let bound = only(Measure::Physical, Resource::Operations, *most);
+        back.change_options(|o| o.budget = bound);
+        let refused = back.observe(&mut store, []).err();
+        assert!(refused.as_ref().is_none_or(|refusal| *refusal == expected));
+        refused.is_none()
+    });
+    let run = back.session().spent().physical.operations;
+    assert!(run > 0 && needed == Some(run), "{needed:?}, {run}");
     back.change_options(|o| o.budget = Budget::UNLIMITED);
+    back.settle(&store).unwrap();
     for _ in 0..3 {
         back.observe(&mut store, []).unwrap();
     }
@@ -681,6 +693,48 @@ fn creating_a_session_can_be_bounded_and_stopped() {
         });
         assert_eq!(stopped.err(), Some(Refusal::Stopped));
     }
+}
+/// The editors are found while it is created, and learn as they would without
+/// a budget.
+#[test]
+fn creating_an_evolution_can_be_bounded_and_stopped() {
+    let mut store = Store::new();
+    let tip = build(&mut store, &edits());
+    let graph = Graph::open(&store, tip).unwrap();
+    let create = |budget| Evolution::new(Toy::default(), &graph, Options { budget, ..LIMITS });
+    let (_, uses) = graph.counts().unwrap();
+    let whole = create(Budget::UNLIMITED).unwrap();
+    assert_eq!(whole.session().spent().physical.reads, uses);
+    for most in 0..uses {
+        let refusal = create(only(Measure::Physical, Resource::Reads, most)).err();
+        let expected = Refusal::Budget(Measure::Physical, Resource::Reads);
+        assert_eq!(refusal, Some(expected));
+    }
+    for asked in 0..NODES {
+        let stop = Some(after(asked));
+        let stopped = create(Budget {
+            stop,
+            ..Budget::UNLIMITED
+        });
+        assert_eq!(stopped.err(), Some(Refusal::Stopped));
+    }
+    let bounded = create(only(Measure::Physical, Resource::Reads, uses)).unwrap();
+    let ends = [whole, bounded].map(|mut e| {
+        // The budget that it was created under holds until it is changed.
+        let is_bounded = e.session().options().budget.physical.reads == uses;
+        let first = e.observe(&mut store, [(1, 1.0), (2, 2.0)]);
+        assert_eq!(first.is_err(), is_bounded);
+        e.change_options(|o| o.budget = Budget::UNLIMITED);
+        if is_bounded {
+            e.observe(&mut store, [(1, 1.0), (2, 2.0)]).unwrap();
+        }
+        e.observe(&mut store, [(1, 3.0)]).unwrap();
+        let s = e.session();
+        let causes: Vec<_> = (1..=NODES).map(|id| s.cause(1, id)).collect();
+        assert_ne!(s.revision(), tip);
+        (s.revision(), causes)
+    });
+    assert_eq!(ends[0], ends[1]);
 }
 #[test]
 fn resuming_can_stop_at_every_point_and_then_be_repeated() {

@@ -5,24 +5,29 @@ on:
   pull_request:
 permissions:
   contents: read
-# A newer commit on a pull request makes the older run pointless. Every commit
-# on main is checked to the end.
+# A newer commit on a pull request makes the older run pointless. A run on main
+# that has begun goes on to its end. One that still waits is dropped when a
+# newer commit arrives, so the last commit is always checked, but not each one.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   check:
     strategy:
+      # What fails on one system says nothing about the other.
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - run: scripts/check.sh
+      - name: Run the fixtures from Python
+        run: bindings/check.sh
       - name: Check both registry packages without uploading
         if: runner.os == 'Linux'
         run: cargo publish --locked --workspace --dry-run
@@ -35,10 +40,20 @@ jobs:
           cargo clippy --locked --release --manifest-path workbench/bridge/Cargo.toml --all-targets -- -D warnings
           cargo test --locked --release --manifest-path workbench/bridge/Cargo.toml
           workbench/build.sh
+  # The strongest checks take too long for each change, so they run on main.
+  long:
+    name: Long random histories
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --release --locked -p knotrail --all-features --no-fail-fast --test evolution --test compute --test defer --test topics --test analysis -- --ignored --skip costs_at_a_million
   minimum:
     name: Declared minimum Rust version
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.88.0

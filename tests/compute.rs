@@ -121,6 +121,19 @@ impl Random {
 }
 
 #[test]
+fn a_tick_has_a_revision_only_once_it_ran() {
+    let mut store = Store::new();
+    let tip = build(&mut store, &[node(1, SOURCE, 0.0)]);
+    let g = Graph::open(&store, tip).unwrap();
+    let mut s = Session::new(Signals::default(), &g, LIMITS).unwrap();
+    assert_eq!(s.revision_at(0), None);
+    for ticks in 1..=3 {
+        s.observe(&g, []).unwrap();
+        assert_eq!(s.revision_at(ticks - 1), Some(tip));
+        assert_eq!(s.revision_at(ticks), None);
+    }
+}
+#[test]
 fn long_random_histories_match_cold_runs_after_every_step() {
     (1..=16).for_each(random_history);
 }

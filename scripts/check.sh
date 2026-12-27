@@ -51,10 +51,15 @@ tree=$(cargo tree --locked --workspace --all-features --prefix none)
 if printf '%s\n' "$tree" | grep '^qlm-'; then exit 1; fi
 python3 scripts/check-ui.py
 python3 scripts/check-docs.py
+python3 scripts/check-causes.py
 forged=$(mktemp -d)
 KNOTRAIL_FORGED="$forged" python3 scripts/check-ordered2.py
 KNOTRAIL_FORGED="$forged" cargo test --locked -p knotrail --features ordered2 --test pinned -- --ignored
 rm -r "$forged"
+repositories=$(mktemp -d)
+KNOTRAIL_REPOSITORIES="$repositories" cargo test --locked -p knotrail --all-features --test storage_histories
+python3 scripts/check-repositories.py "$repositories"
+rm -r "$repositories"
 cargo run --locked -p knotrail --example recipes
 python3 scripts/grid-tour.py
 python3 scripts/live-tours.py

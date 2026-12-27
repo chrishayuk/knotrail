@@ -121,6 +121,7 @@ pub struct Operation {
 }
 /// Why a model cannot become a graph.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Defect {
     /// Two things with this name or number, or no valid number at all.
     Identity(String),

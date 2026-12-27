@@ -76,6 +76,8 @@ A batch of edits is judged by its final state. Every target must exist, and an e
 
 Preparing a commit publishes nothing. The reference repository stores the new segment and moves a branch in one SQLite transaction, only if the branch still points at the commit's first parent. A store in memory can hold more than was published, such as a trial. Whatever a commit shares with that is stored with it, so a published branch never rests on something that only one process had. A merge is refused unless all its parents are published.
 
+`branch` starts a branch at the tip of another one, and `branch_at` at any commit that was published, which is how a changed past goes on beside the one that was. The store you give it says where that commit is kept. After a compaction load it again first. If a store was loaded with `load_mapped`, starting such a branch or merging a commit from a pack reads the pack's whole directory once, 48 bytes for each object, to see that it is the pack it should be. A commit that comes back to something only a mapped pack holds, as a merge or a revert does, writes those objects again. On 20,000 occurrences that was 5 to 6 KB, and the next compaction drops the copies.
+
 A merge combines changes by occurrence and by complete ordered row. Two different changes to one row conflict, because the order of its uses matters. A history with several latest common ancestors is refused. **A clean merge is a valid graph, not a valid computation.** The consumer must requalify it.
 
 `revert` takes back one commit and keeps what came later, under the same rules for conflicts. The result is a new commit, and the history keeps the one that was taken back. A merge commit is taken back towards its first parent.
@@ -157,7 +159,8 @@ let graph = Graph::open(&store, tip)?;
 
 - **Publishing does not change the store in memory.** Without `admit`, `Graph::open` answers that something is missing.
 - **An open graph borrows the store.** Drop it before you admit the next commit, and open it again afterwards.
-- **`open` never creates a file.** A mistyped path is an error. Any other file is refused and stays as it was, and `create` refuses a file that holds something.
+- **`open` never creates a file.** A mistyped path is an error. Any other file is refused and keeps its content, and `create` refuses a file that holds something.
+- **`look` reads and leaves no trace.** It creates no file, not even the two that SQLite puts beside an open database. See [only look](#only-look).
 - `publish_packed` writes a large segment, such as a first import, to a file of its own.
 
 Small revisions go into SQLite. Compaction writes everything reachable from the branches into one pack file beside the database. The database file does not shrink then. SQLite uses its space again. A mapped load reads the pack in place and copies only the revisions made since. SQLite alone decides which packs count, so an unfinished or unnamed file is harmless.
@@ -169,7 +172,58 @@ Small revisions go into SQLite. Compaction writes everything reachable from the 
 
 The database uses a write-ahead log. Do not copy its file alone: use `backup`, then reload the copy with `Verify::Now` and compare its heads with pins kept elsewhere.
 
+- **A backup gets its name last.** One that was stopped is not there under its name, and the same call makes it again. What it leaves begins with the name of the backup and ends in `.pack`, `.partial` or `.partial-journal`. Delete these files while no database of that name exists, or ask the finished backup for `unreferenced`. A name that is taken is refused, a finished backup included. **If two want one name at the same moment, one gets it and the other gets an error,** whether they make a backup or a new repository. That needs a file system with hard links. FAT and exFAT have none, so a backup there fails. Make it on another disk, close it and copy all its files.
+- **A write fails if a file of the database is gone,** because somebody removed, renamed or replaced the database, its log (`-wal`) or the index of the log (`-shm`). Nobody would find what was written. The same holds for saving a session in an archive. Open it again before you go on. A database that somebody **overwrites in place**, for example with `cp`, stays the same file, so that is not noticed.
+- **A repository is one, whatever path leads to it.** Links are followed when it is opened, and packs lie beside the database, also after a change of directory. Before v0.8 packs were named after a link. They are still read if you open the repository through that link. Call `compact` once there, and every path works. Packs of the link are not listed as unreferenced, since the link may have led to another repository.
+- **Packs without their database are not an empty repository.** `create` refuses that name and `open` says that the database is lost. Put a backup of it back. The packs alone do not tell where the branches were. In a directory that may not be listed nobody can see the packs, so there is no such warning.
+
 The library has no unsafe code and does not create mappings. The caller supplies one and must keep its bytes unchanged.
+
+### Only look
+
+```rust,ignore
+let (tip, store) = Repository::look(path, |repository| {
+    Ok((repository.head("main")?, repository.load(Verify::Now)?))
+})?;
+```
+
+- **Everything read in the closure is of one moment,** whatever another process publishes meanwhile. The one exception is a file system that cannot tell that a file was written, such as FAT, whose times have steps of two seconds. There the head can be newer than the store, and is then missing in it.
+- **The repository exists only inside the closure,** and nothing there can write to it or back it up. Pins and a loaded store may leave it. For what was published later, look again.
+- **If another process spoiled the read, the closure runs again,** so let it do nothing but read. After about twenty times this gives up with `ResourceBusy`.
+- **No other thread of the same process may open the repository for writing meanwhile.** SQLite has one index of its log for each file and process. If looking came first, that index is only for reading, and the writer is refused until it is opened again. A repository that was open before is not disturbed.
+- **A stopped process can leave files that only a writer can put in order:** a log without its index, or a journal to undo. `look` refuses them as `Interrupted` after about a tenth of a second. Open the repository once with `Repository::open`, or with `create` if it was stopped while creating.
+
+### What faults do
+
+The tests cause each fault and then read every branch and all of its history again. No commit that was reported as done was lost, except where the table says that heads go back.
+
+| Fault | Outcome |
+|---|---|
+| The process is killed before any system call that changes a file, or halfway through a write | The old or the new state, complete. Tried at every call of publishing both ways, compaction, backup and saving a session, on macOS |
+| Any of these calls fails, once or from then on | An error, or the work is done. Trying again works, with the same repository or a new one |
+| A sync fails and goes on failing | An error, **but the commit, or the backup, can be there after reopening**. Look before trying again |
+| Only the full flush of the device fails, and an ordinary sync works | A pack that is being written: an error. The database: SQLite makes the ordinary sync and **reports nothing** |
+| A full disk, or a file that may not grow | An error. Everything published stays, and trying again with room works |
+| A pack that is cut, changed, missing or unreadable | Refused, also by `compact`, which then drops nothing. Only `Verify::Now` and `OnRead` look at the zeros between objects, which hold no data |
+| A changed byte in the database | Refused, or the same commits. **A branch can have another name**, because SQLite has no digests |
+| A log that is cut or changed | An earlier state, complete, **without an error** |
+| An old log beside a newer database | The old heads, **without an error** |
+| The database, its log or the index of the log is removed, renamed or replaced while it is open | Every write is an error, also one that is on its way. What was written since is lost, and what was only in the log too |
+| The database is lost and its packs are there | An error, both to open it and to create a new one |
+| Several threads or processes publish and compact at once | Nothing that was reported as done is lost |
+| Two backups to one new name at once, or a backup and a new repository | One gets the name. The other gets an error |
+| A lock held by another process | An error after five seconds. Readers go on |
+| Files opened while they were read-only | SQLite can leave a log and an index that are read-only too. Make those writable as well |
+
+Only pins kept elsewhere reveal the cases without an error. In [random histories](../tests/storage_histories.rs) of commits, branches, merges, reverts, compactions, backups and restores, every state was read again after each step and equalled a plain model. The Python reader read the same repositories, whole and damaged, and [gave the same answer](ordered2-format.md#a-second-reader) each time. Two processes published to one branch while a third compacted, and no reported publication was lost.
+
+**Not shown.** Killing a process says nothing about a loss of power, and neither does a test that a sync was asked for. The faults at every system call run only on macOS with Apple silicon. Network file systems, two machines on one volume, disks that return wrong data without an error, and Windows were not tried.
+
+More seeds, steps, rounds and changed bytes:
+
+```sh
+KNOTRAIL_LONG=1 cargo test --release --all-features --test repository_faults --test storage_steps --test storage_faults --test storage_histories --test storage_processes
+```
 
 ## Carry a history over
 
@@ -238,7 +292,22 @@ Against the targets:
 | Exact historical reconstruction | Every state in the tests and in the [branch and merge example](../examples/branches.rs) |
 | Recovery from interrupted publication | All process kills in two manual tests of 25 each, plus the interruption tests. Power loss is untested |
 
-**A graph larger than memory.** The [example](../examples/outgrown.rs) ran in a Linux virtual machine with 4 GB of memory on the graph of 100 million nodes, a file of 18.4 GB. It opened in 2.3 ms. A million scattered rows were read and compared with what the graph was made from, at 0.17 ms each on average. The process kept 3 MB of its own and at most 3.3 GB with mapped pages, which the system can take back. The file was shared from the host, which may have had it in its own memory, so the times are not those of a disk. The run was then stopped. Walks, edits and recovery have run only at one million nodes so far, where the file fits into memory. There, on a Mac, an editing process was killed 25 times while it published with full disk flushes. Each time the last reported commit was there, or the one being published after it, with every edit up to it. The audit after the last of the 3,717 edits passed.
+**A graph larger than memory.** The [example](../examples/outgrown.rs) ran in a Linux virtual machine with 4 GB of memory on the graph of 100 million nodes, a file of 18.4 GB. It opened in 2.3 ms. A million scattered rows were read and compared with what the graph was made from, at 0.17 ms each on average. The process kept 3 MB of its own and at most 3.3 GB with mapped pages, which the system can take back. The file was shared from the host, which may have had it in its own memory, so the times are not those of a disk. 
+
+**Edits, walks and recovery beyond memory.** On 27 December 2026 the same program ran on 40 million nodes with 80 million uses, a file of 7.4 GB, in a Linux container that may use 2 GB, file pages included. The file lay on the disk of the virtual machine. The container ran in Docker on a Mac with `--memory 2g --memory-swap 2g`. Its `memory.events` counted 1.6 million times that the kernel had to make room, and none of the steps in the table was stopped for memory. These are single runs.
+
+| | Time | Memory |
+|---|---:|---|
+| Open | 41 ms | 1 MB of its own |
+| A row after opening, median and slowest of 100 | 1.5 and 35.5 ms | |
+| A million scattered rows, each compared | 0.33 ms each | 1 MB of its own |
+| From a row to both its targets, a million times | 1.2 ms, then 0.33 ms | 357 MB of its own |
+| 1,000 edits, each one commit | 12 ms, slowest of 100 32 ms | 17 MB of its own |
+| Open again, with all 1,000 edits checked | 17 ms to open | |
+
+Then an editing process was killed 25 times at random moments within the same 2 GB. **Each time the last reported commit was there,** or the one being published after it, with every edit up to it, 2,136 in the end. This compared the rows that were edited, not the whole graph. The host was busy and may have kept part of the virtual disk in its own memory, so on a bare disk these times would differ. **A full audit does not fit.** It needs 3.2 GB of its own for this file, 80 bytes for each node, and was stopped by the system within 2 GB. On the Mac it took 72 s and passed.
+
+At one million nodes, where the file fits into memory, the same was done on a Mac with full disk flushes, and the audit after the last of 3,717 edits passed.
 
 Other costs:
 
@@ -298,7 +367,7 @@ These come from the QLM storage experiments (FORMAT-004 to FORMAT-020) and VINDE
 - [x] A process killed while publishing or compacting recovers a complete history.
 - [ ] Power loss tests pass on real devices.
 - [x] A memory-mapped store opens and reads a large graph in place.
-- [ ] The same is shown on a graph larger than memory.
+- [x] The same is shown on a graph [larger than memory](#measurements), and edits, walks and recovery too.
 - [ ] Chunk size is chosen from edit, walk and size measurements on real QLM graphs.
 - [ ] Scattered walks meet a target agreed with consumers.
 - [x] A QLM graph survives import, edits, merge, compaction and historical replay [with its behaviour checked](#a-trained-qlm-graph).

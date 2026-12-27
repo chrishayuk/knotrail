@@ -7,7 +7,7 @@ use crate::{
     ordered2::{commit, Commit, Edit, Graph, Occurrence, Store},
     Error, Id, Pin,
 };
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, fmt};
 
 /// Operations that can propose edits to the graph.
 pub trait Evolve: Operations {
@@ -47,6 +47,11 @@ pub struct Evolution<O: Evolve> {
     session: Session<O>,
     editors: Editors,
 }
+impl<O: Evolve> fmt::Debug for Evolution<O> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Evolution").field(&self.session).finish()
+    }
+}
 type Outcome<T, O> = Result<T, Refusal<<O as Operations>::Error>>;
 impl<O: Evolve> Evolution<O> {
     /// Start from a graph before its first tick. Nothing runs yet. See
@@ -69,7 +74,8 @@ impl<O: Evolve> Evolution<O> {
     ) -> Outcome<(Self, Evolved), O> {
         let base = Graph::open(store, session.pin(0)?)?;
         let mut evolution = Self::follow(session, &base)?;
-        let evolved = evolution.derive(store, 0)?;
+        // Nothing is known of any tick, so each graph holds until the next one.
+        let evolved = evolution.derive(store, 0, Session::redirect_rest)?;
         Ok((evolution, evolved))
     }
     /// Results, causes and the commit at each tick.
@@ -102,14 +108,15 @@ impl<O: Evolve> Evolution<O> {
         let run = |evolution: &mut Self| {
             let tip = Graph::open(store, evolution.session.revision())?;
             evolution.session.observe(&tip, values)?;
-            evolution.advance(store, tick)
+            evolution.advance(store, tick, Some(tick))
         };
         concluded(self, run, |evolution, is_done| {
             evolution.session.end_tick(tick, is_done)
         })
     }
     /// Replace the result of an operation at one tick, or restore it with
-    /// None, and derive again every graph that followed from it.
+    /// None, and derive again every graph that followed from it. The operation
+    /// has to be in the graph of that tick, whether or not it is in the last one.
     pub fn intervene(
         &mut self,
         store: &mut Store<'_>,
@@ -156,7 +163,7 @@ impl<O: Evolve> Evolution<O> {
         self.session.begin();
         let run = |evolution: &mut Self| {
             change(&mut evolution.session, store)?;
-            evolution.advance(store, tick)
+            evolution.advance(store, tick, None)
         };
         concluded(self, run, |evolution, is_done| {
             evolution.session.end(is_done)
@@ -173,12 +180,9 @@ impl<O: Evolve> Evolution<O> {
         let tip = self.tip(store)?;
         self.session.demand(&tip, tick, nodes)
     }
-    /// Establish every result at every tick.
+    /// See [`Session::settle`].
     pub fn settle(&mut self, store: &Store<'_>) -> Outcome<Trace, O> {
         self.session.restart();
-        self.settle_rest(store)
-    }
-    fn settle_rest(&mut self, store: &Store<'_>) -> Outcome<Trace, O> {
         let tip = self.tip(store)?;
         self.session.settle(&tip)
     }
@@ -200,10 +204,20 @@ impl<O: Evolve> Evolution<O> {
     fn tip<'s>(&self, store: &'s Store<'s>) -> Result<Graph<'s>, Error> {
         Graph::open(store, self.session.revision())
     }
-    fn advance(&mut self, store: &mut Store<'_>, from: u64) -> Outcome<Evolved, O> {
-        let mut evolved = self.derive(store, from)?;
+    fn advance(
+        &mut self,
+        store: &mut Store<'_>,
+        from: u64,
+        added: Option<u64>,
+    ) -> Outcome<Evolved, O> {
+        let mut evolved = self.derive(store, from, |session, tick, graph| {
+            session.redirect(tick, graph).map(|_| ())
+        })?;
         if self.options().evaluation == Evaluation::Eager {
-            evolved.trace.extend(self.settle_rest(store)?);
+            let tip = self.tip(store)?;
+            evolved
+                .trace
+                .extend(self.session.settle_affected(&tip, added)?);
         }
         Ok(evolved)
     }
@@ -211,7 +225,12 @@ impl<O: Evolve> Evolution<O> {
     ///
     /// A recorded graph still follows from the one before it, unless that one
     /// or a result of an editor has changed. Other ticks are not visited.
-    fn derive(&mut self, store: &mut Store<'_>, from: u64) -> Outcome<Evolved, O> {
+    fn derive(
+        &mut self,
+        store: &mut Store<'_>,
+        from: u64,
+        redirect: fn(&mut Session<O>, u64, &Graph<'_>) -> Outcome<(), O>,
+    ) -> Outcome<Evolved, O> {
         let mut evolved = Evolved::default();
         let mut next_tick = Some(from);
         while let Some(tick) = next_tick.filter(|tick| *tick < self.session.ticks()) {
@@ -235,7 +254,7 @@ impl<O: Evolve> Evolution<O> {
                 next_tick = self.session.next_stale(tick + 1, self.editors.ever());
             } else {
                 let after = Graph::open(store, next)?;
-                self.session.redirect(tick + 1, &after)?;
+                redirect(&mut self.session, tick + 1, &after)?;
             }
         }
         Ok(evolved)

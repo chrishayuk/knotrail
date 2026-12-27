@@ -68,7 +68,7 @@ let session = Session::new(ops, &graph, OPTIONS)?;
 - `Session::new` and `Evolution::new` both take it, and the budget holds from the start. `Session::within` and `Limits` go.
 - `options()` reads it, and `change_options(|options| options.budget = budget)` changes any part of it. The setters on each type go.
 - **`Options::DEFAULT` bounds nothing,** uses one worker, remembers nothing and computes with the change. Today every caller must choose a bound on operations. That made most programs write a very large number, so it is now a choice.
-- It is a plain struct, so it can be a constant. A new field would break code that writes all of them, so none is added within 0.8.
+- It is a plain struct, so it can be a constant. A new field would break code that writes all of them, so none is added within 0.8. The same holds for `Resource` and `Measure`, which name the fields of `Work` in a refusal: 0.8 counts these five and no others.
 
 **The bound on examined operations stays what it is.** It holds for each pass, so it follows the size of the graph and the reach of one change. A bound for a whole call would have to grow with the history of an evolution, or a session that could be resumed yesterday would be refused tomorrow. It never depends on what is cached. It does depend on [stopping early](compute.md#stopping-where-values-stay-the-same), which examines less, and unlike a bound on logical work it leaves that on. It keeps its own refusal, `Refusal::Limit`.
 
@@ -84,8 +84,9 @@ let session = Session::new(ops, &graph, OPTIONS)?;
 | Look after | `check`, `release` | The same |
 
 - **These keep their names and meaning.** They are what consumers already use.
-- **A probe reads as a session.** `Probe` gives read access to its `Session`, and `EvolutionProbe` to its `Evolution`, in place of the copied methods. The changes stay written out, so a probe still cannot save, release or change options.
-- **`Operations` changes in one place.** `waits` can fail, as `select` and `run` can. Three methods are required, and the others have safe defaults.
+- **A probe reads as a session.** `Probe` gives read access to its `Session`, and `EvolutionProbe` to its `Evolution`, in place of the copied methods. The changes stay written out, so a probe still cannot release or change options, and `Archive` refuses to save one.
+- **`Operations` changes in one place.** `waits` returns a `Result`, like `select` and `run`, so an operation that cannot say what it waits for refuses the change. Three methods are required, and the others have safe defaults.
+- **Refusals say what was wrong and where.** `Refusal::Graph` stood for several mistakes. `Absent` names the tick, occurrence, observation or released result that is not there. `Stranded` names an occurrence that was given a value and that the new graph lacks. `OtherGraph` means that the session follows another graph. `Foreign` names an operation that asked for something it does not have.
 
 ### Saving and resuming
 
@@ -99,7 +100,7 @@ let resumed = archive.resume_evolution("name", ops, &mut store, options)?; // Op
 - `resume_within` and `Archive::with_budget` go, because the options carry the budget.
 - **Sessions and evolutions keep a pair of methods each.** Joining them would hide a real difference: an evolution derives graphs, so it needs a store that it can write to, and it returns the commits it made.
 - Both return `Unresumed`, which tells a damaged archive from a refusal.
-- **Resuming never computes results by itself,** except those of editors, without which an evolution has no graph. `options.evaluation` applies from the first change on. So the setting is always the one that the caller chose. As today, `settle` brings everything up to date, and [stopping early](compute.md#stopping-where-values-stay-the-same) needs that first.
+- **Resuming never computes results by itself,** except those of editors, without which an evolution has no graph. `options.evaluation` applies from the first change on: that one computes what it affects, and a new tick also whatever is in doubt at it, which after resuming is every occurrence once. So the setting is always the one that the caller chose. As today, `settle` brings everything up to date, and [stopping early](compute.md#stopping-where-values-stay-the-same) needs that first.
 - `with_most_written`, `written`, `held` and `rejected` stay as they are.
 - **The two oldest layouts of saved sessions are no longer read.** Nothing since v0.4.2 writes them. Saving once with v0.7.7 moves a session to the present one.
 
@@ -107,7 +108,7 @@ let resumed = archive.resume_evolution("name", ops, &mut store, options)?; // Op
 
 | Today | v0.8 |
 |---|---|
-| `Repository::open`, `open_with` | `create(file, durability)` for a new one and `open(file, durability)` for one that is there. The choice between surviving a crash and surviving power loss is worth seeing |
+| `Repository::open`, `open_with` | `create(file, durability)` for a new one and `open(file, durability)` for one that is there. The choice between surviving a crash and surviving power loss is worth seeing. `look(file, \|repository\| ...)` is new, for whoever only reads. It hands out no handle, since one that leaves no trace would not see later commits |
 | `publish`, `publish_with`, `publish_packed` | `publish(branch, &commit, &notes)` and `publish_packed` with the same arguments. Which one to use stays the caller's choice, because only the caller knows what comes next |
 | `load`, `load_mapped` | Both stay. One owns its bytes, the other borrows a mapping |
 | `commit`, `merge`, `revert`, `diff`, `audit`, `compact` and the other functions | They stay as they are. Turning them into methods would change every caller and gain nothing |
@@ -153,9 +154,15 @@ Nothing here is built for them. What must not be lost is in the [roadmap](../roa
 | `publish(branch, &commit)`, `publish_with` | `publish(branch, &commit, &notes)`, with `&[]` for none |
 | `identity::Id` | `identity::Handle` |
 | `snapshot::{Id, Pin, Error}` | `knotrail::{Id, Pin, Error}`. The old paths still work |
-| `Operations::waits` returns a reason or nothing | It returns a `Result`, so wrap that in `Ok` |
+| `Operations::waits` returns a list | It returns a `Result`, so wrap that in `Ok` |
 | `Refusal::Graph` with `Missing`, `Stale` or `Invalid` for a mistake in the call | `Absent`, `OtherGraph`, `Stranded` and `Foreign` name the mistake and the place. **The old patterns still compile and no longer match** |
+| A `match` that names every variant of an error | One more arm for the rest. The types that say why something was refused are `#[non_exhaustive]`, so a new reason breaks nothing later |
 | Printing an error and all its sources | `{error}` alone tells everything. `source` goes on behind it |
+| A `match` on `Verdict` or on `substitution::Refusal` | One arm more each, `Within` and `Displaced` |
+| `replay`, `watch` | Copy the module from v0.7.7, or use [topics](compute.md#conclusions-that-rest-on-absence) |
+| A trait of yours on `Probe` that calls `self.value(…)` or another method that reads | Call it on the session: `Session::value(self, …)`. The method of the probe is gone, so the call would find your own trait and never end |
+| A session saved before v0.4.2 | Resume it with v0.7.7 and save it again |
+| Branching from the past by making a branch at each step | `branch_at` starts one at any published commit |
 
 QLM uses neither `compute` nor `ordered2`, so only the private modules concern it. The command line tool, the importers, the qualification programs and the examples change with each step.
 

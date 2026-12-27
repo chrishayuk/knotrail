@@ -164,6 +164,7 @@ fn show(step: &str, graph: &Graph<'_>, session: &Session<Grid>, trace: &Trace) -
             Event::Recalled(_) => "recalled",
             Event::Replaced(_) => "replaced",
             Event::Suspended(_) => "suspended",
+            _ => "something newer than this example",
         })
         .collect::<Vec<_>>();
     let shown = values
