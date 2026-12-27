@@ -179,12 +179,6 @@ class Store(Handle):
         return bytes.fromhex(self._call(
             "merge", ours=ours.hex(), theirs=theirs.hex(), branch=branch, commits=commits))
 
-    def import_snapshot(self, snapshot, expected=None, branch=None):
-        """Commit an ordered1 snapshot. Give the digest you expect, if you know it."""
-        return bytes.fromhex(self._call(
-            "import", snapshot=snapshot.hex(), pin=(expected or pin(snapshot)).hex(),
-            branch=branch))
-
     def attach(self, segment, expected):
         """Add the commits of a segment, if it has this digest."""
         self._call("attach", segment=segment.hex(), pin=expected.hex())

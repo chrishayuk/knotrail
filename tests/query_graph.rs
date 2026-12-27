@@ -134,7 +134,9 @@ fn search(plain: &Plain, query: &Query, most: usize) -> Option<Expected> {
     };
     for id in starts {
         search.debit()?;
-        let is_start = plain.get(&id).is_some_and(|(label, _)| accepts(&query.from, id, label));
+        let is_start = plain
+            .get(&id)
+            .is_some_and(|(label, _)| accepts(&query.from, id, label));
         if is_start {
             search.follow(id)?;
         }

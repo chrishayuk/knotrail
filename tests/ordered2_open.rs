@@ -61,7 +61,10 @@ fn a_mistyped_path_is_an_error_that_names_it_and_leaves_no_file() {
 fn other_files_are_refused_and_stay_as_they_were() {
     let scratch = Scratch::new("foreign");
     let other = scratch.file("other");
-    Connection::open(&other).unwrap().execute_batch(OTHER).unwrap();
+    Connection::open(&other)
+        .unwrap()
+        .execute_batch(OTHER)
+        .unwrap();
     let text = scratch.file("text");
     fs::write(
         &text,

@@ -66,6 +66,8 @@ fn assert_reads_as(graph: &Graph<'_>, rows: &[Declared]) {
         }
     }
 }
+/// A row as the walk takes it: target and slot of each use, and its weight.
+type Hops = Vec<((Id, usize), f64)>;
 /// Start, first target and slot, second target and slot, bits of the weight.
 type Path = (Id, Id, usize, Option<(Id, usize)>, u64);
 
@@ -88,7 +90,7 @@ fn a_loaded_graph_reads_and_walks_as_it_was_declared() {
         }
         let starts: Vec<Id> = rows.iter().map(|(id, _, _)| *id).collect();
         // The same walk over the rows as they were declared.
-        let plain = |id: Id| -> Result<Vec<((Id, usize), f64)>, Error> {
+        let plain = |id: Id| -> Result<Hops, Error> {
             let at = starts.binary_search(&id).map_err(|_| Error::Missing)?;
             let hop = |(slot, edge): (usize, &EdgeDecl)| ((edge.target, slot), edge.weight);
             Ok(rows[at].2.iter().enumerate().map(hop).collect())
@@ -151,7 +153,10 @@ fn a_graph_that_is_not_complete_or_not_in_order_is_refused() {
     twice.insert(3, rows[3].clone());
     assert!(load_all(twice).is_err());
     let failing = rows.iter().cloned().map(Ok).chain([Err(Error::Stale)]);
-    assert_eq!(load(&Store::new(), SOURCE, failing).err(), Some(Error::Stale));
+    assert_eq!(
+        load(&Store::new(), SOURCE, failing).err(),
+        Some(Error::Stale)
+    );
     assert!(load_all(rows).is_ok());
 }
 #[test]

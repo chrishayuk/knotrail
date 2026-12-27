@@ -6,15 +6,15 @@ Follow the six-station grid to learn how values change. Use the twelve-node CLI 
 
 [Getting started](getting-started.md) · [Native Mac app](../workbench/README.md) · [Roadmap](../roadmap.md) · [Release history](../CHANGELOG.md)
 
-Three things are supported: ordered traversal, the optional ordered1 storage profile and its journal. For the rest, see [what you can count on](adopting.md#replace-your-own-graph-structures). A graph snapshot can be part of a larger model. A consumer must supply its operation definitions, admissible edits and continuation contract.
+Ordered traversal is supported. For the rest, see [what you can count on](adopting.md#replace-your-own-graph-structures). A stored graph can be part of a larger model. A consumer must supply its operation definitions, admissible edits and continuation contract.
 
 1. [Start with a twelve-node power grid](cli.md). Read, query, revise, audit and recover it from a fresh process. Then [run a graph that waits and changes](cli.md#run-a-graph-that-waits-and-changes).
 2. [Embed the graph](architecture.md), or [replace structures that you keep yourself](adopting.md). Connect an application row provider and understand how order, identity and validation interact.
-3. [Read the storage specification](storage-format.md). Implement a compatible reader, including inverse checks.
-4. [Publish a revision](transactions-and-revisions.md). Know what a snapshot read checks and when a full audit is required.
+3. [Read the bytes of ordered1](storage-format.md), the format of version 0.8 and before. Only `knotrail-convert` reads them.
+4. [Publish a revision](ordered2.md#repository-packs-and-recovery). Know [what each check establishes](ordered2.md#checks) and when a full audit is required.
 5. [Plan a structural query](query-planning.md). Inspect bounded paths without changing the computational graph.
 6. [Measure costs](performance.md). Separate admission, updates, traversal, waiting and learning from process memory.
-7. [Follow the next storage design](ordered2.md). Read [every byte of the experimental format](ordered2-format.md), its measurements, how to [carry a history over](ordered2.md#carry-a-history-over) and what remains open.
+7. [Follow the storage design](ordered2.md). Read [every byte of the experimental format](ordered2-format.md), its measurements, how to [carry a history over](ordered2.md#carry-a-history-over) and what remains open.
 8. [Run computation over a graph](compute.md). Supply operations, recompute only what changed, let operations wait or edit the graph, resume after a restart and see what the experimental engine has been checked against.
 9. [Replace part of a graph](substitution.md). Try a replacement on the same observations, keep the evidence and take it back if it fails later.
 10. [Import computations from other formats](importing.md). Know what an imported model can and cannot do.

@@ -7,8 +7,8 @@ use knotrail::{
     },
     Id, Pin,
 };
-use knotrail_old::{ordered2 as before, snapshot::Snapshot};
 use knotrail_cli::{checked, hex, Result, CAP};
+use knotrail_old::{ordered2 as before, snapshot::Snapshot};
 use serde_json::{json, Value};
 use std::{fs, io::ErrorKind, path::Path};
 
@@ -65,7 +65,10 @@ fn value(value: before::Value<'_>) -> Property<'_> {
     }
 }
 fn body(record: before::Record<'_>) -> Result<Body> {
-    let properties: Vec<_> = record.properties().map(|(name, v)| (name, value(v))).collect();
+    let properties: Vec<_> = record
+        .properties()
+        .map(|(name, v)| (name, value(v)))
+        .collect();
     checked(Body::new(record.label, record.origin, &properties))
 }
 /// A row, with the bits of each weight so that no two zeros are taken for one.
