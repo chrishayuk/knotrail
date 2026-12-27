@@ -208,6 +208,7 @@ fn look_beside_a_branch(file: &Path, after: impl Fn()) -> (Heads, usize) {
     });
     (found.unwrap(), runs)
 }
+/// FAT and exFAT keep no time of change, and there it does.
 #[cfg(unix)]
 #[test]
 fn a_time_that_is_set_back_hides_nothing() {

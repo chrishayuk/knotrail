@@ -366,8 +366,10 @@ impl Repository {
     /// no log at that moment, only the length and times of its file say so. So
     /// this waits until a write must give another time: up to two seconds after
     /// the last write where times are kept in whole seconds, as on FAT, and up
-    /// to 20 milliseconds elsewhere. A file system whose clock goes back can
-    /// still deceive it. Then a head may be missing in the store. A commit that
+    /// to 20 milliseconds elsewhere. A time to come makes every look wait that
+    /// long. What can still deceive it is a clock that goes back, or a time that
+    /// somebody sets back where the file system keeps no time of change, as on
+    /// FAT and exFAT. Then a head may be missing in the store. A commit that
     /// loads still has its pin.
     ///
     /// **No other thread of this process may open the repository for writing
