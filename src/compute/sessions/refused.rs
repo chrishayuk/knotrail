@@ -36,7 +36,10 @@ impl<E: fmt::Debug + fmt::Display + 'static> error::Error for Unopened<E> {
 }
 impl<E> From<Failed> for Unopened<E> {
     fn from(failed: Failed) -> Self {
-        Self::Saved(failed)
+        match failed {
+            Failed::Stopped => Self::Refused(Refusal::Stopped),
+            failed => Self::Saved(failed),
+        }
     }
 }
 impl<E> From<Failure> for Unopened<E> {

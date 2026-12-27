@@ -533,6 +533,8 @@ fn a_tick_after_one_lost_result_is_right_and_so_is_what_is_saved_then() {
                 "{evolves} {evaluation:?} {loss}"
             );
             let sessions = way.save(&mut other);
+            // That repairs it.
+            way.audit().unwrap();
             let (saved, _) = way.open(&sessions);
             assert!(
                 seen(saved.session()) == right,

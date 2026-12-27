@@ -1,9 +1,10 @@
 //! What a session says of each occurrence at each tick, put into rows and read
 //! back.
 use super::{
+    go_on,
     ledger::{tallies, tick, Ledger, Row, Tally, RESULTS},
     results::{self},
-    sql, Failed, Known,
+    sql, Failed, Known, Stop,
 };
 use crate::{
     compute::{
@@ -165,6 +166,7 @@ pub(super) fn read<C: Codec>(
     tx: &Transaction<'_>,
     known: &Known,
     codec: &C,
+    stop: Stop<'_>,
 ) -> Result<(Spans<C::Value>, Option<Written>), Failed> {
     let counted = tallies(tx)?.remove(&known.id).flatten();
     let mut now = Tally::default();
@@ -174,6 +176,7 @@ pub(super) fn read<C: Codec>(
     let mut rows = find.query([known.id])?;
     let mut all: Spans<C::Value> = vec![];
     while let Some(r) = rows.next()? {
+        go_on(stop)?;
         let (node, row) = (r.get::<_, i64>(6)? as Id, Row::read(r)?);
         now.add(&row.digest, row.size());
         let held = match row.origin(&known.begin, node) {

@@ -115,7 +115,8 @@ impl<C: Codec> Sessions<C> {
         *lock(&self.changed)
     }
     /// Results that were found damaged and not used. Each is computed again when
-    /// it is needed. One that is missing is not counted.
+    /// it is needed. One that is missing is not counted, and neither is one that
+    /// could not be read.
     pub fn rejected(&self) -> u64 {
         self.rejected.load(Ordering::Relaxed)
     }
@@ -264,18 +265,11 @@ impl<C: Codec> Sessions<C> {
         commits.retain(|c| named.contains(&c.pin()) && seen.insert(c.pin()));
         let named: Vec<Pin> = named.into_iter().collect();
         let lineage = repository.lineage();
-        let kept = match branch {
-            Some(branch) => Some(branch.to_string()),
-            None => {
-                let row = repository.read(|tx| tables::branch(tx, name))?;
-                row.flatten()
-            }
-        };
         let head = branch.map(|branch| (branch, session.revision()));
         let (saved, changed) = repository.save_with(&commits, &named, head, |tx| {
             let mut ledger = Ledger::open(tx)?;
-            let (codec, kept) = (&self.codec, kept.as_deref());
-            let mut put = tables::put(&mut ledger, tx, &lineage, name, codec, session, kept)?;
+            let (codec, to) = (&self.codec, branch.map(Some));
+            let mut put = tables::put(&mut ledger, tx, &lineage, name, codec, session, to)?;
             let (known, before) = (&put.known, ledger.turn(put.known.id()));
             let lacks = tables::place(&mut ledger, known, codec, session, before, self.capacity)?;
             let written = tables::vouch(&mut ledger, known, session, lacks);
@@ -312,8 +306,12 @@ impl<C: Codec> Recall<C::Value> for Sessions<C> {
     fn recall(&self, cause: &Pin) -> Option<Recalled<C::Value>> {
         let reader = lock(self.reader.as_ref()?);
         let found: Result<Option<Kept<C::Value>>, _> = tables::recall(&reader, &self.codec, cause);
-        let kept = found.unwrap_or_else(|_| {
-            self.rejected.fetch_add(1, Ordering::Relaxed);
+        let kept = found.unwrap_or_else(|failure| {
+            // One that could not be read now, for example because the database is
+            // busy, is as good as missing. That says nothing against it.
+            let is_damaged = matches!(failure, Failure::Graph(_));
+            self.rejected
+                .fetch_add(is_damaged.into(), Ordering::Relaxed);
             None
         })?;
         Some(Recalled {

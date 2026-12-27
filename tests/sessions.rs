@@ -8,16 +8,20 @@ mod scratch;
 use knotrail::{
     compute::{
         tables::{self, Failed},
-        Codec, DeclaredIndex, Evaluation, Evolution, ExecutionContract, Options, Session, Sessions,
-        Unmade, Unopened,
+        Codec, DeclaredIndex, Evaluation, Evolution, ExecutionContract, Options, Refusal, Session,
+        Sessions, Unmade, Unopened,
     },
     ordered2::{commit, Body, Commit, Durability, Edit, Failure, Graph, Repository, Store, Verify},
     pin, Error, Pin,
 };
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 use saved::{graph, live, observed, Bytes, Sums, LIMITS, NODES};
 use scratch::Scratch;
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc,
+};
+use std::{thread, time::Duration};
 
 const NAME: &str = "main";
 const OTHER: &str = "other";
@@ -436,6 +440,84 @@ fn compaction_drops_nothing_because_of_a_wrong_row() {
         e.settle(&desk.store).unwrap();
         assert_eq!(live(other.session()), live(e.session()), "{damage}");
     }
+}
+/// Whoever is asked to stop at any moment gets that answer and nothing else.
+#[test]
+fn opening_can_be_stopped_before_anything_is_read() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let mut s = observed(&desk.graph(), [1; 20]);
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+    let rows = desk.count("SELECT count(*) FROM knotrail_placed") as u64;
+    let asked = Arc::new(AtomicU64::new(0));
+    let open = |desk: &Desk, most: u64| {
+        let count = asked.clone();
+        count.store(0, Ordering::Relaxed);
+        let mut options = LIMITS;
+        options.budget.stop = Some(Arc::new(move || {
+            count.fetch_add(1, Ordering::Relaxed) >= most
+        }));
+        let opened = sessions.open(&desk.repo, NAME, Sums, &desk.store, options);
+        (opened.map(|_| ()), asked.load(Ordering::Relaxed))
+    };
+    let (opened, all) = open(&desk, u64::MAX);
+    opened.unwrap();
+    // Each tick, each entry and each row of a result.
+    assert!(all > 20 + 21 + rows, "{all} {rows}");
+    for most in 0..all {
+        let (opened, asked) = open(&desk, most);
+        let is_stopped = matches!(opened, Err(Unopened::Refused(Refusal::Stopped)));
+        assert!(
+            is_stopped && asked == most + 1,
+            "{most} of {all}: {opened:?}"
+        );
+    }
+    // It was not even looked at.
+    desk.run("UPDATE knotrail_session SET digest=zeroblob(32)");
+    let (opened, _) = open(&desk, 0);
+    assert!(matches!(opened, Err(Unopened::Refused(Refusal::Stopped))));
+}
+/// Somebody else moves the session to a branch while a save waits for its turn. That
+/// save names no branch, so it leaves this one.
+#[test]
+fn a_save_without_a_branch_keeps_the_one_that_is_there_when_it_writes() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let mut s = observed(&desk.graph(), [1, 2]);
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+    let lineage = desk.repo.lineage();
+    let mut db = desk.db();
+    let twin = desk.open(&sessions, LIMITS);
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .unwrap();
+    thread::scope(|scope| {
+        let saves = scope.spawn(|| sessions.save(&mut desk.repo, NAME, &mut s));
+        // It has read by now whatever it reads before it writes.
+        thread::sleep(Duration::from_millis(400));
+        _ = tables::save(&tx, &lineage, NAME, &Bytes, &twin, Some("moved")).unwrap();
+        tx.commit().unwrap();
+        saves.join().unwrap().unwrap();
+    });
+    let tx = db.transaction().unwrap();
+    let row = tables::look(&tx, &lineage, NAME).unwrap().unwrap();
+    assert_eq!(row.branch.as_deref(), Some("moved"));
+}
+/// That says nothing against it.
+#[test]
+fn a_result_that_cannot_be_read_now_is_not_counted_as_damaged() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let mut s = observed(&desk.graph(), [1, 2]);
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+    desk.run("DELETE FROM knotrail_placed");
+    let mut again = desk.open(&sessions, LIMITS);
+    desk.db()
+        .execute_batch("ALTER TABLE knotrail_result RENAME TO away")
+        .unwrap();
+    again.settle(&desk.graph()).unwrap();
+    assert_eq!(live(&again), live(&s));
+    assert_eq!(sessions.rejected(), 0);
 }
 /// It is whole and from an earlier time. So it names an entry that is no longer the
 /// last one.
