@@ -131,6 +131,12 @@ impl GoesOn for Saves<'_> {
     }
     fn go_on(&mut self, runs: &mut Runs, _: &mut Store<'static>) -> Option<Next> {
         let sessions = self.save(runs);
+        if self.r.next(6) == 0 {
+            // Somebody else drops every commit that nothing names. Whoever goes on
+            // without opening again has read some of what is gone.
+            let whole = self.repo.load(Verify::OnRead).unwrap();
+            self.repo.compact(&whole, &[], 1 << 20).unwrap();
+        }
         if !self.loses {
             let tx = self.db.transaction().unwrap();
             tables::audit(&tx, &self.repo.lineage(), NAME).unwrap();
