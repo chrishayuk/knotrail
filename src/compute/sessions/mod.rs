@@ -4,6 +4,8 @@
 //! learned, a branch that moves with it, and its results. Results only make it
 //! faster to go on. Each has a digest, so a damaged one is computed again.
 //! `docs/session-format.md` describes the tables.
+#[cfg(test)]
+mod meanwhile;
 mod open;
 mod refused;
 
