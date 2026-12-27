@@ -147,6 +147,31 @@ cargo run --release --locked -p knotrail --example trials --features compute -- 
 
 Each time is the median of three processes, on an M3 Max that was busy with other work. Single processes ranged from 0.057 to 0.109 ms, without an order by size. The counts are exact. So a trial costs what the change reaches, whatever the size of the graph. The first tick, which computes everything, took 0.04, 0.43 and 5.1 s.
 
+## A pattern query on both formats
+
+Instructions of one query on ordered1 and on ordered2, for the same graph. Every node has three uses of scattered targets. One more node has a row of 10,000 uses, and one is read by 10,000 others. Queries for the first four rows are the mean over 1,000 starts by ID, and the last two go over the whole graph and count. The segment of ordered2 was checked when it was attached:
+
+| Query | Visits | ordered1, 100,000 nodes | ordered2 | ordered1, 1,000,000 nodes | ordered2 |
+|---|---:|---:|---:|---:|---:|
+| Forward, 1 hop | 4 | 6,200 | 120,000 | 6,400 | 165,000 |
+| Forward, 1 to 3 hops | 41, 40 | 66,000 | 766,000 | 67,000 | 1,186,000 |
+| Backward, 1 hop | 3 | 6,300 | 218,000 | 6,600 | 281,000 |
+| Backward, 1 to 3 hops | 41, 40 | 67,000 | 5,298,000 | 68,000 | 2,712,000 |
+| The long row | 10,001 | 14.0 million | 17.5 million | 14.7 million | 19.1 million |
+| Readers of the busy node | 10,001 | 14.1 million | 60.3 million | 14.5 million | 60.5 million |
+| Readers of a target of the long row | 5 | 14,700 | 5.0 million | 15,000 | 5.0 million |
+| The long row, refused after 10 visits | 10 | 17,000 | 64,000 | 17,000 | 66,000 |
+| All nodes, forward | 420,002 and 4,020,002 | 0.53 billion | 0.80 billion | 5.2 billion | 8.1 billion |
+| All nodes, backward | the same | 0.53 billion | 2.0 billion | 5.3 billion | 19.7 billion |
+
+**A small query costs 12 to 43 times as much on ordered2,** and up to 80 times where it meets the long row. It finds its way through several levels of chunks for every node, and each query begins without any of them. Over many visits the chunks are there already, and it is 1.2 to 1.6 times forwards and about 4 times backwards. Ten times the nodes cost a small query on ordered2 up to 1.6 times as much, and on ordered1 next to nothing.
+
+**A long row costs whoever asks for its targets.** The slots are only in the row, so five visits read all 10,000 uses. A query does so once. Where three hops backwards meet that row, they pay for it too, which is more often in the smaller graph.
+
+**Opening is the other way round.** `Snapshot::open` checks the whole graph, with 0.31 and 2.9 billion instructions. Attaching the segment and checking it takes 0.07 and 0.69 billion. Mounted, it took 8,000 to 21,000, and then each chunk is checked when a query reads it, which adds up to 18 percent to the small queries here.
+
+Printed on one M3 Max, on macOS only, by `cargo test --release --features query --test query_costs -- --ignored --nocapture`. Counts of instructions vary by a few percent between runs. Times were not taken, because the machine was shared.
+
 ## Waiting and learning
 
 Experimental. The [rates example](../examples/rates.rs) takes a number of occurrences and ticks. Occurrences form chains of ten. In the first half every chain waits for an observation. In the second half one operation changes a weight at every tick.
