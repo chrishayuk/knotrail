@@ -205,6 +205,28 @@ let (tip, store) = Repository::look(path, |repository| {
 - **No other thread of the same process may open the repository for writing meanwhile.** SQLite has one index of its log for each file and process. If looking came first, that index is only for reading, and the writer is refused until it is opened again. A repository that was open before is not disturbed.
 - **A stopped process can leave files that only a writer can put in order:** a log without its index, or a journal to undo. `look` refuses them as `Interrupted` after about a tenth of a second. Open the repository once with `Repository::open`, or with `create` if it was stopped while creating.
 
+### What is guaranteed about damage
+
+| State of the file | What holds |
+|---|---|
+| **Healthy** | Acknowledged writes are kept, under the [model of failure](#what-faults-do) that this page documents |
+| **Logical damage:** SQLite reads the file, but a row is changed, lost or in the wrong place | It never influences a result in silence. It costs time, or it is refused by name |
+| **Physical damage that was noticed:** the structure of the database is broken, for example two trees name one page | Recovery and maintenance never make it worse. The write that met it is refused and changes nothing, as `Failure::File` if the check of the whole file found it. One exception: if a save finds that only saved results are damaged, it drops them, and they are found by cause or computed again |
+| **Physical damage that nobody noticed** | **Outside the guarantee of v0.9.** An ordinary save or publication on such a file can lose data, also data that was acknowledged before. Checking the whole file before each write would cost too much |
+
+An older state of the whole file, or a log without its end, is not damage that the file itself can show. Only a pin that is kept elsewhere reveals it.
+
+**After a refusal as `Failure::File`, no process should write to the file.** The repository that met the damage refuses every write until it is opened again. Another process, or one that opens it anew, does not know of it. Stop them all, keep the file with its log and its packs, and go back to a backup from before the damage. Reading and `backup` still work, but a backup made now copies the damage.
+
+**Audit and back up before long training, and after copying or restoring a repository.** Make a backup and check the copy:
+
+```sh
+sqlite3 backup.db 'PRAGMA integrity_check'   # has to say ok
+knotrail audit backup.db 1000000             # the most steps it may take
+```
+
+Both are needed. The audit reads the history, and does not ask SQLite whether the structure of the database is whole. `compute::tables::audit` compares one saved session with its log. **Keep every backup until the next one has passed.** Compare its heads with pins kept elsewhere.
+
 ### What faults do
 
 The tests cause each fault and then read every branch and all of its history again. No commit that was reported as done was lost, except where the table says that heads go back.
@@ -217,7 +239,7 @@ The tests cause each fault and then read every branch and all of its history aga
 | Only the full flush of the device fails, and an ordinary sync works | A pack that is being written: an error. The database: SQLite makes the ordinary sync and **reports nothing** |
 | A full disk, or a file that may not grow | An error. Everything published stays, and trying again with room works |
 | A pack that is cut, changed, missing or unreadable | Refused, also by `compact`, which then drops nothing. Another length is noticed when the repository is opened. Only `Verify::Now` looks at the zeros between objects, which hold no data |
-| A changed byte in the database | Refused, or the same branches and commits. SQLite has no digests, so [the repository keeps sums](ordered2-format.md#the-seal). A write that does not find its row is refused too, and never said to be saved |
+| A changed byte in the database | **Reading** is refused, or gives the same branches and commits. SQLite has no digests, so [the repository keeps sums](ordered2-format.md#the-seal). A write that does not find its row is refused too, and never said to be saved. **Writing** to a file whose structure is damaged can lose data if nobody has noticed the damage. See [what is guaranteed](#what-is-guaranteed-about-damage) |
 | A log that is cut or changed | An earlier state, complete, **without an error** |
 | An old log beside a newer database | The old heads, **without an error** |
 | The database, its log or the index of the log is removed, renamed or replaced while it is open | Every write is an error, also one that is on its way. What was written since is lost, and what was only in the log too |
