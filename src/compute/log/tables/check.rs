@@ -42,7 +42,6 @@ pub(super) fn evidence(
 ///
 /// Rows that belong to no session are refused too, since a session was lost with them.
 /// Results are not looked at: no answer depends on them.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn check_all(
     tx: &Transaction<'_>,
     lineage: &Pin,

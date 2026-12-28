@@ -25,6 +25,8 @@ mod meta;
 mod notes;
 mod publish;
 mod recover;
+#[cfg(feature = "compute")]
+mod rescued;
 mod restore;
 pub(crate) mod seal;
 mod segments;

@@ -14,7 +14,6 @@ mod sql;
 mod ticks;
 mod whole;
 
-#[allow(unused_imports)]
 pub(crate) use check::check_all;
 pub(in crate::compute) use gate::{guarded, Gate, Start};
 pub(in crate::compute) use ledger::{held, Ledger};
