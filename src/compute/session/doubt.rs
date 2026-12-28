@@ -107,6 +107,11 @@ impl<O: Operations> Session<O> {
         self.doubt.recovered = verdict.recovered;
         let has_none = verdict.refuted == Some(NOTHING);
         if !has_none {
+            // The same as whoever opens this finds. If nothing says since when it holds
+            // nothing from before, no checkpoint counts.
+            let last = self.state.notes.last();
+            let since = verdict.recovered.map_or(last, |(entry, _)| entry);
+            self.doubt.since = self.doubt.since.max(since);
             self.state.notes.doubt_through(self.doubt.since);
         }
         self.doubt.is_doubtful |= self.is_driven && !has_none && verdict.recovered.is_none();

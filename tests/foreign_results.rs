@@ -248,6 +248,92 @@ fn a_session_made_from_an_old_checkpoint_shares_nothing() {
     desk.save("old", &mut made);
     assert_eq!(desk.saved("old").value(0, 1), Some(&GIVEN));
 }
+/// How somebody comes to a session who was never told what the repository knows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Made {
+    /// From its log, which knows which checkpoints are in doubt.
+    Log,
+    /// From the entries alone, which do not.
+    Entries,
+    /// From nothing, under a name of its own.
+    New,
+    /// From its log, after v0.9.0 had saved it with the wrong value.
+    Foreign,
+}
+/// Whoever is not told of a refutation doubts every checkpoint from before its first save.
+/// None gets its authority back, neither in the running session nor for whoever opens it,
+/// and the wrong value never returns.
+#[test]
+fn no_way_to_make_a_session_gives_a_checkpoint_its_authority_back() {
+    for how in [Made::Log, Made::Entries, Made::New, Made::Foreign] {
+        for is_settled in [false, true] {
+            made_again(how, is_settled);
+        }
+    }
+}
+fn made_again(how: Made, is_settled: bool) {
+    let at = format!("{how:?} {is_settled}");
+    let scratch = Scratch::new();
+    let file = scratch.0.join("graph");
+    let mut desk = if how == Made::Foreign {
+        fs::write(&file, FOREIGN).unwrap();
+        Desk::open(&file)
+    } else {
+        let mut desk = Desk::new(&file);
+        let mut old = desk.session(WRONG - GIVEN);
+        desk.observe(&mut old, GIVEN);
+        desk.verify("old", &mut old, None);
+        let mut one = desk.session(0);
+        desk.observe(&mut one, 5);
+        desk.verify("one", &mut one, Some(Finding::Result { tick: 0, node: 1 }));
+        desk
+    };
+
+    let counts = |session: &Session<Given>| -> Vec<bool> {
+        let all = session.checkpoints().iter();
+        all.map(Standing::has_authority).collect()
+    };
+    let saved = desk.sessions.log(&desk.repo, "old").unwrap().unwrap();
+    let (options, free) = (Options::DEFAULT, Budget::UNLIMITED);
+    let make = |log: &Log| log.session(Given(0), &Bytes, &desk.store, options, free);
+    let (name, mut made) = match how {
+        Made::Log | Made::Foreign => ("old", make(&saved).unwrap()),
+        Made::Entries => {
+            let entries = saved.entries().iter();
+            let entries = entries.map(|e| (e.as_bytes().to_vec(), e.digest()));
+            ("old", make(&Log::read(entries).unwrap()).unwrap())
+        }
+        Made::New => {
+            let mut new = desk.session(0);
+            desk.observe(&mut new, GIVEN);
+            ("new", new)
+        }
+    };
+    if is_settled {
+        made.settle(&desk.graph()).unwrap();
+    }
+    let before = counts(&made).len();
+    let db = rusqlite::Connection::open(&file).unwrap();
+    for save in 0..3 {
+        desk.save(name, &mut made);
+        assert_eq!(counts(&made), vec![false; before], "{at}, save {save}");
+        let mut opened = desk.saved(name);
+        assert_eq!(counts(&opened), vec![false; before], "{at}, save {save}");
+        desk.observe(&mut opened, 3 + save);
+        desk.save(name, &mut opened);
+        // Without the rows only a checkpoint could give anything back.
+        db.execute_batch("DELETE FROM knotrail_placed").unwrap();
+        made = desk.saved(name);
+        assert_eq!(counts(&made), vec![false; before], "{at}, save {save}");
+        assert_ne!(made.value(0, 1), Some(&WRONG), "{at}, save {save}");
+        made.settle(&desk.graph()).unwrap();
+        assert_eq!(made.value(0, 1), Some(&GIVEN), "{at}, save {save}");
+    }
+    // What it verifies from now on counts.
+    desk.verify(name, &mut made, None);
+    assert_eq!(counts(&made).last(), Some(&true), "{at}");
+    assert_eq!(counts(&desk.saved(name)), counts(&made), "{at}");
+}
 #[test]
 fn no_save_vouches_for_what_nobody_compared() {
     for saves in 0..3 {
