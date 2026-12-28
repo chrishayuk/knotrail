@@ -1,4 +1,6 @@
 //! What a session knows at one moment, and how to go back to it.
+#[cfg(feature = "sqlite")]
+use super::dirty::Written;
 use super::{
     budget::Work,
     dirty::Dirty,
@@ -32,6 +34,8 @@ pub(super) struct State<V> {
     /// nothing that it was told since has put them in doubt. Computing them restores
     /// what the one that never stopped still has, so no call pays for it.
     pub lost: Stale,
+    /// See [`State::has_gap`]. What an earlier save left behind.
+    has_gap: bool,
     /// Kept only for the next save.
     pub dirty: Dirty,
     /// A digest of the refutations in the repository when the results here were known
@@ -196,6 +200,7 @@ impl<V> State<V> {
             results: Timeline::default(),
             stale: Stale::default(),
             lost: Stale::default(),
+            has_gap: false,
             dirty: Dirty::default(),
             sound: None,
             is_lent: true,
@@ -499,11 +504,12 @@ impl<V> State<V> {
     pub fn lose(&mut self) {
         debug_assert!(self.trial.is_none());
         self.lost = self.stale.clone();
+        self.has_gap = true;
         let readers: Vec<Id> = self.delays.readers.iter().copied().collect();
         readers.into_iter().for_each(|id| self.sort_reader(id));
     }
     /// A saved row says that something held at these ticks, which are in doubt here and
-    /// not the last ones. It is not in memory.
+    /// not the last ones. It is not in memory. That is no [gap](State::has_gap).
     #[cfg(feature = "sqlite")]
     pub fn leave_out(&mut self, node: Id, start: u64, end: u64) {
         debug_assert!(self.trial.is_none() && end < self.evidence.ticks());
@@ -681,12 +687,46 @@ impl<V> State<V> {
         debug_assert!(self.trial.is_none() && self.probe.is_none());
         let ticks = self.evidence.ticks();
         debug_assert!(before < ticks);
+        if self.lost.is_empty() {
+            self.has_gap = false;
+        }
         for (node, start, end) in self.results.drop_ended(before) {
             for (from, to) in self.stale.gaps(node, start, end) {
                 self.stale.insert(node, from, to, ticks);
                 self.lost.insert(node, from, to, ticks);
             }
         }
+    }
+    /// Whether something lost has no row once this is saved, if the last save was the one
+    /// of this number. **A gap is a place that is lost and that no row in the file
+    /// speaks for.** It was dropped after it changed and before a save took it, or it had
+    /// no row when this was opened. What was dropped later has its row, and comes back
+    /// with that, however little is held here. What is held and has no room for a row is
+    /// a gap too, and the save itself counts that.
+    ///
+    /// While there is no gap, whatever has no row was in doubt for whoever saved.
+    /// Whoever leaves out rows that are there must not say so with [`State::lose`].
+    #[cfg(feature = "sqlite")]
+    pub fn has_gap(&self, turn: i64) -> bool {
+        self.gapes(self.dirty.since(turn))
+    }
+    #[cfg(feature = "sqlite")]
+    fn gapes(&self, changed: Option<Vec<(Id, u64, u64)>>) -> bool {
+        // If it is not known what changed, every row is written anew.
+        let is_unsaved = || {
+            changed.is_none_or(|changed| {
+                let mut changed = changed.into_iter();
+                changed.any(|(node, start, end)| self.lost.meets(node, start, end))
+            })
+        };
+        !self.lost.is_empty() && (self.has_gap || is_unsaved())
+    }
+    /// A save is certain, and has taken what had changed by then.
+    #[cfg(feature = "sqlite")]
+    pub fn saved(&mut self, written: Written) {
+        // What changed goes now, and what has no row still has none.
+        self.has_gap = self.gapes(self.dirty.ranges());
+        self.dirty.saved(written);
     }
     /// Give up every result, because one of them was found to be wrong. It can hold
     /// on through later ticks, and others can rest on it.

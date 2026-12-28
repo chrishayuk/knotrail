@@ -147,11 +147,12 @@ pub(in crate::compute) fn vouch<O: Operations>(
     lacks: bool,
 ) -> Written {
     let state = session.state();
-    let last = state.dirty.last(ledger.turn(known.id));
+    let turn = ledger.turn(known.id);
+    let last = state.dirty.last(turn);
     let (before, now) = (ledger.gaps_before(known.id), ledger.gaps(known.id));
     let was_short = last.is_some_and(|last| last.is_short || last.gaps != before);
     let is_short = lacks || now != before || was_short;
-    let gaps = match is_short || !state.lost.is_empty() {
+    let gaps = match is_short || state.has_gap(turn) {
         true => now + 1,
         false => 0,
     };

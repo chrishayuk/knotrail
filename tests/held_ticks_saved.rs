@@ -1,0 +1,180 @@
+#![cfg(all(feature = "compute", feature = "sqlite"))]
+//! What a save says of results that are not in memory, and what the next opening makes of
+//! it. A result that was there is restored, and one that was in doubt is charged for.
+#[path = "saved/scratch.rs"]
+mod scratch;
+
+use knotrail::{compute::*, ordered2::*, pin, Id, Pin};
+use scratch::Scratch;
+use std::sync::Arc;
+
+/// Adds what it reads to its own number or what was observed.
+struct Sums;
+impl Operations for Sums {
+    type Value = u64;
+    type Error = Id;
+    fn version(&self) -> Pin {
+        [1; 32]
+    }
+    fn identity(&self, value: &u64) -> Pin {
+        pin(&value.to_le_bytes())
+    }
+    fn run(&self, call: Call<'_, u64>) -> Result<u64, Id> {
+        let read = call.inputs.iter().filter_map(|input| input.value());
+        Ok(read.sum::<u64>() + call.observed.unwrap_or(&call.node.id))
+    }
+}
+struct Plain;
+impl Codec for Plain {
+    type Value = u64;
+    fn version(&self) -> Pin {
+        [3; 32]
+    }
+    fn encode(&self, value: &u64) -> Vec<u8> {
+        value.to_le_bytes().to_vec()
+    }
+    fn decode(&self, bytes: &[u8]) -> Option<u64> {
+        Some(u64::from_le_bytes(bytes.try_into().ok()?))
+    }
+}
+const NODES: Id = 6;
+const TICKS: u64 = 10;
+const ROOMY: u64 = 1 << 24;
+
+/// Six occurrences of which each reads the one before it.
+struct World {
+    _dir: Scratch,
+    repo: Repository,
+    store: Store<'static>,
+    first: Pin,
+}
+impl World {
+    fn new() -> Self {
+        let dir = Scratch::new();
+        let mut repo = Repository::create(&dir.0.join("graph"), Durability::System).unwrap();
+        let body = || Body::new("Sums", 1, &[]).unwrap();
+        let mut edits: Vec<_> = (1..=NODES).map(|id| Edit::PutNode(id, body())).collect();
+        edits.extend((2..=NODES).map(|id| {
+            let read = EdgeDecl {
+                id: 100 + id,
+                target: id - 1,
+                port: 0,
+                weight: 1.0,
+                body: body(),
+            };
+            Edit::SetRow(id, vec![read])
+        }));
+        let first = commit(&Store::new(), &[], &edits).unwrap();
+        repo.publish("base", &first, &[]).unwrap();
+        let store = repo.load(Verify::OnRead).unwrap();
+        let first = first.pin();
+        Self {
+            _dir: dir,
+            repo,
+            store,
+            first,
+        }
+    }
+    fn graph(&self) -> Graph<'_> {
+        Graph::open(&self.store, self.first).unwrap()
+    }
+    fn save(&mut self, room: u64, name: &str, session: &mut Session<Sums>) {
+        let sessions = Arc::new(Sessions::of(&mut self.repo, Plain, room).unwrap());
+        sessions.save(&mut self.repo, name, session).unwrap();
+    }
+    fn open(&mut self, held_ticks: u64) -> Session<Sums> {
+        let sessions = Arc::new(Sessions::of(&mut self.repo, Plain, ROOMY).unwrap());
+        let options = Options {
+            held_ticks,
+            evaluation: Evaluation::OnDemand,
+            ..Options::DEFAULT
+        };
+        let opened = sessions.open(&self.repo, "one", Sums, &self.store, options);
+        opened.unwrap().unwrap()
+    }
+    /// One that holds so many ticks and was saved after each of them.
+    fn saved(&mut self, held_ticks: u64) -> Session<Sums> {
+        let options = Options {
+            held_ticks,
+            ..Options::DEFAULT
+        };
+        let mut session = Session::new(Sums, &self.graph(), options).unwrap();
+        for tick in 0..TICKS {
+            session.observe(&self.graph(), [(1, 1000 * tick)]).unwrap();
+            self.save(ROOMY, "one", &mut session);
+        }
+        session.change_options(|options| options.evaluation = Evaluation::OnDemand);
+        session
+    }
+}
+/// The logical work of the last tick, which was in doubt when it was saved.
+#[test]
+fn what_was_in_doubt_is_charged_for_however_little_was_held() {
+    let spent = [u64::MAX, 3, 0].map(|held_ticks| {
+        let mut world = World::new();
+        let mut session = world.saved(held_ticks);
+        session
+            .intervene(&world.graph(), TICKS - 1, 1, Some(5))
+            .unwrap();
+        world.save(ROOMY, "one", &mut session);
+        let lost = (0..TICKS).filter(|tick| session.status(*tick, NODES) == Some(Status::Lost));
+        assert_eq!(lost.count() as u64, TICKS.saturating_sub(held_ticks.max(1)));
+        let mut opened = world.open(u64::MAX);
+        opened.demand(&world.graph(), TICKS - 1, [NODES]).unwrap();
+        assert_eq!(opened.value(TICKS - 1, NODES), Some(&25));
+        opened.spent()
+    });
+    assert_eq!(spent[0].logical.operations, NODES);
+    for less in &spent[1..] {
+        assert_eq!(less.logical, spent[0].logical);
+        assert_eq!(less.restoring, Work::default());
+    }
+}
+/// Another session needed the room, so the rows were gone when this one was opened. It is
+/// saved again before anybody asked for them. They still count as lost and nobody pays.
+#[test]
+fn what_had_no_row_when_it_was_opened_is_still_lost_after_the_next_save() {
+    for held_ticks in [u64::MAX, 3, 0] {
+        let mut world = World::new();
+        world.saved(held_ticks);
+        let mut other = Session::new(Sums, &world.graph(), Options::DEFAULT).unwrap();
+        world.save(0, "other", &mut other);
+
+        let mut opened = world.open(held_ticks);
+        assert_eq!(opened.status(2, NODES), Some(Status::Lost));
+        opened
+            .intervene(&world.graph(), TICKS - 1, 1, Some(5))
+            .unwrap();
+        for _ in 0..2 {
+            world.save(ROOMY, "one", &mut opened);
+            opened = world.open(held_ticks);
+        }
+        opened.change_options(|options| options.held_ticks = u64::MAX);
+        opened.demand(&world.graph(), 2, [NODES]).unwrap();
+        assert_eq!(opened.value(2, NODES), Some(&2020));
+        assert_eq!(opened.spent().logical, Work::default(), "{held_ticks}");
+        assert_eq!(opened.spent().restoring.operations, NODES, "{held_ticks}");
+    }
+}
+/// It was dropped after a change and before any save. Then no row says that there was a
+/// result, and it has to be lost after an opening.
+#[test]
+fn what_was_dropped_before_a_save_is_lost_after_the_next_ones() {
+    let mut world = World::new();
+    let mut session = world.saved(0);
+    session.change_options(|options| options.evaluation = Evaluation::Eager);
+    session.intervene(&world.graph(), 2, 1, Some(7)).unwrap();
+    for value in [5, 6] {
+        // Each save forgets what had changed before it.
+        session
+            .intervene(&world.graph(), TICKS - 1, 1, Some(value))
+            .unwrap();
+        world.save(ROOMY, "one", &mut session);
+    }
+    let mut opened = world.open(0);
+    opened.change_options(|options| options.held_ticks = u64::MAX);
+    opened.demand(&world.graph(), 2, [NODES]).unwrap();
+    assert_eq!(opened.value(2, NODES), Some(&27));
+    assert_eq!(opened.spent().logical, Work::default());
+    assert_eq!(opened.spent().restoring.operations, NODES);
+}
