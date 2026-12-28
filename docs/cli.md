@@ -67,7 +67,7 @@ Both also compare the lists of branches, notes and saved sessions with [what the
 
 1. Write nothing more to the file, and keep a copy of it with its log and packs.
 2. Take the last good backup.
-3. Without one, `Repository::recover` makes a new repository if only the order of rows, an index or saved results are wrong.
+3. Without one, `Repository::recover` makes a new repository if only the order of rows, an index or saved results are wrong. `row … missing from index` is such damage. The row is still there, and in the new repository its index is made again.
 4. Otherwise save [what can still be read](ordered2-format.md#if-one-of-these-tables-is-damaged), branch by branch. That leaves out sessions, commits that no branch reaches and every branch that does not pass.
 
 The library has the same check as `Repository::check_file`. It says nothing about what the rows mean, and does not look into packs. The rest of `audit` does that.
@@ -176,7 +176,7 @@ Every command is a new process. It takes a lock, resumes, makes one change, save
 | `live start DIR PLAN.json` | Create your own graph |
 | `live try DIR PLAN.json` | Run another plan on the same observations, report what would change and save nothing |
 | `live revise DIR PLAN.json` | Follow another plan from the first tick on |
-| `live check DIR` | Compare every result with a run from nothing. What differs is listed under `mismatches`, and the exit code is 0 either way |
+| `live check DIR` | Compare every result with a run from nothing. What differs is listed under `mismatches`. `compared` and `not_compared` count the results, and nothing is known about the latter. The exit code is 0 either way |
 | `live observe DIR [NAME=VALUE ...]` | Run one tick. Inputs without a value keep their last one |
 | `live status DIR [TICK]` | Show any tick on the graph it ran on |
 | `live reach DIR NAME` | List all that an operation depends on and all that depends on it |

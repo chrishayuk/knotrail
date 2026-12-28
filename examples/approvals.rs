@@ -161,6 +161,7 @@ fn show(order: &Session<Office>, graph: &Graph<'_>, news: &str) -> Outcome<Optio
             println!("{news}: waiting for {}", names.join(", "));
             Ok(None)
         }
+        Status::Lost => Err("not here yet".into()),
     }
 }
 fn run(dir: &Path) -> Outcome<()> {

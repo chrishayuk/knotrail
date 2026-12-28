@@ -9,6 +9,7 @@ const OPEN: u64 = u64::MAX;
 
 /// Ticks as disjoint half-open ranges, start to end. Most occurrences have one,
 /// which needs no tree.
+#[derive(Clone)]
 enum Ranges {
     One(u64, u64),
     Many(BTreeMap<u64, u64>),
@@ -71,7 +72,6 @@ impl Ranges {
             _ => Some(Self::Many(ranges)),
         }
     }
-    #[cfg(any(feature = "sqlite", test))]
     fn list(&self) -> Vec<(u64, u64)> {
         match self {
             Self::One(start, end) => vec![(*start, *end)],
@@ -105,7 +105,7 @@ impl Ranges {
 /// Whatever is marked at the last tick is marked at the next one too, once
 /// there is one: it reads what it read before, so it is in doubt as before. To
 /// tell the last tick, changes are told how many ticks there are.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Stale {
     whole: Whole,
     /// Marks of all others.
@@ -115,7 +115,7 @@ pub(super) struct Stale {
 }
 /// Occurrences that are marked at every tick. After resuming that is all of
 /// them, and most are never asked for, so nothing here lists them.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Whole {
     /// The commit whose occurrences these are, or None if there are none. The
     /// graph lists them when somebody has to go through all.
@@ -248,13 +248,11 @@ impl Stale {
         was_marked
     }
     /// Unmark an occurrence from one tick on.
-    #[cfg(any(feature = "sqlite", test))]
     pub fn cut(&mut self, node: Id, tick: u64) {
         self.clear(node, tick, OPEN);
     }
     /// Unmark a range of ticks. One that goes on through whatever ticks follow
     /// ends with the highest number there is.
-    #[cfg(any(feature = "sqlite", test))]
     pub fn clear(&mut self, node: Id, start: u64, end: u64) {
         self.single_out(node);
         let Some(ranges) = self.ranges.remove(&node) else {
@@ -265,6 +263,13 @@ impl Stale {
             // What ends before the last tick keeps its end, and an open one goes on.
             self.insert(node, from, start.min(to), OPEN);
             self.insert(node, end.max(from), to, OPEN);
+        }
+    }
+    /// Unmark every occurrence before a tick, given those marked everywhere.
+    pub fn clear_before(&mut self, tick: u64, whole: Vec<Id>) {
+        let nodes = whole.into_iter().chain(self.ranges.keys().copied());
+        for node in Vec::from_iter(nodes) {
+            self.clear(node, 0, tick);
         }
     }
     /// All marks as ranges of ticks, where nothing is marked everywhere at once. One

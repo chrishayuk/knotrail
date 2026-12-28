@@ -318,5 +318,5 @@ fn a_session_whose_count_is_lost_is_whole_after_the_save_of_another_one() {
     assert!(matches!(audit(&desk), Err(Failed::Derived)));
     one.observe(&desk.graph(), [(1, 5)]).unwrap();
     sessions.save(&mut desk.repo, NAME, &mut one).unwrap();
-    audit(&desk).unwrap();
+    assert_eq!(audit(&desk).unwrap(), knotrail::compute::Serving::default());
 }

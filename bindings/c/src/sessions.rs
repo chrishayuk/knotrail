@@ -174,6 +174,7 @@ pub(crate) fn results(request: &Value) -> Result<Value> {
         let (value, waits) = match status {
             Status::Value(value) => (Some(hex(value)), None),
             Status::Pending(waits) => (None, Some(waits.iter().map(named).collect::<Vec<_>>())),
+            Status::Lost => return Err(knotrail::Error::Missing.into()),
         };
         Ok(json!({
             "value": value,

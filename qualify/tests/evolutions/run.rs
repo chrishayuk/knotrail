@@ -405,7 +405,7 @@ impl<'a> Run<'a> {
             let name = member.name;
             let checked = member.evolution.check(&member.store, 0..ticks);
             let wrong = checked.map_err(during(CHECK))?;
-            if !wrong.is_empty() {
+            if !wrong.is_clean() {
                 return Err(format!(
                     "{name:?} finds results of its own wrong: {wrong:?}"
                 ));

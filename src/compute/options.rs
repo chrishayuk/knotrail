@@ -1,5 +1,5 @@
 //! How a session or an evolution works.
-use super::{Budget, Evaluation, Schedule};
+use super::{Budget, Evaluation, Schedule, Work};
 use crate::Pin;
 
 /// How a session or an evolution works. Results, causes and provenance never
@@ -40,6 +40,9 @@ pub struct Options {
     /// compared with the commit before and those searched for delays. Saving
     /// is not covered.
     pub budget: Budget,
+    /// The most logical work of one call to restore results that were lost when a
+    /// session was [made again](super::Log::session). See [`super::Measure::Restoring`].
+    pub restoring: Work,
     /// A [`super::DeclaredIndex`] of the commit that a session starts from or
     /// resumes with. The store of the graph has to hold it.
     ///
@@ -65,6 +68,7 @@ impl Options {
         evaluation: Evaluation::Eager,
         schedule: Schedule::Waves,
         budget: Budget::UNLIMITED,
+        restoring: Work::UNLIMITED,
         index: None,
         needs_index: false,
     };

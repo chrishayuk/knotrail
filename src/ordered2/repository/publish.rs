@@ -117,6 +117,22 @@ fn indexes(db: &Connection, store: &Store<'_>) -> Result<Vec<Segment>, Failure> 
 fn indexes(_: &Connection, _: &Store<'_>) -> Result<Vec<Segment>, Failure> {
     Ok(vec![])
 }
+/// The first thing that SQLite finds wrong in the whole file, and whether that is only in
+/// what `Sessions::forget_results` can repair.
+#[cfg(feature = "compute")]
+fn damage(tx: &Transaction<'_>) -> Result<Option<(String, bool)>, Failure> {
+    crate::compute::tables::damage(tx)
+}
+#[cfg(not(feature = "compute"))]
+fn damage(tx: &Transaction<'_>) -> Result<Option<(String, bool)>, Failure> {
+    let said = match tx.query_row(sql::CHECK, [], |r| r.get::<_, String>(0)) {
+        Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseCorrupt) => {
+            e.to_string()
+        }
+        said => said?,
+    };
+    Ok((said != "ok").then_some((said, false)))
+}
 /// Returns a commit of `named` that is neither here nor among these.
 #[cfg(feature = "compute")]
 fn write_commits(
@@ -196,6 +212,7 @@ impl Repository {
         &mut self,
         write: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
+        self.is_writable()?;
         let tx = begin(&mut self.db, &self.place, &self.files)?;
         let out = write(&tx)?;
         seal::renew(&tx)?;
@@ -275,6 +292,13 @@ impl Repository {
         db.pragma_update(None, sql::ONLY_READ, true)?;
         self.place.check()?;
         Ok(Some(db))
+    }
+    /// Let the file grow no more, as if the disk were full.
+    #[cfg(all(test, feature = "compute"))]
+    pub(crate) fn stay_this_long(&self) -> rusqlite::Result<()> {
+        let pages: i64 = self.db.query_row("PRAGMA page_count", [], |r| r.get(0))?;
+        let limit = format!("PRAGMA max_page_count={pages}");
+        self.db.query_row(&limit, [], |_| Ok(()))
     }
     /// Start a branch at the current tip of another one.
     pub fn branch(&mut self, name: &str, from: &str) -> Result<Pin, Failure> {
@@ -449,6 +473,14 @@ impl Repository {
             let _ = remove();
         }
     }
+    /// Refuse a compaction of a damaged file. Every later write is refused too, unless it
+    /// can be the one that repairs this.
+    fn refuse(&self, (said, can_repair): (String, bool)) -> Failure {
+        if !can_repair {
+            self.give_up(&said);
+        }
+        Failure::File(said)
+    }
     /// Pack all history reachable from every branch and from these further
     /// commits, and drop everything else. What nothing names is gone then. A saved
     /// session names every commit that it cannot do without.
@@ -459,9 +491,12 @@ impl Repository {
     ///
     /// The database file does not shrink. SQLite uses the space again.
     ///
-    /// If the segments are out of order, or their parts are not exactly those that are
-    /// there, this is refused as [`Damage::Segments`] and drops nothing. See
-    /// [`Self::recover`].
+    /// **SQLite checks the whole database first,** in the transaction that then drops the
+    /// rest. That takes longer the larger it is, and others wait with their writes.
+    /// Whatever it finds, this is refused as [`Failure::File`] and writes nothing. Then the
+    /// parts are compared with the segments. If they are not exactly those, it is refused as
+    /// [`Damage::Segments`]. If only the order of rows or an index is wrong,
+    /// [`Self::recover`] is a way out.
     pub fn compact(
         &mut self,
         store: &Store<'_>,
@@ -499,20 +534,34 @@ impl Repository {
             let tips = heads::all(db)?.into_iter().map(|(_, tip, _)| tip);
             Ok(tips.chain(roots(db)?).collect())
         };
+        self.is_writable()?;
         let tips = {
             let tx = self.db.unchecked_transaction()?;
             // A compaction for nothing would take long.
-            seal::check(&tx)?;
-            may_write(&tx, &self.files.file)?;
-            Listing::check_found(&tx)?;
-            named(&tx)?
+            let tips = seal::check(&tx)
+                .and_then(|()| may_write(&tx, &self.files.file))
+                .and_then(|()| packs(&tx, &self.files))
+                .and_then(|_| Listing::check_found(&tx))
+                .and_then(|_| named(&tx));
+            tips.map_err(|failure| match damage(&tx) {
+                Ok(Some(found)) => self.refuse(found),
+                _ => failure,
+            })?
         };
         let mut walk = Walk::default();
         let order = walk.add(store, &tips, limit)?;
         let mut made = vec![];
         let pack = (self.files).install(&mut made, |out| store.pack(&order, out))?;
+        let mut found = None;
         let (files, can_lend) = (self.files.clone(), self.can_lend());
         let done = self.transact(|tx| {
+            // Dropping rows of a damaged tree can give back pages of another one. Nobody
+            // else writes between this and what follows.
+            if let Some(damage) = damage(tx)? {
+                let said = damage.0.clone();
+                found = Some(damage);
+                return Err(Failure::File(said));
+            }
             let tips = named(tx)?;
             let mut rest = None;
             // Another connection sees what this one does, since nothing was
@@ -552,6 +601,10 @@ impl Repository {
                 None => Ok(()),
             }
         });
+        if let Some(found) = found {
+            self.discard(&made);
+            return Err(self.refuse(found));
+        }
         done.inspect_err(|_| self.discard(&made))?;
         // Whatever the durability, since the caller may delete the old packs now.
         self.committed(|| {
@@ -690,6 +743,51 @@ mod tests {
             verify_history(&now, tip, 9).unwrap();
         }
         repo.check_heads(&now, 9).unwrap();
+    }
+    /// It is found in the transaction that would drop the rest, and not only before.
+    #[test]
+    fn damage_done_during_a_compaction_refuses_it_and_leaves_no_pack() {
+        let scratch = Scratch::new("race-damage");
+        let file = scratch.0.join("graph");
+        let mut repo = Repository::create(&file, Durability::System).unwrap();
+        let mut store = Store::new();
+        let first = commit(&store, &[], &[put(1)]).unwrap();
+        repo.publish("main", &first, &[]).unwrap();
+        first.admit(&mut store).unwrap();
+        let packs = || {
+            let all = fs::read_dir(&scratch.0).unwrap();
+            let names = all.map(|entry| entry.unwrap().file_name());
+            let packs = names.filter(|name| name.to_string_lossy().ends_with(".pack"));
+            packs.count()
+        };
+        let damaging = |also: &'static str| {
+            let file = file.clone();
+            move |_: &Connection| {
+                let row = "PRAGMA ignore_check_constraints=1;
+                    INSERT INTO knotrail_note(kind,pin,data) VALUES('a',x'00',x'00');";
+                let db = Connection::open(&file)?;
+                db.execute_batch("DELETE FROM knotrail_note")?;
+                db.execute_batch(&format!("{row}{also}"))?;
+                Ok(vec![])
+            }
+        };
+        let refused = repo.compact_with(&store, 9, damaging(""));
+        assert!(matches!(refused, Err(Failure::File(_))), "{refused:?}");
+        assert_eq!(packs(), 0);
+        let next = repo.branch("other", "main");
+        assert!(matches!(next, Err(Failure::File(_))), "{next:?}");
+        drop(repo);
+
+        // The list loses a pack that is in use, and the new one would have its name. The
+        // seal finds that before SQLite is asked.
+        let heal = Connection::open(&file).unwrap();
+        heal.execute_batch("DELETE FROM knotrail_note").unwrap();
+        let mut repo = Repository::open(&file, Durability::System).unwrap();
+        repo.compact(&store, &[], 9).unwrap();
+        let refused = repo.compact_with(&store, 9, damaging("DELETE FROM knotrail_pack"));
+        let is_named = matches!(refused, Err(Failure::Damaged(Damage::Repository)));
+        assert!(is_named, "{refused:?}");
+        assert_eq!(packs(), 1);
     }
     #[test]
     fn a_branch_made_during_a_compaction_keeps_its_commits() {

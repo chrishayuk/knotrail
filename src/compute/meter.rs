@@ -1,7 +1,7 @@
 //! Counts what a call spends and ends it in time.
 use super::{
     budget::{Budget, Measure, Resource, Spent, Work},
-    Refusal,
+    Options, Refusal,
 };
 use std::{
     fmt,
@@ -16,6 +16,7 @@ use std::{
 #[derive(Default)]
 pub(super) struct Meter {
     budget: Budget,
+    restoring: Work,
     /// All but physical reads.
     spent: Mutex<Spent>,
     /// Physical reads.
@@ -29,14 +30,16 @@ impl fmt::Debug for Meter {
     }
 }
 impl Meter {
-    pub fn set_budget(&mut self, budget: Budget) {
-        self.budget = budget;
+    pub fn set_limits(&mut self, options: &Options) {
+        self.budget = options.budget.clone();
+        self.restoring = options.restoring;
     }
     /// Start counting for another call.
     pub fn restart(&mut self) {
         let budget = std::mem::take(&mut self.budget);
         *self = Self {
             budget,
+            restoring: self.restoring,
             ..Self::default()
         };
     }
@@ -119,6 +122,16 @@ impl Meter {
         }
         spent.logical = logical;
         spent.physical = physical;
+        Ok(())
+    }
+    /// The same for logical work that restores what was lost.
+    pub fn restore<E>(&self, work: Work) -> Result<(), Refusal<E>> {
+        let mut spent = self.spent.lock().unwrap_or_else(PoisonError::into_inner);
+        let sum = spent.restoring.plus(work);
+        if let Some(resource) = sum.excess(&self.restoring) {
+            return Err(Refusal::Budget(Measure::Restoring, resource));
+        }
+        spent.restoring = sum;
         Ok(())
     }
     pub fn invalidated(&self, results: usize) {

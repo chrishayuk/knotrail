@@ -3,8 +3,9 @@
 use super::{
     go_on,
     ledger::{tallies, tick, Ledger, Row, Tally, RESULTS},
-    results::{self},
-    sql, Failed, Known, Stop,
+    results, sql,
+    whole::{self, as_derived},
+    Failed, Known, Put, Stop,
 };
 use crate::{
     compute::{
@@ -23,9 +24,26 @@ use std::{
 /// How many results that have no room are tried before giving up on the rest.
 const MISFITS: usize = 16;
 
+/// Bring what is derived up to date: first take back what no longer holds, which is all of it
+/// if a result was found wrong, and then add something. Returns what the second part does.
+pub(in crate::compute) fn derive<O: Operations, T>(
+    ledger: &mut Ledger<'_>,
+    put: &Put,
+    session: &Session<O>,
+    add: impl FnOnce(&mut Ledger<'_>) -> Result<T, Failed>,
+) -> Result<T, Failed> {
+    let forgotten = match put.is_refuting {
+        true => ledger.forget(),
+        false => Ok(()),
+    };
+    forgotten
+        .and_then(|()| close(ledger, &put.known, session))
+        .and_then(|()| add(ledger))
+        .map_err(|failed| as_derived(ledger.tx(), failed))
+}
 /// Take back what rows say of places that changed since the last save. If it is
 /// not known which, every row of the session goes.
-pub(super) fn close<O: Operations>(
+fn close<O: Operations>(
     ledger: &mut Ledger<'_>,
     known: &Known,
     session: &Session<O>,
@@ -33,11 +51,12 @@ pub(super) fn close<O: Operations>(
     let ticks = session.ticks();
     match session.state().dirty.since(ledger.turn(known.id)) {
         None => ledger.clear_all(known.id),
-        Some(spans) => spans.into_iter().try_for_each(|(node, start, end)| {
+        Some(mut spans) => {
             // Ticks can have been taken back since. The last one speaks for all to come.
-            let start = start.min(ticks.saturating_sub(1));
-            ledger.clear(known, node, (start, end))
-        }),
+            let last = ticks.saturating_sub(1);
+            spans.iter_mut().for_each(|span| span.1 = span.1.min(last));
+            ledger.clear(known, spans, ticks)
+        }
     }
 }
 /// What holds where nothing did before, the latest ticks first.
@@ -63,13 +82,12 @@ fn missing<O: Operations>(session: &Session<O>, turn: i64) -> Vec<(Id, u64, u64,
 /// Add rows and results for what changed since the save before this one, as far
 /// as they fit into this many bytes with everything else that is derived.
 ///
-/// Returns whether a result that holds at the last tick got no row.
+/// Returns whether a result that holds somewhere got no row.
 pub(in crate::compute) fn add<O, C>(
     ledger: &mut Ledger<'_>,
     known: &Known,
     codec: &C,
     session: &Session<O>,
-    turn: i64,
     capacity: u64,
 ) -> Result<bool, Failed>
 where
@@ -81,9 +99,8 @@ where
     let (mut numbers, mut misfits) = (BTreeMap::new(), 0);
     let begun = ledger.written.0;
     let mut placed = 0;
-    let all = missing(session, turn);
-    let open = all.iter().filter(|(_, _, until, _)| *until == u64::MAX);
-    let open = open.count();
+    let all = missing(session, ledger.turn(known.id));
+    let wanted = all.len();
     for (node, first, until, origin) in all {
         // Never more than all that may be held, or it would have to go again.
         let left = |ledger: &Ledger<'_>| capacity.saturating_sub(ledger.written.0 - begun);
@@ -109,12 +126,12 @@ where
             break;
         }
         ledger.place(known, node, (first, until), &origin, number)?;
-        placed += usize::from(until == u64::MAX);
+        placed += 1;
     }
     ledger.shrink(capacity)?;
-    Ok(placed < open)
+    Ok(placed < wanted)
 }
-/// Write down whether the rows of a session are all that held at the last tick, and
+/// Write down whether the rows of a session are all that held, and
 /// begin the next turn. `lacks` says that something new got no row.
 ///
 /// Another number of gaps than after the last save of this session means that a
@@ -130,7 +147,7 @@ pub(in crate::compute) fn vouch<O: Operations>(
     let (before, now) = (ledger.gaps_before(known.id), ledger.gaps(known.id));
     let was_short = last.is_some_and(|last| last.is_short || last.gaps != before);
     let is_short = lacks || now != before || was_short;
-    let gaps = match is_short || state.is_undermined() {
+    let gaps = match is_short || !state.lost.is_empty() {
         true => now + 1,
         false => 0,
     };
@@ -159,8 +176,8 @@ pub(in crate::compute) struct Span<V> {
 /// What the rows of a session say, by occurrence and in the order of ticks.
 pub(in crate::compute) type Spans<V> = Vec<(Id, Vec<Span<V>>)>;
 /// Every row of a session, and what the last save wrote down about them. None if
-/// these are not all of its rows and no others. **Then none can be relied on:**
-/// one that is whole can be from an earlier time and speak for a tick for which it
+/// these are not all of its rows and no others, or not in order. **Then none can be relied
+/// on:** one that is whole can be from an earlier time and speak for a tick for which it
 /// was closed since.
 pub(super) fn read<C: Codec>(
     tx: &Transaction<'_>,
@@ -169,15 +186,19 @@ pub(super) fn read<C: Codec>(
     stop: Stop<'_>,
 ) -> Result<(Spans<C::Value>, Option<Written>), Failed> {
     let counted = tallies(tx)?.remove(&known.id).flatten();
+    let mut are_in_order = true;
     let mut now = Tally::default();
     let mut find = tx.prepare(sql::PLACED_OF)?;
     // Each result is decoded once, however many rows name it.
     let mut found: BTreeMap<i64, Option<Kept<C::Value>>> = BTreeMap::new();
     let mut rows = find.query([known.id])?;
     let mut all: Spans<C::Value> = vec![];
+    let mut last = None;
     while let Some(r) = rows.next()? {
         go_on(stop)?;
         let (node, row) = (r.get::<_, i64>(6)? as Id, Row::read(r)?);
+        are_in_order &= follows(last, node, &row);
+        last = Some((node, row.until));
         now.add(&row.digest, row.size());
         let held = match row.origin(&known.begin, node) {
             None if row.cause.is_none() => Err(Lost::Missing),
@@ -206,7 +227,7 @@ pub(super) fn read<C: Codec>(
     }
     let counted = counted.filter(|counted| {
         let Tally { turn, gaps, .. } = *counted;
-        Tally { turn, gaps, ..now } == *counted
+        are_in_order && Tally { turn, gaps, ..now } == *counted
     });
     let written = counted.map(|Tally { turn, gaps, .. }| Written {
         turn,
@@ -214,6 +235,11 @@ pub(super) fn read<C: Codec>(
         ..Written::default()
     });
     Ok((all, written))
+}
+/// Whether a row comes after the one before it, of which this is the occurrence and the
+/// end, and begins no earlier than that.
+fn follows(last: Option<(Id, i64)>, node: Id, row: &Row) -> bool {
+    last.is_none_or(|(id, until)| (id as i64) < node as i64 || id == node && until <= row.first)
 }
 /// Compare what is there with the count. This runs nothing and reads all of it.
 pub(super) fn audit(tx: &Transaction<'_>, known: &Known, codec: &Pin) -> Result<(), Failed> {
@@ -228,11 +254,10 @@ pub(super) fn audit(tx: &Transaction<'_>, known: &Known, codec: &Pin) -> Result<
     let (mut now, mut named) = (Tally::default(), BTreeSet::new());
     let mut find = tx.prepare(sql::PLACED_OF)?;
     let mut rows = find.query([known.id])?;
-    let mut last: Option<(Id, i64)> = None;
+    let mut last = None;
     while let Some(r) = rows.next()? {
         let (node, row) = (r.get::<_, i64>(6)? as Id, Row::read(r)?);
-        let overlaps = last.is_some_and(|(id, until)| id == node && row.first < until);
-        if row.origin(&known.begin, node).is_none() || overlaps {
+        if row.origin(&known.begin, node).is_none() || !follows(last, node, &row) {
             let first = tick(row.first);
             return Err(Failed::Placed { node, first });
         }
@@ -254,7 +279,12 @@ pub(super) fn audit(tx: &Transaction<'_>, known: &Known, codec: &Pin) -> Result<
         Ok(())
     })?;
     let misheld: i64 = tx.query_row(sql::MISHELD, [], |r| r.get(0))?;
-    match is_counted(RESULTS, all) && misheld == 0 {
+    let is_right = is_counted(RESULTS, all) && misheld == 0;
+    let found = whole::check(tx)?;
+    if let Some(said) = found.map {
+        return Err(Failed::File(said));
+    }
+    match is_right && found.derived.is_none() {
         true => Ok(()),
         false => Err(Failed::Derived),
     }

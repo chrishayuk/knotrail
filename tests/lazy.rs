@@ -83,8 +83,11 @@ fn doubt_without_a_list_never_differs_from_a_list() {
         archive.save("main", &store, &mut listed).unwrap();
         let found = archive.resume("main", Desk::default(), &store, options);
         let mut lazy = found.unwrap().unwrap();
-        // This puts every place in doubt by itself.
-        listed.release(&graph, listed.ticks()).unwrap();
+        // This puts every place in doubt by itself. Both are told to, because having
+        // again what was given up is logical work, and having what was lost is not.
+        for session in [&mut listed, &mut lazy] {
+            session.release(&graph, session.ticks()).unwrap();
+        }
         listed.change_options(|options| options.evaluation = evaluation);
         for _ in 0..14 {
             let ids = ids_of(&Graph::open(&store, tip).unwrap());
@@ -136,7 +139,7 @@ fn doubt_without_a_list_never_differs_from_a_list() {
                 10 if random.draw() % 4 == 0 => both(&|s| s.settle(&graph).map(|_| ())),
                 _ => both(&|s| {
                     s.check(&graph, [tick])
-                        .map(|found| assert!(found.is_empty()))
+                        .map(|found| assert!(found.mismatches.is_empty()))
                 }),
             }
             assert_eq!(seen(&listed, &ever), seen(&lazy, &ever), "{seed} {kind}");
@@ -156,6 +159,61 @@ fn doubt_without_a_list_never_differs_from_a_list() {
         }
     }
     assert!(steps > 2000 && refused > 20, "{steps} {refused}");
+}
+/// Whatever was given up is logical work again, also if it was lost before, and
+/// what is only lost is none.
+#[test]
+fn a_release_after_opening_costs_what_it_costs_without_a_stop() {
+    let mut paid = 0;
+    for (seed, is_indexed) in (1..10).flat_map(|seed| [(seed, false), (seed, true)]) {
+        let (mut random, mut store) = (Random(seed), Store::new());
+        let tip = build(&mut store, &[], &first(&mut random));
+        let index = {
+            let graph = Graph::open(&store, tip).unwrap();
+            DeclaredIndex::build(&Desk::default(), &graph).unwrap()
+        };
+        let index = index.admit(&mut store).unwrap();
+        let options = Options {
+            index: is_indexed.then_some(index),
+            ..LIMITS
+        };
+        let graph = Graph::open(&store, tip).unwrap();
+        let ids: Vec<Id> = graph.nodes().unwrap().iter().map(|node| node.id).collect();
+        const TICKS: u64 = 4;
+        let values: Vec<_> = (0..TICKS)
+            .map(|_| (ids[random.draw() as usize % ids.len()], random.draw() % 9))
+            .collect();
+        let file = env::temp_dir().join(format!(
+            "knotrail-given-up-{}-{seed}-{is_indexed}",
+            process::id()
+        ));
+        fs::create_dir(&file).unwrap();
+        for before in 0..=TICKS {
+            let mut one = Session::new(Desk::default(), &graph, options.clone()).unwrap();
+            for value in &values {
+                one.observe(&graph, [*value]).unwrap();
+            }
+            let archive = Shelf::open(&file.join(format!("{before}")), Numbers, 0);
+            archive.save("main", &store, &mut one).unwrap();
+            let found = archive.resume("main", Desk::default(), &store, options.clone());
+            let mut other = found.unwrap().unwrap();
+            for session in [&mut one, &mut other] {
+                session.release(&graph, before).unwrap();
+            }
+            for (tick, id) in (0..TICKS).flat_map(|t| ids.iter().map(move |id| (t, *id))) {
+                let done = [&mut one, &mut other].map(|s| {
+                    let done = s.demand(&graph, tick, [id]).map(|_| ());
+                    (done, s.spent().logical, s.value(tick, id).copied())
+                });
+                let at = format!("{seed} {is_indexed} {before}: {id} at {tick}");
+                assert_eq!(done[0], done[1], "{at}");
+                paid += done[0].1.operations;
+                assert!(tick < before || done[0].1.operations == 0, "{at}");
+            }
+        }
+        fs::remove_dir_all(&file).unwrap();
+    }
+    assert!(paid > 100, "{paid}");
 }
 /// Who cannot afford to ask about everything is told why it would come to that.
 #[test]
