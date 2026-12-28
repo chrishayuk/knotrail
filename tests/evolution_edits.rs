@@ -188,3 +188,28 @@ fn a_correction_reaches_editors_that_only_later_graphs_have() {
     assert_eq!(e.session().value(3, LEARNED), None);
     assert_eq!(e.session().value(4, LEARNED), Some(&0.0));
 }
+/// The same where an editor of the corrected tick proposes something first, which
+/// changes no graph.
+#[test]
+fn a_correction_reaches_later_editors_past_one_that_changes_nothing() {
+    let mut store = Store::new();
+    let mut edits = base(0.0);
+    edits.push(Edit::SetRow(READER, vec![wire(8, 1, 0.5, 0)]));
+    let first = build(&mut store, &[], &edits);
+    let g = Graph::open(&store, first).unwrap();
+    let mut e = Evolution::new(Editor, &g, LIMITS).unwrap();
+    for value in [0.0, 5.0, 0.0, 0.0, 0.0, 0.0] {
+        e.observe(&mut store, [(1, value)]).unwrap();
+    }
+    for released in [0, 6] {
+        e.release(&store, released).unwrap();
+        // Occurrence 1 has no edit for this. Occurrence 8 is an editor from tick 2 on
+        // and sees half of it at tick 3.
+        e.intervene(&mut store, 0, 1, Some(18.0)).unwrap();
+        assert_eq!(e.session().value(3, 8), Some(&9.0));
+        assert_eq!(e.session().value(3, LEARNED), None);
+        assert_eq!(e.session().value(4, LEARNED), Some(&0.0));
+        e.intervene(&mut store, 0, 1, None).unwrap();
+        assert_eq!(e.session().value(4, LEARNED), None);
+    }
+}
