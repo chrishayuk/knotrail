@@ -97,6 +97,9 @@ pub enum Failed {
     Result(Pin),
     /// Rows or results are not those that were saved last. Only the audit asks.
     Derived,
+    /// The checkpoint of this entry was written and is not found, so the table of
+    /// checkpoints is damaged. Nothing was saved. The session can be saved without it.
+    Checkpoint(u64),
     /// The caller stopped it while it was read.
     Stopped,
     /// The session follows or followed this commit, and it is not in the repository.
@@ -149,6 +152,11 @@ impl fmt::Display for Failed {
                 let cause = crate::Hex(cause);
                 write!(f, "the result of {cause:?} is damaged. {REPAIR}")
             }
+            Self::Checkpoint(entry) => write!(
+                f,
+                "nothing was saved, because the checkpoint of entry {entry} is not found after \
+                 it was written. The table of checkpoints is damaged"
+            ),
             Self::Stopped => f.write_str("the caller stopped the call"),
             Self::Unpublished(commit) => write!(
                 f,
