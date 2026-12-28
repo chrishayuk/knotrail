@@ -325,6 +325,9 @@ impl Changes {
         }
         let ticks = self.observed.len() as u64;
         let mut are_right = is_whole;
+        // If one is lost already, nothing is written before the gate has checked the file. No
+        // damage is known where the other order does harm: the check after a repair would
+        // still refuse it.
         for (tick, row, digest) in rows.iter().filter(|_| is_whole) {
             let now = digest.map_or_else(|| put(tx, known, *tick, row), |is| Ok(Some(is)))?;
             now.iter().for_each(|now| sum.add(now));

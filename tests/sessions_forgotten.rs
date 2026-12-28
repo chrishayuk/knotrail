@@ -14,7 +14,7 @@ mod scratch;
 use damaged::{answers, open, shelf, Act, Damage, Damaged, NAMES};
 use knotrail::{
     compute::{tables::Failed, Sessions},
-    ordered2::{Durability, Repository, Verify},
+    ordered2::{Durability, Failure, Repository, Verify},
 };
 use rusqlite::{types::Value, Connection};
 use saved::{Bytes, Sums, LIMITS};
@@ -88,7 +88,7 @@ fn a_session_in_memory_notices_that_its_rows_were_forgotten() {
     }
 }
 /// Damage that no save meets stays in the file. It never changes an answer, not after many
-/// saves, a compaction or a backup, and one call removes it.
+/// saves, a compaction that is refused or a backup, and one call removes it.
 #[test]
 fn damage_that_nobody_meets_costs_time_only() {
     let damaged = Damaged::new();
@@ -108,7 +108,9 @@ fn damage_that_nobody_meets_costs_time_only() {
                 acts[number].push(act);
                 if round == 4 {
                     let (mut repo, _) = shelf(&damaged.file());
-                    repo.compact(&damaged.store, &[damaged.tip], 9).unwrap();
+                    let compacted = repo.compact(&damaged.store, &[damaged.tip], 9);
+                    let is_known = matches!(compacted, Ok(_) | Err(Failure::File(_)));
+                    assert!(is_known, "{compacted:?}");
                 }
             }
             let right = [0, 1, 2].map(|number| Some(damaged.right(number, &acts[number])));

@@ -192,3 +192,30 @@ fn a_changed_entry_is_found_by_the_next_save() {
     }
     assert_eq!(refused, damaged.pages("knotrail_log").concat().len());
 }
+/// The row of a session from before the last save comes back, and it is whole. The log
+/// goes on behind the end that it names, so whoever opens the session is refused.
+#[test]
+fn no_save_is_acknowledged_behind_an_older_row_of_the_session() {
+    let damaged = Damaged::of(2, 4);
+    let g = damaged.graph();
+    let (mut repo, sessions) = shelf(&damaged.file());
+    let mut early = open(&repo, &sessions, NAMES[0], LIMITS, &damaged.store);
+    let mut late = open(&repo, &sessions, NAMES[0], LIMITS, &damaged.store);
+    let db = Connection::open(damaged.file()).unwrap();
+    db.execute_batch("CREATE TEMP TABLE older AS SELECT * FROM knotrail_session")
+        .unwrap();
+    Act::GoOn.run(&mut late, &g);
+    sessions.save(&mut repo, NAMES[0], &mut late).unwrap();
+    db.execute_batch(
+        "DELETE FROM knotrail_session;
+        INSERT INTO knotrail_session SELECT * FROM older;",
+    )
+    .unwrap();
+    assert!(damaged.told(NAMES[0]).is_none());
+    // With nothing new, and with one more tick.
+    for _ in 0..2 {
+        let saved = sessions.save(&mut repo, NAMES[0], &mut early);
+        assert!(saved.is_err(), "acknowledged, and nobody can open it");
+        Act::GoOn.run(&mut early, &g);
+    }
+}
