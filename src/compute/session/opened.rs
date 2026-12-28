@@ -4,7 +4,7 @@ use crate::compute::{
     dirty::Written,
     evidence::Filing,
     log::{
-        tables::{Lost, Span, Spans},
+        tables::{Lost, Span, Spans, NOTHING},
         Notes, Verdict,
     },
     timeline::Held,
@@ -112,5 +112,9 @@ impl<O: Operations> Session<O> {
             is_questioned: false,
             recovered,
         });
+        if refuted != Some(NOTHING) && recovered.is_none() {
+            // It was given nothing that was saved, so it begins to count here.
+            self.doubt_checkpoints();
+        }
     }
 }

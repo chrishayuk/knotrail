@@ -75,7 +75,7 @@ R3. Shared results are dropped by learning again if the tally differs, or by a c
 
 ## Sessions without learning
 
-S1. They have nothing to learn again. When one notices a refutation it gives up what it holds, in memory and in its placed rows, and computes from its evidence. Its row then names its last entry, with a kind of its own.
+S1. They have nothing to learn again. When one notices a refutation it gives up what it holds, in memory and in its placed rows, and computes from its evidence. Its row then names the last entry that it had when it did. One that finds out by its own save gets its row with the next one. One that was made again from a checkpoint of its log counts as if it had just found out, since it holds what the checkpoint says. A log that is read from the repository says the same of its checkpoints, as `Standing::is_doubted`. One that is kept elsewhere cannot say it.
 
 S2. An evolution that v0.10 begins after a refutation is Recovered from its first entry on. If F changes before its first save, it gets no row.
 

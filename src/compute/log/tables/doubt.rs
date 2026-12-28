@@ -6,7 +6,7 @@
 //! longer in a log still counts. See `docs/doubted-learning.md`, points E and T.
 use super::{digest, ledger::RESULTS, sql, whole::is_malformed, Entry, Failed, Log, SessionRow};
 use crate::{
-    compute::log::Kind,
+    compute::log::{Kind, Subject},
     database::has_table,
     ordered2::{
         seal, sessions,
@@ -158,9 +158,10 @@ pub(in crate::compute) fn refutations(tx: &Connection) -> Result<Option<Refutati
 }
 /// The number of an entry, and its digest.
 type Marked = (u64, Pin);
-/// What says that an evolution learned everything after the last refutation.
+/// What says that a session holds nothing from before the last refutation.
 struct Recovery {
-    /// The entry with which it had, and its digest.
+    /// The entry with which an evolution had learned everything again, or the last one
+    /// when another session had given up what it held, and its digest.
     at: (u64, Pin),
     /// The last entry that this speaks for.
     last: (u64, Pin),
@@ -204,9 +205,9 @@ fn optional(r: &mut Reader<'_>) -> Result<Option<Pin>, Error> {
         _ => Err(Error::Invalid),
     }
 }
-/// The entry with which the evolution of this log recovered, if its row fits all that is
+/// The entry with which the session of this log recovered, if its row fits all that is
 /// there now, and whether its results are still those that were saved with it. **None
-/// means that it has to learn again,** whatever the reason.
+/// means that it has to learn again, or to give up what is saved,** whatever the reason.
 pub(super) fn recovered(
     tx: &Connection,
     id: i64,
@@ -223,7 +224,8 @@ pub(super) fn recovered(
     let entry = usize::try_from(row.at.0).ok();
     let entry = entry.and_then(|number| log.entries().get(number));
     let is_one = |entry: &&Entry| {
-        entry.digest() == row.at.1 && matches!(entry.kind(), Kind::Rebase | Kind::Begin)
+        let has_begun = matches!(entry.kind(), Kind::Rebase | Kind::Begin);
+        entry.digest() == row.at.1 && (has_begun || log.begin().subject == Subject::Session)
     };
     Ok(match entry.filter(is_one) {
         Some(_) => Some((row.at, derived_digest(tx, id)? == row.derived)),
@@ -284,7 +286,7 @@ pub(super) fn is_vouched(tx: &Connection, refuted: Refutations) -> Result<bool, 
         None => Ok(false),
     }
 }
-/// An evolution whose graphs count, for its row.
+/// A session that holds nothing from before the last refutation, for its row.
 pub(super) struct Trusted {
     pub id: i64,
     pub begin: Pin,
