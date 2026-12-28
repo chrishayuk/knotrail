@@ -601,7 +601,13 @@ where
                 None => None,
                 Some(_) if session.recovered().is_some() => session.recovered(),
                 Some(_) => {
-                    let since = session.doubted_through();
+                    // Nobody told one that was made anew, such as from its log, what was
+                    // found before. So no checkpoint in its log counts, not even one that
+                    // this save writes.
+                    let since = match sound {
+                        Some(_) => session.doubted_through(),
+                        None => row.entries - 1,
+                    };
                     Some((since, entry(tx, id, &row, since)?.digest()))
                 }
             }
