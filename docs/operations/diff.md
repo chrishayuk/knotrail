@@ -1,6 +1,6 @@
 # Diff
 
-[Operations](README.md) · Version · Experimental · ordered2 and compute
+[Operations](README.md) · Version · ordered2 and compute
 
 Compare the same use in two graph revisions.
 

@@ -17,13 +17,18 @@ DATA = Path(__file__).resolve().parents[1] / "tests/data"
 FORMAT = 4
 WORD = 1 << 64
 BEGIN, OBSERVE, LATE, REPLACE, WITHDRAW, REINSTATE, REVISE, REBASE, CONTRACT = range(1, 10)
-RESERVED = {10: "checkpoint", 11: "verified", 12: "cut"}
+CHECKPOINT, VERIFIED, CUT = 10, 11, 12
+SAME, OTHER_COMMIT, OTHER_RESULT = 0, 1, 2
+SESSION, EVOLUTION = 0, 1
 REPLACED, WITHDRAWN = 0, 1
 TABLES = {
-    "knotrail_session": ("id", "format", "content", "digest"),
-    "knotrail_log": ("session", "number", "entry", "digest"),
-    "knotrail_tick": ("session", "tick", "content", "digest"),
+    "knotrail_session": ("id", "format", "digest", "content"),
+    "knotrail_log": ("session", "number", "digest", "entry"),
+    "knotrail_tick": ("session", "tick", "digest", "content"),
+    "knotrail_checkpoint": ("session", "number", "content"),
 }
+# A row of these can be missing.
+OPTIONAL = {"knotrail_session", "knotrail_checkpoint"}
 
 
 class Refused(Exception):
@@ -92,8 +97,11 @@ def shown(data):
 def read_entry(kind, reader):
     """What an entry says as (value, text)."""
     if kind == BEGIN:
-        said = reader.pin(), reader.text(), reader.contract()
-        return said, " ".join([shown(said[0]), said[1], *map(shown, said[2])])
+        lineage, subject = reader.pin(), reader.number(1)
+        require(subject in (SESSION, EVOLUTION), f"a log of the unknown kind {subject}")
+        name, contract = reader.text(), reader.contract()
+        return (subject, name, contract), " ".join(
+            [shown(lineage), str(subject), name, *map(shown, contract)])
     if kind == OBSERVE:
         tick, values = reader.number(), []
         for _ in range(reader.number()):
@@ -121,8 +129,60 @@ def read_entry(kind, reader):
     if kind == CONTRACT:
         contract = reader.contract()
         return contract, " ".join(map(shown, contract))
-    raise Refused(f"entry of the {RESERVED.get(kind, 'unknown')} kind {kind}")
+    if kind == CHECKPOINT:
+        said = reader.pin(), reader.number()
+        return said, f"{shown(said[0])} {said[1]}"
+    if kind == VERIFIED:
+        entry, pin, start, finding = reader.number(), reader.pin(), reader.number(), reader.number(1)
+        require(finding <= OTHER_RESULT, f"the unknown finding {finding}")
+        found = []
+        if finding == OTHER_COMMIT:
+            found = [reader.number(), shown(reader.pin()), shown(reader.pin())]
+        elif finding == OTHER_RESULT:
+            found = [reader.number(), reader.number()]
+        methods, by = reader.optional(reader.pin), reader.text()
+        return (entry, pin, start, finding, methods), " ".join(
+            map(str, [entry, shown(pin), start, finding, *found, shown(methods), by]))
+    raise Refused("a cut, which is not defined yet" if kind == CUT else f"the unknown kind {kind}")
 
+
+def read_checkpoint(reader):
+    """What a checkpoint says as (entry, digest there, before, contract, methods, ticks, runs, results)."""
+    head = reader.number(), reader.pin(), reader.optional(reader.pin)
+    require(reader.number() == 2, "a checkpoint with other causes")
+    contract, methods, ticks = reader.contract(), reader.optional(reader.pin), reader.number()
+    runs = [(reader.number(), reader.pin()) for _ in range(reader.number())]
+    starts = [tick for tick, _ in runs]
+    require(runs and starts == sorted(set(starts)) and starts[-1] <= ticks, "runs out of order")
+    places = []
+    for _ in range(reader.number()):
+        places.append((reader.number(), reader.number()))
+        reader.pin(), reader.optional(reader.pin)
+        if reader.optional(lambda: (reader.pin(), reader.blob())) is None:
+            for _ in range(reader.number()):
+                wait = reader.number(1)
+                require(wait <= 3, f"a wait of the unknown kind {wait}")
+                reader.raw([0, 8, 0, 32][wait])
+    require(places == sorted(set(places)) and all(tick < ticks for tick, _ in places),
+            "results out of order")
+    reader.finish()
+    return *head, contract, methods, ticks, runs, places
+
+
+class Standing:
+    """A checkpoint that an entry names."""
+
+    def __init__(self, on, digest, ticks, starts):
+        self.on, self.digest, self.ticks = on, digest, ticks
+        # What it can build on by digest, and the tick from which on it has the commits.
+        self.starts = starts
+        self.is_void = self.is_confirmed = self.is_refuted = False
+        self.start = 0
+        # The names of all methods that receipts say it was made again under.
+        self.methods = set()
+
+    def counts(self):
+        return self.is_confirmed and not self.is_refuted and not self.is_void
 
 class Session:
     """What a log says when it is followed without the consumer's operations."""
@@ -136,7 +196,21 @@ class Session:
         self.commits = []
         self.commit = self.base = None
         self.is_evolution = False
+        self.checkpoints = {}
+        self.refuted = 0
         self.lines = []
+
+    def doubt(self, number):
+        """What was confirmed from this checkpoint is not any more."""
+        for later, checkpoint in self.checkpoints.items():
+            if checkpoint.is_confirmed and checkpoint.start == number:
+                checkpoint.is_confirmed = False
+                self.doubt(later)
+
+    def change(self, tick):
+        """A tick is not what it was, and neither is any later one."""
+        for checkpoint in self.checkpoints.values():
+            checkpoint.is_void |= tick < checkpoint.ticks
 
     def follow(self, entry, expected):
         require(digest(b"knotrail.log.4", self.last, entry) == expected,
@@ -150,36 +224,73 @@ class Session:
         said, text = read_entry(kind, reader)
         reader.finish()
         if kind == BEGIN:
-            _, self.name, self.contract = said
+            subject, self.name, self.contract = said
+            self.is_evolution = subject == EVOLUTION
             self.begin, self.base = expected, commit
         elif kind == OBSERVE:
             require(said[0] == len(self.ticks), "a tick is missing")
             self.ticks.append((number, {}))
             self.commits.append(self.commit)
-            # Only learning moves the next tick to another commit.
-            self.is_evolution |= commit != self.commit
         elif kind in (REPLACE, WITHDRAW, REINSTATE):
             tick, node, value = said
             require(tick < len(self.ticks), "a correction of a tick to come")
+            self.change(tick)
             place = node, REPLACED if kind == REPLACE else WITHDRAWN
             if kind == WITHDRAW or value is not None:
                 self.ticks[tick][1][place] = number
             else:
                 self.ticks[tick][1].pop(place, None)
-            self.is_evolution |= commit != self.commit
         elif kind == REVISE:
+            require(not self.is_evolution, "an evolution is never revised")
             require(said <= len(self.ticks), "a revision of a tick to come")
+            self.change(said)
             self.commits[said:] = [commit] * (len(self.ticks) - said)
         elif kind == REBASE:
-            self.base, self.is_evolution = said, True
+            require(self.is_evolution, "only an evolution starts from another commit")
+            self.change(-1)
+            self.base = said
         elif kind == CONTRACT:
             self.contract = said
+        elif kind == CHECKPOINT:
+            require(said[1] == len(self.ticks), "a checkpoint of another tick")
+            starts = {c.digest: c.ticks for c in self.checkpoints.values() if c.counts()}
+            self.checkpoints[number] = Standing(
+                (number - 1, self.last), *said, {None: 0, **starts})
+        elif kind == VERIFIED:
+            checkpoint = self.checkpoints.get(said[0])
+            require(checkpoint and checkpoint.digest == said[1], "no such checkpoint")
+            require(not checkpoint.is_void, "a void checkpoint was verified")
+            start = self.checkpoints.get(said[2])
+            require(said[2] == 0 or start and said[2] < said[0] and start.counts(),
+                    "verified from a checkpoint that does not count")
+            checkpoint.methods.add(said[4])
+            if said[3] != SAME:
+                self.refuted += 1
+                checkpoint.is_refuted = True
+                self.doubt(said[0])
+            elif not checkpoint.is_confirmed or said[2] < checkpoint.start:
+                checkpoint.is_confirmed, checkpoint.start = True, said[2]
         else:
             raise Refused("nothing can follow a late observation yet")
+        if kind not in (BEGIN, REVISE) and not self.is_evolution:
+            require(commit == self.commit, "only an evolution learns")
         self.commit, self.last = commit, expected
         self.entries += 1
         self.lines.append(f"{self.name} entry {number} {kind} {shown(commit)} "
                           f"{','.join(map(str, limit)) if limit else '-'} {shown(expected)} {text}")
+
+    def checkpoint(self, number, content):
+        named = self.checkpoints.get(number)
+        require(named, "a checkpoint that no entry names")
+        require(digest(b"knotrail.checkpoint.4", content) == named.digest,
+                f"checkpoint {number} is damaged")
+        *on, before, contract, methods, ticks, runs, places = read_checkpoint(Reader(content))
+        require(tuple(on) == named.on and ticks == named.ticks and contract == self.contract
+                and before in named.starts and runs[0][0] == named.starts[before],
+                f"checkpoint {number} does not belong here")
+        require(named.methods <= {methods}, f"checkpoint {number} was verified under other methods")
+        self.lines.append(f"{self.name} checkpoint {number} {ticks} {len(places)} "
+                          f"void {named.is_void:d} confirmed {named.is_confirmed:d}")
 
     def tick(self, tick, content, expected):
         require(digest(b"knotrail.tick.4", self.begin, u64(tick), content) == expected,
@@ -208,9 +319,12 @@ def check_session(tables, row):
     require(digest(b"knotrail.session.4", u64(len(named)), named, content) == expected,
             "the row of the session is damaged")
     reader = Reader(content)
-    causes, contract, entries = reader.number(), reader.contract(), reader.number()
+    causes, contract = reader.number(), reader.contract()
+    methods = reader.optional(reader.pin)
+    entries = reader.number()
     last, ticks, delay = reader.pin(), reader.number(), reader.number()
-    branch, commit = reader.optional(reader.text), reader.pin()
+    branch, commit, refuted = reader.optional(reader.text), reader.pin(), reader.number()
+    reader.optional(reader.pin)  # an index, which can be lost
     total = [reader.number() for _ in range(4)]
     reader.finish()
 
@@ -223,6 +337,11 @@ def check_session(tables, row):
     require((session.name, session.contract) == (name, contract), "the log is of another session")
     require((len(session.ticks), session.commit) == (ticks, commit), "the log ends elsewhere")
     require(causes == 2, f"causes of version {causes}")
+    require(refuted == session.refuted, "another number of receipts found a difference")
+
+    for number, content in tables.execute(
+            "SELECT number, content FROM knotrail_checkpoint WHERE session=? ORDER BY number", [key]):
+        session.checkpoint(number, content)
 
     count, added = 0, [0] * 4
     for tick, content, sealed in tables.execute(
@@ -234,7 +353,7 @@ def check_session(tables, row):
         count += 1
     require((count, added) == (ticks, total), "the rows of the ticks are not the last ones")
     return [f"{name} entries {entries} ticks {ticks} delay {delay} branch {branch or '-'} "
-            f"commit {shown(commit)}", *session.lines]
+            f"commit {shown(commit)} methods {shown(methods)} refuted {refuted}", *session.lines]
 
 
 def check(tables):
@@ -254,6 +373,11 @@ def is_refused(tables):
 def check_damage(tables):
     """Change every byte and leave out every row. Returns how often."""
     done = 0
+    for table, columns in TABLES.items():
+        # The one that can be long is the last, so that the others are read without it.
+        found = [column[1] for column in tables.execute(f"PRAGMA table_info({table})")]
+        require([name for name in found if name in columns] == list(columns)
+                and found[-1] == columns[-1], f"other columns: {table} {found}")
     for table, (owner, number, *blobs) in TABLES.items():
         for row in tables.execute(f"SELECT {owner}, {number}, {', '.join(blobs)} FROM {table}").fetchall():
             place = f"WHERE {owner}={row[0]} AND {number}={row[1]}"
@@ -265,7 +389,7 @@ def check_damage(tables):
                     require(is_refused(tables), f"unnoticed: {table} {place} {column} {at}")
                     done += 1
                 tables.execute(f"UPDATE {table} SET {column}=? {place}", [data])
-            if table != "knotrail_session":
+            if table not in OPTIONAL:
                 tables.execute("SAVEPOINT lost")
                 tables.execute(f"DELETE FROM {table} {place}")
                 require(is_refused(tables), f"unnoticed: {table} {place} is gone")

@@ -1,7 +1,7 @@
-//! Experimental versioned graph storage. **The bytes will change.**
+//! Versioned graph storage. **The format on disk is experimental.**
 //!
-//! Do not use this profile for data that must survive an upgrade. It exists to
-//! test the design in `docs/ordered2.md`.
+//! A later release can write other bytes, and the API can change before 1.0.
+//! `docs/ordered2.md` has the design and what is guaranteed.
 //!
 //! A [`Commit`] is a publication. It names its parents, the changes applied and
 //! a graph state. A state is the root of four canonical maps, so equal graphs
@@ -30,7 +30,7 @@ mod header;
 mod history;
 mod load;
 mod merge;
-mod outside;
+pub(crate) mod outside;
 #[cfg(feature = "sqlite")]
 pub(crate) mod place;
 mod record;
@@ -39,6 +39,8 @@ mod repository;
 mod schema;
 mod segment;
 pub(crate) mod store;
+#[cfg(feature = "sqlite")]
+pub(crate) mod sum;
 pub(crate) mod tree;
 mod view;
 pub(crate) mod wire;
@@ -50,13 +52,17 @@ pub(crate) use diff::diff_within;
 pub use diff::{diff, Change, Diff};
 pub use edge::{EdgeDecl, Incoming, Outgoing};
 pub use edit::Edit;
+#[cfg(feature = "sqlite")]
+pub use failure::Damage;
 pub use failure::Failure;
 pub use history::{compact, compact_to};
 pub use load::{load, Declared};
 pub use merge::{merge, revert, Conflict, Merged};
 pub use record::{Body, Record, Value};
+#[cfg(all(feature = "compute", feature = "sqlite"))]
+pub(crate) use repository::{seal, sessions, soundness};
 #[cfg(feature = "sqlite")]
-pub use repository::{Durability, Note, Pack, Recognised, Repository};
+pub use repository::{Durability, Note, Pack, Recognised, Recovered, Repository, UnfitCheckpoint};
 #[cfg(feature = "query")]
 pub(crate) use schema::{node_key, slot_key, use_key, Map};
 pub use segment::{Segment, Verify};

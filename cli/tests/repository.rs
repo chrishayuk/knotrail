@@ -19,6 +19,9 @@ use std::{
     time::SystemTime,
 };
 
+#[path = "../../tests/stored/seal.rs"]
+mod seal;
+
 const FILE: &str = "graph.commits";
 const MAIN: &str = "main";
 const SIDE: &str = "side";
@@ -551,7 +554,11 @@ fn looking_changes_no_byte_and_creates_no_file() {
     // Stopped while closing, or copied without the index of the log.
     fs::remove_file(killed.file("graph.commits-shm")).unwrap();
     let left = killed.everything();
-    for advice in ["a process was stopped here", "Repository::open"] {
+    for advice in [
+        "a process was stopped here",
+        "Repository::open",
+        "copy the file",
+    ] {
         killed.refuses(&["inspect", FILE], advice);
     }
     assert!(killed.everything() == left);
@@ -663,6 +670,9 @@ fn other_files_are_refused_by_what_they_are() {
     assert!(home.everything() == before);
     let older = include_bytes!("../../tests/data/published-0.4.2.db");
     fs::write(home.file("older"), older).unwrap();
+    let saved = include_bytes!("../../tests/data/saved-0.7.7.db");
+    fs::write(home.file("saved"), saved).unwrap();
+    home.refuses(&["log", "saved", MAIN], "sessions saved by v0.4 to v0.8");
     for args in [&["log", "older", MAIN][..], &["audit", "older", "3"]] {
         home.refuses(args, "written by v0.4 to v0.8");
         home.refuses(args, "knotrail-convert");
@@ -675,6 +685,46 @@ fn other_files_are_refused_by_what_they_are() {
     older.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE ordered2_head(branch TEXT PRIMARY KEY, tip BLOB NOT NULL) STRICT;").unwrap();
     drop(older);
     home.refuses(&["inspect", "journal"], "knotrail-convert converts it");
+}
+/// Also with a log that a stopped process left, and while somebody has the file open.
+#[test]
+fn older_sessions_are_refused_and_no_file_beside_them_changes() {
+    let home = Home::new("left");
+    let files = [
+        (
+            "saved",
+            &include_bytes!("../../tests/data/left-0.8.0.db")[..],
+        ),
+        (
+            "saved-wal",
+            include_bytes!("../../tests/data/left-0.8.0.log"),
+        ),
+    ];
+    for (name, bytes) in files {
+        fs::write(home.file(name), bytes).unwrap();
+    }
+    let tried = || {
+        let before = home.everything();
+        for args in [
+            &["inspect", "saved"][..],
+            &["log", "saved", MAIN],
+            &["repoint", "saved", MAIN, "1", "0", "5", MAIN],
+            &["demo", "saved"],
+        ] {
+            let what = match args[0] {
+                "demo" => "saved is there already",
+                _ => "a file of sessions saved by v0.4 to v0.8",
+            };
+            home.refuses(args, what);
+            assert!(home.everything() == before, "{args:?}");
+        }
+    };
+    tried();
+    let held = rusqlite::Connection::open(home.file("saved")).unwrap();
+    let count = "SELECT count(*) FROM compute_session";
+    held.query_row(count, [], |_| Ok(())).unwrap();
+    assert!(home.file("saved-shm").exists());
+    tried();
 }
 #[test]
 fn damage_is_refused_in_words() {
@@ -710,6 +760,7 @@ fn damage_is_refused_in_words() {
         let database = rusqlite::Connection::open(home.file(FILE)).unwrap();
         let sql = format!("UPDATE knotrail_head SET commits=commits{by}");
         database.execute(&sql, []).unwrap();
+        seal::seal(&database);
     };
     count("+1");
     home.ok(&["log", FILE, MAIN]);
@@ -723,6 +774,7 @@ fn damage_is_refused_in_words() {
     let change = |sql: &str| {
         let database = rusqlite::Connection::open(home.file(FILE)).unwrap();
         assert_eq!(database.execute(sql, []).unwrap(), 1);
+        seal::seal(&database);
     };
     change("UPDATE knotrail_head SET tip=zeroblob(32) WHERE branch='side'");
     let nobody = format!("commit {} cannot be read", "0".repeat(64));
@@ -744,6 +796,52 @@ fn damage_is_refused_in_words() {
     asked
         .iter()
         .for_each(|args| home.refuses(args, "graph.commits"));
+}
+/// Every commit can be read, and nothing can be published any more.
+#[test]
+fn an_audit_names_segments_that_are_out_of_order() {
+    let home = Home::new("disorder");
+    let mut made = made(&home.file(FILE));
+    let mut tip = made.last;
+    for id in 1000..1003 {
+        let (repository, store) = (&mut made.repository, &mut made.store);
+        tip = next(repository, store, MAIN, &[tip], &[put(id, "More")]);
+    }
+    drop(made);
+    let database = rusqlite::Connection::open(home.file(FILE)).unwrap();
+    database
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+        .unwrap();
+    let (root, size, rows): (i64, i64, i64) = database
+        .query_row(
+            "SELECT rootpage,(SELECT page_size FROM pragma_page_size),
+                (SELECT count(*) FROM knotrail_segment)
+             FROM sqlite_schema WHERE name='knotrail_segment'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    drop(database);
+    assert!(rows > 1);
+    home.ok(&["audit", FILE, "9"]);
+    // The places of the first two rows, after the 8 bytes at the start of a page.
+    let mut bytes = fs::read(home.file(FILE)).unwrap();
+    let at = usize::try_from((root - 1) * size).unwrap() + 8;
+    bytes[at..at + 4].rotate_left(2);
+    fs::write(home.file(FILE), bytes).unwrap();
+    home.ok(&["log", FILE, MAIN]);
+    for args in [&["audit", FILE, "9"][..], &["audit", FILE, MAIN, "9"]] {
+        home.refuses(args, "out of order. Take the last good backup");
+    }
+    // That says where it comes from, and is as good as any other.
+    let (_, recovered) = Repository::recover(&home.file(FILE), &home.file("new")).unwrap();
+    assert_eq!(
+        (recovered.segments, recovered.parts, recovered.notes),
+        (2, 0, 0)
+    );
+    let said = home.ok(&["audit", "new", "9"]);
+    let text = said["recovered"][0].as_str().unwrap();
+    assert!(text.starts_with("knotrail.recovered 1\nlineage "), "{text}");
 }
 #[test]
 fn a_writer_beside_it_never_makes_an_answer_wrong() {

@@ -1,6 +1,6 @@
 # Observe
 
-[Operations](README.md) · Evolve · Experimental · ordered2 and compute
+[Operations](README.md) · Evolve · ordered2 and compute
 
 Introduce a new input at the next tick.
 

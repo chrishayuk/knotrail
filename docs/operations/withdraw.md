@@ -1,6 +1,6 @@
 # Withdraw
 
-[Operations](README.md) · Wait · Experimental · ordered2 and compute
+[Operations](README.md) · Wait · ordered2 and compute
 
 Let an observation stop counting without erasing it.
 

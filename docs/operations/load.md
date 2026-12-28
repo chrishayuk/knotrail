@@ -1,6 +1,6 @@
 # Load
 
-[Operations](README.md) · Persist · Experimental · ordered2 and compute
+[Operations](README.md) · Persist · ordered2 and compute
 
 Bring a complete graph in as the first commit of a repository.
 

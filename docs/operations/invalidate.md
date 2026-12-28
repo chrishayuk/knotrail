@@ -1,6 +1,6 @@
 # Invalidate
 
-[Operations](README.md) · Optimise · Experimental · ordered2 and compute
+[Operations](README.md) · Optimise · ordered2 and compute
 
 Mark work affected by a change before requesting it.
 

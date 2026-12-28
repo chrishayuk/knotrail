@@ -1,6 +1,6 @@
 # Node
 
-[Operations](README.md) · Create · Experimental · ordered2 and compute
+[Operations](README.md) · Create · ordered2 and compute
 
 Give a component a place in the graph.
 

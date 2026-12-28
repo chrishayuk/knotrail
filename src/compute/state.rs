@@ -1,13 +1,12 @@
 //! What a session knows at one moment, and how to go back to it.
-#[cfg(feature = "sqlite")]
-use super::reach::Difference;
 use super::{
     budget::Work,
+    dirty::Dirty,
     evidence::{Correction, Evidence},
     index::{Base, Side},
     log::{Note, Notes},
     order::Order,
-    progress::Progress,
+    reach::Difference,
     revisions::Revisions,
     stale::Stale,
     timeline::{Kept, Placed, Timeline},
@@ -29,12 +28,24 @@ pub(super) struct State<V> {
     pub evidence: Evidence<V>,
     pub results: Timeline<V>,
     pub stale: Stale,
+    /// Those of them that are in doubt only because this session was made again:
+    /// nothing that it was told since has put them in doubt. Computing them restores
+    /// what the one that never stopped still has, so no call pays for it.
+    pub lost: Stale,
+    /// Kept only for the next save.
+    pub dirty: Dirty,
+    /// How many receipts in the repository had found a difference when the results
+    /// here were known to be sound. None if none of them came from there.
+    #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
+    pub sound: Option<u64>,
+    /// Whether results may be found by their cause outside the session. Not between
+    /// a receipt that found a difference and the save that drops what is there.
+    pub is_lent: bool,
     pub delays: Delays,
     /// Kept only while changes may be followed less than all the way. See
     /// [`super::Session::skip_provenance`].
     pub order: Option<Order>,
     pub topics: Topics,
-    pub progress: Progress,
     pub notes: Notes<V>,
     /// What the call under way was told. It becomes a note if that succeeds.
     told: Option<Note<V>>,
@@ -60,6 +71,42 @@ fn is_last(tick: u64, ticks: u64) -> bool {
     tick.saturating_add(1) >= ticks
 }
 /// Uses that read an earlier tick.
+///
+/// # What can be in doubt under a result that holds
+///
+/// A result **holds** at a place if it is what a session that never stopped has
+/// there. One that holds at the last tick goes on into ticks to come until
+/// something puts it in doubt. It reads others at its own tick and, with a delay,
+/// at earlier ones. Those can be in doubt in these cases:
+///
+/// 1. **At any tick before the last:** after a release, and after opening a session
+///    of which results were lost. The past does not change by itself, so the result
+///    above still holds.
+/// 2. **At the last tick, if nothing reads an earlier tick on the way from what is
+///    in doubt to its own sources:** after losing results. It says at the next tick
+///    what it says now, unless evidence or the graph changes, and that is followed.
+/// 3. **At the last tick, if something does:** only if what is in doubt is lost. It
+///    changes by itself with the next tick, and the result above it with it.
+///
+/// Who relies on this:
+///
+/// - **A new tick** starts from every occurrence that can change by itself. If one is
+///   in doubt, everything above it is too, so only [`Delays::settled`] are news. One
+///   that is lost is among them. That puts all in doubt which rests on one, and so
+///   ends case 3. An evolution does the same for its ticks.
+/// - **A correction, another commit from a tick on, a probe and going back** follow
+///   the uses of the graph through whatever is in doubt already, to the end. They
+///   rely on nothing here. An evolution leaves out what the same call put in doubt,
+///   with everything above it. A probe that adds a tick leaves case 3 as it was.
+/// - **Stopping early** where values stay the same needs that nothing is in doubt.
+/// - **Establishing** a result establishes what it reads first. Only what was released
+///   and is read by nothing but what is lost stays in doubt, which is the first case.
+///   So this never makes a new case, and once nothing is in doubt there is none.
+/// - **A save** writes down whether anything that holds has no row, and dropping a row
+///   later for room does too. Opening compares the rows with their count. If all are
+///   there, what has none was in doubt. If not, everything that has none is lost.
+/// - **An audit** compares rows, digests and counts. It does not know the uses, so it
+///   says nothing about this.
 #[derive(Default)]
 pub(super) struct Delays {
     /// Occurrences with such a use at the next tick, which can always reach
@@ -94,6 +141,10 @@ struct Trial<V> {
     results: Vec<(Place, Option<Box<Placed<V>>>)>,
     /// Places, and whether they were stale.
     marks: Vec<(Place, bool)>,
+    /// Places that are not lost any more.
+    found: Vec<Place>,
+    /// How many occurrences were put in doubt at once, where nothing was before.
+    whole: Option<u64>,
     revisions: Vec<Redirected>,
     evidence: Vec<(Place, Correction<V>)>,
     topics: Vec<Before>,
@@ -117,6 +168,8 @@ impl<V> Trial<V> {
             delayed: vec![],
             results: vec![],
             marks: vec![],
+            found: vec![],
+            whole: None,
             revisions: vec![],
             evidence: vec![],
             topics: vec![],
@@ -127,6 +180,7 @@ impl<V> Trial<V> {
         self.results.len()
             + self.delayed.len()
             + self.marks.len()
+            + self.whole.unwrap_or(0) as usize
             + self.revisions.len()
             + self.evidence.len()
             + self.topics.len()
@@ -141,10 +195,13 @@ impl<V> State<V> {
             evidence: Evidence::default(),
             results: Timeline::default(),
             stale: Stale::default(),
+            lost: Stale::default(),
+            dirty: Dirty::default(),
+            sound: None,
+            is_lent: true,
             delays: Delays::default(),
             order: None,
             topics: Topics::default(),
-            progress: Progress::default(),
             notes: Notes::new(revision, limit),
             told: None,
             trial: None,
@@ -263,6 +320,16 @@ impl<V> State<V> {
                 false => self.unmark(place),
             }
         }
+        // Marking them again took them for news.
+        self.lost
+            .mark(trial.found.iter().copied(), self.evidence.ticks());
+        for (_, id) in trial.found {
+            self.sort_reader(id);
+        }
+        if trial.whole.is_some() {
+            self.stale = Stale::default();
+            self.delays.settled = self.delays.readers.clone();
+        }
         for change in trial.revisions.into_iter().rev() {
             match change {
                 Redirected::One(tick, pin) => self.set_revision(tick, pin),
@@ -279,7 +346,10 @@ impl<V> State<V> {
             match before {
                 Reordered::Height(id, height) => self.set_height(id, height),
                 Reordered::Heard(id, is_heard) => self.set_heard(id, is_heard),
-                Reordered::All(order) => self.order = Some(order),
+                Reordered::All(order) => {
+                    self.order = Some(order);
+                    self.dirty.everything();
+                }
             }
         }
         changes
@@ -297,6 +367,31 @@ impl<V> State<V> {
         };
         for (id, declared) in base.learn(graph, ids)? {
             self.know(id, &declared);
+        }
+        Ok(())
+    }
+    /// Learn who reads an earlier tick, before the next one starts from those
+    /// whose result is not in doubt. While whoever was never asked about is in
+    /// doubt, nobody is missing. Otherwise this costs all readers, once.
+    pub fn learn_readers(&mut self, graph: &Graph<'_>) -> Result<(), Error> {
+        // One that is lost has to be news, as it is to a session that never stopped.
+        let is_sound = self.stale.listed_in().is_some() && self.lost.is_empty();
+        let base = self.base.as_ref();
+        match base.is_some_and(|base| base.has_strangers || !is_sound) {
+            true => self.learn_every_reader(graph),
+            false => Ok(()),
+        }
+    }
+    /// The same whatever is in doubt.
+    pub fn learn_every_reader(&mut self, graph: &Graph<'_>) -> Result<(), Error> {
+        let base = self.base.as_ref().filter(|base| !base.has_readers);
+        let Some(base) = base else {
+            return Ok(());
+        };
+        let readers = base.readers(graph)?;
+        self.learn(graph, readers)?;
+        if let Some(base) = &mut self.base {
+            base.has_readers = true;
         }
         Ok(())
     }
@@ -334,7 +429,9 @@ impl<V> State<V> {
     /// Note again whether an occurrence reads an earlier tick and is not in
     /// doubt at the last one, after either may have changed.
     pub fn sort_reader(&mut self, id: Id) {
-        match self.delays.readers.contains(&id) && !self.stale.is_at_last(id) {
+        // To one that never stopped it is news, if it was only lost here.
+        let is_settled = !self.stale.is_at_last(id) || self.lost.is_at_last(id);
+        match self.delays.readers.contains(&id) && is_settled {
             true => _ = self.delays.settled.insert(id),
             false => _ = self.delays.settled.remove(&id),
         }
@@ -354,20 +451,25 @@ impl<V> State<V> {
             let old = self.results.placed(place).map(Box::new);
             trial.results.push((place, old));
         }
-        let cause = new.as_ref().map(|new| new.kept.cause);
-        if let Some(cause) = cause.filter(|cause| self.results.find(cause).is_none()) {
-            self.progress.add(cause);
-        }
-        let dropped = self.results.set(place, self.evidence.ticks(), new);
-        if let Some(dropped) = &dropped {
-            self.progress.drop(&dropped.cause);
-        }
-        dropped
+        self.touch(place);
+        self.results.set(place, self.evidence.ticks(), new)
+    }
+    /// Whatever a saved row says of a place no longer counts.
+    fn touch(&mut self, (tick, node): Place) {
+        let ticks = self.evidence.ticks();
+        self.dirty.note(node, tick, tick.saturating_add(1), ticks);
     }
     /// Mark places as stale and return those that were not marked before.
     pub fn mark(&mut self, places: impl IntoIterator<Item = Place>) -> Vec<Place> {
         let ticks = self.evidence.ticks();
-        let fresh = self.stale.mark(places, ticks);
+        let places: Vec<Place> = places.into_iter().collect();
+        for place in &places {
+            // Also those that are marked already, in case a row speaks for one.
+            self.touch(*place);
+        }
+        let fresh = self.stale.mark(places.iter().copied(), ticks);
+        // What a change reaches is in doubt for that reason from now on.
+        places.into_iter().for_each(|place| self.find(place));
         // Only a mark at the last tick can change what is in doubt there.
         for (_, id) in fresh.iter().filter(|(tick, _)| is_last(*tick, ticks)) {
             self.sort_reader(*id);
@@ -379,11 +481,48 @@ impl<V> State<V> {
         }
         fresh
     }
+    /// An occurrence that no graph had so far, before anything is said about it. See
+    /// [`Stale::announce`].
+    pub fn announce(&mut self, node: Id) {
+        self.stale.announce(node);
+        self.lost.announce(node);
+    }
+    /// See [`Stale::list_in`].
+    pub fn list_in(&mut self, commit: Pin) {
+        self.stale.list_in(commit);
+        self.lost.list_in(commit);
+    }
+    pub fn is_lost(&self, place: Place) -> bool {
+        self.lost.contains(place)
+    }
+    /// Everything that is in doubt now is in doubt because it was lost.
+    pub fn lose(&mut self) {
+        debug_assert!(self.trial.is_none());
+        self.lost = self.stale.clone();
+        let readers: Vec<Id> = self.delays.readers.iter().copied().collect();
+        readers.into_iter().for_each(|id| self.sort_reader(id));
+    }
+    /// A place is not lost any more.
+    fn find(&mut self, place: Place) {
+        let ticks = self.evidence.ticks();
+        if !self.lost.contains(place) {
+            return;
+        }
+        self.lost.remove(place, ticks);
+        if is_last(place.0, ticks) {
+            self.sort_reader(place.1);
+        }
+        if let Some(trial) = &mut self.trial {
+            trial.found.push(place);
+        }
+    }
     pub fn unmark(&mut self, place: Place) {
         let ticks = self.evidence.ticks();
+        self.touch(place);
         let was_stale = self.stale.remove(place, ticks);
+        self.find(place);
         if was_stale && is_last(place.0, ticks) {
-            self.sort_reader(place.1);
+            self.meet(place.1);
         }
         if let Some(trial) = self.trial.as_mut().filter(|_| was_stale) {
             trial.marks.push((place, true));
@@ -408,6 +547,10 @@ impl<V> State<V> {
     pub fn set_heard(&mut self, id: Id, is_heard: bool) {
         let Some(order) = &mut self.order else { return };
         let was_heard = order.set_heard(id, is_heard);
+        if was_heard != is_heard {
+            // Only of what is heard is the provenance kept, and saved.
+            self.dirty.note(id, 0, u64::MAX, self.evidence.ticks());
+        }
         if let Some(trial) = &mut self.trial {
             trial.order.push(Reordered::Heard(id, was_heard));
         }
@@ -415,6 +558,9 @@ impl<V> State<V> {
     /// Give up the order.
     pub fn drop_order(&mut self) {
         let old = self.order.take();
+        if old.is_some() {
+            self.dirty.everything();
+        }
         if let Some((trial, old)) = self.trial.as_mut().zip(old) {
             trial.order.push(Reordered::All(old));
         }
@@ -428,13 +574,13 @@ impl<V> State<V> {
     }
     /// Run this tick and all after it on another commit. There can be no trial
     /// and no result from there on, so everything stays in doubt.
-    #[cfg(feature = "sqlite")]
     pub fn redirect_rest(&mut self, tick: u64, pin: Pin, difference: &Difference) {
         debug_assert!(self.trial.is_none());
         let ticks = self.evidence.ticks();
         // What is in doubt at the last tick goes on being so until there is another.
         for id in difference.removed.iter().filter(|_| tick < ticks) {
             self.stale.cut(*id, tick);
+            self.dirty.note(*id, tick, u64::MAX, ticks);
             self.sort_reader(*id);
         }
         for id in &difference.changed {
@@ -460,29 +606,78 @@ impl<V> State<V> {
     }
     /// Put an occurrence in doubt over a range of ticks, outside any trial.
     pub fn doubt(&mut self, node: Id, start: u64, end: u64) {
-        self.stale.insert(node, start, end, self.evidence.ticks());
+        let ticks = self.evidence.ticks();
+        self.stale.insert(node, start, end, ticks);
+        self.dirty.note(node, start, end, ticks);
         self.sort_reader(node);
+    }
+    /// Something has a result at the last tick that is not in doubt. If nobody was
+    /// asked about it, the next tick first has to find out who reads this one.
+    fn meet(&mut self, node: Id) {
+        self.sort_reader(node);
+        let base = self.base.as_mut();
+        if let Some(base) = base.filter(|base| !base.is_known(node)) {
+            base.has_strangers = true;
+        }
+    }
+    /// A save vouches for the results of an occurrence at these ticks, outside any
+    /// trial.
+    ///
+    /// What it read can still be in doubt. See [`Delays`].
+    #[cfg(feature = "sqlite")]
+    pub fn settle_between(&mut self, node: Id, start: u64, end: u64) {
+        debug_assert!(self.trial.is_none());
+        self.stale.clear(node, start, end);
+        if end >= self.evidence.ticks() {
+            self.meet(node);
+        }
+    }
+    /// Put every occurrence of a commit in doubt at every tick, before anything
+    /// is known of any. This costs nothing for each of them.
+    pub fn doubt_everything(&mut self, commit: Pin, count: u64) {
+        debug_assert!(self.stale.is_empty());
+        self.stale = Stale::everywhere(commit, count);
+        // No result at the last tick is known.
+        self.delays.settled.clear();
+        if let Some(trial) = &mut self.trial {
+            trial.whole = Some(count);
+        }
     }
     /// Forget the marks of an occurrence that is gone from every tick.
     pub fn forget_marks(&mut self, node: Id) {
         self.stale.forget(node);
+        self.lost.forget(node);
+        self.dirty.note(node, 0, u64::MAX, self.evidence.ticks());
         self.sort_reader(node);
     }
-    /// Give up results that only earlier ticks use.
-    pub fn release(&mut self, before: u64) {
+    /// Give up results that only earlier ticks use, given what is lost everywhere.
+    /// One that is lost is given up too: to a session that never stopped it is work to
+    /// have it again, and no longer something that only has to be restored.
+    pub fn release(&mut self, before: u64, whole: Vec<Id>) {
         let ticks = self.evidence.ticks();
-        for (node, start, end) in self.results.release(before, ticks) {
+        if before < ticks {
+            self.lost.clear_before(before, whole);
+        } else if !self.lost.is_empty() {
+            self.lost = Stale::default();
+            let readers = Vec::from_iter(self.delays.readers.iter().copied());
+            readers.into_iter().for_each(|id| self.sort_reader(id));
+        }
+        for (node, start, end) in self.results.release(before.min(ticks), ticks) {
             self.doubt(node, start, end);
         }
-        let results = &self.results;
-        self.progress.retain(|cause| results.find(cause).is_some());
+    }
+    /// Give up every result, because one of them was found to be wrong. It can hold
+    /// on through later ticks, and others can rest on it.
+    pub fn give_up(&mut self) {
+        debug_assert!(self.trial.is_none());
+        self.release(u64::MAX, vec![]);
+        self.dirty.everything();
     }
     /// Forget what was supplied at the newest tick, after everything that
     /// followed from it was undone.
     pub fn drop_tick(&mut self, tick: u64) {
         self.evidence.truncate(tick);
         self.revisions.truncate(tick);
-        self.progress.truncate(tick);
     }
 }
 

@@ -1,0 +1,159 @@
+//! What a compaction does to a session: one that is saved meanwhile, and the index that
+//! one opens with.
+use super::Sessions;
+use crate::{
+    compute::{log::tables, Call, Codec, DeclaredIndex, Operations, Options, Session},
+    ordered2::{
+        commit,
+        outside::{Outside, Source},
+        Body, Durability, Edit, Failure, Graph, Repository, Store, Verify,
+    },
+    pin, Error, Pin,
+};
+use std::{env, fs, process, sync::Arc};
+
+pub(super) struct Given;
+impl Operations for Given {
+    type Value = u64;
+    type Error = ();
+    fn version(&self) -> Pin {
+        [1; 32]
+    }
+    fn run(&self, call: Call<'_, u64>) -> Result<u64, ()> {
+        Ok(call.observed.copied().unwrap_or(0))
+    }
+    fn identity(&self, value: &u64) -> Pin {
+        pin(&value.to_le_bytes())
+    }
+}
+pub(super) struct Bytes;
+impl Codec for Bytes {
+    type Value = u64;
+    fn version(&self) -> Pin {
+        [2; 32]
+    }
+    fn encode(&self, value: &u64) -> Vec<u8> {
+        value.to_le_bytes().to_vec()
+    }
+    fn decode(&self, bytes: &[u8]) -> Option<u64> {
+        Some(u64::from_le_bytes(bytes.try_into().ok()?))
+    }
+}
+fn put(id: u64) -> Edit {
+    Edit::PutNode(id, Body::new("Given", id, &[]).unwrap())
+}
+/// The session follows a commit that is in the repository but that nothing named
+/// when the compaction began. The save finds it there and does not write it again,
+/// so the compaction must not drop it.
+#[test]
+fn a_session_that_was_saved_during_a_compaction_is_whole_after_it() {
+    let dir = env::temp_dir().join(format!("knotrail-meanwhile-{}", process::id()));
+    fs::create_dir(&dir).unwrap();
+    let file = dir.join("graph");
+    let mut repo = Repository::create(&file, Durability::System).unwrap();
+    let mut store = Store::new();
+    let first = commit(&store, &[], &[put(1)]).unwrap();
+    repo.publish("main", &first, &[]).unwrap();
+    let first = first.admit(&mut store).unwrap();
+    let learned = commit(&store, &[first], &[put(2)]).unwrap();
+    let orphan = |_: &rusqlite::Transaction<'_>| Ok::<_, Failure>(());
+    let none = |_| Failure::from(Error::Missing);
+    repo.save_with(&[&learned], (&[], none), None, orphan)
+        .unwrap();
+    let learned = learned.admit(&mut store).unwrap();
+
+    let mut other = Repository::open(&file, Durability::System).unwrap();
+    let sessions = Arc::new(Sessions::of(&mut other, Bytes, 1 << 20).unwrap());
+    let graph = Graph::open(&store, learned).unwrap();
+    let mut session = Session::new(Given, &graph, Options::DEFAULT).unwrap();
+    session.observe(&graph, [(1, 5), (2, 6)]).unwrap();
+    let mut is_saved = false;
+    let compacted = repo.compact_with(&store, 9, |db| {
+        let roots = tables::named(db)?;
+        if !is_saved {
+            sessions.save(&mut other, "late", &mut session).unwrap();
+            is_saved = true;
+        }
+        Ok(roots)
+    });
+    // It may see this and give up, but then it has dropped nothing.
+    let is_fine = matches!(&compacted, Ok(_) | Err(Failure::Graph(Error::Stale)));
+    assert!(is_fine, "{compacted:?}");
+    for _ in 0..2 {
+        let fresh = other.load(Verify::Now).unwrap();
+        other.check_heads(&fresh, 9).unwrap();
+        let again = sessions.open(&other, "late", Given, &fresh, Options::DEFAULT);
+        let again = again.unwrap().unwrap();
+        assert_eq!((again.value(0, 1), again.value(0, 2)), (Some(&5), Some(&6)));
+        assert_eq!(again.revision(), learned);
+        // The next one keeps it as well.
+        repo.compact(&fresh, &[], 9).unwrap();
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}
+/// Says this of every object that the store does not hold.
+struct Broken(Error);
+impl Source for Broken {
+    fn length(&self, _: &Pin) -> Result<Option<usize>, Error> {
+        Err(self.0)
+    }
+    fn read(&self, _: &Pin) -> Result<Vec<u8>, Error> {
+        Err(self.0)
+    }
+    fn size(&self) -> (usize, usize) {
+        (0, 0)
+    }
+}
+/// A session that runs reads its index on use. So one that only could not be read just
+/// then is not dropped, and the compaction is refused. In memory, because a compaction
+/// reads the index through the store of its caller there.
+#[test]
+fn a_compaction_drops_an_index_only_if_it_is_lost_or_damaged() {
+    let dir = env::temp_dir().join(format!("knotrail-index-{}", process::id()));
+    fs::create_dir(&dir).unwrap();
+    let file = dir.join("graph");
+    // A compaction empties the cache for the log beside its file.
+    fs::write(dir.join("graph-wal"), []).unwrap();
+    let packs = || {
+        let names = fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap());
+        let is_pack = |entry: &fs::DirEntry| entry.path().extension().is_some_and(|e| e == "pack");
+        names.filter(is_pack).count()
+    };
+    let mut repo = Repository::create(":memory:".as_ref(), Durability::System).unwrap();
+    repo.pack_beside(file);
+    let mut store = Store::new();
+    let first = commit(&store, &[], &[put(1)]).unwrap();
+    repo.publish("main", &first, &[]).unwrap();
+    let first = first.admit(&mut store).unwrap();
+    let sessions = Arc::new(Sessions::of(&mut repo, Bytes, 1 << 20).unwrap());
+    let graph = Graph::open(&store, first).unwrap();
+    let mut session = Session::new(Given, &graph, Options::DEFAULT).unwrap();
+    session.observe(&graph, [(1, 5)]).unwrap();
+    sessions.save(&mut repo, "indexed", &mut session).unwrap();
+    let index = DeclaredIndex::build(&Given, &graph).unwrap();
+    sessions.save_index(&mut repo, "indexed", &index).unwrap();
+    let pin = index.pin();
+    let is_kept = |repo: &Repository| {
+        let store = repo.load(Verify::Now).unwrap();
+        DeclaredIndex::open(&store, pin).is_ok()
+    };
+
+    store.read_from(Outside::new(Broken(Error::Unread)));
+    let refused = repo.compact(&store, &[], 9);
+    let is_named = matches!(refused, Err(Failure::Graph(Error::Unread)));
+    assert!(is_named, "{refused:?}");
+    assert_eq!((is_kept(&repo), packs()), (true, 0));
+
+    let whole = repo.load(Verify::Now).unwrap();
+    repo.compact(&whole, &[], 9).unwrap();
+    assert_eq!((is_kept(&repo), packs()), (true, 1));
+
+    for error in [Error::Missing, Error::Damaged] {
+        sessions.save_index(&mut repo, "indexed", &index).unwrap();
+        assert!(is_kept(&repo));
+        store.read_from(Outside::new(Broken(error)));
+        repo.compact(&store, &[], 9).unwrap();
+        assert!(!is_kept(&repo), "{error:?}");
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}

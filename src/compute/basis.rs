@@ -39,7 +39,7 @@ pub struct Used {
     pub given: Given,
     /// Whether the operation is known not to have looked at it, neither to
     /// select others nor in its run. The result would be the same with any other
-    /// value there. False if it is not known, as for results from an archive
+    /// value there. False if it is not known, as for results that were saved
     /// and for operations that wait.
     pub is_unread: bool,
 }

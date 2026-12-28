@@ -2,24 +2,22 @@
 //! A session that rests on an index is the one that asked about everything, and
 //! it asks nobody when it opens.
 mod indexed;
+#[path = "saved/shelf.rs"]
+mod shelf;
 
 use indexed::*;
 use knotrail::{
-    compute::{
-        Archive, Codec, DeclaredIndex, Evaluation, Evolution, Options, Refusal, Session, Status,
-    },
+    compute::{Codec, DeclaredIndex, Evaluation, Evolution, Options, Refusal, Session, Status},
     ordered2::{compact, Body, Edit, Graph, Store, Value, Verify},
     Error, Id, Pin,
 };
+use shelf::Shelf;
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
     path::PathBuf,
     process,
-    sync::{
-        atomic::{AtomicU64, Ordering::Relaxed},
-        Arc,
-    },
+    sync::atomic::{AtomicU64, Ordering::Relaxed},
 };
 
 struct Numbers;
@@ -44,8 +42,8 @@ impl Directory {
         fs::create_dir(&dir).unwrap();
         Self(dir)
     }
-    fn archive(&self) -> Arc<Archive<Numbers>> {
-        Arc::new(Archive::open(&self.0.join("archive"), Numbers, 1 << 20).unwrap())
+    fn shelf(&self) -> Shelf<Numbers> {
+        Shelf::open(&self.0.join("graph"), Numbers, 1 << 20)
     }
 }
 impl Drop for Directory {
@@ -66,13 +64,22 @@ fn index_of(store: &mut Store<'_>, tip: Pin) -> Pin {
     index.admit(store).unwrap()
 }
 type Call<'c> = dyn Fn(&mut Session<Desk>) -> Result<(), Refusal<()>> + 'c;
-type Seen = BTreeMap<(u64, Id), (Option<u64>, Option<Pin>, Option<Pin>)>;
+/// What stands at a place.
+#[derive(Debug, PartialEq)]
+enum Stands {
+    Value(u64),
+    Pending,
+    /// It was there when the session was saved, and nobody has asked for it since.
+    Lost,
+}
+type Seen = BTreeMap<(u64, Id), (Stands, Option<Pin>, Option<Pin>)>;
 fn seen(session: &Session<Desk>, ids: &BTreeSet<Id>) -> Seen {
     let places = (0..session.ticks()).flat_map(|t| ids.iter().map(move |id| (t, *id)));
     let look = |(tick, id): (u64, Id)| {
         let value = match session.status(tick, id)? {
-            Status::Value(value) => Some(*value),
-            Status::Pending(_) => None,
+            Status::Value(value) => Stands::Value(*value),
+            Status::Pending(_) => Stands::Pending,
+            Status::Lost => Stands::Lost,
         };
         let pins = (session.cause(tick, id), session.provenance(tick, id));
         Some(((tick, id), (value, pins.0, pins.1)))
@@ -179,15 +186,15 @@ fn a_session_with_an_index_never_differs_from_one_without() {
                     }
                 }
                 11 => {
-                    let archives = files.each_ref().map(Directory::archive);
-                    archives[0].save("main", &plain).unwrap();
-                    archives[1].save("main", &with_index).unwrap();
+                    let shelves = files.each_ref().map(Directory::shelf);
+                    shelves[0].save("main", &store, &mut plain).unwrap();
+                    shelves[1].save("main", &store, &mut with_index).unwrap();
                     let options = [with(None, evaluation), with(Some(index), evaluation)];
                     let [one, other] = options;
                     let again = Desk::default();
-                    let found = archives[0].resume("main", Desk::default(), &store, one);
+                    let found = shelves[0].resume("main", Desk::default(), &store, one);
                     plain = found.unwrap().unwrap();
-                    let found = archives[1].resume("main", again.clone(), &store, other);
+                    let found = shelves[1].resume("main", again.clone(), &store, other);
                     with_index = found.unwrap().unwrap();
                     assert_eq!((again.asked(), with_index.is_indexed()), (0, true));
                     resumed += 1;
@@ -197,10 +204,11 @@ fn a_session_with_an_index_never_differs_from_one_without() {
                     assert!(!with_index.is_indexed());
                 }
                 _ => {
-                    for session in [&mut plain, &mut with_index] {
-                        let ticks = 0..session.ticks();
-                        assert_eq!(session.check(&graph, ticks), Ok(vec![]));
-                    }
+                    // Results that were not computed yet are not compared.
+                    let ticks = 0..plain.ticks();
+                    let checked = plain.check(&graph, ticks.clone()).unwrap();
+                    assert_eq!(checked.mismatches, []);
+                    assert_eq!(with_index.check(&graph, ticks), Ok(checked));
                 }
             }
             assert_eq!(
@@ -261,20 +269,20 @@ fn an_evolution_with_an_index_never_differs_from_one_without() {
                     (one, other.rebase(&mut store, next))
                 }
                 _ => {
-                    let archives = files.each_ref().map(Directory::archive);
-                    archives[0].save_evolution("main", &plain).unwrap();
-                    archives[1].save_evolution("main", &other).unwrap();
-                    let found = archives[0].resume_evolution(
-                        "main",
-                        ops.clone(),
-                        &mut store,
-                        options(None),
-                    );
-                    plain = found.unwrap().unwrap().0;
+                    let shelves = files.each_ref().map(Directory::shelf);
+                    shelves[0]
+                        .save_evolution("main", &store, &mut plain)
+                        .unwrap();
+                    shelves[1]
+                        .save_evolution("main", &store, &mut other)
+                        .unwrap();
+                    let found =
+                        shelves[0].resume_evolution("main", ops.clone(), &mut store, options(None));
+                    plain = found.unwrap().unwrap();
                     let options = options(Some(index));
                     let found =
-                        archives[1].resume_evolution("main", ops.clone(), &mut store, options);
-                    other = found.unwrap().unwrap().0;
+                        shelves[1].resume_evolution("main", ops.clone(), &mut store, options);
+                    other = found.unwrap().unwrap();
                     assert!(other.session().is_indexed());
                     resumed += 1;
                     let one = plain.settle(&store).map(|_| Default::default());
@@ -380,12 +388,12 @@ fn a_check_covers_what_does_not_run() {
     let options = with(Some(index), Evaluation::Eager);
     let mut session = Session::new(Desk::default(), &graph, options.clone()).unwrap();
     session.observe(&graph, []).unwrap();
-    file.archive().save("main", &session).unwrap();
+    file.shelf().save("main", &store, &mut session).unwrap();
     let slipped = Desk {
         slip: Some(Slip::Topics),
         ..Desk::default()
     };
-    let found = file.archive().resume("main", slipped, &store, options);
+    let found = file.shelf().resume("main", slipped, &store, options);
     let mut session = found.unwrap().unwrap();
     session.settle(&graph).unwrap();
     assert_eq!(session.spent().physical.operations, 0);
@@ -416,7 +424,7 @@ fn an_index_that_does_not_fit_is_not_used() {
         let mut session = Session::new(ops.clone(), graph, options).unwrap();
         assert_eq!((session.is_indexed(), ops.asked() - before), (false, 5));
         session.observe(graph, []).unwrap();
-        assert_eq!(session.check(graph, [0]), Ok(vec![]));
+        assert!(session.check(graph, [0]).unwrap().is_clean());
     }
 }
 /// A lost part never gives an answer. Without the index everything goes on.
@@ -481,7 +489,7 @@ fn giving_up_an_index_asks_only_about_what_is_not_known() {
     session.forget_index(&after).unwrap();
     assert_eq!((session.is_indexed(), ops.asked() - before), (false, 4));
     session.observe(&after, []).unwrap();
-    assert_eq!(session.check(&after, [0]), Ok(vec![]));
+    assert!(session.check(&after, [0]).unwrap().is_clean());
 }
 /// Opening reads the root of the index, whatever the graph holds.
 #[test]
@@ -499,9 +507,9 @@ fn opening_a_large_session_asks_nobody() {
     let mut session = Session::new(Desk::default(), &graph, options.clone()).unwrap();
     session.observe(&graph, []).unwrap();
     session.observe(&graph, []).unwrap();
-    file.archive().save("main", &session).unwrap();
+    file.shelf().save("main", &store, &mut session).unwrap();
     let ops = Desk::default();
-    let found = file.archive().resume("main", ops.clone(), &store, options);
+    let found = file.shelf().resume("main", ops.clone(), &store, options);
     let mut session = found.unwrap().unwrap();
     assert_eq!((ops.asked(), session.spent().physical.reads), (0, 0));
     session.demand(&graph, 1, [5_000]).unwrap();

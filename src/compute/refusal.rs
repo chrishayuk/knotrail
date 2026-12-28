@@ -48,6 +48,34 @@ impl fmt::Display for Absent {
         }
     }
 }
+/// Why an [index](super::Options::index) cannot be used. Opening reads its root
+/// alone, so damage further down shows when a call needs that part.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Unindexed {
+    /// The options name none.
+    Unnamed,
+    /// The store of the graph does not have it.
+    Lost,
+    /// It is not an index, or its bytes are not those that were written.
+    Damaged,
+    /// It describes another graph.
+    OtherGraph,
+    /// It describes another [version](super::Operations::version) of the
+    /// operations.
+    OtherVersion,
+}
+impl fmt::Display for Unindexed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Unnamed => "no index was named, and opening needs one",
+            Self::Lost => "the index is not in the store",
+            Self::Damaged => "the index is damaged",
+            Self::OtherGraph => "the index describes another graph",
+            Self::OtherVersion => "the index describes another version of the operations",
+        })
+    }
+}
 /// Why a pass produced nothing. The session is unchanged.
 #[derive(Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -79,6 +107,8 @@ pub enum Refusal<E> {
         /// The tick it was to run at.
         tick: u64,
     },
+    /// Opening [needs an index](super::Options::needs_index) and has none.
+    Unindexed(Unindexed),
     /// Undelayed uses form a cycle.
     Cycle,
     /// The pass would examine more operations than [`super::Options::operations`].
@@ -117,6 +147,7 @@ impl<E: fmt::Display> fmt::Display for Refusal<E> {
                 "operation {node} declares something else at tick {tick} than its index says: \
                 the operations changed and their version did not"
             ),
+            Self::Unindexed(why) => why.fmt(f),
             Self::Cycle => f.write_str("undelayed uses form a cycle"),
             Self::Limit => f.write_str("the pass would examine too many operations"),
             Self::Budget(measure, resource) => {

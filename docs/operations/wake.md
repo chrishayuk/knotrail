@@ -1,6 +1,6 @@
 # Wake
 
-[Operations](README.md) · Wait · Experimental · ordered2 and compute
+[Operations](README.md) · Wait · ordered2 and compute
 
 Complete everything that waited for one arrival.
 

@@ -42,7 +42,6 @@ class Methods(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.saved = os.path.join(temporary.name, "saved")
         self.store = kt.Store.create(os.path.join(temporary.name, "graphs"))
         self.addCleanup(self.store.close)
 
@@ -61,16 +60,16 @@ class Methods(unittest.TestCase):
         with kt.Session(self.store, commit, operations(FAST)) as fast:
             fast.observe()
             before = fast.result(0, 5)
-            fast.save(self.saved, "prices")
-        with kt.Session.resume(self.store, self.saved, "prices", operations(EXACT)) as exact:
+            fast.save("prices")
+        with kt.Session.resume(self.store, "prices", operations(EXACT)) as exact:
             events = exact.settle()
             after = exact.result(0, 5)
-            exact.save(self.saved, "prices")
+            exact.save("prices")
         cold = kt.Session(self.store, commit, operations(EXACT))
         cold.observe()
         self.assertEqual(cold.result(0, 5), after)
         # Going back finds what the first method made, under its own cause.
-        with kt.Session.resume(self.store, self.saved, "prices", operations(FAST, True)) as back:
+        with kt.Session.resume(self.store, "prices", operations(FAST, True)) as back:
             back.settle()
             self.assertEqual(back.result(0, 5), before)
         return [event.node for event in events if event.outcome == "ran"], before, after

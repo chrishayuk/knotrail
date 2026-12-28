@@ -49,7 +49,7 @@ impl Method {
         Self {
             version: ops.version(),
             numerics: ops.numerics(),
-            own: ops.method(node),
+            own: ops.methods().and_then(|methods| methods.of(node)),
         }
     }
 }

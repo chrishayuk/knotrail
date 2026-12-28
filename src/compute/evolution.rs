@@ -1,7 +1,8 @@
 //! A computation whose operations edit the graph they run on.
 use super::{
-    budget::Work, editors::Editors, log::Note, trace::Trace, unwind::concluded, Evaluation,
-    Mismatch, Operations, Options, Refusal, Saved, Session,
+    budget::Work, editors::Editors, log::Note, trace::Trace, unwind::concluded, Checked,
+    Checkpoint, Codec, Evaluation, Operations, Options, Receipt, Refusal, Saved, Session,
+    Unadmitted,
 };
 use crate::{
     ordered2::{commit, Commit, Edit, Graph, Occurrence, Store},
@@ -46,6 +47,9 @@ pub struct Evolved {
 pub struct Evolution<O: Evolve> {
     session: Session<O>,
     editors: Editors,
+    /// Commits that were learned and that no save has taken yet.
+    #[cfg(feature = "sqlite")]
+    learned: Vec<Commit>,
 }
 impl<O: Evolve> fmt::Debug for Evolution<O> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -64,19 +68,68 @@ impl<O: Evolve> Evolution<O> {
         Ok(Self {
             editors: Editors::of(session.operations(), graph)?,
             session,
+            #[cfg(feature = "sqlite")]
+            learned: vec![],
         })
     }
-    /// Derive every learned graph again from saved evidence, on demand.
+    /// Commits that a save has to write if it names them.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn learned(&self) -> &[Commit] {
+        &self.learned
+    }
+    /// Learn the graphs from a tick on again, on demand. The commits up to it are
+    /// known, and those of the session already.
     #[cfg(feature = "sqlite")]
     pub(super) fn resume(
         session: Session<O>,
         store: &mut Store<'_>,
+        commits: &[(u64, Pin)],
+        from: u64,
     ) -> Outcome<(Self, Evolved), O> {
-        let base = Graph::open(store, session.pin(0)?)?;
-        let mut evolution = Self::follow(session, &base)?;
-        // Nothing is known of any tick, so each graph holds until the next one.
-        let evolved = evolution.derive(store, 0, Session::redirect_rest)?;
+        let mut evolution = Self::with_commits(session, store, commits)?;
+        // Nothing is known of any later tick, so each graph holds until the next one.
+        let evolved = evolution.derive(store, from, Session::redirect_rest)?;
         Ok((evolution, evolved))
+    }
+    /// Go on from saved evidence with the commit of every tick known, on which the
+    /// session runs already. Nothing runs, and editors are looked for in what each
+    /// commit changed.
+    pub(super) fn with_commits(
+        session: Session<O>,
+        store: &Store<'_>,
+        commits: &[(u64, Pin)],
+    ) -> Outcome<Self, O> {
+        let (first, rest) = commits.split_first().ok_or(Error::Missing)?;
+        let mut evolution = Self::follow(session, &Graph::open(store, first.1)?)?;
+        for (_, pin) in rest {
+            let (ops, meter) = (evolution.session.operations(), evolution.session.meter());
+            evolution.editors.follow(ops, meter, store, *pin)?;
+        }
+        Ok(evolution)
+    }
+    /// See [`Session::checkpoint`].
+    pub fn checkpoint<C>(&mut self, store: &Store<'_>, codec: &C) -> Outcome<Checkpoint, O>
+    where
+        C: Codec<Value = O::Value>,
+    {
+        self.session.restart();
+        let tip = self.tip(store)?;
+        self.session.checkpoint(&tip, codec)
+    }
+    /// See [`Session::whole_checkpoint`].
+    pub fn whole_checkpoint<C>(&mut self, store: &Store<'_>, codec: &C) -> Outcome<Checkpoint, O>
+    where
+        C: Codec<Value = O::Value>,
+    {
+        self.session.restart();
+        let tip = self.tip(store)?;
+        self.session.whole_checkpoint(&tip, codec)
+    }
+    /// See [`Session::admit`]. After a difference was found, the graphs of earlier
+    /// ticks can have been learned from wrong results. [Rebase](Evolution::rebase) to
+    /// the first commit to learn them again.
+    pub fn admit(&mut self, receipt: &Receipt) -> Result<bool, Unadmitted> {
+        self.session.admit(receipt)
     }
     /// Results, causes and the commit at each tick.
     pub fn session(&self) -> &Session<O> {
@@ -87,7 +140,12 @@ impl<O: Evolve> Evolution<O> {
     }
     /// See [`Session::hand_over`].
     pub fn hand_over(&mut self, saved: Saved) -> Result<(), Error> {
-        self.session.hand_over(saved)
+        self.session.hand_over(saved)?;
+        #[cfg(feature = "sqlite")]
+        if self.session.unsaved() == 0 {
+            self.learned.clear();
+        }
+        Ok(())
     }
     /// How this evolution works.
     pub fn options(&self) -> &Options {
@@ -198,7 +256,7 @@ impl<O: Evolve> Evolution<O> {
         &mut self,
         store: &Store<'_>,
         ticks: impl IntoIterator<Item = u64>,
-    ) -> Outcome<Vec<Mismatch>, O> {
+    ) -> Outcome<Checked, O> {
         self.session.restart();
         let tip = self.tip(store)?;
         self.session.check(&tip, ticks)
@@ -240,34 +298,77 @@ impl<O: Evolve> Evolution<O> {
     ) -> Outcome<Evolved, O> {
         let mut evolved = Evolved::default();
         let mut next_tick = Some(from);
+        // The first tick, and those whose graph has changed.
+        let mut is_new = true;
         while let Some(tick) = next_tick.filter(|tick| *tick < self.session.ticks()) {
             let (here, recorded) = (self.session.pin(tick)?, self.session.pin(tick + 1)?);
             self.session.meter().proceed()?;
-            let edits = self.propose(&Graph::open(store, here)?, tick, &mut evolved.trace)?;
+            let graph = Graph::open(store, here)?;
+            let (ops, meter) = (self.session.operations(), self.session.meter());
+            self.editors.follow(ops, meter, store, here)?;
+            let editors = self.editors.now();
+            if !is_new && !self.session.is_stale(tick, editors) {
+                // What is in doubt here proposes nothing any more.
+                next_tick = self.session.next_stale(tick + 1, self.editors.ever());
+                continue;
+            }
+            // Otherwise one that never stopped would not look at this tick.
+            let is_own = is_new || self.session.is_in_doubt(tick, editors);
+            let edits = self.propose(&graph, tick, is_own, &mut evolved.trace)?;
             let mut next = here;
             if !edits.is_empty() {
-                self.admit(&Graph::open(store, here)?, &edits)?;
+                self.count(&Graph::open(store, here)?, &edits)?;
                 let commit = commit(store, &[here], &edits)?;
                 next = commit.pin();
-                if Graph::open(store, next).is_err() {
+                if !commit.was_there() {
                     commit.clone().admit(store)?;
                 }
                 if next != recorded {
+                    // Nothing of a probe remains, so nobody saves its commits.
+                    #[cfg(feature = "sqlite")]
+                    if !self.session.state().is_probe() {
+                        self.learned.push(commit.clone());
+                    }
                     evolved.commits.push(commit);
                 }
             }
             next_tick = Some(tick + 1);
             if next == recorded {
-                next_tick = self.session.next_stale(tick + 1, self.editors.ever());
+                next_tick = self.next_to_learn(store, tick + 1)?;
+                is_new = false;
             } else {
+                is_new = true;
                 let after = Graph::open(store, next)?;
                 redirect(&mut self.session, tick + 1, &after)?;
             }
         }
         Ok(evolved)
     }
+    /// The next tick with an editor in doubt. What was an editor only in a graph that
+    /// no tick has any more does not count: a session that was opened again does not
+    /// know of it, and both have to do the same work.
+    fn next_to_learn(&self, store: &Store<'_>, mut from: u64) -> Result<Option<u64>, Error> {
+        let (session, ever) = (&self.session, self.editors.ever());
+        while let Some(tick) = session.next_stale(from, ever) {
+            if tick >= session.ticks() {
+                break;
+            }
+            let graph = Graph::open(store, session.pin(tick)?)?;
+            for id in ever {
+                let is_in_doubt = session.state().stale.contains((tick, *id));
+                if is_in_doubt
+                    && graph.contains(*id)?
+                    && session.operations().is_editor(&graph.get(*id)?)
+                {
+                    return Ok(Some(tick));
+                }
+            }
+            from = tick + 1;
+        }
+        Ok(None)
+    }
     /// Count what building a commit looks at: every row it touches, once.
-    fn admit(&self, graph: &Graph<'_>, edits: &[Edit]) -> Outcome<(), O> {
+    fn count(&self, graph: &Graph<'_>, edits: &[Edit]) -> Outcome<(), O> {
         let mut owners = BTreeSet::new();
         for edit in edits {
             owners.extend(match edit {
@@ -290,12 +391,9 @@ impl<O: Evolve> Evolution<O> {
         &mut self,
         graph: &Graph<'_>,
         tick: u64,
+        is_own: bool,
         trace: &mut Trace,
     ) -> Outcome<Vec<Edit>, O> {
-        let ops = self.session.operations();
-        let meter = self.session.meter();
-        self.editors
-            .follow(ops, meter, graph.store(), graph.commit())?;
         // Evidence can name an occurrence that no longer exists by then.
         for id in self.session.state().evidence.at(tick) {
             Refusal::unless(graph.get(id), Refusal::Stranded(id))?;
@@ -314,7 +412,14 @@ impl<O: Evolve> Evolution<O> {
             edits: edits.len() as u64,
             ..Work::default()
         };
-        self.session.meter().charge(work, work)?;
+        let meter = self.session.meter();
+        match is_own {
+            true => meter.charge(work, work)?,
+            false => {
+                meter.charge(Work::default(), work)?;
+                meter.restore(work)?;
+            }
+        }
         Ok(edits)
     }
 }

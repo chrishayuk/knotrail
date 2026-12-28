@@ -1,6 +1,6 @@
 # Update
 
-[Operations](README.md) · Mutate · Experimental · ordered2 and compute
+[Operations](README.md) · Mutate · ordered2 and compute
 
 Change the contribution of East without changing its supplier.
 

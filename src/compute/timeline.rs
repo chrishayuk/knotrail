@@ -290,6 +290,63 @@ impl<V> Timeline<V> {
         let runs = self.runs.iter();
         runs.filter_map(move |(id, runs)| Some((*id, self.find(&latest(runs, tick)?.cause)?)))
     }
+    /// Every occurrence with a run, by ID.
+    #[cfg(feature = "sqlite")]
+    pub fn nodes(&self) -> impl Iterator<Item = Id> + '_ {
+        self.runs.keys().copied()
+    }
+    #[cfg(feature = "sqlite")]
+    pub fn has_runs(&self, node: Id) -> bool {
+        self.runs.contains_key(&node)
+    }
+    /// What holds from which tick up to which, within a range. The last run ends
+    /// with the highest number there is.
+    #[cfg(feature = "sqlite")]
+    pub fn spans(&self, node: Id, start: u64, end: u64) -> Vec<(u64, u64, Origin)> {
+        let Some(runs) = self.runs.get(&node) else {
+            return vec![];
+        };
+        let mut spans: Vec<(u64, u64, Option<Origin>)> = vec![];
+        for (first, held) in runs.from(start).take_while(|(first, _)| *first < end) {
+            if let Some((_, until, _)) = spans.last_mut() {
+                *until = first;
+            }
+            let origin = held.as_ref().map(Stored::origin);
+            spans.push((first.max(start), end, origin));
+        }
+        let held = spans.into_iter();
+        held.filter_map(|(first, until, origin)| Some((first, until, origin?)))
+            .collect()
+    }
+    /// Take back what a save says of an occurrence that has no run here: ranges of
+    /// ticks in ascending order, none of which overlap.
+    #[cfg(feature = "sqlite")]
+    pub fn restore(&mut self, node: Id, spans: Vec<(u64, u64, Placed<V>)>) {
+        let mut runs = Runs::default();
+        let mut end = 0;
+        let mut last: Option<Origin> = None;
+        for (first, until, placed) in spans {
+            if end < first && last.is_some() {
+                runs.insert(end, None);
+                last = None;
+            }
+            let origin = placed.origin();
+            if last != Some(origin) {
+                if placed.kept.waits().is_some() {
+                    self.waited.insert(node);
+                }
+                self.live.hold(Some(&placed.kept));
+                runs.insert(first, Some(origin.into()));
+            }
+            (end, last) = (until, Some(origin));
+        }
+        if last.is_some() && end < u64::MAX {
+            runs.insert(end, None);
+        }
+        if !runs.is_empty() {
+            self.runs.insert(node, runs);
+        }
+    }
     pub fn forget(&mut self, node: Id) {
         self.waited.remove(&node);
         for origin in self
@@ -303,7 +360,7 @@ impl<V> Timeline<V> {
         }
     }
     /// Every distinct result that holds at some tick, by cause.
-    #[cfg(any(test, feature = "sqlite"))]
+    #[cfg(test)]
     pub fn iter(&self) -> impl Iterator<Item = &Kept<V>> {
         let mut all: Vec<_> = self.live.iter().collect();
         all.sort_unstable_by_key(|kept| kept.cause);

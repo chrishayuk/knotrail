@@ -299,29 +299,6 @@ fn history_of(seed: u64, met: &mut Met) {
         *met.kinds.entry(entry.kind() as u8).or_default() += 1;
     }
 }
-/// An archive keeps one commit for a session, so it cannot keep this one.
-#[cfg(feature = "sqlite")]
-#[test]
-fn an_archive_refuses_a_session_on_several_commits() {
-    let file = std::env::temp_dir().join(format!("knotrail-mixed-{}", std::process::id()));
-    _ = std::fs::remove_file(&file);
-    let archive = Archive::open(&file, Bits, 1 << 20).unwrap();
-    let mut store = Store::new();
-    let all = commits(&mut store);
-    let open = |pin| Graph::open(&store, pin).unwrap();
-    let mut s = Session::new(Pupil::default(), &open(all[0]), LIMITS).unwrap();
-    s.observe(&open(all[0]), []).unwrap();
-    s.revise_from(&open(all[1]), 1, None).unwrap();
-    let refused = archive.save("s", &s).unwrap_err();
-    assert!(matches!(
-        refused,
-        Failure::Graph(knotrail::Error::Unsupported)
-    ));
-    s.revise_from(&open(all[1]), 0, None).unwrap();
-    archive.save("s", &s).unwrap();
-    drop(archive);
-    std::fs::remove_file(&file).unwrap();
-}
 #[test]
 fn a_revision_that_lacks_what_was_observed_later_is_refused() {
     let mut store = Store::new();
@@ -407,10 +384,9 @@ fn earlier_ticks_keep_their_commit_and_the_log_says_why() {
     };
     assert_eq!((last.fact().unwrap(), last.commit()), (revise, all[4]));
     // An evolution finds out for itself what later ticks run on.
+    assert_eq!(log.begin().subject, Subject::Session);
     let budget = Budget::UNLIMITED;
     let made = log.evolution(Pupil::default(), &Bits, &mut store, LIMITS, budget);
-    assert!(matches!(
-        made,
-        Err(Unmade::OtherKind { .. } | Unmade::OtherCommit { .. })
-    ));
+    let refused = made.unwrap_err();
+    assert_eq!(refused.to_string(), "the log is that of a session");
 }

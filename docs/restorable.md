@@ -2,7 +2,7 @@
 
 [Computation](compute.md) · [Storage for v0.9](storage-0.9.md)
 
-**For v0.9, which is not built yet.** The rules hold for v0.8.0 too, except where it says otherwise.
+**For v0.9.** The rules hold for v0.8.0 too, except where it says otherwise.
 
 Knotrail can stop a session and go on in another process as if nothing had happened. That covers what it can see: the graph, what was observed, and results. **State that is kept anywhere else is lost, and the session goes on differently without anybody noticing.** This page says where each kind of state belongs.
 

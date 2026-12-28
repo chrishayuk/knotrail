@@ -1,6 +1,5 @@
 """Sessions whose operations are Python functions."""
 
-import os
 from dataclasses import dataclass, field
 from typing import Callable, NamedTuple, Optional
 
@@ -103,14 +102,15 @@ class Session(Handle):
             limits={"operations": limit, "remembered": remembered}))
 
     @classmethod
-    def resume(cls, store, path, name, operations, limit=1 << 20, remembered=1 << 24,
+    def resume(cls, store, name, operations, limit=1 << 20, remembered=1 << 24,
                capacity=CAPACITY):
-        """Continue a saved session, in any process. Nothing is computed before the
-        next change or `settle`."""
+        """Continue a session saved in the repository of this store, in any process.
+        Results that are whole there hold at once. The next change or `settle`
+        computes the rest."""
         session = cls.__new__(cls)
         session._start(operations, call(
-            "resume", store=store.number, path=os.fspath(path), name=name,
-            operations=operations.raw(), capacity=capacity,
+            "resume", store=store.number, name=name, operations=operations.raw(),
+            capacity=capacity,
             limits={"operations": limit, "remembered": remembered}))
         return session
 
@@ -192,9 +192,11 @@ class Session(Handle):
     def ticks(self):
         return self._call("describe_session")["ticks"]
 
-    def save(self, path, name, capacity=CAPACITY):
-        """Save under a name. Publish the commit as well, since resuming needs it."""
-        self._call("save", path=os.fspath(path), name=name, capacity=capacity)
+    def save(self, name, capacity=CAPACITY):
+        """Save under a name, in the repository of the store. Whatever commit the session
+        followed has to be on a branch there. `capacity` bounds the bytes of results that
+        all sessions of the repository keep together."""
+        self._call("save", name=name, capacity=capacity)
 
     def stop(self):
         """End the change that is running, from another thread or an operation.

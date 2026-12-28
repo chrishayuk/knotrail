@@ -52,8 +52,8 @@ impl Operations for Fuse {
     fn version(&self) -> Pin {
         self.toy.version()
     }
-    fn method(&self, node: &Occurrence<'_>) -> Option<Pin> {
-        self.burn().method(node)
+    fn methods(&self) -> Option<&dyn Methods> {
+        self.burn().methods()
     }
     fn run(&self, call: Call<'_, f64>) -> Result<f64, Blown> {
         self.burn().run(call)
@@ -160,7 +160,7 @@ const CHANGES: [(&str, Change); 7] = [
         })
     }),
     ("check", |e, s| {
-        assert!(e.check(s, 0..e.session().ticks())?.is_empty());
+        assert!(e.check(s, 0..e.session().ticks())?.is_clean());
         Ok(())
     }),
 ];

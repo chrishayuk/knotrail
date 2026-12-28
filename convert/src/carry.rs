@@ -29,9 +29,11 @@ pub fn carry_over(old: &Old, head: Option<Pin>, to: &str) -> Result<Value> {
     let head = head.map_or_else(|| old.head(), Ok)?;
     let roots = old.revisions(head)?;
     let partial = format!("{to}.partial-{}", std::process::id());
-    if Path::new(&partial).exists() {
-        return Err(format!("{partial} is in the way"));
-    }
+    // An empty file is taken for a new repository. Whoever made it may remove it.
+    fs::File::create_new(&partial).map_err(|e| match e.kind() {
+        ErrorKind::AlreadyExists => format!("{partial} is in the way"),
+        _ => e.to_string(),
+    })?;
     let carried = carry(old, roots, Path::new(&partial)).and_then(|report| {
         // SQLite moves the log into the file when it is closed, and cannot say
         // if that failed.

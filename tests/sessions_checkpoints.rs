@@ -1,0 +1,512 @@
+#![cfg(all(feature = "compute", feature = "sqlite"))]
+//! Checkpoints of a session in a repository: going on from them, and what happens
+//! to every saved result once a receipt found a difference.
+#[allow(dead_code)]
+mod learning;
+#[allow(dead_code)]
+mod logged;
+#[path = "saved/scratch.rs"]
+mod scratch;
+#[path = "stored/seal.rs"]
+mod seal;
+
+use knotrail::{
+    compute::{tables::Failed, *},
+    ordered2::*,
+    Error, Pin,
+};
+use learning::{base, LIMITS};
+use logged::{seen, Bits, Pupil, Seen, CALLS, PROMPT, WAITS};
+use rusqlite::Connection;
+use scratch::Scratch;
+use std::sync::{atomic::Ordering::Relaxed, Arc, Mutex, MutexGuard};
+
+const NAME: &str = "main";
+const OTHER: &str = "other";
+const ROOMY: u64 = 1 << 24;
+const FREE: Budget = Budget::UNLIMITED;
+const VALUES: [f64; 4] = [1.0, 0.5, 0.375, 0.25];
+const RESULTS: &str = "SELECT count(*) FROM knotrail_result";
+const PLACED: &str = "SELECT count(*) FROM knotrail_placed";
+/// Results that differ from the right ones although their causes are the same.
+const WRONG: u64 = 1;
+
+/// Calls are counted for the whole process.
+fn alone() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+struct Desk {
+    scratch: Scratch,
+    repo: Repository,
+    store: Store<'static>,
+    sessions: Arc<Sessions<Bits>>,
+    first: Pin,
+}
+impl Desk {
+    fn new() -> Self {
+        let scratch = Scratch::new();
+        let file = scratch.0.join("graph");
+        let mut repo = Repository::create(&file, Durability::System).unwrap();
+        let first = commit(&Store::new(), &[], &base(0.0)).unwrap();
+        repo.publish("base", &first, &[]).unwrap();
+        let store = repo.load(Verify::OnRead).unwrap();
+        let sessions = Arc::new(Sessions::of(&mut repo, Bits, ROOMY).unwrap());
+        let first = first.pin();
+        Self {
+            scratch,
+            repo,
+            store,
+            sessions,
+            first,
+        }
+    }
+    fn graph(&self) -> Graph<'_> {
+        Graph::open(&self.store, self.first).unwrap()
+    }
+    fn db(&self) -> Connection {
+        Connection::open(self.scratch.0.join("graph")).unwrap()
+    }
+    fn run(&self, sql: &str) {
+        self.db().execute_batch(sql).unwrap();
+    }
+    fn count(&self, sql: &str) -> i64 {
+        self.db().query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+    fn audit(&self, name: &str) -> Result<Serving, Failed> {
+        let mut db = self.db();
+        let tx = db.transaction().unwrap();
+        tables::audit(&tx, &self.repo.lineage(), name)
+    }
+    /// A session that was told all values, settled.
+    fn session(&self, drift: u64, options: Options) -> Session<Pupil> {
+        let graph = self.graph();
+        let mut session = Session::new(drifting(drift), &graph, options).unwrap();
+        for value in VALUES {
+            let values = [(PROMPT, value), (WAITS, 1.0)];
+            session.observe(&graph, values).unwrap();
+        }
+        session.settle(&graph).unwrap();
+        session
+    }
+    fn evolution(&mut self, drift: u64) -> Evolution<Pupil> {
+        let graph = Graph::open(&self.store, self.first).unwrap();
+        let mut evolution = Evolution::new(drifting(drift), &graph, LIMITS).unwrap();
+        for value in VALUES {
+            let values = [(PROMPT, value), (WAITS, 1.0)];
+            evolution.observe(&mut self.store, values).unwrap();
+        }
+        evolution.settle(&self.store).unwrap();
+        evolution
+    }
+    fn save(&mut self, name: &str, session: &mut Session<Pupil>) {
+        self.sessions.save(&mut self.repo, name, session).unwrap();
+    }
+    fn open(&self, name: &str) -> Session<Pupil> {
+        let (ops, store) = (drifting(0), &self.store);
+        let opened = self.sessions.open(&self.repo, name, ops, store, LIMITS);
+        opened.unwrap().unwrap()
+    }
+    fn open_evolution(&mut self) -> Evolution<Pupil> {
+        self.store = self.repo.load(Verify::OnRead).unwrap();
+        let (ops, store) = (drifting(0), &mut self.store);
+        let opened = self
+            .sessions
+            .open_evolution(&self.repo, NAME, ops, store, LIMITS);
+        opened.unwrap().unwrap()
+    }
+    /// Save a checkpoint of a session and verify it with honest operations.
+    fn mark(&mut self, session: &mut Session<Pupil>) -> Receipt {
+        self.save(NAME, session);
+        let checkpoint = session.checkpoint(&self.graph(), &Bits).unwrap();
+        self.sessions
+            .save_checkpoint(&mut self.repo, NAME, session, &checkpoint)
+            .unwrap();
+        let log = self.sessions.log(&self.repo, NAME).unwrap().unwrap();
+        let entry = log.last_entry();
+        log.verify_session(entry, drifting(0), &Bits, &self.store, LIMITS, FREE)
+            .unwrap()
+    }
+    fn mark_evolution(&mut self, evolution: &mut Evolution<Pupil>) -> Receipt {
+        let sessions = self.sessions.clone();
+        sessions
+            .save_evolution(&mut self.repo, NAME, evolution)
+            .unwrap();
+        let checkpoint = evolution.checkpoint(&self.store, &Bits).unwrap();
+        sessions
+            .save_evolution_checkpoint(&mut self.repo, NAME, evolution, &checkpoint)
+            .unwrap();
+        let log = sessions.log(&self.repo, NAME).unwrap().unwrap();
+        let mut store = self.repo.load(Verify::OnRead).unwrap();
+        let entry = log.last_entry();
+        log.verify_evolution(entry, drifting(0), &Bits, &mut store, LIMITS, FREE)
+            .unwrap()
+    }
+}
+trait LastEntry {
+    fn last_entry(&self) -> u64;
+}
+impl LastEntry for Log {
+    fn last_entry(&self) -> u64 {
+        self.entries().last().unwrap().number()
+    }
+}
+fn drifting(drift: u64) -> Pupil {
+    let ops = Pupil::default();
+    ops.drift.store(drift, Relaxed);
+    ops
+}
+/// Operations are honest from now on.
+fn mend(session: &Session<Pupil>) {
+    session.operations().drift.store(0, Relaxed);
+}
+fn calls<T>(work: impl FnOnce() -> T) -> (u64, T) {
+    let before = CALLS.load(Relaxed);
+    let done = work();
+    (CALLS.load(Relaxed) - before, done)
+}
+fn settled(session: &mut Session<Pupil>, graph: &Graph<'_>) -> Seen {
+    session.settle(graph).unwrap();
+    for (tick, id) in (0..session.ticks()).flat_map(|t| (1..=8).map(move |id| (t, id))) {
+        if session.status(tick, id) == Some(Status::Lost) {
+            session.demand(graph, tick, [id]).unwrap();
+        }
+    }
+    seen(session)
+}
+/// Without any row of a result, opening takes over what the checkpoint has. The
+/// next tick then needs nothing from before it.
+#[test]
+fn opening_without_rows_goes_on_from_the_checkpoint() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let mut one = desk.session(0, LIMITS);
+    let receipt = desk.mark(&mut one);
+    assert_eq!(receipt.finding, None);
+    assert_eq!(one.admit(&receipt), Ok(true));
+    desk.save(NAME, &mut one);
+    let serving = desk.audit(NAME).unwrap();
+    assert_eq!(serving.goes_on_from, Some(receipt.entry));
+    let whole = desk.open(NAME);
+    assert_eq!(whole.checkpoints(), one.checkpoints());
+
+    desk.sessions.forget_results(&mut desk.repo).unwrap();
+    let next = [(PROMPT, 2.0), (WAITS, 1.0)];
+    let graph = desk.graph();
+    one.observe(&graph, next).unwrap();
+    let mut left = desk.open(NAME);
+    assert_eq!(left.status(0, PROMPT), Some(Status::Lost));
+    assert!(left.status(3, PROMPT).is_some_and(|s| s != Status::Lost));
+    let (with, _) = calls(|| left.observe(&graph, next).unwrap());
+    assert_eq!(left.spent().restoring, Default::default());
+    assert!(settled(&mut left, &graph) == seen(&one));
+
+    desk.run("DELETE FROM knotrail_checkpoint");
+    let mut bare = desk.open(NAME);
+    let (without, _) = calls(|| bare.observe(&graph, next).unwrap());
+    assert!(with < without, "{with} {without}");
+    assert!(settled(&mut bare, &graph) == seen(&one));
+}
+/// The receipt of a checkpoint that was saved earlier is admitted after opening,
+/// and the next checkpoint builds on that one. A change before it still voids it.
+#[test]
+fn an_opened_session_knows_where_its_checkpoints_stand() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let mut one = desk.session(0, LIMITS);
+    let receipt = desk.mark(&mut one);
+    let mut opened = desk.open(NAME);
+    assert_eq!(opened.checkpoints(), one.checkpoints());
+    assert_eq!(opened.checkpoints().len(), 1);
+    assert_eq!(opened.admit(&receipt), Ok(true));
+    desk.save(NAME, &mut opened);
+
+    let mut opened = desk.open(NAME);
+    assert!(opened.checkpoints()[0].has_authority());
+    let graph = desk.graph();
+    opened.observe(&graph, [(PROMPT, 2.0)]).unwrap();
+    let next = desk.mark(&mut opened);
+    assert_eq!((next.from, next.finding), (receipt.entry, None));
+    // It has only the commits since the first one, so without that it is of no use.
+    assert_eq!(opened.admit(&next), Ok(true));
+    desk.save(NAME, &mut opened);
+    desk.run("DELETE FROM knotrail_checkpoint WHERE number=(SELECT min(number) FROM knotrail_checkpoint)");
+    let serving = desk.audit(NAME).unwrap();
+    assert_eq!(
+        (serving.lost, serving.stranded),
+        (vec![receipt.entry], vec![next.entry])
+    );
+
+    let mut opened = desk.open(NAME);
+    let graph = desk.graph();
+    opened.intervene(&graph, 0, PROMPT, Some(0.75)).unwrap();
+    assert!(opened.checkpoints().iter().all(|standing| standing.is_void));
+}
+/// A value that a codec reads as another one is not taken over, though the digest
+/// of its bytes is right.
+struct Shifted;
+impl Codec for Shifted {
+    type Value = f64;
+    fn version(&self) -> Pin {
+        Bits.version()
+    }
+    fn encode(&self, value: &f64) -> Vec<u8> {
+        Bits.encode(value)
+    }
+    fn decode(&self, bytes: &[u8]) -> Option<f64> {
+        Bits.decode(bytes).map(|value| value + 1.0)
+    }
+}
+#[test]
+fn a_row_that_reads_as_another_value_is_damaged() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let mut one = desk.session(0, LIMITS);
+    desk.save(NAME, &mut one);
+    let sessions = Arc::new(Sessions::of(&mut desk.repo, Shifted, ROOMY).unwrap());
+    let opened = sessions.open(&desk.repo, NAME, drifting(0), &desk.store, LIMITS);
+    let opened = opened.unwrap().unwrap();
+    assert!(sessions.rejected() > 0);
+    let values = (1..=8).filter_map(|id| opened.value(3, id));
+    assert_eq!(values.count(), 0);
+    _ = desk.open(NAME);
+    assert_eq!(desk.sessions.rejected(), 0);
+}
+/// Whatever is wrong with a result, its cause is that of the right one. So nothing
+/// that was computed before may come back by its cause: not from the memory of this
+/// session, not from the repository and not from another session there.
+#[test]
+fn nothing_computed_before_a_refutation_is_used_after_it() {
+    let _alone = alone();
+    for remembered in [0, 100] {
+        let options = Options {
+            remembered,
+            ..LIMITS
+        };
+        let mut desk = Desk::new();
+        let right = seen(&desk.session(0, LIMITS));
+        // Another session has the same causes, and shares the results.
+        let mut running = desk.session(WRONG, options.clone());
+        desk.save(OTHER, &mut running);
+        let mut one = desk.session(WRONG, options);
+        let receipt = desk.mark(&mut one);
+        assert!(receipt.finding.is_some());
+        [&one, &running].into_iter().for_each(mend);
+        assert!(desk.count(RESULTS) > 0);
+
+        // Until it is saved, only this session knows.
+        assert_eq!(one.admit(&receipt), Ok(true));
+        let graph = Graph::open(&desk.store, desk.first).unwrap();
+        assert!(settled(&mut one, &graph) == right, "running, {remembered}");
+        desk.sessions.save(&mut desk.repo, NAME, &mut one).unwrap();
+        assert!(seen(&desk.open(NAME)) == right, "opened, {remembered}");
+        assert!(desk.audit(NAME).unwrap().goes_on_from.is_none());
+
+        // The other one had results in the file. Now it has none there.
+        let mut opened = desk.open(OTHER);
+        assert!(settled(&mut opened, &graph) == right, "other, {remembered}");
+        // The one that runs still has them, and its save gives them up.
+        assert!(seen(&running) != right);
+        running.observe(&graph, []).unwrap();
+        desk.sessions
+            .save(&mut desk.repo, OTHER, &mut running)
+            .unwrap();
+        assert!(settled(&mut running, &graph) == settled(&mut opened_with(&desk), &graph));
+        desk.sessions
+            .save(&mut desk.repo, OTHER, &mut running)
+            .unwrap();
+        let mut fresh = desk.session(0, LIMITS);
+        fresh.observe(&graph, []).unwrap();
+        assert!(seen(&desk.open(OTHER)) == seen(&fresh), "{remembered}");
+        assert!(desk.audit(OTHER).is_ok() && desk.audit(NAME).is_ok());
+    }
+}
+fn opened_with(desk: &Desk) -> Session<Pupil> {
+    desk.open(OTHER)
+}
+/// The same for a session that was opened, which can look into the repository, and
+/// for results that were superseded before the checkpoint and are remembered.
+#[test]
+fn nothing_remembered_or_recalled_from_before_a_refutation_comes_back() {
+    let _alone = alone();
+    let options = Options {
+        remembered: 1 << 20,
+        ..LIMITS
+    };
+    let mut desk = Desk::new();
+    let right = seen(&desk.session(0, LIMITS));
+    let mut one = desk.session(WRONG, options);
+    // What this supersedes is remembered.
+    one.intervene(&desk.graph(), 0, PROMPT, Some(3.0)).unwrap();
+    one.settle(&desk.graph()).unwrap();
+    let receipt = desk.mark(&mut one);
+    assert!(receipt.finding.is_some());
+    mend(&one);
+
+    let mut opened = desk.open(NAME);
+    assert_eq!(opened.admit(&receipt), Ok(true));
+    assert_eq!(one.admit(&receipt), Ok(true));
+    let graph = desk.graph();
+    for session in [&mut opened, &mut one] {
+        session.settle(&graph).unwrap();
+        session.intervene(&graph, 0, PROMPT, None).unwrap();
+        assert!(settled(session, &graph) == right);
+    }
+}
+/// The entry with the receipt and the end of all results are one transaction.
+#[test]
+fn a_refutation_is_saved_with_the_end_of_all_results_or_not_at_all() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let right = seen(&desk.session(0, LIMITS));
+    let mut one = desk.session(WRONG, LIMITS);
+    let receipt = desk.mark(&mut one);
+    mend(&one);
+    assert_eq!(one.admit(&receipt), Ok(true));
+    let before = (desk.count(RESULTS), desk.count(PLACED));
+    let entries = "SELECT count(*) FROM knotrail_log";
+    let logged = desk.count(entries);
+    for table in ["knotrail_result", "knotrail_placed", "knotrail_derived"] {
+        desk.run(&format!(
+            "CREATE TRIGGER stop BEFORE DELETE ON {table}
+             BEGIN SELECT RAISE(ABORT, 'stopped'); END"
+        ));
+        let stopped = desk.sessions.save(&mut desk.repo, NAME, &mut one);
+        desk.run("DROP TRIGGER stop");
+        if stopped.is_ok() {
+            panic!("{table} is not dropped");
+        }
+        assert_eq!((desk.count(RESULTS), desk.count(PLACED)), before);
+        assert_eq!(desk.count(entries), logged);
+    }
+    desk.save(NAME, &mut one);
+    assert_eq!((desk.count(RESULTS), desk.count(PLACED)), (0, 0));
+    assert_eq!(desk.count(entries), logged + 1);
+    let mut opened = desk.open(NAME);
+    assert!(settled(&mut opened, &desk.graph()) == right);
+}
+/// The graphs of an evolution were learned from the results that were wrong. After
+/// going back to the first commit they are learned again.
+#[test]
+fn an_evolution_learns_again_after_a_refutation() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let right = {
+        let mut other = Desk::new();
+        let honest = other.evolution(0);
+        seen(honest.session())
+    };
+    // Its graphs were learned before anything was wrong. Another commit would be no
+    // finding, but a refusal.
+    let mut one = desk.evolution(0);
+    one.release(&desk.store, 3).unwrap();
+    one.session().operations().drift.store(WRONG, Relaxed);
+    one.settle(&desk.store).unwrap();
+    let receipt = desk.mark_evolution(&mut one);
+    assert!(receipt.finding.is_some());
+    mend(one.session());
+    assert_eq!(one.admit(&receipt), Ok(true));
+    let first = desk.first;
+    one.rebase(&mut desk.store, first).unwrap();
+    one.settle(&desk.store).unwrap();
+    assert!(seen(one.session()) == right);
+    let sessions = desk.sessions.clone();
+    sessions
+        .save_evolution(&mut desk.repo, NAME, &mut one)
+        .unwrap();
+    assert!(seen(desk.open_evolution().session()) == right);
+}
+/// If a row of a tick is damaged, graphs are learned again only since the last
+/// checkpoint that counts.
+#[test]
+fn an_evolution_without_the_rows_of_its_ticks_starts_from_the_checkpoint() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let mut one = desk.evolution(0);
+    let receipt = desk.mark_evolution(&mut one);
+    assert_eq!(receipt.finding, None);
+    assert_eq!(one.admit(&receipt), Ok(true));
+    one.observe(&mut desk.store, [(PROMPT, 2.0), (WAITS, 1.0)])
+        .unwrap();
+    one.settle(&desk.store).unwrap();
+    let sessions = desk.sessions.clone();
+    sessions
+        .save_evolution(&mut desk.repo, NAME, &mut one)
+        .unwrap();
+    let right = seen(one.session());
+    let lost = "DELETE FROM knotrail_tick WHERE tick=1; DELETE FROM knotrail_placed;
+        DELETE FROM knotrail_result";
+    let mut asked = vec![];
+    for also in ["", "DELETE FROM knotrail_checkpoint"] {
+        desk.run(lost);
+        desk.run(also);
+        let (count, mut opened) = calls(|| desk.open_evolution());
+        asked.push(count);
+        opened.settle(&desk.store).unwrap();
+        let commits = |e: &Evolution<Pupil>| -> Vec<Option<Pin>> {
+            (0..5).map(|tick| e.session().revision_at(tick)).collect()
+        };
+        assert!(commits(&opened) == commits(&one));
+        for (tick, id) in (0..5).flat_map(|t| (0..=110).map(move |id| (t, id))) {
+            if opened.session().status(tick, id) == Some(Status::Lost) {
+                match opened.demand(&desk.store, tick, [id]) {
+                    Ok(_) => {}
+                    // One that this graph does not have.
+                    Err(Refusal::Absent(_)) => {}
+                    other => _ = other.unwrap(),
+                }
+            }
+        }
+        seen(opened.session()).assert_part_of(&right, &|| also.into());
+    }
+    assert!(asked[0] < asked[1], "{asked:?}");
+}
+/// A second save of the same session is refused, and says so.
+#[test]
+fn a_checkpoint_of_another_session_is_not_kept() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let mut one = desk.session(0, LIMITS);
+    let mut other = desk.session(0, LIMITS);
+    desk.save(NAME, &mut one);
+    desk.save(OTHER, &mut other);
+    let checkpoint = one.checkpoint(&desk.graph(), &Bits).unwrap();
+    let kept = desk
+        .sessions
+        .save_checkpoint(&mut desk.repo, OTHER, &mut other, &checkpoint);
+    let kept = format!("{:?}", kept.unwrap_err());
+    assert!(kept.contains(&format!("{:?}", Error::Missing)), "{kept}");
+    assert_eq!(desk.count("SELECT count(*) FROM knotrail_checkpoint"), 0);
+}
+/// The number of refuted checkpoints is in the row of the session, and the log says
+/// it too. A row with another number is refused, although its digest and the sum over
+/// the list of sessions are right.
+#[test]
+fn the_audit_counts_the_receipts_that_found_a_difference() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let mut one = desk.session(WRONG, LIMITS);
+    let receipt = desk.mark(&mut one);
+    assert_eq!(one.admit(&receipt), Ok(true));
+    desk.save(NAME, &mut one);
+    assert!(desk.audit(NAME).is_ok());
+    let db = desk.db();
+    let content = "SELECT content FROM knotrail_session";
+    let mut content: Vec<u8> = db.query_row(content, [], |r| r.get(0)).unwrap();
+    // Behind it are only the byte of an index that is not there and the sum.
+    let at = content.len() - 32 - 1 - 8;
+    assert_eq!(content[at..at + 8], 1u64.to_le_bytes());
+    content[at] = 0;
+    let name = NAME.as_bytes();
+    let sealed = [
+        &b"knotrail.session.4"[..],
+        &(name.len() as u64).to_le_bytes(),
+        name,
+        &content,
+    ];
+    let digest = knotrail::pin(&sealed.concat());
+    let set = "UPDATE knotrail_session SET content=?1, digest=?2";
+    db.execute(set, (content, digest)).unwrap();
+    seal::seal(&db);
+    assert!(matches!(desk.audit(NAME), Err(Failed::Session)));
+}
