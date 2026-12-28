@@ -88,6 +88,29 @@ A merge combines changes by occurrence and by complete ordered row. Two differen
 
 `revert` takes back one commit and keeps what came later, under the same rules for conflicts. The result is a new commit, and the history keeps the one that was taken back. A merge commit is taken back towards its first parent.
 
+### A conflict that is none
+
+**In v0.9.0 `merge` and `revert` can name a conflict where there is none.** It is `Conflict::Combined(Error::Missing)`. Usually that is a real one: one side removed an occurrence that the other began to use. But `Error::Missing` also says that the store cannot find an object in the repository, and the two are not told apart. This is to be repaired in v0.10.0.
+
+The ordinary way there needs two processes that have the same evolution open:
+
+1. One corrects the past, saves, compacts and removes the old packs. The commits that it replaced are dropped, because no branch or session names them any more.
+2. The other still has their pins and merges two of them, or takes one back.
+
+A store loaded with `Verify::OnRead` can show it too if its file is overwritten or damaged from outside.
+
+**If a conflict says `Missing`, do not resolve it by hand:**
+
+1. Load the repository again.
+2. Take the commits from the branches, or from the evolution opened again.
+3. Merge again. If the conflict is still there and the file is not damaged, it is a real one.
+
+If a commit is then refused as `Error::Missing`, it is no longer in the repository.
+
+This was tried with v0.9.0 on 60 random histories. 415 of 860 merges and 112 of 860 calls of `revert` on commits from before gave a false conflict. After loading again, every one of these 527 was refused as `Error::Missing`. Merging or taking back commits of the evolution as it was then gave the same as in a copy that was never compacted, real conflicts included. The saves of the other process were refused in all 60, and the file kept the newer work. No wrong graph was found to be published. A damaged file was not tried this way.
+
+The command line, the Workbench and the MCP server do not merge. The C and Python bindings give the conflict as an error, and there the place is `["combined", "something required is not there"]`.
+
 A repository can also keep notes, such as why a commit was accepted. They are published together with a commit or on their own, belong to no graph and stay through compaction and backup. Kinds that begin with `knotrail.` are kept for the engine and refused from anybody else. [Replacing part of a graph](substitution.md) uses them for its receipts.
 
 ## What reaches what
