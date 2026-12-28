@@ -7,6 +7,10 @@
 //! check hands out. What a healthy save deletes, such as rows that end and results that
 //! no longer fit, does not come through here.
 //!
+//! So the compiler holds that `Ledger::clear_span` drops a damaged row, and `Ledger::open`
+//! all counts, only behind the gate. No test does: no damage is known where dropping them
+//! without it does harm.
+//!
 //! Healthy saves share some statements with repairs, and there the compiler can hold only
 //! what takes [`Sound`] as an argument. Two places open the gate first and rely on that:
 //!

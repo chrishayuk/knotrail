@@ -42,8 +42,10 @@ pub enum Failure {
     #[cfg(feature = "sqlite")]
     Reserved(String),
     /// SQLite's check of the whole file found this damage, now or in an earlier call on
-    /// this [`Repository`](super::Repository), and it cannot be repaired. Nothing was
-    /// written, and nobody may write to the file any more. Go on from a backup.
+    /// this [`Repository`](super::Repository), and nothing was written. If a compaction
+    /// says so and only saved results or rows of ticks are damaged,
+    /// `Sessions::forget_results` repairs them. It refuses anything else. Then nobody may
+    /// write to the file any more. Go on from a backup.
     #[cfg(feature = "sqlite")]
     File(String),
     /// It cannot be read which commits a saved session needs. So a compaction
@@ -87,8 +89,9 @@ impl fmt::Display for Failure {
             #[cfg(feature = "sqlite")]
             Self::File(said) => write!(
                 f,
-                "nothing was written, because the file is damaged: {said}. Do not write to it any \
-                 more, and go on from a backup"
+                "nothing was written, because the file is damaged: {said}. If this was a \
+                 compaction, `Sessions::forget_results` may repair it. If that is refused too, \
+                 do not write to the file any more, and go on from a backup"
             ),
             #[cfg(feature = "sqlite")]
             Self::Unnamed { session, why } => write!(

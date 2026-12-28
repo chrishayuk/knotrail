@@ -20,7 +20,7 @@ use knotrail::{
 };
 use rusqlite::{types::Value, Connection};
 use saved::{Bytes, Sums, LIMITS};
-use std::{collections::BTreeMap, env, fs, sync::Arc};
+use std::{collections::BTreeMap, env, fs, path::Path, sync::Arc};
 
 const TREES: [&str; 6] = [
     "knotrail_tick",
@@ -354,5 +354,80 @@ fn a_file_that_was_repaired_takes_every_write() {
     repo.branch("one", "nobody").unwrap_err();
     for (call, done) in writes(&mut repo, &sessions, &damaged, &mut healthy) {
         assert!(done.is_ok(), "{call}: {done:?}");
+    }
+}
+/// What SQLite says of the whole file, without a limit.
+fn check(file: &Path) -> Vec<String> {
+    let db = Connection::open(file).unwrap();
+    let mut check = db.prepare("PRAGMA integrity_check(100000)").unwrap();
+    let said = check.query_map([], |r| r.get(0)).unwrap();
+    said.map(|said| said.unwrap_or_else(|e: rusqlite::Error| e.to_string()))
+        .collect()
+}
+fn packs(damaged: &Damaged) -> usize {
+    let all = fs::read_dir(damaged.file().parent().unwrap()).unwrap();
+    let names = all.map(|entry| entry.unwrap().file_name());
+    let packs = names.filter(|name| name.to_string_lossy().ends_with(".pack"));
+    packs.count()
+}
+/// A repository that was just opened knows nothing of earlier refusals.
+#[test]
+fn a_compaction_never_makes_a_damaged_file_worse() {
+    let damaged = Damaged::of(NAMES.len(), TICKS);
+    let trees = TREES
+        .into_iter()
+        .chain(["knotrail_log", "knotrail_session"]);
+    let (mut refused, mut wrong) = (0, vec![]);
+    for tree in trees {
+        let damages = [damaged.foreign(tree), damaged.damages(tree)];
+        for damages in damages {
+            let step = damages.len().div_ceil(EACH).max(1);
+            for damage in damages.into_iter().step_by(step) {
+                damaged.damage(damage);
+                let Ok(mut repo) = Repository::open(&damaged.file(), Durability::System) else {
+                    continue;
+                };
+                let file = damaged.file();
+                let (before, made) = (check(&file), packs(&damaged));
+                let bytes = fs::read(&file).unwrap();
+                let compacted = repo.compact(&damaged.store, &[], 1 << 20);
+                drop(repo);
+                let after = check(&file);
+                let is_right = match &compacted {
+                    Err(Failure::File(_)) => {
+                        before != ["ok"]
+                            && packs(&damaged) == made
+                            && fs::read(&file).unwrap() == bytes
+                    }
+                    Ok(_) => before == ["ok"] && after == before,
+                    Err(_) => false,
+                };
+                if !is_right {
+                    wrong.push(format!("{tree} {damage:?}: {compacted:?}, {after:?}"));
+                }
+                refused += usize::from(compacted.is_err());
+            }
+        }
+    }
+    println!("{refused} refused");
+    assert!(refused > 0 && wrong.is_empty(), "{wrong:#?}");
+}
+/// The refusal does not stand in the way of the repair that it names.
+#[test]
+fn damaged_results_are_forgotten_before_a_compaction() {
+    let damaged = Damaged::new();
+    for tree in ["knotrail_placed", "knotrail_tick"] {
+        let (one, other) = damaged.pairs(tree)[0];
+        damaged.exchange(one, other);
+        let (mut repo, sessions) = shelf(&damaged.file());
+        for _ in 0..2 {
+            let refused = repo.compact(&damaged.store, &[], 1 << 20);
+            assert!(matches!(refused, Err(Failure::File(_))), "{refused:?}");
+        }
+        sessions.forget_results(&mut repo).unwrap();
+        repo.compact(&damaged.store, &[], 1 << 20).unwrap();
+        drop((repo, sessions));
+        assert_eq!(check(&damaged.file()), ["ok"]);
+        assert!(damaged.told(NAMES[0]) == Some(damaged.right(0, &[])));
     }
 }

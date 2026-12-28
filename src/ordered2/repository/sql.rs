@@ -69,6 +69,9 @@ pub const VERSION: &str = "PRAGMA data_version";
 /// For a file that nobody has seen yet and that is flushed as a whole.
 pub const NO_JOURNAL: &str = "PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF;";
 pub const COPY: &str = "VACUUM INTO ?1";
+/// All pages and every tree. The first message is enough.
+#[cfg(not(feature = "compute"))]
+pub const CHECK: &str = "PRAGMA integrity_check(1)";
 
 pub const ADD_NOTE: &str =
     "INSERT INTO knotrail_note(kind,pin,data) VALUES(?1,?2,?3) ON CONFLICT DO NOTHING";

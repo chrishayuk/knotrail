@@ -4,7 +4,7 @@
 //! tree names, also one that belongs to another tree, and says nothing. So damage in the
 //! map of the file, which says whose each page is, is refused and never repaired in place.
 use super::{sql, Failed};
-use crate::ordered2::Failure;
+use crate::{ordered2::Failure, Error};
 use rusqlite::{ErrorCode, Transaction};
 use std::collections::BTreeMap;
 
@@ -113,6 +113,20 @@ fn parts(line: &str) -> (String, &str) {
         [what @ .., place] => (plain(what), place.split('.').next().unwrap_or(place)),
         [] => (String::new(), ""),
     }
+}
+/// The first thing that is wrong in the file, and whether that is only in what
+/// [`forget_results`](crate::compute::Sessions::forget_results) can repair.
+pub(crate) fn damage(tx: &Transaction<'_>) -> Result<Option<(String, bool)>, Failure> {
+    let found = match check(tx) {
+        Ok(found) => found,
+        Err(failed) if is_malformed(&failed) => return Ok(Some((failed.to_string(), false))),
+        Err(Failed::Store(failure)) => return Err(failure),
+        Err(_) => return Err(Error::Damaged.into()),
+    };
+    if let Some(said) = found.beyond() {
+        return Ok(Some((said.clone(), false)));
+    }
+    Ok(found.derived.or(found.ticks).map(|said| (said, true)))
 }
 fn is(failed: &Failed, code: ErrorCode) -> bool {
     let Failed::Store(Failure::Database(error)) = failed else {
