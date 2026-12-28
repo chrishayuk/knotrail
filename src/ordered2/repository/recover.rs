@@ -31,7 +31,7 @@ use std::{
 
 /// What [`Repository::recover`] did. Of the first three it is how many rows lay in another
 /// place than their number says, and were put in order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Recovered {
     /// Rows that say which segments are in the database.
@@ -45,14 +45,32 @@ pub struct Recovered {
     /// How many rows about results of sessions were left out. That is all of them, damaged
     /// or not. They are computed again.
     pub left_out: usize,
+    /// Checkpoints that are not what the log of their session says. The rows that are there
+    /// were taken over as they are, and nobody goes on from one of these.
+    pub unfit_checkpoints: Vec<UnfitCheckpoint>,
+}
+/// A checkpoint whose row is lost or has another content, or that no entry names.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[non_exhaustive]
+pub struct UnfitCheckpoint {
+    /// The number of the session in this repository.
+    pub(super) id: i64,
+    /// The number of its entry.
+    pub entry: u64,
+    /// The name of the session.
+    pub session: String,
 }
 impl Recovered {
     /// What the new repository says about it. The format page has every line.
-    fn note(self, from: &Repository, [digest, listing]: [Pin; 2]) -> Note {
+    fn note(&self, from: &Repository, [digest, listing]: [Pin; 2]) -> Note {
         let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        let unfit = self.unfit_checkpoints.iter();
+        let unfit: String = unfit
+            .map(|one| format!(" {}:{}", one.id, one.entry))
+            .collect();
         let text = format!(
             "{RECOVERED} 1\nlineage {}\ncopy {}\ndigest {}\nlisting {}\nsegments {}\nparts {}\nnotes {}\n\
-             indexes {}\nleft_out {}\nseconds {}\n",
+             indexes {}\nleft_out {}\nunfit_checkpoints {}{unfit}\nseconds {}\n",
             hex(&from.lineage),
             hex(&from.files.copy),
             hex(&digest),
@@ -62,6 +80,7 @@ impl Recovered {
             self.notes,
             self.indexes,
             self.left_out,
+            self.unfit_checkpoints.len(),
             since.unwrap_or_default().as_secs(),
         );
         Note {
@@ -172,8 +191,9 @@ impl Repository {
     /// is refused, and nothing is left of the new one.
     ///
     /// So is every saved session: its log, that what it keeps for each tick is what the log
-    /// says, and that every commit it names is there. That needs the feature `compute`.
-    /// Without it nobody reads that.
+    /// says, and that every commit it names is there. A program without the feature
+    /// `compute` cannot read that, and refuses a repository with sessions. A checkpoint that
+    /// is not what the log says is taken over as it is and named in [`Recovered`].
     ///
     /// Last, SQLite checks the whole new file, as in [`Self::check_file`], and finds nothing,
     /// or this is refused as [`InvalidData`](std::io::ErrorKind::InvalidData).
@@ -231,6 +251,10 @@ impl Repository {
             notes: sort(&db, (sql::NOTE_NUMBERS, sql::SORT_NOTES), Damage::Notes)?,
             indexes: index_again(&db)?,
             left_out,
+            #[cfg(feature = "compute")]
+            unfit_checkpoints: rescued::unfit(&db, &self.lineage)?,
+            #[cfg(not(feature = "compute"))]
+            unfit_checkpoints: vec![],
         };
         notes::check_content(&db)?;
         let listing = Listing::to_write(&db)?.digest();

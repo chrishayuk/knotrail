@@ -169,5 +169,7 @@ pub const IS_EMPTY: &str = "SELECT NOT EXISTS(SELECT 1 FROM knotrail_placed NOT 
 /// Every session, for the commits that each names.
 /// Of all sessions, wherever they stand and whoever they belong to.
 pub const EVERY_ENTRY: &str = "SELECT count(*) FROM knotrail_log NOT INDEXED";
+pub const EVERY_CHECKPOINT: &str =
+    "SELECT session,number,content FROM knotrail_checkpoint NOT INDEXED";
 pub const EVERY_TICK: &str = "SELECT count(*) FROM knotrail_tick NOT INDEXED";
 pub const ALL_SESSIONS: &str = "SELECT content,name,digest FROM knotrail_session";

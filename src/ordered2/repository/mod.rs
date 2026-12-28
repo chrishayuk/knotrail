@@ -47,7 +47,7 @@ use crate::{
 };
 use files::{connect_safely, exists, found, is_lost, unread, Files};
 pub use meta::Recognised;
-pub use recover::Recovered;
+pub use recover::{Recovered, UnfitCheckpoint};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use segments::{check_order, packs, Listing};
 use shelf::Shelf;

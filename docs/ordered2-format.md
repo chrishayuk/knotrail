@@ -259,7 +259,7 @@ For the sum a digest counts as four u64, little endian. Each of them is added up
 
 **Results of sessions are never taken over,** damaged or not. They follow from the logs, and nothing that was rescued is to rest on them. After `Sessions::open` nothing has a value yet. `settle` computes everything again, or `demand` what is asked for. This can take as long as it took in the beginning. The next save writes the results again. Until then `compute::tables::audit` refuses as `Failed::Derived`, as after `Sessions::forget_results`. **An index that does not fit its table is made again,** since it says only what the table says.
 
-**Every saved session is checked whole.** Its log has to be complete, what it keeps for each tick has to be what the log says, and every commit that either names has to be there with its history. Entries and ticks of no session are refused, since a session was lost with them. The tables of sessions are not sorted, so one that is out of order is refused. The refusal names the first session that is not whole. **Without the feature `compute` the logs and ticks are not read,** so let a program with that feature recover a repository with sessions.
+**Every saved session is checked whole.** Its log has to be complete, what it keeps for each tick has to be what the log says, and every commit that either names has to be there with its history. Entries and ticks of no session are refused, since a session was lost with them. The tables of sessions are not sorted, so one that is out of order is refused. The refusal names the first session that is not whole. **A checkpoint is kept as it is,** also if it is not what the log says: its row is lost, has another content, or no entry names it. Then `Recovered` and the note name it, and nobody goes on from it. A checkpoint of no session is refused. **A program without the feature `compute` refuses to recover a repository with sessions,** since it cannot read any of that.
 
 **A page of parts that is there twice, or one of another table,** can hide some commits and leave the others readable. Then `compact` is refused at once. Publishing is refused at once if the beginning of a segment is not found, and otherwise goes on until a join is due, at most fifteen times, and is refused from then on. Each refusal is `Damage::Segments` and leaves the file as it was. A new commit that rests on something hidden cannot be loaded either, so stop at the first refusal of `load` with `Verify::Now` or of `check_heads`. 
 
@@ -388,6 +388,7 @@ The text is UTF-8. Each line ends with a line feed and has a name, one space and
 | `notes` | The same for `knotrail_note` |
 | `indexes` | How many indexes did not fit their table and were made again |
 | `left_out` | How many rows about results of sessions the original had, in `knotrail_placed`, `knotrail_result` and `knotrail_derived`. None is taken over |
+| `unfit_checkpoints` | How many checkpoints are not what the logs say, and then for each a space, the `id` of its session, a colon and the number of its entry. They were taken over as they are |
 | `seconds` | Since the beginning of 1970 in UTC, by the clock of the system. It can be wrong, and nothing rests on it |
 
 ## Pinned example
