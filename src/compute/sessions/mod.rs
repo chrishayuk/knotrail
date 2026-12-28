@@ -27,7 +27,7 @@ use crate::{
     Error, Pin,
 };
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fmt::Write,
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -426,11 +426,8 @@ impl<C: Codec + 'static> Sessions<C> {
         if session.state().is_probe() {
             return Err(Error::Unsupported.into());
         }
-        let named = named(session);
-        // The same one can have been learned again after a correction.
-        let mut seen = BTreeSet::new();
-        let mut commits: Vec<&Commit> = learned.iter().collect();
-        commits.retain(|c| named.contains(&c.pin()) && seen.insert(c.pin()));
+        let mut named = named(session);
+        let commits = needed(learned, &mut named);
         let named: Vec<Pin> = named.into_iter().collect();
         let lineage = repository.lineage();
         let head = branch.map(|branch| (branch, session.revision()));
@@ -529,6 +526,21 @@ fn replaced(begin: &Pin, entries: u64) -> String {
     begin.iter().for_each(|byte| _ = write!(name, "{byte:02x}"));
     _ = write!(name, "/{entries}");
     name
+}
+/// The learned commits that a save has to write: those that it names and all that they
+/// build on. The base of a [rebase](Evolution::rebase) can be one that no tick ran on
+/// since. Their parents are added to what has to be there after the save.
+fn needed<'l>(learned: &'l [Commit], named: &mut BTreeSet<Pin>) -> Vec<&'l Commit> {
+    let parents: BTreeMap<Pin, &[Pin]> = learned.iter().map(|c| (c.pin(), c.parents())).collect();
+    let mut next: Vec<Pin> = named.iter().copied().collect();
+    while let Some(pin) = next.pop() {
+        let behind = parents.get(&pin).copied().unwrap_or_default();
+        next.extend(behind.iter().filter(|parent| named.insert(**parent)));
+    }
+    // The same one can have been learned again after a correction.
+    let mut seen = BTreeSet::new();
+    let is_needed = |c: &&Commit| named.contains(&c.pin()) && seen.insert(c.pin());
+    learned.iter().filter(is_needed).collect()
 }
 /// Commits that this save names and no earlier one did.
 fn named<O: Operations>(session: &Session<O>) -> BTreeSet<Pin> {
