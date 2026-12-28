@@ -17,7 +17,10 @@ A design for v0.10.0 of 2026-12-28, being built. An independent reviewer attacke
 
 ### Values of checkpoints outside the limit
 
-Such a value has no row and need not be in the table of results, so no cause finds it. It cannot just be let go: computing it from the beginning can exceed `Options::restoring`, and is impossible once its method is gone. So the session keeps the number and the digest of each checkpoint and the ticks that it speaks for, and reads it again when such a place is needed and its cause is not among the results. One checkpoint is in memory at a time. **One that was whole at opening and cannot be read later refuses the call.** Only the first reading, at opening, may take a damaged one as lost.
+Such a value has no row and need not be in the table of results, so no cause finds it. It cannot just be let go: computing it from the beginning can exceed `Options::restoring`, and is impossible once its method is gone. So the session keeps the number and the digest of each checkpoint and the ticks that it speaks for, and reads it again when such a place is needed and its cause is not among the results. One checkpoint is in memory at a time.
+
+- **Whether it still counts is asked each time,** also for the one in memory. A receipt can have refuted it since, from this session or from another one of the repository, and then its causes are right and its values wrong. The comparison is that of doubted learning (N1 to N5), in the same transaction. Giving up all results drops these references too.
+- **One that was whole at opening and cannot be read later refuses the call.** Damaged means to open again, since that takes it for lost and goes on. Unread means to try again. Only the first reading, at opening, may take a damaged one as lost.
 
 A running session has the same problem today, since it drops these values after its first call.
 
@@ -52,9 +55,9 @@ The rule of the user: every resumable computation makes measurable progress, fin
 
 **The charge after the second opening.** `vouch` writes that there are gaps as soon as anything is lost, also if its row is in the file. Then the next opening takes all that has no row as lost, also what was only in doubt, and restores it without a charge. So:
 
-> A gap is a result that held at the save and has no row in the file.
+> A gap is a place that is lost, or whose result holds, and that no row in the file speaks for.
 
-What was let go is one only if it had changed since the last save, or if no row can be relied on. That is the same for a session that opens and for one that runs.
+So what was let go is one only if it had changed since the last save, or if no row can be relied on. What opening finds lost without a row is one, for example because another session needed the room. A row that opening itself leaves out is none. That is the same for a session that opens and for one that runs.
 
 **A damaged row or a wrong tally** makes the next save remove every row of the session and write those in memory. With a limit the older ones are not there. That costs time and no answer, and these are gaps then.
 
