@@ -571,10 +571,14 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 |---|---:|---:|---:|
 | Open and run the first tick, millions of instructions | 434 to 438 | 27,538 to 27,564 | 308 to 310 |
 | Elapsed | about 0.5 s | 7 to 14 s | about 0.07 s |
-| Peak heap, MB | 2.8 | 446 | 4.1 |
+| Peak heap, MB | 2.8 | 446 | 5.1 |
 | First save of the whole history | 0.11 s | 184 s (43 to 341) | 0.37 s |
 | Each later save, of one more tick | 10 ms | 158 ms | 37 ms |
 
 The first three rows are 2,000 occurrences and 2,000 ticks, and nothing reads an earlier tick. The last two are 1,000 running totals and 1,000 ticks, where each total reads its own value of the tick before. Values have 8 bytes. The M3 Max was shared, so the times are rough. More is under [performance](performance.md). A limit never changes an answer, but what it dropped is computed again when a correction needs it.
+
+**Without a limit the files are larger too, and the first save after a restart reads more the longer the history is.** In another program with a history, all files took 4.3 times as much as with v0.8.0 after 200 ticks and 5.5 times after 2,000, 828 MB against 150. A first save of 585 new results read 47 MB after 200 ticks and 318 MB after 2,000. With a limit of 3 MB all files took 8.4 MB after 2,000 ticks.
+
+**Set a limit before you correct a long history far back.** The save after a change at the middle of 2,000 ticks wrote 4.23 GB without a limit, where v0.8.0 wrote 87.9 MB. With a limit of 3 MB it wrote 23 MB. After 200 ticks it was 122 MB without a limit, against 9.0.
 
 **A save also reads the whole log of its session.** With entries of 82 bytes that is about 28 million instructions for 10,000 entries and 277 million for 100,000, or 5.6 and 44 ms. The [format](session-format.md) has the table. So a long run saves every so many ticks.

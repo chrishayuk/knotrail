@@ -67,6 +67,12 @@ Both also compare the lists of branches, notes and saved sessions with [what the
 
 **`audit` also checks every saved session:** that its log is whole, that what it keeps for each tick is what the log says, that every commit it names is there with its history, and that checkpoints and saved results are those that were saved. If something does not hold, the command exits with 1 and names the first such session. Results that were left out or forgotten are no damage. It runs no operation, so it cannot tell whether one would give the same result again. The library has the same check as `Repository::check_sessions`.
 
+**After a checkpoint is damaged or lost, the audit of that file does not pass again.** The message names the session and the entry of the first one. `Repository::recover` and `backup` keep the row as it is, so neither cures it.
+
+- **What still works:** the session opens without that checkpoint, goes on and is saved. No answer changes, and opening may compute more. The branches, the logs, the ticks and the commits were checked before the audit stopped, and SQLite still checks the whole file.
+- **What was not checked:** the saved results, and whether other checkpoints are damaged too. `compute::tables::audit` checks the results of one session. `Sessions::forget_results` drops those of all, and they are computed again.
+- **What to do:** take the last good backup if nothing that you need came after it. Otherwise open the session again and make a new checkpoint, so that later ones do not rest on the damaged one. The audit goes on naming the old one.
+
 **`audit` also lets SQLite check the whole file,** whatever came of the rest: every page, the list of free pages and every index. A damaged page need not show in any commit, and still make the next write destroy something. If SQLite finds anything, the command exits with 1, repeats up to five of its messages and says what to do:
 
 1. Write nothing more to the file, and copy it with its log and packs before anything else. Opening it with `Repository::open` writes too.

@@ -357,21 +357,21 @@ The first tick after opening and the first save, in the same form. A save comput
 
 | | Limit | First tick | First save |
 |---|---|---:|---:|
-| Long | None | 88 + 0 (5) | 61 |
-| | 8.1 MB | 88 + 0 (8) | 42 |
-| | 0.8 MB | 88 + 0 (5) | 34 |
-| | 52 KB | 88 + 0 (5) | 22 |
+| Long | None | 88 + 0 (5) | 76 |
+| | 8.1 MB | 88 + 0 (8) | 57 |
+| | 0.8 MB | 88 + 0 (5) | 47 |
+| | 52 KB | 88 + 0 (5) | 34 |
 | | 0 | 88 + 500,012 (28,376) | 378 |
 | Wide | None | 2,114 + 0 (219) | 479 |
 | | 10.3 MB | 2,114 + 0 (227) | 636 |
 | | 1.2 MB | 2,114 + 13,998 (1,201) | 1,293 |
 | | 0.12 MB | 2,114 + 321,963 (20,383) | 461 |
 | | 0 | 2,114 + 417,886 (25,362) | 299 |
-| Large values | None | 134 + 0 (12) | 51 |
-| | 13.9 MB | 134 + 0 (10) | 55 |
-| | 1.7 MB | 134 + 0 (10) | 46 |
-| | 1.4 MB | 134 + 0 (11) | 46 |
-| | 0 | 134 + 60,066 (4,098) | 38 |
+| Large values | None | 134 + 0 (12) | 70 |
+| | 13.9 MB | 134 + 0 (10) | 71 |
+| | 1.7 MB | 134 + 0 (10) | 67 |
+| | 1.4 MB | 134 + 0 (11) | 63 |
+| | 0 | 134 + 60,066 (4,098) | 49 |
 
 The limit does not change what the tick needs by itself. In the wide case 0.12 MB is less than one tick needs, so the tick computes 321,963 results again.
 
@@ -451,10 +451,26 @@ A larger page cache for SQLite is not offered as a setting. The cost of keeping 
 | v0.9, no limit | 27,538 to 27,564 | 7 to 14 s, by load | 446 |
 | v0.9, 11.6 MB | 1,443 to 1,447 | about 0.45 s | 25 |
 | v0.8.0, 1.5 MB | 366 to 367 | about 0.3 s | 2.8 |
-| v0.9, 1.5 MB | 308 to 310 | about 0.07 s | 4.1 |
+| v0.9, 1.5 MB | 308 to 310 | about 0.07 s | 5.1 |
 | v0.9, 0.5 MB | 200 to 201 | about 0.04 s | 3.1 |
 
 So with a long history, set a limit. Opening that reads only what a call needs is planned for v0.10.
+
+### Files and first saves without a limit are larger than in v0.8.0
+
+**This is a regression too.** Measured at `cd1b471` with a program that is not in this repository, values of 8 bytes and no limit:
+
+| | After 200 ticks | After 2,000 ticks |
+|---|---:|---:|
+| Size of all files, against v0.8.0 | 4.3 times | 5.5 times, 828 MB against 150 |
+| Read by the first save after a restart, with 585 new results | 47 MB | 318 MB |
+| Written by the save after a change at the middle of the history | 122 MB, against 9.0 | 4.23 GB, against 87.9 MB |
+
+With one tick the files took 1.22 times as much. **The rows that say where a result holds make the difference.** A result takes 136 bytes: 8 for its value, 32 each for the cause, the identity and the digest, and 32 for numbers. Each row that says where it holds takes 72, and 32 more if its provenance differs from the cause. On disk with the indexes, a result with one row takes 306 bytes, against 178 in v0.8.0. After 2,000 ticks there were 4.75 rows for each result, which made about 980 bytes against 177.
+
+That save took 124 billion instructions, against 3.9 in v0.8.0. With a limit of 3 MB it wrote 23 MB and took 3.6 billion. So set a limit before a long history is corrected far back.
+
+With a limit of 3 MB all files took 8.4 MB after 2,000 ticks. That drops old results, which are computed again when something needs them.
 
 ## Indexes beside a graph
 
