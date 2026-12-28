@@ -185,6 +185,16 @@ pub fn first_child_for_all(file: &Path, table: &str) {
     bytes.copy_within(from..from + PAGE, place.start);
     fs::write(file, bytes).unwrap();
 }
+/// Change one byte of a text on the only page of a table. Its index still has the old one.
+pub fn change_text(file: &Path, table: &str, text: &str, byte: usize) {
+    let place = page_of(file, table);
+    let mut bytes = fs::read(file).unwrap();
+    let page = &mut bytes[place];
+    let mut found = page.windows(text.len()).enumerate();
+    let at = found.find(|(_, part)| *part == text.as_bytes()).unwrap().0;
+    page[at + byte] ^= 1;
+    fs::write(file, bytes).unwrap();
+}
 /// How many rows are on the first page of a table or an index.
 pub fn rows_on(file: &Path, name: &str) -> usize {
     let place = page_of(file, name);
