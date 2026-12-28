@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     compute::{
-        evidence::{Correction, Evidence},
+        evidence::{Correction, Evidence, Tick},
         operation, Budget, Codec, Evaluation, Evolution, Evolve, ExecutionContract, Operations,
         Options, Refusal, Session,
     },
@@ -456,7 +456,11 @@ impl Log {
                 .with(|bytes| codec.decode(bytes).map(Arc::new));
             let (place, correction) = match fact.ok_or(Unmade::Value { entry: number })? {
                 Fact::Observe { tick, values } if tick == evidence.ticks() => {
-                    evidence.observations.push(values.into_iter().collect());
+                    // Nobody else has these, as they were just decoded.
+                    let values = values.into_iter();
+                    let values = values.map(|(id, value)| Some((id, Arc::into_inner(value)?)));
+                    let values: Option<Tick<C::Value>> = values.collect();
+                    evidence.push(values.ok_or(Unread::Damaged { entry: number })?);
                     continue;
                 }
                 Fact::Observe { .. } => return Err(Unread::Damaged { entry: number }.into()),

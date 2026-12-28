@@ -715,7 +715,10 @@ impl<V> State<V> {
 #[cfg(test)]
 mod tests {
     use super::{
-        super::timeline::{Held, Origin},
+        super::{
+            evidence::Tick,
+            timeline::{Held, Origin},
+        },
         *,
     };
     use std::sync::Arc;
@@ -753,7 +756,7 @@ mod tests {
     #[test]
     fn undoing_any_changes_gives_back_the_state_before_them() {
         let mut state = State::new([0; 32], Work::UNLIMITED);
-        state.evidence.observations = (0..TICKS).map(|_| Default::default()).collect();
+        (0..TICKS).for_each(|_| state.evidence.push(Tick::from_iter([])));
         state.revisions = Revisions::fixed([0; 32], TICKS);
         let mut x = 1u64;
         for _ in 0..400 {

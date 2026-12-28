@@ -418,7 +418,7 @@ fn told_of(session: &Session<Sheet>, graph: &Graph<'_>) -> Vec<String> {
     let ticks = 0..=session.ticks();
     let places = ticks.flat_map(|tick| (1..=5).map(move |id| (tick, id)));
     let tell = |(tick, id)| {
-        let given: Vec<_> = session.observed(id).collect();
+        let given: Vec<_> = session.observed(id).map(Result::unwrap).collect();
         let waits: Vec<_> = session.pending(tick).collect();
         let value = (session.value(tick, id), session.status(tick, id));
         let why = (

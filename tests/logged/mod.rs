@@ -228,8 +228,8 @@ pub fn seen<O: Operations<Value = f64>>(session: &Session<O>) -> Seen {
         .flat_map(|tick| ids().map(move |id| (tick, id)));
     let results = places.map(result).filter(|result| result.2.is_some());
     let observed = ids().flat_map(|id| {
-        let all = session.observed(id);
-        all.map(move |o| (o.tick, id, o.value.to_bits(), o.counts))
+        let all = session.observed(id).map(Result::unwrap);
+        all.map(move |o| (o.tick, id, o.value().to_bits(), o.counts))
     });
     Seen {
         graphs: ticks.map(|t| session.revision_at(t).unwrap()).collect(),

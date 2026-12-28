@@ -26,7 +26,13 @@ impl<O: Operations> Session<O> {
     }
     /// When an occurrence was observed, and what. Withdrawn observations are
     /// listed too, as they can be reinstated. This looks at every tick once.
-    pub fn observed(&self, node: Id) -> impl Iterator<Item = Observed<'_, O::Value>> {
+    ///
+    /// Past evidence need not be in memory. Where it cannot be read there is an error
+    /// in its place, which does not mean that nothing was observed.
+    pub fn observed(
+        &self,
+        node: Id,
+    ) -> impl Iterator<Item = Result<Observed<O::Value>, Error>> + '_ {
         self.state.evidence.observed(node)
     }
     /// Every operation known to be pending at a tick, with what it waits for.

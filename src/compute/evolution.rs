@@ -326,7 +326,7 @@ impl<O: Evolve> Evolution<O> {
             }
             if is_new || is_unknown {
                 // Evidence can name an occurrence that this graph lacks.
-                for id in self.session.state().evidence.at(tick) {
+                for id in self.session.state().evidence.at(tick)? {
                     Refusal::unless(graph.get(id), Refusal::Stranded(id))?;
                 }
             }

@@ -47,9 +47,10 @@ impl<V> Noted<V> {
         let fact = match &self.note {
             Note::Observe { tick } => Fact::Observe {
                 tick: *tick,
-                values: evidence.observations[*tick as usize]
+                values: evidence
+                    .unsaved(*tick)
                     .iter()
-                    .map(|(id, value)| (*id, codec.encode(value)))
+                    .map(|(id, value)| (id, codec.encode(value)))
                     .collect(),
             },
             Note::Correct((tick, node), correction) => {

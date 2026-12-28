@@ -2,7 +2,7 @@
 use super::{
     budget::Work,
     cause::{Cause, Method, Source},
-    evidence::Evidence,
+    evidence::{Evidence, Supplied},
     memo::{Memo, Recall},
     meter::Meter,
     order::Order,
@@ -114,7 +114,7 @@ pub(super) struct Ready<'k, V> {
     place: Place,
     node: Occurrence<'k>,
     pub inputs: Vec<Input<'k, V>>,
-    observed: Option<&'k V>,
+    observed: Option<Supplied<V>>,
     /// The identity of what was observed.
     witness: Option<Pin>,
     found: Found<'k>,
@@ -128,7 +128,7 @@ impl<'k, V> Ready<'k, V> {
         Call {
             node: self.node,
             inputs: &self.inputs,
-            observed: self.observed,
+            observed: self.observed.as_deref(),
             found: &self.found,
             meter: self.meter,
         }
@@ -421,7 +421,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         };
         let uses = &uses[..];
         meter.read(uses.len())?;
-        let observed = self.evidence.observation(place);
+        let observed = self.evidence.observation(place)?;
         let mut links: Vec<_> = uses.iter().map(|_| Link::Blocked).collect();
 
         let is_candidate = |edge: &Outgoing<'_>| self.ops.is_candidate(edge);
@@ -437,7 +437,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             let call = Call {
                 node,
                 inputs: &inputs,
-                observed: observed.map(|v| &**v),
+                observed: observed.as_deref(),
                 found: &found,
                 meter,
             };
@@ -466,8 +466,8 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             place,
             node,
             inputs: inputs(uses, &links),
-            observed: observed.map(|v| &**v),
-            witness: observed.map(|v| self.ops.identity(v)),
+            witness: observed.as_deref().map(|v| self.ops.identity(v)),
+            observed,
             found,
             waits,
             consulted,
