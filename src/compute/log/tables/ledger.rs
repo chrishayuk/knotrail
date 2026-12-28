@@ -7,7 +7,7 @@
 //! them and says nothing. So a save knows by another way which rows it has to find, and
 //! each statement has to change as many as it should. If the tables contradict
 //! themselves, this is refused as [`Failed::Derived`].
-use super::{results, sql, ticks::Sum, Failed, Known};
+use super::{results, sql, ticks::Sum, Failed, Known, SessionRow};
 use crate::{
     compute::{
         timeline::{Kept, Origin},
@@ -231,6 +231,30 @@ fn rows(tx: &Transaction<'_>, session: i64) -> Result<Vec<(Id, Row)>, Failed> {
     }
     Ok(rows)
 }
+/// The number of a save that nobody made.
+fn other_turn(tx: &Transaction<'_>) -> Result<i64, Failed> {
+    Ok(tx.query_row(sql::OTHER_TURN, [], |r| r.get(0))?)
+}
+/// Whether the log ends where the row of the session says. The count is sealed with that
+/// end, so without it nobody can tell whether the count is right.
+fn has_its_log(tx: &Transaction<'_>, session: i64) -> Result<bool, Failed> {
+    let columns = |r: &rusqlite::Row<'_>| Ok((r.get::<_, Vec<u8>>(0)?, r.get(1)?));
+    let mut find = tx.prepare_cached(sql::END_OF)?;
+    let (content, last): (_, Option<Pin>) = find.query_row([session], columns)?;
+    Ok(SessionRow::read(&content).is_ok_and(|row| Some(row.last) == last))
+}
+/// What is there of a session whose count says nothing.
+fn uncounted(tx: &Transaction<'_>, session: i64) -> Result<Tally, Failed> {
+    let mut tally = Tally {
+        turn: other_turn(tx)?,
+        gaps: 1,
+        ..Tally::default()
+    };
+    for (_, row) in rows(tx, session)? {
+        tally.add(&row.digest, row.size());
+    }
+    Ok(tally)
+}
 type Own = BTreeMap<(i64, i64), i64>;
 /// Whether these are the rows that were counted, and in order.
 fn fits(rows: &[(Id, Row)], tally: &Tally) -> bool {
@@ -260,7 +284,8 @@ pub(in crate::compute) struct Ledger<'t> {
 }
 impl<'t> Ledger<'t> {
     /// To write. If the count of a session cannot be trusted, neither can its rows,
-    /// so they go. Whoever saves that session writes them again.
+    /// so they go. Whoever saves that session writes them again. If it is the log or the
+    /// row of the session that is damaged, they stay.
     ///
     /// This and all else here is refused as [`Failed::Derived`] if the tables contradict
     /// themselves. Then SQLite can refuse every other write of the transaction. So
@@ -269,7 +294,13 @@ impl<'t> Ledger<'t> {
         Self::read(tx).or_else(|failed| as_derived(tx, failed))
     }
     fn read(tx: &'t Transaction<'t>) -> Result<Self, Failed> {
-        let before = tallies(tx)?;
+        let mut before = tallies(tx)?;
+        for (session, tally) in &mut before {
+            if tally.is_none() && *session != RESULTS && !has_its_log(tx, *session)? {
+                // This says nothing against the rows. They stay, and nobody relies on them.
+                *tally = Some(uncounted(tx, *session)?);
+            }
+        }
         let known = before
             .iter()
             .filter_map(|(id, tally)| Some((*id, (*tally)?)));
@@ -335,8 +366,7 @@ impl<'t> Ledger<'t> {
     /// Rely on no row of a session. It gets the number of a save that nobody made, also
     /// not before all of this was forgotten.
     pub fn doubt(&mut self, session: i64) -> Result<(), Failed> {
-        let turn = self.tx.query_row(sql::OTHER_TURN, [], |r| r.get(0))?;
-        self.tallies.entry(session).or_default().turn = turn;
+        self.tallies.entry(session).or_default().turn = other_turn(self.tx)?;
         Ok(())
     }
     pub(super) fn tally(&self, session: i64) -> Tally {

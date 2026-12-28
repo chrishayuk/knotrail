@@ -5,6 +5,8 @@
 //! faster to go on. Each has a digest, so a damaged one is computed again.
 //! `docs/session-format.md` describes the tables.
 #[cfg(test)]
+mod again;
+#[cfg(test)]
 mod meanwhile;
 mod open;
 mod refused;
@@ -64,6 +66,9 @@ pub struct Sessions<C> {
     most: u64,
     changed: Mutex<Changed>,
     rejected: AtomicU64,
+    /// What a test does while a save begins once more.
+    #[cfg(test)]
+    during: Mutex<Option<again::During>>,
 }
 /// Every write is a transaction, so a panic elsewhere leaves nothing torn.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -105,6 +110,8 @@ impl<C: Codec> Sessions<C> {
             most: u64::MAX,
             changed: Mutex::default(),
             rejected: AtomicU64::new(0),
+            #[cfg(test)]
+            during: Mutex::default(),
         })
     }
     /// Refuse a save with [`Error::Limit`] if it would write more bytes than
@@ -135,7 +142,9 @@ impl<C: Codec> Sessions<C> {
     /// answer changes, and whoever saves next writes what it knows again.
     ///
     /// This is the repair for derived data that
-    /// [`audit`](crate::compute::tables::audit) refuses.
+    /// [`audit`](crate::compute::tables::audit) refuses. A save does it by itself if the
+    /// damage is in its way. Damage that no save meets stays until this is called, and
+    /// costs time only.
     pub fn forget_results(&self, repository: &mut Repository) -> Result<(), Failed> {
         self.belongs(repository)?;
         repository.save_with(&[], (&[], Failed::Unpublished), None, tables::forget)
@@ -181,6 +190,11 @@ impl<C: Codec> Sessions<C> {
     /// saved under this name since, or if the name is taken by a session that this
     /// one does not go on from. After a refusal the file and the session are as
     /// they were.
+    ///
+    /// If damage to the saved results is in the way, this begins once more by itself, in
+    /// a new transaction that reads everything again, and drops the results of all
+    /// sessions if they are still damaged. No answer changes. Damage anywhere else is
+    /// refused and drops nothing.
     ///
     /// **[`Failure::Committed`] is no refusal.** Everything was saved, and the file was
     /// moved or replaced meanwhile. Open the session again where it is now. This one
@@ -302,13 +316,20 @@ impl<C: Codec> Sessions<C> {
                     return Err(Error::Limit.into());
                 }
                 put.saved.with(written);
+                #[cfg(test)]
+                self.meet(again::Moment::Written, is_anew);
                 Ok::<_, Failed>((put.saved, changed))
             })
         };
         // What is derived contradicts itself, and nothing was written. After damage SQLite
-        // refuses every other write of a transaction, so this takes a new one.
+        // refuses every other write of a transaction, so this takes a new one. Somebody
+        // else can have written meanwhile, so it takes over nothing that the first read.
         let (saved, changed) = match write(false) {
-            Err(Failed::Derived) => write(true)?,
+            Err(Failed::Derived) => {
+                #[cfg(test)]
+                self.meet(again::Moment::Between, true);
+                write(true)?
+            }
             done => done?,
         };
         *lock(&self.changed) = changed;

@@ -95,7 +95,9 @@ pub enum Failed {
     },
     /// The result of this cause is damaged. Only the audit refuses it.
     Result(Pin),
-    /// Rows or results are not those that were saved last. Only the audit asks.
+    /// Rows or results are not those that were saved last, or their tables contradict
+    /// themselves. The audit says so, and so does [`save`] if that is in its way. A save
+    /// by [`Sessions`](super::super::Sessions) drops them and goes on instead.
     Derived,
     /// The caller stopped it while it was read.
     Stopped,
@@ -306,7 +308,12 @@ fn find(tx: &Connection, name: &str) -> Result<Option<(i64, SessionRow)>, Failed
 /// [`Failed::Contract`] if it was saved with another codec or other operations, and
 /// as [`Error::Unsupported`] in a probe. It is refused as [`Failed::Moved`] if a saved
 /// tick ran on another commit now and no new entry reaches it, and as [`Failed::Tick`]
-/// or [`Failed::Ticks`] if the methods differ and a row that would tell is lost. After any refusal, roll the transaction back.
+/// or [`Failed::Ticks`] if the methods differ and a row that would tell is lost.
+///
+/// **After any refusal, roll the transaction back.** This works in yours, so it cannot
+/// begin again by itself. After [`Failed::Derived`] call
+/// [`forget_results`](super::super::Sessions::forget_results) and save again in a new
+/// transaction. No answer changes.
 ///
 /// Saved results of places that changed since are given up here. New ones are
 /// only written by [`super::super::Sessions`].

@@ -7,7 +7,7 @@ use crate::{
 };
 use std::{env, fs, process, sync::Arc};
 
-struct Given;
+pub(super) struct Given;
 impl Operations for Given {
     type Value = u64;
     type Error = ();
@@ -21,7 +21,7 @@ impl Operations for Given {
         pin(&value.to_le_bytes())
     }
 }
-struct Bytes;
+pub(super) struct Bytes;
 impl Codec for Bytes {
     type Value = u64;
     fn version(&self) -> Pin {
