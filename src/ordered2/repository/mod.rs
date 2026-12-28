@@ -243,7 +243,6 @@ impl Repository {
         self.files.copy
     }
     /// Refuse every write from now on.
-    #[cfg(feature = "compute")]
     pub(crate) fn give_up(&self, damage: &str) {
         self.broken.get_or_init(|| damage.into());
     }
