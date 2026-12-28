@@ -6,13 +6,14 @@
 //! level.
 use super::{
     files::Files,
+    seal,
     segments::{Held, Listing, PART},
     sql, Pack,
 };
 use crate::{
     ordered2::{
         segment::{self, Entry},
-        Failure, Segment,
+        Damage, Failure, Segment,
     },
     pin, Error, Pin,
 };
@@ -94,7 +95,12 @@ pub(super) fn add_pack(tx: &Transaction<'_>, pack: &Pack) -> Result<(), Failure>
     let [Ok(length), Ok(objects)] = sizes else {
         return Err(Error::Limit.into());
     };
-    tx.execute(sql::ADD_PACK, params![pack.pin, length, objects])?;
+    let row = params![pack.pin, length, objects];
+    if tx.execute(sql::ADD_PACK, row)? == 0 {
+        // An index says that it is here already. The table has to say it too.
+        let is_here: bool = tx.query_row(sql::HAS_PACK, row, |r| r.get(0))?;
+        return seal::one_row(usize::from(is_here), Damage::Repository);
+    }
     Ok(())
 }
 /// Remove a segment from the database, with its bytes.
@@ -112,7 +118,7 @@ pub(super) fn drop_segment(tx: &Transaction<'_>, held: &Held) -> Result<(), Fail
     Ok(())
 }
 /// Join what is due, from the lowest level up.
-/// The packs that were written are given in `made`, also if this fails.
+/// The packs that this made are given in `made`, also if this fails.
 pub(super) fn settle(
     tx: &Transaction<'_>,
     files: &Files,
@@ -128,7 +134,7 @@ pub(super) fn settle(
         }
         // Oldest first, as the objects were made.
         members.reverse();
-        made.extend(join(tx, files, level + 1, &mut members)?);
+        join(tx, files, level + 1, &mut members, made)?;
     }
     Ok(())
 }
@@ -140,7 +146,8 @@ fn join(
     files: &Files,
     level: i64,
     members: &mut [Held],
-) -> Result<Option<Pack>, Failure> {
+    made: &mut Vec<Pack>,
+) -> Result<(), Failure> {
     let mut seen = HashSet::new();
     let mut objects: Vec<(usize, Entry)> = vec![];
     for (i, held) in members.iter_mut().enumerate() {
@@ -162,7 +169,7 @@ fn join(
         }
         let sequence = row.map(|row| row.sequence);
         tx.execute(sql::RAISE_SEGMENT, params![sequence, level])?;
-        return Ok(None);
+        return Ok(());
     }
     let mut padded = |i: usize, entry: &Entry| -> Result<Vec<u8>, Failure> {
         let mut bytes = vec![];
@@ -170,7 +177,7 @@ fn join(
         Ok(bytes)
     };
     if length > LARGEST {
-        let pack = files.install(|out| {
+        let pack = files.install(made, |out| {
             out.write_all(&head)?;
             for (i, entry) in &objects {
                 out.write_all(&padded(*i, entry)?)?;
@@ -180,8 +187,7 @@ fn join(
         for held in members.iter() {
             drop_segment(tx, held)?;
         }
-        add_pack(tx, &pack)?;
-        return Ok(Some(pack));
+        return add_pack(tx, &pack);
     }
     add(tx, level, &head, length, |out| {
         for (i, entry) in &objects {
@@ -192,5 +198,5 @@ fn join(
     for held in members.iter() {
         drop_segment(tx, held)?;
     }
-    Ok(None)
+    Ok(())
 }

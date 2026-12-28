@@ -1,9 +1,11 @@
 //! Copies of a repository, and files that it does not need.
 use super::{
     files::{exists, replace, take, unread, Files},
-    meta::{may_write, random, State},
+    heads,
+    meta::{self, may_write, random},
+    notes, seal,
     segments::packs,
-    sql, Durability, Repository,
+    sessions, sql, Durability, Repository,
 };
 use crate::{
     database::{connect, plain, sibling, JOURNAL, LOG_FILE},
@@ -13,7 +15,7 @@ use crate::{
     },
     Error,
 };
-use rusqlite::{params, OpenFlags};
+use rusqlite::OpenFlags;
 use std::{
     fs::{self, File},
     io,
@@ -58,7 +60,7 @@ impl Repository {
             return Err(Error::Unsupported.into());
         }
         // Whoever does not know everything may not make another repository of it.
-        may_write(&self.db, &self.files.file)?;
+        self.sealed(|db| may_write(db, &self.files.file))?;
         let to = path::absolute(target(to))?;
         free(&to)?;
         let copy = random(&self.db)?;
@@ -83,7 +85,13 @@ impl Repository {
         self.db.execute(sql::COPY, [name])?;
         let db = connect(partial, OpenFlags::empty())?;
         db.execute_batch(sql::NO_JOURNAL)?;
-        db.execute(sql::NEW_COPY, params![files.copy, State::BeingMade as i64])?;
+        // The seal of the copy is a new one, and must not hide damage.
+        seal::check(&db)?;
+        heads::all(&db)?;
+        notes::check(&db)?;
+        sessions::check(&db)?;
+        meta::set_copy(&db, &files.copy)?;
+        seal::renew(&db)?;
         for pack in packs(&db, files)? {
             files.write_new(replace, |partial, file| {
                 let from = self.files.pack(&pack.pin);
@@ -95,7 +103,7 @@ impl Repository {
                 Ok((pack.path.clone(), ()))
             })?;
         }
-        db.execute(sql::SET_STATE, [State::Complete as i64])?;
+        meta::complete(&db)?;
         db.close().map_err(|(_, e)| e)?;
         Ok(())
     }

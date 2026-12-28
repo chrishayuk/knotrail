@@ -19,6 +19,9 @@ use std::{
     time::SystemTime,
 };
 
+#[path = "../../tests/stored/seal.rs"]
+mod seal;
+
 const FILE: &str = "graph.commits";
 const MAIN: &str = "main";
 const SIDE: &str = "side";
@@ -713,6 +716,7 @@ fn damage_is_refused_in_words() {
         let database = rusqlite::Connection::open(home.file(FILE)).unwrap();
         let sql = format!("UPDATE knotrail_head SET commits=commits{by}");
         database.execute(&sql, []).unwrap();
+        seal::seal(&database);
     };
     count("+1");
     home.ok(&["log", FILE, MAIN]);
@@ -726,6 +730,7 @@ fn damage_is_refused_in_words() {
     let change = |sql: &str| {
         let database = rusqlite::Connection::open(home.file(FILE)).unwrap();
         assert_eq!(database.execute(sql, []).unwrap(), 1);
+        seal::seal(&database);
     };
     change("UPDATE knotrail_head SET tip=zeroblob(32) WHERE branch='side'");
     let nobody = format!("commit {} cannot be read", "0".repeat(64));

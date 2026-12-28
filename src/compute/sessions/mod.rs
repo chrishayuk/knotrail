@@ -15,10 +15,10 @@ use super::{
     log::tables::{self, Failed, Ledger, SessionRow},
     memo::Recall,
     timeline::Kept,
-    Codec, Evolution, Evolve, Index, Operations, Session,
+    Checkpoint, Codec, Evolution, Evolve, Index, Log, Operations, Session, Subject,
 };
 use crate::{
-    ordered2::{Commit, Failure, Repository, SESSIONS},
+    ordered2::{sessions, Commit, Failure, Repository},
     Error, Pin,
 };
 use rusqlite::Connection;
@@ -29,9 +29,6 @@ use std::{
         Mutex, MutexGuard, PoisonError,
     },
 };
-
-/// The version of the tables, for programs that do not know them.
-const VERSION: i64 = 1;
 
 /// What one save added, without what the database needs to keep it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -83,16 +80,15 @@ impl<C: Codec> Sessions<C> {
     /// The first call makes the tables. From then on a version of Knotrail that
     /// does not know them can read the repository but not write to it.
     pub fn of(repository: &mut Repository, codec: C, capacity: u64) -> Result<Self, Failure> {
-        let is_new = !repository.read(|tx| Ok::<_, Failure>(tables::are_there(tx)?))?;
+        let is_new = !repository.read(|tx| sessions::are_kept(tx))?;
         if is_new {
             repository.transact(|tx| {
                 // Somebody else may have been faster.
-                if !tables::are_there(tx)? {
+                if !sessions::are_kept(tx)? {
                     tables::create(tx).map_err(|failed| match failed {
                         Failed::Store(failure) => failure,
                         _ => Error::Invalid.into(),
                     })?;
-                    Repository::add_feature(tx, SESSIONS, VERSION)?;
                 }
                 Ok(())
             })?;
@@ -214,10 +210,10 @@ impl<C: Codec> Sessions<C> {
     where
         O: Operations<Value = C::Value>,
     {
-        if session.is_driven() {
+        if session.subject() == Subject::Evolution {
             return Err(Error::Unsupported.into());
         }
-        let saved = self.store(repository, name, branch, session, &[])?;
+        let saved = self.store(repository, name, branch, session, &[], None)?;
         Ok(session.hand_over(saved)?)
     }
     /// Save an evolution with every commit that it learned and still names. See
@@ -247,8 +243,53 @@ impl<C: Codec> Sessions<C> {
         O: Evolve<Value = C::Value>,
     {
         let session = evolution.session();
-        let saved = self.store(repository, name, branch, session, evolution.learned())?;
+        let saved = self.store(repository, name, branch, session, evolution.learned(), None)?;
         Ok(evolution.hand_over(saved)?)
+    }
+    /// Save a session with a [checkpoint](Session::checkpoint) that it just made.
+    /// Both are kept or neither. The session goes on following the branch that it
+    /// was saved on.
+    ///
+    /// Refused as [`Error::Missing`] if no entry of its log names the checkpoint, and
+    /// otherwise as [`Sessions::save`] is. Nobody goes on from it before a
+    /// [receipt](Session::admit) is saved. To verify it, take the
+    /// [log](Sessions::log).
+    pub fn save_checkpoint<O>(
+        &self,
+        repository: &mut Repository,
+        name: &str,
+        session: &mut Session<O>,
+        checkpoint: &Checkpoint,
+    ) -> Result<(), Failed>
+    where
+        O: Operations<Value = C::Value>,
+    {
+        if session.subject() == Subject::Evolution {
+            return Err(Error::Unsupported.into());
+        }
+        let saved = self.store(repository, name, None, session, &[], Some(checkpoint))?;
+        Ok(session.hand_over(saved)?)
+    }
+    /// The same for an evolution.
+    pub fn save_evolution_checkpoint<O>(
+        &self,
+        repository: &mut Repository,
+        name: &str,
+        evolution: &mut Evolution<O>,
+        checkpoint: &Checkpoint,
+    ) -> Result<(), Failed>
+    where
+        O: Evolve<Value = C::Value>,
+    {
+        let (session, learned) = (evolution.session(), evolution.learned());
+        let saved = self.store(repository, name, None, session, learned, Some(checkpoint))?;
+        Ok(evolution.hand_over(saved)?)
+    }
+    /// The log of a saved session with its checkpoints, to verify one while the
+    /// session goes on. None if there is none of that name.
+    pub fn log(&self, repository: &Repository, name: &str) -> Result<Option<Log>, Failed> {
+        self.belongs(repository)?;
+        repository.read(|tx| tables::load(tx, &repository.lineage(), name))
     }
     fn store<O>(
         &self,
@@ -257,6 +298,7 @@ impl<C: Codec> Sessions<C> {
         branch: Option<&str>,
         session: &Session<O>,
         learned: &[Commit],
+        checkpoint: Option<&Checkpoint>,
     ) -> Result<super::Saved, Failed>
     where
         O: Operations<Value = C::Value>,
@@ -279,8 +321,17 @@ impl<C: Codec> Sessions<C> {
                 let (codec, to) = (&self.codec, branch.map(Some));
                 let mut put = tables::put(&mut ledger, tx, &lineage, name, codec, session, to)?;
                 let (known, before) = (&put.known, ledger.turn(put.known.id()));
-                let lacks =
-                    tables::place(&mut ledger, known, codec, session, before, self.capacity)?;
+                let lacks = match put.is_sound {
+                    true => {
+                        let room = self.capacity;
+                        tables::place(&mut ledger, known, codec, session, before, room)?
+                    }
+                    // It holds results from before somebody found one to be wrong.
+                    false => true,
+                };
+                if let Some(checkpoint) = checkpoint {
+                    tables::keep(tx, &lineage, name, checkpoint)?;
+                }
                 let written = tables::vouch(&mut ledger, known, session, lacks);
                 let (bytes, rows, results) = ledger.written;
                 ledger.close()?;
@@ -293,7 +344,7 @@ impl<C: Codec> Sessions<C> {
                 if changed.bytes > self.most {
                     return Err(Error::Limit.into());
                 }
-                put.saved.with(written);
+                put.saved.with(written, (put.refuted, put.is_sound));
                 Ok::<_, Failed>((put.saved, changed))
             })?;
         *lock(&self.changed) = changed;
@@ -305,8 +356,8 @@ fn named<O: Operations>(session: &Session<O>) -> BTreeSet<Pin> {
     let notes = &session.state().notes;
     let mut named = BTreeSet::from_iter(notes.named());
     let (moves, saved) = (notes.moves(), notes.saved_ticks());
-    let first = if moves.is_all { 0 } else { saved };
-    let ticks = (first..session.ticks()).chain(moves.ticks.iter().copied());
+    let first = if moves.all.is_some() { 0 } else { saved };
+    let ticks = (first..session.ticks()).chain(moves.ticks.keys().copied());
     named.extend(ticks.filter_map(|tick| session.revision_at(tick)));
     named.insert(session.revision());
     named

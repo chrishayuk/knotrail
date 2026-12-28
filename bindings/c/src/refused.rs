@@ -86,6 +86,7 @@ impl From<Failure> for Refused {
                 Self::new(kind, error)
             }
             Failure::Database(error) => Self::new("database", error),
+            damaged @ Failure::Damaged(_) => Self::new("damaged", damaged),
             // It was written. So this is no failure like the one inside.
             committed @ Failure::Committed(_) => Self::new("committed", committed),
             other => Self::new(OTHER, other),

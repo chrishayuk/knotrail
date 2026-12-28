@@ -1,17 +1,15 @@
 #![cfg(all(feature = "ordered2", feature = "sqlite"))]
 //! What a repository says about itself, and what is refused because of it.
+#[path = "stored/seal.rs"]
+mod seal;
 mod stored;
 
 use knotrail::{ordered2::*, Error};
 use rusqlite::{params, Connection};
+use seal::change;
 use std::{collections::BTreeSet, fs, io, path::Path};
 use stored::*;
 
-/// Change the database of a repository that nobody has open.
-fn change(file: &Path, sql: &str) {
-    let db = Connection::open(file).unwrap();
-    db.execute_batch(sql).unwrap();
-}
 fn ask<T: rusqlite::types::FromSql>(file: &Path, sql: &str) -> T {
     let db = Connection::open(file).unwrap();
     db.query_row(sql, [], |r| r.get(0)).unwrap()
@@ -73,21 +71,20 @@ fn another_program_and_another_format_are_told_apart() {
     let (_, scratch) = published("other");
     let file = scratch.file();
     assert_eq!(ask::<i64>(&file, "PRAGMA application_id"), 0x4b54_524c);
-    change(&file, "UPDATE knotrail_meta SET format=2");
+    change(&file, "UPDATE knotrail_meta SET format=1");
     let (kind, what) = refused(&file);
     assert_eq!(kind, io::ErrorKind::Unsupported);
-    assert!(what.contains("format 2"), "{what}");
+    assert!(what.contains("format 1,"), "{what}");
     change(
         &file,
-        "UPDATE knotrail_meta SET format=1; PRAGMA application_id=7",
+        "UPDATE knotrail_meta SET format=2; PRAGMA application_id=7",
     );
     let (kind, what) = refused(&file);
     assert_eq!(kind, io::ErrorKind::Unsupported);
     assert!(what.contains("not a repository"), "{what}");
-    change(
-        &file,
-        "PRAGMA application_id=1263817292; DELETE FROM knotrail_meta",
-    );
+    let db = Connection::open(&file).unwrap();
+    let nobody = "PRAGMA application_id=1263817292; DELETE FROM knotrail_meta";
+    db.execute_batch(nobody).unwrap();
     assert!(quick(&file).is_err());
 }
 #[test]
@@ -114,7 +111,8 @@ fn files_of_older_versions_are_refused_by_name() {
     drop(Repository::create(&scratch.0.join("new"), Durability::System).unwrap());
     assert_eq!(what(&scratch.0.join("new")), Recognised::Repository);
     let other = scratch.0.join("other");
-    change(&other, "CREATE TABLE t(x)");
+    let db = Connection::open(&other).unwrap();
+    db.execute_batch("CREATE TABLE t(x)").unwrap();
     assert_eq!(what(&other), Recognised::Other);
 }
 #[test]
@@ -244,6 +242,7 @@ fn a_feature_is_refused_by_what_it_needs() {
         db.execute_batch("DELETE FROM knotrail_feature").unwrap();
         let add = "INSERT INTO knotrail_feature(name,version,need) VALUES('time-travel',3,?1)";
         db.execute(add, [need]).unwrap();
+        seal::seal_meta(&db);
     };
     for unknown in ["read", "something new"] {
         need(unknown);

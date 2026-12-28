@@ -2,22 +2,22 @@
 //! complete, and what a reader has to understand.
 use super::{
     files::{is_lost, lost, Files},
-    sql,
+    seal, sql,
 };
 use crate::{
     database::{has_table, is_empty},
-    ordered2::{place::at, Failure},
+    ordered2::{place::at, Damage, Failure},
     Pin,
 };
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use std::{
-    io::ErrorKind::{Interrupted, InvalidData, Unsupported},
+    io::ErrorKind::{Interrupted, Unsupported},
     path::{Path, PathBuf},
 };
 
 /// "KTRL". SQLite keeps it in the header of the file.
 const APPLICATION: i64 = 0x4b54_524c;
-const FORMAT: i64 = 1;
+const FORMAT: i64 = 2;
 /// The table that versions before 0.9 always made.
 const OLDER: &str = "ordered2_head";
 /// The table of a file of sessions from before 0.9.
@@ -52,8 +52,7 @@ const KNOWN: &[(&str, i64)] = &[(SESSIONS, 1)];
 #[cfg(not(feature = "compute"))]
 const KNOWN: &[(&str, i64)] = &[];
 /// Saved sessions name commits that a compaction has to keep.
-#[cfg(feature = "compute")]
-pub(crate) const SESSIONS: &str = "sessions";
+pub(super) const SESSIONS: &str = "sessions";
 
 /// Refuse a feature that this version does not know, if it asks for that.
 fn features(db: &Connection, file: &Path, refused: Need) -> Result<(), Failure> {
@@ -81,7 +80,28 @@ fn features(db: &Connection, file: &Path, refused: Need) -> Result<(), Failure> 
 pub(super) fn may_write(db: &Connection, file: &Path) -> Result<(), Failure> {
     // Somebody else may have added either kind since it was opened.
     features(db, file, Need::Read)?;
-    features(db, file, Need::Write)
+    features(db, file, Need::Write)?;
+    parts(db, file)
+}
+/// Which tables have a sum. A feature that adds one is refused above by whoever
+/// does not know it.
+fn parts(db: &Connection, file: &Path) -> Result<(), Failure> {
+    let mut stmt = db.prepare_cached(sql::SUMS)?;
+    let names = stmt.query_map([], |r| r.get(0))?;
+    let names = names.collect::<rusqlite::Result<Vec<String>>>()?;
+    let mut expected = vec![seal::name(Damage::Branches), seal::name(Damage::Notes)];
+    if db.query_row(sql::HAS_FEATURE, [SESSIONS], |r| r.get(0))? {
+        expected.push(seal::name(Damage::Sessions));
+    }
+    let known = [Damage::Branches, Damage::Notes, Damage::Sessions].map(seal::name);
+    if let Some(name) = names.iter().find(|name| !known.contains(&name.as_str())) {
+        let what = format!("it has a list of {name}, which this version does not know");
+        return Err(at(Unsupported, what, file).into());
+    }
+    match names == expected {
+        true => Ok(()),
+        false => Err(Failure::Damaged(Damage::Repository)),
+    }
 }
 pub(super) fn random(db: &Connection) -> Result<Pin, Failure> {
     Ok(db.query_row(sql::RANDOM, [], |r| r.get(0))?)
@@ -92,8 +112,22 @@ pub(super) fn begin(db: &Connection) -> Result<(), Failure> {
     db.pragma_update(None, sql::APPLICATION, APPLICATION)?;
     let (lineage, copy) = (random(db)?, random(db)?);
     let complete = State::Complete as i64;
-    db.execute(sql::BEGIN_META, params![FORMAT, lineage, copy, complete])?;
-    Ok(())
+    let row = params![FORMAT, lineage, copy, complete, [0u8; 32]];
+    seal::one_row(db.execute(sql::BEGIN_META, row)?, Damage::Repository)?;
+    seal::begin(db, Damage::Branches)?;
+    seal::begin(db, Damage::Notes)?;
+    seal::renew(db)
+}
+/// Give a copy its own number. It is unfinished from then on.
+pub(super) fn set_copy(db: &Connection, copy: &Pin) -> Result<(), Failure> {
+    let row = params![copy, State::BeingMade as i64];
+    seal::one_row(db.execute(sql::NEW_COPY, row)?, Damage::Repository)
+}
+/// Say that everything that belongs to it is there, and seal that.
+pub(super) fn complete(db: &Connection) -> Result<(), Failure> {
+    let set = db.execute(sql::SET_STATE, [State::Complete as i64])?;
+    seal::one_row(set, Damage::Repository)?;
+    seal::renew(db)
 }
 /// What a SQLite database is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,6 +152,7 @@ pub(super) fn recognise(db: &Connection) -> rusqlite::Result<Recognised> {
     })
 }
 /// Lineage and copy of a complete repository that this version can read.
+/// Ask this at one moment.
 pub(super) fn read(db: &Connection, file: &Path, real: PathBuf) -> Result<(Pin, Files), Failure> {
     let refuse = |kind, what: &str| Err(at(kind, what, file).into());
     match recognise(db)? {
@@ -139,22 +174,21 @@ pub(super) fn read(db: &Connection, file: &Path, real: PathBuf) -> Result<(Pin, 
         Recognised::Other if is_empty(db)? && is_lost(file)? => return Err(lost(file)),
         Recognised::Other => return refuse(Unsupported, "not a repository"),
     }
-    let format: i64 = db.query_row(sql::FORMAT, [], |r| r.get(0))?;
+    let format = db.query_row(sql::FORMAT, [], |r| r.get(0)).optional()?;
+    let format: i64 = format.ok_or(Failure::Damaged(Damage::Repository))?;
     if format != FORMAT {
         let what = format!("a repository of format {format}, and this version reads {FORMAT}");
         return refuse(Unsupported, &what);
     }
-    let mut stmt = db.prepare(sql::META)?;
-    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-    let rows = rows.collect::<Result<Vec<(Pin, Pin, i64)>, _>>()?;
-    let &[(lineage, copy, state)] = &rows[..] else {
-        return refuse(InvalidData, "it does not say once who it is");
-    };
+    seal::check(db)?;
+    let columns = |r: &rusqlite::Row<'_>| Ok((r.get(1)?, r.get(2)?, r.get(3)?));
+    let (lineage, copy, state): (Pin, Pin, i64) = db.query_row(sql::META, [], columns)?;
     if state != State::Complete as i64 {
         let what = "it is unfinished. Whoever was making it has stopped or is still at it";
         return refuse(Interrupted, what);
     }
     features(db, file, Need::Read)?;
+    parts(db, file)?;
     Ok((lineage, Files { file: real, copy }))
 }
 

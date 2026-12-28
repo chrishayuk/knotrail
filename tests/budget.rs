@@ -299,7 +299,7 @@ fn after_the_first_settle_an_opened_session_is_refused_as_if_it_never_stopped() 
     }
 }
 #[test]
-fn what_a_limit_dropped_costs_logical_work_once() {
+fn what_a_limit_dropped_is_no_logical_work_of_a_call() {
     const NAME: &str = "main";
     let mut store = Store::new();
     let base = build(&mut store, &edits());
@@ -320,12 +320,14 @@ fn what_a_limit_dropped_costs_logical_work_once() {
     };
     let (full, empty) = (spend(1 << 20), spend(0));
     fs::remove_dir_all(&dir).unwrap();
-    // What was settled holds. The rest is examined again, and counts.
+    // What was settled holds. The rest is brought back, which is counted apart, so
+    // that an opened session is refused where one that never stopped is.
     assert_eq!(
-        (full.logical, full.physical.operations),
-        (Work::default(), 0)
+        (full.logical, full.restoring, full.physical.operations),
+        (Work::default(), Work::default(), 0)
     );
-    assert_eq!(empty.logical.operations, 2 * NODES);
+    assert_eq!(empty.logical, Work::default());
+    assert_eq!(empty.restoring.operations, 2 * NODES);
     assert!(empty.physical.operations > 0);
 }
 /// Occurrences in a chain in which each reads the one before.

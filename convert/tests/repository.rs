@@ -74,6 +74,13 @@ fn damage_is_refused_and_leaves_no_repository() {
     fs::remove_file(home.path(format!("old.{}.pack", V080.2))).unwrap();
     home.refuses("cannot be read");
 }
+/// A later version would take such a note for the engine's own word.
+#[test]
+fn notes_of_a_kind_of_the_engine_are_refused_by_name() {
+    let home = Home::new("reserved", V080);
+    home.change("UPDATE ordered2_note SET kind='knotrail.released'");
+    home.refuses("2 notes of the kind knotrail.released");
+}
 /// Killed again and again a little later. What has the new name is complete, and
 /// what else was left is in nobody's way.
 #[test]

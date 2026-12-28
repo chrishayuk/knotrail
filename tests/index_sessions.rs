@@ -64,13 +64,22 @@ fn index_of(store: &mut Store<'_>, tip: Pin) -> Pin {
     index.admit(store).unwrap()
 }
 type Call<'c> = dyn Fn(&mut Session<Desk>) -> Result<(), Refusal<()>> + 'c;
-type Seen = BTreeMap<(u64, Id), (Option<u64>, Option<Pin>, Option<Pin>)>;
+/// What stands at a place.
+#[derive(Debug, PartialEq)]
+enum Stands {
+    Value(u64),
+    Pending,
+    /// It was there when the session was saved, and nobody has asked for it since.
+    Lost,
+}
+type Seen = BTreeMap<(u64, Id), (Stands, Option<Pin>, Option<Pin>)>;
 fn seen(session: &Session<Desk>, ids: &BTreeSet<Id>) -> Seen {
     let places = (0..session.ticks()).flat_map(|t| ids.iter().map(move |id| (t, *id)));
     let look = |(tick, id): (u64, Id)| {
         let value = match session.status(tick, id)? {
-            Status::Value(value) => Some(*value),
-            Status::Pending(_) => None,
+            Status::Value(value) => Stands::Value(*value),
+            Status::Pending(_) => Stands::Pending,
+            Status::Lost => Stands::Lost,
         };
         let pins = (session.cause(tick, id), session.provenance(tick, id));
         Some(((tick, id), (value, pins.0, pins.1)))
@@ -195,10 +204,11 @@ fn a_session_with_an_index_never_differs_from_one_without() {
                     assert!(!with_index.is_indexed());
                 }
                 _ => {
-                    for session in [&mut plain, &mut with_index] {
-                        let ticks = 0..session.ticks();
-                        assert_eq!(session.check(&graph, ticks), Ok(vec![]));
-                    }
+                    // Results that were not computed yet are not compared.
+                    let ticks = 0..plain.ticks();
+                    let checked = plain.check(&graph, ticks.clone()).unwrap();
+                    assert_eq!(checked.mismatches, []);
+                    assert_eq!(with_index.check(&graph, ticks), Ok(checked));
                 }
             }
             assert_eq!(
@@ -418,7 +428,7 @@ fn an_index_that_does_not_fit_is_not_used() {
         let mut session = Session::new(ops.clone(), graph, options).unwrap();
         assert_eq!((session.is_indexed(), ops.asked() - before), (false, 5));
         session.observe(graph, []).unwrap();
-        assert_eq!(session.check(graph, [0]), Ok(vec![]));
+        assert!(session.check(graph, [0]).unwrap().is_clean());
     }
 }
 /// A lost part never gives an answer. Without the index everything goes on.
@@ -483,7 +493,7 @@ fn giving_up_an_index_asks_only_about_what_is_not_known() {
     session.forget_index(&after).unwrap();
     assert_eq!((session.is_indexed(), ops.asked() - before), (false, 4));
     session.observe(&after, []).unwrap();
-    assert_eq!(session.check(&after, [0]), Ok(vec![]));
+    assert!(session.check(&after, [0]).unwrap().is_clean());
 }
 /// Opening reads the root of the index, whatever the graph holds.
 #[test]

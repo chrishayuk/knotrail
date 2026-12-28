@@ -90,16 +90,16 @@ fn a_damaged_pack_is_refused_and_never_packed_again() {
     fs::set_permissions(&pack, PermissionsExt::from_mode(0o600)).unwrap();
     sample.retry(Work::Compact, &scratch.0, false);
 }
-/// Change bytes of the database itself. SQLite has no digests of its own, so a
-/// branch can be found under another name. Its commit cannot be another one.
+/// Change bytes of the database itself. SQLite has no digests of its own, but the
+/// repository compares its lists with their sums. So no branch is lost or found under
+/// another name.
 #[test]
-fn a_changed_database_is_refused_or_gives_the_same_commits() {
+fn a_changed_database_is_refused_or_gives_the_same_branches() {
     let sample = Sample::new();
     let scratch = Scratch::new("database");
     drop(sample.publish(&scratch.file()));
     let whole = fs::read(scratch.file()).unwrap();
-    let tips: Vec<_> = sample.before().into_values().collect();
-    let (mut refused, mut same, mut renamed) = (0, 0, 0);
+    let (mut refused, mut same) = (0, 0);
     let every = amount(23, 1) as usize;
     let name = b"main".as_slice();
     let named = (0..whole.len() - 4).filter(|at| whole[*at..].starts_with(name));
@@ -113,16 +113,14 @@ fn a_changed_database_is_refused_or_gives_the_same_commits() {
         }
         match quick(&scratch.file()).and_then(|repo| check_all(&repo)) {
             Err(_) => refused += 1,
-            Ok(heads) if heads == sample.before() => same += 1,
             Ok(heads) => {
-                assert_eq!(heads.len(), tips.len());
-                assert!(heads.values().all(|tip| tips.contains(tip)));
-                renamed += 1;
+                assert_eq!(heads, sample.before(), "byte {at}");
+                same += 1;
             }
         }
     }
-    println!("{refused} refused, {same} the same, {renamed} with another branch name");
-    assert!(refused > 0 && renamed > 0);
+    println!("{refused} refused, {same} the same");
+    assert!(refused > 0 && same > 0);
 }
 /// A log that lost its end gives an earlier state. That state is complete.
 #[test]

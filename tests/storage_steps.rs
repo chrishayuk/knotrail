@@ -124,7 +124,7 @@ impl Start {
         assert_eq!(saved::live(&session), saved::live(&self.session(ticks)));
         let mut db = rusqlite::Connection::open(dir.join(SAVED)).unwrap();
         let tx = db.transaction().unwrap();
-        tables::audit(&tx, &repo.lineage(), saved::NAME).unwrap();
+        drop(tables::audit(&tx, &repo.lineage(), saved::NAME).unwrap());
         ticks > TICKS
     }
     /// Whatever was reported as done is there.

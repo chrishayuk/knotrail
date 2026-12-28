@@ -7,7 +7,7 @@
 mod calls;
 mod stored;
 
-use knotrail::{ordered2::*, Pin};
+use knotrail::{ordered2::*, Error, Pin};
 use std::{fs, io, path::Path, thread};
 use stored::*;
 
@@ -50,16 +50,13 @@ fn a_restored_repository_is_a_file_and_a_pack() {
     repo.publish(MAIN, &sample.next, &[]).unwrap();
     assert_eq!(check_all(&repo).unwrap(), sample.after());
 }
-/// The second branch of a name is not written, which shows only when what was
-/// written is read back.
 #[test]
-fn what_does_not_come_back_gets_no_name() {
+fn a_branch_that_is_named_twice_is_refused() {
     let sample = Sample::new();
     let scratch = Scratch::new("twice");
     let branches = [sample.main.pin(), sample.side.pin()].map(|tip| (MAIN.into(), tip));
     let refused = Repository::restore(&scratch.file(), &sample.store, &branches, &[], LIMIT);
-    let refused = refused.unwrap_err().to_string();
-    assert!(refused.contains("does not come back"), "{refused}");
+    assert!(matches!(refused, Err(Failure::Graph(Error::Stale))));
     assert!(names(&scratch.0).is_empty());
 }
 /// Somebody takes the name after it was found free.
@@ -118,6 +115,30 @@ fn a_restored_repository_can_be_read_or_is_not_there_wherever_the_process_stops(
     }
     println!("{without} without a repository, {with} with one");
     assert!(without > 0 && with > 1);
+}
+/// The disk says that it wrote, and wrote something else. That shows only when it is
+/// read back.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[test]
+fn what_does_not_come_back_gets_no_name() {
+    let sample = Sample::new();
+    let mut refused = 0;
+    for at in 0.. {
+        let scratch = Scratch::new("garbled");
+        let run = || restore(&sample, &scratch.file());
+        let (out, calls) = calls::with(calls::Fault::Garble, at, run);
+        if calls.len() <= at {
+            break;
+        }
+        match out {
+            Ok(()) => assert_eq!(read(&scratch.file()), sample.before(), "{at}"),
+            Err(e) => {
+                assert!(names(&scratch.0).is_empty(), "{at}: {e}");
+                refused += 1;
+            }
+        }
+    }
+    assert!(refused > 0);
 }
 /// Only the last sync can fail while the repository is there, and that says so.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]

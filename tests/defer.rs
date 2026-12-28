@@ -627,6 +627,7 @@ fn assert_true(
             let is = match warm.status(tick, id).unwrap() {
                 Status::Value(v) => Ok(v.to_bits()),
                 Status::Pending(waits) => Err(waits.to_vec()),
+                Status::Lost => unreachable!("not made from a log"),
             };
             *[&mut waiting, &mut done][usize::from(is.is_ok())] += 1;
             assert_eq!(is, expected.map(f64::to_bits), "node {id} tick {tick}");
@@ -776,7 +777,7 @@ fn random_history(seed: u64, steps: u64) -> (usize, usize) {
             warm.settle(&g).unwrap();
             let (done, waiting) = assert_true(&store, tip, &warm, &history);
             counts = (counts.0 + done, counts.1 + waiting);
-            assert_eq!(warm.check(&g, 0..warm.ticks()).unwrap(), []);
+            assert!(warm.check(&g, 0..warm.ticks()).unwrap().is_clean());
         }
     }
     counts

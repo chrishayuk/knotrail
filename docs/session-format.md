@@ -1,6 +1,6 @@
 # Bytes of a saved session
 
-This describes every byte of a session that is saved in SQLite, so that a reader can be written without looking at the Rust code. [`scripts/check-log.py`](../scripts/check-log.py) is such a reader, and [`scripts/read-log.py`](../scripts/read-log.py) is a second one, written from this page alone by somebody who had seen neither the first nor the code. **It is part of v0.9 and not released.** What a session is told and what follows from that is in [compute](compute.md#the-log).
+This describes every byte of a session that is saved in SQLite, so that a reader can be written without looking at the Rust code. [`scripts/check-log.py`](../scripts/check-log.py) is such a reader, and [`scripts/read-log.py`](../scripts/read-log.py) is a second one, written from this page alone by somebody who had seen neither the first nor the code. Its part about checkpoints came later. Its author had seen parts of the first reader, but not the code. What the page left open or had wrong there was then answered from the code and corrected here. **It is part of v0.9 and not released.** What a session is told and what follows from that is in [compute](compute.md#the-log).
 
 A reader that meets something this page does not allow must stop instead of guessing.
 
@@ -20,6 +20,7 @@ A reader that meets something this page does not allow must stop instead of gues
 | `knotrail_session` | `id`, `name`, `format`, `digest`, `content` | One for each session. Names are unique |
 | `knotrail_log` | `session`, `number`, `digest`, `entry` | One for each entry. `session` is the `id` |
 | `knotrail_tick` | `session`, `tick`, `digest`, `content` | One for each tick, without gaps |
+| `knotrail_checkpoint` | `session`, `number`, `content` | At most one for each Checkpoint entry. `number` is that of the entry |
 | `knotrail_placed` | `session`, `node`, `first`, `until`, `provenance`, `digest`, `result` | One for each occurrence and span of ticks at which one result holds |
 | `knotrail_result` | `number`, `cause`, `codec`, `kind`, `identity`, `digest`, `holders`, `value` | One for each result of a codec, whichever sessions use it. `cause` and `codec` together are unique |
 | `knotrail_derived` | `session`, `turn`, `rows`, `sum`, `bytes`, `gaps`, `digest` | One for each session, and one with `session` 0 for all results |
@@ -28,9 +29,9 @@ A reader that meets something this page does not allow must stop instead of gues
 
 `name` is TEXT. `entry`, `content` and `digest` are BLOB, and a digest has 32 bytes. `provenance`, `cause`, `identity` and `sum` are BLOB with 32 bytes, and `value` is a BLOB. All others are INTEGER. Only `provenance` can be NULL. A database of this library has other tables beside these, which a reader leaves alone.
 
-The log has authority. The rows of the session and its ticks follow from it and from the graphs, except for the branch and the index. **The last three tables are [derived](#results-and-where-they-hold).** Losing any row of them costs time and nothing else.
+The log has authority. The rows of the session and its ticks follow from it and from the graphs, except for the branch and the index. The row of a checkpoint may be missing, since a session can always be made again without it. **The last three tables are [derived](#results-and-where-they-hold).** Losing any row of them costs time and nothing else.
 
-These tables stand in the repository of the graphs, whose table of features then has `sessions` with version 1. Whoever does not know them can read the repository and must not write to it, because a compaction has to keep every commit that a session names. The log names all of them for a session. For an evolution those that its ticks ran on are only in `knotrail_tick`, so **a compaction has to refuse unless all these rows are whole and add up to the sum in the row of the session.**
+These tables stand in the repository of the graphs, whose table of features then has `sessions` with version 1. Whoever does not know them can read the repository and must not write to it, because a compaction has to keep every commit that a session names. The repository also has [a sum over the list of sessions](ordered2-format.md#the-seal), so a lost one is never taken for one that was not there. A database that is no repository has no such sum. The log names all of them for a session. For an evolution those that its ticks ran on are only in `knotrail_tick`, so **a compaction has to refuse unless all these rows are whole and add up to the sum in the row of the session.**
 
 ## The log
 
@@ -48,7 +49,7 @@ Its digest is that of `"knotrail.log.4"`, the digest of the entry before it and 
 
 | Kind | Entry | Content |
 |---|---|---|
-| 1 | Begin | Pin of the lineage, text with the name of the session, a [contract](#a-contract). The commit of the entry is where the session began |
+| 1 | Begin | Pin of the lineage, a u8 that is 0 for the log of a session and 1 for that of an evolution, text with the name of the session, a [contract](#a-contract). The commit of the entry is where the session began |
 | 2 | Observe | u64 tick, u64 number of values, and for each the u64 occurrence and a blob |
 | 3 | Observe late | u64 tick, u64 occurrence, a blob. Nothing writes this yet |
 | 4 | Replace | u64 tick, u64 occurrence, an optional blob. Without one the result is restored |
@@ -57,13 +58,17 @@ Its digest is that of `"knotrail.log.4"`, the digest of the entry before it and 
 | 7 | Revise | u64 first tick that runs on the commit of the entry, an optional pin. Zero means every tick, and the number of ticks only those to come |
 | 8 | Rebase | Pin of the commit that an evolution starts from now. The commit of the entry is what it learned from there |
 | 9 | Contract | The contract that holds from here on. Nothing writes this yet |
-| 10, 11, 12 | Checkpoint, verified, cut | Reserved. Their content is not defined, so a reader refuses them by name |
+| 10 | Checkpoint | Pin of a [checkpoint](#a-checkpoint), u64 number of ticks. The checkpoint stands on the entry directly before this one |
+| 11 | Verified | u64 number of the entry of a checkpoint, the pin of that checkpoint, u64 number of the entry it was made again from, u8 finding, what the finding says, an optional pin with the name of all methods that it was made again under, text with who compared. The finding is 0 if both agree, and says nothing more. It is 1 if a tick ran on another commit, and says u64 tick, the pin in the checkpoint and the pin that came out. The tick can be the one to come. It is 2 if a result is another one, is missing or should not be there, and says u64 tick and u64 occurrence |
+| 12 | Cut | Reserved. Its content is not defined, so a reader refuses it by name |
 
 - The first entry is a Begin, and no other is.
 - The ticks of Observe count from zero without gaps. Its occurrences are in strictly ascending order.
 - Every other tick is one that an entry before has observed. The first tick of a Revise can also be the number of ticks so far.
 - The blobs are what the consumer's codec wrote. This page says nothing about them.
 - The pin of a Revise is something that the consumer keeps, for example a receipt. It is stored and never followed.
+- A Checkpoint and a Verified change no commit, so they name that of the entry before, also in the log of an evolution and also with a finding.
+- A Verified was made again from entry 0, the beginning, or from an earlier Checkpoint than the one it names. That one is not void, and a Verified before found it equal.
 - Any other kind is refused by its number.
 
 **The logical limit** is `Budget::logical` as it was when the call was accepted, and that of the first entry the one that the session began under. It is there so that a later correction does not buy more work for an old call than its caller allowed. **For now it is only stored and read back.** Making a session again from its log does not hold any call to it. That is a later step. Physical limits are not recorded, because what they refuse depends on what is cached. Neither is `Options::operations`.
@@ -80,13 +85,72 @@ A blob, and in it a blob with `"knotrail.contract.1"`, the pin of the operations
 
 **A reader compares every contract in the log with its own before it decodes any value,** also one that a later entry names, and refuses another one by the part that differs. The bytes of 5 as a little-endian number are 360287970189639680 to a big-endian codec, and nothing in the bytes shows it. The versions are the only protection: a codec that reads the same bytes as other values and keeps its version is not noticed.
 
+### A checkpoint
+
+What the session was after so many ticks. Its digest is that of `"knotrail.checkpoint.4"` and the content, and stands in the entry that names it.
+
+| Content | Must be |
+|---|---|
+| u64 number, Pin | The entry directly before the one that names this checkpoint, and its digest |
+| Optional pin | The digest of an earlier checkpoint that this one builds on, or nothing if it has the commits of all ticks. The earlier one [counts](#a-checkpoint) when this one is made |
+| u64 version of the rules for causes | 2 |
+| Contract | The one that holds at the entry |
+| Optional pin | The name of all methods that the results were made under, from `Methods::name` |
+| u64 number of ticks | That of the entry, at least 1 |
+| u64 number of runs, and for each a u64 tick and a pin | The commit from this tick on, until the next one. In ascending order of ticks. The first is the number of ticks of the checkpoint named above, or 0 without one. The last holds for the tick to come and is the commit of the entry. Two runs in a row never name one commit |
+| u64 number of results, and for each: | In ascending order of tick and then of occurrence |
+| u64 tick, u64 occurrence, pin | Where it stands and its cause |
+| Optional pin | Its provenance, if that is not its cause |
+| u8 | 1 for a value or 0 for one that waits |
+| With 1: pin, blob | The identity of the value, and the value as the codec wrote it |
+| With 0: u64 count, and for each wait: | At least one, in the order in which the operation names them. u8 0 for an observation. 1 for the result behind a use, with the u64 id of the use. 2 for a declaration. 3 for a topic, with its pin |
+
+The results are all of the last tick, and of the ticks before it those that a use with a delay can still read from the tick to come on, by the uses in the commit for that tick. The longest delay in the row of the session does not bound them, since that commit may never have run. An occurrence that the graph of a tick does not have has no result there, also if something was observed for it: learning again can take it away. So a reader without the graphs cannot tell whether a result is left out.
+
+- **Any checkpoint may have all commits.** A session builds on the last one that counts and that it knows to be there, and on none if there is no such one or if the caller wants a whole one. So one that nobody verified, or that was never kept, does not make those after it useless.
+- **Nobody uses a checkpoint under other methods than those it names,** also if only one side has a name. Who goes on starts from an earlier one or from the beginning, and a new one builds only on one with the same name. Who verifies one under another name refuses that and writes no receipt, because a difference would say nothing about the checkpoint. So the name in a Verified is the one in the checkpoint that it is about. The entry does not say it, so without the checkpoint a reader cannot compare them. That a checkpoint names other methods than the row of the session is no damage.
+- **Everything is written out,** also results that the checkpoint before has. It does not say how far back it reaches. An evolution started from the commit of tick 0.
+- A result that was replaced is a value with the bytes of the Replace entry, and has no provenance of its own.
+- Two results with the same cause are the same: both wait for the same, or both have the same identity and the same bytes. Only their provenance can differ.
+- If no entry between two checkpoints touched a tick or one before it, both say the same of the results of that tick.
+
+**Whether a checkpoint counts** is not in it but follows from the entries behind it:
+
+- It is **void** for good as soon as a tick before its number of ticks is corrected or revised, or the evolution is rebased. A Revise from its number of ticks on leaves it as it is.
+- A Verified entry names a checkpoint that is not void at that point. Its finding says whether the log led to the same.
+- It counts if it is not void, was found equal at least once and never found different. A session may go on from it only if it and each one that it builds on, directly or not, counts and is there. No checkpoint takes the place of the entries before it.
+- A Verified speaks for the results and the commits that are in the checkpoint, and not for those of the one it builds on. That one can be lost, and this one is verified all the same.
+- Of several entries that found it equal, the one that was made again from the earliest entry counts. If the checkpoint that this one started from is found different later, the other no longer counts as found equal, until it is verified again. The same then holds for those that started from it, and each of them has to be verified again by itself.
+- A Verified entry starts from the first entry, or from an earlier checkpoint that counts at that point. If its start stopped to count while somebody still verified from it, the receipt says nothing, whatever it found. A session does not take it, so there is no entry, and a log that has one is damaged.
+- **A receipt is trusted.** Whoever can write the file can write one. It guards against faults and not against forgery. The number of the entry it was made again from is taken on its word: a false one lets the checkpoint keep its authority when the real start is found different, or lose it with one that it never rested on. A reader can only check that this entry could have been the start. A receipt on its way from one process to another has no digest until it is an entry, so whoever carries it has to protect it.
+
+Three things that a reader may ask:
+
+- **Is a log damaged in which a checkpoint builds on one that a receipt had found different before?** Yes, as with any that did not count when the later one was made. Only the content of the later one shows it, so without its row there is nothing to refuse. The engine does not look for it. It goes on from the later one only if the earlier one counts.
+- **May a receipt name another commit at a tick that is only in the checkpoint that this one builds on?** It is no damage, and it takes the authority away like any other difference. But the engine never writes one, because it compares only the commits from this checkpoint's first run on. This checkpoint has no commit there to compare the receipt with.
+- **Can a reader check that a checkpoint builds on the last one that counts?** No, not from the log. A session builds on the last one that counts and that it knows to be there, and the log does not say which were lost. A reader can check that the earlier one counted at that point, and no more.
+
+**What says that a checkpoint can be used,** and what each of these rests on:
+
+| Mark | How it is known to be right |
+|---|---|
+| Digest of the content | Checked by itself: the entry names it |
+| The entry it stands on, its contract, its number of ticks, the commit for the tick to come | Checked by themselves against the log, when it is put with the log |
+| The methods it names | Compared with those of whoever wants to use it. That a name stands for what the consumer does is trusted, as with the version |
+| What it builds on, and where its commits begin | Checked against the log in the same way: an earlier entry names that digest and that many ticks. A lost one gives doubt, and the session starts further back |
+| Its other commits and its results | Made again from the log by whoever verifies it. Before that they are in doubt, and nobody goes on from them |
+| The identity of each value | Checked by itself: the value is decoded and named again. If that fails the session is refused, because then the codec is another one than its version says |
+| Void, found equal, found different, and from where | Never stored. Made again from all entries each time the log is read |
+| The row of the checkpoint | If it is missing or damaged, the checkpoint is in doubt and passed over |
+| Which checkpoints a running session knows to be there | Not checked while it runs. One that is lost then makes the next ones useless, which costs time, until a whole one is made. Whoever reads the file sees it: a checkpoint that counts has no whole row |
+| The commits in the rows of ticks | Checked only all together, by the sum in the row of the session. If one row is missing, damaged or from an earlier save, none is used |
+
 ## The row of a session
 
 `format` is 4. A reader refuses any other number before it reads the rest. The digest is that of `"knotrail.session.4"`, then the name as a text, so with its length, and then the content as it is, without a length.
 
 | Content | Must be |
 |---|---|
-| u8 | 1 for an evolution, 0 for any other session |
 | u64 version of the rules for [causes](causes.md) | 2 |
 | Contract | The one that the log names last |
 | Optional pin | The name of all methods that the results were made under, from `Methods::name`. Under another one, or if only one side has one, a reader uses no row of `knotrail_placed`, and derives the graphs of an evolution again |
@@ -96,6 +160,7 @@ A blob, and in it a blob with `"knotrail.contract.1"`, the pin of the operations
 | u64 longest delay | At least the longest delay of any use at any tick. A reader without the graphs cannot check it and skips it |
 | Optional text | The branch that the session follows |
 | Pin | The commit of the last entry |
+| u64 | How many Verified entries of the log have a finding other than 0. See [refuted results](#when-a-result-was-found-wrong) |
 | Optional pin | An [index](ordered2-format.md#indexes) to open with. It can be lost, or describe another commit, and is not used then |
 | 4 u64 | Sum of the digests of all rows of ticks. Each digest counts as four u64, and each of the four is added up by itself and wraps around |
 
@@ -112,9 +177,15 @@ The digest is that of `"knotrail.tick.4"`, the digest of the first entry of the 
 
 Corrections are in strictly ascending order of occurrence and then of the u8. For each place the last Replace counts if it has a value, and the last Withdraw if no Reinstate came later. A result with a replacement can be withdrawn too.
 
-For a session the commit of a tick follows from the log. It is the commit of the entry **before** the Observe of that tick, because an entry names the commit for the next tick. A later Revise that reaches the tick puts its own commit in place of that. For an evolution it follows from the operations. A reader without them can check only that the tick to come has the commit of the last entry and that tick 0 has the commit the evolution began with, or that of its last Rebase.
+For a session the commit of a tick follows from the log. It is the commit of the entry **before** the Observe of that tick, because an entry names the commit for the next tick. A later Revise that reaches the tick puts its own commit in place of that. For an evolution it follows from the operations. A reader without them can still check most of them:
 
-**The row of the session says whether it is an evolution. The log alone does not say it outright.** A Revise is only in the log of a session. A Rebase is only in that of an evolution, and so is any other entry that is no Revise and names another commit than the entry before it, because only an evolution learns. A row that says something else than such an entry is refused.
+- The tick to come has the commit of the last entry, and tick 0 the one the evolution began with, or that of its last Rebase.
+- A tick has the commit of the entry before its Observe, as in a session, unless a later entry corrected a tick before it or was a Rebase.
+- After such an entry, the runs of a checkpoint that was made later give it, if no further one follows. This holds also for a void checkpoint, but not for one that was found different.
+
+What then remains follows from the operations alone.
+
+**Begin says which of the two it is,** and any other number there is refused. Only an evolution learns. So in the log of a session every entry apart from a Revise names the commit of the entry before it, and there is no Rebase. In that of an evolution there is no Revise.
 
 ## Results and where they hold
 
@@ -130,29 +201,36 @@ A row whose digest does not match says nothing, and neither does one that names 
 
 `knotrail_derived` counts: `rows`, their `bytes` and in `sum` their digests added up as for the ticks, four u64 one after the other. A row of `knotrail_placed` counts as 72 bytes, or 104 with a provenance, and a result as 121 bytes and its value. `turn` goes up with each save of the session that wrote results. Whoever finds another number than after his own last save writes all rows anew. The digest is that of `"knotrail.derived.4"`, `session` as 8 bytes, the digest of the last entry of the log of that session, or 32 zero bytes for the row of the results, and `turn`, `rows`, `sum`, `bytes` and `gaps`, each number as 8 bytes. All `bytes` together stay below the limit that the consumer sets. The results that no row names go first, then the rows whose span ends earliest.
 
-**`gaps` says whether a result can rest on one that is in doubt and changes by itself.** An occurrence that reads an earlier tick has a new result at each tick. A result above it that holds at the last tick then does not hold at the next one, although nobody touched it. So `gaps` is zero only if every result that held at the last tick when the session was saved still has its row, and nothing in doubt was under one that held. A save counts from there: each row with an open `until` that is dropped for room adds one, in the row of the session it belonged to. Its value means nothing else.
+**`gaps` says whether something that held has no row.** It is zero only if every result that held when the session was saved still has its row, and the session that saved it had lost none. Then a place without a row was in doubt when the session was saved. Each row that is dropped for room adds one, in the row of the session it belonged to. Its value means nothing else.
 
 **Whoever opens a session must not use any of its rows unless all of them together are what `knotrail_derived` says of them,** in number, bytes and sum, and that row is there with a right digest. A row can be whole and still be wrong: an older one can speak for a tick at which it was closed since. Without the rows every result is in doubt, and can still be found by its cause. That is always right, because a cause names all that a result follows from.
 
-If the rows are right, every result that rests on an occurrence that reads an earlier tick is undermined if `gaps` is not zero, or if any single row or its result is missing or damaged. It holds at the ticks that it is saved for. At the next tick everything above such an occurrence is in doubt, also if that occurrence itself is in doubt already. A program that ends or drops rows without adding all new ones has to raise `gaps`.
+**If `gaps` is not zero, if the rows are not used, or if a single row or its result is missing or damaged, every place without a whole row is lost.** That is more than being in doubt. A result that holds at the last tick can rest on one that is lost, and an occurrence that reads an earlier tick has a new result at each tick. So at the next tick everything above such an occurrence is in doubt, also if that occurrence itself is lost. A program that ends or drops rows without adding all new ones has to raise `gaps`.
+
+### When a result was found wrong
+
+A Verified entry with a finding other than 0 says that the log leads to something else than a session once had. The receipt names the first difference only, others can rest on it, and other sessions share results by their cause. So **the transaction that adds such an entry drops all rows of `knotrail_placed` and `knotrail_result`**, of every session, and leaves a new row of `knotrail_derived` for each with `turn` 0 and `gaps` 1. There is no moment at which the entry is there and the results are too.
+
+A session that was open then can still hold such a result. The sum of the numbers of refuted checkpoints in the rows of all sessions tells it: **whoever finds another sum than when it was opened or last saved writes no result,** gives up all that it holds and computes it again. If the row of a session is damaged the sum is not known, and nobody who counted before writes a result.
 
 ## What says that something can be used
 
-**No missing, damaged or inconsistent derived state may change a result without a refusal, and that includes what tells whether it is valid.** So everything that says that something is complete, current or absent is one of three. It can be **checked** by itself, it can be **made again** from what has authority, or it is **doubted**, which means that whoever cannot establish it takes the more expensive way.
+**No missing, damaged or inconsistent derived state may change a result without a refusal, and that includes what tells whether it is valid.** **A result is used at a place only if that place is not in doubt.** At opening every place is, and only these take that away, in this order: the row of the place and its result, a checkpoint that counts with all it builds on, a result found by its cause, computing it. Each later one is asked only about what is still in doubt. **For the method of an operation** the row rests on the name in the row of the session, a checkpoint on the name in itself, and a cause names the method of its operation. Computing runs the one of today. [What a checkpoint rests on](#a-checkpoint) is above. Everything that says that something is complete, current or absent is one of three. It can be **checked** by itself, it can be **made again** from what has authority, or it is **doubted**, which means that whoever cannot establish it takes the more expensive way.
 
 | What | Says that | Which | If it is wrong |
 |---|---|---|---|
 | No row in `knotrail_placed` | A result is not known to hold | Doubted | It is looked for by its cause or computed |
 | `first`, `until` and `result` of a row | A result holds at these ticks | Checked by the digest of the row, and against older rows by `sum` | One damaged row says nothing. If the sum differs, no row does |
 | `rows`, `bytes`, `sum` | These are all rows, and no older ones | Checked against the rows, and by the digest of their row | No row is used |
-| `gaps` | No result that holds can rest on one in doubt | Checked by the digest, which covers the last entry of the log. Else doubted | No row is used |
+| `gaps` | What has no row was in doubt, and not lost | Checked by the digest, which covers the last entry of the log. Else doubted | No row is used |
 | `turn` | Nobody else saved results since | Checked by the same digest. Else doubted | The next save writes all rows anew |
 | No row in `knotrail_derived` | Nothing | Doubted | No row is used |
 | The row of the results there | How much room they take | Made again by counting them | A save counts again. No answer rests on it |
-| `cause`, `codec` and `digest` of a result | This is the result of that cause | Checked by the digest, with the whole pin of the codec | It is missing |
+| `cause`, `codec` and `digest` of a result | This is the result of that cause | Checked by the digest, with the whole pin of the codec. The value is named again and compared with `identity` | It is damaged, and as good as missing |
 | `holders` | Who needs a result | Made again by counting. Only what goes first when room is short rests on it | A result goes too early, or too late |
 | The rows of ticks | On which commit a tick ran, and what counts there | Checked by digest and by the sum in the row of the session. Made again from the log | They are written anew. An evolution learns again, and until then a compaction is refused |
 | The row of a session | Where the log ends, and that sum | Checked by its digest and against the log | The session is refused by name |
+| The number of refuted checkpoints in it | Results from before are not shared | Checked by the digest of the row and against the log | The audit refuses the session. A result that nobody trusts any more could come back only if the number were too low |
 | The name of the methods in it | Which methods made all these results, and the graphs of an evolution | Checked by the digest of the row, compared at opening. That it names what the consumer does is trusted | No row is used. An evolution whose ticks then ran on other commits is refused |
 | `delay` in it | How far back a use reaches | Nobody relies on it | Nothing |
 | `index` in it | Who reads what in that graph | Checked: it is found by its pin and names the graph and the version of the operations | The graph is read instead |
@@ -173,7 +251,7 @@ A row that is taken over is not compared with a cause made anew. This is what st
 | Method of an operation | The name of all methods in the row of the session. No row is used |
 | Occurrence, its declaration, its uses, their order and weights | The commit of each tick. For a session the log names it. For an evolution its row does, under the digest and the sum |
 | What each use reads: delay, dependence, candidates and the choice among them, whether it accepts what is pending | The answers are under the version of the operations. **If they change and it does not, nobody notices** |
-| Provenance or identity of an input | A session that changes an input puts what follows in doubt, and its save ends those rows in the same transaction. The sum notices an older row. **If `identity` changes under the same version, nobody notices** |
+| Provenance or identity of an input | A session that changes an input puts what follows in doubt, and its save ends those rows in the same transaction. The sum notices an older row. If `identity` changes under the same version, no saved value of which it says something else is used. **What rests on such a value is not looked at** |
 | Observation, replacement, withdrawal | Only the log says them, with a digest over all entries before. The digest of the count covers the last entry |
 | Topics that were watched and what was found | As for uses: the commit of the tick, and the version for the answers |
 
@@ -184,7 +262,8 @@ A row that is taken over is not compared with a cause made anew. This is what st
 1. Read the row of the session. Check the format, then the digest.
 2. Read every entry in order. Check number, digest, kind and content. Compare the last one with the row.
 3. Work out which corrections count at each tick. Compare with the rows of the ticks, of which there must be one for each and no other.
-4. Add up the digests of these rows and compare with the row of the session. This notices a whole row from an earlier time. Rows and results are counted and added up in the same way, and a difference there costs time only.
+4. Compare the digest of each checkpoint with its entry, and the content with the entry before that, with the checkpoint before, with the commits and replacements in the log, and with the other checkpoints. Refuse a row that no Checkpoint entry names. Report a missing one as not checked. Whether a result is right, only the operations can tell.
+5. Add up the digests of these rows and compare with the row of the session. This notices a whole row from an earlier time. Rows and results are counted and added up in the same way, and a difference there costs time only.
 
 A reader that follows the calls once more with the consumer's operations compares the commit after each with that of the entry.
 
@@ -192,4 +271,4 @@ Digests find damage. They are no protection against somebody who can write to th
 
 ## Fixture
 
-[`session-4.db`](../tests/data/session-4.db) has two sessions, and [`session-4.txt`](../tests/data/session-4.txt) says what is in them. The values are binary64, little endian. Between them they have every kind that is written.
+[`session-4.db`](../tests/data/session-4.db) has two sessions, and [`session-4.txt`](../tests/data/session-4.txt) says what is in them. The values are binary64, little endian. Between them they have every kind that is written. They have no Verified with a finding other than 0 or made again from a checkpoint, no provenance apart from its cause and no wait for a declaration or a topic. [`read-log-refuses.py`](../scripts/read-log-refuses.py) makes some of these from it.

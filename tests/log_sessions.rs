@@ -384,10 +384,9 @@ fn earlier_ticks_keep_their_commit_and_the_log_says_why() {
     };
     assert_eq!((last.fact().unwrap(), last.commit()), (revise, all[4]));
     // An evolution finds out for itself what later ticks run on.
+    assert_eq!(log.begin().subject, Subject::Session);
     let budget = Budget::UNLIMITED;
     let made = log.evolution(Pupil::default(), &Bits, &mut store, LIMITS, budget);
-    assert!(matches!(
-        made,
-        Err(Unmade::OtherKind { .. } | Unmade::OtherCommit { .. })
-    ));
+    let refused = made.unwrap_err();
+    assert_eq!(refused.to_string(), "the log is that of a session");
 }

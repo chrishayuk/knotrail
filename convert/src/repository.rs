@@ -19,6 +19,10 @@ const HEADS: &str = "SELECT branch,tip FROM ordered2_head ORDER BY branch";
 /// Only from the first note on.
 const NOTES: &str = "SELECT kind,pin,data FROM ordered2_note ORDER BY sequence";
 
+/// Kinds of notes that begin like this are the engine's own since v0.9, and no
+/// release before wrote one.
+const RESERVED: &str = "knotrail.";
+
 /// Every name under which a repository can have been opened, as far as this path
 /// tells: the path itself and what each link on the way leads to.
 fn names(file: &Path) -> Vec<PathBuf> {
@@ -128,6 +132,13 @@ fn notes(old: &Copy) -> Result<Vec<Note>> {
             return Err(format!("a note of the kind {kind} is damaged"));
         }
         notes.push(Note { kind, data });
+    }
+    if let Some(Note { kind, .. }) = notes.iter().find(|note| note.kind.starts_with(RESERVED)) {
+        let count = notes.iter().filter(|note| note.kind == *kind).count();
+        return Err(format!(
+            "{count} notes of the kind {kind} are in the way. Kinds that begin with {RESERVED} \
+             belong to the engine since v0.9"
+        ));
     }
     Ok(notes)
 }

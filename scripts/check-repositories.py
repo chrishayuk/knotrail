@@ -13,6 +13,7 @@ It follows docs/ordered2-format.md and nothing else.
 """
 
 import contextlib
+import hashlib
 import sqlite3
 import struct
 import sys
@@ -25,11 +26,70 @@ from ordered2_reader import Refused, require
 DATABASE = "graph"
 REFUSED = "refused\n"
 APPLICATION = 0x4B54524C
-FORMAT = 1
+FORMAT = 2
 COMPLETE = 1
 PART = 4032
 # Names of the features that this reader understands.
 KNOWN = {}
+# The lists that have a sum. The last one is there with the feature of that name.
+SUMS = {
+    "heads": ("knotrail_head", "branch, tip, commits"),
+    "notes": ("knotrail_note", "sequence, kind, pin"),
+    "sessions": ("knotrail_session", "id, name, format, digest"),
+}
+
+
+def encode(row):
+    """The bytes of some columns, as a digest takes them."""
+    parts = []
+    for value in row:
+        if isinstance(value, int):
+            parts.append(struct.pack("<q", value))
+        else:
+            value = value.encode() if isinstance(value, str) else value
+            parts.append(struct.pack("<Q", len(value)) + value)
+    return b"".join(parts)
+
+
+def digest(table, row):
+    return hashlib.sha256(encode((table,)) + row).digest()
+
+
+def check_seal(tables):
+    """Compare what the repository says about itself with its digest."""
+    rows = tables.execute("SELECT format, lineage, copy, state, digest FROM knotrail_meta")
+    (*own, said), = rows
+    covered = encode(own)
+    for listed in (
+        "SELECT part, rows, sum FROM knotrail_sum ORDER BY part",
+        "SELECT name, version, need FROM knotrail_feature ORDER BY name",
+        "SELECT pin, length, objects FROM knotrail_pack ORDER BY pin",
+    ):
+        rows = tables.execute(listed).fetchall()
+        covered += struct.pack("<Q", len(rows)) + b"".join(map(encode, rows))
+    require(digest("knotrail_meta", covered) == said, "a damaged repository")
+
+
+def check_lists(tables):
+    """Compare every list with its sum."""
+    kept = {part: (rows, total) for part, rows, total in
+            tables.execute("SELECT part, rows, sum FROM knotrail_sum")}
+    has_sessions, = tables.execute(
+        "SELECT count(*) FROM knotrail_feature WHERE name='sessions'").fetchone()
+    require(set(kept) == set(list(SUMS)[:2 + has_sessions]), "other lists than there should be")
+    for part, (rows, total) in kept.items():
+        table, columns = SUMS[part]
+        rows_there = tables.execute(f"SELECT {columns} FROM {table} NOT INDEXED").fetchall()
+        keys = [row[0] for row in rows_there]
+        require(keys == sorted(set(keys)), f"a list of {part} that is out of order")
+        found = [digest(table, encode(row)) for row in rows_there]
+        words = zip(*(struct.unpack("<4Q", each) for each in found)) if found else [(0,)] * 4
+        added = struct.pack("<4Q", *(sum(word) % 2**64 for word in words))
+        require((len(found), added) == (rows, total), f"a damaged list of {part}")
+    for branch, tip, commits, said in tables.execute(
+            "SELECT branch, tip, commits, digest FROM knotrail_head"):
+        row = encode((branch, tip, commits))
+        require(digest("knotrail_head", row) == said, "a damaged branch")
 
 
 def identity(tables):
@@ -38,11 +98,13 @@ def identity(tables):
     require(application == APPLICATION, "a database of another program")
     formats = [number for number, in tables.execute("SELECT format FROM knotrail_meta")]
     require(formats == [FORMAT], "another format")
+    check_seal(tables)
     (copy, state), = tables.execute("SELECT copy, state FROM knotrail_meta")
     require(state == COMPLETE, "unfinished")
     for name, version, need in tables.execute("SELECT name, version, need FROM knotrail_feature"):
         known = version <= KNOWN.get(name, -1)
         require(known or need in ("write", "none"), f"the feature {name} is needed to read")
+    check_lists(tables)
     return copy
 
 
@@ -95,7 +157,8 @@ def spell_out(heads, commits):
         commit, graph = commits[pin]
         lines.append(" ".join(["commit", pin.hex(), *(parent.hex() for parent in commit.parents)]))
         lines += reader.format_graph(graph)
-    return "\n".join(lines) + "\n"
+    # Without a branch there is nothing to say.
+    return "".join(f"{line}\n" for line in lines)
 
 
 def judge(database):
