@@ -89,6 +89,15 @@ impl Progress {
             saved.replaced.insert(*cause);
         }
     }
+    /// A result is not here any more, but it was not replaced: a saved row stays right.
+    pub fn forget(&mut self, cause: &Pin) {
+        if let Some(saved) = self.saved() {
+            saved.fresh.remove(cause);
+            saved.waiting.remove(cause);
+            saved.found.remove(cause);
+            saved.unmarked.remove(cause);
+        }
+    }
     /// Keep only what still holds.
     pub fn retain(&mut self, holds: impl Fn(&Pin) -> bool) {
         if let Some(saved) = self.saved() {
