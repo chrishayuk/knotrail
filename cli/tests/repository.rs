@@ -708,7 +708,7 @@ fn older_sessions_are_refused_and_no_file_beside_them_changes() {
             &["demo", "saved"],
         ] {
             let what = match args[0] {
-                "demo" => "there is something already",
+                "demo" => "saved is there already",
                 _ => "a file of sessions saved by v0.4 to v0.8",
             };
             home.refuses(args, what);
