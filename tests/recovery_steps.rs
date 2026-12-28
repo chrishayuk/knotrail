@@ -18,7 +18,11 @@ mod stored;
 use calls::Fault;
 use knotrail::ordered2::*;
 use named::reorder;
-use std::{fs, os::unix::process::ExitStatusExt, path::Path};
+use std::{
+    fs,
+    os::unix::{fs::PermissionsExt, process::ExitStatusExt},
+    path::Path,
+};
 use stored::*;
 
 /// A repository with two segments and a pack, whose segments are out of order.
@@ -34,6 +38,14 @@ fn recover(dir: &Path) -> Result<(), Failure> {
     assert_eq!(recovered.segments, 2);
     Ok(())
 }
+/// It can be read from the moment it has its name, also where nobody can write.
+fn look_only(dir: &Path, new: &Path) {
+    let was = fs::metadata(dir).unwrap().permissions();
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o555)).unwrap();
+    let read = Repository::look(new, check_all);
+    fs::set_permissions(dir, was).unwrap();
+    assert_eq!(read.unwrap(), Sample::new().before());
+}
 /// The original has not changed. The new one is not there, or is whole and says what it
 /// is. Then the same call makes it.
 fn check(files: &Scratch, dir: &Path, is_reported: bool) {
@@ -42,7 +54,9 @@ fn check(files: &Scratch, dir: &Path, is_reported: bool) {
     let new = backup_in(dir);
     let is_there = new.exists();
     assert!(is_there || !is_reported, "reported and lost");
-    if !is_there {
+    if is_there {
+        look_only(dir, &new);
+    } else {
         recover(dir).unwrap();
     }
     assert_eq!(complete(&new), Sample::new().before());

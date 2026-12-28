@@ -2,7 +2,7 @@
 #[cfg(feature = "compute")]
 use super::rescued;
 use super::{
-    backup::{copy_rows, free, give_packs},
+    backup::{copy_rows, free, give_packs, use_log},
     files::{found, hex, take, Files},
     heads,
     meta::{self, may_write, random},
@@ -305,13 +305,14 @@ impl Repository {
         free(&to)?;
         let copy = random(&Connection::open_in_memory()?)?;
         let files = Files { file: to, copy };
-        let done = files.write_new(take, |partial, file| {
+        let done = files.write_new(take, |partial, mut file| {
             files.has_links(partial)?;
             let recovered = read_only::look(from, |db| {
                 // Somebody can have spoiled an earlier try.
                 file.set_len(0)?;
                 Self::with(db, from)?.recover_into(partial, &files)
             })?;
+            use_log(&mut file)?;
             file.sync_all()?;
             // The packs keep their names before the database gets its own.
             File::open(directory(&files.file))?.sync_all()?;
