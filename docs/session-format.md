@@ -211,7 +211,7 @@ A row whose digest does not match says nothing, and neither does one that names 
 
 ### When a result was found wrong
 
-A Verified entry with a finding other than 0 says that the log leads to something else than a session once had. The receipt names the first difference only, others can rest on it, and other sessions share results by their cause. So **the transaction that adds such an entry drops all rows of `knotrail_placed` and `knotrail_result`**, of every session, and leaves a new row of `knotrail_derived` for each with a `turn` that no save had and `gaps` 1. There is no moment at which the entry is there and the results are too.
+A Verified entry with a finding other than 0 says that the log leads to something else than a session once had. The receipt names the first difference only, others can rest on it, and other sessions share results by their cause. So **the transaction that adds such an entry drops all rows of `knotrail_placed` and `knotrail_result`**, of every session, and leaves a new row of `knotrail_derived` for each with a `turn` that no save had and `gaps` 1. There is no moment at which the entry is there and the results are too. Dropping them goes the way of every [repair](#what-says-that-something-can-be-used): SQLite checks the whole file before and after, and in a file with other damage the save is refused and the entry is not there either.
 
 A session that was open then can still hold such a result. The sum of the numbers of refuted checkpoints in the rows of all sessions tells it: **whoever finds another sum than when it was opened or last saved writes no result,** gives up all that it holds and computes it again. If the row of a session is damaged the sum is not known, and nobody who counted before writes a result.
 

@@ -154,9 +154,6 @@ pub const SET_TALLY: &str =
 pub const MISHELD: &str = "SELECT count(*) FROM knotrail_result r LEFT JOIN
     (SELECT result,count(*) AS n FROM knotrail_placed GROUP BY result) p
     ON p.result=r.number WHERE r.holders<>ifnull(p.n,0)";
-/// Everything that can be made again from the logs, but the rows of ticks.
-pub const FORGET: &str = "DELETE FROM knotrail_placed; DELETE FROM knotrail_result;
-    DELETE FROM knotrail_derived;";
 pub const OTHER_TURN: &str = "SELECT 1+(random()&0x3fffffffffffffff)";
 /// All pages, the list of free ones and every tree. A limit is needed, or it stops after
 /// a hundred messages. This is the largest.
