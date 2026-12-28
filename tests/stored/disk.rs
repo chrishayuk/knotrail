@@ -2,6 +2,7 @@
 use super::Scratch;
 use std::{
     fs, io,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::Command,
     thread,
@@ -46,15 +47,29 @@ impl Disk {
 }
 impl Drop for Disk {
     fn drop(&mut self) {
-        hdiutil(&["detach", "-force"], &self.path());
+        let at = self.path();
+        // It can say that the disk is busy and let go of it all the same.
+        hdiutil_until(&["detach", "-force"], &at, || !is_mounted(&at));
+    }
+}
+/// Whether another file system begins at this path.
+fn is_mounted(at: &Path) -> bool {
+    let device = |path: &Path| fs::metadata(path).map(|found| found.dev());
+    match (device(at), device(at.parent().unwrap())) {
+        (Ok(here), Ok(above)) => here != above,
+        // Whoever cannot tell tries again.
+        _ => true,
     }
 }
 fn hdiutil(arguments: &[&str], path: &Path) {
+    hdiutil_until(arguments, path, || false);
+}
+fn hdiutil_until(arguments: &[&str], path: &Path, is_done: impl Fn() -> bool) {
     // The system can be busy with the disk for a moment.
     for _ in 0..5 {
         let mut command = Command::new("hdiutil");
         let out = command.args(arguments).arg(path).output().unwrap();
-        if out.status.success() {
+        if out.status.success() || is_done() {
             return;
         }
         eprintln!("{out:?}");
