@@ -33,6 +33,16 @@ impl Work {
             edits: self.edits.saturating_add(more.edits),
         }
     }
+    /// How much of one resource this is.
+    pub fn of(&self, resource: Resource) -> u64 {
+        match resource {
+            Resource::Operations => self.operations,
+            Resource::Reads => self.reads,
+            Resource::Cost => self.cost,
+            Resource::Bytes => self.bytes,
+            Resource::Edits => self.edits,
+        }
+    }
     /// The first resource of which this is more than allowed.
     pub(super) fn excess(&self, allowed: &Self) -> Option<Resource> {
         let pairs = [
@@ -89,6 +99,9 @@ pub enum Measure {
     /// has such work. It has a bound of its own, [`super::Options::restoring`], and
     /// is not part of [`Measure::Logical`], so that one refuses the same calls.
     Restoring,
+    /// The operations examined in one pass, which [`super::Options::operations`] bounds.
+    /// Only [`super::Refusal::NoProgress`] names it.
+    Pass,
 }
 impl fmt::Display for Measure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -96,6 +109,7 @@ impl fmt::Display for Measure {
             Self::Logical => "logical",
             Self::Physical => "physical",
             Self::Restoring => "restoring",
+            Self::Pass => "examined",
         })
     }
 }

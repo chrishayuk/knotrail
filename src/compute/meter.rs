@@ -23,6 +23,8 @@ pub(super) struct Meter {
     reads: AtomicU64,
     is_over: AtomicBool,
     is_stopped: AtomicBool,
+    /// What the call would have taken with what no longer fitted.
+    lacked: Mutex<Work>,
 }
 impl fmt::Debug for Meter {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -81,6 +83,10 @@ impl Meter {
         loop {
             let sum = spent.checked_add(uses as u64);
             let Some(sum) = sum.filter(|sum| *sum <= most) else {
+                self.lack(Work {
+                    reads: spent.saturating_add(uses as u64),
+                    ..self.spent().physical
+                });
                 self.is_over.store(true, Relaxed);
                 break;
             };
@@ -114,10 +120,12 @@ impl Meter {
         let mut spent = self.spent.lock().unwrap_or_else(PoisonError::into_inner);
         let logical = spent.logical.plus(logical);
         if let Some(resource) = logical.excess(&self.budget.logical) {
+            self.lack(logical);
             return Err(Refusal::Budget(Measure::Logical, resource));
         }
         let physical = spent.physical.plus(physical);
         if let Some(resource) = physical.excess(&self.budget.physical) {
+            self.lack(physical);
             return Err(Refusal::Budget(Measure::Physical, resource));
         }
         spent.logical = logical;
@@ -129,10 +137,29 @@ impl Meter {
         let mut spent = self.spent.lock().unwrap_or_else(PoisonError::into_inner);
         let sum = spent.restoring.plus(work);
         if let Some(resource) = sum.excess(&self.restoring) {
+            self.lack(sum);
             return Err(Refusal::Budget(Measure::Restoring, resource));
         }
         spent.restoring = sum;
         Ok(())
+    }
+    /// Refuse a pass that would examine more operations than one may.
+    pub fn pass<E>(&self, examined: usize, most: usize) -> Result<(), Refusal<E>> {
+        if examined <= most {
+            return Ok(());
+        }
+        self.lack(Work {
+            operations: examined as u64,
+            ..Work::default()
+        });
+        Err(Refusal::Limit)
+    }
+    fn lack(&self, work: Work) {
+        *self.lacked.lock().unwrap_or_else(PoisonError::into_inner) = work;
+    }
+    /// What the call needed at least, by the measure that refused it.
+    pub fn lacked(&self) -> Work {
+        *self.lacked.lock().unwrap_or_else(PoisonError::into_inner)
     }
     pub fn invalidated(&self, results: usize) {
         let mut spent = self.spent.lock().unwrap_or_else(PoisonError::into_inner);

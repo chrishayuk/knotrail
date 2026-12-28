@@ -5,6 +5,7 @@
 //! the evolution stays as it was: readable, and not to be changed. See
 //! `docs/doubted-learning.md`, point L.
 use super::{
+    budget::{Measure, Resource, Work},
     editors::Editors,
     evidence::Correction,
     evolution::Evolution,
@@ -177,8 +178,26 @@ impl<O: Evolve> Evolution<O> {
         let session = self.session_mut();
         let graph = Graph::open(store, base)?;
         let editors = Editors::of(session.operations(), &graph)?;
+        let state = match session.anew(&graph) {
+            Ok(state) => state,
+            // Every use is looked at once, so what that takes is known.
+            Err(Refusal::Budget(Measure::Physical, Resource::Reads)) => {
+                let (_, reads) = graph.counts()?;
+                return Err(Refusal::NoProgress {
+                    tick: None,
+                    measure: Measure::Physical,
+                    resource: Resource::Reads,
+                    needs: Work {
+                        reads,
+                        ..Work::default()
+                    },
+                    allowed: session.options().budget.physical,
+                });
+            }
+            Err(refusal) => return Err(refusal),
+        };
         self.again = Some(Box::new(Again {
-            state: session.anew(&graph)?,
+            state,
             editors,
             base,
             questioned: self.session().questioned(),
@@ -196,8 +215,9 @@ impl<O: Evolve> Evolution<O> {
     /// save completes it,** and it is forgotten if the program ends before that. That the
     /// evolution is doubtful is not.
     ///
-    /// If not even one tick fits, this is refused by what was too little, and
-    /// [`Session::spent`] says how far it came. It is never tried again by itself.
+    /// If not even one tick fits, this is refused as [`Refusal::NoProgress`], with what it
+    /// needs at least. With that allowed it comes further, and can turn out to need more.
+    /// It is never tried again by itself.
     ///
     /// The first call begins as [`Evolution::begin_again`] does without corrections. If
     /// another result was found to be wrong meanwhile, all begins once more, with the same
@@ -210,6 +230,7 @@ impl<O: Evolve> Evolution<O> {
             // With what the caller asked for. Nothing that was learned is kept.
             Some(again) => {
                 let (base, corrections) = (again.base, again.corrections.clone());
+                self.session_mut().restart();
                 self.begin_from(store, base, corrections)?;
             }
             None if self.again.is_none() => self.begin_again(store, None, [])?,
@@ -267,9 +288,34 @@ impl<O: Evolve> Evolution<O> {
                 Err(Refusal::Limit | Refusal::Budget(..) | Refusal::Stopped) if !is_first => {
                     return Ok(());
                 }
-                Err(refusal) => return Err(refusal),
+                Err(refusal) => return Err(self.no_progress(done, refusal)),
             }
             is_first = false;
+        }
+    }
+    /// Not even this tick fitted. Say what it needs.
+    fn no_progress(&self, tick: u64, refusal: Refusal<O::Error>) -> Refusal<O::Error> {
+        let options = self.session().options();
+        let (measure, resource) = match refusal {
+            Refusal::Budget(measure, resource) => (measure, resource),
+            Refusal::Limit => (Measure::Pass, Resource::Operations),
+            refusal => return refusal,
+        };
+        let allowed = match measure {
+            Measure::Logical => options.budget.logical,
+            Measure::Physical => options.budget.physical,
+            Measure::Restoring => options.restoring,
+            Measure::Pass => Work {
+                operations: options.operations as u64,
+                ..Work::UNLIMITED
+            },
+        };
+        Refusal::NoProgress {
+            tick: Some(tick),
+            measure,
+            resource,
+            needs: self.session().meter().lacked(),
+            allowed,
         }
     }
     /// Follow one tick, on the graph that the one before it left. A refusal changes

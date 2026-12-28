@@ -1,5 +1,5 @@
 //! Why a pass can end without a result.
-use super::budget::{Measure, Resource};
+use super::budget::{Measure, Resource, Work};
 use crate::{Error, Id};
 use std::{error, fmt};
 
@@ -115,6 +115,25 @@ pub enum Refusal<E> {
     Limit,
     /// The call would need more than its [`super::Budget`].
     Budget(Measure, Resource),
+    /// [Settling](super::Session::settle) and [learning
+    /// again](super::Evolution::learn_again) go on where they were refused, but a limit is
+    /// too small for the next step alone. Calling again without a larger limit would do
+    /// the same work for nothing.
+    NoProgress {
+        /// The tick that it stands at. None if everything lost is back, and what is left
+        /// is one step for all ticks, or if learning again could not even begin.
+        tick: Option<u64>,
+        /// Whether it is the [limit on restoring](super::Options::restoring), a
+        /// [budget](super::Options::budget) or the [size of a pass](super::Options::operations).
+        measure: Measure,
+        /// What there was too little of.
+        resource: Resource,
+        /// What the step needs at least. It can turn out to be more, because an
+        /// operation is only asked once its inputs are there.
+        needs: Work,
+        /// What the options allow.
+        allowed: Work,
+    },
     /// The caller stopped the call. See [`super::Stop`].
     Stopped,
     /// A saved result was found to be wrong, so the graphs that this evolution learned
@@ -161,6 +180,19 @@ impl<E: fmt::Display> fmt::Display for Refusal<E> {
             Self::Budget(measure, resource) => {
                 write!(f, "the budget has too few {measure} {resource}")
             }
+            Self::NoProgress {
+                measure,
+                resource,
+                needs,
+                allowed,
+                ..
+            } => write!(
+                f,
+                "too few {measure} {resource} for even one step, so nothing was done: it needs \
+                 at least {}, and {} are allowed",
+                needs.of(*resource),
+                allowed.of(*resource)
+            ),
             Self::Stopped => f.write_str("the caller stopped the call"),
             Self::Operation { node, tick, error } => {
                 write!(f, "operation {node} refused at tick {tick}: {error}")
