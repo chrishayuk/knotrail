@@ -523,6 +523,45 @@ In the tests the new evolution was right each time, `Log::evolution` accepted it
 
 This was reproduced with an operation that was broken on purpose. No way to it is known with operations that give the same under the same version. That is evidence and not a proof.
 
+### Commits that a save leaves out
+
+**In v0.9.0, save an evolution immediately before every `rebase`.** Otherwise a later save can say that it is done although commits are missing in the file. This is to be repaired in v0.10.0.
+
+It happens if an evolution is rebased on a commit that it learned itself, and two or more commits up to that one were learned since the last save. After the rebase the log names the new base, and no tick runs any more on the commits before it. The save writes the base, leaves out those before it, and forgets them. A save some ticks earlier is not enough, because what was learned after it is what gets lost. Neither is one after the rebase.
+
+**How to recognise it:**
+
+- `knotrail audit` and `Repository::check_sessions` say that a saved session is damaged and name a commit that is missing. They name only the first session that they find.
+- `Repository::compact` is refused as `Failure::Graph(Error::Missing)` and drops nothing.
+- Opening the evolution can be refused as `Unopened::Refused(Refusal::Graph(Error::Missing))`. Often it still opens and goes on, and later saves say nothing.
+
+**`Repository::backup` copies the damage.** Check older backups too.
+
+**What the evolution was told is not lost.** It is in the log, and the same operations make the same commits from it again, under the same names:
+
+```rust,ignore
+let mut copy = repository.backup(&path)?;                      // work on a copy
+let sessions = Sessions::of(&mut copy, codec, capacity)?;
+let mut store = copy.load(Verify::Now)?;
+for name in names {                                            // every evolution in the file
+    let saved = sessions.log(&copy, name)?.ok_or(Error::Missing)?;
+    let entries = saved.entries().iter();
+    let log = Log::read(entries.map(|e| (e.as_bytes().to_vec(), e.digest())))?;
+    log.evolution(operations(), &codec, &mut store, options, Budget::UNLIMITED)?;
+}
+copy.compact(&store, &[], limit)?;                             // writes what was missing
+Repository::check_sessions(&path)?;
+```
+
+- **It needs the operations that the evolution was saved with,** under the same version and methods, and it learns its whole history again.
+- **Follow every evolution in the file into the same store before you compact.** As long as commits of one are missing, the compaction is refused and changes nothing.
+- **Read the entries again with `Log::read`, as above.** A log from `Sessions::log` brings its checkpoints, and following it starts from the last one that counts. What is missing before that one stays missing.
+- **Then open every evolution** and go on with the copy. Keep the old file until you have.
+
+**A `rebase` to the first commit is no cure.** After several rounds of learning and rebasing it learns other graphs than those that were saved.
+
+The rescue was run on files that v0.9.0 wrote: with one damaged evolution and with three in one file, with some that could not be opened, and with verified checkpoints. Each had the same commits afterwards as before it was saved. Ten rounds with a save immediately before every rebase left nothing out.
+
 ## Evidence
 
 - Sixteen random histories of 40 steps mix graph edits, observations, replacements, refusals, evaluation modes, thread counts, released results, memory limits and restarts through a file. After each step the results equal a run from repacked storage and a separate evaluator that shares no engine code. Another 602 histories passed by hand.

@@ -6,6 +6,7 @@
 
 - Say what an operation that changed under the same version can do to other sessions of the repository, and [how to find and repair the evolutions and sessions](docs/compute.md#when-an-operation-changed-under-the-same-version) that learned from it. A refuted checkpoint does not repair them, and the audit does not show them.
 - Say when `merge` and `revert` name [a conflict that is none](docs/ordered2.md#a-conflict-that-is-none), and the way around it. It is a limitation of v0.9.0, to be repaired in v0.10.0.
+- **Known issue in v0.9.0: save an evolution immediately before every `rebase`.** Otherwise the next save can say that it is done and leave out commits. [How to recognise such a file and how to rescue it](docs/compute.md#commits-that-a-save-leaves-out) is described. To be repaired in v0.10.0.
 
 ## [v0.9.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.9.0) — 2026-12-28
 
