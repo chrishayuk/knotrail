@@ -576,3 +576,42 @@ fn a_correction_mends_what_was_learned_before_another_session_was_refuted() {
         }
     }
 }
+/// Whoever verifies honestly what was learned from wrong results gets other graphs. That
+/// is a finding which can be saved, and not only a refusal. It also is if the log then
+/// says something of an occurrence that only the wrong graph has.
+#[test]
+fn graphs_that_were_learned_wrongly_are_a_finding() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let mut wrong = desk.evolution(WRONG);
+    let right = desk.evolution(0);
+    let differs = |tick| {
+        let [is, was] = [&wrong, &right].map(|e| e.session().revision_at(tick));
+        is != was
+    };
+    let first = (0..4)
+        .find(|tick| differs(*tick))
+        .expect("they learned the same");
+    let receipt = desk.mark_evolution(&mut wrong);
+    let Some(Finding::OtherCommit { tick, held, made }) = receipt.finding else {
+        panic!("{:?}", receipt.finding);
+    };
+    assert_eq!(tick, first);
+    assert_eq!(Some(held), wrong.session().revision_at(first));
+    assert_eq!(Some(made), right.session().revision_at(first));
+    assert_eq!(wrong.admit(&receipt), Ok(true));
+    let sessions = desk.sessions.clone();
+    sessions
+        .save_evolution(&mut desk.repo, NAME, &mut wrong)
+        .unwrap();
+    let row = desk.sessions.look(&desk.repo, NAME).unwrap().unwrap();
+    assert_eq!(row.refuted, 1);
+
+    // Once it learned everything again, what it was before refutes nothing.
+    mend(wrong.session());
+    let base = desk.first;
+    wrong.rebase(&mut desk.store, base).unwrap();
+    wrong.settle(&desk.store).unwrap();
+    let receipt = desk.mark_evolution(&mut wrong);
+    assert_eq!(receipt.finding, None);
+}
