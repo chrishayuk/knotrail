@@ -213,7 +213,7 @@ The tests cause each fault and then read every branch and all of its history aga
 | Only the full flush of the device fails, and an ordinary sync works | A pack that is being written: an error. The database: SQLite makes the ordinary sync and **reports nothing** |
 | A full disk, or a file that may not grow | An error. Everything published stays, and trying again with room works |
 | A pack that is cut, changed, missing or unreadable | Refused, also by `compact`, which then drops nothing. Another length is noticed when the repository is opened. Only `Verify::Now` looks at the zeros between objects, which hold no data |
-| A changed byte in the database | Refused, or the same commits. **A branch can have another name**, because SQLite has no digests |
+| A changed byte in the database | Refused, or the same branches and commits. SQLite has no digests, so [the repository keeps sums](ordered2-format.md#the-seal) |
 | A log that is cut or changed | An earlier state, complete, **without an error** |
 | An old log beside a newer database | The old heads, **without an error** |
 | The database, its log or the index of the log is removed, renamed or replaced while it is open | Every write is an error, also one that is on its way. What was written since is lost, and what was only in the log too |

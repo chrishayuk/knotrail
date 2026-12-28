@@ -270,6 +270,21 @@ fn an_older_row_is_noticed_and_never_sealed() {
     };
     assert_eq!(damaged::<()>(Err(failure)), Damage::Sessions);
 }
+/// Whoever moves a branch reads only its row, and that has a digest of its own.
+#[test]
+fn a_damaged_branch_is_not_moved() {
+    let desk = Desk::new("moved");
+    let mut repo = desk.open();
+    desk.run("UPDATE knotrail_head SET commits=commits+1 WHERE branch='main'");
+    let moved = repo.publish(MAIN, &desk.sample.next, &[]);
+    assert_eq!(damaged(moved), Damage::Branches);
+    let tip = desk.db().query_row(
+        "SELECT tip FROM knotrail_head WHERE branch='main'",
+        [],
+        |row| row.get::<_, Pin>(0),
+    );
+    assert_eq!(tip.unwrap(), desk.sample.main.pin());
+}
 /// Names are in an index too. One of the two is changed, and the answer is what is
 /// in the table or a refusal, but not that there is none.
 #[test]
