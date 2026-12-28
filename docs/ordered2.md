@@ -88,6 +88,29 @@ A merge combines changes by occurrence and by complete ordered row. Two differen
 
 `revert` takes back one commit and keeps what came later, under the same rules for conflicts. The result is a new commit, and the history keeps the one that was taken back. A merge commit is taken back towards its first parent.
 
+### A conflict that is none
+
+**In v0.9.0 `merge` and `revert` can name a conflict where there is none.** It is `Conflict::Combined(Error::Missing)`. Usually that is a real one: one side removed an occurrence that the other began to use. But `Error::Missing` also says that the store cannot find an object in the repository, and the two are not told apart. This is to be repaired in v0.10.0.
+
+The ordinary way there needs two processes that have the same evolution open:
+
+1. One corrects the past, saves, compacts and removes the old packs. The commits that it replaced are dropped, because no branch or session names them any more.
+2. The other still has their pins and merges two of them, or takes one back.
+
+A store loaded with `Verify::OnRead` can show it too if its file is overwritten or damaged from outside.
+
+**If a conflict says `Missing`, do not resolve it by hand:**
+
+1. Load the repository again.
+2. Take the commits from the branches, or from the evolution opened again.
+3. Merge again. If the conflict is still there and `knotrail audit` finds no damage, it is a real one.
+
+If a commit is then refused as `Error::Missing`, it is no longer in the repository.
+
+This was tried with v0.9.0 on 60 random histories. 415 of 860 merges and 112 of 860 calls of `revert` on commits from before gave a false conflict. After loading again, every one of these 527 was refused as `Error::Missing`. Merging or taking back commits of the evolution as it was then gave the same as in a copy that was never compacted, real conflicts included. The saves of the other process were refused in all 60, and the file kept the newer work. No wrong graph was found to be published. A damaged file was not tried this way.
+
+The command line, the Workbench and the MCP server do not merge. The C and Python bindings give the conflict as an error, and there the place is `["combined", "something required is not there"]`.
+
 A repository can also keep notes, such as why a commit was accepted. They are published together with a commit or on their own, belong to no graph and stay through compaction and backup. Kinds that begin with `knotrail.` are kept for the engine and refused from anybody else. [Replacing part of a graph](substitution.md) uses them for its receipts.
 
 ## What reaches what
@@ -187,6 +210,7 @@ The database uses a write-ahead log. Do not copy its file alone: use `backup`, t
 - **A backup gets its name last.** One that was stopped is not there under its name, and the same call makes it again. What it leaves begins with the name of the backup and ends in `.pack`, `.partial` or `.partial-journal`. Delete these files while no database of that name exists. A later backup has another random number and does not list them as its own. A name that is taken is refused, a finished backup included. **If two want one name at the same moment, one gets it and the other gets an error,** whether they make a backup or a new repository. That needs a file system with hard links. FAT and exFAT have none, so a backup there fails. Make it on another disk, close it and copy all its files.
 - **Rows that lie out of order are put in order only in a new file.** `Repository::recover` reads the damaged one, makes the new one, reads its lists, objects, commits and saved sessions back and says what was moved. Results of sessions are left out and computed again. The new one keeps [a note](ordered2-format.md#a-recovered-repository) of it. `backup` refuses such a file. See [which damage that is for](ordered2-format.md#if-one-of-these-tables-is-damaged). There is no command for it.
 - **A write fails if a file of the database is gone,** because somebody removed, renamed or replaced the database, its log (`-wal`) or the index of the log (`-shm`). Nobody would find what was written. The same holds for saving a session. Open it again before you go on. A database that somebody **overwrites in place**, for example with `cp`, stays the same file, so that is not noticed.
+- **If the volume goes away while the repository is open, the system may end the process with signal 10 (SIGBUS)** instead of a refusal, because SQLite maps the file `-shm` beside the database. Open the repository again once the volume is back, and run `knotrail audit`. With v0.9.0 on macOS, disk images on APFS and HFS+ were detached by force in 228 rounds during commits, saves, compactions and backups. Every acknowledged commit and save was there, and every audit passed. A forced detach is not a drive that is pulled out or loses power, so this shows nothing about those.
 - **A repository is one, whatever path leads to it.** Links are followed when it is opened, and packs lie beside the database, also after a change of directory. Their names carry a random number of this copy, and `unreferenced` lists only those.
 - **A repository says what it is.** One of an older format, of a later one, one that was never finished and one with an unknown feature are each refused by name. That is known before the file is opened for writing, so neither it nor its log changes. The exception is a file that another process puts in its place at that very moment: its log can then be moved into it, which loses nothing.
 - **A branch, a note or a session that is lost is not taken for one that never was.** The repository knows [how many there have to be and their sum](ordered2-format.md#the-seal). If a list was changed, everything that asks for it is refused as `Failure::Damaged`, and nothing is copied. The commits are whole all the same: load, and open one by a pin that you kept elsewhere. Asking for one branch reads the list of all: 8 ms with 10,000 branches and 0.1 ms with 100, on an M3 Max with other work. Whoever asks often calls `branches` once.
