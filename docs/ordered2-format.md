@@ -255,16 +255,18 @@ For the sum a digest counts as four u64, little endian. Each of them is added up
 
 **Segments whose rows are out of order can still be read, and nothing is written to them.** Every commit can load, since a reader goes over all segments. A search for one would miss rows, and SQLite would give a new row the number of an old one. So `publish`, `publish_packed`, `compact` and `backup` refuse them as `Damage::Segments` before the first change. Loading refuses parts that are out of order. `check_heads` and `knotrail audit` name both.
 
-**The way out for rows out of order is `Repository::recover`.** It opens the old file only to read, and makes a new repository in which the rows of segments, parts and notes lie in the order of their numbers. No row is added but [the note that says so](#a-recovered-repository), and none is left out, changed or given another number. Two rows with one number are refused, since nothing says which came first. Then the new one is read back: the seal and every list, the content of every note, every object, that the parts are exactly those of the segments, and every commit that a branch or a saved session needs. If anything of that does not hold, there is no new repository.
+**The way out for rows out of order is `Repository::recover`.** It opens the old file only to read, and makes a new repository in which the rows of segments, parts and notes lie in the order of their numbers. No row of these is added but [the note that says so](#a-recovered-repository), and none is left out, changed or given another number. Two rows with one number are refused, since nothing says which came first. Then the new one is read back: the seal and every list, the content of every note, every object, that the parts are exactly those of the segments, and every commit that a branch or a saved session needs. Last, SQLite checks every page, row and index of the new file. If anything of that does not hold, there is no new repository.
 
-**What sessions keep is not checked as a whole yet.** Their names are compared, and their logs are read for the commits that they name, so a log that is out of order is refused. Without the feature `compute` the logs are not read. The rows of ticks and the results are copied as they are, also if they are damaged or out of order. So open every session of the new one before you rely on it. The tables of sessions are not sorted.
+**Results of sessions are never taken over,** damaged or not. They follow from the logs, and nothing that was rescued is to rest on them. After `Sessions::open` nothing has a value yet. `settle` computes everything again, or `demand` what is asked for. This can take as long as it took in the beginning. The next save writes the results again. Until then `compute::tables::audit` refuses as `Failed::Derived`, as after `Sessions::forget_results`. **An index that does not fit its table is made again,** since it says only what the table says.
+
+**What sessions keep for each tick is not compared with their logs yet.** The names of sessions are compared, and their logs are read for the commits that they name. The tables of sessions are not sorted, so a log or ticks out of order are refused, the ticks by the check of SQLite. But ticks in order can still be wrong. Without the feature `compute` the logs are not read either. So open every session of the new one before you rely on it.
 
 **A page of parts that is there twice, or one of another table,** can hide some commits and leave the others readable. Then `compact` is refused at once. Publishing is refused at once if the beginning of a segment is not found, and otherwise goes on until a join is due, at most fifteen times, and is refused from then on. Each refusal is `Damage::Segments` and leaves the file as it was. A new commit that rests on something hidden cannot be loaded either, so stop at the first refusal of `load` with `Verify::Now` or of `check_heads`. 
 
 **What helps with damaged segments, in this order:**
 
 1. **The last good backup.** Nothing else brings everything back.
-2. **`Repository::recover`, if only the order of rows is wrong.** It refuses anything else.
+2. **`Repository::recover`, if only the order of rows, an index or saved results are wrong.**
 3. **Branch by branch, what can still be read.** `load` with `Verify::Now` refuses the whole repository if one segment cannot be read, so load with `Verify::OnRead`. Ask `verify_history` for the tip of a branch, and give those that pass to `Repository::restore`. If a tip does not pass, one of the commits before it may, if you know it. **Sessions, and commits that no branch reaches, are not saved that way,** and often not every branch.
 
 In four damaged files in which a page of parts was there twice, `load` with `Verify::Now` and `recover` refused all four. The third way brought out 2 of 7 branches whole. Of the other five a commit 2 to 8 before the tip still passed and could be restored. The test knew these commits. Notes could be read in all four.
@@ -384,6 +386,8 @@ The text is UTF-8. Each line ends with a line feed and has a name, one space and
 | `segments` | How many rows of `knotrail_segment` lay in another place than their number says |
 | `parts` | The same for `knotrail_part` |
 | `notes` | The same for `knotrail_note` |
+| `indexes` | How many indexes did not fit their table and were made again |
+| `left_out` | How many rows about results of sessions the original had, in `knotrail_placed`, `knotrail_result` and `knotrail_derived`. None is taken over |
 | `seconds` | Since the beginning of 1970 in UTC, by the clock of the system. It can be wrong, and nothing rests on it |
 
 ## Pinned example

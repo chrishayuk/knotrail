@@ -175,6 +175,20 @@ pub fn last_child_of_another(file: &Path, table: &str, other: &str) {
     bytes.copy_within(from..from + 4, to);
     fs::write(file, bytes).unwrap();
 }
+/// How many rows are on the first page of a table or an index.
+pub fn rows_on(file: &Path, name: &str) -> usize {
+    let place = page_of(file, name);
+    let page = &fs::read(file).unwrap()[place];
+    u16::from_be_bytes([page[3], page[4]]).into()
+}
+/// Let a row on the only page of a table be there again in the place of another one.
+pub fn double(file: &Path, table: &str, (i, j): (usize, usize)) {
+    let place = page_of(file, table);
+    let mut bytes = fs::read(file).unwrap();
+    let from = HEADER + 2 * i;
+    bytes[place].copy_within(from..from + 2, HEADER + 2 * j);
+    fs::write(file, bytes).unwrap();
+}
 /// Exchange two rows on the only page of a table. All of them are there, so the sum
 /// fits, but a search for one of them can go past it.
 pub fn exchange(file: &Path, table: &str, (i, j): (usize, usize)) {

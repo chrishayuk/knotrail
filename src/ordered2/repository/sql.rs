@@ -98,6 +98,11 @@ pub const DROP_PART: &str = "DELETE FROM knotrail_part WHERE part=?1";
 /// Every page, the list of free ones and every tree. Without a number SQLite stops after a
 /// hundred messages. This is the largest.
 pub const CHECK_FILE: &str = "PRAGMA integrity_check(2147483647)";
+/// Every index that is a tree of its own, and the table that it follows from.
+pub const INDEXES: &str =
+    "SELECT name,tbl_name FROM sqlite_schema WHERE type='index' AND rootpage>0 ORDER BY name";
+/// The tables of results, which can be made again from the logs.
+pub const DERIVED: [&str; 3] = ["knotrail_placed", "knotrail_result", "knotrail_derived"];
 
 /// The numbers as the rows lie there.
 pub const SEQUENCES: &str = "SELECT sequence FROM knotrail_segment NOT INDEXED";
