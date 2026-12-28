@@ -305,7 +305,9 @@ fn a_repository_of_a_later_version_keeps_its_log() {
                 }
             }
             assert!(index.0.join("graph-shm").exists());
-            for scratch in [index, alone] {
+            drop(db);
+            assert!(!live.0.join("graph-wal").exists());
+            for scratch in [index, alone, live] {
                 let said = untouched(&scratch.file(), Some(Recognised::Repository));
                 assert!(said.contains(says), "{said}");
             }

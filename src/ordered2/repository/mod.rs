@@ -114,10 +114,13 @@ fn opening() -> MutexGuard<'static, ()> {
 /// this version knows is left to that.
 fn judged(file: &Path, judge: impl Fn(&Connection) -> Result<(), Failure>) -> Result<(), Failure> {
     let is_ours = meta::is_ours(file);
-    // Without a log the database says it alone. Only a refusal has to be sure.
+    let real = target(file);
+    // With nothing beside it, opening puts nothing in order, and who opens it reads
+    // and refuses. With no log the database says it alone, and only a refusal has to
+    // be sure.
     if is_ours
-        && !read_only::has_log(&target(file))?
-        && read_only::alone(file, |db| judge(db).ok()).is_some()
+        && (read_only::is_single(&real)?
+            || !read_only::has_log(&real)? && read_only::alone(file, |db| judge(db).ok()).is_some())
     {
         return Ok(());
     }
