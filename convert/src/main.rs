@@ -31,19 +31,20 @@ listed: saved sessions, commits that no branch reaches, and other tables."#;
 const JOURNAL: &str = "--journal";
 const REPOSITORY: &str = "--repository";
 
-/// Whether there is a repository of an older version in the file.
-fn is_older(file: &str) -> Result<bool> {
+/// What an older version made of the file, or `Other` if that cannot be said.
+fn recognised(file: &str) -> Result<Recognised> {
     if copy::lacks_index(file) {
         return Err(copy::stopped(file));
     }
     match Repository::recognise(Path::new(file)) {
         Err(Failure::Io(e)) if e.kind() == Interrupted => Err(copy::stopped(file)),
-        found => Ok(found.is_ok_and(|what| what == Recognised::Older)),
+        found => Ok(found.unwrap_or(Recognised::Other)),
     }
 }
 /// The ordered1 file to convert, or None if it is to be the repository.
 fn choose(file: &str, part: Option<&str>) -> Result<Option<Old>> {
-    let has_repository = is_older(file)?;
+    let what = recognised(file)?;
+    let has_repository = what == Recognised::Older;
     match (part, Old::open(file)) {
         (None, Ok(_)) if has_repository => Err(format!(
             "{file} holds an ordered1 journal and a repository. Convert each into a new \
@@ -51,6 +52,10 @@ fn choose(file: &str, part: Option<&str>) -> Result<Option<Old>> {
         )),
         (None, Err(_)) | (Some(REPOSITORY), _) if has_repository => Ok(None),
         (Some(REPOSITORY), _) => Err(format!("{file} holds no repository of v0.4 to v0.8")),
+        (_, Err(_)) if what == Recognised::Sessions => Err(format!(
+            "{file} is a file of sessions saved by v0.4 to v0.8, which are not converted. \
+             v0.7.7 reads it, and v0.8 too if v0.4.2 or later wrote it"
+        )),
         (_, old) => old.map(Some),
     }
 }
