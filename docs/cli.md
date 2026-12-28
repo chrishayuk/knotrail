@@ -44,6 +44,8 @@ Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered res
 
 **BRANCH** has to end at COMMIT, so nobody's later change is passed over. If there is no such branch, it begins there. That is also how you continue from an earlier commit. A change that would change nothing is refused. A branch cannot be removed.
 
+**A new branch and its first commit are two writes.** If the second one fails, because the disk is full, somebody holds the lock or the repository is damaged, the command fails and the new branch is there, at COMMIT. No commit is lost, and no other branch moves. The same command goes on from there once the cause is gone. On a branch that is there already, `repoint` is one write, which happens or does not.
+
 **Only `demo`, `repoint` and `live` write,** and `view` writes its page. No other command creates or changes a file, not even the files that SQLite puts beside a database. Another process may have the repository open and publish meanwhile. If that spoils a read, the command reads again, and gives up if the file keeps changing.
 
 **A repository left by a stopped process** can usually be read as it is. If its log has no index, or if there is a journal to undo, only a writer can put that in order. The command then says so at once. Open the repository with `Repository::open` in the library, which repairs it.
