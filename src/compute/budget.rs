@@ -78,8 +78,8 @@ impl fmt::Display for Resource {
 #[non_exhaustive]
 pub enum Measure {
     /// What the answer takes. Every result that the call establishes counts in
-    /// full, once at each tick, whether it ran or was found in memory or in an
-    /// archive. So a full cache allows no more than an empty one.
+    /// full, once at each tick, whether it ran or was found in memory or among
+    /// what is saved. So a full cache allows no more than an empty one.
     Logical,
     /// What was really done. Each repeated look at a use counts again, and a
     /// result that was found costs no operation.

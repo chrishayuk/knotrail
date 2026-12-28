@@ -263,11 +263,7 @@ impl<O: Operations> Session<O> {
             trace.record(place, &done);
             self.state.unmark(place);
             let (kept, provenance) = (done.kept, done.provenance);
-            let cause = kept.cause;
             self.keep(place, Some(Placed { kept, provenance }));
-            if let Some(place) = done.saved_in {
-                self.state.progress.found(&cause, &place);
-            }
         }
         Ok(trace)
     }
