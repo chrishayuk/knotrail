@@ -8,6 +8,7 @@ mod check;
 mod checkpoints;
 mod doubt;
 mod gate;
+mod heard;
 mod ledger;
 mod placed;
 mod results;
@@ -19,6 +20,8 @@ pub(crate) use check::{check_all, check_results};
 pub(crate) use checkpoints::unfit;
 pub(in crate::compute) use doubt::{refutations, NOTHING};
 pub(in crate::compute) use gate::{guarded, Gate, Start};
+#[cfg_attr(not(test), allow(unused_imports))]
+pub(in crate::compute) use heard::{Ear, Heard};
 pub(in crate::compute) use ledger::{held, Ledger};
 pub(in crate::compute) use placed::{add as place, derive, vouch, Lost, Span, Spans};
 pub(in crate::compute) use results::recall;
