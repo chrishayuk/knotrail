@@ -187,7 +187,11 @@ fn evolve_long(
     let all = graph.into_iter().chain([node]).map(Ok::<_, GraphError>);
     let tip = load(&store, SOURCE, all)?.admit(&mut store)?;
     let first = Graph::open(&store, tip)?;
-    let mut evolution = Evolution::new(Rules(times), &first, Options::DEFAULT)?;
+    let options = Options {
+        held_ticks: if mode.contains("held") { 50 } else { u64::MAX },
+        ..Options::DEFAULT
+    };
+    let mut evolution = Evolution::new(Rules(times), &first, options)?;
     let mut tick = 0;
     for part in 0..PARTS {
         let (mut observing, mut correcting, mut corrections) = (0, 0, 0);
@@ -289,7 +293,11 @@ fn evolve_reach(graph: Vec<Declared>, cells: u64, ticks: u64, mode: &str) -> Out
     let all = graph.into_iter().map(Ok::<_, GraphError>);
     let tip = load(&store, SOURCE, all)?.admit(&mut store)?;
     let first = Graph::open(&store, tip)?;
-    let mut evolution = Evolution::new(Rules(1), &first, Options::DEFAULT)?;
+    let options = Options {
+        held_ticks: if mode.contains("held") { 50 } else { u64::MAX },
+        ..Options::DEFAULT
+    };
+    let mut evolution = Evolution::new(Rules(1), &first, options)?;
     for tick in 0..ticks {
         let given = (1..=cells).map(|cell| (cell, (scatter(tick + cell, 5)) as f64));
         evolution.observe(&mut store, given.chain([(learner, tick as f64)]))?;

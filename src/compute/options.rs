@@ -29,6 +29,17 @@ pub struct Options {
     /// Bytes of superseded results held in case a later revision needs them,
     /// as measured by [`super::Operations::size`].
     pub remembered: usize,
+    /// How many ticks keep their results after each call, the latest ones first. At
+    /// least the last one does, and as many as the longest delay reads back.
+    ///
+    /// What goes counts as [lost](super::Status::Lost): something that needs it
+    /// restores it, which [`Options::restoring`] bounds. No answer, cause or commit
+    /// depends on this, and neither does the logical work that a call is charged.
+    /// Evidence is always kept.
+    ///
+    /// The one exception is a session that also calls [`super::Session::release`]:
+    /// restoring something can then take what was released, and that is charged.
+    pub held_ticks: u64,
     /// When affected results are computed.
     pub evaluation: Evaluation,
     /// In which order operations run.
@@ -65,6 +76,7 @@ impl Options {
         operations: usize::MAX,
         workers: 1,
         remembered: 0,
+        held_ticks: u64::MAX,
         evaluation: Evaluation::Eager,
         schedule: Schedule::Waves,
         budget: Budget::UNLIMITED,

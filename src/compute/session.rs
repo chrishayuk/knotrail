@@ -510,7 +510,20 @@ impl<O: Operations> Session<O> {
                 self.meter.undid(changes);
             }
         }
+        self.drop_old();
         self.memo.trim();
+    }
+    /// Drop what [`Options::held_ticks`] leaves no room for, between calls.
+    fn drop_old(&mut self) {
+        if self.state.is_trial() || self.state.is_probe() {
+            return;
+        }
+        let read_back = self.state.delays.longest.saturating_add(1);
+        let held = self.options.held_ticks.max(read_back);
+        let before = self.ticks().saturating_sub(held);
+        if before > self.state.oldest {
+            self.state.drop_before(before);
+        }
     }
     /// End what [`Session::begin`] started before a new tick.
     pub(super) fn end_tick(&mut self, tick: u64, is_kept: bool) {
@@ -539,6 +552,7 @@ impl<O: Operations> Session<O> {
         let changes = self.state.end_probe(|kept| dropped.push(kept));
         dropped.into_iter().for_each(|kept| self.remember(kept));
         self.meter.undid(changes);
+        self.drop_old();
     }
     fn remember(&mut self, old: Kept<O::Value>) {
         // Finding out again that something waits costs next to nothing.
@@ -592,7 +606,11 @@ impl<O: Operations> Session<O> {
     ) -> Result<T, Refusal<O::Error>> {
         match self.state.is_probe() {
             true => self.attempt(run),
-            false => run(self),
+            false => {
+                let done = run(self);
+                self.drop_old();
+                done
+            }
         }
     }
     /// Establish results at one tick, running only what they need.

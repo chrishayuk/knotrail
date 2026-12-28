@@ -283,7 +283,6 @@ impl Stale {
         })
     }
     /// The parts of a range of ticks at which an occurrence is not marked.
-    #[cfg(any(feature = "sqlite", test))]
     pub fn gaps(&self, node: Id, start: u64, end: u64) -> Vec<(u64, u64)> {
         if self.whole.contains(node) {
             return vec![];
