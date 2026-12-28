@@ -165,7 +165,13 @@ fn evolve(name: &str, times: u32, cells: u64, graph: Vec<Declared>, steps: u64) 
 }
 /// The same for long, with a correction now and then. Says what each part cost, to
 /// show whether it grows.
-fn evolve_long(times: u32, cells: u64, graph: Vec<Declared>, ticks: u64) -> Outcome<()> {
+fn evolve_long(
+    times: u32,
+    cells: u64,
+    graph: Vec<Declared>,
+    ticks: u64,
+    mode: &str,
+) -> Outcome<()> {
     const PARTS: u64 = 8;
     /// Ticks from one correction to the next, and how far each reaches back.
     const EACH: u64 = 10;
@@ -181,7 +187,11 @@ fn evolve_long(times: u32, cells: u64, graph: Vec<Declared>, ticks: u64) -> Outc
         let (mut observing, mut correcting, mut corrections) = (0, 0, 0);
         for _ in 0..ticks / PARTS {
             let given = (1..=cells).map(|cell| (cell, (scatter(tick + cell, 5)) as f64));
-            let given: Vec<_> = given.chain([(learner, tick as f64)]).collect();
+            let seen = if mode.contains("few") { 10 } else { cells };
+            let given: Vec<_> = given
+                .take(seen as usize)
+                .chain([(learner, tick as f64)])
+                .collect();
             let start = instructions::retired().unwrap_or(0);
             evolution.observe(&mut store, given)?;
             let end = instructions::retired().unwrap_or(0);
@@ -194,6 +204,9 @@ fn evolve_long(times: u32, cells: u64, graph: Vec<Declared>, ticks: u64) -> Outc
                 corrections += 1;
             }
             tick += 1;
+            if mode.contains("release") && tick % 100 == 0 {
+                evolution.release(&store, tick - 50)?;
+            }
         }
         println!(
             "evolve_long part={part} ticks={tick} tick_thousand={:.0} correction_thousand={:.0} live_kb={:.0}",
@@ -202,10 +215,51 @@ fn evolve_long(times: u32, cells: u64, graph: Vec<Declared>, ticks: u64) -> Outc
             counting::live() as f64 / 1e3
         );
     }
-    let last = tick - 1;
+    if mode.contains("profile") {
+        println!("ready");
+        for n in 0..12 {
+            evolution.release(&store, tick)?;
+            evolution.intervene(&mut store, tick - 1_000, 5, Some(n as f64 + 0.125))?;
+        }
+        return Ok(());
+    }
+    let before = counting::live();
+    if !mode.contains("release") {
+        evolution.release(&store, tick - 50)?;
+    }
     println!(
-        "evolve_long end cause={:?}",
-        evolution.session().cause(last, cells + 91)
+        "released at the end live_kb={:.0} -> {:.0}",
+        before as f64 / 1e3,
+        counting::live() as f64 / 1e3
+    );
+    for back in [20, 40, 100, 400, 1_600] {
+        if back < tick {
+            let start = instructions::retired().unwrap_or(0);
+            let value = Some(back as f64 + 0.25);
+            let done = evolution
+                .intervene(&mut store, tick - back, 5, value)
+                .map(|e| e.trace.events().count());
+            println!(
+                "correction back={back} million={:.1} live_kb={:.0} {done:?}",
+                (instructions::retired().unwrap_or(0) - start) as f64 / 1e6,
+                counting::live() as f64 / 1e3
+            );
+        }
+    }
+    // One whose result was read by nobody since: only the results behind it.
+    let start = instructions::retired().unwrap_or(0);
+    evolution.demand(&store, tick - 1_000, [cells + 91])?;
+    println!(
+        "one result of the past million={:.1} live_kb={:.0}",
+        (instructions::retired().unwrap_or(0) - start) as f64 / 1e6,
+        counting::live() as f64 / 1e3
+    );
+    let all = counting::live();
+    drop(evolution);
+    println!(
+        "without the evolution live_kb={:.0} -> {:.0}",
+        all as f64 / 1e3,
+        counting::live() as f64 / 1e3
     );
     Ok(())
 }
@@ -493,9 +547,13 @@ fn run() -> Outcome<()> {
         })?;
         keep(name, &mut session, &g, cells, tries.min(300), built)?;
     }
-    if only.as_deref() == Some("evolve_long") {
+    if only
+        .as_deref()
+        .is_some_and(|name| name.starts_with("evolve_long"))
+    {
+        let mode = only.clone().unwrap_or_default();
         let graph = groups(90).collect::<Result<_, _>>()?;
-        return evolve_long(times, 90 * 8, graph, tries);
+        return evolve_long(times, 90 * 8, graph, tries, &mode);
     }
     let steps = tries.min(30);
     if is_wanted("evolve_wide_360") {
