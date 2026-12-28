@@ -253,7 +253,7 @@ Two devices are simulated. One keeps whatever was synced. The other has a cache 
 
 **A compaction can never go back** once `compact` has returned, at any durability, so that you may delete the old packs then.
 
-**How many states were opened.** One run of all but the last test, with 2 threads on an M3 Max on 27 December 2026, at commit `03d80ab`. The states of both devices are added up. Every third one was also worked on until all steps were done. The two rows about sessions are from another run, on 28 December 2026 at commit `07f92fc`.
+**How many states were opened.** One run of all but the last test, with 2 threads on an M3 Max on 27 December 2026, at commit `03d80ab`. The states of both devices are added up. Every third one was also worked on until all steps were done. The two rows about sessions are from a run of their two tests alone, on 28 December 2026 at commit `07f92fc`. The other tests did not run again then.
 
 | Work | Calls written down | States |
 |---|---:|---:|

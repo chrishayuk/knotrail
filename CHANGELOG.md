@@ -7,6 +7,8 @@
 ### Removed
 
 - **Breaking: `compute::Archive` is gone,** and [`Sessions`](docs/compute.md#saving-in-the-repository) is the one way to save a session. A file of sessions that v0.4 to v0.8 wrote is refused by name and stays as it was.
+- **Breaking: a saved session or evolution keeps its name.** Saving it under a second one is refused as `Error::Stale`. `Archive` allowed it.
+- **A saved result that found no room is not tried again by the session that runs.** Whoever opens the session next saves it, if there is room then. `Archive` tried again at a later save. This costs time and changes no answer.
 - **Breaking: ordered1 is gone from the engine.** Repositories are the one storage format. `knotrail-convert` turns the snapshots and journals of version 0.8 and before into repositories. Gone are the modules `snapshot` and `journal` with `Snapshot`, `Node`, `Edge`, `Use`, `Row`, `encode`, `Journal` and `journal::Failure`, then `Query::inspect`, `Projection` and `Report`, and `ordered2::import`, `ordered2::export` and `ordered2::Migration`. `Query::run` answers on a `Graph`, and `ordered2::load` builds a first commit from a complete graph.
 - **A journal of v0.1.0 to v0.8.0 is not safe against a loss of power,** and no release repairs that. Its last publication could be undone although it had been acknowledged, and on macOS all of it could be damaged, not always with an error. Convert a journal that is still needed.
 - **Breaking: the feature `snapshot` is gone.** `query` is now `ordered2` alone, and `sqlite` is files for `ordered2` and `compute`.

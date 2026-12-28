@@ -136,8 +136,8 @@ pub enum Recognised {
     Repository,
     /// A repository written by v0.4 to v0.8. knotrail-convert converts it.
     Older,
-    /// Sessions that v0.4 to v0.8 saved in a file of their own, with
-    /// `compute::Archive`. No later version reads them.
+    /// Sessions that v0.4 to v0.8 saved in a file of their own.
+    /// No later version reads them.
     Sessions,
     /// Something else, or nothing yet.
     Other,
