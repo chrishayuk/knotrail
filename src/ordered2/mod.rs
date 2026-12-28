@@ -26,7 +26,7 @@ mod diff;
 mod edge;
 pub(crate) mod edit;
 mod failure;
-mod header;
+pub(crate) mod header;
 mod history;
 mod load;
 mod merge;

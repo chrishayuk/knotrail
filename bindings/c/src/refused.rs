@@ -162,6 +162,7 @@ impl From<Unopened<String>> for Refused {
         match unopened {
             Unopened::Saved(failed) => failed.into(),
             Unopened::Refused(refusal) => refusal.into(),
+            Unopened::Lacking(_) => Self::new("incomplete", unopened),
             Unopened::Unmade(Unmade::Contract { .. }) => Self::new("contract", unopened),
             Unopened::Unmade(Unmade::Subject { .. }) => Self::new("unsupported", unopened),
             Unopened::Unmade(Unmade::Unread(unread)) => Failed::Unread(unread).into(),

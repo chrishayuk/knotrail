@@ -70,6 +70,10 @@ impl<C: Codec + 'static> Sessions<C> {
     /// checkpoint that counts are, or all of them if there is none. That runs the
     /// editors whose results are lost too, and puts the commits into the store.
     ///
+    /// Refused as [`Unopened::Lacking`] if v0.9.0 left out a commit that a
+    /// [rebase](Evolution::rebase) builds on. Nothing is learned again for that without
+    /// being asked, since it can take the whole history.
+    ///
     /// **Under other [methods](Operations::methods) the graphs are derived again too,**
     /// from the last checkpoint that was made under these or from the beginning, because an editor may learn something else from another result. If any tick then
     /// runs on another commit than the one that was saved, this is refused as
@@ -94,6 +98,9 @@ impl<C: Codec + 'static> Sessions<C> {
         else {
             return Ok(None);
         };
+        if let Some(pin) = found.log.lacking(store).map_err(Unopened::Unmade)? {
+            return Err(Unopened::Lacking(pin));
+        }
         let is_same = found.row.methods == operation::named(&ops);
         let commits = match mem::replace(&mut found.commits, Ok(vec![])) {
             Ok(mut commits) => {
