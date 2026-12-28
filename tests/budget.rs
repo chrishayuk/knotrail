@@ -658,32 +658,19 @@ fn resuming_can_stop_at_every_point_and_then_be_repeated() {
     fs::remove_dir_all(&dir).unwrap();
 }
 /// Settle one that never stopped and an opened one under every bound that matters.
-/// `is_told` is false where work was in doubt at the save and rows are gone. Then
-/// nothing tells it from what was lost, and all of it only has to be restored.
-fn settle_both(
-    needed: Work,
-    is_told: bool,
-    what: &str,
-    mut settle: impl FnMut(Budget) -> [(Outcome, Spent); 2],
-) {
+fn settle_both(needed: Work, what: &str, mut settle: impl FnMut(Budget) -> [(Outcome, Spent); 2]) {
     let mut last = None;
     for budget in bounds(needed) {
         let [(first, one), (second, other)] = settle(budget.clone());
-        if is_told {
-            assert_eq!(first, second, "{what}, {budget:?}");
-        } else {
-            assert_eq!(second, Ok(()), "{what}, {budget:?}");
-            assert_eq!(other.logical, Work::default(), "{what}, {budget:?}");
-        }
+        assert_eq!(first, second, "{what}, {budget:?}");
         last = Some((first, one, other));
     }
     let (first, one, other) = last.unwrap();
     assert_eq!(first, Ok(()), "the exact bound is enough: {what}");
-    assert!(!is_told || one.logical == other.logical, "{what}");
+    assert_eq!(one.logical, other.logical, "{what}");
 }
 /// The first settle after opening is refused at the same logical point as without a
-/// stop, whatever fits and whatever is lost, if nothing was in doubt at the save or
-/// every row is there.
+/// stop, whatever fits, whatever is lost and whatever was in doubt at the save.
 #[test]
 fn the_first_settle_after_opening_is_refused_as_if_it_never_stopped() {
     const NAME: &str = "main";
@@ -691,7 +678,7 @@ fn the_first_settle_after_opening_is_refused_as_if_it_never_stopped() {
     let graphs = world
         .bases
         .map(|pin| Graph::open(&world.store, pin).unwrap());
-    let mut untold = [0, 0];
+    let mut beside_lost = [0, 0];
     for (evaluation, is_settled) in [
         (Evaluation::Eager, true),
         (Evaluation::OnDemand, true),
@@ -720,9 +707,8 @@ fn the_first_settle_after_opening_is_refused_as_if_it_never_stopped() {
             let store = &mut other.store;
             let opened = open().resume_evolution(NAME, Toy::default(), store, limits.clone());
             other.e = opened.unwrap().unwrap();
-            let is_told = is_settled || !has_lost(other.e.session());
-            untold[0] += usize::from(!is_told);
-            settle_both(trial.spent().logical, is_told, &what, |budget| {
+            beside_lost[0] += usize::from(!is_settled && has_lost(other.e.session()));
+            settle_both(trial.spent().logical, &what, |budget| {
                 [&mut one, &mut other].map(|world| {
                     world.e.change_options(|o| o.budget = budget.clone());
                     let done = world.e.settle(&world.store).map(|_| ());
@@ -749,9 +735,8 @@ fn the_first_settle_after_opening_is_refused_as_if_it_never_stopped() {
             dir.lose(loss);
             let opened = open().resume(NAME, Toy::default(), &world.store, limits.clone());
             let mut other = opened.unwrap().unwrap();
-            let is_told = is_settled || !has_lost(&other);
-            untold[1] += usize::from(!is_told);
-            settle_both(trial.spent().logical, is_told, &what, |budget| {
+            beside_lost[1] += usize::from(!is_settled && has_lost(&other));
+            settle_both(trial.spent().logical, &what, |budget| {
                 [&mut one, &mut other].map(|s| {
                     s.change_options(|o| o.budget = budget.clone());
                     (s.settle(&tip).map(|_| ()), s.spent())
@@ -759,7 +744,7 @@ fn the_first_settle_after_opening_is_refused_as_if_it_never_stopped() {
             });
         }
     }
-    assert!(untold.iter().all(|count| *count > 0), "{untold:?}");
+    assert!(beside_lost.iter().all(|count| *count > 0));
 }
 /// Bringing back what a limit dropped has a bound that the caller sets, and says how
 /// much it was.

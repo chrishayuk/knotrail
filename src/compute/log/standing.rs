@@ -77,6 +77,11 @@ pub struct Serving {
     /// The entries of those that count and are there, and were made under other
     /// methods than those that were asked about.
     pub other_methods: Vec<u64>,
+    /// Whether nobody can tell any more which results that have no row there were. Then a
+    /// session that is opened from here can be charged for restoring one, or can restore
+    /// one for nothing if only v0.9.0 ever saved it. Its answers are the same. Only
+    /// [`tables::audit`](super::tables::audit) looks.
+    pub charges_unknown: bool,
 }
 /// Every checkpoint of a session.
 #[derive(Clone, Debug, Default)]
@@ -135,6 +140,7 @@ impl Standings {
             lost,
             stranded,
             other_methods,
+            charges_unknown: false,
         }
     }
     /// A tick changed.

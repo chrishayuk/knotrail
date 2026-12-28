@@ -17,6 +17,11 @@ pub(super) struct Written {
     pub is_short: bool,
     /// Whether something lost has none. See [`super::state::State::has_gap`].
     pub has_gap: bool,
+    /// Whether the file has a list of what a call pays for, in order. See
+    /// [`super::log::tables::list`].
+    pub is_listed: bool,
+    /// Whether every row of the session was written anew, whatever had changed in it.
+    pub is_anew: bool,
 }
 
 /// Ticks of each occurrence at which something changed since the last save. A

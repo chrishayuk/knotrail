@@ -1,12 +1,12 @@
 # What a call is charged after an opening
 
-Design for v0.10.0. Nothing of it is built. It is the last planned addition to the file for that release.
+The form is built for v0.10.0. It is the last planned addition to the file for that release. The code is in `src/compute/log/tables/owed.rs` and `src/compute/lost.rs`. What is not built or not tested yet is under [Still open](#still-open).
 
 ## The question
 
 A memory limit ([`Options::held_ticks`](../src/compute/options.rs)) drops results. To compute one again is not new work: the call is charged for it as `Spent::restoring` and not as `Spent::logical`. A result that is in doubt because something changed is new work, and is charged.
 
-A save writes a row for each result that is there. After an opening, a place without a row can be either: a result that a limit dropped before a save could take it, or one that was in doubt. Today one number for the whole session, `gaps` in `knotrail_derived`, says whether there is anything of the first kind. If so, all places without a row count as dropped, and work that was in doubt costs nothing. That happens with saves further apart than what is held, and with one correction further back than that.
+A save writes a row for each result that is there. After an opening, a place without a row can be either: a result that a limit dropped before a save could take it, or one that was in doubt. In v0.9.0 one number for the whole session, `gaps` in `knotrail_derived`, says whether there is anything of the first kind. If so, all places without a row count as dropped, and work that was in doubt costs nothing. That happens with saves further apart than what is held, and with one correction further back than that.
 
 ## Two questions, kept apart
 
@@ -25,7 +25,7 @@ One type holds both, `Lost { places, owed }`, and answers `is_lost` and `is_free
 - Another session that drops rows for room has nothing to write here. A row that goes was a result, and is free. So no save touches what belongs to another session, and nothing has to be joined.
 - If it says too much, too much is charged.
 
-In an opened session, what is owed and not yet established counts as in doubt for the next save.
+What is owed and not established yet has a mark of its own in the list. The next opening must not turn it into in doubt, and must not take what was in doubt for lost.
 
 With a valid list, an opening makes the session what it was: the listed places are in doubt, all others without a row are lost and free. A row that is damaged is a lost result, and free.
 
@@ -34,19 +34,23 @@ With a valid list, an opening makes the session what it was: the listed places a
 `knotrail_dropped(owner, part, content, digest)`, optional, a table of its own.
 
 - The owner is the digest of the first entry of the log.
-- Part 0 is the head: the digest of the last entry of the log, the turn of the save, the number of ranges, and the digest of each other part. Or it says **not known**.
-- The other parts hold ranges of ticks for runs of occurrences, at most 4 KB each. A save writes only the parts that changed.
+- Part 0 is the head: the digest of the last entry of the log, the turn of the save, the commit and number of the occurrences that are marked at every tick, the number of entries, and the number and digest of each other part. An empty head says **not known**. The head is never deleted while the session is there.
+- The other parts hold the entries: a kind, an occurrence, the first tick and the end. The kinds are in doubt, owed, and for each of the two an occurrence that is not among those marked at every tick. A part ends after about 4 KB, or after an entry that a hash of it chooses, about one in 256. So an entry in front of others changes few parts, and a save writes only those.
 - Each digest covers a domain of its own, the owner, the part and the content.
 - Ranges are in order, not empty, and do not overlap. None begins behind the last tick, and none lies where a row speaks. A range without an end goes on for the ticks to come, as a row does, so another tick changes nothing here.
 - **Any breach voids all of it.** Never a part.
 
 The turn goes up with each save of the session, by whatever version, and is a random number after the results were dropped or their count was damaged. So a save by v0.9.0 makes the list out of date by itself. It is not tied to the rest of the row in `knotrail_derived`: another session changes that when it drops rows, and the list is still right then.
 
-**A save writes the list whenever something is in doubt, also if nothing is lost.** Another session, of whatever version, can drop a row for room later. That makes a gap, and without a list all that was in doubt would be free from then on. Only if nothing is in doubt and nothing is lost there is no list, and an old one is deleted. Then all that a later gap can mean is a result that was dropped.
+**Every save writes the list, also an empty one.** Another session, of whatever version, can drop a row for room later. That makes a gap, and without a list all that was in doubt would be free from then on.
+
+**Nothing asked yet.** After an opening every occurrence of a commit can be in doubt at every tick. That is one mark in the head and no entry for each occurrence.
+
+**Two counts.** Each change of a mark also counts the places. A save compares that with what the entries add up to, also in a release build. If they differ, the head says *not known*.
 
 ## For v0.9.0
 
-If there is a gap, v0.10 always writes the list, if need be an empty one, and sets the bit 2^32 in `gaps`. It is set and not added, so it does not add up.
+If there is a gap, v0.10 sets the bit 2^32 in `gaps`. It is set and not added, so it does not add up. It also sets it when it drops a row of a session that has a list, and when the count of a session is damaged or all results are dropped. **`gaps` is never zero while anything is lost and has no row,** also if all of it is owed.
 
 Tested with the released v0.9.0 (5d38d78), with the bit and a table that it does not know: open, demand, five changes with a save each, a second session that takes the room, `compact`, `backup`, `recover`, the audit and `integrity_check`. Statuses, values and charges are the same as without. It adds one to the number at each save, writes zero over it once everything is settled, starts again at one after it dropped all results, and shows the number to nobody. The number is one of 64 bits. To overflow it would take more than 10^18 saves.
 
@@ -78,8 +82,7 @@ A recovery leaves the results out. It writes a head that says *not known* for ea
 This list and `knotrail_doubt` do not lean on each other. Damage in one says nothing about the other.
 
 - **Opening** goes by the table above, also if a page cannot be read.
-- **A save** that meets an unreadable page is refused, as with every other table, and names this one.
-- **Open point.** The message must name a way out that works. `Repository::recover` copies the whole file first, and so it refuses a page that cannot be read, also one of a table that it leaves out. v0.9.0 has that limit with saved results too. Either the recovery of v0.10 learns to do without the optional tables, or a save may leave this one alone and say so.
+- **A save** that meets an unreadable page is refused, as with every other table, and names this one. The way out will be `Repository::recover` of v0.10, which is to leave the table out. The recovery of v0.9.0 refuses if any page cannot be read.
 
 ## Size
 
@@ -99,4 +102,12 @@ To be measured before anybody decides on a cap: bytes and pages for each save wi
 8. More occurrences than any cap.
 9. A probe that is taken back, a refused call, a save that is refused or loses the race.
 
-The test `what_was_in_doubt_beside_a_gap_is_restored_for_nothing` and the one beside it state the wrong charge on purpose. They are turned round with this.
+10. Results that are dropped from outside between two saves of a session: by `forget_results`, by another session, by v0.9.0 and by a refutation.
+
+## Still open
+
+- A refusal for want of budget does not say yet that the reason is a list that does not fit. `Session::owes` says so when asked, and `Serving::charges_unknown` in the audit.
+- `Repository::recover` does not write the heads yet, and does not leave out a table that it cannot read. `owed::unlist` is there for the first.
+- Of the tests above, the twins (1) run without v0.9.0 as a writer. The list damaged in memory is tested byte by byte (5), not in a file. Of 10 there is only `forget_results`. 2, 3, 4, 6, 7, 8 and 9 are not written.
+- Nothing is measured, and there is no cap. `Changed::bytes` and the limit on the bytes of a save do not count the list.
+- A probe or a refused call notes what it reached as changed. The next save drops those rows, and the results are computed again.

@@ -9,6 +9,7 @@
 //! themselves, this is refused as [`Failed::Derived`].
 use super::{
     gate::{Gate, Sound},
+    owed::{has_list, LISTED},
     results, sql,
     whole::as_derived,
     Failed, Known, SessionRow, Sum,
@@ -212,7 +213,7 @@ fn has_its_log(tx: &Transaction<'_>, session: i64) -> Result<bool, Failed> {
 fn uncounted(tx: &Transaction<'_>, session: i64) -> Result<Tally, Failed> {
     let mut tally = Tally {
         turn: other_turn(tx)?,
-        gaps: 1,
+        gaps: 1 | LISTED,
         ..Tally::default()
     };
     for (_, row) in rows(tx, session)? {
@@ -301,7 +302,8 @@ impl<'t> Ledger<'t> {
                 if !is_new {
                     ledger.clear_all(session)?;
                 }
-                ledger.set_gaps(session, 1);
+                // Nobody knows any more what had a result.
+                ledger.set_gaps(session, 1 | LISTED);
                 ledger.doubt(session)?;
             }
         }
@@ -324,7 +326,7 @@ impl<'t> Ledger<'t> {
             *tally = Tally::default();
             if *owner != RESULTS {
                 // No save has this turn, so whoever saves next starts anew.
-                (tally.turn, tally.gaps) = (other_turn(self.tx)?, 1);
+                (tally.turn, tally.gaps) = (other_turn(self.tx)?, 1 | LISTED);
             }
         }
         (self.held, self.own) = (0, None);
@@ -676,7 +678,12 @@ impl<'t> Ledger<'t> {
                 break;
             };
             self.drop_row(session, node as Id, &row)?;
-            self.set_gaps(session, self.gaps(session) + 1);
+            let gaps = self.gaps(session) + 1;
+            let listed = match gaps & LISTED == 0 && has_list(self.tx, session)? {
+                true => LISTED,
+                false => 0,
+            };
+            self.set_gaps(session, gaps | listed);
         }
         Ok(())
     }
