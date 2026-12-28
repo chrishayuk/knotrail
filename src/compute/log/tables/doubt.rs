@@ -32,7 +32,7 @@ pub(in crate::compute) const NOTHING: Refutations = [0; 32];
 /// How many receipts found a difference, by the digest of the first entry of each log
 /// that has one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct List(BTreeMap<Pin, u64>);
+pub(super) struct List(BTreeMap<Pin, u64>);
 impl List {
     /// Take in what another list has. The larger number of each counts.
     fn join(&mut self, other: Self) {
@@ -41,7 +41,7 @@ impl List {
             *known = count.max(*known);
         }
     }
-    fn digest(&self) -> Refutations {
+    pub fn digest(&self) -> Refutations {
         if self.0.is_empty() {
             return NOTHING;
         }
@@ -54,11 +54,11 @@ impl List {
     }
 }
 /// The row of the repository.
-struct Kept {
+pub(super) struct Kept {
     /// See [`seal::pin_of`]. The list was right when the sessions were these.
     sessions: Pin,
     /// What the row of the results in `knotrail_derived` said then.
-    results: Option<Pin>,
+    pub results: Option<Pin>,
     list: List,
 }
 impl Kept {
@@ -101,7 +101,7 @@ fn seal_of(owner: &[u8], content: &[u8]) -> Pin {
         .into()
 }
 /// The row of the repository. None if it is not there or damaged, which says nothing.
-fn kept(tx: &Connection) -> Result<Option<Kept>, Failed> {
+pub(super) fn kept(tx: &Connection) -> Result<Option<Kept>, Failed> {
     Ok(row_of(tx, REPOSITORY)?.and_then(|content| Kept::read(&content).ok()))
 }
 /// What the sessions add up to. None in a database that is no repository. There nothing
@@ -135,7 +135,7 @@ fn from_logs(tx: &Connection) -> Result<Option<List>, Failed> {
 }
 /// All refutations that are known. None if that cannot be found out, **which never means
 /// that there is none.** This reads one row if no session was written since that was.
-fn list(tx: &Connection) -> Result<Option<List>, Failed> {
+pub(super) fn list(tx: &Connection) -> Result<Option<List>, Failed> {
     let kept = kept(tx)?;
     let now = sessions_now(tx)?;
     match kept {
@@ -223,7 +223,7 @@ pub(super) fn recovered(
         None => None,
     })
 }
-fn derived_digest(tx: &Connection, id: i64) -> Result<Option<Pin>, Failed> {
+pub(super) fn derived_digest(tx: &Connection, id: i64) -> Result<Option<Pin>, Failed> {
     let mut find = tx.prepare_cached(sql::DERIVED_DIGEST)?;
     Ok(find.query_row([id], |r| r.get(0)).optional()?)
 }

@@ -3,7 +3,8 @@
 use super::Sessions;
 use crate::{
     compute::{
-        log::tables, Budget, Call, Codec, DeclaredIndex, Evolution, Evolve, Operations, Options,
+        log::tables::{self, Ear, Heard},
+        Budget, Call, Codec, DeclaredIndex, Evolution, Evolve, Finding, Operations, Options,
         Refusal, Session, Trust, Unmade, Unopened,
     },
     ordered2::{
@@ -223,5 +224,78 @@ fn a_compaction_drops_an_index_only_if_it_is_lost_or_damaged() {
         repo.compact(&store, &[], 9).unwrap();
         assert!(!is_kept(&repo), "{error:?}");
     }
+    fs::remove_dir_all(&dir).unwrap();
+}
+/// Somebody else finds a result to be wrong, or writes results and knows nothing of that.
+/// Whoever looks something up is told in the same transaction.
+#[test]
+fn whoever_looks_something_up_hears_of_a_refutation() {
+    let dir = env::temp_dir().join(format!("knotrail-heard-{}", process::id()));
+    fs::create_dir(&dir).unwrap();
+    let file = dir.join("graph");
+    let mut repo = Repository::create(&file, Durability::System).unwrap();
+    let mut store = Store::new();
+    let first = commit(&store, &[], &[put(1)]).unwrap();
+    repo.publish("main", &first, &[]).unwrap();
+    let first = first.admit(&mut store).unwrap();
+    let graph = Graph::open(&store, first).unwrap();
+    let sessions = Arc::new(Sessions::of(&mut repo, Bytes, 1 << 20).unwrap());
+    let mut session = Session::new(Given, &graph, Options::DEFAULT).unwrap();
+    session.observe(&graph, [(1, 5)]).unwrap();
+    sessions.save(&mut repo, "one", &mut session).unwrap();
+    let checkpoint = session.checkpoint(&graph, &Bytes).unwrap();
+    sessions
+        .save_checkpoint(&mut repo, "one", &mut session, &checkpoint)
+        .unwrap();
+    let log = sessions.log(&repo, "one").unwrap().unwrap();
+    let entry = log.entries().last().unwrap().number();
+    let (options, budget) = (Options::DEFAULT, Budget::UNLIMITED);
+    let receipt = log.verify_session(entry, Given, &Bytes, &store, options, budget);
+    let mut receipt = receipt.unwrap();
+    receipt.finding = Some(Finding::Result { tick: 0, node: 1 });
+
+    let mut ear = Ear::default();
+    let mut db = super::lock(sessions.reader.as_ref().unwrap());
+    let none = Some(tables::NOTHING);
+    let tx = db.transaction().unwrap();
+    assert_eq!(ear.hear(&tx, none).unwrap(), Heard::Same);
+    assert_eq!(ear.hear(&tx, None).unwrap(), Heard::Unsure);
+    assert_eq!(session.admit(&receipt), Ok(true));
+    sessions.save(&mut repo, "one", &mut session).unwrap();
+    // This transaction still reads what was there before.
+    assert_eq!(ear.hear(&tx, none).unwrap(), Heard::Same);
+    drop(tx);
+    let now = repo.read(|tx| tables::refutations(tx)).unwrap();
+    let mut hear = |known| ear.hear(&db.transaction().unwrap(), known).unwrap();
+    for _ in 0..2 {
+        assert_eq!(hear(none), Heard::Refuted);
+        assert_eq!(hear(now), Heard::Same);
+        assert_eq!(hear(None), Heard::Unsure);
+    }
+
+    let other = rusqlite::Connection::open(&file).unwrap();
+    // Each is taken back by the line behind it.
+    for (harm, repair) in [
+        (
+            "CREATE TABLE kept AS SELECT * FROM knotrail_derived WHERE session=0;
+             DELETE FROM knotrail_derived WHERE session=0",
+            "INSERT INTO knotrail_derived SELECT * FROM kept; DROP TABLE kept",
+        ),
+        (
+            "ALTER TABLE knotrail_doubt RENAME TO away",
+            "ALTER TABLE away RENAME TO knotrail_doubt",
+        ),
+    ] {
+        other.execute_batch(harm).unwrap();
+        assert_eq!(hear(now), Heard::Unsure, "{harm}");
+        // The logs still say what was refuted.
+        assert_eq!(hear(none), Heard::Refuted, "{harm}");
+        other.execute_batch(repair).unwrap();
+        assert_eq!(hear(now), Heard::Same, "{repair}");
+    }
+    // Without the row and with a damaged session nobody can tell.
+    let harm = "DROP TABLE knotrail_doubt; UPDATE knotrail_session SET digest=zeroblob(32)";
+    other.execute_batch(harm).unwrap();
+    assert_eq!([now, none].map(&mut hear), [Heard::Unsure; 2]);
     fs::remove_dir_all(&dir).unwrap();
 }
