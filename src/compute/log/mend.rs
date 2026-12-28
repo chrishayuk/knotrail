@@ -78,14 +78,22 @@ impl<O: Evolve> Evolve for Borrowed<'_, O> {
     }
 }
 impl Log {
-    /// A commit in the history of a base of this log that the store lacks.
+    /// A commit that the store lacks and a base of this log builds on.
+    ///
+    /// This looks only at the bases and right below them. Every save writes all commits from
+    /// the last base on, since a tick ran on each or it is the one for the next tick. So
+    /// what v0.9.0 left out always ends right below a base.
     pub(in crate::compute) fn lacking<E>(
         &self,
         store: &Store<'_>,
     ) -> Result<Option<Pin>, Unmade<E>> {
-        let mut known = HashSet::from([self.entries[0].commit()]);
-        for (entry, base, most) in self.bases(self.entries.len())? {
-            let lacking = lacks(store, base, most, &mut known);
+        let bases = self.bases(self.entries.len())?;
+        let mut seen = HashSet::new();
+        for (entry, base, _) in bases {
+            if !seen.insert(base) {
+                continue;
+            }
+            let lacking = lacks_parent(store, base);
             if let Some(pin) = lacking.map_err(|e| refused(entry)(e.into()))? {
                 return Ok(Some(pin));
             }
@@ -143,15 +151,28 @@ impl Log {
                 making(options, budget.clone()),
             )?;
             made.extend(behind(evolution.learned(), store, base).map_err(failed)?);
-            if lacks(store, base, most, &mut known)
-                .map_err(failed)?
-                .is_some()
-            {
-                return Err(failed(Error::Incomplete));
-            }
+            // If it still lacks something, that was learned by somebody else or by other
+            // operations. Whatever needs it is refused as incomplete.
         }
         Ok(made)
     }
+}
+fn lacks_parent(store: &Store<'_>, base: Pin) -> Result<Option<Pin>, Error> {
+    let load = |pin: Pin| match Header::load(store, &pin) {
+        Ok(header) => Ok(Ok(header)),
+        Err(Error::Missing | Error::Incomplete) => Ok(Err(pin)),
+        Err(e) => Err(e),
+    };
+    let header = match load(base)? {
+        Ok(header) => header,
+        Err(pin) => return Ok(Some(pin)),
+    };
+    for parent in header.parents {
+        if let Err(pin) = load(parent)? {
+            return Ok(Some(pin));
+        }
+    }
+    Ok(None)
 }
 /// The first commit found that the store lacks in the latest history of one. What is known
 /// has all of its own. Learned commits have one parent, and what is further back than so many

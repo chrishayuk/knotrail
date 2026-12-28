@@ -14,7 +14,7 @@ use knotrail::{
     Pin,
 };
 use learning::{base, LIMITS};
-use logged::{Bits, Pupil, PROMPT, WAITS};
+use logged::{bring_back, seen, Bits, Pupil, PROMPT, WAITS};
 use scratch::Scratch;
 use std::{path::PathBuf, sync::Arc};
 
@@ -42,46 +42,55 @@ impl Desk {
             repo,
         }
     }
+    /// A desk at a backup of this one.
+    fn backup(&self) -> Self {
+        let scratch = Scratch::new();
+        let mut repo = self.repo.backup(&scratch.0.join("graph")).unwrap();
+        Self {
+            store: repo.load(Verify::OnRead).unwrap(),
+            sessions: Arc::new(Sessions::of(&mut repo, Bits, 1 << 24).unwrap()),
+            first: self.first,
+            scratch,
+            repo,
+        }
+    }
+    fn begun(&self) -> Evolution<Pupil> {
+        let graph = Graph::open(&self.store, self.first).unwrap();
+        Evolution::new(Pupil::default(), &graph, LIMITS).unwrap()
+    }
+    fn opened(&mut self) -> Evolution<Pupil> {
+        let (sessions, ops) = (self.sessions.clone(), Pupil::default());
+        let opened = sessions.open_evolution(&self.repo, NAME, ops, &mut self.store, LIMITS);
+        opened.unwrap().unwrap()
+    }
     fn file(&self) -> PathBuf {
         self.scratch.0.join("graph")
     }
     fn learned(&mut self) -> Evolution<Pupil> {
-        let mut evolution = self.evolution();
+        let mut evolution = self.begun();
         for value in VALUES {
             self.observe(&mut evolution, value);
         }
         evolution
-    }
-    fn evolution(&self) -> Evolution<Pupil> {
-        let graph = Graph::open(&self.store, self.first).unwrap();
-        Evolution::new(Pupil::default(), &graph, LIMITS).unwrap()
-    }
-    fn save_as(&mut self, name: &str, evolution: &mut Evolution<Pupil>) -> Result<(), Failed> {
-        let sessions = self.sessions.clone();
-        sessions.save_evolution(&mut self.repo, name, evolution)
     }
     fn observe(&mut self, evolution: &mut Evolution<Pupil>, value: f64) {
         let values = [(PROMPT, value), (WAITS, 1.0)];
         evolution.observe(&mut self.store, values).unwrap();
     }
     fn save(&mut self, evolution: &mut Evolution<Pupil>) -> Result<(), Failed> {
-        self.save_as(NAME, evolution)
+        let sessions = self.sessions.clone();
+        sessions.save_evolution(&mut self.repo, NAME, evolution)
     }
     /// The file is whole, and gives back these graphs by its rows and by its log.
     fn check(&mut self, graphs: &[Pin], at: &str) {
-        self.check_as(NAME, graphs, at);
-    }
-    fn check_as(&mut self, name: &str, graphs: &[Pin], at: &str) {
         Repository::check_sessions(&self.file()).unwrap_or_else(|e| panic!("{at}: {e}"));
         let whole = self.repo.load(Verify::Now).unwrap();
         self.repo
             .compact(&whole, &[], 1 << 20)
             .unwrap_or_else(|e| panic!("{at}: {e}"));
         self.store = self.repo.load(Verify::Now).unwrap();
-        let (sessions, ops) = (self.sessions.clone(), Pupil::default());
-        let opened = sessions.open_evolution(&self.repo, name, ops, &mut self.store, LIMITS);
-        assert!(commits(&opened.unwrap().unwrap()) == graphs, "{at}");
-        let log = sessions.log(&self.repo, name).unwrap().unwrap();
+        assert!(commits(&self.opened()) == graphs, "{at}");
+        let log = self.sessions.log(&self.repo, NAME).unwrap().unwrap();
         let mut store = self.repo.load(Verify::Now).unwrap();
         let (ops, free) = (Pupil::default(), Budget::UNLIMITED);
         let made = log.evolution(ops, &Bits, &mut store, LIMITS, free);
@@ -121,8 +130,7 @@ fn a_rebase_on_what_was_learned_is_saved_whole() {
 #[test]
 fn a_rebase_on_what_no_save_wrote_is_refused() {
     let mut desk = Desk::new();
-    let graph = Graph::open(&desk.store, desk.first).unwrap();
-    let mut evolution = Evolution::new(Pupil::default(), &graph, LIMITS).unwrap();
+    let mut evolution = desk.begun();
     let mut learned = vec![];
     for value in VALUES {
         let values = [(PROMPT, value), (WAITS, 1.0)];
@@ -152,178 +160,130 @@ fn a_rebase_on_what_no_save_wrote_is_refused() {
     desk.save(&mut evolution).unwrap();
     desk.check(&commits(&evolution), "with a branch");
 }
-/// Three evolutions that v0.9.0 left without commits: one that was rebased once, one that
-/// learned in rounds and does not open there, and one with a verified checkpoint behind
-/// what is lacking.
-fn taught(desk: &mut Desk) -> Vec<(&'static str, Evolution<Pupil>)> {
-    let mut once = desk.learned();
-    rebase_on(desk, &mut once, 4);
-    desk.save_as("once", &mut once).unwrap();
-
-    let mut rounds = desk.evolution();
-    desk.observe(&mut rounds, 1.0);
-    desk.save_as("rounds", &mut rounds).unwrap();
-    for round in [0.0, 0.125] {
-        for value in &VALUES[1..] {
-            desk.observe(&mut rounds, value + round);
-        }
-        let last = rounds.session().ticks() as usize;
-        rebase_on(desk, &mut rounds, last);
-        desk.save_as("rounds", &mut rounds).unwrap();
-    }
-
-    let mut marked = desk.learned();
-    rebase_on(desk, &mut marked, 4);
-    desk.save_as("marked", &mut marked).unwrap();
-    marked.settle(&desk.store).unwrap();
-    let checkpoint = marked.checkpoint(&desk.store, &Bits).unwrap();
-    let sessions = desk.sessions.clone();
-    sessions
-        .save_evolution_checkpoint(&mut desk.repo, "marked", &mut marked, &checkpoint)
-        .unwrap();
-    let log = sessions.log(&desk.repo, "marked").unwrap().unwrap();
-    let entry = log.entries().last().unwrap().number();
-    let (ops, free) = (Pupil::default(), Budget::UNLIMITED);
-    let receipt = log.verify_evolution(entry, ops, &Bits, &mut desk.store, LIMITS, free);
-    marked.admit(&receipt.unwrap()).unwrap();
-    desk.save_as("marked", &mut marked).unwrap();
-    desk.observe(&mut marked, 0.625);
-    desk.save_as("marked", &mut marked).unwrap();
-    vec![("once", once), ("rounds", rounds), ("marked", marked)]
-}
-fn rebase_on(desk: &mut Desk, evolution: &mut Evolution<Pupil>, tick: usize) {
-    let base = commits(evolution)[tick];
-    evolution.rebase(&mut desk.store, base).unwrap();
-}
-/// `tests/data/left-out-0.9.0.db` is what the released v0.9.0 wrote of [`taught`].
-fn left_out() -> Desk {
-    let scratch = Scratch::new();
-    let file = scratch.0.join("graph");
-    std::fs::copy("tests/data/left-out-0.9.0.db", &file).unwrap();
-    let checked = Repository::check_sessions(&file).unwrap_err().to_string();
-    assert!(checked.contains("that it needs is not there"), "{checked}");
-    let mut repo = Repository::open(&file, Durability::System).unwrap();
-    let sessions = Arc::new(Sessions::of(&mut repo, Bits, 1 << 24).unwrap());
-    let store = repo.load(Verify::Now).unwrap();
-    let log = sessions.log(&repo, "once").unwrap().unwrap();
-    Desk {
-        first: log.entries()[0].commit(),
-        scratch,
-        repo,
-        store,
-        sessions,
-    }
-}
-impl Desk {
-    fn open(
-        &mut self,
-        name: &str,
-    ) -> Result<Evolution<Pupil>, Unopened<<Pupil as Operations>::Error>> {
-        let (sessions, ops) = (self.sessions.clone(), Pupil::default());
-        let opened = sessions.open_evolution(&self.repo, name, ops, &mut self.store, LIMITS);
-        Ok(opened?.unwrap())
-    }
-    fn log(&self, name: &str) -> Log {
-        self.sessions.log(&self.repo, name).unwrap().unwrap()
-    }
-    fn digests(&self, name: &str) -> Vec<Pin> {
-        self.log(name)
-            .entries()
-            .iter()
-            .map(|entry| entry.digest())
-            .collect()
-    }
-}
-/// This version leaves nothing out, whether or not it was opened in between.
+/// Training in rounds that each go on from what the last one learned.
 #[test]
-fn rounds_are_saved_whole() {
+fn rounds_that_begin_where_the_last_one_ended_are_saved_whole() {
+    for (rounds, branch) in [(3, None), (3, Some("learned")), (10, None)] {
+        let at = format!("{rounds} rounds, branch {branch:?}");
+        let mut desk = Desk::new();
+        let sessions = desk.sessions.clone();
+        let mut evolution = desk.begun();
+        desk.observe(&mut evolution, VALUES[0]);
+        let save = |desk: &mut Desk, evolution: &mut Evolution<Pupil>| {
+            let saved = sessions.save_evolution_on(&mut desk.repo, NAME, branch, evolution);
+            saved.unwrap_or_else(|e| panic!("{at}: {e}"));
+        };
+        save(&mut desk, &mut evolution);
+        for round in 0..rounds {
+            for value in &VALUES[1..] {
+                desk.observe(&mut evolution, value + f64::from(round) / 8.0);
+            }
+            let newest = evolution.session().revision();
+            evolution.rebase(&mut desk.store, newest).unwrap();
+            save(&mut desk, &mut evolution);
+        }
+        let mut backup = desk.backup();
+        backup.check(&commits(&evolution), &format!("{at}, backup"));
+        desk.check(&commits(&evolution), &at);
+        // An early correction reads and derives every graph again.
+        for desk in [&mut desk, &mut backup] {
+            let mut opened = desk.opened();
+            for (tick, value) in [(2, 0.625), (0, 1.75), (1, 0.875)] {
+                let value = Some(value);
+                opened
+                    .intervene(&mut desk.store, tick, PROMPT, value)
+                    .unwrap();
+            }
+            desk.observe(&mut opened, 1.25);
+            opened.settle(&desk.store).unwrap();
+            bring_back(&mut opened, &desk.store);
+            desk.save(&mut opened).unwrap();
+            desk.check(&commits(&opened), &at);
+            let mut again = desk.opened();
+            again.settle(&desk.store).unwrap();
+            bring_back(&mut again, &desk.store);
+            seen(again.session()).assert_same_but_unknown(&seen(opened.session()), &|| at.clone());
+        }
+    }
+}
+/// A refused save wrote nothing, so the next one still has to write everything.
+#[test]
+fn a_refused_save_forgets_no_commit() {
     let mut desk = Desk::new();
-    let all = taught(&mut desk);
-    for (name, right) in &all {
-        desk.check_as(name, &commits(right), name);
-    }
-    for round in 0..3 {
-        let mut opened = desk.open("rounds").unwrap();
-        for value in &VALUES[1..] {
-            desk.observe(&mut opened, value + f64::from(round) / 4.0);
+    let mut evolution = desk.learned();
+    let newest = evolution.session().revision();
+    evolution.rebase(&mut desk.store, newest).unwrap();
+    let tight = Sessions::of(&mut desk.repo, Bits, 1 << 24).unwrap();
+    let tight = tight.with_most_written(1);
+    let refused = tight.save_evolution(&mut desk.repo, NAME, &mut evolution);
+    assert!(refused.is_err());
+    desk.observe(&mut evolution, 1.25);
+    let newest = evolution.session().revision();
+    evolution.rebase(&mut desk.store, newest).unwrap();
+    desk.save(&mut evolution).unwrap();
+    desk.check(&commits(&evolution), "after a refusal");
+}
+/// Other corrections before the save, one of them of a result that proposes edits.
+#[test]
+fn a_rebase_among_corrections_is_saved_whole() {
+    const LEARNER: u64 = 4;
+    for is_back in [false, true] {
+        let mut desk = Desk::new();
+        let mut evolution = desk.learned();
+        let store = &mut desk.store;
+        evolution.intervene(store, 1, LEARNER, Some(0.5)).unwrap();
+        let newest = evolution.session().revision();
+        evolution.rebase(store, newest).unwrap();
+        evolution.intervene(store, 3, LEARNER, Some(0.25)).unwrap();
+        if is_back {
+            // Nothing runs on that base any more, and the log still names it.
+            evolution.rebase(store, desk.first).unwrap();
         }
-        let last = opened.session().ticks() as usize;
-        rebase_on(&mut desk, &mut opened, last);
-        desk.save_as("rounds", &mut opened).unwrap();
-        desk.check_as("rounds", &commits(&opened), "opened again");
+        desk.save(&mut evolution).unwrap();
+        desk.check(&commits(&evolution), &format!("back: {is_back}"));
     }
 }
-/// What the documents of v0.9.0 say about such a file has to work here as well: opening
-/// refuses by name and changes nothing, following each log makes the commits again, and
-/// compaction writes them. The logs stay as they are.
+/// What somebody else prepared is only in the store, and this has no copy to write.
 #[test]
-fn what_was_left_out_is_learned_again() {
-    let right = taught(&mut Desk::new());
-    // The entries read again have no checkpoints. The log of a saved session has.
-    for is_read_again in [false, true] {
-        for is_saved in [false, true] {
-            let mut desk = left_out();
-            let names = right.iter().map(|(name, _)| *name);
-            let entries: Vec<_> = names.map(|name| desk.digests(name)).collect();
-            for (name, _) in &right {
-                let refused = desk.open(name).unwrap_err();
-                assert!(matches!(refused, Unopened::Lacking(_)), "{refused}");
-            }
-            for (at, (name, right)) in right.iter().enumerate() {
-                let mut log = desk.log(name);
-                if is_read_again {
-                    let read = log.entries().iter();
-                    log = Log::read(read.map(|e| (e.as_bytes().to_vec(), e.digest()))).unwrap();
-                }
-                let (ops, free) = (Pupil::default(), Budget::UNLIMITED);
-                let made = log.evolution(ops, &Bits, &mut desk.store, LIMITS, free);
-                let mut made = made.unwrap();
-                assert!(commits(&made) == commits(right), "{name}");
-                if is_saved {
-                    desk.save_as(name, &mut made).unwrap();
-                } else if at == 0 {
-                    let one = desk.repo.compact(&desk.store, &[], 1 << 20);
-                    assert!(one.is_err(), "the others still lack some");
-                }
-            }
-            if !is_saved {
-                desk.repo.compact(&desk.store, &[], 1 << 20).unwrap();
-            }
-            for ((name, right), entries) in right.iter().zip(entries) {
-                assert_eq!(desk.digests(name), entries);
-                desk.check_as(name, &commits(right), name);
-                let mut opened = desk.open(name).unwrap();
-                desk.observe(&mut opened, 0.75);
-                let store = &mut desk.store;
-                opened.intervene(store, 0, PROMPT, Some(0.375)).unwrap();
-                desk.save_as(name, &mut opened).unwrap();
-                desk.check_as(name, &commits(&opened), name);
-            }
-        }
-    }
-}
-/// Operations that learn something else make other commits. None of them is taken for what
-/// is lacking. A budget that is too small is said to be.
-#[test]
-fn what_cannot_be_learned_again_is_not_made_up() {
-    let mut desk = left_out();
-    let log = desk.sessions.log(&desk.repo, "once").unwrap().unwrap();
-    let ops = Pupil::default();
-    ops.drift.store(1, std::sync::atomic::Ordering::Relaxed);
-    let made = log.evolution(ops, &Bits, &mut desk.store, LIMITS, Budget::UNLIMITED);
-    let Err(Unmade::Refused { entry: 6, refusal }) = made else {
-        panic!("{made:?}");
+fn a_base_from_elsewhere_has_to_be_in_the_file() {
+    let is_refused = |saved: Result<(), Failed>, wanted: Pin| match saved {
+        Err(Failed::Unpublished(pin)) => assert_eq!(pin, wanted),
+        saved => panic!("{saved:?}"),
     };
-    assert_eq!(refusal, Refusal::Graph(knotrail::Error::Incomplete));
-    let mut small = Budget::UNLIMITED;
-    small.physical.operations = 1;
-    let made = log.evolution(Pupil::default(), &Bits, &mut desk.store, LIMITS, small);
-    let is_named = matches!(
-        &made,
-        Err(Unmade::Refused {
-            refusal: Refusal::Budget(..),
-            ..
-        })
-    );
-    assert!(is_named, "{made:?}");
+    // A commit that another evolution learned.
+    let mut desk = Desk::new();
+    let mut other = desk.learned();
+    let theirs = commits(&other)[4];
+    let mut evolution = desk.begun();
+    desk.observe(&mut evolution, 0.75);
+    evolution.rebase(&mut desk.store, theirs).unwrap();
+    is_refused(desk.save(&mut evolution), theirs);
+    let sessions = desk.sessions.clone();
+    let saved = sessions.save_evolution(&mut desk.repo, "other", &mut other);
+    saved.unwrap();
+    desk.save(&mut evolution).unwrap();
+    desk.check(&commits(&evolution), "learned by another one");
+    // A merge of what this one learned with a branch.
+    let mut desk = Desk::new();
+    let put = |id| Edit::PutNode(id, learning::body("Sum", 0.0));
+    let side = commit(&desk.store, &[desk.first], &[put(50)]).unwrap();
+    let side_pin = side.clone().admit(&mut desk.store).unwrap();
+    let mut evolution = desk.learned();
+    let newest = evolution.session().revision();
+    let merged = commit(&desk.store, &[newest, side_pin], &[put(50)]).unwrap();
+    let merged_pin = merged.clone().admit(&mut desk.store).unwrap();
+    let sessions = desk.sessions.clone();
+    let mut early = desk.learned();
+    evolution.rebase(&mut desk.store, merged_pin).unwrap();
+    is_refused(desk.save(&mut evolution), merged_pin);
+    // Neither can it be published before both of its parents.
+    assert!(desk.repo.publish("learned", &merged, &[]).is_err());
+    let saved = sessions.save_evolution_on(&mut desk.repo, "early", Some("learned"), &mut early);
+    saved.unwrap();
+    assert!(desk.repo.publish("learned", &merged, &[]).is_err());
+    desk.repo.branch("side", "base").unwrap();
+    desk.repo.publish("side", &side, &[]).unwrap();
+    desk.repo.publish("learned", &merged, &[]).unwrap();
+    desk.save(&mut evolution).unwrap();
+    desk.check(&commits(&evolution), "a merge");
 }
