@@ -1,6 +1,9 @@
 //! Objects that stay outside of a store until somebody asks for them.
 use crate::{Error, Pin};
-use std::sync::OnceLock;
+use std::sync::{
+    atomic::{AtomicUsize, Ordering::Relaxed},
+    OnceLock,
+};
 
 /// Where a store reads what it does not hold.
 pub(crate) trait Source: Send + Sync {
@@ -20,7 +23,7 @@ struct Node {
     body: Box<[u8]>,
     below: Slots,
 }
-/// What was read, for as long as the store lives. Something that is kept never
+/// What was read, until the store gives it up. Something that is kept never
 /// moves, so a reader can borrow it while others add more. That is why this is
 /// a tree that only grows, and not a map behind a lock.
 #[derive(Default)]
@@ -63,6 +66,8 @@ impl Known {
 pub(crate) struct Outside {
     source: Box<dyn Source>,
     known: Known,
+    /// Bytes of all bodies that are known. Two readers of the same one count it twice.
+    known_bytes: AtomicUsize,
 }
 impl Outside {
     #[cfg(feature = "sqlite")]
@@ -70,12 +75,33 @@ impl Outside {
         Self {
             source: Box::new(source),
             known: Known::default(),
+            known_bytes: AtomicUsize::new(0),
         }
+    }
+    /// Give up what was read, if that is more than so many bytes. All of it, as nobody
+    /// knows which part is used. Nothing is borrowed from it while somebody has this for
+    /// itself.
+    pub fn forget_beyond(&mut self, bytes: usize) {
+        if *self.known_bytes.get_mut() > bytes {
+            self.known = Known::default();
+            *self.known_bytes.get_mut() = 0;
+        }
+    }
+    pub fn known_bytes(&self) -> usize {
+        self.known_bytes.load(Relaxed)
+    }
+    /// Whether the source has an object now, and can give it whole.
+    pub fn has_whole(&self, id: &Pin) -> bool {
+        self.source.read(id).is_ok()
     }
     pub fn get(&self, id: &Pin) -> Result<&[u8], Error> {
         match self.known.get(id) {
             Some(body) => Ok(body),
-            None => Ok(self.known.keep(id, self.source.read(id)?)),
+            None => {
+                let body = self.source.read(id)?;
+                self.known_bytes.fetch_add(body.len(), Relaxed);
+                Ok(self.known.keep(id, body))
+            }
         }
     }
     pub fn length(&self, id: &Pin) -> Result<Option<usize>, Error> {
