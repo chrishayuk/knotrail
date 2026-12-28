@@ -98,7 +98,7 @@ pub fn capture(
     }
     let record = |node: &Id| {
         let seen = session.observed(*node);
-        let seen = seen.map(|o| (o.tick, *o.value, o.counts));
+        let seen = seen.map(|o| o.map(|o| (o.tick, *o.value(), o.counts)).unwrap());
         (*node, seen.collect::<Vec<_>>())
     };
     let ran_on = (0..ticks).map(|tick| session.revision_at(tick));
