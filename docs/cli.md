@@ -46,7 +46,7 @@ Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered res
 
 **Only `demo`, `repoint` and `live` write,** and `view` writes its page. No other command creates or changes a file, not even the files that SQLite puts beside a database. Another process may have the repository open and publish meanwhile. If that spoils a read, the command reads again, and gives up if the file keeps changing.
 
-**A repository left by a stopped process** can usually be read as it is. If its log has no index, or if there is a journal to undo, only a writer can put that in order. The command then says so at once. Open the repository with `Repository::open` in the library, which repairs it.
+**A repository left by a stopped process** can usually be read as it is. If its log has no index, or if there is a journal to undo, only a writer can put that in order. The command then says so at once. Copy the file with its log and packs first, since what repairs it also writes to it, whether it is damaged or not. Then open it with `Repository::open` in the library.
 
 **Everything is read into memory and checked first,** packs included. A repository larger than memory needs the library, which can [map its packs](ordered2.md#repository-packs-and-recovery).
 
@@ -67,10 +67,10 @@ Both also compare the lists of branches, notes and saved sessions with [what the
 
 **`audit` also lets SQLite check the whole file,** whatever came of the rest: every page, the list of free pages and every index. A damaged page need not show in any commit, and still make the next write destroy something. If SQLite finds anything, the command exits with 1, repeats up to five of its messages and says what to do:
 
-1. Write nothing more to the file, and keep a copy of it with its log and packs.
+1. Write nothing more to the file, and copy it with its log and packs before anything else. Opening it with `Repository::open` writes too.
 2. Take the last good backup.
-3. Without one, `Repository::recover` makes a new repository if only the order of rows, an index or saved results are wrong. `row … missing from index` is such damage. The row is still there, and in the new repository its index is made again.
-4. Otherwise save [what can still be read](ordered2-format.md#if-one-of-these-tables-is-damaged), branch by branch. That leaves out sessions, commits that no branch reaches and every branch that does not pass.
+3. Without one, `Repository::recover` makes a new repository if only the order of rows, an index or saved results are wrong. `row … missing from index` is such damage. The row is still there, and in the new repository its index is made again. It refuses if a page of an index or of saved results cannot be read at all, since it copies the whole file first.
+4. Otherwise save [what can still be read](ordered2-format.md#if-one-of-these-tables-is-damaged), branch by branch, from a copy that is opened with `Repository::open` and loaded with `Verify::OnRead`. `Repository::look` reads everything at once. That leaves out sessions, commits that no branch reaches and every branch that does not pass.
 
 The library has the same check as `Repository::check_file`. It says nothing about what the rows mean, and does not look into packs. The rest of `audit` does that.
 

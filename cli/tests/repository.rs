@@ -554,7 +554,11 @@ fn looking_changes_no_byte_and_creates_no_file() {
     // Stopped while closing, or copied without the index of the log.
     fs::remove_file(killed.file("graph.commits-shm")).unwrap();
     let left = killed.everything();
-    for advice in ["a process was stopped here", "Repository::open"] {
+    for advice in [
+        "a process was stopped here",
+        "Repository::open",
+        "copy the file",
+    ] {
         killed.refuses(&["inspect", FILE], advice);
     }
     assert!(killed.everything() == left);
