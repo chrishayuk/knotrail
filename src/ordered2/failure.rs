@@ -15,8 +15,9 @@ pub enum Damage {
     Notes,
     /// The names of saved sessions.
     Sessions,
-    /// Which segments are in the database, or their parts. Nothing is written then, and
-    /// [`Repository::backup`](super::Repository::backup) can put their rows in order.
+    /// Which segments are in the database, or their parts. Nothing is written then. If
+    /// only their order is wrong, [`Repository::recover`](super::Repository::recover) makes
+    /// a new repository of it.
     Segments,
 }
 /// Why reading from or writing to an outside place did not complete.
@@ -72,8 +73,10 @@ impl fmt::Display for Failure {
                     Damage::Sessions => "saved sessions",
                     Damage::Segments => {
                         return f.write_str(
-                            "the segments in the database are damaged or out of order. A backup \
-                             puts them in order if nothing of them is lost",
+                            "the segments in the database are damaged or out of order. Take the \
+                             last good backup. Without one, Repository::recover makes a new \
+                             repository if only the order is wrong. Otherwise \
+                             Repository::restore can save the branches that can still be read",
                         )
                     }
                 };

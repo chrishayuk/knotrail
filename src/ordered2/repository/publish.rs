@@ -96,11 +96,11 @@ fn lacking(
 }
 /// Commits that saved sessions name.
 #[cfg(feature = "compute")]
-fn saved(db: &Connection) -> Result<Vec<Pin>, Failure> {
+pub(super) fn saved(db: &Connection) -> Result<Vec<Pin>, Failure> {
     crate::compute::tables::named(db)
 }
 #[cfg(not(feature = "compute"))]
-fn saved(_: &Connection) -> Result<Vec<Pin>, Failure> {
+pub(super) fn saved(_: &Connection) -> Result<Vec<Pin>, Failure> {
     Ok(vec![])
 }
 /// The objects of the indexes that saved sessions open with, as far as they are
@@ -127,13 +127,13 @@ fn write_commits(
     made: &mut Vec<Pack>,
 ) -> Result<Option<Pin>, Failure> {
     let mut here = Contents::of(tx, files)?;
-    let mut added = HashSet::new();
+    let (mut added, mut exact) = (HashSet::new(), None);
     for commit in commits {
         if here.has(&commit.pin())? {
             continue;
         }
         if added.is_empty() {
-            Listing::check(tx)?;
+            exact = Listing::check(tx, commits.len())?;
         }
         if let Some(lacking) = lacking(tx, files, commit)? {
             add_segment(tx, &lacking)?;
@@ -147,7 +147,7 @@ fn write_commits(
         }
     }
     if !added.is_empty() {
-        settle(tx, files, made)?;
+        settle(tx, files, exact, made)?;
     }
     Ok(None)
 }
@@ -242,9 +242,9 @@ impl Repository {
         let (files, mut made) = (self.files.clone(), vec![]);
         let out = self.transact_as(|tx| {
             if !Contents::of(tx, &files)?.has(&pin)? {
-                Listing::check(tx)?;
+                let exact = Listing::check(tx, 1)?;
                 add_segment(tx, segment)?;
-                settle(tx, &files, &mut made)?;
+                settle(tx, &files, exact, &mut made)?;
             }
             more(tx)
         });
@@ -321,7 +321,9 @@ impl Repository {
     ///
     /// Segments that are out of order in the database, or whose beginning is not found,
     /// are refused as [`Damage::Segments`] before anything is written, and
-    /// [`Self::backup`] can put them in order. Of the branches only this one is
+    /// [`Self::recover`] can put them in order. Every sixteenth time segments are joined,
+    /// and all parts have to be exactly those of the segments before. If a page of them is
+    /// there twice, this is refused from then on. Of the branches only this one is
     /// compared. If the list is damaged elsewhere, this can still succeed: the branch has
     /// moved, and [`Self::branches`] and [`Self::head`] refuse the list as before.
     pub fn publish(
@@ -395,7 +397,7 @@ impl Repository {
             .transpose()?;
         let files = self.files.clone();
         let out = self.transact(|tx| {
-            Listing::check(tx)?;
+            let exact = Listing::check(tx, usize::from(!is_packed))?;
             if let Some(lacking) = lacking(tx, &files, commit)? {
                 add_segment(tx, &lacking)?;
             }
@@ -417,7 +419,7 @@ impl Repository {
             } else {
                 heads::start(tx, branch, (pin, 1))?;
             }
-            settle(tx, &files, &mut made)?;
+            settle(tx, &files, exact, &mut made)?;
             more(tx)
         });
         out.inspect_err(|_| self.discard(&made))
@@ -457,8 +459,9 @@ impl Repository {
     ///
     /// The database file does not shrink. SQLite uses the space again.
     ///
-    /// Segments that are out of order are refused as [`Damage::Segments`], and nothing is
-    /// dropped. See [`Self::backup`].
+    /// If the segments are out of order, or their parts are not exactly those that are
+    /// there, this is refused as [`Damage::Segments`] and drops nothing. See
+    /// [`Self::recover`].
     pub fn compact(
         &mut self,
         store: &Store<'_>,
@@ -526,8 +529,11 @@ impl Repository {
                 let pin = now.pack(&order, &mut bytes)?;
                 rest = Some(Segment::from_parts(pin, bytes));
             }
-            for held in &Listing::to_write(tx)?.0 {
-                drop_segment(tx, held)?;
+            // Again, since others could write meanwhile.
+            let listing = Listing::to_write(tx)?;
+            let exact = listing.check_parts(tx)?;
+            for held in &listing.0 {
+                drop_segment(tx, held, &exact)?;
             }
             for old in packs(tx, &files)? {
                 let dropped = tx.execute(sql::DROP_PACK, [old.pin])?;

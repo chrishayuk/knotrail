@@ -4,15 +4,14 @@ use super::{
     heads,
     meta::{self, may_write, random},
     notes, seal,
-    segments::{packs, put_in_order, Listing},
+    segments::{packs, Listing},
     sessions, sql, Durability, Repository,
 };
 use crate::{
     database::{connect, plain, sibling, JOURNAL, LOG_FILE},
     ordered2::{
-        history::ancestry,
         place::{at, directory, target},
-        Damage, Failure, Store, Verify,
+        Failure,
     },
     Error,
 };
@@ -33,26 +32,42 @@ pub(super) fn free(file: &Path) -> Result<(), Failure> {
     }
     Ok(())
 }
-/// Everything that a copy holds, read from its own files. Its rows were moved, so nothing
-/// is taken over from the original here.
-fn check_whole(db: &Connection, files: &Files) -> Result<(), Failure> {
+/// Copy every row to an empty file. This reads at one moment and keeps the order in which
+/// the rows lie.
+pub(super) fn copy_rows(from: &Connection, partial: &Path) -> Result<Connection, Failure> {
+    let name = plain(partial);
+    let name = name.to_str().ok_or(io::ErrorKind::InvalidFilename)?;
+    from.execute(sql::COPY, [name])?;
+    let db = connect(partial, OpenFlags::empty())?;
+    db.execute_batch(sql::NO_JOURNAL)?;
+    Ok(db)
+}
+/// Give a copy a number of its own and packs of its own. It is unfinished until its state
+/// says otherwise.
+pub(super) fn give_packs(db: &Connection, from: &Files, files: &Files) -> Result<(), Failure> {
+    meta::set_copy(db, &files.copy)?;
+    seal::renew(db)?;
+    for pack in packs(db, files)? {
+        files.write_new(replace, |partial, file| {
+            let from = from.pack(&pack.pin);
+            let copied = fs::copy(&from, partial).map_err(|e| unread(&e, &from))?;
+            if copied != pack.length {
+                return Err(at(io::ErrorKind::InvalidData, "a pack was cut", &from).into());
+            }
+            file.sync_all()?;
+            Ok((pack.path.clone(), ()))
+        })?;
+    }
+    Ok(())
+}
+/// Refuse a repository of which a list, or the parts of the segments, is not what it has
+/// to be.
+fn check_lists(db: &Connection) -> Result<(), Failure> {
     seal::check(db)?;
+    heads::all(db)?;
     notes::check(db)?;
     sessions::check(db)?;
-    let mut store = Store::new();
-    for pack in packs(db, files)? {
-        store.attach(fs::read(&pack.path)?, pack.pin, Verify::Now)?;
-    }
-    let mut listing = Listing::to_write(db)?;
-    for held in &mut listing.0 {
-        store.attach(held.whole(db)?, held.pin, Verify::Now)?;
-    }
-    for (_, tip, commits) in heads::all(db)? {
-        let found = ancestry(&store, &[tip], usize::MAX)?.len();
-        if i64::try_from(found) != Ok(commits) {
-            return Err(Failure::Damaged(Damage::Branches));
-        }
-    }
+    Listing::to_write(db)?.check_parts(db)?;
     Ok(())
 }
 impl Repository {
@@ -77,12 +92,9 @@ impl Repository {
     /// backup fails as [`io::ErrorKind::Unsupported`] and leaves nothing. Make it
     /// elsewhere, close it and copy all its files.
     ///
-    /// **This is the way out if writing is refused as [`Damage::Segments`].** The copy has
-    /// all rows of segments and parts in the order of their numbers, and this repository
-    /// stays as it is. Such a copy is read back as a whole. If any object, branch, note
-    /// or name of a session in it is not what it has to be, this is refused and leaves
-    /// nothing. Nothing in the copy says that it was put in order. Ask
-    /// [`Self::check_heads`] of this repository, which refuses the disorder.
+    /// Lists and segments that are out of order or not whole are refused as
+    /// [`Failure::Damaged`], and nothing is written. So a backup never hides that. See
+    /// [`Self::recover`].
     ///
     /// Inside [`Self::look`] this is refused as [`Error::Unsupported`].
     pub fn backup(&self, to: &Path) -> Result<Repository, Failure> {
@@ -90,7 +102,10 @@ impl Repository {
             return Err(Error::Unsupported.into());
         }
         // Whoever does not know everything may not make another repository of it.
-        self.sealed(|db| may_write(db, &self.files.file))?;
+        self.sealed(|db| {
+            may_write(db, &self.files.file)?;
+            check_lists(db)
+        })?;
         let to = path::absolute(target(to))?;
         free(&to)?;
         let copy = random(&self.db)?;
@@ -111,36 +126,10 @@ impl Repository {
     }
     /// Fill an empty file, which is complete only when its packs are there.
     fn copy_into(&self, partial: &Path, files: &Files) -> Result<(), Failure> {
-        let name = plain(partial);
-        let name = name.to_str().ok_or(io::ErrorKind::InvalidFilename)?;
-        self.db.execute(sql::COPY, [name])?;
-        let db = connect(partial, OpenFlags::empty())?;
-        db.execute_batch(sql::NO_JOURNAL)?;
+        let db = copy_rows(&self.db, partial)?;
         // The seal of the copy is a new one, and must not hide damage.
-        seal::check(&db)?;
-        heads::all(&db)?;
-        notes::check(&db)?;
-        sessions::check(&db)?;
-        let is_sorted = put_in_order(&db)?;
-        meta::set_copy(&db, &files.copy)?;
-        seal::renew(&db)?;
-        for pack in packs(&db, files)? {
-            files.write_new(replace, |partial, file| {
-                let from = self.files.pack(&pack.pin);
-                let copied = fs::copy(&from, partial).map_err(|e| unread(&e, &from))?;
-                if copied != pack.length {
-                    return Err(at(io::ErrorKind::InvalidData, "a pack was cut", &from).into());
-                }
-                file.sync_all()?;
-                Ok((pack.path.clone(), ()))
-            })?;
-        }
-        if is_sorted {
-            check_whole(&db, files).map_err(|e| match e {
-                Failure::Graph(_) => Failure::Damaged(Damage::Segments),
-                e => e,
-            })?;
-        }
+        check_lists(&db)?;
+        give_packs(&db, &self.files, files)?;
         meta::complete(&db)?;
         db.close().map_err(|(_, e)| e)?;
         Ok(())

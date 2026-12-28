@@ -9,8 +9,10 @@ use crate::{
 };
 use rusqlite::{params, Connection, Transaction};
 
-/// Kinds that begin like this are the engine's own word, and it writes none yet.
+/// Kinds that begin like this are the engine's own word.
 const OURS: &str = "knotrail.";
+/// Where a repository comes from that was put in order.
+pub(super) const RECOVERED: &str = "knotrail.recovered";
 
 fn digest(sequence: i64, kind: &str, pin: &Pin) -> Pin {
     let row = Row::of("knotrail_note").number(sequence).text(kind);
@@ -91,6 +93,19 @@ fn all(db: &Connection, kind: Option<&str>) -> Result<Vec<Held>, Failure> {
 /// Refuse a damaged table.
 pub(super) fn check(db: &Connection) -> Result<(), Failure> {
     all(db, None).map(|_| ())
+}
+/// Refuse a damaged table, and content that does not have its digest. The sums do not
+/// cover the content.
+pub(super) fn check_content(db: &Connection) -> Result<(), Failure> {
+    check(db)?;
+    let mut stmt = db.prepare(sql::NOTE_CONTENTS)?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        if pin(row.get_ref(1)?.as_blob().map_err(rusqlite::Error::from)?) != row.get::<_, Pin>(0)? {
+            return Err(Failure::Damaged(Damage::Notes));
+        }
+    }
+    Ok(())
 }
 /// The content of all notes of one kind, oldest first.
 pub(super) fn of(db: &Connection, kind: &str) -> Result<Vec<Vec<u8>>, Failure> {
