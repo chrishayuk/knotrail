@@ -62,8 +62,6 @@ pub const SET_SESSION: &str = "UPDATE knotrail_session SET content=?2,digest=?3 
 pub const ADD_ENTRY: &str = "INSERT INTO knotrail_log(session,number,entry,digest)
      VALUES(?1,?2,?3,?4)";
 pub const ENTRY: &str = "SELECT entry,digest FROM knotrail_log WHERE session=?1 AND number=?2";
-/// The numbers of all entries, as whoever reads the whole log finds them.
-pub const NUMBERS: &str = "SELECT number FROM knotrail_log WHERE session=?1 ORDER BY number";
 pub const ENTRIES: &str =
     "SELECT number,entry,digest FROM knotrail_log WHERE session=?1 ORDER BY number";
 
@@ -163,4 +161,7 @@ pub const IS_EMPTY: &str = "SELECT NOT EXISTS(SELECT 1 FROM knotrail_placed NOT 
      AND NOT EXISTS(SELECT 1 FROM knotrail_derived NOT INDEXED)";
 /// Every session, for the commits that each names.
 pub const NAMES: &str = "SELECT name FROM knotrail_session ORDER BY id";
+/// Of all sessions, wherever they stand and whoever they belong to.
+pub const EVERY_ENTRY: &str = "SELECT count(*) FROM knotrail_log NOT INDEXED";
+pub const EVERY_TICK: &str = "SELECT count(*) FROM knotrail_tick NOT INDEXED";
 pub const ALL_SESSIONS: &str = "SELECT content FROM knotrail_session";

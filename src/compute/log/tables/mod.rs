@@ -4,6 +4,7 @@
 //! Each function works in a transaction of the caller, so that a session is
 //! saved together with whatever else belongs to it. Commit it, and only then
 //! call [`Session::hand_over`].
+mod check;
 mod gate;
 mod ledger;
 mod placed;
@@ -12,6 +13,8 @@ mod sql;
 mod ticks;
 mod whole;
 
+#[allow(unused_imports)]
+pub(crate) use check::check_all;
 pub(in crate::compute) use gate::{guarded, Gate, Start};
 pub(in crate::compute) use ledger::{held, Ledger};
 pub(in crate::compute) use placed::{add as place, derive, vouch, Lost, Span, Spans};
@@ -309,9 +312,9 @@ fn find(tx: &Connection, name: &str) -> Result<Option<(i64, SessionRow)>, Failed
 /// Save what a session was told since its last save, and what follows for its
 /// row and those of its ticks. For an evolution give [`super::super::Evolution::session`].
 ///
-/// This reads the row of the session, the last entry, the number of every entry and the
-/// rows of ticks that change. So it refuses a log that is out of order or lacks an entry,
-/// and does not notice another change in what old entries say. [`load`] and [`audit`] do.
+/// This reads the row of the session, its whole log and the rows of ticks that change. So
+/// it refuses a log that is damaged, out of order or lacks an entry. If it meets a lost row
+/// of a tick, it makes all of them again. It does not look for one that it does not need.
 ///
 /// The branch is the one that the session follows, if any. Nothing is written
 /// about it beyond its name.
@@ -368,14 +371,18 @@ pub(in crate::compute) struct Put {
     pub entries: u64,
     /// The number and the digest of each.
     new: Vec<(u64, Pin)>,
-    /// How many there are now.
-    count: u64,
+    name: String,
+    row: SessionRow,
 }
 impl Put {
     /// Refuse what whoever opens would refuse. This has to come after all that a save
     /// writes, because a row can go into a page that is not of its table.
     pub fn confirm(&self, tx: &Transaction<'_>) -> Result<(), Failed> {
-        is_in_order(tx, &self.known, &self.new, self.count)
+        let found = find(tx, &self.name)?;
+        if found.is_none_or(|(id, row)| id != self.known.id || row != self.row) {
+            return Err(Failed::Session);
+        }
+        is_readable(tx, &self.known, &self.new, &self.row)
     }
 }
 /// Write the truth. Then [`derive`] has to close every row that it puts in doubt. Without
@@ -484,18 +491,14 @@ where
         }
     };
     let bytes = set(tx, id, name, &row)?;
-    // As with the entries, whoever opens it has to find this row.
-    let is_found = find(tx, name)?.is_some_and(|(is, now)| is == id && now == row);
-    if !is_found {
-        return Err(Failed::Session);
-    }
     Ok(Put {
         saved: state.notes.saved((first.digest(), &last), row.ticks),
         known,
         bytes: written.0 + bytes,
         entries: written.1,
         new,
-        count: row.entries,
+        name: name.into(),
+        row,
     })
 }
 /// Returns how many bytes that is.
@@ -533,28 +536,30 @@ fn add(tx: &Transaction<'_>, id: i64, entry: &Entry) -> Result<(), Failed> {
     tx.prepare_cached(sql::ADD_ENTRY)?.execute(columns)?;
     Ok(())
 }
-/// Refuse a save that whoever opens would refuse. If the log is out of order, SQLite puts
-/// new entries elsewhere and says that they were written, and it does not come past every
-/// old one. So this walks from the first entry to the last as a reader does, over the
-/// numbers alone, and searches for the first one and each new one. That takes longer the
-/// longer the log is. It does not read what old entries say.
-fn is_in_order(
+/// Refuse a save that whoever opens would refuse. SQLite says that a new entry was
+/// written also if the log is out of order and nobody finds it, and an old one can have
+/// changed. So this reads the whole log once, as a reader does, and follows the digests
+/// from the first entry to the last. It also searches for the first one and each new one.
+/// That takes longer the longer the log is.
+fn is_readable(
     tx: &Transaction<'_>,
     known: &Known,
     new: &[(u64, Pin)],
-    count: u64,
+    row: &SessionRow,
 ) -> Result<(), Failed> {
     let damaged = |entry| Err(Unread::Damaged { entry }.into());
-    let mut next = 0;
-    let mut walk = tx.prepare_cached(sql::NUMBERS)?;
+    let (mut next, mut last) = (0, super::entry::START);
+    let mut walk = tx.prepare_cached(sql::ENTRIES)?;
     let mut rows = walk.query([known.id])?;
     while let Some(row) = rows.next()? {
-        if row.get::<_, i64>(0)? as u64 != next {
+        let entry = row.get_ref(1)?.as_blob().unwrap_or_default();
+        last = super::entry::digest(&last, entry);
+        if row.get::<_, i64>(0)? as u64 != next || row.get::<_, Pin>(2)? != last {
             return damaged(next);
         }
         next += 1;
     }
-    if next != count {
+    if (next, last) != (row.entries, row.last) {
         return damaged(next);
     }
     let mut one = tx.prepare_cached(sql::ENTRY)?;
@@ -742,6 +747,16 @@ pub(crate) fn named(db: &Connection) -> Result<Vec<Pin>, Failure> {
 fn named_by(db: &Connection, name: &str) -> Result<Vec<Pin>, Failed> {
     let (id, row) = find(db, name)?.ok_or(Failed::Session)?;
     let (log, _) = whole(db, id, &row, &|| false)?;
+    let mut named = named_in(&log, &row)?;
+    if row.is_evolution {
+        let begin = log.entries()[0].digest();
+        named.extend(commits(db, &Known { id, begin }, &row, &|| false)?);
+    }
+    Ok(named)
+}
+/// The commits that a log says are needed. What the ticks of an evolution ran on it does
+/// not say.
+fn named_in(log: &Log, row: &SessionRow) -> Result<Vec<Pin>, Failed> {
     // What an evolution had learned after an earlier entry can be learned otherwise
     // since. Then nobody needs that, and it can be gone.
     let mut named = match row.is_evolution {
@@ -756,10 +771,6 @@ fn named_by(db: &Connection, name: &str) -> Result<Vec<Pin>, Failed> {
         }
     }
     named.push(log.last().commit());
-    if row.is_evolution {
-        let begin = log.entries()[0].digest();
-        named.extend(commits(db, &Known { id, begin }, &row, &|| false)?);
-    }
     Ok(named)
 }
 /// The commit of each tick. Refused unless the rows are all there and those that
@@ -807,21 +818,6 @@ pub fn audit(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<(), Fail
     let Some((known, row)) = known(tx, lineage, name)? else {
         return Ok(());
     };
-    let (_, changes) = whole(tx, known.id, &row, &|| false)?;
-    let mut sum = Sum::default();
-    for tick in 0..row.ticks {
-        let (is, digest) = ticks::find(tx, &known, tick)?.ok_or(Failed::Tick(tick))?;
-        let observed = changes.observed.get(&tick).ok_or(Failed::Session)?;
-        if changes.row(tick, *observed, |_| Some(is.commit))? != is {
-            return Err(Failed::Tick(tick));
-        }
-        sum.add(&digest);
-    }
-    // Also those that stand where no search finds them.
-    let count: i64 = tx.query_row(sql::ALL_TICKS, [known.id], |r| r.get(0))?;
-    let is_all = count as u64 == row.ticks && row.ticks == changes.observed.len() as u64;
-    if sum != row.sum || !is_all {
-        return Err(Failed::Ticks);
-    }
+    check::evidence(tx, &known, &row)?;
     placed::audit(tx, &known, &row.contract.codec)
 }

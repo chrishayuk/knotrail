@@ -238,12 +238,15 @@ impl Damaged {
             Damage::Child(at, bit) => bytes[at + 3] ^= 1 << bit,
             Damage::Break(page) => bytes[page] = 0,
             Damage::Flip(row) => {
-                // The size of an entry is before it. One of these is below 128 bytes.
+                // The size of an entry is before it, in one byte or two.
                 let at = row / PAGE * PAGE + self.number::<2>(row);
-                let is_leaf = bytes[row / PAGE * PAGE] == 0x0a;
+                let is_leaf = matches!(bytes[row / PAGE * PAGE], 0x0a | 0x0d);
                 let at = if is_leaf { at } else { at + 4 };
-                assert!(bytes[at] < 0x80);
-                let last = at + usize::from(bytes[at]);
+                let (first, second) = (usize::from(bytes[at]), usize::from(bytes[at + 1]));
+                let last = match first < 0x80 {
+                    true => at + first,
+                    false => at + 1 + ((first & 0x7f) << 7 | second),
+                };
                 bytes[last] ^= 1;
             }
         }

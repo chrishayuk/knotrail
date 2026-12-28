@@ -494,6 +494,25 @@ fn an_evolution_that_lost_a_tick_opens_only_under_its_own_methods() {
     desk.evolve(&sessions, Works::new(SAME)).unwrap();
 }
 
+/// What stays open: a save does not look for a lost row of a tick that it does not need.
+/// Whoever opens under other methods is told, and the own ones go on.
+#[test]
+fn a_lost_row_of_an_old_tick_is_named_when_other_methods_open() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let mut e = desk.learnt(Works::new(PLAIN), &TOLD);
+    desk.save(&sessions, &mut e);
+    desk.run("DELETE FROM knotrail_tick WHERE tick=0");
+    e.observe(&mut desk.store, [(SOURCE, 60)]).unwrap();
+    desk.save(&sessions, &mut e);
+    let refused = desk.evolve(&sessions, Works::new(SAME)).unwrap_err();
+    let is_named = matches!(refused, Unopened::Saved(Failed::Tick(0)));
+    assert!(is_named, "{refused:?}");
+    let mut again = desk.evolve(&sessions, Works::new(PLAIN)).unwrap();
+    again.settle(&desk.store).unwrap();
+    assert_same(again.session(), e.session(), "under its own methods");
+}
+
 /// Adds what makes the editor of [`Desk::late`] learn a tick later.
 const SIX: Kernels = &[(CHANGED, "six", 6)];
 impl Desk {

@@ -205,11 +205,9 @@ impl<C: Codec> Sessions<C> {
     /// sessions if they are still damaged. No answer changes. Damage anywhere else is
     /// refused and drops nothing, as [`Failed::File`] if SQLite finds it.
     ///
-    /// **This walks over the whole log of the session,** so it takes longer the longer the
-    /// log is. If an entry is missing or out of order, the save is refused and the session
-    /// in memory goes on. It does not read what old entries say, so a session behind one
-    /// whose content was damaged can be saved and is refused when it is opened.
-    /// [`audit`](crate::compute::tables::audit) reads everything.
+    /// **This reads the whole log of the session,** so it takes longer the longer the log
+    /// is. If an entry is missing, out of order or damaged, the save is refused and the
+    /// session in memory goes on.
     ///
     /// **[`Failure::Committed`] is no refusal.** Everything was saved, and the file was
     /// moved or replaced meanwhile. Open the session again where it is now. This one

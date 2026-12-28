@@ -18,7 +18,6 @@ use rusqlite::Connection;
 use scratch::Scratch;
 use std::{env, time::Instant};
 
-const SAVES: usize = 21;
 const WALK: &str = "SELECT number FROM knotrail_log WHERE session=1 ORDER BY number";
 
 /// Says again what it observed.
@@ -68,6 +67,8 @@ fn of_many(mut each: Vec<f64>) -> (f64, f64) {
 fn saving_behind_a_long_log() {
     println!("entries, bytes of a value, bytes of an entry: ms of a save, least and median; ms of the walk alone");
     let entries = numbers("KNOTRAIL_ENTRIES", "1000,10000");
+    // Two runs with different numbers of saves show what one costs in instructions.
+    let many = numbers("KNOTRAIL_SAVES", "21")[0] as usize;
     for bytes in numbers("KNOTRAIL_BYTES", "8,4096") {
         for entries in entries.iter().copied() {
             let scratch = Scratch::new();
@@ -99,16 +100,16 @@ fn saving_behind_a_long_log() {
                 s.observe(&g, [(1, value(0))]).unwrap();
                 ms(|| sessions.save(&mut repo, "main", &mut s).unwrap())
             };
-            let saves = of_many((0..SAVES).map(save).collect());
+            let saves = of_many((0..many).map(save).collect());
             let db = Connection::open(&file).unwrap();
             let mut walk = db.prepare(WALK).unwrap();
             let walk = |_| {
                 ms(|| {
                     let rows = walk.query_map([], |r| r.get::<_, i64>(0)).unwrap();
-                    assert_eq!(rows.map(Result::unwrap).count(), entries as usize + SAVES);
+                    assert_eq!(rows.map(Result::unwrap).count(), entries as usize + many);
                 })
             };
-            let walks = of_many((0..SAVES).map(walk).collect());
+            let walks = of_many((0..21).map(walk).collect());
             let size = "SELECT avg(length(entry)) FROM knotrail_log";
             let size: f64 = db.query_row(size, [], |r| r.get(0)).unwrap();
             println!(
