@@ -11,9 +11,13 @@ mod scratch;
 
 use knotrail::{compute::*, ordered2::*, Error, Pin};
 use learning::{base, LIMITS};
-use logged::{Bits, Pupil, PROMPT, WAITS};
+use logged::{Bits, Pupil, PROMPT, RUNS, WAITS};
 use scratch::Scratch;
-use std::{env, fs, path::Path, sync::Arc};
+use std::{
+    env, fs,
+    path::Path,
+    sync::{atomic::Ordering::Relaxed, Arc, Mutex, MutexGuard},
+};
 
 /// Written by [`write_the_file`] with version 0.9.0.
 const DAMAGED: &str = "tests/data/based-0.9.0.db";
@@ -30,6 +34,11 @@ const ALL: [Told; 3] = [
 ];
 
 type Pupils = Evolution<Pupil>;
+/// Runs are counted for the whole process.
+fn alone() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
 fn commits(evolution: &Pupils) -> Vec<Pin> {
     let session = evolution.session();
     let ticks = (0..session.ticks()).map(|tick| session.revision_at(tick).unwrap());
@@ -145,6 +154,7 @@ fn is_lacking(compacted: Result<Pack, Failure>) {
 }
 #[test]
 fn what_an_old_version_left_out_is_made_again_from_the_log() {
+    let _alone = alone();
     for how in [How::Saved, How::Read, How::Steps] {
         for is_saved in [false, true] {
             rescue(how, is_saved);
@@ -213,10 +223,80 @@ fn rescue(how: How, is_saved: bool) {
     }
     Repository::check_sessions(&copy).unwrap();
 }
+/// A store from before a save lacks what that wrote, although the file is whole. The refusal
+/// says to load it again before anything else, and that is enough.
+#[test]
+fn a_store_from_before_the_save_has_to_be_loaded_again() {
+    let _alone = alone();
+    let scratch = Scratch::new();
+    let file = scratch.0.join("graph");
+    let mut repo = Repository::create(&file, Durability::System).unwrap();
+    let first = commit(&Store::new(), &[], &base(0.0)).unwrap();
+    repo.publish("base", &first, &[]).unwrap();
+    let mut old = repo.load(Verify::Now).unwrap();
+    let mut store = repo.load(Verify::Now).unwrap();
+    let graph = Graph::open(&store, first.pin()).unwrap();
+    let mut evolution = Evolution::new(Pupil::default(), &graph, LIMITS).unwrap();
+    for value in VALUES {
+        let values = [(PROMPT, value), (WAITS, 1.0)];
+        evolution.observe(&mut store, values).unwrap();
+    }
+    let newest = evolution.session().revision();
+    evolution.rebase(&mut store, newest).unwrap();
+    evolution.settle(&store).unwrap();
+    let sessions = sessions(&mut repo);
+    sessions
+        .save_evolution(&mut repo, "main", &mut evolution)
+        .unwrap();
+    let refused = sessions.open_evolution(&repo, "main", Pupil::default(), &mut old, LIMITS);
+    let refused = refused.map(|_| ()).unwrap_err();
+    assert!(matches!(refused, Unopened::Lacking(_)), "{refused:?}");
+    let said = refused.to_string();
+    assert!(said.find("Load the store again") < said.find("v0.9.0"));
+    assert_eq!(opened(&mut repo, "main").unwrap(), commits(&evolution));
+    Repository::check_sessions(&file).unwrap();
+}
+/// One budget holds for all of a call: for every base that lacks something, and for following
+/// the log behind them.
+#[test]
+fn a_rescue_keeps_to_one_budget() {
+    let _alone = alone();
+    let scratch = Scratch::new();
+    let file = scratch.0.join("graph");
+    fs::copy(DAMAGED, &file).unwrap();
+    let mut repo = Repository::open(&file, Durability::System).unwrap();
+    let log = sessions(&mut repo).log(&repo, "rounds").unwrap().unwrap();
+    // Whether it was enough, and what it ran.
+    let run = |most: u64| {
+        let mut store = repo.load(Verify::Now).unwrap();
+        let mut budget = FREE;
+        budget.physical.operations = most;
+        let ops = Pupil::default();
+        let before = RUNS.load(Relaxed);
+        let made = log.evolution(ops, &Bits, &mut store, LIMITS, budget);
+        let ran = RUNS.load(Relaxed) - before;
+        assert!(ran <= most, "{ran} of {most}");
+        match made {
+            Ok(_) => (true, ran),
+            Err(Unmade::Refused {
+                refusal: Refusal::Budget(Measure::Physical, Resource::Operations),
+                ..
+            }) => (false, ran),
+            Err(why) => panic!("{why:?}"),
+        }
+    };
+    let (is_enough, all) = run(u64::MAX - 1);
+    assert!(is_enough);
+    assert_eq!(run(all), (true, all));
+    for less in [1, all / 4, all / 2, all - 1] {
+        assert!(!run(less).0, "{less} of {all}");
+    }
+}
 /// Operations that learn something else make other commits. None of them is taken for what
 /// is lacking. A budget that is too small is said to be.
 #[test]
 fn what_cannot_be_learned_again_is_not_made_up() {
+    let _alone = alone();
     let scratch = Scratch::new();
     let file = scratch.0.join("graph");
     fs::copy(DAMAGED, &file).unwrap();

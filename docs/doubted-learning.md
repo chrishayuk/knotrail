@@ -29,7 +29,7 @@ D3. Whatever is explained while Doubtful is computed now and may never have been
 
 E1. The refutations are the receipts in the logs. **F** is a digest over the digest of the first entry and the number of refuting receipts, of each session that has one.
 
-E2. The repository keeps a list of them that never lets go of one. F is taken over this list and the logs together, with the larger number for each session. If the list is lost or damaged, F comes from the logs.
+E2. The repository keeps a list of them that never lets go of one. F is taken over this list and the logs together, with the larger number for each session. If the list is lost or damaged, F comes from the logs. They have every refutation, because nothing takes an entry out of a log: learning again adds to it. So the list only makes this quick. Whatever deletes a whole session one day has to write the list first. If the list is lost, no log names a refutation and a session still has a row, F is not known, since such a row is only written after one.
 
 E3. If the row of any session cannot be read, F is unknown. That means Doubtful, and never that there is none.
 

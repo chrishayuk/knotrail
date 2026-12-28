@@ -256,6 +256,122 @@ fn a_lost_row_costs_learning_and_no_answer() {
         assert_eq!(opened.trust(), Trust::Unquestioned, "{harm}");
     }
 }
+/// The logs alone say which refutations there are, so the table is never the only one that
+/// knows. Nothing takes an entry out of a log: learning again adds to it, and what refuted
+/// the evolution stays before that. Whoever has not learned again is in doubt, whatever
+/// becomes of the table.
+#[test]
+fn a_refutation_stays_in_its_log() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    drop(desk.misled());
+    let digests = |desk: &Desk| -> Vec<Pin> {
+        let log = desk.sessions.log(&desk.repo, OTHER).unwrap().unwrap();
+        log.entries().iter().map(|entry| entry.digest()).collect()
+    };
+    let before = digests(&desk);
+    let mut refuted = desk.open_as(OTHER, LIMITS);
+    learn(&mut desk, &mut refuted);
+    desk.save_as(OTHER, &mut refuted).unwrap();
+    assert_eq!(refuted.trust(), Trust::Unquestioned);
+    assert_eq!(digests(&desk)[..before.len()], before);
+    for harm in ["DELETE FROM knotrail_doubt", "DROP TABLE knotrail_doubt"] {
+        desk.run(harm);
+        for name in [NAME, OTHER] {
+            assert_eq!(
+                desk.open_as(name, LIMITS).trust(),
+                Trust::Doubtful,
+                "{harm}"
+            );
+        }
+    }
+    // Compaction and a backup keep the logs, and with them the doubt.
+    desk.store = desk.repo.load(Verify::Now).unwrap();
+    desk.repo.compact(&desk.store, &[], 1 << 20).unwrap();
+    let scratch = Scratch::new();
+    desk.repo = desk.repo.backup(&scratch.0.join("copy")).unwrap();
+    desk.sessions = Arc::new(Sessions::of(&mut desk.repo, Bits, ROOMY).unwrap());
+    assert_eq!(desk.open_as(NAME, LIMITS).trust(), Trust::Doubtful);
+}
+/// An evolution that is made again from its log is told of the refutation by its first save.
+/// It stays in doubt, and no checkpoint from before counts, until it has learned again.
+#[test]
+fn one_made_from_its_log_is_in_doubt_once_it_is_saved() {
+    let _alone = alone();
+    for is_read in [false, true] {
+        let mut desk = Desk::new();
+        let right = desk.evolution(0);
+        let mut misled = desk.evolution(WRONG);
+        desk.save_as(NAME, &mut misled).unwrap();
+        // Its checkpoint is verified with the operations that were wrong.
+        let sessions = desk.sessions.clone();
+        let checkpoint = misled.checkpoint(&desk.store, &Bits).unwrap();
+        sessions
+            .save_evolution_checkpoint(&mut desk.repo, NAME, &mut misled, &checkpoint)
+            .unwrap();
+        let log = sessions.log(&desk.repo, NAME).unwrap().unwrap();
+        let mut store = desk.repo.load(Verify::OnRead).unwrap();
+        let entry = log.last_entry();
+        let receipt = log
+            .verify_evolution(entry, drifting(WRONG), &Bits, &mut store, LIMITS, FREE)
+            .unwrap();
+        assert_eq!(receipt.finding, None);
+        assert_eq!(misled.admit(&receipt), Ok(true));
+        desk.save_as(NAME, &mut misled).unwrap();
+        drop(misled);
+        // Read before anybody knows, so that following it goes on from the checkpoint.
+        let log = sessions.log(&desk.repo, NAME).unwrap().unwrap();
+        desk.refute(OTHER);
+        let log = match is_read {
+            false => log,
+            true => {
+                let entries = log.entries().iter();
+                let entries = entries.map(|e| (e.as_bytes().to_vec(), e.digest()));
+                Log::read(entries).unwrap()
+            }
+        };
+        let counts = |evolution: &Evolution<Pupil>| {
+            let all = evolution.session().checkpoints();
+            all.iter().filter(|s| s.has_authority()).count()
+        };
+        desk.store = desk.repo.load(Verify::OnRead).unwrap();
+        // Without the rows of its ticks nobody compares what it learned.
+        let ops = drifting(WRONG);
+        let made = log.evolution(ops, &Bits, &mut desk.store, LIMITS, FREE);
+        let mut made = made.unwrap();
+        made.session().operations().drift.store(0, Relaxed);
+        for _ in 0..2 {
+            desk.save_as(NAME, &mut made).unwrap();
+            assert_eq!((made.trust(), counts(&made)), (Trust::Doubtful, 0));
+            let opened = desk.open_as(NAME, LIMITS);
+            assert_eq!((opened.trust(), counts(&opened)), (Trust::Doubtful, 0));
+        }
+        learn(&mut desk, &mut made);
+        desk.save_as(NAME, &mut made).unwrap();
+        let opened = desk.open_as(NAME, LIMITS);
+        for evolution in [&made, &opened] {
+            assert_eq!(
+                (evolution.trust(), counts(evolution)),
+                (Trust::Unquestioned, 0)
+            );
+            assert!(commits(evolution) == commits(&right), "read {is_read}");
+        }
+    }
+}
+/// The list is lost and no log names a refutation, but a session has a row, which is only
+/// written after one. So nobody can say that there was none.
+#[test]
+fn a_row_of_a_session_contradicts_an_empty_list() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let mut evolution = desk.evolution(0);
+    desk.save_as(NAME, &mut evolution).unwrap();
+    drop(evolution);
+    desk.run("DELETE FROM knotrail_doubt");
+    assert_eq!(desk.open_as(NAME, LIMITS).trust(), Trust::Unquestioned);
+    desk.run("INSERT INTO knotrail_doubt VALUES(randomblob(32),x'00',zeroblob(32))");
+    assert_eq!(desk.open_as(NAME, LIMITS).trust(), Trust::Doubtful);
+}
 /// A program that ends in the middle forgets what it learned, and not the doubt.
 #[test]
 fn a_restart_in_the_middle_leaves_the_doubt() {

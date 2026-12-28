@@ -14,13 +14,18 @@ pub enum Unopened<E> {
     Saved(Failed),
     /// It was read and does not fit the operations, the codec or the store given.
     Unmade(Unmade<E>),
-    /// The repository lacks this commit, which the saved evolution builds on. v0.9.0 left
-    /// it out of a save after a [rebase](crate::compute::Evolution::rebase) on a commit that
-    /// the evolution had learned itself. Nothing of the evidence is lost, and the log makes
-    /// it again. In a [copy](crate::ordered2::Repository::backup) of the file, load the
-    /// store, follow the [log](super::Sessions::log) with
-    /// [`Log::evolution`](crate::compute::Log::evolution) in it, and
-    /// [compact](crate::ordered2::Repository::compact) the copy with that store.
+    /// The store lacks this commit, which the saved evolution builds on. **First load the
+    /// store again** from the whole repository: it can be older than the save, or that of
+    /// another file.
+    ///
+    /// If that lacks it too, v0.9.0 left it out of a save after a
+    /// [rebase](crate::compute::Evolution::rebase) on a commit that the evolution, or another
+    /// one in the file, had learned. Nothing of the evidence is lost, and the log of the one
+    /// that learned it makes it again. In a [copy](crate::ordered2::Repository::backup) of
+    /// the file, load the store, follow the [log](super::Sessions::log) of every evolution
+    /// with [`Log::evolution`](crate::compute::Log::evolution) in it, try again those that
+    /// were refused, and [compact](crate::ordered2::Repository::compact) the copy with that
+    /// store.
     Lacking(Pin),
     /// The budget did not allow it, or the graph cannot be used.
     Refused(Refusal<E>),
@@ -32,9 +37,12 @@ impl<E: fmt::Display> fmt::Display for Unopened<E> {
             Self::Unmade(e) => write!(f, "the saved session cannot go on: {e}"),
             Self::Lacking(commit) => write!(
                 f,
-                "the repository lacks the commit {:?} that the saved evolution builds on. In a \
-                 copy of the file its log can make it again: follow the log with \
-                 Log::evolution, and compact the copy with the same store",
+                "the store lacks the commit {:?} that the saved evolution builds on. Load the \
+                 store again from the whole repository, since it can be older than the save. If \
+                 the commit is lacking there too, v0.9.0 left it out, and a log in the file \
+                 can make the commit again: in a copy, follow the log of every evolution with \
+                 Log::evolution, try again those that were refused, and compact the copy with \
+                 the same store",
                 Hex(commit)
             ),
             Self::Refused(e) => write!(f, "opening the saved session was refused: {e}"),

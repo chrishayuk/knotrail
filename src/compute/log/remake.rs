@@ -265,7 +265,9 @@ impl Log {
     {
         let end = self.entries.len();
         #[cfg(feature = "sqlite")]
-        let mended = self.mend(end, &ops, codec, store, &options, &budget)?;
+        let mut budget = budget;
+        #[cfg(feature = "sqlite")]
+        let mended = self.mend(end, &ops, codec, store, &options, &mut budget)?;
         let start = self.start(store, operation::named(&ops))?;
         let making = making(&options, budget);
         let compared = Compared::OrRefused;
@@ -613,7 +615,9 @@ impl Log {
             .ok_or(Unread::Damaged { entry })?;
         let end = entry as usize;
         #[cfg(feature = "sqlite")]
-        self.mend(end, &ops, codec, store, &options, &budget)?;
+        let mut budget = budget;
+        #[cfg(feature = "sqlite")]
+        self.mend(end, &ops, codec, store, &options, &mut budget)?;
         let (start, held) = self.claim(entry, store, operation::named(&ops))?;
         let making = making(&options, budget);
         let mut first = None;
