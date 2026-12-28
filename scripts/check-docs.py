@@ -53,8 +53,11 @@ for name in ["README.md", "cli/README.md", guide]:
 program, traversal = blocks(guide, "rust")
 if program not in (root / "examples/bill.rs").read_text():
     raise ValueError(f"the first program in {guide} is not examples/bill.rs")
-subprocess.run(["cargo", "build", "--locked", "-p", "knotrail-cli", "-p", "knotrail-convert"], cwd=root, check=True)
 target = root / os.environ.get("CARGO_TARGET_DIR", "target")
+subprocess.run(["cargo", "build", "--locked", "-p", "knotrail-cli"], cwd=root, check=True)
+# The converter is not in the workspace, and is built into the same directory.
+subprocess.run(["cargo", "build", "--locked", "--manifest-path", "convert/Cargo.toml", "--target-dir", target],
+               cwd=root, check=True)
 with tempfile.TemporaryDirectory() as tmp:
     work = Path(tmp)
     env = dict(os.environ, TMPDIR=tmp, PATH=str(target / "debug") + os.pathsep + os.environ["PATH"])

@@ -1,9 +1,9 @@
-#![cfg(all(feature = "ordered2", feature = "snapshot"))]
+#![cfg(feature = "ordered2")]
 //! Pins the bytes of a small history, so that they cannot change unnoticed
 //! and other readers have something to agree with.
 mod listing;
 
-use knotrail::{ordered2::*, pin, snapshot::*, Id, Pin};
+use knotrail::{ordered2::*, Error, Id, Pin};
 use listing::{hex, list};
 use std::{env, fs, path::Path};
 
@@ -15,8 +15,15 @@ const LISTING: &str = "tests/data/ordered2-typed.txt";
 /// Set to write the segment again after an intended change of the bytes.
 const REWRITE: &str = "KNOTRAIL_REWRITE_PINNED";
 const FORGED: &str = "KNOTRAIL_FORGED";
-/// Commits, with the import that the others follow.
+/// Commits, with the loaded graph that the others follow.
 const COMMITS: usize = 8;
+/// What the first commit names as its source: the digest of the bytes that this
+/// graph had in the format before this one, from which the history was first
+/// made. It is part of the pinned bytes.
+const SOURCE: Pin = [
+    0xb9, 0xfb, 0x59, 0x13, 0x6d, 0x5d, 0x05, 0x8a, 0xdf, 0xe9, 0x4a, 0x08, 0xde, 0xa5, 0xa4, 0xcc,
+    0x0c, 0x55, 0x04, 0x3e, 0xf9, 0x72, 0x06, 0x74, 0xaa, 0x9d, 0x3d, 0x20, 0x4b, 0x30, 0xcc, 0x08,
+];
 /// Enough for maps of three levels.
 const GROWN: Id = 1100;
 
@@ -33,27 +40,25 @@ fn edge(id: Id, target: Id, weight: f64, properties: &[(&str, Value<'_>)]) -> Ed
         body: Body::new("USES", id, properties).unwrap(),
     }
 }
-/// A snapshot with a repeated use, to import.
-fn source() -> Vec<u8> {
-    let node = |id| Node {
-        id,
-        label: "Given",
-        value: -(id as i64),
-        origin: id,
+/// A complete graph with a repeated use, to load. Edge IDs count from one in
+/// the order of owners and slots.
+fn source() -> Vec<Result<Declared, Error>> {
+    let given = |id: Id| {
+        let value = [("value", Value::Int(-(id as i64)))];
+        Body::new("Given", id, &value).unwrap()
     };
-    let to = |target| Edge {
+    let to = |id, target| EdgeDecl {
+        id,
         target,
         port: 0,
-        role: "USES",
         weight: 0.5,
-        origin: 9,
+        body: Body::new("USES", 9, &[]).unwrap(),
     };
-    let rows = [
-        (node(1), &[][..]),
-        (node(2), &[to(1), to(1)][..]),
-        (node(5), &[to(2), to(1)][..]),
-    ];
-    encode(&rows, Pin::default(), 1 << 20).unwrap()
+    vec![
+        Ok((1, given(1), vec![])),
+        Ok((2, given(2), vec![to(1, 1), to(2, 1)])),
+        Ok((5, given(5), vec![to(3, 2), to(4, 1)])),
+    ]
 }
 fn declare(id: Id, label: &str, properties: &[(&str, Value<'_>)]) -> Edit {
     Edit::PutNode(id, Body::new(label, id, properties).unwrap())
@@ -136,13 +141,11 @@ impl History {
         self.admit(next)
     }
     fn new() -> Self {
-        let bytes = source();
-        let snapshot = Snapshot::open(&bytes, pin(&bytes), 1 << 20).unwrap();
         let mut history = Self {
             store: Store::new(),
             commits: vec![],
         };
-        let first = import(&history.store, snapshot).unwrap();
+        let first = load(&history.store, SOURCE, source()).unwrap();
         let first = history.admit(first);
         let typed = history.add(first, &every_type());
         let grown = history.add(typed, &growth());

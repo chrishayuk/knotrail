@@ -1,3 +1,8 @@
+# Not in the workspace. This builds a released version of the engine beside the
+# one of this tree, and the workspace should neither need that nor have two
+# packages of one name.
+[workspace]
+
 [package]
 name = "knotrail-convert"
 version = "0.0.0"
@@ -13,7 +18,12 @@ path = "src/main.rs"
 doc = false
 
 [dependencies]
-knotrail = { path = "..", features = ["snapshot", "sqlite"] }
+knotrail = { path = "..", features = ["sqlite"] }
+# The released version that wrote ordered1 files. It alone reads them here.
+# Both versions are linked with one SQLite, so the rusqlite of the engine has to
+# stay compatible with that of 0.8.0 for as long as this tool is built. See
+# docs/releasing.md.
+knotrail-old = { package = "knotrail", version = "=0.8.0", features = ["ordered2", "snapshot", "sqlite"] }
 knotrail-cli = { path = "../cli" }
 rusqlite = "0.40.2"
 serde_json = "1"
