@@ -103,7 +103,7 @@ A store loaded with `Verify::OnRead` can show it too if its file is overwritten 
 
 1. Load the repository again.
 2. Take the commits from the branches, or from the evolution opened again.
-3. Merge again. If the conflict is still there and the file is not damaged, it is a real one.
+3. Merge again. If the conflict is still there and `knotrail audit` finds no damage, it is a real one.
 
 If a commit is then refused as `Error::Missing`, it is no longer in the repository.
 

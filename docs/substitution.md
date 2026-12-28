@@ -176,7 +176,9 @@ The answer holds a `Check`: which receipt it is about, by digest, the commit it 
 
 As in a merge, a row is one part. If the replacement pointed a reader at another occurrence, any later change to the row of that reader counts as a change of the replacement. A commit that does not come after the replacement gives `Displaced::Never`. None of these is a verdict.
 
-**In v0.9.0 `Displaced::Never` can also mean that the store cannot find an object,** for the same reason as [a conflict that is none](ordered2.md#a-conflict-that-is-none). Load the repository again and ask again.
+**In v0.9.0 two of these answers can also mean that the store cannot find an object,** for the same reason as [a conflict that is none](ordered2.md#a-conflict-that-is-none): `Displaced::Changed` with `Conflict::Combined(Error::Missing)`, and `Displaced::Never`. Load the repository again and ask again.
+
+With two processes the first came up in 52 of 201 calls where a copy that was never compacted gave another answer. After loading again none of the 201 was wrong: 54 were the same as in the copy, and 147 were refused as `Error::Missing`. The second was seen only with a read that was made to fail.
 
 A second replacement elsewhere is one more later edit. Each can then be asked in the presence of the other.
 
