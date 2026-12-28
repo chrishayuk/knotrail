@@ -105,15 +105,23 @@ pub(super) fn saved(db: &Connection) -> Result<Vec<Pin>, Failure> {
 pub(super) fn saved(_: &Connection) -> Result<Vec<Pin>, Failure> {
     Ok(vec![])
 }
-/// The objects of the indexes that saved sessions open with, as far as they are
-/// there. Losing one costs time.
+/// The objects of the indexes that saved sessions open with, without those that are lost
+/// or damaged. A session that runs reads its index on use and cannot go on without it. So
+/// one that only could not be read just now is an error, and is not left out.
 #[cfg(feature = "compute")]
 fn indexes(db: &Connection, store: &Store<'_>) -> Result<Vec<Segment>, Failure> {
     use crate::compute::{tables, DeclaredIndex};
     let pins: BTreeSet<Pin> = tables::indexes(db)?.into_iter().collect();
     let extract = |pin| DeclaredIndex::open(store, pin)?.extract();
-    let found = pins.into_iter().filter_map(|pin| extract(pin).ok());
-    Ok(found.collect())
+    let mut found = vec![];
+    for pin in pins {
+        match extract(pin) {
+            Ok(segment) => found.push(segment),
+            Err(Error::Unread) => return Err(Error::Unread.into()),
+            Err(_) => {}
+        }
+    }
+    Ok(found)
 }
 #[cfg(not(feature = "compute"))]
 fn indexes(_: &Connection, _: &Store<'_>) -> Result<Vec<Segment>, Failure> {
@@ -296,6 +304,11 @@ impl Repository {
         let pages: i64 = self.db.query_row("PRAGMA page_count", [], |r| r.get(0))?;
         let limit = format!("PRAGMA max_page_count={pages}");
         self.db.query_row(&limit, [], |_| Ok(()))
+    }
+    /// Let a database in memory write its packs beside this file.
+    #[cfg(all(test, feature = "compute"))]
+    pub(crate) fn pack_beside(&mut self, file: std::path::PathBuf) {
+        self.files.file = file;
     }
     /// Start a branch at the current tip of another one.
     pub fn branch(&mut self, name: &str, from: &str) -> Result<Pin, Failure> {
@@ -494,6 +507,10 @@ impl Repository {
     /// parts are compared with the segments. If they are not exactly those, it is refused as
     /// [`Damage::Segments`]. If only the order of rows or an index is wrong,
     /// [`Self::recover`] is a way out.
+    ///
+    /// The index that a saved session opens with is kept, unless it is lost or damaged. If
+    /// it could not be read just then, this is refused as [`Error::Unread`] and writes
+    /// nothing. Try again.
     pub fn compact(
         &mut self,
         store: &Store<'_>,
