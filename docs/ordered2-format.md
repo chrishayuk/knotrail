@@ -331,7 +331,7 @@ All segments together, in the database and in files, must hold every object that
 |---|---|---|
 | `sequence` | integer, primary key | Higher is newer |
 | `kind` | text | Tells notes of different meaning apart. Those that begin with `knotrail.` belong to the engine |
-| `pin` | blob | SHA-256 of `data`. Together with `kind` it is there once |
+| `pin` | blob | SHA-256 of `data`. Together with `kind` it is there once, or twice if a note was added while the index of the two was damaged |
 | `data` | blob | Content in a form that its writer chose |
 
 A writer refuses a kind that begins with `knotrail.` from anybody but the engine, and the engine writes none yet. Such a note may later say that something was let go on purpose, and nobody else may have said that before.

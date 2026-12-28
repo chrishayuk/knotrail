@@ -651,7 +651,8 @@ impl<O: Operations> Session<O> {
         Ok(nodes)
     }
     /// Give up results at ticks before the given one to save memory. They are
-    /// computed again if something needs them. Evidence is always kept.
+    /// computed again if something needs them, which is logical work, also for one that
+    /// was [lost](Status::Lost) before. Evidence is always kept.
     ///
     /// This looks at every occurrence each time, whatever it gives up, and no
     /// budget bounds it. So release many ticks at once rather than one after

@@ -99,8 +99,9 @@ fn is_last(tick: u64, ticks: u64) -> bool {
 ///   rely on nothing here. An evolution leaves out what the same call put in doubt,
 ///   with everything above it. A probe that adds a tick leaves case 3 as it was.
 /// - **Stopping early** where values stay the same needs that nothing is in doubt.
-/// - **Establishing** a result establishes what it reads first. So it never makes a
-///   new case, and once nothing is in doubt there is none.
+/// - **Establishing** a result establishes what it reads first. Only what was released
+///   and is read by nothing but what is lost stays in doubt, which is the first case.
+///   So this never makes a new case, and once nothing is in doubt there is none.
 /// - **A save** writes down whether anything that holds has no row, and dropping a row
 ///   later for room does too. Opening compares the rows with their count. If all are
 ///   there, what has none was in doubt. If not, everything that has none is lost.
