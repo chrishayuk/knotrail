@@ -273,7 +273,7 @@ Each save reads the whole history again, so saving after every tick costs more w
 - **Damage that comes after the save.**
 - **Damage below pages that SQLite has in memory.** A connection does not read a page again that it read before and that no other connection changed through SQLite. If the file is damaged below it, a save by this connection can succeed although whoever reads the file is refused.
 
-**One kind of damage is not noticed by a save.** If a tree of results names a page of another tree of the same kind, for example of the log, and nothing contradicts itself, a save can put its rows into that page. Then other sessions can be lost. Only a check of the whole file shows this, and no call makes one by itself, except the audit and the repair.
+**One kind of damage is not noticed by a save.** If a tree of results names a page of another tree of the same kind, for example of the log, and nothing contradicts itself, a save can put its rows into that page. Then other sessions can be lost. Only a check of the whole file shows this. `knotrail audit`, `Repository::check_file`, a compaction and the repair make one.
 
 **Damage elsewhere never drops a result.** A full disk, and damage in the log, in the ticks or in the list of sessions, are refused by what they are or repaired in their own table. If the end of a log is not the one that the row of its session names, the rows of that session stay and nobody relies on them.
 
