@@ -308,6 +308,23 @@ fn a_save_brings_back_what_another_save_dropped() {
     desk.save(&sessions, NAME, &mut ours);
     assert_eq!(desk.reruns(NAME, ROOMY, &ours), 0);
 }
+/// Each tick takes the room of an old one, and the others are not written again.
+#[test]
+fn a_full_file_still_gets_only_what_is_new() {
+    let full = room_for(12);
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(full);
+    let mut s = observed(&desk.graph(), 0..12);
+    desk.save(&sessions, NAME, &mut s);
+    for value in 100..106 {
+        s.observe(&desk.graph(), [(1, value)]).unwrap();
+        desk.save(&sessions, NAME, &mut s);
+        let written = sessions.written();
+        let all = (written.entries, written.rows, written.results);
+        assert_eq!(all, (1, NODES, NODES));
+        assert!(sessions.held(&desk.repo).unwrap() <= full);
+    }
+}
 /// Every process asks for one result, adds a tick and saves. The file is full.
 #[test]
 fn what_every_restart_asks_for_is_not_the_first_to_go() {

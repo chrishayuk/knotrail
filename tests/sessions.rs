@@ -369,6 +369,18 @@ fn a_session_is_no_evolution_and_a_probe_is_nothing() {
     assert!(matches!(wrong, Err(Unopened::Saved(Failed::Kind))));
     let wrong = sessions.open(&desk.repo, OTHER, Sums, store, LIMITS);
     assert!(matches!(wrong, Err(Unopened::Saved(Failed::Kind))));
+    // Sessions cannot even be given a probe. The tables can be given its session.
+    let lineage = desk.repo.lineage();
+    let mut db = desk.db();
+    e.probe(|probe| {
+        let tx = db.transaction().unwrap();
+        let refused = tables::save(&tx, &lineage, OTHER, &Bytes, probe.session(), None);
+        let failure = refused.err().unwrap();
+        assert!(matches!(
+            failure,
+            Failed::Store(Failure::Graph(Error::Unsupported))
+        ));
+    });
 }
 /// Reads the same bytes as other numbers.
 struct Halves;
