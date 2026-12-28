@@ -240,6 +240,218 @@ A third number limits the bytes of results in the file. With 1,000 occurrences, 
 
 Version 0.4.0 took 833 and 977 ms per later save in two runs of the first row, and 9,197 ms in one of the second. Most of what is left is the time until the drive confirms the write.
 
+## How large the limit on saved results should be
+
+`Sessions::of` takes the most bytes that saved results may have, for all sessions in the repository together. **The limit changes time and memory, and never an answer.** Two facts decide it:
+
+- **Below what the last tick needs, every restart pays at its first tick,** and that can be the whole history.
+- **Above that, a small limit is cheap until a change goes deep.** Then one call can compute the whole history again, once, and not more. In the first table below a change of 555 operations took 499,445 more, and about 2 s in place of 4 ms.
+
+So the smallest sensible limit is what the next tick needs, with a margin. That is the last tick, and earlier ones too if a use reaches back several ticks. If you often change the past, or if your operations are expensive, take a larger one or none.
+
+### Choosing one
+
+A saved result takes the bytes of its value and about 210 more. The [example](../examples/limits.rs) works out a limit like this:
+
+```rust,ignore
+/// Room for everything that holds now, and for all that changed in the last ticks.
+fn limit(value: u64, occurrences: u64, changed_each_tick: u64, ticks_back: u64) -> u64 {
+    (value + 250) * (occurrences + changed_each_tick * ticks_back)
+}
+```
+
+Count every occurrence once, also those that hardly ever change: the last tick needs them all. Take `ticks_back` from how far back your corrections usually go. For `changed_each_tick`, save after one more tick and read `Sessions::written()`: take the larger of `rows` and `results`. `Sessions::held` says how many bytes there are now.
+
+**With several sessions in one repository, the sum of their limits is not enough.** Room is taken from whatever ended at the lowest tick number, in any session. What holds at the last tick of each session goes last. So a long session drives the past of a short one out, and it does not matter which was saved last.
+
+Measured with 200 totals in each session, one of 100 ticks and one of 1,000. All of them change at every tick, and a correction goes 5 ticks back in the short one:
+
+| | Limit | Computed again by a tick | By the correction |
+|---|---:|---:|---:|
+| The short one alone | 0.51 MB | 0 | 0 |
+| Both, the two limits added | 1.03 MB | 0 | 95 |
+| Both, half of what the rule below gives | 21.5 MB | 0 | 95 |
+| Both, by the rule | 43.0 MB | 0 | 0 |
+
+The rule: find the earliest tick that you want to keep in any session. The limit has to hold everything that all sessions have from that tick on, and one result of every occurrence of each. Here that is nearly the whole long session. So give sessions of very different length a repository each. Adding the limits was enough for two sessions of the same length.
+
+| Workload | Limit |
+|---|---|
+| Changes are recent, the history is long, processes start often | Small: the last tick and the ticks that you usually correct |
+| Large values and cheap operations | Small, since every result kept costs its value in the file, at opening and in memory |
+| Many occurrences and few ticks | Room for a result of every occurrence, which is most of the file anyway |
+| Everything reads its own value of the tick before | Small, about ten ticks: see [below](#when-everything-rests-on-its-own-value-of-the-tick-before) |
+| Changes far back are common, or operations are expensive | Large or none, if opening and memory allow it |
+
+**There is no size that suits everyone.** 1.5 MB was good for one of the cases below, with 2,000 occurrences, small values and nothing that reads an earlier tick. In the wide case below it is too little for a single tick.
+
+**Between the last ticks and everything there is often little to gain.** If occurrences read what they were a tick before, a result that is gone needs all those before it. So the cost does not rise slowly with the depth of a change. It jumps once the change is further back than what was kept. If nothing reads an earlier tick, a deep change stays cheap: 75 operations in place of 54 in the middle of the last case below, with 1.5 MB.
+
+### Seeing that it is too small, and bounding it
+
+`Session::spent().restoring` says what the last call computed again because it was lost. If it is large after ordinary calls, and not only after a rare deep change, the limit is too small.
+
+`Options::restoring` bounds it. A call that needs more is refused as `Measure::Restoring` and changes nothing. Then `settle` does the work in steps. Each call to it keeps what it did, if the bound is enough for one tick:
+
+```rust,ignore
+session.change_options(|options| options.restoring.operations = most);
+// Refused as Refusal::Budget(Measure::Restoring, _) if it needs more.
+session.intervene(&graph, tick, node, Some(value))?;
+// Then call this until it is no longer refused, and make the change again.
+session.settle(&graph)?;
+```
+
+The example does this in `change_in_steps`. In the long case without any saved result it took 50 calls of up to 10,000 operations, 25% more instructions than one call, and half its peak memory. `settle` brings back everything that is lost, also what the change does not need. In the wide case that is 400,000 operations, and the change alone needs 2,845.
+
+**The memory of a running session does not follow the limit.** It is about the results in the file. What a call computed again stays in the session, so another change there computes nothing again. In the long case with 0.8 MB, a session held 3.0 MB after opening and 106 MB after one deep change. `release` gives results before a tick up, and brought it to 7.7 MB. They are lost to later calls then. Opening again after a save does the same.
+
+### What it costs
+
+```sh
+cargo run --release --locked -p knotrail --example limits --features compute,sqlite
+```
+
+Occurrences stand in layers of which each reads two of the layer below. Those at the top also read themselves one tick before, so a change goes on to the last tick. That is the worst case for a small limit. Two inputs are observed at each tick, and the session is saved every 50 ticks. Every step begins with a session that was just opened. Peak heap is what is beyond the graph. One change is a hundredth of the ticks before the end, one in the middle and one a hundredth after the start.
+
+Each cell gives the operations that the call needs by itself, + those computed again, and millions of instructions in brackets. Other work on the machine hardly changes these figures, and it does change times. Instructions are counted on macOS only.
+
+**Long and narrow:** 100 occurrences, 5,000 ticks, values of 8 bytes.
+
+| Limit | File, MB | Opening | Peak heap at opening, MB | Change near the end | In the middle | Near the start |
+|---|---:|---:|---:|---:|---:|---:|
+| None, 80.7 MB held | 106.5 | 13,873 | 181 | 555 + 0 (44) | 25,045 + 0 (1,846) | 49,535 + 0 (3,662) |
+| 8.1 MB | 13.5 | 880 | 16.1 | 555 + 0 (43) | 25,045 + 429,948 (31,431) | 49,535 + 405,458 (36,851) |
+| 0.8 MB | 3.6 | 159 | 5.5 | 555 + 494,938 (26,486) | 25,045 + 470,448 (27,671) | 49,535 + 445,958 (29,134) |
+| 52 KB, the last tick | 1.6 | 89 | 4.5 | 555 + 499,167 (26,838) | 25,045 + 474,677 (27,865) | 49,535 + 450,187 (29,069) |
+| 0 | 1.5 | 83 | 4.4 | 555 + 499,445 (28,256) | 25,045 + 474,955 (28,157) | 49,535 + 450,465 (28,444) |
+
+**Wide and short:** 20,000 occurrences, 20 ticks, values of 8 bytes.
+
+| Limit | File, MB | Opening | Peak heap at opening, MB | Change near the end | In the middle | Near the start |
+|---|---:|---:|---:|---:|---:|---:|
+| None, 12.0 MB held | 21.5 | 1,209 | 30.3 | 55 + 0 (8) | 145 + 0 (12) | 235 + 0 (25) |
+| 10.3 MB, the last tick | 19.3 | 1,103 | 23.7 | 55 + 0 (8) | 145 + 0 (13) | 235 + 276 (45) |
+| 1.2 MB | 7.6 | 172 | 5.1 | 55 + 2,566 (135) | 145 + 1,595 (80) | 235 + 348 (37) |
+| 0.12 MB | 6.2 | 67 | 3.0 | 55 + 2,766 (151) | 145 + 2,755 (144) | 235 + 2,665 (118) |
+| 0 | 6.0 | 55 | 2.7 | 55 + 2,845 (157) | 145 + 2,755 (136) | 235 + 2,665 (112) |
+
+**Large values:** 200 occurrences, 300 ticks, values of 4,096 bytes.
+
+| Limit | File, MB | Opening | Peak heap at opening, MB | Change near the end | In the middle | Near the start |
+|---|---:|---:|---:|---:|---:|---:|
+| None, 139 MB held | 156.6 | 1,839 | 147 | 85 + 0 (9) | 1,545 + 0 (129) | 3,005 + 0 (283) |
+| 13.9 MB | 33.6 | 204 | 19.3 | 85 + 0 (9) | 1,545 + 37,929 (2,041) | 3,005 + 36,483 (2,115) |
+| 1.7 MB, the last tick | 6.7 | 47 | 7.0 | 85 + 42,892 (2,300) | 1,545 + 41,449 (2,301) | 3,005 + 39,980 (2,283) |
+| 1.4 MB | 5.9 | 43 | 6.6 | 85 + 42,998 (2,287) | 1,545 + 41,573 (2,333) | 3,005 + 40,079 (2,289) |
+| 0 | 2.8 | 24 | 5.2 | 85 + 43,415 (2,882) | 1,545 + 41,955 (2,570) | 3,005 + 40,495 (2,285) |
+
+A second change at the same place computed nothing again in any of them.
+
+**These operations are very cheap ones.** They add up a few numbers, so most of what is counted is the engine. Yours decide the time: 499,445 operations of 1 ms each are more than eight minutes. With expensive operations, look at the count of operations and not at the instructions.
+
+The first tick after opening and the first save, in the same form. A save computes nothing.
+
+| | Limit | First tick | First save |
+|---|---|---:|---:|
+| Long | None | 88 + 0 (5) | 61 |
+| | 8.1 MB | 88 + 0 (8) | 42 |
+| | 0.8 MB | 88 + 0 (5) | 34 |
+| | 52 KB | 88 + 0 (5) | 22 |
+| | 0 | 88 + 500,012 (28,376) | 378 |
+| Wide | None | 2,114 + 0 (219) | 479 |
+| | 10.3 MB | 2,114 + 0 (227) | 636 |
+| | 1.2 MB | 2,114 + 13,998 (1,201) | 1,293 |
+| | 0.12 MB | 2,114 + 321,963 (20,383) | 461 |
+| | 0 | 2,114 + 417,886 (25,362) | 299 |
+| Large values | None | 134 + 0 (12) | 51 |
+| | 13.9 MB | 134 + 0 (10) | 55 |
+| | 1.7 MB | 134 + 0 (10) | 46 |
+| | 1.4 MB | 134 + 0 (11) | 46 |
+| | 0 | 134 + 60,066 (4,098) | 38 |
+
+The limit does not change what the tick needs by itself. In the wide case 0.12 MB is less than one tick needs, so the tick computes 321,963 results again.
+
+Elapsed times are from one run on a shared M3 Max with a load of 7 to 10, before the last changes to v0.9, so take them as rough. In the long case the change near the end took 4 ms without a limit, 5 ms with 8.1 MB and 2.1 s with 0.8 MB. Opening took 1.2 s, 71 ms and 11 ms.
+
+### When everything rests on its own value of the tick before
+
+A running total, a counter or a memory that carries over reads itself one tick before. So its provenance is new at every tick, also when nothing arrives and the value stays the same. **A save then writes a row for each occurrence and tick,** and not only for what changed: 1,000,000 rows for 1,000 occurrences and 1,000 ticks. Unlimited results are not suited to this work.
+
+In the [example](../examples/totals.rs) a save after one more tick writes 1,000 rows and 2 results, as `Sessions::written()` says. **That `rows` is far larger than `results` is a sign of it only with `Dependence::Value`,** as here. With `Dependence::History`, which is the default, a new provenance is a new result too. Then both numbers are high, and the file grows faster still. So look at whether `rows` stays near the number of occurrences when little arrives.
+
+```sh
+cargo run --release --locked -p knotrail --example totals --features compute,sqlite -- 1000 1000 1500000
+```
+
+1,000 totals of 8 bytes, and one observation at each tick. The whole history is saved once, and then again after each of 50 more ticks. Each figure is the median of three runs, with the lowest and highest in brackets. A later save is itself the median of 50. The M3 Max was shared, with a load of 5 to 40, and the drive was busy too. So the times are rough, and the instructions are the better measure.
+
+| Ticks | Limit | First save | Instructions of it, millions | Later save, ms | File, MB |
+|---:|---|---:|---:|---:|---:|
+| 100 | v0.8.0, none | 0.04 s (0.03 to 0.39) | | 23 (7 to 34) | |
+| | 1.5 MB | 0.58 s (0.23 to 0.62) | 718 | 38 (36 to 51) | 2.1 |
+| | 8 MB | 5.6 s (3.9 to 5.7) | 5,274 | 96 (84 to 115) | 9.3 |
+| | 32 MB, never reached | 7.7 s (5.3 to 12) | 7,546 | 174 (118 to 244) | 17.6 |
+| | None | 7.5 s (5.2 to 12) | 7,500 | 141 (96 to 155) | 17.6 |
+| 1,000 | v0.8.0, none | 0.11 s (0.08 to 0.41) | | 10 (9 to 33) | |
+| | 1.5 MB | 0.37 s (0.26 to 0.44) | 1,594 | 37 (30 to 44) | 2.4 |
+| | 8 MB | 6.9 s (5.4 to 8.5) | 6,275 | 96 (89 to 109) | 9.7 |
+| | 32 MB | 43 s (38 to 67) | 33,295 | 99 (98 to 118) | 46.3 |
+| | None | 184 s (43 to 341) | 126,358 | 158 (134 to 227) | 177.6 |
+
+**Saving this work is slower than in v0.8.0, also with a limit.** That is a regression.
+
+What a limit costs afterwards, with 1,000 ticks. Every step but the first tick begins with a session that was just opened. A correction withdraws one observation. The operations are those that the call needs by itself, + those computed again.
+
+| Limit | Opening, millions of instructions | Peak heap at opening, MB | First tick | Correction near the end | In the middle | Near the start |
+|---|---:|---:|---:|---:|---:|---:|
+| None | 7,811 | 280 | 1,000 + 0 | 11 + 0 | 525 + 0 | 1,039 + 0 |
+| 32 MB | 2,876 | 70.6 | 1,000 + 0 | 11 + 0 | 525 + 525 | 1,039 + 11 |
+| 8 MB | 735 | 18.4 | 1,000 + 0 | 11 + 0 | 525 + 525 | 1,039 + 11 |
+| 1.5 MB | 152 | 3.1 | 1,000 + 0 | 11 + 0 | 525 + 525 | 1,039 + 11 |
+| 0.1 MB, less than one tick | 29 | 1.1 | 1,000 + 599,550 | 11 + 1,039 | 525 + 525 | 1,039 + 11 |
+
+A total reads only itself, so a correction computes again at most the ticks before it, for that one total. That took 5 to 10 ms in most runs. If your occurrences read each other, a deep correction costs much more, as in the long case above.
+
+**Begin with room for about ten ticks.** Here one more tick of 1,000 totals takes about 0.11 MB, and 1.5 MB holds the last 13 ticks. To find your own setting, for this work or any other:
+
+1. **What holds at the last tick:** the number of all occurrences, times the bytes of a value and 225. Count those too that never change.
+2. **What each further tick adds:** save after one more tick and read `Sessions::written()`. It is `rows` times 104 bytes, and `results` times the bytes of a value and 121. Take ten of these ticks, or a few more than you usually correct. If a use reaches back several ticks, add as many as the longest one does. Begin with the sum of both steps. If the same inputs come again and again, a save finds results that are there already, and `results` is too low. Step 3 shows that.
+3. **Try it.** Save the session if it runs, and **open the saved one with the new limit.** Call `settle`, save, and open it again. Run a tick and look at `Session::spent().restoring`. Open it again for a usual correction, and look again. Do not save these trials. If something large was computed again, double the limit and do all of this step again. **A larger limit alone brings nothing back,** and neither does saving on from the running session: it does not write again what was dropped after an earlier save. A session that was opened computes it in `settle`, and then saves it.
+4. **Time a save.** If it is too slow, take a smaller limit, but never less than the next tick needs: step 1, and step 2 for as many ticks as the longest use reaches back. With 0.1 MB the first tick computed 599,550 results again.
+
+Mixed work shows why step 1 counts everything. With 1,000 occurrences of which 50 change at each tick, ten ticks add only 0.12 MB, and what holds at the last tick takes 0.23 MB. With 0.17 MB in all, a tick computed 10,131 operations again. With the 0.35 MB that the steps give, neither a tick nor a correction 8 ticks back computed any.
+
+**Saving more often does not remove the cost of a save.** Each one writes the rows of all ticks since the last, as far as the limit has room. Saved in small steps, every row is written once and most are soon removed again. All saves of the same 1,000 ticks together, medians of three runs with the lowest and highest:
+
+| Limit | Saved | Rows written | Time of all saves | Instructions, millions |
+|---|---|---:|---:|---:|
+| 1.5 MB | once | 13,151 | 0.37 s (0.26 to 0.44) | 1,594 (1,593 to 1,595) |
+| 1.5 MB | every 100 ticks | 141,668 | 5.7 s (4.7 to 14) | 20,735 (20,714 to 20,856) |
+| 1.5 MB | every 10 ticks | 1,000,000 | 19 s (19 to 48) | 149,389 (149,065 to 150,056) |
+| None | once | 1,000,000 | 184 s (43 to 341) | 126,358 (120,704 to 133,700) |
+| None | every 100 ticks | 1,000,000 | 46 s (33 to 75) | 123,589 (123,148 to 124,444) |
+
+Without a limit the work is nearly the same for one save and for ten. The times of these two overlap, so they do not show that ten saves are faster.
+
+So save as often as you need to be safe against a stop, and not to make saving cheaper.
+
+A larger page cache for SQLite is not offered as a setting. The cost of keeping long histories is work for v0.10.
+
+### Opening without a limit is slower than in v0.8.0
+
+**This is a regression.** Opening reads every saved result, its values too. An `Archive` of v0.8.0 read a value only when something asked for it. What the limit left there takes memory as well. The same history of 2,000 occurrences and 2,000 ticks on both, with values of 8 bytes and nothing that reads an earlier tick, measured with another program that is not in this repository:
+
+| | Opening and first tick, millions of instructions | Elapsed | Peak heap, MB |
+|---|---:|---:|---:|
+| v0.8.0, no limit | 434 to 438 | about 0.5 s | 2.8 |
+| v0.9, no limit | 27,538 to 27,564 | 7 to 14 s, by load | 446 |
+| v0.9, 11.6 MB | 1,443 to 1,447 | about 0.45 s | 25 |
+| v0.8.0, 1.5 MB | 366 to 367 | about 0.3 s | 2.8 |
+| v0.9, 1.5 MB | 308 to 310 | about 0.07 s | 4.1 |
+| v0.9, 0.5 MB | 200 to 201 | about 0.04 s | 3.1 |
+
+So with a long history, set a limit. Opening that reads only what a call needs is planned for v0.10.
+
 ## Indexes beside a graph
 
 [Two indexes](compute.md#opening-without-asking-the-consumer) let a session open without asking about every occurrence.

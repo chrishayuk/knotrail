@@ -2,7 +2,10 @@
 //! the tests of the log.
 use crate::learning::{Blown, Toy, LEARNED};
 use knotrail::{compute::*, ordered2::*, Pin};
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::{
+    collections::BTreeSet,
+    sync::atomic::{AtomicU64, Ordering::Relaxed},
+};
 
 #[allow(dead_code)]
 pub mod kept;
@@ -187,6 +190,31 @@ impl Seen {
             assert_eq!(Some(found), right, "{}", at());
         }
     }
+    /// Of what is right, all that this tells is told there too: shown, or said to be
+    /// lost. Nobody may take a result that is gone for one that there never was.
+    pub fn assert_told_in(&self, other: &Self, right: &Self, at: &dyn Fn() -> String) {
+        let of = |seen: &Self| -> BTreeSet<_> { seen.results.iter().map(|r| (r.0, r.1)).collect() };
+        let (here, there) = (of(self), of(other));
+        for (tick, id, ..) in &right.results {
+            let place = (*tick, *id);
+            let is_told = !here.contains(&place) || there.contains(&place);
+            assert!(is_told, "{} hides what {place:?} had", at());
+        }
+    }
+    /// Whether something that this shows is lost there.
+    pub fn is_lost_in(&self, other: &Self) -> bool {
+        let is_shown = |r: &&Found| r.2 != Some(Stands::Lost);
+        let mut there = other.results.iter().filter(is_shown);
+        let mut here = self.results.iter().filter(is_shown);
+        here.any(|r| !there.any(|other| (other.0, other.1) == (r.0, r.1)))
+    }
+    /// The same everywhere, once what this calls lost is left out. A session that was
+    /// opened can call an occurrence lost that the graph of that tick never had.
+    pub fn assert_same_but_unknown(&self, right: &Self, at: &dyn Fn() -> String) {
+        self.assert_part_of(right, at);
+        let shown = self.results.iter().filter(|r| r.2 != Some(Stands::Lost));
+        assert_eq!(shown.count(), right.results.len(), "{}", at());
+    }
     pub fn pending(&self) -> usize {
         let pending = |found: &&Found| matches!(found.2, Some(Stands::Waits(_)));
         self.results.iter().filter(pending).count()
@@ -211,8 +239,12 @@ where
     }
     lost
 }
+/// Every occurrence that is looked at.
+pub fn seen_ids() -> std::ops::RangeInclusive<u64> {
+    0..=2 * LEARNED + DECLARED
+}
 pub fn seen<O: Operations<Value = f64>>(session: &Session<O>) -> Seen {
-    let ids = || 0..=2 * LEARNED + DECLARED;
+    let ids = seen_ids;
     let ticks = 0..session.ticks();
     let result = |(tick, id)| {
         let status = session.status(tick, id).map(|status| match status {

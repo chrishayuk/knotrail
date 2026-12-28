@@ -399,6 +399,7 @@ The last two shared the machine with other work. A correction that no editor rea
 - `release` drops results before a tick. They run again if something needs them. It looks at every occurrence each time, so call it for many ticks at once.
 - **Resuming and releasing leave results in doubt, and a change does not make up for that.** With `Evaluation::Eager` a session or an evolution computes what the change affects, and at a new tick also what is still in doubt there. Whatever else is in doubt in the past waits until something needs it, or for `settle`.
 - `Sessions` saves a session in the [repository of its graphs](#saving-in-the-repository). `Archive` saves one in a file of its own. It is still there and is to go.
+- **`Sessions` needs a limit in bytes that suits your workload.** See [how large it should be](performance.md#how-large-the-limit-on-saved-results-should-be). It bounds the saved results and what opening reads of them, not the memory of a running session.
 
 ### Opening without asking the consumer
 
