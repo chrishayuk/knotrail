@@ -66,6 +66,8 @@ pub const ADD_ENTRY: &str = "INSERT INTO knotrail_log(session,number,entry,diges
 pub const ENTRY: &str = "SELECT entry,digest FROM knotrail_log WHERE session=?1 AND number=?2";
 pub const ENTRIES: &str =
     "SELECT number,entry,digest FROM knotrail_log WHERE session=?1 ORDER BY number";
+pub const ENTRIES_FROM: &str = "SELECT number,entry,digest FROM knotrail_log
+     WHERE session=?1 AND number>=?2 ORDER BY number";
 
 pub const SET_TICK: &str = "INSERT INTO knotrail_tick(session,tick,content,digest)
      VALUES(?1,?2,?3,?4) ON CONFLICT(session,tick)
