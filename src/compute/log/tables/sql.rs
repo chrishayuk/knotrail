@@ -1,23 +1,26 @@
 //! Statements and tables.
 /// An entry of a log is only ever added. A row of a tick is written again when
 /// the tick changes.
+///
+/// The column that can be long is the last one of its table. A long value goes on in
+/// other pages, and SQLite walks through all of them to reach a column behind it.
 pub const SCHEMA: &str = "CREATE TABLE knotrail_session(
       id INTEGER PRIMARY KEY,
       name TEXT NOT NULL UNIQUE,
       format INTEGER NOT NULL,
-      content BLOB NOT NULL,
-      digest BLOB NOT NULL CHECK(length(digest)=32)) STRICT;
+      digest BLOB NOT NULL CHECK(length(digest)=32),
+      content BLOB NOT NULL) STRICT;
     CREATE TABLE knotrail_log(
       session INTEGER NOT NULL,
       number INTEGER NOT NULL,
-      entry BLOB NOT NULL,
       digest BLOB NOT NULL CHECK(length(digest)=32),
+      entry BLOB NOT NULL,
       PRIMARY KEY(session,number)) STRICT, WITHOUT ROWID;
     CREATE TABLE knotrail_tick(
       session INTEGER NOT NULL,
       tick INTEGER NOT NULL,
-      content BLOB NOT NULL,
       digest BLOB NOT NULL CHECK(length(digest)=32),
+      content BLOB NOT NULL,
       PRIMARY KEY(session,tick)) STRICT, WITHOUT ROWID;
     CREATE TABLE knotrail_placed(
       session INTEGER NOT NULL,
@@ -35,9 +38,9 @@ pub const SCHEMA: &str = "CREATE TABLE knotrail_session(
       codec INTEGER NOT NULL,
       kind INTEGER NOT NULL,
       identity BLOB NOT NULL CHECK(length(identity)=32),
-      value BLOB NOT NULL,
       digest BLOB NOT NULL CHECK(length(digest)=32),
       holders INTEGER NOT NULL,
+      value BLOB NOT NULL,
       UNIQUE(cause,codec)) STRICT;
     CREATE INDEX knotrail_result_free ON knotrail_result(number) WHERE holders<=0;
     CREATE TABLE knotrail_derived(

@@ -665,7 +665,7 @@ fn other_files_are_refused_by_what_they_are() {
     home.refuses(&["log", "saved", MAIN], "sessions saved by v0.4 to v0.8");
     for args in [&["log", "older", MAIN][..], &["audit", "older", "3"]] {
         home.refuses(args, "written by v0.4 to v0.8");
-        home.refuses(args, "knotrail-convert converts it");
+        home.refuses(args, "knotrail-convert");
     }
     // A live graph keeps a repository, which can be looked into.
     assert_eq!(home.ok(&["inspect", &live])["profile"], "ordered2");

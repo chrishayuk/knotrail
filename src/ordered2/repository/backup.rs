@@ -20,6 +20,16 @@ use std::{
     path::{self, Path, PathBuf},
 };
 
+/// Refuse a name that is taken. SQLite would take an old log for that of a new
+/// file.
+pub(super) fn free(file: &Path) -> Result<(), Failure> {
+    for taken in ["", LOG_FILE, JOURNAL].map(|suffix| sibling(file, suffix)) {
+        if taken.try_exists()? {
+            return Err(exists(&taken));
+        }
+    }
+    Ok(())
+}
 impl Repository {
     /// Copy a consistent snapshot to a new file, with its packs beside it.
     ///
@@ -50,12 +60,7 @@ impl Repository {
         // Whoever does not know everything may not make another repository of it.
         may_write(&self.db, &self.files.file)?;
         let to = path::absolute(target(to))?;
-        // SQLite would take an old log for that of the new file.
-        for taken in ["", LOG_FILE, JOURNAL].map(|suffix| sibling(&to, suffix)) {
-            if taken.try_exists()? {
-                return Err(exists(&taken));
-            }
-        }
+        free(&to)?;
         let copy = random(&self.db)?;
         let files = Files { file: to, copy };
         files.write_new(take, |partial, file| {

@@ -69,13 +69,13 @@ def a_middle_entry_dropped_and_the_rest_renumbered(db, s):
 
 def one_entry_more_behind_the_end(db, s):
     n = count(db, s); e, d = row(db, s, n - 1)
-    db.execute("insert into knotrail_log values(?,?,?,?)", (s, n, e, d))
+    db.execute("insert into knotrail_log values(?,?,?,?)", (s, n, d, e))
 
 
 def the_log_of_another_session(db, s):
     other = db.execute("select id from knotrail_session where id<>?", (s,)).fetchone()[0]
     db.execute("delete from knotrail_log where session=?", (s,))
-    db.execute("insert into knotrail_log select ?, number, entry, digest from knotrail_log where session=?", (s, other))
+    db.execute("insert into knotrail_log select ?, number, digest, entry from knotrail_log where session=?", (s, other))
 
 
 def a_row_of_a_tick_dropped(db, s):

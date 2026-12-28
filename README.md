@@ -78,7 +78,7 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `query` | Read-only bounded patterns through a Rust plan or a small Cypher subset, on ordered1 snapshots and `ordered2` graphs |
 | `sqlite` | Files. `ordered2::Repository` with branches, with `compute` also `Archive` for saved sessions, and with `snapshot` the journal of ordered1. Needs a C compiler |
 | `knotrail-cli` | Local commands that query, show, compare, change and audit the graphs of an `ordered2` repository, an offline HTML inspector and experimental live graphs |
-| `knotrail-convert` | Turns ordered1 snapshots and journals into repositories. Not released yet |
+| `knotrail-convert` | Turns ordered1 snapshots and journals, and repositories of v0.4 to v0.8, into new repositories. Not released yet |
 | `ordered2` (experimental) | Incremental commits, branches, merges, diffs, typed properties and stable edge identities |
 | `compute` (experimental) | Runs your operations over a graph and recomputes only what a change can reach. Includes `substitution`, which replaces part of a graph with evidence |
 

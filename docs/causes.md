@@ -26,7 +26,7 @@ The digest is taken over a sequence of fields. Each field is one byte for its ta
 | 9 | Watched | The pin of a topic, 32 bytes |
 | 10 | Found | Used twice for each occurrence found, see below |
 | 11 | | Never part of a cause |
-| 12 | Method | The pin that `method` returns, 32 bytes |
+| 12 | Method | The pin that `Methods::of` returns, 32 bytes |
 | 13 | Version | The text `knotrail.cause.2`, 16 bytes |
 | 14 | Numerics | The pin that `numerics` returns, 32 bytes |
 

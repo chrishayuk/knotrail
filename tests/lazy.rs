@@ -2,14 +2,17 @@
 //! A resumed session puts everything in doubt without a list. It never differs
 //! from one that has each place in its list of doubts.
 mod indexed;
+#[path = "saved/shelf.rs"]
+mod shelf;
 
 use indexed::*;
 use knotrail::{
-    compute::{Archive, Codec, DeclaredIndex, Evaluation, Options, Refusal, Session, Unindexed},
+    compute::{Codec, DeclaredIndex, Evaluation, Options, Refusal, Session, Unindexed},
     ordered2::{compact, Edit, Graph, Store, Verify},
     Id, Pin,
 };
-use std::{collections::BTreeSet, env, fs, process, sync::Arc};
+use shelf::Shelf;
+use std::{collections::BTreeSet, env, fs, process};
 
 struct Numbers;
 impl Codec for Numbers {
@@ -75,8 +78,9 @@ fn doubt_without_a_list_never_differs_from_a_list() {
             listed.observe(&graph, [(id, random.draw() % 9)]).unwrap();
         }
         let file = env::temp_dir().join(format!("knotrail-lazy-{}-{seed}", process::id()));
-        let archive = Arc::new(Archive::open(&file, Numbers, 1 << 20).unwrap());
-        archive.save("main", &listed).unwrap();
+        // Without a single saved result, opening leaves everything in doubt.
+        let archive = Shelf::open(&file, Numbers, 0);
+        archive.save("main", &store, &mut listed).unwrap();
         let found = archive.resume("main", Desk::default(), &store, options);
         let mut lazy = found.unwrap().unwrap();
         // This puts every place in doubt by itself.

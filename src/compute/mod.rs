@@ -99,7 +99,7 @@ pub use index::{DeclaredIndex, Index, OrderIndex};
 #[cfg(feature = "sqlite")]
 pub use log::tables;
 pub use log::{Begin, Entry, Fact, Kind, Log, Saved, Unmade, Unread};
-pub use operation::{Call, Dependence, Input, Operations, Read, Topic, Wait};
+pub use operation::{Call, Dependence, Input, Methods, Operations, Read, Topic, Wait};
 pub use options::Options;
 pub use probe::{Effect, Probe};
 pub use refusal::{Absent, Refusal, Unindexed};
