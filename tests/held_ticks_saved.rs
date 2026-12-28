@@ -156,6 +156,51 @@ fn what_had_no_row_when_it_was_opened_is_still_lost_after_the_next_save() {
         assert_eq!(opened.spent().restoring.operations, NODES, "{held_ticks}");
     }
 }
+/// Giving up a result says that nobody needs it any more. To have it again is work, also
+/// if a limit had dropped it before and its row was still in the file.
+#[test]
+fn what_was_released_is_charged_for_however_little_was_held() {
+    for held_ticks in [u64::MAX, 3, 0] {
+        for before in [5, TICKS] {
+            let mut world = World::new();
+            let mut session = world.saved(held_ticks);
+            session.release(&world.graph(), before).unwrap();
+            world.save(ROOMY, "one", &mut session);
+            let mut opened = world.open(u64::MAX);
+            assert_eq!(opened.status(2, NODES), None, "{held_ticks} {before}");
+            opened.demand(&world.graph(), 2, [NODES]).unwrap();
+            assert_eq!(opened.spent().logical.operations, NODES, "{held_ticks}");
+        }
+    }
+}
+/// **A case in which a limit changes the charge.** Something was dropped before any save
+/// took it, and a save does not say which it was. So after the next opening what was only
+/// in doubt counts as lost as well, and nobody pays for it.
+#[test]
+fn what_was_in_doubt_beside_a_gap_is_restored_for_nothing() {
+    let charged = [u64::MAX, 3].map(|held_ticks| {
+        let mut world = World::new();
+        let options = Options {
+            held_ticks,
+            ..Options::DEFAULT
+        };
+        let mut session = Session::new(Sums, &world.graph(), options).unwrap();
+        for tick in 0..TICKS {
+            session.observe(&world.graph(), [(1, 1000 * tick)]).unwrap();
+        }
+        session.change_options(|options| options.evaluation = Evaluation::OnDemand);
+        session
+            .intervene(&world.graph(), TICKS - 1, 1, Some(5))
+            .unwrap();
+        world.save(ROOMY, "one", &mut session);
+        let mut opened = world.open(u64::MAX);
+        opened.demand(&world.graph(), TICKS - 1, [NODES]).unwrap();
+        assert_eq!(opened.value(TICKS - 1, NODES), Some(&25));
+        let spent = opened.spent();
+        [spent.logical.operations, spent.restoring.operations]
+    });
+    assert_eq!(charged, [[NODES, 0], [0, NODES]]);
+}
 /// It was dropped after a change and before any save. Then no row says that there was a
 /// result, and it has to be lost after an opening.
 #[test]

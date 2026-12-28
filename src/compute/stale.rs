@@ -274,7 +274,6 @@ impl Stale {
     }
     /// All marks as ranges of ticks, where nothing is marked everywhere at once. One
     /// that reaches the last tick ends with the highest number there is.
-    #[cfg(feature = "sqlite")]
     pub fn ranges(&self) -> impl Iterator<Item = (Id, u64, u64)> + '_ {
         debug_assert!(self.whole.commit.is_none());
         self.ranges.iter().flat_map(|(id, ranges)| {
