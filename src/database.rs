@@ -61,7 +61,7 @@ pub(crate) fn patiently<T>(mut step: impl FnMut() -> rusqlite::Result<T>) -> rus
         }
     }
 }
-fn is_busy(error: &rusqlite::Error) -> bool {
+pub(crate) fn is_busy(error: &rusqlite::Error) -> bool {
     error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy)
 }
 pub(crate) fn log_ahead(db: &Connection) -> rusqlite::Result<()> {

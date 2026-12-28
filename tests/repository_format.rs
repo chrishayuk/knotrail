@@ -7,7 +7,11 @@ mod stored;
 use knotrail::{ordered2::*, Error};
 use rusqlite::{params, Connection};
 use seal::change;
-use std::{collections::BTreeSet, fs, io, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs, io,
+    path::{Path, PathBuf},
+};
 use stored::*;
 
 fn ask<T: rusqlite::types::FromSql>(file: &Path, sql: &str) -> T {
@@ -126,7 +130,7 @@ fn saved_sessions_of_older_versions_are_refused_by_name() {
         fs::write(&file, saved).unwrap();
         let (kind, what) = refused(&file);
         assert_eq!(kind, io::ErrorKind::Unsupported);
-        for said in ["sessions saved by v0.4 to v0.8", "v0.8 reads it"] {
+        for said in ["sessions saved by v0.4 to v0.8", "v0.7.7 reads it"] {
             assert!(what.contains(said), "{what}");
         }
         assert_eq!(Repository::recognise(&file).unwrap(), Recognised::Sessions);
@@ -134,6 +138,152 @@ fn saved_sessions_of_older_versions_are_refused_by_name() {
         assert!(Repository::create(&file, Durability::System).is_err());
         assert_eq!(fs::read(&file).unwrap(), saved);
     }
+}
+
+// ---- What a stopped process left ----
+
+/// Every file of a directory, with its bytes.
+fn content(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let paths = fs::read_dir(dir).unwrap().map(|e| e.unwrap().path());
+    paths
+        .map(|path| (path.clone(), fs::read(path).unwrap()))
+        .collect()
+}
+/// Whatever is tried with a file, nothing in its directory changes, appears or goes.
+/// Returns what opening says.
+fn untouched(file: &Path, what: Option<Recognised>) -> String {
+    let dir = file.parent().unwrap();
+    let elsewhere = Scratch::new("untouched-elsewhere");
+    let good = Repository::create(&elsewhere.file(), Durability::System).unwrap();
+    let before = content(dir);
+    let is_same = |after: &str| assert!(content(dir) == before, "{after} left a trace");
+    let mut said = String::new();
+    for _ in 0..2 {
+        assert_eq!(Repository::recognise(file).ok(), what);
+        is_same("recognise");
+        said = Repository::look(file, |_| Ok(())).unwrap_err().to_string();
+        is_same("look");
+        let opened = Repository::open(file, Durability::Device).unwrap_err();
+        is_same("open");
+        assert_eq!(opened.to_string(), said);
+        assert!(!said.contains("Repository::"), "{said}");
+        assert!(Repository::create(file, Durability::Device).is_err());
+        is_same("create");
+        assert!(good.backup(file).is_err());
+        is_same("backup");
+    }
+    said
+}
+const LEFT: [&[u8]; 2] = [
+    include_bytes!("data/left-0.8.0.db"),
+    include_bytes!("data/left-0.8.0.log"),
+];
+/// A database and its log as a process leaves them that is killed.
+fn left(name: &str, [database, log]: [&[u8]; 2]) -> Scratch {
+    let scratch = Scratch::new(name);
+    fs::write(scratch.file(), database).unwrap();
+    fs::write(scratch.0.join("graph-wal"), log).unwrap();
+    scratch
+}
+/// The same files with the index of the log, which another process has made.
+fn with_index(from: &Scratch, name: &str) -> Scratch {
+    let to = Scratch::new(name);
+    let db = Connection::open(from.file()).unwrap();
+    let count = "SELECT count(*) FROM sqlite_schema";
+    db.query_row(count, [], |_| Ok(())).unwrap();
+    for (path, bytes) in content(&from.0) {
+        fs::write(to.0.join(path.file_name().unwrap()), bytes).unwrap();
+    }
+    assert!(to.0.join("graph-shm").exists());
+    to
+}
+#[test]
+fn saved_sessions_keep_the_log_that_a_stopped_process_left() {
+    // Here the database does not say what it is. Only its log does.
+    let made = Scratch::new("left-made");
+    let db = Connection::open(made.file()).unwrap();
+    db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE compute_session(name TEXT);")
+        .unwrap();
+    let [database, log] = ["graph", "graph-wal"].map(|name| fs::read(made.0.join(name)).unwrap());
+    for (name, files) in [("left", LEFT), ("left-in-log", [&database, &log])] {
+        let index = with_index(
+            &left(&format!("{name}-from"), files),
+            &format!("{name}-index"),
+        );
+        for scratch in [left(name, files), index] {
+            let said = untouched(&scratch.file(), Some(Recognised::Sessions));
+            assert!(said.contains("sessions saved by v0.4 to v0.8"), "{said}");
+        }
+    }
+    // The tests of the command line do the same while another process has it open.
+}
+#[test]
+fn an_older_repository_and_a_foreign_file_keep_their_log_too() {
+    for (table, what, says) in [
+        ("ordered2_head", Recognised::Older, "knotrail-convert"),
+        ("shop", Recognised::Other, "not a repository"),
+    ] {
+        let live = Scratch::new("left-other-live");
+        let db = Connection::open(live.file()).unwrap();
+        let sql = format!("PRAGMA journal_mode=WAL; CREATE TABLE {table}(x);");
+        db.execute_batch(&sql).unwrap();
+        let files = ["graph", "graph-wal"].map(|name| fs::read(live.0.join(name)).unwrap());
+        let scratch = left("left-other", [&files[0], &files[1]]);
+        let said = untouched(&scratch.file(), Some(what));
+        assert!(said.contains(says), "{said}");
+    }
+}
+/// SQLite removes the log of a database that is empty or not there.
+#[test]
+fn a_log_whose_database_is_lost_stays() {
+    let scratch = left("left-alone", [b"", LEFT[1]]);
+    let said = untouched(&scratch.file(), None);
+    assert!(said.contains("beside it is a log"), "{said}");
+    fs::remove_file(scratch.file()).unwrap();
+    let said = untouched(&scratch.file(), None);
+    assert!(said.contains("no such file"), "{said}");
+}
+/// Opening would undo what a stopped process had begun.
+#[test]
+fn a_foreign_file_keeps_its_journal() {
+    let live = Scratch::new("left-journal-live");
+    let db = Connection::open(live.file()).unwrap();
+    db.execute_batch(
+        "CREATE TABLE compute_session(data);
+        PRAGMA cache_size=1; BEGIN IMMEDIATE;
+        INSERT INTO compute_session VALUES(zeroblob(500000));",
+    )
+    .unwrap();
+    let scratch = Scratch::new("left-journal");
+    for (path, bytes) in content(&live.0) {
+        fs::write(scratch.0.join(path.file_name().unwrap()), bytes).unwrap();
+    }
+    assert!(scratch.0.join("graph-journal").exists());
+    let said = untouched(&scratch.file(), None);
+    assert!(said.contains("the program that wrote it"), "{said}");
+}
+/// What is refused for others is still repaired for a repository.
+#[test]
+fn a_repository_gets_what_is_in_its_log() {
+    let live = Scratch::new("left-ours-live");
+    let sample = Sample::new();
+    let _repository = sample.publish(&live.file());
+    let scratch = Scratch::new("left-ours");
+    for (path, bytes) in content(&live.0) {
+        let name = path.file_name().unwrap();
+        if name != "graph-shm" {
+            fs::write(scratch.0.join(name), bytes).unwrap();
+        }
+    }
+    let before = content(&scratch.0);
+    let what = Repository::recognise(&scratch.file()).unwrap();
+    assert_eq!(what, Recognised::Repository);
+    let (kind, said) = refusal(Repository::look(&scratch.file(), |_| Ok(())));
+    assert_eq!(kind, io::ErrorKind::Interrupted);
+    assert!(said.contains("Repository::open repairs it"), "{said}");
+    assert!(content(&scratch.0) == before);
+    let repaired = quick(&scratch.file()).unwrap();
+    assert_eq!(check_all(&repaired).unwrap(), sample.before());
 }
 
 // ---- Packs ----

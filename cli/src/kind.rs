@@ -87,7 +87,8 @@ impl Kind {
         match self {
             Self::Snapshot => "Turn it into one with knotrail-convert",
             Self::Older => "knotrail-convert converts it",
-            Self::Sessions => "This version does not read it. knotrail v0.8 does",
+            Self::Sessions => "This version does not read it. knotrail v0.7.7 does, and v0.8 too if v0.4.2 or later \
+                 wrote it",
             Self::Pack => {
                 "Name the repository, which is the file beside it that its name begins with"
             }
