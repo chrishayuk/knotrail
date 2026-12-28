@@ -7,7 +7,6 @@ mod learning;
 mod logged;
 #[path = "saved/scratch.rs"]
 mod scratch;
-#[allow(dead_code)]
 #[path = "stored/seal.rs"]
 mod seal;
 
