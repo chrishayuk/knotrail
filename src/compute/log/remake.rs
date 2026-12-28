@@ -175,7 +175,7 @@ impl Log {
         O: Operations,
         C: Codec<Value = O::Value>,
     {
-        let start = self.start(store, operation::named(&ops))?;
+        let start = self.start(|pin| Graph::is_there(store, pin), operation::named(&ops))?;
         let making = making(&options, budget);
         let mut session =
             self.session_until(self.entries.len(), &start, ops, codec, store, making)?;
@@ -268,7 +268,7 @@ impl Log {
         let mut budget = budget;
         #[cfg(feature = "sqlite")]
         let mended = self.mend(end, &ops, codec, store, &options, &mut budget)?;
-        let start = self.start(store, operation::named(&ops))?;
+        let start = self.start(|pin| Graph::is_there(store, pin), operation::named(&ops))?;
         let making = making(&options, budget);
         let compared = Compared::OrRefused;
         let evolution = self.evolution_until((end, compared), &start, ops, codec, store, making);
@@ -393,11 +393,11 @@ impl Log {
     /// what builds on it.
     pub(in crate::compute) fn start<E>(
         &self,
-        store: &Store<'_>,
+        is_there: impl FnMut(Pin) -> Result<bool, Error>,
         methods: Option<Pin>,
     ) -> Result<Start, Unmade<E>> {
         let standings = self.known(methods)?;
-        let Some((entry, commits)) = self.latest(&standings, u64::MAX, store)? else {
+        let Some((entry, commits)) = self.latest(&standings, u64::MAX, is_there)? else {
             return Ok(Start::default());
         };
         let counts = |s: &&Standing| {
@@ -417,7 +417,7 @@ impl Log {
         &self,
         standings: &Standings,
         before: u64,
-        store: &Store<'_>,
+        mut is_there: impl FnMut(Pin) -> Result<bool, Error>,
     ) -> Result<Option<(u64, Commits)>, Unmade<E>> {
         let all = standings.all.iter().rev().map(|standing| standing.entry);
         for entry in all.filter(|entry| *entry < before) {
@@ -426,8 +426,7 @@ impl Log {
             };
             let mut are_there = true;
             for (_, pin) in &commits {
-                let is_there = Graph::is_there(store, *pin);
-                are_there = is_there.map_err(|e| refused(entry)(e.into()))?;
+                are_there = is_there(*pin).map_err(|e| refused(entry)(e.into()))?;
                 if !are_there {
                     break;
                 }
@@ -630,7 +629,9 @@ impl Log {
             return Err(Unmade::OtherMethods { entry });
         }
         // The receipt names one checkpoint, so it must not rest on another.
-        let start = self.latest(&self.known(methods)?, entry, store)?;
+        let start = self.latest(&self.known(methods)?, entry, |pin| {
+            Graph::is_there(store, pin)
+        })?;
         let start = start.map_or_else(Start::default, |(entry, commits)| Start {
             held: vec![entry],
             commits,
@@ -824,7 +825,7 @@ pub(super) fn supply<C: Codec>(
 pub(in crate::compute) struct Start {
     /// The entries of checkpoints whose results hold, the oldest first. It starts
     /// from the last one.
-    held: Vec<u64>,
+    pub(super) held: Vec<u64>,
     /// The commits of all ticks before that one, and of the one after it.
     pub commits: Commits,
 }
