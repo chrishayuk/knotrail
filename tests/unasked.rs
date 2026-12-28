@@ -1,5 +1,9 @@
 //! What a tick costs where most results were never asked for.
 #![cfg(feature = "compute")]
+#[cfg(feature = "sqlite")]
+#[path = "saved/shelf.rs"]
+mod shelf;
+
 use knotrail::{
     compute::{Budget, Call, Evaluation, Operations, Options, Session},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Outgoing, Store},
@@ -144,7 +148,8 @@ fn a_tick_costs_nothing_for_readers_of_their_past_that_are_in_doubt() {
 #[cfg(feature = "sqlite")]
 mod resumed {
     use super::*;
-    use knotrail::compute::{Archive, Codec};
+    use crate::shelf::Shelf;
+    use knotrail::compute::Codec;
 
     const SAVED: &str = "readers";
     const ROOM: u64 = 1 << 20;
@@ -172,13 +177,13 @@ mod resumed {
         }
         let name = format!("knotrail-unasked-{}-{occurrences}", std::process::id());
         let file = std::env::temp_dir().join(name);
-        let archive = Arc::new(Archive::open(&file, Bytes, ROOM).unwrap());
-        archive.save(SAVED, &session).unwrap();
+        let shelf = Shelf::open(&file, Bytes, ROOM);
+        shelf.save(SAVED, &store, &mut session).unwrap();
         let (options, asked) = counting();
-        let resumed = archive.resume(SAVED, Counts, &store, options);
+        let resumed = shelf.resume(SAVED, Counts, &store, options);
         let mut resumed = resumed.unwrap().unwrap();
         let spent = tick(&mut resumed, &graph, &asked);
-        drop((resumed, archive));
+        drop((resumed, shelf));
         for end in ["", "-wal", "-shm"] {
             let mut path = file.clone().into_os_string();
             path.push(end);

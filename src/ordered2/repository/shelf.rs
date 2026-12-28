@@ -1,6 +1,7 @@
 //! What a store in memory reads from its repository later on.
 use super::{
     files::{connect_safely, Files},
+    seal,
     segments::Listing,
     sql,
 };
@@ -68,6 +69,7 @@ impl Shelf {
         loop {
             tries += 1;
             let tx = db.unchecked_transaction()?;
+            seal::check(&tx)?;
             let now: i64 = tx.query_row(sql::VERSION, [], |r| r.get(0))?;
             let mut run = || {
                 if *version != Some(now) {
@@ -92,6 +94,12 @@ fn told(failure: Failure) -> Error {
     match failure {
         Failure::Graph(e) => e,
         Failure::Io(_) | Failure::Database(_) => Error::Unread,
+        Failure::Damaged(_) => Error::Damaged,
+        // Only a write says these.
+        Failure::Committed(_)
+        | Failure::File(_)
+        | Failure::Reserved(_)
+        | Failure::Unnamed { .. } => Error::Unread,
     }
 }
 impl Source for Shelf {

@@ -9,16 +9,12 @@ use crate::{
     wire::{count, hex, list, only, option, pin, text, unhex},
 };
 use knotrail::{
-    compute::{Archive, Outcome, Refusal, Session, Status, Trace},
-    ordered2::{Failure, Graph},
+    compute::{Outcome, Refusal, Session, Sessions, Status, Trace},
+    ordered2::Graph,
     Error, Id, Pin,
 };
 use serde_json::{json, Value};
-use std::{
-    io::ErrorKind,
-    path::{Path, PathBuf},
-    sync::{atomic::Ordering::Relaxed, Arc, Mutex},
-};
+use std::sync::{atomic::Ordering::Relaxed, Arc, Mutex};
 
 type Result<T> = std::result::Result<T, Refused>;
 
@@ -31,8 +27,8 @@ pub(crate) struct Running {
 }
 struct Active {
     session: Session<Hosted>,
-    /// Where it was last saved. Saving there again writes only what is new.
-    archive: Option<(PathBuf, u64, Arc<Archive<Raw>>)>,
+    /// What saves it, once it was saved, and for how many bytes of results.
+    saves: Option<(u64, Arc<Sessions<Raw>>)>,
 }
 #[cfg(test)]
 impl Running {
@@ -67,27 +63,24 @@ pub(crate) fn open(request: &Value) -> Result<Value> {
         let store = shelf.read()?;
         Session::new(operations, &Graph::open(&store, commit)?, options)?
     };
-    let archive = None;
-    Ok(start(shelf, stop, Active { session, archive }))
+    let saves = None;
+    Ok(start(shelf, stop, Active { session, saves }))
 }
 pub(crate) fn resume(request: &Value) -> Result<Value> {
     let (shelf, stop) = (stores::find(request)?, Flag::default());
     let operations = Hosted::new(&request["operations"])?;
     let options = bounds::options(request, &stop)?;
-    let path = PathBuf::from(text(request, "path")?);
-    // Opening an archive would create it.
-    if !path.try_exists().map_err(Failure::Io)? {
-        return Err(Failure::Io(ErrorKind::NotFound.into()).into());
-    }
-    let capacity = bounds::capacity(request)?;
-    let archive = Arc::new(Archive::open(&path, Raw, capacity)?);
-    let session = {
+    let (name, capacity) = (text(request, "name")?, bounds::capacity(request)?);
+    let (session, saves) = {
+        // The store first, like every call that needs both.
         let store = shelf.read()?;
-        archive.resume(text(request, "name")?, operations, &store, options)?
+        let mut repository = shelf.repository()?;
+        let saves = Arc::new(Sessions::of(&mut repository, Raw, capacity)?);
+        let session = saves.open(&repository, name, operations, &store, options)?;
+        (session.ok_or(Error::Missing)?, saves)
     };
-    let session = session.ok_or(Error::Missing)?;
-    let archive = Some((path, capacity, archive));
-    Ok(start(shelf, stop, Active { session, archive }))
+    let saves = Some((capacity, saves));
+    Ok(start(shelf, stop, Active { session, saves }))
 }
 /// Change a session with the host at hand.
 fn change(
@@ -174,6 +167,7 @@ pub(crate) fn results(request: &Value) -> Result<Value> {
         let (value, waits) = match status {
             Status::Value(value) => (Some(hex(value)), None),
             Status::Pending(waits) => (None, Some(waits.iter().map(named).collect::<Vec<_>>())),
+            Status::Lost => return Err(knotrail::Error::Missing.into()),
         };
         Ok(json!({
             "value": value,
@@ -185,20 +179,19 @@ pub(crate) fn results(request: &Value) -> Result<Value> {
     list(request, "nodes")?.iter().map(result).collect()
 }
 pub(crate) fn save(request: &Value) -> Result<Value> {
-    let (path, name) = (Path::new(text(request, "path")?), text(request, "name")?);
-    let capacity = bounds::capacity(request)?;
+    let (name, capacity) = (text(request, "name")?, bounds::capacity(request)?);
     let running = find(request)?;
     let active = &mut *taken(running.active.try_lock())?;
-    let held = active.archive.take();
-    let held = held.filter(|(at, most, _)| at == path && *most == capacity);
-    let (_, _, archive) = active.archive.insert(match held {
+    let mut repository = running.shelf.repository()?;
+    let held = active.saves.take().filter(|(most, _)| *most == capacity);
+    let (_, saves) = active.saves.insert(match held {
         Some(held) => held,
         None => {
-            let archive = Archive::open(path, Raw, capacity)?;
-            (path.to_path_buf(), capacity, Arc::new(archive))
+            let saves = Sessions::of(&mut repository, Raw, capacity)?;
+            (capacity, Arc::new(saves))
         }
     });
-    archive.save(name, &active.session)?;
+    saves.save(&mut repository, name, &mut active.session)?;
     Ok(Value::Null)
 }
 /// End the change that is running. Without one this does nothing.

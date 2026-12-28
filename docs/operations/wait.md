@@ -1,6 +1,6 @@
 # Wait
 
-[Operations](README.md) · Wait · Experimental · ordered2 and compute
+[Operations](README.md) · Wait · ordered2 and compute
 
 Keep an operation open until what it needs arrives.
 

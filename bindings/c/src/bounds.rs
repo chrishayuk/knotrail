@@ -33,7 +33,7 @@ pub(crate) fn options(request: &Value, stop: &Flag) -> Result<Options, Refused> 
         ..Options::DEFAULT
     })
 }
-/// The most bytes of results that an archive keeps.
+/// The most bytes that everything derived may take, for all sessions of a repository.
 pub(crate) fn capacity(request: &Value) -> Result<u64, Refused> {
     count(request, "capacity")
 }

@@ -1,6 +1,6 @@
 # Demand
 
-[Operations](README.md) · Execute · Experimental · ordered2 and compute
+[Operations](README.md) · Execute · ordered2 and compute
 
 Ask for a pending value and let the engine resolve its prerequisites.
 

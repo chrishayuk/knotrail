@@ -6,7 +6,7 @@ use super::{
     stored::*,
 };
 use knotrail::{
-    compute::{Archive, Evolution, Session},
+    compute::{Evolution, Session, Sessions},
     ordered2::*,
     Pin,
 };
@@ -376,64 +376,70 @@ pub struct Saving {
     steps: u64,
 }
 impl Saving {
-    /// In a new archive if nothing was saved before.
+    /// In a repository that has the graph, and no session if nothing was saved before.
     pub fn new(what: Saves, before: u64, steps: u64) -> Self {
+        let live = Scratch::new("power");
+        let mut repo = Repository::create(&live.0.join(SAVED), Durability::Device).unwrap();
+        let mut store = Store::new();
+        let tip = saved::graph(&mut store);
+        repo.compact(&store, &[tip], 9).unwrap();
         let mut work = Self {
             name: format!("{what:?} after {before} ticks"),
             files: Scratch::new("power"),
             what,
-            before: 0,
-            steps: before,
-        };
-        if before > 0 {
-            // As a stopped process leaves it, with everything still in the log.
-            let live = Scratch::new("power");
-            let (mut store, archive) = (Store::new(), open(&live.0).unwrap());
-            let mut learner = work.resume(&archive, &mut store).unwrap();
-            work.save_up_to(before, &archive, &mut store, &mut learner);
-            work.files = live.copy("power");
-        }
-        Self {
             before,
             steps,
-            ..work
+        };
+        if before > 0 {
+            let mut desk = Desk::over(repo).unwrap();
+            let mut learner = work.resume(&mut desk).unwrap();
+            work.save_up_to(before, &mut desk, &mut learner);
+            // As a stopped process leaves it, with everything still in the log.
+            work.files = live.copy("power");
+        } else {
+            work.files = live.copy("power");
         }
+        work
     }
     /// What was saved, or a new one.
-    fn resume(&self, archive: &Arc<Archive<Bytes>>, store: &mut Store<'_>) -> Result<Live, Look> {
-        let tip = saved::graph(store);
-        let graph = Graph::open(store, tip).unwrap();
+    fn resume(&self, desk: &mut Desk) -> Result<Live, Look> {
+        let tip = saved::graph(&mut Store::new());
+        let (repo, store) = (&desk.repo, &mut desk.store);
         Ok(match self.what {
             Saves::Sessions => {
-                let found = archive.resume(NAME, Sums, store, LIMITS);
+                let found = desk.sessions.open(repo, NAME, Sums, store, LIMITS);
+                let graph = Graph::open(store, tip).map_err(refused)?;
                 let found = found.map_err(refused)?;
                 Live::Session(found.unwrap_or_else(|| Session::new(Sums, &graph, LIMITS).unwrap()))
             }
             Saves::Evolutions => {
-                let new = Evolution::new(Sums, &graph, LIMITS).unwrap();
-                let found = archive.resume_evolution(NAME, Sums, store, LIMITS);
-                Live::Evolution(found.map_err(refused)?.map_or(new, |(found, _)| found))
+                let found = desk
+                    .sessions
+                    .open_evolution(repo, NAME, Sums, store, LIMITS);
+                let found = found.map_err(refused)?;
+                let graph = Graph::open(store, tip).map_err(refused)?;
+                let new = || Evolution::new(Sums, &graph, LIMITS).unwrap();
+                Live::Evolution(found.unwrap_or_else(new))
             }
         })
     }
-    fn save_up_to(
-        &self,
-        ticks: u64,
-        archive: &Archive<Bytes>,
-        store: &mut Store<'_>,
-        live: &mut Live,
-    ) {
+    fn save_up_to(&self, ticks: u64, desk: &mut Desk, live: &mut Live) {
+        let Desk {
+            repo,
+            sessions,
+            store,
+        } = desk;
         for tick in live.session().ticks()..ticks {
             let values = [(1, tick + 1)];
             match live {
                 Live::Session(session) => {
                     let graph = Graph::open(store, session.revision()).unwrap();
                     session.observe(&graph, values).unwrap();
-                    archive.save(NAME, session).unwrap();
+                    sessions.save(repo, NAME, session).unwrap();
                 }
                 Live::Evolution(evolution) => {
                     evolution.observe(store, values).unwrap();
-                    archive.save_evolution(NAME, evolution).unwrap();
+                    sessions.save_evolution(repo, NAME, evolution).unwrap();
                 }
             }
             trace::done();
@@ -451,7 +457,7 @@ impl Saving {
         let places = (0..session.ticks()).flat_map(|t| (1..=saved::NODES).map(move |n| (t, n)));
         places.map(|(t, n)| session.cause(t, n).unwrap()).collect()
     }
-    /// The same without any archive.
+    /// The same without saving anything.
     fn expected(&self, ticks: u64) -> Vec<Pin> {
         let mut store = Store::new();
         let tip = saved::graph(&mut store);
@@ -470,9 +476,26 @@ impl Saving {
         Self::causes(&mut live, &store)
     }
 }
-fn open(dir: &Path) -> Result<Arc<Archive<Bytes>>, Failure> {
-    let archive = Archive::open(&dir.join("archive"), Bytes, ROOMY)?;
-    Ok(Arc::new(archive))
+/// The repository of [`Saving`].
+const SAVED: &str = "sessions";
+struct Desk {
+    repo: Repository,
+    sessions: Arc<Sessions<Bytes>>,
+    store: Store<'static>,
+}
+impl Desk {
+    fn open(dir: &Path) -> Result<Self, Failure> {
+        Self::over(Repository::open(&dir.join(SAVED), Durability::Device)?)
+    }
+    fn over(mut repo: Repository) -> Result<Self, Failure> {
+        let store = repo.load(Verify::Now)?;
+        let sessions = Arc::new(Sessions::of(&mut repo, Bytes, ROOMY)?);
+        Ok(Self {
+            repo,
+            sessions,
+            store,
+        })
+    }
 }
 impl Work for Saving {
     fn name(&self) -> &str {
@@ -485,27 +508,27 @@ impl Work for Saving {
         self.steps as usize
     }
     fn act(&self, dir: &Path) {
-        let (mut store, archive) = (Store::new(), open(dir).unwrap());
-        let mut live = self.resume(&archive, &mut store).unwrap();
-        self.save_up_to(self.before + self.steps, &archive, &mut store, &mut live);
+        let mut desk = Desk::open(dir).unwrap();
+        let mut live = self.resume(&mut desk).unwrap();
+        self.save_up_to(self.before + self.steps, &mut desk, &mut live);
     }
     fn look(&self, dir: &Path) -> Look {
-        let (mut store, archive) = match open(dir) {
-            Ok(archive) => (Store::new(), archive),
+        let mut desk = match Desk::open(dir) {
+            Ok(desk) => desk,
             Err(e) => return refused(e),
         };
-        let mut live = match self.resume(&archive, &mut store) {
+        let mut live = match self.resume(&mut desk) {
             Ok(live) => live,
             Err(refused) => return refused,
         };
         let ticks = live.session().ticks();
-        if Self::causes(&mut live, &store) != self.expected(ticks) {
+        if Self::causes(&mut live, &desk.store) != self.expected(ticks) {
             return Look::Damaged("other results".into());
         }
-        if archive.rejected() > 0 {
+        if desk.sessions.rejected() > 0 {
             return Look::Refused("a result is damaged".into());
         }
-        if !is_sound(&dir.join("archive")) {
+        if !is_sound(&dir.join(SAVED)) {
             return Look::Damaged("SQLite finds the file damaged".into());
         }
         match ticks.checked_sub(self.before) {

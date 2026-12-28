@@ -59,8 +59,11 @@ impl Copy {
         }
         // Not relative, since SQLite takes a name that begins with file: for a URI.
         let to = checked(path::absolute(to))?;
-        let scratch = Scratch(beside(&to, &format!(".reading-{}", process::id())));
-        checked(fs::create_dir(&scratch.0))?;
+        let scratch = beside(&to, &format!(".reading-{}", process::id()));
+        // Only what was made here is removed again. A converter on another machine can
+        // have the same number.
+        checked(fs::create_dir(&scratch))?;
+        let scratch = Scratch(scratch);
         let copy = scratch.0.join("old");
         for (suffix, _) in FILES.iter().zip(&before).filter(|(_, info)| info.is_some()) {
             checked(fs::copy(beside(&real, suffix), beside(&copy, suffix)))?;
@@ -104,6 +107,17 @@ impl Copy {
         tables.retain(|name| !OURS.contains(&name.as_str()));
         Ok(tables)
     }
+}
+/// A log that is no longer than its header has nothing in it.
+const LOG_HEADER: u64 = 32;
+/// Whether a stopped process left a log here without its index. Only a writer can
+/// put that in order.
+pub fn lacks_index(file: &str) -> bool {
+    let Ok(real) = fs::canonicalize(file) else {
+        return false;
+    };
+    let has_log = fs::metadata(beside(&real, "-wal")).is_ok_and(|log| log.len() > LOG_HEADER);
+    has_log && !beside(&real, "-shm").exists()
 }
 pub fn stopped(file: &str) -> String {
     format!(

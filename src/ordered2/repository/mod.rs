@@ -8,6 +8,8 @@
 //! | Module | What it does |
 //! |---|---|
 //! | `meta` | Format, lineage, copy, state and features |
+//! | `seal` | What the tables that name things have to hold |
+//! | `heads`, `notes`, `sessions` | Branches, notes about commits, and the names of saved sessions |
 //! | `files` | Names of the files beside the database |
 //! | `segments` | Finds and reads one object |
 //! | `levels` | Adds segments and joins them |
@@ -16,34 +18,46 @@
 //! | `backup` | Copies, and files that nobody needs |
 mod backup;
 mod files;
+mod heads;
 mod levels;
 mod meta;
+mod notes;
 mod publish;
+mod recover;
+#[cfg(feature = "compute")]
+mod rescued;
 mod restore;
+pub(crate) mod seal;
 mod segments;
+pub(crate) mod sessions;
 mod shelf;
+pub(crate) mod soundness;
 mod sql;
+mod turn;
 
 use super::{
     history::ancestry,
     outside::Outside,
-    place::{at, path_of, Place},
+    place::{at, path_of, target, Place},
     segment::Verify,
     Failure, Store,
 };
 use crate::{
-    database::{is_empty, log_ahead},
+    database::{is_busy, is_empty, log_ahead},
     read_only, Pin,
 };
 use files::{connect_safely, exists, found, is_lost, unread, Files};
 pub use meta::Recognised;
-use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
-use segments::{packs, Listing};
+pub use recover::{Recovered, UnfitCheckpoint};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior};
+use segments::{check_order, packs, Listing};
 use shelf::Shelf;
 use std::{
+    cell::OnceCell,
     fs, io,
     path::{Path, PathBuf},
 };
+use turn::Turn;
 
 /// What an acknowledged publication has reached.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,7 +90,7 @@ pub struct Pack {
     /// Number of objects in it.
     pub objects: u64,
 }
-/// Experimental reference repository in a dedicated private directory.
+/// A repository in a dedicated private directory. Its format is experimental.
 /// Heads are discovery aids. Keep trusted commit pins elsewhere.
 #[derive(Debug)]
 pub struct Repository {
@@ -84,32 +98,115 @@ pub struct Repository {
     files: Files,
     lineage: Pin,
     place: Place,
+    /// The damage that a check of the whole file found and nobody can repair. From then
+    /// on nothing is written here. It is not kept in the file.
+    broken: OnceCell<String>,
 }
-/// The tip of a branch and the number of commits that it reaches.
-fn tip(db: &Connection, branch: &str) -> Result<Option<(Pin, i64)>, Failure> {
-    let found = db.query_row(sql::HEAD, [branch], |r| Ok((r.get(0)?, r.get(1)?)));
-    Ok(found.optional()?)
+/// Let everything here be of one moment. Inside a look or a transaction it is.
+fn at_once<T>(
+    db: &Connection,
+    read: impl FnOnce(&Connection) -> Result<T, Failure>,
+) -> Result<T, Failure> {
+    let _tx = (db.is_autocommit())
+        .then(|| db.unchecked_transaction())
+        .transpose()?;
+    read(db)
 }
-fn heads(db: &Connection) -> Result<Vec<(String, Pin, i64)>, Failure> {
-    let mut stmt = db.prepare(sql::HEADS)?;
-    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-    Ok(rows.collect::<Result<_, _>>()?)
+/// Find out what a file is before anything opens it for writing, which can already
+/// change it: a log that a stopped process left goes into the database, and the
+/// files beside it go away. Only a repository of a format and with features that
+/// this version knows is left to that.
+fn judged(file: &Path, judge: impl Fn(&Connection) -> Result<(), Failure>) -> Result<(), Failure> {
+    let is_ours = meta::is_ours(file);
+    let real = target(file);
+    // With nothing beside it, opening puts nothing in order, and who opens it reads
+    // and refuses. With no log the database says it alone, and only a refusal has to
+    // be sure.
+    if is_ours
+        && (read_only::is_single(&real)?
+            || !read_only::has_log(&real)? && read_only::alone(file, |db| judge(db).ok()).is_some())
+    {
+        return Ok(());
+    }
+    match read_only::look_whatever(file, |db| judge(&db)) {
+        Err(e) if is_ours && is_unsure(&e) && meta::may_repair(file) => Ok(()),
+        Err(e) if is_stopped(&e) => Err(stranger(file)),
+        judged => judged,
+    }
+}
+fn is_stopped(failure: &Failure) -> bool {
+    matches!(failure, Failure::Io(e) if e.kind() == io::ErrorKind::Interrupted)
+}
+/// Whether a file could not be judged because of its state, or of others who use it.
+fn is_unsure(failure: &Failure) -> bool {
+    match failure {
+        Failure::Database(e) => is_busy(e) || read_only::is_passing(e),
+        Failure::Io(e) => e.kind() == io::ErrorKind::ResourceBusy || is_stopped(failure),
+        _ => false,
+    }
+}
+fn stranger(file: &Path) -> Failure {
+    let what = match read_only::never_was(file) {
+        true => {
+            "a process was stopped here while it created the file. Create it again with the \
+                program that was at it"
+        }
+        false => {
+            "a process was stopped here, and it is no repository that this version can \
+                repair. Open it once with the program that wrote it"
+        }
+    };
+    at(io::ErrorKind::Interrupted, what, file).into()
+}
+/// Why a file could not be read. The advice to open it is only good for a repository that
+/// this version opens, so any other is refused as [`Repository::open`] refuses it.
+fn advised(file: &Path, failure: Failure) -> Failure {
+    if !is_stopped(&failure) {
+        return failure;
+    }
+    let _turn = Turn::at(file);
+    let judged = judged(file, |db| meta::understood(db, file));
+    judged.err().unwrap_or(failure)
+}
+/// Refuse a name under which something is that creating would destroy.
+fn unused(file: &Path) -> Result<(), Failure> {
+    let taken = |what| Err(at(io::ErrorKind::AlreadyExists, what, file).into());
+    if is_lost(file)? {
+        return taken("there are packs of a repository with this name");
+    }
+    if file.try_exists()? {
+        let judged = judged(file, |db| match is_empty(db)? {
+            true => Ok(()),
+            false => Err(exists(file)),
+        });
+        return match judged {
+            // Creating a repository was begun.
+            Err(e) if is_stopped(&e) && read_only::never_was(file) && meta::is_begun(file)? => {
+                Ok(())
+            }
+            judged => judged,
+        };
+    }
+    // SQLite would remove either.
+    let real = target(file);
+    match read_only::has_log(&real)? || read_only::has_journal(&real)? {
+        true => taken("there is the log or journal of a database with this name"),
+        false => Ok(()),
+    }
 }
 impl Repository {
     /// Create a repository in a new file. Its directory must exist.
     ///
     /// Refuses a file that holds anything as [`io::ErrorKind::AlreadyExists`].
     /// An empty one is taken, since creating may have been interrupted there.
-    /// Refuses in the same way while packs of that name lie there. They can be
-    /// all that is left of a repository whose database was lost.
+    /// Refuses in the same way while packs, a log or a journal of that name lie
+    /// there. They can be all that is left of a database that was lost.
     ///
     /// If somebody else reads the new file for more than five seconds just then,
     /// this fails as busy, and the repository is there. Open it.
     pub fn create(file: &Path, durability: Durability) -> Result<Self, Failure> {
-        if is_lost(file)? {
-            let what = "there are packs of a repository with this name";
-            return Err(at(io::ErrorKind::AlreadyExists, what, file).into());
-        }
+        let _turn = Turn::at(file);
+        unused(file)?;
         let mut db = connect_safely(file, OpenFlags::SQLITE_OPEN_CREATE)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if !is_empty(&tx)? {
@@ -121,10 +218,15 @@ impl Repository {
     }
     /// Open a repository that is there. This never creates one, so a mistyped
     /// path is [`io::ErrorKind::NotFound`]. Any other database is
-    /// [`io::ErrorKind::Unsupported`] and keeps its content. So is a repository
+    /// [`io::ErrorKind::Unsupported`]. So is a repository
     /// that a version before 0.9 wrote, one of a later format, and one with a
     /// feature that this version has to know to read it. The message says which.
-    /// One that was never finished is [`io::ErrorKind::Interrupted`].
+    /// **All of these stay as they are, with what lies beside them.** They are known
+    /// before anything opens them for writing. If another process puts a file in the
+    /// place of one that was just judged, that does not hold.
+    ///
+    /// One that was never finished is [`io::ErrorKind::Interrupted`], and so is a file
+    /// of another program that was stopped while it wrote.
     ///
     /// Every pack must be there with its length. If the database is there and
     /// empty beside packs of its name, it is refused as lost.
@@ -132,12 +234,18 @@ impl Repository {
     /// A feature that this version has to know to write is refused by each write
     /// and not here.
     ///
+    /// Threads that open the same file do it one after the other. If another process
+    /// holds it, each of them waits its five seconds before it fails as busy, so the
+    /// last one waits for all of them.
+    ///
     /// Do not call it while another thread of this process is in
     /// [`Self::look`] at the same file. Writes would be refused.
     pub fn open(file: &Path, durability: Durability) -> Result<Self, Failure> {
         found(file)?;
+        let _turn = Turn::at(file);
+        judged(file, |db| meta::understood(db, file))?;
         let db = connect_safely(file, OpenFlags::empty())?;
-        meta::read(&db, file, PathBuf::new())?;
+        at_once(&db, |db| meta::read(db, file, PathBuf::new()))?;
         Self::ready(db, file, durability)
     }
     /// Read a repository and leave no trace: no file is created or changed, not
@@ -167,7 +275,8 @@ impl Repository {
     /// ```
     ///
     /// **Another process may write meanwhile.** If that can have spoiled what was
-    /// read, `read` runs again, so let it do nothing else. After about twenty
+    /// read, `read` runs again, so let it do nothing else and hand on every error:
+    /// it can be one of that moment, also [`Failure::Damaged`]. After about twenty
     /// times this gives up with [`io::ErrorKind::ResourceBusy`]. After
     /// [`io::ErrorKind::NotFound`] it reads up to three times, whether a pack
     /// was missing or `read` said so for a reason of its own.
@@ -197,10 +306,11 @@ impl Repository {
         mut read: impl FnMut(&Self) -> Result<T, Failure>,
     ) -> Result<T, Failure> {
         found(file)?;
-        read_only::look(file, |db| {
+        let looked = read_only::look(file, |db| {
             db.execute_batch(sql::ONE_MOMENT)?;
             read(&Self::with(db, file)?)
-        })
+        });
+        looked.map_err(|e| advised(file, e))
     }
     fn ready(db: Connection, file: &Path, durability: Durability) -> Result<Self, Failure> {
         log_ahead(&db)?;
@@ -209,21 +319,33 @@ impl Repository {
     }
     fn with(db: Connection, file: &Path) -> Result<Self, Failure> {
         let real = path_of(&db).unwrap_or_else(|| file.to_path_buf());
-        let (lineage, files) = meta::read(&db, file, real)?;
         let place = Place::of(&db)?;
-        packs(&db, &files)?.iter().try_for_each(Pack::check)?;
+        let (lineage, files) = at_once(&db, |db| {
+            let (lineage, files) = meta::read(db, file, real)?;
+            packs(db, &files)?.iter().try_for_each(Pack::check)?;
+            Ok((lineage, files))
+        })?;
         Ok(Self {
             db,
             files,
             lineage,
             place,
+            broken: OnceCell::new(),
         })
     }
     /// What a SQLite database is, before anything else about it is asked. This
-    /// leaves no trace. A file that is no database is an error.
+    /// leaves no trace, also if a stopped process left a log beside it. A file that
+    /// is no database is an error.
     pub fn recognise(file: &Path) -> Result<Recognised, Failure> {
         found(file)?;
-        read_only::look(file, |db| Ok(meta::recognise(&db)?))
+        if meta::is_ours(file) {
+            return Ok(Recognised::Repository);
+        }
+        let _turn = Turn::at(file);
+        match read_only::look_whatever(file, |db| Ok(meta::recognise(&db)?)) {
+            Err(e) if is_stopped(&e) => Err(stranger(file)),
+            recognised => recognised,
+        }
     }
     /// 32 random bytes from when the repository was created. Its backups have
     /// the same.
@@ -234,6 +356,24 @@ impl Repository {
     /// made with the file system cannot be told from its original.
     pub fn copy(&self) -> Pin {
         self.files.copy
+    }
+    /// Read at one moment, after comparing what the repository says about itself.
+    fn sealed<T>(
+        &self,
+        read: impl FnOnce(&Connection) -> Result<T, Failure>,
+    ) -> Result<T, Failure> {
+        at_once(&self.db, |db| {
+            seal::check(db)?;
+            read(db)
+        })
+    }
+    /// Refuse every write from now on.
+    pub(crate) fn give_up(&self, damage: &str) {
+        self.broken.get_or_init(|| damage.into());
+    }
+    fn is_writable(&self) -> Result<(), Failure> {
+        let damage = self.broken.get().cloned();
+        damage.map_or(Ok(()), |damage| Err(Failure::File(damage)))
     }
     /// Whether this is lent by [`Self::look`], in a read of its own.
     fn is_looking(&self) -> bool {
@@ -313,49 +453,74 @@ impl Repository {
         mut add: impl FnMut(&mut Store<'static>, &Pack) -> Result<(), Failure>,
     ) -> Result<(), Failure> {
         // One read transaction sees either side of a compaction, never both.
-        let is_looking = self.is_looking();
-        let _tx = (!is_looking)
-            .then(|| self.db.unchecked_transaction())
-            .transpose()?;
-        for pack in packs(&self.db, &self.files)? {
-            add(store, &pack)?;
-        }
-        let mut listing = Listing::read(&self.db, &self.files, Listing::default(), |_| false)?;
-        for held in listing.0.iter_mut().rev() {
-            store.attach(held.whole(&self.db)?, held.pin, verify)?;
-        }
-        Ok(())
+        self.sealed(|db| {
+            for pack in packs(db, &self.files)? {
+                add(store, &pack)?;
+            }
+            let mut listing = Listing::read(db, &self.files, Listing::default(), |_| false)?;
+            let mut read = || -> Result<(), Failure> {
+                for held in listing.0.iter_mut().rev() {
+                    store.attach(held.whole(db)?, held.pin, verify)?;
+                }
+                Ok(())
+            };
+            // If they are out of order, there is a way out, so say that.
+            read().or_else(|e| check_order(db).and(Err(e)))
+        })
     }
     /// Packed files in use.
     pub fn packs(&self) -> Result<Vec<Pack>, Failure> {
-        packs(&self.db, &self.files)
+        self.sealed(|db| packs(db, &self.files))
     }
-    /// Current tip of a branch.
+    /// Current tip of a branch. This compares the whole list of branches, so None
+    /// says that there is none and never that one was lost. That takes 0.1 ms with 100
+    /// branches and 8 ms with 10,000. Whoever asks often calls [`Self::branches`] once.
+    /// A damaged list is
+    /// [`Failure::Damaged`], here and wherever a branch is asked for.
     pub fn head(&self, branch: &str) -> Result<Option<Pin>, Failure> {
-        Ok(tip(&self.db, branch)?.map(|(tip, _)| tip))
+        Ok(self.found(branch)?.map(|(tip, _)| tip))
+    }
+    fn found(&self, branch: &str) -> Result<Option<(Pin, i64)>, Failure> {
+        self.sealed(|db| heads::find(db, branch))
     }
     /// How many commits the tip of a branch reaches, itself included, as the
     /// repository has it written down. [`Self::check_heads`] counts them.
     pub fn commits(&self, branch: &str) -> Result<Option<u64>, Failure> {
-        let commits = tip(&self.db, branch)?.map(|(_, commits)| u64::try_from(commits));
+        let commits = self
+            .found(branch)?
+            .map(|(_, commits)| u64::try_from(commits));
         Ok(commits.transpose().map_err(|_| crate::Error::Invalid)?)
     }
     /// Branch names and tips in name order.
     pub fn branches(&self) -> Result<Vec<(String, Pin)>, Failure> {
-        let heads = heads(&self.db)?.into_iter();
+        let heads = self.sealed(heads::all)?.into_iter();
         Ok(heads.map(|(branch, tip, _)| (branch, tip)).collect())
     }
     /// Count what each branch reaches, and refuse a number that is written down
     /// wrong as [`io::ErrorKind::InvalidData`]. This reads every commit of the
-    /// history, but no graph. No history may have more commits than the limit.
-    pub fn check_heads(&self, store: &Store<'_>, limit: usize) -> Result<(), Failure> {
-        for (branch, tip, commits) in heads(&self.db)? {
+    /// history, but no graph. No history may have more commits than the limit. The
+    /// lists of notes and of saved sessions are compared too, and a damaged one is
+    /// [`Failure::Damaged`]. So are segments that lie out of order, and parts that are not
+    /// exactly theirs, also while every commit still loads.
+    ///
+    /// Gives a text for each time that this repository, or the one it was copied from, was
+    /// made by [`Self::recover`]. That is no damage. The page of the format has its lines.
+    pub fn check_heads(&self, store: &Store<'_>, limit: usize) -> Result<Vec<String>, Failure> {
+        let (all, recovered) = self.sealed(|db| {
+            notes::check(db)?;
+            sessions::check(db)?;
+            Listing::to_write(db)?.check_parts(db)?;
+            Ok((heads::all(db)?, notes::of(db, notes::RECOVERED)?))
+        })?;
+        for (branch, tip, commits) in all {
             let found = ancestry(store, &[tip], limit)?.len();
             if i64::try_from(found) != Ok(commits) {
                 let what = format!("branch {branch} has {found} commits and not {commits}");
                 return Err(at(io::ErrorKind::InvalidData, what, &self.files.file).into());
             }
         }
-        Ok(())
+        let text =
+            |note| String::from_utf8(note).map_err(|_| Failure::Damaged(super::Damage::Notes));
+        recovered.into_iter().map(text).collect()
     }
 }

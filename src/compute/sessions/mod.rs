@@ -1,0 +1,462 @@
+//! Sessions saved in the repository that holds their graphs.
+//!
+//! A save is one transaction: what the session was told, the commits that it
+//! learned, a branch that moves with it, and its results. Results only make it
+//! faster to go on. Each has a digest, so a damaged one is computed again.
+//! `docs/session-format.md` describes the tables.
+#[cfg(test)]
+mod again;
+#[cfg(test)]
+mod meanwhile;
+mod open;
+mod refused;
+
+pub use refused::Unopened;
+
+use super::{
+    log::tables::{self, Failed, Gate, Ledger, SessionRow, Start},
+    memo::Recall,
+    timeline::Kept,
+    Checkpoint, Codec, Evolution, Evolve, Index, Log, Operations, Session, Subject,
+};
+use crate::{
+    ordered2::{sessions, Commit, Failure, Repository},
+    Error, Pin,
+};
+use rusqlite::Connection;
+use std::{
+    collections::BTreeSet,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex, MutexGuard, PoisonError,
+    },
+};
+
+/// What one save added, without what the database needs to keep it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Changed {
+    /// Entries of the log.
+    pub entries: u64,
+    /// Rows that say which result holds where.
+    pub rows: u64,
+    /// Results that were not there yet.
+    pub results: u64,
+    /// Bytes of all of these, and of the row of the session. The commits are not
+    /// among them.
+    pub bytes: u64,
+}
+/// Saves sessions into a [`Repository`] and opens them again.
+///
+/// **A save is as durable as the repository was opened.** With
+/// [`Durability::System`](crate::ordered2::Durability::System), a loss of power on
+/// macOS can undo a save that was acknowledged. Whoever comes from `Archive`, which
+/// always asked the device to empty its cache, takes
+/// [`Durability::Device`](crate::ordered2::Durability::Device).
+///
+/// Digests catch accidental damage. They do not protect against someone who
+/// can write to the file.
+pub struct Sessions<C> {
+    /// The copy of the repository that this belongs to.
+    copy: Pin,
+    /// Finds results by cause while the caller writes. None for a repository in
+    /// memory, which has no second connection.
+    reader: Option<Mutex<Connection>>,
+    codec: C,
+    /// The most bytes of everything derived, for all sessions together.
+    capacity: u64,
+    /// The most bytes that a save may write.
+    most: u64,
+    changed: Mutex<Changed>,
+    rejected: AtomicU64,
+    /// What a test does while a save begins once more.
+    #[cfg(test)]
+    during: Mutex<Option<again::During>>,
+}
+/// Every write is a transaction, so a panic elsewhere leaves nothing torn.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+impl<C: Codec> Sessions<C> {
+    /// Save sessions in this repository, and let their results take at most this
+    /// many bytes. That covers the rows that say where each holds. What a session
+    /// was told is kept in full and does not count.
+    ///
+    /// **This limit also decides what opening costs,** in time and in memory. Opening
+    /// reads and holds every saved result that the limit let stay, so without a limit
+    /// it grows with the history. Results that were dropped are computed again when a
+    /// correction reaches them, so a small limit costs work there. It never changes an
+    /// answer.
+    ///
+    /// Computing what was dropped is no logical work of a call. [`Spent::restoring`]
+    /// says how much it was, and [`Options::restoring`] bounds it, which has no bound
+    /// by default. So a call after opening is refused at the same logical point as
+    /// without a stop, whatever this limit is, if nothing was in doubt at the save.
+    ///
+    /// [`Spent::restoring`]: crate::compute::Spent::restoring
+    /// [`Options::restoring`]: crate::compute::Options::restoring
+    ///
+    /// The first call makes the tables. From then on a version of Knotrail that
+    /// does not know them can read the repository but not write to it.
+    pub fn of(repository: &mut Repository, codec: C, capacity: u64) -> Result<Self, Failure> {
+        let is_new = !repository.read(|tx| sessions::are_kept(tx))?;
+        if is_new {
+            repository.transact(|tx| {
+                // Somebody else may have been faster.
+                if !sessions::are_kept(tx)? {
+                    tables::create(tx).map_err(|failed| match failed {
+                        Failed::Store(failure) => failure,
+                        _ => Error::Invalid.into(),
+                    })?;
+                }
+                Ok(())
+            })?;
+        }
+        Ok(Self {
+            copy: repository.copy(),
+            reader: repository.reader()?.map(Mutex::new),
+            codec,
+            capacity,
+            most: u64::MAX,
+            changed: Mutex::default(),
+            rejected: AtomicU64::new(0),
+            #[cfg(test)]
+            during: Mutex::default(),
+        })
+    }
+    /// Refuse a save with [`Error::Limit`] if it would write more bytes than
+    /// this, as [`Changed::bytes`] counts them. The file then stays as it was,
+    /// and the same save can be tried again.
+    pub fn with_most_written(self, bytes: u64) -> Self {
+        Self {
+            most: bytes,
+            ..self
+        }
+    }
+    /// What the latest save that succeeded here wrote.
+    pub fn written(&self) -> Changed {
+        *lock(&self.changed)
+    }
+    /// Results that were found damaged and not used. Each is computed again when
+    /// it is needed. One that is missing is not counted, and neither is one that
+    /// could not be read.
+    pub fn rejected(&self) -> u64 {
+        self.rejected.load(Ordering::Relaxed)
+    }
+    /// Bytes of everything derived, for all sessions.
+    pub fn held(&self, repository: &Repository) -> Result<u64, Failed> {
+        self.belongs(repository)?;
+        let held = repository.read(tables::held);
+        held.map_err(|failed| self.explain(repository, failed))
+    }
+    /// Drop every result and all that says where one holds, for all sessions. No
+    /// answer changes, and whoever saves next writes what it knows again.
+    ///
+    /// This is the repair for derived data that
+    /// [`audit`](crate::compute::tables::audit) refuses. A save does it by itself if the
+    /// damage is in its way. Damage that no save meets stays until this is called, and
+    /// costs time only.
+    ///
+    /// SQLite checks the whole file before and after. If anything else in it is damaged,
+    /// this is refused as [`Failed::File`] and changes nothing.
+    pub fn forget_results(&self, repository: &mut Repository) -> Result<(), Failed> {
+        self.belongs(repository)?;
+        let done = repository.save_with(&[], (&[], Failed::Unpublished), None, |tx| {
+            tables::guarded(tx, Start::Forget, |_| Ok(()))
+        });
+        done.map_err(|failed| self.explain(repository, failed))
+    }
+    /// Keep an index, and open the session of this name with it from now on, so that
+    /// opening asks nobody about every occurrence.
+    ///
+    /// It has to describe the commit of the first tick, or the one that the session
+    /// follows if there is no tick yet, and to be made from a store that was loaded
+    /// from here. Opening does without one that is lost or describes something
+    /// else, unless [`Options::needs_index`](super::Options::needs_index) is set. An
+    /// index that the options name comes first.
+    pub fn save_index(
+        &self,
+        repository: &mut Repository,
+        name: &str,
+        index: &Index,
+    ) -> Result<(), Failed> {
+        self.belongs(repository)?;
+        let lineage = repository.lineage();
+        let kept = repository.keep_with((index.pin(), index.segment()), |tx| {
+            tables::set_index(tx, &lineage, name, index.pin())
+        });
+        kept.map_err(|failed| self.explain(repository, failed))
+    }
+    /// What the latest save under a name wrote, among it the number of entries and
+    /// the digest of the last one. None if there is no such session. This reads the
+    /// row of the session and the two ends of its log.
+    pub fn look(&self, repository: &Repository, name: &str) -> Result<Option<SessionRow>, Failed> {
+        self.belongs(repository)?;
+        let row = repository.read(|tx| tables::look(tx, &repository.lineage(), name));
+        row.map_err(|failed| self.explain(repository, failed))
+    }
+    fn belongs(&self, repository: &Repository) -> Result<(), Error> {
+        match repository.copy() == self.copy {
+            true => Ok(()),
+            false => Err(Error::Unsupported),
+        }
+    }
+    /// Save a session under a name. Saving again writes only what is new.
+    ///
+    /// Every commit that it followed since the last save has to be in the repository,
+    /// also one that it no longer follows. Otherwise this is refused as
+    /// [`Failed::Unpublished`], which names it. Publish it and save again. It is refused as [`Error::Stale`] if somebody else
+    /// saved under this name since, or if the name is taken by a session that this
+    /// one does not go on from. After a refusal the file and the session are as
+    /// they were.
+    ///
+    /// If damage to the saved results is in the way, this begins once more by itself, in
+    /// a new transaction that reads everything again, and drops the results of all
+    /// sessions if they are still damaged. No answer changes. Damage anywhere else is
+    /// refused and drops nothing, as [`Failed::File`] if SQLite finds it.
+    ///
+    /// **This reads the whole log of the session,** so it takes longer the longer the log
+    /// is. If an entry is missing, out of order or damaged, the save is refused and the
+    /// session in memory goes on.
+    ///
+    /// **A saved session keeps its name.** Saving it under a second one is refused as
+    /// [`Error::Stale`] too, although nobody else saved anything: there is no log
+    /// under that name that this session could go on from. The same holds for an
+    /// evolution. To have another one, begin it anew and tell it the same.
+    ///
+    /// **[`Failure::Committed`] is no refusal.** Everything was saved, and the file was
+    /// moved or replaced meanwhile. Open the session again where it is now. This one
+    /// cannot be saved any more.
+    ///
+    /// Nothing of a probe can be saved. For the session of an evolution use
+    /// [`Sessions::save_evolution`].
+    pub fn save<O>(
+        &self,
+        repository: &mut Repository,
+        name: &str,
+        session: &mut Session<O>,
+    ) -> Result<(), Failed>
+    where
+        O: Operations<Value = C::Value>,
+    {
+        self.save_on(repository, name, None, session)
+    }
+    /// The same, and move a branch to the commit that the session follows, or make
+    /// the branch there. Both happen or neither.
+    ///
+    /// The commit has to descend from the tip of the branch. Otherwise this is
+    /// refused as [`Error::Stale`].
+    pub fn save_on<O>(
+        &self,
+        repository: &mut Repository,
+        name: &str,
+        branch: Option<&str>,
+        session: &mut Session<O>,
+    ) -> Result<(), Failed>
+    where
+        O: Operations<Value = C::Value>,
+    {
+        if session.subject() == Subject::Evolution {
+            return Err(Error::Unsupported.into());
+        }
+        let saved = self.store(repository, name, branch, session, &[], None)?;
+        Ok(session.hand_over(saved)?)
+    }
+    /// Save an evolution with every commit that it learned and still names. See
+    /// [`Sessions::save`].
+    pub fn save_evolution<O>(
+        &self,
+        repository: &mut Repository,
+        name: &str,
+        evolution: &mut Evolution<O>,
+    ) -> Result<(), Failed>
+    where
+        O: Evolve<Value = C::Value>,
+    {
+        self.save_evolution_on(repository, name, None, evolution)
+    }
+    /// The same, and move a branch to the commit for the next tick, as with
+    /// [`Sessions::save_on`]. After a change to the past the learned commits no
+    /// longer descend from those before, so they need a branch of their own.
+    pub fn save_evolution_on<O>(
+        &self,
+        repository: &mut Repository,
+        name: &str,
+        branch: Option<&str>,
+        evolution: &mut Evolution<O>,
+    ) -> Result<(), Failed>
+    where
+        O: Evolve<Value = C::Value>,
+    {
+        let session = evolution.session();
+        let saved = self.store(repository, name, branch, session, evolution.learned(), None)?;
+        Ok(evolution.hand_over(saved)?)
+    }
+    /// Save a session with a [checkpoint](Session::checkpoint) that it just made.
+    /// Both are kept or neither. The session goes on following the branch that it
+    /// was saved on.
+    ///
+    /// Refused as [`Error::Missing`] if no entry of its log names the checkpoint, and
+    /// otherwise as [`Sessions::save`] is. Nobody goes on from it before a
+    /// [receipt](Session::admit) is saved. To verify it, take the
+    /// [log](Sessions::log).
+    pub fn save_checkpoint<O>(
+        &self,
+        repository: &mut Repository,
+        name: &str,
+        session: &mut Session<O>,
+        checkpoint: &Checkpoint,
+    ) -> Result<(), Failed>
+    where
+        O: Operations<Value = C::Value>,
+    {
+        if session.subject() == Subject::Evolution {
+            return Err(Error::Unsupported.into());
+        }
+        let saved = self.store(repository, name, None, session, &[], Some(checkpoint))?;
+        Ok(session.hand_over(saved)?)
+    }
+    /// The same for an evolution.
+    pub fn save_evolution_checkpoint<O>(
+        &self,
+        repository: &mut Repository,
+        name: &str,
+        evolution: &mut Evolution<O>,
+        checkpoint: &Checkpoint,
+    ) -> Result<(), Failed>
+    where
+        O: Evolve<Value = C::Value>,
+    {
+        let (session, learned) = (evolution.session(), evolution.learned());
+        let saved = self.store(repository, name, None, session, learned, Some(checkpoint))?;
+        Ok(evolution.hand_over(saved)?)
+    }
+    /// The log of a saved session with its checkpoints, to verify one while the
+    /// session goes on. None if there is none of that name.
+    pub fn log(&self, repository: &Repository, name: &str) -> Result<Option<Log>, Failed> {
+        self.belongs(repository)?;
+        repository.read(|tx| tables::load(tx, &repository.lineage(), name))
+    }
+    fn store<O>(
+        &self,
+        repository: &mut Repository,
+        name: &str,
+        branch: Option<&str>,
+        session: &Session<O>,
+        learned: &[Commit],
+        checkpoint: Option<&Checkpoint>,
+    ) -> Result<super::Saved, Failed>
+    where
+        O: Operations<Value = C::Value>,
+    {
+        self.belongs(repository)?;
+        if session.state().is_probe() {
+            return Err(Error::Unsupported.into());
+        }
+        let named = named(session);
+        // The same one can have been learned again after a correction.
+        let mut seen = BTreeSet::new();
+        let mut commits: Vec<&Commit> = learned.iter().collect();
+        commits.retain(|c| named.contains(&c.pin()) && seen.insert(c.pin()));
+        let named: Vec<Pin> = named.into_iter().collect();
+        let lineage = repository.lineage();
+        let head = branch.map(|branch| (branch, session.revision()));
+        let write = |gate: &Gate<'_>, is_anew| {
+            let mut ledger = Ledger::open(gate)?;
+            let (codec, to) = (&self.codec, branch.map(Some));
+            let mut put = tables::put(gate, &lineage, name, codec, session, to)?;
+            let known = &put.known;
+            if is_anew {
+                ledger.doubt(known.id)?;
+            }
+            let lacks = tables::derive(&mut ledger, &put, session, |ledger| match put.is_sound {
+                true => tables::place(ledger, known, codec, session, self.capacity),
+                // It holds results from before somebody found one to be wrong.
+                false => Ok(true),
+            })?;
+            if let Some(checkpoint) = checkpoint {
+                tables::keep(gate.tx(), &lineage, name, checkpoint)?;
+            }
+            let written = tables::vouch(&mut ledger, known, session, lacks);
+            let (bytes, rows, results) = ledger.written;
+            ledger.close()?;
+            put.confirm(gate.tx())?;
+            let changed = Changed {
+                entries: put.entries,
+                rows,
+                results,
+                bytes: put.bytes + bytes,
+            };
+            if changed.bytes > self.most {
+                return Err(Error::Limit.into());
+            }
+            put.saved.with(written, (put.refuted, put.is_sound));
+            #[cfg(test)]
+            self.meet(again::Moment::Written, is_anew);
+            Ok((put.saved, changed))
+        };
+        let mut save = |start| {
+            // Somebody else can have repaired it since the first attempt.
+            let is_anew = start == Start::Damaged;
+            repository.save_with(&commits, (&named, Failed::Unpublished), head, |tx| {
+                tables::guarded(tx, start, |gate| write(gate, is_anew))
+            })
+        };
+        // What is derived contradicts itself, and nothing was written. After damage SQLite
+        // refuses every other write of a transaction, so this takes a new one. Somebody
+        // else can have written meanwhile, so it takes over nothing that the first read.
+        let mut done = save(Start::Healthy);
+        if let Err(Failed::Derived) = done {
+            #[cfg(test)]
+            self.meet(again::Moment::Between, true);
+            done = save(Start::Damaged);
+        }
+        let (saved, changed) = done.map_err(|failed| self.explain(repository, failed))?;
+        *lock(&self.changed) = changed;
+        Ok(saved)
+    }
+}
+impl<C> Sessions<C> {
+    /// Name the damage, if SQLite only says that there is some. If it cannot be repaired,
+    /// the repository takes no write any more.
+    pub(super) fn explain(&self, repository: &Repository, failed: Failed) -> Failed {
+        let mut failed = Some(failed);
+        let said = repository.read(|tx| {
+            let said = failed.take().map(|failed| tables::explain(tx, failed));
+            Ok::<_, Failed>(said)
+        });
+        let failed = match (said, failed) {
+            (Ok(Some(failed)), _) | (_, Some(failed)) | (Err(failed), None) => failed,
+            (Ok(None), None) => Failed::Derived,
+        };
+        if let Failed::File(said) = &failed {
+            repository.give_up(said);
+        }
+        failed
+    }
+}
+/// Commits that this save names and no earlier one did.
+fn named<O: Operations>(session: &Session<O>) -> BTreeSet<Pin> {
+    let notes = &session.state().notes;
+    let mut named = BTreeSet::from_iter(notes.named());
+    let (moves, saved) = (notes.moves(), notes.saved_ticks());
+    let first = if moves.all.is_some() { 0 } else { saved };
+    let ticks = (first..session.ticks()).chain(moves.ticks.keys().copied());
+    named.extend(ticks.filter_map(|tick| session.revision_at(tick)));
+    named.insert(session.revision());
+    named
+}
+impl<C: Codec> Recall<C::Value> for Sessions<C> {
+    fn recall(&self, cause: &Pin) -> Option<Kept<C::Value>> {
+        let reader = lock(self.reader.as_ref()?);
+        let found: Result<Option<Kept<C::Value>>, _> = tables::recall(&reader, &self.codec, cause);
+        found.unwrap_or_else(|failure| {
+            // One that could not be read now, for example because the database is
+            // busy, is as good as missing. That says nothing against it.
+            let is_damaged = matches!(failure, Failure::Graph(_));
+            self.rejected
+                .fetch_add(is_damaged.into(), Ordering::Relaxed);
+            None
+        })
+    }
+}

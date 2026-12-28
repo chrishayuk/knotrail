@@ -2,6 +2,9 @@
 //! An evolution that computes with each change computes what the change affects.
 //! What was given up or has only been resumed waits until something needs it.
 mod learning;
+#[cfg(feature = "sqlite")]
+#[path = "saved/shelf.rs"]
+mod shelf;
 
 use knotrail::{compute::*, ordered2::*};
 use learning::{base, body, build, wire, Toy, LIMITS, SOURCE};
@@ -80,11 +83,11 @@ fn a_change_does_not_compute_again_what_was_released() {
     assert!(runs(&evolution) > FEW);
     assert!(holds(&evolution, &store, 0));
 }
-/// The archive keeps no results, so whatever is computed runs.
+/// The shelf keeps no results, so whatever is computed runs.
 #[cfg(feature = "sqlite")]
 #[test]
 fn the_first_tick_after_a_restart_does_not_compute_the_past() {
-    use std::{env, fs, process, sync::Arc};
+    use std::{env, fs, process};
     struct Bits;
     impl Codec for Bits {
         type Value = f64;
@@ -101,11 +104,11 @@ fn the_first_tick_after_a_restart_does_not_compute_the_past() {
     let file = env::temp_dir().join(format!("knotrail-rest-{}", process::id()));
     let mut store = Store::new();
     let mut unsaved = learned(&mut store);
-    let archive = Arc::new(Archive::open(&file, Bits, 0).unwrap());
-    archive.save_evolution("rest", &unsaved).unwrap();
+    let shelf = shelf::Shelf::open(&file, Bits, 0);
+    shelf.save_evolution("rest", &store, &mut unsaved).unwrap();
 
-    let resumed = archive.resume_evolution("rest", Toy::default(), &mut store, LIMITS);
-    let (mut resumed, _) = resumed.unwrap().unwrap();
+    let resumed = shelf.resume_evolution("rest", Toy::default(), &mut store, LIMITS);
+    let mut resumed = resumed.unwrap().unwrap();
     // Those that count need every tick before, and so do editors.
     runs(&resumed);
     for evolution in [&mut resumed, &mut unsaved] {

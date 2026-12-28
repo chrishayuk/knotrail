@@ -1,13 +1,14 @@
 //! What a running session was told and no save has taken yet.
-use super::{Entry, Fact};
+use super::{checkpoint::Receipt, standing::Standings, Entry, Fact};
 use crate::{
     compute::{
+        dirty::Written,
         evidence::{Correction, Evidence},
         Codec, Place, Work,
     },
     Error, Pin,
 };
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
 /// What one call told. Values are shared with the evidence.
 pub(in crate::compute) enum Note<V> {
@@ -23,6 +24,13 @@ pub(in crate::compute) enum Note<V> {
     Rebase {
         base: Box<Pin>,
     },
+    Checkpoint {
+        checkpoint: Box<Pin>,
+        ticks: u64,
+        /// The entry of the one that it builds on. The checkpoint itself says so.
+        builds_on: Option<u64>,
+    },
+    Verified(Box<Receipt>),
 }
 /// A note, the commit for the next tick after that call and the logical work that
 /// it was allowed, if that was bounded.
@@ -61,6 +69,13 @@ impl<V> Noted<V> {
                 reason: reason.as_deref().copied(),
             },
             Note::Rebase { base } => Fact::Rebase { base: **base },
+            Note::Checkpoint {
+                checkpoint, ticks, ..
+            } => Fact::Checkpoint {
+                checkpoint: **checkpoint,
+                ticks: *ticks,
+            },
+            Note::Verified(receipt) => Fact::Verified((**receipt).clone()),
         };
         Entry::seal(
             Some(before),
@@ -83,9 +98,29 @@ pub struct Saved {
     before: u64,
     entries: u64,
     last: Pin,
+    #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
     ticks: u64,
+    /// None if it was not saved into tables.
+    #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
+    pub(super) derived: Option<Written>,
+    #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
+    sound: (Option<u64>, bool),
 }
 impl Saved {
+    #[cfg(feature = "sqlite")]
+    pub(in crate::compute) fn with(&mut self, derived: Written, sound: (Option<u64>, bool)) {
+        (self.derived, self.sound) = (Some(derived), sound);
+    }
+    /// How many receipts in the repository found a difference by then, if that is
+    /// known, and whether the results of the session count nevertheless.
+    #[cfg(feature = "sqlite")]
+    pub(in crate::compute) fn sound(&self) -> (Option<u64>, bool) {
+        self.sound
+    }
+    #[cfg(feature = "sqlite")]
+    pub(in crate::compute) fn derived(&self) -> Option<Written> {
+        self.derived
+    }
     /// Number of entries in the log, the beginning included.
     pub fn entries(&self) -> u64 {
         self.entries
@@ -96,10 +131,13 @@ impl Saved {
     }
 }
 /// Ticks that were saved and run on another commit now.
+///
+/// Each with the number of the last entry that moved it, so that a save which is
+/// handed over late takes away only what it wrote.
 #[derive(Default)]
 pub(in crate::compute) struct Moved {
-    pub is_all: bool,
-    pub ticks: BTreeSet<u64>,
+    pub all: Option<u64>,
+    pub ticks: BTreeMap<u64, u64>,
 }
 fn bounded(limit: Work) -> Option<Work> {
     Some(limit).filter(|limit| *limit != Work::UNLIMITED)
@@ -113,6 +151,8 @@ pub(in crate::compute) struct Notes<V> {
     unsaved: Vec<Noted<V>>,
     saved: Option<Saved>,
     moved: Moved,
+    /// The checkpoints so far, also what no save has taken yet of them.
+    standings: Standings,
 }
 impl<V> Notes<V> {
     pub fn new(base: Pin, limit: Work) -> Self {
@@ -122,6 +162,7 @@ impl<V> Notes<V> {
             unsaved: vec![],
             saved: None,
             moved: Moved::default(),
+            standings: Standings::default(),
         }
     }
     pub fn base(&self) -> (Pin, Option<Work>) {
@@ -130,21 +171,35 @@ impl<V> Notes<V> {
     pub fn unsaved(&self) -> &[Noted<V>] {
         &self.unsaved
     }
+    pub fn standings(&self) -> &Standings {
+        &self.standings
+    }
+    pub fn admit(&mut self, receipt: &Receipt) -> Result<bool, super::Unadmitted> {
+        self.standings.admit(receipt)
+    }
     pub fn add(&mut self, note: Note<V>, commit: Pin, limit: Work) {
+        self.standings.note(self.next(), &note);
         self.unsaved.push(Noted {
             note,
             commit,
             limit: bounded(limit).map(Box::new),
         });
     }
-    /// A tick runs on another commit now. Only one that was saved matters.
+    /// The number of the entry that is noted next.
+    fn next(&self) -> u64 {
+        let saved = self.saved.as_ref().map_or(1, |saved| saved.entries);
+        saved + self.unsaved.len() as u64
+    }
+    /// A tick runs on another commit now. The entry that does this is noted next.
     pub fn moved(&mut self, tick: u64) {
-        if self.saved.as_ref().is_some_and(|saved| tick < saved.ticks) {
-            self.moved.ticks.insert(tick);
+        // Also one that the last save lacks, since the save after it may be made
+        // already and not handed over.
+        if self.saved.is_some() {
+            self.moved.ticks.insert(tick, self.next());
         }
     }
     pub fn moved_all(&mut self) {
-        self.moved.is_all = self.saved.is_some();
+        self.moved.all = self.saved.is_some().then(|| self.next());
     }
     #[cfg(feature = "sqlite")]
     pub fn moves(&self) -> &Moved {
@@ -170,6 +225,8 @@ impl<V> Notes<V> {
             entries: last.number() + 1,
             last: last.digest(),
             ticks,
+            derived: None,
+            sound: (None, true),
         }
     }
     pub fn hand_over(&mut self, saved: Saved) -> Result<(), Error> {
@@ -180,14 +237,44 @@ impl<V> Notes<V> {
             return Err(Error::Stale);
         }
         self.unsaved.drain(..(saved.entries - before) as usize);
-        let is_complete = self.unsaved.is_empty();
-        self.saved = Some(saved);
-        self.moved = Moved {
-            // The session went on before this, so what moved then is not known.
-            is_all: !is_complete,
-            ticks: BTreeSet::new(),
-        };
+        let entries = saved.entries;
+        self.moved.ticks.retain(|_, entry| *entry >= entries);
+        self.moved.all = self.moved.all.filter(|entry| *entry >= entries);
+        if self.saved.replace(saved).is_none() && !self.unsaved.is_empty() {
+            // The session went on before its first save was handed over, and what
+            // moved since is not known.
+            self.moved.all = Some(entries);
+        }
         Ok(())
+    }
+    /// Commits that nothing derives again and that no save has taken yet.
+    #[cfg(feature = "sqlite")]
+    pub fn named(&self) -> Vec<Pin> {
+        let begun = self.saved.is_none().then_some(self.base.0);
+        let told = self.unsaved.iter().filter_map(|noted| match &noted.note {
+            Note::Revise { .. } => Some(noted.commit),
+            Note::Rebase { base } => Some(**base),
+            _ => None,
+        });
+        begun.into_iter().chain(told).collect()
+    }
+    /// Begin where a log did, and go on behind its last entry. Every row of a tick
+    /// is known to be right unless this is told otherwise.
+    #[cfg(feature = "sqlite")]
+    pub fn opened(
+        (first, last): (&Entry, &Entry),
+        ticks: u64,
+        is_right: bool,
+        standings: Standings,
+    ) -> Self {
+        let base = (first.commit(), first.limit());
+        let mut notes = Self::new(base.0, Work::UNLIMITED);
+        let saved = notes.saved((first.digest(), last), ticks);
+        notes.made(saved, base, standings);
+        if is_right {
+            notes.moved.all = None;
+        }
+        notes
     }
     pub fn clear(&mut self) {
         self.unsaved.clear();
@@ -195,13 +282,14 @@ impl<V> Notes<V> {
     /// The session was made from a log that ends like this. Whether what is
     /// derived from it is still there is not known, so the next save looks.
     /// It began with this commit and limit, not with those it was made under.
-    pub fn made(&mut self, saved: Saved, base: (Pin, Option<Work>)) {
+    pub fn made(&mut self, saved: Saved, base: (Pin, Option<Work>), standings: Standings) {
+        self.standings = standings;
         self.base = base;
         self.unsaved.clear();
-        self.saved = Some(saved);
         self.moved = Moved {
-            is_all: true,
-            ticks: BTreeSet::new(),
+            all: Some(saved.entries - 1),
+            ticks: BTreeMap::new(),
         };
+        self.saved = Some(saved);
     }
 }

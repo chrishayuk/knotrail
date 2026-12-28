@@ -33,6 +33,19 @@ impl Revisions {
         let pin = self.pins.get(usize::try_from(tick).ok()?).copied();
         (tick <= self.ticks).then(|| pin.unwrap_or(self.tip()))
     }
+    /// The commit at a tick, and at every later one with another commit than the
+    /// tick before it.
+    pub fn runs(&self, start: u64) -> Vec<(u64, Pin)> {
+        let mut runs: Vec<(u64, Pin)> = vec![];
+        // Every tick behind the last pin runs on that.
+        for tick in start..=self.ticks.min(start.max(self.pins.len() as u64)) {
+            let pin = self.at(tick).unwrap_or(self.tip());
+            if runs.last().is_none_or(|(_, last)| *last != pin) {
+                runs.push((tick, pin));
+            }
+        }
+        runs
+    }
     pub fn set(&mut self, tick: u64, pin: Pin) {
         // Whatever comes behind it stays as it is.
         let spelled = (tick + 1).min(self.ticks) as usize + 1;
@@ -42,7 +55,6 @@ impl Revisions {
         self.pins[tick as usize] = pin;
     }
     /// Let this tick and all after it run on one commit.
-    #[cfg(any(feature = "sqlite", test))]
     pub fn set_from(&mut self, tick: u64, pin: Pin) {
         self.pins.resize(tick as usize, self.tip());
         self.pins.push(pin);

@@ -24,6 +24,14 @@ impl<O: Operations> Session<O> {
         difference: &Difference,
         ticks: Range<u64>,
     ) -> Result<BTreeSet<Id>, Refusal<O::Error>> {
+        if let Some(listed) = self.state.stale.listed_in() {
+            let listed = Graph::open(graph.store(), listed)?;
+            for id in &difference.rewritten - &difference.removed {
+                if !listed.contains(id)? {
+                    self.state.announce(id);
+                }
+            }
+        }
         let mut touched = BTreeSet::new();
         let edited = || difference.changed.iter().chain(&difference.removed);
         self.state.learn(graph, edited().copied())?;
@@ -88,7 +96,16 @@ impl<O: Operations> Session<O> {
         })
     }
     fn next_tick(&mut self, graph: &Graph<'_>, tick: u64) -> Result<Trace, Refusal<O::Error>> {
-        let seeds: BTreeSet<Id> = match tick.checked_sub(1) {
+        let (seeds, lost): (BTreeSet<Id>, _) = match tick.checked_sub(1) {
+            // Nothing is known of any occurrence yet, and nobody asks for one. A
+            // probe has to name what it touches.
+            None if self.options.evaluation == Evaluation::OnDemand && !self.state.is_probe() => {
+                self.meter.proceed()?;
+                let (count, _) = graph.counts()?;
+                self.state.doubt_everything(graph.commit(), count);
+                self.meter.invalidated(count as usize);
+                return Ok(Trace::default());
+            }
             None => {
                 let all = everything(&self.meter, graph, tick)?;
                 return self.change_fully(graph, all);
@@ -97,10 +114,12 @@ impl<O: Operations> Session<O> {
             // as current now as it was then.
             Some(last) => {
                 let difference = between(&self.meter, self.graphs(graph).at(last)?.graph(), graph)?;
+                self.state.learn_readers(graph)?;
                 let evidence = &self.state.evidence;
                 let supplied = evidence.at(tick).chain(evidence.at(last));
                 // A reader of an earlier tick that is in doubt at the last one
-                // is in doubt here by itself, like anything else.
+                // is in doubt here by itself, like anything else, and so is all
+                // above it. One that is lost counts as settled.
                 let delayed = self.state.delays.settled.iter().copied();
                 let topics = &self.state.topics;
                 let others = difference.changed.iter().chain(&difference.removed);
@@ -112,20 +131,32 @@ impl<O: Operations> Session<O> {
                     })
                     .collect();
                 // What was in doubt stays so by itself. Only a change that is
-                // computed at once has to go through it.
+                // computed at once has to go through it. What is lost is no part of
+                // the change, but this tick has to have it too.
                 let is_eager = self.evaluation() == Evaluation::Eager;
-                let in_doubt = is_eager.then(|| self.state.stale.at_last());
+                let in_doubt = match is_eager {
+                    true => self.in_doubt_at_last(graph)?,
+                    false => vec![],
+                };
+                let (lost, in_doubt): (Vec<Id>, _) = in_doubt
+                    .into_iter()
+                    .partition(|id| self.state.is_lost((last, *id)));
                 let seeds: BTreeSet<Id> = supplied
                     .chain(delayed)
-                    .chain(in_doubt.into_iter().flatten())
+                    .chain(in_doubt)
                     .chain(self.state.watchers(graph, &touched, tick)?)
                     .chain(difference.changed)
                     .collect();
                 self.clear(tick, &difference.removed);
-                &seeds - &difference.removed
+                (&seeds - &difference.removed, lost)
             }
         };
-        self.change(graph, seeds.into_iter().map(|id| (tick, id)).collect())
+        let seeds = seeds.into_iter().map(|id| (tick, id)).collect();
+        let mut trace = self.change(graph, seeds)?;
+        let lost = lost.into_iter().map(|id| (tick, id));
+        let lost: BTreeSet<Place> = lost.filter(|place| self.state.is_lost(*place)).collect();
+        trace.extend(self.evaluate(graph, lost)?);
+        Ok(trace)
     }
     /// Record that occurrences are absent at a tick.
     fn clear(&mut self, tick: u64, removed: &BTreeSet<Id>) {
@@ -312,6 +343,9 @@ impl<O: Operations> Session<O> {
             self.state.results.forget(id);
             self.state.forget_marks(id);
         }
+        if !self.state.is_probe() {
+            self.state.list_in(graph.commit());
+        }
         Ok(trace)
     }
     /// Run one tick on another commit, or the next one if it is still to
@@ -342,7 +376,6 @@ impl<O: Operations> Session<O> {
     }
     /// Run this tick and all after it on another commit, while nothing is known
     /// from there on. This costs what is different, however many ticks follow.
-    #[cfg(feature = "sqlite")]
     pub(in crate::compute) fn redirect_rest(
         &mut self,
         tick: u64,

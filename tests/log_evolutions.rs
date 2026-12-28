@@ -229,6 +229,7 @@ fn a_learner_that_is_not_deterministic_is_refused_with_both_commits() {
             entry,
             logged,
             made,
+            ..
         } => {
             assert_eq!(logged, log.entries()[entry as usize].commit());
             assert_ne!(logged, made);
@@ -272,6 +273,12 @@ fn another_contract_is_refused_by_name() {
     let made = log.evolution(Pupil::default(), &Other, &mut store, LIMITS, budget);
     let message = made.unwrap_err().to_string();
     assert!(message.ends_with(" codec"), "{message}");
+    // Nor is an evolution a session.
+    let budget = Budget::UNLIMITED;
+    let made = log.session(Pupil::default(), &Bits, &store, LIMITS, budget);
+    let logged = Subject::Evolution;
+    assert_eq!(log.begin().subject, logged);
+    assert_eq!(made.unwrap_err(), Unmade::Subject { logged });
     // Nor does another codec go on with it.
     let (_, saved) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
     e.hand_over(saved).unwrap();

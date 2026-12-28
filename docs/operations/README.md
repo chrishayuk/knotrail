@@ -33,7 +33,7 @@ A tick records inputs. A commit records a graph revision. The same commit can yi
 
 ## Find an operation
 
-This preview includes traversal, bounded queries and repositories. The six-node execution example uses experimental ordered2 and compute features. Operations that wait or edit the graph use the same features and a different story, a [small shop](../cli.md#run-a-graph-that-waits-and-changes) that you can run from the command line. Substitution has its own [guide](../substitution.md). A general visual editor for these experiments is planned. This guide and its recordings require the tutorial checkout.
+This preview includes traversal, bounded queries and repositories. The six-node execution example uses the ordered2 and compute features. Operations that wait or edit the graph use the same features and a different story, a [small shop](../cli.md#run-a-graph-that-waits-and-changes) that you can run from the command line. Substitution has its own [guide](../substitution.md). A general visual editor for these experiments is planned. This guide and its recordings require the tutorial checkout.
 
 
 ### Create

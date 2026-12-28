@@ -14,6 +14,8 @@ pub enum Kind {
     Repository,
     /// A repository that a version before 0.9 wrote.
     Older,
+    /// Sessions that a version before 0.9 saved in a file of their own.
+    Sessions,
     /// Part of a repository, in a file of its own.
     Pack,
     /// A database of something else, or a journal of ordered1, which only the
@@ -35,6 +37,7 @@ impl fmt::Display for Kind {
             Self::Snapshot => "an ordered1 snapshot",
             Self::Repository => "a repository",
             Self::Older => "a repository of an older format, written by v0.4 to v0.8",
+            Self::Sessions => "a file of sessions saved by v0.4 to v0.8",
             Self::Pack => "a pack of a repository",
             Self::Database => "a SQLite database of something else",
             Self::Directory => "a directory",
@@ -74,6 +77,7 @@ impl Kind {
             match what.map_err(|e| format!("{file} cannot be read: {e}"))? {
                 Recognised::Repository => Self::Repository,
                 Recognised::Older => Self::Older,
+                Recognised::Sessions => Self::Sessions,
                 Recognised::Other => Self::Database,
             },
         )
@@ -83,6 +87,8 @@ impl Kind {
         match self {
             Self::Snapshot => "Turn it into one with knotrail-convert",
             Self::Older => "knotrail-convert converts it",
+            Self::Sessions => "This version does not read it. knotrail v0.7.7 does, and v0.8 too if v0.4.2 or later \
+                 wrote it",
             Self::Pack => {
                 "Name the repository, which is the file beside it that its name begins with"
             }

@@ -2,8 +2,9 @@
 use super::{
     budget::{Spent, Work},
     check,
+    evidence::Evidence,
     index::Base,
-    log::{Note, Saved},
+    log::{Note, Saved, Standings, Subject},
     memo::{Memo, Recall},
     meter::Meter,
     order::Order,
@@ -15,16 +16,25 @@ use super::{
     trace::Trace,
     trail,
     unwind::concluded,
-    Absent, Mismatch, Operations, Options, Place, Refusal, Wait,
+    Absent, Checked, Operations, Options, Place, Refusal, Unindexed, Wait,
 };
-#[cfg(feature = "sqlite")]
-use super::{evidence::Evidence, stale::Stale};
 use crate::{ordered2::Graph, Error, Hex, Id, Pin};
-use std::{collections::BTreeSet, fmt, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    sync::Arc,
+};
 
 mod change;
+mod checkpoint;
+#[cfg(all(test, feature = "sqlite"))]
+mod cost;
 mod edit;
+#[cfg(feature = "sqlite")]
+mod opened;
 mod read;
+#[cfg(test)]
+mod settled;
 
 /// Where it stands. Results are read with its methods.
 impl<O: Operations> fmt::Debug for Session<O> {
@@ -71,6 +81,10 @@ pub enum Status<'s, V> {
     /// It waits for these. Once one arrives it is looked at again, and so is
     /// everything that waits for it in turn.
     Pending(&'s [Wait]),
+    /// It has one of the two, but not here yet: this session was made again from
+    /// its [log](super::Log), and nothing has asked for this result since.
+    /// [`Session::demand`] brings it back.
+    Lost,
 }
 impl<V> Kept<V> {
     pub(super) fn status(&self) -> Status<'_, V> {
@@ -91,12 +105,15 @@ pub struct Session<O: Operations> {
     options: Options,
     state: State<O::Value>,
     memo: Memo<O::Value>,
-    archive: Option<Arc<dyn Recall<O::Value>>>,
+    /// What is saved, to look for results there.
+    saved: Option<Arc<dyn Recall<O::Value>>>,
     meter: Meter,
     /// Whether an evolution decides where one call ends and the next begins.
     is_driven: bool,
     /// Whether all calls count as one, because the log is followed again.
     is_remaking: bool,
+    /// The number of ticks before the checkpoint that this was made from, or zero.
+    went_on_from: u64,
     /// What this call of an evolution put in doubt, or would have. Nothing is
     /// followed through these twice. Whoever computes with each change computes
     /// them once the graphs are known.
@@ -109,21 +126,21 @@ impl<O: Operations> Session<O> {
     /// asked before each row.
     pub fn new(ops: O, graph: &Graph<'_>, options: Options) -> Result<Self, Refusal<O::Error>> {
         let mut session = Self::blank(ops, graph, options);
-        if !session.open_index(graph) {
-            session.declare(graph, |_| ())?;
+        if let Err(why) = session.open_index(graph) {
+            if session.options.needs_index {
+                return Err(Refusal::Unindexed(why));
+            }
+            session.declare(graph)?;
         }
         Ok(session)
     }
     /// Use the index that the options name, if it fits.
-    fn open_index(&mut self, graph: &Graph<'_>) -> bool {
-        let pin = self.options.index;
-        let base = pin.and_then(|pin| Base::open(&self.ops, graph, pin));
-        let Some((base, longest)) = base else {
-            return false;
-        };
+    fn open_index(&mut self, graph: &Graph<'_>) -> Result<(), Unindexed> {
+        let pin = self.options.index.ok_or(Unindexed::Unnamed)?;
+        let (base, longest) = Base::open(&self.ops, graph, pin)?;
         self.state.base = Some(base);
         self.state.lengthen(longest);
-        true
+        Ok(())
     }
     /// Whether this rests on an [index](Options::index) and so has not asked the
     /// consumer about every occurrence.
@@ -136,37 +153,37 @@ impl<O: Operations> Session<O> {
     pub fn forget_index(&mut self, graph: &Graph<'_>) -> Result<(), Refusal<O::Error>> {
         self.start_call();
         self.follow(graph)?;
+        self.know_everything(graph)
+    }
+    /// Ask about every occurrence that only an index knows, and go on without it.
+    fn know_everything(&mut self, graph: &Graph<'_>) -> Result<(), Refusal<O::Error>> {
         if self.state.base.is_some() {
-            self.declare(graph, |_| ())?;
+            self.declare(graph)?;
             self.state.base = None;
         }
         Ok(())
     }
     fn blank(ops: O, graph: &Graph<'_>, options: Options) -> Self {
         let mut meter = Meter::default();
-        meter.set_budget(options.budget.clone());
+        meter.set_limits(&options);
         Self {
             ops,
             state: State::new(graph.commit(), options.budget.logical),
             memo: Memo::new(options.remembered),
-            archive: None,
+            saved: None,
             meter,
             is_driven: false,
             is_remaking: false,
+            went_on_from: 0,
             affected: BTreeSet::new(),
             options,
         }
     }
-    /// Note what every occurrence declares, and name each. Asks before looking at
-    /// a number of uses.
-    fn declare(
-        &mut self,
-        graph: &Graph<'_>,
-        mut name: impl FnMut(Id),
-    ) -> Result<(), Refusal<O::Error>> {
+    /// Note what every occurrence declares. Asks before looking at a number of
+    /// uses.
+    fn declare(&mut self, graph: &Graph<'_>) -> Result<(), Refusal<O::Error>> {
         graph.visit_rows(|node, row| {
             self.meter.read(row.uses().len())?;
-            name(node.id);
             // Whatever an edit changed has been asked about since.
             let is_known = |base: &Base| base.is_known(node.id);
             if !self.state.base.as_ref().is_some_and(is_known) {
@@ -177,35 +194,35 @@ impl<O: Operations> Session<O> {
         })
     }
     /// Continue from saved evidence, with nothing computed yet.
-    #[cfg(feature = "sqlite")]
     pub(super) fn resume(
         ops: O,
         graph: &Graph<'_>,
         options: Options,
         evidence: Evidence<O::Value>,
-        archive: Arc<dyn Recall<O::Value>>,
+        saved: Option<Arc<dyn Recall<O::Value>>>,
     ) -> Result<Self, Refusal<O::Error>> {
-        let mut session = Self::blank(ops, graph, options);
-        let mut nodes = vec![];
-        match session.open_index(graph) {
-            // This asks nobody.
-            true => graph.visit_nodes(|node| {
-                session.meter.proceed()?;
-                nodes.push(node.id);
-                Ok::<_, Refusal<O::Error>>(())
-            })?,
-            false => session.declare(graph, |id| nodes.push(id))?,
-        }
+        let mut session = Self::new(ops, graph, options)?;
         if evidence.ticks() > 0 {
-            session.state.stale = Stale::everywhere(nodes);
-            // No result at the last tick is known.
-            session.state.delays.settled.clear();
+            let (count, _) = graph.counts()?;
+            session.state.doubt_everything(graph.commit(), count);
         }
         session.state.revisions =
             super::revisions::Revisions::fixed(graph.commit(), evidence.ticks());
         session.state.evidence = evidence;
-        session.archive = Some(archive);
+        session.saved = saved;
         Ok(session)
+    }
+    /// Run the ticks on these commits, each from its tick on, while nothing is known
+    /// of any. This compares each commit with the one before it.
+    pub(super) fn run_on(
+        &mut self,
+        store: &crate::ordered2::Store<'_>,
+        commits: &[(u64, Pin)],
+    ) -> Result<(), Refusal<O::Error>> {
+        for (tick, pin) in &commits[1..] {
+            self.redirect_rest(*tick, &Graph::open(store, *pin)?)?;
+        }
+        Ok(())
     }
     /// The consumer's operations.
     pub fn operations(&self) -> &O {
@@ -241,7 +258,7 @@ impl<O: Operations> Session<O> {
         // If this panics, nothing has changed.
         let mut options = self.options.clone();
         change(&mut options);
-        self.meter.set_budget(options.budget.clone());
+        self.meter.set_limits(&options);
         self.options = options;
         self.memo.resize(self.options.remembered);
     }
@@ -265,9 +282,11 @@ impl<O: Operations> Session<O> {
         self.is_driven = true;
     }
     /// Whether an evolution decides on which graph each tick runs.
-    #[cfg(feature = "sqlite")]
-    pub(super) fn is_driven(&self) -> bool {
-        self.is_driven
+    pub(super) fn subject(&self) -> Subject {
+        match self.is_driven {
+            true => Subject::Evolution,
+            false => Subject::Session,
+        }
     }
     pub(super) fn restart(&mut self) {
         if !self.is_remaking {
@@ -304,6 +323,7 @@ impl<O: Operations> Session<O> {
             return Ok(false);
         }
         self.state.order = Order::of(&self.ops, &self.meter, graph)?;
+        self.state.dirty.everything();
         Ok(self.state.order.is_some())
     }
     /// Work out all provenance again and keep it from now on. No operation runs
@@ -360,6 +380,18 @@ impl<O: Operations> Session<O> {
         let next = |id: &Id| self.state.stale.next(*id, tick);
         nodes.iter().filter_map(next).min()
     }
+    /// Whether something at a tick is in doubt at any of these occurrences.
+    pub(super) fn is_stale(&self, tick: u64, nodes: &BTreeSet<Id>) -> bool {
+        let mut places = nodes.iter().map(|id| (tick, *id));
+        places.any(|place| self.state.stale.contains(place))
+    }
+    /// Whether something at a tick is in doubt at any of these occurrences, and not
+    /// only because it was lost.
+    pub(super) fn is_in_doubt(&self, tick: u64, nodes: &BTreeSet<Id>) -> bool {
+        let state = &self.state;
+        let mut places = nodes.iter().map(|id| (tick, *id));
+        places.any(|place| state.stale.contains(place) && !state.is_lost(place))
+    }
     pub(super) fn state(&self) -> &State<O::Value> {
         &self.state
     }
@@ -367,9 +399,38 @@ impl<O: Operations> Session<O> {
     /// so after its transaction is committed. Until then every entry stays here,
     /// and the next save is refused if this was left out.
     ///
+    /// If another session of the repository found since that a checkpoint of its own
+    /// was wrong, every result here is given up too, since both share results by
+    /// their cause. The next call that needs one computes it again.
+    ///
     /// Refused as [`Error::Stale`] if it is not the next save of this session.
     pub fn hand_over(&mut self, saved: Saved) -> Result<(), Error> {
-        self.state.notes.hand_over(saved)
+        #[cfg(feature = "sqlite")]
+        let (derived, (refuted, is_sound)) = (saved.derived(), saved.sound());
+        self.state.notes.hand_over(saved)?;
+        #[cfg(feature = "sqlite")]
+        if let Some(written) = derived {
+            self.state.dirty.saved(written);
+            self.state.is_lent = true;
+            if refuted.is_some() {
+                if !is_sound {
+                    self.give_up();
+                }
+                self.state.sound = refuted;
+            }
+        }
+        Ok(())
+    }
+    /// Give up every result, wherever it is remembered.
+    fn give_up(&mut self) {
+        self.state.give_up();
+        self.memo.clear();
+    }
+    /// The number of entries and the digest of the last one in the last save that
+    /// was handed over, or in the log that this was made from.
+    pub fn last_save(&self) -> Option<(u64, Pin)> {
+        let (_, entries, last) = self.state.notes.end()?;
+        Some((entries, last))
     }
     /// Entries that no save has taken yet, without the first one.
     pub fn unsaved(&self) -> usize {
@@ -384,10 +445,18 @@ impl<O: Operations> Session<O> {
         self.state.notes.clear();
     }
     /// End what [`Session::make`] began, and work as the caller wants.
-    pub(super) fn made(&mut self, options: Options, saved: Saved, base: (Pin, Option<Work>)) {
+    pub(super) fn made(
+        &mut self,
+        options: Options,
+        saved: Saved,
+        base: (Pin, Option<Work>),
+        standings: Standings,
+    ) {
         self.is_remaking = false;
         self.affected.clear();
-        self.state.notes.made(saved, base);
+        self.state.notes.made(saved, base, standings);
+        // From here on a call pays only for what it puts in doubt itself.
+        self.state.lose();
         self.change_options(|now| *now = options);
     }
     pub(super) fn tell(&mut self, note: Note<O::Value>) {
@@ -417,11 +486,6 @@ impl<O: Operations> Session<O> {
         if !is_kept {
             self.state.drop_tick(tick);
         }
-    }
-    /// Superseded results still remembered, with their true causes.
-    #[cfg(feature = "sqlite")]
-    pub(super) fn superseded(&self) -> impl Iterator<Item = &Kept<O::Value>> {
-        self.memo.iter()
     }
     fn current(&self, tick: u64, node: Id) -> Option<&Kept<O::Value>> {
         self.state.current((tick, node))
@@ -527,22 +591,68 @@ impl<O: Operations> Session<O> {
         let mut wanted = std::mem::take(&mut self.affected);
         // What an earlier graph had and the final one lacks is not in doubt.
         wanted.retain(|place| self.state.stale.contains(*place));
-        let in_doubt = added.map(|tick| self.state.stale.at_last().map(move |id| (tick, id)));
-        wanted.extend(in_doubt.into_iter().flatten());
+        if let Some(tick) = added {
+            let in_doubt = self.in_doubt_at_last(graph)?;
+            wanted.extend(in_doubt.into_iter().map(|id| (tick, id)));
+        }
         self.evaluate(graph, wanted)
     }
     /// Establish every result at every tick. If this is refused or panics, what
     /// it established before may stay. All of that holds.
+    ///
+    /// In a session that went on from a [checkpoint](Session::checkpoint), results
+    /// before it that are only [lost](Status::Lost) stay lost, so that this does not
+    /// cost the whole past. [`Session::demand`] brings back what is needed.
+    ///
+    /// Lost results come first, one tick after another, and each tick stays. So
+    /// after a refusal by the [limit on restoring](Options::restoring) the next call
+    /// goes on where this one ended, if the limit is enough for one tick.
     pub fn settle(&mut self, graph: &Graph<'_>) -> Result<Trace, Refusal<O::Error>> {
         self.start_call();
         self.follow(graph)?;
         self.noted(|session| {
-            let stale = session.state.stale.places(session.ticks());
-            session.evaluate(graph, stale.collect())
+            let mut lost: BTreeMap<u64, BTreeSet<Place>> = BTreeMap::new();
+            let mut in_doubt = BTreeSet::new();
+            let whole = session.in_doubt_everywhere(graph)?;
+            for place in session.state.stale.places(session.ticks(), &whole) {
+                match session.state.is_lost(place) {
+                    true if place.0 < session.went_on_from => {}
+                    true => _ = lost.entry(place.0).or_default().insert(place),
+                    false => _ = in_doubt.insert(place),
+                }
+            }
+            let mut trace = Trace::default();
+            for places in lost.into_values().chain([in_doubt]) {
+                trace.extend(session.evaluate(graph, places)?);
+            }
+            Ok(trace)
         })
     }
+    /// Every occurrence that is in doubt at each tick because nobody asked for
+    /// it yet. The graph lists them, so only a call that really goes through all
+    /// of them asks this.
+    fn in_doubt_everywhere(&self, graph: &Graph<'_>) -> Result<Vec<Id>, Refusal<O::Error>> {
+        let mut nodes = vec![];
+        let Some(commit) = self.state.stale.listed_in() else {
+            return Ok(nodes);
+        };
+        Graph::open(graph.store(), commit)?.visit_nodes(|node| {
+            self.meter.proceed()?;
+            nodes.extend(Some(node.id).filter(|id| self.state.stale.is_everywhere(*id)));
+            Ok::<_, Refusal<O::Error>>(())
+        })?;
+        Ok(nodes)
+    }
+    /// Every occurrence that is in doubt at the last tick, in no particular
+    /// order.
+    fn in_doubt_at_last(&self, graph: &Graph<'_>) -> Result<Vec<Id>, Refusal<O::Error>> {
+        let mut nodes = self.in_doubt_everywhere(graph)?;
+        nodes.extend(self.state.stale.at_last());
+        Ok(nodes)
+    }
     /// Give up results at ticks before the given one to save memory. They are
-    /// computed again if something needs them. Evidence is always kept.
+    /// computed again if something needs them, which is logical work, also for one that
+    /// was [lost](Status::Lost) before. Evidence is always kept.
     ///
     /// This looks at every occurrence each time, whatever it gives up, and no
     /// budget bounds it. So release many ticks at once rather than one after
@@ -552,7 +662,15 @@ impl<O: Operations> Session<O> {
             return Err(Error::Stale);
         }
         let before = before.min(self.ticks());
-        self.state.release(before);
+        let mut whole = vec![];
+        let listed = self.state.lost.listed_in();
+        if let Some(commit) = listed.filter(|_| before < self.ticks()) {
+            Graph::open(graph.store(), commit)?.visit_nodes(|node| {
+                whole.extend(Some(node.id).filter(|id| self.state.lost.is_everywhere(*id)));
+                Ok::<_, Error>(())
+            })?;
+        }
+        self.state.release(before, whole);
         Ok(())
     }
     /// Compute the results at some ticks from nothing, compare them with those
@@ -563,7 +681,9 @@ impl<O: Operations> Session<O> {
     /// tick and holds all of that in memory meanwhile. The
     /// [limit on operations](Options::operations) covers all of it.
     ///
-    /// No result changes. Results that are not current are not compared. A
+    /// No result changes and none is brought back. Results that are not here or not
+    /// current are not compared, and [the answer](Checked::not_compared) says how
+    /// many these are. A
     /// wrong declaration shows only after a change has kept a result that
     /// should have run, so check after changes. Values are compared by
     /// [identity](Operations::identity), so what that leaves out shows only
@@ -572,18 +692,16 @@ impl<O: Operations> Session<O> {
         &mut self,
         graph: &Graph<'_>,
         ticks: impl IntoIterator<Item = u64>,
-    ) -> Result<Vec<Mismatch>, Refusal<O::Error>> {
+    ) -> Result<Checked, Refusal<O::Error>> {
         self.start_call();
         self.follow(graph)?;
         let ticks: Vec<_> = ticks.into_iter().collect();
         if let Some(tick) = ticks.iter().find(|tick| **tick >= self.ticks()) {
             return Err(Absent::Tick(*tick).into());
         }
-        check::run(
-            &self.context(&self.graphs(graph)),
-            self.options.limits(),
-            ticks,
-        )
+        let whole = self.in_doubt_everywhere(graph)?;
+        let graphs = self.graphs(graph);
+        check::run(&self.context(&graphs), self.options.limits(), ticks, &whole)
     }
     pub(super) fn context<'c, 'g>(&'c self, graphs: &'c Graphs<'c, 'g>) -> Context<'c, 'g, O> {
         Context {
@@ -592,9 +710,10 @@ impl<O: Operations> Session<O> {
             evidence: &self.state.evidence,
             results: &self.state.results,
             stale: &self.state.stale,
+            lost: Some(&self.state.lost),
             topics: &self.state.topics,
             memo: &self.memo,
-            archive: self.archive.as_deref(),
+            saved: self.saved.as_deref().filter(|_| self.state.is_lent),
             meter: &self.meter,
             shares: true,
             schedule: self.options.schedule,

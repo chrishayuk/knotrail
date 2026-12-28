@@ -1,13 +1,22 @@
 #![cfg(all(feature = "compute", feature = "sqlite", unix))]
 //! What storage does when files are damaged, missing, locked or cannot grow.
+#[path = "saved/desk.rs"]
+mod desk;
 #[cfg(target_os = "macos")]
 #[path = "stored/disk.rs"]
 mod disk;
 #[allow(dead_code)]
 mod saved;
+#[path = "saved/scratch.rs"]
+mod scratch;
 mod stored;
 
-use knotrail::{ordered2::*, Pin};
+use desk::{stored, Desk};
+use knotrail::{
+    compute::{tables, Sessions},
+    ordered2::*,
+    Pin,
+};
 use rusqlite::{Connection, ErrorCode};
 use std::{
     fs,
@@ -15,6 +24,7 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::Path,
     process::Stdio,
+    sync::Arc,
     thread,
 };
 use stored::*;
@@ -85,16 +95,16 @@ fn a_damaged_pack_is_refused_and_never_packed_again() {
     fs::set_permissions(&pack, PermissionsExt::from_mode(0o600)).unwrap();
     sample.retry(Work::Compact, &scratch.0, false);
 }
-/// Change bytes of the database itself. SQLite has no digests of its own, so a
-/// branch can be found under another name. Its commit cannot be another one.
+/// Change bytes of the database itself. SQLite has no digests of its own, but the
+/// repository compares its lists with their sums. So no branch is lost or found under
+/// another name.
 #[test]
-fn a_changed_database_is_refused_or_gives_the_same_commits() {
+fn a_changed_database_is_refused_or_gives_the_same_branches() {
     let sample = Sample::new();
     let scratch = Scratch::new("database");
     drop(sample.publish(&scratch.file()));
     let whole = fs::read(scratch.file()).unwrap();
-    let tips: Vec<_> = sample.before().into_values().collect();
-    let (mut refused, mut same, mut renamed) = (0, 0, 0);
+    let (mut refused, mut same) = (0, 0);
     let every = amount(23, 1) as usize;
     let name = b"main".as_slice();
     let named = (0..whole.len() - 4).filter(|at| whole[*at..].starts_with(name));
@@ -108,16 +118,160 @@ fn a_changed_database_is_refused_or_gives_the_same_commits() {
         }
         match quick(&scratch.file()).and_then(|repo| check_all(&repo)) {
             Err(_) => refused += 1,
-            Ok(heads) if heads == sample.before() => same += 1,
             Ok(heads) => {
-                assert_eq!(heads.len(), tips.len());
-                assert!(heads.values().all(|tip| tips.contains(tip)));
-                renamed += 1;
+                assert_eq!(heads, sample.before(), "byte {at}");
+                same += 1;
             }
         }
     }
-    println!("{refused} refused, {same} the same, {renamed} with another branch name");
-    assert!(refused > 0 && renamed > 0);
+    println!("{refused} refused, {same} the same");
+    assert!(refused > 0 && same > 0);
+}
+/// Each page that is a leaf of a tree, with two of its rows exchanged, one of them there
+/// twice, or the last ones cut off.
+fn with_other_rows(whole: &[u8]) -> Vec<(String, Vec<u8>)> {
+    const PAGE: usize = 4096;
+    /// Before the first page.
+    const HEADER: usize = 100;
+    /// Before the places of the rows, which take two bytes each.
+    const LEAF: usize = 8;
+    let mut out = vec![];
+    for page in 0..whole.len() / PAGE {
+        let at = page * PAGE + if page == 0 { HEADER } else { 0 };
+        if !matches!(whole[at], 0x0a | 0x0d) {
+            continue;
+        }
+        let rows = usize::from(u16::from_be_bytes([whole[at + 3], whole[at + 4]]));
+        let place = |row: usize| at + LEAF + 2 * row..at + LEAF + 2 * row + 2;
+        for i in 0..rows.min(6) {
+            for j in (0..rows.min(6)).filter(|j| *j != i) {
+                let mut bytes = whole.to_vec();
+                bytes[place(i)].copy_from_slice(&whole[place(j)]);
+                out.push((format!("page {page}, row {i} is {j}"), bytes.clone()));
+                if i < j {
+                    bytes[place(j)].copy_from_slice(&whole[place(i)]);
+                    out.push((format!("page {page}, rows {i} and {j} exchanged"), bytes));
+                }
+            }
+            let mut bytes = whole.to_vec();
+            bytes[at + 3..at + 5].copy_from_slice(&u16::try_from(i).unwrap().to_be_bytes());
+            out.push((format!("page {page} has {i} rows"), bytes));
+        }
+    }
+    out
+}
+/// One tick more of the saved session, or the first one.
+fn observe_and_save(repo: &mut Repository, sample: &Sample, runs: Pin) -> Option<()> {
+    let store = &sample.store;
+    let g = Graph::open(store, runs).ok()?;
+    let sessions = Arc::new(Sessions::of(repo, saved::Bytes, saved::ROOMY).ok()?);
+    let found = sessions.open(repo, saved::NAME, saved::Sums, store, saved::LIMITS);
+    let mut session = match found.ok()? {
+        Some(session) => session,
+        None => saved::observed(&g, []),
+    };
+    session.observe(&g, [(1, 5)]).ok()?;
+    sessions.save(repo, saved::NAME, &mut session).ok()
+}
+/// What somebody finds who opens the file, each answer by itself.
+fn answers(file: &Path) -> [(&'static str, Option<String>); 4] {
+    let session = |repo: &Repository| {
+        let mut db = Connection::open(file).ok()?;
+        let tx = db.transaction().ok()?;
+        let row = tables::look(&tx, &repo.lineage(), saved::NAME).ok()?;
+        Some(format!("{:?}", row.map(|row| row.ticks)))
+    };
+    let repo = quick(file).ok();
+    let ask = |answer: fn(&Repository) -> Option<String>| repo.as_ref().and_then(answer);
+    [
+        (
+            "branches",
+            ask(|r| Some(format!("{:?}", r.branches().ok()?))),
+        ),
+        (
+            "notes",
+            ask(|r| Some(format!("{:?}", r.notes("why").ok()?))),
+        ),
+        (
+            "commits",
+            ask(|r| Some(format!("{:?}", check_all(r).ok()?))),
+        ),
+        ("session", repo.as_ref().and_then(session)),
+    ]
+}
+/// SQLite does not say that a tree is out of order, and a search in it can miss a row.
+/// Whoever is told that something was saved finds it, or was told of damage before.
+#[test]
+fn no_write_to_a_damaged_database_is_acknowledged_and_lost() {
+    type Act = fn(&mut Repository, &Sample, Pin) -> Option<()>;
+    let note = |text: &str| Note {
+        kind: "why".into(),
+        data: text.into(),
+    };
+    let mut sample = Sample::new();
+    let runs = saved::graph(&mut sample.store);
+    let scratch = Scratch::new("rows");
+    let mut repo = sample.publish(&scratch.file());
+    repo.compact(&sample.store, &[runs], LIMIT).unwrap();
+    repo.branch_at("third", runs, &sample.store).unwrap();
+    observe_and_save(&mut repo, &sample, runs).unwrap();
+    repo.add_notes(&["one", "two", "three"].map(note)).unwrap();
+    drop(repo);
+    let whole = fs::read(scratch.file()).unwrap();
+    let acts: [(&str, Act); 6] = [
+        ("publish", |r, s, _| {
+            r.publish(MAIN, &s.next, &[]).map(drop).ok()
+        }),
+        ("publish packed", |r, s, _| {
+            r.publish_packed(MAIN, &s.next, &[]).map(drop).ok()
+        }),
+        ("compact", |r, s, runs| {
+            r.compact(&s.store, &[runs], LIMIT).map(drop).ok()
+        }),
+        ("branch", |r, _, _| r.branch("new", MAIN).map(drop).ok()),
+        ("note", |r, _, _| {
+            let (kind, data) = ("why".into(), b"four".to_vec());
+            r.add_notes(&[Note { kind, data }]).map(drop).ok()
+        }),
+        ("save", observe_and_save),
+    ];
+    let after = acts.map(|(_, act)| {
+        let healthy = scratch.copy("healthy");
+        act(&mut quick(&healthy.file()).unwrap(), &sample, runs).unwrap();
+        answers(&healthy.file())
+    });
+    let healthy = answers(&scratch.file());
+    let (mut done, mut refused) = (0, 0);
+    // The sums do not show an exchange, so these are tried each time.
+    let is_all = amount(0, 1) == 1;
+    let damages = with_other_rows(&whole).into_iter();
+    for (damage, bytes) in damages.filter(|(what, _)| is_all || what.ends_with("exchanged")) {
+        let damaged = scratch.copy("damaged");
+        fs::write(damaged.file(), bytes).unwrap();
+        let before = answers(&damaged.file());
+        for ((what, was), (_, right)) in before.iter().zip(&healthy) {
+            assert!(was.is_none() || was == right, "{damage}: {what} {was:?}");
+        }
+        for ((name, act), after) in acts.iter().zip(&after) {
+            let live = damaged.copy("written");
+            let Ok(mut repo) = quick(&live.file()) else {
+                continue;
+            };
+            if act(&mut repo, &sample, runs).is_none() {
+                refused += 1;
+                continue;
+            }
+            drop(repo);
+            done += 1;
+            let now = answers(&live.file());
+            for (((what, now), (_, right)), (_, was)) in now.iter().zip(after).zip(&before) {
+                let is_known = now.is_none() && was.is_none();
+                assert!(is_known || now == right, "{damage}, {name}: {what} {now:?}");
+            }
+        }
+    }
+    println!("{done} done, {refused} refused");
+    assert!(done > 0 && refused > 0);
 }
 /// A log that lost its end gives an earlier state. That state is complete.
 #[test]
@@ -214,19 +368,17 @@ fn a_process_that_holds_the_locks() {
 #[test]
 fn a_lock_of_another_process_is_reported_and_stops_no_reader() {
     let sample = Sample::new();
-    let mut graphs = Store::new();
-    let tip = saved::graph(&mut graphs);
-    let g = Graph::open(&graphs, tip).unwrap();
-    let saved = saved::File::new();
-    let archive = saved.open(saved::ROOMY);
-    archive
-        .save(saved::NAME, &saved::observed(&g, 1..=2))
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(desk::ROOMY);
+    let mut session = saved::observed(&desk.graph(), 1..=2);
+    sessions
+        .save(&mut desk.repo, desk::NAME, &mut session)
         .unwrap();
-    let more = saved::observed(&g, 1..=3);
+    session.observe(&desk.graph(), [(1, 3)]).unwrap();
 
     let works = [Work::Publish, Work::PublishPacked, Work::Compact];
     let places = works.map(|work| (work, Scratch::new("locked")));
-    let mut files = vec![saved.0.join("archive")];
+    let mut files = vec![desk.scratch.0.join("graph")];
     for (_, scratch) in &places {
         drop(sample.publish(&scratch.file()));
         files.push(scratch.file());
@@ -247,9 +399,10 @@ fn a_lock_of_another_process_is_reported_and_stops_no_reader() {
                 assert_eq!(check_all(&repo).unwrap(), sample.before());
             });
         }
-        let refused = archive.save(saved::NAME, &more).unwrap_err();
+        let refused = sessions.save(&mut desk.repo, desk::NAME, &mut session);
+        let refused = stored(refused).unwrap_err();
         assert!(is_busy(&refused), "{refused:?}");
-        assert_eq!(saved::resume(&archive, &graphs).ticks(), 2);
+        assert_eq!(desk.open(&sessions, saved::LIMITS).ticks(), 2);
     });
     drop(holder.stdin.take());
     said.for_each(|line| _ = line.unwrap());
@@ -257,8 +410,10 @@ fn a_lock_of_another_process_is_reported_and_stops_no_reader() {
     for (work, scratch) in &places {
         sample.retry(*work, &scratch.0, false);
     }
-    archive.save(saved::NAME, &more).unwrap();
-    assert_eq!(saved::resume(&archive, &graphs).ticks(), 3);
+    sessions
+        .save(&mut desk.repo, desk::NAME, &mut session)
+        .unwrap();
+    assert_eq!(desk.open(&sessions, saved::LIMITS).ticks(), 3);
 }
 /// Works while no file may grow beyond a size.
 #[test]

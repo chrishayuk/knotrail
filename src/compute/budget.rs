@@ -73,23 +73,29 @@ impl fmt::Display for Resource {
         })
     }
 }
-/// The ways to measure a call, two today. A `match` needs an arm for the rest.
+/// The ways to measure a call. A `match` needs an arm for the rest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Measure {
     /// What the answer takes. Every result that the call establishes counts in
-    /// full, once at each tick, whether it ran or was found in memory or in an
-    /// archive. So a full cache allows no more than an empty one.
+    /// full, once at each tick, whether it ran or was found in memory or among
+    /// what is saved. So a full cache allows no more than an empty one.
     Logical,
     /// What was really done. Each repeated look at a use counts again, and a
     /// result that was found costs no operation.
     Physical,
+    /// The logical work of computing what the call needs and what a session that
+    /// never stopped still has. Only one that was [made again](super::Log::session)
+    /// has such work. It has a bound of its own, [`super::Options::restoring`], and
+    /// is not part of [`Measure::Logical`], so that one refuses the same calls.
+    Restoring,
 }
 impl fmt::Display for Measure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Logical => "logical",
             Self::Physical => "physical",
+            Self::Restoring => "restoring",
         })
     }
 }
@@ -105,8 +111,15 @@ pub type Stop = Arc<dyn Fn() -> bool + Send + Sync>;
 /// less physical work.
 #[derive(Clone)]
 pub struct Budget {
-    /// Bound on [`Measure::Logical`]. Whether this refuses a call never
-    /// depends on caches or on the number of workers.
+    /// Bound on [`Measure::Logical`]. Whether this refuses a call never depends on
+    /// caches or on the number of workers.
+    ///
+    /// After [opening a saved session](super::Sessions::open) it does not depend either
+    /// on results that the limit in bytes dropped or that were damaged, if nothing was
+    /// in doubt at the save. Bringing them back is [`Measure::Restoring`]. It has a
+    /// bound of its own, [`super::Options::restoring`], and [`Spent::restoring`] says
+    /// how much it was. If something was in doubt and any result is gone, all of it
+    /// counts as that, and less is refused here than without a stop.
     pub logical: Work,
     /// Bound on [`Measure::Physical`].
     pub physical: Work,
@@ -145,6 +158,8 @@ pub struct Spent {
     pub logical: Work,
     /// See [`Measure::Physical`].
     pub physical: Work,
+    /// See [`Measure::Restoring`].
+    pub restoring: Work,
     /// Results that the call put in doubt and that were not in doubt before,
     /// whether or not it looked at them.
     pub invalidated: u64,

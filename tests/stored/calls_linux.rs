@@ -1,7 +1,7 @@
 //! Writes down the system calls with which this thread changes files, on Linux.
 //!
 //! As in `calls.rs`, the linker prefers these functions to those of the system.
-//! There are no faults here, only the trace.
+//! The only fault here is a stop.
 use libc::{c_char, c_int, c_uint, c_void, off_t, size_t, ssize_t};
 use std::cell::Cell;
 
@@ -9,7 +9,15 @@ use std::cell::Cell;
 pub mod trace;
 use trace::Reach;
 
+/// What can happen at a call.
+#[derive(Clone, Copy)]
+pub enum Fault {
+    /// SIGKILL just before the call.
+    Kill,
+}
 thread_local! {
+    /// How many calls to let through before the stop.
+    static LEFT: Cell<Option<usize>> = const { Cell::new(None) };
     static SKIPS_SYNCS: Cell<bool> = const { Cell::new(false) };
 }
 /// Let every sync of this thread succeed at once and do nothing. For files that
@@ -19,6 +27,27 @@ pub fn without_syncs<T>(run: impl FnOnce() -> T) -> T {
     let out = run();
     SKIPS_SYNCS.set(false);
     out
+}
+/// Run something with a fault at one of its calls, counted from zero.
+pub fn with<T>(fault: Fault, at: usize, run: impl FnOnce() -> T) -> (T,) {
+    let Fault::Kill = fault;
+    LEFT.set(Some(at));
+    let out = run();
+    LEFT.set(None);
+    (out,)
+}
+/// Every call here begins with this.
+fn pass() {
+    match LEFT.get() {
+        // SAFETY: neither call touches memory.
+        Some(0) => unsafe {
+            libc::kill(libc::getpid(), libc::SIGKILL);
+            loop {
+                libc::pause();
+            }
+        },
+        left => LEFT.set(left.map(|left| left - 1)),
+    }
 }
 /// The function of the system behind one of ours, called with these arguments.
 macro_rules! system {
@@ -36,6 +65,7 @@ macro_rules! noted {
     ($($name:ident($($arg:ident: $kind:ty),*) -> $kind_out:ty, |$out:ident| $note:expr;)*) => {$(
         #[no_mangle]
         unsafe extern "C" fn $name($($arg: $kind),*) -> $kind_out {
+            pass();
             let $out = system!($name($($arg: $kind),*) -> $kind_out);
             if $out >= 0 {
                 $note;
@@ -73,6 +103,7 @@ macro_rules! syncs {
         /// Linux asks the device to empty its cache with each of them.
         #[no_mangle]
         unsafe extern "C" fn $name(fd: c_int) -> c_int {
+            pass();
             let out = match SKIPS_SYNCS.get() {
                 true => 0,
                 false => system!($name(fd: c_int) -> c_int),
@@ -92,6 +123,7 @@ macro_rules! opens {
         #[no_mangle]
         #[allow(unknown_lints, invalid_runtime_symbol_definitions)]
         unsafe extern "C" fn $name(path: *const c_char, flags: c_int, mode: c_uint) -> c_int {
+            pass();
             let was_there = trace::is_there(path);
             let fd = system!($name(path: *const c_char, flags: c_int, mode: c_uint) -> c_int);
             if fd >= 0 {

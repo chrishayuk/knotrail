@@ -2,10 +2,13 @@
 //! Every warm result must equal a cold run of the same graph and history.
 #[path = "random/xorshift.rs"]
 mod random;
+#[path = "saved/shelf.rs"]
+mod shelf;
 mod signals;
 
 use knotrail::{compute::*, ordered2::*};
 use random::Random;
+use shelf::Shelf;
 use signals::{
     assert_same, audit, build, cell, circuit, cold, edit, node, offer, out, ran, wire, Cell,
     History, Signals, GATE, LATCH, LIMITS, NEVER, SOURCE, SUM,
@@ -15,10 +18,7 @@ use std::{
     env, fs,
     path::PathBuf,
     process,
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc,
-    },
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 /// The meaning of a result, by plain recursion without the engine.
@@ -183,6 +183,7 @@ fn random_history(seed: u64) {
             observations: vec![],
             replaced: BTreeMap::new(),
         };
+        let place = Place::new();
         for step in 0..40 {
             let remembered = [0, 100, 1 << 16][step / 14];
             warm.change_options(|o| {
@@ -200,7 +201,12 @@ fn random_history(seed: u64) {
                 warm.release(&g, r.next(warm.ticks() + 1)).unwrap();
             }
             if r.next(6) == 0 {
-                warm = through_a_file(&warm, &store, [0, 200, 1 << 20][r.next(3) as usize]);
+                warm = through_a_file(
+                    &mut warm,
+                    &store,
+                    [0, 200, 1 << 20][r.next(3) as usize],
+                    &place,
+                );
             }
             let before = tip;
             let choice = r.next(6);
@@ -270,10 +276,15 @@ fn random_history(seed: u64) {
                 assert_eq!(warm.provenance(tick, id), cold.provenance(tick, id));
             }
             warm.operations().broken.store(NEVER, Ordering::Relaxed);
-            // Some results may still be in doubt, and those are left out.
-            assert_eq!(warm.check(&g, 0..warm.ticks()).unwrap(), []);
+            // Some results may still be in doubt, and those are counted.
+            let checked = warm.check(&g, 0..warm.ticks()).unwrap();
+            assert_eq!(checked.mismatches, []);
+            let places = g.nodes().unwrap().len() * warm.ticks() as usize;
+            assert_eq!(checked.compared + checked.not_compared, places);
             if r.next(2) == 0 {
                 warm.settle(&g).unwrap();
+                let checked = warm.check(&g, 0..warm.ticks()).unwrap();
+                assert!(checked.is_clean() && checked.compared == places);
                 assert_same(&g, &warm, &cold);
             }
         }
@@ -311,11 +322,11 @@ impl Place {
         fs::create_dir(&dir).unwrap();
         Self(dir)
     }
-    fn open(&self, capacity: u64) -> Arc<Archive<Bits>> {
-        Arc::new(Archive::open(&self.0.join("archive"), Bits, capacity).unwrap())
+    fn open(&self, capacity: u64) -> Shelf<Bits> {
+        Shelf::open(&self.0.join("graph"), Bits, capacity)
     }
     fn sql(&self, sql: &str) -> usize {
-        let db = rusqlite::Connection::open(self.0.join("archive")).unwrap();
+        let db = rusqlite::Connection::open(self.0.join("graph")).unwrap();
         db.execute(sql, []).unwrap()
     }
 }
@@ -325,67 +336,81 @@ impl Drop for Place {
     }
 }
 /// Save, forget everything and continue from the file.
-fn through_a_file(s: &Session<Signals>, store: &Store<'_>, capacity: u64) -> Session<Signals> {
-    let place = Place::new();
-    let archive = place.open(capacity);
-    archive.save(NAME, s).unwrap();
-    assert!(archive.held().unwrap() <= capacity);
-    drop(archive);
-    let archive = place.open(capacity);
-    let resumed = archive.resume(NAME, Signals::new(s.operations().values), store, LIMITS);
+fn through_a_file(
+    s: &mut Session<Signals>,
+    store: &Store<'_>,
+    capacity: u64,
+    place: &Place,
+) -> Session<Signals> {
+    let shelf = place.open(capacity);
+    shelf.save(NAME, store, s).unwrap();
+    assert!(shelf.held() <= capacity);
+    drop(shelf);
+    let shelf = place.open(capacity);
+    let resumed = shelf.resume(
+        NAME,
+        Signals::new(s.operations().values),
+        store,
+        s.options().clone(),
+    );
     resumed.unwrap().unwrap()
 }
 
 #[test]
-fn a_resumed_session_runs_only_what_the_archive_lost() {
+fn an_opened_session_runs_only_what_the_file_lost() {
     let mut store = Store::new();
     let tip = circuit(&mut store);
     let g = Graph::open(&store, tip).unwrap();
-    let mut s = Session::new(Signals::default(), &g, LIMITS).unwrap();
-    for _ in 0..3 {
-        s.observe(&g, [(2, cell(1.0))]).unwrap();
-    }
+    let [mut s, mut unsaved] = [(); 2].map(|()| {
+        let mut s = Session::new(Signals::default(), &g, LIMITS).unwrap();
+        for _ in 0..3 {
+            s.observe(&g, [(2, cell(1.0))]).unwrap();
+        }
+        s
+    });
     let place = Place::new();
-    let resume = |archive: &Arc<Archive<Bits>>| {
-        let resumed = archive.resume(NAME, Signals::default(), &store, LIMITS);
+    let resume = |shelf: &Shelf<Bits>| {
+        let resumed = shelf.resume(NAME, Signals::default(), &store, LIMITS);
         resumed.unwrap().unwrap()
     };
-    let archive = place.open(1 << 20);
-    assert!(archive
+    let shelf = place.open(1 << 20);
+    assert!(shelf
         .resume(NAME, Signals::default(), &store, LIMITS)
         .unwrap()
         .is_none());
-    archive.save(NAME, &s).unwrap();
+    shelf.save(NAME, &store, &mut s).unwrap();
 
-    let mut intact = resume(&archive);
+    let mut intact = resume(&shelf);
     let trace = intact.settle(&g).unwrap();
     assert_eq!(ran(&intact), 0);
-    assert!(matches!(trace.outcome(0, 3), Outcome::Recalled(_)));
+    assert!(trace.events().next().is_none(), "all of it holds");
     assert_same(&g, &intact, &s);
 
     // Damage costs a rerun, is counted, and the next save repairs it.
-    assert!(place.sql("UPDATE compute_result SET value=randomblob(16) WHERE sequence=2") == 1);
-    let mut damaged = resume(&archive);
+    assert!(place.sql("UPDATE knotrail_result SET value=randomblob(16) WHERE number=2") == 1);
+    let mut damaged = resume(&shelf);
     damaged.settle(&g).unwrap();
-    assert_eq!((ran(&damaged), archive.rejected()), (1, 1));
+    assert_eq!((ran(&damaged), shelf.sessions.rejected() > 0), (1, true));
     assert_same(&g, &damaged, &s);
-    archive.save(NAME, &damaged).unwrap();
-    let mut repaired = resume(&archive);
+    shelf.save(NAME, &store, &mut damaged).unwrap();
+    let met = shelf.sessions.rejected();
+    let mut repaired = resume(&shelf);
     repaired.settle(&g).unwrap();
-    assert_eq!((ran(&repaired), archive.rejected()), (0, 1));
+    assert_eq!((ran(&repaired), shelf.sessions.rejected()), (0, met));
 
     // Without any saved result everything runs, and nothing else differs.
-    let empty = place.open(0);
-    empty.save(NAME, &s).unwrap();
-    assert_eq!(empty.held().unwrap(), 0);
+    let other = Place::new();
+    let empty = other.open(0);
+    empty.save(NAME, &store, &mut unsaved).unwrap();
+    assert_eq!(empty.held(), 0);
     let mut lost = resume(&empty);
     lost.settle(&g).unwrap();
     assert!(ran(&lost) > 0);
     assert_same(&g, &lost, &s);
 
     // Evidence is not a cache. Damage to it is refused.
-    place.sql("UPDATE compute_session SET evidence=zeroblob(length(evidence))");
-    assert!(archive
+    place.sql("UPDATE knotrail_log SET entry=zeroblob(length(entry))");
+    assert!(shelf
         .resume(NAME, Signals::default(), &store, LIMITS)
         .is_err());
 }

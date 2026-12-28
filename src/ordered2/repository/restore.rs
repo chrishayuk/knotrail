@@ -4,8 +4,8 @@ use super::{
     files::{take, Files},
     heads,
     levels::add_pack,
-    meta::{self, random, State},
-    publish::add_notes,
+    meta::{self, random},
+    notes, seal,
     segments::packs,
     sql, Note, Repository,
 };
@@ -16,9 +16,9 @@ use crate::{
         place::{at, directory, target},
         Failure, Graph, Store, Verify,
     },
-    Pin,
+    Error, Pin,
 };
-use rusqlite::{params, Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags};
 use std::{
     fs::{self, File},
     io::ErrorKind::InvalidData,
@@ -45,6 +45,7 @@ impl Repository {
         notes: &[Note],
         limit: usize,
     ) -> Result<(), Failure> {
+        notes::may_say(notes)?;
         let file = path::absolute(target(file))?;
         free(&file)?;
         let copy = random(&Connection::open_in_memory()?)?;
@@ -57,12 +58,7 @@ impl Repository {
             File::open(directory(&files.file))?.sync_all()?;
             Ok((files.file.clone(), ()))
         });
-        done.inspect_err(|_| {
-            // Best effort. Nobody else has files with this number.
-            for left in files.all().unwrap_or_default() {
-                let _ = fs::remove_file(left);
-            }
-        })?;
+        done.inspect_err(|_| files.remove_all())?;
         let synced = File::open(directory(&files.file)).and_then(|names| names.sync_all());
         synced.map_err(|e| {
             let what = format!(
@@ -84,21 +80,28 @@ fn fill(
     db.execute_batch(sql::NO_JOURNAL)?;
     let tx = db.transaction()?;
     meta::begin(&tx)?;
-    tx.execute(sql::NEW_COPY, params![files.copy, State::BeingMade as i64])?;
+    meta::set_copy(&tx, &files.copy)?;
     let tips: Vec<Pin> = branches.iter().map(|(_, tip)| *tip).collect();
     let order = Walk::default().add(store, &tips, limit)?;
     if !order.is_empty() {
-        let pack = files.install(|out| store.pack(&order, out))?;
+        let pack = files.install(&mut vec![], |out| store.pack(&order, out))?;
         add_pack(&tx, &pack)?;
     }
+    let mut heads = vec![];
     for (branch, tip) in branches {
         let commits = ancestry(store, &[*tip], limit)?.len() as i64;
-        tx.execute(sql::CREATE_HEAD, params![branch, tip, commits])?;
+        heads.push((branch.as_str(), (*tip, commits)));
     }
-    add_notes(&tx, notes)?;
+    heads.sort_unstable();
+    if heads.windows(2).any(|two| two[0].0 == two[1].0) {
+        return Err(Error::Stale.into());
+    }
+    heads::fill(&tx, &heads)?;
+    notes::add(&tx, notes)?;
+    seal::renew(&tx)?;
     tx.commit()?;
     check(&db, files, branches, limit)?;
-    db.execute(sql::SET_STATE, [State::Complete as i64])?;
+    meta::complete(&db)?;
     db.close().map_err(|(_, e)| e)?;
     Ok(())
 }
@@ -113,7 +116,9 @@ fn check(
     for pack in packs(db, files)? {
         store.attach(fs::read(&pack.path)?, pack.pin, Verify::Now)?;
     }
-    let heads = heads(db)?;
+    seal::check(db)?;
+    notes::check(db)?;
+    let heads = heads::all(db)?;
     let mut expected = branches.to_vec();
     expected.sort_unstable();
     let mut is_same = heads.len() == expected.len();
