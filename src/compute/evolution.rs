@@ -211,6 +211,11 @@ impl<O: Evolve> Evolution<O> {
     /// same evidence. Where a graph comes out as it was, later ones are only derived
     /// again if a result that proposes edits is in doubt. So this does not check
     /// every learned graph.
+    ///
+    /// **Save the evolution immediately before this.** If the base is a commit that it
+    /// learned since the last save, the next one can say that it is done and leave out
+    /// what the base builds on. `docs/compute.md` says how to recognise and rescue such a
+    /// file. To be repaired in v0.10.0.
     pub fn rebase(&mut self, store: &mut Store<'_>, base: Pin) -> Outcome<Evolved, O> {
         self.rewrite(store, 0, |session, store| {
             session.redirect(0, &Graph::open(store, base)?)?;
