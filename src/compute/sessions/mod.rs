@@ -273,6 +273,10 @@ impl<C: Codec + 'static> Sessions<C> {
     }
     /// Save an evolution with every commit that it learned and still names. See
     /// [`Sessions::save`].
+    ///
+    /// If everything was [learned again](Evolution::learn_again), this completes it or says
+    /// why it does not, as [`Failed::Refuted`] if nothing was written and as
+    /// [`Failed::Superseded`] if the rest was saved.
     pub fn save_evolution<O>(
         &self,
         repository: &mut Repository,
@@ -297,6 +301,7 @@ impl<C: Codec + 'static> Sessions<C> {
     where
         O: Evolve<Value = C::Value>,
     {
+        let is_learned = evolution.is_learned();
         if evolution.is_ready() {
             // The old history is saved first, so that a branch can keep it.
             let session = evolution.session();
@@ -305,7 +310,13 @@ impl<C: Codec + 'static> Sessions<C> {
             }
         }
         if !evolution.start_completing() {
-            return self.write_evolution(repository, name, branch, evolution, None);
+            self.write_evolution(repository, name, branch, evolution, None)?;
+            if is_learned {
+                // The caller expects that this completed it.
+                evolution.give_up_learned();
+                return Err(Failed::Superseded);
+            }
+            return Ok(());
         }
         let write =
             |evolution: &mut _| self.write_evolution(repository, name, branch, evolution, None);

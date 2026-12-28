@@ -240,6 +240,20 @@ impl<O: Evolve> Evolution<O> {
         let again = self.again.as_ref().filter(|again| !self.is_outdated(again));
         again.is_some_and(|again| again.done == ticks && again.misplaced.is_empty())
     }
+    /// Whether everything was learned again, also if it does not count any more.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn is_learned(&self) -> bool {
+        let ticks = self.session().ticks();
+        let again = self.again.as_ref();
+        again.is_some_and(|again| again.done == ticks && again.misplaced.is_empty())
+    }
+    /// The caller was told that what was learned again does not count.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn give_up_learned(&mut self) {
+        if let Some(again) = &mut self.again {
+            again.done = 0;
+        }
+    }
     fn learn_ticks(&mut self, store: &mut Store<'_>, trace: &mut Trace) -> Outcome<(), O> {
         let mut is_first = true;
         loop {

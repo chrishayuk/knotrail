@@ -4,7 +4,9 @@ use super::Session;
 #[cfg(feature = "sqlite")]
 use crate::compute::log::{tables::NOTHING, Verdict};
 use crate::{
-    compute::{log::Note, memo::Lent, state::State, Absent, Operations, Place, Refusal},
+    compute::{
+        log::Note, memo::Lent, state::State, unwind::concluded, Absent, Operations, Place, Refusal,
+    },
     ordered2::Graph,
     Pin,
 };
@@ -164,13 +166,16 @@ impl<O: Operations> Session<O> {
         graph: &Graph<'_>,
     ) -> Result<State<O::Value>, Refusal<O::Error>> {
         let ticks = self.ticks();
-        let new = State::new(graph.commit(), self.options.budget.logical);
+        let mut new = State::new(graph.commit(), self.options.budget.logical);
         // Nothing that was remembered may stand in for what has to run again.
         self.memo.clear();
-        let old = mem::replace(&mut self.state, new);
-        let made = self.declare_all(graph, ticks);
-        let new = mem::replace(&mut self.state, old);
-        made.map(|()| new)
+        mem::swap(&mut self.state, &mut new);
+        // This asks the consumer, who can panic. The old state comes back in any case.
+        let ask = |session: &mut Self| session.declare_all(graph, ticks);
+        concluded(self, ask, |session, _| {
+            mem::swap(&mut session.state, &mut new);
+        })?;
+        Ok(new)
     }
     fn declare_all(&mut self, graph: &Graph<'_>, ticks: u64) -> Result<(), Refusal<O::Error>> {
         if self.open_index(graph).is_err() {

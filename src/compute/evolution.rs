@@ -98,6 +98,7 @@ impl<O: Evolve> Evolution<O> {
     }
     /// Learn the graphs from a tick on again, on demand. The commits up to it are
     /// known, and those of the session already.
+    #[cfg(feature = "sqlite")]
     pub(super) fn resume(
         session: Session<O>,
         store: &mut Store<'_>,
@@ -105,9 +106,26 @@ impl<O: Evolve> Evolution<O> {
         from: u64,
     ) -> Outcome<(Self, Evolved), O> {
         let mut evolution = Self::with_commits(session, store, commits)?;
-        // Nothing is known of any later tick, so each graph holds until the next one.
-        let evolved = evolution.derive(store, from, (true, true), Session::redirect_rest)?;
+        let evolved = evolution.resume_from(store, from)?;
         Ok((evolution, evolved))
+    }
+    pub(super) fn resume_from(&mut self, store: &mut Store<'_>, from: u64) -> Outcome<Evolved, O> {
+        // Nothing is known of any later tick, so each graph holds until the next one.
+        self.derive(store, from, (true, true), Session::redirect_rest)
+    }
+    /// The first tick with evidence for an occurrence that its graph does not have. After
+    /// [`Refusal::Stranded`] that is where learning ended.
+    pub(super) fn stranded_at(&self, store: &Store<'_>, node: Id) -> Result<Option<u64>, Error> {
+        for tick in 0..self.session.ticks() {
+            if !self.session.state().evidence.at(tick)?.contains(&node) {
+                continue;
+            }
+            let graph = Graph::named(store, self.session.pin(tick)?)?;
+            if graph.occurrence(node)?.is_none() {
+                return Ok(Some(tick));
+            }
+        }
+        Ok(None)
     }
     /// Go on from saved evidence with the commit of every tick known, on which the
     /// session runs already. Nothing runs, and editors are looked for in what each

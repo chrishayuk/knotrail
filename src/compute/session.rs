@@ -223,14 +223,42 @@ impl<O: Operations> Session<O> {
         saved: Option<Arc<dyn Recall<O::Value>>>,
     ) -> Result<Self, Refusal<O::Error>> {
         let mut session = Self::new(ops, graph, options)?;
+        session.supply(graph, evidence)?;
+        session.saved = saved;
+        Ok(session)
+    }
+    /// Take over evidence, with every tick on this graph and all in doubt.
+    fn supply(
+        &mut self,
+        graph: &Graph<'_>,
+        evidence: Evidence<O::Value>,
+    ) -> Result<(), Refusal<O::Error>> {
         if evidence.ticks() > 0 {
             let (count, _) = graph.counts()?;
-            session.state.doubt_everything(graph.commit(), count);
+            self.state.doubt_everything(graph.commit(), count);
         }
-        session.state.revisions =
-            super::revisions::Revisions::fixed(graph.commit(), evidence.ticks());
-        session.state.evidence = evidence;
-        session.saved = saved;
+        self.state.revisions = super::revisions::Revisions::fixed(graph.commit(), evidence.ticks());
+        self.state.evidence = evidence;
+        Ok(())
+    }
+    /// The same for an evolution that started from another commit at some time and learned
+    /// everything anew there. An index can describe the first commit or that one.
+    pub(super) fn resume_anew(
+        ops: O,
+        first: Option<&Graph<'_>>,
+        graph: &Graph<'_>,
+        options: Options,
+        evidence: Evidence<O::Value>,
+    ) -> Result<Self, Refusal<O::Error>> {
+        let Some(first) = first.filter(|_| options.index.is_some()) else {
+            return Self::resume(ops, graph, options, evidence, None);
+        };
+        let mut session = Self::blank(ops, first, options);
+        if session.open_index(first).is_err() {
+            return Self::resume(session.ops, graph, session.options, evidence, None);
+        }
+        session.supply(first, evidence)?;
+        session.redirect_rest(0, graph)?;
         Ok(session)
     }
     /// Run the ticks on these commits, each from its tick on, while nothing is known
