@@ -1,5 +1,5 @@
 //! What a recovery asks of saved sessions. Only a program that has sessions can read them.
-use super::sessions;
+use super::{recover::UnfitCheckpoint, sessions};
 use crate::{
     compute::tables::{self, Failed},
     ordered2::{history::ancestry, Damage, Failure, Store},
@@ -27,6 +27,17 @@ fn refused((name, why): (Option<String>, Failed)) -> Failure {
             io::Error::new(io::ErrorKind::InvalidData, what).into()
         }
     }
+}
+/// Checkpoints that are not what the logs say.
+pub(super) fn unfit(db: &Connection, lineage: &Pin) -> Result<Vec<UnfitCheckpoint>, Failure> {
+    if !sessions::are_kept(db)? {
+        return Ok(vec![]);
+    }
+    let all = tables::unfit(&db.unchecked_transaction()?, lineage).map_err(refused)?;
+    let unfit = all
+        .into_iter()
+        .map(|(id, entry, session)| UnfitCheckpoint { id, entry, session });
+    Ok(unfit.collect())
 }
 /// The log of every session is whole, its ticks are those of the log, and every commit that
 /// it names is there with all its history.

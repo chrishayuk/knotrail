@@ -262,7 +262,7 @@ impl Table {
         assert_eq!(Repository::check_file(&to).unwrap(), [""; 0], "{at}");
         self.check_mark(
             &new,
-            recovered,
+            &recovered,
             seal::listing(&Connection::open(&file).unwrap()),
         );
         let (said, out) = self.act(&mut new, Act::Join);
@@ -292,7 +292,7 @@ impl Table {
         [opened, all(&session)]
     }
     /// It says that it was recovered, and so does its backup.
-    fn check_mark(&self, new: &Repository, recovered: Recovered, listing: Pin) {
+    fn check_mark(&self, new: &Repository, recovered: &Recovered, listing: Pin) {
         let dir = Scratch::new("order-marked");
         let next = new.backup(&backup_in(&dir.0)).unwrap();
         let said = [new, &next].map(|repo| {
@@ -313,6 +313,7 @@ impl Table {
             "notes",
             "indexes",
             "left_out",
+            "unfit_checkpoints",
             "seconds",
         ];
         assert_eq!(names, expected);
@@ -323,6 +324,7 @@ impl Table {
         assert_eq!(lines[7], format!("notes {}", recovered.notes));
         assert_eq!(lines[8], format!("indexes {}", recovered.indexes));
         assert_eq!(lines[9], format!("left_out {}", recovered.left_out));
+        assert_eq!(lines[10], "unfit_checkpoints 0");
     }
 }
 /// Rows that lie in another place.
@@ -645,6 +647,97 @@ fn a_damaged_index_alone_is_made_again() {
         (1, 0, 0, 0)
     );
     assert_eq!(Repository::check_file(&dir.file()).unwrap(), [""; 0]);
+}
+/// Those that are what the log says are there again byte for byte. The others are named, and
+/// what is there of them is kept.
+#[test]
+fn checkpoints_are_kept_and_those_that_do_not_fit_are_named() {
+    const ROWS: &str = "SELECT session||':'||number||' '||hex(content) FROM knotrail_checkpoint";
+    let table = Table::new("order-checkpoints", 0);
+    let mut repo = table.desk.open();
+    let sessions = Arc::new(Sessions::of(&mut repo, saved::Bytes, saved::ROOMY).unwrap());
+    let opened = sessions.open(&repo, PUPIL, saved::Sums, &table.store, saved::LIMITS);
+    let mut session = opened.unwrap().unwrap();
+    let tip = Graph::open(&table.store, session.revision()).unwrap();
+    for value in [3, 4] {
+        session.observe(&tip, [(1, value)]).unwrap();
+        sessions.save(&mut repo, PUPIL, &mut session).unwrap();
+        let checkpoint = session.checkpoint(&tip, &saved::Bytes).unwrap();
+        sessions
+            .save_checkpoint(&mut repo, PUPIL, &mut session, &checkpoint)
+            .unwrap();
+    }
+    drop((sessions, repo));
+    let read = |file: &Path, sql: &str| -> Vec<String> {
+        let db = Connection::open(file).unwrap();
+        let mut stmt = db.prepare(sql).unwrap();
+        let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+        rows.map(Result::unwrap).collect()
+    };
+    let numbers = "SELECT session||':'||number FROM knotrail_checkpoint ORDER BY number";
+    let numbers = read(&table.desk.scratch.file(), numbers);
+    let [first, last] = &numbers[..] else {
+        panic!("{numbers:?}");
+    };
+    let session = first.split(':').next().unwrap();
+    let nobody = format!("{session}:99");
+    let of_first = "number=(SELECT min(number) FROM knotrail_checkpoint)";
+    for (sql, unfit) in [
+        ("", vec![]),
+        (
+            "UPDATE knotrail_checkpoint SET content=zeroblob(9) WHERE {}",
+            vec![first],
+        ),
+        ("DELETE FROM knotrail_checkpoint WHERE {}", vec![first]),
+        ("DELETE FROM knotrail_checkpoint", vec![first, last]),
+        (
+            "UPDATE knotrail_checkpoint SET content=
+             (SELECT content FROM knotrail_checkpoint ORDER BY number DESC LIMIT 1)",
+            vec![first],
+        ),
+        (
+            "INSERT INTO knotrail_checkpoint SELECT session,99,content
+             FROM knotrail_checkpoint WHERE {}",
+            vec![&nobody],
+        ),
+    ] {
+        let copy = table.disordered(SEGMENTS, &[0, 1, 4, 3, 2]);
+        let sql = sql.replace("{}", of_first);
+        Connection::open(copy.file())
+            .unwrap()
+            .execute_batch(&sql)
+            .unwrap();
+        let dir = Scratch::new("order-checkpoints-new");
+        let (repo, done) = Repository::recover(&copy.file(), &dir.file()).unwrap();
+        assert_eq!(read(&dir.file(), ROWS), read(&copy.file(), ROWS), "{sql}");
+        let named = done.unfit_checkpoints.iter();
+        let named: Vec<String> = named
+            .map(|one| format!("{session}:{}", one.entry))
+            .collect();
+        assert!(done
+            .unfit_checkpoints
+            .iter()
+            .all(|one| one.session == PUPIL));
+        assert_eq!(named.iter().collect::<Vec<_>>(), unfit, "{sql}");
+        let said = repo.check_heads(&table.store, LIMIT).unwrap().remove(0);
+        let line = said
+            .lines()
+            .find(|line| line.starts_with("unfit_checkpoints"));
+        let places: String = named.iter().map(|place| format!(" {place}")).collect();
+        let expected = format!("unfit_checkpoints {}{places}", named.len());
+        assert_eq!(line, Some(expected.as_str()), "{sql}");
+    }
+    // A session was lost with it.
+    let copy = table.disordered(SEGMENTS, &[0, 1, 4, 3, 2]);
+    let sql = "INSERT INTO knotrail_checkpoint SELECT 77,number,content FROM knotrail_checkpoint";
+    Connection::open(copy.file())
+        .unwrap()
+        .execute_batch(sql)
+        .unwrap();
+    let dir = Scratch::new("order-checkpoints-new");
+    let refused = Repository::recover(&copy.file(), &dir.file()).map(drop);
+    assert_eq!(damaged(refused), Damage::Sessions);
+    assert!(nothing_left(&dir.file()));
 }
 /// Until then the audit of the session refuses as after `forget_results`.
 #[test]

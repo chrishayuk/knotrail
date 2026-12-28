@@ -15,6 +15,7 @@ mod ticks;
 mod whole;
 
 pub(crate) use check::check_all;
+pub(crate) use checkpoints::unfit;
 pub(in crate::compute) use gate::{guarded, Gate, Start};
 pub(in crate::compute) use ledger::{held, Ledger};
 pub(in crate::compute) use placed::{add as place, derive, vouch, Lost, Span, Spans};
