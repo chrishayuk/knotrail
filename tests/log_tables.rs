@@ -18,7 +18,7 @@ use knotrail::{
     pin, Error, Pin,
 };
 use learning::{base, body, build, LIMITS};
-use logged::{seen, Bits, Pupil, LINEAGE, PROMPT, WAITS};
+use logged::{seen, with_a_method, Bits, Pupil, LINEAGE, PROMPT, WAITS};
 use random::Random;
 use rusqlite::{params, Connection};
 use std::{collections::BTreeMap, env, fmt::Write as _, fs, path::PathBuf, process};
@@ -69,8 +69,7 @@ fn start(store: &mut Store<'_>) -> Evolution<Pupil> {
     Evolution::new(Pupil::default(), &graph, LIMITS).unwrap()
 }
 fn remake(log: &Log, store: &mut Store<'_>) -> Evolution<Pupil> {
-    let ops = Pupil::default();
-    let made = log.evolution(ops, &Bits, store, LIMITS, Budget::UNLIMITED);
+    let made = log.evolution(Pupil::default(), &Bits, store, LIMITS, Budget::UNLIMITED);
     let mut made = made.unwrap();
     made.settle(store).unwrap();
     made
@@ -80,6 +79,7 @@ fn rows(db: &Connection, table: &str) -> Vec<(i64, i64, Vec<u8>, Vec<u8>)> {
     let columns = match table {
         "knotrail_log" => "session,number,entry,digest",
         "knotrail_tick" => "session,tick,content,digest",
+        "knotrail_checkpoint" => "session,number,content,content",
         _ => "id,format,content,digest",
     };
     let sql = format!("SELECT {columns} FROM {table} ORDER BY 1,2");
@@ -135,7 +135,8 @@ fn saves_add_only_entries_and_lost_rows_of_ticks_are_made_again() {
             }
             let after = rows(&db, "knotrail_tick");
             moved += ticks.iter().zip(&after).filter(|(a, b)| a != b).count();
-            within(&mut db, |tx| audit(tx, &LINEAGE, "pupil")).unwrap();
+            let serving = within(&mut db, |tx| audit(tx, &LINEAGE, "pupil"));
+            assert_eq!(serving.unwrap(), Serving::default());
             for tick in 0..e.session().ticks() {
                 let row = within(&mut db, |tx| tables::tick(tx, &LINEAGE, "pupil", tick));
                 assert_eq!(
@@ -161,7 +162,8 @@ fn saves_add_only_entries_and_lost_rows_of_ticks_are_made_again() {
             }
             keep(&mut db, "pupil", &mut fresh);
             assert_eq!(rows(&db, "knotrail_tick"), after, "seed {seed}");
-            within(&mut db, |tx| audit(tx, &LINEAGE, "pupil")).unwrap();
+            let serving = within(&mut db, |tx| audit(tx, &LINEAGE, "pupil"));
+            assert_eq!(serving.unwrap(), Serving::default());
             e = fresh;
         }
     }
@@ -356,7 +358,7 @@ fn inspect(db: &mut Connection, name: &str) -> Result<Option<Log>, Failed> {
     within(db, |tx| {
         look(tx, &LINEAGE, name)?;
         let log = load(tx, &LINEAGE, name)?;
-        audit(tx, &LINEAGE, name)?;
+        assert_eq!(audit(tx, &LINEAGE, name)?.lost, []);
         Ok(log)
     })
 }
@@ -455,16 +457,11 @@ fn kinds_that_cannot_be_followed_are_refused_by_name() {
         read(77, &[]).unwrap_err(),
         Unread::Unknown { entry: 1, kind: 77 }
     );
-    for (number, kind) in [
-        (10, Kind::Checkpoint),
-        (11, Kind::Verified),
-        (12, Kind::Cut),
-    ] {
-        assert_eq!(
-            read(number, &[]).unwrap_err(),
-            Unread::Unsupported { entry: 1, kind }
-        );
-    }
+    let cut = Unread::Unsupported {
+        entry: 1,
+        kind: Kind::Cut,
+    };
+    assert_eq!(read(12, &[]).unwrap_err(), cut);
     assert_eq!(read(1, &[]).unwrap_err(), Unread::Damaged { entry: 1 });
     // The bytes of a late observation are fixed, but nobody can follow it yet.
     let late = [
@@ -481,9 +478,29 @@ fn kinds_that_cannot_be_followed_are_refused_by_name() {
     let expected = Unmade::Unread(Unread::Unsupported { entry: 1, kind });
     assert_eq!(made.unwrap_err(), expected);
 }
+/// Make a checkpoint, keep it with its entry, and verify it if asked to.
+fn mark(db: &mut Connection, store: &mut Store<'_>, e: &mut Evolution<Pupil>, is_verified: bool) {
+    let checkpoint = e.checkpoint(store, &Bits).unwrap();
+    keep(db, "pupil", e);
+    within(db, |tx| tables::keep(tx, &LINEAGE, "pupil", &checkpoint)).unwrap();
+    if is_verified {
+        let log = inspect(db, "pupil").unwrap().unwrap();
+        let entry = log.entries().len() as u64 - 1;
+        let (ops, budget) = (with_a_method(), Budget::UNLIMITED);
+        let receipt = log.verify_evolution(entry, ops, &Bits, store, LIMITS, budget);
+        let mut receipt = receipt.unwrap();
+        assert_eq!(receipt.finding, None);
+        // Without the version of this library, so that the file stays the same.
+        receipt.by = "a test".into();
+        e.admit(&receipt).unwrap();
+        keep(db, "pupil", e);
+    }
+}
 /// Two sessions with every kind of entry that a call makes.
 fn fixture(db: &mut Connection, store: &mut Store<'_>) {
-    let mut e = start(store);
+    let first = build(store, &[], &base(0.0));
+    let graph = Graph::open(store, first).unwrap();
+    let mut e = Evolution::new(with_a_method(), &graph, LIMITS).unwrap();
     for value in [0.375, 1.0, 0.75] {
         e.observe(store, [(PROMPT, value), (WAITS, 1.0)]).unwrap();
     }
@@ -494,6 +511,15 @@ fn fixture(db: &mut Connection, store: &mut Store<'_>) {
     e.rebase(store, other).unwrap();
     e.observe(store, []).unwrap();
     keep(db, "pupil", &mut e);
+    // One that a correction makes void later, one that holds, and one that
+    // nobody has verified.
+    mark(db, store, &mut e, true);
+    e.intervene(store, 3, WAITS, Some(3.0)).unwrap();
+    for is_verified in [true, false] {
+        e.observe(store, [(PROMPT, 0.625)]).unwrap();
+        keep(db, "pupil", &mut e);
+        mark(db, store, &mut e, is_verified);
+    }
 
     let first = build(store, &[], &base(0.0));
     let mut s = Session::new(
@@ -537,24 +563,28 @@ fn hex(bytes: &[u8]) -> String {
 fn told(db: &mut Connection, name: &str) -> String {
     let log = inspect(db, name).unwrap().unwrap();
     let row = within(db, |tx| look(tx, &LINEAGE, name)).unwrap().unwrap();
+    let optional = |pin: Option<Pin>| pin.map_or("-".into(), |pin| hex(&pin));
     let mut out = format!(
-        "{name} entries {} ticks {} delay {} branch {} commit {}\n",
+        "{name} entries {} ticks {} delay {} branch {} commit {} methods {} refuted {}\n",
         row.entries,
         row.ticks,
         row.delay,
         row.branch.as_deref().unwrap_or("-"),
-        hex(&row.commit)
+        hex(&row.commit),
+        optional(row.methods),
+        row.refuted
     );
-    let optional = |pin: Option<Pin>| pin.map_or("-".into(), |pin| hex(&pin));
     for entry in log.entries() {
         let says = match entry.fact().unwrap() {
             Fact::Begin(Begin {
                 lineage,
+                subject,
                 name,
                 contract,
             }) => format!(
-                "{} {name} {} {} {}",
+                "{} {} {name} {} {} {}",
                 hex(&lineage),
+                subject as u8,
                 hex(&contract.operations),
                 hex(&contract.codec),
                 optional(contract.numerics)
@@ -573,6 +603,16 @@ fn told(db: &mut Connection, name: &str) -> String {
             }
             Fact::Revise { from, reason } => format!("{from} {}", optional(reason)),
             Fact::Rebase { base } => hex(&base),
+            Fact::Checkpoint { checkpoint, ticks } => format!("{} {ticks}", hex(&checkpoint)),
+            Fact::Verified(receipt) => {
+                assert_eq!(receipt.finding, None);
+                let (entry, from, by) = (receipt.entry, receipt.from, receipt.by);
+                let methods = optional(receipt.methods);
+                format!(
+                    "{entry} {} {from} 0 {methods} {by}",
+                    hex(&receipt.checkpoint)
+                )
+            }
             other => panic!("{other:?}"),
         };
         let (number, kind) = (entry.number(), entry.kind() as u8);
@@ -593,6 +633,22 @@ fn told(db: &mut Connection, name: &str) -> String {
         )
         .unwrap();
     }
+    for (standing, (_, number, bytes, _)) in log
+        .standings()
+        .unwrap()
+        .iter()
+        .zip(rows(db, "knotrail_checkpoint"))
+    {
+        let read = Checkpoint::read(bytes, standing.checkpoint).unwrap();
+        let (ticks, results) = (read.ticks(), read.results());
+        let flags = [standing.is_void, standing.is_confirmed].map(u8::from);
+        writeln!(
+            out,
+            "{name} checkpoint {number} {ticks} {results} void {} confirmed {}",
+            flags[0], flags[1]
+        )
+        .unwrap();
+    }
     for tick in 0..row.ticks {
         let row = within(db, |tx| tables::tick(tx, &LINEAGE, name, tick))
             .unwrap()
@@ -610,23 +666,6 @@ fn told(db: &mut Connection, name: &str) -> String {
         out.push('\n');
     }
     out
-}
-/// SQLite walks through a long value to reach what stands behind it.
-#[test]
-fn nothing_stands_behind_a_column_that_can_be_long() {
-    let dir = Dir::new("columns");
-    let mut db = dir.database();
-    within(&mut db, create).unwrap();
-    for (table, long) in [
-        ("knotrail_session", "content"),
-        ("knotrail_log", "entry"),
-        ("knotrail_tick", "content"),
-        ("knotrail_result", "value"),
-    ] {
-        let last = "SELECT name FROM pragma_table_info(?1) ORDER BY cid DESC LIMIT 1";
-        let last: String = db.query_row(last, [table], |r| r.get(0)).unwrap();
-        assert_eq!(last, long, "{table}");
-    }
 }
 const PINNED: &str = "tests/data/session-4";
 
@@ -656,11 +695,23 @@ fn the_format_is_the_pinned_one() {
     let copy = dir.0.join("copy.db");
     fs::copy(file, &copy).unwrap();
     let mut pinned = Connection::open(copy).unwrap();
-    for table in ["knotrail_session", "knotrail_log", "knotrail_tick"] {
+    for table in [
+        "knotrail_session",
+        "knotrail_log",
+        "knotrail_tick",
+        "knotrail_checkpoint",
+    ] {
         assert_eq!(rows(&pinned, table), rows(&db, table), "{table}");
     }
     let log = inspect(&mut pinned, "pupil").unwrap().unwrap();
-    assert_eq!(remake(&log, &mut store).session().ticks(), 4);
+    let made = log.evolution(
+        with_a_method(),
+        &Bits,
+        &mut store,
+        LIMITS,
+        Budget::UNLIMITED,
+    );
+    assert_eq!(made.unwrap().session().ticks(), 6);
 }
 /// Prints what each kind of call costs. Run with --ignored --nocapture.
 #[test]

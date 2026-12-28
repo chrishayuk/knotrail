@@ -28,7 +28,7 @@ impl<O: Operations> Session<O> {
             let listed = Graph::open(graph.store(), listed)?;
             for id in &difference.rewritten - &difference.removed {
                 if !listed.contains(id)? {
-                    self.state.stale.announce(id);
+                    self.state.announce(id);
                 }
             }
         }
@@ -119,13 +119,8 @@ impl<O: Operations> Session<O> {
                 let supplied = evidence.at(tick).chain(evidence.at(last));
                 // A reader of an earlier tick that is in doubt at the last one
                 // is in doubt here by itself, like anything else, and so is all
-                // above it. After results were lost that is not so.
-                let delays = &self.state.delays;
-                let delayed = match self.state.is_undermined() {
-                    true => &delays.readers,
-                    false => &delays.settled,
-                };
-                let delayed = delayed.iter().copied();
+                // above it. One that is lost counts as settled.
+                let delayed = self.state.delays.settled.iter().copied();
                 let topics = &self.state.topics;
                 let others = difference.changed.iter().chain(&difference.removed);
                 let touched = others
@@ -340,7 +335,7 @@ impl<O: Operations> Session<O> {
             self.state.forget_marks(id);
         }
         if !self.state.is_probe() {
-            self.state.stale.list_in(graph.commit());
+            self.state.list_in(graph.commit());
         }
         Ok(trace)
     }
@@ -372,7 +367,6 @@ impl<O: Operations> Session<O> {
     }
     /// Run this tick and all after it on another commit, while nothing is known
     /// from there on. This costs what is different, however many ticks follow.
-    #[cfg(feature = "sqlite")]
     pub(in crate::compute) fn redirect_rest(
         &mut self,
         tick: u64,

@@ -207,8 +207,8 @@ impl Live {
     /// Compare every result with a run from nothing. Nothing is saved.
     pub fn check(&mut self) -> Result<Value> {
         let ticks = self.evolution.session().ticks();
-        let found = told(self.evolution.check(&self.store, 0..ticks))?;
-        let places = found.iter().map(|m| {
+        let checked = told(self.evolution.check(&self.store, 0..ticks))?;
+        let places = checked.mismatches.iter().map(|m| {
             // The difference may have begun in an input that was not checked.
             let is_certain = m.unchecked.is_empty();
             json!({"tick": m.tick, "id": m.node.to_string(), "is_certain": is_certain})
@@ -216,6 +216,8 @@ impl Live {
         Ok(json!({
             "ticks": ticks,
             "mismatches": places.collect::<Vec<_>>(),
+            "compared": checked.compared,
+            "not_compared": checked.not_compared,
             "spent": spent(&self.evolution.session().spent()),
         }))
     }

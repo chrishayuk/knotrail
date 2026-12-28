@@ -145,7 +145,7 @@ impl GoesOn for Saves<'_> {
         }
         if !self.loses {
             let tx = self.db.transaction().unwrap();
-            tables::audit(&tx, &self.repo.lineage(), NAME).unwrap();
+            _ = tables::audit(&tx, &self.repo.lineage(), NAME).unwrap();
         } else {
             self.harm();
         }
@@ -351,7 +351,7 @@ impl Saves<'_> {
     }
     fn audit(&mut self) -> Result<(), tables::Failed> {
         let tx = self.db.transaction().unwrap();
-        tables::audit(&tx, &self.repo.lineage(), NAME)
+        tables::audit(&tx, &self.repo.lineage(), NAME).map(|_| ())
     }
 }
 /// The limit takes the result of 3 at the last tick, and 9 and 10 above it still hold.
