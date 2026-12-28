@@ -278,3 +278,26 @@ pub fn only(measure: Measure, resource: Resource, most: u64) -> Budget {
     *field(work, resource) = most;
     budget
 }
+/// Do a step in a session, given the first graph and the other one.
+pub fn take(s: &mut Session<Toy>, graphs: &[Graph<'_>; 2], step: Step) -> Outcome {
+    let g = graphs.iter().find(|g| g.commit() == s.revision()).unwrap();
+    match step {
+        Step::Observe(values) => s.observe(g, values.iter().copied()),
+        Step::Intervene(tick, node, value) => s.intervene(g, tick, node, value),
+        Step::Withdraw(tick, node) => s.withdraw(g, tick, node),
+        Step::Reinstate(tick, node) => s.reinstate(g, tick, node),
+        Step::Rebase(is_other) => s.revise(&graphs[usize::from(is_other)]),
+    }
+    .map(|_| ())
+}
+/// A session before one of the steps.
+pub fn session_before(limits: Options, graphs: &[Graph<'_>; 2], step: usize) -> Session<Toy> {
+    let mut s = Session::new(Toy::default(), &graphs[0], limits).unwrap();
+    let steps = STEPS[..step].iter();
+    steps.for_each(|step| take(&mut s, graphs, *step).unwrap());
+    s
+}
+pub fn has_lost(s: &Session<Toy>) -> bool {
+    let mut places = (0..s.ticks()).flat_map(|t| (1..=NODES).map(move |id| (t, id)));
+    places.any(|(tick, id)| s.status(tick, id) == Some(Status::Lost))
+}
