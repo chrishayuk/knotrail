@@ -223,8 +223,8 @@ fn rescue(how: How, is_saved: bool) {
     }
     Repository::check_sessions(&copy).unwrap();
 }
-/// A store from before a save lacks what that wrote, although the file is whole. The refusal
-/// says to load it again before anything else, and that is enough.
+/// A store from before a save lacks what that wrote, although the file is whole. Nobody is
+/// sent to a rescue then, and loading the store again is enough.
 #[test]
 fn a_store_from_before_the_save_has_to_be_loaded_again() {
     let _alone = alone();
@@ -250,9 +250,12 @@ fn a_store_from_before_the_save_has_to_be_loaded_again() {
         .unwrap();
     let refused = sessions.open_evolution(&repo, "main", Pupil::default(), &mut old, LIMITS);
     let refused = refused.map(|_| ()).unwrap_err();
-    assert!(matches!(refused, Unopened::Lacking(_)), "{refused:?}");
-    let said = refused.to_string();
-    assert!(said.find("Load the store again") < said.find("v0.9.0"));
+    let refusal = match &refused {
+        Unopened::Refused(refusal) | Unopened::Unmade(Unmade::Refused { refusal, .. }) => refusal,
+        _ => panic!("{refused:?}"),
+    };
+    let is_missing = matches!(refusal, Refusal::Graph(Error::Missing | Error::Incomplete));
+    assert!(is_missing, "{refused:?}");
     assert_eq!(opened(&mut repo, "main").unwrap(), commits(&evolution));
     Repository::check_sessions(&file).unwrap();
 }

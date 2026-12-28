@@ -383,7 +383,7 @@ fn before_settling(now: &(Vec<Pin>, Seen), all: &(Vec<Pin>, Seen), what: &str) -
         }
         match &now.5 {
             Err(why) => {
-                assert_eq!(*why, Error::Missing, "{at}");
+                assert_eq!(*why, Error::Lost, "{at}");
                 assert!(is_lost, "{at}");
                 unknown += usize::from(all.5 != Ok(BTreeSet::new()));
             }

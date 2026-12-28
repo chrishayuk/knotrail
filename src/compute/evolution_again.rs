@@ -113,7 +113,8 @@ pub(super) struct Again<O: Operations> {
     notes: Option<Before>,
 }
 impl<O: Evolve> Evolution<O> {
-    /// Whether the graphs here can be relied on.
+    /// Whether the graphs here can be relied on. A call can find out about a refutation and
+    /// still succeed, so ask this after a call and not only before.
     pub fn trust(&self) -> Trust {
         match &self.again {
             Some(again) => Trust::Relearning {
