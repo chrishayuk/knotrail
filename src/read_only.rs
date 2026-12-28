@@ -174,14 +174,11 @@ fn hold(file: &Path) -> rusqlite::Result<Connection> {
 }
 /// Ask what the file says without its log, whatever lies beside it. That can be of
 /// an earlier time, and an error only means that it does not say it.
-pub(crate) fn alone<T>(
-    file: &Path,
-    read: impl FnOnce(&Connection) -> rusqlite::Result<T>,
-) -> Option<T> {
+pub(crate) fn alone<T>(file: &Path, read: impl FnOnce(&Connection) -> Option<T>) -> Option<T> {
     let real = fs::canonicalize(file).ok()?;
     let is_empty = fs::metadata(&real).is_ok_and(|info| info.len() == 0);
     let db = (!is_empty).then(|| Way::Alone.open(&real).ok()).flatten()?;
-    read(&db).ok()
+    read(&db)
 }
 /// Whether there is a log with something in it.
 pub(crate) fn has_log(file: &Path) -> io::Result<bool> {
@@ -199,6 +196,15 @@ fn is_stopped(file: &Path, error: &rusqlite::Error) -> bool {
 fn lacks_index(file: &Path) -> bool {
     has_log(file).unwrap_or(false) && matches!(sibling(file, LOG_INDEX).try_exists(), Ok(false))
 }
+/// Whether an error can come from trying to have a file for oneself.
+fn is_unheld(error: &rusqlite::Error) -> bool {
+    let code = error.sqlite_error_code();
+    is_busy(error) || is_passing(error) || code == Some(ErrorCode::SystemIoFailure)
+}
+/// Whether there is a journal with something in it.
+pub(crate) fn has_journal(file: &Path) -> io::Result<bool> {
+    Ok(Stamp::of(&sibling(file, JOURNAL))?.is_some_and(|journal| journal.len > 0))
+}
 /// Whether undoing what the journal beside it says leaves nothing. So it is when a
 /// process was stopped while creating.
 pub(crate) fn never_was(file: &Path) -> bool {
@@ -211,7 +217,7 @@ pub(crate) fn never_was(file: &Path) -> bool {
 }
 /// Whether an error can be that of a moment, while another process opens or
 /// closes the file.
-fn is_passing(error: &rusqlite::Error) -> bool {
+pub(crate) fn is_passing(error: &rusqlite::Error) -> bool {
     let code = error.sqlite_error_code();
     matches!(code, Some(ErrorCode::ReadOnly | ErrorCode::CannotOpen))
 }
@@ -267,7 +273,7 @@ fn look_by<T, E: Refusal>(
             Ok(_) => None,
             // Somebody else has it, or it may not be written. That one needs no log
             // to be known, or says it is stopped.
-            Err(e) if way == Way::Held && e.database().is_some() => {
+            Err(e) if way == Way::Held && e.database().is_some_and(is_unheld) => {
                 may_hold = e.database().is_some_and(is_busy);
                 Some(e)
             }
