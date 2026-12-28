@@ -286,6 +286,18 @@ impl Stale {
     pub fn meets(&self, node: Id, start: u64, end: u64) -> bool {
         self.next(node, start).is_some_and(|tick| tick < end)
     }
+    /// The parts of a range of ticks at which an occurrence is marked.
+    #[cfg(feature = "sqlite")]
+    pub fn parts(&self, node: Id, start: u64, end: u64) -> Vec<(u64, u64)> {
+        if self.whole.contains(node) {
+            return vec![(start, end)];
+        }
+        let marked = self.ranges.get(&node).map_or(vec![], Ranges::list);
+        let cut = marked
+            .into_iter()
+            .map(|(low, high)| (low.max(start), high.min(end)));
+        cut.filter(|(from, to)| from < to).collect()
+    }
     /// The parts of a range of ticks at which an occurrence is not marked.
     pub fn gaps(&self, node: Id, start: u64, end: u64) -> Vec<(u64, u64)> {
         if self.whole.contains(node) {
@@ -422,6 +434,13 @@ mod tests {
                 let gaps = ranges.gaps(id, tick, OPEN).into_iter();
                 let free = gaps.flat_map(|(start, end)| start..end.min(ticks));
                 assert!(free.eq((tick..ticks).filter(|t| !is_marked(*t))));
+                #[cfg(feature = "sqlite")]
+                {
+                    let end = tick + len;
+                    let parts = ranges.parts(id, tick, end).into_iter();
+                    let taken = parts.flat_map(|(start, end)| start..end.min(ticks));
+                    assert!(taken.eq((tick..end.min(ticks)).filter(|t| is_marked(*t))));
+                }
             }
         }
     }

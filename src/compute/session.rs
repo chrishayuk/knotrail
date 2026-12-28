@@ -623,6 +623,12 @@ impl<O: Operations> Session<O> {
             self.remember(old);
         }
     }
+    /// See [`State::establish`].
+    fn establish_at(&mut self, place: Place, placed: Placed<O::Value>) {
+        if let Some(old) = self.state.establish(place, placed) {
+            self.remember(old);
+        }
+    }
     /// Change something, or nothing at all if that is refused or panics. An
     /// evolution takes back the whole trial that it began itself.
     fn attempt<T>(
