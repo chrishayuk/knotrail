@@ -83,7 +83,6 @@ fn find<O: Operations>(
             outcome: Outcome::SameCause,
             took: None,
             work: Default::default(),
-            saved_in: None,
             read: vec![],
         };
         known.insert(place, Box::new(done));

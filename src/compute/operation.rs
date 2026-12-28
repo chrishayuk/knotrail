@@ -105,7 +105,7 @@ pub trait Operations: Sync {
     /// The engine asks again whenever anything the operation could read has
     /// changed, whatever is named here. The answer only explains the wait, so
     /// a wrong one cannot lose a wake-up. Keep this cheap. It does not count
-    /// as a run and is never archived.
+    /// as a run and is never saved.
     fn waits(&self, _call: &Call<'_, Self::Value>) -> Result<Vec<Wait>, Self::Error> {
         Ok(vec![])
     }

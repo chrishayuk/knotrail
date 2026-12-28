@@ -360,7 +360,7 @@ impl<V> Timeline<V> {
         }
     }
     /// Every distinct result that holds at some tick, by cause.
-    #[cfg(any(test, feature = "sqlite"))]
+    #[cfg(test)]
     pub fn iter(&self) -> impl Iterator<Item = &Kept<V>> {
         let mut all: Vec<_> = self.live.iter().collect();
         all.sort_unstable_by_key(|kept| kept.cause);

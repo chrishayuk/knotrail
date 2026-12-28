@@ -20,7 +20,7 @@ repoint|Redirect one link while retaining its occurrence ID.|Object 2 feeds 3|Ob
 # Persist
 load|Bring a complete graph in as the first commit of a repository.|Eight input uses|Five visible lines in a commit of their own|Rows come in ascending order of ID and are stored as they arrive. The commit names what it was made from, and a history check cannot make it again without that. The view omits three delayed reads.|let view = load
 commit|Prepare a child revision before advancing a branch.|Root pinned|Child prepared|Parent and edits must validate. Preparation alone cannot advance a head and a stale publication must fail.|let second = commit
-reopen|Open the saved session in a fresh process and request Town again.|Process closed|Town 92.7|Six results are recalled with zero operation calls. Reading and checking the archive still costs time.|let archive = Arc
+reopen|Open the saved session in a fresh process and request Town again.|Process closed|Town 92.7|All six results hold at once, and no operation is called. Reading and checking what was saved still costs time.|let sessions = Arc
 verify|Check stored data before trusting graph reads.|Bytes on disk|Checked store|Immediate verification adds admission work. A valid older revision can still be the wrong one. Check the expected root separately.|let mut store = repo.load
 # Version
 branch|Give an experiment a separate head at the same starting point.|Main only|Upgrade also points to base|Creating the name leaves the graph shared. `branch_at` starts one at any earlier commit that was published. A name that is taken is refused.|repo.branch

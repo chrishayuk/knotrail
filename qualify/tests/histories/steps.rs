@@ -84,7 +84,7 @@ pub struct Step {
     pub attack: Attack,
     /// Changes tried in a probe before the change and taken back.
     pub probes: Vec<Change>,
-    /// Save and resume afterwards, into an archive of so many bytes.
+    /// Save and resume afterwards, with room for so many bytes.
     pub restart: Option<u64>,
     /// Ask again to skip provenance afterwards.
     pub again: bool,
@@ -227,7 +227,7 @@ const MOST_NEEDED: u64 = 3;
 const MOST_BOUND: u64 = 7;
 const MOST_ASKED: u64 = 12;
 const VALUE_BYTES: u64 = 8;
-/// Sizes of the archive that a restart goes through: no room for results, room
+/// Room for results that a restart goes through: no room for results, room
 /// for a few, room for all.
 const CAPACITIES: [u64; 3] = [0, 48, 1 << 20];
 const BOUNDS: [Bound; 4] = [Bound::Operations, Bound::Reads, Bound::Cost, Bound::Bytes];

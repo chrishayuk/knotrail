@@ -19,6 +19,8 @@ except ImportError:  # Windows
     resource = None
 
 VERSION = kt.pin(b"tests")
+SAVED = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), *[".."] * 3, "tests", "data", "saved-0.7.7.db")
 
 
 def store_with(*edits):
@@ -95,17 +97,22 @@ class Boundary(unittest.TestCase):
             absent = os.path.join(directory, "absent")
             kept, saved = (os.path.join(directory, name) for name in ("kept", "saved"))
             kt.Store.create(kept).close()
-            session.save(saved, "one")
+            with open(SAVED, "rb") as file:
+                earlier = file.read()
+            with open(saved, "wb") as file:
+                file.write(earlier)
             other = operations()
+            reopened = kt.Store(kept)
             for expected, run in [
                     (kt.Missing, lambda: store.row(commit, 7)),
                     (kt.Missing, lambda: store.graph(kt.pin(b"absent"))),
                     (kt.Absent, lambda: session.observe({7: b""})),
-                    (kt.NoFile, lambda: kt.Session.resume(store, absent, "name", other)),
                     (kt.NoFile, lambda: kt.Store(absent)),
                     (kt.FileExists, lambda: kt.Store.create(kept)),
                     (kt.Unsupported, lambda: kt.Store(saved)),
-                    (kt.Missing, lambda: kt.Session.resume(store, saved, "name", other)),
+                    (kt.Missing, lambda: kt.Session.resume(reopened, "name", other)),
+                    (kt.BadRequest, lambda: kt.Session.resume(store, "name", other)),
+                    (kt.BadRequest, lambda: session.save("name")),
                     (kt.Invalid, lambda: store.commit([node(1, "not a name")])),
                     (kt.Invalid, lambda: store.commit(
                         [node(1), kt.SetRow(1, [kt.Use(1, 1, "A", float("nan"))])])),
@@ -124,7 +131,10 @@ class Boundary(unittest.TestCase):
                     with self.assertRaises(expected) as caught:
                         run()
                     self.assertIs(type(caught.exception), expected)
+            reopened.close()
             self.assertFalse(os.path.exists(absent))
+            with open(saved, "rb") as file:
+                self.assertEqual(file.read(), earlier)
         with self.assertRaises(kt.Conflict) as caught:
             store.merge(ours, theirs)
         self.assertEqual(caught.exception.places, [("node", 1)])
@@ -220,10 +230,9 @@ class Boundary(unittest.TestCase):
 
     def test_a_change_is_refused_and_undone_exactly_if_waits_raised(self):
         # 3 reads 2 and 1, 4 reads what 1 gave a tick before.
-        store, commit = store_with(
+        edits = [
             node(1), node(2), node(3), node(4), kt.SetRow(2, [kt.Use(1, 1)]),
-            kt.SetRow(3, [kt.Use(2, 2), kt.Use(3, 1)]), kt.SetRow(4, [kt.Use(4, 1, "OLD")]))
-        other = store.commit([kt.SetRow(3, [kt.Use(3, 1), kt.Use(2, 2)])], [commit])
+            kt.SetRow(3, [kt.Use(2, 2), kt.Use(3, 1)]), kt.SetRow(4, [kt.Use(4, 1, "OLD")])]
         dice = random.Random(7)
         failing, raised, reused = set(), [], 0
 
@@ -237,8 +246,11 @@ class Boundary(unittest.TestCase):
             return [session.commit, *(session.results(tick, range(1, 5))
                                       for tick in range(session.ticks))]
 
-        with tempfile.TemporaryDirectory() as directory:
-            saved = os.path.join(directory, "saved")
+        with (tempfile.TemporaryDirectory() as directory,
+              kt.Store.create(os.path.join(directory, "graphs")) as store):
+            commit = store.commit(edits, branch="main")
+            other = store.commit(
+                [kt.SetRow(3, [kt.Use(3, 1), kt.Use(2, 2)])], [commit], branch="main")
             chosen = operations(waits=waits, roles={"OLD": kt.Role(delay=1)})
             session = kt.Session(store, commit, chosen)
             session.observe()
@@ -246,8 +258,8 @@ class Boundary(unittest.TestCase):
             for number in range(1000):
                 if number % 50 == 49:
                     # Results come from the file from now on.
-                    session.save(saved, "one")
-                    session = kt.Session.resume(store, saved, "one", chosen)
+                    session.save("one")
+                    session = kt.Session.resume(store, "one", chosen)
                     session.settle()
                 before = held()
                 failing.update(dice.sample(range(1, 5), dice.randrange(3)))
@@ -420,29 +432,54 @@ class Boundary(unittest.TestCase):
 
     def test_a_saved_session_goes_on_in_another_process(self):
         with tempfile.TemporaryDirectory() as directory:
-            graphs, saved = (os.path.join(directory, name) for name in ("graphs", "saved"))
+            graphs = os.path.join(directory, "graphs")
             with kt.Store.create(graphs) as store:
                 commit = store.commit([node(1), node(2), kt.SetRow(2, [kt.Use(3, 1)])],
                                       branch="main")
                 with kt.Session(store, commit, operations()) as session:
                     session.observe({1: b"kept"})
                     session.intervene(0, 2, b"replaced")
-                    session.save(saved, "one")
+                    session.save("one")
                     session.observe({1: b"later"})
-                    session.save(saved, "one")
+                    session.save("one")
                     expected = [session.results(tick, [1, 2]) for tick in range(2)]
             program = (
                 "import sys, test_boundary as t\n"
                 "kt = t.kt\n"
                 "store = kt.Store(sys.argv[1])\n"
-                "session = kt.Session.resume(store, sys.argv[2], 'one', t.operations())\n"
-                "assert session.results(0, [1]) == [None]\n"
-                "assert not any(event.outcome == 'ran' for event in session.settle())\n"
+                "session = kt.Session.resume(store, 'one', t.operations())\n"
+                "assert session.settle() == []\n"
                 "print([session.results(tick, [1, 2]) for tick in range(session.ticks)])\n")
             again = subprocess.run(
-                [sys.executable, "-c", program, graphs, saved], check=True, text=True,
+                [sys.executable, "-c", program, graphs], check=True, text=True,
                 stdout=subprocess.PIPE, cwd=os.path.dirname(os.path.abspath(__file__)))
             self.assertEqual(again.stdout.strip(), str(expected))
+
+    def test_a_save_is_refused_until_its_commit_is_published(self):
+        with (tempfile.TemporaryDirectory() as directory,
+              kt.Store.create(os.path.join(directory, "graphs")) as store):
+            store.commit([node(1)], branch="main")
+            loose = store.commit([node(1), node(2)])
+            session = kt.Session(store, loose, operations())
+            session.observe({1: b"kept"})
+            with self.assertRaises(kt.Unpublished) as caught:
+                session.save("one")
+            self.assertEqual(caught.exception.commit, loose)
+            with self.assertRaises(kt.Missing):
+                kt.Session.resume(store, "one", operations())
+            store.commit([node(1), node(2)], branch="aside")
+            session.save("one")
+            again = kt.Session.resume(store, "one", operations())
+            self.assertEqual(again.result(0, 1), session.result(0, 1))
+            # Whoever saved last goes on, and the other one is told.
+            again.observe()
+            again.save("one")
+            session.observe()
+            with self.assertRaises(kt.Stale):
+                session.save("one")
+            changed = kt.Operations(kt.pin(b"changed"), joined)
+            with self.assertRaises(kt.OtherContract):
+                kt.Session.resume(store, "one", changed)
 
 
 if __name__ == "__main__":
