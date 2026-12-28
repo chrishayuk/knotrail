@@ -70,7 +70,7 @@ Both also compare the lists of branches, notes and saved sessions with [what the
 **`audit` also lets SQLite check the whole file,** whatever came of the rest: every page, the list of free pages and every index. A damaged page need not show in any commit, and still make the next write destroy something. If SQLite finds anything, the command exits with 1, repeats up to five of its messages and says what to do:
 
 1. Write nothing more to the file, and copy it with its log and packs before anything else. Opening it with `Repository::open` writes too.
-2. Take the last good backup.
+2. Take the last good backup. One made from the damaged file is none: it has the same wrong rows, and SQLite may not find them there any more.
 3. Without one, `Repository::recover` makes a new repository if only the order of rows, an index or saved results are wrong. `row … missing from index` is such damage. The row is still there, and in the new repository its index is made again. It refuses if a page of an index or of saved results cannot be read at all, since it copies the whole file first.
 4. Otherwise save [what can still be read](ordered2-format.md#if-one-of-these-tables-is-damaged), branch by branch, from a copy that is opened with `Repository::open` and loaded with `Verify::OnRead`. `Repository::look` reads everything at once. That leaves out sessions, commits that no branch reaches and every branch that does not pass.
 
