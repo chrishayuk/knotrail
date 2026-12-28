@@ -15,6 +15,8 @@ pub(super) struct Written {
     pub gaps: i64,
     /// Whether something that holds may have no row.
     pub is_short: bool,
+    /// Whether something lost has none. See [`super::state::State::has_gap`].
+    pub has_gap: bool,
 }
 
 /// Ticks of each occurrence at which something changed since the last save. A

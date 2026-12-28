@@ -661,6 +661,7 @@ impl<V> State<V> {
     /// have it again, and no longer something that only has to be restored.
     pub fn release(&mut self, before: u64, whole: Vec<Id>) {
         let ticks = self.evidence.ticks();
+        self.give_up_rows(before);
         if before < ticks {
             self.lost.clear_before(before, whole);
         } else if !self.lost.is_empty() {
@@ -670,6 +671,17 @@ impl<V> State<V> {
         }
         for (node, start, end) in self.results.release(before.min(ticks), ticks) {
             self.doubt(node, start, end);
+        }
+    }
+    /// What is lost before a tick is given up, so a row must not bring it back. For what
+    /// is held [`State::doubt`] says so.
+    fn give_up_rows(&mut self, before: u64) {
+        if self.lost.listed_in().is_some() {
+            return self.dirty.everything();
+        }
+        let ticks = self.evidence.ticks();
+        for (node, start, end) in self.lost.ranges().filter(|(_, start, _)| *start < before) {
+            self.dirty.note(node, start, end.min(before), ticks);
         }
     }
     /// Drop results that hold only at ticks before the given one, which is not after the
@@ -717,7 +729,8 @@ impl<V> State<V> {
     #[cfg(feature = "sqlite")]
     pub fn saved(&mut self, written: Written) {
         // What changed goes now, and what has no row still has none.
-        self.has_gap = self.gapes(self.dirty.ranges());
+        let is_left = written.has_gap && !self.lost.is_empty();
+        self.has_gap = is_left || self.gapes(self.dirty.ranges());
         self.dirty.saved(written);
     }
     /// Give up every result, because one of them was found to be wrong. It can hold

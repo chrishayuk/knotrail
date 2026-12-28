@@ -39,6 +39,7 @@ struct Met {
     /// result.
     told_apart: usize,
     not_told_apart: usize,
+    charged_less: usize,
 }
 /// How the twin is kept.
 #[derive(Clone, Copy)]
@@ -202,10 +203,13 @@ fn history_of(seed: u64, way: Way, calls: usize, met: &mut Met) {
                 // From here on it is charged like the one that never stopped.
                 met.told_apart += 1;
             } else if !is_settled {
-                // What was in doubt is lost as well, so it would be charged less.
+                // What was in doubt is lost as well, so it is charged less, never more.
                 met.not_told_apart += 1;
                 one.settle(&store).unwrap();
                 twin.settle(&other).unwrap();
+                let [paid, less] = [&one, &twin].map(|e| e.session().spent().logical);
+                assert!(less.operations <= paid.operations, "{}", at());
+                met.charged_less += usize::from(less != paid);
             }
             if is_settled || gaps > 0 {
                 seen(twin.session()).assert_part_of(&seen(one.session()), &at);

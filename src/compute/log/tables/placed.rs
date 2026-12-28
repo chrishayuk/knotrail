@@ -145,10 +145,11 @@ pub(in crate::compute) fn vouch<O: Operations>(
     let state = session.state();
     let turn = ledger.turn(known.id);
     let last = state.dirty.last(turn);
+    let has_gap = state.has_gap(turn);
     let (before, now) = (ledger.gaps_before(known.id), ledger.gaps(known.id));
     let was_short = last.is_some_and(|last| last.is_short || last.gaps != before);
     let is_short = lacks || now != before || was_short;
-    let gaps = match is_short || state.has_gap(turn) {
+    let gaps = match is_short || has_gap {
         true => now + 1,
         false => 0,
     };
@@ -158,6 +159,7 @@ pub(in crate::compute) fn vouch<O: Operations>(
         changes: state.dirty.changes(),
         gaps,
         is_short,
+        has_gap,
     }
 }
 /// Why a row says nothing.
