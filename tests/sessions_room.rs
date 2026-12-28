@@ -18,7 +18,10 @@ use knotrail::{
 use random::Random;
 use saved::{live, Sums, LIMITS, NODES, UNLUCKY};
 use scratch::Scratch;
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
 
 /// Bytes that a result takes besides its value, and the row that says where it holds.
 const RESULT: u64 = 121;
@@ -41,13 +44,16 @@ impl Operations for Texts {
         pin(value)
     }
 }
-struct Plain;
+/// Counts what it is asked to write.
+#[derive(Default)]
+struct Plain(Arc<AtomicUsize>);
 impl Codec for Plain {
     type Value = Vec<u8>;
     fn version(&self) -> Pin {
         pin(b"the bytes themselves")
     }
     fn encode(&self, value: &Vec<u8>) -> Vec<u8> {
+        self.0.fetch_add(1, Ordering::Relaxed);
         value.clone()
     }
     fn decode(&self, bytes: &[u8]) -> Option<Vec<u8>> {
@@ -61,6 +67,8 @@ struct Library {
     store: Store<'static>,
     tip: Pin,
     sessions: Arc<Sessions<Plain>>,
+    /// How many values were made ready to be written.
+    encoded: Arc<AtomicUsize>,
 }
 impl Library {
     fn new(room: u64) -> Self {
@@ -72,13 +80,16 @@ impl Library {
         let prepared = commit(&store, &[], &[node(1), node(2)]).unwrap();
         let tip = repo.publish("graph", &prepared, &[]).unwrap();
         prepared.admit(&mut store).unwrap();
-        let sessions = Arc::new(Sessions::of(&mut repo, Plain, room).unwrap());
+        let codec = Plain::default();
+        let encoded = codec.0.clone();
+        let sessions = Arc::new(Sessions::of(&mut repo, codec, room).unwrap());
         Self {
             _scratch: scratch,
             repo,
             store,
             tip,
             sessions,
+            encoded,
         }
     }
     fn graph(&self) -> Graph<'_> {
@@ -136,6 +147,35 @@ fn what_was_dropped_for_something_large_comes_back_after_it() {
     s.intervene(&library.graph(), 1, 1, Some(vec![9])).unwrap();
     assert_eq!(library.save(&mut s), taken(&[40, 40, 1, 0]));
     assert_eq!(library.reopened().1, 0);
+}
+/// One that is larger than all the room keeps out nothing but itself.
+#[test]
+fn a_result_that_is_too_large_leaves_the_room_to_others() {
+    let mut library = Library::new(900);
+    let g = library.graph();
+    let mut s = Session::new(Texts, &g, LIMITS).unwrap();
+    s.observe(&g, [(1, vec![1; 1_000]), (2, vec![2; 40])])
+        .unwrap();
+    assert_eq!(library.save(&mut s), taken(&[40]));
+    assert_eq!(library.reopened().1, 1);
+}
+/// A few that find no room can be large ones. After so many the rest is not tried.
+#[test]
+fn what_has_no_room_is_not_gone_through() {
+    const MISFITS: usize = 16;
+    const TICKS: u8 = 200;
+    let mut library = Library::new(900);
+    let mut s = Session::new(Texts, &library.graph(), LIMITS).unwrap();
+    for tick in 0..TICKS {
+        let mut large = vec![tick; 1_000];
+        large[0] = 1;
+        s.observe(&library.graph(), [(1, large)]).unwrap();
+    }
+    library.encoded.store(0, Ordering::Relaxed);
+    library.save(&mut s);
+    // What the session was told is always written.
+    let encoded = library.encoded.load(Ordering::Relaxed) - usize::from(TICKS);
+    assert!((MISFITS..MISFITS + 3).contains(&encoded), "{encoded}");
 }
 /// Bytes of the results that hold and of the rows that say where.
 fn needed(desk: &Desk) -> u64 {
