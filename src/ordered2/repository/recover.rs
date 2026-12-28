@@ -346,6 +346,8 @@ impl Repository {
             #[cfg(not(feature = "compute"))]
             unfit_checkpoints: vec![],
         };
+        // An index can have hidden a changed name until now. The new seal must not cover it.
+        seal::check(&db)?;
         notes::check_content(&db)?;
         let listing = Listing::to_write(&db)?.digest();
         let tx = db.unchecked_transaction()?;
@@ -366,6 +368,8 @@ impl Repository {
             let what = format!("it is damaged in a way that cannot be recovered ({first})");
             return Err(at(InvalidData, what, &self.files.file).into());
         }
+        // Whatever is refused when it is opened is refused before it has its name.
+        meta::read(&db, &files.file, files.file.clone())?;
         db.close().map_err(|(_, e)| e)?;
         Ok(recovered)
     }
