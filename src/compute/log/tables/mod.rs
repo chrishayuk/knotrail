@@ -32,11 +32,12 @@ pub use checkpoints::keep;
 pub use ticks::{Counts, TickRow};
 
 use super::{
-    entry::flag, following, Begin, Entry, Fact, Log, Saved, Serving, Subject, Unread, Verdict,
+    entry::flag, following, Begin, Commits, Entry, Fact, Log, Outline, Outlining, Saved, Serving,
+    Subject, Unread, Unsupplied, Verdict,
 };
 use crate::{
     compute::{
-        evidence::{Filed, Tick},
+        evidence::{Evidence, Filed, Tick},
         operation, Codec, ExecutionContract, Operations, Session, CAUSE_VERSION,
     },
     ordered2::{
@@ -863,12 +864,11 @@ fn judge(tx: &Connection, id: i64, log: &mut Log) -> Result<Judged, Failed> {
 type Judged = (Option<Refutations>, Option<((u64, Pin), bool)>);
 /// All that opening a session reads.
 pub(in crate::compute) struct Opened<V> {
-    pub id: i64,
     pub row: SessionRow,
-    pub log: Log,
-    /// The commit of each tick. Refused if a row of a tick is damaged or missing, or
+    pub outline: Outline,
+    /// The first tick of each run and the commit that the rows of these ticks name. Refused if a row of a tick is damaged or missing, or
     /// if together they are not those that were saved last.
-    pub commits: Result<Vec<Pin>, Failed>,
+    pub commits: Result<Commits, Failed>,
     pub rows: Rows<V>,
     /// See [`Refutations`]. None if that is not known.
     pub refuted: Option<Refutations>,
@@ -879,7 +879,7 @@ pub(in crate::compute) struct Opened<V> {
 impl<V> Opened<V> {
     /// Whether the graphs that it learned can come from a wrong result.
     pub fn is_doubtful(&self) -> bool {
-        let is_evolution = self.log.begin.subject == Subject::Evolution;
+        let is_evolution = self.outline.log.begin.subject == Subject::Evolution;
         is_evolution && self.refuted != Some(NOTHING) && self.recovered.is_none()
     }
 }
@@ -891,32 +891,56 @@ fn go_on(stop: Stop<'_>) -> Result<(), Failed> {
         false => Ok(()),
     }
 }
-/// Read a session, or None if there is none of that name. No value is decoded if
-/// `is_ours` refuses the contract, and no row of a result is used.
+/// How a session is opened.
+pub(in crate::compute) struct Opening<'a, C: Codec> {
+    pub codec: &'a C,
+    pub contract: &'a ExecutionContract,
+    pub methods: Option<Pin>,
+    /// How many of the last ticks are held.
+    pub held_ticks: u64,
+    /// The evidence of the session with this number, with nothing in it yet.
+    pub evidence: &'a dyn Fn(i64) -> Evidence<C::Value>,
+    pub stop: Stop<'a>,
+}
+/// What a log supplied, or why it cannot be used. This is refused only after whatever
+/// else there is to refuse.
+pub(in crate::compute) type Found<V> = (Opened<V>, Result<Evidence<V>, Unsupplied>);
+/// Read a session, or None if there is none of that name. No value is decoded under
+/// another contract, and no row of a result is used then.
 ///
-/// Of the results only those are read that hold in the last ticks, of which there are
-/// `held`, or as many as a use can read back if that is more.
+/// Of the results only those are read that hold in the last ticks that are held, or in as
+/// many as a use can read back if that is more. The log is read one entry at a time, and
+/// what there is no room for is let go at once.
 pub(in crate::compute) fn open<C: Codec>(
     tx: &Transaction<'_>,
     lineage: &Pin,
     name: &str,
-    codec: &C,
-    is_ours: impl FnOnce(&SessionRow) -> bool,
-    held: u64,
-    stop: Stop<'_>,
-) -> Result<Option<Opened<C::Value>>, Failed> {
+    how: &Opening<'_, C>,
+) -> Result<Option<Found<C::Value>>, Failed> {
+    let (codec, stop) = (how.codec, how.stop);
     go_on(stop)?;
     let Some((known, row)) = known(tx, lineage, name)? else {
         return Ok(None);
     };
-    let commits = match commits(tx, &known, &row, stop) {
-        lost @ Err(Failed::Tick(_) | Failed::Ticks) => lost,
+    let mut runs: Commits = vec![];
+    let read = each_commit(tx, &known, &row, stop, |tick, commit| {
+        if runs.last().map(|(_, pin)| *pin) != Some(commit) {
+            runs.push((tick, commit));
+        }
+    });
+    let commits = match read {
+        Err(lost @ (Failed::Tick(_) | Failed::Ticks)) => Err(lost),
         Err(failed) if whole::is_malformed(&failed) => Err(Failed::Ticks),
-        commits => Ok(commits?),
+        read => read.map(|()| Ok(runs))?,
     };
-    let rows = match is_ours(&row) {
+    // A result of another method can still be found by its cause, which names the
+    // method. Where it held says nothing any more, and neither does a row above
+    // it. Results of other rules for causes would never be found again.
+    let is_ours =
+        row.contract == *how.contract && row.methods == how.methods && row.causes == CAUSE_VERSION;
+    let rows = match is_ours {
         true => {
-            let held = held.max(row.delay.saturating_add(1));
+            let held = how.held_ticks.max(row.delay.saturating_add(1));
             let from = row.ticks.saturating_sub(held);
             let read = placed::read(tx, &known, codec, from, stop);
             match read {
@@ -927,9 +951,15 @@ pub(in crate::compute) fn open<C: Codec>(
         }
         false => Rows::default(),
     };
-    let mut log = whole(tx, known.id, &row, stop)?.0;
-    attach_all(tx, &known, &mut log)?;
-    let (refuted, found) = judge(tx, known.id, &mut log)?;
+    let marked = doubt::marked(tx, &known.begin)?;
+    let evidence = (how.evidence)(known.id);
+    let mut outlining = Outlining::new(codec, how.contract, evidence, marked);
+    walk(tx, known.id, &row, None, None, stop, |entry| {
+        outlining.take(entry)
+    })?;
+    let (mut outline, evidence) = outlining.finish()?;
+    attach_all(tx, &known, &mut outline.log)?;
+    let (refuted, found) = judge(tx, known.id, &mut outline.log)?;
     let recovered = found.map(|(at, _)| at);
     let mut rows = rows;
     // Somebody who knows nothing of this may have written them.
@@ -942,15 +972,15 @@ pub(in crate::compute) fn open<C: Codec>(
             rows = Rows::default();
         }
     }
-    Ok(Some(Opened {
-        id: known.id,
-        log,
+    let opened = Opened {
+        outline,
         refuted,
         recovered,
         commits,
         rows,
         row,
-    }))
+    };
+    Ok(Some((opened, evidence)))
 }
 /// Make the table of refutations again from the logs, in a copy that was made without it.
 pub(crate) fn doubt_again(tx: &Transaction<'_>) -> Result<(), Failure> {
@@ -1022,15 +1052,27 @@ fn commits(
     row: &SessionRow,
     stop: Stop<'_>,
 ) -> Result<Vec<Pin>, Failed> {
-    let (mut commits, mut sum) = (vec![], Sum::default());
+    let mut commits = vec![];
+    each_commit(db, known, row, stop, |_, commit| commits.push(commit))?;
+    Ok(commits)
+}
+/// The same, handed on one by one. **They count only if this does not fail.**
+fn each_commit(
+    db: &Connection,
+    known: &Known,
+    row: &SessionRow,
+    stop: Stop<'_>,
+    mut visit: impl FnMut(u64, Pin),
+) -> Result<(), Failed> {
+    let mut sum = Sum::default();
     for number in 0..row.ticks {
         go_on(stop)?;
         let (tick, digest) = ticks::find(db, known, number)?.ok_or(Failed::Tick(number))?;
         sum.add(&digest);
-        commits.push(tick.commit);
+        visit(number, tick.commit);
     }
     match sum == row.sum {
-        true => Ok(commits),
+        true => Ok(()),
         false => Err(Failed::Ticks),
     }
 }
