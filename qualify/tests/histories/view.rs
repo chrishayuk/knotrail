@@ -64,7 +64,7 @@ pub fn capture(session: &Session<Ops>, model: &Model) -> View {
     let record = |node: &Id| {
         let seen = session
             .observed(*node)
-            .map(|o| (o.tick, *o.value, o.counts));
+            .map(|o| o.map(|o| (o.tick, *o.value(), o.counts)).unwrap());
         (*node, seen.collect::<Vec<_>>())
     };
     View {
