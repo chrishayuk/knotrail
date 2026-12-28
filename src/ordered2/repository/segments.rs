@@ -17,6 +17,7 @@ use crate::{
     pin, Error, Pin,
 };
 use rusqlite::{Connection, ErrorCode, OptionalExtension};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, VecDeque},
     fs::File,
@@ -207,6 +208,39 @@ impl Held {
         let entries = entries.inspect_err(|_| self.forget())?;
         self.checked = checked;
         Ok(entries)
+    }
+    /// Compare the whole directory with the pin of the segment, one window after the other,
+    /// and note the digest of each. As [`Held::entries`], and nothing of it stays.
+    fn compare(&mut self, db: &Connection) -> Result<(), Failure> {
+        let start = self.start()?;
+        let head = self.range(db, 0, HEADER)?;
+        segment::measure(&head, self.length)?;
+        let mut whole = Sha256::new();
+        let mut checked = Vec::with_capacity(start.div_ceil(PART));
+        // Entries can begin in one window and end in the next.
+        let (mut rest, mut last): (Vec<u8>, Option<Pin>) = (vec![], None);
+        let mut is_sorted = true;
+        for window in 0..start.div_ceil(PART) {
+            let part = listed(self.window(db, window)?, window, start);
+            whole.update(part);
+            checked.push(pin(part));
+            rest.extend(if window == 0 { &part[HEADER..] } else { part });
+            let ends = rest.len() - rest.len() % ENTRY;
+            for entry in rest[..ends].as_chunks::<ENTRY>().0 {
+                let next = Entry::read(&mut Reader::new(entry))?.pin;
+                is_sorted &= last.replace(next).is_none_or(|last| last < next);
+            }
+            rest.drain(..ends);
+        }
+        if <Pin>::from(whole.finalize()) != self.pin {
+            self.forget();
+            return Err(Error::Damaged.into());
+        }
+        if !is_sorted {
+            return Err(Error::Invalid.into());
+        }
+        self.checked = checked;
+        Ok(())
     }
     /// Everything. Only its header is compared with the row.
     pub fn whole(&mut self, db: &Connection) -> Result<Vec<u8>, Failure> {
@@ -447,7 +481,7 @@ impl Listing {
             let is_new = |held: &&mut Held| held.row.is_some() && held.checked.is_empty();
             let mut are_checked = true;
             for held in self.0.iter_mut().filter(is_new) {
-                held.entries(db)?;
+                held.compare(db)?;
                 are_checked = false;
             }
             if are_checked {
