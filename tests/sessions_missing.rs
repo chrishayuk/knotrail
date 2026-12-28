@@ -7,6 +7,8 @@ mod learning;
 mod logged;
 #[path = "random/xorshift_high.rs"]
 mod random;
+#[path = "missing/replaced.rs"]
+mod replaced;
 #[path = "saved/scratch.rs"]
 mod scratch;
 #[path = "missing/mod.rs"]
@@ -18,7 +20,7 @@ use random::Random;
 use rusqlite::{params, Connection};
 use scratch::Scratch;
 use std::sync::Arc;
-use together::{GoesOn, History, Met, Next, Runs};
+use together::{Extra, GoesOn, History, Met, Next, Runs};
 
 const NAME: &str = "main";
 const ROOMY: u64 = 1 << 24;
@@ -96,6 +98,7 @@ impl<'a> Saves<'a> {
         }
     }
     fn save(&mut self, runs: &mut Runs) -> Arc<Sessions<Bits>> {
+        replaced::publish(&mut self.repo, runs);
         let room = match self.room {
             Room::Is(room) => room,
             Room::Any => [0, ONE, 3000, 10_000, ROOMY][self.r.next(5) as usize],
@@ -240,6 +243,16 @@ fn under(
     loses: bool,
     seeds: u64,
 ) -> (Met, Vec<(u64, Seen)>) {
+    under_told(&[], room, opens, loses, seeds)
+}
+/// The same, told more than the usual calls.
+fn under_told(
+    extra: &[Extra],
+    room: impl Fn(usize) -> Room,
+    opens: u64,
+    loses: bool,
+    seeds: u64,
+) -> (Met, Vec<(u64, Seen)>) {
     let (mut met, mut held) = (Met::default(), vec![]);
     for seed in 1..=seeds {
         for evolves in [false, true] {
@@ -249,7 +262,7 @@ fn under(
                     calls: 24,
                     evolves,
                     evaluation,
-                    extra: &[],
+                    extra,
                 };
                 let mut way = Saves::new(&history, room(held.len()), opens, loses);
                 let last = history.run(&mut way, &mut met);
@@ -302,7 +315,7 @@ fn no_answer_depends_on_how_often_results_are_dropped_and_come_again() {
 }
 /// Changes far in the past of a history of so many ticks, with checkpoints and stops
 /// anywhere, under limits from none to nothing. Every other seed opens with an index.
-fn far_back(ticks: u64, calls: usize, seeds: u64) {
+fn far_back(extra: &[Extra], ticks: u64, calls: usize, seeds: u64) {
     let (mut met, mut marked) = ([0; 5].map(|_| Met::default()), 0);
     for seed in 1..=seeds {
         for evolves in [false, true] {
@@ -312,7 +325,7 @@ fn far_back(ticks: u64, calls: usize, seeds: u64) {
                     calls,
                     evolves,
                     evaluation,
-                    extra: &[],
+                    extra,
                 };
                 let mut whole = 0;
                 for (number, met) in met.iter_mut().enumerate() {
@@ -339,14 +352,65 @@ fn far_back(ticks: u64, calls: usize, seeds: u64) {
 }
 #[test]
 fn a_change_far_in_the_past_is_right_under_any_limit() {
-    far_back(60, 24, 2);
+    far_back(&[], 60, 24, 2);
 }
 /// The same with KNOTRAIL_TICKS, 2,000 if that is not set. Run it with `--release`.
 #[test]
 #[ignore = "takes long"]
 fn a_change_very_far_in_the_past_is_right_under_any_limit() {
     let ticks = std::env::var("KNOTRAIL_TICKS").map_or(2000, |n| n.parse().unwrap());
-    far_back(ticks, 24, 2);
+    far_back(&[], ticks, 24, 2);
+}
+/// About one call in five replaces a part of the graph.
+const REPLACES: [Extra; 3] = [replaced::take_up; 3];
+/// A session and an evolution ran on replacements, the first `kinds` of them all and the
+/// wrong one never, and also where ticks had run already.
+fn assert_replaced(kinds: usize) {
+    let tally = replaced::tally();
+    println!("{tally:?}");
+    let (wrong, right) = tally.accepted.split_last().unwrap();
+    assert!(
+        *wrong == 0 && right[..kinds].iter().all(|n| *n > 0),
+        "{tally:?}"
+    );
+    let all = [tally.rejected, tally.back, tally.sessions, tally.evolutions];
+    assert!(all.iter().all(|n| *n > 20), "{tally:?}");
+}
+#[test]
+fn no_answer_depends_on_room_when_parts_are_replaced() {
+    let (met, whole) = under_told(&REPLACES, |_| Room::Is(ROOMY), 1, false, 6);
+    assert_eq!(met.lossy, 0, "{met:?}");
+    let exactly = |run: usize| Room::Is(whole[run].0);
+    let (met, same) = under_told(&REPLACES, exactly, 1, false, 6);
+    assert!(met.lossy == 0 && same == whole, "{met:?}");
+    for (part, least) in [(1, 0), (2, 100), (4, 200)] {
+        let less = |run: usize| Room::Is((whole[run].0 - 1) / part);
+        let (met, last) = under_told(&REPLACES, less, 1, false, 6);
+        assert!(met.lossy > least, "{met:?}");
+        assert!(last.iter().zip(&whole).all(|(a, b)| a.1 == b.1));
+    }
+    assert_replaced(4);
+}
+#[test]
+fn no_answer_depends_on_whether_there_are_results_when_parts_are_replaced() {
+    for room in [ONE, 0] {
+        let (met, _) = under_told(&REPLACES, |_| Room::Is(room), 1, false, 6);
+        assert!(met.lossy > 300, "{met:?}");
+    }
+    assert_replaced(4);
+}
+#[test]
+fn no_answer_depends_on_which_results_are_lost_when_parts_are_replaced() {
+    let (met, _) = under_told(&REPLACES, |_| Room::Is(ROOMY), 1, true, 24);
+    assert!(met.lossy > 500, "{met:?}");
+    let (met, _) = under_told(&REPLACES, |_| Room::Any, 3, true, 12);
+    assert!(met.lossy > 100, "{met:?}");
+    assert_replaced(4);
+}
+#[test]
+fn a_part_replaced_far_in_the_past_is_right_under_any_limit() {
+    far_back(&REPLACES, 60, 24, 2);
+    assert_replaced(3);
 }
 /// Everything by which it is told whether a saved result can be used, damaged. The
 /// list is in `docs/session-format.md`.
