@@ -80,7 +80,7 @@ Decided on 27 December 2026:
 
 Each release before v1.0 also has to leave less behind than it found, by the [rule of one way for each thing](CONTRIBUTING.md#until-version-10-one-way-for-each-thing): v0.9 for how things are stored, v0.10 for how a computation is changed and revised, v0.11 for how it is made faster. Consumers move with it and delete what was replaced.
 
-What stands before v0.9 is in [one list](docs/acceptance.md#what-stands-before-v09). Its scope is closed. Then three programs [do their own work on the engine](docs/consumer-qualification.md), which has to be reached before v0.10. After it come these, in this order. The first three are about cost and come before anything new about replacing computations. Each needs a consumer that uses it through the public API:
+What v0.9 needed, and what of it is still open, is in [one list](docs/acceptance.md#what-stands-before-v09). Three programs [do their own work on the engine](docs/consumer-qualification.md), which has to be reached before v0.10. After it come these, in this order. The first three are about cost and come before anything new about replacing computations. Each needs a consumer that uses it through the public API:
 
 | For v0.10 | Who needs it | What is known |
 |---|---|---|
