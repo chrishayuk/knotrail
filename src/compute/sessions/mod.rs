@@ -145,9 +145,15 @@ impl<C: Codec> Sessions<C> {
     /// [`audit`](crate::compute::tables::audit) refuses. A save does it by itself if the
     /// damage is in its way. Damage that no save meets stays until this is called, and
     /// costs time only.
+    ///
+    /// SQLite checks the whole file before and after. If anything else in it is damaged,
+    /// this is refused as [`Failed::File`] and changes nothing.
     pub fn forget_results(&self, repository: &mut Repository) -> Result<(), Failed> {
         self.belongs(repository)?;
-        repository.save_with(&[], (&[], Failed::Unpublished), None, tables::forget)
+        repository.save_with(&[], (&[], Failed::Unpublished), None, |tx| {
+            tables::recover(tx, true)?;
+            tables::finish(tx)
+        })
     }
     /// Keep an index, and open the session of this name with it from now on, so that
     /// opening asks nobody about every occurrence.
@@ -194,7 +200,11 @@ impl<C: Codec> Sessions<C> {
     /// If damage to the saved results is in the way, this begins once more by itself, in
     /// a new transaction that reads everything again, and drops the results of all
     /// sessions if they are still damaged. No answer changes. Damage anywhere else is
-    /// refused and drops nothing.
+    /// refused and drops nothing, as [`Failed::File`] if SQLite finds it.
+    ///
+    /// **This looks at what it writes and not at the whole past.** A session in memory can
+    /// be saved behind older entries that were damaged meanwhile, and is refused when it
+    /// is opened. [`audit`](crate::compute::tables::audit) reads everything.
     ///
     /// **[`Failure::Committed`] is no refusal.** Everything was saved, and the file was
     /// moved or replaced meanwhile. Open the session again where it is now. This one
@@ -291,7 +301,7 @@ impl<C: Codec> Sessions<C> {
             repository.save_with(&commits, (&named, Failed::Unpublished), head, |tx| {
                 if is_anew {
                     // Somebody else can have done it since.
-                    tables::forget_damaged(tx)?;
+                    tables::recover(tx, false)?;
                 }
                 let mut ledger = Ledger::open(tx)?;
                 let (codec, to) = (&self.codec, branch.map(Some));
@@ -316,6 +326,9 @@ impl<C: Codec> Sessions<C> {
                     return Err(Error::Limit.into());
                 }
                 put.saved.with(written);
+                if is_anew {
+                    tables::finish(tx)?;
+                }
                 #[cfg(test)]
                 self.meet(again::Moment::Written, is_anew);
                 Ok::<_, Failed>((put.saved, changed))
@@ -324,16 +337,29 @@ impl<C: Codec> Sessions<C> {
         // What is derived contradicts itself, and nothing was written. After damage SQLite
         // refuses every other write of a transaction, so this takes a new one. Somebody
         // else can have written meanwhile, so it takes over nothing that the first read.
-        let (saved, changed) = match write(false) {
-            Err(Failed::Derived) => {
-                #[cfg(test)]
-                self.meet(again::Moment::Between, true);
-                write(true)?
-            }
-            done => done?,
-        };
+        let mut done = write(false);
+        if let Err(Failed::Derived) = done {
+            #[cfg(test)]
+            self.meet(again::Moment::Between, true);
+            done = write(true);
+        }
+        let (saved, changed) = done.map_err(|failed| self.explain(repository, failed))?;
         *lock(&self.changed) = changed;
         Ok(saved)
+    }
+}
+impl<C> Sessions<C> {
+    /// Name the damage, if SQLite only says that there is some.
+    fn explain(&self, repository: &Repository, failed: Failed) -> Failed {
+        let mut failed = Some(failed);
+        let said = repository.read(|tx| {
+            let said = failed.take().map(|failed| tables::explain(tx, failed));
+            Ok::<_, Failed>(said)
+        });
+        match (said, failed) {
+            (Ok(Some(failed)), _) | (_, Some(failed)) | (Err(failed), None) => failed,
+            (Ok(None), None) => Failed::Derived,
+        }
     }
 }
 /// Commits that this save names and no earlier one did.

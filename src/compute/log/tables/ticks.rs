@@ -136,12 +136,20 @@ pub(super) fn find(
     let whole = found.filter(|(bytes, is)| digest(&known.begin, tick, bytes) == *is);
     Ok(whole.and_then(|(bytes, is)| Some((TickRow::read(&bytes).ok()?, is))))
 }
-fn put(tx: &Transaction<'_>, known: &Known, tick: u64, row: &TickRow) -> Result<Pin, Failed> {
+/// Returns the digest, or None if nobody finds the row. SQLite says that it was written
+/// also if the table is out of order and no search comes past it.
+fn put(
+    tx: &Transaction<'_>,
+    known: &Known,
+    tick: u64,
+    row: &TickRow,
+) -> Result<Option<Pin>, Failed> {
     let bytes = row.write();
     let digest = digest(&known.begin, tick, &bytes);
     tx.prepare_cached(sql::SET_TICK)?
         .execute(params![known.id, tick as i64, bytes, digest])?;
-    Ok(digest)
+    let found = find(tx, known, tick)?;
+    Ok(found.map(|(_, is)| is).filter(|is| *is == digest))
 }
 /// How many rows there are from this tick on.
 fn count(tx: &Transaction<'_>, known: &Known, first: u64) -> Result<u64, Failed> {
@@ -258,13 +266,19 @@ impl Changes {
             }
             self.apply(tick, &mut row);
             if row != before {
+                let Some(now) = put(tx, known, tick, &row)? else {
+                    return Ok(None);
+                };
                 sum.take(&digest);
-                sum.add(&put(tx, known, tick, &row)?);
+                sum.add(&now);
             }
         }
         for (tick, observed) in &self.observed {
             let row = self.row(*tick, *observed, &commit)?;
-            sum.add(&put(tx, known, *tick, &row)?);
+            let Some(now) = put(tx, known, *tick, &row)? else {
+                return Ok(None);
+            };
+            sum.add(&now);
         }
         let first = self.observed.first_key_value();
         let before = first.map_or(0, |(first, _)| first.saturating_sub(1));
@@ -331,16 +345,20 @@ impl Changes {
             }
             _ => {}
         }
+        let mut are_found = is_whole;
         for (tick, row, digest) in &rows {
-            sum.add(&digest.map_or_else(|| put(tx, known, *tick, row), Ok)?);
+            let now = digest.map_or_else(|| put(tx, known, *tick, row), |is| Ok(Some(is)))?;
+            now.iter().for_each(|now| sum.add(now));
+            are_found &= now.is_some();
         }
         let ticks = self.observed.len() as u64;
         tx.execute(sql::DROP_TICKS, params![known.id, ticks as i64])?;
-        if !is_whole || count(tx, known, 0)? != ticks {
+        if !are_found || count(tx, known, 0)? != ticks {
             // An old row can be where no search finds it, beside the new one.
             forget(tx, known)?;
+            sum = Sum::default();
             for (tick, row, _) in &rows {
-                put(tx, known, *tick, row)?;
+                sum.add(&put(tx, known, *tick, row)?.ok_or(Failed::Tick(*tick))?);
             }
         }
         Ok(sum)

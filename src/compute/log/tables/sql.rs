@@ -63,7 +63,8 @@ pub const ADD_ENTRY: &str = "INSERT INTO knotrail_log(session,number,entry,diges
      VALUES(?1,?2,?3,?4)";
 pub const ENTRY: &str = "SELECT entry,digest FROM knotrail_log WHERE session=?1 AND number=?2";
 /// Entries from this one on, as whoever reads the whole log finds them.
-pub const COUNT_ENTRIES: &str = "SELECT count(*) FROM knotrail_log WHERE session=?1 AND number>=?2";
+pub const DIGESTS: &str =
+    "SELECT number,digest FROM knotrail_log WHERE session=?1 AND number>=?2 ORDER BY number";
 pub const ENTRIES: &str =
     "SELECT number,entry,digest FROM knotrail_log WHERE session=?1 ORDER BY number";
 
@@ -170,13 +171,11 @@ pub const FORGET: &str = "DELETE FROM knotrail_placed; DELETE FROM knotrail_resu
     DELETE FROM knotrail_derived;";
 pub const OTHER_TURN: &str = "SELECT 1+(random()&0x3fffffffffffffff)";
 pub const FORGET_TALLIES: &str = "DELETE FROM knotrail_derived";
-/// Compares the trees of a table and its indexes, also with each other. The first row is
-/// `ok` if nothing is wrong.
-pub const CHECK_DERIVED: [&str; 3] = [
-    "PRAGMA integrity_check(knotrail_placed)",
-    "PRAGMA integrity_check(knotrail_result)",
-    "PRAGMA integrity_check(knotrail_derived)",
-];
+/// All pages, the list of free ones and every tree. A limit is needed, or it stops after
+/// a hundred messages. This is the largest.
+pub const CHECK: &str = "PRAGMA integrity_check(2147483647)";
+pub const DERIVED_TREES: &str = "SELECT name,rootpage FROM sqlite_schema WHERE rootpage>0
+     AND tbl_name IN ('knotrail_placed','knotrail_result','knotrail_derived')";
 /// Every session, for the commits that each names.
 pub const NAMES: &str = "SELECT name FROM knotrail_session ORDER BY id";
 pub const ALL_SESSIONS: &str = "SELECT content FROM knotrail_session";

@@ -7,16 +7,20 @@
 //! them and says nothing. So a save knows by another way which rows it has to find, and
 //! each statement has to change as many as it should. If the tables contradict
 //! themselves, this is refused as [`Failed::Derived`].
-use super::{results, sql, ticks::Sum, Failed, Known, SessionRow};
+use super::{
+    results, sql,
+    ticks::Sum,
+    whole::{self, as_derived},
+    Failed, Known, SessionRow,
+};
 use crate::{
     compute::{
         timeline::{Kept, Origin},
         Codec,
     },
-    ordered2::Failure,
     Id, Pin,
 };
-use rusqlite::{params, ErrorCode, OptionalExtension, Transaction};
+use rusqlite::{params, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -155,48 +159,6 @@ fn one(changed: usize) -> Result<(), Failed> {
         _ => Err(Failed::Derived),
     }
 }
-fn is(failed: &Failed, code: ErrorCode) -> bool {
-    let Failed::Store(Failure::Database(error)) = failed else {
-        return false;
-    };
-    error.sqlite_error_code() == Some(code)
-}
-fn is_malformed(failed: &Failed) -> bool {
-    is(failed, ErrorCode::DatabaseCorrupt)
-}
-fn is_twice(failed: &Failed) -> bool {
-    is(failed, ErrorCode::ConstraintViolation)
-}
-/// Say so with one name, if it is so. A search that did not find a row can lead to a second
-/// one. But SQLite calls any part of a file malformed, so its word counts only if these
-/// tables are what is damaged.
-pub(super) fn as_derived<T>(tx: &Transaction<'_>, failed: Failed) -> Result<T, Failed> {
-    let is_here = match is_malformed(&failed) {
-        true => !are_sound(tx, &sql::CHECK_DERIVED)?,
-        false => is_twice(&failed),
-    };
-    Err(if is_here { Failed::Derived } else { failed })
-}
-/// Whether SQLite finds nothing wrong with these tables and their indexes, for the rows of
-/// all sessions: those of others are on the same pages, so a search for one of this
-/// session can go wrong there.
-pub(super) fn are_sound(tx: &Transaction<'_>, checks: &[&str]) -> Result<bool, Failed> {
-    for check in checks {
-        match tx.query_row(check, [], |r| r.get::<_, String>(0)) {
-            Ok(said) if said == "ok" => {}
-            Ok(_) => return Ok(false),
-            Err(failed) => {
-                let failed = failed.into();
-                return if is_malformed(&failed) {
-                    Ok(false)
-                } else {
-                    Err(failed)
-                };
-            }
-        }
-    }
-    Ok(true)
-}
 /// Count the results.
 fn count_results(tx: &Transaction<'_>) -> Result<Tally, Failed> {
     let mut now = Tally::default();
@@ -291,7 +253,7 @@ impl<'t> Ledger<'t> {
     /// themselves. Then SQLite can refuse every other write of the transaction. So
     /// whoever saves begins again, and [forgets](super::forget) all of them first.
     pub fn open(tx: &'t Transaction<'t>) -> Result<Self, Failed> {
-        Self::read(tx).or_else(|failed| as_derived(tx, failed))
+        Self::read(tx).map_err(|failed| as_derived(tx, failed))
     }
     fn read(tx: &'t Transaction<'t>) -> Result<Self, Failed> {
         let mut before = tallies(tx)?;
@@ -342,7 +304,7 @@ impl<'t> Ledger<'t> {
     }
     /// Write down the count. Without this the audit finds another one.
     pub fn close(self) -> Result<(), Failed> {
-        self.write().or_else(|failed| as_derived(self.tx, failed))
+        self.write().map_err(|failed| as_derived(self.tx, failed))
     }
     fn write(&self) -> Result<(), Failed> {
         let mut set = self.tx.prepare_cached(sql::SET_TALLY)?;
@@ -571,7 +533,7 @@ impl<'t> Ledger<'t> {
         };
         if !is_as_counted && !self.is_sound {
             // Some may be where no search finds them.
-            self.is_sound = are_sound(self.tx, &sql::CHECK_DERIVED)?;
+            self.is_sound = whole::check(self.tx)?.is_clean();
             if !self.is_sound {
                 return Err(Failed::Derived);
             }

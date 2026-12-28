@@ -173,6 +173,7 @@ fn the_smallest_session_out_of_order_is_right() {
         store,
         tip,
         whole,
+        ticks: 2,
     };
     let pairs = damaged.pairs("knotrail_placed");
     assert_eq!(pairs.len(), 1);

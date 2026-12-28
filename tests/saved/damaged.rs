@@ -69,9 +69,9 @@ pub fn answers(s: &mut Session<Sums>, g: &Graph<'_>) -> Answers {
         s.revision(),
     )
 }
-pub fn begun(name: usize, g: &Graph<'_>) -> Session<Sums> {
-    let first = 10 * name as u64;
-    observed(g, (0..TICKS).map(|tick| first + tick))
+pub fn begun(name: usize, ticks: u64, g: &Graph<'_>) -> Session<Sums> {
+    let first = 20 + 1000 * name as u64;
+    observed(g, (0..ticks).map(|tick| first + tick))
 }
 #[derive(Clone, Copy, Debug)]
 pub enum Damage {
@@ -79,6 +79,10 @@ pub enum Damage {
     Exchange(usize, usize),
     /// One bit at the end of the row that this place names.
     Flip(usize),
+    /// The first place says what the second does, so one row or page is named twice.
+    Twice(usize, usize),
+    /// A page that an inner page names, and the bit of its number that changes.
+    Child(usize, u8),
     /// The kind of a page, so that SQLite calls it malformed.
     Break(usize),
 }
@@ -88,13 +92,18 @@ pub struct Damaged {
     pub store: Store<'static>,
     pub tip: Pin,
     pub whole: Vec<u8>,
+    pub ticks: u64,
 }
 impl Damaged {
     pub fn new() -> Self {
+        Self::of(NAMES.len(), TICKS)
+    }
+    /// The first of these sessions, with so many ticks.
+    pub fn of(names: usize, ticks: u64) -> Self {
         let mut desk = Desk::new();
         let sessions = desk.sessions(ROOMY);
-        for (number, name) in NAMES.iter().enumerate() {
-            let mut s = begun(number, &desk.graph());
+        for (number, name) in NAMES.iter().enumerate().take(names) {
+            let mut s = begun(number, ticks, &desk.graph());
             sessions.save(&mut desk.repo, name, &mut s).unwrap();
         }
         drop(sessions);
@@ -112,6 +121,7 @@ impl Damaged {
             scratch,
             store,
             tip,
+            ticks,
         }
     }
     pub fn file(&self) -> PathBuf {
@@ -164,6 +174,30 @@ impl Damaged {
         };
         pairs.into_iter().step_by(step).collect()
     }
+    /// Every way to give a tree a page of another one, or one of its own twice.
+    pub fn foreign(&self, tree: &str) -> Vec<Damage> {
+        let mut all = vec![];
+        for rows in self.pages(tree) {
+            let Some(first) = rows.first() else {
+                continue;
+            };
+            let page = first / PAGE * PAGE;
+            for row in &rows[1..] {
+                all.push(Damage::Twice(*first, *row));
+            }
+            if matches!(self.whole[page], 0x02 | 0x05) {
+                let below = rows.iter().map(|row| page + self.number::<2>(*row));
+                for at in below.chain([page + 8]) {
+                    let bits = (0..8).filter(|bit| {
+                        let to = self.number::<4>(at) ^ (1 << bit);
+                        to > 1 && to <= self.whole.len() / PAGE
+                    });
+                    all.extend(bits.map(|bit| Damage::Child(at, bit)));
+                }
+            }
+        }
+        all
+    }
     /// Every way to damage a tree that is tried.
     pub fn damages(&self, tree: &str) -> Vec<Damage> {
         let exchanged = self.pairs(tree).into_iter();
@@ -185,9 +219,23 @@ impl Damaged {
         self.damage(Damage::Exchange(i, j));
     }
     pub fn damage(&self, damage: Damage) {
+        let bytes = self.with(damage);
+        self.replace(&bytes);
+    }
+    /// Write the file with the rows of these places in this order.
+    pub fn reorder(&self, places: &[usize], order: &[usize]) {
+        let mut bytes = self.whole.clone();
+        for (to, from) in places.iter().zip(order) {
+            bytes[*to..][..2].copy_from_slice(&self.whole[places[*from]..][..2]);
+        }
+        self.replace(&bytes);
+    }
+    fn with(&self, damage: Damage) -> Vec<u8> {
         let mut bytes = self.whole.clone();
         match damage {
             Damage::Exchange(i, j) => (0..2).for_each(|k| bytes.swap(i + k, j + k)),
+            Damage::Twice(i, j) => (0..2).for_each(|k| bytes[i + k] = bytes[j + k]),
+            Damage::Child(at, bit) => bytes[at + 3] ^= 1 << bit,
             Damage::Break(page) => bytes[page] = 0,
             Damage::Flip(row) => {
                 // The size of an entry is before it. One of these is below 128 bytes.
@@ -199,6 +247,9 @@ impl Damaged {
                 bytes[last] ^= 1;
             }
         }
+        bytes
+    }
+    fn replace(&self, bytes: &[u8]) {
         for log in ["graph-wal", "graph-shm"] {
             _ = fs::remove_file(self.scratch.0.join(log));
         }
@@ -230,7 +281,7 @@ impl Damaged {
     /// What each session says that never stopped, without and with an act.
     pub fn right(&self, number: usize, acts: &[Act]) -> Answers {
         let g = self.graph();
-        let mut s = begun(number, &g);
+        let mut s = begun(number, self.ticks, &g);
         acts.iter().for_each(|act| act.run(&mut s, &g));
         answers(&mut s, &g)
     }
