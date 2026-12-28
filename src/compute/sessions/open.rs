@@ -104,9 +104,13 @@ impl<C: Codec + 'static> Sessions<C> {
             Err(lost) if !is_same => return Err(lost.into()),
             Err(_) => None,
         };
-        let is_there = |pin: &Pin| Graph::named(store, *pin).is_ok();
-        let usable = commits.as_ref().filter(|_| is_same);
-        let usable = usable.filter(|commits| commits.iter().all(is_there));
+        let mut usable = commits.as_ref().filter(|_| is_same);
+        for pin in usable.into_iter().flatten() {
+            if !Graph::is_there(store, *pin).map_err(|e| Unopened::Refused(e.into()))? {
+                usable = None;
+                break;
+            }
+        }
         let is_right = usable.is_some();
         let mut evolution = match usable {
             Some(commits) => {
@@ -116,7 +120,7 @@ impl<C: Codec + 'static> Sessions<C> {
             }
             None => {
                 let start = found.log.start(store, operation::named(&ops));
-                let start = start.map_err(Unmade::from)?;
+                let start = start.map_err(Unopened::Unmade)?;
                 let (from, runs) = match start.entry() {
                     Some(entry) => (found.log.ticks_before(entry), start.commits.clone()),
                     None => (0, vec![(0, based(&found))]),
@@ -207,20 +211,24 @@ impl<C: Codec + 'static> Sessions<C> {
     where
         O: Operations<Value = C::Value>,
     {
+        let is_doubtful = found.is_doubtful();
         let (damaged, is_whole) = session.restore(found.written, found.spans);
         self.rejected.fetch_add(damaged, Ordering::Relaxed);
         let log = &found.log;
         if !is_whole || is_derived {
-            let start = log.start(store, operation::named(session.operations()));
-            let start = start.map_err(Unmade::from)?;
-            log.hold(&start, session, &*self.codec)?;
+            // A checkpoint of graphs that are in doubt holds results of such graphs.
+            if !is_doubtful {
+                let start = log.start(store, operation::named(session.operations()));
+                let start = start.map_err(Unopened::Unmade)?;
+                log.hold(&start, session, &*self.codec)?;
+            }
             session.lose();
         }
         let standings = log.known(operation::named(session.operations()));
         let standings = standings.map_err(Unmade::from)?;
         let ends = (&log.entries()[0], log.last());
         let notes = Notes::opened(ends, found.row.ticks, is_right, standings);
-        session.opened(notes, found.refuted);
+        session.opened(notes, found.refuted, found.recovered);
         let ticks = found.log.filed();
         session.file(self.filing(found.id, ticks));
         Ok(())

@@ -94,6 +94,20 @@ impl<V> Noted<V> {
         )
     }
 }
+/// What a save found out about doubt.
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
+pub(in crate::compute) struct Verdict {
+    /// A digest of the refutations in the repository by then, if they are known.
+    pub refuted: Option<Pin>,
+    /// Whether the results of the session count nevertheless.
+    pub is_sound: bool,
+    /// Whether another session found a result to be wrong since the last save.
+    pub is_questioned: bool,
+    /// The entry with which an evolution had learned everything after the last
+    /// refutation, and its digest.
+    pub recovered: Option<(u64, Pin)>,
+}
 /// How far a save got. Give it to [`super::super::Session::hand_over`] once the
 /// save is certain.
 #[derive(Clone, Debug)]
@@ -113,17 +127,16 @@ pub struct Saved {
     #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
     pub(super) derived: Option<Written>,
     #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
-    sound: (Option<Pin>, bool),
+    verdict: Option<Verdict>,
 }
 impl Saved {
     #[cfg(feature = "sqlite")]
-    pub(in crate::compute) fn with(&mut self, derived: Written, sound: (Option<Pin>, bool)) {
-        (self.derived, self.sound) = (Some(derived), sound);
+    pub(in crate::compute) fn with(&mut self, derived: Written, verdict: Verdict) {
+        (self.derived, self.verdict) = (Some(derived), Some(verdict));
     }
-    /// A digest of the refutations in the repository by then, if they are known, and whether the results of the session count nevertheless.
     #[cfg(feature = "sqlite")]
-    pub(in crate::compute) fn sound(&self) -> (Option<Pin>, bool) {
-        self.sound
+    pub(in crate::compute) fn verdict(&self) -> Option<Verdict> {
+        self.verdict
     }
     #[cfg(feature = "sqlite")]
     pub(in crate::compute) fn derived(&self) -> Option<Written> {
@@ -142,7 +155,7 @@ impl Saved {
 ///
 /// Each with the number of the last entry that moved it, so that a save which is
 /// handed over late takes away only what it wrote.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(in crate::compute) struct Moved {
     pub all: Option<u64>,
     pub ticks: BTreeMap<u64, u64>,
@@ -162,7 +175,26 @@ pub(in crate::compute) struct Notes<V> {
     /// The checkpoints so far, also what no save has taken yet of them.
     standings: Standings,
 }
+/// Where notes stood, to go back there.
+pub(in crate::compute) struct Before {
+    unsaved: usize,
+    moved: Moved,
+    standings: Standings,
+}
 impl<V> Notes<V> {
+    pub fn before(&self) -> Before {
+        Before {
+            unsaved: self.unsaved.len(),
+            moved: self.moved.clone(),
+            standings: self.standings.clone(),
+        }
+    }
+    /// Forget what was noted since then. No save has taken it.
+    pub fn go_back(&mut self, before: Before) {
+        self.unsaved.truncate(before.unsaved);
+        self.moved = before.moved;
+        self.standings = before.standings;
+    }
     pub fn new(base: Pin, limit: Work) -> Self {
         Self {
             session: Arc::default(),
@@ -234,7 +266,7 @@ impl<V> Notes<V> {
             last: last.digest(),
             ticks,
             derived: None,
-            sound: (None, true),
+            verdict: None,
         }
     }
     pub fn hand_over(&mut self, saved: Saved) -> Result<(), Error> {

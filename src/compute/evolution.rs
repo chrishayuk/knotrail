@@ -1,8 +1,8 @@
 //! A computation whose operations edit the graph they run on.
 use super::{
-    budget::Work, editors::Editors, log::Note, session::Which, trace::Trace, unwind::concluded,
-    Checked, Checkpoint, Codec, Evaluation, Operations, Options, Receipt, Refusal, Saved, Session,
-    Unadmitted,
+    budget::Work, editors::Editors, evolution_again::Again, log::Note, session::Which,
+    trace::Trace, unwind::concluded, Checked, Checkpoint, Codec, Evaluation, Operations, Options,
+    Receipt, Refusal, Saved, Session, Unadmitted,
 };
 use crate::{
     ordered2::{commit, Commit, Edit, Graph, Occurrence, Store},
@@ -50,6 +50,8 @@ pub struct Evolution<O: Evolve> {
     /// Commits that were learned and that no save has taken yet.
     #[cfg(feature = "sqlite")]
     learned: Vec<Commit>,
+    /// What was learned again so far, while the graphs here are in doubt.
+    pub(super) again: Option<Box<Again<O>>>,
 }
 impl<O: Evolve> fmt::Debug for Evolution<O> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -70,7 +72,24 @@ impl<O: Evolve> Evolution<O> {
             session,
             #[cfg(feature = "sqlite")]
             learned: vec![],
+            again: None,
         })
+    }
+    pub(super) fn editors_mut(&mut self) -> &mut Editors {
+        &mut self.editors
+    }
+    /// Exchange the commits that no save has taken yet.
+    pub(super) fn exchange_learned(&mut self, _other: &mut Vec<Commit>) {
+        #[cfg(feature = "sqlite")]
+        std::mem::swap(&mut self.learned, _other);
+    }
+    pub(super) fn keep_learned(&mut self, _commit: Commit) {
+        #[cfg(feature = "sqlite")]
+        self.learned.push(_commit);
+    }
+    pub(super) fn follow_editors(&mut self, store: &Store<'_>, to: Pin) -> Outcome<(), O> {
+        let (ops, meter) = (self.session.operations(), self.session.meter());
+        self.editors.follow(ops, meter, store, to)
     }
     /// Commits that a save has to write if it names them.
     #[cfg(feature = "sqlite")]
@@ -164,6 +183,7 @@ impl<O: Evolve> Evolution<O> {
         store: &mut Store<'_>,
         values: impl IntoIterator<Item = (Id, O::Value)>,
     ) -> Outcome<Evolved, O> {
+        self.session.is_changeable()?;
         store.trim();
         self.session.restart();
         let tick = self.session.ticks();
@@ -207,15 +227,18 @@ impl<O: Evolve> Evolution<O> {
         })
     }
     /// Start from another commit in the same store and learn again from the
-    /// same evidence, also if it is the commit that it started from.
+    /// same evidence, also if it is the commit that it started from. Refused as
+    /// [`Refusal::Doubtful`] while the graphs are in doubt: a rebase reuses results.
     pub fn rebase(&mut self, store: &mut Store<'_>, base: Pin) -> Outcome<Evolved, O> {
-        self.rewrite(store, 0, true, |session, store| {
+        let evolved = self.rewrite(store, 0, true, |session, store| {
             session.redirect(0, &Graph::open(store, base)?)?;
             session.tell(Note::Rebase {
                 base: Box::new(base),
             });
             Ok(())
-        })
+        })?;
+        self.session.learned_anew();
+        Ok(evolved)
     }
     /// Change something at a tick and follow the consequences. Either all of
     /// it succeeds or the evolution is as it was.
@@ -226,6 +249,7 @@ impl<O: Evolve> Evolution<O> {
         is_unknown: bool,
         change: impl FnOnce(&mut Session<O>, &Store<'_>) -> Outcome<(), O>,
     ) -> Outcome<Evolved, O> {
+        self.session.is_changeable()?;
         store.trim();
         self.session.restart();
         self.session.begin();
@@ -310,7 +334,8 @@ impl<O: Evolve> Evolution<O> {
         (mut is_new, is_unknown): (bool, bool),
         redirect: fn(&mut Session<O>, u64, &Graph<'_>) -> Outcome<(), O>,
     ) -> Outcome<Evolved, O> {
-        let which = match (self.session.doubts_learned(), is_unknown) {
+        // Only somebody who follows a log again changes graphs that are in doubt.
+        let which = match (self.session.is_doubtful(), is_unknown) {
             (true, _) => Which::All,
             (false, true) => Which::InDoubt,
             (false, false) => Which::Affected,
@@ -398,7 +423,7 @@ impl<O: Evolve> Evolution<O> {
         Ok(None)
     }
     /// Count what building a commit looks at: every row it touches, once.
-    fn count(&self, graph: &Graph<'_>, edits: &[Edit]) -> Outcome<(), O> {
+    pub(super) fn count(&self, graph: &Graph<'_>, edits: &[Edit]) -> Outcome<(), O> {
         let mut owners = BTreeSet::new();
         for edit in edits {
             owners.extend(match edit {
@@ -417,7 +442,7 @@ impl<O: Evolve> Evolution<O> {
         Ok(())
     }
     /// Compute the editors at a tick and collect what they propose.
-    fn propose(
+    pub(super) fn propose(
         &mut self,
         graph: &Graph<'_>,
         tick: u64,

@@ -117,6 +117,10 @@ pub enum Refusal<E> {
     Budget(Measure, Resource),
     /// The caller stopped the call. See [`super::Stop`].
     Stopped,
+    /// A saved result was found to be wrong, so the graphs that this evolution learned
+    /// may be wrong too. It can still be read and saved.
+    /// [`Evolution::learn_again`](super::Evolution::learn_again) mends it.
+    Doubtful,
     /// An operation refused.
     Operation {
         /// The occurrence that refused.
@@ -148,6 +152,10 @@ impl<E: fmt::Display> fmt::Display for Refusal<E> {
                 the operations changed and their version did not"
             ),
             Self::Unindexed(why) => why.fmt(f),
+            Self::Doubtful => f.write_str(
+                "a saved result was found to be wrong, so the graphs learned here may be wrong \
+                 too. Learn them again before any change",
+            ),
             Self::Cycle => f.write_str("undelayed uses form a cycle"),
             Self::Limit => f.write_str("the pass would examine too many operations"),
             Self::Budget(measure, resource) => {

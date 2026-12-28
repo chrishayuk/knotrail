@@ -2,11 +2,14 @@
 //! one opens with.
 use super::Sessions;
 use crate::{
-    compute::{log::tables, Call, Codec, DeclaredIndex, Operations, Options, Session},
+    compute::{
+        log::tables, Budget, Call, Codec, DeclaredIndex, Evolution, Evolve, Operations, Options,
+        Refusal, Session, Trust, Unmade, Unopened,
+    },
     ordered2::{
         commit,
         outside::{Outside, Source},
-        Body, Durability, Edit, Failure, Graph, Repository, Store, Verify,
+        Body, Durability, Edit, Failure, Graph, Occurrence, Repository, Store, Verify,
     },
     pin, Error, Pin,
 };
@@ -58,7 +61,7 @@ fn a_session_that_was_saved_during_a_compaction_is_whole_after_it() {
     let learned = commit(&store, &[first], &[put(2)]).unwrap();
     let orphan = |_: &rusqlite::Transaction<'_>| Ok::<_, Failure>(());
     let none = |_| Failure::from(Error::Missing);
-    repo.save_with(&[&learned], (&[], none), None, orphan)
+    repo.save_with(&[&learned], (&[], none), (None, None), orphan)
         .unwrap();
     let learned = learned.admit(&mut store).unwrap();
 
@@ -102,6 +105,71 @@ impl Source for Broken {
     }
     fn size(&self) -> (usize, usize) {
         (0, 0)
+    }
+}
+impl Evolve for Given {
+    fn is_editor(&self, node: &Occurrence<'_>) -> bool {
+        node.id == 1
+    }
+    fn edits(&self, _: &Occurrence<'_>, value: &u64) -> Vec<Edit> {
+        vec![put(100 + value)]
+    }
+}
+/// A learned graph that could not be read just then is not lost. So nothing is learned
+/// again, and no checkpoint is passed over.
+#[test]
+fn a_learned_graph_is_learned_again_only_if_it_is_lost_or_damaged() {
+    let mut repo = Repository::create(":memory:".as_ref(), Durability::System).unwrap();
+    let mut store = Store::new();
+    let first = commit(&store, &[], &[put(1)]).unwrap();
+    repo.publish("main", &first, &[]).unwrap();
+    let base = first.clone();
+    let first = first.admit(&mut store).unwrap();
+    let sessions = Arc::new(Sessions::of(&mut repo, Bytes, 1 << 20).unwrap());
+    let graph = Graph::open(&store, first).unwrap();
+    let mut evolution = Evolution::new(Given, &graph, Options::DEFAULT).unwrap();
+    for value in 0..3 {
+        evolution.observe(&mut store, [(1, value)]).unwrap();
+    }
+    sessions
+        .save_evolution(&mut repo, "one", &mut evolution)
+        .unwrap();
+    let checkpoint = evolution.checkpoint(&store, &Bytes).unwrap();
+    sessions
+        .save_evolution_checkpoint(&mut repo, "one", &mut evolution, &checkpoint)
+        .unwrap();
+    let log = sessions.log(&repo, "one").unwrap().unwrap();
+    let entry = log.entries().last().unwrap().number();
+    const FREE: Budget = Budget::UNLIMITED;
+    const PLAIN: Options = Options::DEFAULT;
+    let receipt = log.verify_evolution(entry, Given, &Bytes, &mut store, PLAIN, FREE);
+    assert_eq!(evolution.admit(&receipt.unwrap()), Ok(true));
+    sessions
+        .save_evolution(&mut repo, "one", &mut evolution)
+        .unwrap();
+    let log = sessions.log(&repo, "one").unwrap().unwrap();
+
+    let last = evolution.session().revision();
+    for error in [Error::Unread, Error::Missing, Error::Damaged] {
+        // Only the commit that it began with is at hand.
+        let at_hand = || {
+            let mut store = Store::new();
+            base.clone().admit(&mut store).unwrap();
+            store.read_from(Outside::new(Broken(error)));
+            store
+        };
+        let opened = sessions.open_evolution(&repo, "one", Given, &mut at_hand(), PLAIN);
+        let made = log.evolution(Given, &Bytes, &mut at_hand(), PLAIN, FREE);
+        if error == Error::Unread {
+            let unread = Refusal::Graph(Error::Unread);
+            assert!(matches!(opened, Err(Unopened::Refused(e)) if e == unread));
+            assert!(matches!(made, Err(Unmade::Refused { refusal, .. }) if refusal == unread));
+            continue;
+        }
+        let opened = opened.unwrap().unwrap();
+        assert_eq!(opened.session().revision(), last, "{error:?}");
+        assert_eq!(opened.trust(), Trust::Unquestioned);
+        assert_eq!(made.unwrap().session().revision(), last, "{error:?}");
     }
 }
 /// A session that runs reads its index on use. So one that only could not be read just

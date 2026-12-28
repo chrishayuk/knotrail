@@ -54,6 +54,7 @@ mod dirty;
 mod editors;
 mod evidence;
 mod evolution;
+mod evolution_again;
 mod evolution_probe;
 mod index;
 mod log;
@@ -90,6 +91,7 @@ pub use codec::Codec;
 pub use contract::ExecutionContract;
 pub use evidence::Observed;
 pub use evolution::{Evolution, Evolve, Evolved};
+pub use evolution_again::{Amend, Misplaced, Relearned, Supply, Trust};
 pub use evolution_probe::EvolutionProbe;
 pub use index::{DeclaredIndex, Index, OrderIndex};
 #[cfg(feature = "sqlite")]

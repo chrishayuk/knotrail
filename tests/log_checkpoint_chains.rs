@@ -186,7 +186,9 @@ fn nobody_goes_on_from_what_builds_on_a_refuted_checkpoint() {
     assert_eq!((second.from, first < second.entry), (0, true));
     assert!(run.e.session().checkpoints()[1].has_authority());
     assert_eq!(run.starts_at(), 0);
-    // The next one builds on neither.
+    // The next one builds on neither. The graphs have to be learned again before it.
+    assert!(run.e.learn_again(&mut run.store).unwrap().is_complete());
+    run.e.complete().unwrap();
     run.observe(4);
     let (entry, checkpoint) = run.mark(false);
     run.log.attach(checkpoint).unwrap();

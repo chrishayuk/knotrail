@@ -116,6 +116,7 @@ impl<O: Operations> Session<O> {
         self.state.notes.add(note, tip, limit);
         if receipt.finding.is_some() {
             self.give_up();
+            self.question();
             // They hold in the repository until that is saved.
             self.state.is_lent = false;
         }

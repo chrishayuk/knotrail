@@ -385,8 +385,8 @@ fn a_refutation_is_saved_with_the_end_of_all_results_or_not_at_all() {
     let mut opened = desk.open(NAME);
     assert!(settled(&mut opened, &desk.graph()) == right);
 }
-/// The graphs of an evolution were learned from the results that were wrong. After
-/// going back to the first commit they are learned again.
+/// The graphs of an evolution were learned from the results that were wrong. Nothing can
+/// be changed until all of them were learned again.
 #[test]
 fn an_evolution_learns_again_after_a_refutation() {
     let _alone = alone();
@@ -407,13 +407,18 @@ fn an_evolution_learns_again_after_a_refutation() {
     mend(one.session());
     assert_eq!(one.admit(&receipt), Ok(true));
     let first = desk.first;
-    one.rebase(&mut desk.store, first).unwrap();
-    one.settle(&desk.store).unwrap();
-    assert!(seen(one.session()) == right);
+    let refused = one.rebase(&mut desk.store, first).unwrap_err();
+    assert_eq!(refused, Refusal::Doubtful);
+    assert!(one.learn_again(&mut desk.store).unwrap().is_complete());
     let sessions = desk.sessions.clone();
-    sessions
-        .save_evolution(&mut desk.repo, NAME, &mut one)
-        .unwrap();
+    for _ in 0..2 {
+        sessions
+            .save_evolution(&mut desk.repo, NAME, &mut one)
+            .unwrap();
+        assert_eq!(one.trust(), Trust::Unquestioned);
+        one.settle(&desk.store).unwrap();
+        assert!(seen(one.session()) == right);
+    }
     assert!(seen(desk.open_evolution().session()) == right);
 }
 /// If a row of a tick is damaged, graphs are learned again only since the last
@@ -517,9 +522,10 @@ fn commits(evolution: &Evolution<Pupil>) -> Vec<Option<Pin>> {
     ticks.chain([Some(session.revision())]).collect()
 }
 /// An evolution learned from wrong results, and only the checkpoint of another one
-/// shows that such results were there. Once it is opened again, a correction at the
-/// first tick derives every graph again, whichever occurrence it is at. That holds
-/// too if it ran on and was saved after the other one had found the difference.
+/// shows that such results were there. Learning again mends it, with a correction at the
+/// first tick, whichever occurrence that is at. That holds too if it ran on and was saved
+/// after the other one had found the difference. A correction of something that the right
+/// graph does not have is reported, and then nothing is replaced.
 #[test]
 fn a_correction_mends_what_was_learned_before_another_session_was_refuted() {
     let _alone = alone();
@@ -551,28 +557,40 @@ fn a_correction_mends_what_was_learned_before_another_session_was_refuted() {
             sessions
                 .save_evolution(&mut desk.repo, OTHER, &mut misled)
                 .unwrap();
-            misled.settle(&desk.store).unwrap();
-            misled.observe(&mut desk.store, []).unwrap();
-            right.observe(&mut desk.store, []).unwrap();
-            sessions
-                .save_evolution(&mut desk.repo, OTHER, &mut misled)
-                .unwrap();
+            // Its own save has told it.
+            let refused = misled.observe(&mut desk.store, []).unwrap_err();
+            assert_eq!(refused, Refusal::Doubtful);
         }
         let mut store = desk.repo.load(Verify::OnRead).unwrap();
         let opened = sessions.open_evolution(&desk.repo, OTHER, drifting(0), &mut store, LIMITS);
         let mut opened = opened.unwrap().unwrap();
         assert!(commits(&opened) != commits(&right), "nothing to mend");
-        // Its own save has told the one that ran on.
-        if runs_on {
-            let first = desk.first;
-            misled.rebase(&mut desk.store, first).unwrap();
-            assert!(commits(&misled) == commits(&right), "rebased");
-        }
+        assert_eq!(opened.trust(), Trust::Doubtful);
         let changed = right.intervene(&mut desk.store, 0, node, Some(0.75));
-        let mended = opened.intervene(&mut store, 0, node, Some(0.75));
-        assert_eq!(mended.is_ok(), changed.is_ok(), "{node}, {runs_on}");
+        let doubted = if runs_on { &mut misled } else { &mut opened };
+        let before = commits(doubted);
+        let amend = [(0, node, Amend::Replace(Some(0.75)))];
+        doubted.begin_again(&store, None, amend).unwrap();
+        let relearned = doubted.learn_again(&mut store).unwrap();
+        assert_eq!(
+            relearned.is_complete(),
+            changed.is_ok(),
+            "{node}, {runs_on}"
+        );
+        sessions
+            .save_evolution(&mut desk.repo, OTHER, doubted)
+            .unwrap();
         if changed.is_ok() {
-            assert!(commits(&opened) == commits(&right), "{node}, {runs_on}");
+            assert!(commits(doubted) == commits(&right), "{node}, {runs_on}");
+            assert_eq!(doubted.trust(), Trust::Unquestioned);
+        } else {
+            let [one] = &relearned.misplaced[..] else {
+                panic!("{:?}", relearned.misplaced);
+            };
+            assert_eq!((one.tick, one.node), (0, node));
+            assert_eq!(one.supply, Supply::Replacement);
+            assert!(commits(doubted) == before);
+            assert_ne!(doubted.trust(), Trust::Unquestioned);
         }
     }
 }
@@ -609,8 +627,10 @@ fn graphs_that_were_learned_wrongly_are_a_finding() {
 
     // Once it learned everything again, what it was before refutes nothing.
     mend(wrong.session());
-    let base = desk.first;
-    wrong.rebase(&mut desk.store, base).unwrap();
+    assert!(wrong.learn_again(&mut desk.store).unwrap().is_complete());
+    sessions
+        .save_evolution(&mut desk.repo, NAME, &mut wrong)
+        .unwrap();
     wrong.settle(&desk.store).unwrap();
     let receipt = desk.mark_evolution(&mut wrong);
     assert_eq!(receipt.finding, None);

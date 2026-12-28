@@ -24,7 +24,9 @@ pub use checkpoint::{Checkpoint, Finding, Receipt};
 pub(super) use checkpoint::{Content, Stored, StoredAs};
 pub use entry::{Begin, Entry, Fact, Kind, Subject, Unread};
 pub use notes::Saved;
-pub(super) use notes::{Note, Notes};
+#[cfg(feature = "sqlite")]
+pub(super) use notes::Verdict;
+pub(super) use notes::{Before, Note, Notes};
 pub use remake::Unmade;
 pub(super) use standing::Standings;
 pub use standing::{Serving, Standing, Unadmitted};

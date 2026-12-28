@@ -348,13 +348,13 @@ impl Log {
     ///
     /// One that was made under other methods than these is passed over, and so is
     /// what builds on it.
-    pub(in crate::compute) fn start(
+    pub(in crate::compute) fn start<E>(
         &self,
         store: &Store<'_>,
         methods: Option<Pin>,
-    ) -> Result<Start, Unread> {
+    ) -> Result<Start, Unmade<E>> {
         let standings = self.known(methods)?;
-        let Some((entry, commits)) = self.latest(&standings, u64::MAX, store) else {
+        let Some((entry, commits)) = self.latest(&standings, u64::MAX, store)? else {
             return Ok(Start::default());
         };
         let counts = |s: &&Standing| {
@@ -368,28 +368,46 @@ impl Log {
     }
     /// The latest checkpoint before an entry that a session can go on from, with
     /// the commit of every tick before it and of the one after it: it and those it
-    /// builds on count and came with the log, and the store has their commits.
-    fn latest(
+    /// builds on count and came with the log, and the store has their commits. If one
+    /// could not be read just then, this is refused, since that says nothing about it.
+    fn latest<E>(
         &self,
         standings: &Standings,
         before: u64,
         store: &Store<'_>,
-    ) -> Option<(u64, Commits)> {
+    ) -> Result<Option<(u64, Commits)>, Unmade<E>> {
         let all = standings.all.iter().rev().map(|standing| standing.entry);
-        all.filter(|entry| *entry < before).find_map(|entry| {
-            let mut commits: Commits = vec![];
-            for part in standings.chain(entry)?.iter().rev() {
-                let own = &self.checkpoints.get(part)?.content.commits;
-                // The commit for the tick to come can be another one by then.
-                let from = own.first()?.0;
-                commits.retain(|(tick, _)| *tick < from);
-                commits.extend(own);
+        for entry in all.filter(|entry| *entry < before) {
+            let Some(commits) = self.commits_of(standings, entry) else {
+                continue;
+            };
+            let mut are_there = true;
+            for (_, pin) in &commits {
+                let is_there = Graph::is_there(store, *pin);
+                are_there = is_there.map_err(|e| refused(entry)(e.into()))?;
+                if !are_there {
+                    break;
+                }
             }
-            commits.dedup_by_key(|(_, pin)| *pin);
-            let mut pins = commits.iter().map(|(_, pin)| *pin);
-            pins.all(|pin| Graph::named(store, pin).is_ok())
-                .then_some((entry, commits))
-        })
+            if are_there {
+                return Ok(Some((entry, commits)));
+            }
+        }
+        Ok(None)
+    }
+    /// The commits that a checkpoint and those it builds on name. None if one of them
+    /// does not count or did not come with the log.
+    fn commits_of(&self, standings: &Standings, entry: u64) -> Option<Commits> {
+        let mut commits: Commits = vec![];
+        for part in standings.chain(entry)?.iter().rev() {
+            let own = &self.checkpoints.get(part)?.content.commits;
+            // The commit for the tick to come can be another one by then.
+            let from = own.first()?.0;
+            commits.retain(|(tick, _)| *tick < from);
+            commits.extend(own);
+        }
+        commits.dedup_by_key(|(_, pin)| *pin);
+        Some(commits)
     }
     /// A session as its checkpoint has it. What was supplied comes from the
     /// entries before it, so a read further back and a change to an earlier tick
@@ -586,7 +604,7 @@ impl Log {
             return Err(Unmade::OtherMethods { entry });
         }
         // The receipt names one checkpoint, so it must not rest on another.
-        let start = self.latest(&self.known(methods)?, entry, store);
+        let start = self.latest(&self.known(methods)?, entry, store)?;
         let start = start.map_or_else(Start::default, |(entry, commits)| Start {
             held: vec![entry],
             commits,
