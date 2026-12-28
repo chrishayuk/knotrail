@@ -35,7 +35,15 @@ impl<O: Operations> Session<O> {
         let Some(order) = &self.state.order else {
             return Ok(Some(Plan::default()));
         };
-        let plan = order::follow(order, &self.ops, &self.meter, before, graph, difference)?;
+        let plan = order::follow(
+            order,
+            &self.ops,
+            &self.meter,
+            before,
+            graph,
+            difference,
+            &self.rows,
+        )?;
         let Some(mut plan) = plan else {
             self.state.drop_order();
             return Ok(None);
@@ -270,6 +278,13 @@ impl<O: Operations> Session<O> {
         let last = self.ticks().saturating_sub(1);
         let at_last = fresh.range((last, 0)..).map(|((_, id), _)| *id);
         self.state.learn(graph.graph(), at_last)?;
+        if last > 0 {
+            // The next tick will ask for the same again. With one tick only
+            // that is not to be expected.
+            for (_, id) in fresh.keys().filter(|(tick, _)| *tick == last) {
+                self.rows.learn(&self.ops, graph, *id);
+            }
+        }
         let mut trace = Trace::default();
         for (place, done) in fresh {
             trace.record(place, &done);

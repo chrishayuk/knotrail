@@ -301,6 +301,9 @@ impl<O: Operations> Session<O> {
         self.affected.clear();
     }
     fn start_call(&mut self) {
+        if !self.state.is_probe() {
+            self.rows.begin(self.revision());
+        }
         if !self.is_driven {
             self.restart();
         }

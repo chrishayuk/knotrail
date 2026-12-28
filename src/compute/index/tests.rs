@@ -7,6 +7,7 @@ use crate::{
         meter::Meter,
         order::{self, Heights, Order},
         reach::between,
+        rows::Rows,
         Call, Dependence, Operations, Topic,
     },
     ordered2::{commit, tree::Changes, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing},
@@ -171,7 +172,16 @@ fn an_order_index_follows_edits_as_memory_does() {
             let after = Graph::open(&store, next).unwrap();
             let meter = Meter::default();
             let difference = between::<Infallible>(&meter, &before, &after).unwrap();
-            let plan = order::follow(&memory, &Uses, &meter, &before, &after, &difference).unwrap();
+            let plan = order::follow(
+                &memory,
+                &Uses,
+                &meter,
+                &before,
+                &after,
+                &difference,
+                &Rows::default(),
+            )
+            .unwrap();
             let opened = OrderIndex::open(&store, index).unwrap();
             let followed = opened.follow(&Uses, &before, &after).unwrap();
             assert_eq!(plan.is_some(), followed.is_some());

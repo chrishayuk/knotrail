@@ -225,7 +225,10 @@ impl Listed {
             let known = self.rows.get(&owner).copied();
             let uses = match known.flatten() {
                 Some(uses) => uses,
-                None => self.read(ops, meter, graph, rows, (owner, known.is_some()))?,
+                None => match self.know(meter, rows, (commit, id), (owner, known.is_some()))? {
+                    Some(uses) => uses,
+                    None => self.read(ops, meter, graph, rows, (owner, known.is_some()))?,
+                },
             };
             if keeps && owners.last().is_none_or(|(last, _)| *last != owner) {
                 owners.push((owner, uses));
@@ -241,6 +244,34 @@ impl Listed {
             rows.keep_readers(id, readers);
         }
         Ok(())
+    }
+    /// Find how a row that was kept reads one occurrence, and charge for all of
+    /// it if that was not done. Returns its length, or None if it was not kept.
+    fn know<E>(
+        &mut self,
+        meter: &Meter,
+        rows: &Rows,
+        (commit, id): (Pin, Id),
+        (owner, is_charged): (Id, bool),
+    ) -> Result<Option<usize>, Refusal<E>> {
+        let row = rows.get(commit, owner);
+        let Some((uses, ways)) = row.and_then(|row| row.reading(id)) else {
+            return Ok(None);
+        };
+        if !is_charged {
+            self.rows.insert(owner, None);
+            meter.read(uses)?;
+            self.by_target.entry(id).or_default().extend(ways);
+            return Ok(Some(uses));
+        }
+        // Asked about more than once: looking through it for each of its targets
+        // would take the square of its length.
+        for (target, said) in row.and_then(Known::told).into_iter().flatten() {
+            let by_target = self.by_target.entry(target).or_default();
+            by_target.insert(said.reader(owner));
+        }
+        self.rows.insert(owner, Some(uses));
+        Ok(Some(uses))
     }
     /// Read a row for everyone it reads, and charge for it if that was not done.
     /// Returns its length.

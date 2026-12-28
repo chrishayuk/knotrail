@@ -127,14 +127,21 @@ fn uses(occurrences: u64, is_indexed: bool) -> [[u64; 2]; 5] {
     [one, whole, lossy, half, nothing].map(&mut two_ticks)
 }
 #[test]
-fn the_first_tick_after_a_restart_asks_as_much_as_without_one() {
+fn the_first_tick_after_a_restart_asks_about_each_use_once() {
     for is_indexed in [false, true] {
         for occurrences in [1_000, 10_000] {
             let [never, whole, lost @ ..] = uses(occurrences, is_indexed);
             println!("{occurrences} {is_indexed}: {never:?} {whole:?} {lost:?}");
             // Who opened with an index asks about a part when it first meets it.
             let more = if is_indexed { PART } else { 0 };
-            assert_eq!(whole, never.map(|uses| uses + more), "{occurrences}");
+            // Who never stopped has kept what it read, and asks nothing again. After a
+            // restart that is lost, and each that reads an earlier tick is met once.
+            assert_eq!(never, [0, 0], "{occurrences}");
+            assert!(
+                whole[0] <= occurrences / PART + more,
+                "{occurrences}: {whole:?}"
+            );
+            assert!(whole[1] <= more, "{occurrences}: {whole:?}");
             for lossy in lost {
                 // Once a little more, and never again.
                 assert!(lossy[0] <= whole[0] + PART, "{occurrences}: {lossy:?}");

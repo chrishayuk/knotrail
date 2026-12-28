@@ -9,7 +9,7 @@ use crate::{
         unwind::concluded,
         Absent, Evaluation, Operations, Place, Refusal, Trace,
     },
-    ordered2::{Graph, Maps},
+    ordered2::{Graph, Lookups, Maps},
     Id, Pin,
 };
 use std::{collections::BTreeSet, ops::Range, sync::Arc};
@@ -311,6 +311,12 @@ impl<O: Operations> Session<O> {
             session.state.tell(note);
             let watchers = session.follow_rows(graph, &difference, 0..FOREVER)?;
             session.state.fix_revision(graph.commit());
+            if !session.state.is_probe() {
+                let after = Lookups::new(*graph);
+                session
+                    .rows
+                    .advance(&session.ops, &before, &after, &difference);
+            }
             if session.state.is_probe() {
                 // Their results have to come back when the probe ends.
                 (0..ticks).for_each(|tick| session.clear(tick, &difference.removed));
@@ -354,6 +360,11 @@ impl<O: Operations> Session<O> {
         if tick == self.ticks() {
             self.follow_rows(graph, &difference, tick..FOREVER)?;
             self.state.set_revision(tick, graph.commit());
+            if !self.state.is_probe() {
+                // The next call starts from this commit.
+                let after = Lookups::new(*graph);
+                self.rows.advance(&self.ops, &before, &after, &difference);
+            }
             return Ok(BTreeSet::new());
         }
         let watchers = self.follow_rows(graph, &difference, tick..tick + 1)?;
