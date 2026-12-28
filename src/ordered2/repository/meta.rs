@@ -166,13 +166,17 @@ pub(super) fn is_ours(file: &Path) -> bool {
     read_only::alone(file, |db| application(db).ok()) == Some(APPLICATION)
 }
 /// Whether a writer of this version may put in order what a stopped process left at
-/// a repository. It may if the database says this format without its log, or if only
-/// the creation was begun, and not even a format can be read.
+/// a repository. It may if the database says this format without its log and no
+/// feature that has to be known, or if only the creation was begun, and not even a
+/// format can be read.
 pub(super) fn may_repair(file: &Path) -> bool {
-    match read_only::alone(file, |db| format(db).ok()) {
-        Some(format) => format == FORMAT,
-        None => read_only::never_was(file),
-    }
+    let is_known = |db: &Connection| {
+        let refused = features(db, file, Need::Read).err();
+        // Any other error is one of reading, which may be what has to be repaired.
+        let is_refused = matches!(refused, Some(Failure::Io(e)) if e.kind() == Unsupported);
+        Some(format(db).ok()? == FORMAT && !is_refused)
+    };
+    read_only::alone(file, is_known).unwrap_or_else(|| read_only::never_was(file))
 }
 /// Whether a file that a stopped process was creating is empty or begins like a
 /// repository. Creating one writes its first page first. Ask this only if nobody has

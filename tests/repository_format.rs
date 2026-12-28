@@ -12,6 +12,7 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     thread,
+    time::Duration,
 };
 use stored::*;
 
@@ -314,8 +315,36 @@ fn a_repository_of_a_later_version_keeps_its_log() {
         }
     }
 }
+/// Other paths to the same file.
+fn spellings(file: &Path) -> Vec<PathBuf> {
+    let (dir, name) = (file.parent().unwrap(), file.file_name().unwrap());
+    let up = std::env::current_dir()
+        .unwrap()
+        .components()
+        .skip(1)
+        .count();
+    let below = fs::canonicalize(dir).unwrap();
+    let below = below.components().skip(1);
+    let relative: PathBuf = std::iter::repeat_n("..".as_ref(), up)
+        .chain(below.map(|part| part.as_os_str()))
+        .collect();
+    let around = dir.join("..").join(dir.file_name().unwrap()).join(name);
+    let mut all = vec![file.to_path_buf(), around];
+    #[cfg(unix)]
+    {
+        all.push(relative.join(name));
+        std::os::unix::fs::symlink(file, dir.join("link")).unwrap();
+        all.push(dir.join("link"));
+    }
+    // Only where the file system takes them for the same.
+    let other_case = dir.join(name.to_str().unwrap().to_uppercase());
+    if other_case.exists() {
+        all.push(other_case);
+    }
+    all
+}
 /// Threads that open one repository at once, with a log to be read, do not take the
-/// right to write from each other.
+/// right to write from each other, whatever they call the file.
 #[test]
 fn many_threads_open_what_was_left_and_write() {
     let (sample, live) = (Sample::new(), Scratch::new("left-many-live"));
@@ -326,8 +355,7 @@ fn many_threads_open_what_was_left_and_write() {
             fs::write(scratch.0.join(path.file_name().unwrap()), bytes).unwrap();
         }
         thread::scope(|scope| {
-            for thread in 0..4 {
-                let file = scratch.file();
+            for (thread, file) in spellings(&scratch.file()).into_iter().enumerate() {
                 scope.spawn(move || {
                     let mut repository = quick(&file).unwrap();
                     let branch = format!("{round} {thread}");
@@ -336,6 +364,73 @@ fn many_threads_open_what_was_left_and_write() {
             }
         });
     }
+}
+/// A repository whose writer was stopped in a transaction without a log.
+fn with_journal(name: &str, change: &str) -> Scratch {
+    let (_, live) = published(name);
+    let db = Connection::open(live.file()).unwrap();
+    db.query_row("PRAGMA journal_mode=DELETE", [], |_| Ok(()))
+        .unwrap();
+    db.execute_batch(change).unwrap();
+    seal::seal(&db);
+    db.execute_batch(
+        "PRAGMA cache_size=1; BEGIN IMMEDIATE; CREATE TABLE more(x);
+        INSERT INTO more VALUES(zeroblob(500000));",
+    )
+    .unwrap();
+    let scratch = Scratch::new(name);
+    for (path, bytes) in content(&live.0) {
+        fs::write(scratch.0.join(path.file_name().unwrap()), bytes).unwrap();
+    }
+    assert!(scratch.0.join("graph-journal").exists());
+    scratch
+}
+/// What to do with a journal is for the version that wrote it.
+#[test]
+fn only_a_repository_of_this_format_gets_its_journal_undone() {
+    for change in [
+        "UPDATE knotrail_meta SET format=3",
+        "INSERT INTO knotrail_feature VALUES('later',1,'read')",
+    ] {
+        let later = with_journal("later-journal", change);
+        let said = untouched(&later.file(), Some(Recognised::Repository));
+        assert!(said.contains("this version can"), "{said}");
+    }
+
+    let ours = with_journal("our-journal", "");
+    drop(quick(&ours.file()).unwrap());
+    let tables = "SELECT count(*) FROM sqlite_schema WHERE name='more'";
+    assert_eq!(ask::<i64>(&ours.file(), tables), 0);
+    assert!(!ours.0.join("graph-journal").exists());
+    complete(&ours.file());
+}
+/// Nobody can judge it then, and it is a repository without its log.
+#[test]
+fn a_repository_with_a_log_is_waited_for_while_another_one_has_it() {
+    const HOLD: &str = "PRAGMA locking_mode=EXCLUSIVE; BEGIN IMMEDIATE; COMMIT";
+    /// Longer than looking tries, and shorter than opening waits.
+    const HELD: Duration = Duration::from_secs(2);
+    let (sample, live) = (Sample::new(), Scratch::new("left-held-live"));
+    let _repository = sample.publish(&live.file());
+    let scratch = Scratch::new("left-held");
+    for (path, bytes) in content(&live.0) {
+        let name = path.file_name().unwrap();
+        if name != "graph-shm" {
+            fs::write(scratch.0.join(name), bytes).unwrap();
+        }
+    }
+    let holder = Connection::open(scratch.file()).unwrap();
+    holder.execute_batch(HOLD).unwrap();
+    assert!(Repository::recognise(&scratch.file()).is_ok());
+    let looked = Repository::look(&scratch.file(), |_| Ok(()));
+    assert!(looked.is_err(), "nobody else can read it");
+    thread::scope(|scope| {
+        let opening = scope.spawn(|| quick(&scratch.file()).map(drop));
+        thread::sleep(HELD);
+        assert!(!opening.is_finished());
+        drop(holder);
+        opening.join().unwrap().unwrap();
+    });
 }
 /// What is refused for others is still repaired for a repository.
 #[test]
