@@ -8,10 +8,13 @@
 mod meanwhile;
 mod open;
 mod refused;
+mod reread;
 
 pub use refused::Unopened;
+use reread::Reader;
 
 use super::{
+    evidence::{Filed, Filing},
     log::tables::{self, Failed, Ledger, SessionRow},
     memo::{Recall, Recalled},
     timeline::Kept,
@@ -26,7 +29,7 @@ use std::{
     collections::BTreeSet,
     sync::{
         atomic::{AtomicU64, Ordering},
-        Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError,
     },
 };
 
@@ -53,8 +56,8 @@ pub struct Sessions<C> {
     copy: Pin,
     /// Finds results by cause while the caller writes. None for a repository in
     /// memory, which has no second connection.
-    reader: Option<Mutex<Connection>>,
-    codec: C,
+    reader: Option<Arc<Mutex<Connection>>>,
+    codec: Arc<C>,
     /// The most bytes of everything derived, for all sessions together.
     capacity: u64,
     /// The most bytes that a save may write.
@@ -62,11 +65,13 @@ pub struct Sessions<C> {
     changed: Mutex<Changed>,
     rejected: AtomicU64,
 }
+/// What the session has to be told once a save is certain.
+type Stored<V> = (super::Saved, Option<Filing<V>>);
 /// Every write is a transaction, so a panic elsewhere leaves nothing torn.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
-impl<C: Codec> Sessions<C> {
+impl<C: Codec + 'static> Sessions<C> {
     /// Save sessions in this repository, and let their results take at most this
     /// many bytes. That covers the rows that say where each holds. What a session
     /// was told is kept in full and does not count.
@@ -95,8 +100,8 @@ impl<C: Codec> Sessions<C> {
         }
         Ok(Self {
             copy: repository.copy(),
-            reader: repository.reader()?.map(Mutex::new),
-            codec,
+            reader: repository.reader()?.map(|db| Arc::new(Mutex::new(db))),
+            codec: Arc::new(codec),
             capacity,
             most: u64::MAX,
             changed: Mutex::default(),
@@ -213,8 +218,10 @@ impl<C: Codec> Sessions<C> {
         if session.subject() == Subject::Evolution {
             return Err(Error::Unsupported.into());
         }
-        let saved = self.store(repository, name, branch, session, &[], None)?;
-        Ok(session.hand_over(saved)?)
+        let (saved, filed) = self.store(repository, name, branch, session, &[], None)?;
+        session.hand_over(saved)?;
+        session.file(filed);
+        Ok(())
     }
     /// Save an evolution with every commit that it learned and still names. See
     /// [`Sessions::save`].
@@ -243,8 +250,11 @@ impl<C: Codec> Sessions<C> {
         O: Evolve<Value = C::Value>,
     {
         let session = evolution.session();
-        let saved = self.store(repository, name, branch, session, evolution.learned(), None)?;
-        Ok(evolution.hand_over(saved)?)
+        let learned = evolution.learned();
+        let (saved, filed) = self.store(repository, name, branch, session, learned, None)?;
+        evolution.hand_over(saved)?;
+        evolution.session_mut().file(filed);
+        Ok(())
     }
     /// Save a session with a [checkpoint](Session::checkpoint) that it just made.
     /// Both are kept or neither. The session goes on following the branch that it
@@ -267,8 +277,10 @@ impl<C: Codec> Sessions<C> {
         if session.subject() == Subject::Evolution {
             return Err(Error::Unsupported.into());
         }
-        let saved = self.store(repository, name, None, session, &[], Some(checkpoint))?;
-        Ok(session.hand_over(saved)?)
+        let (saved, filed) = self.store(repository, name, None, session, &[], Some(checkpoint))?;
+        session.hand_over(saved)?;
+        session.file(filed);
+        Ok(())
     }
     /// The same for an evolution.
     pub fn save_evolution_checkpoint<O>(
@@ -282,8 +294,11 @@ impl<C: Codec> Sessions<C> {
         O: Evolve<Value = C::Value>,
     {
         let (session, learned) = (evolution.session(), evolution.learned());
-        let saved = self.store(repository, name, None, session, learned, Some(checkpoint))?;
-        Ok(evolution.hand_over(saved)?)
+        let (saved, filed) =
+            self.store(repository, name, None, session, learned, Some(checkpoint))?;
+        evolution.hand_over(saved)?;
+        evolution.session_mut().file(filed);
+        Ok(())
     }
     /// The log of a saved session with its checkpoints, to verify one while the
     /// session goes on. None if there is none of that name.
@@ -299,7 +314,7 @@ impl<C: Codec> Sessions<C> {
         session: &Session<O>,
         learned: &[Commit],
         checkpoint: Option<&Checkpoint>,
-    ) -> Result<super::Saved, Failed>
+    ) -> Result<Stored<C::Value>, Failed>
     where
         O: Operations<Value = C::Value>,
     {
@@ -315,10 +330,10 @@ impl<C: Codec> Sessions<C> {
         let named: Vec<Pin> = named.into_iter().collect();
         let lineage = repository.lineage();
         let head = branch.map(|branch| (branch, session.revision()));
-        let (saved, changed) =
+        let (saved, filed, changed) =
             repository.save_with(&commits, (&named, Failed::Unpublished), head, |tx| {
                 let mut ledger = Ledger::open(tx)?;
-                let (codec, to) = (&self.codec, branch.map(Some));
+                let (codec, to) = (&*self.codec, branch.map(Some));
                 let mut put = tables::put(&mut ledger, tx, &lineage, name, codec, session, to)?;
                 let (known, before) = (&put.known, ledger.turn(put.known.id()));
                 let lacks = match put.is_sound {
@@ -345,10 +360,20 @@ impl<C: Codec> Sessions<C> {
                     return Err(Error::Limit.into());
                 }
                 put.saved.with(written, (put.refuted, put.is_sound));
-                Ok::<_, Failed>((put.saved, changed))
+                let filed = self.filing(put.known.id(), put.filed);
+                Ok::<_, Failed>((put.saved, filed, changed))
             })?;
         *lock(&self.changed) = changed;
-        Ok(saved)
+        Ok((saved, filed))
+    }
+    /// How a session gives up saved evidence. None if nobody could read it again.
+    fn filing(&self, session: i64, ticks: Vec<(u64, Filed, usize)>) -> Option<Filing<C::Value>> {
+        let source = Arc::new(Reader {
+            db: self.reader.clone()?,
+            codec: self.codec.clone(),
+            session,
+        });
+        Some(Filing { source, ticks })
     }
 }
 /// Commits that this save names and no earlier one did.
@@ -365,7 +390,7 @@ fn named<O: Operations>(session: &Session<O>) -> BTreeSet<Pin> {
 impl<C: Codec> Recall<C::Value> for Sessions<C> {
     fn recall(&self, cause: &Pin) -> Option<Recalled<C::Value>> {
         let reader = lock(self.reader.as_ref()?);
-        let found: Result<Option<Kept<C::Value>>, _> = tables::recall(&reader, &self.codec, cause);
+        let found: Result<Option<Kept<C::Value>>, _> = tables::recall(&reader, &*self.codec, cause);
         let kept = found.unwrap_or_else(|failure| {
             // One that could not be read now, for example because the database is
             // busy, is as good as missing. That says nothing against it.

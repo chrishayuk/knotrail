@@ -21,7 +21,9 @@ pub use ticks::{Counts, TickRow};
 use super::{entry::flag, following, Begin, Entry, Fact, Log, Saved, Serving, Subject, Unread};
 use crate::{
     compute::{
-        dirty::Written, operation, Codec, ExecutionContract, Operations, Session, CAUSE_VERSION,
+        dirty::Written,
+        evidence::{Filed, Tick},
+        operation, Codec, ExecutionContract, Operations, Session, CAUSE_VERSION,
     },
     ordered2::{
         seal,
@@ -382,6 +384,8 @@ pub(in crate::compute) struct Put {
     pub refuted: Option<u64>,
     /// Whether results of this session may be shared.
     pub is_sound: bool,
+    /// The ticks that were new, each with its entry and the bytes of that.
+    pub filed: Vec<(u64, Filed, usize)>,
 }
 /// Write the truth, and close every row that it puts in doubt. Without a branch the
 /// session goes on following the one that its row names.
@@ -465,9 +469,10 @@ where
         id,
         begin: first.digest(),
     };
-    let mut changes = Changes::default();
+    let (mut changes, mut filed) = (Changes::default(), vec![]);
     for noted in state.notes.unsaved() {
         last = noted.sealed(&last, codec, &state.evidence);
+        filed.extend(noted.observed().map(|tick| last.filed(tick)));
         write(id, &last)?;
         changes.note(&last)?;
         row.refuted += u64::from(last.is_refuting()?);
@@ -509,6 +514,7 @@ where
         entries: written.1,
         refuted: refuted(tx)?,
         is_sound,
+        filed,
     })
 }
 /// Returns how many bytes that is.
@@ -567,6 +573,45 @@ fn entry(tx: &Transaction<'_>, id: i64, row: &SessionRow, number: u64) -> Result
         true => Err(Unread::Damaged { entry: number }.into()),
         false => Ok(entry),
     }
+}
+/// What an entry observed at this tick, for a session that runs and gave it up, and how
+/// many bytes the entry has.
+///
+/// The session knows the digest of the entry. An entry that is lost, changed or of another
+/// session is damaged for it, and so is one behind an entry whose digest changed, since
+/// that takes part in its own. One that cannot be read now is unread. None of this says
+/// that nothing was observed.
+pub(in crate::compute) fn observed<C: Codec>(
+    db: &Connection,
+    session: i64,
+    tick: u64,
+    filed: &Filed,
+    codec: &C,
+) -> Result<(Tick<C::Value>, usize), Error> {
+    let find = |number: u64| -> Result<(Vec<u8>, Pin), Error> {
+        let mut one = db.prepare_cached(sql::ENTRY).map_err(|_| Error::Unread)?;
+        let columns = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?));
+        let found = one.query_row(params![session, number as i64], columns);
+        let found = found.optional().map_err(|_| Error::Unread)?;
+        found.ok_or(Error::Damaged)
+    };
+    let before = filed.number.checked_sub(1).ok_or(Error::Damaged)?;
+    let (_, before) = find(before)?;
+    let (bytes, _) = find(filed.number)?;
+    let entry = Entry::read_behind(&before, filed.number, bytes, filed.digest);
+    let entry = entry.map_err(|_| Error::Damaged)?;
+    let fact = entry.fact().map_err(|_| Error::Damaged)?;
+    let Fact::Observe { tick: is, values } = fact else {
+        return Err(Error::Damaged);
+    };
+    if is != tick {
+        return Err(Error::Damaged);
+    }
+    let decoded = values
+        .into_iter()
+        .map(|(id, value)| Some((id, codec.decode(value)?)));
+    let values: Option<Tick<C::Value>> = decoded.collect();
+    Ok((values.ok_or(Error::Damaged)?, entry.as_bytes().len()))
 }
 /// Every entry up to the last one that the row names, and what they change.
 fn whole(
@@ -656,6 +701,7 @@ pub(in crate::compute) fn forget(tx: &Transaction<'_>) -> Result<(), Failed> {
 }
 /// All that opening a session reads.
 pub(in crate::compute) struct Opened<V> {
+    pub id: i64,
     pub row: SessionRow,
     pub log: Log,
     /// The commit of each tick. Refused if a row of a tick is damaged or missing, or
@@ -701,6 +747,7 @@ pub(in crate::compute) fn open<C: Codec>(
     let mut log = whole(tx, known.id, &row, stop)?.0;
     attach_all(tx, &known, &mut log)?;
     Ok(Some(Opened {
+        id: known.id,
         log,
         refuted: refuted(tx)?,
         commits,

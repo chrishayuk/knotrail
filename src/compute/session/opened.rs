@@ -2,6 +2,7 @@
 use super::Session;
 use crate::compute::{
     dirty::Written,
+    evidence::Filing,
     log::{
         tables::{Lost, Span, Spans},
         Notes,
@@ -81,6 +82,13 @@ impl<O: Operations> Session<O> {
     /// Everything that is in doubt now had a result when this was saved.
     pub(in crate::compute) fn lose(&mut self) {
         self.state.lose();
+    }
+    /// Give up what [`Options::held_evidence`](crate::compute::Options::held_evidence)
+    /// leaves no room for, of what a save took for good.
+    pub(in crate::compute) fn file(&mut self, filing: Option<Filing<O::Value>>) {
+        if let Some(filing) = filing {
+            self.state.evidence.file(filing, self.options.held_evidence);
+        }
     }
     /// Go on behind the last entry of a log, with results from a repository in which
     /// so many receipts had found a difference.

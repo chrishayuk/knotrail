@@ -122,7 +122,7 @@ impl<C: Codec + 'static> Sessions<C> {
                     None => (0, vec![(0, based(&found))]),
                 };
                 let mut session = self.begin(ops, store, options, &found, &runs)?;
-                found.log.hold(&start, &mut session, &self.codec)?;
+                found.log.hold(&start, &mut session, &*self.codec)?;
                 let resumed = Evolution::resume(session, store, &runs, from);
                 let (evolution, _) = resumed.map_err(Unopened::Refused)?;
                 agree(evolution.session(), &found, commits.as_deref())?;
@@ -144,7 +144,7 @@ impl<C: Codec + 'static> Sessions<C> {
         O: Operations<Value = C::Value>,
     {
         self.belongs(repository).map_err(tables::Failed::from)?;
-        let given = ExecutionContract::of(ops, &self.codec);
+        let given = ExecutionContract::of(ops, &*self.codec);
         // A result of another method can still be found by its cause, which names the
         // method. Where it held says nothing any more, and neither does a row above
         // it. Results of other rules for causes would never be found again.
@@ -155,7 +155,7 @@ impl<C: Codec + 'static> Sessions<C> {
         let lineage = repository.lineage();
         let stop = || options.budget.stop.as_ref().is_some_and(|stop| stop());
         let found =
-            repository.read(|tx| tables::open(tx, &lineage, name, &self.codec, is_ours, &stop))?;
+            repository.read(|tx| tables::open(tx, &lineage, name, &*self.codec, is_ours, &stop))?;
         let Some(found) = found else {
             return Ok(None);
         };
@@ -177,7 +177,7 @@ impl<C: Codec + 'static> Sessions<C> {
         let stop = options.budget.stop.clone();
         let end = found.log.entries().len();
         let stop = || stop.as_ref().is_some_and(|stop| stop());
-        let evidence = found.log.evidence(end, &self.codec, stop)?;
+        let evidence = found.log.evidence(end, &*self.codec, stop)?;
         let graph = Graph::open(store, commits[0].1).map_err(|e| Unopened::Refused(e.into()))?;
         let options = Options {
             index: options.index.or(found.row.index),
@@ -211,7 +211,7 @@ impl<C: Codec + 'static> Sessions<C> {
         if !is_whole || is_derived {
             let start = log.start(store, operation::named(session.operations()));
             let start = start.map_err(Unmade::from)?;
-            log.hold(&start, session, &self.codec)?;
+            log.hold(&start, session, &*self.codec)?;
             session.lose();
         }
         let standings = log.known(operation::named(session.operations()));
@@ -219,6 +219,8 @@ impl<C: Codec + 'static> Sessions<C> {
         let ends = (&log.entries()[0], log.last());
         let notes = Notes::opened(ends, found.row.ticks, is_right, standings);
         session.opened(notes, found.refuted);
+        let ticks = found.log.filed();
+        session.file(self.filing(found.id, ticks));
         Ok(())
     }
 }

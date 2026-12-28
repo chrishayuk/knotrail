@@ -1,11 +1,11 @@
 //! Everything that came from outside the graph.
 use super::Place;
-use crate::{Error, Id};
+use crate::{Error, Id, Pin};
 use std::{
     collections::{btree_map::Entry, BTreeMap, BTreeSet},
     fmt,
     ops::Deref,
-    sync::Arc,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 /// What was observed at one tick, by ascending ID, in one piece.
@@ -44,12 +44,93 @@ impl<V> Deref for Supplied<V> {
     }
 }
 
+/// Where the log of a session is read again.
+pub(super) trait Reread<V>: Send + Sync {
+    /// What this entry observed at a tick, compared with its digest, and how many bytes
+    /// it has.
+    fn reread(&self, tick: u64, entry: &Filed) -> Result<(Tick<V>, usize), Error>;
+}
+/// The entry of a log that holds a tick.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
+pub(super) struct Filed {
+    pub number: u64,
+    pub digest: Pin,
+}
+/// Ticks that a save took, and where they are read again.
+#[cfg(feature = "sqlite")]
+pub(super) struct Filing<V> {
+    pub source: Arc<dyn Reread<V>>,
+    /// Each with its entry and the bytes of that.
+    pub ticks: Vec<(u64, Filed, usize)>,
+}
+enum Slot<V> {
+    Here(Arc<Tick<V>>),
+    #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
+    Filed(Filed),
+}
+/// Ticks that are filed and in memory all the same. The one that nobody asked for the
+/// longest goes first.
+struct Cache<V> {
+    most: usize,
+    held: usize,
+    turn: u64,
+    /// Each with its last turn and its bytes.
+    ticks: BTreeMap<u64, (u64, Arc<Tick<V>>, usize)>,
+    turns: BTreeMap<u64, u64>,
+}
+impl<V> Default for Cache<V> {
+    fn default() -> Self {
+        Self {
+            most: 0,
+            held: 0,
+            turn: 0,
+            ticks: BTreeMap::new(),
+            turns: BTreeMap::new(),
+        }
+    }
+}
+impl<V> Cache<V> {
+    fn get(&mut self, tick: u64) -> Option<Arc<Tick<V>>> {
+        let (turn, values, _) = self.ticks.get_mut(&tick)?;
+        self.turns.remove(turn);
+        self.turn += 1;
+        *turn = self.turn;
+        self.turns.insert(self.turn, tick);
+        Some(values.clone())
+    }
+    fn add(&mut self, tick: u64, values: Arc<Tick<V>>, bytes: usize) {
+        // Two workers can have read the same one.
+        if bytes > self.most || self.ticks.contains_key(&tick) {
+            return;
+        }
+        self.turn += 1;
+        self.turns.insert(self.turn, tick);
+        self.ticks.insert(tick, (self.turn, values, bytes));
+        self.held += bytes;
+        self.trim();
+    }
+    fn trim(&mut self) {
+        while self.held > self.most {
+            let Some((_, tick)) = self.turns.pop_first() else {
+                return;
+            };
+            if let Some((_, _, bytes)) = self.ticks.remove(&tick) {
+                self.held -= bytes;
+            }
+        }
+    }
+}
+
 /// Observations and results supplied in place of running.
 ///
 /// Whoever wants a past tick asks for it and may be refused, because it need not be
 /// in memory. That is never the same as nothing having been observed.
 pub(super) struct Evidence<V> {
-    ticks: Vec<Arc<Tick<V>>>,
+    ticks: Vec<Slot<V>>,
+    /// Where to read those that are filed.
+    source: Option<Arc<dyn Reread<V>>>,
+    cache: Mutex<Cache<V>>,
     /// At how many ticks each occurrence was observed.
     names: BTreeMap<Id, u64>,
     pub replacements: BTreeMap<Place, Arc<V>>,
@@ -105,6 +186,8 @@ impl<V> Default for Evidence<V> {
     fn default() -> Self {
         Self {
             ticks: vec![],
+            source: None,
+            cache: Mutex::default(),
             names: BTreeMap::new(),
             replacements: BTreeMap::new(),
             withdrawn: BTreeSet::new(),
@@ -120,17 +203,51 @@ impl<V> Evidence<V> {
         for id in tick.ids() {
             *self.names.entry(*id).or_default() += 1;
         }
-        self.ticks.push(Arc::new(tick));
+        self.ticks.push(Slot::Here(Arc::new(tick)));
     }
     /// What was observed at a tick.
     pub fn tick(&self, tick: u64) -> Result<Arc<Tick<V>>, Error> {
         let index = usize::try_from(tick).ok();
         let found = index.and_then(|index| self.ticks.get(index));
-        found.cloned().ok_or(Error::Missing)
+        let entry = match found.ok_or(Error::Missing)? {
+            Slot::Here(values) => return Ok(values.clone()),
+            Slot::Filed(entry) => entry,
+        };
+        if let Some(values) = self.cache().get(tick) {
+            return Ok(values);
+        }
+        // Read without the lock, so that others can go on.
+        let source = self.source.as_ref().ok_or(Error::Unread)?;
+        let (values, bytes) = source.reread(tick, entry)?;
+        let values = Arc::new(values);
+        self.cache().add(tick, values.clone(), bytes);
+        Ok(values)
+    }
+    fn cache(&self) -> MutexGuard<'_, Cache<V>> {
+        self.cache.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+    /// These ticks are in a log for good, each in an entry of so many bytes. Keep at most
+    /// this many bytes of all that is there, and read the rest again when it is needed.
+    #[cfg(feature = "sqlite")]
+    pub fn file(&mut self, filing: Filing<V>, most: usize) {
+        self.source = Some(filing.source);
+        self.cache().most = most;
+        // Without a limit all of it stays, with no need to read anything again.
+        let is_limited = most < usize::MAX;
+        for (tick, entry, bytes) in filing.ticks.into_iter().filter(|_| is_limited) {
+            let slot = &mut self.ticks[tick as usize];
+            if let Slot::Here(values) = std::mem::replace(slot, Slot::Filed(entry)) {
+                self.cache().add(tick, values, bytes);
+            }
+        }
+        self.cache().trim();
     }
     /// The same for one that no save has taken yet. Those are always here.
     pub fn unsaved(&self, tick: u64) -> &Tick<V> {
-        &self.ticks[tick as usize]
+        match &self.ticks[tick as usize] {
+            Slot::Here(values) => values,
+            Slot::Filed(_) => unreachable!("only what a save took is filed"),
+        }
     }
     pub fn observation(&self, place: Place) -> Result<Option<Supplied<V>>, Error> {
         match self.withdrawn.contains(&place) {
@@ -179,7 +296,10 @@ impl<V> Evidence<V> {
     }
     /// Forget what was supplied from this tick on, which no save has taken.
     pub fn truncate(&mut self, ticks: u64) {
-        for tick in self.ticks.drain((ticks as usize).min(self.ticks.len())..) {
+        for slot in self.ticks.drain((ticks as usize).min(self.ticks.len())..) {
+            let Slot::Here(tick) = slot else {
+                unreachable!("only what a save took is filed");
+            };
             for id in tick.ids() {
                 if let Entry::Occupied(mut count) = self.names.entry(*id) {
                     *count.get_mut() -= 1;
