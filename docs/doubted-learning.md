@@ -1,0 +1,131 @@
+# Doubted learning
+
+A design for v0.10, reviewed and decided on 2026-12-28, and not built yet. Each point has a number, so that a test can name it.
+
+## What it is for
+
+A receipt can show that a saved result was wrong although its cause was right, for example because an operation was broken. v0.9.0 then gives up every saved result. An evolution also built graphs from such results, and nothing keeps in mind that these may be wrong too. Computing again does not help: the wrong graphs give the same results again.
+
+**The rule:** knowledge that something has to be learned again is never lost. Work that was only begun may be.
+
+The user decided on 2026-12-28: the doubt survives every restart. Learning again keeps to the budgets. A part of it never counts as valid. The original history stays readable. A completed one lets checkpoints be verified again. Progress over a restart can wait for a later v0.10. Observations that the right graph has no place for need an explicit new session, and learning that depends on doubted learning is reported and not repaired. Where it is uncertain, that costs performance before it costs correctness.
+
+## The states
+
+| State | When | What is possible |
+|---|---|---|
+| Current | No refutation is known in the repository | Everything |
+| Doubtful | There is one, and nothing vouches for this session | Reading, explaining, saving what was accepted before, learning again |
+| Relearning | Learning again has begun and is not complete | The same. Nothing of it can be read as valid |
+| Recovered | It learned again after the last refutation | Everything. It says when it recovered and why |
+
+D1. A Doubtful evolution refuses observations, corrections, a rebase and trials by a name of their own.
+
+D2. **Recovered means learned again, and not proven right.** If the operation is still broken, the graphs are wrong again and nothing can tell. So the report recommends a checkpoint that another process verifies.
+
+D3. Whatever is explained while Doubtful is computed now and may never have been there. It is labelled so.
+
+## The evidence
+
+E1. The refutations are the receipts in the logs. **F** is a digest over the digest of the first entry and the number of refuting receipts, of each session that has one.
+
+E2. The repository keeps a list of them that never lets go of one. F is taken over this list and the logs together, with the larger number for each session. If the list is lost or damaged, F comes from the logs.
+
+E3. If the row of any session cannot be read, F is unknown. That means Doubtful, and never that there is none.
+
+E4. An evolution that comes out with another commit is a refutation. `verify_evolution` returns a receipt with `Finding::OtherCommit`, which v0.9.0 can read, in place of an error.
+
+E5. Commits are compared from the last entry of recovery on. A `Rebase` from tick 0 that v0.9.0 wrote counts as one here. Otherwise the old entries of an evolution that was cured would refute it again. A receipt for a checkpoint from before the recovery does not count a second time.
+
+E6. A receipt that was admitted and not saved yet makes its session Doubtful at once.
+
+## The table
+
+T1. It is optional. v0.9.0 leaves it alone: tried for opening, saving, publishing, compaction, backup and recovery.
+
+T2. A session has one row, under the digest of its first entry: number and digest of the entry where it recovered, number and digest of the last entry that it speaks for, F, its own row in `knotrail_derived`, and a digest.
+
+T3. It counts only if both entries are in the log, the last one is the last of the log, and F is the F of now. For an evolution the entry of recovery is a `Rebase` from tick 0 or the first entry. **Lost, damaged or out of date, it costs learning again and never gives trust.**
+
+T4. If only the row in `knotrail_derived` differs, the session gives up its placed results and stays as it is.
+
+T5. The repository has one row: the list of E2, F, the sum over the list of sessions, and the tally of the results. v0.9.0 changes both sums with whatever it writes. So a save reads one row to see whether F has to be found anew.
+
+T6. Digests are against accidents and not against forgery, as in the whole file. The independent proof is `verify_evolution`.
+
+## Noticing
+
+N1. F is compared at opening, at each save, and in each transaction that looks something up, before anything is read there. The result comes from that same transaction.
+
+N2. What can skip this is `PRAGMA data_version`, read inside the transaction, together with a counter in `Repository` that goes up with each of its own writes. The pragma does not show writes of the same connection. After a reconnect it counts as changed.
+
+N3. If F changed, the session is Doubtful from then on and says so.
+
+N4. If F is the same and the tally of the results is not, somebody wrote who does not know this. Then the lookup finds nothing and the session computes. It stays Current, since everything that it took before was compared. It vouches for no shared result.
+
+N5. A session that neither saves nor looks anything up is not told. The documents say so. They also say that after a refutation every process should move to v0.10: beside v0.9.0 it is safe and shares nothing.
+
+## Results and checkpoints
+
+R1. A Doubtful session shares no result.
+
+R2. While there is a refutation, a checkpoint counts only if its entry is after the entry of recovery. This is decided before the first value is shown.
+
+R3. Shared results are dropped once, by learning again or by a call of the user, and not each time that a tally differs.
+
+## Sessions without learning
+
+S1. They have nothing to learn again. When one notices a refutation it gives up what it holds, in memory and in its placed rows, and computes from its evidence. Its row then names its last entry, with a kind of its own.
+
+S2. An evolution that v0.10 begins after a refutation is Recovered from its first entry on. If F changes before its first save, it gets no row.
+
+S3. One that v0.9.0 began after a refutation is Doubtful in v0.10, since nobody says what it took over.
+
+## Learning again
+
+L1. The old results go first, so there is one working set and not two.
+
+L2. Every tick is derived anew from the evidence, from 0 on, on the base of now. It never stops where a graph equals the recorded one. It uses no shared result and no earlier checkpoint.
+
+L3. It keeps to the limits of the caller. If operations run out, it says how many ticks of how many are done, and the next call goes on. If the graphs do not fit, it is refused with the size that it needs.
+
+L4. It takes corrections that apply before it begins, and only those. A correction can name an occurrence that only the wrong graph had, and that would otherwise be refused for good. What was learned before the tick of a correction stays.
+
+L5. It reports every observation and correction found that the right graph has no place for, each with its tick, its occurrence and the reason. It says up to which tick it looked. They can be read and exported.
+
+L6. An observation of such an occurrence cannot be taken back in the log, and v0.10.0 adds no kind of entry for that. The session stays Doubtful and readable with all its evidence. **The way out is an explicit call that begins a corrected evolution under another name,** from the evidence of the old one without the observations that the caller names. Nothing is left out that was not named.
+
+L6a. The optional row of the corrected one names where it came from: the digest of the first entry and the last entry of the old one, and what was left out. If that row is lost, the relationship is lost and nothing else. The entries have no place for it.
+
+L7. Completion is one transaction: the corrections, a `Rebase` onto the base of now, the ticks, a branch at the old tip, and the row of T2. In that transaction F, the tally of the results and the last entry are compared with those at the beginning. If one differs, nothing is written.
+
+L8. A stop before that leaves the session Doubtful, with its old history.
+
+L9. The branch has the digest of the first entry and the number of the entry in its name. It keeps the last learned version through a compaction, also one by v0.9.0: tried, 8 of 8 graphs. It does not keep what earlier corrections replaced, and a user can delete it.
+
+L10. The graphs of a tick before and after can both be asked for, with the refutations that caused it.
+
+L11. There is no short cut for a session that took nothing from others. Its own process may have run the same broken operation. So unrelated runs belong in repositories of their own.
+
+## Bases
+
+B1. A session can begin on a graph that another evolution learned wrongly. While there is a refutation, opening, a call of the public API and `knotrail audit` look for a commit of a Doubtful evolution in the history of the base, within a limit. They report the graph, the session that it came from and the refutation. **They only report.** No published graph is repaired, voided or written anew, and the session that is warned is not refused anything.
+
+B2. There are four answers, each by its own name:
+
+| Answer | What follows |
+|---|---|
+| Confirmed incorrect | Doubtful: it has to recover |
+| Potentially affected, through dependencies that are known | A warning with the reason. It goes on |
+| No known issue | It goes on |
+| Not known, because the limit was reached or something could not be read | It says so, and never that there is no known issue |
+
+B3. A graph that somebody built anew by hand from doubted values is not found. The documents say so.
+
+B4. While nothing is refuted, opening and running cost what they did before. This is to be measured.
+
+## Still to be tried
+
+- An edit that the right graph refuses while learning again.
+- What reading F from all session rows costs with many sessions.
+- Two processes that complete at the same time.
