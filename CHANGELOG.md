@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Documentation
+
+- Say what an operation that changed under the same version can do to other sessions of the repository, and [how to find and repair the evolutions](docs/compute.md#when-an-operation-changed-under-the-same-version) that learned from it. A refuted checkpoint does not repair them, and the audit does not show them.
+
 ## [v0.9.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.9.0) — 2026-12-28
 
 **Computation that persists, in one file with its graphs.** A session is saved in the repository of its graphs and nowhere else. It goes on in another process, from a verified checkpoint if there is one, and its past can be corrected. Damage is refused by name or costs time. `knotrail audit` checks every saved session and has SQLite check the whole file, and `Repository::recover` makes a new repository of one whose rows or indexes are out of order.
