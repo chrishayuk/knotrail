@@ -493,3 +493,167 @@ fn an_evolution_that_lost_a_tick_opens_only_under_its_own_methods() {
     desk.save(&sessions, &mut again);
     desk.evolve(&sessions, Works::new(SAME)).unwrap();
 }
+
+/// Adds what makes the editor of [`Desk::late`] learn a tick later.
+const SIX: Kernels = &[(CHANGED, "six", 6)];
+impl Desk {
+    /// An editor that reads a tick four times and the one before once. A correction
+    /// of tick 1 makes it learn the same at another tick under [`SIX`], and the last
+    /// commit is the same after each call.
+    fn late(&mut self, kernels: Kernels) -> Evolution<Works> {
+        let reads = |id: Id, label| EdgeDecl {
+            id: 70 + id,
+            target: CHANGED,
+            port: 0,
+            weight: 1.0,
+            body: Body::new(label, 1, &[]).unwrap(),
+        };
+        let mut row: Vec<_> = (0..4).map(|id| reads(id, "READS")).collect();
+        row.push(reads(4, BEFORE));
+        let edit = Edit::SetRow(EDITOR, row);
+        let first = commit(&self.store, &[self.tips[0]], &[edit]).unwrap();
+        let first = first.admit(&mut self.store).unwrap();
+        self.repo.compact(&self.store, &[first], 9).unwrap();
+        let g = Graph::open(&self.store, first).unwrap();
+        let mut e = Evolution::new(Works::new(kernels), &g, LIMITS).unwrap();
+        for _ in 0..5 {
+            e.observe(&mut self.store, [(SOURCE, 0)]).unwrap();
+        }
+        e.intervene(&mut self.store, 1, SOURCE, Some(10)).unwrap();
+        e
+    }
+    /// Made from nothing but the log, which names no methods.
+    fn made_again(&mut self, kernels: Kernels) -> Evolution<Works> {
+        let mut db = self.db();
+        let log = tables::load(&db.transaction().unwrap(), &self.repo.lineage(), NAME);
+        let log = log.unwrap().unwrap();
+        let (ops, store) = (Works::new(kernels), &mut self.store);
+        let made = log.evolution(ops, &Bytes, store, LIMITS, Budget::UNLIMITED);
+        made.unwrap()
+    }
+    fn db(&self) -> Connection {
+        Connection::open(self.scratch.0.join("graph")).unwrap()
+    }
+    /// What the tables of sessions hold.
+    fn all(&self) -> Vec<String> {
+        let db = self.db();
+        let tables = ["session", "log", "tick", "placed", "result", "derived"];
+        let mut all = vec![];
+        for table in tables {
+            let sql = format!("SELECT * FROM knotrail_{table} ORDER BY 1,2,3");
+            let mut rows = db.prepare(&sql).unwrap();
+            let count = rows.column_count();
+            let row = |r: &rusqlite::Row<'_>| {
+                let columns = (0..count).map(|n| r.get::<_, rusqlite::types::Value>(n));
+                Ok(format!("{:?}", columns.collect::<Result<Vec<_>, _>>()?))
+            };
+            all.extend(rows.query_map([], row).unwrap().map(Result::unwrap));
+        }
+        all
+    }
+    /// Through the sessions, or through the tables in a transaction of the caller.
+    fn try_save(
+        &mut self,
+        sessions: &Sessions<Bytes>,
+        e: &mut Evolution<Works>,
+        is_plain: bool,
+    ) -> Result<(), Failed> {
+        if !is_plain {
+            return sessions.save_evolution(&mut self.repo, NAME, e);
+        }
+        let mut db = self.db();
+        let tx = db.transaction().unwrap();
+        let lineage = self.repo.lineage();
+        _ = tables::save(&tx, &lineage, NAME, &Bytes, e.session(), None)?;
+        tx.commit().unwrap();
+        Ok(())
+    }
+}
+/// The log alone cannot tell that every tick ran on another graph. The rows can.
+#[test]
+fn a_save_moves_no_saved_tick_that_no_entry_explains() {
+    type Told = fn(&mut Evolution<Works>, &mut Store<'static>);
+    let nothing: Told = |_, _| {};
+    let observed: Told = |e, store| _ = e.observe(store, [(SOURCE, 0)]).unwrap();
+    // The graph of tick 2 is the first that differs. This reaches tick 3 and later.
+    let too_late: Told = |e, store| _ = e.intervene(store, 2, 3, Some(1)).unwrap();
+    let in_time: Told = |e, store| _ = e.intervene(store, 1, 3, Some(1)).unwrap();
+    let from_the_start: Told = |e, store| {
+        let first = e.session().revision_at(0).unwrap();
+        _ = e.rebase(store, first).unwrap();
+    };
+    for is_plain in [false, true] {
+        for (told, is_explained) in [
+            (nothing, false),
+            (observed, false),
+            (too_late, false),
+            (in_time, true),
+            (from_the_start, true),
+        ] {
+            let mut desk = Desk::new();
+            let sessions = desk.sessions(ROOMY);
+            let mut e = desk.late(PLAIN);
+            desk.save(&sessions, &mut e);
+            let ran = |e: &Evolution<Works>, tick| e.session().revision_at(tick).unwrap();
+            let mut other = desk.made_again(SIX);
+            assert_eq!(e.session().revision(), other.session().revision());
+            assert_ne!(ran(&e, 2), ran(&other, 2));
+            told(&mut other, &mut desk.store);
+            let before = desk.all();
+            let saved = desk.try_save(&sessions, &mut other, is_plain);
+            if is_explained {
+                saved.unwrap();
+                continue;
+            }
+            match saved.unwrap_err() {
+                Failed::Moved { tick, saved, given } => {
+                    assert_eq!((tick, saved, given), (2, ran(&e, 2), ran(&other, 2)))
+                }
+                other => panic!("{other:?}"),
+            }
+            assert!(desk.all() == before, "something was written");
+            // The one that was saved goes on, and a new one has its own name.
+            e.observe(&mut desk.store, [(SOURCE, 0)]).unwrap();
+            desk.save(&sessions, &mut e);
+            let mut fresh = desk.late(SIX);
+            let saved = sessions.save_evolution(&mut desk.repo, "other", &mut fresh);
+            saved.unwrap();
+        }
+    }
+}
+/// Losing a row does not get around it, and still costs only time under the methods
+/// that it was saved with.
+#[test]
+fn a_save_under_other_methods_needs_the_rows_of_all_ticks() {
+    let older = "UPDATE knotrail_tick SET (content,digest)=(SELECT content,digest FROM kept
+        WHERE kept.tick=knotrail_tick.tick) WHERE tick=1";
+    for is_plain in [false, true] {
+        for lost in ["DELETE FROM knotrail_tick WHERE tick=2", older] {
+            let mut desk = Desk::new();
+            let sessions = desk.sessions(ROOMY);
+            let mut e = desk.late(PLAIN);
+            desk.save(&sessions, &mut e);
+            desk.run("CREATE TABLE kept AS SELECT * FROM knotrail_tick");
+            e.intervene(&mut desk.store, 1, 3, Some(1)).unwrap();
+            desk.save(&sessions, &mut e);
+            desk.run(lost);
+            desk.run("DROP TABLE kept");
+            let mut other = desk.made_again(SIX);
+            let before = desk.all();
+            let refused = desk.try_save(&sessions, &mut other, is_plain);
+            let is_named = match lost == older {
+                true => matches!(refused, Err(Failed::Ticks)),
+                false => matches!(refused, Err(Failed::Tick(2))),
+            };
+            assert!(is_named, "{refused:?}");
+            assert!(desk.all() == before, "something was written");
+            let mut same = desk.made_again(PLAIN);
+            desk.try_save(&sessions, &mut same, is_plain).unwrap();
+            let again = desk.evolve(&sessions, Works::new(PLAIN)).unwrap();
+            for tick in 0..5 {
+                let ran = |e: &Evolution<Works>| e.session().revision_at(tick);
+                assert_eq!(ran(&again), ran(&e));
+            }
+        }
+    }
+}

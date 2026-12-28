@@ -2,24 +2,22 @@
 //! A session that rests on an index is the one that asked about everything, and
 //! it asks nobody when it opens.
 mod indexed;
+#[path = "saved/shelf.rs"]
+mod shelf;
 
 use indexed::*;
 use knotrail::{
-    compute::{
-        Archive, Codec, DeclaredIndex, Evaluation, Evolution, Options, Refusal, Session, Status,
-    },
+    compute::{Codec, DeclaredIndex, Evaluation, Evolution, Options, Refusal, Session, Status},
     ordered2::{compact, Body, Edit, Graph, Store, Value, Verify},
     Error, Id, Pin,
 };
+use shelf::Shelf;
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
     path::PathBuf,
     process,
-    sync::{
-        atomic::{AtomicU64, Ordering::Relaxed},
-        Arc,
-    },
+    sync::atomic::{AtomicU64, Ordering::Relaxed},
 };
 
 struct Numbers;
@@ -44,8 +42,8 @@ impl Directory {
         fs::create_dir(&dir).unwrap();
         Self(dir)
     }
-    fn archive(&self) -> Arc<Archive<Numbers>> {
-        Arc::new(Archive::open(&self.0.join("archive"), Numbers, 1 << 20).unwrap())
+    fn archive(&self) -> Shelf<Numbers> {
+        Shelf::open(&self.0.join("graph"), Numbers, 1 << 20)
     }
 }
 impl Drop for Directory {
@@ -180,8 +178,8 @@ fn a_session_with_an_index_never_differs_from_one_without() {
                 }
                 11 => {
                     let archives = files.each_ref().map(Directory::archive);
-                    archives[0].save("main", &plain).unwrap();
-                    archives[1].save("main", &with_index).unwrap();
+                    archives[0].save("main", &store, &mut plain).unwrap();
+                    archives[1].save("main", &store, &mut with_index).unwrap();
                     let options = [with(None, evaluation), with(Some(index), evaluation)];
                     let [one, other] = options;
                     let again = Desk::default();
@@ -262,19 +260,23 @@ fn an_evolution_with_an_index_never_differs_from_one_without() {
                 }
                 _ => {
                     let archives = files.each_ref().map(Directory::archive);
-                    archives[0].save_evolution("main", &plain).unwrap();
-                    archives[1].save_evolution("main", &other).unwrap();
+                    archives[0]
+                        .save_evolution("main", &store, &mut plain)
+                        .unwrap();
+                    archives[1]
+                        .save_evolution("main", &store, &mut other)
+                        .unwrap();
                     let found = archives[0].resume_evolution(
                         "main",
                         ops.clone(),
                         &mut store,
                         options(None),
                     );
-                    plain = found.unwrap().unwrap().0;
+                    plain = found.unwrap().unwrap();
                     let options = options(Some(index));
                     let found =
                         archives[1].resume_evolution("main", ops.clone(), &mut store, options);
-                    other = found.unwrap().unwrap().0;
+                    other = found.unwrap().unwrap();
                     assert!(other.session().is_indexed());
                     resumed += 1;
                     let one = plain.settle(&store).map(|_| Default::default());
@@ -380,7 +382,7 @@ fn a_check_covers_what_does_not_run() {
     let options = with(Some(index), Evaluation::Eager);
     let mut session = Session::new(Desk::default(), &graph, options.clone()).unwrap();
     session.observe(&graph, []).unwrap();
-    file.archive().save("main", &session).unwrap();
+    file.archive().save("main", &store, &mut session).unwrap();
     let slipped = Desk {
         slip: Some(Slip::Topics),
         ..Desk::default()
@@ -499,7 +501,7 @@ fn opening_a_large_session_asks_nobody() {
     let mut session = Session::new(Desk::default(), &graph, options.clone()).unwrap();
     session.observe(&graph, []).unwrap();
     session.observe(&graph, []).unwrap();
-    file.archive().save("main", &session).unwrap();
+    file.archive().save("main", &store, &mut session).unwrap();
     let ops = Desk::default();
     let found = file.archive().resume("main", ops.clone(), &store, options);
     let mut session = found.unwrap().unwrap();
