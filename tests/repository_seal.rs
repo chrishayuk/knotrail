@@ -345,6 +345,34 @@ fn a_list_that_is_out_of_order_is_refused() {
         }
     }
 }
+/// Whoever asks for one branch, or writes about one, is never told that it is missing.
+#[test]
+fn a_branch_that_a_search_misses_is_never_said_to_be_missing() {
+    let mut missed = 0;
+    for pair in PAIRS {
+        let desk = Desk::new("order-asked");
+        let file = desk.scratch.file();
+        let branches = desk.open().branches().unwrap();
+        exchange(&file, "knotrail_head", pair);
+        let mut repo = desk.open();
+        for (branch, tip) in &branches {
+            let found = "SELECT count(*) FROM knotrail_head WHERE branch=?1";
+            let found: i64 = desk.db().query_row(found, [branch], |r| r.get(0)).unwrap();
+            missed += 1 - found;
+            let asked = repo.head(branch).map(drop);
+            assert_eq!(damaged(asked), Damage::Branches, "{branch} {pair:?}");
+            let asked = repo.commits(branch).map(drop);
+            assert_eq!(damaged(asked), Damage::Branches, "{branch} {pair:?}");
+            // It would be there twice.
+            if found == 0 {
+                let store = repo.load(Verify::Now).unwrap();
+                let begun = repo.branch_at(branch, *tip, &store).map(drop);
+                assert_eq!(damaged(begun), Damage::Branches, "{branch} {pair:?}");
+            }
+        }
+    }
+    assert!(missed > 0);
+}
 
 // ---- Every bit ----
 
