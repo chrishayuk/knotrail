@@ -1,6 +1,6 @@
 # Opening a long session within limits on memory
 
-A design for v0.10.0 of 2026-12-28. Engine and Runahead have read it and agree. An independent review is still to come, and nothing is built. It is from reading ea9d616. Nothing here is measured, except the two figures that Runahead measured at 2,000 dense ticks: opening takes 103 MB, training 30.5 MB.
+A design for v0.10.0 of 2026-12-28, being built. An independent reviewer attacked it by reading, and what they found is in it. It is from reading ea9d616, and says where something was measured. Measured there at 2,000 dense ticks, with limits: opening takes 284 MB of footprint, and training 35 MB. The parts, in live memory: results 129 MB, bytes of the log 35, evidence decoded from them 23, graphs 7.
 
 **The rule:** whatever opening does not hold is lost or filed, by its type. It is never absent. No format changes and no new option.
 
@@ -10,14 +10,20 @@ A design for v0.10.0 of 2026-12-28. Engine and Runahead have read it and agree. 
 |---|---|---|
 | 1. Session row, first and last entry | Read | The same |
 | 2. Commit of each tick | All held | The same. 32 bytes a tick |
-| 3. Rows of results | Each decoded with its result and held | Each row still checked by its digest, its order and the tally. The result is read and decoded only if the row reaches into the ticks that are kept: the latest `held_ticks`, or as many as the longest delay reads back if that is more. The session row names that delay, also in a file of v0.9.0. For the others only the range is kept, and joined with its neighbour |
-| 4. Log | All bytes held, then all decoded a second time | One pass that checks number, chain and end. An observation goes to the evidence at once, and beyond `held_evidence` only its number and digest stay. All other entries are kept |
-| 5. Checkpoints | All contents held, then all results that count | Each is read and checked alone. Its digest, methods, predecessor and commits stay. Results are read again one checkpoint at a time, and only those within `held_ticks` are kept, counted back from the tick from which the session goes on. If graphs are learned again, that is the tick of the checkpoint |
+| 3. Rows of results | Each decoded with its result and held | Each row still checked by its digest, its order and the tally. The result is read and decoded only if the row reaches into the ticks that are kept: the latest `held_ticks`, or as many as the longest delay reads back if that is more. The session row names that delay, also in a file of v0.9.0. For the others only the range is kept. Two ranges are joined only if one begins where the other ends, since what lies between is in doubt and not lost |
+| 4. Log | All bytes held, then all decoded a second time | One pass that checks number, chain and end. An observation goes to the evidence at once, and beyond `held_evidence` only its number and digest stay. All other entries are kept. The codec is called only once the contract is known to be the same, whatever the methods are |
+| 5. Checkpoints | All contents held, then all results that count | Each is read and checked alone. Its digest, methods, predecessor and commits stay. **Results are taken from them exactly when opening without limits does so,** which is if a row is missing or graphs are learned again, and only for places that no row covers. A row that was left out covers its places too. They are read one checkpoint at a time, and those within `held_ticks` are kept, counted back from the tick from which the session goes on. If graphs are learned again, that is the tick of the checkpoint |
 | 6. Graphs, after the transaction | Every commit read into the store, which lets none go meanwhile | In groups, with `Store::trim` after each |
+
+### Values of checkpoints outside the limit
+
+Such a value has no row and need not be in the table of results, so no cause finds it. It cannot just be let go: computing it from the beginning can exceed `Options::restoring`, and is impossible once its method is gone. So the session keeps the number and the digest of each checkpoint and the ticks that it speaks for, and reads it again when such a place is needed and its cause is not among the results. One checkpoint is in memory at a time. **One that was whole at opening and cannot be read later refuses the call.** Only the first reading, at opening, may take a damaged one as lost.
+
+A running session has the same problem today, since it drops these values after its first call.
 
 ## What stays in memory
 
-- Results: `Options::held_ticks`. Evidence: `Options::held_evidence`. Graphs: `Store::hold_at_most`. Without these limits all is held, as in v0.9.0, but the log is no longer there twice.
+- Results: `Options::held_ticks`. Evidence: `Options::held_evidence`. Graphs: `Store::hold_at_most`. Without these limits all is held, as in v0.9.0, but the log is no longer there twice. In a database in memory nobody can read evidence again, so there all of it stays.
 - **Still growing with ticks:** 40 bytes for number and digest, 32 for the commit, and copies of the commits while opening. That is at least 7 MB at 100,000 ticks. A running session has the first two as well. **So memory is not completely bounded, and no document may say that it is,** before this is gone in v0.10.1.
 - Still growing with their number: corrections, checkpoint heads, ranges that do not join. One checkpoint and one entry have to fit whole.
 - **Open until it is joined with the limit within a call** (v0.10/limit-in-call): opening that has to learn graphs again, because a commit or a tick row is lost or the methods changed. It comes in where `open_evolution` calls `Evolution::resume`.
@@ -26,7 +32,8 @@ A design for v0.10.0 of 2026-12-28. Engine and Runahead have read it and agree. 
 
 - At opening, as today: the whole log, every tick row, every result row with the tally, every checkpoint by its digest.
 - **Later than today:** the content of a result outside `held_ticks`. It is checked when it is looked up by its cause. If it is damaged it is computed again, as today, but `Sessions` counts it then and not at opening. `knotrail audit` finds it at any time.
-- **Checkpoints and evidence are excluded from that,** since they may be impossible to replace. Every value of a checkpoint that counts is still decoded and compared at opening, also one that is then not kept. So one that cannot be read refuses the opening as `Unmade::Value`, as today.
+- **Then a later call can be charged more than without limits.** Without them, opening sees the damage and takes everything that has no result as lost, and what is lost is restored without a charge. With limits it is not known yet. No answer changes, and it takes damage to the file.
+- **Checkpoints and evidence are excluded from that,** since they may be impossible to replace. What opening without limits decodes of a checkpoint is decoded here too, also what is then not kept. So a value that cannot be read refuses the opening as `Unmade::Value` in the same cases as today, and in no other.
 - Evidence that was filed is compared with the digest in memory when it is read again: `Damaged` or `Unread`, and the call changes nothing. This exists already.
 - Which refusal comes first stays the same: damage anywhere in the log, then another contract, then a value that the codec cannot read. So the pass remembers the first such value and goes on to the end.
 
@@ -43,6 +50,16 @@ The rule of the user: every resumable computation makes measurable progress, fin
 
 **Lost or in doubt.** A row that was left out marks exactly its own range as lost. Marking everything would charge other work after a file that was saved without a limit, and **what a call is charged must not depend on a memory limit.** A range that reaches the last tick also has to sort the readers of delays, as `State::lose` does. It must not count as a change either, or the next save writes it anew.
 
+**The charge after the second opening.** `vouch` writes that there are gaps as soon as anything is lost, also if its row is in the file. Then the next opening takes all that has no row as lost, also what was only in doubt, and restores it without a charge. So:
+
+> A gap is a result that held at the save and has no row in the file.
+
+What was let go is one only if it had changed since the last save, or if no row can be relied on. That is the same for a session that opens and for one that runs.
+
+**A damaged row or a wrong tally** makes the next save remove every row of the session and write those in memory. With a limit the older ones are not there. That costs time and no answer, and these are gaps then.
+
+**The delay in the session row** is written today and nobody reads it. So its first reader needs tests of its own, with an index and with a rebase.
+
 ## Prepared for doubted learning
 
 Reading the log, the rows and the checkpoints are separate calls, since a Doubtful session takes no saved result. What picks the checkpoints that count takes the lowest entry that may count, 0 for now.
@@ -57,8 +74,10 @@ They need nothing. The tables, digests and sums are the same, and nothing is wri
 2. Twins over random histories with delays, corrections, checkpoints and restarts, one opened with limits and one without: same answers, causes, provenances, commits, logical work and log. Among them a delay that an edit made shorter. Files saved with and without a limit.
 3. Every kind of row deleted, changed, exchanged or put back to an older whole one, also two at once: the same refusal as ea9d616, or the same answers.
 4. v0.9.0 and v0.10 open, change and save each other's files.
-5. A stop before each row and each entry, which says how far it came. `settle` under a limit on restoring with a small `held_ticks` finishes after a bounded number of calls.
-6. Planted: a tally over held rows only, a row left out and taken for nothing, a checkpoint head not checked, a value refused before damage behind it.
+5. The charge after a second opening, with a save in between and something in doubt. An old damaged result, and that only the charge differs. Rows gone and checkpoints whole, with a small `held_ticks` and a limit on restoring. Reads that fail once during opening.
+6. The first tick after opening costs at most twice the second, at two lengths and with a file in which no deep correction has dropped the results. On ea9d616 it costs 75 times as much, nearly all of it for dropping what opening had just loaded.
+7. A stop before each row and each entry, which says how far it came. `settle` under a limit on restoring with a small `held_ticks` finishes after a bounded number of calls.
+8. Planted: a tally over held rows only, a row left out and taken for nothing, a checkpoint head not checked, a value refused before damage behind it.
 
 ## Order of work
 
