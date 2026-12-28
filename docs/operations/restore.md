@@ -1,6 +1,6 @@
 # Restore
 
-[Operations](README.md) · Version · Experimental · ordered2 and compute
+[Operations](README.md) · Version · ordered2 and compute
 
 Return a session to the initial graph and preserve both later edits.
 

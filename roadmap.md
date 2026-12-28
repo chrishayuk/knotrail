@@ -48,7 +48,7 @@ In short. The [acceptance register](docs/acceptance.md) names the evidence for e
 
 By the rule of 27 December 2026, a capability counts as demonstrated only when an independent consumer uses it through the public API. **Today that holds for ordered traversal and ten structures in memory, which QLM uses.** So goals 1 and 2 are released, but goal 1 is demonstrated only in part and goal 2 not at all. Nothing in the table below is demonstrated yet. What it says has passed was run by programs of this project.
 
-| Goal | Available as an experimental feature | Still open |
+| Goal | Available | Still open |
 |---|---|---|
 | **3** | Everything listed below, with compaction run on request. The acceptance test passes at a million nodes | Power-loss tests, the chunk size on large graphs of QLM, and a target for scattered walks |
 | **4** | Every capability listed below. Evolution and deferral came with v0.3.0. The acceptance sequence passes on a trained QLM model | Independent review, a [settled API](docs/adopting.md), a first consumer that runs on it in its normal work, learning on a trained QLM model, [stopping early where only evidence changes](#three-kinds-of-change), qualified caches and a second consumer that is fully qualified. Resource accounting is a prototype |
@@ -59,7 +59,7 @@ By the rule of 27 December 2026, a capability counts as demonstrated only when a
 | **9** | [Faults at every system call](docs/ordered2.md#what-faults-do), files of v0.4.2 and v0.7.7, and Python readers of repositories and causes | Power loss and Windows |
 | **10** | A draft [specification](docs/specification.md) that names the test behind each promise | The owner's decision on what is promised, and the promises that have no test yet |
 
-Experimental means opt-in, with an API and bytes that will change. 
+Available means opt-in, with an API that can change before 1.0 and an experimental format on disk. [What you can count on](docs/adopting.md#replace-your-own-graph-structures) has the details.
 
 ### Towards v1.0
 
@@ -252,10 +252,10 @@ Knotrail stays embedded. Running one graph on several machines is not planned be
 | Region closing | Yes | Yes | Looks sound, not finished | No, a change is open |
 | [Walks that start at some nodes](docs/architecture.md#what-some-nodes-reach) | Yes | Yes, the same order and charges on 4,000 random graphs | Looks sound, not finished | No, a change is open |
 | First-error scheduling, strictly in turn if wanted | Yes | No | No | No |
-| Waiting and waking | Experimental | Random sessions of its requests | No | No |
-| Something absent appears | In `compute` only, experimental | One real rule, twice: `watch::Ruled` replaced it with equal answers and memory, and [38 more lines](#a-trial-of-w17-on-qlm). QLM keeps its own | No | No |
-| Budgets and cancellation | Experimental | No | No | No |
-| Transactions and saved sessions | Experimental | No | No | No |
+| Waiting and waking | Available | Random sessions of its requests | No | No |
+| Something absent appears | In `compute` only | One real rule, twice: `watch::Ruled` replaced it with equal answers and memory, and [38 more lines](#a-trial-of-w17-on-qlm). QLM keeps its own | No | No |
+| Budgets and cancellation | Available | No | No | No |
+| Transactions and saved sessions | Available | No | No | No |
 | Correcting an earlier step without running all of them | Wanted, not available. [`replay::Replay`](https://github.com/chrishayuk/knotrail/blob/v0.7.7/docs/architecture.md#correct-an-earlier-step) did it until v0.7.7 | No | No | No |
 
 Fewer implementations are not the aim by themselves. For each step, count the production lines that QLM loses, adapters included, next to memory, time and equal behaviour. Replacing both posting indexes saved none: they were a few lines over two library types already. The large gains can only come from whole subsystems, such as waiting, transactions and correcting an earlier step.
@@ -266,7 +266,7 @@ Four needs cut across that list. Each is done when it is measured, not when an A
 |---|---|---|
 | Complete resource accounting | Operations, reads, declared cost, result bytes and edits are bounded, logically and physically. Comparing commits and preparing learned ones count too. Changes taken back are counted. [How soon a stop takes effect](docs/performance.md#how-soon-a-stop-takes-effect) is measured. A save [counts and bounds](docs/compute.md#memory-and-restarts) the bytes it writes, and a commit's size is known before it is published. [A ceiling on memory](docs/performance.md#a-ceiling-on-memory) works through `Budget::stop`, also while a session or an evolution is created or resumed | Budgets count neither saving nor the memory used while a call runs |
 | Work that depends only on what changed | [Measured](docs/performance.md#one-small-change-in-a-graph-of-any-size) with synthetic blocks: a change among ten million uses takes about 0.1 ms, a refused one too. Later slots of a long row still move | The same on a large graph of QLM |
-| Incremental persistence | ordered2 and saved sessions store changes and are experimental | The ordered2 qualification list, and QLM's own publication cost |
+| Incremental persistence | ordered2 and saved sessions store changes. The format is experimental | The ordered2 qualification list, and QLM's own publication cost |
 | Deferral on real requests | QLM's requests in random sessions, beside synthetic controls and small examples | QLM's own deferral, addressing and acquired-program controls |
 
 **Waking in turn, and correcting the past.** These are two mechanisms in QLM. When a mention changes, the requests that wait on it are taken up once each, in order, and each sees what the one before it wrote. Inside [`undo::attempt`](docs/architecture.md#edits-in-place-that-can-be-taken-back) such a loop is already all or nothing, so little is left for an engine to take over there. But a corrected word, or a step that fails, makes QLM build its whole session again. **Correcting a step without running all of them stays a requirement.** Until v0.7.7, [`replay::Replay`](https://github.com/chrishayuk/knotrail/blob/v0.7.7/docs/architecture.md#correct-an-earlier-step) ran again only the steps that a correction reaches. To use it, QLM's steps would have to report what they read and name new nodes after the step that made them, not by the next free number. That is not scheduled, and nothing else used the module, so v0.8 removed it. It comes back when a consumer has a concrete need, and v0.7.7 has the last implementation with its tests and example.

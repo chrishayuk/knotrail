@@ -1,6 +1,6 @@
-# Experimental ordered2 storage
+# ordered2 storage
 
-**Prototype. The bytes will change.** Enable the `ordered2` feature to try it, and `sqlite` for the repository on disk. Do not store data that must survive an upgrade. It is the one storage format of the engine.
+**Knotrail is pre-1.0. The on-disk format may change between releases. Keep backups of important work and consult the [migration guide](cli.md#files-of-earlier-versions) before upgrading.** Enable the `ordered2` feature to use it, and `sqlite` for the repository on disk. The stability of the format, the correctness of the computation and durability are [three things](adopting.md#replace-your-own-graph-structures). It is the one storage format of the engine.
 
 ordered2 writes only the parts that a commit changed and keeps the rest shared between revisions. It has branches, merges, typed properties and edge identities that survive edits.
 

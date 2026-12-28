@@ -1,6 +1,6 @@
 # Replay
 
-[Operations](README.md) · Evolve · Experimental · ordered2 and compute
+[Operations](README.md) · Evolve · ordered2 and compute
 
 Correct a past observation and follow the consequences forward.
 

@@ -23,7 +23,7 @@ Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered res
 
 ## Commands
 
-**Experimental,** like the [format](ordered2.md). All of these work on a repository: one that `demo` or the library made, one that [`knotrail-convert`](#files-of-earlier-versions) made, or the `graph.db` of a live graph.
+**The [format](ordered2.md) of the files is experimental,** and the commands can change before 1.0. All of these work on a repository: one that `demo` or the library made, one that [`knotrail-convert`](#files-of-earlier-versions) made, or the `graph.db` of a live graph.
 
 | Command | Result |
 |---|---|

@@ -1,6 +1,6 @@
 # Schedule
 
-[Operations](README.md) · Execute · Experimental · ordered2 and compute
+[Operations](README.md) · Execute · ordered2 and compute
 
 Arrange work so an input is available before its reader runs.
 

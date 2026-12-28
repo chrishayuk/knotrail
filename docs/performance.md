@@ -54,7 +54,7 @@ Construction and walks did not change beyond noise. The format did not change: o
 
 ## One small change in a graph of any size
 
-Experimental. The [isolated example](../examples/isolated.rs) builds blocks of ten operations that do not touch each other. A change can reach the ten in its block, and an observation also the ten that were observed a tick earlier.
+The [isolated example](../examples/isolated.rs) builds blocks of ten operations that do not touch each other. A change can reach the ten in its block, and an observation also the ten that were observed a tick earlier.
 
 ```sh
 cargo run --release --locked -p knotrail --example isolated --features compute -- 420000
@@ -135,7 +135,7 @@ Freeing what the call had finished takes most of the time to return. Up to versi
 
 ## Trying a change and taking it back
 
-Experimental. The [trials example](../examples/trials.rs) replaces the first of ten operations that read each other, looks at every value that differs, and takes all of it back. It does so at 200 places.
+The [trials example](../examples/trials.rs) replaces the first of ten operations that read each other, looks at every value that differs, and takes all of it back. It does so at 200 places.
 
 ```sh
 cargo run --release --locked -p knotrail --example trials --features compute -- 1000000
@@ -178,7 +178,7 @@ Printed on one M3 Max, on macOS only, by `cargo test --release --features query 
 
 ## Waiting and learning
 
-Experimental. The [rates example](../examples/rates.rs) takes a number of occurrences and ticks. Occurrences form chains of ten. In the first half every chain waits for an observation. In the second half one operation changes a weight at every tick.
+The [rates example](../examples/rates.rs) takes a number of occurrences and ticks. Occurrences form chains of ten. In the first half every chain waits for an observation. In the second half one operation changes a weight at every tick.
 
 ```sh
 cargo run --release --locked -p knotrail --example rates --features compute -- 1000000 10000
@@ -201,7 +201,7 @@ Peak memory was 4.0 GB. These chains are synthetic and short, so a change reache
 
 ## Saving a session
 
-Experimental. The [saving example](../examples/saving.rs) takes a number of occurrences and ticks. Each tick changes one occurrence. After a first save, the session is saved again after each of 50 more ticks.
+The [saving example](../examples/saving.rs) takes a number of occurrences and ticks. Each tick changes one occurrence. After a first save, the session is saved again after each of 50 more ticks.
 
 ```sh
 cargo run --release --locked -p knotrail --example saving --features compute,sqlite -- 1000 10000
@@ -222,7 +222,7 @@ Version 0.4.0 took 833 and 977 ms per later save in two runs of the first row, a
 
 ## Indexes beside a graph
 
-Experimental. [Two indexes](compute.md#opening-without-asking-the-consumer) let a session open without asking about every occurrence.
+[Two indexes](compute.md#opening-without-asking-the-consumer) let a session open without asking about every occurrence.
 
 ```sh
 cargo test --release --locked -p knotrail --all-features --lib measure_indexes -- --ignored --nocapture
@@ -266,7 +266,7 @@ This was one run at commit `f05acec` on an M3 Max that others were using heavily
 
 ## A learner that is stopped and goes on
 
-Experimental. The [learner](../qualify/src/bin/learner/main.rs) predicts a number from eight named sensors. Every error moves its weights, and where errors stay large it adds an input to the graph. It has no storage of its own. The same learner on ordinary vectors, which uses nothing of the engine, says what every tick and every graph must be, bit for bit.
+The [learner](../qualify/src/bin/learner/main.rs) predicts a number from eight named sensors. Every error moves its weights, and where errors stay large it adds an input to the graph. It has no storage of its own. The same learner on ordinary vectors, which uses nothing of the engine, says what every tick and every graph must be, bit for bit.
 
 This goes through the ten steps of a consumer that learns, one by one, and prints what it found:
 
@@ -369,7 +369,7 @@ learner learn DIRECTORY main 3 1
 
 ## A trained model that learns while it reads
 
-Experimental. [`trained_learner`](../qualify/larql/examples/trained_learner/main.rs) runs TinyStories as a graph that reads one more token at each tick, and learns from every token that comes. Attention reads the keys and values of earlier ticks through delayed uses, so nothing of an earlier position runs again. LARQL computes the model's operations.
+[`trained_learner`](../qualify/larql/examples/trained_learner/main.rs) runs TinyStories as a graph that reads one more token at each tick, and learns from every token that comes. Attention reads the keys and values of earlier ticks through delayed uses, so nothing of an earlier position runs again. LARQL computes the model's operations.
 
 **What it learns.** The trained weights stay in the checkpoint. The graph has weights of its own on uses:
 

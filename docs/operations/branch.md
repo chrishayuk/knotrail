@@ -1,6 +1,6 @@
 # Branch
 
-[Operations](README.md) · Version · Experimental · ordered2 and compute
+[Operations](README.md) · Version · ordered2 and compute
 
 Give an experiment a separate head at the same starting point.
 
