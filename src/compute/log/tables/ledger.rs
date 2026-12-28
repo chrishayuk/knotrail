@@ -2,17 +2,23 @@
 //!
 //! Everything here can be lost, and that costs time. So each row has a digest,
 //! and one that does not match says nothing.
+//!
+//! No digest shows that rows are out of order in their tree. SQLite then misses some of
+//! them and says nothing. So a save knows by another way which rows it has to find, and
+//! each statement has to change as many as it should. If the tables contradict
+//! themselves, this is refused as [`Failed::Derived`].
 use super::{results, sql, ticks::Sum, Failed, Known};
 use crate::{
     compute::{
         timeline::{Kept, Origin},
         Codec,
     },
+    ordered2::Failure,
     Id, Pin,
 };
-use rusqlite::{params, OptionalExtension, Transaction};
+use rusqlite::{params, ErrorCode, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const PLACED: &[u8] = b"knotrail.placed.4";
 const DERIVED: &[u8] = b"knotrail.derived.4";
@@ -142,6 +148,55 @@ pub(super) fn tallies(tx: &Transaction<'_>) -> Result<BTreeMap<i64, Option<Tally
     }
     Ok(out)
 }
+/// A statement that has to change one row. If it finds none, its tree is out of order.
+fn one(changed: usize) -> Result<(), Failed> {
+    match changed {
+        1 => Ok(()),
+        _ => Err(Failed::Derived),
+    }
+}
+fn is(failed: &Failed, code: ErrorCode) -> bool {
+    let Failed::Store(Failure::Database(error)) = failed else {
+        return false;
+    };
+    error.sqlite_error_code() == Some(code)
+}
+fn is_malformed(failed: &Failed) -> bool {
+    is(failed, ErrorCode::DatabaseCorrupt)
+}
+fn is_twice(failed: &Failed) -> bool {
+    is(failed, ErrorCode::ConstraintViolation)
+}
+/// Say so with one name, if it is so. A search that did not find a row can lead to a second
+/// one. But SQLite calls any part of a file malformed, so its word counts only if these
+/// tables are what is damaged.
+pub(super) fn as_derived<T>(tx: &Transaction<'_>, failed: Failed) -> Result<T, Failed> {
+    let is_here = match is_malformed(&failed) {
+        true => !are_sound(tx, &sql::CHECK_DERIVED)?,
+        false => is_twice(&failed),
+    };
+    Err(if is_here { Failed::Derived } else { failed })
+}
+/// Whether SQLite finds nothing wrong with these tables and their indexes, for the rows of
+/// all sessions: those of others are on the same pages, so a search for one of this
+/// session can go wrong there.
+pub(super) fn are_sound(tx: &Transaction<'_>, checks: &[&str]) -> Result<bool, Failed> {
+    for check in checks {
+        match tx.query_row(check, [], |r| r.get::<_, String>(0)) {
+            Ok(said) if said == "ok" => {}
+            Ok(_) => return Ok(false),
+            Err(failed) => {
+                let failed = failed.into();
+                return if is_malformed(&failed) {
+                    Ok(false)
+                } else {
+                    Err(failed)
+                };
+            }
+        }
+    }
+    Ok(true)
+}
 /// Count the results.
 fn count_results(tx: &Transaction<'_>) -> Result<Tally, Failed> {
     let mut now = Tally::default();
@@ -176,11 +231,28 @@ fn rows(tx: &Transaction<'_>, session: i64) -> Result<Vec<(Id, Row)>, Failed> {
     }
     Ok(rows)
 }
+type Own = BTreeMap<(i64, i64), i64>;
+/// Whether these are the rows that were counted, and in order.
+fn fits(rows: &[(Id, Row)], tally: &Tally) -> bool {
+    let key = |(node, row): &(Id, Row)| (*node as i64, row.first);
+    let mut now = Tally::default();
+    rows.iter()
+        .for_each(|(_, row)| now.add(&row.digest, row.size()));
+    let is_ordered = rows.windows(2).all(|two| key(&two[0]) < key(&two[1]));
+    is_ordered && (now.rows, now.sum, now.bytes) == (tally.rows, tally.sum, tally.bytes)
+}
 /// Changes what is derived, and keeps count.
 pub(in crate::compute) struct Ledger<'t> {
     tx: &'t Transaction<'t>,
     tallies: BTreeMap<i64, Tally>,
     before: BTreeMap<i64, Option<Tally>>,
+    /// Whether the count of somebody was lost. Then each is written again.
+    is_lost: bool,
+    /// Whether the trees were checked and are sound.
+    is_sound: bool,
+    /// Every row of the session that is saved, by occurrence and first tick, and where
+    /// each ends. None unless that was read.
+    own: Option<(i64, Own)>,
     /// Bytes of all of it.
     held: i64,
     /// Bytes written, rows added and results added.
@@ -189,7 +261,14 @@ pub(in crate::compute) struct Ledger<'t> {
 impl<'t> Ledger<'t> {
     /// To write. If the count of a session cannot be trusted, neither can its rows,
     /// so they go. Whoever saves that session writes them again.
+    ///
+    /// This and all else here is refused as [`Failed::Derived`] if the tables contradict
+    /// themselves. Then SQLite can refuse every other write of the transaction. So
+    /// whoever saves begins again, and [forgets](super::forget) all of them first.
     pub fn open(tx: &'t Transaction<'t>) -> Result<Self, Failed> {
+        Self::read(tx).or_else(|failed| as_derived(tx, failed))
+    }
+    fn read(tx: &'t Transaction<'t>) -> Result<Self, Failed> {
         let before = tallies(tx)?;
         let known = before
             .iter()
@@ -199,9 +278,16 @@ impl<'t> Ledger<'t> {
             tx,
             held: tallies.values().map(|tally| tally.bytes).sum(),
             tallies,
+            is_lost: before.values().any(Option::is_none),
+            is_sound: false,
+            own: None,
             before,
             written: (0, 0, 0),
         };
+        if ledger.is_lost {
+            // It can be there where no search finds it.
+            tx.execute_batch(sql::FORGET_TALLIES)?;
+        }
         if ledger.before.get(&RESULTS) == Some(&None) {
             ledger.recount()?;
         }
@@ -210,6 +296,7 @@ impl<'t> Ledger<'t> {
             if session != RESULTS {
                 ledger.clear_all(session)?;
                 ledger.set_gaps(session, 1);
+                ledger.doubt(session)?;
             }
         }
         Ok(ledger)
@@ -224,10 +311,13 @@ impl<'t> Ledger<'t> {
     }
     /// Write down the count. Without this the audit finds another one.
     pub fn close(self) -> Result<(), Failed> {
+        self.write().or_else(|failed| as_derived(self.tx, failed))
+    }
+    fn write(&self) -> Result<(), Failed> {
         let mut set = self.tx.prepare_cached(sql::SET_TALLY)?;
         let mut last = self.tx.prepare_cached(sql::LAST_OF)?;
         for (owner, tally) in &self.tallies {
-            if self.before.get(owner) != Some(&Some(*tally)) {
+            if self.is_lost || self.before.get(owner) != Some(&Some(*tally)) {
                 let last: Option<Pin> = last.query_row([owner], |r| r.get(0)).optional()?;
                 let digest = seal(*owner, &last.unwrap_or_default(), tally);
                 let sum = tally.sum.write();
@@ -237,6 +327,16 @@ impl<'t> Ledger<'t> {
                 set.execute(params![owner, turn, rows, sum, bytes, tally.gaps, digest])?;
             }
         }
+        Ok(())
+    }
+    pub(super) fn tx(&self) -> &'t Transaction<'t> {
+        self.tx
+    }
+    /// Rely on no row of a session. It gets the number of a save that nobody made, also
+    /// not before all of this was forgotten.
+    pub fn doubt(&mut self, session: i64) -> Result<(), Failed> {
+        let turn = self.tx.query_row(sql::OTHER_TURN, [], |r| r.get(0))?;
+        self.tallies.entry(session).or_default().turn = turn;
         Ok(())
     }
     pub(super) fn tally(&self, session: i64) -> Tally {
@@ -272,10 +372,10 @@ impl<'t> Ledger<'t> {
         self.held -= bytes as i64;
         self.tallies.entry(owner).or_default().take(digest, bytes);
     }
-    fn hold(&self, result: i64, more: i64) -> Result<(), Failed> {
+    /// Returns how many results have that number.
+    fn hold(&self, result: i64, more: i64) -> Result<usize, Failed> {
         let mut hold = self.tx.prepare_cached(sql::HOLD)?;
-        hold.execute(params![result, more])?;
-        Ok(())
+        Ok(hold.execute(params![result, more])?)
     }
     fn insert(
         &mut self,
@@ -295,17 +395,21 @@ impl<'t> Ledger<'t> {
             digest,
             result
         ])?;
+        self.keep(known.id, node, span.0, Some(span.1));
         let bytes = size(provenance.is_some());
         self.count(known.id, &digest, bytes);
         self.written.0 += bytes;
         self.written.1 += 1;
-        self.hold(result, 1)
+        one(self.hold(result, 1)?)
     }
     fn drop_row(&mut self, session: i64, node: Id, row: &Row) -> Result<(), Failed> {
         let place = params![session, node as i64, row.first];
-        self.tx.prepare_cached(sql::DROP_PLACED)?.execute(place)?;
+        one(self.tx.prepare_cached(sql::DROP_PLACED)?.execute(place)?)?;
+        self.keep(session, node, row.first, None);
         self.discount(session, &row.digest, row.size());
-        self.hold(row.result, -1)
+        // Its result can be gone already.
+        self.hold(row.result, -1)?;
+        Ok(())
     }
     /// Let a row end at another tick.
     fn end(
@@ -318,7 +422,8 @@ impl<'t> Ledger<'t> {
     ) -> Result<(), Failed> {
         let digest = digest_of(&known.begin, node, (row.first, until), origin);
         let columns = params![known.id, node as i64, row.first, until, digest];
-        self.tx.prepare_cached(sql::END_PLACED)?.execute(columns)?;
+        one(self.tx.prepare_cached(sql::END_PLACED)?.execute(columns)?)?;
+        self.keep(known.id, node, row.first, Some(until));
         self.discount(known.id, &row.digest, row.size());
         self.count(known.id, &digest, row.size());
         self.written.0 += row.size();
@@ -330,9 +435,73 @@ impl<'t> Ledger<'t> {
         let place = params![known.id, node as i64, tick];
         Ok(find.query_row(place, Row::read).optional()?)
     }
+    /// Let no row speak at these ranges of ticks, of which there are so many ticks.
+    pub fn clear(
+        &mut self,
+        known: &Known,
+        spans: Vec<(Id, u64, u64)>,
+        ticks: u64,
+    ) -> Result<(), Failed> {
+        let searches = spans.iter().map(|(_, start, _)| ticks - start + 1);
+        let tally = self.tally(known.id);
+        if searches.sum::<u64>() > tally.rows as u64 {
+            let rows = rows(self.tx, known.id)?;
+            if !fits(&rows, &tally) {
+                return Err(Failed::Derived);
+            }
+            let rows = rows.iter();
+            let own = rows.map(|(node, row)| ((*node as i64, row.first), row.until));
+            self.own = Some((known.id, own.collect()));
+        }
+        spans
+            .into_iter()
+            .try_for_each(|(node, start, end)| self.clear_span(known, node, (start, end), ticks))
+    }
+    /// Where the rows begin that speak for an occurrence at these ticks. This does not
+    /// search in the tree of the rows, which can miss one: it asks what was read in order,
+    /// or the index by the last tick.
+    fn speaking(
+        &self,
+        known: &Known,
+        node: Id,
+        (start, end): (i64, i64),
+        ticks: u64,
+    ) -> Result<BTreeSet<i64>, Failed> {
+        let node = node as i64;
+        if let Some((_, own)) = &self.own {
+            let rows = own.range((node, i64::MIN)..(node, end));
+            let rows = rows.filter(|(_, until)| **until > start);
+            return Ok(rows.map(|((_, first), _)| *first).collect());
+        }
+        let mut find = self.tx.prepare_cached(sql::PLACED_UNTIL)?;
+        let mut firsts = BTreeSet::new();
+        for until in (start + 1..=column(ticks)).chain([OPEN]) {
+            let place = params![until, known.id, node, end];
+            for first in find.query_map(place, |r| r.get(0))? {
+                firsts.insert(first?);
+            }
+        }
+        Ok(firsts)
+    }
+    /// Note where a row of the session ends that is saved. None if it is gone.
+    fn keep(&mut self, session: i64, node: Id, first: i64, until: Option<i64>) {
+        let own = self.own.as_mut().filter(|(owner, _)| *owner == session);
+        if let Some((_, own)) = own {
+            match until {
+                Some(until) => _ = own.insert((node as i64, first), until),
+                None => _ = own.remove(&(node as i64, first)),
+            }
+        }
+    }
     /// Let no row speak for an occurrence at these ticks. What it says of others
     /// stays. This looks only at the rows that reach into them.
-    pub fn clear(&mut self, known: &Known, node: Id, span: (u64, u64)) -> Result<(), Failed> {
+    fn clear_span(
+        &mut self,
+        known: &Known,
+        node: Id,
+        span: (u64, u64),
+        ticks: u64,
+    ) -> Result<(), Failed> {
         let (start, end) = (column(span.0), column(span.1));
         let mut rows = Vec::from_iter(self.before(known, node, start)?);
         rows.retain(|row| row.until > start);
@@ -342,6 +511,10 @@ impl<'t> Ledger<'t> {
             for row in found {
                 rows.push(row?);
             }
+        }
+        let found = BTreeSet::from_iter(rows.iter().map(|row| row.first));
+        if found != self.speaking(known, node, (start, end), ticks)? {
+            return Err(Failed::Derived);
         }
         for row in rows {
             let Some(origin) = row.origin(&known.begin, node) else {
@@ -362,6 +535,17 @@ impl<'t> Ledger<'t> {
     /// right again, whatever was removed or changed by others.
     pub fn clear_all(&mut self, session: i64) -> Result<(), Failed> {
         let rows = rows(self.tx, session)?;
+        let is_as_counted = match self.tallies.get(&session) {
+            Some(tally) => fits(&rows, tally),
+            None => rows.is_empty(),
+        };
+        if !is_as_counted && !self.is_sound {
+            // Some may be where no search finds them.
+            self.is_sound = are_sound(self.tx, &sql::CHECK_DERIVED)?;
+            if !self.is_sound {
+                return Err(Failed::Derived);
+            }
+        }
         for (node, row) in &rows {
             self.drop_row(session, *node, row)?;
         }
@@ -417,7 +601,7 @@ impl<'t> Ledger<'t> {
                 if new.size() > room {
                     return Ok(None);
                 }
-                results::replace(self.tx, number, &new)?;
+                one(results::replace(self.tx, number, &new)?)?;
                 self.discount(RESULTS, &bytes.digest, bytes.size());
                 self.count(RESULTS, &new.digest, new.size());
                 self.written.0 += new.size();

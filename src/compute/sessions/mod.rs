@@ -273,14 +273,22 @@ impl<C: Codec> Sessions<C> {
         let named: Vec<Pin> = named.into_iter().collect();
         let lineage = repository.lineage();
         let head = branch.map(|branch| (branch, session.revision()));
-        let (saved, changed) =
+        let mut write = |is_anew| {
             repository.save_with(&commits, (&named, Failed::Unpublished), head, |tx| {
+                if is_anew {
+                    // Somebody else can have done it since.
+                    tables::forget_damaged(tx)?;
+                }
                 let mut ledger = Ledger::open(tx)?;
                 let (codec, to) = (&self.codec, branch.map(Some));
-                let mut put = tables::put(&mut ledger, tx, &lineage, name, codec, session, to)?;
-                let (known, before) = (&put.known, ledger.turn(put.known.id()));
-                let lacks =
-                    tables::place(&mut ledger, known, codec, session, before, self.capacity)?;
+                let mut put = tables::put(tx, &lineage, name, codec, session, to)?;
+                let known = &put.known;
+                if is_anew {
+                    ledger.doubt(known.id)?;
+                }
+                let lacks = tables::derive(&mut ledger, known, session, |ledger| {
+                    tables::place(ledger, known, codec, session, self.capacity)
+                })?;
                 let written = tables::vouch(&mut ledger, known, session, lacks);
                 let (bytes, rows, results) = ledger.written;
                 ledger.close()?;
@@ -295,7 +303,14 @@ impl<C: Codec> Sessions<C> {
                 }
                 put.saved.with(written);
                 Ok::<_, Failed>((put.saved, changed))
-            })?;
+            })
+        };
+        // What is derived contradicts itself, and nothing was written. After damage SQLite
+        // refuses every other write of a transaction, so this takes a new one.
+        let (saved, changed) = match write(false) {
+            Err(Failed::Derived) => write(true)?,
+            done => done?,
+        };
         *lock(&self.changed) = changed;
         Ok(saved)
     }

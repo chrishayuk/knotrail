@@ -143,6 +143,27 @@ fn put(tx: &Transaction<'_>, known: &Known, tick: u64, row: &TickRow) -> Result<
         .execute(params![known.id, tick as i64, bytes, digest])?;
     Ok(digest)
 }
+/// How many rows there are from this tick on.
+fn count(tx: &Transaction<'_>, known: &Known, first: u64) -> Result<u64, Failed> {
+    let mut count = tx.prepare_cached(sql::COUNT_TICKS)?;
+    let count: i64 = count.query_row([known.id, first as i64], |r| r.get(0))?;
+    Ok(count as u64)
+}
+/// Drop every row of a session, wherever it stands, and put those of others in order.
+fn forget(tx: &Transaction<'_>, known: &Known) -> Result<(), Failed> {
+    let others = {
+        let mut find = tx.prepare(sql::TICKS_OF_OTHERS)?;
+        let columns = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?));
+        let others = find.query_map([known.id], columns)?;
+        others.collect::<rusqlite::Result<Vec<(i64, i64, Vec<u8>, Pin)>>>()?
+    };
+    tx.execute_batch(sql::FORGET_TICKS)?;
+    let mut keep = tx.prepare(sql::KEEP_TICK)?;
+    for (session, tick, content, digest) in others {
+        keep.execute(params![session, tick, content, digest])?;
+    }
+    Ok(())
+}
 /// What entries change in the rows of ticks.
 #[derive(Default)]
 pub(super) struct Changes {
@@ -245,7 +266,15 @@ impl Changes {
             let row = self.row(*tick, *observed, &commit)?;
             sum.add(&put(tx, known, *tick, &row)?);
         }
-        Ok(Some(sum))
+        let first = self.observed.first_key_value();
+        let before = first.map_or(0, |(first, _)| first.saturating_sub(1));
+        let all = self
+            .observed
+            .last_key_value()
+            .map_or(0, |(last, _)| last + 1);
+        // A search can put a row where nobody finds it who reads all of them.
+        let is_there = all == 0 || count(tx, known, before)? == all - before;
+        Ok(is_there.then_some(sum))
     }
     /// The row of a tick, if these are the changes of a whole log.
     pub fn row(
@@ -274,6 +303,7 @@ impl Changes {
     ) -> Result<Sum, Failed> {
         let (mut sum, mut saved) = (Sum::default(), Sum::default());
         let (mut lost, mut moved) = (None, None);
+        let mut rows = vec![];
         for (tick, observed) in &self.observed {
             let row = self.row(*tick, *observed, &commit)?;
             let found = find(tx, known, *tick)?;
@@ -288,10 +318,8 @@ impl Changes {
                     }
                 }
             }
-            sum.add(&match found {
-                Some((is, digest)) if is == row => digest,
-                _ => put(tx, known, *tick, &row)?,
-            });
+            let digest = found.filter(|(is, _)| *is == row).map(|(_, digest)| digest);
+            rows.push((*tick, row, digest));
         }
         let is_whole = lost.is_none() && saved == before.sum;
         match moved {
@@ -303,8 +331,18 @@ impl Changes {
             }
             _ => {}
         }
-        let ticks = self.observed.len() as i64;
-        tx.execute(sql::DROP_TICKS, params![known.id, ticks])?;
+        for (tick, row, digest) in &rows {
+            sum.add(&digest.map_or_else(|| put(tx, known, *tick, row), Ok)?);
+        }
+        let ticks = self.observed.len() as u64;
+        tx.execute(sql::DROP_TICKS, params![known.id, ticks as i64])?;
+        if !is_whole || count(tx, known, 0)? != ticks {
+            // An old row can be where no search finds it, beside the new one.
+            forget(tx, known)?;
+            for (tick, row, _) in &rows {
+                put(tx, known, *tick, row)?;
+            }
+        }
         Ok(sum)
     }
 }

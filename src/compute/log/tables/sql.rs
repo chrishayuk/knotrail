@@ -62,6 +62,8 @@ pub const SET_SESSION: &str = "UPDATE knotrail_session SET content=?2,digest=?3 
 pub const ADD_ENTRY: &str = "INSERT INTO knotrail_log(session,number,entry,digest)
      VALUES(?1,?2,?3,?4)";
 pub const ENTRY: &str = "SELECT entry,digest FROM knotrail_log WHERE session=?1 AND number=?2";
+/// Entries from this one on, as whoever reads the whole log finds them.
+pub const COUNT_ENTRIES: &str = "SELECT count(*) FROM knotrail_log WHERE session=?1 AND number>=?2";
 pub const ENTRIES: &str =
     "SELECT number,entry,digest FROM knotrail_log WHERE session=?1 ORDER BY number";
 
@@ -71,7 +73,16 @@ pub const SET_TICK: &str = "INSERT INTO knotrail_tick(session,tick,content,diges
 pub const TICK: &str = "SELECT content,digest FROM knotrail_tick WHERE session=?1 AND tick=?2";
 /// Rows of ticks that there are not.
 pub const DROP_TICKS: &str = "DELETE FROM knotrail_tick WHERE session=?1 AND (tick<0 OR tick>=?2)";
-pub const COUNT_TICKS: &str = "SELECT count(*) FROM knotrail_tick WHERE session=?1";
+/// The rows of others, as they stand in the table.
+pub const TICKS_OF_OTHERS: &str =
+    "SELECT session,tick,content,digest FROM knotrail_tick NOT INDEXED WHERE session<>?1";
+pub const FORGET_TICKS: &str = "DELETE FROM knotrail_tick";
+pub const KEEP_TICK: &str = "INSERT INTO knotrail_tick(session,tick,content,digest)
+     VALUES(?1,?2,?3,?4) ON CONFLICT DO NOTHING";
+/// The rows of a session, wherever they stand.
+pub const ALL_TICKS: &str = "SELECT count(*) FROM knotrail_tick NOT INDEXED WHERE +session=?1";
+/// Rows from this one on, as whoever reads all of them in order finds them.
+pub const COUNT_TICKS: &str = "SELECT count(*) FROM knotrail_tick WHERE session=?1 AND tick>=?2";
 
 /// The columns of a row and the cause of its result.
 macro_rules! placed {
@@ -88,6 +99,9 @@ pub const PLACED_BEFORE: &str =
     placed!("WHERE p.session=?1 AND p.node=?2 AND p.first<?3 ORDER BY p.first DESC LIMIT 1");
 pub const PLACED_FROM: &str =
     placed!("WHERE p.session=?1 AND p.node=?2 AND p.first>=?3 AND p.first<?4 ORDER BY p.first");
+/// Where the rows of an occurrence begin that end there, from the index alone.
+pub const PLACED_UNTIL: &str = "SELECT first FROM knotrail_placed INDEXED BY knotrail_placed_until
+     WHERE until=?1 AND session=?2 AND node=?3 AND first<?4";
 pub const OLDEST_PLACED: &str = placed!("ORDER BY p.until LIMIT 1");
 pub const ADD_PLACED: &str =
     "INSERT INTO knotrail_placed(session,node,first,until,provenance,digest,result)
@@ -144,9 +158,19 @@ pub const HOLD_AGAIN: &str = "UPDATE knotrail_result SET holders=0 WHERE holders
     UPDATE knotrail_result SET holders=p.n FROM
     (SELECT result,count(*) AS n FROM knotrail_placed GROUP BY result) p
     WHERE p.result=number;";
-/// Everything that can be made again from the logs, but the rows of ticks.
+/// Everything that can be made again from the logs, but the rows of ticks. Without a
+/// condition SQLite clears a tree without a search in it, so its order does not matter.
 pub const FORGET: &str = "DELETE FROM knotrail_placed; DELETE FROM knotrail_result;
     DELETE FROM knotrail_derived;";
+pub const OTHER_TURN: &str = "SELECT 1+(random()&0x3fffffffffffffff)";
+pub const FORGET_TALLIES: &str = "DELETE FROM knotrail_derived";
+/// Compares the trees of a table and its indexes, also with each other. The first row is
+/// `ok` if nothing is wrong.
+pub const CHECK_DERIVED: [&str; 3] = [
+    "PRAGMA integrity_check(knotrail_placed)",
+    "PRAGMA integrity_check(knotrail_result)",
+    "PRAGMA integrity_check(knotrail_derived)",
+];
 /// Every session, for the commits that each names.
 pub const NAMES: &str = "SELECT name FROM knotrail_session ORDER BY id";
 pub const ALL_SESSIONS: &str = "SELECT content FROM knotrail_session";
