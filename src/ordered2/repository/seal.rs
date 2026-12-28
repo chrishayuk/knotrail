@@ -5,14 +5,17 @@
 //! changes any of it renews the digest in the same transaction, and compares it
 //! before. Nothing is ever added up again from the rows to put a difference right,
 //! because that would hide the damage.
-use super::sql;
+use super::{
+    meta::{recognise, Recognised},
+    sql,
+};
 use crate::{
     ordered2::{sum::Sum, Damage, Failure},
     pin, Pin,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 
-const META: &str = "knotrail_meta";
+pub(super) const META: &str = "knotrail_meta";
 
 /// The digest of a row. The name of its table comes first, and every text and blob
 /// has its length in front.
@@ -79,10 +82,27 @@ pub(crate) fn compare(db: &Connection, part: Damage, found: Tally) -> Result<(),
         false => Err(Failure::Damaged(part)),
     }
 }
+/// Give a write up that did not change the one row that it is about. SQLite searches
+/// for it, and in a damaged table a search can miss a row that a read of everything
+/// has found. Without this the write would be acknowledged and not be there.
+pub(crate) fn one_row(changed: usize, part: Damage) -> Result<(), Failure> {
+    match changed {
+        1 => Ok(()),
+        _ => Err(Failure::Damaged(part)),
+    }
+}
+/// The rows come in the order of what tells them apart, which the sum does not show.
+/// Out of order they would be read in another one than they were written.
+pub(crate) fn in_order<T: PartialOrd>(rows: &[T], part: Damage) -> Result<(), Failure> {
+    match rows.windows(2).all(|two| two[0] < two[1]) {
+        true => Ok(()),
+        false => Err(Failure::Damaged(part)),
+    }
+}
 /// Keep the sum of a part from now on. It has no rows yet.
 pub(crate) fn begin(tx: &Connection, part: Damage) -> Result<(), Failure> {
-    tx.execute(sql::ADD_SUM, params![name(part), 0, [0u8; 32]])?;
-    Ok(())
+    let added = tx.execute(sql::ADD_SUM, params![name(part), 0, [0u8; 32]])?;
+    one_row(added, Damage::Repository)
 }
 /// Rows were added to a table or taken out of it, or changed, which is both.
 pub(crate) fn change(tx: &Connection, part: Damage, by: Tally) -> Result<(), Failure> {
@@ -93,8 +113,8 @@ pub(crate) fn change(tx: &Connection, part: Damage, by: Tally) -> Result<(), Fai
     now.rows = now.rows.wrapping_add(by.rows);
     now.sum.add(&by.sum.write());
     let row = params![name(part), now.rows, now.sum.write()];
-    tx.prepare_cached(sql::SET_SUM)?.execute(row)?;
-    Ok(())
+    let set = tx.prepare_cached(sql::SET_SUM)?.execute(row)?;
+    one_row(set, Damage::Repository)
 }
 /// The digest that is there, and the one that fits everything else.
 fn digests(db: &Connection) -> Result<(Pin, Pin), Failure> {
@@ -140,10 +160,12 @@ fn digests(db: &Connection) -> Result<(Pin, Pin), Failure> {
     Ok((is, all.digest()))
 }
 /// Compare what the repository says about itself with its digest. Ask this in the
-/// transaction that goes on to read or to write.
+/// transaction that goes on to read or to write. The mark in the header of the file
+/// belongs to it, since without that this would look like somebody else's database.
 pub(crate) fn check(db: &Connection) -> Result<(), Failure> {
+    let is_marked = recognise(db)? == Recognised::Repository;
     let (is, should_be) = digests(db)?;
-    match is == should_be {
+    match is_marked && is == should_be {
         true => Ok(()),
         false => Err(Failure::Damaged(Damage::Repository)),
     }
@@ -152,8 +174,9 @@ pub(crate) fn check(db: &Connection) -> Result<(), Failure> {
 /// or it would seal damage.
 pub(crate) fn renew(tx: &Connection) -> Result<(), Failure> {
     let (is, should_be) = digests(tx)?;
-    if is != should_be {
-        tx.prepare_cached(sql::SET_DIGEST)?.execute([should_be])?;
+    if is == should_be {
+        return Ok(());
     }
-    Ok(())
+    let mut set = tx.prepare_cached(sql::SET_DIGEST)?;
+    one_row(set.execute([should_be])?, Damage::Repository)
 }

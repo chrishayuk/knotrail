@@ -111,9 +111,20 @@ pub(super) fn begin(db: &Connection) -> Result<(), Failure> {
     let (lineage, copy) = (random(db)?, random(db)?);
     let complete = State::Complete as i64;
     let row = params![FORMAT, lineage, copy, complete, [0u8; 32]];
-    db.execute(sql::BEGIN_META, row)?;
+    seal::one_row(db.execute(sql::BEGIN_META, row)?, Damage::Repository)?;
     seal::begin(db, Damage::Branches)?;
     seal::begin(db, Damage::Notes)?;
+    seal::renew(db)
+}
+/// Give a copy its own number. It is unfinished from then on.
+pub(super) fn set_copy(db: &Connection, copy: &Pin) -> Result<(), Failure> {
+    let row = params![copy, State::BeingMade as i64];
+    seal::one_row(db.execute(sql::NEW_COPY, row)?, Damage::Repository)
+}
+/// Say that everything that belongs to it is there, and seal that.
+pub(super) fn complete(db: &Connection) -> Result<(), Failure> {
+    let set = db.execute(sql::SET_STATE, [State::Complete as i64])?;
+    seal::one_row(set, Damage::Repository)?;
     seal::renew(db)
 }
 /// What a SQLite database is.

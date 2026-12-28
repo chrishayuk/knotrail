@@ -2,7 +2,7 @@
 //! program that cannot run them can still say whether one is missing.
 use super::{
     meta::{recognise, Recognised, SESSIONS},
-    seal::{self, Row, Tally},
+    seal::{self, Row, Tally, META},
     sql,
 };
 use crate::{
@@ -11,6 +11,8 @@ use crate::{
     Pin,
 };
 use rusqlite::Connection;
+#[cfg(feature = "compute")]
+use rusqlite::OptionalExtension;
 
 const TABLE: &str = "knotrail_session";
 /// Of the feature.
@@ -40,9 +42,10 @@ impl Listed {
     }
 }
 /// Whether something says what the table has to hold. A database that is no
-/// repository has only the digests of the rows.
+/// repository has only the digests of the rows. One that has lost its mark is still
+/// a repository, and [`seal::check`] refuses it.
 pub(crate) fn is_sealed(db: &Connection) -> Result<bool, Failure> {
-    Ok(recognise(db)? == Recognised::Repository)
+    Ok(recognise(db)? == Recognised::Repository || has_table(db, META)?)
 }
 /// Whether sessions can be saved here. A repository says it itself, so a lost table
 /// does not look as if there had never been one.
@@ -63,6 +66,8 @@ pub(crate) fn all(db: &Connection) -> Result<Vec<Listed>, Failure> {
     let all = stmt.query_map([], Listed::read)?;
     let all = all.collect::<rusqlite::Result<Vec<_>>>()?;
     if is_sealed {
+        let numbers: Vec<i64> = all.iter().map(|one| one.id).collect();
+        seal::in_order(&numbers, Damage::Sessions)?;
         let mut found = Tally::default();
         all.iter().for_each(|one| found.add(&one.row()));
         seal::compare(db, Damage::Sessions, found)?;
@@ -78,9 +83,12 @@ pub(super) fn check(db: &Connection) -> Result<(), Failure> {
 }
 /// What the row of a session adds to the sum now.
 #[cfg(feature = "compute")]
-pub(crate) fn one(db: &Connection, id: i64) -> rusqlite::Result<Pin> {
+pub(crate) fn one(db: &Connection, id: i64) -> Result<Pin, Failure> {
     let mut stmt = db.prepare_cached(sql::ONE_SESSION)?;
-    Ok(stmt.query_row([id], Listed::read)?.row())
+    let found = stmt.query_row([id], Listed::read).optional()?;
+    found
+        .map(|one| one.row())
+        .ok_or(Failure::Damaged(Damage::Sessions))
 }
 /// A row was added, or changed from what [`one`] said before.
 #[cfg(feature = "compute")]
@@ -100,9 +108,8 @@ pub(crate) fn begin(tx: &Connection) -> Result<(), Failure> {
     if !is_sealed(tx)? {
         return Ok(());
     }
-    tx.execute(
-        sql::ADD_FEATURE,
-        rusqlite::params![SESSIONS, VERSION, "write"],
-    )?;
+    let row = rusqlite::params![SESSIONS, VERSION, "write"];
+    // One that is there already has lost its table.
+    seal::one_row(tx.execute(sql::ADD_FEATURE, row)?, Damage::Sessions)?;
     seal::begin(tx, Damage::Sessions)
 }

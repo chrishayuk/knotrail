@@ -15,7 +15,7 @@ use crate::{
     database::{sibling, LOG_FILE},
     ordered2::{
         header::Header, history::Walk, outside::Outside, place::Place, segment::Segment, Commit,
-        Failure, Graph, Store,
+        Damage, Failure, Graph, Store,
     },
     Error, Pin,
 };
@@ -28,8 +28,8 @@ use std::{
     io::{self, Write},
 };
 
-fn install(files: &Files, segment: &Segment) -> Result<Pack, Failure> {
-    files.install(|out| {
+fn install(files: &Files, segment: &Segment, made: &mut Vec<Pack>) -> Result<Pack, Failure> {
+    files.install(made, |out| {
         out.write_all(segment.bytes())?;
         Ok(segment.pin())
     })
@@ -373,10 +373,10 @@ impl Repository {
     ) -> Result<T, Failure> {
         notes::may_say(notes)?;
         let segment = commit.segment();
+        let mut made = vec![];
         let pack = is_packed
-            .then(|| install(&self.files, segment))
+            .then(|| install(&self.files, segment, &mut made))
             .transpose()?;
-        let mut made = Vec::from_iter(pack.clone());
         let files = self.files.clone();
         let out = self.transact(|tx| {
             if let Some(lacking) = lacking(tx, &files, commit)? {
@@ -405,7 +405,9 @@ impl Repository {
         });
         out.inspect_err(|_| self.discard(&made))
     }
-    /// Remove packs of a write that failed. Best effort.
+    /// Remove packs that a failed write has made itself, see [`Files::install`]. Best
+    /// effort. If the repository is damaged, the rows do not say what is needed, and all
+    /// of them stay. One too many does no harm.
     ///
     /// Somebody else may have written one with the same content and be about to
     /// name it. That happens inside a write transaction, which looks for the
@@ -415,6 +417,7 @@ impl Repository {
             self.place.check()?;
             let immediate = TransactionBehavior::Immediate;
             let tx = self.db.transaction_with_behavior(immediate)?;
+            seal::check(&tx)?;
             let used = packs(&tx, &self.files)?;
             for pack in made {
                 if used.iter().all(|used| used.pin != pack.pin) {
@@ -482,8 +485,8 @@ impl Repository {
         };
         let mut walk = Walk::default();
         let order = walk.add(store, &tips, limit)?;
-        let pack = self.files.install(|out| store.pack(&order, out))?;
-        let mut made = vec![pack.clone()];
+        let mut made = vec![];
+        let pack = (self.files).install(&mut made, |out| store.pack(&order, out))?;
         let (files, can_lend) = (self.files.clone(), self.can_lend());
         let done = self.transact(|tx| {
             let tips = named(tx)?;
@@ -506,7 +509,8 @@ impl Repository {
                 drop_segment(tx, held)?;
             }
             for old in packs(tx, &files)? {
-                tx.execute(sql::DROP_PACK, [old.pin])?;
+                let dropped = tx.execute(sql::DROP_PACK, [old.pin])?;
+                seal::one_row(dropped, Damage::Repository)?;
             }
             add_pack(tx, &pack)?;
             for index in &indexes {
@@ -514,8 +518,7 @@ impl Repository {
             }
             match rest {
                 Some(rest) if rest.bytes().len() > LARGEST => {
-                    let pack = install(&files, &rest)?;
-                    made.push(pack.clone());
+                    let pack = install(&files, &rest, &mut made)?;
                     add_pack(tx, &pack)
                 }
                 Some(rest) => add_segment(tx, &rest),

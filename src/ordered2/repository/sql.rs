@@ -93,6 +93,9 @@ pub const DROP_PARTS: &str = "DELETE FROM knotrail_part WHERE part>=?1 AND part<
 pub const PACKS: &str = "SELECT pin,length,objects FROM knotrail_pack ORDER BY pin";
 pub const ADD_PACK: &str =
     "INSERT INTO knotrail_pack(pin,length,objects) VALUES(?1,?2,?3) ON CONFLICT DO NOTHING";
+/// From the table itself, since the index is another copy of the pins.
+pub const HAS_PACK: &str = "SELECT EXISTS(SELECT 1 FROM knotrail_pack NOT INDEXED
+    WHERE pin=?1 AND length=?2 AND objects=?3)";
 pub const DROP_PACK: &str = "DELETE FROM knotrail_pack WHERE pin=?1";
 
 pub const HEAD: &str = "SELECT tip,commits,digest FROM knotrail_head WHERE branch=?1";
