@@ -307,9 +307,9 @@ fn find(tx: &Connection, name: &str) -> Result<Option<(i64, SessionRow)>, Failed
 /// Save what a session was told since its last save, and what follows for its
 /// row and those of its ticks. For an evolution give [`super::super::Evolution::session`].
 ///
-/// This reads the row of the session, the last entry and the rows of ticks that
-/// change. So it does not notice damage further back in the log, and adds to it all
-/// the same. [`load`] and [`audit`] do.
+/// This reads the row of the session, the last entry, the number of every entry and the
+/// rows of ticks that change. So it refuses a log that is out of order or lacks an entry,
+/// and does not notice another change in what old entries say. [`load`] and [`audit`] do.
 ///
 /// The branch is the one that the session follows, if any. Nothing is written
 /// about it beyond its name.
@@ -447,8 +447,8 @@ where
         write(id, &last)?;
         changes.note(&last)?;
     }
-    are_found(tx, id, &new)?;
     (row.entries, row.last) = (last.number() + 1, last.digest());
+    is_in_order(tx, &known, &new, row.entries)?;
 
     let commit = |tick| session.revision_at(tick);
     let moves = state.notes.moves();
@@ -515,33 +515,38 @@ fn add(tx: &Transaction<'_>, id: i64, entry: &Entry) -> Result<(), Failed> {
     tx.prepare_cached(sql::ADD_ENTRY)?.execute(columns)?;
     Ok(())
 }
-/// Refuse entries that nobody would find. If the log is out of order, SQLite puts them
-/// elsewhere and says that they were written. So this reads them as every reader does,
-/// one by one and in a row, from the one before them on.
-fn are_found(tx: &Transaction<'_>, id: i64, new: &[(u64, Pin)]) -> Result<(), Failed> {
-    let Some((first, _)) = new.first() else {
-        return Ok(());
-    };
-    let before = first.saturating_sub(1);
-    let mut all = tx.prepare_cached(sql::DIGESTS)?;
-    let all = all.query_map(params![id, before as i64], |r| {
-        Ok((r.get::<_, i64>(0)? as u64, r.get(1)?))
-    })?;
-    let mut found: Vec<(u64, Pin)> = all.collect::<rusqlite::Result<_>>()?;
-    if before < *first && found.first().is_some_and(|(number, _)| *number == before) {
-        found.remove(0);
+/// Refuse a save that whoever opens would refuse. If the log is out of order, SQLite puts
+/// new entries elsewhere and says that they were written, and it does not come past every
+/// old one. So this walks from the first entry to the last as a reader does, over the
+/// numbers alone, and searches for the first one and each new one. That takes longer the
+/// longer the log is. It does not read what old entries say.
+fn is_in_order(
+    tx: &Transaction<'_>,
+    known: &Known,
+    new: &[(u64, Pin)],
+    count: u64,
+) -> Result<(), Failed> {
+    let damaged = |entry| Err(Unread::Damaged { entry }.into());
+    let mut next = 0;
+    let mut walk = tx.prepare_cached(sql::NUMBERS)?;
+    let mut rows = walk.query([known.id])?;
+    while let Some(row) = rows.next()? {
+        if row.get::<_, i64>(0)? as u64 != next {
+            return damaged(next);
+        }
+        next += 1;
+    }
+    if next != count {
+        return damaged(next);
     }
     let mut one = tx.prepare_cached(sql::ENTRY)?;
-    for (at, (number, digest)) in new.iter().enumerate() {
-        let is = one.query_row(params![id, *number as i64], |r| r.get::<_, Pin>(1));
-        if found.get(at) != Some(&(*number, *digest)) || is.optional()? != Some(*digest) {
-            return Err(Unread::Damaged { entry: *number }.into());
+    for (number, digest) in [(0, known.begin)].iter().chain(new) {
+        let is = one.query_row(params![known.id, *number as i64], |r| r.get::<_, Pin>(1));
+        if is.optional()? != Some(*digest) {
+            return damaged(*number);
         }
     }
-    match found.len() == new.len() {
-        true => Ok(()),
-        false => Err(Unread::Damaged { entry: before }.into()),
-    }
+    Ok(())
 }
 /// One entry, checked with the digest of the one before it.
 fn entry(tx: &Transaction<'_>, id: i64, row: &SessionRow, number: u64) -> Result<Entry, Failed> {

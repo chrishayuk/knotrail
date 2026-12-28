@@ -1,4 +1,4 @@
-#![cfg(all(feature = "compute", feature = "sqlite"))]
+#![cfg(all(unix, feature = "compute", feature = "sqlite"))]
 //! SQLite says that a row was written also if it is out of reach for every search. The
 //! rows of a page are put in every order, and what a save acknowledged is there.
 #[allow(dead_code)]
@@ -11,9 +11,10 @@ mod saved;
 #[path = "saved/scratch.rs"]
 mod scratch;
 
-use damaged::{open, shelf, Act, Damaged, NAMES};
+use damaged::{answers, open, shelf, Act, Damaged, NAMES, PAGE};
+use rusqlite::Connection;
 use saved::LIMITS;
-use std::env;
+use std::{env, fs, os::unix::fs::FileExt};
 
 fn orders(left: Vec<usize>) -> Vec<Vec<usize>> {
     if left.is_empty() {
@@ -34,7 +35,7 @@ fn acknowledged(tree: &str, names: usize, ticks: u64, rows: usize) {
     assert_eq!((pages.len(), pages[0].len()), (1, rows));
     let act = Act::GoOn;
     let right: Vec<_> = (0..names).map(|n| damaged.right(n, &[act])).collect();
-    let (mut saved, mut refused, mut unreadable) = (0, 0, 0);
+    let (mut saved, mut refused) = (0, 0);
     let mut lost = vec![];
     // All of them take minutes.
     let step = match env::var_os("KNOTRAIL_LONG") {
@@ -73,11 +74,6 @@ fn acknowledged(tree: &str, names: usize, ticks: u64, rows: usize) {
                 for (other, was) in before.iter().enumerate() {
                     let told = damaged.told(NAMES[other]);
                     let is_right = match is_saved && other == number {
-                        // It was damaged further back before, and is refused for that.
-                        true if was.is_none() && told.is_none() => {
-                            unreadable += 1;
-                            true
-                        }
                         true => told.as_ref() == Some(&right[other]),
                         false => told == *was,
                     };
@@ -86,10 +82,17 @@ fn acknowledged(tree: &str, names: usize, ticks: u64, rows: usize) {
                         lost.push(format!("{order:?} {how:?}: {}", told.is_some()));
                     }
                 }
+                if is_in_memory && !is_saved {
+                    // The session still has all that it was told.
+                    let told = answers(&mut s, &damaged.graph());
+                    if told != right[number] {
+                        lost.push(format!("{order:?} {name}: the one in memory"));
+                    }
+                }
             }
         }
     }
-    println!("{tree}: {saved} saved, {refused} refused, {unreadable} damaged before");
+    println!("{tree}: {saved} saved, {refused} refused");
     assert!(
         lost.is_empty(),
         "{}: {:?}",
@@ -109,4 +112,45 @@ fn ticks_in_every_order() {
 #[test]
 fn sessions_in_every_order() {
     acknowledged("knotrail_session", 3, 2, 3);
+}
+/// The pages of a log that a connection read stay in its memory. What happens to the file
+/// below them meanwhile is noticed by whoever reads the file.
+#[test]
+fn a_page_in_memory_hides_what_happened_to_the_file() {
+    let damaged = Damaged::of(2, 600);
+    let g = damaged.graph();
+    let pages = damaged.pages("knotrail_log");
+    let oldest = "SELECT pageno FROM dbstat WHERE name='knotrail_log' AND pagetype='leaf'
+         ORDER BY path LIMIT 1";
+    let oldest = {
+        let db = Connection::open(damaged.file()).unwrap();
+        db.query_row(oldest, [], |r| r.get::<_, i64>(0)).unwrap() as usize
+    };
+    let rows = pages.iter().find(|rows| rows[0] / PAGE + 1 == oldest);
+    let rows = rows.unwrap();
+    let (mut repo, sessions) = shelf(&damaged.file());
+    let mut s = open(&repo, &sessions, NAMES[0], LIMITS, &damaged.store);
+    s.observe(&g, [(1, 7)]).unwrap();
+    // This reads the whole log.
+    sessions.save(&mut repo, NAMES[0], &mut s).unwrap();
+    {
+        // Two rows change places, and nobody tells SQLite.
+        let file = fs::OpenOptions::new().write(true).open(damaged.file());
+        let file = file.unwrap();
+        for (to, from) in [(rows[3], rows[4]), (rows[4], rows[3])] {
+            file.write_all_at(&damaged.whole[from..from + 2], to as u64)
+                .unwrap();
+        }
+    }
+    s.observe(&g, [(1, 8)]).unwrap();
+    let is_saved = sessions.save(&mut repo, NAMES[0], &mut s).is_ok();
+    let is_read = damaged.told(NAMES[0]).is_some();
+    // Another connection reads the file.
+    let (mut other, others) = shelf(&damaged.file());
+    s.observe(&g, [(1, 9)]).unwrap();
+    let is_saved_by_another = others.save(&mut other, NAMES[0], &mut s).is_ok();
+    assert_eq!(
+        (is_saved, is_read, is_saved_by_another),
+        (true, false, false)
+    );
 }

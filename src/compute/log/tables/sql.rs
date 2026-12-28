@@ -62,9 +62,8 @@ pub const SET_SESSION: &str = "UPDATE knotrail_session SET content=?2,digest=?3 
 pub const ADD_ENTRY: &str = "INSERT INTO knotrail_log(session,number,entry,digest)
      VALUES(?1,?2,?3,?4)";
 pub const ENTRY: &str = "SELECT entry,digest FROM knotrail_log WHERE session=?1 AND number=?2";
-/// Entries from this one on, as whoever reads the whole log finds them.
-pub const DIGESTS: &str =
-    "SELECT number,digest FROM knotrail_log WHERE session=?1 AND number>=?2 ORDER BY number";
+/// The numbers of all entries, as whoever reads the whole log finds them.
+pub const NUMBERS: &str = "SELECT number FROM knotrail_log WHERE session=?1 ORDER BY number";
 pub const ENTRIES: &str =
     "SELECT number,entry,digest FROM knotrail_log WHERE session=?1 ORDER BY number";
 
