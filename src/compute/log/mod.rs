@@ -10,6 +10,7 @@
 //! | `entry` | One entry as bytes, and the digests that chain them |
 //! | `notes` | Entries of a running session that no save has taken yet |
 //! | `remake` | A session or an evolution from its log |
+//! | `shelf` | Values of checkpoints that are not in memory |
 //! | `standing` | Which checkpoints count |
 //! | `tables` | The log and what is derived from it in SQLite |
 mod checkpoint;
@@ -18,6 +19,10 @@ mod entry;
 mod mend;
 mod notes;
 mod remake;
+// Nobody asks it yet. The lookup of lost results will.
+#[cfg(feature = "sqlite")]
+#[allow(dead_code)]
+mod shelf;
 mod standing;
 #[cfg(feature = "sqlite")]
 pub mod tables;
