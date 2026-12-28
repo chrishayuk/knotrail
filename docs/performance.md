@@ -247,6 +247,7 @@ Take `ticks_back` from how far back your corrections usually go. `Sessions::writ
 | Changes are recent, the history is long, processes start often | Small: the last tick and the ticks that you usually correct |
 | Large values and cheap operations | Small, since every result kept costs its value in the file, at opening and in memory |
 | Many occurrences and few ticks | Room for a result of every occurrence, which is most of the file anyway |
+| Everything reads its own value of the tick before | Small, about ten ticks: see [below](#when-everything-rests-on-its-own-value-of-the-tick-before) |
 | Changes far back are common, or operations are expensive | Large or none, if opening and memory allow it |
 
 **There is no size that suits everyone.** 1.5 MB was good for one of the cases below, with 2,000 occurrences, small values and nothing that reads an earlier tick. In the wide case below it is too little for a single tick.
@@ -338,6 +339,66 @@ The first tick after opening and the first save, in the same form. A save comput
 The limit does not change what the tick needs by itself. In the wide case 0.12 MB is less than one tick needs, so the tick computes 321,963 results again.
 
 Elapsed times are from one run on a shared M3 Max with a load of 7 to 10, before the last changes to v0.9, so take them as rough. In the long case the change near the end took 4 ms without a limit, 5 ms with 8.1 MB and 2.1 s with 0.8 MB. Opening took 1.2 s, 71 ms and 11 ms.
+
+### When everything rests on its own value of the tick before
+
+A running total, a counter or a memory that carries over reads itself one tick before. So its provenance is new at every tick, also when nothing arrives and the value stays the same. **A save then writes a row for each occurrence and tick,** and not only for what changed: 1,000,000 rows for 1,000 occurrences and 1,000 ticks. Unlimited results are not suited to this work.
+
+You can recognise it by `Sessions::written()`: `rows` is far larger than `results`. In the [example](../examples/totals.rs) a save after one more tick writes 1,000 rows and 2 results.
+
+```sh
+cargo run --release --locked -p knotrail --example totals --features compute,sqlite -- 1000 1000 1500000
+```
+
+1,000 totals of 8 bytes, and one observation at each tick. The whole history is saved once, and then again after each of 50 more ticks. Each figure is the median of three runs, with the lowest and highest in brackets. A later save is itself the median of 50. The M3 Max was shared, with a load of 5 to 40, and the drive was busy too. So the times are rough, and the instructions are the better measure.
+
+| Ticks | Limit | First save | Instructions of it, millions | Later save, ms | File, MB |
+|---:|---|---:|---:|---:|---:|
+| 100 | v0.8.0, none | 0.04 s (0.03 to 0.39) | | 23 (7 to 34) | |
+| | 1.5 MB | 0.58 s (0.23 to 0.62) | 718 | 38 (36 to 51) | 2.1 |
+| | 8 MB | 5.6 s (3.9 to 5.7) | 5,274 | 96 (84 to 115) | 9.3 |
+| | 32 MB, never reached | 7.7 s (5.3 to 12) | 7,546 | 174 (118 to 244) | 17.6 |
+| | None | 7.5 s (5.2 to 12) | 7,500 | 141 (96 to 155) | 17.6 |
+| 1,000 | v0.8.0, none | 0.11 s (0.08 to 0.41) | | 10 (9 to 33) | |
+| | 1.5 MB | 0.37 s (0.26 to 0.44) | 1,594 | 37 (30 to 44) | 2.4 |
+| | 8 MB | 6.9 s (5.4 to 8.5) | 6,275 | 96 (89 to 109) | 9.7 |
+| | 32 MB | 43 s (38 to 67) | 33,295 | 99 (98 to 118) | 46.3 |
+| | None | 184 s (43 to 341) | 126,358 | 158 (134 to 227) | 177.6 |
+
+**Saving this work is slower than in v0.8.0, also with a limit.** That is a regression.
+
+What a limit costs afterwards, with 1,000 ticks. Every step but the first tick begins with a session that was just opened. A correction withdraws one observation. The operations are those that the call needs by itself, + those computed again.
+
+| Limit | Opening, millions of instructions | Peak heap at opening, MB | First tick | Correction near the end | In the middle | Near the start |
+|---|---:|---:|---:|---:|---:|---:|
+| None | 7,811 | 280 | 1,000 + 0 | 11 + 0 | 525 + 0 | 1,039 + 0 |
+| 32 MB | 2,876 | 70.6 | 1,000 + 0 | 11 + 0 | 525 + 525 | 1,039 + 11 |
+| 8 MB | 735 | 18.4 | 1,000 + 0 | 11 + 0 | 525 + 525 | 1,039 + 11 |
+| 1.5 MB | 152 | 3.1 | 1,000 + 0 | 11 + 0 | 525 + 525 | 1,039 + 11 |
+| 0.1 MB, less than one tick | 29 | 1.1 | 1,000 + 599,550 | 11 + 1,039 | 525 + 525 | 1,039 + 11 |
+
+A total reads only itself, so a correction computes again at most the ticks before it, for that one total. That took 5 to 10 ms in most runs. If your occurrences read each other, a deep correction costs much more, as in the long case above.
+
+**Begin with room for about ten ticks.** A row took about 110 bytes here, so one tick of 1,000 totals takes about 0.11 MB, and 1.5 MB holds the last 13 ticks. To find your own setting:
+
+1. Save after one more tick and read `Sessions::written().rows`. Multiply by 110 bytes, and add the results as described above. That is one tick.
+2. Take ten times that, or more if you usually correct further back.
+3. Open the session, run a tick and a usual correction, and look at `Session::spent().restoring`. If it is large, double the limit.
+4. Time a save. If it is too slow, take a smaller limit, but never less than one tick needs. With 0.1 MB the first tick computed 599,550 results again.
+
+**Saving more often does not remove the cost of a save.** Each one writes the rows of all ticks since the last, as far as the limit has room. Saved in small steps, every row is written once and most are soon removed again. All saves of the same 1,000 ticks together, medians of three runs:
+
+| Limit | Saved | Rows written | Time of all saves | Instructions, millions |
+|---|---|---:|---:|---:|
+| 1.5 MB | once | 13,151 | 0.37 s | 1,594 |
+| 1.5 MB | every 100 ticks | 141,668 | 5.7 s | 20,735 |
+| 1.5 MB | every 10 ticks | 1,000,000 | 19 s | 149,389 |
+| None | once | 1,000,000 | 184 s | 126,358 |
+| None | every 100 ticks | 1,000,000 | 46 s | 123,589 |
+
+So save as often as you need to be safe against a stop, and not to make saving cheaper.
+
+A larger page cache for SQLite is not offered as a setting. The cost of keeping long histories is work for v0.10.
 
 ### Opening without a limit is slower than in v0.8.0
 

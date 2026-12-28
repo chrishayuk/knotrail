@@ -109,6 +109,10 @@ name = "saving"
 required-features = ["compute", "sqlite"]
 
 [[example]]
+name = "totals"
+required-features = ["compute", "sqlite"]
+
+[[example]]
 name = "supply_chain"
 required-features = ["compute"]
 
