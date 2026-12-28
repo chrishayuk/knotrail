@@ -375,7 +375,8 @@ impl Met {
                 .filter(|n| n.record.label == "Blocks")
                 .map(|n| n.id)
                 .collect();
-            let odd = s.observed(PICK).any(|o| o.tick == tick && o.value % 2 == 1);
+            let mut picks = s.observed(PICK).map(Result::unwrap);
+            let odd = picks.any(|o| o.tick == tick && o.value() % 2 == 1);
             let why = s.pending(tick).find(|(id, _)| *id == WAITS);
             let why = why.map(|(_, waits)| waits.to_vec());
             self.went_on += usize::from(why.is_some() && s.value(tick, GOES_ON).is_some());

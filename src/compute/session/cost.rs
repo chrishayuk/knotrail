@@ -3,7 +3,7 @@
 use super::{super::*, Session};
 use crate::{
     compute::{
-        evidence::Evidence,
+        evidence::{Evidence, Tick},
         memo::{Recall, Recalled},
     },
     ordered2::{
@@ -131,10 +131,8 @@ fn costs(occurrences: u64) -> (Vec<u64>, Vec<Cost>) {
     let (read, ops) = (Counted::default(), Sums::default());
     let mut store = Store::new();
     store.read_from(Outside::new(Counting(Arc::new(whole), read.clone())));
-    let evidence = Evidence {
-        observations: (0..TICKS).map(|_| Default::default()).collect(),
-        ..Evidence::default()
-    };
+    let mut evidence = Evidence::default();
+    (0..TICKS).for_each(|_| evidence.push(Tick::from_iter([])));
     let options = Options {
         index: Some(index),
         needs_index: true,

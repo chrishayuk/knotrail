@@ -2,7 +2,7 @@
 use super::Session;
 use crate::{
     compute::{
-        evidence::{ByOccurrence, Correction},
+        evidence::{Correction, Tick},
         log::Note,
         reach::{between, everything, Difference},
         topics::{moved, Declared, FOREVER},
@@ -70,11 +70,8 @@ impl<O: Operations> Session<O> {
         self.start_call();
         self.follow(graph)?;
         let tick = self.ticks();
-        let values: ByOccurrence<_> = values
-            .into_iter()
-            .map(|(id, v)| (id, Arc::new(v)))
-            .collect();
-        for id in values.keys() {
+        let values = Tick::from_iter(values);
+        for id in values.ids() {
             let unknown = Absent::Occurrence { node: *id, tick };
             Refusal::unless(graph.get(*id), unknown.into())?;
         }
@@ -83,7 +80,7 @@ impl<O: Operations> Session<O> {
         if is_outermost {
             self.begin();
         }
-        self.state.evidence.observations.push(values);
+        self.state.evidence.push(values);
         self.state.tell(Note::Observe { tick });
         let run = |session: &mut Self| session.next_tick(graph, tick);
         concluded(self, run, |session, is_done| {
@@ -116,7 +113,7 @@ impl<O: Operations> Session<O> {
                 let difference = between(&self.meter, self.graphs(graph).at(last)?.graph(), graph)?;
                 self.state.learn_readers(graph)?;
                 let evidence = &self.state.evidence;
-                let supplied = evidence.at(tick).chain(evidence.at(last));
+                let supplied = evidence.at(tick)?.into_iter().chain(evidence.at(last)?);
                 // A reader of an earlier tick that is in doubt at the last one
                 // is in doubt here by itself, like anything else, and so is all
                 // above it. One that is lost counts as settled.
@@ -214,7 +211,7 @@ impl<O: Operations> Session<O> {
             Refusal::unless(graphs.at(tick)?.node(node), unknown.into())?;
         }
         let is_judged = matches!(correction, Correction::Withdraw(_));
-        if is_judged && self.state.evidence.recorded(place).is_none() {
+        if is_judged && self.state.evidence.recorded(place)?.is_none() {
             return Err(Absent::Observation { node, tick }.into());
         }
         self.attempt(|session| {
@@ -264,9 +261,15 @@ impl<O: Operations> Session<O> {
         note: Note<O::Value>,
     ) -> Result<Trace, Refusal<O::Error>> {
         let ticks = self.ticks();
-        let supplied: BTreeSet<Id> = (from..ticks)
-            .flat_map(|tick| self.state.evidence.at(tick))
-            .collect();
+        let mut supplied = BTreeSet::new();
+        match from {
+            0 => supplied.extend(self.state.evidence.occurrences()),
+            _ => {
+                for tick in from..ticks {
+                    supplied.extend(self.state.evidence.at(tick)?);
+                }
+            }
+        }
         for id in supplied {
             Refusal::unless(graph.get(id), Refusal::Stranded(id))?;
         }

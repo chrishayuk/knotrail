@@ -1,7 +1,7 @@
 //! How evidence is laid out in bytes, and the digests that protect it.
 use super::Codec;
 use crate::{
-    compute::evidence::{ByOccurrence, Evidence},
+    compute::evidence::{Evidence, Tick},
     ordered2::wire::{Reader, Writer},
     Error, Pin,
 };
@@ -76,14 +76,14 @@ pub struct Head<V> {
     /// Everything but observations.
     pub evidence: Evidence<V>,
 }
-fn put_observations<C: Codec>(w: &mut Writer, codec: &C, tick: &ByOccurrence<C::Value>) {
-    w.u64(tick.len() as u64);
-    for (id, value) in tick {
-        w.u64(*id);
+fn put_observations<C: Codec>(w: &mut Writer, codec: &C, tick: &Tick<C::Value>) {
+    w.u64(tick.ids().len() as u64);
+    for (id, value) in tick.iter() {
+        w.u64(id);
         w.blob(&codec.encode(value));
     }
 }
-pub fn tick<C: Codec>(codec: &C, observations: &ByOccurrence<C::Value>) -> Vec<u8> {
+pub fn tick<C: Codec>(codec: &C, observations: &Tick<C::Value>) -> Vec<u8> {
     let mut w = Writer::new();
     put_observations(&mut w, codec, observations);
     w.finish()
@@ -118,21 +118,20 @@ struct Decoder<'a, C> {
     r: Reader<'a>,
 }
 impl<C: Codec> Decoder<'_, C> {
-    fn value(&mut self) -> Result<Arc<C::Value>, Error> {
+    fn value(&mut self) -> Result<C::Value, Error> {
         let value = self.codec.decode(self.r.blob()?);
-        value.map(Arc::new).ok_or(Error::Unsupported)
+        value.ok_or(Error::Unsupported)
     }
-    fn observations(&mut self) -> Result<ByOccurrence<C::Value>, Error> {
-        let mut tick = ByOccurrence::new();
-        for _ in 0..self.r.u64()? {
-            tick.insert(self.r.u64()?, self.value()?);
-        }
-        Ok(tick)
+    fn observations(&mut self) -> Result<Tick<C::Value>, Error> {
+        let count = self.r.u64()?;
+        (0..count)
+            .map(|_| Ok((self.r.u64()?, self.value()?)))
+            .collect()
     }
     fn replacements(&mut self, evidence: &mut Evidence<C::Value>) -> Result<(), Error> {
         for _ in 0..self.r.u64()? {
             let place = (self.r.u64()?, self.r.u64()?);
-            evidence.replacements.insert(place, self.value()?);
+            evidence.replacements.insert(place, Arc::new(self.value()?));
         }
         Ok(())
     }
@@ -147,7 +146,7 @@ fn decoder<'a, C: Codec>(codec: &'a C, bytes: &'a [u8]) -> Decoder<'a, C> {
     let r = Reader::new(bytes);
     Decoder { codec, r }
 }
-pub fn read_tick<C: Codec>(codec: &C, bytes: &[u8]) -> Result<ByOccurrence<C::Value>, Error> {
+pub fn read_tick<C: Codec>(codec: &C, bytes: &[u8]) -> Result<Tick<C::Value>, Error> {
     let mut d = decoder(codec, bytes);
     let tick = d.observations()?;
     d.r.finish()?;

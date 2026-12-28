@@ -223,8 +223,8 @@ impl<C: Codec> Archive<C> {
         }
         {
             let mut add = tx.prepare(sql::ADD_TICK)?;
-            for (tick, observations) in (first..).zip(&evidence.observations[first as usize..]) {
-                let bytes = layout::tick(&self.codec, observations);
+            for tick in first..evidence.ticks() {
+                let bytes = layout::tick(&self.codec, &*evidence.tick(tick)?);
                 chain = layout::chain(&chain, &bytes);
                 quota.tick(&bytes)?;
                 add.execute(params![name, tick as i64, bytes])?;
@@ -410,7 +410,7 @@ impl<C: Codec> Archive<C> {
             }
             chain = layout::chain(&chain, &tick);
             let observations = layout::read_tick(&self.codec, &tick)?;
-            head.evidence.observations.push(observations);
+            head.evidence.push(observations);
         }
         if (head.evidence.ticks(), chain) != (head.ticks, head.chain) {
             return Err(Error::Invalid.into());
