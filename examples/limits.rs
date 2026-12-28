@@ -9,6 +9,8 @@
 mod counting;
 #[path = "support/instructions.rs"]
 mod instructions;
+#[path = "support/step.rs"]
+mod step;
 #[allow(dead_code)]
 mod support;
 
@@ -19,7 +21,8 @@ use knotrail::{
     },
     pin, Id, Pin,
 };
-use std::{env, fs, path::Path, process, sync::Arc, time::Instant};
+use std::{env, fs, path::Path, process, sync::Arc};
+use step::measured;
 use support::{finish, Outcome};
 
 const NAME: &str = "sums";
@@ -134,26 +137,6 @@ impl Shape {
     fn sums(&self) -> Sums {
         Sums { words: self.words }
     }
-}
-/// Work of one step, the most memory it had at once, and what is held after it. Both
-/// are beyond what the graph takes, which is `ground`.
-fn measured<T>(ground: usize, step: &str, run: impl FnOnce() -> Outcome<(T, Spent)>) -> Outcome<T> {
-    counting::take_peak();
-    let before = instructions::so_far();
-    let start = Instant::now();
-    let (done, spent) = run()?;
-    let ms = start.elapsed().as_secs_f64() * 1e3;
-    let count = instructions::so_far().zip(before);
-    let millions = count.map_or("?".into(), |(now, then)| {
-        ((now - then) / 1_000_000).to_string()
-    });
-    let [peak, kept] =
-        [counting::take_peak(), counting::live()].map(|bytes| bytes.saturating_sub(ground) / 1000);
-    let (own, again) = (spent.logical.operations, spent.restoring.operations);
-    println!(
-        "  {step}: own={own} again={again} minstr={millions} ms={ms:.1} peak_kb={peak} kept_kb={kept}"
-    );
-    Ok(done)
 }
 /// Change something without being surprised by what it brings back. A call that has to
 /// compute more than `most` operations again is refused and changes nothing. Settling
