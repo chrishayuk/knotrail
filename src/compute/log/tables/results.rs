@@ -1,5 +1,5 @@
 //! Results by cause, whichever sessions they hold in.
-use super::sql;
+use super::{gate::Sound, sql};
 use crate::{
     compute::{
         timeline::{Held, Kept},
@@ -176,17 +176,19 @@ pub(super) fn add(db: &Connection, codec: &Pin, cause: &Pin, new: &Bytes) -> rus
         new.digest
     ])
 }
-/// Put a whole result in the place of a damaged one of the same cause.
-/// Returns how many rows that changed.
-pub(super) fn replace(db: &Connection, number: i64, new: &Bytes) -> rusqlite::Result<usize> {
-    let mut set = db.prepare_cached(sql::SET_RESULT)?;
-    set.execute(params![
-        number,
-        new.kind,
-        new.identity,
-        new.value,
-        new.digest
-    ])
+impl Sound<'_> {
+    /// Put a whole result in the place of a damaged one of the same cause.
+    /// Returns how many rows that changed.
+    pub fn replace(&self, number: i64, new: &Bytes) -> rusqlite::Result<usize> {
+        let mut set = self.tx().prepare_cached(sql::SET_RESULT)?;
+        set.execute(params![
+            number,
+            new.kind,
+            new.identity,
+            new.value,
+            new.digest
+        ])
+    }
 }
 /// Drop the oldest result that holds at no tick. Returns its digest and size.
 pub(super) fn drop_free(db: &Connection) -> rusqlite::Result<Option<(Pin, u64)>> {

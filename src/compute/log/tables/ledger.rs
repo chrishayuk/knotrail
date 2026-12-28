@@ -7,12 +7,7 @@
 //! them and says nothing. So a save knows by another way which rows it has to find, and
 //! each statement has to change as many as it should. If the tables contradict
 //! themselves, this is refused as [`Failed::Derived`].
-use super::{
-    results, sql,
-    ticks::Sum,
-    whole::{self, as_derived},
-    Failed, Known, SessionRow,
-};
+use super::{gate::Gate, results, sql, ticks::Sum, whole::as_derived, Failed, Known, SessionRow};
 use crate::{
     compute::{
         timeline::{Kept, Origin},
@@ -230,12 +225,13 @@ fn fits(rows: &[(Id, Row)], tally: &Tally) -> bool {
 /// Changes what is derived, and keeps count.
 pub(in crate::compute) struct Ledger<'t> {
     tx: &'t Transaction<'t>,
+    gate: &'t Gate<'t>,
     tallies: BTreeMap<i64, Tally>,
     before: BTreeMap<i64, Option<Tally>>,
     /// Whether the count of somebody was lost. Then each is written again.
     is_lost: bool,
-    /// Whether the trees were checked and are sound.
-    is_sound: bool,
+    /// Whether a damaged or missing result was met, so that their count says nothing.
+    is_miscounted: bool,
     /// Every row of the session that is saved, by occurrence and first tick, and where
     /// each ends. None unless that was read.
     own: Option<(i64, Own)>,
@@ -251,11 +247,12 @@ impl<'t> Ledger<'t> {
     ///
     /// This and all else here is refused as [`Failed::Derived`] if the tables contradict
     /// themselves. Then SQLite can refuse every other write of the transaction. So
-    /// whoever saves begins again, and [forgets](super::forget) all of them first.
-    pub fn open(tx: &'t Transaction<'t>) -> Result<Self, Failed> {
-        Self::read(tx).map_err(|failed| as_derived(tx, failed))
+    /// whoever saves begins again and drops all of them first.
+    pub fn open(gate: &'t Gate<'t>) -> Result<Self, Failed> {
+        Self::read(gate).map_err(|failed| as_derived(gate.tx(), failed))
     }
-    fn read(tx: &'t Transaction<'t>) -> Result<Self, Failed> {
+    fn read(gate: &'t Gate<'t>) -> Result<Self, Failed> {
+        let tx = gate.tx();
         let mut before = tallies(tx)?;
         for (session, tally) in &mut before {
             if tally.is_none() && *session != RESULTS && !has_its_log(tx, *session)? {
@@ -269,25 +266,33 @@ impl<'t> Ledger<'t> {
         let tallies: BTreeMap<i64, Tally> = known.collect();
         let mut ledger = Self {
             tx,
+            gate,
             held: tallies.values().map(|tally| tally.bytes).sum(),
             tallies,
             is_lost: before.values().any(Option::is_none),
-            is_sound: false,
+            is_miscounted: false,
             own: None,
             before,
             written: (0, 0, 0),
         };
-        if ledger.is_lost {
+        // Nothing was counted yet, or all of it was forgotten.
+        let is_new = ledger.is_lost && tx.query_row(sql::IS_EMPTY, [], |r| r.get(0))?;
+        if ledger.is_lost && !is_new {
             // It can be there where no search finds it.
-            tx.execute_batch(sql::FORGET_TALLIES)?;
+            gate.open()?.forget_tallies()?;
         }
         if ledger.before.get(&RESULTS) == Some(&None) {
-            ledger.recount()?;
+            match is_new {
+                true => _ = ledger.tallies.insert(RESULTS, Tally::default()),
+                false => ledger.recount()?,
+            }
         }
         let lost = ledger.before.iter().filter(|(_, tally)| tally.is_none());
         for session in Vec::from_iter(lost.map(|(id, _)| *id)) {
             if session != RESULTS {
-                ledger.clear_all(session)?;
+                if !is_new {
+                    ledger.clear_all(session)?;
+                }
                 ledger.set_gaps(session, 1);
                 ledger.doubt(session)?;
             }
@@ -296,17 +301,20 @@ impl<'t> Ledger<'t> {
     }
     /// Count the results again, and the rows of each. Somebody may have removed some.
     fn recount(&mut self) -> Result<(), Failed> {
-        self.tx.execute_batch(sql::HOLD_AGAIN)?;
+        self.gate.open()?.hold_again()?;
         let now = count_results(self.tx)?;
         let before = self.tallies.insert(RESULTS, now).unwrap_or_default();
         self.held += now.bytes - before.bytes;
         Ok(())
     }
     /// Write down the count. Without this the audit finds another one.
-    pub fn close(self) -> Result<(), Failed> {
+    pub fn close(mut self) -> Result<(), Failed> {
         self.write().map_err(|failed| as_derived(self.tx, failed))
     }
-    fn write(&self) -> Result<(), Failed> {
+    fn write(&mut self) -> Result<(), Failed> {
+        if self.is_miscounted {
+            self.recount()?;
+        }
         let mut set = self.tx.prepare_cached(sql::SET_TALLY)?;
         let mut last = self.tx.prepare_cached(sql::LAST_OF)?;
         for (owner, tally) in &self.tallies {
@@ -510,6 +518,8 @@ impl<'t> Ledger<'t> {
         }
         for row in rows {
             let Some(origin) = row.origin(&known.begin, node) else {
+                self.gate.open()?;
+                self.is_miscounted = true;
                 self.drop_row(known.id, node, &row)?;
                 continue;
             };
@@ -528,15 +538,13 @@ impl<'t> Ledger<'t> {
     pub fn clear_all(&mut self, session: i64) -> Result<(), Failed> {
         let rows = rows(self.tx, session)?;
         let is_as_counted = match self.tallies.get(&session) {
-            Some(tally) => fits(&rows, tally),
+            // A row without a cause names a result that is gone.
+            Some(tally) => fits(&rows, tally) && rows.iter().all(|(_, row)| row.cause.is_some()),
             None => rows.is_empty(),
         };
-        if !is_as_counted && !self.is_sound {
+        if !is_as_counted {
             // Some may be where no search finds them.
-            self.is_sound = whole::check(self.tx)?.is_clean();
-            if !self.is_sound {
-                return Err(Failed::Derived);
-            }
+            self.gate.open()?;
         }
         for (node, row) in &rows {
             self.drop_row(session, *node, row)?;
@@ -544,7 +552,12 @@ impl<'t> Ledger<'t> {
         let tally = self.tallies.entry(session).or_default();
         self.held -= tally.bytes;
         (tally.rows, tally.sum, tally.bytes) = Default::default();
-        match rows.is_empty() {
+        // A row can have named another result than the one that counts it.
+        let is_held = |tx: &Transaction<'_>| {
+            let misheld: i64 = tx.query_row(sql::MISHELD, [], |r| r.get(0))?;
+            Ok::<_, Failed>(misheld == 0)
+        };
+        match is_as_counted && (rows.is_empty() || is_held(self.tx)?) {
             true => Ok(()),
             false => self.recount(),
         }
@@ -593,7 +606,8 @@ impl<'t> Ledger<'t> {
                 if new.size() > room {
                     return Ok(None);
                 }
-                one(results::replace(self.tx, number, &new)?)?;
+                one(self.gate.open()?.replace(number, &new)?)?;
+                self.is_miscounted = true;
                 self.discount(RESULTS, &bytes.digest, bytes.size());
                 self.count(RESULTS, &new.digest, new.size());
                 self.written.0 += new.size();

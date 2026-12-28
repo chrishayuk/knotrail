@@ -12,15 +12,17 @@ mod saved;
 #[path = "saved/scratch.rs"]
 mod scratch;
 
-use damaged::{open, shelf, Act, Damage, Damaged, NAMES};
+use damaged::{answers, open, shelf, Act, Damage, Damaged, NAMES};
 use knotrail::{
-    compute::tables::Failed,
+    compute::{tables::Failed, Sessions, Unopened},
     ordered2::{Durability, Repository, Verify},
 };
 use rusqlite::{types::Value, Connection};
-use std::{collections::BTreeMap, env};
+use saved::{Bytes, Sums, LIMITS};
+use std::{collections::BTreeMap, env, sync::Arc};
 
-const TREES: [&str; 5] = [
+const TREES: [&str; 6] = [
+    "knotrail_tick",
     "knotrail_placed",
     "knotrail_placed_until",
     "knotrail_result",
@@ -58,13 +60,13 @@ fn run(damaged: &Damaged, damage: Damage, then: Then) -> Result<(), Failed> {
             damaged.damage(damage);
         }
         let (repo, sessions) = shelf(&damaged.file());
-        open(
-            &repo,
-            &sessions,
-            NAMES[0],
-            Act::GoOn.options(),
-            &damaged.store,
-        )
+        let options = Act::GoOn.options();
+        let opened = sessions.open(&repo, NAMES[0], Sums, &damaged.store, options);
+        match opened {
+            Ok(s) => s.unwrap(),
+            Err(Unopened::Saved(failed)) => return Err(failed),
+            Err(other) => panic!("{other:?}"),
+        }
     };
     if then == Then::SaveFromMemory {
         damaged.damage(damage);
@@ -129,8 +131,18 @@ fn a_page_of_somebody_else_is_never_given_back() {
                         wrong.push(format!("{case}: a graph is lost"));
                     }
                     let is_saved = done.is_ok() && then != Then::Forget;
-                    if !is_saved && evidence(&damaged) != whole {
+                    let now = evidence(&damaged);
+                    if !is_saved && now != whole {
                         wrong.push(format!("{case}: the log is another one"));
+                    }
+                    // The row of the session that was saved is the only other one.
+                    let gone = whole.iter().filter(|row| !now.contains(row)).count();
+                    if gone > usize::from(is_saved) {
+                        let list = match is_theirs && is_saved {
+                            true => &mut unmet,
+                            false => &mut wrong,
+                        };
+                        list.push(format!("{case}: {gone} entries are gone"));
                     }
                     for (number, name) in NAMES.iter().enumerate() {
                         let is = match number {
@@ -150,6 +162,106 @@ fn a_page_of_somebody_else_is_never_given_back() {
         }
     }
     println!("{ends:#?}, known and open: {unmet:#?}");
+    assert!(
+        wrong.is_empty(),
+        "{}: {:#?}",
+        wrong.len(),
+        &wrong[..wrong.len().min(20)]
+    );
+}
+/// Rows of ticks that are lost are written again, all of them. If their tree names a page
+/// of the log, they would go into it.
+#[test]
+fn lost_ticks_are_not_written_into_a_page_of_somebody_else() {
+    let damaged = Damaged::of(NAMES.len(), TICKS);
+    damaged.exchange(0, 0);
+    let whole = evidence(&damaged);
+    let g = damaged.graph();
+    let (mut wrong, mut refused) = (vec![], 0);
+    let children = damaged.foreign("knotrail_tick").into_iter();
+    for damage in children.filter(|damage| matches!(damage, Damage::Child(..))) {
+        for (number, name) in NAMES.iter().enumerate() {
+            damaged.exchange(0, 0);
+            let mut s = {
+                let (repo, sessions) = shelf(&damaged.file());
+                open(&repo, &sessions, name, LIMITS, &damaged.store)
+            };
+            damaged.damage(damage);
+            let (mut repo, sessions) = shelf(&damaged.file());
+            // No new tick, but some of every page.
+            for tick in (0..TICKS).step_by(5) {
+                s.intervene(&g, tick, 2, Some(50)).unwrap();
+            }
+            let saved = sessions.save(&mut repo, name, &mut s);
+            drop((repo, sessions));
+            let case = format!("{damage:?} {number}");
+            let now = evidence(&damaged);
+            let gone = whole.iter().filter(|row| !now.contains(row)).count();
+            if gone > usize::from(saved.is_ok()) {
+                wrong.push(format!("{case}: {gone} are gone, {saved:?}"));
+            }
+            match saved {
+                Ok(()) if damaged.told(name).is_none() => {
+                    wrong.push(format!("{case}: saved, and nobody can open it"));
+                }
+                Ok(()) => {}
+                Err(Failed::File(_)) => refused += 1,
+                Err(failed) => wrong.push(format!("{case}: {failed:?}")),
+            }
+        }
+    }
+    assert!(refused > 0);
+    assert!(
+        wrong.is_empty(),
+        "{}: {:#?}",
+        wrong.len(),
+        &wrong[..wrong.len().min(20)]
+    );
+}
+/// SQLite only says that a file is malformed. Whoever opens is told what is damaged.
+#[test]
+fn opening_names_the_damage() {
+    let damaged = Damaged::of(NAMES.len(), TICKS);
+    let right = damaged.right(0, &[]);
+    let mut wrong = vec![];
+    let mut ends = BTreeMap::<&str, u64>::new();
+    for tree in [
+        "knotrail_session",
+        "sqlite_autoindex_knotrail_session_1",
+        "knotrail_log",
+        "knotrail_tick",
+    ] {
+        let pages = damaged.pages(tree).into_iter();
+        let pages = pages.filter_map(|rows| rows.first().map(|row| row / damaged::PAGE));
+        let broken = pages.map(|page| Damage::Break(page * damaged::PAGE));
+        for damage in broken.chain(damaged.foreign(tree)) {
+            damaged.damage(damage);
+            let Ok(mut repo) = Repository::open(&damaged.file(), Durability::System) else {
+                *ends.entry("no repository").or_default() += 1;
+                continue;
+            };
+            let Ok(sessions) = Sessions::of(&mut repo, Bytes, desk::ROOMY) else {
+                *ends.entry("no sessions").or_default() += 1;
+                continue;
+            };
+            let sessions = Arc::new(sessions);
+            let opened = sessions.open(&repo, NAMES[0], Sums, &damaged.store, LIMITS);
+            let told = opened.map(|s| s.map(|mut s| answers(&mut s, &damaged.graph()) == right));
+            let end = match told {
+                Ok(Some(true)) => "right",
+                // Known and open: an index that lacks a name hides the session.
+                Ok(None) if damaged.is_index(tree) => "not found",
+                Err(Unopened::Saved(Failed::File(_))) => "refused by name",
+                Err(Unopened::Saved(Failed::Unread(_) | Failed::Session)) => "refused by name",
+                other => {
+                    wrong.push(format!("{tree} {damage:?}: {other:?}"));
+                    "otherwise"
+                }
+            };
+            *ends.entry(end).or_default() += 1;
+        }
+    }
+    println!("{ends:?}");
     assert!(
         wrong.is_empty(),
         "{}: {:#?}",

@@ -14,7 +14,7 @@ mod refused;
 pub use refused::Unopened;
 
 use super::{
-    log::tables::{self, Failed, Ledger, SessionRow},
+    log::tables::{self, Failed, Gate, Ledger, SessionRow, Start},
     memo::{Recall, Recalled},
     timeline::Kept,
     Codec, Evolution, Evolve, Index, Operations, Session,
@@ -136,7 +136,8 @@ impl<C: Codec> Sessions<C> {
     /// Bytes of everything derived, for all sessions.
     pub fn held(&self, repository: &Repository) -> Result<u64, Failed> {
         self.belongs(repository)?;
-        repository.read(tables::held)
+        let held = repository.read(tables::held);
+        held.map_err(|failed| self.explain(repository, failed))
     }
     /// Drop every result and all that says where one holds, for all sessions. No
     /// answer changes, and whoever saves next writes what it knows again.
@@ -150,10 +151,10 @@ impl<C: Codec> Sessions<C> {
     /// this is refused as [`Failed::File`] and changes nothing.
     pub fn forget_results(&self, repository: &mut Repository) -> Result<(), Failed> {
         self.belongs(repository)?;
-        repository.save_with(&[], (&[], Failed::Unpublished), None, |tx| {
-            tables::recover(tx, true)?;
-            tables::finish(tx)
-        })
+        let done = repository.save_with(&[], (&[], Failed::Unpublished), None, |tx| {
+            tables::guarded(tx, Start::Forget, |_| Ok(()))
+        });
+        done.map_err(|failed| self.explain(repository, failed))
     }
     /// Keep an index, and open the session of this name with it from now on, so that
     /// opening asks nobody about every occurrence.
@@ -171,16 +172,18 @@ impl<C: Codec> Sessions<C> {
     ) -> Result<(), Failed> {
         self.belongs(repository)?;
         let lineage = repository.lineage();
-        repository.keep_with((index.pin(), index.segment()), |tx| {
+        let kept = repository.keep_with((index.pin(), index.segment()), |tx| {
             tables::set_index(tx, &lineage, name, index.pin())
-        })
+        });
+        kept.map_err(|failed| self.explain(repository, failed))
     }
     /// What the latest save under a name wrote, among it the number of entries and
     /// the digest of the last one. None if there is no such session. This reads the
     /// row of the session and the two ends of its log.
     pub fn look(&self, repository: &Repository, name: &str) -> Result<Option<SessionRow>, Failed> {
         self.belongs(repository)?;
-        repository.read(|tx| tables::look(tx, &repository.lineage(), name))
+        let row = repository.read(|tx| tables::look(tx, &repository.lineage(), name));
+        row.map_err(|failed| self.explain(repository, failed))
     }
     fn belongs(&self, repository: &Repository) -> Result<(), Error> {
         match repository.copy() == self.copy {
@@ -299,51 +302,50 @@ impl<C: Codec> Sessions<C> {
         let named: Vec<Pin> = named.into_iter().collect();
         let lineage = repository.lineage();
         let head = branch.map(|branch| (branch, session.revision()));
-        let mut write = |is_anew| {
+        let write = |gate: &Gate<'_>, is_anew| {
+            let mut ledger = Ledger::open(gate)?;
+            let (codec, to) = (&self.codec, branch.map(Some));
+            let mut put = tables::put(gate, &lineage, name, codec, session, to)?;
+            let known = &put.known;
+            if is_anew {
+                ledger.doubt(known.id)?;
+            }
+            let lacks = tables::derive(&mut ledger, known, session, |ledger| {
+                tables::place(ledger, known, codec, session, self.capacity)
+            })?;
+            let written = tables::vouch(&mut ledger, known, session, lacks);
+            let (bytes, rows, results) = ledger.written;
+            ledger.close()?;
+            put.confirm(gate.tx())?;
+            let changed = Changed {
+                entries: put.entries,
+                rows,
+                results,
+                bytes: put.bytes + bytes,
+            };
+            if changed.bytes > self.most {
+                return Err(Error::Limit.into());
+            }
+            put.saved.with(written);
+            #[cfg(test)]
+            self.meet(again::Moment::Written, is_anew);
+            Ok((put.saved, changed))
+        };
+        let mut save = |start| {
+            // Somebody else can have repaired it since the first attempt.
+            let is_anew = start == Start::Damaged;
             repository.save_with(&commits, (&named, Failed::Unpublished), head, |tx| {
-                if is_anew {
-                    // Somebody else can have done it since.
-                    tables::recover(tx, false)?;
-                }
-                let mut ledger = Ledger::open(tx)?;
-                let (codec, to) = (&self.codec, branch.map(Some));
-                let mut put = tables::put(tx, &lineage, name, codec, session, to)?;
-                let known = &put.known;
-                if is_anew {
-                    ledger.doubt(known.id)?;
-                }
-                let lacks = tables::derive(&mut ledger, known, session, |ledger| {
-                    tables::place(ledger, known, codec, session, self.capacity)
-                })?;
-                let written = tables::vouch(&mut ledger, known, session, lacks);
-                let (bytes, rows, results) = ledger.written;
-                ledger.close()?;
-                let changed = Changed {
-                    entries: put.entries,
-                    rows,
-                    results,
-                    bytes: put.bytes + bytes,
-                };
-                if changed.bytes > self.most {
-                    return Err(Error::Limit.into());
-                }
-                put.saved.with(written);
-                if is_anew {
-                    tables::finish(tx)?;
-                }
-                #[cfg(test)]
-                self.meet(again::Moment::Written, is_anew);
-                Ok::<_, Failed>((put.saved, changed))
+                tables::guarded(tx, start, |gate| write(gate, is_anew))
             })
         };
         // What is derived contradicts itself, and nothing was written. After damage SQLite
         // refuses every other write of a transaction, so this takes a new one. Somebody
         // else can have written meanwhile, so it takes over nothing that the first read.
-        let mut done = write(false);
+        let mut done = save(Start::Healthy);
         if let Err(Failed::Derived) = done {
             #[cfg(test)]
             self.meet(again::Moment::Between, true);
-            done = write(true);
+            done = save(Start::Damaged);
         }
         let (saved, changed) = done.map_err(|failed| self.explain(repository, failed))?;
         *lock(&self.changed) = changed;
@@ -352,7 +354,7 @@ impl<C: Codec> Sessions<C> {
 }
 impl<C> Sessions<C> {
     /// Name the damage, if SQLite only says that there is some.
-    fn explain(&self, repository: &Repository, failed: Failed) -> Failed {
+    pub(super) fn explain(&self, repository: &Repository, failed: Failed) -> Failed {
         let mut failed = Some(failed);
         let said = repository.read(|tx| {
             let said = failed.take().map(|failed| tables::explain(tx, failed));

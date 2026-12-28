@@ -1,5 +1,5 @@
 //! One row for every tick: where it ran and which entries count there.
-use super::{super::entry::Fact, sql, Failed, Known};
+use super::{super::entry::Fact, gate::Gate, sql, Failed, Known};
 use crate::{
     compute::log::Entry,
     ordered2::wire::{Reader, Writer},
@@ -152,25 +152,10 @@ fn put(
     Ok(found.map(|(_, is)| is).filter(|is| *is == digest))
 }
 /// How many rows there are from this tick on.
-fn count(tx: &Transaction<'_>, known: &Known, first: u64) -> Result<u64, Failed> {
+fn count(tx: &Transaction<'_>, known: &Known, first: i64) -> Result<u64, Failed> {
     let mut count = tx.prepare_cached(sql::COUNT_TICKS)?;
-    let count: i64 = count.query_row([known.id, first as i64], |r| r.get(0))?;
+    let count: i64 = count.query_row([known.id, first], |r| r.get(0))?;
     Ok(count as u64)
-}
-/// Drop every row of a session, wherever it stands, and put those of others in order.
-fn forget(tx: &Transaction<'_>, known: &Known) -> Result<(), Failed> {
-    let others = {
-        let mut find = tx.prepare(sql::TICKS_OF_OTHERS)?;
-        let columns = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?));
-        let others = find.query_map([known.id], columns)?;
-        others.collect::<rusqlite::Result<Vec<(i64, i64, Vec<u8>, Pin)>>>()?
-    };
-    tx.execute_batch(sql::FORGET_TICKS)?;
-    let mut keep = tx.prepare(sql::KEEP_TICK)?;
-    for (session, tick, content, digest) in others {
-        keep.execute(params![session, tick, content, digest])?;
-    }
-    Ok(())
 }
 /// What entries change in the rows of ticks.
 #[derive(Default)]
@@ -287,7 +272,7 @@ impl Changes {
             .last_key_value()
             .map_or(0, |(last, _)| last + 1);
         // A search can put a row where nobody finds it who reads all of them.
-        let is_there = all == 0 || count(tx, known, before)? == all - before;
+        let is_there = all == 0 || count(tx, known, before as i64)? == all - before;
         Ok(is_there.then_some(sum))
     }
     /// The row of a tick, if these are the changes of a whole log.
@@ -309,12 +294,13 @@ impl Changes {
     /// refused too if only the rows can tell, and otherwise all are made again.
     pub fn put_all(
         &self,
-        tx: &Transaction<'_>,
+        gate: &Gate<'_>,
         known: &Known,
         new: &Self,
         before: &Before,
         commit: impl Fn(u64) -> Option<Pin>,
     ) -> Result<Sum, Failed> {
+        let tx = gate.tx();
         let (mut sum, mut saved) = (Sum::default(), Sum::default());
         let (mut lost, mut moved) = (None, None);
         let mut rows = vec![];
@@ -345,17 +331,16 @@ impl Changes {
             }
             _ => {}
         }
-        let mut are_found = is_whole;
-        for (tick, row, digest) in &rows {
+        let ticks = self.observed.len() as u64;
+        let mut are_right = is_whole;
+        for (tick, row, digest) in rows.iter().filter(|_| is_whole) {
             let now = digest.map_or_else(|| put(tx, known, *tick, row), |is| Ok(Some(is)))?;
             now.iter().for_each(|now| sum.add(now));
-            are_found &= now.is_some();
+            are_right &= now.is_some();
         }
-        let ticks = self.observed.len() as u64;
-        tx.execute(sql::DROP_TICKS, params![known.id, ticks as i64])?;
-        if !are_found || count(tx, known, 0)? != ticks {
-            // An old row can be where no search finds it, beside the new one.
-            forget(tx, known)?;
+        if !are_right || count(tx, known, i64::MIN)? != ticks {
+            // A row is lost, or stands where no search finds it, or there is one too many.
+            gate.open()?.drop_ticks(known.id)?;
             sum = Sum::default();
             for (tick, row, _) in &rows {
                 sum.add(&put(tx, known, *tick, row)?.ok_or(Failed::Tick(*tick))?);
