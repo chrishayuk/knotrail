@@ -370,8 +370,8 @@ cargo run --locked -p knotrail --example supply_chain --all-features
 ```
 
 - **Edits never reach back.** Each tick keeps the commit it ran on, so earlier results stay what they were. A use that reads a tick before its target existed gets `BeforeStart`.
-- **The past can change.** Replace an earlier result with `intervene`, or start from another commit with `rebase`. Every later graph is then derived again, and only results that this affects run.
-- **Learned graphs are derived data.** The first commit and the evidence give the same commits every time. `Sessions` saves the commits in the same transaction, and opening takes them from the repository. One that is missing is derived again.
+- **The past can change.** Replace an earlier result with `intervene`, or start from another commit with `rebase`. From there on graphs are derived again as long as one comes out different from before, or a result that proposes edits is in doubt. The others stay as they were learned, and only results that this affects run. So neither call [checks every learned graph](#when-an-operation-changed-under-the-same-version).
+- **Learned graphs are derived data.** With the same operations, the first commit and the evidence give the same commits every time. `Sessions` saves the commits in the same transaction, and opening takes them from the repository. One that is missing is derived again.
 - **A saved evolution has one name.** Under another one, or in another repository, saving it is refused as `Error::Stale`. To go on beside it, start another evolution and tell it the same. Results with the same cause and equal graphs are shared.
 - **All or nothing.** An edit that does not apply refuses the whole call, and the evolution stays as it was. Undoing costs time for what changed, not for what is held.
 - **Rivals have an order.** All edits of a tick form one commit, in ascending order of the occurrences that proposed them. If two replace the same row, the later one stands. A consumer that wants another policy lets one operation decide for both.
@@ -572,7 +572,7 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 - Alternatives with equal inputs run separately unless they share an occurrence, because the occurrence is part of the cause.
 - Each step of a loop takes a tick, which is kept.
 - One trained model has [learned through `Evolution`](performance.md#a-trained-model-that-learns-while-it-reads), on scales and a bonus of its own. Its trained weights did not change, and no consumer outside this repository has done it.
-- A correction that changes a graph derives every later graph again, one commit per tick, and holds the results it replaces until it succeeds. Nothing bounds that memory yet.
+- A correction that changes a graph can derive every later graph again, one commit per tick, and holds the results it replaces until it succeeds. Nothing bounds that memory yet.
 - A change examines everything downstream, even where [only the evidence can have changed](#values-and-evidence), unless the session [skips provenance](#stopping-where-values-stay-the-same).
 - Provenance does not say why a learned graph has the uses it has. A wrong `dependence` is found only by `check`, once it has had an effect.
 - With uses that depend on values, a result that stays the same over many ticks can still need a record per tick, because its history grows.

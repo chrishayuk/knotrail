@@ -109,7 +109,7 @@ Their digest is the **cause** of the result. It also covers the ids of the occur
 
 **The central rule. Equal current outputs never establish equivalent future computation.** An edit that changes no value today can change a later one. Results are therefore reused only if their cause is the same, or if the operation did not look at what changed. The engine never reuses one because an output looks equal, except where the consumer declared that a use depends on the value alone.
 
-**Learning.** Edits proposed at a tick hold from the next tick on. All edits of a tick form one commit. If the past is changed, later graphs are derived again.
+**Learning.** Edits proposed at a tick hold from the next tick on. All edits of a tick form one commit. If the past is changed, the later graphs that this affects are derived again.
 
 **Determinism.** The same graph, evidence and operations give the same results, causes and learned commits. The number of workers, the schedule, what is cached, evaluation on demand and restarts change none of them. This holds only if the consumer keeps to its part:
 
