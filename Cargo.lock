@@ -172,16 +172,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "knotrail-convert"
-version = "0.0.0"
-dependencies = [
- "knotrail",
- "knotrail-cli",
- "rusqlite",
- "serde_json",
-]
-
-[[package]]
 name = "knotrail-import"
 version = "0.8.0"
 dependencies = [
