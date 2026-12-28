@@ -112,8 +112,6 @@ pub const RESULTS: &str =
 pub const ADD_RESULT: &str =
     "INSERT INTO knotrail_result(cause,codec,kind,identity,value,digest,holders)
      VALUES(?1,?2,?3,?4,?5,?6,0)";
-pub const SET_RESULT: &str =
-    "UPDATE knotrail_result SET kind=?2,identity=?3,value=?4,digest=?5 WHERE number=?1";
 pub const HOLD: &str = "UPDATE knotrail_result SET holders=holders+?2 WHERE number=?1";
 /// Numbers go up, so the lowest is the oldest.
 pub const DROP_FREE: &str = "DELETE FROM knotrail_result WHERE number=(
