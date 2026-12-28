@@ -1,6 +1,6 @@
 //! Whether saved sessions are whole, for a recovery and an audit. Only a program that has
 //! sessions can read them.
-use super::{files::found, recover::UnfitCheckpoint, sessions, Repository};
+use super::{advised, files::found, recover::UnfitCheckpoint, sessions, Repository};
 use crate::{
     compute::tables::{self, Failed},
     ordered2::{history::ancestry, Damage, Failure, Store, Verify},
@@ -71,7 +71,7 @@ impl Repository {
     /// nothing. It cannot tell whether an operation would give the same result again.
     pub fn check_sessions(file: &Path) -> Result<(), Failure> {
         found(file)?;
-        read_only::look(file, |db| {
+        let looked = read_only::look(file, |db| {
             // Without sessions nothing more is read.
             if !sessions::are_kept(&db)? {
                 return Ok(());
@@ -89,6 +89,7 @@ impl Repository {
             }
             let tx = db.unchecked_transaction()?;
             tables::check_results(&tx, lineage).map_err(refused)
-        })
+        });
+        looked.map_err(|e| advised(file, e))
     }
 }

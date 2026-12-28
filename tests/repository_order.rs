@@ -837,6 +837,29 @@ fn checkpoints_are_kept_and_those_that_do_not_fit_are_named() {
         let expected = format!("unfit_checkpoints {}{places}", named.len());
         assert_eq!(line, Some(expected.as_str()), "{sql}");
     }
+    // Nothing else is wrong, and a backup would keep it. The session opens without it.
+    let copy = table.desk.scratch.copy("order-checkpoints-alone");
+    let sql = "UPDATE knotrail_checkpoint SET content=zeroblob(9)";
+    let db = Connection::open(copy.file()).unwrap();
+    db.execute_batch(sql).unwrap();
+    drop(db);
+    let dir = Scratch::new("order-checkpoints-new");
+    let refused = Repository::recover(&copy.file(), &dir.file()).map(drop);
+    let Err(Failure::Io(e)) = refused else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(e.kind(), std::io::ErrorKind::InvalidInput);
+    let entry = first.split(':').nth(1).unwrap();
+    let named = format!("entry {entry} of the saved session {PUPIL:?}");
+    assert!(e.to_string().contains(&named), "{e}");
+    assert!(!e.to_string().contains("make a backup"), "{e}");
+    assert!(nothing_left(&dir.file()));
+    let mut repo = Repository::open(&copy.file(), Durability::System).unwrap();
+    let sessions = Arc::new(Sessions::of(&mut repo, saved::Bytes, saved::ROOMY).unwrap());
+    let opened = sessions.open(&repo, PUPIL, saved::Sums, &table.store, saved::LIMITS);
+    let mut session = opened.unwrap().unwrap();
+    session.observe(&tip, [(1, 5)]).unwrap();
+    sessions.save(&mut repo, PUPIL, &mut session).unwrap();
     // A session was lost with it.
     let copy = table.disordered(SEGMENTS, &[0, 1, 4, 3, 2]);
     let sql = "INSERT INTO knotrail_checkpoint SELECT 77,number,content FROM knotrail_checkpoint";

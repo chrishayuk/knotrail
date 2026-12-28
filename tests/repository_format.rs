@@ -235,6 +235,33 @@ fn an_older_repository_and_a_foreign_file_keep_their_log_too() {
         assert!(said.contains(says), "{said}");
     }
 }
+/// Nobody is told to open a file that opening refuses.
+#[test]
+fn a_check_and_a_recovery_refuse_an_older_file_as_opening_does() {
+    let live = Scratch::new("left-checked-live");
+    let db = Connection::open(live.file()).unwrap();
+    db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE ordered2_head(x);")
+        .unwrap();
+    let older = ["graph", "graph-wal"].map(|name| fs::read(live.0.join(name)).unwrap());
+    for (files, says) in [
+        (LEFT, "sessions saved by v0.4 to v0.8"),
+        ([&older[0][..], &older[1]], "knotrail-convert"),
+    ] {
+        let scratch = left("left-checked", files);
+        let file = scratch.file();
+        let before = content(&scratch.0);
+        let opened = refusal(quick(&file));
+        assert!(opened.1.contains(says), "{opened:?}");
+        assert_eq!(refusal(Repository::check_file(&file)), opened);
+        #[cfg(feature = "compute")]
+        assert_eq!(refusal(Repository::check_sessions(&file)), opened);
+        let new = Scratch::new("left-checked-new");
+        let recovered = Repository::recover(&file, &new.file()).map(drop);
+        assert_eq!(refusal(recovered), opened);
+        assert!(content(&new.0).is_empty());
+        assert!(content(&scratch.0) == before);
+    }
+}
 /// SQLite removes the log of a database that is empty or not there.
 #[test]
 fn a_log_whose_database_is_lost_stays() {

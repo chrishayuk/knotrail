@@ -158,6 +158,16 @@ fn stranger(file: &Path) -> Failure {
     };
     at(io::ErrorKind::Interrupted, what, file).into()
 }
+/// Why a file could not be read. The advice to open it is only good for a repository that
+/// this version opens, so any other is refused as [`Repository::open`] refuses it.
+fn advised(file: &Path, failure: Failure) -> Failure {
+    if !is_stopped(&failure) {
+        return failure;
+    }
+    let _turn = Turn::at(file);
+    let judged = judged(file, |db| meta::understood(db, file));
+    judged.err().unwrap_or(failure)
+}
 /// Refuse a name under which something is that creating would destroy.
 fn unused(file: &Path) -> Result<(), Failure> {
     let taken = |what| Err(at(io::ErrorKind::AlreadyExists, what, file).into());
@@ -300,15 +310,7 @@ impl Repository {
             db.execute_batch(sql::ONE_MOMENT)?;
             read(&Self::with(db, file)?)
         });
-        match looked {
-            // The advice to open it is only good for a repository.
-            Err(e) if is_stopped(&e) => {
-                let _turn = Turn::at(file);
-                let judged = judged(file, |db| meta::understood(db, file));
-                Err(judged.err().unwrap_or(e))
-            }
-            looked => looked,
-        }
+        looked.map_err(|e| advised(file, e))
     }
     fn ready(db: Connection, file: &Path, durability: Durability) -> Result<Self, Failure> {
         log_ahead(&db)?;

@@ -2,6 +2,7 @@
 #[cfg(feature = "compute")]
 use super::rescued;
 use super::{
+    advised,
     backup::{copy_rows, free, give_packs, use_log},
     files::{found, hex, take, Files},
     heads,
@@ -281,7 +282,8 @@ impl Repository {
     /// or this is refused as [`InvalidData`](std::io::ErrorKind::InvalidData).
     ///
     /// If nothing is out of order or damaged, this is refused as [`InvalidInput`](std::io::ErrorKind::InvalidInput), and
-    /// [`Self::backup`] does it.
+    /// [`Self::backup`] does it. If only a checkpoint is damaged, the message names it:
+    /// neither of the two repairs that, and the session opens without it.
     ///
     /// **The new one says that it was recovered,** in a note of the kind
     /// `knotrail.recovered` with what this returns, the original and the time of the
@@ -311,7 +313,8 @@ impl Repository {
                 // Somebody can have spoiled an earlier try.
                 file.set_len(0)?;
                 Self::with(db, from)?.recover_into(partial, &files)
-            })?;
+            })
+            .map_err(|e| advised(from, e))?;
             use_log(&mut file)?;
             file.sync_all()?;
             // The packs keep their names before the database gets its own.
@@ -360,8 +363,17 @@ impl Repository {
             e => e,
         })?;
         if was_right {
-            let what = "nothing in it is out of order, so make a backup of it";
-            return Err(at(InvalidInput, what, &self.files.file).into());
+            let mut what = String::from("nothing in it is out of order, so make a backup of it");
+            if let Some(UnfitCheckpoint { entry, session, .. }) =
+                recovered.unfit_checkpoints.first()
+            {
+                what = format!(
+                    "nothing in it is out of order, and only a checkpoint is damaged: that of \
+                     entry {entry} of the saved session {session:?}. Neither this nor a backup \
+                     repairs it. The session opens without it, and may compute more"
+                );
+            }
+            return Err(at(InvalidInput, &what, &self.files.file).into());
         }
         meta::complete(&db)?;
         if let Some(first) = soundness::whole(&db)?.first() {
