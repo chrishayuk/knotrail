@@ -181,12 +181,10 @@ pub fn all_done(trace: &Trace) -> Files {
 }
 /// Go through the calls and show every state that the disk may be in, each once.
 /// `more` random choices are added wherever there are too many to try them all.
-/// Without `has_old`, new parts of a file never show what a removed one held. Stops
-/// at the first error.
+/// New parts of a file can show what a removed one held. Stops at the first error.
 pub fn each_state<E>(
     trace: &Trace,
     device: Device,
-    has_old: bool,
     more: usize,
     mut see: impl FnMut(State) -> Result<(), E>,
 ) -> Result<(), E> {
@@ -211,10 +209,7 @@ pub fn each_state<E>(
             }
             op => waiting.push(Waiting {
                 op,
-                fills: match has_old {
-                    true => gone.fills(op),
-                    false => vec![None],
-                },
+                fills: gone.fills(op),
                 is_cached: false,
             }),
         }

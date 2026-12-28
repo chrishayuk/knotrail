@@ -45,10 +45,6 @@ fn perform(request: Option<&[u8]>, host: Option<Host>) -> Result<Value, Refused>
         "heads" => with(&["store"], &stores::heads),
         "branch" => with(&["store", "name", "from"], &stores::branch),
         "attach" => with(&["store", "segment", "pin"], &stores::attach),
-        "import" => with(
-            &["store", "snapshot", "pin", "branch"],
-            &stores::import_snapshot,
-        ),
         "commit" => with(
             &["store", "parents", "edits", "branch"],
             &stores::commit_edits,

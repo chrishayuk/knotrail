@@ -428,8 +428,6 @@ fn typed_properties_are_canonical_and_block_a_lossy_export() {
         .unwrap();
     let g = Graph::open(&store, tip).unwrap();
     assert_eq!(g.get(1).unwrap().record, b.record());
-    #[cfg(feature = "snapshot")]
-    assert_eq!(export(&g, [0; 32], 1 << 20), Err(Error::Unsupported));
 }
 #[cfg(feature = "sqlite")]
 #[test]
