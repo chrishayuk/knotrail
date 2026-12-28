@@ -134,24 +134,28 @@ pub(super) fn tallies(tx: &Transaction<'_>) -> Result<BTreeMap<i64, Option<Tally
     let mut rows = all.query([])?;
     let mut out = BTreeMap::new();
     while let Some(r) = rows.next()? {
-        let owner = r.get(0)?;
-        let found = match r.get::<_, Option<Pin>>(6)? {
-            None => None,
-            Some(digest) => {
-                let tally = Tally {
-                    turn: r.get(1)?,
-                    rows: r.get(2)?,
-                    sum: Sum::read(&r.get(3)?),
-                    bytes: r.get(4)?,
-                    gaps: r.get(5)?,
-                };
-                let last = r.get::<_, Option<Pin>>(7)?.unwrap_or_default();
-                (seal(owner, &last, &tally) == digest).then_some(tally)
-            }
-        };
-        out.insert(owner, found);
+        out.insert(r.get(0)?, counted(r)?);
     }
     Ok(out)
+}
+/// The same for one of them.
+fn tally_of(tx: &Transaction<'_>, owner: i64) -> Result<Option<Tally>, Failed> {
+    let mut one = tx.prepare_cached(sql::TALLY)?;
+    Ok(one.query_row([owner], counted)?)
+}
+fn counted(r: &rusqlite::Row<'_>) -> rusqlite::Result<Option<Tally>> {
+    let Some(digest) = r.get::<_, Option<Pin>>(6)? else {
+        return Ok(None);
+    };
+    let tally = Tally {
+        turn: r.get(1)?,
+        rows: r.get(2)?,
+        sum: Sum::read(&r.get(3)?),
+        bytes: r.get(4)?,
+        gaps: r.get(5)?,
+    };
+    let last = r.get::<_, Option<Pin>>(7)?.unwrap_or_default();
+    Ok((seal(r.get(0)?, &last, &tally) == digest).then_some(tally))
 }
 /// A statement that has to change one row. If it finds none, its tree is out of order.
 fn one(changed: usize) -> Result<(), Failed> {
@@ -240,6 +244,9 @@ pub(in crate::compute) struct Ledger<'t> {
     is_lost: bool,
     /// Whether a damaged or missing result was met, so that their count says nothing.
     is_miscounted: bool,
+    /// Whether the count of a session can be left out here. Each of these fitted when
+    /// all were read last, and nobody else has written since.
+    is_part: bool,
     /// Every row of the session that is saved, by occurrence and first tick, and where
     /// each ends. None unless that was read.
     own: Option<(i64, Own)>,
@@ -258,6 +265,52 @@ impl<'t> Ledger<'t> {
     /// whoever saves begins again and drops all of them first.
     pub fn open(gate: &'t Gate<'t>) -> Result<Self, Failed> {
         Self::read(gate).map_err(|failed| as_derived(gate.tx(), failed))
+    }
+    /// The same with the counts of the results and of one session alone, if everything
+    /// derived is known to have so many bytes. The count of another session is read if a row
+    /// of it has to go.
+    pub fn open_for(
+        gate: &'t Gate<'t>,
+        session: Option<i64>,
+        held: Option<i64>,
+    ) -> Result<Self, Failed> {
+        let (Some(session), Some(held)) = (session, held) else {
+            return Self::open(gate);
+        };
+        let part = || -> Result<_, Failed> {
+            let tx = gate.tx();
+            Ok((tally_of(tx, RESULTS)?, tally_of(tx, session)?))
+        };
+        let part = part().map_err(|failed| as_derived(gate.tx(), failed))?;
+        let (Some(results), Some(own)) = part else {
+            return Self::open(gate);
+        };
+        let tallies = BTreeMap::from([(RESULTS, results), (session, own)]);
+        Ok(Self {
+            tx: gate.tx(),
+            gate,
+            held,
+            before: tallies
+                .iter()
+                .map(|(id, tally)| (*id, Some(*tally)))
+                .collect(),
+            tallies,
+            is_lost: false,
+            is_miscounted: false,
+            is_part: true,
+            own: None,
+            written: (0, 0, 0),
+        })
+    }
+    /// Read the count of a session that was left out. If it says nothing, whoever saves
+    /// begins again and reads all of them.
+    fn ask(&mut self, session: i64) -> Result<(), Failed> {
+        if self.is_part && !self.tallies.contains_key(&session) {
+            let tally = tally_of(self.tx, session)?.ok_or(Failed::Derived)?;
+            self.tallies.insert(session, tally);
+            self.before.insert(session, Some(tally));
+        }
+        Ok(())
     }
     fn read(gate: &'t Gate<'t>) -> Result<Self, Failed> {
         let tx = gate.tx();
@@ -279,6 +332,7 @@ impl<'t> Ledger<'t> {
             tallies,
             is_lost: before.values().any(Option::is_none),
             is_miscounted: false,
+            is_part: false,
             own: None,
             before,
             written: (0, 0, 0),
@@ -319,6 +373,12 @@ impl<'t> Ledger<'t> {
     /// can be under any row, and others can rest on it. This reads the whole file, since
     /// dropping the rows of a damaged tree can give back pages of another one.
     pub fn forget(&mut self) -> Result<(), Failed> {
+        if self.is_part {
+            for session in Vec::from_iter(tallies(self.tx)?.into_keys()) {
+                self.ask(session)?;
+            }
+            self.is_part = false;
+        }
         self.gate.open()?.forget_results()?;
         for (owner, tally) in &mut self.tallies {
             *tally = Tally::default();
@@ -331,9 +391,12 @@ impl<'t> Ledger<'t> {
         (self.is_lost, self.is_miscounted) = (true, false);
         Ok(())
     }
-    /// Write down the count. Without this the audit finds another one.
-    pub fn close(mut self) -> Result<(), Failed> {
-        self.write().map_err(|failed| as_derived(self.tx, failed))
+    /// Write down the count. Without this the audit finds another one. Returns the bytes
+    /// of everything derived.
+    pub fn close(mut self) -> Result<i64, Failed> {
+        let written = self.write();
+        written.map_err(|failed| as_derived(self.tx, failed))?;
+        Ok(self.held)
     }
     fn write(&mut self) -> Result<(), Failed> {
         if self.is_miscounted {
@@ -675,6 +738,7 @@ impl<'t> Ledger<'t> {
                 // What only counts is there no more, so somebody removed it.
                 break;
             };
+            self.ask(session)?;
             self.drop_row(session, node as Id, &row)?;
             self.set_gaps(session, self.gaps(session) + 1);
         }

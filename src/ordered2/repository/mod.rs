@@ -18,16 +18,22 @@
 //! | `backup` | Copies, and files that nobody needs |
 mod backup;
 mod files;
+#[cfg(feature = "compute")]
+mod frames;
 mod heads;
 mod levels;
 mod meta;
 mod notes;
+#[cfg(feature = "compute")]
+pub(crate) mod pages;
 mod publish;
 mod recover;
 #[cfg(feature = "compute")]
 mod rescued;
 mod restore;
 pub(crate) mod seal;
+#[cfg(feature = "compute")]
+pub(crate) mod seen;
 mod segments;
 pub(crate) mod sessions;
 mod shelf;
@@ -101,6 +107,8 @@ pub struct Repository {
     /// The damage that a check of the whole file found and nobody can repair. From then
     /// on nothing is written here. It is not kept in the file.
     broken: OnceCell<String>,
+    #[cfg(feature = "compute")]
+    seen: seen::Seen,
 }
 /// Let everything here be of one moment. Inside a look or a transaction it is.
 fn at_once<T>(
@@ -331,6 +339,8 @@ impl Repository {
             lineage,
             place,
             broken: OnceCell::new(),
+            #[cfg(feature = "compute")]
+            seen: seen::Seen::default(),
         })
     }
     /// What a SQLite database is, before anything else about it is asked. This
@@ -374,6 +384,24 @@ impl Repository {
     fn is_writable(&self) -> Result<(), Failure> {
         let damage = self.broken.get().cloned();
         damage.map_or(Ok(()), |damage| Err(Failure::File(damage)))
+    }
+    /// Whether a save can go on from the last one without reading everything.
+    #[cfg(all(test, feature = "compute"))]
+    pub(crate) fn has_map(&self) -> bool {
+        self.seen.has_map()
+    }
+    /// Let the commit of the next save fail.
+    #[cfg(all(test, feature = "compute"))]
+    pub(crate) fn refuse_next_save(&mut self) {
+        self.seen.is_refusing = true;
+    }
+    /// Damage a row so that nothing here notices that anybody wrote.
+    #[cfg(all(test, feature = "compute"))]
+    pub(crate) fn hurt_unseen(&mut self, sql: &str, with: impl rusqlite::Params) {
+        let seen = std::mem::take(&mut self.seen);
+        assert_eq!(self.db.execute(sql, with).unwrap(), 1, "{sql}");
+        self.seen = seen;
+        self.seen.pass_over(&self.db, self.place.log().unwrap());
     }
     /// Whether this is lent by [`Self::look`], in a read of its own.
     fn is_looking(&self) -> bool {

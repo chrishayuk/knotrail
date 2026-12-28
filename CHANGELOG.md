@@ -5,6 +5,7 @@
 ### Changed
 
 - **Breaking: `Error::Incomplete` is new, and `Error::Missing` now only says that what was asked for is not there.** If a store lacks an object that a graph names, that says nothing about whether an occurrence exists. Before, it was said to be missing, and `merge`, `revert` and `requalify_at` could take it for a conflict or for a replacement that never was there. That happened for example with commits of a saved evolution that another process had corrected and compacted. In v0.9.0. The C interface calls it `incomplete`.
+- **A save that goes on from one before no longer reads the whole log of its session, the list of all sessions and all counts.** It reads what it wrote, what stood on the pages that it wrote over, and a stretch of the log that goes round. The first save through a `Repository`, one after another process wrote and `tables::save` read everything as before. **Damage that a save does not cause is noticed later than in v0.9.0:** in an old entry before the log has grown by a third, and in the row of another session when anything reads the list. The [format](docs/session-format.md) says what is noticed when.
 - `Graph::occurrence` is new. It returns `None` for one that the graph does not have, and an error if that cannot be told.
 
 ## [v0.9.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.9.0) — 2026-12-28

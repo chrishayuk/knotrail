@@ -64,6 +64,7 @@ pub const SET_SESSION: &str = "UPDATE knotrail_session SET content=?2,digest=?3 
 pub const ADD_ENTRY: &str = "INSERT INTO knotrail_log(session,number,entry,digest)
      VALUES(?1,?2,?3,?4)";
 pub const ENTRY: &str = "SELECT entry,digest FROM knotrail_log WHERE session=?1 AND number=?2";
+pub const ENTRY_DIGEST: &str = "SELECT digest FROM knotrail_log WHERE session=?1 AND number=?2";
 pub const ENTRIES: &str =
     "SELECT number,entry,digest FROM knotrail_log WHERE session=?1 ORDER BY number";
 pub const ENTRIES_FROM: &str = "SELECT number,entry,digest FROM knotrail_log
@@ -142,13 +143,21 @@ pub const END_OF: &str = concat!(
     last_of!("s.id"),
     ") FROM knotrail_session s WHERE s.id=?1"
 );
+macro_rules! tallies {
+    ($owners:literal) => {
+        concat!(
+            "SELECT o.id,t.turn,t.rows,t.sum,t.bytes,t.gaps,t.digest,(",
+            last_of!("o.id"),
+            ") FROM (",
+            $owners,
+            ") o LEFT JOIN knotrail_derived t ON t.session=o.id"
+        )
+    };
+}
 /// What is counted for every session and for the results, also where no row says it.
-pub const TALLIES: &str = concat!(
-    "SELECT o.id,t.turn,t.rows,t.sum,t.bytes,t.gaps,t.digest,(",
-    last_of!("o.id"),
-    ") FROM (SELECT 0 AS id UNION ALL SELECT id FROM knotrail_session) o
-     LEFT JOIN knotrail_derived t ON t.session=o.id"
-);
+pub const TALLIES: &str = tallies!("SELECT 0 AS id UNION ALL SELECT id FROM knotrail_session");
+/// The same for one of them.
+pub const TALLY: &str = tallies!("SELECT ?1 AS id");
 pub const SET_TALLY: &str =
     "INSERT OR REPLACE INTO knotrail_derived(session,turn,rows,sum,bytes,gaps,digest)
      VALUES(?1,?2,?3,?4,?5,?6,?7)";
