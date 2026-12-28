@@ -11,12 +11,20 @@ use crate::{
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use std::{
-    io::ErrorKind::{Interrupted, Unsupported},
+    fs::File,
+    io::{
+        self,
+        ErrorKind::{Interrupted, Unsupported},
+        Read as _,
+    },
+    ops::Range,
     path::{Path, PathBuf},
 };
 
 /// "KTRL". SQLite keeps it in the header of the file.
 const APPLICATION: i64 = 0x4b54_524c;
+/// Where it stands there.
+const APPLICATION_AT: Range<usize> = 68..72;
 const FORMAT: i64 = 2;
 /// The table that versions before 0.9 always made.
 const OLDER: &str = "ordered2_head";
@@ -151,14 +159,50 @@ pub(super) fn recognise(db: &Connection) -> rusqlite::Result<Recognised> {
         _ => Recognised::Other,
     })
 }
-/// Whether the database says without its log that it is a repository of this kind.
-/// Creating one writes that before there is a log.
+/// Whether the database says without its log that it is a repository, of whatever
+/// format. Creating one writes that before there is a log.
 pub(super) fn is_ours(file: &Path) -> bool {
     let application = |db: &Connection| db.pragma_query_value(None, sql::APPLICATION, |r| r.get(0));
-    read_only::alone(file, application) == Some(APPLICATION)
+    read_only::alone(file, |db| application(db).ok()) == Some(APPLICATION)
+}
+/// Whether a writer of this version may put in order what a stopped process left at
+/// a repository. It may if the database says this format without its log, or if only
+/// the creation was begun, and not even a format can be read.
+pub(super) fn may_repair(file: &Path) -> bool {
+    match read_only::alone(file, |db| format(db).ok()) {
+        Some(format) => format == FORMAT,
+        None => read_only::never_was(file),
+    }
+}
+/// Whether a file that a stopped process was creating is empty or begins like a
+/// repository. Creating one writes its first page first. Ask this only if nobody has
+/// the file open, since reading it without SQLite ends the locks of this process.
+pub(super) fn is_begun(file: &Path) -> io::Result<bool> {
+    let mut begins = vec![];
+    let end = APPLICATION_AT.end as u64;
+    File::open(file)?.take(end).read_to_end(&mut begins)?;
+    let number = begins.get(APPLICATION_AT);
+    let is_ours = number == Some(&(APPLICATION as u32).to_be_bytes()[..]);
+    Ok(begins.is_empty() || is_ours)
+}
+fn format(db: &Connection) -> Result<i64, Failure> {
+    let format = db.query_row(sql::FORMAT, [], |r| r.get(0)).optional()?;
+    format.ok_or(Failure::Damaged(Damage::Repository))
+}
+/// Refuse what [`read`] refuses because this version does not know it. This compares
+/// no lists.
+pub(super) fn understood(db: &Connection, file: &Path) -> Result<(), Failure> {
+    let is_known = expect(db, file).is_ok()
+        && format(db).is_ok_and(|format| format == FORMAT)
+        && features(db, file, Need::Read).is_ok()
+        && parts(db, file).is_ok();
+    match is_known {
+        true => Ok(()),
+        false => read(db, file, PathBuf::new()).map(drop),
+    }
 }
 /// Refuse what is no repository by its name.
-pub(super) fn expect(db: &Connection, file: &Path) -> Result<(), Failure> {
+fn expect(db: &Connection, file: &Path) -> Result<(), Failure> {
     let refuse = |what: &str| Err(at(Unsupported, what, file).into());
     match recognise(db)? {
         Recognised::Repository => Ok(()),
@@ -180,8 +224,7 @@ pub(super) fn expect(db: &Connection, file: &Path) -> Result<(), Failure> {
 pub(super) fn read(db: &Connection, file: &Path, real: PathBuf) -> Result<(Pin, Files), Failure> {
     let refuse = |kind, what: &str| Err(at(kind, what, file).into());
     expect(db, file)?;
-    let format = db.query_row(sql::FORMAT, [], |r| r.get(0)).optional()?;
-    let format: i64 = format.ok_or(Failure::Damaged(Damage::Repository))?;
+    let format = format(db)?;
     if format != FORMAT {
         let what = format!("a repository of format {format}, and this version reads {FORMAT}");
         return refuse(Unsupported, &what);

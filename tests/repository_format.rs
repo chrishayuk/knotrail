@@ -11,6 +11,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
     path::{Path, PathBuf},
+    thread,
 };
 use stored::*;
 
@@ -243,24 +244,96 @@ fn a_log_whose_database_is_lost_stays() {
     let said = untouched(&scratch.file(), None);
     assert!(said.contains("no such file"), "{said}");
 }
-/// Opening would undo what a stopped process had begun.
+/// Opening would undo what a stopped process had begun, down to nothing if that was
+/// to create the file.
 #[test]
 fn a_foreign_file_keeps_its_journal() {
-    let live = Scratch::new("left-journal-live");
-    let db = Connection::open(live.file()).unwrap();
-    db.execute_batch(
-        "CREATE TABLE compute_session(data);
-        PRAGMA cache_size=1; BEGIN IMMEDIATE;
-        INSERT INTO compute_session VALUES(zeroblob(500000));",
-    )
-    .unwrap();
-    let scratch = Scratch::new("left-journal");
-    for (path, bytes) in content(&live.0) {
-        fs::write(scratch.0.join(path.file_name().unwrap()), bytes).unwrap();
+    const TABLE: &str = "CREATE TABLE compute_session(data);";
+    const MUCH: &str = "PRAGMA cache_size=1; BEGIN IMMEDIATE;";
+    const FILL: &str = "INSERT INTO compute_session VALUES(zeroblob(500000));";
+    for (sql, says) in [
+        ([TABLE, MUCH, FILL].concat(), "the program that wrote it"),
+        ([MUCH, TABLE, FILL].concat(), "while it created the file"),
+    ] {
+        let live = Scratch::new("left-journal-live");
+        let db = Connection::open(live.file()).unwrap();
+        db.execute_batch(&sql).unwrap();
+        let scratch = Scratch::new("left-journal");
+        for (path, bytes) in content(&live.0) {
+            fs::write(scratch.0.join(path.file_name().unwrap()), bytes).unwrap();
+        }
+        assert!(fs::metadata(scratch.file()).unwrap().len() > 0);
+        assert!(scratch.0.join("graph-journal").exists());
+        let said = untouched(&scratch.file(), None);
+        assert!(said.contains(says), "{said}");
+        // Nor is the journal lost if the database is.
+        fs::remove_file(scratch.file()).unwrap();
+        untouched(&scratch.file(), None);
     }
-    assert!(scratch.0.join("graph-journal").exists());
-    let said = untouched(&scratch.file(), None);
-    assert!(said.contains("the program that wrote it"), "{said}");
+}
+/// What a later version may write. The format and a feature can be only in the log, and
+/// the table that names the format can be another one.
+#[test]
+fn a_repository_of_a_later_version_keeps_its_log() {
+    const OTHER_TABLE: &str = "ALTER TABLE knotrail_meta RENAME COLUMN format TO later";
+    const LATER: &str = "UPDATE knotrail_meta SET format=3";
+    const FEATURE: &str = "INSERT INTO knotrail_feature VALUES('later',1,'read')";
+    const EMPTY: &str = "PRAGMA wal_checkpoint(TRUNCATE)";
+    const MORE: &str = "CREATE TABLE more(x)";
+    for (change, says) in [
+        (LATER, "format 3,"),
+        (FEATURE, "without the feature later"),
+        (OTHER_TABLE, ""),
+    ] {
+        for is_in_log in [true, false] {
+            let (_, live) = published("later-live");
+            let db = Connection::open(live.file()).unwrap();
+            db.execute_batch(change).unwrap();
+            if change == FEATURE {
+                seal::seal(&db);
+            }
+            if !is_in_log {
+                db.query_row(EMPTY, [], |_| Ok(())).unwrap();
+                db.execute_batch(MORE).unwrap();
+            }
+            let (index, alone) = (Scratch::new("later-index"), Scratch::new("later-alone"));
+            for (path, bytes) in content(&live.0) {
+                let name = path.file_name().unwrap();
+                fs::write(index.0.join(name), &bytes).unwrap();
+                if name != "graph-shm" {
+                    fs::write(alone.0.join(name), &bytes).unwrap();
+                }
+            }
+            assert!(index.0.join("graph-shm").exists());
+            for scratch in [index, alone] {
+                let said = untouched(&scratch.file(), Some(Recognised::Repository));
+                assert!(said.contains(says), "{said}");
+            }
+        }
+    }
+}
+/// Threads that open one repository at once, with a log to be read, do not take the
+/// right to write from each other.
+#[test]
+fn many_threads_open_what_was_left_and_write() {
+    let (sample, live) = (Sample::new(), Scratch::new("left-many-live"));
+    let _repository = sample.publish(&live.file());
+    for round in 0..20 {
+        let scratch = Scratch::new("left-many");
+        for (path, bytes) in content(&live.0) {
+            fs::write(scratch.0.join(path.file_name().unwrap()), bytes).unwrap();
+        }
+        thread::scope(|scope| {
+            for thread in 0..4 {
+                let file = scratch.file();
+                scope.spawn(move || {
+                    let mut repository = quick(&file).unwrap();
+                    let branch = format!("{round} {thread}");
+                    repository.branch(&branch, "main").unwrap();
+                });
+            }
+        });
+    }
 }
 /// What is refused for others is still repaired for a repository.
 #[test]

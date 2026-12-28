@@ -38,7 +38,7 @@ use super::{
     Failure, Store,
 };
 use crate::{
-    database::{is_empty, log_ahead},
+    database::{is_busy, is_empty, log_ahead},
     read_only, Pin,
 };
 use files::{connect_safely, exists, found, is_lost, unread, Files};
@@ -49,6 +49,7 @@ use shelf::Shelf;
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    sync::{Mutex, MutexGuard, PoisonError},
 };
 
 /// What an acknowledged publication has reached.
@@ -101,56 +102,94 @@ fn at_once<T>(
         .transpose()?;
     read(db)
 }
+/// Held while a file is judged and until it is open. If a thread began to write while
+/// another one only looks, SQLite would refuse its writes.
+static OPENING: Mutex<()> = Mutex::new(());
+fn opening() -> MutexGuard<'static, ()> {
+    OPENING.lock().unwrap_or_else(PoisonError::into_inner)
+}
 /// Find out what a file is before anything opens it for writing, which can already
 /// change it: a log that a stopped process left goes into the database, and the
-/// files beside it go away. Only a repository of this version is left to that.
+/// files beside it go away. Only a repository of a format and with features that
+/// this version knows is left to that.
 fn judged(file: &Path, judge: impl Fn(&Connection) -> Result<(), Failure>) -> Result<(), Failure> {
-    if meta::is_ours(file) {
+    let is_ours = meta::is_ours(file);
+    // Without a log the database says it alone. Only a refusal has to be sure.
+    if is_ours
+        && !read_only::has_log(&target(file))?
+        && read_only::alone(file, |db| judge(db).ok()).is_some()
+    {
         return Ok(());
     }
     match read_only::look_whatever(file, |db| judge(&db)) {
-        Err(e) if is_stopped(&e) => match read_only::never_was(file) {
-            true => Ok(()),
-            false => Err(stranger(file)),
-        },
+        Err(e) if is_ours && is_unsure(&e) && meta::may_repair(file) => Ok(()),
+        Err(e) if is_stopped(&e) => Err(stranger(file)),
         judged => judged,
     }
 }
 fn is_stopped(failure: &Failure) -> bool {
     matches!(failure, Failure::Io(e) if e.kind() == io::ErrorKind::Interrupted)
 }
+/// Whether a file could not be judged because of its state, or of others who use it.
+fn is_unsure(failure: &Failure) -> bool {
+    match failure {
+        Failure::Database(e) => is_busy(e) || read_only::is_passing(e),
+        Failure::Io(e) => e.kind() == io::ErrorKind::ResourceBusy || is_stopped(failure),
+        _ => false,
+    }
+}
 fn stranger(file: &Path) -> Failure {
-    let what = "a process was stopped here, and it is no repository of this version. Open it \
-        once with the program that wrote it";
+    let what = match read_only::never_was(file) {
+        true => {
+            "a process was stopped here while it created the file. Create it again with the \
+                program that was at it"
+        }
+        false => {
+            "a process was stopped here, and it is no repository that this version can \
+                repair. Open it once with the program that wrote it"
+        }
+    };
     at(io::ErrorKind::Interrupted, what, file).into()
+}
+/// Refuse a name under which something is that creating would destroy.
+fn unused(file: &Path) -> Result<(), Failure> {
+    let taken = |what| Err(at(io::ErrorKind::AlreadyExists, what, file).into());
+    if is_lost(file)? {
+        return taken("there are packs of a repository with this name");
+    }
+    if file.try_exists()? {
+        let judged = judged(file, |db| match is_empty(db)? {
+            true => Ok(()),
+            false => Err(exists(file)),
+        });
+        return match judged {
+            // Creating a repository was begun.
+            Err(e) if is_stopped(&e) && read_only::never_was(file) && meta::is_begun(file)? => {
+                Ok(())
+            }
+            judged => judged,
+        };
+    }
+    // SQLite would remove either.
+    let real = target(file);
+    match read_only::has_log(&real)? || read_only::has_journal(&real)? {
+        true => taken("there is the log or journal of a database with this name"),
+        false => Ok(()),
+    }
 }
 impl Repository {
     /// Create a repository in a new file. Its directory must exist.
     ///
     /// Refuses a file that holds anything as [`io::ErrorKind::AlreadyExists`].
     /// An empty one is taken, since creating may have been interrupted there.
-    /// Refuses in the same way while packs of that name lie there. They can be
-    /// all that is left of a repository whose database was lost.
+    /// Refuses in the same way while packs, a log or a journal of that name lie
+    /// there. They can be all that is left of a database that was lost.
     ///
     /// If somebody else reads the new file for more than five seconds just then,
     /// this fails as busy, and the repository is there. Open it.
     pub fn create(file: &Path, durability: Durability) -> Result<Self, Failure> {
-        if is_lost(file)? {
-            let what = "there are packs of a repository with this name";
-            return Err(at(io::ErrorKind::AlreadyExists, what, file).into());
-        }
-        match file.try_exists()? {
-            true => judged(file, |db| match is_empty(db)? {
-                true => Ok(()),
-                false => Err(exists(file)),
-            })?,
-            // SQLite would remove it.
-            false if read_only::has_log(&target(file))? => {
-                let what = "there is the log of a database with this name";
-                return Err(at(io::ErrorKind::AlreadyExists, what, file).into());
-            }
-            false => {}
-        }
+        let _opening = opening();
+        unused(file)?;
         let mut db = connect_safely(file, OpenFlags::SQLITE_OPEN_CREATE)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if !is_empty(&tx)? {
@@ -162,11 +201,15 @@ impl Repository {
     }
     /// Open a repository that is there. This never creates one, so a mistyped
     /// path is [`io::ErrorKind::NotFound`]. Any other database is
-    /// [`io::ErrorKind::Unsupported`]. It is known before anything could be written,
-    /// so neither the file nor what lies beside it changes. So is a repository
+    /// [`io::ErrorKind::Unsupported`]. So is a repository
     /// that a version before 0.9 wrote, one of a later format, and one with a
     /// feature that this version has to know to read it. The message says which.
-    /// One that was never finished is [`io::ErrorKind::Interrupted`].
+    /// **All of these stay as they are, with what lies beside them.** They are known
+    /// before anything opens them for writing. If another process puts a file in the
+    /// place of one that was just judged, that does not hold.
+    ///
+    /// One that was never finished is [`io::ErrorKind::Interrupted`], and so is a file
+    /// of another program that was stopped while it wrote.
     ///
     /// Every pack must be there with its length. If the database is there and
     /// empty beside packs of its name, it is refused as lost.
@@ -178,7 +221,8 @@ impl Repository {
     /// [`Self::look`] at the same file. Writes would be refused.
     pub fn open(file: &Path, durability: Durability) -> Result<Self, Failure> {
         found(file)?;
-        judged(file, |db| meta::expect(db, file))?;
+        let _opening = opening();
+        judged(file, |db| meta::understood(db, file))?;
         let db = connect_safely(file, OpenFlags::empty())?;
         at_once(&db, |db| meta::read(db, file, PathBuf::new()))?;
         Self::ready(db, file, durability)
@@ -248,7 +292,9 @@ impl Repository {
         match looked {
             // The advice to open it is only good for a repository.
             Err(e) if is_stopped(&e) => {
-                Err(judged(file, |db| meta::expect(db, file)).err().unwrap_or(e))
+                let _opening = opening();
+                let judged = judged(file, |db| meta::understood(db, file));
+                Err(judged.err().unwrap_or(e))
             }
             looked => looked,
         }
@@ -281,8 +327,9 @@ impl Repository {
         if meta::is_ours(file) {
             return Ok(Recognised::Repository);
         }
+        let _opening = opening();
         match read_only::look_whatever(file, |db| Ok(meta::recognise(&db)?)) {
-            Err(e) if is_stopped(&e) && !read_only::never_was(file) => Err(stranger(file)),
+            Err(e) if is_stopped(&e) => Err(stranger(file)),
             recognised => recognised,
         }
     }
