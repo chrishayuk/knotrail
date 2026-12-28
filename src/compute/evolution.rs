@@ -88,7 +88,7 @@ impl<O: Evolve> Evolution<O> {
     ) -> Outcome<(Self, Evolved), O> {
         let mut evolution = Self::with_commits(session, store, commits)?;
         // Nothing is known of any later tick, so each graph holds until the next one.
-        let evolved = evolution.derive(store, from, Session::redirect_rest)?;
+        let evolved = evolution.derive(store, from, (true, true), Session::redirect_rest)?;
         Ok((evolution, evolved))
     }
     /// Go on from saved evidence with the commit of every tick known, on which the
@@ -170,7 +170,7 @@ impl<O: Evolve> Evolution<O> {
         let run = |evolution: &mut Self| {
             let tip = Graph::open(store, evolution.session.revision())?;
             evolution.session.observe(&tip, values)?;
-            evolution.advance(store, tick, Some(tick))
+            evolution.advance(store, tick, Some(tick), false)
         };
         concluded(self, run, |evolution, is_done| {
             evolution.session.end_tick(tick, is_done)
@@ -186,29 +186,29 @@ impl<O: Evolve> Evolution<O> {
         node: Id,
         value: Option<O::Value>,
     ) -> Outcome<Evolved, O> {
-        self.rewrite(store, tick, |session, store| {
+        self.rewrite(store, tick, false, |session, store| {
             let tip = Graph::open(store, session.revision())?;
             session.intervene(&tip, tick, node, value).map(|_| ())
         })
     }
     /// See [`Session::withdraw`]. Later graphs are derived again.
     pub fn withdraw(&mut self, store: &mut Store<'_>, tick: u64, node: Id) -> Outcome<Evolved, O> {
-        self.rewrite(store, tick, |session, store| {
+        self.rewrite(store, tick, false, |session, store| {
             let tip = Graph::open(store, session.revision())?;
             session.withdraw(&tip, tick, node).map(|_| ())
         })
     }
     /// See [`Session::reinstate`]. Later graphs are derived again.
     pub fn reinstate(&mut self, store: &mut Store<'_>, tick: u64, node: Id) -> Outcome<Evolved, O> {
-        self.rewrite(store, tick, |session, store| {
+        self.rewrite(store, tick, false, |session, store| {
             let tip = Graph::open(store, session.revision())?;
             session.reinstate(&tip, tick, node).map(|_| ())
         })
     }
     /// Start from another commit in the same store and learn again from the
-    /// same evidence.
+    /// same evidence, also if it is the commit that it started from.
     pub fn rebase(&mut self, store: &mut Store<'_>, base: Pin) -> Outcome<Evolved, O> {
-        self.rewrite(store, 0, |session, store| {
+        self.rewrite(store, 0, true, |session, store| {
             session.redirect(0, &Graph::open(store, base)?)?;
             session.tell(Note::Rebase {
                 base: Box::new(base),
@@ -222,13 +222,14 @@ impl<O: Evolve> Evolution<O> {
         &mut self,
         store: &mut Store<'_>,
         tick: u64,
+        is_unknown: bool,
         change: impl FnOnce(&mut Session<O>, &Store<'_>) -> Outcome<(), O>,
     ) -> Outcome<Evolved, O> {
         self.session.restart();
         self.session.begin();
         let run = |evolution: &mut Self| {
             change(&mut evolution.session, store)?;
-            evolution.advance(store, tick, None)
+            evolution.advance(store, tick, None, is_unknown)
         };
         concluded(self, run, |evolution, is_done| {
             evolution.session.end(is_done)
@@ -274,10 +275,14 @@ impl<O: Evolve> Evolution<O> {
         store: &mut Store<'_>,
         from: u64,
         added: Option<u64>,
+        is_unknown: bool,
     ) -> Outcome<Evolved, O> {
-        let mut evolved = self.derive(store, from, |session, tick, graph| {
-            session.redirect(tick, graph).map(|_| ())
-        })?;
+        // Otherwise the graph of that tick and what was learned from it stand.
+        let is_new = added.is_some() || is_unknown;
+        let mut evolved =
+            self.derive(store, from, (is_new, is_unknown), |session, tick, graph| {
+                session.redirect(tick, graph).map(|_| ())
+            })?;
         if self.options().evaluation == Evaluation::Eager {
             let tip = self.tip(store)?;
             evolved
@@ -289,17 +294,23 @@ impl<O: Evolve> Evolution<O> {
     /// Derive the graphs that follow from a change at one tick.
     ///
     /// A recorded graph still follows from the one before it, unless that one
-    /// or a result of an editor has changed. Other ticks are not visited.
+    /// or a result of an editor has changed. Other ticks are not visited. A result
+    /// that was only given up or lost says the same as before, so neither is a tick
+    /// where nothing else is missing.
+    ///
+    /// The first tick is new if nothing was learned from it yet, and later ones are if
+    /// their graph has changed. If all is unknown, no recorded graph counts and every
+    /// tick is visited.
     fn derive(
         &mut self,
         store: &mut Store<'_>,
         from: u64,
+        (mut is_new, is_unknown): (bool, bool),
         redirect: fn(&mut Session<O>, u64, &Graph<'_>) -> Outcome<(), O>,
     ) -> Outcome<Evolved, O> {
+        let is_unknown = is_unknown || self.session.doubts_learned();
         let mut evolved = Evolved::default();
         let mut next_tick = Some(from);
-        // The first tick, and those whose graph has changed.
-        let mut is_new = true;
         while let Some(tick) = next_tick.filter(|tick| *tick < self.session.ticks()) {
             let (here, recorded) = (self.session.pin(tick)?, self.session.pin(tick + 1)?);
             self.session.meter().proceed()?;
@@ -307,10 +318,17 @@ impl<O: Evolve> Evolution<O> {
             let (ops, meter) = (self.session.operations(), self.session.meter());
             self.editors.follow(ops, meter, store, here)?;
             let editors = self.editors.now();
-            if !is_new && !self.session.is_stale(tick, editors) {
+            if !is_new && !self.session.is_to_learn(tick, editors, is_unknown) {
                 // What is in doubt here proposes nothing any more.
-                next_tick = self.session.next_stale(tick + 1, self.editors.ever());
+                let ever = self.editors.ever();
+                next_tick = self.session.next_to_learn(tick + 1, ever, is_unknown);
                 continue;
+            }
+            if is_new || is_unknown {
+                // Evidence can name an occurrence that this graph lacks.
+                for id in self.session.state().evidence.at(tick) {
+                    Refusal::unless(graph.get(id), Refusal::Stranded(id))?;
+                }
             }
             // Otherwise one that never stopped would not look at this tick.
             let is_own = is_new || self.session.is_in_doubt(tick, editors);
@@ -334,7 +352,7 @@ impl<O: Evolve> Evolution<O> {
             }
             next_tick = Some(tick + 1);
             if next == recorded {
-                next_tick = self.next_to_learn(store, tick + 1)?;
+                next_tick = self.next_to_learn(store, tick + 1, is_unknown)?;
                 is_new = false;
             } else {
                 is_new = true;
@@ -347,15 +365,20 @@ impl<O: Evolve> Evolution<O> {
     /// The next tick with an editor in doubt. What was an editor only in a graph that
     /// no tick has any more does not count: a session that was opened again does not
     /// know of it, and both have to do the same work.
-    fn next_to_learn(&self, store: &Store<'_>, mut from: u64) -> Result<Option<u64>, Error> {
+    fn next_to_learn(
+        &self,
+        store: &Store<'_>,
+        mut from: u64,
+        is_unknown: bool,
+    ) -> Result<Option<u64>, Error> {
         let (session, ever) = (&self.session, self.editors.ever());
-        while let Some(tick) = session.next_stale(from, ever) {
+        while let Some(tick) = session.next_to_learn(from, ever, is_unknown) {
             if tick >= session.ticks() {
                 break;
             }
             let graph = Graph::open(store, session.pin(tick)?)?;
             for id in ever {
-                let is_in_doubt = session.state().stale.contains((tick, *id));
+                let is_in_doubt = session.is_to_learn(tick, &BTreeSet::from([*id]), is_unknown);
                 if is_in_doubt
                     && graph.contains(*id)?
                     && session.operations().is_editor(&graph.get(*id)?)
@@ -394,10 +417,6 @@ impl<O: Evolve> Evolution<O> {
         is_own: bool,
         trace: &mut Trace,
     ) -> Outcome<Vec<Edit>, O> {
-        // Evidence can name an occurrence that no longer exists by then.
-        for id in self.session.state().evidence.at(tick) {
-            Refusal::unless(graph.get(id), Refusal::Stranded(id))?;
-        }
         let nodes = self.editors.now().iter().copied();
         trace.extend(self.session.establish(graph, tick, nodes)?);
         let mut edits = vec![];

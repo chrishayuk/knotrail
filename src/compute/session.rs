@@ -123,6 +123,8 @@ pub struct Session<O: Operations> {
     /// followed through these twice. Whoever computes with each change computes
     /// them once the graphs are known.
     affected: BTreeSet<Place>,
+    /// See [`Session::doubts_learned`]. Never taken back.
+    doubts_learned: bool,
 }
 impl<O: Operations> Session<O> {
     /// Follow a graph from before its first tick. Nothing runs yet, but without
@@ -182,6 +184,7 @@ impl<O: Operations> Session<O> {
             is_remaking: false,
             went_on_from: 0,
             affected: BTreeSet::new(),
+            doubts_learned: false,
             options,
         }
     }
@@ -383,16 +386,35 @@ impl<O: Operations> Session<O> {
     pub(super) fn pin(&self, tick: u64) -> Result<Pin, Error> {
         self.state.revisions.at(tick).ok_or(Error::Missing)
     }
-    /// The first tick from the given one on with a stale result at any of
-    /// these occurrences.
-    pub(super) fn next_stale(&self, tick: u64, nodes: &BTreeSet<Id>) -> Option<u64> {
-        let next = |id: &Id| self.state.stale.next(*id, tick);
-        nodes.iter().filter_map(next).min()
+    /// The first tick from this one on where one of these occurrences has to be
+    /// computed to know which graph follows. See [`Session::is_to_learn`].
+    pub(super) fn next_to_learn(
+        &self,
+        tick: u64,
+        nodes: &BTreeSet<Id>,
+        is_unknown: bool,
+    ) -> Option<u64> {
+        if is_unknown {
+            let next = |id: &Id| self.state.stale.next(*id, tick);
+            return nodes.iter().filter_map(next).min();
+        }
+        let mut places = self.affected.range((tick, 0)..);
+        let place = places.find(|(_, id)| nodes.contains(id));
+        place.map(|(tick, _)| *tick)
     }
-    /// Whether something at a tick is in doubt at any of these occurrences.
-    pub(super) fn is_stale(&self, tick: u64, nodes: &BTreeSet<Id>) -> bool {
+    /// Whether one of these occurrences has to be computed at a tick to know which
+    /// graph follows: this call put it in doubt, or it is in doubt at all and the
+    /// graphs that were recorded do not count.
+    pub(super) fn is_to_learn(&self, tick: u64, nodes: &BTreeSet<Id>, is_unknown: bool) -> bool {
         let mut places = nodes.iter().map(|id| (tick, *id));
-        places.any(|place| self.state.stale.contains(place))
+        places.any(|place| {
+            self.state.stale.contains(place) && (is_unknown || self.affected.contains(&place))
+        })
+    }
+    /// Whether graphs that were learned may be wrong, because a result was. The log
+    /// says so of the checkpoints of this session, also after a restart.
+    pub(super) fn doubts_learned(&self) -> bool {
+        self.doubts_learned || self.checkpoints().iter().any(|s| s.is_refuted)
     }
     /// Whether something at a tick is in doubt at any of these occurrences, and not
     /// only because it was lost.
@@ -433,6 +455,7 @@ impl<O: Operations> Session<O> {
     /// Give up every result, wherever it is remembered.
     fn give_up(&mut self) {
         self.state.give_up();
+        self.doubts_learned = true;
         self.memo.clear();
     }
     /// The number of entries and the digest of the last one in the last save that

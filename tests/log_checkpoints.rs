@@ -17,6 +17,9 @@ use random::Random;
 use std::{collections::BTreeSet, sync::atomic::Ordering::Relaxed};
 
 const HISTORIES: u64 = 40;
+/// Counts ticks, for itself alone.
+const COUNTS: u64 = 3;
+const LEARNERS: [u64; 2] = [4, 7];
 const STEPS: usize = 60;
 
 /// A store with these commits and nothing else.
@@ -413,6 +416,41 @@ fn a_refuted_checkpoint_takes_those_confirmed_from_it_along() {
     assert_eq!((receipt.finding, receipt.from), (None, 0));
     assert_eq!(e.admit(&receipt), Ok(true));
     assert_eq!(authority(&e), [false, false, true]);
+}
+/// What was learned from a wrong result is wrong too. So once a difference was found,
+/// a change learns every later graph again, and does not only follow what it reaches.
+#[test]
+fn after_a_difference_later_graphs_are_learned_again() {
+    for is_refuted in [false, true] {
+        let mut store = Store::new();
+        let first = build(&mut store, &[], &base(0.0));
+        let graph = Graph::open(&store, first).unwrap();
+        let mut e = Evolution::new(Pupil::default(), &graph, LIMITS).unwrap();
+        let (mut log, saved) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
+        e.hand_over(saved).unwrap();
+        for value in [1.0, 0.75, 0.375, 0.5] {
+            e.observe(&mut store, [(PROMPT, value), (WAITS, 1.0)])
+                .unwrap();
+        }
+        let entry = mark(&mut log, &mut e, &store);
+        let mut receipt = verify(&log, entry, &mut store, 0);
+        if is_refuted {
+            receipt.finding = Some(Finding::Result { tick: 0, node: 5 });
+        }
+        e.admit(&receipt).unwrap();
+        e.change_options(|o| {
+            o.remembered = 0;
+            o.evaluation = Evaluation::OnDemand;
+        });
+        e.release(&store, 4).unwrap();
+        // No learner reads this one.
+        e.intervene(&mut store, 0, COUNTS, Some(1.0)).unwrap();
+        let is_learned = |tick| {
+            let mut learners = LEARNERS.iter();
+            learners.all(|id| e.session().value(tick, *id).is_some())
+        };
+        assert_eq!([1, 2, 3].map(is_learned), [is_refuted; 3]);
+    }
 }
 #[test]
 fn a_receipt_that_starts_from_a_refuted_checkpoint_says_nothing() {
