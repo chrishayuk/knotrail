@@ -1,9 +1,10 @@
 #![cfg(all(feature = "compute", feature = "sqlite", unix))]
 //! Faults that made a repository or a saved session lose data, or say that
 //! something was done when it was not.
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[cfg(any(all(target_os = "macos", target_arch = "aarch64"), target_os = "linux"))]
 #[allow(dead_code)]
-#[path = "stored/calls.rs"]
+#[cfg_attr(target_os = "macos", path = "stored/calls.rs")]
+#[cfg_attr(target_os = "linux", path = "stored/calls_linux.rs")]
 mod calls;
 #[cfg(target_os = "macos")]
 #[path = "stored/disk.rs"]
@@ -153,7 +154,7 @@ fn a_backup_takes_no_name_that_is_in_use() {
     repo.backup(&scratch.0.join("other")).unwrap();
 }
 /// Told where to stop while it makes a backup.
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[cfg(any(all(target_os = "macos", target_arch = "aarch64"), target_os = "linux"))]
 #[test]
 fn a_process_that_makes_a_backup() {
     let Some(told) = told() else { return };
@@ -162,12 +163,14 @@ fn a_process_that_makes_a_backup() {
     let run = || sample.work(Work::Backup, Path::new(&told[1]));
     calls::with(calls::Fault::Kill, at, run).0.unwrap();
 }
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[cfg(any(all(target_os = "macos", target_arch = "aarch64"), target_os = "linux"))]
 #[test]
 fn a_backup_is_complete_or_not_there_wherever_the_process_stops() {
+    use std::os::unix::fs::PermissionsExt;
     let sample = Sample::new();
     let files = sample.left_behind("stopped");
     let (mut without, mut with, mut leftovers) = (0, 0, 0);
+    let mut unreadable = vec![];
     for at in 0.. {
         let scratch = files.copy("stopped");
         let tell = [&at.to_string(), scratch.0.to_str().unwrap()];
@@ -179,6 +182,15 @@ fn a_backup_is_complete_or_not_there_wherever_the_process_stops() {
         } else {
             without += 1;
             sample.work(Work::Backup, &scratch.0).unwrap();
+        }
+        // Whoever restores it can have it on a disk that cannot be written.
+        let was = fs::metadata(&scratch.0).unwrap().permissions();
+        fs::set_permissions(&scratch.0, fs::Permissions::from_mode(0o555)).unwrap();
+        let read = Repository::look(&copy, check_all);
+        fs::set_permissions(&scratch.0, was).unwrap();
+        match read {
+            Ok(heads) => assert_eq!(heads, sample.before(), "stopped at {at}"),
+            Err(e) => unreadable.push(format!("{at}: {e}")),
         }
         assert_eq!(complete(&copy), sample.before(), "stopped at {at}");
         // Whatever the first attempt left is named and does no harm.
@@ -201,6 +213,7 @@ fn a_backup_is_complete_or_not_there_wherever_the_process_stops() {
     }
     println!("{without} without a backup, {with} with one, {leftovers} files left");
     assert!(without > 0 && with > 1 && leftovers > 0);
+    assert!(unreadable.is_empty(), "{unreadable:#?}");
 }
 
 // ---- Lost files ----
