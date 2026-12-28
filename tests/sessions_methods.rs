@@ -522,14 +522,23 @@ impl Desk {
         e.intervene(&mut self.store, 1, SOURCE, Some(10)).unwrap();
         e
     }
-    /// Made from nothing but the log, which names no methods.
-    fn made_again(&mut self, kernels: Kernels) -> Evolution<Works> {
+    /// The log with the commits in the rows of ticks, if all of these are there.
+    fn log(&self) -> Log {
         let mut db = self.db();
         let log = tables::load(&db.transaction().unwrap(), &self.repo.lineage(), NAME);
-        let log = log.unwrap().unwrap();
+        log.unwrap().unwrap()
+    }
+    fn make(&mut self, log: &Log, kernels: Kernels) -> Result<Evolution<Works>, Unmade<()>> {
         let (ops, store) = (Works::new(kernels), &mut self.store);
-        let made = log.evolution(ops, &Bytes, store, LIMITS, Budget::UNLIMITED);
-        made.unwrap()
+        log.evolution(ops, &Bytes, store, LIMITS, Budget::UNLIMITED)
+    }
+    /// Made from nothing but the entries, which name no methods.
+    fn made_again(&mut self, kernels: Kernels) -> Evolution<Works> {
+        let log = self.log();
+        let entries = log.entries().iter();
+        let entries = entries.map(|entry| (entry.as_bytes().to_vec(), entry.digest()));
+        let log = Log::read(entries).unwrap();
+        self.make(&log, kernels).unwrap()
     }
     fn db(&self) -> Connection {
         Connection::open(self.scratch.0.join("graph")).unwrap()
@@ -598,6 +607,15 @@ fn a_save_moves_no_saved_tick_that_no_entry_explains() {
             let mut other = desk.made_again(SIX);
             assert_eq!(e.session().revision(), other.session().revision());
             assert_ne!(ran(&e, 2), ran(&other, 2));
+            // With the rows it is not even made, so only entries alone come to a save.
+            let log = desk.log();
+            match desk.make(&log, SIX).unwrap_err() {
+                Unmade::OtherCommit {
+                    tick, logged, made, ..
+                } => assert_eq!((tick, logged, made), (2, ran(&e, 2), ran(&other, 2))),
+                other => panic!("{other:?}"),
+            }
+            desk.make(&log, PLAIN).unwrap();
             told(&mut other, &mut desk.store);
             let before = desk.all();
             let saved = desk.try_save(&sessions, &mut other, is_plain);

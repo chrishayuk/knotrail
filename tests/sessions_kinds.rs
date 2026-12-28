@@ -9,7 +9,7 @@ mod scratch;
 #[path = "saved/shelf.rs"]
 mod shelf;
 
-use knotrail::{compute::*, ordered2::*, pin, Pin};
+use knotrail::{compute::*, ordered2::*, pin, Error, Pin};
 use random::Random;
 use scratch::Scratch;
 use shelf::Shelf;
@@ -234,7 +234,7 @@ type Seen = Vec<(
     String,
     Option<Pin>,
     Option<Pin>,
-    BTreeSet<(u64, u64)>,
+    Result<BTreeSet<(u64, u64)>, Error>,
 )>;
 impl World {
     fn new(is_evolution: bool, kinds: Kinds) -> Self {
@@ -318,7 +318,7 @@ impl World {
             let tip = Graph::open(&self.store, s.revision()).unwrap();
             for node in g.nodes().unwrap() {
                 let status = format!("{:?}", s.status(tick, node.id));
-                let blockers = s.blockers(&tip, tick, node.id).unwrap();
+                let blockers = s.blockers(&tip, tick, node.id);
                 let (cause, provenance) = (s.cause(tick, node.id), s.provenance(tick, node.id));
                 seen.push((tick, node.id, status, cause, provenance, blockers));
             }
@@ -363,6 +363,36 @@ struct Met {
     went_on: usize,
     /// Another reason to wait than at the tick before.
     reasons: usize,
+    /// Nobody can say yet where the waiting starts.
+    unknown: usize,
+}
+/// Compare a session that may have lost results with one that has all of them. It says
+/// the same of whatever it holds, or that it does not know where the waiting starts.
+/// Returns how often it does not where there is something to say: an empty answer, as
+/// for one that does not wait, would be wrong there.
+fn before_settling(now: &(Vec<Pin>, Seen), all: &(Vec<Pin>, Seen), what: &str) -> usize {
+    assert_eq!(now.0, all.0, "{what}");
+    let is_lost = now.1.iter().any(|seen| seen.2 == "Some(Lost)");
+    let mut unknown = 0;
+    for (now, all) in now.1.iter().zip(&all.1) {
+        let at = format!("{what}: {} at {}", now.1, now.0);
+        assert_eq!((now.0, now.1), (all.0, all.1), "{at}");
+        assert!(all.5.is_ok(), "{at}");
+        if now.3.is_some() {
+            assert_eq!((&now.2, now.3, now.4), (&all.2, all.3, all.4), "{at}");
+        }
+        match &now.5 {
+            Err(why) => {
+                assert_eq!(*why, Error::Missing, "{at}");
+                assert!(is_lost, "{at}");
+                unknown += usize::from(all.5 != Ok(BTreeSet::new()));
+            }
+            // Nothing is said of one that is merely in doubt.
+            Ok(blockers) if now.3.is_none() => assert!(blockers.is_empty(), "{at}"),
+            blockers => assert_eq!(*blockers, all.5, "{at}"),
+        }
+    }
+    unknown
 }
 impl Met {
     fn count(&mut self, world: &World) {
@@ -426,6 +456,7 @@ fn never_differs(is_evolution: bool) {
                 twin.settle();
             }
             let before = twin.seen();
+            met.unknown += before_settling(&before, &ones[now].seen(), &what);
             let next = if r.next(3) == 0 { 1 - now } else { now };
             twin.stop_and_go(&shelf, kinds[next]);
             assert_eq!(shelf.sessions.rejected(), 0);
@@ -444,7 +475,14 @@ fn never_differs(is_evolution: bool) {
         assert!(twin.seen() == ones[now].seen(), "seed {seed}");
     }
     println!("{met:?}, {switched} switched");
-    let all = [met.refused, met.chosen, met.found, met.went_on, met.reasons];
+    let all = [
+        met.refused,
+        met.chosen,
+        met.found,
+        met.went_on,
+        met.reasons,
+        met.unknown,
+    ];
     assert!(all.iter().all(|n| *n > 10) && switched > 100, "{met:?}");
 }
 #[test]
