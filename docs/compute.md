@@ -547,14 +547,15 @@ for name in names {                                            // every evolutio
     let saved = sessions.log(&copy, name)?.ok_or(Error::Missing)?;
     let entries = saved.entries().iter();
     let log = Log::read(entries.map(|e| (e.as_bytes().to_vec(), e.digest())))?;
-    log.evolution(operations(), &codec, &mut store, options, Budget::UNLIMITED)?;
+    log.evolution(operations(), &codec, &mut store, options.clone(), Budget::UNLIMITED)?;
 }
 copy.compact(&store, &[], limit)?;                             // writes what was missing
 Repository::check_sessions(&path)?;
 ```
 
 - **It needs the operations that the evolution was saved with,** under the same version and methods, and it learns its whole history again.
-- **Follow every evolution in the file into the same store before you compact.** As long as commits of one are missing, the compaction is refused and changes nothing.
+- **Follow every evolution in the file into the same store before you compact.** As long as commits of one are missing, the compaction is refused and changes nothing. So one damaged evolution that cannot be followed, because its operations are gone, keeps the whole file from being compacted. The others go on as before, as far as they open.
+- **`names` are the names that you save under.** v0.9.0 has no function that lists them.
 - **Read the entries again with `Log::read`, as above.** A log from `Sessions::log` brings its checkpoints, and following it starts from the last one that counts. What is missing before that one stays missing.
 - **Then open every evolution** and go on with the copy. Keep the old file until you have.
 
