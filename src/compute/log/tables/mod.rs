@@ -11,7 +11,7 @@ mod sql;
 mod ticks;
 
 pub(in crate::compute) use ledger::{held, Ledger};
-pub(in crate::compute) use placed::{add as place, vouch, Lost, Span, Spans};
+pub(in crate::compute) use placed::{add as place, derive, vouch, Lost, Span, Spans};
 pub(in crate::compute) use results::recall;
 
 pub use ticks::{Counts, TickRow};
@@ -184,14 +184,9 @@ impl<F: Into<Failure>> From<F> for Failed {
 }
 /// Which rows belong to a session.
 pub(in crate::compute) struct Known {
-    id: i64,
+    pub id: i64,
     /// Digest of the first entry.
     begin: Pin,
-}
-impl Known {
-    pub fn id(&self) -> i64 {
-        self.id
-    }
 }
 /// What is known about a saved session without reading its log.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -329,11 +324,12 @@ where
 {
     let mut ledger = Ledger::open(tx)?;
     let to = Some(branch);
-    let mut put = put(&mut ledger, tx, lineage, name, codec, session, to)?;
-    let turn = ledger.turn(put.known.id);
-    let changed = session.state().dirty.since(turn);
-    // Nothing new gets a row here.
-    let lacks = changed.is_none_or(|changed| !changed.is_empty());
+    let mut put = put(tx, lineage, name, codec, session, to)?;
+    let lacks = derive(&mut ledger, &put.known, session, |ledger| {
+        let changed = session.state().dirty.since(ledger.turn(put.known.id));
+        // Nothing new gets a row here.
+        Ok(changed.is_none_or(|changed| !changed.is_empty()))
+    })?;
     let written = placed::vouch(&mut ledger, &put.known, session, lacks);
     put.saved.with(written);
     ledger.close()?;
@@ -348,10 +344,9 @@ pub(in crate::compute) struct Put {
     /// Entries that were added.
     pub entries: u64,
 }
-/// Write the truth, and close every row that it puts in doubt. Without a branch the
-/// session goes on following the one that its row names.
+/// Write the truth. Then [`derive`] has to close every row that it puts in doubt. Without
+/// a branch the session goes on following the one that its row names.
 pub(in crate::compute) fn put<O, C>(
-    ledger: &mut Ledger<'_>,
     tx: &Transaction<'_>,
     lineage: &Pin,
     name: &str,
@@ -433,6 +428,8 @@ where
         write(id, &last)?;
         changes.note(&last)?;
     }
+    let before_these = (last.number() + 1).saturating_sub(written.1 + 1);
+    is_behind(tx, id, before_these, last.number())?;
     (row.entries, row.last) = (last.number() + 1, last.digest());
 
     let commit = |tick| session.revision_at(tick);
@@ -453,7 +450,6 @@ where
         }
     };
     let bytes = set(tx, id, name, &row)?;
-    placed::close(ledger, &known, session)?;
     Ok(Put {
         saved: state.notes.saved((first.digest(), &last), row.ticks),
         known,
@@ -495,6 +491,17 @@ fn add(tx: &Transaction<'_>, id: i64, entry: &Entry) -> Result<(), Failed> {
     let columns = params![id, number, entry.as_bytes(), entry.digest()];
     tx.prepare_cached(sql::ADD_ENTRY)?.execute(columns)?;
     Ok(())
+}
+/// Refuse entries that whoever reads the log from this one on would not find up to the
+/// last. If the log is out of order, SQLite puts them elsewhere and says nothing.
+fn is_behind(tx: &Transaction<'_>, id: i64, first: u64, last: u64) -> Result<(), Failed> {
+    let count = |r: &rusqlite::Row<'_>| r.get(0);
+    let mut find = tx.prepare_cached(sql::COUNT_ENTRIES)?;
+    let count: i64 = find.query_row(params![id, first as i64], count)?;
+    match count as u64 == last - first + 1 {
+        true => Ok(()),
+        false => Err(Unread::Damaged { entry: last }.into()),
+    }
 }
 /// One entry, checked with the digest of the one before it.
 fn entry(tx: &Transaction<'_>, id: i64, row: &SessionRow, number: u64) -> Result<Entry, Failed> {
@@ -587,6 +594,13 @@ pub fn load(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<Option<Lo
 pub(in crate::compute) fn forget(tx: &Transaction<'_>) -> Result<(), Failed> {
     Ok(tx.execute_batch(sql::FORGET)?)
 }
+/// The same, if the tables are damaged now.
+pub(in crate::compute) fn forget_damaged(tx: &Transaction<'_>) -> Result<(), Failed> {
+    match ledger::are_sound(tx, &sql::CHECK_DERIVED)? {
+        true => Ok(()),
+        false => forget(tx),
+    }
+}
 /// All that opening a session reads.
 pub(in crate::compute) struct Opened<V> {
     pub row: SessionRow,
@@ -626,7 +640,13 @@ pub(in crate::compute) fn open<C: Codec>(
         commits => Ok(commits?),
     };
     let (spans, written) = match is_ours(&row) {
-        true => placed::read(tx, &known, codec, stop)?,
+        true => {
+            let read = placed::read(tx, &known, codec, stop);
+            match read.or_else(|failed| ledger::as_derived(tx, failed)) {
+                Err(Failed::Derived) => (vec![], None),
+                read => read?,
+            }
+        }
         false => (vec![], None),
     };
     Ok(Some(Opened {
@@ -743,7 +763,8 @@ pub fn audit(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<(), Fail
         }
         sum.add(&digest);
     }
-    let count: i64 = tx.query_row(sql::COUNT_TICKS, [known.id], |r| r.get(0))?;
+    // Also those that stand where no search finds them.
+    let count: i64 = tx.query_row(sql::ALL_TICKS, [known.id], |r| r.get(0))?;
     let is_all = count as u64 == row.ticks && row.ticks == changes.observed.len() as u64;
     if sum != row.sum || !is_all {
         return Err(Failed::Ticks);
