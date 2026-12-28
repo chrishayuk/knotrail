@@ -4,8 +4,8 @@ use crate::compute::{
     dirty::Written,
     evidence::Filing,
     log::{
-        tables::{Lost, Span, Spans, NOTHING},
-        Notes,
+        tables::{Lost, Span, Spans},
+        Notes, Verdict,
     },
     timeline::Held,
     Operations,
@@ -95,14 +95,22 @@ impl<O: Operations> Session<O> {
         }
     }
     /// Go on behind the last entry of a log, with results from a repository in which
-    /// so many receipts had found a difference, of whatever session.
-    pub(in crate::compute) fn opened(&mut self, notes: Notes<O::Value>, sound: Option<Pin>) {
+    /// there are these refutations. If they are not known, every graph that was learned
+    /// is in doubt.
+    pub(in crate::compute) fn opened(
+        &mut self,
+        notes: Notes<O::Value>,
+        refuted: Option<Pin>,
+        recovered: Option<(u64, Pin)>,
+    ) {
         self.state.notes = notes;
-        // If it is not known, no number is the right one.
-        self.state.sound = Some(sound.unwrap_or(UNKNOWN));
-        // Sessions share results, so the graphs here may have been learned from one
-        // that only another session found wrong. Nothing says whether that was before
-        // or after it, and the number never falls.
-        self.doubts_learned |= sound != Some(NOTHING);
+        // If it is not known, no digest is the right one.
+        self.state.sound = Some(UNKNOWN);
+        self.judged(&Verdict {
+            refuted,
+            is_sound: true,
+            is_questioned: false,
+            recovered,
+        });
     }
 }

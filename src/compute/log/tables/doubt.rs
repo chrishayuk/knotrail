@@ -3,8 +3,9 @@
 //! The logs are the truth. This table is optional: without it, or if it is damaged, all of
 //! it is found again from them. Its list never lets go of a refutation, so one that is no
 //! longer in a log still counts. See `docs/doubted-learning.md`, points E and T.
-use super::{digest, sql, Failed, SessionRow};
+use super::{digest, ledger::RESULTS, sql, Entry, Failed, Log, SessionRow};
 use crate::{
+    compute::log::Kind,
     database::has_table,
     ordered2::{
         seal, sessions,
@@ -101,14 +102,7 @@ fn seal_of(owner: &[u8], content: &[u8]) -> Pin {
 }
 /// The row of the repository. None if it is not there or damaged, which says nothing.
 fn kept(tx: &Connection) -> Result<Option<Kept>, Failed> {
-    if !has_table(tx, TABLE)? {
-        return Ok(None);
-    }
-    let mut find = tx.prepare_cached(sql::DOUBT)?;
-    let columns = |r: &rusqlite::Row<'_>| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?));
-    let found = find.query_row([REPOSITORY], columns).optional()?;
-    let whole = found.filter(|(content, is)| seal_of(REPOSITORY, content)[..] == is[..]);
-    Ok(whole.and_then(|(content, _)| Kept::read(&content).ok()))
+    Ok(row_of(tx, REPOSITORY)?.and_then(|content| Kept::read(&content).ok()))
 }
 /// What the sessions add up to. None in a database that is no repository. There nothing
 /// says whether the sessions are still those of the row, so the logs are always asked.
@@ -156,6 +150,111 @@ fn list(tx: &Connection) -> Result<Option<List>, Failed> {
 pub(in crate::compute) fn refutations(tx: &Connection) -> Result<Option<Refutations>, Failed> {
     Ok(list(tx)?.map(|list| list.digest()))
 }
+/// The number of an entry, and its digest.
+type Marked = (u64, Pin);
+/// What says that an evolution learned everything after the last refutation.
+struct Recovery {
+    /// The entry with which it had, and its digest.
+    at: (u64, Pin),
+    /// The last entry that this speaks for.
+    last: (u64, Pin),
+    refuted: Refutations,
+    /// What the row of the session in `knotrail_derived` said.
+    derived: Option<Pin>,
+    /// The commit that it followed before that, if there was one.
+    old: Option<Pin>,
+}
+impl Recovery {
+    fn write(&self) -> Vec<u8> {
+        let mut w = Writer::new();
+        for (number, digest) in [self.at, self.last] {
+            w.u64(number);
+            w.raw(&digest);
+        }
+        w.raw(&self.refuted);
+        for pin in [self.derived, self.old] {
+            w.byte(pin.is_some().into());
+            pin.iter().for_each(|pin| w.raw(pin));
+        }
+        w.finish()
+    }
+    fn read(bytes: &[u8]) -> Result<Self, Error> {
+        let mut r = Reader::new(bytes);
+        let row = Self {
+            at: (r.u64()?, r.pin()?),
+            last: (r.u64()?, r.pin()?),
+            refuted: r.pin()?,
+            derived: optional(&mut r)?,
+            old: optional(&mut r)?,
+        };
+        r.finish()?;
+        Ok(row)
+    }
+}
+fn optional(r: &mut Reader<'_>) -> Result<Option<Pin>, Error> {
+    match r.byte()? {
+        0 => Ok(None),
+        1 => r.pin().map(Some),
+        _ => Err(Error::Invalid),
+    }
+}
+/// The entry with which the evolution of this log recovered, if its row fits all that is
+/// there now, and whether its results are still those that were saved with it. **None
+/// means that it has to learn again,** whatever the reason.
+pub(super) fn recovered(
+    tx: &Connection,
+    id: i64,
+    log: &Log,
+    refuted: Refutations,
+) -> Result<Option<(Marked, bool)>, Failed> {
+    let begin = log.entries()[0].digest();
+    let found = row_of(tx, &begin)?.and_then(|content| Recovery::read(&content).ok());
+    let last = (log.last().number(), log.last().digest());
+    let Some(row) = found.filter(|row| row.last == last && row.refuted == refuted) else {
+        return Ok(None);
+    };
+    let entry = usize::try_from(row.at.0).ok();
+    let entry = entry.and_then(|number| log.entries().get(number));
+    let is_one = |entry: &&Entry| {
+        entry.digest() == row.at.1 && matches!(entry.kind(), Kind::Rebase | Kind::Begin)
+    };
+    Ok(match entry.filter(is_one) {
+        Some(_) => Some((row.at, derived_digest(tx, id)? == row.derived)),
+        None => None,
+    })
+}
+fn derived_digest(tx: &Connection, id: i64) -> Result<Option<Pin>, Failed> {
+    let mut find = tx.prepare_cached(sql::DERIVED_DIGEST)?;
+    Ok(find.query_row([id], |r| r.get(0)).optional()?)
+}
+/// The content of a row, or None if it is not there or damaged, which says nothing.
+fn row_of(tx: &Connection, owner: &[u8]) -> Result<Option<Vec<u8>>, Failed> {
+    if !has_table(tx, TABLE)? {
+        return Ok(None);
+    }
+    let mut find = tx.prepare_cached(sql::DOUBT)?;
+    let columns = |r: &rusqlite::Row<'_>| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?));
+    let found = find.query_row([owner], columns).optional()?;
+    let whole = found.filter(|(content, is)| seal_of(owner, content)[..] == is[..]);
+    Ok(whole.map(|(content, _)| content))
+}
+fn set_row(tx: &Connection, owner: &[u8], content: &[u8]) -> Result<(), Failed> {
+    if !has_table(tx, TABLE)? {
+        tx.execute_batch(sql::DOUBT_SCHEMA)?;
+    }
+    let row = params![owner, content, seal_of(owner, content)];
+    tx.prepare_cached(sql::SET_DOUBT)?.execute(row)?;
+    Ok(())
+}
+/// An evolution whose graphs count, for its row.
+pub(super) struct Trusted {
+    pub id: i64,
+    pub begin: Pin,
+    pub at: (u64, Pin),
+    pub last: (u64, Pin),
+    /// The commit that is replaced, if this save completes learning again.
+    pub old: Option<Pin>,
+}
 /// What a save finds before it writes, for the row that it leaves behind.
 pub(super) struct Before(Option<List>);
 impl Before {
@@ -174,23 +273,29 @@ impl Before {
     /// Write the row, after everything else that the save writes about sessions and
     /// results. Nothing is written if the refutations are not known, or outside of a
     /// repository.
-    pub fn keep(self, tx: &Transaction<'_>) -> Result<(), Failed> {
+    pub fn keep(self, tx: &Transaction<'_>, trusted: Option<Trusted>) -> Result<(), Failed> {
         let (Some(list), Some(sessions)) = (self.0, sessions_now(tx)?) else {
             return Ok(());
         };
-        let mut find = tx.prepare_cached(sql::RESULTS_DIGEST)?;
+        let refuted = list.digest();
+        if let Some(trusted) = trusted.filter(|_| refuted != NOTHING) {
+            let before = row_of(tx, &trusted.begin)?;
+            let before = before.and_then(|content| Recovery::read(&content).ok());
+            let row = Recovery {
+                at: trusted.at,
+                last: trusted.last,
+                refuted,
+                derived: derived_digest(tx, trusted.id)?,
+                old: trusted.old.or(before.and_then(|row| row.old)),
+            };
+            set_row(tx, &trusted.begin, &row.write())?;
+        }
         let kept = Kept {
             sessions,
-            results: find.query_row([], |r| r.get(0)).optional()?,
+            results: derived_digest(tx, RESULTS)?,
             list,
         };
-        if !has_table(tx, TABLE)? {
-            tx.execute_batch(sql::DOUBT_SCHEMA)?;
-        }
-        let content = kept.write();
-        let row = params![REPOSITORY, content, seal_of(REPOSITORY, &content)];
-        tx.prepare_cached(sql::SET_DOUBT)?.execute(row)?;
-        Ok(())
+        set_row(tx, REPOSITORY, &kept.write())
     }
 }
 

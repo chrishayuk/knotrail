@@ -418,7 +418,8 @@ fn a_refuted_checkpoint_takes_those_confirmed_from_it_along() {
     assert_eq!(authority(&e), [false, false, true]);
 }
 /// What was learned from a wrong result is wrong too. So once a difference was found,
-/// a change learns every later graph again, and does not only follow what it reaches.
+/// a change is refused until every graph was learned again, and does not only follow what
+/// it reaches.
 #[test]
 fn after_a_difference_later_graphs_are_learned_again() {
     for is_refuted in [false, true] {
@@ -444,7 +445,17 @@ fn after_a_difference_later_graphs_are_learned_again() {
         });
         e.release(&store, 4).unwrap();
         // No learner reads this one.
-        e.intervene(&mut store, 0, COUNTS, Some(1.0)).unwrap();
+        let changed = e.intervene(&mut store, 0, COUNTS, Some(1.0));
+        if is_refuted {
+            assert_eq!(changed.unwrap_err(), Refusal::Doubtful);
+            let amend = [(0, COUNTS, Amend::Replace(Some(1.0)))];
+            e.begin_again(&store, None, amend).unwrap();
+            assert!(e.learn_again(&mut store).unwrap().is_complete());
+            e.complete().unwrap();
+            assert_eq!(e.trust(), Trust::Unquestioned);
+        } else {
+            changed.unwrap();
+        }
         let is_learned = |tick| {
             let mut learners = LEARNERS.iter();
             learners.all(|id| e.session().value(tick, *id).is_some())

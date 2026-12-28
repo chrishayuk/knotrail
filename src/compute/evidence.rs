@@ -319,6 +319,11 @@ impl<V> Evidence<V> {
         let observed = self.tick(tick)?;
         Ok(observed.ids().iter().copied().chain(replaced).collect())
     }
+    /// Occurrences whose result was replaced at a tick.
+    pub fn replaced(&self, tick: u64) -> impl Iterator<Item = Id> + '_ {
+        let replaced = self.replacements.range((tick, Id::MIN)..=(tick, Id::MAX));
+        replaced.map(|((_, id), _)| *id)
+    }
     /// Every occurrence that evidence names, and perhaps one several times. This
     /// needs no past tick.
     pub fn occurrences(&self) -> impl Iterator<Item = Id> + '_ {

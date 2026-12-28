@@ -1,0 +1,372 @@
+#![cfg(all(feature = "compute", feature = "sqlite"))]
+//! What an evolution learned is in doubt once a result was found to be wrong. It stays
+//! in doubt over every restart until all graphs were learned again.
+#[allow(dead_code)]
+mod learning;
+#[allow(dead_code)]
+mod logged;
+#[path = "saved/scratch.rs"]
+mod scratch;
+#[path = "stored/seal.rs"]
+mod seal;
+
+use knotrail::{
+    compute::{tables::Failed, *},
+    ordered2::*,
+    Error, Pin,
+};
+use learning::{base, LIMITS};
+use logged::{Bits, Pupil, PROMPT, WAITS};
+use rusqlite::Connection;
+use scratch::Scratch;
+use std::sync::{atomic::Ordering::Relaxed, Arc, Mutex, MutexGuard};
+
+const NAME: &str = "main";
+const OTHER: &str = "other";
+const ROOMY: u64 = 1 << 24;
+const FREE: Budget = Budget::UNLIMITED;
+const VALUES: [f64; 4] = [1.0, 0.5, 0.375, 0.25];
+/// Results that differ from the right ones although their causes are the same.
+const WRONG: u64 = 1;
+
+/// Calls are counted for the whole process.
+fn alone() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+struct Desk {
+    scratch: Scratch,
+    repo: Repository,
+    store: Store<'static>,
+    sessions: Arc<Sessions<Bits>>,
+    first: Pin,
+}
+impl Desk {
+    fn new() -> Self {
+        let scratch = Scratch::new();
+        let file = scratch.0.join("graph");
+        let mut repo = Repository::create(&file, Durability::System).unwrap();
+        let first = commit(&Store::new(), &[], &base(0.0)).unwrap();
+        repo.publish("base", &first, &[]).unwrap();
+        let store = repo.load(Verify::OnRead).unwrap();
+        let sessions = Arc::new(Sessions::of(&mut repo, Bits, ROOMY).unwrap());
+        let first = first.pin();
+        Self {
+            scratch,
+            repo,
+            store,
+            sessions,
+            first,
+        }
+    }
+    fn db(&self) -> Connection {
+        Connection::open(self.scratch.0.join("graph")).unwrap()
+    }
+    fn run(&self, sql: &str) {
+        self.db().execute_batch(sql).unwrap();
+    }
+    fn evolution(&mut self, drift: u64) -> Evolution<Pupil> {
+        let graph = Graph::open(&self.store, self.first).unwrap();
+        let mut evolution = Evolution::new(drifting(drift), &graph, LIMITS).unwrap();
+        for value in VALUES {
+            let values = [(PROMPT, value), (WAITS, 1.0)];
+            evolution.observe(&mut self.store, values).unwrap();
+        }
+        evolution.settle(&self.store).unwrap();
+        evolution
+    }
+}
+trait LastEntry {
+    fn last_entry(&self) -> u64;
+}
+impl LastEntry for Log {
+    fn last_entry(&self) -> u64 {
+        self.entries().last().unwrap().number()
+    }
+}
+fn drifting(drift: u64) -> Pupil {
+    let ops = Pupil::default();
+    ops.drift.store(drift, Relaxed);
+    ops
+}
+
+fn commits(evolution: &Evolution<Pupil>) -> Vec<Option<Pin>> {
+    let session = evolution.session();
+    let ticks = (0..session.ticks()).map(|tick| session.revision_at(tick));
+    ticks.chain([Some(session.revision())]).collect()
+}
+impl Desk {
+    fn save_as(&mut self, name: &str, evolution: &mut Evolution<Pupil>) -> Result<(), Failed> {
+        let sessions = self.sessions.clone();
+        sessions.save_evolution(&mut self.repo, name, evolution)
+    }
+    fn open_as(&mut self, name: &str, options: Options) -> Evolution<Pupil> {
+        self.store = self.repo.load(Verify::OnRead).unwrap();
+        let (sessions, store) = (self.sessions.clone(), &mut self.store);
+        let opened = sessions.open_evolution(&self.repo, name, drifting(0), store, options);
+        opened.unwrap().unwrap()
+    }
+    /// Another evolution is saved and found to be wrong.
+    fn refute(&mut self, name: &str) {
+        let mut one = self.evolution(0);
+        one.release(&self.store, 3).unwrap();
+        one.session().operations().drift.store(WRONG, Relaxed);
+        one.settle(&self.store).unwrap();
+        self.save_as(name, &mut one).unwrap();
+        let checkpoint = one.checkpoint(&self.store, &Bits).unwrap();
+        let sessions = self.sessions.clone();
+        sessions
+            .save_evolution_checkpoint(&mut self.repo, name, &mut one, &checkpoint)
+            .unwrap();
+        let log = sessions.log(&self.repo, name).unwrap().unwrap();
+        let mut store = self.repo.load(Verify::OnRead).unwrap();
+        let entry = log.last_entry();
+        let receipt = log
+            .verify_evolution(entry, drifting(0), &Bits, &mut store, LIMITS, FREE)
+            .unwrap();
+        assert!(receipt.finding.is_some());
+        assert_eq!(one.admit(&receipt), Ok(true));
+        self.save_as(name, &mut one).unwrap();
+    }
+    /// One that learned from wrong results, saved, and then somebody finds out.
+    fn misled(&mut self) -> Evolution<Pupil> {
+        let mut misled = self.evolution(WRONG);
+        self.save_as(NAME, &mut misled).unwrap();
+        self.refute(OTHER);
+        misled
+    }
+}
+/// Learn again to the end, and count the calls.
+fn learn(desk: &mut Desk, evolution: &mut Evolution<Pupil>) -> u64 {
+    let mut done = 0;
+    for calls in 1.. {
+        let relearned = evolution.learn_again(&mut desk.store).unwrap();
+        assert!(relearned.done > done, "a call without progress");
+        done = relearned.done;
+        if relearned.is_complete() {
+            return calls;
+        }
+    }
+    unreachable!()
+}
+/// Every restart finds the doubt again, whatever is done but learning everything again.
+#[test]
+fn doubt_outlives_every_restart() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    drop(desk.misled());
+    for _ in 0..3 {
+        let mut opened = desk.open_as(NAME, LIMITS);
+        assert_eq!(opened.trust(), Trust::Doubtful);
+        let before = commits(&opened);
+        let store = &mut desk.store;
+        assert_eq!(opened.observe(store, []).unwrap_err(), Refusal::Doubtful);
+        let refused = opened.intervene(store, 0, PROMPT, Some(0.75));
+        assert_eq!(refused.unwrap_err(), Refusal::Doubtful);
+        let refused = opened.withdraw(store, 0, PROMPT);
+        assert_eq!(refused.unwrap_err(), Refusal::Doubtful);
+        let refused = opened.rebase(store, desk.first);
+        assert_eq!(refused.unwrap_err(), Refusal::Doubtful);
+        assert!(commits(&opened) == before);
+        desk.save_as(NAME, &mut opened).unwrap();
+        assert_eq!(opened.trust(), Trust::Doubtful);
+    }
+}
+/// What was learned again is what honest results teach. It counts from the save on that
+/// completes it, also after a restart, and the old graphs keep a branch.
+#[test]
+fn learning_again_ends_the_doubt() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let right = desk.evolution(0);
+    drop(desk.misled());
+    let mut opened = desk.open_as(NAME, LIMITS);
+    let wrong = commits(&opened);
+    assert!(wrong != commits(&right), "nothing to mend");
+    learn(&mut desk, &mut opened);
+    let ticks = opened.session().ticks();
+    assert_eq!(opened.trust(), Trust::Relearning { done: ticks, ticks });
+    assert!(commits(&opened) == wrong, "counted before a save");
+    desk.save_as(NAME, &mut opened).unwrap();
+    assert_eq!(opened.trust(), Trust::Unquestioned);
+    assert!(commits(&opened) == commits(&right));
+    let heads = desk.repo.branches().unwrap();
+    let kept = heads
+        .iter()
+        .filter(|(name, _)| name.starts_with("knotrail/replaced/"));
+    assert_eq!(kept.count(), 1);
+
+    let mut again = desk.open_as(NAME, LIMITS);
+    assert_eq!(again.trust(), Trust::Unquestioned);
+    assert!(commits(&again) == commits(&right));
+    again.settle(&desk.store).unwrap();
+    again.observe(&mut desk.store, []).unwrap();
+    desk.save_as(NAME, &mut again).unwrap();
+    assert_eq!(desk.open_as(NAME, LIMITS).trust(), Trust::Unquestioned);
+    // What came later puts it in doubt again.
+    desk.refute("third");
+    assert_eq!(desk.open_as(NAME, LIMITS).trust(), Trust::Doubtful);
+}
+/// Without its row nothing says that it learned again, so it has to once more.
+#[test]
+fn a_lost_row_costs_learning_and_no_answer() {
+    let _alone = alone();
+    for harm in [
+        "DROP TABLE knotrail_doubt",
+        "DELETE FROM knotrail_doubt WHERE owner<>x''",
+        "UPDATE knotrail_doubt SET digest=zeroblob(32)",
+        "UPDATE knotrail_doubt SET content=x''",
+    ] {
+        let mut desk = Desk::new();
+        let right = desk.evolution(0);
+        drop(desk.misled());
+        let mut opened = desk.open_as(NAME, LIMITS);
+        learn(&mut desk, &mut opened);
+        desk.save_as(NAME, &mut opened).unwrap();
+        desk.run(harm);
+        let mut opened = desk.open_as(NAME, LIMITS);
+        assert_eq!(opened.trust(), Trust::Doubtful, "{harm}");
+        learn(&mut desk, &mut opened);
+        desk.save_as(NAME, &mut opened).unwrap();
+        assert!(
+            commits(&desk.open_as(NAME, LIMITS)) == commits(&right),
+            "{harm}"
+        );
+        assert_eq!(opened.trust(), Trust::Unquestioned, "{harm}");
+    }
+}
+/// A program that ends in the middle forgets what it learned, and not the doubt.
+#[test]
+fn a_restart_in_the_middle_leaves_the_doubt() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    drop(desk.misled());
+    let mut opened = desk.open_as(NAME, LIMITS);
+    let wrong = commits(&opened);
+    learn(&mut desk, &mut opened);
+    drop(opened);
+    let opened = desk.open_as(NAME, LIMITS);
+    assert_eq!(opened.trust(), Trust::Doubtful);
+    assert!(commits(&opened) == wrong);
+}
+/// Somebody finds another wrong result before the save that completes it. That save
+/// writes nothing, and learning again starts over.
+#[test]
+fn a_refutation_meanwhile_starts_it_over() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let right = desk.evolution(0);
+    drop(desk.misled());
+    let mut opened = desk.open_as(NAME, LIMITS);
+    let store = &desk.store;
+    let amend = [(0, PROMPT, Amend::Replace(Some(0.75)))];
+    opened.begin_again(store, None, amend).unwrap();
+    learn(&mut desk, &mut opened);
+    let wrong = commits(&opened);
+    desk.refute("third");
+    let refused = desk.save_as(NAME, &mut opened);
+    assert!(matches!(refused, Err(Failed::Refuted)), "{refused:?}");
+    assert!(commits(&opened) == wrong);
+    let ticks = opened.session().ticks();
+    assert_eq!(opened.trust(), Trust::Relearning { done: 0, ticks });
+    // The correction is still among what is learned again.
+    learn(&mut desk, &mut opened);
+    desk.save_as(NAME, &mut opened).unwrap();
+    let mut right = right;
+    right
+        .intervene(&mut desk.store, 0, PROMPT, Some(0.75))
+        .unwrap();
+    assert!(commits(&opened) == commits(&right));
+    assert_eq!(desk.open_as(NAME, LIMITS).trust(), Trust::Unquestioned);
+}
+/// A repository in which nothing was refuted has nothing to doubt.
+#[test]
+fn nothing_is_doubted_without_a_refutation() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let mut one = desk.evolution(0);
+    desk.save_as(NAME, &mut one).unwrap();
+    let mut opened = desk.open_as(NAME, LIMITS);
+    assert_eq!(opened.trust(), Trust::Unquestioned);
+    let refused = opened.learn_again(&mut desk.store).unwrap_err();
+    assert_eq!(refused, Refusal::Graph(Error::Unsupported));
+    opened.observe(&mut desk.store, []).unwrap();
+}
+/// Every call goes on where the last one ended. If not even one tick fits, it is refused
+/// by what was too little, and nothing changes. How many calls it takes changes no graph.
+#[test]
+fn learning_again_makes_progress_or_says_what_was_too_little() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let right = desk.evolution(0);
+    drop(desk.misled());
+    let (mut refused, mut in_parts, mut at_once) = (0, 0, 0);
+    for operations in 1.. {
+        let mut opened = desk.open_as(NAME, LIMITS);
+        let wrong = commits(&opened);
+        opened.change_options(|options| {
+            options.budget.logical = Work {
+                operations,
+                ..Work::UNLIMITED
+            }
+        });
+        let ticks = opened.session().ticks();
+        let (mut done, mut calls) = (0, 0);
+        while done < ticks {
+            let before = opened.trust();
+            match opened.learn_again(&mut desk.store) {
+                Ok(relearned) => {
+                    assert!(relearned.done > done, "{operations}");
+                    done = relearned.done;
+                    calls += 1;
+                }
+                Err(refusal) => {
+                    let named = Refusal::Budget(Measure::Logical, Resource::Operations);
+                    assert_eq!(refusal, named);
+                    if calls > 0 {
+                        assert_eq!(opened.trust(), before);
+                    }
+                    break;
+                }
+            }
+            assert!(commits(&opened) == wrong);
+        }
+        if done < ticks {
+            assert!(commits(&opened) == wrong);
+            refused += 1;
+            continue;
+        }
+        if calls > 1 {
+            in_parts += 1;
+        }
+        // Another call after that does nothing.
+        assert!(opened.learn_again(&mut desk.store).unwrap().is_complete());
+        if calls == 1 {
+            at_once += 1;
+            desk.save_as(NAME, &mut opened).unwrap();
+            assert!(commits(&opened) == commits(&right));
+            break;
+        }
+    }
+    assert!(
+        refused > 0 && in_parts > 0 && at_once == 1,
+        "{refused}, {in_parts}"
+    );
+}
+/// An older version goes on with a session and knows nothing of its row. What the row
+/// says holds for the entry that it names and for no later one.
+#[test]
+fn a_row_says_nothing_about_what_was_saved_without_it() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    drop(desk.misled());
+    let mut opened = desk.open_as(NAME, LIMITS);
+    learn(&mut desk, &mut opened);
+    desk.save_as(NAME, &mut opened).unwrap();
+    desk.run("CREATE TABLE kept AS SELECT * FROM knotrail_doubt WHERE owner<>x''");
+    opened.observe(&mut desk.store, []).unwrap();
+    desk.save_as(NAME, &mut opened).unwrap();
+    assert_eq!(desk.open_as(NAME, LIMITS).trust(), Trust::Unquestioned);
+    desk.run("INSERT OR REPLACE INTO knotrail_doubt SELECT * FROM kept; DROP TABLE kept");
+    assert_eq!(desk.open_as(NAME, LIMITS).trust(), Trust::Doubtful);
+}

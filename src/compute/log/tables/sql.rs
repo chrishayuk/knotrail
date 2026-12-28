@@ -131,8 +131,8 @@ pub const DOUBT_SCHEMA: &str = "CREATE TABLE knotrail_doubt(
 pub const DOUBT: &str = "SELECT content,digest FROM knotrail_doubt WHERE owner=?1";
 pub const SET_DOUBT: &str = "INSERT OR REPLACE INTO knotrail_doubt(owner,content,digest)
      VALUES(?1,?2,?3)";
-/// The row of the results, by its digest.
-pub const RESULTS_DIGEST: &str = "SELECT digest FROM knotrail_derived WHERE session=0";
+/// The digest of a row that says what is there of a session, or of the results.
+pub const DERIVED_DIGEST: &str = "SELECT digest FROM knotrail_derived WHERE session=?1";
 /// Every session and the first entry of its log.
 pub const SESSIONS_WITH_BEGIN: &str = "SELECT s.content,s.name,s.digest,
      (SELECT l.digest FROM knotrail_log l WHERE l.session=s.id AND l.number=0)

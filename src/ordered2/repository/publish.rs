@@ -30,6 +30,9 @@ use std::{
     io::{self, Write},
 };
 
+/// A branch, and the commit that it is to name.
+#[cfg(feature = "compute")]
+type Named<'n> = Option<(&'n str, Pin)>;
 fn install(files: &Files, segment: &Segment, made: &mut Vec<Pack>) -> Result<Pack, Failure> {
     files.install(made, |out| {
         out.write_all(segment.bytes())?;
@@ -235,13 +238,14 @@ impl Repository {
     /// Everything in `named` has to be here afterwards, or this is refused by what
     /// comes with it. The branch moves to a commit that descends from its tip,
     /// or is made there. If the tip is elsewhere, this is refused as
-    /// [`Error::Stale`].
+    /// [`Error::Stale`]. The second branch is made at a commit that is here, so that a
+    /// compaction keeps it.
     #[cfg(feature = "compute")]
     pub(crate) fn save_with<T, E: From<Failure>>(
         &mut self,
         commits: &[&Commit],
         (named, absent): (&[Pin], impl FnOnce(Pin) -> E),
-        branch: Option<(&str, Pin)>,
+        (branch, kept): (Named<'_>, Named<'_>),
         more: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
         let (files, mut made) = (self.files.clone(), vec![]);
@@ -251,6 +255,14 @@ impl Repository {
             }
             if let Some((branch, to)) = branch {
                 advance(tx, &files, branch, to)?;
+            }
+            if let Some((branch, at)) = kept {
+                let mut here = Contents::of(tx, &files)?;
+                if !here.has(&at)? {
+                    return Err(absent(at));
+                }
+                let commits = here.count(at)?;
+                heads::start(tx, branch, (at, commits))?;
             }
             more(tx)
         });

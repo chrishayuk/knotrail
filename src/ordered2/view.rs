@@ -152,6 +152,17 @@ impl<'a> Graph<'a> {
     pub(crate) fn named(store: &'a Store<'a>, commit: Pin) -> Result<Self, Error> {
         Self::with(store, commit, Header::load(store, &commit)?)
     }
+    /// Whether the store has a commit whole enough to open it. False only if it is lost
+    /// or damaged. An error if that is not known, for example because it could not be
+    /// read just then.
+    #[cfg(feature = "compute")]
+    pub(crate) fn is_there(store: &Store<'_>, commit: Pin) -> Result<bool, Error> {
+        match Graph::named(store, commit) {
+            Ok(_) => Ok(true),
+            Err(Error::Missing | Error::Incomplete | Error::Damaged | Error::Invalid) => Ok(false),
+            Err(unknown) => Err(unknown),
+        }
+    }
     fn with(store: &'a Store<'a>, commit: Pin, header: Header) -> Result<Self, Error> {
         let state = header.state;
         Ok(Self {

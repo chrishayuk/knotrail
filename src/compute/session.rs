@@ -33,6 +33,7 @@ mod change;
 mod checkpoint;
 #[cfg(all(test, feature = "sqlite"))]
 mod cost;
+mod doubt;
 mod edit;
 #[cfg(feature = "sqlite")]
 mod opened;
@@ -124,8 +125,7 @@ pub struct Session<O: Operations> {
     /// followed through these twice. Whoever computes with each change computes
     /// them once the graphs are known.
     affected: BTreeSet<Place>,
-    /// See [`Session::doubts_learned`]. Never taken back.
-    doubts_learned: bool,
+    doubt: doubt::Doubt,
 }
 /// At which results an evolution looks to know which graph follows.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -196,7 +196,7 @@ impl<O: Operations> Session<O> {
             is_remaking: false,
             went_on_from: 0,
             affected: BTreeSet::new(),
-            doubts_learned: false,
+            doubt: doubt::Doubt::default(),
             options,
         }
     }
@@ -428,11 +428,6 @@ impl<O: Operations> Session<O> {
             Which::All => true,
         })
     }
-    /// Whether graphs that were learned may be wrong, because a result was: here, or
-    /// in another session of the repository before this one was opened or last saved.
-    pub(super) fn doubts_learned(&self) -> bool {
-        self.doubts_learned || self.checkpoints().iter().any(|s| s.is_refuted)
-    }
     /// Whether something at a tick is in doubt at any of these occurrences, and not
     /// only because it was lost.
     pub(super) fn is_in_doubt(&self, tick: u64, nodes: &BTreeSet<Id>) -> bool {
@@ -454,25 +449,22 @@ impl<O: Operations> Session<O> {
     /// Refused as [`Error::Stale`] if it is not the next save of this session.
     pub fn hand_over(&mut self, saved: Saved) -> Result<(), Error> {
         #[cfg(feature = "sqlite")]
-        let (derived, (refuted, is_sound)) = (saved.derived(), saved.sound());
+        let found = saved.derived().zip(saved.verdict());
         self.state.notes.hand_over(saved)?;
         #[cfg(feature = "sqlite")]
-        if let Some(written) = derived {
+        if let Some((written, verdict)) = found {
             self.state.dirty.saved(written);
             self.state.is_lent = true;
-            if refuted.is_some() {
-                if !is_sound {
-                    self.give_up();
-                }
-                self.state.sound = refuted;
+            if verdict.refuted.is_some() && !verdict.is_sound {
+                self.give_up();
             }
+            self.judged(&verdict);
         }
         Ok(())
     }
     /// Give up every result, wherever it is remembered.
     fn give_up(&mut self) {
         self.state.give_up();
-        self.doubts_learned = true;
         self.memo.clear();
     }
     /// The number of entries and the digest of the last one in the last save that
@@ -531,7 +523,7 @@ impl<O: Operations> Session<O> {
         self.memo.trim();
     }
     /// Drop what [`Options::held_ticks`] leaves no room for, between calls.
-    fn drop_old(&mut self) {
+    pub(super) fn drop_old(&mut self) {
         if self.state.is_trial() || self.state.is_probe() {
             return;
         }
