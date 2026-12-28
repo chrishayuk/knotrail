@@ -87,10 +87,11 @@ impl Shelf {
     /// so one that counts has what holds there. A place that is in doubt has a price that
     /// the call pays, and is not to be asked for here.
     ///
-    /// **One that was whole and cannot be read any more is refused,** and this never says
+    /// **One that was whole and cannot be read any more is an error,** and this never says
     /// that there is no result. [`Error::Damaged`] means that it is gone or another one.
-    /// Then the session can be opened again, which takes it for lost and goes on.
-    /// [`Error::Unread`] means that it cannot be read now, and to try again.
+    /// Then the caller computes the result again where the evidence allows that.
+    /// [`Error::Unread`] means that it cannot be read now. Then the caller refuses, and
+    /// can be asked again.
     pub fn find<C: Codec>(
         &self,
         wanted: &Wanted<'_>,
