@@ -11,7 +11,7 @@ use std::{error, fmt};
 /// Leads the digest of every entry. The number is that of the session format.
 const DOMAIN: &[u8] = b"knotrail.log.4";
 /// Stands for the digest before the first entry.
-const START: Pin = [0; 32];
+pub(super) const START: Pin = [0; 32];
 
 /// What an entry says. The numbers are those in the bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -393,7 +393,8 @@ impl Head {
     }
 }
 
-fn digest(before: &Pin, bytes: &[u8]) -> Pin {
+/// The digest of an entry behind the one with this digest.
+pub(super) fn digest(before: &Pin, bytes: &[u8]) -> Pin {
     let h = Sha256::new_with_prefix(DOMAIN);
     h.chain_update(before).chain_update(bytes).finalize().into()
 }
