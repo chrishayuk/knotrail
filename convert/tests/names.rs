@@ -175,3 +175,12 @@ fn a_journal_to_undo_is_refused_with_what_repairs_it() {
         home.convert();
     }
 }
+#[test]
+fn a_file_of_sessions_is_refused_by_its_name() {
+    let home = Home::new("only-sessions", V080);
+    let saved = include_bytes!("../../tests/data/saved-0.7.7.db");
+    fs::write(home.path("saved"), saved).unwrap();
+    for args in [&["saved", "new"][..], &[JOURNAL, "saved", "new"]] {
+        home.refused(args, "a file of sessions saved by v0.4 to v0.8");
+    }
+}

@@ -10,11 +10,12 @@ use crate::{
     model::{Model, MODULUS},
     ops::{Bytes, Ops},
     plain::{Evidence, Place, Stand},
+    shelf::Shelf,
     steps::{Asked, Attack, Bound, Change, Cut, Step},
     view::{capture, short, trace_of, Differ, View},
 };
 use knotrail::{
-    compute::{Archive, Budget, Evaluation, Options, Refusal, Session, Work},
+    compute::{Budget, Evaluation, Options, Refusal, Session, Work},
     ordered2::Graph,
     Id, Pin,
 };
@@ -28,15 +29,14 @@ use std::{
 };
 
 const SAVED: &str = "unasked";
-const UNSAVED: &str = "the archive has no session under the name it was saved by";
+const UNSAVED: &str = "there is no session under the name it was saved by";
 const OBSERVE: &str = "observe in a probe";
 const DEMAND: &str = "establish one result";
 const SETTLE: &str = "settle";
 const RELEASE: &str = "release results";
 const SKIP: &str = "skip provenance";
-const OPEN: &str = "open its archive";
 const SAVE: &str = "save itself";
-const RESUME: &str = "resume from its archive";
+const RESUME: &str = "open itself again";
 const CHANGE: &str = "make the change of the step";
 const CAPACITY: u64 = 1 << 20;
 
@@ -409,16 +409,13 @@ impl Lazy {
             }
         }
         if unasked.restart {
-            let archive = Archive::open(&self.file, Bytes, CAPACITY).map_err(during(OPEN))?;
-            archive.save(SAVED, &self.session).map_err(during(SAVE))?;
-            let archive = Arc::new(archive);
+            let shelf = Shelf::open(&self.file, Bytes, CAPACITY);
+            let saved = shelf.save(SAVED, &arena.store, &mut self.session);
+            saved.map_err(during(SAVE))?;
             let ops = Ops { all_history: false };
-            let resumed = archive.resume(SAVED, ops, &arena.store, self.options.clone());
+            let resumed = shelf.resume(SAVED, ops, &arena.store, self.options.clone());
             self.session = resumed.map_err(during(RESUME))?.ok_or(UNSAVED)?;
             self.counts.restarts += 1;
-            if let Some(doubt) = &mut self.doubt {
-                doubt.hidden = everything().collect();
-            }
         }
         let settles = unasked.settle || (self.skips && unasked.skip == Some(true));
         if settles {

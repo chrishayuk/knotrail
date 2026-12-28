@@ -133,6 +133,24 @@ fn a_repository_is_created_once_and_its_content_outlives_a_second_try() {
     let repository = Repository::open(&file, HOW).unwrap();
     assert_eq!(repository.head(MAIN).unwrap(), Some(tip));
 }
+/// SQLite would read such a name as a URI and make another file, or none.
+#[test]
+fn a_name_that_looks_like_a_uri_is_a_path() {
+    let scratch = Scratch::new("uri");
+    // Every other test here uses full paths.
+    env::set_current_dir(&scratch.0).unwrap();
+    let names = ["copy", "graph"].map(|n| format!("file:{n}?mode=memory"));
+    let [copy, graph] = names.each_ref().map(Path::new);
+    let repository = Repository::create(graph, HOW).unwrap();
+    drop(repository.backup(copy).unwrap());
+    drop(repository);
+    let there = fs::read_dir(&scratch.0).unwrap();
+    let there = there.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    let mut there: Vec<_> = there.collect();
+    there.sort();
+    assert_eq!(there, names);
+    Repository::open(copy, HOW).unwrap();
+}
 #[test]
 fn notes_are_kept_with_a_packed_commit_too() {
     let mut repository = Repository::create(Path::new(":memory:"), HOW).unwrap();

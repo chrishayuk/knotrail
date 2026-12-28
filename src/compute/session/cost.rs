@@ -2,10 +2,7 @@
 //! many equal parts, and each call here concerns one of them.
 use super::{super::*, Session};
 use crate::{
-    compute::{
-        evidence::Evidence,
-        memo::{Recall, Recalled},
-    },
+    compute::{evidence::Evidence, memo::Recall, timeline::Kept},
     ordered2::{
         commit,
         outside::{Outside, Source},
@@ -80,7 +77,7 @@ impl Source for Counting {
 }
 struct NoResults;
 impl Recall<u64> for NoResults {
-    fn recall(&self, _: &Pin) -> Option<Recalled<u64>> {
+    fn recall(&self, _: &Pin) -> Option<Kept<u64>> {
         None
     }
 }
@@ -152,9 +149,8 @@ fn costs(occurrences: u64) -> (Vec<u64>, Vec<Cost>) {
             entries: entries(session),
         });
     };
-    let archive = Arc::new(NoResults);
-    let mut session =
-        Session::resume(ops.clone(), &graph, options, evidence, Some(archive)).unwrap();
+    let saved = Arc::new(NoResults);
+    let mut session = Session::resume(ops.clone(), &graph, options, evidence, Some(saved)).unwrap();
     note("resume", &session);
     // The end of one part in the middle.
     let last = occurrences / 2 / PART * PART;

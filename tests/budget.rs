@@ -294,9 +294,9 @@ fn what_a_limit_dropped_is_no_logical_work_of_a_call() {
         s.observe(&graph, [(1, 1.0), (2, 2.0)]).unwrap();
         s.observe(&graph, []).unwrap();
         let file = dir.join(format!("{room}"));
-        let archive = Shelf::open(&file, Bits, room);
-        archive.save(NAME, &store, &mut s).unwrap();
-        let resumed = archive.resume(NAME, Toy::default(), &store, LIMITS);
+        let shelf = Shelf::open(&file, Bits, room);
+        shelf.save(NAME, &store, &mut s).unwrap();
+        let resumed = shelf.resume(NAME, Toy::default(), &store, LIMITS);
         let mut resumed = resumed.unwrap().unwrap();
         resumed.settle(&graph).unwrap();
         resumed.spent()
@@ -632,15 +632,15 @@ fn resuming_can_stop_at_every_point_and_then_be_repeated() {
     for tick in 0..TICKS {
         session.observe(&graph, [(1, tick as f64)]).unwrap();
     }
-    let archive = Shelf::open(&dir.join("graph"), Bits, 1 << 20);
-    archive.save(NAME, &store, &mut session).unwrap();
+    let shelf = Shelf::open(&dir.join("graph"), Bits, 1 << 20);
+    shelf.save(NAME, &store, &mut session).unwrap();
     let mut stops = 0;
     let mut back = loop {
         let budget = Budget {
             stop: Some(after(stops)),
             ..Budget::UNLIMITED
         };
-        match archive.resume(NAME, Toy::default(), &store, Options { budget, ..LIMITS }) {
+        match shelf.resume(NAME, Toy::default(), &store, Options { budget, ..LIMITS }) {
             Ok(session) => break session.unwrap(),
             Err(Unopened::Refused(refusal)) => assert_eq!(refusal, Refusal::Stopped),
             Err(other) => panic!("{other:?}"),

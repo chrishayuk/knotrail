@@ -21,14 +21,15 @@ fn is_open(path: &str, name: &str) -> bool {
 }
 
 /// The types that say why something failed or was refused.
-const REASONS: [(&str, &str); 19] = [
+const REASONS: [(&str, &str); 20] = [
     ("src/basic.rs", "Error"),
     ("src/chain.rs", "Broken"),
     ("src/compact.rs", "NotKept"),
     ("src/linked.rs", "Refused"),
     ("src/compute/refusal.rs", "Absent"),
     ("src/compute/refusal.rs", "Refusal"),
-    ("src/compute/archive/mod.rs", "Unresumed"),
+    ("src/compute/sessions/refused.rs", "Unopened"),
+    ("src/compute/log/tables/mod.rs", "Failed"),
     ("src/compute/trace.rs", "Outcome"),
     ("src/ordered2/failure.rs", "Failure"),
     ("src/ordered2/merge.rs", "Conflict"),

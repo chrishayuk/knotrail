@@ -105,7 +105,7 @@ pub struct Expected {
 impl Expected {
     /// Note the key of a place. Returns whether no place ever had this key, so
     /// that its operation has to run. Otherwise a result is there to be found,
-    /// as long as the engine or an archive still holds it.
+    /// as long as the engine or a repository still holds it.
     pub fn note(&mut self, tick: u64, node: Id, key: Pin) -> bool {
         self.keys.insert((tick, node), key);
         self.seen.insert(key)

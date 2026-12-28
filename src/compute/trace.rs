@@ -19,7 +19,7 @@ pub enum Outcome {
     Unread(Pin),
     /// An earlier pass produced this cause and the result was still held.
     Remembered(Pin),
-    /// An archive held the result of this cause.
+    /// The result of this cause had been saved.
     Recalled(Pin),
     /// A value was supplied in its place.
     Replaced(Pin),

@@ -108,6 +108,17 @@ impl Copy {
         Ok(tables)
     }
 }
+/// A log that is no longer than its header has nothing in it.
+const LOG_HEADER: u64 = 32;
+/// Whether a stopped process left a log here without its index. Only a writer can
+/// put that in order.
+pub fn lacks_index(file: &str) -> bool {
+    let Ok(real) = fs::canonicalize(file) else {
+        return false;
+    };
+    let has_log = fs::metadata(beside(&real, "-wal")).is_ok_and(|log| log.len() > LOG_HEADER);
+    has_log && !beside(&real, "-shm").exists()
+}
 pub fn stopped(file: &str) -> String {
     format!(
         "a process was stopped while it wrote to {file}. Open the file once with the release \
