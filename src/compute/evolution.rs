@@ -100,7 +100,7 @@ impl<O: Evolve> Evolution<O> {
         commits: &[(u64, Pin)],
     ) -> Outcome<Self, O> {
         let (first, rest) = commits.split_first().ok_or(Error::Missing)?;
-        let mut evolution = Self::follow(session, &Graph::open(store, first.1)?)?;
+        let mut evolution = Self::follow(session, &Graph::named(store, first.1)?)?;
         for (_, pin) in rest {
             let (ops, meter) = (evolution.session.operations(), evolution.session.meter());
             evolution.editors.follow(ops, meter, store, *pin)?;
@@ -169,7 +169,7 @@ impl<O: Evolve> Evolution<O> {
         let tick = self.session.ticks();
         self.session.begin();
         let run = |evolution: &mut Self| {
-            let tip = Graph::open(store, evolution.session.revision())?;
+            let tip = Graph::named(store, evolution.session.revision())?;
             evolution.session.observe(&tip, values)?;
             evolution.advance(store, tick, Some(tick), false)
         };
@@ -188,21 +188,21 @@ impl<O: Evolve> Evolution<O> {
         value: Option<O::Value>,
     ) -> Outcome<Evolved, O> {
         self.rewrite(store, tick, false, |session, store| {
-            let tip = Graph::open(store, session.revision())?;
+            let tip = Graph::named(store, session.revision())?;
             session.intervene(&tip, tick, node, value).map(|_| ())
         })
     }
     /// See [`Session::withdraw`]. Later graphs are derived again.
     pub fn withdraw(&mut self, store: &mut Store<'_>, tick: u64, node: Id) -> Outcome<Evolved, O> {
         self.rewrite(store, tick, false, |session, store| {
-            let tip = Graph::open(store, session.revision())?;
+            let tip = Graph::named(store, session.revision())?;
             session.withdraw(&tip, tick, node).map(|_| ())
         })
     }
     /// See [`Session::reinstate`]. Later graphs are derived again.
     pub fn reinstate(&mut self, store: &mut Store<'_>, tick: u64, node: Id) -> Outcome<Evolved, O> {
         self.rewrite(store, tick, false, |session, store| {
-            let tip = Graph::open(store, session.revision())?;
+            let tip = Graph::named(store, session.revision())?;
             session.reinstate(&tip, tick, node).map(|_| ())
         })
     }
@@ -270,7 +270,7 @@ impl<O: Evolve> Evolution<O> {
         self.session.release(&tip, before)
     }
     fn tip<'s>(&self, store: &'s Store<'s>) -> Result<Graph<'s>, Error> {
-        Graph::open(store, self.session.revision())
+        Graph::named(store, self.session.revision())
     }
     fn advance(
         &mut self,
@@ -321,7 +321,7 @@ impl<O: Evolve> Evolution<O> {
         while let Some(tick) = next_tick.filter(|tick| *tick < self.session.ticks()) {
             let (here, recorded) = (self.session.pin(tick)?, self.session.pin(tick + 1)?);
             self.session.meter().proceed()?;
-            let graph = Graph::open(store, here)?;
+            let graph = Graph::named(store, here)?;
             let (ops, meter) = (self.session.operations(), self.session.meter());
             self.editors.follow(ops, meter, store, here)?;
             let editors = self.editors.now();
@@ -334,7 +334,7 @@ impl<O: Evolve> Evolution<O> {
             if is_new || is_unknown {
                 // Evidence can name an occurrence that this graph lacks.
                 for id in self.session.state().evidence.at(tick)? {
-                    Refusal::unless(graph.get(id), Refusal::Stranded(id))?;
+                    Refusal::unless(graph.occurrence(id), Refusal::Stranded(id))?;
                 }
             }
             // Otherwise one that never stopped would not look at this tick.
@@ -342,7 +342,7 @@ impl<O: Evolve> Evolution<O> {
             let edits = self.propose(&graph, tick, is_own, &mut evolved.trace)?;
             let mut next = here;
             if !edits.is_empty() {
-                self.count(&Graph::open(store, here)?, &edits)?;
+                self.count(&Graph::named(store, here)?, &edits)?;
                 let commit = commit(store, &[here], &edits)?;
                 next = commit.pin();
                 if !commit.was_there() {
@@ -383,7 +383,7 @@ impl<O: Evolve> Evolution<O> {
             if tick >= session.ticks() {
                 break;
             }
-            let graph = Graph::open(store, session.pin(tick)?)?;
+            let graph = Graph::named(store, session.pin(tick)?)?;
             for id in ever {
                 let is_in_doubt = session.is_to_learn(tick, &BTreeSet::from([*id]), which);
                 if is_in_doubt

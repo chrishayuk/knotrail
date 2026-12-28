@@ -400,14 +400,14 @@ impl Listing {
         }
         Ok(None)
     }
-    /// An object that has to be there.
+    /// An object, or None if no segment has it.
     ///
     /// Damage in a directory can hide one. So before one of the database counts
     /// as missing, every directory there is compared with its pin, once. That
     /// of a pack can be very long, and is not.
-    pub fn get(&mut self, db: &Connection, id: &Pin) -> Result<Vec<u8>, Failure> {
+    pub fn read_object(&mut self, db: &Connection, id: &Pin) -> Result<Option<Vec<u8>>, Failure> {
         if let Some((i, entry)) = self.find(db, id)? {
-            return self.0[i].body(db, &entry);
+            return self.0[i].body(db, &entry).map(Some);
         }
         for held in self
             .0
@@ -416,6 +416,11 @@ impl Listing {
         {
             held.entries(db)?;
         }
-        Err(Error::Missing.into())
+        Ok(None)
+    }
+    /// One that something else names.
+    pub fn get(&mut self, db: &Connection, id: &Pin) -> Result<Vec<u8>, Failure> {
+        let found = self.read_object(db, id)?;
+        found.ok_or(Error::Incomplete.into())
     }
 }

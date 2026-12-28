@@ -4,7 +4,7 @@ use super::{
     Check, Contract, Receipt,
 };
 use crate::{
-    ordered2::{diff, revert, Commit, Conflict, Graph, Merged, Store},
+    ordered2::{diff, revert_if_there, Commit, Conflict, Graph, Merged, Store},
     Error, Id, Pin,
 };
 use std::{collections::BTreeSet, error, fmt};
@@ -118,9 +118,8 @@ fn without(
     let now = Graph::open(store, commit)?;
     // So that what is taken back is what the receipt describes.
     receipt.rebuild(store)?;
-    let undone = match revert(store, commit, receipt.candidate, limit) {
-        Err(Error::Missing) => return Ok(Err(Displaced::Never)),
-        undone => undone?,
+    let Some(undone) = revert_if_there(store, commit, receipt.candidate, limit)? else {
+        return Ok(Err(Displaced::Never));
     };
     let original = Graph::open(store, receipt.original)?;
     let candidate = Graph::open(store, receipt.candidate)?;

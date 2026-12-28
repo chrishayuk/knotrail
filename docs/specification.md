@@ -162,7 +162,8 @@ The errors of every layer:
 | `Damaged` | Content that does not have its digest: a changed bit in an object, in the directory of a segment or in a note, or a segment under the pin of another one. Trying again does not help |
 | `Unread` | A file or database behind a store could not be read. This says nothing about what is in it |
 | `Invalid` | Values or bytes that no valid graph has: an id of zero, NaN, a use id given twice, a slot beyond the row, malformed bytes |
-| `Missing` | An occurrence, target or commit that is not there, or a commit that was never published where a published one is needed |
+| `Missing` | An occurrence, target or commit that was asked for is not there, or a commit was never published where a published one is needed. Everything that could say so was read |
+| `Incomplete` | The store lacks something that a graph or a saved session names, for example after a file was put back to an older copy. This says nothing about whether what was asked for exists |
 | `Limit` | A limit of the caller or of the format |
 
 A `Failure` of a repository adds errors of files and of the database. A missing file is `NotFound`, a name that is in use is `AlreadyExists`, a file that holds something else is `Unsupported`, and a database that stays locked is an error of the database. `Failed` says why a session was not saved. `Unopened` tells what was wrong with the saved one from a refusal. An error tells its cause, but the wording is not promised.

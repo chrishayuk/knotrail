@@ -645,7 +645,7 @@ fn a_lost_chunk_is_not_taken_for_a_miss() {
         let query = parse(&format!("MATCH {start}-[:FEEDS]->(b) RETURN b")).unwrap();
         assert_eq!(
             query.run(&graph, visits(MOST)),
-            Err(Error::Missing.into()),
+            Err(Error::Incomplete.into()),
             "{start}"
         );
     }

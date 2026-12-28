@@ -654,3 +654,52 @@ fn random_later_edits_are_judged_as_the_two_graphs_say() {
         "{counts:?} {apart}"
     );
 }
+/// A store that has lost a part of the history cannot say whether the replacement still
+/// holds. That is not the same as that it never was there.
+#[test]
+fn a_replacement_is_not_displaced_because_an_object_is_lost() {
+    let mut world = World::new(&[3], &twice());
+    let first = commit(&Store::new(), &[], &sheet()).unwrap();
+    let mut store = Store::new();
+    let mut segments = vec![first.segment().pin()];
+    let mut bytes = vec![first.segment().bytes().to_vec()];
+    first.admit(&mut store).unwrap();
+    let later = [node(8, cell::SUM), row(8, &[(30, 5)])];
+    let middle = [node(20, cell::SUM), row(20, &[(31, 5)])];
+    let unnamed = world.edit(&middle);
+    world.edit(&later);
+    for (parent, edits) in [
+        (world.root, &twice()[..]),
+        (world.receipt.candidate, &middle[..]),
+        (unnamed, &later[..]),
+    ] {
+        let next = commit(&store, &[parent], edits).unwrap();
+        segments.push(next.segment().pin());
+        bytes.push(next.segment().bytes().to_vec());
+        next.admit(&mut store).unwrap();
+    }
+    let ask = |lost: Option<usize>| {
+        let mut store = Store::new();
+        for i in (0..segments.len()).filter(|i| Some(*i) != lost) {
+            store
+                .attach(bytes[i].clone(), segments[i], Verify::Now)
+                .unwrap();
+        }
+        requalify_at(
+            &mut store,
+            &world.receipt,
+            world.tip,
+            HISTORY,
+            &panel(TICKS),
+        )
+    };
+    assert_eq!(ask(None).unwrap().check.verdict, Verdict::Accepted);
+    for lost in 0..segments.len() {
+        match ask(Some(lost)) {
+            Err(Refusal::Failed(Failure::Graph(Error::Incomplete))) => {}
+            // The one that neither the receipt nor the caller names is never asked for.
+            Err(Refusal::Failed(Failure::Graph(Error::Missing))) => assert_ne!(lost, 2),
+            other => panic!("{lost}: {other:?}"),
+        }
+    }
+}

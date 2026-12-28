@@ -97,7 +97,7 @@ impl Source for Broken {
     fn length(&self, _: &Pin) -> Result<Option<usize>, Error> {
         Err(self.0)
     }
-    fn read(&self, _: &Pin) -> Result<Vec<u8>, Error> {
+    fn read(&self, _: &Pin) -> Result<Option<Vec<u8>>, Error> {
         Err(self.0)
     }
     fn size(&self) -> (usize, usize) {

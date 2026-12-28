@@ -65,13 +65,10 @@ impl Operations for Sums {
 struct Counting(Arc<Store<'static>>, Counted);
 impl Source for Counting {
     fn length(&self, id: &Pin) -> Result<Option<usize>, Error> {
-        match self.0.get(id) {
-            Err(Error::Missing) => Ok(None),
-            found => Ok(Some(found?.len())),
-        }
+        Ok(self.0.find(id)?.map(|body| body.len()))
     }
-    fn read(&self, id: &Pin) -> Result<Vec<u8>, Error> {
-        let body = self.0.get(id)?.to_vec();
+    fn read(&self, id: &Pin) -> Result<Option<Vec<u8>>, Error> {
+        let body = self.0.find(id)?.map(<[u8]>::to_vec);
         self.1.add();
         Ok(body)
     }

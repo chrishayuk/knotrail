@@ -233,7 +233,7 @@ fn an_older_copy_of_the_repository_is_refused_and_left_alone() {
         .observe(&mut world.store, [(PROMPT, 1.0)])
         .map(|_| ());
     assert!(
-        matches!(refused, Err(Refusal::Graph(Error::Missing))),
+        matches!(refused, Err(Refusal::Graph(Error::Incomplete))),
         "{refused:?}"
     );
     for _ in 0..2 {
@@ -255,4 +255,62 @@ fn an_older_copy_of_the_repository_is_refused_and_left_alone() {
         world.evolution.settle(&world.store).unwrap();
     }
     assert!(seen(world.evolution.session()) == seen(twin.evolution.session()));
+}
+/// Another process corrects the past, saves and compacts. The graphs that it replaced
+/// are gone from the file, and one that still has their pins is told so. It is not told
+/// of a conflict between two of them.
+#[test]
+fn graphs_that_somebody_else_compacted_away_are_in_no_conflict() {
+    let mut world = World::new(3, true);
+    for tick in 0..10 {
+        let given = [(PROMPT, f64::from(tick) + 0.5), (WAITS, 0.25)];
+        world.evolution.observe(&mut world.store, given).unwrap();
+    }
+    world.save().unwrap();
+    // It reads them from the file from now on.
+    world.store.hold_at_most(0);
+    let old: Vec<Pin> = (0..10)
+        .map(|tick| world.evolution.session().revision_at(tick).unwrap())
+        .collect();
+    let whole = world.repo.load(Verify::Now).unwrap();
+    let told = |merged: Result<Merged, Error>| {
+        merged.map(|merged| match merged {
+            Merged::Clean(commit) => format!("{:?}", commit.pin()),
+            Merged::Conflicts(conflicts) => format!("{conflicts:?}"),
+        })
+    };
+    let ask = |store: &Store<'_>| {
+        let mut said = vec![];
+        for (i, a) in old.iter().enumerate() {
+            for b in &old[i + 1..] {
+                said.push(told(merge(store, *a, *b, 100)));
+                said.push(told(revert(store, *b, *a, 100)));
+            }
+        }
+        said
+    };
+    let right = ask(&whole);
+    assert!(right.iter().any(Result::is_ok));
+
+    let file = world.scratch.0.join("graph");
+    let mut repo = Repository::open(&file, Durability::System).unwrap();
+    let mut store = repo.load(Verify::OnRead).unwrap();
+    let sessions = Arc::new(Sessions::of(&mut repo, Bits, ROOM).unwrap());
+    let opened = sessions.open_evolution(&repo, NAME, Pupil::new(3), &mut store, LIMITS);
+    let mut other = opened.unwrap().unwrap();
+    other.intervene(&mut store, 0, PROMPT, Some(9.0)).unwrap();
+    sessions
+        .save_evolution(&mut repo, NAME, &mut other)
+        .unwrap();
+    let store = repo.load(Verify::Now).unwrap();
+    repo.compact(&store, &[], 1 << 20).unwrap();
+
+    let mut gone = 0;
+    for (found, right) in ask(&world.store).into_iter().zip(right) {
+        match found {
+            Err(Error::Missing | Error::Incomplete) => gone += usize::from(right.is_ok()),
+            found => assert_eq!(found, right),
+        }
+    }
+    assert!(gone > 0);
 }

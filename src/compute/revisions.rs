@@ -106,7 +106,7 @@ impl<'r, 'g> Graphs<'r, 'g> {
         let open = self.open.graph();
         Ok(match pin == open.commit() {
             true => Opened::Shared(&self.open),
-            false => Opened::own(Graph::open(open.store(), pin)?),
+            false => Opened::own(Graph::named(open.store(), pin)?),
         })
     }
 }

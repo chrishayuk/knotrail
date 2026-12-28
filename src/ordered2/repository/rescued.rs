@@ -53,7 +53,8 @@ pub(super) fn check(db: &Connection, lineage: &Pin, store: &Store<'_>) -> Result
         }
         match ancestry(store, &[*commit], usize::MAX) {
             Ok(found) => whole.borrow_mut().extend(found.into_keys()),
-            Err(Error::Missing) => return Ok(false),
+            // It or something before it is not in the repository.
+            Err(Error::Missing | Error::Incomplete) => return Ok(false),
             Err(e) => return Err(e.into()),
         }
         Ok(true)

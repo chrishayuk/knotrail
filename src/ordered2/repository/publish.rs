@@ -177,6 +177,9 @@ fn write_commits(
 #[cfg(feature = "compute")]
 fn advance(tx: &Transaction<'_>, files: &Files, branch: &str, to: Pin) -> Result<(), Failure> {
     let mut here = Contents::of(tx, files)?;
+    if !here.has(&to)? {
+        return Err(Error::Missing.into());
+    }
     let Some(from) = heads::tip(tx, branch)? else {
         let commits = here.count(to)?;
         return heads::start(tx, branch, (to, commits));
@@ -333,7 +336,11 @@ impl Repository {
         Graph::open(store, commit)?;
         let files = self.files.clone();
         self.transact(|tx| {
-            let commits = Contents::of(tx, &files)?.count(commit)?;
+            let mut here = Contents::of(tx, &files)?;
+            if !here.has(&commit)? {
+                return Err(Error::Missing.into());
+            }
+            let commits = here.count(commit)?;
             heads::start(tx, name, (commit, commits))?;
             Ok(commit)
         })

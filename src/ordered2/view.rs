@@ -72,9 +72,14 @@ pub(crate) trait Maps<'a> {
         Ok(self.find(Map::Nodes, &node_key(id))?.is_some())
     }
     fn node(&self, id: Id) -> Result<Occurrence<'a>, Error> {
+        self.node_if_there(id)?.ok_or(Error::Missing)
+    }
+    fn node_if_there(&self, id: Id) -> Result<Option<Occurrence<'a>>, Error> {
         let key = node_key(id);
-        let bytes = self.find(Map::Nodes, &key)?.ok_or(Error::Missing)?;
-        Occurrence::decode(key, bytes)
+        let found = self.find(Map::Nodes, &key)?;
+        found
+            .map(|bytes| Occurrence::decode(key, bytes))
+            .transpose()
     }
     /// Stored uses of an owner that may not exist.
     fn uses_of(&self, owner: Id) -> Result<Vec<Outgoing<'a>>, Error> {
@@ -140,7 +145,15 @@ impl<'a> Graph<'a> {
     /// checked according to the segment policy. Use [`super::audit`] to
     /// establish that indexes and references are complete.
     pub fn open(store: &'a Store<'a>, commit: Pin) -> Result<Self, Error> {
-        let state = Header::load(store, &commit)?.state;
+        Self::with(store, commit, Header::asked(store, &commit)?)
+    }
+    /// The same for a commit that a session names. If it is not in the store, that lacks
+    /// a part of the session, and nobody asked for something that is not there.
+    pub(crate) fn named(store: &'a Store<'a>, commit: Pin) -> Result<Self, Error> {
+        Self::with(store, commit, Header::load(store, &commit)?)
+    }
+    fn with(store: &'a Store<'a>, commit: Pin, header: Header) -> Result<Self, Error> {
+        let state = header.state;
         Ok(Self {
             store,
             commit,
@@ -186,7 +199,12 @@ impl<'a> Graph<'a> {
     pub(crate) fn contains(&self, id: Id) -> Result<bool, Error> {
         self.has_node(id)
     }
-    /// One declaration by stable ID.
+    /// One declaration by stable ID, or None if this graph has no such occurrence. An
+    /// error says nothing about whether it has.
+    pub fn occurrence(&self, id: Id) -> Result<Option<Occurrence<'a>>, Error> {
+        self.node_if_there(id)
+    }
+    /// One declaration by stable ID, which has to be there.
     pub fn get(&self, id: Id) -> Result<Occurrence<'a>, Error> {
         self.node(id)
     }

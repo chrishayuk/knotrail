@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Breaking: `Error::Incomplete` is new, and `Error::Missing` now only says that what was asked for is not there.** If a store lacks an object that a graph names, that says nothing about whether an occurrence exists. Before, it was said to be missing, and `merge`, `revert` and `requalify_at` could take it for a conflict or for a replacement that never was there. That happened for example with commits of a saved evolution that another process had corrected and compacted. In v0.9.0. The C interface calls it `incomplete`.
+- `Graph::occurrence` is new. It returns `None` for one that the graph does not have, and an error if that cannot be told.
+
 ## [v0.9.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.9.0) — 2026-12-28
 
 **Computation that persists, in one file with its graphs.** A session is saved in the repository of its graphs and nowhere else. It goes on in another process, from a verified checkpoint if there is one, and its past can be corrected. Damage is refused by name or costs time. `knotrail audit` checks every saved session and has SQLite check the whole file, and `Repository::recover` makes a new repository of one whose rows or indexes are out of order.

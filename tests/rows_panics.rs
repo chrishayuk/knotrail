@@ -28,7 +28,7 @@ impl Operations for Ops {
         pin(&value.to_le_bytes())
     }
     fn dependence(&self, edge: &Outgoing<'_>, target: &Occurrence<'_>) -> Dependence {
-        if number(target) % 2 == 0 {
+        if number(target).is_multiple_of(2) {
             return Dependence::History;
         }
         assert!(edge.owner != PANICS, "no rule for this");

@@ -202,14 +202,14 @@ impl Log {
             Some(entry) => self.held(entry, start, ops, codec, store, options)?,
             None => {
                 let first = |e: Error| refused(0)(e.into());
-                let graph = Graph::open(store, self.entries[0].commit()).map_err(first)?;
+                let graph = Graph::named(store, self.entries[0].commit()).map_err(first)?;
                 Session::new(ops, &graph, options).map_err(refused(0))?
             }
         };
         session.make();
         self.follow(start.entry().unwrap_or(0), end, codec, |entry, fact| {
             let number = entry.number();
-            let open = |pin| Graph::open(store, pin).map_err(|e| refused(number)(e.into()));
+            let open = |pin| Graph::named(store, pin).map_err(|e| refused(number)(e.into()));
             let graph = open(session.revision())?;
             let done = match fact {
                 Fact::Observe { tick, values } if tick == session.ticks() => {
@@ -286,7 +286,7 @@ impl Log {
             }
             None => {
                 let first = |e: Error| refused(0)(e.into());
-                let graph = Graph::open(store, self.entries[0].commit()).map_err(first)?;
+                let graph = Graph::named(store, self.entries[0].commit()).map_err(first)?;
                 Evolution::new(ops, &graph, options).map_err(refused(0))?
             }
         };
@@ -383,7 +383,7 @@ impl Log {
             }
             commits.dedup_by_key(|(_, pin)| *pin);
             let mut pins = commits.iter().map(|(_, pin)| *pin);
-            pins.all(|pin| Graph::open(store, pin).is_ok())
+            pins.all(|pin| Graph::named(store, pin).is_ok())
                 .then_some((entry, commits))
         })
     }
@@ -409,7 +409,7 @@ impl Log {
             return Err(Unread::Damaged { entry }.into());
         }
         let first = start.commits.first().ok_or(Unread::Damaged { entry })?;
-        let graph = Graph::open(store, first.1).map_err(|e| refused(entry)(e.into()))?;
+        let graph = Graph::named(store, first.1).map_err(|e| refused(entry)(e.into()))?;
         let session = Session::resume(ops, &graph, options, evidence, None);
         let mut session = session.map_err(refused(entry))?;
         session
@@ -519,7 +519,7 @@ impl Log {
         let (start, held) = self.claim(entry, store, operation::named(&ops))?;
         let making = making(&options, budget);
         let mut session = self.session_until(entry as usize, &start, ops, codec, store, making)?;
-        let open = |pin| Graph::open(store, pin).map_err(|e| refused(entry)(e.into()));
+        let open = |pin| Graph::named(store, pin).map_err(|e| refused(entry)(e.into()));
         let graph = open(session.revision())?;
         let made = session.content(&graph, codec, 0).map_err(refused(entry))?;
         Ok(receipt(entry, &start, held, &made))
@@ -544,7 +544,7 @@ impl Log {
         let mut evolution =
             self.evolution_until(entry as usize, &start, ops, codec, store, making)?;
         let session = evolution.session_mut();
-        let open = |pin| Graph::open(store, pin).map_err(|e| refused(entry)(e.into()));
+        let open = |pin| Graph::named(store, pin).map_err(|e| refused(entry)(e.into()));
         let graph = open(session.revision())?;
         let made = session.content(&graph, codec, 0).map_err(refused(entry))?;
         Ok(receipt(entry, &start, held, &made))

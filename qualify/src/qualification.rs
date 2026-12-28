@@ -450,9 +450,5 @@ where
     }
 }
 fn self_is_present(graph: &Graph<'_>, id: Id) -> Outcome<bool> {
-    match graph.get(id) {
-        Ok(_) => Ok(true),
-        Err(Error::Missing) => Ok(false),
-        Err(e) => Err(e.into()),
-    }
+    Ok(graph.occurrence(id)?.is_some())
 }
