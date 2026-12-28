@@ -50,6 +50,9 @@ pub struct Log {
     checkpoints: BTreeMap<u64, Checkpoint>,
     /// The commit that rows say a tick ran on, as they were at the last entry.
     ran: BTreeMap<u64, Pin>,
+    /// No checkpoint counts that an entry up to this one names, because a result was found
+    /// to be wrong in the repository that this comes from. Zero if none was.
+    doubted: u64,
 }
 impl PartialEq for Log {
     fn eq(&self, other: &Self) -> bool {
@@ -86,6 +89,7 @@ impl Log {
             entries: vec![first],
             checkpoints: BTreeMap::new(),
             ran: BTreeMap::new(),
+            doubted: 0,
         };
         let saved = log.extend(codec, session);
         Ok((log, saved))
@@ -144,7 +148,9 @@ impl Log {
     }
     /// Every checkpoint that the entries name, the oldest first.
     pub fn standings(&self) -> Result<Vec<Standing>, Unread> {
-        Ok(Standings::of(&self.entries)?.all)
+        let mut all = Standings::of(&self.entries)?;
+        all.doubt_through(self.doubted);
+        Ok(all.all)
     }
     /// Which checkpoints that count can be gone on from, and which are lost. Ask
     /// this after loading a log: a session that goes on from an earlier entry than it
@@ -160,6 +166,7 @@ impl Log {
     /// made under these methods.
     pub(in crate::compute) fn known(&self, methods: Option<Pin>) -> Result<Standings, Unread> {
         let mut known = Standings::of(&self.entries)?;
+        known.doubt_through(self.doubted);
         for (entry, checkpoint) in &self.checkpoints {
             if checkpoint.content.methods != methods {
                 known.others.insert(*entry);
@@ -212,6 +219,7 @@ impl Log {
             entries: read,
             checkpoints: BTreeMap::new(),
             ran: BTreeMap::new(),
+            doubted: 0,
         })
     }
     /// Whose log it is.
@@ -269,6 +277,7 @@ impl Log {
                 .collect(),
             // The rows are those of the end.
             ran: BTreeMap::new(),
+            doubted: 0,
         })
     }
 }
@@ -319,6 +328,7 @@ mod tests {
             entries: vec![],
             checkpoints: BTreeMap::new(),
             ran: BTreeMap::new(),
+            doubted: 0,
         };
         add(&mut log, 1, &Fact::Begin(begin));
         let observe = |tick| Fact::Observe {

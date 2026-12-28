@@ -53,6 +53,14 @@ struct Desk {
     sessions: Arc<Sessions<Bytes>>,
 }
 impl Desk {
+    fn new(file: &Path) -> Self {
+        let mut repo = Repository::create(file, Durability::System).unwrap();
+        let body = Body::new("Given", 1, &[]).unwrap();
+        let first = commit(&Store::new(), &[], &[Edit::PutNode(1, body)]).unwrap();
+        repo.publish("main", &first, &[]).unwrap();
+        drop(repo);
+        Self::open(file)
+    }
     fn open(file: &Path) -> Self {
         let mut repo = Repository::open(file, Durability::System).unwrap();
         Self {
@@ -123,12 +131,7 @@ fn make() {
     match env::var("STAGE").as_deref() {
         // The broken operation confirms a checkpoint of its own.
         Ok("1") => {
-            let mut repo = Repository::create(file, Durability::System).unwrap();
-            let body = Body::new("Given", 1, &[]).unwrap();
-            let first = commit(&Store::new(), &[], &[Edit::PutNode(1, body)]).unwrap();
-            repo.publish("main", &first, &[]).unwrap();
-            drop(repo);
-            let mut desk = Desk::open(file);
+            let mut desk = Desk::new(file);
             let mut old = desk.session(WRONG - GIVEN);
             desk.observe(&mut old, GIVEN);
             desk.verify("old", &mut old, None);
@@ -153,6 +156,97 @@ fn make() {
     let db = rusqlite::Connection::open(file).unwrap();
     let end = "PRAGMA wal_checkpoint(TRUNCATE)";
     db.query_row(end, [], |_| Ok(())).unwrap();
+}
+/// v0.9.0 verified a checkpoint with the broken operation, and gave the wrong value back
+/// from it after another session was found to be wrong. It counts here only if it was made
+/// after the session had given up what it held.
+#[test]
+fn a_checkpoint_from_before_a_refutation_gives_nothing_back() {
+    let scratch = Scratch::new();
+    let file = scratch.0.join("graph");
+    fs::write(&file, FOREIGN).unwrap();
+    let mut desk = Desk::open(&file);
+    let mut old = desk.saved("old");
+    assert_eq!(old.value(0, 1), None);
+    assert!(!old.checkpoints()[0].has_authority());
+    old.settle(&desk.graph()).unwrap();
+    assert_eq!(old.value(0, 1), Some(&GIVEN));
+    // What it computed since then is there after a restart, and nothing runs.
+    desk.save("old", &mut old);
+    let again = desk.saved("old");
+    assert_eq!(again.value(0, 1), Some(&GIVEN));
+    assert_eq!(again.spent().physical.operations, 0);
+    // So is a checkpoint that was made since, also without the rows.
+    let mut again = again;
+    desk.verify("old", &mut again, None);
+    let counts = |session: &Session<Given>| -> Vec<bool> {
+        let all = session.checkpoints().iter();
+        all.map(Standing::has_authority).collect()
+    };
+    assert_eq!(counts(&again), [false, true]);
+    let db = rusqlite::Connection::open(&file).unwrap();
+    db.execute_batch("DELETE FROM knotrail_placed").unwrap();
+    let third = desk.saved("old");
+    assert_eq!(counts(&third), [false, true]);
+    assert_eq!(
+        third.value(third.ticks() - 1, 1),
+        again.value(again.ticks() - 1, 1)
+    );
+    // The log that others verify from says the same.
+    let log = desk.sessions.log(&desk.repo, "old").unwrap().unwrap();
+    let all = log.standings().unwrap();
+    let all = all.iter().map(Standing::has_authority);
+    assert_eq!(all.collect::<Vec<_>>(), [false, true]);
+}
+/// The save that tells a running session of a refutation vouches for nothing of it, and
+/// neither does its checkpoint from before.
+#[test]
+fn a_save_that_tells_of_a_refutation_vouches_for_nothing() {
+    let scratch = Scratch::new();
+    let file = scratch.0.join("graph");
+    let mut desk = Desk::new(&file);
+    let mut old = desk.session(WRONG - GIVEN);
+    desk.observe(&mut old, GIVEN);
+    desk.verify("old", &mut old, None);
+    let mut one = desk.session(0);
+    desk.observe(&mut one, 5);
+    desk.verify("one", &mut one, Some(Finding::Result { tick: 0, node: 1 }));
+    assert_eq!(old.value(0, 1), Some(&WRONG), "nobody has told it yet");
+    desk.save("old", &mut old);
+    assert_eq!(old.value(0, 1), None);
+    let mut opened = desk.saved("old");
+    assert_eq!(opened.value(0, 1), None);
+    opened.settle(&desk.graph()).unwrap();
+    assert_eq!(opened.value(0, 1), Some(&GIVEN));
+}
+/// A session made again from a checkpoint in its log holds what the checkpoint says. It is
+/// told at its next save, and shares none of that.
+#[test]
+fn a_session_made_from_an_old_checkpoint_shares_nothing() {
+    let scratch = Scratch::new();
+    let file = scratch.0.join("graph");
+    let mut desk = Desk::new(&file);
+    let mut old = desk.session(WRONG - GIVEN);
+    desk.observe(&mut old, GIVEN);
+    desk.verify("old", &mut old, None);
+    // Read while nobody knew.
+    let log = desk.sessions.log(&desk.repo, "old").unwrap().unwrap();
+    let mut one = desk.session(0);
+    desk.observe(&mut one, 5);
+    desk.verify("one", &mut one, Some(Finding::Result { tick: 0, node: 1 }));
+
+    let (options, free) = (Options::DEFAULT, Budget::UNLIMITED);
+    let made = log.session(Given(0), &Bytes, &desk.store, options, free);
+    let mut made = made.unwrap();
+    assert_eq!(made.value(0, 1), Some(&WRONG), "nothing came from there");
+    desk.save("old", &mut made);
+    assert_eq!(made.value(0, 1), None);
+    let wrong = WRONG.to_le_bytes().to_vec();
+    assert!(!desk.shared(&file).contains(&wrong));
+    made.settle(&desk.graph()).unwrap();
+    assert_eq!(made.value(0, 1), Some(&GIVEN));
+    desk.save("old", &mut made);
+    assert_eq!(desk.saved("old").value(0, 1), Some(&GIVEN));
 }
 #[test]
 fn no_save_vouches_for_what_nobody_compared() {

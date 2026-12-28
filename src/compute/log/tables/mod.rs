@@ -488,8 +488,10 @@ where
     let before = doubt.refutations();
     let sound = session.state().sound;
     // One that took nothing from here yet has nothing to doubt.
-    let is_questioned = sound.is_some_and(|sound| Some(sound) != before);
     let completing = session.completing();
+    // One that was made from a checkpoint of its log took results from there.
+    let took = session.went_on_from() > 0 && completing.is_none() && before != Some(NOTHING);
+    let is_questioned = sound.map_or(took, |sound| Some(sound) != before);
     if completing.is_some() && (is_questioned || before.is_none()) {
         return Err(Failed::Refuted);
     }
@@ -590,7 +592,20 @@ where
     let is_sound = is_refuting || !is_questioned;
     doubt.count(known.begin, row.refuted);
     let recovered = match session.subject() {
-        Subject::Session => None,
+        // It has nothing to learn again. All that it holds was computed since it gave up
+        // what it held, or taken from others who had.
+        Subject::Session => {
+            // One that finds a wrong result itself gave up everything when it did.
+            let now = doubt.refutations().filter(|now| *now != NOTHING);
+            match now.filter(|_| !is_questioned) {
+                None => None,
+                Some(_) if session.recovered().is_some() => session.recovered(),
+                Some(_) => {
+                    let since = session.doubted_through();
+                    Some((since, entry(tx, id, &row, since)?.digest()))
+                }
+            }
+        }
         _ if completing.is_some() => Some((row.entries - 1, row.last)),
         _ if session.is_doubtful() || is_refuting || is_questioned || before.is_none() => None,
         // It was told of every refutation before its first tick, and of no other since.
@@ -838,8 +853,22 @@ pub fn load(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<Option<Lo
     let mut log = whole(tx, known.id, &row, &|| false)?.0;
     log.ran = (0..).zip(commits).collect();
     attach_all(tx, &known, &mut log)?;
+    judge(tx, known.id, &mut log)?;
     Ok(Some(log))
 }
+/// Find out which refutations there are, and which checkpoints of a log count in spite of
+/// them. Returns what [`doubt::recovered`] does.
+fn judge(tx: &Connection, id: i64, log: &mut Log) -> Result<Judged, Failed> {
+    let refuted = doubt::refutations(tx)?;
+    if refuted == Some(NOTHING) {
+        return Ok((refuted, None));
+    }
+    let found = refuted.map(|now| doubt::recovered(tx, id, log, now));
+    let found = found.transpose()?.flatten();
+    log.doubted = found.map_or(u64::MAX, |((entry, _), _)| entry);
+    Ok((refuted, found))
+}
+type Judged = (Option<Refutations>, Option<((u64, Pin), bool)>);
 /// All that opening a session reads.
 pub(in crate::compute) struct Opened<V> {
     pub id: i64,
@@ -905,16 +934,12 @@ pub(in crate::compute) fn open<C: Codec>(
     };
     let mut log = whole(tx, known.id, &row, stop)?.0;
     attach_all(tx, &known, &mut log)?;
-    let refuted = doubt::refutations(tx)?;
-    let (mut spans, mut written, mut recovered) = (spans, written, None);
-    if log.begin.subject == Subject::Evolution && refuted != Some(NOTHING) {
-        let found = refuted.map(|now| doubt::recovered(tx, known.id, &log, now));
-        let found = found.transpose()?.flatten();
-        recovered = found.map(|(at, _)| at);
-        // Somebody who knows nothing of this may have written them.
-        if !found.is_some_and(|(_, are_its_own)| are_its_own) {
-            (spans, written) = (vec![], None);
-        }
+    let (refuted, found) = judge(tx, known.id, &mut log)?;
+    let recovered = found.map(|(at, _)| at);
+    let (mut spans, mut written) = (spans, written);
+    // Somebody who knows nothing of this may have written them.
+    if refuted != Some(NOTHING) && !found.is_some_and(|(_, are_its_own)| are_its_own) {
+        (spans, written) = (vec![], None);
     }
     Ok(Some(Opened {
         id: known.id,
@@ -1041,5 +1066,6 @@ pub fn audit(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<Serving,
     let (mut log, _) = check::evidence(tx, &known, &row)?;
     placed::audit(tx, &known, &row.contract.codec)?;
     attach_all(tx, &known, &mut log)?;
+    judge(tx, known.id, &mut log)?;
     Ok(log.serving(row.methods)?)
 }

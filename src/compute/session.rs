@@ -323,6 +323,10 @@ impl<O: Operations> Session<O> {
     pub fn spent(&self) -> Spent {
         self.meter.spent()
     }
+    #[cfg(feature = "sqlite")]
+    pub(super) fn went_on_from(&self) -> u64 {
+        self.went_on_from
+    }
     pub(super) fn meter(&self) -> &Meter {
         &self.meter
     }

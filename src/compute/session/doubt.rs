@@ -25,6 +25,10 @@ pub(in crate::compute) struct Doubt {
     /// knows of, and its digest. Zero if it began after that.
     #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
     recovered: Option<(u64, Pin)>,
+    /// The last entry when it gave up what it held, or zero. A checkpoint that an earlier
+    /// one names does not count.
+    #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
+    since: u64,
     /// The refutations when it began, if it was told before its first tick.
     #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
     begun: Option<Pin>,
@@ -48,6 +52,21 @@ impl<O: Operations> Session<O> {
     pub(in crate::compute) fn question(&mut self) {
         self.doubt.times += 1;
         self.doubt.is_doubtful |= self.is_driven;
+        self.doubt.recovered = None;
+        self.doubt_checkpoints();
+    }
+    /// No checkpoint so far counts any more in the repository that this is saved in. A log
+    /// that is kept elsewhere does not say so, and then all of it is as the log says.
+    pub(in crate::compute) fn doubt_checkpoints(&mut self) {
+        self.doubt.since = self.state.notes.last();
+        if self.state.sound.is_some() {
+            self.state.notes.doubt_through(self.doubt.since);
+        }
+    }
+    /// See [`Doubt::since`].
+    #[cfg(feature = "sqlite")]
+    pub(in crate::compute) fn doubted_through(&self) -> u64 {
+        self.doubt.since
     }
     /// What the repository says of refutations while this is opened. Lookups compare with it.
     #[cfg(feature = "sqlite")]
@@ -87,6 +106,9 @@ impl<O: Operations> Session<O> {
         }
         self.doubt.recovered = verdict.recovered;
         let has_none = verdict.refuted == Some(NOTHING);
+        if !has_none {
+            self.state.notes.doubt_through(self.doubt.since);
+        }
         self.doubt.is_doubtful |= self.is_driven && !has_none && verdict.recovered.is_none();
     }
     /// A save that would have ended the doubt found other refutations, by now these. The

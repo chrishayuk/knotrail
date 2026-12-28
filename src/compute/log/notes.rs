@@ -214,6 +214,13 @@ impl<V> Notes<V> {
     pub fn standings(&self) -> &Standings {
         &self.standings
     }
+    /// The number of the last entry, whether or not it was saved.
+    pub fn last(&self) -> u64 {
+        self.next() - 1
+    }
+    pub fn doubt_through(&mut self, last: u64) {
+        self.standings.doubt_through(last);
+    }
     pub fn admit(&mut self, receipt: &Receipt) -> Result<bool, super::Unadmitted> {
         self.standings.admit(receipt)
     }
