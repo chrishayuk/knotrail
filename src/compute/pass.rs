@@ -49,8 +49,8 @@ impl Waiting {
 type Earlier<V> = BTreeMap<(Pin, Option<Place>), Done<V>>;
 
 /// Which places the call itself needs. That is what is wanted and whatever those read,
-/// but nothing behind a result that is lost: a session that never stopped still has
-/// that one and does not look further. All the rest only restores something.
+/// but nothing behind a result that is lost and free: a session that never stopped still
+/// has that one and does not look further. All the rest only restores something.
 ///
 /// A place can be reached both ways, and first from what is lost. Then the call pays
 /// for it as soon as it turns out to need it too.
@@ -59,7 +59,7 @@ impl Payer {
     fn new<O: Operations>(context: &Context<'_, '_, O>, wanted: &BTreeSet<Place>) -> Self {
         // Without anything lost it is every place.
         let own = context.has_lost().then(|| {
-            let own = wanted.iter().filter(|place| !context.is_lost(**place));
+            let own = wanted.iter().filter(|place| !context.is_free(**place));
             own.copied().collect()
         });
         Self(own)
@@ -84,7 +84,7 @@ impl Payer {
         };
         let mut todo = read.to_vec();
         while let Some(place) = todo.pop() {
-            if context.is_lost(place) || !own.insert(place) {
+            if context.is_free(place) || !own.insert(place) {
                 continue;
             }
             // One that is not established yet is paid for when it is.
@@ -114,7 +114,7 @@ pub(super) fn run<O: Operations>(
         Schedule::Waves => in_waves(context, limits, wanted, &mut payer),
         Schedule::OneByOne => one_by_one(context, limits, wanted, &mut payer),
     }?;
-    let is_given_up = |place: &Place| !payer.pays(*place) && !context.is_lost(*place);
+    let is_given_up = |place: &Place| !payer.pays(*place) && !context.is_free(*place);
     let given_up: Vec<Place> = kept.keys().copied().filter(is_given_up).collect();
     let given_up = given_up.iter().filter_map(|place| kept.remove(place));
     let given_up = given_up.map(|done| done.kept).collect();

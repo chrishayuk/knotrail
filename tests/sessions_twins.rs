@@ -34,12 +34,10 @@ struct Met {
     /// Opened with everything settled, and with something in doubt.
     whole: usize,
     partly: usize,
-    /// Saves with something in doubt by a twin that holds few ticks: those after which
-    /// whatever has no row is known to be in doubt, and those where some of it had a
-    /// result.
-    told_apart: usize,
-    not_told_apart: usize,
-    charged_less: usize,
+    /// Saves of something in doubt by a twin that holds few ticks, and those of them after
+    /// which something else had no row either.
+    in_doubt: usize,
+    beside_a_gap: usize,
 }
 /// How the twin is kept.
 #[derive(Clone, Copy)]
@@ -158,9 +156,8 @@ fn history_of(seed: u64, way: Way, calls: usize, met: &mut Met) {
         }
         met.refused += usize::from(done.starts_with("Err"));
         met.over_budget += usize::from(done.contains("Budget"));
-        // Now and then what is in doubt stays so while it is saved. If its row could
-        // be dropped too, it would be lost for the twin, and that costs no logical work.
-        let is_settled = r.next(4) > 0 || room < ROOMY;
+        // Now and then what is in doubt stays so while it is saved.
+        let is_settled = r.next(4) > 0;
         if is_settled {
             one.settle(&store).unwrap();
             twin.settle(&other).unwrap();
@@ -187,7 +184,8 @@ fn history_of(seed: u64, way: Way, calls: usize, met: &mut Met) {
         assert!(sessions.held(&repo).unwrap() <= room, "{}", at());
         let mut db = Connection::open(&file).unwrap();
         let audit = tables::audit(&db.transaction().unwrap(), &repo.lineage(), NAME);
-        assert!(audit.is_ok(), "{} {audit:?}", at());
+        let is_known = audit.as_ref().is_ok_and(|serving| !serving.charges_unknown);
+        assert!(is_known, "{} {audit:?}", at());
         let gaps = "SELECT max(gaps) FROM knotrail_derived";
         let gaps: i64 = db.query_row(gaps, [], |row| row.get(0)).unwrap();
 
@@ -198,22 +196,14 @@ fn history_of(seed: u64, way: Way, calls: usize, met: &mut Met) {
         twin = opened.unwrap().unwrap();
         assert_eq!(sessions.rejected(), 0);
         assert_eq!(twin.session().is_indexed(), is_indexed, "{}", at());
+        // From here on it is charged like the one that never stopped.
+        assert!(!twin.session().owes(), "{}", at());
         if is_limited {
-            if !is_settled && gaps == 0 {
-                // From here on it is charged like the one that never stopped.
-                met.told_apart += 1;
-            } else if !is_settled {
-                // What was in doubt is lost as well, so it is charged less, never more.
-                met.not_told_apart += 1;
-                one.settle(&store).unwrap();
-                twin.settle(&other).unwrap();
-                let [paid, less] = [&one, &twin].map(|e| e.session().spent().logical);
-                assert!(less.operations <= paid.operations, "{}", at());
-                met.charged_less += usize::from(less != paid);
-            }
-            if is_settled || gaps > 0 {
-                seen(twin.session()).assert_part_of(&seen(one.session()), &at);
-            }
+            met.in_doubt += usize::from(!is_settled);
+            met.beside_a_gap += usize::from(!is_settled && gaps > 0);
+            let (right, twin) = (seen(one.session()), seen(twin.session()));
+            twin.assert_part_of(&right, &at);
+            right.assert_told_in(&twin, &right, &at);
             continue;
         }
         match seen(twin.session()) == before {
@@ -301,8 +291,8 @@ fn the_same_holds_if_it_is_opened_with_an_index() {
     println!("{met:?}");
     assert!(met.whole == 16 * 40 && met.learned > 60, "{met:?}");
 }
-/// What a limit on held ticks dropped has its row, so what has none was in doubt. A call
-/// is charged for that after an opening, as if nothing had been dropped.
+/// What was in doubt is written down with each save. So a call is charged for it after an
+/// opening as if nothing had been dropped, whatever else has no row.
 #[test]
 fn a_limit_on_held_ticks_does_not_change_the_charge_after_an_opening() {
     let mut met = Met::default();
@@ -319,7 +309,7 @@ fn a_limit_on_held_ticks_does_not_change_the_charge_after_an_opening() {
     }
     println!("{met:?}");
     assert!(met.over_budget > 30 && met.learned > 60, "{met:?}");
-    assert!(met.told_apart > 100, "{met:?}");
+    assert!(met.in_doubt > 400 && met.beside_a_gap > 300, "{met:?}");
 }
 #[test]
 fn the_same_holds_if_few_results_or_none_have_room() {

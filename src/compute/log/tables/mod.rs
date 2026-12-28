@@ -8,6 +8,7 @@ mod check;
 mod checkpoints;
 mod gate;
 mod ledger;
+mod owed;
 mod placed;
 mod results;
 mod sql;
@@ -18,6 +19,7 @@ pub(crate) use check::{check_all, check_results};
 pub(crate) use checkpoints::unfit;
 pub(in crate::compute) use gate::{guarded, Gate, Start};
 pub(in crate::compute) use ledger::{held, Ledger};
+pub(in crate::compute) use owed::{list, Doubts, Owing};
 pub(in crate::compute) use placed::{add as place, derive, vouch, Lost, Span, Spans};
 pub(in crate::compute) use results::recall;
 pub(crate) use whole::damage;
@@ -386,9 +388,11 @@ where
                 // Nothing new gets a row here.
                 Ok(changed.is_none_or(|changed| !changed.is_empty()))
             })?;
-            let written = placed::vouch(&mut ledger, &put.known, session, lacks);
-            put.saved.with(written, (put.refuted, put.is_sound));
+            let before = ledger.turn(put.known.id);
+            let mut written = placed::vouch(&mut ledger, &put.known, session, lacks);
             ledger.close()?;
+            written.is_listed = list(tx, &put.known, session, (before, written.turn))?;
+            put.saved.with(written, (put.refuted, put.is_sound));
             put.confirm(tx)?;
             Ok(put.saved)
         })
@@ -784,6 +788,8 @@ pub(in crate::compute) struct Opened<V> {
     /// What the last save wrote down about these rows. None if they are not those
     /// that it left behind, or if that is not known. Then none is to be used.
     pub written: Option<Written>,
+    /// What it wrote down about places without a row.
+    pub owing: Owing,
     /// See [`refuted`].
     pub refuted: Option<u64>,
 }
@@ -814,7 +820,8 @@ pub(in crate::compute) fn open<C: Codec>(
         Err(failed) if whole::is_malformed(&failed) => Err(Failed::Ticks),
         commits => Ok(commits?),
     };
-    let (spans, written) = match is_ours(&row) {
+    let is_known = is_ours(&row);
+    let (spans, written) = match is_known {
         true => {
             let read = placed::read(tx, &known, codec, stop);
             match read {
@@ -826,6 +833,22 @@ pub(in crate::compute) fn open<C: Codec>(
         false => (vec![], None),
     };
     let mut log = whole(tx, known.id, &row, stop)?.0;
+    let ranges = |(node, spans): &(Id, Vec<Span<C::Value>>)| {
+        let node = *node;
+        let spans = spans.iter().map(move |span| (node, span.first, span.until));
+        spans.collect::<Vec<_>>()
+    };
+    let owing = match is_known {
+        true => owed::found(tx, &known, &row)?
+            .1
+            .beside(spans.iter().flat_map(ranges)),
+        false => Owing::Unknown,
+    };
+    let is_listed = matches!(owing, Owing::Listed(_));
+    let written = written.map(|written| Written {
+        is_listed,
+        ..written
+    });
     attach_all(tx, &known, &mut log)?;
     Ok(Some(Opened {
         id: known.id,
@@ -834,6 +857,7 @@ pub(in crate::compute) fn open<C: Codec>(
         commits,
         spans,
         written,
+        owing,
         row,
     }))
 }
@@ -944,5 +968,8 @@ pub fn audit(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<Serving,
     let (mut log, _) = check::evidence(tx, &known, &row)?;
     placed::audit(tx, &known, &row.contract.codec)?;
     attach_all(tx, &known, &mut log)?;
-    Ok(log.serving(row.methods)?)
+    Ok(Serving {
+        charges_unknown: owed::is_unknown(tx, &known, &row)?,
+        ..log.serving(row.methods)?
+    })
 }

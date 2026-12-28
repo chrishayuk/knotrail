@@ -3,6 +3,7 @@ use super::{
     budget::Work,
     cause::{Cause, Method, Source},
     evidence::{Evidence, Supplied},
+    lost::Lost,
     memo::{Memo, Recall},
     meter::Meter,
     order::Order,
@@ -33,7 +34,7 @@ pub(super) struct Context<'p, 'g, O: Operations> {
     pub results: &'p Timeline<O::Value>,
     pub stale: &'p Stale,
     /// What is restored and not computed for the call.
-    pub lost: Option<&'p Stale>,
+    pub lost: Option<&'p Lost>,
     pub topics: &'p Topics,
     pub memo: &'p Memo<O::Value>,
     pub saved: Option<&'p dyn Recall<O::Value>>,
@@ -270,8 +271,9 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
     pub fn has_lost(&self) -> bool {
         self.lost.is_some_and(|lost| !lost.is_empty())
     }
-    pub fn is_lost(&self, place: Place) -> bool {
-        self.lost.is_some_and(|lost| lost.contains(place))
+    /// See [`Lost::is_free`].
+    pub fn is_free(&self, place: Place) -> bool {
+        self.lost.is_some_and(|lost| lost.is_free(place))
     }
     /// A result that holds, with its provenance.
     fn known<'k>(

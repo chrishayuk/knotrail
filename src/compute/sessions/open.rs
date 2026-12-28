@@ -214,7 +214,7 @@ impl<C: Codec + 'static> Sessions<C> {
             let start = log.start(store, operation::named(session.operations()));
             let start = start.map_err(Unmade::from)?;
             log.hold(&start, session, &*self.codec)?;
-            session.lose();
+            session.lose_but(store, found.owing);
         }
         let standings = log.known(operation::named(session.operations()));
         let standings = standings.map_err(Unmade::from)?;

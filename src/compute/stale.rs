@@ -33,12 +33,17 @@ impl Ranges {
         }
     }
     /// Add ticks, joining any range they touch.
-    fn insert(&mut self, start: u64, end: u64) {
+    fn insert(&mut self, start: u64, end: u64, count: &mut Count) {
         match self {
             Self::One(s, e) if *s <= end && start <= *e => {
+                count.take(*s, *e);
                 (*s, *e) = (start.min(*s), end.max(*e));
+                count.add(*s, *e);
             }
-            Self::One(s, e) => *self = Self::Many(BTreeMap::from([(*s, *e), (start, end)])),
+            Self::One(s, e) => {
+                count.add(start, end);
+                *self = Self::Many(BTreeMap::from([(*s, *e), (start, end)]));
+            }
             Self::Many(ranges) => {
                 let (mut low, mut high) = (start, end);
                 while let Some((s, e)) = ranges.range(..=high).next_back().map(|(s, e)| (*s, *e)) {
@@ -46,9 +51,11 @@ impl Ranges {
                         break;
                     }
                     ranges.remove(&s);
+                    count.take(s, e);
                     (low, high) = (low.min(s), high.max(e));
                 }
                 ranges.insert(low, high);
+                count.add(low, high);
             }
         }
     }
@@ -100,6 +107,31 @@ impl Ranges {
     }
 }
 
+/// How many places there are, kept with every change and never counted from the ranges.
+/// What a save writes down is compared with it.
+#[derive(Clone, Copy, Default)]
+struct Count {
+    /// Ticks of ranges that have an end.
+    closed: u64,
+    /// Ranges without one, and the ticks before each of them.
+    open: u64,
+    before: u64,
+}
+impl Count {
+    fn add(&mut self, start: u64, end: u64) {
+        match end == OPEN {
+            true => (self.open, self.before) = (self.open + 1, self.before + start),
+            false => self.closed += end - start,
+        }
+    }
+    fn take(&mut self, start: u64, end: u64) {
+        match end == OPEN {
+            true => (self.open, self.before) = (self.open - 1, self.before - start),
+            false => self.closed -= end - start,
+        }
+    }
+}
+
 /// Places whose result must be established again before use.
 ///
 /// Whatever is marked at the last tick is marked at the next one too, once
@@ -112,6 +144,8 @@ pub(super) struct Stale {
     ranges: BTreeMap<Id, Ranges>,
     /// Those of them that are marked at the last tick.
     open: BTreeSet<Id>,
+    /// Of the ranges.
+    count: Count,
 }
 /// Occurrences that are marked at every tick. After resuming that is all of
 /// them, and most are never asked for, so nothing here lists them.
@@ -184,6 +218,7 @@ impl Stale {
     fn single_out(&mut self, node: Id) {
         if self.whole.remove(node) {
             self.ranges.insert(node, Ranges::One(0, OPEN));
+            self.count.add(0, OPEN);
             self.open.insert(node);
         }
     }
@@ -210,8 +245,13 @@ impl Stale {
         if end == OPEN {
             self.open.insert(node);
         }
-        let ranges = self.ranges.entry(node).or_insert(Ranges::One(start, end));
-        ranges.insert(start, end);
+        match self.ranges.entry(node) {
+            Entry::Occupied(mut entry) => entry.get_mut().insert(start, end, &mut self.count),
+            Entry::Vacant(entry) => {
+                self.count.add(start, end);
+                entry.insert(Ranges::One(start, end));
+            }
+        }
     }
     /// Mark places and return those that were not marked before.
     pub fn mark(&mut self, places: impl IntoIterator<Item = Place>, ticks: u64) -> Vec<Place> {
@@ -231,6 +271,15 @@ impl Stale {
         if let Entry::Occupied(mut entry) = self.ranges.entry(node) {
             if was_marked {
                 let ranges = std::mem::replace(entry.get_mut(), Ranges::One(tick, tick));
+                if let Some((start, end)) = ranges.before(tick) {
+                    self.count.take(start, end);
+                    if start < tick {
+                        self.count.add(start, tick);
+                    }
+                    if tick + 1 < end.min(ticks) {
+                        self.count.add(tick + 1, end);
+                    }
+                }
                 match ranges.without(tick, ticks) {
                     Some(left) => {
                         if !left.is_open() {
@@ -260,6 +309,7 @@ impl Stale {
         };
         self.open.remove(&node);
         for (from, to) in ranges.list() {
+            self.count.take(from, to);
             // What ends before the last tick keeps its end, and an open one goes on.
             self.insert(node, from, start.min(to), OPEN);
             self.insert(node, end.max(from), to, OPEN);
@@ -318,8 +368,93 @@ impl Stale {
     }
     pub fn forget(&mut self, node: Id) {
         self.whole.remove(node);
-        self.ranges.remove(&node);
+        let ranges = self.ranges.remove(&node);
+        for (start, end) in ranges.iter().flat_map(Ranges::list) {
+            self.count.take(start, end);
+        }
         self.open.remove(&node);
+    }
+    /// How many places this marks in so many ticks.
+    #[cfg(any(test, feature = "sqlite"))]
+    pub fn count(&self, ticks: u64) -> u64 {
+        let Count {
+            closed,
+            open,
+            before,
+        } = self.count;
+        (closed + (open + self.whole.rest) * ticks).saturating_sub(before)
+    }
+    /// The commit of those that are marked everywhere, how many they are, and which are not
+    /// among them.
+    #[cfg(feature = "sqlite")]
+    pub fn whole(&self) -> Option<(Pin, u64, impl Iterator<Item = Id> + '_)> {
+        let Whole { commit, rest, left } = &self.whole;
+        commit.map(|commit| (commit, *rest, left.iter().copied()))
+    }
+    /// Ranges of single occurrences beside those that are marked everywhere.
+    #[cfg(feature = "sqlite")]
+    pub fn single(&self) -> impl Iterator<Item = (Id, u64, u64)> + '_ {
+        self.ranges.iter().flat_map(|(id, ranges)| {
+            let ranges = ranges.list().into_iter();
+            ranges.map(|(start, end)| (*id, start, end))
+        })
+    }
+    /// What [`Self::whole`] and [`Self::single`] said.
+    #[cfg(feature = "sqlite")]
+    pub fn of(whole: Option<(Pin, u64, BTreeSet<Id>)>, single: Vec<(Id, u64, u64)>) -> Self {
+        let mut stale = Self::default();
+        if let Some((commit, rest, left)) = whole {
+            stale = Self::everywhere(commit, rest);
+            stale.whole.left = left;
+        }
+        for (node, start, end) in single {
+            stale.insert(node, start, end, OPEN);
+        }
+        stale
+    }
+    /// The same with a range for each of those that are marked everywhere, which are these.
+    #[cfg(feature = "sqlite")]
+    pub fn spelled_out(mut self, whole: impl IntoIterator<Item = Id>) -> Self {
+        self.whole = Whole::default();
+        for node in whole {
+            self.insert(node, 0, OPEN, OPEN);
+        }
+        self
+    }
+    /// What this marks and the other one does not. If both have occurrences that are marked
+    /// everywhere, those are of one commit.
+    #[cfg(feature = "sqlite")]
+    pub fn without(&self, other: &Self) -> Self {
+        debug_assert!(
+            other.whole.commit.is_none()
+                || self.whole.commit.is_none()
+                || self.whole.commit == other.whole.commit
+        );
+        let mut left = Self::default();
+        // Of those that are marked everywhere here, the other one knows some singly.
+        let mut single = vec![];
+        if self.whole.commit.is_some() {
+            match other.whole.commit {
+                None => {
+                    left.whole = self.whole.clone();
+                    single.extend(other.ranges.keys().copied());
+                }
+                Some(_) => single.extend(other.whole.left.iter().copied()),
+            }
+            single.retain(|node| self.whole.contains(*node));
+        }
+        for node in single {
+            left.whole.remove(node);
+            for (from, to) in other.gaps(node, 0, OPEN) {
+                left.insert(node, from, to, OPEN);
+            }
+        }
+        for (node, start, end) in self.single() {
+            for (from, to) in other.gaps(node, start, end) {
+                left.insert(node, from, to, OPEN);
+            }
+        }
+        left
     }
     pub fn is_empty(&self) -> bool {
         self.ranges.is_empty() && self.whole.commit.is_none()
@@ -419,6 +554,7 @@ mod tests {
             let mut listed: Vec<Place> = ranges.places(ticks, &whole).collect();
             listed.sort();
             assert!(listed.iter().eq(&plain));
+            assert_eq!(ranges.count(ticks), plain.len() as u64);
             let last = (0..NODES).filter(|id| plain.contains(&(ticks - 1, *id)));
             let mut listed: Vec<Id> = ranges.at_last().chain(whole).collect();
             listed.sort();

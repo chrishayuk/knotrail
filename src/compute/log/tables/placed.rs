@@ -3,6 +3,7 @@
 use super::{
     go_on,
     ledger::{tallies, tick, Ledger, Row, Tally, RESULTS},
+    owed::LISTED,
     results, sql,
     whole::{self, as_derived},
     Failed, Known, Put, Stop,
@@ -150,7 +151,7 @@ pub(in crate::compute) fn vouch<O: Operations>(
     let was_short = last.is_some_and(|last| last.is_short || last.gaps != before);
     let is_short = lacks || now != before || was_short;
     let gaps = match is_short || has_gap {
-        true => now + 1,
+        true => (now + 1) | LISTED,
         false => 0,
     };
     ledger.set_gaps(known.id, gaps);
@@ -160,6 +161,8 @@ pub(in crate::compute) fn vouch<O: Operations>(
         gaps,
         is_short,
         has_gap,
+        is_listed: false,
+        is_anew: last.is_none(),
     }
 }
 /// Why a row says nothing.
