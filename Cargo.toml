@@ -89,6 +89,10 @@ name = "memory"
 required-features = ["compute"]
 
 [[example]]
+name = "limits"
+required-features = ["compute", "sqlite"]
+
+[[example]]
 name = "propagation"
 required-features = ["compute"]
 
@@ -102,6 +106,10 @@ required-features = ["compute"]
 
 [[example]]
 name = "saving"
+required-features = ["compute", "sqlite"]
+
+[[example]]
+name = "totals"
 required-features = ["compute", "sqlite"]
 
 [[example]]

@@ -7,7 +7,7 @@
 //! another kind of call, needs no other test.
 use crate::{
     learning::{base, body, wire, LEARNED, LIMITS},
-    logged::{seen, Pupil, Seen, PROMPT, WAITS},
+    logged::{seen, seen_ids, Pupil, Seen, PROMPT, WAITS},
     random::Random,
 };
 use knotrail::{compute::*, ordered2::*, Pin};
@@ -56,6 +56,17 @@ impl Runs {
             Self::Evolution(e) => told(e.intervene(store, tick, node, value), learned),
         }
     }
+    /// Ask for everything that is lost, one after another from the last tick on. An
+    /// occurrence that the graph of a tick never had is refused, and stays lost.
+    fn bring_back(&mut self, store: &Store<'_>) {
+        for tick in (0..self.session().ticks()).rev() {
+            for id in seen_ids() {
+                if self.session().status(tick, id) == Some(Status::Lost) {
+                    _ = self.demand(store, tick, id);
+                }
+            }
+        }
+    }
     fn demand(&mut self, store: &Store<'_>, tick: u64, node: u64) -> Told {
         match self {
             Self::Session(s) => told(s.demand(&tip(store, s), tick, [node]), |_| vec![]),
@@ -79,6 +90,10 @@ pub trait GoesOn {
     fn begin(&mut self, commits: &[Commit]) -> Store<'static>;
     /// Go on after a call. None if there was no interruption.
     fn go_on(&mut self, runs: &mut Runs, store: &mut Store<'static>) -> Option<Next>;
+    /// Whether settling leaves something lost, as it does before a checkpoint.
+    fn leaves_lost(&self) -> bool {
+        false
+    }
 }
 /// A call besides those that every history has.
 pub type Extra = fn(&mut Runs, &mut Store<'_>, &Call) -> Told;
@@ -108,6 +123,10 @@ impl Call {
             waits: (r.next(3) > 0).then(|| r.number()),
             base: bases[r.next(bases.len() as u64) as usize],
         }
+    }
+    /// A replacement, a withdrawal or one of them taken back.
+    fn changes_the_past(&self) -> bool {
+        (12..=17).contains(&self.choice)
     }
     fn observed(&self) -> Vec<(u64, f64)> {
         // Often nothing is observed. Then only what reads an earlier tick changes.
@@ -172,6 +191,12 @@ pub struct Met {
     /// held was in doubt then.
     pub interrupted: usize,
     pub lossy: usize,
+    /// How often a result was lost. A checkpoint can also compute one that was in doubt.
+    pub lost: usize,
+    /// Changes of the past with more than half of all ticks after them, that were not
+    /// refused.
+    pub deep: usize,
+    pub indexed: usize,
 }
 /// Two graphs with somebody who reads what changes by itself, once and twice
 /// removed, at the same tick.
@@ -250,6 +275,10 @@ impl History<'_> {
     }
     /// Compare after every call. Returns all that the last one shows.
     pub fn run(&self, way: &mut impl GoesOn, met: &mut Met) -> Seen {
+        self.run_after(0, way, met)
+    }
+    /// The same once both were told so many ticks, so that a change can be far back.
+    pub fn run_after(&self, ticks: u64, way: &mut impl GoesOn, met: &mut Met) -> Seen {
         let mut r = Random(self.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
         let mut store = Store::new();
         let commits = graphs(&mut store);
@@ -257,6 +286,17 @@ impl History<'_> {
         let mut left = way.begin(&commits);
         let mut one = self.start(&store, bases[0]);
         let mut other = self.start(&left, bases[0]);
+        for tick in 0..ticks {
+            let values = vec![(PROMPT, r.number()), (WAITS, r.number())];
+            let done = one.observe(&mut store, values.clone());
+            assert_eq!(done, other.observe(&mut left, values), "tick {tick}");
+        }
+        if let Some(next) = (ticks > 0)
+            .then(|| way.go_on(&mut other, &mut left))
+            .flatten()
+        {
+            (other, left) = next;
+        }
         for number in 0..self.calls + AFTER {
             let is_over = number >= self.calls;
             let call = match is_over {
@@ -272,6 +312,8 @@ impl History<'_> {
             assert_eq!(done, same, "{}", at());
             met.calls += 1;
             met.refused += usize::from(done.is_err());
+            let is_deep = call.changes_the_past() && 2 * call.tick < one.session().ticks();
+            met.deep += usize::from(is_deep && done.is_ok());
             met.learned += done.map_or(0, |commits| commits.len());
             // The first one always knows everything, so it says what is right.
             one.settle(&store);
@@ -291,7 +333,12 @@ impl History<'_> {
                 }
                 _ => {
                     other.settle(&left);
-                    assert!(seen(other.session()) == right, "{}", at());
+                    if way.leaves_lost() {
+                        other.bring_back(&left);
+                        seen(other.session()).assert_same_but_unknown(&right, &at);
+                    } else {
+                        assert!(seen(other.session()) == right, "{}", at());
+                    }
                 }
             }
             let before = seen(other.session());
@@ -303,8 +350,11 @@ impl History<'_> {
                 (other, left) = (next, store);
                 let now = seen(other.session());
                 now.assert_part_of(&right, &at);
+                before.assert_told_in(&now, &right, &at);
                 met.interrupted += 1;
                 met.lossy += usize::from(now != before);
+                met.lost += usize::from(before.is_lost_in(&now));
+                met.indexed += usize::from(other.session().is_indexed());
             }
         }
         seen(one.session())
