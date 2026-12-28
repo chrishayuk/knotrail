@@ -82,6 +82,12 @@ fn kept(db: &Connection, part: Damage) -> Result<Tally, Failure> {
 pub(super) fn rows(db: &Connection, part: Damage) -> Result<i64, Failure> {
     Ok(kept(db, part)?.rows)
 }
+/// What a part has to hold, as one digest. Two that are equal had the same rows.
+#[cfg(feature = "compute")]
+pub(crate) fn pin_of(db: &Connection, part: Damage) -> Result<Pin, Failure> {
+    let Tally { rows, sum } = kept(db, part)?;
+    Ok(Row::of(name(part)).number(rows).blob(&sum.write()).digest())
+}
 /// Refuse a table if this is not what it has to hold. Until then, nothing that was
 /// read in it says anything, also not that something is missing.
 pub(crate) fn compare(db: &Connection, part: Damage, found: Tally) -> Result<(), Failure> {

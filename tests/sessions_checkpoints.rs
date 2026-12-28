@@ -615,3 +615,42 @@ fn graphs_that_were_learned_wrongly_are_a_finding() {
     let receipt = desk.mark_evolution(&mut wrong);
     assert_eq!(receipt.finding, None);
 }
+/// The refutations in the row of the repository: all behind the sums of the sessions and
+/// of the results. None if there is no such row.
+fn refutations(desk: &Desk) -> Option<Vec<u8>> {
+    let sql = "SELECT content FROM knotrail_doubt WHERE owner=x''";
+    let content: Vec<u8> = desk.db().query_row(sql, [], |r| r.get(0)).ok()?;
+    Some(content[65..].to_vec())
+}
+/// The table of doubt only saves time. Whatever happens to it, the next save finds the
+/// same refutations in the logs.
+#[test]
+fn refutations_are_found_again_without_their_table() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let mut other = desk.session(0, LIMITS);
+    desk.save(OTHER, &mut other);
+    assert_eq!(refutations(&desk), Some(vec![]));
+    let mut session = desk.session(WRONG, LIMITS);
+    let receipt = desk.mark(&mut session);
+    assert!(receipt.finding.is_some());
+    assert!(session.admit(&receipt).unwrap());
+    desk.save(NAME, &mut session);
+    let known = refutations(&desk).unwrap();
+    // One log with one receipt.
+    assert_eq!(known.len(), 40);
+    for harm in [
+        "DROP TABLE knotrail_doubt",
+        "DELETE FROM knotrail_doubt",
+        "UPDATE knotrail_doubt SET digest=zeroblob(32)",
+        "UPDATE knotrail_doubt SET content=substr(content,1,65)",
+        "UPDATE knotrail_doubt SET content=x''",
+    ] {
+        desk.run(harm);
+        let mut again = desk.open(OTHER);
+        let graph = desk.graph();
+        again.observe(&graph, [(PROMPT, 0.5)]).unwrap();
+        desk.save(OTHER, &mut again);
+        assert_eq!(refutations(&desk).as_ref(), Some(&known), "{harm}");
+    }
+}

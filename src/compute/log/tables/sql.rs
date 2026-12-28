@@ -123,6 +123,21 @@ pub const DROP_FREE: &str = "DELETE FROM knotrail_result WHERE number=(
     SELECT number FROM knotrail_result WHERE holders<=0 ORDER BY number LIMIT 1)
     RETURNING digest,length(value)";
 
+/// What helps to know which results were found to be wrong. v0.9.0 leaves it alone.
+pub const DOUBT_SCHEMA: &str = "CREATE TABLE knotrail_doubt(
+      owner BLOB PRIMARY KEY,
+      content BLOB NOT NULL,
+      digest BLOB NOT NULL) STRICT, WITHOUT ROWID;";
+pub const DOUBT: &str = "SELECT content,digest FROM knotrail_doubt WHERE owner=?1";
+pub const SET_DOUBT: &str = "INSERT OR REPLACE INTO knotrail_doubt(owner,content,digest)
+     VALUES(?1,?2,?3)";
+/// The row of the results, by its digest.
+pub const RESULTS_DIGEST: &str = "SELECT digest FROM knotrail_derived WHERE session=0";
+/// Every session and the first entry of its log.
+pub const SESSIONS_WITH_BEGIN: &str = "SELECT s.content,s.name,s.digest,
+     (SELECT l.digest FROM knotrail_log l WHERE l.session=s.id AND l.number=0)
+     FROM knotrail_session s";
+
 /// The last entry of a log, by its digest.
 macro_rules! last_of {
     ($session:literal) => {

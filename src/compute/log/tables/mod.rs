@@ -6,6 +6,7 @@
 //! call [`Session::hand_over`].
 mod check;
 mod checkpoints;
+mod doubt;
 mod gate;
 mod ledger;
 mod placed;
@@ -16,6 +17,7 @@ mod whole;
 
 pub(crate) use check::{check_all, check_results};
 pub(crate) use checkpoints::unfit;
+pub(in crate::compute) use doubt::NOTHING;
 pub(in crate::compute) use gate::{guarded, Gate, Start};
 pub(in crate::compute) use ledger::{held, Ledger};
 pub(in crate::compute) use placed::{add as place, derive, vouch, Lost, Span, Spans};
@@ -42,7 +44,8 @@ use crate::{
     },
     Error, Id, Pin,
 };
-use checkpoints::{attach_all, refuted};
+use checkpoints::attach_all;
+use doubt::Refutations;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, error, fmt};
@@ -389,6 +392,7 @@ where
             let written = placed::vouch(&mut ledger, &put.known, session, lacks);
             put.saved.with(written, (put.refuted, put.is_sound));
             ledger.close()?;
+            put.keep_doubt(tx)?;
             put.confirm(tx)?;
             Ok(put.saved)
         })
@@ -402,8 +406,9 @@ pub(in crate::compute) struct Put {
     pub bytes: u64,
     /// Entries that were added.
     pub entries: u64,
-    /// See [`refuted`], after this save.
-    pub refuted: Option<u64>,
+    /// See [`Refutations`], after this save. None if that is not known.
+    pub refuted: Option<Refutations>,
+    doubt: Option<doubt::Before>,
     /// Whether results of this session may be shared.
     pub is_sound: bool,
     /// The ticks that were new, each with its entry and the bytes of that.
@@ -416,6 +421,11 @@ pub(in crate::compute) struct Put {
     row: SessionRow,
 }
 impl Put {
+    /// Say in the table of doubt which refutations there are. This has to come after all
+    /// that is written about results.
+    pub fn keep_doubt(&mut self, tx: &Transaction<'_>) -> Result<(), Failed> {
+        self.doubt.take().map_or(Ok(()), |doubt| doubt.keep(tx))
+    }
     /// Refuse what whoever opens would refuse. This has to come after all that a save
     /// writes, because a row can go into a page that is not of its table.
     pub fn confirm(&self, tx: &Transaction<'_>) -> Result<(), Failed> {
@@ -449,7 +459,8 @@ where
         contract: ExecutionContract::of(session.operations(), codec),
     };
     let found = find(tx, name)?;
-    let before = refuted(tx)?;
+    let mut doubt = doubt::Before::read(tx)?;
+    let before = doubt.refutations();
     if let Some((_, row)) = found
         .as_ref()
         .filter(|(_, row)| row.contract != begin.contract)
@@ -544,12 +555,14 @@ where
     // shared. One that finds it here has given up everything.
     let is_refuting = row.refuted > refuted_before;
     let is_sound = is_refuting || state.sound.is_none_or(|sound| Some(sound) == before);
+    doubt.count(known.begin, row.refuted);
     Ok(Put {
         saved: state.notes.saved((first.digest(), &last), row.ticks),
         known,
         bytes: written.0 + bytes,
         entries: written.1,
-        refuted: refuted(tx)?,
+        refuted: doubt.refutations(),
+        doubt: Some(doubt),
         is_refuting,
         is_sound,
         filed,
@@ -784,8 +797,8 @@ pub(in crate::compute) struct Opened<V> {
     /// What the last save wrote down about these rows. None if they are not those
     /// that it left behind, or if that is not known. Then none is to be used.
     pub written: Option<Written>,
-    /// See [`refuted`].
-    pub refuted: Option<u64>,
+    /// See [`Refutations`]. None if that is not known.
+    pub refuted: Option<Refutations>,
 }
 /// Whether to stop. Asked before anything is read and again before every row.
 pub(in crate::compute) type Stop<'s> = &'s dyn Fn() -> bool;
@@ -830,7 +843,7 @@ pub(in crate::compute) fn open<C: Codec>(
     Ok(Some(Opened {
         id: known.id,
         log,
-        refuted: refuted(tx)?,
+        refuted: doubt::refutations(tx)?,
         commits,
         spans,
         written,

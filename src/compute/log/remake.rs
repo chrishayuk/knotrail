@@ -262,7 +262,7 @@ impl Log {
         let making = making(&options, budget);
         let end = self.entries.len();
         let compared = Compared::OrRefused;
-        let evolution = self.evolution_until(end, &start, ops, codec, store, making, compared);
+        let evolution = self.evolution_until((end, compared), &start, ops, codec, store, making);
         let mut evolution = evolution?;
         self.finish(evolution.session_mut(), options)?;
         Ok(evolution)
@@ -270,13 +270,12 @@ impl Log {
     /// See [`Log::session_until`].
     fn evolution_until<O, C>(
         &self,
-        end: usize,
+        (end, compared): (usize, Compared<'_>),
         start: &Start,
         ops: O,
         codec: &C,
         store: &mut Store<'_>,
         options: Options,
-        compared: Compared<'_>,
     ) -> Result<Evolution<O>, Unmade<O::Error>>
     where
         O: Evolve,
@@ -554,13 +553,12 @@ impl Log {
         let mut first = None;
         let end = entry as usize;
         let made = self.evolution_until(
-            end,
+            (end, Compared::Noted(&mut first)),
             &start,
             ops,
             codec,
             store,
             making,
-            Compared::Noted(&mut first),
         );
         let mut evolution = match (made, first) {
             (Ok(evolution), _) => evolution,
