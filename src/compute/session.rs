@@ -554,6 +554,8 @@ impl<O: Operations> Session<O> {
             false => {
                 let changes = self.state.undo();
                 self.meter.undid(changes);
+                // Otherwise it would count as one of the ticks to hold.
+                added.into_iter().for_each(|tick| self.state.drop_tick(tick));
             }
         }
         self.drop_old();
@@ -576,9 +578,6 @@ impl<O: Operations> Session<O> {
     /// End what [`Session::begin`] started before a new tick.
     pub(super) fn end_tick(&mut self, tick: u64, is_kept: bool) {
         self.conclude(Some(tick), is_kept);
-        if !is_kept {
-            self.state.drop_tick(tick);
-        }
     }
     fn current(&self, tick: u64, node: Id) -> Option<&Kept<O::Value>> {
         self.state.current((tick, node))
