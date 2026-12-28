@@ -791,7 +791,21 @@ fn bringing_back_what_was_dropped_can_be_bounded() {
     };
     let mut bound = open(none);
     let refused = bound.e.settle(&bound.store).map(|_| ()).unwrap_err();
-    let expected = Refusal::Budget(Measure::Restoring, Resource::Operations);
-    assert_eq!(refused, expected);
+    // It can do nothing at all, and says what it needs.
+    let Refusal::NoProgress {
+        measure,
+        resource,
+        needs,
+        allowed,
+        ..
+    } = refused
+    else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(
+        (measure, resource),
+        (Measure::Restoring, Resource::Operations)
+    );
+    assert!(needs.operations > 0 && allowed == none);
     assert_eq!(bound.spent().restoring.operations, 0);
 }

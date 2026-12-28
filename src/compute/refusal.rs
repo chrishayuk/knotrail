@@ -1,5 +1,5 @@
 //! Why a pass can end without a result.
-use super::budget::{Measure, Resource};
+use super::budget::{Measure, Resource, Work};
 use crate::{Error, Id};
 use std::{error, fmt};
 
@@ -115,6 +115,24 @@ pub enum Refusal<E> {
     Limit,
     /// The call would need more than its [`super::Budget`].
     Budget(Measure, Resource),
+    /// [Settling](super::Session::settle) goes on where it was refused, but a limit is too
+    /// small for the next step alone. Calling it again without a larger limit would do
+    /// the same work for nothing.
+    NoProgress {
+        /// The tick that it stands at. None if everything lost is back, and what is left
+        /// is one step for all ticks.
+        tick: Option<u64>,
+        /// Whether it is the [limit on restoring](super::Options::restoring) or the
+        /// [budget](super::Options::budget) for physical work.
+        measure: Measure,
+        /// What there was too little of.
+        resource: Resource,
+        /// What the step needs at least. It can turn out to be more, because an
+        /// operation is only asked once its inputs are there.
+        needs: Work,
+        /// What the options allow.
+        allowed: Work,
+    },
     /// The caller stopped the call. See [`super::Stop`].
     Stopped,
     /// An operation refused.
@@ -153,6 +171,12 @@ impl<E: fmt::Display> fmt::Display for Refusal<E> {
             Self::Budget(measure, resource) => {
                 write!(f, "the budget has too few {measure} {resource}")
             }
+            Self::NoProgress {
+                measure, resource, ..
+            } => write!(
+                f,
+                "too few {measure} {resource} for even one step, so nothing was done"
+            ),
             Self::Stopped => f.write_str("the caller stopped the call"),
             Self::Operation { node, tick, error } => {
                 write!(f, "operation {node} refused at tick {tick}: {error}")

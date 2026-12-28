@@ -102,7 +102,7 @@ pub use operation::{Call, Dependence, Input, Methods, Operations, Read, Topic, W
 pub use options::Options;
 pub use probe::{Effect, Probe};
 pub use refusal::{Absent, Refusal, Unindexed};
-pub use session::{Evaluation, Schedule, Session, Status};
+pub use session::{Evaluation, Schedule, Session, Settling, Status};
 #[cfg(feature = "sqlite")]
 pub use sessions::{Changed, Sessions, Unopened};
 pub use trace::{Outcome, Trace};

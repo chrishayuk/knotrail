@@ -30,12 +30,18 @@ pub(super) struct State<V> {
     pub evidence: Evidence<V>,
     pub results: Timeline<V>,
     pub stale: Stale,
-    /// Those of them that are in doubt only because this session was made again:
-    /// nothing that it was told since has put them in doubt. Computing them restores
-    /// what the one that never stopped still has, so no call pays for it.
+    /// Those of them that are in doubt only because this session was made again or had
+    /// no room for them: nothing that it was told since has put them in doubt.
+    /// Computing them restores what the one that never stopped still has, so no call
+    /// pays for it.
     pub lost: Stale,
     /// See [`State::has_gap`]. What an earlier save left behind.
     has_gap: bool,
+    /// What the last call asked for although it does not stay. These places are lost.
+    asked: BTreeMap<Place, Placed<V>>,
+    /// Whatever came to be in doubt since somebody set this is at this tick or later.
+    /// It may be too early, but never too late. A probe does not count.
+    pub doubted_from: u64,
     /// Kept only for the next save.
     pub dirty: Dirty,
     /// How many receipts in the repository had found a difference when the results
@@ -201,6 +207,8 @@ impl<V> State<V> {
             stale: Stale::default(),
             lost: Stale::default(),
             has_gap: false,
+            asked: BTreeMap::new(),
+            doubted_from: 0,
             dirty: Dirty::default(),
             sound: None,
             is_lent: true,
@@ -279,7 +287,20 @@ impl<V> State<V> {
     /// The result that is known to hold at a place.
     pub fn current(&self, place: Place) -> Option<&Kept<V>> {
         let is_current = place.0 < self.evidence.ticks() && !self.stale.contains(place);
-        self.results.at(place).filter(|_| is_current)
+        let held = self.results.at(place).filter(|_| is_current);
+        held.or_else(|| self.asked(place).map(|placed| &placed.kept))
+    }
+    /// What the last call asked for, if there is no room for it.
+    pub fn asked(&self, place: Place) -> Option<&Placed<V>> {
+        // A change that reached it since has put it in doubt.
+        self.asked.get(&place).filter(|_| self.is_lost(place))
+    }
+    /// Keep some results for whoever asked, until [`State::forget_asked`].
+    pub fn hand_out(&mut self, asked: impl IntoIterator<Item = (Place, Placed<V>)>) {
+        self.asked.extend(asked);
+    }
+    pub fn forget_asked(&mut self) {
+        self.asked.clear();
     }
     /// Every place that the probe touched, with what was known to hold there
     /// before.
@@ -468,6 +489,8 @@ impl<V> State<V> {
     pub fn mark(&mut self, places: impl IntoIterator<Item = Place>) -> Vec<Place> {
         let ticks = self.evidence.ticks();
         let places: Vec<Place> = places.into_iter().collect();
+        let first = places.iter().map(|(tick, _)| *tick).min();
+        self.shake(first.unwrap_or(u64::MAX));
         for place in &places {
             // Also those that are marked already, in case a row speaks for one.
             self.touch(*place);
@@ -486,6 +509,11 @@ impl<V> State<V> {
         }
         fresh
     }
+    fn shake(&mut self, tick: u64) {
+        if self.probe.is_none() {
+            self.doubted_from = self.doubted_from.min(tick);
+        }
+    }
     /// An occurrence that no graph had so far, before anything is said about it. See
     /// [`Stale::announce`].
     pub fn announce(&mut self, node: Id) {
@@ -503,6 +531,7 @@ impl<V> State<V> {
     /// Everything that is in doubt now is in doubt because it was lost.
     pub fn lose(&mut self) {
         debug_assert!(self.trial.is_none());
+        self.shake(0);
         self.lost = self.stale.clone();
         self.has_gap = true;
         let readers: Vec<Id> = self.delays.readers.iter().copied().collect();
@@ -551,6 +580,8 @@ impl<V> State<V> {
     }
     /// Change whether an occurrence is heard, if there is an order.
     pub fn set_heard(&mut self, id: Id, is_heard: bool) {
+        // Its provenance was not kept before.
+        self.shake(0);
         let Some(order) = &mut self.order else { return };
         let was_heard = order.set_heard(id, is_heard);
         if was_heard != is_heard {
@@ -563,6 +594,7 @@ impl<V> State<V> {
     }
     /// Give up the order.
     pub fn drop_order(&mut self) {
+        self.shake(0);
         let old = self.order.take();
         if old.is_some() {
             self.dirty.everything();
@@ -583,6 +615,7 @@ impl<V> State<V> {
     pub fn redirect_rest(&mut self, tick: u64, pin: Pin, difference: &Difference) {
         debug_assert!(self.trial.is_none());
         let ticks = self.evidence.ticks();
+        self.shake(tick);
         // What is in doubt at the last tick goes on being so until there is another.
         for id in difference.removed.iter().filter(|_| tick < ticks) {
             self.stale.cut(*id, tick);
@@ -613,6 +646,7 @@ impl<V> State<V> {
     /// Put an occurrence in doubt over a range of ticks, outside any trial.
     pub fn doubt(&mut self, node: Id, start: u64, end: u64) {
         let ticks = self.evidence.ticks();
+        self.shake(start);
         self.stale.insert(node, start, end, ticks);
         self.dirty.note(node, start, end, ticks);
         self.sort_reader(node);
@@ -642,6 +676,7 @@ impl<V> State<V> {
     /// is known of any. This costs nothing for each of them.
     pub fn doubt_everything(&mut self, commit: Pin, count: u64) {
         debug_assert!(self.stale.is_empty());
+        self.shake(0);
         self.stale = Stale::everywhere(commit, count);
         // No result at the last tick is known.
         self.delays.settled.clear();
@@ -651,6 +686,7 @@ impl<V> State<V> {
     }
     /// Forget the marks of an occurrence that is gone from every tick.
     pub fn forget_marks(&mut self, node: Id) {
+        self.shake(0);
         self.stale.forget(node);
         self.lost.forget(node);
         self.dirty.note(node, 0, u64::MAX, self.evidence.ticks());
@@ -660,6 +696,8 @@ impl<V> State<V> {
     /// One that is lost is given up too: to a session that never stopped it is work to
     /// have it again, and no longer something that only has to be restored.
     pub fn release(&mut self, before: u64, whole: Vec<Id>) {
+        self.asked.clear();
+        self.shake(0);
         let ticks = self.evidence.ticks();
         self.give_up_rows(before);
         if before < ticks {
