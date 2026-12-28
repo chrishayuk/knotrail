@@ -112,6 +112,9 @@ impl<O: Operations> Session<O> {
     pub fn provenance(&self, tick: u64, node: Id) -> Option<Pin> {
         self.current(tick, node)
             .filter(|_| self.traces().covers(node))?;
+        if let Some(placed) = self.state.asked((tick, node)) {
+            return Some(placed.provenance);
+        }
         let origin = self.state.results.origin((tick, node));
         origin.map(|origin| origin.provenance)
     }

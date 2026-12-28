@@ -201,6 +201,39 @@ fn what_was_in_doubt_beside_a_gap_is_restored_for_nothing() {
     });
     assert_eq!(charged, [[NODES, 0], [0, NODES]]);
 }
+/// The same after a save with every call, if a change is further back than what is held.
+/// What it computed again is dropped before a save can take it.
+#[test]
+fn a_change_further_back_than_what_is_held_leaves_a_gap() {
+    let charged = [u64::MAX, 3].map(|held_ticks| {
+        let mut world = World::new();
+        let mut session = world.saved(held_ticks);
+        session.change_options(|options| options.evaluation = Evaluation::Eager);
+        session.demand(&world.graph(), TICKS - 1, [NODES]).unwrap();
+        session.intervene(&world.graph(), 0, 1, Some(7)).unwrap();
+        world.save(ROOMY, "one", &mut session);
+        session.change_options(|options| options.evaluation = Evaluation::OnDemand);
+        session
+            .intervene(&world.graph(), TICKS - 1, 1, Some(5))
+            .unwrap();
+        world.save(ROOMY, "one", &mut session);
+        let mut opened = world.open(u64::MAX);
+        opened.demand(&world.graph(), TICKS - 1, [NODES]).unwrap();
+        assert_eq!(opened.value(TICKS - 1, NODES), Some(&25));
+        let spent = opened.spent();
+        [spent.logical.operations, spent.restoring.operations]
+    });
+    assert_eq!(charged, [[NODES, 0], [0, NODES]]);
+}
+/// What was asked for can be read until the next call, and a probe is one.
+#[test]
+fn a_probe_does_not_see_what_was_asked_for_before_it() {
+    let mut world = World::new();
+    let mut session = world.saved(3);
+    session.demand(&world.graph(), 2, [NODES]).unwrap();
+    assert_eq!(session.value(2, NODES), Some(&2020));
+    session.probe(|probe| assert_eq!(probe.status(2, NODES), Some(Status::Lost)));
+}
 /// It was dropped after a change and before any save. Then no row says that there was a
 /// result, and it has to be lost after an opening.
 #[test]
