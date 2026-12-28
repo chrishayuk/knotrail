@@ -339,7 +339,8 @@ impl Repository {
         let is_packed = commit.segment().bytes().len() > LARGEST;
         self.publish_as(branch, commit, notes, is_packed, more)
     }
-    /// Keep notes without publishing a commit. An equal note is kept once. A kind
+    /// Keep notes without publishing a commit. An equal note is kept once. If the
+    /// index of the notes is damaged, it can be there twice, and none is lost. A kind
     /// that begins with `knotrail.` is refused as [`Failure::Reserved`], here and
     /// by every other call that takes notes.
     pub fn add_notes(&mut self, notes: &[Note]) -> Result<(), Failure> {
