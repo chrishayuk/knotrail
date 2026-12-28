@@ -54,6 +54,20 @@ pub(super) fn start(tx: &Transaction<'_>, branch: &str, head: (Pin, i64)) -> Res
     }
     fill(tx, &[(branch, head)])
 }
+/// Start a branch under this name, or under the first free one with a number behind it.
+#[cfg(feature = "compute")]
+pub(super) fn start_free(
+    tx: &Transaction<'_>,
+    branch: &str,
+    head: (Pin, i64),
+) -> Result<(), Failure> {
+    let (mut name, mut number) = (branch.to_owned(), 1_u64);
+    while tip(tx, &name)?.is_some() {
+        number += 1;
+        name = format!("{branch}/{number}");
+    }
+    fill(tx, &[(&name, head)])
+}
 /// Add branches that are known not to be there.
 pub(super) fn fill(tx: &Transaction<'_>, heads: &[(&str, (Pin, i64))]) -> Result<(), Failure> {
     let mut by = Tally::default();

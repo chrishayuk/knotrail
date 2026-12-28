@@ -19,7 +19,10 @@ use learning::{base, LIMITS};
 use logged::{Bits, Pupil, PROMPT, WAITS};
 use rusqlite::Connection;
 use scratch::Scratch;
-use std::sync::{atomic::Ordering::Relaxed, Arc, Mutex, MutexGuard};
+use std::{
+    panic::{catch_unwind, AssertUnwindSafe},
+    sync::{atomic::Ordering::Relaxed, Arc, Mutex, MutexGuard},
+};
 
 const NAME: &str = "main";
 const OTHER: &str = "other";
@@ -138,6 +141,21 @@ impl Desk {
         self.refute(OTHER);
         misled
     }
+}
+/// The occurrences that a tick has.
+fn ids(evolution: &Evolution<Pupil>, store: &Store<'_>, tick: u64) -> Vec<u64> {
+    let pin = evolution.session().revision_at(tick).unwrap();
+    let graph = Graph::open(store, pin).unwrap();
+    let has = |node: &u64| graph.occurrence(*node).unwrap().is_some();
+    (1..2000).filter(has).collect()
+}
+/// Go on until nothing is left, which can be the case already.
+fn learn_rest(desk: &mut Desk, evolution: &mut Evolution<Pupil>) {
+    while !evolution
+        .learn_again(&mut desk.store)
+        .unwrap()
+        .is_complete()
+    {}
 }
 /// Learn again to the end, and count the calls.
 fn learn(desk: &mut Desk, evolution: &mut Evolution<Pupil>) -> u64 {
@@ -401,7 +419,10 @@ fn a_running_evolution_hears_of_a_refutation_without_a_save() {
     // The save that completes it has to be told first which refutations there are.
     while opened.trust() != Trust::Unquestioned {
         match desk.save_as(NAME, &mut opened) {
-            Ok(()) | Err(Failed::Refuted) => _ = opened.learn_again(&mut desk.store),
+            Ok(()) => assert_eq!(opened.trust(), Trust::Unquestioned),
+            Err(Failed::Refuted | Failed::Superseded) => {
+                _ = opened.learn_again(&mut desk.store);
+            }
             Err(failed) => panic!("{failed}"),
         }
     }
@@ -446,12 +467,6 @@ fn the_log_can_be_followed_after_learning_again() {
 #[test]
 fn a_correction_on_the_graphs_to_come_has_to_wait() {
     let _alone = alone();
-    let ids = |evolution: &Evolution<Pupil>, store: &Store<'_>, tick| {
-        let pin = evolution.session().revision_at(tick).unwrap();
-        let graph = Graph::open(store, pin).unwrap();
-        let has = |node: &u64| graph.occurrence(*node).unwrap().is_some();
-        (1..2000).filter(has).collect::<Vec<u64>>()
-    };
     let mut tried = 0;
     for drift in 1..8 {
         let mut desk = Desk::new();
@@ -665,4 +680,143 @@ fn a_cured_evolution_is_not_refuted_again() {
     desk.save_as(NAME, &mut one).unwrap();
     assert!(commits(&one) == commits(&right));
     keep(&mut desk, &mut one);
+}
+/// Evidence that only wrong graphs had a place for, and then a rebase that was wrong too. An
+/// honest check cannot learn from it, and says so in a receipt.
+#[test]
+fn evidence_that_only_a_wrong_graph_accepts_is_a_finding() {
+    let _alone = alone();
+    let mut tried = 0;
+    for drift in 1..8 {
+        let mut desk = Desk::new();
+        let right = desk.evolution(0);
+        let mut wrong = desk.evolution(drift);
+        let only = (0..4).find_map(|tick| {
+            let there = ids(&right, &desk.store, tick);
+            let mut here = ids(&wrong, &desk.store, tick).into_iter();
+            Some((tick, here.find(|id| !there.contains(id))?))
+        });
+        let Some((tick, node)) = only else {
+            continue;
+        };
+        tried += 1;
+        let (store, first) = (&mut desk.store, desk.first);
+        wrong.intervene(store, tick, node, Some(0.75)).unwrap();
+        wrong.rebase(store, first).unwrap();
+        wrong.settle(store).unwrap();
+        desk.save_as(NAME, &mut wrong).unwrap();
+        let checkpoint = wrong.checkpoint(&desk.store, &Bits).unwrap();
+        let sessions = desk.sessions.clone();
+        sessions
+            .save_evolution_checkpoint(&mut desk.repo, NAME, &mut wrong, &checkpoint)
+            .unwrap();
+        let log = sessions.log(&desk.repo, NAME).unwrap().unwrap();
+        let mut store = desk.repo.load(Verify::OnRead).unwrap();
+        let entry = log.last_entry();
+        let receipt = log.verify_evolution(entry, drifting(0), &Bits, &mut store, LIMITS, FREE);
+        let receipt = receipt.unwrap();
+        assert_eq!(receipt.finding, Some(Finding::Result { tick, node }));
+        assert_eq!(wrong.admit(&receipt), Ok(true));
+        desk.save_as(NAME, &mut wrong).unwrap();
+        assert_eq!(desk.open_as(NAME, LIMITS).trust(), Trust::Doubtful);
+        // Nobody goes on from the log as if nothing were wrong.
+        let mut store = desk.repo.load(Verify::OnRead).unwrap();
+        let made = log.evolution(drifting(0), &Bits, &mut store, LIMITS, FREE);
+        assert!(made.is_err());
+    }
+    assert!(tried > 0, "no wrong graph has an occurrence of its own");
+}
+/// The consumer panics at any of its calls while learning again begins or goes on. The
+/// evolution is as before, and what is saved then is all of it.
+#[test]
+fn a_panic_while_learning_again_loses_nothing() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let right = desk.evolution(0);
+    drop(desk.misled());
+    let mut opened = desk.open_as(NAME, LIMITS);
+    let (before, ticks) = (commits(&opened), opened.session().ticks());
+    let mut burnt = 0;
+    loop {
+        opened.session().operations().burn_after(Some(burnt));
+        let run = AssertUnwindSafe(|| opened.learn_again(&mut desk.store).map(drop));
+        let run = catch_unwind(run);
+        opened.session().operations().burn_after(None);
+        assert_eq!(opened.session().ticks(), ticks, "after {burnt} calls");
+        assert!(commits(&opened) == before, "after {burnt} calls");
+        // It is still the one that was saved, so no other name takes it.
+        let other = desk.save_as("new", &mut opened);
+        assert!(other.is_err(), "a second name after {burnt} calls");
+        if run.is_ok() {
+            break;
+        }
+        if burnt % 8 == 0 {
+            desk.save_as(NAME, &mut opened).unwrap();
+            let again = desk.open_as(NAME, LIMITS);
+            assert!(commits(&again) == before, "saved after {burnt} calls");
+            assert_eq!(again.trust(), Trust::Doubtful);
+            opened = again;
+        }
+        burnt += 1;
+    }
+    assert!(burnt > 8, "only {burnt} calls");
+    learn_rest(&mut desk, &mut opened);
+    desk.save_as(NAME, &mut opened).unwrap();
+    assert!(commits(&opened) == commits(&right));
+}
+/// Something was not saved yet, and a result is refuted before the save that should
+/// complete it. That is saved, and the caller hears that nothing was completed.
+#[test]
+fn a_save_that_cannot_complete_says_so() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let mut right = desk.evolution(0);
+    desk.refute(OTHER);
+    let mut one = desk.evolution(0);
+    // Its first save makes it doubtful, since nobody told it of the refutation.
+    desk.save_as(NAME, &mut one).unwrap();
+    assert_eq!(one.trust(), Trust::Doubtful);
+    learn(&mut desk, &mut one);
+    let checkpoint = one.checkpoint(&desk.store, &Bits).unwrap();
+    drop(checkpoint);
+    assert!(one.session().unsaved() > 0);
+    desk.refute("third");
+    let said = desk.save_as(NAME, &mut one);
+    assert!(matches!(said, Err(Failed::Superseded)), "{said:?}");
+    assert_eq!(one.session().unsaved(), 0);
+    // It is said once. After that a save is a save.
+    desk.save_as(NAME, &mut one).unwrap();
+    learn(&mut desk, &mut one);
+    desk.save_as(NAME, &mut one).unwrap();
+    assert_eq!(one.trust(), Trust::Unquestioned);
+    right.settle(&desk.store).unwrap();
+    assert!(commits(&one) == commits(&right));
+}
+/// Somebody has a branch of the name under which the old graphs are kept.
+#[test]
+fn a_taken_name_does_not_stop_completing() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    drop(desk.misled());
+    let copy = desk.scratch.0.join("copy");
+    desk.repo.backup(&copy).unwrap();
+    let mut opened = desk.open_as(NAME, LIMITS);
+    let old = opened.session().revision();
+    learn(&mut desk, &mut opened);
+    desk.save_as(NAME, &mut opened).unwrap();
+    let is_kept = |name: &String| name.starts_with("knotrail/replaced/");
+    let tip = |desk: &Desk, name: &str| desk.repo.head(name).unwrap();
+    let heads = desk.repo.branches().unwrap();
+    let mut names = heads.into_iter().map(|(name, _)| name);
+    let name = names.find(is_kept).unwrap();
+
+    desk.repo = Repository::open(&copy, Durability::System).unwrap();
+    desk.sessions = Arc::new(Sessions::of(&mut desk.repo, Bits, ROOMY).unwrap());
+    desk.repo.branch(&name, "base").unwrap();
+    let mut opened = desk.open_as(NAME, LIMITS);
+    learn(&mut desk, &mut opened);
+    desk.save_as(NAME, &mut opened).unwrap();
+    assert_eq!(opened.trust(), Trust::Unquestioned);
+    assert_eq!(tip(&desk, &name), Some(desk.first));
+    assert_eq!(tip(&desk, &format!("{name}/2")), Some(old));
 }

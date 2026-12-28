@@ -10,7 +10,7 @@ use crate::{
         Options, Refusal, Session,
     },
     ordered2::{Graph, Store},
-    Error, Hex, Pin,
+    Error, Hex, Id, Pin,
 };
 use std::{error, fmt, sync::Arc};
 
@@ -303,10 +303,20 @@ impl Log {
                 let stop = || stop.as_ref().is_some_and(|stop| stop());
                 let evidence = self.evidence(entry as usize + 1, codec, stop)?;
                 let open = Graph::named(store, base).map_err(|e| refused(entry)(e.into()))?;
-                let session = Session::resume(ops, &open, options, evidence, None);
+                // Without it the consumer is asked about every occurrence.
+                let first = Graph::named(store, self.entries[0].commit()).ok();
+                let session = Session::resume_anew(ops, first.as_ref(), &open, options, evidence);
                 let session = session.map_err(refused(entry))?;
-                let made = Evolution::resume(session, store, &[(0, base)], 0);
-                let (evolution, _) = made.map_err(refused(entry))?;
+                let evolution = Evolution::with_commits(session, store, &[(0, base)]);
+                let mut evolution = evolution.map_err(refused(entry))?;
+                if let Err(refusal) = evolution.resume_from(store, 0) {
+                    if let Refusal::Stranded(node) = refusal {
+                        let tick = evolution.stranded_at(store, node);
+                        let tick = tick.map_err(|e| refused(entry)(e.into()))?;
+                        compared.has_no_place(tick, node);
+                    }
+                    return Err(refused(entry)(refusal));
+                }
                 let session = evolution.session();
                 let (tick, made) = (session.ticks(), session.revision());
                 compared.judge(&self.entries[entry as usize], tick, made)?;
@@ -577,7 +587,8 @@ impl Log {
     /// If other graphs come out than those that were learned, that is what the receipt
     /// says. So is it if the log then says something that the right graph has no place
     /// for, and cannot be followed to the end. What the evolution was before it last
-    /// started from a commit again says nothing about the checkpoint.
+    /// started from a commit again says nothing about the checkpoint. If the evidence from
+    /// before has no place on the graphs learned from there, the finding names it.
     pub fn verify_evolution<O, C>(
         &self,
         entry: u64,
@@ -700,6 +711,13 @@ impl Log {
     }
 }
 impl Compared<'_> {
+    /// Evidence that was there when the evolution started from a commit again has no place
+    /// now. Whoever wrote that entry had one for it, on another graph.
+    fn has_no_place(&mut self, tick: Option<u64>, node: Id) {
+        if let (Self::Noted(first), Some(tick)) = (self, tick) {
+            first.get_or_insert(Finding::Result { tick, node });
+        }
+    }
     fn judge<E>(&mut self, entry: &Entry, tick: u64, made: Pin) -> Result<(), Unmade<E>> {
         let held = entry.commit();
         if made == held {

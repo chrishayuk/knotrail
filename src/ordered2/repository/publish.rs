@@ -239,7 +239,7 @@ impl Repository {
     /// comes with it. The branch moves to a commit that descends from its tip,
     /// or is made there. If the tip is elsewhere, this is refused as
     /// [`Error::Stale`]. The second branch is made at a commit that is here, so that a
-    /// compaction keeps it.
+    /// compaction keeps it. If its name is taken, a number is added.
     #[cfg(feature = "compute")]
     pub(crate) fn save_with<T, E: From<Failure>>(
         &mut self,
@@ -262,7 +262,7 @@ impl Repository {
                     return Err(absent(at));
                 }
                 let commits = here.count(at)?;
-                heads::start(tx, branch, (at, commits))?;
+                heads::start_free(tx, branch, (at, commits))?;
             }
             more(tx)
         });

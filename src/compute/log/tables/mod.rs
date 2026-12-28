@@ -135,6 +135,10 @@ pub enum Failed {
     /// or it cannot be told whether one was. Nothing was written, and what was learned
     /// again is given up. [Learn again](super::super::Evolution::learn_again) once more.
     Refuted,
+    /// The evidence, the results and the branch were saved, and **what was learned again
+    /// does not count,** since another result was found to be wrong meanwhile. The evolution
+    /// is still doubtful. [Learn again](super::super::Evolution::learn_again) once more.
+    Superseded,
 }
 impl fmt::Display for Failed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -198,6 +202,10 @@ impl fmt::Display for Failed {
                 "nothing was saved, because another result was found to be wrong while the \
                  graphs were learned again, or because the row of a session is damaged and \
                  nobody can tell. Learn them again",
+            ),
+            Self::Superseded => f.write_str(
+                "the evolution was saved, but what was learned again does not count, because \
+                 another result was found to be wrong meanwhile. Learn it again",
             ),
             Self::Unpublished(commit) => write!(
                 f,
