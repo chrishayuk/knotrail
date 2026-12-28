@@ -105,8 +105,14 @@ pub type Stop = Arc<dyn Fn() -> bool + Send + Sync>;
 /// less physical work.
 #[derive(Clone)]
 pub struct Budget {
-    /// Bound on [`Measure::Logical`]. Whether this refuses a call never
-    /// depends on caches or on the number of workers.
+    /// Bound on [`Measure::Logical`]. While a session runs, whether this refuses a
+    /// call never depends on caches or on the number of workers.
+    ///
+    /// After [opening a saved one](super::Sessions::open), results that the limit in
+    /// bytes dropped or that were damaged are examined once more, and that counts.
+    /// Whoever needs the same refusals as without a stop gives the first
+    /// [`settle`](super::Session::settle) a budget that is large enough. From then on
+    /// each call costs the same.
     pub logical: Work,
     /// Bound on [`Measure::Physical`].
     pub physical: Work,

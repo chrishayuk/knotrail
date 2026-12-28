@@ -131,7 +131,7 @@ Their digest is the **cause** of the result. It also covers the ids of the occur
 - `compute` never interprets a value. Every number in a result comes from the consumer.
 - The operations of the command line tool, such as sums and products, belong to that tool.
 
-**An accelerated operation** must declare, through `Operations::method`, whatever can change its last bits: the kernel, the memory layout, the precision and the batch size. A result is reused only under the method that made it. What the method does not name, `version` must. If two methods agree only within a tolerance, they are different methods.
+**An accelerated operation** must declare, through `Operations::methods`, whatever can change its last bits: the kernel, the memory layout, the precision and the batch size. A result is reused only under the method that made it. What the method does not name, `version` must. If two methods agree only within a tolerance, they are different methods.
 
 ## 6. Refusals
 
