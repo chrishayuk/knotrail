@@ -168,7 +168,21 @@ A log that ends too early together with an older row of its session is an older 
 
 **Dropping rows must never make a file worse.** SQLite gives back every page that a tree names, also one that belongs to another tree, and reports no error. So `forget_results` and a save that begins again first let SQLite check all pages, the list of free ones and every tree. They drop rows only if every message is about the order, the entries of an index or the contents within these three tables. A page that is named twice, one that nobody names, damage in any other table and any message that is not known are refused as `Failed::File`, with the first message of SQLite, and nothing is written.
 
-**A save looks at what it writes, and not at the whole past.** New entries, the rows of ticks and the row of the session are searched for after they are written, as a reader does, because SQLite says that a row was written also if no search comes past it. If older entries are damaged, a session that is still in memory can be saved, and opening it is refused. The audit reads everything.
+**A save walks over the whole log of its session.** SQLite says that a row was written also if no search comes past it. So before the commit a save reads the numbers of all entries in order, as whoever opens the session does, and searches for the first entry, each new one, the rows of ticks and the row of the session. If an entry is missing or out of order, new or old, the save is refused as `Unread::Damaged` and writes nothing, and the session in memory goes on. It does not hold the entries that were saved before, so it cannot be saved whole in another repository.
+
+This takes longer the longer the log is. A save of one more tick, in ms, least and median of 21 on a busy Mac, built for tests, measured once with [`tests/saving_cost.rs`](../tests/saving_cost.rs):
+
+| Entries | 82 bytes each | 4,170 bytes each |
+|---:|---:|---:|
+| 1,000 | 0.30, 2.62 | 2.06, 2.85 |
+| 10,000 | 0.88, 1.28 | 20.68, 33.18 |
+| 100,000 | 12.13, 12.76 | 188.37, 275.46 |
+
+**What a save does not notice in the log:**
+
+- **What old entries say.** A bit that changed in the content or the digest of an entry from an earlier save, other than the first and the last, is not read. The save succeeds, and opening is refused. The audit reads every entry.
+- **Damage that comes after the save.**
+- **Damage below pages that SQLite has in memory.** A connection does not read a page again that it read before and that no other connection changed through SQLite. If the file is damaged below it, a save by this connection can succeed although whoever reads the file is refused.
 
 **One kind of damage is not noticed by a save.** If a tree of results names a page of another tree of the same kind, for example of the log, and nothing contradicts itself, a save can put its rows into that page. Then other sessions can be lost. Only a check of the whole file shows this, and no call makes one by itself, except the audit and the repair.
 
