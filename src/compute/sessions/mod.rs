@@ -13,7 +13,7 @@ pub use refused::Unopened;
 
 use super::{
     log::tables::{self, Failed, Ledger, SessionRow},
-    memo::{Recall, Recalled},
+    memo::Recall,
     timeline::Kept,
     Codec, Evolution, Evolve, Index, Operations, Session,
 };
@@ -312,20 +312,16 @@ fn named<O: Operations>(session: &Session<O>) -> BTreeSet<Pin> {
     named
 }
 impl<C: Codec> Recall<C::Value> for Sessions<C> {
-    fn recall(&self, cause: &Pin) -> Option<Recalled<C::Value>> {
+    fn recall(&self, cause: &Pin) -> Option<Kept<C::Value>> {
         let reader = lock(self.reader.as_ref()?);
         let found: Result<Option<Kept<C::Value>>, _> = tables::recall(&reader, &self.codec, cause);
-        let kept = found.unwrap_or_else(|failure| {
+        found.unwrap_or_else(|failure| {
             // One that could not be read now, for example because the database is
             // busy, is as good as missing. That says nothing against it.
             let is_damaged = matches!(failure, Failure::Graph(_));
             self.rejected
                 .fetch_add(is_damaged.into(), Ordering::Relaxed);
             None
-        })?;
-        Some(Recalled {
-            kept,
-            saved_in: None,
         })
     }
 }

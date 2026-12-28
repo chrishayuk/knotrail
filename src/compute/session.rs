@@ -99,7 +99,8 @@ pub struct Session<O: Operations> {
     options: Options,
     state: State<O::Value>,
     memo: Memo<O::Value>,
-    archive: Option<Arc<dyn Recall<O::Value>>>,
+    /// What is saved, to look for results there.
+    saved: Option<Arc<dyn Recall<O::Value>>>,
     meter: Meter,
     /// Whether an evolution decides where one call ends and the next begins.
     is_driven: bool,
@@ -157,7 +158,7 @@ impl<O: Operations> Session<O> {
             ops,
             state: State::new(graph.commit(), options.budget.logical),
             memo: Memo::new(options.remembered),
-            archive: None,
+            saved: None,
             meter,
             is_driven: false,
             is_remaking: false,
@@ -186,7 +187,7 @@ impl<O: Operations> Session<O> {
         graph: &Graph<'_>,
         options: Options,
         evidence: Evidence<O::Value>,
-        archive: Option<Arc<dyn Recall<O::Value>>>,
+        saved: Option<Arc<dyn Recall<O::Value>>>,
     ) -> Result<Self, Refusal<O::Error>> {
         let mut session = Self::new(ops, graph, options)?;
         if evidence.ticks() > 0 {
@@ -196,7 +197,7 @@ impl<O: Operations> Session<O> {
         session.state.revisions =
             super::revisions::Revisions::fixed(graph.commit(), evidence.ticks());
         session.state.evidence = evidence;
-        session.archive = archive;
+        session.saved = saved;
         Ok(session)
     }
     /// Run each tick on a commit of its own, last the one for the next tick, while
@@ -489,11 +490,6 @@ impl<O: Operations> Session<O> {
             self.state.drop_tick(tick);
         }
     }
-    /// Superseded results still remembered, with their true causes.
-    #[cfg(feature = "sqlite")]
-    pub(super) fn superseded(&self) -> impl Iterator<Item = &Kept<O::Value>> {
-        self.memo.iter()
-    }
     fn current(&self, tick: u64, node: Id) -> Option<&Kept<O::Value>> {
         self.state.current((tick, node))
     }
@@ -690,7 +686,7 @@ impl<O: Operations> Session<O> {
             stale: &self.state.stale,
             topics: &self.state.topics,
             memo: &self.memo,
-            archive: self.archive.as_deref(),
+            saved: self.saved.as_deref(),
             meter: &self.meter,
             shares: true,
             schedule: self.options.schedule,

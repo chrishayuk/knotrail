@@ -6,7 +6,6 @@ use super::{
     memo::{Memo, Recall},
     meter::Meter,
     order::Order,
-    progress::SavedIn,
     revisions::Graphs,
     stale::Stale,
     timeline::{Held, Kept, Timeline},
@@ -33,7 +32,7 @@ pub(super) struct Context<'p, 'g, O: Operations> {
     pub stale: &'p Stale,
     pub topics: &'p Topics,
     pub memo: &'p Memo<O::Value>,
-    pub archive: Option<&'p dyn Recall<O::Value>>,
+    pub saved: Option<&'p dyn Recall<O::Value>>,
     pub meter: &'p Meter,
     /// Whether places with the same cause may share one result.
     pub shares: bool,
@@ -82,14 +81,11 @@ pub(super) struct Done<V> {
     pub took: Option<Duration>,
     /// What the result takes logically, except its size.
     pub work: Work,
-    /// See [`super::memo::Recalled`].
-    pub saved_in: Option<SavedIn>,
 }
 impl<V> Clone for Done<V> {
     fn clone(&self) -> Self {
         Self {
             kept: self.kept.clone(),
-            saved_in: self.saved_in.clone(),
             ..*self
         }
     }
@@ -243,7 +239,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             results: &nothing.results,
             stale: &nothing.stale,
             memo: &nothing.memo,
-            archive: None,
+            saved: None,
             shares: false,
             ..*self
         }
@@ -452,21 +448,20 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         }
         Ok(found)
     }
-    /// Read the result from the archive, or find out whether the operation
+    /// Take the result from what is saved, or find out whether the operation
     /// waits and what it costs to run.
     pub fn prepare(&self, ready: &Ready<'_, O::Value>) -> Asked<O> {
         ready.meter.proceed()?;
         let reads = ready.reads();
-        let archived = self.archive.and_then(|a| a.recall(&ready.cause));
+        let saved = self.saved.and_then(|saved| saved.recall(&ready.cause));
         // A changed decoder must not pass off another value under this cause.
         let is_true = |kept: &Kept<O::Value>| match &kept.held {
             Held::Value { identity, value } => self.ops.identity(value) == *identity,
             Held::Pending(_) => false,
         };
-        if let Some(found) = archived.filter(|found| is_true(&found.kept)) {
+        if let Some(kept) = saved.filter(is_true) {
             return Ok(Prepared::Done(Box::new(Done {
-                kept: found.kept,
-                saved_in: found.saved_in,
+                kept,
                 provenance: ready.provenance,
                 outcome: Outcome::Recalled,
                 took: None,
@@ -519,7 +514,6 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             outcome: Outcome::Ran,
             took,
             work,
-            saved_in: None,
         }))
     }
 }
@@ -544,7 +538,6 @@ fn suspended<V>(ready: &Ready<'_, V>, waits: Vec<Wait>) -> Box<Done<V>> {
         outcome: Outcome::Suspended,
         took: None,
         work: one(ready.reads(), 0),
-        saved_in: None,
     })
 }
 fn done<'k, V>(
@@ -559,7 +552,6 @@ fn done<'k, V>(
         outcome,
         took: None,
         work,
-        saved_in: None,
     }))
 }
 fn inputs<'c, V>(uses: &[Outgoing<'c>], links: &[Link<'c, V>]) -> Vec<Input<'c, V>> {
