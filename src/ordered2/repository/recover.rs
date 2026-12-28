@@ -43,14 +43,15 @@ impl Recovered {
         self.segments + self.parts + self.notes == 0
     }
     /// What the new repository says about it. The format page has every line.
-    fn note(self, from: &Repository, digest: &Pin) -> Note {
+    fn note(self, from: &Repository, [digest, listing]: [Pin; 2]) -> Note {
         let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
         let text = format!(
-            "{RECOVERED} 1\nlineage {}\ncopy {}\ndigest {}\nsegments {}\nparts {}\nnotes {}\n\
+            "{RECOVERED} 1\nlineage {}\ncopy {}\ndigest {}\nlisting {}\nsegments {}\nparts {}\nnotes {}\n\
              seconds {}\n",
             hex(&from.lineage),
             hex(&from.files.copy),
-            hex(digest),
+            hex(&digest),
+            hex(&listing),
             self.segments,
             self.parts,
             self.notes,
@@ -121,11 +122,15 @@ impl Repository {
     /// segments, of their parts or of notes have changed places in the database. Nothing
     /// is left out or changed. Only the places of rows are others.
     ///
-    /// The new one is then read back as a whole: every list, every note, every object,
-    /// every commit that a branch or a saved session needs, and the log of every session.
-    /// Results of sessions are copied and not compared. If anything else is lost or
-    /// changed, this is refused, and nothing is left of the new one. If nothing is out of
-    /// order, it is refused as [`InvalidInput`](std::io::ErrorKind::InvalidInput), and
+    /// The new one is then read back: every list, every note, every object, and every commit
+    /// that a branch or a saved session needs. If anything of that is lost or changed, this
+    /// is refused, and nothing is left of the new one.
+    ///
+    /// **What sessions keep for each tick, and their results, are copied and not compared
+    /// yet.** If that is damaged, it still is in the new one. So open every session
+    /// afterwards.
+    ///
+    /// If nothing is out of order, this is refused as [`InvalidInput`](std::io::ErrorKind::InvalidInput), and
     /// [`Self::backup`] does it.
     ///
     /// **The new one says that it was recovered,** in a note of the kind
@@ -176,8 +181,9 @@ impl Repository {
             notes: sort(&db, (sql::NOTE_NUMBERS, sql::SORT_NOTES), Damage::Notes)?,
         };
         notes::check_content(&db)?;
+        let listing = Listing::to_write(&db)?.digest();
         let tx = db.unchecked_transaction()?;
-        notes::add(&tx, &[recovered.note(self, &digest)])?;
+        notes::add(&tx, &[recovered.note(self, [digest, listing])])?;
         seal::renew(&tx)?;
         tx.commit()?;
         give_packs(&db, &self.files, files)?;

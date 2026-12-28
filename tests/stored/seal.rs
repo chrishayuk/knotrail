@@ -69,6 +69,11 @@ fn whole(db: &Connection) -> Pin {
     }
     pin(&all)
 }
+/// Names all segments in the database.
+pub fn listing(db: &Connection) -> Pin {
+    let select = "sequence,level,pin,length,objects,part FROM knotrail_segment ORDER BY +sequence";
+    pin(&[text(b"knotrail_segment"), rows(db, select).concat()].concat())
+}
 fn column<T: rusqlite::types::FromSql>(db: &Connection, sql: &str) -> Vec<T> {
     let mut stmt = db.prepare(sql).unwrap();
     let rows = stmt.query_map([], |r| r.get(0)).unwrap();
