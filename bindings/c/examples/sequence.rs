@@ -28,6 +28,9 @@ const OPTIONS: Options = Options {
 };
 /// Steps before the restart.
 const FIRST: usize = 8;
+/// The most bytes of results that are kept.
+const ROOM: u64 = 1 << 30;
+const NOWHERE: &str = "a cold run keeps nothing";
 const NODES: std::ops::RangeInclusive<Id> = 1..=9;
 const STOPS: f64 = 1e6;
 
@@ -350,7 +353,6 @@ fn show(session: &Session<Supply>) {
 fn main() -> Outcome<()> {
     let arguments: Vec<String> = env::args().skip(1).collect();
     let directory = Path::new(&arguments[1]);
-    let saved = directory.join("saved");
     let mut steps = steps()?.into_iter().enumerate();
     let mode = arguments[0].as_str();
     match mode {
@@ -360,14 +362,18 @@ fn main() -> Outcome<()> {
             for (number, step) in steps.take(FIRST) {
                 program.take(&mut session, number, step)?;
             }
-            Archive::open(&saved, Bits, 1 << 30)?.save("supply", &session)?;
+            let repository = program.repository.as_mut().ok_or(NOWHERE)?;
+            let sessions = Sessions::of(repository, Bits, ROOM)?;
+            sessions.save(repository, "supply", &mut session)?;
         }
         "resume" => {
             let mut program = Program::new(directory, mode)?;
-            let archive = Arc::new(Archive::open(&saved, Bits, 1 << 30)?);
             let operations = Supply::default();
             let options = options(&operations);
-            let session = archive.resume("supply", operations, &program.store, options)?;
+            let repository = program.repository.as_mut().ok_or(NOWHERE)?;
+            let sessions = Arc::new(Sessions::of(repository, Bits, ROOM)?);
+            let session =
+                sessions.open(repository, "supply", operations, &program.store, options)?;
             let mut session = session.ok_or("nothing was saved")?;
             let graph = Graph::open(&program.store, session.revision())?;
             events(&session.settle(&graph)?);

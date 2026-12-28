@@ -155,6 +155,93 @@ fn a_save_that_would_write_too_much_changes_nothing_and_can_be_repeated() {
         assert_eq!(desk.reruns(NAME, ROOMY, &s), 0);
     }
 }
+/// Let the database note the size of whatever is written to it.
+fn watch(desk: &Desk) {
+    let db = desk.db();
+    db.execute_batch("CREATE TABLE sizes(what TEXT, bytes INTEGER) STRICT")
+        .unwrap();
+    let row = "iif(NEW.provenance IS NULL,72,104)";
+    for (table, event, bytes) in [
+        ("knotrail_log", "INSERT", "length(NEW.entry)"),
+        ("knotrail_session", "UPDATE", "length(NEW.content)"),
+        ("knotrail_placed", "INSERT", row),
+        ("knotrail_placed", "UPDATE", row),
+        ("knotrail_result", "INSERT", "121+length(NEW.value)"),
+        (
+            "knotrail_result",
+            "UPDATE OF value",
+            "121+length(NEW.value)",
+        ),
+    ] {
+        let name = event.split(' ').next().unwrap();
+        let noted = format!(
+            "CREATE TRIGGER size_{table}_{name} AFTER {event} ON {table}
+             BEGIN INSERT INTO sizes VALUES('{table} {name}',{bytes}); END"
+        );
+        db.execute_batch(&noted).unwrap();
+    }
+}
+#[test]
+fn a_save_counts_what_the_database_got() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    watch(&desk);
+    let mut s = observed(&desk.graph(), [1]);
+    for round in 0..4 {
+        match round {
+            0 => {}
+            1 => (2..7).for_each(|n| _ = s.observe(&desk.graph(), [(1, n), (3, n)]).unwrap()),
+            2 => _ = s.intervene(&desk.graph(), 1, 2, Some(9)).unwrap(),
+            _ => assert!(desk.run("UPDATE knotrail_result SET value=zeroblob(8)") > 0),
+        }
+        if round == 3 {
+            s = desk.open(&sessions, LIMITS);
+            s.settle(&desk.graph()).unwrap();
+        }
+        desk.run("DELETE FROM sizes");
+        desk.save(&sessions, NAME, &mut s);
+        let added = |table| {
+            let what = format!("SELECT count(*) FROM sizes WHERE what='{table} INSERT'");
+            desk.count(&what) as u64
+        };
+        let written = sessions.written();
+        assert_eq!(
+            [written.entries, written.rows, written.results],
+            ["knotrail_log", "knotrail_placed", "knotrail_result"].map(added),
+        );
+        let bytes = desk.count("SELECT sum(bytes) FROM sizes") as u64;
+        assert_eq!(written.bytes, bytes, "round {round}");
+    }
+}
+/// It has the log of the first name, and there are no copies of a session.
+#[test]
+fn a_saved_session_is_not_saved_under_another_name() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let is_stale = |saved| matches!(saved, Err(Failed::Store(Failure::Graph(Error::Stale))));
+    let mut s = observed(&desk.graph(), [1, 2]);
+    desk.save(&sessions, NAME, &mut s);
+    let mut e = Evolution::new(Sums, &desk.graph(), LIMITS).unwrap();
+    e.observe(&mut desk.store, [(1, 1)]).unwrap();
+    let saved = sessions.save_evolution(&mut desk.repo, "learned", &mut e);
+    saved.unwrap();
+    for is_opened in [false, true] {
+        if is_opened {
+            s = desk.open(&sessions, LIMITS);
+        }
+        assert!(is_stale(sessions.save(&mut desk.repo, OTHER, &mut s)));
+        assert!(is_stale(sessions.save_evolution(
+            &mut desk.repo,
+            OTHER,
+            &mut e
+        )));
+        assert!(sessions.look(&desk.repo, OTHER).unwrap().is_none());
+        // It goes on under its own.
+        s.observe(&desk.graph(), [(1, 3)]).unwrap();
+        desk.save(&sessions, NAME, &mut s);
+        assert_eq!(desk.reruns(NAME, ROOMY, &s), 0);
+    }
+}
 #[test]
 fn a_changed_or_missing_entry_of_the_log_is_refused() {
     for damage in [
@@ -198,6 +285,56 @@ fn a_session_in_memory_repairs_lost_and_changed_ticks() {
         s.observe(&desk.graph(), [(1, 6)]).unwrap();
         desk.save(&sessions, NAME, &mut s);
         assert_eq!(desk.reruns(NAME, ROOMY, &s), 0, "{damage}");
+    }
+}
+/// By another connection, before and after the same Sessions saved something else.
+#[test]
+fn a_lost_row_is_noticed_whatever_was_saved_or_read_before() {
+    let lost = [
+        "DELETE FROM knotrail_tick WHERE session=1 AND tick=1",
+        "DELETE FROM knotrail_placed WHERE session=1 AND first=1",
+        "DELETE FROM knotrail_result WHERE number=5",
+    ];
+    for (damage, is_opened, between) in lost
+        .iter()
+        .flat_map(|damage| [false, true].map(|is_opened| (damage, is_opened)))
+        .flat_map(|(damage, is_opened)| (0..3).map(move |n| (damage, is_opened, n)))
+    {
+        let mut desk = Desk::new();
+        let sessions = desk.sessions(ROOMY);
+        let mut s = observed(&desk.graph(), [1, 2, 3]);
+        desk.save(&sessions, NAME, &mut s);
+        if is_opened {
+            s = desk.open(&sessions, LIMITS);
+            s.settle(&desk.graph()).unwrap();
+        }
+        let mut other = observed(&desk.graph(), [70]);
+        let mut save_other = |desk: &mut Desk| {
+            for _ in 0..between {
+                other.observe(&desk.graph(), [(2, 80)]).unwrap();
+                sessions.save(&mut desk.repo, OTHER, &mut other).unwrap();
+            }
+        };
+        save_other(&mut desk);
+        assert!(desk.run(damage) > 0, "{damage}");
+        save_other(&mut desk);
+        s.observe(&desk.graph(), [(1, 5)]).unwrap();
+        // It may leave the repair to whoever opens the session next.
+        sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+        let context = format!("{damage}, {is_opened}, {between}");
+        assert!(desk.reruns(NAME, ROOMY, &s) <= 1, "{context}");
+        // The next one to open and save makes the rows whole, and after that a save
+        // adds a tick and no more.
+        let mut s = desk.open(&sessions, LIMITS);
+        s.settle(&desk.graph()).unwrap();
+        for value in [6, 7] {
+            s.observe(&desk.graph(), [(1, value)]).unwrap();
+            desk.save(&sessions, NAME, &mut s);
+        }
+        assert_eq!(desk.reruns(NAME, ROOMY, &s), 0, "{context}");
+        let written = sessions.written();
+        let all = (written.entries, written.rows, written.results);
+        assert_eq!(all, (1, NODES, NODES), "{context}");
     }
 }
 #[test]

@@ -1,12 +1,17 @@
 #![cfg(all(feature = "compute", feature = "sqlite", unix))]
 //! What storage does when files are damaged, missing, locked or cannot grow.
+#[path = "saved/desk.rs"]
+mod desk;
 #[cfg(target_os = "macos")]
 #[path = "stored/disk.rs"]
 mod disk;
 #[allow(dead_code)]
 mod saved;
+#[path = "saved/scratch.rs"]
+mod scratch;
 mod stored;
 
+use desk::{stored, Desk};
 use knotrail::{
     compute::{tables, Sessions},
     ordered2::*,
@@ -363,19 +368,17 @@ fn a_process_that_holds_the_locks() {
 #[test]
 fn a_lock_of_another_process_is_reported_and_stops_no_reader() {
     let sample = Sample::new();
-    let mut graphs = Store::new();
-    let tip = saved::graph(&mut graphs);
-    let g = Graph::open(&graphs, tip).unwrap();
-    let saved = saved::File::new();
-    let archive = saved.open(saved::ROOMY);
-    archive
-        .save(saved::NAME, &saved::observed(&g, 1..=2))
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(desk::ROOMY);
+    let mut session = saved::observed(&desk.graph(), 1..=2);
+    sessions
+        .save(&mut desk.repo, desk::NAME, &mut session)
         .unwrap();
-    let more = saved::observed(&g, 1..=3);
+    session.observe(&desk.graph(), [(1, 3)]).unwrap();
 
     let works = [Work::Publish, Work::PublishPacked, Work::Compact];
     let places = works.map(|work| (work, Scratch::new("locked")));
-    let mut files = vec![saved.0.join("archive")];
+    let mut files = vec![desk.scratch.0.join("graph")];
     for (_, scratch) in &places {
         drop(sample.publish(&scratch.file()));
         files.push(scratch.file());
@@ -396,9 +399,10 @@ fn a_lock_of_another_process_is_reported_and_stops_no_reader() {
                 assert_eq!(check_all(&repo).unwrap(), sample.before());
             });
         }
-        let refused = archive.save(saved::NAME, &more).unwrap_err();
+        let refused = sessions.save(&mut desk.repo, desk::NAME, &mut session);
+        let refused = stored(refused).unwrap_err();
         assert!(is_busy(&refused), "{refused:?}");
-        assert_eq!(saved::resume(&archive, &graphs).ticks(), 2);
+        assert_eq!(desk.open(&sessions, saved::LIMITS).ticks(), 2);
     });
     drop(holder.stdin.take());
     said.for_each(|line| _ = line.unwrap());
@@ -406,8 +410,10 @@ fn a_lock_of_another_process_is_reported_and_stops_no_reader() {
     for (work, scratch) in &places {
         sample.retry(*work, &scratch.0, false);
     }
-    archive.save(saved::NAME, &more).unwrap();
-    assert_eq!(saved::resume(&archive, &graphs).ticks(), 3);
+    sessions
+        .save(&mut desk.repo, desk::NAME, &mut session)
+        .unwrap();
+    assert_eq!(desk.open(&sessions, saved::LIMITS).ticks(), 3);
 }
 /// Works while no file may grow beyond a size.
 #[test]

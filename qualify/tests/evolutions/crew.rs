@@ -6,10 +6,11 @@ use crate::{
     model::Model,
     ops::Bytes,
     script::{Act, Attack, Step},
+    shelf::Shelf,
     sight::{capture, Sight},
 };
 use knotrail::{
-    compute::{Archive, Budget, Evaluation, Evolution, Options, Refusal, Work},
+    compute::{Budget, Evaluation, Evolution, Options, Refusal, Work},
     ordered2::{commit, Graph, Store},
     Id, Pin,
 };
@@ -24,10 +25,9 @@ use std::{
 };
 
 const SAVED: &str = "evolution";
-const UNSAVED: &str = "the archive has no evolution under the name it was saved by";
-const OPEN: &str = "open its archive";
+const UNSAVED: &str = "there is no evolution under the name it was saved by";
 const SAVE: &str = "save itself";
-const RESUME: &str = "resume from its archive";
+const RESUME: &str = "open itself again";
 const SETTLE: &str = "settle";
 const BEGIN: &str = "begin";
 const STOCK: &str = "make the first commits";
@@ -87,7 +87,7 @@ pub struct Member {
     pub store: Store<'static>,
     /// Whether it goes through probes and bounded calls first.
     pub is_attacked: bool,
-    /// Where it saves itself, and how much room the archive gets.
+    /// Where it saves itself, and how much room its results get.
     pub saves: Option<(PathBuf, u64)>,
     pub evaluation: Evaluation,
 }
@@ -201,21 +201,17 @@ impl Member {
         let Some((file, room)) = self.saves.clone() else {
             return Ok(());
         };
-        let archive = Archive::open(&file, Bytes, room).map_err(during(OPEN))?;
-        let saved = archive.save_evolution(SAVED, &self.evolution);
+        let shelf = Shelf::open(&file, Bytes, room);
+        let saved = shelf.save_evolution(SAVED, &self.store, &mut self.evolution);
         saved.map_err(during(SAVE))?;
-        drop(archive);
+        drop(shelf);
         // Another process would open the file anew.
-        let archive = Archive::open(&file, Bytes, room).map_err(during(OPEN))?;
+        let shelf = Shelf::open(&file, Bytes, room);
         let (mut store, _) = stocked(bases)?;
         let learner = Learner::new(lessons).map_err(during(RESUME))?;
-        let resumed = Arc::new(archive).resume_evolution(
-            SAVED,
-            learner,
-            &mut store,
-            options(self.evaluation),
-        );
-        let (evolution, _) = resumed.map_err(during(RESUME))?.ok_or(UNSAVED)?;
+        let options = options(self.evaluation);
+        let resumed = shelf.resume_evolution(SAVED, learner, &mut store, options);
+        let evolution = resumed.map_err(during(RESUME))?.ok_or(UNSAVED)?;
         self.evolution = evolution;
         self.store = store;
         if self.evaluation == Evaluation::Eager {

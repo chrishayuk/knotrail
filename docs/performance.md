@@ -201,6 +201,10 @@ Peak memory was 4.0 GB. These chains are synthetic and short, so a change reache
 
 ## Saving a session
 
+**Measured with v0.8,** which saved a session in a file beside the repository and published each graph in a transaction of its own. The table has not been taken again since a session is saved with its graphs.
+
+**Saving this example is much slower now,** because the history of every total grows at every tick and a save writes a row for each occurrence and tick. A limit on the bytes of saved results bounds that.
+
 Experimental. The [saving example](../examples/saving.rs) takes a number of occurrences and ticks. Each tick changes one occurrence. After a first save, the session is saved again after each of 50 more ticks.
 
 ```sh
@@ -279,15 +283,17 @@ cargo run --release --locked -p knotrail-qualify --bin learner -- demonstrate NE
 | 1. Create | One process writes the graph, another one opens it. |
 | 2. Execute | 80 ticks. Each prediction and error is that of the reference. |
 | 3. Learn | Weights move at every tick, and six inputs are added. Both are edits that results proposed. |
-| 4. Persist only the changes | Each of 80 saves holds one tick, one graph and at most 24 results. In a graph ten times as large the evidence and results take the same bytes. |
-| 5. Stop | Some processes end by themselves. Seven send themselves `SIGKILL` inside a save, at a chosen value or graph: three before the evidence is there, among its ticks and among its results, four between two graphs, and one of these while it publishes what another one had left. |
-| 6. Reopen in another process | The next process to open finds the last complete save, runs nothing again and publishes the graphs that a killed one left. |
+| 4. Persist only the changes | Each of 80 saves holds one tick, one graph and at most 24 results, in one transaction. In a graph ten times as large they take the same bytes. |
+| 5. Stop | Some processes end by themselves. Three send themselves `SIGKILL` inside a save, at a chosen value: two among its ticks and one among its results. |
+| 6. Reopen in another process | The next process to open finds the last complete save with its graphs, and runs nothing again. |
 | 7. Continue | Later ticks are those of the reference. |
-| 8. Reconstruct earlier revisions | Every graph is read through its parents and every result from the archive, and nothing runs. |
+| 8. Reconstruct earlier revisions | Every graph is read through its parents and every result from the saved session, and nothing runs. |
 | 9. Branch, intervene, compare, roll back | Three changes to the past are compared and taken back. Each is kept on a branch from the graph where it was made, and learns on. One more branch starts at the last graph. |
 | 10. Match an independent reference | Eight courses, of which three are what a trial saw before it was dropped. |
 
-A [test](../qualify/tests/learner.rs) runs this. **Step 5 is shown for processes only**, not for a machine that loses power. Random moments are a run by hand, `learner kills NEW_DIRECTORY 2000 200`. In one such run 180 of 200 processes were killed in time, 72 of them before they had opened. 32 saves were cut off before the evidence was there and 50 between two graphs. All 1,923 ticks were those of the reference.
+A [test](../qualify/tests/learner.rs) runs this. **Step 5 is shown for processes only**, not for a machine that loses power. Random moments are a run by hand, `learner kills NEW_DIRECTORY 2000 200`. It has not been made since a session is saved with its graphs.
+
+**Measured with v0.8,** which saved a session in a file beside the repository and published each graph in a transaction of its own. The figures have not been taken again since a session is saved with its graphs.
 
 **What it costs over the size of the graph.** The second process, which starts where the first one ended. Each tick is saved, so 20 ticks are 20 saves, or 3 with ten million occurrences. Before is `main` without the v0.8 changes, and after is with them. Medians of one run each on a busy Mac:
 
@@ -361,9 +367,7 @@ learner learn DIRECTORY main 3 1
 **Measured again** at commit `c2f9782`, in three runs of the last command for each column, each run three ticks later than the one before. The first save wrote 41, 95, 78 and 70 KB in the first run, as in the table, and 54 to 103 KB in the later ones. Opening took 6 to 16 ms, 31 to 38 ms, 0.35 s and 3.4 to 4.0 s, less than the table has. The first save took 24 to 47, 32 to 43, 64 to 108 and 192 to 233 ms, **which after 20,000 ticks is three times what the table has.** The next saves took 14 to 24 ms there. The whole process took 0.11, 0.46, 4.2 and 38.6 billion instructions, with 32 and 316 MB at the two larger sizes. After 20,000 ticks 56 MB of evidence and results and 83 MB of learned graphs were on disk. The rows before were not measured again: the commit they were taken at is not recorded.
 
 - **A save costs what is new, the first one of a process too.** Before, that one wrote most of the file again.
-- **Many ticks in one save do not save much time**, because each graph is published in a transaction of its own. A thousand ticks at once took 8 to 11 s by hand. At commit `c2f9782` three such saves took 5.5 to 9.2 s, and twenty of them in one process 197 s.
-- **Opening grows with the number of ticks.** It derives every learned graph again from the first one and the evidence. That took about 1 ms for each tick in the table, and 0.2 ms when it was measured again. Nothing shortens it yet.
-- **Another name writes all evidence once more.** Starting a course under a new name after 20,000 ticks added 7.6 MB to the file and took 65 s in one run by hand, most of it for opening twice. At commit `c2f9782`, `learner fork DIRECTORY truth 1.0 NAME` three times added 7.6, 7.3 and 7.3 MB and took 9.7 to 11.6 s, of which opening twice took 6.8 to 7.7 s. Published graphs are shared.
+- **Opening grows with the number of ticks.** It derived every learned graph again from the first one and the evidence. That took about 1 ms for each tick in the table, and 0.2 ms when it was measured again. Learned graphs are now read from the repository.
 
 **Not shown:** power loss, more than 20,000 ticks, a learner that touches much of the graph, two learners in one file, a process killed while it starts a branch or tries a change, merging two courses, and a learned graph that was compacted. The rest of the graph is there to be large: the reference does not compare its values. The learner does the same whatever the size, so the large runs say nothing new about correctness.
 
@@ -384,6 +388,8 @@ cargo run --release --locked --manifest-path qualify/larql/Cargo.toml \
 ```
 
 `random` in place of `CHECKPOINT` makes a small model of random weights, which [a test](../qualify/larql/tests/trained_learner.rs) uses. [Another one](../qualify/larql/tests/slope.rs) compares the slope with differences of the loss, since a formula that is wrong in both the learner and its reference would agree with itself. The crate is not in the workspace, so CI does not run it.
+
+The figures below, and what was checked on the two models, are from v0.8, which saved a session in a file beside the repository. Since then only the test with random weights ran.
 
 | Step | Checked on the 1M and 8M models, each with 75 operations and 180 tokens |
 |---|---|

@@ -79,9 +79,9 @@ fn doubt_without_a_list_never_differs_from_a_list() {
         }
         let file = env::temp_dir().join(format!("knotrail-lazy-{}-{seed}", process::id()));
         // Without a single saved result, opening leaves everything in doubt.
-        let archive = Shelf::open(&file, Numbers, 0);
-        archive.save("main", &store, &mut listed).unwrap();
-        let found = archive.resume("main", Desk::default(), &store, options);
+        let shelf = Shelf::open(&file, Numbers, 0);
+        shelf.save("main", &store, &mut listed).unwrap();
+        let found = shelf.resume("main", Desk::default(), &store, options);
         let mut lazy = found.unwrap().unwrap();
         // This puts every place in doubt by itself. Both are told to, because having
         // again what was given up is logical work, and having what was lost is not.
@@ -151,7 +151,7 @@ fn doubt_without_a_list_never_differs_from_a_list() {
         }
         assert_eq!(seen(&listed, &ever), seen(&lazy, &ever), "{seed}");
         drop(lazy);
-        drop(archive);
+        drop(shelf);
         for end in ["", "-wal", "-shm", "-journal"] {
             let mut name = file.clone().into_os_string();
             name.push(end);
@@ -193,9 +193,9 @@ fn a_release_after_opening_costs_what_it_costs_without_a_stop() {
             for value in &values {
                 one.observe(&graph, [*value]).unwrap();
             }
-            let archive = Shelf::open(&file.join(format!("{before}")), Numbers, 0);
-            archive.save("main", &store, &mut one).unwrap();
-            let found = archive.resume("main", Desk::default(), &store, options.clone());
+            let shelf = Shelf::open(&file.join(format!("{before}")), Numbers, 0);
+            shelf.save("main", &store, &mut one).unwrap();
+            let found = shelf.resume("main", Desk::default(), &store, options.clone());
             let mut other = found.unwrap().unwrap();
             for session in [&mut one, &mut other] {
                 session.release(&graph, before).unwrap();

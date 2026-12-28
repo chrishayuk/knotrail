@@ -2,7 +2,7 @@
 
 [Follow one changed weight](operations/update.md) · [Demand a pending value](operations/demand.md) · [Replay an earlier correction](operations/replay.md) · [Wait](operations/wait.md) · [Learn a connection](operations/learn.md) · [Try it from the command line](cli.md#run-a-graph-that-waits-and-changes)
 
-**Prototype. The API will change.** Enable the `compute` feature to try it, and `sqlite` to save sessions in an `Archive`. It runs over [ordered2](ordered2.md) graphs.
+**Prototype. The API will change.** Enable the `compute` feature to try it, and `sqlite` to save sessions in the repository of their graphs. It runs over [ordered2](ordered2.md) graphs.
 
 Change one weight, add an observation or replace a result, and only the operations it can affect are examined. The answer must equal a run from nothing, bit for bit, now and on every later input.
 
@@ -29,8 +29,8 @@ A consumer implements `Operations`. Knotrail never interprets a label, a value o
 - **By default an equal value stops nothing.** A use depends on the whole [history](#values-and-evidence) of its target unless `dependence` says otherwise. So every operation behind a change runs again if it looks at an input whose history changed, though all values are as before. An occurrence that reads its own last value has a new history at every tick, and so has whatever looks at it. If the value says all that its readers need, answer `Dependence::Value`.
 - **Examined is not ran.** `spent().logical.operations` counts what was looked at, `trace.ran()` what ran.
 - **Take each change back with its own call.** `withdraw` is for an observation. A replacement goes with `intervene` and `None`.
-- **After opening, what was settled holds, and the rest is in doubt.** Nothing runs, unless an evolution has to derive its graphs again. Ask with `demand` or `settle`. After `Archive::resume` nothing is computed yet, except for the editors of an evolution.
-- **Who holds what.** A session owns its operations and borrows no graph. You pass the graph to each call. An archive is shared through an `Arc`, because a resumed session reads saved results from it later. It holds no graph, so publish the commit as well.
+- **After opening, what was settled holds, and the rest is in doubt.** Nothing runs, unless an evolution has to derive its graphs again. Ask with `demand` or `settle`.
+- **Who holds what.** A session owns its operations and borrows no graph. You pass the graph to each call. `Sessions` is shared through an `Arc`, because an opened session looks for results in it later.
 
 ## Causes
 
@@ -161,7 +161,7 @@ The engine notes which inputs an operation looks at while it runs. If only the o
 
 Looking means calling `Input::read`, `value` or `history`, in `waits`, `cost` or `run`, or printing the input. What `select` looks at counts apart: it is asked again when that changes, and the operation runs only if it now chooses something else. The use itself, with its weight and label, is always known and does not count. So read late: check the condition first, then only the input it leads to.
 
-A run that left something out keeps a note of about 50 bytes and one bit for each input, which counts towards `Options::remembered`. For all other results this takes 8 bytes more. If an input that was left out starts to wait, the operation waits too and runs afterwards. Results read from an archive have none, so those operations run once more when an input changes. Budgets count a kept result like a run in logical work.
+A run that left something out keeps a note of about 50 bytes and one bit for each input, which counts towards `Options::remembered`. For all other results this takes 8 bytes more. If an input that was left out starts to wait, the operation waits too and runs afterwards. Results that were saved have none, so those operations run once more when an input changes. Budgets count a kept result like a run in logical work.
 
 ## Which method made a result
 
@@ -169,7 +169,7 @@ A run that left something out keeps a note of about 50 bytes and one bit for eac
 
 | Changed | After a restart |
 |---|---|
-| `version` or `numerics`, or the version of the codec | `Sessions` refuses to open and names what differs. Nothing runs. An `Archive` refuses nothing and finds nothing, so everything runs again |
+| `version` or `numerics`, or the version of the codec | `Sessions` refuses to open and names what differs. Nothing runs. |
 | The method of some operations | Those run again, and what reads their history. A reader that [depends on the value alone](#values-and-evidence) runs only if the value differs |
 | The method of some operations, in an evolution | The same, if every tick learns the same commit as before. **Otherwise opening is refused** as `Unmade::OtherCommit`, with the first tick that differs and both commits. The saved evolution stays as it is |
 
@@ -197,13 +197,13 @@ Each observation is one tick. A use can read an earlier tick, so state and delay
 | `revise` | Operations whose declaration or uses differ between two commits |
 | `intervene` | One operation at one tick |
 
-A change marks everything downstream as stale. Evaluation then works backwards from the results that are wanted and runs only what they need. The trace says whether each operation ran, kept its cause, was kept with new provenance, was remembered in memory, was recalled from an archive, was replaced or was not examined, and how long each run took. Independent operations can run on several threads without changing results or outcomes.
+A change marks everything downstream as stale. Evaluation then works backwards from the results that are wanted and runs only what they need. The trace says whether each operation ran, kept its cause, was kept with new provenance, was remembered in memory, was recalled from the repository, was replaced or was not examined, and how long each run took. Independent operations can run on several threads without changing results or outcomes.
 
 By default a change is computed at once. With `Evaluation::OnDemand` in the [options](#how-a-session-works) it is only marked, and `demand` or `settle` computes later.
 
 ### How a session works
 
-`Session::new`, `Evolution::new` and both ways to resume from an archive take `Options`: the most operations examined in one pass, the number of workers, the bytes of superseded results to remember, when to compute, in which order, and a budget for each call. `Options::DEFAULT` bounds nothing. `change_options` changes any of them for later calls:
+`Session::new`, `Evolution::new` and both ways to open a saved one take `Options`: the most operations examined in one pass, the number of workers, the bytes of superseded results to remember, when to compute, in which order, and a budget for each call. `Options::DEFAULT` bounds nothing. `change_options` changes any of them for later calls:
 
 ```rust,ignore
 const OPTIONS: Options = Options { workers: 4, ..Options::DEFAULT };
@@ -244,7 +244,7 @@ There are two measures, each with its own bound.
 | `operations` | Every operation examined, at each tick | Operations that ran |
 | `reads` | Every use of those operations once, whether or not it was selected | Every look at a use, repeats, the search for what to wake and the comparison of two commits included |
 | `cost` | Units that `Operations::cost` declares, for reused results too | The same for operations that ran |
-| `bytes` | Size of the results | Size of those that ran or came from an archive |
+| `bytes` | Size of the results | Size of those that ran or were found among the saved ones |
 | `edits` | Edits proposed | The same |
 
 **A full cache allows no more than an empty one.** Reuse lowers only the physical figures. So while a session runs, a logical bound refuses the same calls whatever is remembered and however many threads run. Physical bounds protect the machine and do depend on it.
@@ -316,7 +316,7 @@ cargo run --locked -p knotrail --example approvals --all-features
 - **`waits` names what else is missing:** an observation, one of its uses, or an edit to its own declaration or row. The last covers a relationship that must appear and one that must go.
 - **Pending is a result with a cause.** Whatever the operation could read is part of that cause, so any change to it asks again, and so on down the chain in the same call. `waits` only explains. If it names the wrong thing, no wake-up is lost.
 - **Alternatives stand side by side** as separate occurrences. They can share the operations below them, and a conclusion that rests on two witnesses keeps its value and changes its cause when one goes. Which alternative is right is the consumer's decision.
-- **Evidence can be withdrawn** with `withdraw` and restored with `reinstate`. The record stays, and `Session::observed` lists every tick at which something was observed, with the value and whether it still counts. An archive with withdrawals is refused by versions before 0.3, which would ignore them.
+- **Evidence can be withdrawn** with `withdraw` and restored with `reinstate`. The record stays, and `Session::observed` lists every tick at which something was observed, with the value and whether it still counts.
 
 `status` gives a value or what is missing, `pending` lists everything that waits at a tick, and `blockers` follows a wait to where it starts.
 
@@ -371,8 +371,8 @@ cargo run --locked -p knotrail --example supply_chain --all-features
 
 - **Edits never reach back.** Each tick keeps the commit it ran on, so earlier results stay what they were. A use that reads a tick before its target existed gets `BeforeStart`.
 - **The past can change.** Replace an earlier result with `intervene`, or start from another commit with `rebase`. Every later graph is then derived again, and only results that this affects run.
-- **Learned graphs are derived data.** The first commit and the evidence give the same commits every time. An archive saves only those, with results as a cache. So `resume_evolution` derives every learned graph again, and opening takes longer with every tick there ever was. See [what that took](performance.md#a-learner-that-is-stopped-and-goes-on).
-- **A name has evidence of its own.** Saving an evolution under another name writes the evidence of all its ticks once more. Results and published graphs are shared.
+- **Learned graphs are derived data.** The first commit and the evidence give the same commits every time. `Sessions` saves the commits in the same transaction, and opening takes them from the repository. One that is missing is derived again.
+- **A saved evolution has one name.** Under another one, or in another repository, saving it is refused as `Error::Stale`. To go on beside it, start another evolution and tell it the same. Results with the same cause and equal graphs are shared.
 - **All or nothing.** An edit that does not apply refuses the whole call, and the evolution stays as it was. Undoing costs time for what changed, not for what is held.
 - **Rivals have an order.** All edits of a tick form one commit, in ascending order of the occurrences that proposed them. If two replace the same row, the later one stands. A consumer that wants another policy lets one operation decide for both.
 - **Try it first.** `Evolution::probe` takes everything back at the end, later graphs included.
@@ -398,7 +398,7 @@ The last two shared the machine with other work. A correction that no editor rea
 - `Options::remembered` bounds superseded results in bytes. The consumer reports value sizes through `size`.
 - `release` drops results before a tick. They run again if something needs them. It looks at every occurrence each time, so call it for many ticks at once.
 - **Resuming and releasing leave results in doubt, and a change does not make up for that.** With `Evaluation::Eager` a session or an evolution computes what the change affects, and at a new tick also what is still in doubt there. Whatever else is in doubt in the past waits until something needs it, or for `settle`.
-- `Sessions` saves a session in the [repository of its graphs](#saving-in-the-repository). `Archive` saves one in a file of its own. It is still there and is to go.
+- `Sessions` saves a session in the [repository of its graphs](#saving-in-the-repository).
 
 ### Opening without asking the consumer
 
@@ -429,37 +429,22 @@ Both go into segments like those of a graph, and neither is history: compaction 
 `Sessions` holds the codec and one limit in bytes. `save` and `save_evolution` write to a `Repository`, and `open` and `open_evolution` go on from there:
 
 - **One transaction has it all:** the new entries of [the log](#the-log), the commits that an evolution learned, a branch that moves with the session, and the end of every result that is in doubt now. A stop leaves the state before or after it. The commit that a session began with has to be published before, or the save is refused as `Failed::Unpublished`, which names it.
+- **A save is as durable as the repository.** With `Durability::System`, a loss of power on macOS can undo a save that was acknowledged. `Durability::Device` prevents that, and is what `Archive` always did up to v0.8. Take it if you come from there.
+- **A saved session or evolution keeps its name.** Saving it under a second one is refused as `Error::Stale`.
 - **What was settled is settled after opening,** with the same values and the same logical cost of later calls. What the limit dropped is `Status::Lost` until it is found by its cause or computed, which is no logical work of a call. The limit drops results that hold nowhere first, then those whose last tick is earliest.
-- **Losing a result costs time.** A damaged one is not used. If a row that says where a result holds is gone, or the count of these rows does not fit, then none of the rows of that session is used at the next opening, and results are found by cause or computed. `rejected` counts only the damaged results and rows that were met. It stays 0 when something is missing or the count does not fit, and nothing else says so at opening. `tables::audit` finds it. A damaged log is refused.
+- **Losing a result costs time.** A damaged one is not used. If a row that says where a result holds is gone, or the count of these rows does not fit, then none of the rows of that session is used at the next opening, and results are found by cause or computed. `Sessions::rejected` counts only the damaged results and rows that were met. It stays 0 when something is missing or the count does not fit, and nothing else says so at opening. `tables::audit` finds it. A damaged log is refused.
 - **Damaged results do not block a save.** If damage is in its way, the save begins again by itself and drops the results of all sessions, which are found by cause or computed again. It does so only if SQLite finds nothing else wrong in the whole file. Otherwise the save is refused as `Failed::File` and writes nothing, and so is `forget_results`. **From then on nothing at all may be written to the file, compactions included, by any process.** The open `Repository` refuses every write from there on. Another process, or one opened anew, does not know of it. **Damage that no save meets can stay in the file.** It costs time only. `tables::audit` names it, and `Sessions::forget_results` with a save of each session after it cures it. `tables::save` works in your transaction and cannot begin again: after `Failed::Derived` roll back, call `forget_results` and save again.
 - **A save reads the whole log, so it takes longer the longer the log is.** If an entry is missing, out of order or damaged, the save is refused, because nobody could open the session. The cost grows with the history, so a long run saves every so many ticks and not after each. The [format](session-format.md) has the figures, and says what happens to a lost row of a tick.
-- **A save never moves a saved tick to another commit unless a new entry explains it.** It is refused as `Failed::Moved` and writes nothing. A correction explains the ticks after its own, `revise_from` those from its first one on, and `rebase` all. An observation explains none. If the methods differ from the saved ones and the row of a tick is lost, nothing can be compared, and an evolution is refused as `Failed::Tick` or `Failed::Ticks`. An evolution begun anew can be saved under another name.
+- **A save never moves a saved tick to another commit unless a new entry explains it.** It is refused as `Failed::Moved` and writes nothing. A correction explains the ticks after its own, `revise_from` those from its first one on, and `rebase` all. An observation explains none. If the methods differ from the saved ones and the row of a tick is lost, nothing can be compared, and an evolution is refused as `Failed::Tick` or `Failed::Ticks`. An evolution begun anew can be saved under a name that is free.
 - **If somebody else saved the session since, the save is refused** as `Error::Stale` and writes nothing. Open it again. `look` tells the number of entries and the digest of the last one without opening it.
 - **The first tick after opening costs what it costs without a stop.** With 100,000 occurrences, of which 1,000 read an earlier tick, a tick and the demand for one result asked the consumer about 10,019 uses either way. After losing one result, half of them or all, it was 10,025, once. The tick puts everything in doubt that rests on somebody who reads an earlier tick, and what is asked for then runs again if its result is not found.
+- **Ticks that were observed after the last save are gone** when a process stops. Observe them again from `Session::ticks` on.
+- **A save writes only what is new:** entries, rows and results. `written` counts them and their bytes, and `with_most_written` refuses a save that would write more. The file then stays as it was, and the session can be saved again. A save that had to drop damaged results writes those of its session anew, and they count too. What SQLite adds for its own pages and log is not in the count, and neither are the commits. `Commit::segment` gives the size of one before it is published.
+- **A result that found no room is not tried again by the session that runs.** Whoever opens the session next finds it missing, computes it if it is needed, and saves it if there is room.
+- **A result that a correction replaced before the first save is not saved.** If the correction is taken back after opening, it runs again.
 - `save_index` names the `DeclaredIndex` to open with. It has to describe the commit of the first tick. A lost one costs time, unless `needs_index` is set.
 - **Opening reads the whole log and every row of the session,** and makes the values when it does. So it takes time with the size of what was saved. Reading only what a call needs is not done yet.
 - **The limit in bytes also decides what opening costs,** in time and in memory. Opening reads and holds every saved result that the limit let stay, so without a limit it grows with the history. Results that were dropped are computed again when a correction reaches them, so a small limit costs work there. It never changes an answer.
-
-### Two files
-
-This is about `Archive`.
-
-**A repository and an archive are two files, and a process can stop between them.** Which one to write first depends on where the graph comes from:
-
-| | Write first | After a stop in between |
-|---|---|---|
-| `Session` | Publish the commit, then save the session. A session names the commit that it follows and cannot be resumed without it: `Unresumed::Archive(Failure::Graph(Error::Missing))` | The head is ahead of the session. Resume, then `revise` to the head |
-| `Evolution` | Publish the commit that it starts from, once. Then save, and publish the learned graphs after that | Learned graphs are missing from the repository. Resuming derives the same ones again, so publish those that come after the head |
-
-So ask `Session::revision` after resuming and compare it with the head. **Ticks that were observed after the last save are gone,** also where the commit at the head was decided from them. Observe them again from `Session::ticks` on. [A test](../tests/resuming.rs) holds the first row, and [the learner](performance.md#a-learner-that-is-stopped-and-goes-on) does the second while it is killed.
-
-Saving again writes only the new ticks and results. It adds about 5 ms after 1,000 or 10,000 ticks alike, most of it waiting for the drive. See [the measurements](performance.md#saving-a-session). Everything is written again on a first save under a name, where somebody else saved since, or where ticks are missing. If somebody else dropped any result since, a save goes through all that hold and adds those back. So two sessions that take turns in an archive too small for both do that at every save. Replacements and withdrawals are written in full each time.
-
-`Archive::written` tells what the latest save wrote: ticks, results and encoded bytes. `Archive::with_most_written` refuses a save before it writes more than so many bytes. The file then stays as it was, and the session can be saved again. What SQLite adds for its own pages and log is not in the count. A commit's size is known before it is published, from `Commit::segment`.
-
-The archive keeps evidence in full and treats results as a cache with a byte limit. Over the limit, results that the session being saved has replaced go first, then the ones saved or read back longest ago. A save never writes more results than fit. Those without room are remembered, and are written once something replaced can go. A save marks only what it writes as used, so a session that saves rarely can lose results to one that saves often. An evicted or damaged result runs again, so a loss costs time and never changes an answer. Damaged evidence is refused.
-
-**For very cheap operations, reading results back can take longer than running them.** Settling 4.7 million sums after a restart took 75 s from the archive and 28 s by running them, in one run by hand of the [shapes example](../qualify/examples/shapes.rs) on a busy M3 Max. Measured again at commit `c2f9782` on the same kind of machine, with `shapes resumed 100000 4` four times and `shapes on-demand 100000 4` three times, the line `settle everything` took 25.9 to 34.3 s from the archive and 15.3 to 15.5 s by running them. The whole process took 339 billion instructions for the first and 203 to 205 billion for the second. The first settles 4.70 million sums and runs none, the second runs 4.60 million. An archive that keeps no results holds the evidence all the same, and everything then runs again.
 
 ### The log
 
@@ -520,10 +505,8 @@ evolution.admit(&receipt)?;
 - In all random histories below, uses depend on values, on history or on a mix of both. Whatever the mix, provenance equals the causes of a cold run in which every use depends on history.
 - Forty random histories mix waiting operations, partial inputs, missing and barring relationships, withdrawals, edits, refusals and restarts. Statuses and what each operation waits for equal a separate evaluator, and causes equal a cold run. Another 2,000 longer histories passed by hand.
 - Separate tests cover the four cases the [acceptance test](../roadmap.md#goal-4-acceptance-test) requires.
-- Ten random histories save after every step and mix in refusals, corrections, released results, restarts and a stranger who saves under the same name. The evidence on disk is each time byte for byte that of one complete save. A changed, missing, moved or added tick is refused, and what versions before 0.4.2 saved is refused as unsupported and left in place. A [file that v0.7.7 saved](../tests/saved_by.rs) resumes with every value, cause and provenance, runs nothing again, and goes on as a session that was never saved. Another session in memory writes missing ticks again at its next save, but does not notice changed bytes.
-- An independent review of this change found five faults before release and a sixth that was there before. All are fixed, with a test for each: results that eviction or another save had dropped were not written again, a moved last tick was accepted, known damage was forgotten after a failed save, an evolution could be saved as a session, and a panic left an observation behind.
-- A process is killed 20 times while it saves after every tick. No saved tick is lost, nothing runs again after a restart, and causes equal a cold run.
-- A learning process was killed 40 times by hand while it saved after every tick. No acknowledged tick was lost, and each resumed evolution equalled a cold run. Power loss is [only simulated](ordered2.md#a-simulated-loss-of-power).
+- Ten random histories save after every step and mix in refusals, corrections, released results, restarts and a stranger who tries to save under the same name. Opened anew after each save, the session has every value, cause and provenance and runs nothing. A changed, missing or moved entry of the log is refused. A lost or changed row of a tick is made again from the log.
+- A process is killed 12 times while it saves after every tick. No saved tick is lost, nothing runs again after a restart, and causes equal a cold run. Power loss is [only simulated](ordered2.md#a-simulated-loss-of-power).
 - 500 random sessions that skip provenance agree after every call with sessions that do not, all provenance included, through edits that turn uses around, refusals, corrections and results left in doubt.
 - Eleven changes that wait, wake, learn and correct the past are stopped at every point where the engine asks, and refused at every smaller bound that can matter in both measures. No result, cause or graph changes, and the same change then gives the same results and logical figures.
 - Deliberate faults in accounting, invalidation, reuse, eviction, release, resuming and damage checks each fail at least one test.

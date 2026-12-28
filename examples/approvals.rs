@@ -6,8 +6,13 @@
 mod support;
 
 use knotrail::{
-    compute::{Archive, Call, Codec, Dependence, Operations, Options, Read, Session, Status, Wait},
-    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
+    compute::{
+        Call, Codec, Dependence, Operations, Options, Read, Session, Sessions, Status, Wait,
+    },
+    ordered2::{
+        commit, Body, Durability, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Repository, Store,
+        Value,
+    },
     pin, Error as GraphError, Id, Pin,
 };
 use std::{env, fs, path::Path, process, sync::Arc};
@@ -167,18 +172,23 @@ fn show(order: &Session<Office>, graph: &Graph<'_>, news: &str) -> Outcome<Optio
 fn run(dir: &Path) -> Outcome<()> {
     let [ada, grace, edsger] = APPROVALS;
     let mut store = Store::new();
-    let tip = commit(&store, &[], &order()?)?.admit(&mut store)?;
+    let first = commit(&store, &[], &order()?)?;
+    let file = dir.join("order");
+    let mut repo = Repository::create(&file, Durability::Device)?;
+    repo.publish("main", &first, &[])?;
+    let tip = first.admit(&mut store)?;
     let graph = Graph::open(&store, tip)?;
 
     let mut order = Session::new(Office, &graph, LIMITS)?;
     order.observe(&graph, [(ada, YES)])?;
     assert_eq!(show(&order, &graph, "Ada approves")?, None);
 
-    let open = || Archive::open(&dir.join("order"), Bits, 1 << 20);
-    open()?.save(SAVED, &order)?;
-    drop(order);
-    let resumed = Arc::new(open()?).resume(SAVED, Office, &store, LIMITS)?;
-    let mut order = resumed.ok_or("nothing was saved")?;
+    Sessions::of(&mut repo, Bits, 1 << 20)?.save(&mut repo, SAVED, &mut order)?;
+    drop((order, repo));
+    let mut repo = Repository::open(&file, Durability::Device)?;
+    let sessions = Arc::new(Sessions::of(&mut repo, Bits, 1 << 20)?);
+    let opened = sessions.open(&repo, SAVED, Office, &store, LIMITS)?;
+    let mut order = opened.ok_or("nothing was saved")?;
     order.settle(&graph)?;
     order.change_options(|o| o.evaluation = Default::default());
     assert_eq!(show(&order, &graph, "after a restart")?, None);

@@ -2,11 +2,12 @@
 use crate::{
     model::Model,
     ops::{Bytes, Ops},
+    shelf::Shelf,
     steps::{Attack, Bound, Change},
     view::{capture, trace_of, View},
 };
 use knotrail::{
-    compute::{Archive, Budget, Evaluation, Options, Refusal, Session, Work},
+    compute::{Budget, Evaluation, Options, Refusal, Session, Work},
     ordered2::{commit, Graph, Store},
     Id, Pin,
 };
@@ -21,10 +22,9 @@ use std::{
 };
 
 const SAVED: &str = "history";
-const UNSAVED: &str = "the archive has no session under the name it was saved by";
-const OPEN: &str = "open its archive";
+const UNSAVED: &str = "there is no session under the name it was saved by";
 const SAVE: &str = "save itself";
-const RESUME: &str = "resume from its archive";
+const RESUME: &str = "open itself again";
 const SETTLE: &str = "settle";
 const DEMAND: &str = "establish one result on demand";
 const RELEASE: &str = "release results";
@@ -140,13 +140,14 @@ impl Contender {
     }
     /// Save, forget everything and continue from the file.
     pub fn restart(&mut self, store: &Store<'_>, graph: &Graph<'_>, capacity: u64) -> Outcome<()> {
-        let archive = Archive::open(&self.file, Bytes, capacity).map_err(during(OPEN))?;
-        archive.save(SAVED, &self.session).map_err(during(SAVE))?;
-        drop(archive);
+        let shelf = Shelf::open(&self.file, Bytes, capacity);
+        let saved = shelf.save(SAVED, store, &mut self.session);
+        saved.map_err(during(SAVE))?;
+        drop(shelf);
         // Another process would open the file anew.
-        let archive = Arc::new(Archive::open(&self.file, Bytes, capacity).map_err(during(OPEN))?);
+        let shelf = Shelf::open(&self.file, Bytes, capacity);
         let ops = Ops { all_history: false };
-        let resumed = archive.resume(SAVED, ops, store, self.options.clone());
+        let resumed = shelf.resume(SAVED, ops, store, self.options.clone());
         self.session = resumed.map_err(during(RESUME))?.ok_or(UNSAVED)?;
         self.session.settle(graph).map_err(during(SETTLE))?;
         match self.skips {
