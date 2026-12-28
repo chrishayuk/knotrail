@@ -18,9 +18,15 @@ use crate::{
 use rusqlite::{Connection, OpenFlags};
 use std::{
     fs::{self, File},
-    io,
+    io::{self, Seek, SeekFrom, Write},
     path::{self, Path, PathBuf},
 };
+
+/// Where the header of a SQLite file has the versions that writing and reading it
+/// take, one byte each, and the version with a log.
+/// See <https://www.sqlite.org/fileformat.html#file_format_version_numbers>.
+const FORMAT_VERSIONS: u64 = 18;
+const WITH_LOG: u8 = 2;
 
 /// Refuse a name that is taken. SQLite would take an old log for that of a new
 /// file.
@@ -70,6 +76,13 @@ fn check_lists(db: &Connection) -> Result<(), Failure> {
     Listing::to_write(db)?.check_parts(db)?;
     Ok(())
 }
+/// Say in the header of a closed database that it has a write-ahead log, as
+/// `PRAGMA journal_mode=WAL` does. Opening it for writing would do that later,
+/// under its name, and a process that is stopped then leaves a journal to undo.
+pub(super) fn use_log(file: &mut File) -> io::Result<()> {
+    file.seek(SeekFrom::Start(FORMAT_VERSIONS))?;
+    file.write_all(&[WITH_LOG; 2])
+}
 impl Repository {
     /// Copy a consistent snapshot to a new file, with its packs beside it.
     ///
@@ -110,9 +123,10 @@ impl Repository {
         free(&to)?;
         let copy = random(&self.db)?;
         let files = Files { file: to, copy };
-        let done = files.write_new(take, |partial, file| {
+        let done = files.write_new(take, |partial, mut file| {
             files.has_links(partial)?;
             self.copy_into(partial, &files)?;
+            use_log(&mut file)?;
             file.sync_all()?;
             // The packs keep their names before the database gets its own.
             File::open(directory(&files.file))?.sync_all()?;
