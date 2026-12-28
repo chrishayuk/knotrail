@@ -1,4 +1,4 @@
-# Opening in bounded memory
+# Opening a long session within limits on memory
 
 A design for v0.10.0 of 2026-12-28. Engine and Runahead have read it and agree. An independent review is still to come, and nothing is built. It is from reading ea9d616. Nothing here is measured, except the two figures that Runahead measured at 2,000 dense ticks: opening takes 103 MB, training 30.5 MB.
 
@@ -18,7 +18,7 @@ A design for v0.10.0 of 2026-12-28. Engine and Runahead have read it and agree. 
 ## What stays in memory
 
 - Results: `Options::held_ticks`. Evidence: `Options::held_evidence`. Graphs: `Store::hold_at_most`. Without these limits all is held, as in v0.9.0, but the log is no longer there twice.
-- **Still growing with ticks:** 40 bytes for number and digest, 32 for the commit, and copies of the commits while opening. That is at least 7 MB at 100,000 ticks. A running session has the first two as well.
+- **Still growing with ticks:** 40 bytes for number and digest, 32 for the commit, and copies of the commits while opening. That is at least 7 MB at 100,000 ticks. A running session has the first two as well. **So memory is not completely bounded, and no document may say that it is,** before this is gone in v0.10.1.
 - Still growing with their number: corrections, checkpoint heads, ranges that do not join. One checkpoint and one entry have to fit whole.
 - **Open until it is joined with the limit within a call** (v0.10/limit-in-call): opening that has to learn graphs again, because a commit or a tick row is lost or the methods changed. It comes in where `open_evolution` calls `Evolution::resume`.
 
@@ -26,7 +26,7 @@ A design for v0.10.0 of 2026-12-28. Engine and Runahead have read it and agree. 
 
 - At opening, as today: the whole log, every tick row, every result row with the tally, every checkpoint by its digest.
 - **Later than today:** the content of a result outside `held_ticks`. It is checked when it is looked up by its cause. If it is damaged it is computed again, as today, but `Sessions` counts it then and not at opening. `knotrail audit` finds it at any time.
-- **Later than today:** a value in an older checkpoint that the codec cannot read. Today that refuses the opening as `Unmade::Value`. If the result is outside the limit it is no longer decoded, so it no longer refuses.
+- **Checkpoints and evidence are excluded from that,** since they may be impossible to replace. Every value of a checkpoint that counts is still decoded and compared at opening, also one that is then not kept. So one that cannot be read refuses the opening as `Unmade::Value`, as today.
 - Evidence that was filed is compared with the digest in memory when it is read again: `Damaged` or `Unread`, and the call changes nothing. This exists already.
 - Which refusal comes first stays the same: damage anywhere in the log, then another contract, then a value that the codec cannot read. So the pass remembers the first such value and goes on to the end.
 
@@ -68,7 +68,7 @@ They need nothing. The tables, digests and sums are the same, and nothing is wri
 4. Checkpoints.
 5. `sessions/open.rs` and `session/opened.rs`, only from the commit that Runahead names.
 
-## Questions for the owner
+## Decided by the owner on 2026-12-28
 
-1. **May about 72 bytes a tick stay in v0.10.0?** Recommended: yes, stated in the documents. It is 7 MB at 100,000 ticks and 72 MB at a million, so the goal of 1.1 times at a million needs digests in blocks, in v0.10.1.
-2. **May a damaged result outside the limit be noticed when it is read, and not at opening?** Recommended: yes. It never gives a wrong answer. Checking it at opening costs time and no memory, so the other choice is possible.
+1. **About 72 bytes a tick may stay in v0.10.0,** if the measurements confirm the rate and show what comes on top, and the documents name the growth. The qualification at 100,000 ticks stays. Removing it is a priority of v0.10.1.
+2. **A damaged result outside the limit may be noticed when it is read.** Results are verified before use, and damaged ones are computed again from trusted evidence. One that was not verified is never returned. The full check stays in `knotrail audit`. Evidence, and checkpoints that cannot be replaced, are excluded.
