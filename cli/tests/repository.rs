@@ -750,6 +750,43 @@ fn damage_is_refused_in_words() {
         .iter()
         .for_each(|args| home.refuses(args, "graph.commits"));
 }
+/// Every commit can be read, and nothing can be published any more.
+#[test]
+fn an_audit_names_segments_that_are_out_of_order() {
+    let home = Home::new("disorder");
+    let mut made = made(&home.file(FILE));
+    let mut tip = made.last;
+    for id in 1000..1003 {
+        let (repository, store) = (&mut made.repository, &mut made.store);
+        tip = next(repository, store, MAIN, &[tip], &[put(id, "More")]);
+    }
+    drop(made);
+    let database = rusqlite::Connection::open(home.file(FILE)).unwrap();
+    database
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+        .unwrap();
+    let (root, size, rows): (i64, i64, i64) = database
+        .query_row(
+            "SELECT rootpage,(SELECT page_size FROM pragma_page_size),
+                (SELECT count(*) FROM knotrail_segment)
+             FROM sqlite_schema WHERE name='knotrail_segment'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    drop(database);
+    assert!(rows > 1);
+    home.ok(&["audit", FILE, "9"]);
+    // The places of the first two rows, after the 8 bytes at the start of a page.
+    let mut bytes = fs::read(home.file(FILE)).unwrap();
+    let at = usize::try_from((root - 1) * size).unwrap() + 8;
+    bytes[at..at + 4].rotate_left(2);
+    fs::write(home.file(FILE), bytes).unwrap();
+    home.ok(&["log", FILE, MAIN]);
+    for args in [&["audit", FILE, "9"][..], &["audit", FILE, MAIN, "9"]] {
+        home.refuses(args, "out of order. A backup puts them in order");
+    }
+}
 #[test]
 fn a_writer_beside_it_never_makes_an_answer_wrong() {
     let home = Home::new("busy");

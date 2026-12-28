@@ -63,6 +63,8 @@ pub(super) fn name(part: Damage) -> &'static str {
         Damage::Branches => "heads",
         Damage::Notes => "notes",
         Damage::Sessions => "sessions",
+        // It has no sum, since every object has its digest.
+        Damage::Segments => "segments",
     }
 }
 fn kept(db: &Connection, part: Damage) -> Result<Tally, Failure> {
@@ -73,6 +75,10 @@ fn kept(db: &Connection, part: Damage) -> Result<Tally, Failure> {
     let mut stmt = db.prepare_cached(sql::SUM)?;
     let found = stmt.query_row([name(part)], columns).optional()?;
     found.ok_or(Failure::Damaged(Damage::Repository))
+}
+/// How many rows a table has to have.
+pub(super) fn rows(db: &Connection, part: Damage) -> Result<i64, Failure> {
+    Ok(kept(db, part)?.rows)
 }
 /// Refuse a table if this is not what it has to hold. Until then, nothing that was
 /// read in it says anything, also not that something is missing.

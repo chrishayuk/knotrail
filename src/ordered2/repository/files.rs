@@ -138,6 +138,13 @@ impl Files {
             }
         }
     }
+    /// Remove them all, as well as that goes. Only for a new copy that did not become
+    /// one, since nobody else has files with its number.
+    pub fn remove_all(&self) {
+        for left in self.all().unwrap_or_default() {
+            let _ = fs::remove_file(left);
+        }
+    }
     /// Every pack of this copy, and every file that it began to write.
     pub fn all(&self) -> io::Result<Vec<PathBuf>> {
         let mut prefix = self.file.file_name().unwrap_or_default().to_os_string();

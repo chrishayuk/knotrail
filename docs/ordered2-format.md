@@ -239,7 +239,7 @@ For the sum a digest counts as four u64, little endian. Each of them is added up
 
 - reads `knotrail_meta` in the transaction that writes and compares its digest, each time that it changes something here. Nothing of it is kept in memory.
 - takes the digest of the row as it was found out of the sum, adds that of the new one, and writes the sum and the digest of `knotrail_meta` in the same transaction. So whatever undoes the change undoes these too, and moving a branch costs the same however many there are.
-- compares the whole table before it says that there is no such row, and before it makes a branch or a session. A note is only added, and what is wrong with the others stays visible.
+- compares the whole table before it says that there is no such row, and before it makes a branch or a session. A note is only added, with [the next number](#notes), and what is wrong with the others stays visible.
 - knows how many rows each of its statements has to change, which is one, and gives the whole transaction up otherwise. An `UPDATE` that finds no row is no error to SQLite.
 - **never makes a sum again from the rows to put a difference right.** That would seal the damage. A damaged row that is written later leaves the sum wrong for good, and that is meant.
 
@@ -250,6 +250,10 @@ For the sum a digest counts as four u64, little endian. Each of them is added up
 ### If one of these tables is damaged
 
 **The commits are still whole.** The repository opens if only branches, notes or sessions are damaged, and loading and opening a commit by its pin work. What asks for the damaged table is refused by its name, and nothing is dropped or copied then. Nothing repairs it: which name was right, only a person can say. So keep the pin of the commit that you trust outside the repository, and keep backups. Making a new repository out of what is left is planned as a call of its own.
+
+**What was acknowledged beside such damage is in the file.** A branch is moved by its own row alone. If `publish` succeeds while the rest of the list is out of order, the branch has moved, the list is refused as before, and the move is in it once its rows are in order. A note gets the number after the last one, and is refused if that is not the number of the rows. So no two have one number, and the list can still be put in order. Publishing without notes does not look at them, and works beside a damaged list of notes.
+
+**Segments whose rows are out of order can still be read, and nothing is written to them.** Every commit can load, since a reader goes over all segments. A search for one would miss rows, and SQLite would give a new row the number of an old one. So `publish`, `publish_packed` and `compact` refuse them as `Damage::Segments` before the first change. Loading refuses parts that are out of order. `check_heads` and `knotrail audit` name both. **The way out is `backup`:** it sorts both tables in the new file and leaves the old one as it was. A copy that had to be sorted is read back as a whole, and is refused if anything in it is lost or changed. It has every commit, branch, note and session. Nobody is told by the call that rows were sorted. If the backup is refused and the commits still load, `load` with `Verify::Now` and `Repository::restore` make a new repository with the branches and notes that are given to it, **without the sessions and the commits that no branch reaches**. A backup copies the other tables of sessions as they are and does not sort them.
 
 ### Features
 
@@ -301,6 +305,8 @@ For the sum a digest counts as four u64, little endian. Each of them is added up
 
 A segment of n bytes has n / 4,032 parts, rounded up, with numbers that follow each other. Put together in that order they are the segment. So byte b is in part `part` + b / 4,032, rounded down, at b modulo 4,032, and one object can be read without the rest. Refuse a segment with a missing part or one of another length. No part belongs to two segments. One that belongs to none is ignored.
 
+**A writer gives the numbers itself,** and never leaves them to SQLite, which takes the one after the row that lies last. It reads the whole list in the transaction that writes and refuses it unless `sequence` ascends strictly. A new segment gets the number after the newest. Its parts begin after the last one, which has to be behind the parts of every row, and each is read back by its number. Before a commit is added, the first part of every segment is found by its number and has to fit the row. **The other parts are not looked at then,** so a segment that is damaged further on is noticed when it is loaded or joined. A row or part is removed only by the exact number and pin that were read, one at a time, and everything is given up if one is not there. A reader needs no order of the segments.
+
 **A writer keeps fewer than 16 segments of each level.** In the transaction that adds the sixteenth, all of one level become one of the next level, with every object of them once, and so on upwards. If the new one would be longer than 16,777,216 bytes, it becomes a pack.
 
 ### Packs
@@ -333,6 +339,8 @@ All segments together, in the database and in files, must hold every object that
 | `kind` | text | Tells notes of different meaning apart. Those that begin with `knotrail.` belong to the engine |
 | `pin` | blob | SHA-256 of `data`. Together with `kind` it is there once, or twice if a note was added while the index of the two was damaged |
 | `data` | blob | Content in a form that its writer chose |
+
+The first note has the number 1 and each later one the next, since none is ever taken out. A writer refuses to add one if the last number is not the number of rows in [the sums](#the-seal).
 
 A writer refuses a kind that begins with `knotrail.` from anybody but the engine, and the engine writes none yet. Such a note may later say that something was let go on purpose, and nobody else may have said that before.
 
