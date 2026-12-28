@@ -2,13 +2,15 @@
 use super::{Sessions, Unopened};
 use crate::{
     compute::{
+        evidence::Evidence,
+        evolution::AT_ONCE,
         log::{
-            tables::{self, Opened, SessionRow},
-            Fact, Notes, Subject,
+            tables::{self, Found, Opened, Opening},
+            Notes, Subject, Unsupplied,
         },
         memo::Recall,
         operation, Codec, Evolution, Evolve, ExecutionContract, Operations, Options, Session,
-        Unmade, CAUSE_VERSION,
+        Unmade,
     },
     ordered2::{Graph, Repository, Store, Verify},
     Pin,
@@ -51,14 +53,17 @@ impl<C: Codec + 'static> Sessions<C> {
     where
         O: Operations<Value = C::Value>,
     {
-        let Some(found) = self.find(repository, name, &ops, &options, Subject::Session)? else {
+        let found = self.find(repository, name, &ops, &options, Subject::Session)?;
+        let Some((found, evidence)) = found else {
             return Ok(None);
         };
         // The log alone says on which commit each tick of a session ran.
-        let commits = found.log.followed();
-        let ran = found.commits.as_deref().ok();
-        let is_right = ran == commits.split_last().map(|(_, ticks)| ticks);
-        let mut session = self.begin(ops, store, options, &found, &runs(&commits))?;
+        let (commits, ticks) = (&found.outline.followed, found.row.ticks);
+        let past = commits.iter().filter(|(tick, _)| *tick < ticks);
+        let is_right =
+            found.outline.observed == ticks && found.commits.as_ref().is_ok_and(|ran| past.eq(ran));
+        let mut session = self.begin(ops, store, options, &found, evidence, commits)?;
+        session.run_on(store, commits).map_err(Unopened::Refused)?;
         self.fill(&mut session, store, found, is_right, false)?;
         Ok(Some(session))
     }
@@ -94,28 +99,30 @@ impl<C: Codec + 'static> Sessions<C> {
     where
         O: Evolve<Value = C::Value>,
     {
-        let Some(mut found) = self.find(repository, name, &ops, &options, Subject::Evolution)?
-        else {
+        let found = self.find(repository, name, &ops, &options, Subject::Evolution)?;
+        let Some((mut found, evidence)) = found else {
             return Ok(None);
         };
         // A store may lack what nothing here needs, such as the base of an earlier rebase.
         // Only the file says whether a commit is lost.
         if found
-            .log
+            .outline
             .lacking(store)
             .map_err(Unopened::Unmade)?
             .is_some()
         {
             let all = repository.load(Verify::OnRead);
             let all = all.map_err(tables::Failed::from)?;
-            if let Some(pin) = found.log.lacking(&all).map_err(Unopened::Unmade)? {
+            if let Some(pin) = found.outline.lacking(&all).map_err(Unopened::Unmade)? {
                 return Err(Unopened::Lacking(pin));
             }
         }
         let is_same = found.row.methods == operation::named(&ops);
         let commits = match mem::replace(&mut found.commits, Ok(vec![])) {
             Ok(mut commits) => {
-                commits.push(found.row.commit);
+                if commits.last().map(|(_, pin)| *pin) != Some(found.row.commit) {
+                    commits.push((found.row.ticks, found.row.commit));
+                }
                 Some(commits)
             }
             // Only these rows say what the ticks learned under the other methods.
@@ -123,28 +130,33 @@ impl<C: Codec + 'static> Sessions<C> {
             Err(_) => None,
         };
         let mut usable = commits.as_ref().filter(|_| is_same);
-        for pin in usable.into_iter().flatten() {
+        for (at, (_, pin)) in usable.into_iter().flatten().enumerate() {
             if !Graph::is_there(store, *pin).map_err(|e| Unopened::Refused(e.into()))? {
                 usable = None;
                 break;
+            }
+            if at % AT_ONCE == AT_ONCE - 1 {
+                store.trim();
             }
         }
         let is_right = usable.is_some();
         let mut evolution = match usable {
             Some(commits) => {
-                let commits = runs(commits);
-                let session = self.begin(ops, store, options, &found, &commits)?;
-                Evolution::with_commits(session, store, &commits).map_err(Unopened::Refused)?
+                let mut session = self.begin(ops, store, options, &found, evidence, commits)?;
+                run_on(&mut session, store, commits)?;
+                Evolution::with_commits(session, store, commits).map_err(Unopened::Refused)?
             }
             None => {
-                let start = found.log.start(store, operation::named(&ops));
+                let log = &found.outline;
+                let start = log.start(store, operation::named(&ops));
                 let start = start.map_err(Unopened::Unmade)?;
                 let (from, runs) = match start.entry() {
-                    Some(entry) => (found.log.ticks_before(entry), start.commits.clone()),
-                    None => (0, vec![(0, based(&found))]),
+                    Some(entry) => (log.ticks_before(entry), start.commits.clone()),
+                    None => (0, vec![(0, log.based())]),
                 };
-                let mut session = self.begin(ops, store, options, &found, &runs)?;
-                found.log.hold(&start, &mut session, &*self.codec)?;
+                let mut session = self.begin(ops, store, options, &found, evidence, &runs)?;
+                run_on(&mut session, store, &runs)?;
+                log.hold(&start, &mut session, &*self.codec)?;
                 let resumed = Evolution::resume(session, store, &runs, from);
                 let (evolution, _) = resumed.map_err(Unopened::Refused)?;
                 agree(evolution.session(), &found, commits.as_deref())?;
@@ -161,56 +173,47 @@ impl<C: Codec + 'static> Sessions<C> {
         ops: &O,
         options: &Options,
         subject: Subject,
-    ) -> Outcome<Option<Opened<C::Value>>, O>
+    ) -> Outcome<Option<Found<C::Value>>, O>
     where
         O: Operations<Value = C::Value>,
     {
         self.belongs(repository).map_err(tables::Failed::from)?;
         let given = ExecutionContract::of(ops, &*self.codec);
-        // A result of another method can still be found by its cause, which names the
-        // method. Where it held says nothing any more, and neither does a row above
-        // it. Results of other rules for causes would never be found again.
-        let methods = operation::named(ops);
-        let is_ours = |row: &SessionRow| {
-            row.contract == given && row.methods == methods && row.causes == CAUSE_VERSION
-        };
         let lineage = repository.lineage();
         let stop = || options.budget.stop.as_ref().is_some_and(|stop| stop());
-        let found = repository.read(|tx| {
-            tables::open(
-                tx,
-                &lineage,
-                name,
-                &*self.codec,
-                is_ours,
-                options.held_ticks,
-                &stop,
-            )
-        });
+        let evidence = |session| Evidence::from_log(self.source(session), options.held_evidence);
+        let how = Opening {
+            codec: &*self.codec,
+            contract: &given,
+            methods: operation::named(ops),
+            held_ticks: options.held_ticks,
+            evidence: &evidence,
+            stop: &stop,
+        };
+        let found = repository.read(|tx| tables::open(tx, &lineage, name, &how));
         // Only if SQLite calls the file malformed is all of it read.
         let found = found.map_err(|failed| self.explain(repository, failed))?;
         let Some(found) = found else {
             return Ok(None);
         };
-        found.log.agree(subject, &given)?;
+        found.0.outline.agree(subject, &given)?;
         Ok(Some(found))
     }
-    /// A session with all evidence that knows no result, on these commits.
+    /// A session with all evidence that knows no result, and runs on the first of these
+    /// commits. The caller lets it run on the others.
     fn begin<O>(
         self: &Arc<Self>,
         ops: O,
         store: &Store<'_>,
         options: Options,
         found: &Opened<C::Value>,
+        evidence: Result<Evidence<C::Value>, Unsupplied>,
         commits: &[(u64, Pin)],
     ) -> Outcome<Session<O>, O>
     where
         O: Operations<Value = C::Value>,
     {
-        let stop = options.budget.stop.clone();
-        let end = found.log.entries().len();
-        let stop = || stop.as_ref().is_some_and(|stop| stop());
-        let evidence = found.log.evidence(end, &*self.codec, stop)?;
+        let evidence = evidence.map_err(Unmade::from)?;
         let graph = Graph::named(store, commits[0].1).map_err(|e| Unopened::Refused(e.into()))?;
         let options = Options {
             index: options.index.or(found.row.index),
@@ -222,7 +225,6 @@ impl<C: Codec + 'static> Sessions<C> {
         let mut session = session.map_err(Unopened::Refused)?;
         // Graphs that are learned again now may use shared results.
         session.knows(found.refuted);
-        session.run_on(store, commits).map_err(Unopened::Refused)?;
         Ok(session)
     }
     /// Take over every result whose row is whole, if all rows are those that the last
@@ -243,7 +245,7 @@ impl<C: Codec + 'static> Sessions<C> {
         let is_doubtful = found.is_doubtful();
         let (damaged, is_whole) = session.restore(found.rows);
         self.rejected.fetch_add(damaged, Ordering::Relaxed);
-        let log = &found.log;
+        let log = &found.outline;
         if !is_whole || is_derived {
             // A checkpoint of graphs that are in doubt holds results of such graphs.
             if !is_doubtful {
@@ -255,19 +257,27 @@ impl<C: Codec + 'static> Sessions<C> {
         }
         let standings = log.known(operation::named(session.operations()));
         let standings = standings.map_err(Unmade::from)?;
-        let ends = (&log.entries()[0], log.last());
+        let ends = log.ends();
         let notes = Notes::opened(ends, found.row.ticks, is_right, standings);
         session.opened(notes, found.refuted, found.recovered);
-        let ticks = found.log.filed();
-        session.file(self.filing(found.id, ticks));
         Ok(())
     }
 }
-/// The first tick of each run and the commit it is on, from the commit of every tick.
-fn runs(commits: &[Pin]) -> Vec<(u64, Pin)> {
-    let mut runs: Vec<(u64, Pin)> = (0..).zip(commits.iter().copied()).collect();
-    runs.dedup_by_key(|(_, pin)| *pin);
-    runs
+/// Run the ticks on these commits, of which the session runs on the first already, and
+/// let go of graphs that there is no room for on the way.
+fn run_on<O: Operations>(
+    session: &mut Session<O>,
+    store: &mut Store<'_>,
+    commits: &[(u64, Pin)],
+) -> Outcome<(), O> {
+    for from in (0..commits.len()).step_by(AT_ONCE) {
+        // Each group begins with the last one of the group before it.
+        let end = commits.len().min(from + AT_ONCE + 1);
+        let some = session.run_on(store, &commits[from..end]);
+        some.map_err(Unopened::Refused)?;
+        store.trim();
+    }
+    Ok(())
 }
 /// Refuse an evolution whose graphs were derived again and are not those that were
 /// saved, at the first tick that differs. If it is not known what each tick ran on,
@@ -275,32 +285,25 @@ fn runs(commits: &[Pin]) -> Vec<(u64, Pin)> {
 fn agree<O: Operations>(
     session: &Session<O>,
     found: &Opened<O::Value>,
-    saved: Option<&[Pin]>,
+    saved: Option<&[(u64, Pin)]>,
 ) -> Outcome<(), O> {
     let ticks = found.row.ticks;
-    let next = [found.row.commit];
+    let next = [(ticks, found.row.commit)];
     let (first, saved) = saved.map_or((ticks, &next[..]), |saved| (0, saved));
-    for (tick, logged) in (first..=ticks).zip(saved) {
+    for tick in first..=ticks {
+        // The first run begins with the first of these ticks.
+        let run = saved.partition_point(|(from, _)| *from <= tick) - 1;
+        let logged = saved[run].1;
         let made = session.revision_at(tick);
         let made = made.unwrap_or_else(|| session.revision());
-        if made != *logged {
+        if made != logged {
             return Err(Unopened::Unmade(Unmade::OtherCommit {
-                entry: found.log.last().number(),
+                entry: found.outline.ends().1.number(),
                 tick,
-                logged: *logged,
+                logged,
                 made,
             }));
         }
     }
     Ok(())
-}
-/// The commit that an evolution starts from.
-fn based<V>(found: &Opened<V>) -> Pin {
-    let entries = found.log.entries().iter().rev();
-    let mut bases = entries.filter_map(|entry| match entry.fact() {
-        Ok(Fact::Rebase { base }) => Some(base),
-        Ok(Fact::Begin(_)) => Some(entry.commit()),
-        _ => None,
-    });
-    bases.next().expect("a log has a beginning")
 }

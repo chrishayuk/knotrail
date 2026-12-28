@@ -16,7 +16,7 @@ pub use refused::Unopened;
 use reread::Reader;
 
 use super::{
-    evidence::{Filed, Filing},
+    evidence::{Filed, Filing, Reread},
     log::tables::{self, Failed, Gate, Heard, Ledger, Listener, SessionRow, Start},
     memo::{Recall, Recalled},
     unwind::concluded,
@@ -504,12 +504,16 @@ impl<C: Codec + 'static> Sessions<C> {
     }
     /// How a session gives up saved evidence. None if nobody could read it again.
     fn filing(&self, session: i64, ticks: Vec<(u64, Filed, usize)>) -> Option<Filing<C::Value>> {
-        let source = Arc::new(Reader {
+        let source = self.source(session)?;
+        Some(Filing { source, ticks })
+    }
+    /// Where the log of a session is read again. None if nobody could.
+    fn source(&self, session: i64) -> Option<Arc<dyn Reread<C::Value>>> {
+        Some(Arc::new(Reader {
             db: self.reader.clone()?,
             codec: self.codec.clone(),
             session,
-        });
-        Some(Filing { source, ticks })
+        }))
     }
 }
 impl<C> Sessions<C> {

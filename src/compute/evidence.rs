@@ -242,6 +242,32 @@ impl<V> Evidence<V> {
         }
         self.cache().trim();
     }
+    /// Nothing yet, for ticks that are in a log for good. See [`Evidence::file`].
+    #[cfg(feature = "sqlite")]
+    pub fn from_log(source: Option<Arc<dyn Reread<V>>>, most: usize) -> Self {
+        // What nobody could read again has to stay.
+        let most = source.as_ref().map_or(usize::MAX, |_| most);
+        let evidence = Self {
+            source,
+            ..Self::default()
+        };
+        evidence.cache().most = most;
+        evidence
+    }
+    /// Add what an entry of the log observed at the next tick, and give up at once what
+    /// there is no room for.
+    #[cfg(feature = "sqlite")]
+    pub fn push_filed(&mut self, tick: Tick<V>, entry: Filed, bytes: usize) {
+        let number = self.ticks();
+        self.push(tick);
+        if self.cache().most == usize::MAX {
+            return;
+        }
+        if let Some(Slot::Here(values)) = self.ticks.pop() {
+            self.ticks.push(Slot::Filed(entry));
+            self.cache().add(number, values, bytes);
+        }
+    }
     /// The same for one that no save has taken yet. Those are always here.
     pub fn unsaved(&self, tick: u64) -> &Tick<V> {
         match &self.ticks[tick as usize] {

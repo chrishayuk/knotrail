@@ -520,32 +520,7 @@ impl Log {
             if stop() {
                 return Err(refused(number)(Refusal::Stopped));
             }
-            let fact = entry
-                .fact()?
-                .with(|bytes| codec.decode(bytes).map(Arc::new));
-            let (place, correction) = match fact.ok_or(Unmade::Value { entry: number })? {
-                Fact::Observe { tick, values } if tick == evidence.ticks() => {
-                    // Nobody else has these, as they were just decoded.
-                    let values = values.into_iter();
-                    let values = values.map(|(id, value)| Some((id, Arc::into_inner(value)?)));
-                    let values: Option<Tick<C::Value>> = values.collect();
-                    evidence.push(values.ok_or(Unread::Damaged { entry: number })?);
-                    continue;
-                }
-                Fact::Observe { .. } => return Err(Unread::Damaged { entry: number }.into()),
-                Fact::Replace { tick, node, value } => ((tick, node), Correction::Replace(value)),
-                Fact::Withdraw { tick, node } => ((tick, node), Correction::Withdraw(true)),
-                Fact::Reinstate { tick, node } => ((tick, node), Correction::Withdraw(false)),
-                Fact::ObserveLate { .. } => return Err(other_kind(entry)),
-                // These supply nothing. Somebody else knows the commits.
-                Fact::Begin(_)
-                | Fact::Revise { .. }
-                | Fact::Rebase { .. }
-                | Fact::Contract(_)
-                | Fact::Checkpoint { .. }
-                | Fact::Verified(_) => continue,
-            };
-            evidence.correct(place, correction);
+            supply(&mut evidence, entry, codec, Evidence::push)?;
         }
         Ok(evidence)
     }
@@ -778,6 +753,71 @@ fn has_no_place<E>(refusal: &Refusal<E>) -> bool {
             | Refusal::Foreign { .. }
             | Refusal::Graph(Error::Missing | Error::Invalid)
     )
+}
+/// Why an entry supplies nothing.
+pub(in crate::compute) enum Unsupplied {
+    Unread(Unread),
+    /// The codec does not understand a value.
+    Value {
+        entry: u64,
+    },
+}
+impl From<Unread> for Unsupplied {
+    fn from(unread: Unread) -> Self {
+        Self::Unread(unread)
+    }
+}
+impl<E> From<Unsupplied> for Unmade<E> {
+    fn from(why: Unsupplied) -> Self {
+        match why {
+            Unsupplied::Unread(unread) => Self::Unread(unread),
+            Unsupplied::Value { entry } => Self::Value { entry },
+        }
+    }
+}
+/// Put what an entry supplied behind what those before it did, without following what it
+/// led to. What it observed goes to `observe`.
+pub(super) fn supply<C: Codec>(
+    evidence: &mut Evidence<C::Value>,
+    entry: &Entry,
+    codec: &C,
+    observe: impl FnOnce(&mut Evidence<C::Value>, Tick<C::Value>),
+) -> Result<(), Unsupplied> {
+    let number = entry.number();
+    let fact = entry
+        .fact()?
+        .with(|bytes| codec.decode(bytes).map(Arc::new));
+    let (place, correction) = match fact.ok_or(Unsupplied::Value { entry: number })? {
+        Fact::Observe { tick, values } if tick == evidence.ticks() => {
+            // Nobody else has these, as they were just decoded.
+            let values = values.into_iter();
+            let values = values.map(|(id, value)| Some((id, Arc::into_inner(value)?)));
+            let values: Option<Tick<C::Value>> = values.collect();
+            observe(evidence, values.ok_or(Unread::Damaged { entry: number })?);
+            return Ok(());
+        }
+        Fact::Observe { .. } => return Err(Unread::Damaged { entry: number }.into()),
+        Fact::Replace { tick, node, value } => ((tick, node), Correction::Replace(value)),
+        Fact::Withdraw { tick, node } => ((tick, node), Correction::Withdraw(true)),
+        Fact::Reinstate { tick, node } => ((tick, node), Correction::Withdraw(false)),
+        Fact::ObserveLate { .. } => {
+            let kind = entry.kind();
+            return Err(Unread::Unsupported {
+                entry: number,
+                kind,
+            }
+            .into());
+        }
+        // These supply nothing. Somebody else knows the commits.
+        Fact::Begin(_)
+        | Fact::Revise { .. }
+        | Fact::Rebase { .. }
+        | Fact::Contract(_)
+        | Fact::Checkpoint { .. }
+        | Fact::Verified(_) => return Ok(()),
+    };
+    evidence.correct(place, correction);
+    Ok(())
 }
 /// Where following a log starts. By default that is the beginning.
 #[derive(Default)]
