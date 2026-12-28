@@ -6,8 +6,8 @@ mod random;
 
 use knotrail::{
     compute::{
-        Budget, Call, Evolution, Evolve, Measure, Operations, Options, Refusal, Resource, Schedule,
-        Session, Status, Topic, Wait,
+        Budget, Call, Evaluation, Evolution, Evolve, Measure, Operations, Options, Refusal,
+        Resource, Schedule, Session, Status, Topic, Wait,
     },
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Record, Store, Value},
     pin, Id, Pin,
@@ -461,6 +461,98 @@ fn learned_graphs_and_corrected_pasts_are_followed_at_every_tick() {
             assert_true(&store, evolution.session(), cold.session(), &history);
         }
     }
+}
+
+/// The graphs that follow from the evidence, by plain commits and plain recursion.
+fn plain_graphs(store: &mut Store<'_>, base: Pin, history: &History) -> Vec<Pin> {
+    let mut tips = vec![base];
+    for tick in 0..history.observed.len() as u64 {
+        let tip = tips[tick as usize];
+        let nodes = Graph::open(store, tip).unwrap().nodes().unwrap();
+        let movers = nodes.iter().filter(|node| Board.is_editor(node));
+        let edits: Vec<Edit> = movers
+            .filter_map(|node| Some((node, plain(store, &tips, history, tick, node.id)?)))
+            .flat_map(|(node, value)| Board.edits(node, &value))
+            .collect();
+        tips.push(match edits.is_empty() {
+            true => tip,
+            false => build(store, &[tip], &edits),
+        });
+    }
+    tips
+}
+/// A change of the past reaches later ticks through what is found there too, also
+/// where every result was given up. The graphs are compared before anything else is
+/// computed.
+#[test]
+fn a_change_reaches_through_topics_what_was_given_up() {
+    let (mut moved, mut kept, mut based) = (0, 0, 0);
+    for seed in 0..80 {
+        let random = &mut Random(seed + 500);
+        let mut store = Store::new();
+        let mut edits = first(random);
+        // The second mover reads what is found, so graphs depend on earlier ones.
+        for (id, read, delay) in [(20, 1, 0), (21, 19, 1)] {
+            edits.push(put(id, MOVER, 0, 0));
+            edits.push(Edit::SetRow(id, vec![wire(id * 10, read, delay)]));
+        }
+        edits.push(put(19, TOTAL, random.below(KEYS), 0));
+        let mut base = build(&mut store, &[], &edits);
+        let mut history = History::default();
+        let mut evolution = learned(&mut store, base, &history);
+        for _ in 0..30 {
+            evolution.change_options(|o| {
+                o.evaluation = [Evaluation::Eager, Evaluation::OnDemand][random.below(2) as usize];
+                o.remembered = [0, LIMITS.remembered][random.below(2) as usize];
+            });
+            let ticks = evolution.session().ticks();
+            if random.below(2) == 0 {
+                let before = random.below(ticks + 1);
+                evolution.release(&store, before).unwrap();
+            }
+            let tip = evolution.session().revision();
+            match random.below(6) {
+                0..=2 => {
+                    let id = 1 + random.below(GIVENS);
+                    let values = BTreeMap::from([(id, random.below(5))]);
+                    evolution.observe(&mut store, values.clone()).unwrap();
+                    history.observed.push(values);
+                }
+                3 | 4 if ticks > 0 => {
+                    let place = (random.below(ticks), 1 + random.below(GIVENS));
+                    let value = random.below(5);
+                    evolution
+                        .intervene(&mut store, place.0, place.1, Some(value))
+                        .unwrap();
+                    history.replaced.insert(place, value);
+                    match evolution.session().revision() == tip {
+                        true => kept += 1,
+                        false => moved += 1,
+                    }
+                }
+                _ => {
+                    let edits = change(random, &Graph::open(&store, base).unwrap());
+                    let next = build(&mut store, &[base], &edits);
+                    evolution.rebase(&mut store, next).unwrap();
+                    base = next;
+                    based += 1;
+                }
+            }
+            let session = evolution.session();
+            let mut is: Vec<Pin> = (0..session.ticks())
+                .map(|tick| session.revision_at(tick).unwrap())
+                .collect();
+            is.push(session.revision());
+            assert_eq!(is, plain_graphs(&mut store, base, &history), "seed {seed}");
+            if random.below(4) == 0 {
+                evolution.settle(&store).unwrap();
+                let cold = learned(&mut store, base, &history);
+                assert_true(&store, evolution.session(), cold.session(), &history);
+            }
+        }
+    }
+    println!("moved {moved} kept {kept} based {based}");
+    assert!(moved > 100 && kept > 100 && based > 100);
 }
 
 const GATE: Id = 1;
