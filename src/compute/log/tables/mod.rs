@@ -18,6 +18,7 @@ mod walk;
 mod whole;
 
 pub(crate) use check::{check_all, check_results};
+pub(in crate::compute) use checkpoints::again;
 pub(crate) use checkpoints::unfit;
 pub(in crate::compute) use doubt::{refutations, NOTHING};
 pub(in crate::compute) use gate::{guarded, Gate, Start};
@@ -49,7 +50,7 @@ use crate::{
     },
     Error, Id, Pin,
 };
-use checkpoints::attach_all;
+use checkpoints::{attach_all, outline_all};
 use doubt::Refutations;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
@@ -864,6 +865,7 @@ fn judge(tx: &Connection, id: i64, log: &mut Log) -> Result<Judged, Failed> {
 type Judged = (Option<Refutations>, Option<((u64, Pin), bool)>);
 /// All that opening a session reads.
 pub(in crate::compute) struct Opened<V> {
+    pub known: Known,
     pub row: SessionRow,
     pub outline: Outline,
     /// The first tick of each run and the commit that the rows of these ticks name. Refused if a row of a tick is damaged or missing, or
@@ -958,7 +960,7 @@ pub(in crate::compute) fn open<C: Codec>(
         outlining.take(entry)
     })?;
     let (mut outline, evidence) = outlining.finish()?;
-    attach_all(tx, &known, &mut outline.log)?;
+    outline_all(tx, &known, &mut outline.log)?;
     let (refuted, found) = judge(tx, known.id, &mut outline.log)?;
     let recovered = found.map(|(at, _)| at);
     let mut rows = rows;
@@ -973,6 +975,7 @@ pub(in crate::compute) fn open<C: Codec>(
         }
     }
     let opened = Opened {
+        known,
         outline,
         refuted,
         recovered,

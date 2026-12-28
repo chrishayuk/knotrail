@@ -4,9 +4,9 @@ use super::{
     Entry, Fact, Kind, Log, Standings, Subject, Unmade, Unread,
 };
 use crate::{
-    compute::{evidence::Evidence, Codec, ExecutionContract, Operations, Session},
+    compute::{evidence::Evidence, Codec, ExecutionContract},
     ordered2::Store,
-    Pin,
+    Error, Pin,
 };
 
 /// A log that is read once, one entry after the other.
@@ -63,8 +63,12 @@ impl Outline {
         self.log.known(methods)
     }
     /// See [`Log::start`].
-    pub fn start<E>(&self, store: &Store<'_>, methods: Option<Pin>) -> Result<Start, Unmade<E>> {
-        self.log.start(store, methods)
+    pub fn start<E>(
+        &self,
+        is_there: impl FnMut(Pin) -> Result<bool, Error>,
+        methods: Option<Pin>,
+    ) -> Result<Start, Unmade<E>> {
+        self.log.start(is_there, methods)
     }
     /// See [`Log::lacking`]. Every rebase is here.
     pub fn lacking<E>(&self, store: &Store<'_>) -> Result<Option<Pin>, Unmade<E>> {
@@ -74,18 +78,14 @@ impl Outline {
     pub fn ticks_before(&self, entry: u64) -> u64 {
         self.log.ticks_before(entry)
     }
-    /// See [`Log::hold`].
-    pub fn hold<O, C>(
-        &self,
-        start: &Start,
-        session: &mut Session<O>,
-        codec: &C,
-    ) -> Result<(), Unmade<O::Error>>
-    where
-        O: Operations,
-        C: Codec<Value = O::Value>,
-    {
-        self.log.hold(start, session, codec)
+    /// The checkpoints whose results hold where a session starts, the oldest first: the
+    /// entry of each, its digest and its number of ticks. The results are not here.
+    pub fn held(&self, start: &Start) -> Vec<(u64, Pin, u64)> {
+        let held = start.held.iter().map(|entry| {
+            let checkpoint = &self.log.checkpoints[entry];
+            (*entry, checkpoint.digest(), checkpoint.content.ticks)
+        });
+        held.collect()
     }
 }
 impl<'c, C: Codec> Outlining<'c, C> {

@@ -6,14 +6,14 @@ use crate::{
         evolution::AT_ONCE,
         log::{
             tables::{self, Found, Opened, Opening},
-            Notes, Subject, Unsupplied,
+            Notes, Start, Subject, Unsupplied,
         },
         memo::Recall,
         operation, Codec, Evolution, Evolve, ExecutionContract, Operations, Options, Session,
         Unmade,
     },
     ordered2::{Graph, Repository, Store, Verify},
-    Pin,
+    Error, Pin,
 };
 use std::{
     mem,
@@ -64,7 +64,8 @@ impl<C: Codec + 'static> Sessions<C> {
             found.outline.observed == ticks && found.commits.as_ref().is_ok_and(|ran| past.eq(ran));
         let mut session = self.begin(ops, store, options, &found, evidence, commits)?;
         session.run_on(store, commits).map_err(Unopened::Refused)?;
-        self.fill(&mut session, store, found, is_right, false)?;
+        let is_there = |pin| Graph::is_there(store, pin);
+        self.fill(repository, &mut session, is_there, found, is_right, false)?;
         Ok(Some(session))
     }
     /// Go on with a saved evolution, or None if there is none of that name. See
@@ -130,15 +131,14 @@ impl<C: Codec + 'static> Sessions<C> {
             Err(_) => None,
         };
         let mut usable = commits.as_ref().filter(|_| is_same);
-        for (at, (_, pin)) in usable.into_iter().flatten().enumerate() {
-            if !Graph::is_there(store, *pin).map_err(|e| Unopened::Refused(e.into()))? {
+        let mut is_there = finding(store);
+        for (_, pin) in usable.into_iter().flatten() {
+            if !is_there(*pin).map_err(|e| Unopened::Refused(e.into()))? {
                 usable = None;
                 break;
             }
-            if at % AT_ONCE == AT_ONCE - 1 {
-                store.trim();
-            }
         }
+        drop(is_there);
         let is_right = usable.is_some();
         let mut evolution = match usable {
             Some(commits) => {
@@ -148,7 +148,7 @@ impl<C: Codec + 'static> Sessions<C> {
             }
             None => {
                 let log = &found.outline;
-                let start = log.start(store, operation::named(&ops));
+                let start = log.start(finding(store), operation::named(&ops));
                 let start = start.map_err(Unopened::Unmade)?;
                 let (from, runs) = match start.entry() {
                     Some(entry) => (log.ticks_before(entry), start.commits.clone()),
@@ -156,14 +156,22 @@ impl<C: Codec + 'static> Sessions<C> {
                 };
                 let mut session = self.begin(ops, store, options, &found, evidence, &runs)?;
                 run_on(&mut session, store, &runs)?;
-                log.hold(&start, &mut session, &*self.codec)?;
+                self.hold(repository, &mut session, &found, &start, from)?;
                 let resumed = Evolution::resume(session, store, &runs, from);
                 let (evolution, _) = resumed.map_err(Unopened::Refused)?;
                 agree(evolution.session(), &found, commits.as_deref())?;
                 evolution
             }
         };
-        self.fill(evolution.session_mut(), store, found, is_right, !is_right)?;
+        let is_there = finding(store);
+        self.fill(
+            repository,
+            evolution.session_mut(),
+            is_there,
+            found,
+            is_right,
+            !is_right,
+        )?;
         Ok(Some(evolution))
     }
     fn find<O>(
@@ -227,15 +235,49 @@ impl<C: Codec + 'static> Sessions<C> {
         session.knows(found.refuted);
         Ok(session)
     }
+    /// Take the results of these checkpoints over, where nothing is known, for a session
+    /// that has this many ticks by then. One checkpoint is read at a time, and none that
+    /// ends before the ticks that are held.
+    fn hold<O>(
+        &self,
+        repository: &Repository,
+        session: &mut Session<O>,
+        found: &Opened<C::Value>,
+        start: &Start,
+        ticks: u64,
+    ) -> Outcome<(), O>
+    where
+        O: Operations<Value = C::Value>,
+    {
+        let held = session.options().held_ticks;
+        let held = held.max(found.row.delay.saturating_add(1));
+        let from = ticks.saturating_sub(held);
+        for (entry, digest, end) in found.outline.held(start) {
+            session.goes_on_from(end);
+            if end <= from {
+                continue;
+            }
+            let read = repository.read(|tx| tables::again(tx, &found.known, entry, digest));
+            let checkpoint = read.map_err(|failed| self.explain(repository, failed))?;
+            let Some(checkpoint) = checkpoint else {
+                continue;
+            };
+            if !session.hold(&*self.codec, checkpoint.content()) {
+                return Err(Unopened::Unmade(Unmade::Value { entry }));
+            }
+        }
+        Ok(())
+    }
     /// Take over every result whose row is whole, if all rows are those that the last
     /// save left behind. If one is missing, look into the checkpoints that count, and
     /// all else is lost. `is_right` says whether the rows of ticks are whole too, and
     /// `is_derived` whether graphs had to be learned again.
     fn fill<O>(
         &self,
+        repository: &Repository,
         session: &mut Session<O>,
-        store: &Store<'_>,
-        found: Opened<C::Value>,
+        is_there: impl FnMut(Pin) -> Result<bool, Error>,
+        mut found: Opened<C::Value>,
         is_right: bool,
         is_derived: bool,
     ) -> Outcome<(), O>
@@ -243,15 +285,15 @@ impl<C: Codec + 'static> Sessions<C> {
         O: Operations<Value = C::Value>,
     {
         let is_doubtful = found.is_doubtful();
-        let (damaged, is_whole) = session.restore(found.rows);
+        let (damaged, is_whole) = session.restore(mem::take(&mut found.rows));
         self.rejected.fetch_add(damaged, Ordering::Relaxed);
         let log = &found.outline;
         if !is_whole || is_derived {
             // A checkpoint of graphs that are in doubt holds results of such graphs.
             if !is_doubtful {
-                let start = log.start(store, operation::named(session.operations()));
+                let start = log.start(is_there, operation::named(session.operations()));
                 let start = start.map_err(Unopened::Unmade)?;
-                log.hold(&start, session, &*self.codec)?;
+                self.hold(repository, session, &found, &start, found.row.ticks)?;
             }
             session.lose();
         }
@@ -261,6 +303,20 @@ impl<C: Codec + 'static> Sessions<C> {
         let notes = Notes::opened(ends, found.row.ticks, is_right, standings);
         session.opened(notes, found.refuted, found.recovered);
         Ok(())
+    }
+}
+/// Whether a commit is there, asked for many in turn. This lets go of graphs that there is
+/// no room for on the way.
+fn finding<'a, 'b: 'a>(
+    store: &'a mut Store<'b>,
+) -> impl FnMut(Pin) -> Result<bool, Error> + use<'a, 'b> {
+    let mut asked = 0;
+    move |pin| {
+        asked += 1;
+        if asked % AT_ONCE == 0 {
+            store.trim();
+        }
+        Graph::is_there(store, pin)
     }
 }
 /// Run the ticks on these commits, of which the session runs on the first already, and

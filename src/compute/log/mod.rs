@@ -41,7 +41,7 @@ pub(super) use notes::{Before, Note, Notes};
 pub(super) use outline::{Outline, Outlining};
 pub use remake::Unmade;
 #[cfg(feature = "sqlite")]
-pub(super) use remake::{Commits, Unsupplied};
+pub(super) use remake::{Commits, Start, Unsupplied};
 pub(super) use standing::Standings;
 pub use standing::{Serving, Standing, Unadmitted};
 
