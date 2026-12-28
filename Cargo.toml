@@ -93,6 +93,10 @@ name = "limits"
 required-features = ["compute", "sqlite"]
 
 [[example]]
+name = "long_run"
+required-features = ["compute", "sqlite"]
+
+[[example]]
 name = "propagation"
 required-features = ["compute"]
 
