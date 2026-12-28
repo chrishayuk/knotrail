@@ -11,6 +11,10 @@
 //! all counts, only behind the gate. No test does: no damage is known where dropping them
 //! without it does harm.
 //!
+//! In a repository both checks also compare its branches, notes and sessions with the
+//! [seal], and the second one everything else that a repair must not touch with what the
+//! first one saw. SQLite does not know what these lists have to hold.
+//!
 //! Healthy saves share some statements with repairs, and there the compiler can hold only
 //! what takes [`Sound`] as an argument. Two places open the gate first and rely on that:
 //!
@@ -22,7 +26,10 @@ use super::{
     whole::{check, Found},
     Failed,
 };
-use crate::Pin;
+use crate::{
+    ordered2::{seal, Damage, Failure},
+    Pin,
+};
 use rusqlite::{params, Params, Transaction};
 use std::cell::Cell;
 
@@ -60,6 +67,8 @@ pub(in crate::compute) enum Start {
 pub(in crate::compute) struct Gate<'t> {
     tx: &'t Transaction<'t>,
     is_open: Cell<bool>,
+    /// See [`seal::standing`], from when it was opened.
+    standing: Cell<Option<Pin>>,
 }
 /// The whole file was checked, and every tree has its own pages and is in order.
 pub(super) struct Sound<'g>(&'g Transaction<'g>);
@@ -74,6 +83,7 @@ pub(in crate::compute) fn guarded<T>(
     let gate = Gate {
         tx,
         is_open: Cell::new(false),
+        standing: Cell::new(None),
     };
     if start != Start::Healthy {
         gate.repair(start)?;
@@ -83,6 +93,9 @@ pub(in crate::compute) fn guarded<T>(
         let left = check(tx)?;
         if !left.is_clean() {
             return Err(refused(&left));
+        }
+        if seal::standing(tx)? != gate.standing.get() {
+            return Err(Failure::Damaged(Damage::Repository).into());
         }
     }
     Ok(done)
@@ -112,6 +125,7 @@ impl<'t> Gate<'t> {
         if let Some(said) = found.beyond() {
             return Err(Failed::File(said.clone()));
         }
+        self.standing.set(seal::standing(self.tx)?);
         let sound = Sound(self.tx);
         match (start, &found.derived) {
             (Start::Healthy, Some(_)) => return Err(Failed::Derived),
@@ -164,7 +178,9 @@ impl Sound<'_> {
 mod tests {
     use super::{guarded, Gate, Start};
     use crate::compute::tables::{create, Failed, Ledger};
+    use crate::ordered2::{commit, Damage, Durability, Failure, Note, Repository, Store};
     use rusqlite::{Connection, Transaction};
+    use std::{env, fs, process};
 
     /// SQLite says of this row that it breaks a condition of its table.
     fn hurt(tx: &Transaction<'_>) {
@@ -185,6 +201,61 @@ mod tests {
     fn count(tx: &Transaction<'_>, table: &str) -> i64 {
         let count = format!("SELECT count(*) FROM {table}");
         tx.query_row(&count, [], |r| r.get(0)).unwrap()
+    }
+    /// SQLite finds nothing wrong with a list that lacks a row.
+    #[test]
+    fn a_repair_is_refused_if_a_list_of_the_repository_is_not_as_sealed() {
+        let dir = env::temp_dir().join(format!("knotrail-gate-{}", process::id()));
+        fs::create_dir(&dir).unwrap();
+        let mut repo = Repository::create(&dir.join("graph"), Durability::System).unwrap();
+        let first = commit(&Store::new(), &[], &[]).unwrap();
+        repo.publish("main", &first, &[]).unwrap();
+        let note = Note {
+            kind: "why".into(),
+            data: vec![1],
+        };
+        repo.add_notes(&[note]).unwrap();
+        let mut db = Connection::open(dir.join("graph")).unwrap();
+        let tx = db.transaction().unwrap();
+        create(&tx).unwrap();
+        tx.commit().unwrap();
+        for (damage, part) in [
+            ("DELETE FROM knotrail_head", Damage::Branches),
+            ("DELETE FROM knotrail_note", Damage::Notes),
+            (
+                "UPDATE knotrail_sum SET rows=1 WHERE part='sessions'",
+                Damage::Sessions,
+            ),
+            (
+                "UPDATE knotrail_meta SET lineage=zeroblob(32)",
+                Damage::Repository,
+            ),
+            (
+                "INSERT INTO knotrail_pack VALUES(zeroblob(32),1,1)",
+                Damage::Repository,
+            ),
+        ] {
+            for start in [Start::Healthy, Start::Forget] {
+                let tx = db.transaction().unwrap();
+                let done = guarded(&tx, start, |gate| {
+                    gate.open()?;
+                    Ok(tx.execute_batch(damage)?)
+                });
+                let is =
+                    |done| matches!(done, Err(Failed::Store(Failure::Damaged(is))) if is == part);
+                assert!(is(done), "{damage}");
+                // Before the first drop, unless only the digest of the file shows it.
+                if part != Damage::Repository {
+                    let done = guarded(&tx, start, |gate| gate.open().map(drop));
+                    assert!(is(done), "{damage}");
+                }
+            }
+        }
+        let tx = db.transaction().unwrap();
+        guarded(&tx, Start::Forget, |_| Ok(())).unwrap();
+        drop(tx);
+        drop((db, repo));
+        fs::remove_dir_all(&dir).unwrap();
     }
     #[test]
     fn a_repair_is_refused_if_the_file_is_damaged_after_it() {
