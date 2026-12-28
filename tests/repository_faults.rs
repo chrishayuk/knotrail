@@ -5,13 +5,18 @@
 #[allow(dead_code)]
 #[path = "stored/calls.rs"]
 mod calls;
+#[path = "saved/desk.rs"]
+mod desk;
 #[cfg(target_os = "macos")]
 #[path = "stored/disk.rs"]
 mod disk;
 #[allow(dead_code)]
 mod saved;
+#[path = "saved/scratch.rs"]
+mod scratch;
 mod stored;
 
+use desk::{stored, Desk};
 use knotrail::{ordered2::*, Error, Pin};
 use std::{
     collections::BTreeSet,
@@ -256,23 +261,27 @@ fn a_write_that_nobody_can_find_is_no_success() {
 }
 #[test]
 fn a_save_that_nobody_can_find_is_no_success() {
-    let mut store = Store::new();
-    let tip = saved::graph(&mut store);
-    let g = Graph::open(&store, tip).unwrap();
-    let session = saved::observed(&g, 1..=2);
     for how in GONE {
-        let file = saved::File::new();
-        let archive = file.open(saved::ROOMY);
-        archive.save(saved::NAME, &session).unwrap();
-        take_away(how, &file.0.join("archive"));
-        let refused = archive.save(saved::NAME, &session);
-        clean_up(&file.0);
-        assert_eq!(kind(refused), io::ErrorKind::NotFound, "{how}");
+        for ticks in [2, 3] {
+            let mut desk = Desk::new();
+            let sessions = desk.sessions(desk::ROOMY);
+            let mut session = saved::observed(&desk.graph(), 1..=2);
+            sessions
+                .save(&mut desk.repo, desk::NAME, &mut session)
+                .unwrap();
+            // Also if there is nothing new to save.
+            for value in 3..=ticks {
+                session.observe(&desk.graph(), [(1, value)]).unwrap();
+            }
+            take_away(how, &desk.scratch.0.join("graph"));
+            let refused = sessions.save(&mut desk.repo, desk::NAME, &mut session);
+            clean_up(&desk.scratch.0);
+            let refused = kind(stored(refused));
+            assert_eq!(refused, io::ErrorKind::NotFound, "{how} {ticks}");
+            // The session itself goes on.
+            session.observe(&desk.graph(), [(1, 4)]).unwrap();
+        }
     }
-    // The session itself goes on, and is saved in full somewhere else.
-    let file = saved::File::new();
-    file.open(saved::ROOMY).save(saved::NAME, &session).unwrap();
-    assert_eq!(saved::resume(&file.open(saved::ROOMY), &store).ticks(), 2);
 }
 /// Changing the directory of the process is no loss.
 #[test]

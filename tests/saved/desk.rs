@@ -8,13 +8,14 @@ use knotrail::{
         tables::{self, Failed},
         Options, Session, Sessions,
     },
-    ordered2::{commit, Body, Commit, Durability, Edit, Graph, Repository, Store},
+    ordered2::{commit, Body, Commit, Durability, Edit, Failure, Graph, Repository, Store},
     Pin,
 };
 use rusqlite::Connection;
 use std::sync::Arc;
 
 pub const NAME: &str = "main";
+#[allow(dead_code)]
 pub const OTHER: &str = "other";
 pub const ROOMY: u64 = 1 << 20;
 
@@ -69,6 +70,14 @@ impl Desk {
         let opened = sessions.open(&self.repo, NAME, Sums, &self.store, options);
         opened.unwrap().unwrap()
     }
+}
+/// What the database or the files said. Anything else is no failure of storage.
+#[allow(dead_code)]
+pub fn stored(saved: Result<(), Failed>) -> Result<(), Failure> {
+    saved.map_err(|failed| match failed {
+        Failed::Store(failure) => failure,
+        other => panic!("{other:?}"),
+    })
 }
 /// One occurrence more than the graph of this tip has.
 #[allow(dead_code)]

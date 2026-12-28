@@ -1,20 +1,10 @@
-//! A small graph, what runs on it and the file that it is saved in. Shared by
-//! the tests of archives.
+//! A small graph and what runs on it. Shared by the tests that save sessions.
 use knotrail::{
-    compute::{Archive, Call, Codec, Evolve, Operations, Options, Session},
+    compute::{Call, Codec, Evolve, Operations, Options, Session},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
     pin, Id, Pin,
 };
-use rusqlite::{types::Value, Connection};
-use std::{
-    env, fs,
-    path::PathBuf,
-    process,
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc,
-    },
-};
+use rusqlite::types::Value;
 
 pub const NAME: &str = "main";
 pub const OTHER: &str = "other";
@@ -77,44 +67,6 @@ impl Codec for Bytes {
         Some(u64::from_le_bytes(bytes.try_into().ok()?))
     }
 }
-pub struct File(pub PathBuf);
-impl File {
-    pub fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let dir = env::temp_dir().join(format!("knotrail-archive-{}-{n}", process::id()));
-        fs::create_dir(&dir).unwrap();
-        Self(dir)
-    }
-    pub fn open(&self, room: u64) -> Arc<Archive<Bytes>> {
-        Arc::new(self.open_plain(room))
-    }
-    pub fn open_plain(&self, room: u64) -> Archive<Bytes> {
-        Archive::open(&self.0.join("archive"), Bytes, room).unwrap()
-    }
-    pub fn db(&self) -> Connection {
-        Connection::open(self.0.join("archive")).unwrap()
-    }
-    pub fn run(&self, sql: &str) -> usize {
-        self.db().execute(sql, []).unwrap()
-    }
-    pub fn rows(&self, sql: &str) -> Vec<Vec<Value>> {
-        let db = self.db();
-        let mut statement = db.prepare(sql).unwrap();
-        let columns = statement.column_count();
-        let row = |r: &rusqlite::Row<'_>| (0..columns).map(|i| r.get(i)).collect();
-        let rows = statement.query_map([], row).unwrap();
-        rows.map(Result::unwrap).collect()
-    }
-    pub fn causes(&self) -> Vec<Vec<Value>> {
-        self.rows("SELECT cause,digest,value FROM compute_result ORDER BY cause")
-    }
-}
-impl Drop for File {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 /// Everybody adds up the ones before and what it was itself yesterday.
 pub fn graph(store: &mut Store<'_>) -> Pin {
     let mut edges = 0;
@@ -138,10 +90,6 @@ pub fn graph(store: &mut Store<'_>) -> Pin {
     let prepared = commit(store, &[], &edits).unwrap();
     prepared.admit(store).unwrap()
 }
-pub fn resume(archive: &Arc<Archive<Bytes>>, store: &Store<'_>) -> Session<Sums> {
-    let resumed = archive.resume(NAME, Sums, store, LIMITS);
-    resumed.unwrap().unwrap()
-}
 /// Causes of all results that hold.
 pub fn live(s: &Session<Sums>) -> Vec<Value> {
     let places = (0..s.ticks()).flat_map(|t| (1..=NODES).map(move |n| (t, n)));
@@ -153,10 +101,4 @@ pub fn observed(g: &Graph<'_>, values: impl IntoIterator<Item = u64>) -> Session
     let values = values.into_iter();
     values.for_each(|v| _ = s.observe(g, [(1, v)]).unwrap());
     s
-}
-/// How much runs again after reading the file anew.
-pub fn reruns(file: &File, store: &Store<'_>, g: &Graph<'_>, room: u64) -> u64 {
-    let mut resumed = resume(&file.open(room), store);
-    resumed.settle(g).unwrap();
-    resumed.spent().physical.operations
 }
