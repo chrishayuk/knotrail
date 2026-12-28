@@ -63,6 +63,8 @@ Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered res
 
 Both also compare the lists of branches, notes and saved sessions with [what there has to be](ordered2-format.md#the-seal), so a changed or lost name is refused.
 
+**`audit` also checks every saved session:** that its log is whole, that what it keeps for each tick is what the log says, that every commit it names is there with its history, and that checkpoints and saved results are those that were saved. If something does not hold, the command exits with 1 and names the first such session. Results that were left out or forgotten are no damage. It runs no operation, so it cannot tell whether one would give the same result again. The library has the same check as `Repository::check_sessions`.
+
 **`audit` also lets SQLite check the whole file,** whatever came of the rest: every page, the list of free pages and every index. A damaged page need not show in any commit, and still make the next write destroy something. If SQLite finds anything, the command exits with 1, repeats up to five of its messages and says what to do:
 
 1. Write nothing more to the file, and keep a copy of it with its log and packs.
@@ -82,7 +84,7 @@ The check of SQLite reads the whole file. Measured on an M3 Max with other work,
 | 105 MB | 72 to 225 ms |
 | 1.05 GB | 0.65 to 2.3 s |
 
-**A file that is not in the cache of the system was not measured** and takes at least as long as reading it. The rest of `audit` replays the whole history, and that was not measured here.
+**A file that is not in the cache of the system was not measured** and takes at least as long as reading it. The rest of `audit` replays the whole history, and that was not measured here. With saved sessions it reads the history a second time, and all saved results once for each session.
 
 Neither says who published a history. Keep the commit in a trusted place and name it by all 64 digits. A branch only says where the file ends.
 

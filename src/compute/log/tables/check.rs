@@ -1,5 +1,5 @@
 //! Whether all that was saved of sessions is whole, without a codec and without operations.
-use super::{known, named_in, sql, ticks, whole, Failed, Known, Log, SessionRow, Sum};
+use super::{known, named_in, placed, sql, ticks, whole, Failed, Known, Log, SessionRow, Sum};
 use crate::{
     ordered2::sessions::{self, Listed},
     Pin,
@@ -68,6 +68,29 @@ pub(crate) fn check_all(
         if count as u64 != counted {
             return Err((None, Failed::Session));
         }
+    }
+    Ok(())
+}
+/// Compare the saved results of every session with their digests and with what was counted.
+/// The first session of which they do not hold is refused, with its name.
+///
+/// A session of which nothing is saved passes, as after `Sessions::forget_results` or in a
+/// recovered repository. Only time is lost with them.
+pub(crate) fn check_results(
+    tx: &Transaction<'_>,
+    lineage: &Pin,
+) -> Result<(), (Option<String>, Failed)> {
+    let all = sessions::all(tx).map_err(|e| (None, Failed::from(e)))?;
+    for Listed { name, .. } in all {
+        let checked = || {
+            let (known, row) = known(tx, lineage, &name)?.ok_or(Failed::Session)?;
+            let has_none = tx.query_row(sql::HAS_NO_RESULTS, [known.id], |r| r.get(0))?;
+            match has_none || placed::compare(tx, &known, &row.contract.codec)? {
+                true => Ok(()),
+                false => Err(Failed::Derived),
+            }
+        };
+        checked().map_err(|why| (Some(name.clone()), why))?;
     }
     Ok(())
 }
