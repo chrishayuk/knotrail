@@ -19,6 +19,7 @@ mod files;
 mod levels;
 mod meta;
 mod publish;
+mod restore;
 mod segments;
 mod shelf;
 mod sql;

@@ -20,9 +20,9 @@ BEGIN, OBSERVE, LATE, REPLACE, WITHDRAW, REINSTATE, REVISE, REBASE, CONTRACT = r
 RESERVED = {10: "checkpoint", 11: "verified", 12: "cut"}
 REPLACED, WITHDRAWN = 0, 1
 TABLES = {
-    "knotrail_session": ("id", "format", "content", "digest"),
-    "knotrail_log": ("session", "number", "entry", "digest"),
-    "knotrail_tick": ("session", "tick", "content", "digest"),
+    "knotrail_session": ("id", "format", "digest", "content"),
+    "knotrail_log": ("session", "number", "digest", "entry"),
+    "knotrail_tick": ("session", "tick", "digest", "content"),
 }
 
 
@@ -210,7 +210,9 @@ def check_session(tables, row):
     reader = Reader(content)
     is_evolution = reader.number(1)
     require(is_evolution <= 1, "neither a session nor an evolution")
-    causes, contract, entries = reader.number(), reader.contract(), reader.number()
+    causes, contract = reader.number(), reader.contract()
+    reader.optional(reader.pin)  # the name of all methods
+    entries = reader.number()
     last, ticks, delay = reader.pin(), reader.number(), reader.number()
     branch, commit = reader.optional(reader.text), reader.pin()
     reader.optional(reader.pin)  # an index, which can be lost
@@ -259,6 +261,11 @@ def is_refused(tables):
 def check_damage(tables):
     """Change every byte and leave out every row. Returns how often."""
     done = 0
+    for table, columns in TABLES.items():
+        # The one that can be long is the last, so that the others are read without it.
+        found = [column[1] for column in tables.execute(f"PRAGMA table_info({table})")]
+        require([name for name in found if name in columns] == list(columns)
+                and found[-1] == columns[-1], f"other columns: {table} {found}")
     for table, (owner, number, *blobs) in TABLES.items():
         for row in tables.execute(f"SELECT {owner}, {number}, {', '.join(blobs)} FROM {table}").fetchall():
             place = f"WHERE {owner}={row[0]} AND {number}={row[1]}"

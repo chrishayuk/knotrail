@@ -149,8 +149,28 @@ pub(super) struct Changes {
     /// New ticks, with the entry that observed each.
     pub observed: BTreeMap<u64, u64>,
     pub corrected: BTreeMap<u64, Vec<Change>>,
+    /// The first tick that one of the entries can have led to another commit. None if
+    /// they can move no tick that was there.
+    reach: Option<u64>,
+}
+/// What the saved rows of ticks were before a save.
+#[derive(Default)]
+pub(super) struct Before {
+    pub ticks: u64,
+    pub sum: Sum,
+    /// Whether only these rows say what the ticks ran on, because whoever saves now
+    /// could have learned something else.
+    pub is_needed: bool,
 }
 impl Changes {
+    /// What an occurrence learns at a tick holds from the next one on.
+    fn reach(&mut self, tick: u64) {
+        self.reach = Some(self.reach.map_or(tick, |first| first.min(tick)));
+    }
+    /// Whether an entry can have led this tick to another commit.
+    fn explains(&self, tick: u64) -> bool {
+        self.reach.is_some_and(|first| first <= tick)
+    }
     pub fn note(&mut self, entry: &Entry) -> Result<(), Failed> {
         let number = Some(entry.number());
         let (tick, node, counts, entry) = match entry.fact()? {
@@ -166,8 +186,17 @@ impl Changes {
             ),
             Fact::Withdraw { tick, node } => (tick, node, Counts::Withdrawn, number),
             Fact::Reinstate { tick, node } => (tick, node, Counts::Withdrawn, None),
+            Fact::Revise { from, .. } => {
+                self.reach(from);
+                return Ok(());
+            }
+            Fact::Rebase { .. } => {
+                self.reach(0);
+                return Ok(());
+            }
             _ => return Ok(()),
         };
+        self.reach(tick + 1);
         self.corrected.entry(tick).or_default().push(Change {
             node,
             counts,
@@ -180,8 +209,9 @@ impl Changes {
         changes.into_iter().flatten().for_each(|c| row.apply(c));
     }
     /// Write the rows of these ticks again and of all new ones. None if a row
-    /// that this builds on is missing or damaged. Then some may be written, and
-    /// [`Changes::put_all`] has to follow.
+    /// that this builds on is missing or damaged, or names another commit and no
+    /// entry explains it. Then some may be written, and [`Changes::put_all`] has to
+    /// follow.
     pub fn put(
         &self,
         tx: &Transaction<'_>,
@@ -202,6 +232,9 @@ impl Changes {
             };
             let before = row.clone();
             row.commit = commit(tick).ok_or(Error::Missing)?;
+            if row.commit != before.commit && !self.explains(tick) {
+                return Ok(None);
+            }
             self.apply(tick, &mut row);
             if row != before {
                 sum.take(&digest);
@@ -225,20 +258,50 @@ impl Changes {
         self.apply(tick, &mut row);
         Ok(row)
     }
-    /// Make every row from the changes of a whole log.
+    /// Make every row from the changes of a whole log, of which only the given ones
+    /// are new.
+    ///
+    /// Refused as [`Failed::Moved`] if a saved tick would run on another commit and no
+    /// new entry explains it. If a row is lost, nothing can be compared. Then this is
+    /// refused too if only the rows can tell, and otherwise all are made again.
     pub fn put_all(
         &self,
         tx: &Transaction<'_>,
         known: &Known,
+        new: &Self,
+        before: &Before,
         commit: impl Fn(u64) -> Option<Pin>,
     ) -> Result<Sum, Failed> {
-        let mut sum = Sum::default();
+        let (mut sum, mut saved) = (Sum::default(), Sum::default());
+        let (mut lost, mut moved) = (None, None);
         for (tick, observed) in &self.observed {
             let row = self.row(*tick, *observed, &commit)?;
-            sum.add(&match find(tx, known, *tick)? {
+            let found = find(tx, known, *tick)?;
+            if *tick < before.ticks {
+                match &found {
+                    None => lost = lost.or(Some(*tick)),
+                    Some((is, digest)) => {
+                        saved.add(digest);
+                        if is.commit != row.commit && !new.explains(*tick) {
+                            moved = moved.or(Some((*tick, is.commit, row.commit)));
+                        }
+                    }
+                }
+            }
+            sum.add(&match found {
                 Some((is, digest)) if is == row => digest,
                 _ => put(tx, known, *tick, &row)?,
             });
+        }
+        let is_whole = lost.is_none() && saved == before.sum;
+        match moved {
+            Some((tick, saved, given)) if is_whole => {
+                return Err(Failed::Moved { tick, saved, given })
+            }
+            _ if !is_whole && before.is_needed && !new.explains(0) => {
+                return Err(lost.map_or(Failed::Ticks, Failed::Tick))
+            }
+            _ => {}
         }
         let ticks = self.observed.len() as i64;
         tx.execute(sql::DROP_TICKS, params![known.id, ticks])?;

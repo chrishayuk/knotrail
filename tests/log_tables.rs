@@ -611,6 +611,23 @@ fn told(db: &mut Connection, name: &str) -> String {
     }
     out
 }
+/// SQLite walks through a long value to reach what stands behind it.
+#[test]
+fn nothing_stands_behind_a_column_that_can_be_long() {
+    let dir = Dir::new("columns");
+    let mut db = dir.database();
+    within(&mut db, create).unwrap();
+    for (table, long) in [
+        ("knotrail_session", "content"),
+        ("knotrail_log", "entry"),
+        ("knotrail_tick", "content"),
+        ("knotrail_result", "value"),
+    ] {
+        let last = "SELECT name FROM pragma_table_info(?1) ORDER BY cid DESC LIMIT 1";
+        let last: String = db.query_row(last, [table], |r| r.get(0)).unwrap();
+        assert_eq!(last, long, "{table}");
+    }
+}
 const PINNED: &str = "tests/data/session-4";
 
 /// Files that say what the format is. Set KNOTRAIL_PIN to write them again.

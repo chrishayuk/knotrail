@@ -18,7 +18,9 @@ pub use ticks::{Counts, TickRow};
 
 use super::{entry::flag, following, Begin, Entry, Fact, Log, Saved, Unread};
 use crate::{
-    compute::{dirty::Written, Codec, ExecutionContract, Operations, Session, CAUSE_VERSION},
+    compute::{
+        dirty::Written, operation, Codec, ExecutionContract, Operations, Session, CAUSE_VERSION,
+    },
     database::has_table,
     ordered2::{
         wire::{Reader, Writer},
@@ -29,7 +31,7 @@ use crate::{
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, error, fmt};
-use ticks::{Changes, Sum};
+use ticks::{Before, Changes, Sum};
 
 /// The format of a saved session that this reads and writes.
 pub const FORMAT: i64 = 4;
@@ -67,6 +69,19 @@ pub enum Failed {
     /// Every row of a tick is whole, but together they are not those that were
     /// saved last.
     Ticks,
+    /// This tick was saved with one commit and would be saved with another, and
+    /// nothing that the session was told since explains it. So the operations learned
+    /// something else than those that saved it, for example under other
+    /// [methods](Operations::methods). Nothing was written. Go on with the methods that
+    /// it was saved with, or begin a new evolution and save that under another name.
+    Moved {
+        /// The first such tick.
+        tick: u64,
+        /// The commit that is saved.
+        saved: Pin,
+        /// The one that it ran on now.
+        given: Pin,
+    },
     /// The name stands for an evolution where a session is asked for, or the
     /// other way round.
     Kind,
@@ -118,6 +133,13 @@ impl fmt::Display for Failed {
             Self::Ticks => f.write_str(
                 "the rows of the ticks are not those that were saved last. Opening the session \
                  and saving it makes them again",
+            ),
+            Self::Moved { tick, saved, given } => write!(
+                f,
+                "nothing was saved, because tick {tick} was saved with the commit {:?} and ran \
+                 on {:?} now, and no entry of the log explains it",
+                crate::Hex(saved),
+                crate::Hex(given)
             ),
             Self::Kind => f.write_str("a session was saved here, or an evolution, but not both"),
             Self::Placed { node, first } => write!(
@@ -182,6 +204,9 @@ pub struct SessionRow {
     pub causes: u64,
     /// The contract that holds now.
     pub contract: ExecutionContract,
+    /// The [name of all methods](crate::compute::Methods::name) that its results were
+    /// made under. Under another one no saved row of a result is used.
+    pub methods: Option<Pin>,
     /// Number of entries, the beginning included.
     pub entries: u64,
     /// Digest of the last one.
@@ -206,6 +231,8 @@ impl SessionRow {
         w.byte(self.is_evolution.into());
         w.u64(self.causes);
         w.blob(&self.contract.encode());
+        w.byte(self.methods.is_some().into());
+        self.methods.iter().for_each(|pin| w.raw(pin));
         w.u64(self.entries);
         w.raw(&self.last);
         w.u64(self.ticks);
@@ -224,6 +251,7 @@ impl SessionRow {
             is_evolution: flag(&mut r)?,
             causes: r.u64()?,
             contract: ExecutionContract::decode(r.blob()?)?,
+            methods: flag(&mut r)?.then(|| r.pin()).transpose()?,
             entries: r.u64()?,
             last: r.pin()?,
             ticks: r.u64()?,
@@ -281,7 +309,9 @@ fn find(tx: &Connection, name: &str) -> Result<Option<(i64, SessionRow)>, Failed
 /// Refused as [`Error::Stale`] if the saved log does not end where this session
 /// was saved last, or if it was saved for another lineage, as
 /// [`Failed::Contract`] if it was saved with another codec or other operations, and
-/// as [`Error::Unsupported`] in a probe. After any refusal, roll the transaction back.
+/// as [`Error::Unsupported`] in a probe. It is refused as [`Failed::Moved`] if a saved
+/// tick ran on another commit now and no new entry reaches it, and as [`Failed::Tick`]
+/// or [`Failed::Ticks`] if the methods differ and a row that would tell is lost. After any refusal, roll the transaction back.
 ///
 /// Saved results of places that changed since are given up here. New ones are
 /// only written by [`super::super::Sessions`].
@@ -355,6 +385,7 @@ where
         is_evolution: session.is_driven(),
         causes: CAUSE_VERSION,
         contract: begin.contract,
+        methods: operation::named(session.operations()),
         entries: 1,
         last: first.digest(),
         ticks: session.ticks(),
@@ -367,6 +398,11 @@ where
         index: found.as_ref().and_then(|(_, row)| row.index),
         sum: Sum::default(),
     };
+    let before = found.as_ref().map(|(_, found)| Before {
+        ticks: found.ticks,
+        sum: found.sum,
+        is_needed: found.is_evolution && found.methods != row.methods,
+    });
     let mut written = (0, 0);
     let mut write = |id, entry: &Entry| {
         written.0 += entry.as_bytes().len() as u64;
@@ -410,9 +446,11 @@ where
         Some(sum) => sum,
         // A row is lost or from an earlier time, and with it which corrections
         // count there. The log knows.
-        None => whole(tx, id, &row, &|| false)?
-            .1
-            .put_all(tx, &known, commit)?,
+        None => {
+            let (_, all) = whole(tx, id, &row, &|| false)?;
+            let before = before.unwrap_or_default();
+            all.put_all(tx, &known, &changes, &before, commit)?
+        }
     };
     let bytes = set(tx, id, name, &row)?;
     placed::close(ledger, &known, session)?;
@@ -553,9 +591,9 @@ pub(in crate::compute) fn forget(tx: &Transaction<'_>) -> Result<(), Failed> {
 pub(in crate::compute) struct Opened<V> {
     pub row: SessionRow,
     pub log: Log,
-    /// The commit of each tick. None if a row of a tick is damaged or missing, or
+    /// The commit of each tick. Refused if a row of a tick is damaged or missing, or
     /// if together they are not those that were saved last.
-    pub commits: Option<Vec<Pin>>,
+    pub commits: Result<Vec<Pin>, Failed>,
     pub spans: Spans<V>,
     /// What the last save wrote down about these rows. None if they are not those
     /// that it left behind, or if that is not known. Then none is to be used.
@@ -570,7 +608,7 @@ fn go_on(stop: Stop<'_>) -> Result<(), Failed> {
     }
 }
 /// Read a session, or None if there is none of that name. No value is decoded if
-/// `is_ours` refuses the contract.
+/// `is_ours` refuses the contract, and no row of a result is used.
 pub(in crate::compute) fn open<C: Codec>(
     tx: &Transaction<'_>,
     lineage: &Pin,
@@ -584,8 +622,8 @@ pub(in crate::compute) fn open<C: Codec>(
         return Ok(None);
     };
     let commits = match commits(tx, &known, &row, stop) {
-        Err(Failed::Tick(_) | Failed::Ticks) => None,
-        commits => Some(commits?),
+        lost @ Err(Failed::Tick(_) | Failed::Ticks) => lost,
+        commits => Ok(commits?),
     };
     let (spans, written) = match is_ours(&row) {
         true => placed::read(tx, &known, codec, stop)?,
