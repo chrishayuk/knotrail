@@ -33,7 +33,7 @@ mod sql;
 use super::{
     history::ancestry,
     outside::Outside,
-    place::{at, path_of, Place},
+    place::{at, path_of, target, Place},
     segment::Verify,
     Failure, Store,
 };
@@ -101,6 +101,29 @@ fn at_once<T>(
         .transpose()?;
     read(db)
 }
+/// Find out what a file is before anything opens it for writing, which can already
+/// change it: a log that a stopped process left goes into the database, and the
+/// files beside it go away. Only a repository of this version is left to that.
+fn judged(file: &Path, judge: impl Fn(&Connection) -> Result<(), Failure>) -> Result<(), Failure> {
+    if meta::is_ours(file) {
+        return Ok(());
+    }
+    match read_only::look_whatever(file, |db| judge(&db)) {
+        Err(e) if is_stopped(&e) => match read_only::never_was(file) {
+            true => Ok(()),
+            false => Err(stranger(file)),
+        },
+        judged => judged,
+    }
+}
+fn is_stopped(failure: &Failure) -> bool {
+    matches!(failure, Failure::Io(e) if e.kind() == io::ErrorKind::Interrupted)
+}
+fn stranger(file: &Path) -> Failure {
+    let what = "a process was stopped here, and it is no repository of this version. Open it \
+        once with the program that wrote it";
+    at(io::ErrorKind::Interrupted, what, file).into()
+}
 impl Repository {
     /// Create a repository in a new file. Its directory must exist.
     ///
@@ -116,6 +139,18 @@ impl Repository {
             let what = "there are packs of a repository with this name";
             return Err(at(io::ErrorKind::AlreadyExists, what, file).into());
         }
+        match file.try_exists()? {
+            true => judged(file, |db| match is_empty(db)? {
+                true => Ok(()),
+                false => Err(exists(file)),
+            })?,
+            // SQLite would remove it.
+            false if read_only::has_log(&target(file))? => {
+                let what = "there is the log of a database with this name";
+                return Err(at(io::ErrorKind::AlreadyExists, what, file).into());
+            }
+            false => {}
+        }
         let mut db = connect_safely(file, OpenFlags::SQLITE_OPEN_CREATE)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if !is_empty(&tx)? {
@@ -127,7 +162,8 @@ impl Repository {
     }
     /// Open a repository that is there. This never creates one, so a mistyped
     /// path is [`io::ErrorKind::NotFound`]. Any other database is
-    /// [`io::ErrorKind::Unsupported`] and keeps its content. So is a repository
+    /// [`io::ErrorKind::Unsupported`]. It is known before anything could be written,
+    /// so neither the file nor what lies beside it changes. So is a repository
     /// that a version before 0.9 wrote, one of a later format, and one with a
     /// feature that this version has to know to read it. The message says which.
     /// One that was never finished is [`io::ErrorKind::Interrupted`].
@@ -142,6 +178,7 @@ impl Repository {
     /// [`Self::look`] at the same file. Writes would be refused.
     pub fn open(file: &Path, durability: Durability) -> Result<Self, Failure> {
         found(file)?;
+        judged(file, |db| meta::expect(db, file))?;
         let db = connect_safely(file, OpenFlags::empty())?;
         at_once(&db, |db| meta::read(db, file, PathBuf::new()))?;
         Self::ready(db, file, durability)
@@ -204,10 +241,17 @@ impl Repository {
         mut read: impl FnMut(&Self) -> Result<T, Failure>,
     ) -> Result<T, Failure> {
         found(file)?;
-        read_only::look(file, |db| {
+        let looked = read_only::look(file, |db| {
             db.execute_batch(sql::ONE_MOMENT)?;
             read(&Self::with(db, file)?)
-        })
+        });
+        match looked {
+            // The advice to open it is only good for a repository.
+            Err(e) if is_stopped(&e) => {
+                Err(judged(file, |db| meta::expect(db, file)).err().unwrap_or(e))
+            }
+            looked => looked,
+        }
     }
     fn ready(db: Connection, file: &Path, durability: Durability) -> Result<Self, Failure> {
         log_ahead(&db)?;
@@ -230,10 +274,17 @@ impl Repository {
         })
     }
     /// What a SQLite database is, before anything else about it is asked. This
-    /// leaves no trace. A file that is no database is an error.
+    /// leaves no trace, also if a stopped process left a log beside it. A file that
+    /// is no database is an error.
     pub fn recognise(file: &Path) -> Result<Recognised, Failure> {
         found(file)?;
-        read_only::look(file, |db| Ok(meta::recognise(&db)?))
+        if meta::is_ours(file) {
+            return Ok(Recognised::Repository);
+        }
+        match read_only::look_whatever(file, |db| Ok(meta::recognise(&db)?)) {
+            Err(e) if is_stopped(&e) && !read_only::never_was(file) => Err(stranger(file)),
+            recognised => recognised,
+        }
     }
     /// 32 random bytes from when the repository was created. Its backups have
     /// the same.

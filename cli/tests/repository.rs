@@ -682,6 +682,46 @@ fn other_files_are_refused_by_what_they_are() {
     drop(older);
     home.refuses(&["inspect", "journal"], "knotrail-convert converts it");
 }
+/// Also with a log that a stopped process left, and while somebody has the file open.
+#[test]
+fn older_sessions_are_refused_and_no_file_beside_them_changes() {
+    let home = Home::new("left");
+    let files = [
+        (
+            "saved",
+            &include_bytes!("../../tests/data/left-0.8.0.db")[..],
+        ),
+        (
+            "saved-wal",
+            include_bytes!("../../tests/data/left-0.8.0.log"),
+        ),
+    ];
+    for (name, bytes) in files {
+        fs::write(home.file(name), bytes).unwrap();
+    }
+    let tried = || {
+        let before = home.everything();
+        for args in [
+            &["inspect", "saved"][..],
+            &["log", "saved", MAIN],
+            &["repoint", "saved", MAIN, "1", "0", "5", MAIN],
+            &["demo", "saved"],
+        ] {
+            let what = match args[0] {
+                "demo" => "there is something already",
+                _ => "a file of sessions saved by v0.4 to v0.8",
+            };
+            home.refuses(args, what);
+            assert!(home.everything() == before, "{args:?}");
+        }
+    };
+    tried();
+    let held = rusqlite::Connection::open(home.file("saved")).unwrap();
+    let count = "SELECT count(*) FROM compute_session";
+    held.query_row(count, [], |_| Ok(())).unwrap();
+    assert!(home.file("saved-shm").exists());
+    tried();
+}
 #[test]
 fn damage_is_refused_in_words() {
     let home = Home::new("damaged");

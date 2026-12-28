@@ -7,7 +7,7 @@ use super::{
 use crate::{
     database::{has_table, is_empty},
     ordered2::{place::at, Damage, Failure},
-    Pin,
+    read_only, Pin,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use std::{
@@ -151,29 +151,35 @@ pub(super) fn recognise(db: &Connection) -> rusqlite::Result<Recognised> {
         _ => Recognised::Other,
     })
 }
+/// Whether the database says without its log that it is a repository of this kind.
+/// Creating one writes that before there is a log.
+pub(super) fn is_ours(file: &Path) -> bool {
+    let application = |db: &Connection| db.pragma_query_value(None, sql::APPLICATION, |r| r.get(0));
+    read_only::alone(file, application) == Some(APPLICATION)
+}
+/// Refuse what is no repository by its name.
+pub(super) fn expect(db: &Connection, file: &Path) -> Result<(), Failure> {
+    let refuse = |what: &str| Err(at(Unsupported, what, file).into());
+    match recognise(db)? {
+        Recognised::Repository => Ok(()),
+        Recognised::Older => refuse(
+            "a repository of an older format, written by v0.4 to v0.8. \
+             knotrail-convert converts it",
+        ),
+        Recognised::Sessions => refuse(
+            "sessions saved by v0.4 to v0.8 in a file of their own, which this version does \
+             not read. The file stays as it is. v0.7.7 reads it, and v0.8 too if v0.4.2 or \
+             later wrote it",
+        ),
+        Recognised::Other if is_empty(db)? && is_lost(file)? => Err(lost(file)),
+        Recognised::Other => refuse("not a repository"),
+    }
+}
 /// Lineage and copy of a complete repository that this version can read.
 /// Ask this at one moment.
 pub(super) fn read(db: &Connection, file: &Path, real: PathBuf) -> Result<(Pin, Files), Failure> {
     let refuse = |kind, what: &str| Err(at(kind, what, file).into());
-    match recognise(db)? {
-        Recognised::Repository => {}
-        Recognised::Older => {
-            return refuse(
-                Unsupported,
-                "a repository of an older format, written by v0.4 to v0.8. \
-                 knotrail-convert converts it",
-            )
-        }
-        Recognised::Sessions => {
-            return refuse(
-                Unsupported,
-                "sessions saved by v0.4 to v0.8 in a file of their own, which this \
-                 version does not read. The file stays as it is, and v0.8 reads it",
-            )
-        }
-        Recognised::Other if is_empty(db)? && is_lost(file)? => return Err(lost(file)),
-        Recognised::Other => return refuse(Unsupported, "not a repository"),
-    }
+    expect(db, file)?;
     let format = db.query_row(sql::FORMAT, [], |r| r.get(0)).optional()?;
     let format: i64 = format.ok_or(Failure::Damaged(Damage::Repository))?;
     if format != FORMAT {
