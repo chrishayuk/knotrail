@@ -283,8 +283,11 @@ fn the_branch_moved_and_nothing_is_dropped() {
 fn the_repository_was_compacted() {
     let place = damaged();
     meanwhile(&place, Some("main"), |file| {
-        let mut repo = Repository::open(file, Durability::System).unwrap();
+        let (mut repo, sessions) = shelf(file);
         let store = repo.load(Verify::Now).unwrap();
+        let refused = repo.compact(&store, &[], 9);
+        assert!(matches!(refused, Err(Failure::File(_))), "{refused:?}");
+        sessions.forget_results(&mut repo).unwrap();
         repo.compact(&store, &[], 9).unwrap();
     })
     .unwrap();

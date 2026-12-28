@@ -19,6 +19,7 @@ pub(in crate::compute) use gate::{guarded, Gate, Start};
 pub(in crate::compute) use ledger::{held, Ledger};
 pub(in crate::compute) use placed::{add as place, derive, vouch, Lost, Span, Spans};
 pub(in crate::compute) use results::recall;
+pub(crate) use whole::damage;
 pub(in crate::compute) use whole::explain;
 
 pub use ticks::{Counts, TickRow};
@@ -381,6 +382,7 @@ impl Put {
     /// Refuse what whoever opens would refuse. This has to come after all that a save
     /// writes, because a row can go into a page that is not of its table.
     pub fn confirm(&self, tx: &Transaction<'_>) -> Result<(), Failed> {
+        // Whoever opens searches by name too. No damage is known that only this finds.
         let found = find(tx, &self.name)?;
         if found.is_none_or(|(id, row)| id != self.known.id || row != self.row) {
             return Err(Failed::Session);
@@ -565,6 +567,7 @@ fn is_readable(
     if (next, last) != (row.entries, row.last) {
         return damaged(next);
     }
+    // `entry` searches for single ones too. No damage is known that only this finds.
     let mut one = tx.prepare_cached(sql::ENTRY)?;
     for (number, digest) in [(0, known.begin)].iter().chain(new) {
         let is = one.query_row(params![known.id, *number as i64], |r| r.get::<_, Pin>(1));
