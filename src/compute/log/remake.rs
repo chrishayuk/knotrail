@@ -207,7 +207,8 @@ impl Log {
             }
         };
         session.make();
-        self.follow(start.entry().unwrap_or(0), end, codec, |entry, fact| {
+        let (from, compared) = (start.entry().unwrap_or(0), Compared::OrRefused);
+        self.follow(from, end, codec, compared, |entry, fact| {
             let number = entry.number();
             let open = |pin| Graph::named(store, pin).map_err(|e| refused(number)(e.into()));
             let graph = open(session.revision())?;
@@ -260,7 +261,9 @@ impl Log {
         let start = self.start(store, operation::named(&ops))?;
         let making = making(&options, budget);
         let end = self.entries.len();
-        let mut evolution = self.evolution_until(end, &start, ops, codec, store, making)?;
+        let compared = Compared::OrRefused;
+        let evolution = self.evolution_until(end, &start, ops, codec, store, making, compared);
+        let mut evolution = evolution?;
         self.finish(evolution.session_mut(), options)?;
         Ok(evolution)
     }
@@ -273,6 +276,7 @@ impl Log {
         codec: &C,
         store: &mut Store<'_>,
         options: Options,
+        compared: Compared<'_>,
     ) -> Result<Evolution<O>, Unmade<O::Error>>
     where
         O: Evolve,
@@ -291,7 +295,8 @@ impl Log {
             }
         };
         evolution.session_mut().make();
-        self.follow(start.entry().unwrap_or(0), end, codec, |entry, fact| {
+        let from = start.entry().unwrap_or(0);
+        self.follow(from, end, codec, compared, |entry, fact| {
             let number = entry.number();
             let done = match fact {
                 Fact::Observe { tick, values } if tick == evolution.session().ticks() => {
@@ -526,6 +531,11 @@ impl Log {
     }
     /// See [`Log::verify_session`]. Every graph since the start is learned again,
     /// and the commit of each tick is compared.
+    ///
+    /// If other graphs come out than those that were learned, that is what the receipt
+    /// says. So is it if the log then says something that the right graph has no place
+    /// for, and cannot be followed to the end. What the evolution was before it last
+    /// started from a commit again says nothing about the checkpoint.
     pub fn verify_evolution<O, C>(
         &self,
         entry: u64,
@@ -541,8 +551,24 @@ impl Log {
     {
         let (start, held) = self.claim(entry, store, operation::named(&ops))?;
         let making = making(&options, budget);
-        let mut evolution =
-            self.evolution_until(entry as usize, &start, ops, codec, store, making)?;
+        let mut first = None;
+        let end = entry as usize;
+        let made = self.evolution_until(
+            end,
+            &start,
+            ops,
+            codec,
+            store,
+            making,
+            Compared::Noted(&mut first),
+        );
+        let mut evolution = match (made, first) {
+            (Ok(evolution), _) => evolution,
+            (Err(Unmade::Refused { refusal, .. }), Some(finding)) if has_no_place(&refusal) => {
+                return Ok(receipt_of(entry, &start, held, Some(finding)));
+            }
+            (Err(why), _) => return Err(why),
+        };
         let session = evolution.session_mut();
         let open = |pin| Graph::named(store, pin).map_err(|e| refused(entry)(e.into()));
         let graph = open(session.revision())?;
@@ -598,6 +624,7 @@ impl Log {
         start: u64,
         end: usize,
         codec: &C,
+        mut compared: Compared<'_>,
         mut call: impl FnMut(&Entry, Fact<C::Value>) -> Result<(u64, Pin), Unmade<E>>,
     ) -> Result<(), Unmade<E>> {
         for entry in &self.entries[start as usize + 1..end] {
@@ -612,8 +639,17 @@ impl Log {
             ) {
                 continue;
             }
+            if let (Fact::Rebase { .. }, Compared::Noted(first)) = (&fact, &mut compared) {
+                // Everything is learned anew from here on.
+                **first = None;
+            }
             let (tick, made) = call(entry, fact)?;
             if made != entry.commit() {
+                if let Compared::Noted(first) = &mut compared {
+                    let held = entry.commit();
+                    first.get_or_insert(Finding::OtherCommit { tick, held, made });
+                    continue;
+                }
                 return Err(Unmade::OtherCommit {
                     entry: number,
                     tick,
@@ -624,6 +660,24 @@ impl Log {
         }
         Ok(())
     }
+}
+/// What becomes of an entry that leads to another commit than the one that it names.
+enum Compared<'f> {
+    /// The log is not followed any further.
+    OrRefused,
+    /// The first one since the evolution last started from a commit is kept here.
+    Noted(&'f mut Option<Finding>),
+}
+/// Whether something was accepted on one graph and has no place on another. Anything
+/// else, such as a budget, says nothing about the graph.
+fn has_no_place<E>(refusal: &Refusal<E>) -> bool {
+    matches!(
+        refusal,
+        Refusal::Absent(_)
+            | Refusal::Stranded(_)
+            | Refusal::Foreign { .. }
+            | Refusal::Graph(Error::Missing | Error::Invalid)
+    )
 }
 /// Where following a log starts. By default that is the beginning.
 #[derive(Default)]
@@ -659,11 +713,14 @@ fn receipt(entry: u64, start: &Start, held: &Checkpoint, made: &Content) -> Rece
         let (tick, node) = *places.find(|place| is.get(place) != was.get(place))?;
         Some(Finding::Result { tick, node })
     };
+    receipt_of(entry, start, held, other_commit.or_else(other_result))
+}
+fn receipt_of(entry: u64, start: &Start, held: &Checkpoint, finding: Option<Finding>) -> Receipt {
     Receipt {
         entry,
         checkpoint: held.digest(),
         from: start.entry().unwrap_or(0),
-        finding: other_commit.or_else(other_result),
+        finding,
         methods: held.content.methods,
         by: concat!("knotrail ", env!("CARGO_PKG_VERSION")).into(),
     }
