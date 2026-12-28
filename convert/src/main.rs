@@ -33,6 +33,9 @@ const REPOSITORY: &str = "--repository";
 
 /// Whether there is a repository of an older version in the file.
 fn is_older(file: &str) -> Result<bool> {
+    if copy::lacks_index(file) {
+        return Err(copy::stopped(file));
+    }
     match Repository::recognise(Path::new(file)) {
         Err(Failure::Io(e)) if e.kind() == Interrupted => Err(copy::stopped(file)),
         found => Ok(found.is_ok_and(|what| what == Recognised::Older)),

@@ -46,7 +46,7 @@ Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered res
 
 **Only `demo`, `repoint` and `live` write,** and `view` writes its page. No other command creates or changes a file, not even the files that SQLite puts beside a database. Another process may have the repository open and publish meanwhile. If that spoils a read, the command reads again, and gives up if the file keeps changing.
 
-**A repository left by a stopped process** can usually be read as it is. If its log has no index, or if there is a journal to undo, only a writer can put that in order. The command then says so at once. Open the repository with `Repository::open` in the library, which repairs it.
+**A repository left by a stopped process** can usually be read as it is. If its log has no index, or if there is a journal to undo, only a writer can put that in order. The command then says so at once. Open the repository with `Repository::open` in the library, which repairs it. A file of an older version, or of another program, is never opened for writing: it is refused by name, and no file beside it changes.
 
 **Everything is read into memory and checked first,** packs included. A repository larger than memory needs the library, which can [map its packs](ordered2.md#repository-packs-and-recovery).
 
