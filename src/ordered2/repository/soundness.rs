@@ -1,5 +1,5 @@
 //! What SQLite finds when it reads a whole file.
-use super::{files::found, Repository};
+use super::{advised, files::found, Repository};
 use crate::{ordered2::Failure, read_only};
 use rusqlite::{Connection, ErrorCode};
 use std::path::Path;
@@ -65,6 +65,6 @@ impl Repository {
     /// takes as long as reading all of it. `docs/cli.md` has the costs.
     pub fn check_file(file: &Path) -> Result<Vec<String>, Failure> {
         found(file)?;
-        read_only::look(file, |db| Ok(whole(&db)?))
+        read_only::look(file, |db| Ok(whole(&db)?)).map_err(|e| advised(file, e))
     }
 }
