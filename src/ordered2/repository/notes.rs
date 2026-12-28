@@ -23,7 +23,8 @@ pub(super) fn may_say(notes: &[Note]) -> Result<(), Failure> {
         None => Ok(()),
     }
 }
-/// Keep them. An equal one is kept once.
+/// Keep them. An equal one is kept once, unless the index that finds it is damaged.
+/// Then it can be there twice.
 pub(super) fn add(tx: &Transaction<'_>, notes: &[Note]) -> Result<(), Failure> {
     let (mut by, mut held) = (Tally::default(), vec![]);
     let mut add = tx.prepare_cached(sql::ADD_NOTE)?;

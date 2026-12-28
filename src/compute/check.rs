@@ -101,7 +101,7 @@ pub(super) fn run<O: Operations>(
     let compared = wanted.len();
     let nothing = Nothing::default();
     let nothing = context.without_results(&nothing);
-    let cold = pass::run(&nothing, limits, wanted)?;
+    let cold = pass::run(&nothing, limits, wanted)?.kept;
     let comparison = Comparison {
         held: context,
         nothing: &nothing,
