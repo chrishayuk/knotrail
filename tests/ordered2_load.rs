@@ -160,6 +160,19 @@ fn a_graph_that_is_not_complete_or_not_in_order_is_refused() {
     assert!(load_all(rows).is_ok());
 }
 #[test]
+fn a_missing_target_and_a_repeated_edge_id_are_refused() {
+    let load_all =
+        |rows: Vec<Declared>| load(&Store::new(), SOURCE, rows.into_iter().map(Ok)).err();
+    let rows = declared(40);
+    let at = rows.iter().position(|r| r.2.len() > 1).unwrap();
+    let mut gone = rows.clone();
+    gone[at].2[0].target = 1;
+    assert_eq!(load_all(gone), Some(Error::Invalid));
+    let mut twice = rows.clone();
+    twice[at].2[1].id = twice[at].2[0].id;
+    assert_eq!(load_all(twice), Some(Error::Invalid));
+}
+#[test]
 fn an_edit_shares_almost_everything_and_compaction_is_canonical() {
     let rows = declared(20_000);
     let (mut store, first) = loaded(&rows);
