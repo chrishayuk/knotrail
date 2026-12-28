@@ -260,11 +260,7 @@ impl Table {
         assert_eq!(loads(&to, &self.pins), all(&self.pins), "{at}");
         assert!(recovered.left_out > 0, "{at}");
         assert_eq!(Repository::check_file(&to).unwrap(), [""; 0], "{at}");
-        self.check_mark(
-            &new,
-            &recovered,
-            seal::listing(&Connection::open(&file).unwrap()),
-        );
+        self.check_mark(&new, &recovered, &Connection::open(&file).unwrap());
         let (said, out) = self.act(&mut new, Act::Join);
         out.unwrap();
         drop(new);
@@ -292,7 +288,7 @@ impl Table {
         [opened, all(&session)]
     }
     /// It says that it was recovered, and so does its backup.
-    fn check_mark(&self, new: &Repository, recovered: &Recovered, listing: Pin) {
+    fn check_mark(&self, new: &Repository, recovered: &Recovered, from: &Connection) {
         let dir = Scratch::new("order-marked");
         let next = new.backup(&backup_in(&dir.0)).unwrap();
         let said = [new, &next].map(|repo| {
@@ -321,8 +317,10 @@ impl Table {
             "seconds",
         ];
         assert_eq!(names, expected);
-        let listing: String = listing.iter().map(|b| format!("{b:02x}")).collect();
-        assert_eq!(lines[4], format!("listing {listing}"));
+        let of_all = from.query_row("SELECT digest FROM knotrail_meta", [], |r| r.get(0));
+        let hex = |pin: Pin| pin.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        assert_eq!(lines[3], format!("digest {}", hex(of_all.unwrap())));
+        assert_eq!(lines[4], format!("listing {}", hex(seal::listing(from))));
         assert_eq!(lines[5], format!("segments {}", recovered.segments));
         assert_eq!(lines[6], format!("parts {}", recovered.parts));
         assert_eq!(lines[7], format!("notes {}", recovered.notes));
@@ -650,8 +648,7 @@ fn a_damaged_index_alone_is_made_again() {
     assert_eq!(Repository::check_file(&dir.file()).unwrap(), [""; 0]);
 }
 /// Orders of five rows of each table of sessions, all of them in a long run. Every row is
-/// there again. After every
-/// tenth, the repository is compacted, and every session opens, computes the same and goes
+/// there again. After every tenth, the repository is compacted, and every session opens, computes the same and goes
 /// on.
 #[test]
 fn sessions_out_of_order_can_be_recovered() {
