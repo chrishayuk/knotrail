@@ -7,6 +7,8 @@ mod desk;
 mod saved;
 #[path = "saved/scratch.rs"]
 mod scratch;
+#[path = "stored/seal.rs"]
+mod seal;
 
 use desk::{wider, Desk, NAME, OTHER, ROOMY};
 use knotrail::{
@@ -14,7 +16,7 @@ use knotrail::{
         tables::{self, Failed},
         Evaluation, Evolution, Options, Refusal, Unopened, Unread,
     },
-    ordered2::{Durability, Failure, Graph, Repository, Verify},
+    ordered2::{Damage, Durability, Failure, Graph, Repository, Verify},
     pin, Pin,
 };
 use rusqlite::TransactionBehavior;
@@ -196,10 +198,12 @@ fn what_a_later_version_writes_is_refused_by_name() {
         failed
     };
     desk.run("UPDATE knotrail_session SET format=5");
+    seal::seal(&desk.db());
     let failed = refused(&mut desk);
     assert!(matches!(failed, Failed::Format(5)));
     assert!(failed.to_string().contains("format 5"));
     desk.run("UPDATE knotrail_session SET format=4");
+    seal::seal(&desk.db());
 
     let db = desk.db();
     let read = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?));
@@ -217,13 +221,14 @@ fn what_a_later_version_writes_is_refused_by_name() {
 
     let feature = "INSERT INTO knotrail_feature(name,version,need) VALUES('spans',1,'read')";
     desk.run(feature);
+    seal::seal_meta(&desk.db());
     let opened = Repository::open(&desk.scratch.0.join("graph"), Durability::System);
     let told = opened.map(|_| ()).unwrap_err().to_string();
     assert!(told.contains("spans") && told.contains("read"), "{told}");
 }
 
-/// It is whole and from an earlier time. So it names an entry that is no longer the
-/// last one.
+/// It is whole and from an earlier time. The sum over all of them says so. Without
+/// that it names an entry that is no longer the last one.
 #[test]
 fn an_older_row_of_a_session_is_refused() {
     let mut desk = Desk::new();
@@ -234,6 +239,13 @@ fn an_older_row_of_a_session_is_refused() {
     s.observe(&desk.graph(), [(1, 3)]).unwrap();
     sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
     desk.run("INSERT OR REPLACE INTO knotrail_session SELECT * FROM kept");
+    let refused = sessions.open(&desk.repo, NAME, Sums, &desk.store, LIMITS);
+    let Err(Unopened::Saved(Failed::Store(Failure::Damaged(part)))) = refused.map(|_| ()) else {
+        panic!("it was opened");
+    };
+    assert_eq!(part, Damage::Sessions);
+    assert!(sessions.save(&mut desk.repo, NAME, &mut s).is_err());
+    seal::seal(&desk.db());
     let refused = sessions.open(&desk.repo, NAME, Sums, &desk.store, LIMITS);
     assert!(matches!(refused, Err(Unopened::Saved(Failed::Unread(_)))));
     s.observe(&desk.graph(), [(1, 4)]).unwrap();
@@ -306,5 +318,5 @@ fn a_session_whose_count_is_lost_is_whole_after_the_save_of_another_one() {
     assert!(matches!(audit(&desk), Err(Failed::Derived)));
     one.observe(&desk.graph(), [(1, 5)]).unwrap();
     sessions.save(&mut desk.repo, NAME, &mut one).unwrap();
-    audit(&desk).unwrap();
+    assert_eq!(audit(&desk).unwrap(), knotrail::compute::Serving::default());
 }

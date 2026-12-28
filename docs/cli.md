@@ -61,6 +61,8 @@ Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered res
 - `audit` builds every graph again, replays every change and compares both with the commits. `verify` does the first of these for one commit.
 - [`scripts/ordered2_reader.py`](../scripts/ordered2_reader.py) is a second reader in Python that shares no code with the engine and was written from the [description of the bytes](ordered2-format.md) alone.
 
+Both also compare the lists of branches, notes and saved sessions with [what there has to be](ordered2-format.md#the-seal), so a changed or lost name is refused.
+
 Neither says who published a history. Keep the commit in a trusted place and name it by all 64 digits. A branch only says where the file ends.
 
 ## Files of earlier versions
@@ -83,6 +85,9 @@ Each revision becomes a commit on `main`, up to the head of the journal or to RO
 - **A file with several names (hard links) is refused.** Its log lies beside only one of them, and the file does not say which. Open and close it once with the old release under the name that was always used, copy it with its packs, and convert the copy.
 - **A file that a stopped process left in the middle of a write is refused,** if its log has no index or there is a journal to undo. Open it once with the release that wrote it, which repairs it.
 - **A file can hold a journal and a repository.** v0.4 to v0.7.8 allowed that. Convert each into a repository of its own, with `--journal` or `--repository` before the name of the file. Without that such a file is refused.
+
+- **A note whose kind begins with `knotrail.` is refused by that name, and by how many notes have it.** These kinds belong to the engine since v0.9. Nothing is written then.
+- **Old files have no sum over their branches and notes.** A name of a branch that had changed or was lost before the conversion looks like any other, so compare the branches in the report with what you expect.
 
 **What stays only in the old file is in the report.** Keep the old file as long as you need any of it.
 
@@ -150,7 +155,7 @@ Every command is a new process. It takes a lock, resumes, makes one change, save
 | `live start DIR PLAN.json` | Create your own graph |
 | `live try DIR PLAN.json` | Run another plan on the same observations, report what would change and save nothing |
 | `live revise DIR PLAN.json` | Follow another plan from the first tick on |
-| `live check DIR` | Compare every result with a run from nothing. What differs is listed under `mismatches`, and the exit code is 0 either way |
+| `live check DIR` | Compare every result with a run from nothing. What differs is listed under `mismatches`. `compared` and `not_compared` count the results, and nothing is known about the latter. The exit code is 0 either way |
 | `live observe DIR [NAME=VALUE ...]` | Run one tick. Inputs without a value keep their last one |
 | `live status DIR [TICK]` | Show any tick on the graph it ran on |
 | `live reach DIR NAME` | List all that an operation depends on and all that depends on it |

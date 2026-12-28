@@ -6,51 +6,35 @@ use super::{
     heads,
     levels::{add_pack, add_segment, drop_segment, settle, LARGEST},
     meta::may_write,
+    notes, seal,
     segments::{packs, Listing},
     shelf::Shelf,
-    sql, tip, Note, Pack, Repository,
+    sql, Note, Pack, Repository,
 };
 use crate::{
     database::{sibling, LOG_FILE},
     ordered2::{
         header::Header, history::Walk, outside::Outside, place::Place, segment::Segment, Commit,
-        Failure, Graph, Store,
+        Damage, Failure, Graph, Store,
     },
-    pin, Error, Pin,
+    Error, Pin,
 };
 #[cfg(feature = "compute")]
 use rusqlite::OpenFlags;
-use rusqlite::{params, Connection, Transaction, TransactionBehavior};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 use std::{
     collections::{BTreeSet, HashSet},
     fs::{self, File},
     io::{self, Write},
 };
 
-pub(super) fn add_notes(tx: &Transaction<'_>, notes: &[Note]) -> rusqlite::Result<()> {
-    if notes.is_empty() {
-        return Ok(());
-    }
-    let mut add = tx.prepare(sql::ADD_NOTE)?;
-    for note in notes {
-        add.execute(params![note.kind, pin(&note.data), note.data])?;
-    }
-    Ok(())
-}
-fn install(files: &Files, segment: &Segment) -> Result<Pack, Failure> {
-    files.install(|out| {
+fn install(files: &Files, segment: &Segment, made: &mut Vec<Pack>) -> Result<Pack, Failure> {
+    files.install(made, |out| {
         out.write_all(segment.bytes())?;
         Ok(segment.pin())
     })
 }
-/// A head write that matched no row lost a race or named a taken branch.
-fn moved(rows: usize) -> Result<(), Failure> {
-    match rows {
-        1 => Ok(()),
-        _ => Err(Error::Stale.into()),
-    }
-}
-/// Every write begins here, and ends with another look at the files.
+/// Every write begins here, and ends with a new seal and another look at the files.
 fn begin<'d>(
     db: &'d mut Connection,
     place: &Place,
@@ -58,6 +42,7 @@ fn begin<'d>(
 ) -> Result<Transaction<'d>, Failure> {
     place.check()?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    seal::check(&tx)?;
     may_write(&tx, &files.file)?;
     Ok(tx)
 }
@@ -168,10 +153,11 @@ fn write_commits(
 #[cfg(feature = "compute")]
 fn advance(tx: &Transaction<'_>, files: &Files, branch: &str, to: Pin) -> Result<(), Failure> {
     let mut here = Contents::of(tx, files)?;
-    let Some((tip, commits)) = tip(tx, branch)? else {
+    let Some(from) = heads::tip(tx, branch)? else {
         let commits = here.count(to)?;
-        return moved(tx.execute(sql::CREATE_HEAD, params![branch, to, commits])?);
+        return heads::start(tx, branch, (to, commits));
     };
+    let (tip, commits) = from;
     let (mut next, mut steps, mut merges) = (to, 0, false);
     while next != tip {
         let header = Header::decode(&here.listing.get(tx, &next)?)?;
@@ -183,7 +169,7 @@ fn advance(tx: &Transaction<'_>, files: &Files, branch: &str, to: Pin) -> Result
         true => here.count(to)?,
         false => commits + steps,
     };
-    moved(tx.execute(sql::SET_HEAD, params![branch, to, commits])?)
+    heads::advance(tx, branch, from, (to, commits))
 }
 impl Repository {
     /// Write to other tables of this database, all of it or nothing.
@@ -209,6 +195,7 @@ impl Repository {
     ) -> Result<T, E> {
         let tx = begin(&mut self.db, &self.place, &self.files)?;
         let out = write(&tx)?;
+        seal::renew(&tx)?;
         tx.commit().map_err(Failure::from)?;
         self.committed(|| self.place.check())?;
         Ok(out)
@@ -271,6 +258,7 @@ impl Repository {
         }
         self.place.check().map_err(Failure::from)?;
         let tx = self.db.unchecked_transaction().map_err(Failure::from)?;
+        seal::check(&tx)?;
         read(&tx)
     }
     /// Another connection that only reads, or None for a database in memory.
@@ -284,22 +272,12 @@ impl Repository {
         self.place.check()?;
         Ok(Some(db))
     }
-    /// Say in the file what whoever writes to it has to understand.
-    #[cfg(feature = "compute")]
-    pub(crate) fn add_feature(
-        tx: &Transaction<'_>,
-        name: &str,
-        version: i64,
-    ) -> Result<(), Failure> {
-        tx.execute(sql::ADD_FEATURE, params![name, version, "write"])?;
-        Ok(())
-    }
     /// Start a branch at the current tip of another one.
     pub fn branch(&mut self, name: &str, from: &str) -> Result<Pin, Failure> {
         self.transact(|tx| {
-            let (start, commits) = tip(tx, from)?.ok_or(Error::Missing)?;
-            moved(tx.execute(sql::CREATE_HEAD, params![name, start, commits])?)?;
-            Ok(start)
+            let head = heads::tip(tx, from)?.ok_or(Error::Missing)?;
+            heads::start(tx, name, head)?;
+            Ok(head.0)
         })
     }
     /// Start a branch at any commit that was published here, however long ago.
@@ -318,7 +296,7 @@ impl Repository {
         let files = self.files.clone();
         self.transact(|tx| {
             let commits = Contents::of(tx, &files)?.count(commit)?;
-            moved(tx.execute(sql::CREATE_HEAD, params![name, commit, commits])?)?;
+            heads::start(tx, name, (commit, commits))?;
             Ok(commit)
         })
     }
@@ -361,23 +339,17 @@ impl Repository {
         let is_packed = commit.segment().bytes().len() > LARGEST;
         self.publish_as(branch, commit, notes, is_packed, more)
     }
-    /// Keep notes without publishing a commit. An equal note is kept once.
+    /// Keep notes without publishing a commit. An equal note is kept once. A kind
+    /// that begins with `knotrail.` is refused as [`Failure::Reserved`], here and
+    /// by every other call that takes notes.
     pub fn add_notes(&mut self, notes: &[Note]) -> Result<(), Failure> {
-        self.transact(|tx| Ok(add_notes(tx, notes)?))
+        notes::may_say(notes)?;
+        self.transact(|tx| notes::add(tx, notes))
     }
     /// The content of all notes of one kind, oldest first. A damaged one is an
     /// error.
     pub fn notes(&self, kind: &str) -> Result<Vec<Vec<u8>>, Failure> {
-        let mut notes = vec![];
-        let mut stmt = self.db.prepare(sql::NOTES)?;
-        for row in stmt.query_map([kind], |r| Ok((r.get(0)?, r.get(1)?)))? {
-            let (expected, data): (Pin, Vec<u8>) = row?;
-            if pin(&data) != expected {
-                return Err(Error::Damaged.into());
-            }
-            notes.push(data);
-        }
-        Ok(notes)
+        self.sealed(|db| notes::of(db, kind))
     }
     /// Like [`Repository::publish`], with the segment written straight to a pack
     /// file. Use it for a first import, or whenever a segment is many
@@ -399,11 +371,12 @@ impl Repository {
         is_packed: bool,
         more: impl FnOnce(&Transaction<'_>) -> Result<T, Failure>,
     ) -> Result<T, Failure> {
+        notes::may_say(notes)?;
         let segment = commit.segment();
+        let mut made = vec![];
         let pack = is_packed
-            .then(|| install(&self.files, segment))
+            .then(|| install(&self.files, segment, &mut made))
             .transpose()?;
-        let mut made = Vec::from_iter(pack.clone());
         let files = self.files.clone();
         let out = self.transact(|tx| {
             if let Some(lacking) = lacking(tx, &files, commit)? {
@@ -413,22 +386,28 @@ impl Repository {
                 Some(pack) => add_pack(tx, pack)?,
                 None => add_segment(tx, segment)?,
             }
-            add_notes(tx, notes)?;
+            notes::add(tx, notes)?;
             let pin = commit.pin();
-            moved(match commit.parents().first() {
-                Some(parent) => tx.execute(sql::MOVE_HEAD, params![branch, pin, parent])?,
-                None => tx.execute(sql::CREATE_HEAD, params![branch, pin, 1])?,
-            })?;
-            if commit.parents().len() > 1 {
-                let commits = Contents::of(tx, &files)?.count(pin)?;
-                tx.execute(sql::COUNT_HEAD, params![branch, commits])?;
+            if let Some(parent) = commit.parents().first() {
+                let from = heads::tip(tx, branch)?.filter(|(tip, _)| tip == parent);
+                let from = from.ok_or(Error::Stale)?;
+                let commits = match commit.parents().len() {
+                    // It reaches one commit more than before.
+                    1 => from.1 + 1,
+                    _ => Contents::of(tx, &files)?.count(pin)?,
+                };
+                heads::advance(tx, branch, from, (pin, commits))?;
+            } else {
+                heads::start(tx, branch, (pin, 1))?;
             }
             settle(tx, &files, &mut made)?;
             more(tx)
         });
         out.inspect_err(|_| self.discard(&made))
     }
-    /// Remove packs of a write that failed. Best effort.
+    /// Remove packs that a failed write has made itself, see [`Files::install`]. Best
+    /// effort. If the repository is damaged, the rows do not say what is needed, and all
+    /// of them stay. One too many does no harm.
     ///
     /// Somebody else may have written one with the same content and be about to
     /// name it. That happens inside a write transaction, which looks for the
@@ -438,6 +417,7 @@ impl Repository {
             self.place.check()?;
             let immediate = TransactionBehavior::Immediate;
             let tx = self.db.transaction_with_behavior(immediate)?;
+            seal::check(&tx)?;
             let used = packs(&tx, &self.files)?;
             for pack in made {
                 if used.iter().all(|used| used.pin != pack.pin) {
@@ -493,19 +473,20 @@ impl Repository {
         mut roots: impl FnMut(&Connection) -> Result<Vec<Pin>, Failure>,
     ) -> Result<Pack, Failure> {
         let mut named = |db: &Connection| -> Result<Vec<Pin>, Failure> {
-            let tips = heads(db)?.into_iter().map(|(_, tip, _)| tip);
+            let tips = heads::all(db)?.into_iter().map(|(_, tip, _)| tip);
             Ok(tips.chain(roots(db)?).collect())
         };
         let tips = {
             let tx = self.db.unchecked_transaction()?;
             // A compaction for nothing would take long.
+            seal::check(&tx)?;
             may_write(&tx, &self.files.file)?;
             named(&tx)?
         };
         let mut walk = Walk::default();
         let order = walk.add(store, &tips, limit)?;
-        let pack = self.files.install(|out| store.pack(&order, out))?;
-        let mut made = vec![pack.clone()];
+        let mut made = vec![];
+        let pack = (self.files).install(&mut made, |out| store.pack(&order, out))?;
         let (files, can_lend) = (self.files.clone(), self.can_lend());
         let done = self.transact(|tx| {
             let tips = named(tx)?;
@@ -528,7 +509,8 @@ impl Repository {
                 drop_segment(tx, held)?;
             }
             for old in packs(tx, &files)? {
-                tx.execute(sql::DROP_PACK, [old.pin])?;
+                let dropped = tx.execute(sql::DROP_PACK, [old.pin])?;
+                seal::one_row(dropped, Damage::Repository)?;
             }
             add_pack(tx, &pack)?;
             for index in &indexes {
@@ -536,8 +518,7 @@ impl Repository {
             }
             match rest {
                 Some(rest) if rest.bytes().len() > LARGEST => {
-                    let pack = install(&files, &rest)?;
-                    made.push(pack.clone());
+                    let pack = install(&files, &rest, &mut made)?;
                     add_pack(tx, &pack)
                 }
                 Some(rest) => add_segment(tx, &rest),
@@ -591,7 +572,7 @@ mod tests {
         let first = commit(&store, &[], &[put(1)]).unwrap();
         // The closure sees the head that the same transaction has moved.
         let save = |tx: &Transaction<'_>| -> Result<Pin, Failure> {
-            let (tip, commits) = tip(tx, "main")?.ok_or(Error::Missing)?;
+            let (tip, commits) = heads::tip(tx, "main")?.ok_or(Error::Missing)?;
             assert_eq!(commits, 1);
             tx.execute("INSERT INTO other VALUES(?1)", [tip])?;
             Ok(tip)

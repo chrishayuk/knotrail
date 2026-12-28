@@ -63,7 +63,7 @@ fn missing<O: Operations>(session: &Session<O>, turn: i64) -> Vec<(Id, u64, u64,
 /// Add rows and results for what changed since the save before this one, as far
 /// as they fit into this many bytes with everything else that is derived.
 ///
-/// Returns whether a result that holds at the last tick got no row.
+/// Returns whether a result that holds somewhere got no row.
 pub(in crate::compute) fn add<O, C>(
     ledger: &mut Ledger<'_>,
     known: &Known,
@@ -82,8 +82,7 @@ where
     let begun = ledger.written.0;
     let mut placed = 0;
     let all = missing(session, turn);
-    let open = all.iter().filter(|(_, _, until, _)| *until == u64::MAX);
-    let open = open.count();
+    let wanted = all.len();
     for (node, first, until, origin) in all {
         // Never more than all that may be held, or it would have to go again.
         let left = |ledger: &Ledger<'_>| capacity.saturating_sub(ledger.written.0 - begun);
@@ -109,12 +108,12 @@ where
             break;
         }
         ledger.place(known, node, (first, until), &origin, number)?;
-        placed += usize::from(until == u64::MAX);
+        placed += 1;
     }
     ledger.shrink(capacity)?;
-    Ok(placed < open)
+    Ok(placed < wanted)
 }
-/// Write down whether the rows of a session are all that held at the last tick, and
+/// Write down whether the rows of a session are all that held, and
 /// begin the next turn. `lacks` says that something new got no row.
 ///
 /// Another number of gaps than after the last save of this session means that a
@@ -130,7 +129,7 @@ pub(in crate::compute) fn vouch<O: Operations>(
     let (before, now) = (ledger.gaps_before(known.id), ledger.gaps(known.id));
     let was_short = last.is_some_and(|last| last.is_short || last.gaps != before);
     let is_short = lacks || now != before || was_short;
-    let gaps = match is_short || state.is_undermined() {
+    let gaps = match is_short || !state.lost.is_empty() {
         true => now + 1,
         false => 0,
     };

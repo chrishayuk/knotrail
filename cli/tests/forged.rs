@@ -6,6 +6,9 @@ use knotrail::{
 };
 use std::{fs, path::Path, process::Command};
 
+#[path = "../../tests/stored/seal.rs"]
+mod seal;
+
 const MAIN: &str = "main";
 const SIDE: &str = "side";
 
@@ -73,6 +76,7 @@ fn insert(file: &Path, branch: &str, (tip, commits): (Pin, i64), segments: &[(Pi
         database.execute(publish, (tip, commits, branch)).unwrap(),
         1
     );
+    seal::seal(&database);
 }
 
 #[test]

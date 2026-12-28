@@ -4,7 +4,7 @@ mod older;
 
 use older::*;
 use serde_json::json;
-use std::{fs, os::unix::fs::symlink};
+use std::{fs, os::unix::fs::symlink, process::Command};
 
 const JOURNAL: &str = "--journal";
 const REPOSITORY: &str = "--repository";
@@ -118,6 +118,34 @@ fn a_part_that_is_not_there_is_refused() {
         &[REPOSITORY, "old", "new"],
         "holds no repository of v0.4 to v0.8",
     );
+}
+
+// ---- What another converter has there ----
+
+/// One on another machine can have the same number and convert to the same name. The
+/// shell gives its own number to the program that it becomes.
+#[test]
+fn what_another_converter_is_writing_stays() {
+    let home = Home::both("another");
+    for (part, theirs) in [
+        (REPOSITORY, "new.reading-$$/old"),
+        (JOURNAL, "new.reading-$$/old"),
+        (JOURNAL, "new.partial-$$"),
+    ] {
+        let script = format!(
+            "mkdir -p \"$(dirname {theirs})\" && echo theirs > {theirs} && echo $$ \
+             && exec \"$0\" {part} ln new"
+        );
+        let mut shell = Command::new("sh");
+        shell.current_dir(&home.0).args(["-c", &script, BIN]);
+        let out = shell.output().unwrap();
+        assert!(!out.status.success(), "{theirs}");
+        let number = String::from_utf8(out.stdout).unwrap();
+        let theirs = theirs.replace("$$", number.trim());
+        let kept = fs::read_to_string(home.path(&theirs));
+        assert_eq!(kept.ok().as_deref(), Some("theirs\n"), "{part} {theirs}");
+        assert!(!home.path("new").exists());
+    }
 }
 
 // ---- What a stopped process left ----

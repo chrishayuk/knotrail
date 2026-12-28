@@ -2,7 +2,7 @@
 //!
 //! Everything here can be lost, and that costs time. So each row has a digest,
 //! and one that does not match says nothing.
-use super::{results, sql, ticks::Sum, Failed, Known};
+use super::{results, sql, Failed, Known, Sum};
 use crate::{
     compute::{
         timeline::{Kept, Origin},
@@ -87,9 +87,9 @@ pub(super) struct Tally {
     pub rows: i64,
     pub sum: Sum,
     pub bytes: i64,
-    /// Zero only if everything that held at the last tick when the session was
-    /// saved has a row, and nothing in doubt there was under a result that held.
-    /// Goes up with each such row that is dropped for room.
+    /// Zero only if everything that held when the session was saved has a row, and
+    /// nothing was lost. Then what has none was in doubt. Goes up with each row that
+    /// is dropped for room.
     pub gaps: i64,
 }
 impl Tally {
@@ -220,6 +220,20 @@ impl<'t> Ledger<'t> {
         let now = count_results(self.tx)?;
         let before = self.tallies.insert(RESULTS, now).unwrap_or_default();
         self.held += now.bytes - before.bytes;
+        Ok(())
+    }
+    /// Drop every result and every row, because a result was found to be wrong. It
+    /// can be under any row, and others can rest on it.
+    pub fn forget(&mut self) -> Result<(), Failed> {
+        self.tx.execute_batch(sql::FORGET)?;
+        for (owner, tally) in &mut self.tallies {
+            // No save has this turn, so whoever saves next starts anew.
+            *tally = Tally {
+                gaps: i64::from(*owner != RESULTS),
+                ..Tally::default()
+            };
+        }
+        self.held = 0;
         Ok(())
     }
     /// Write down the count. Without this the audit finds another one.
@@ -453,9 +467,7 @@ impl<'t> Ledger<'t> {
                 break;
             };
             self.drop_row(session, node as Id, &row)?;
-            if row.until == OPEN {
-                self.set_gaps(session, self.gaps(session) + 1);
-            }
+            self.set_gaps(session, self.gaps(session) + 1);
         }
         Ok(())
     }

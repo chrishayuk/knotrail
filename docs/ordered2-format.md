@@ -177,11 +177,11 @@ The result must be the state that the commit names. That is what makes a history
 
 ## Repositories
 
-A repository is a SQLite 3 database and pack files beside it. This is repository format 1, written since v0.9. The database can have a write-ahead log beside it, whose name ends in `-wal`. A reader has to go through SQLite or read that log too.
+A repository is a SQLite 3 database and pack files beside it. This is repository format 2, written since v0.9. Format 1 was only in development versions, and nothing reads it. The database can have a write-ahead log beside it, whose name ends in `-wal`. A reader has to go through SQLite or read that log too.
 
-The header of the database has the `application_id` 1263817292, the bytes `KTRL`. Refuse any other as no repository. A database without it that has a table `ordered2_head` is a repository of an older format, written by v0.4 to v0.8. `knotrail-convert` converts it. One without either that has a table `compute_session` holds sessions of v0.4 to v0.8, which are not read.
+The header of the database has the `application_id` 1263817292, the bytes `KTRL`. Refuse any other as no repository, also while the file is open and has these tables. A database without it that has a table `ordered2_head` is a repository of an older format, written by v0.4 to v0.8. `knotrail-convert` converts it. One without either that has a table `compute_session` holds sessions of v0.4 to v0.8, which are not read.
 
-All tables are `STRICT`. A pin or a random number is a blob of 32 bytes. Refuse a negative number. **Read `knotrail_meta` first, then `knotrail_feature`,** and nothing else before both are accepted. Ignore tables that are not described here: a feature names those that matter.
+All tables are `STRICT`. A pin or a random number is a blob of 32 bytes. Refuse a negative number. **Read `knotrail_meta` first and compare its [digest](#the-seal), then `knotrail_feature`,** and nothing else before both are accepted. Ignore tables that are not described here: a feature names those that matter.
 
 ### Who it is
 
@@ -189,14 +189,71 @@ All tables are `STRICT`. A pin or a random number is a blob of 32 bytes. Refuse 
 
 | Column | Type | Content |
 |---|---|---|
-| `format` | integer | 1. Refuse any other, and do not assume that the other columns are there |
+| `format` | integer | 2. Refuse any other, and do not assume that the other columns are there |
 | `lineage` | blob | 32 random bytes from when the repository was created. A backup has the same |
 | `copy` | blob | 32 random bytes for each file. A backup has its own |
 | `state` | integer | 1 if it is complete. Refuse 0 as unfinished, and any other |
+| `digest` | blob | SHA-256 over all of this, the sums, the features and the packs. See [the seal](#the-seal) |
+
+### The seal
+
+Commits and graphs have their digests. What names them has none of its own: a changed bit in the name of a branch would be another branch, and a lost row would be no branch at all. So the row above says what these tables have to be.
+
+**Bytes for a digest.** The name of the table as a text, and then the columns in the order given here. A number has 8 bytes, little endian. A text is UTF-8, and a text or blob has its length as a number in front.
+
+| Digest of a row of | Columns | Kept |
+|---|---|---|
+| `knotrail_head` | `branch`, `tip`, `commits` | In its column `digest` |
+| `knotrail_note` | `sequence`, `kind`, `pin` | Only in the sum |
+| `knotrail_session` | `id`, `name`, `format`, `digest` | Only in the sum. The column `digest` covers the [content](session-format.md#the-row-of-a-session) |
+| `knotrail_meta` | `format`, `lineage`, `copy`, `state`, then the number of sums and `part`, `rows` and `sum` of each in the order of the bytes of the names, then the number of features and `name`, `version` and `need` of each in the same order, then the number of packs and `pin`, `length` and `objects` of each in the order of the pins | In its column `digest` |
+
+**The sums** are in `knotrail_sum`, which is `WITHOUT ROWID` and has one row for each part.
+
+| Column | Type | Content |
+|---|---|---|
+| `part` | text, primary key | Name of the part |
+| `rows` | integer | How many rows its table has |
+| `sum` | blob | Sum of their digests, 32 bytes |
+
+| Part | Table | There |
+|---|---|---|
+| `heads` | `knotrail_head` | Always |
+| `notes` | `knotrail_note` | Always |
+| `sessions` | `knotrail_session` | If and only if there is the feature `sessions` |
+
+For the sum a digest counts as four u64, little endian. Each of them is added up by itself and wraps around at 2^64. No rows give 32 zero bytes. A row is taken out by subtracting its digest, whichever table it is in, so what is left does not have to be read.
+
+**The list is open.** A later version can add a part together with a feature that names it, and the format keeps its number. Refuse a part that is not in this table, unless a feature that you know names it. So the need of a feature that adds a part is `read`: a reader that did not know what was let go would call it damage, and a refusal that names the feature is better. A part that should be there and is not is damage, and does not mean that there is nothing.
+
+**A reader**
+
+- compares the digest of `knotrail_meta` before it believes anything else.
+- compares the number of rows and their sum with the whole table before it uses any row, and refuses the table otherwise. Each branch is compared with its own digest too, so that a writer can check the one that it moves.
+- refuses a table whose rows do not come in ascending order of `branch`, `sequence` or `id` when it is read from its beginning. The sum does not depend on the order, so it cannot show that two rows have changed places on their page. A search can then miss a row that is there.
+- **believes "there is none" only of the rows that it has just added up, and never of a second query.** SQLite may answer that from an index, which is another copy of the names. So the rows are read from the table itself, with `NOT INDEXED`.
+- does all of this in one read transaction. Between two, somebody else can have written, and a whole file would seem damaged.
+- takes `knotrail_session` that is missing for damage if the feature `sessions` is there.
+
+**A writer**
+
+- reads `knotrail_meta` in the transaction that writes and compares its digest, each time that it changes something here. Nothing of it is kept in memory.
+- takes the digest of the row as it was found out of the sum, adds that of the new one, and writes the sum and the digest of `knotrail_meta` in the same transaction. So whatever undoes the change undoes these too, and moving a branch costs the same however many there are.
+- compares the whole table before it says that there is no such row, and before it makes a branch or a session. A note is only added, and what is wrong with the others stays visible.
+- knows how many rows each of its statements has to change, which is one, and gives the whole transaction up otherwise. An `UPDATE` that finds no row is no error to SQLite.
+- **never makes a sum again from the rows to put a difference right.** That would seal the damage. A damaged row that is written later leaves the sum wrong for good, and that is meant.
+
+**Can two changes cancel out?** Each digest covers a key that no other row has, so no two are equal, and equal ones would add up, where an exclusive or would lose both. Two rows that swap their tips have two other digests. For damage that knows nothing of the digests, the chance to fit the sum is 1 in 2^256.
+
+**What this cannot show:** an older file that was whole, a write-ahead log whose end is gone, which is an earlier true state too, and somebody who rewrites on purpose. Only a pin that is kept elsewhere shows these. `knotrail_segment` and `knotrail_part` are not covered, because every object has its digest: a lost one is missing, and never another one.
+
+### If one of these tables is damaged
+
+**The commits are still whole.** The repository opens if only branches, notes or sessions are damaged, and loading and opening a commit by its pin work. What asks for the damaged table is refused by its name, and nothing is dropped or copied then. Nothing repairs it: which name was right, only a person can say. So keep the pin of the commit that you trust outside the repository, and keep backups. Making a new repository out of what is left is planned as a call of its own.
 
 ### Features
 
-`knotrail_feature` names what a reader or writer has to understand. This version writes no row there.
+`knotrail_feature` names what a reader or writer has to understand. This version writes one row at most: `sessions`, version 1, need `write`, once a session is saved.
 
 | Column | Type | Content |
 |---|---|---|
@@ -213,13 +270,14 @@ All tables are `STRICT`. A pin or a random number is a blob of 32 bytes. Refuse 
 
 ### Heads
 
-`knotrail_head` has one row for each branch.
+`knotrail_head` has one row for each branch. The table is `WITHOUT ROWID`, so a name is there once and not in an index too.
 
 | Column | Type | Content |
 |---|---|---|
 | `branch` | text, primary key | Name of the branch |
 | `tip` | blob | Pin of its last commit |
 | `commits` | integer | How many different commits the tip reaches through all parents, itself included |
+| `digest` | blob | [Digest](#the-seal) of the three |
 
 ### Segments in the database
 
@@ -272,9 +330,11 @@ All segments together, in the database and in files, must hold every object that
 | Column | Type | Content |
 |---|---|---|
 | `sequence` | integer, primary key | Higher is newer |
-| `kind` | text | Tells notes of different meaning apart |
+| `kind` | text | Tells notes of different meaning apart. Those that begin with `knotrail.` belong to the engine |
 | `pin` | blob | SHA-256 of `data`. Together with `kind` it is there once |
 | `data` | blob | Content in a form that its writer chose |
+
+A writer refuses a kind that begins with `knotrail.` from anybody but the engine, and the engine writes none yet. Such a note may later say that something was let go on purpose, and nobody else may have said that before.
 
 ## Pinned example
 

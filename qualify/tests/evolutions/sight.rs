@@ -80,6 +80,7 @@ pub fn capture(
     let stand = |status| match status {
         Status::Value(value) => Stand::Value(*value),
         Status::Pending(waits) => Stand::Pending(waits.to_vec()),
+        Status::Lost => unreachable!("not made from a log"),
     };
     let mut held = BTreeMap::new();
     let mut pending = vec![];

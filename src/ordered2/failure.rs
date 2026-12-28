@@ -2,6 +2,20 @@
 use crate::Error;
 use std::{error, fmt, io};
 
+/// What a repository says about itself, by the part that can be damaged alone.
+#[cfg(feature = "sqlite")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Damage {
+    /// Who it is, and what it has to hold. Nothing of it can be used.
+    Repository,
+    /// The names of branches and their tips.
+    Branches,
+    /// Notes about commits.
+    Notes,
+    /// The names of saved sessions.
+    Sessions,
+}
 /// Why reading from or writing to an outside place did not complete.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -18,6 +32,15 @@ pub enum Failure {
     /// repository where its file is now.
     #[cfg(feature = "sqlite")]
     Committed(Box<Failure>),
+    /// This part of a repository is not what it has to be. Something in it was
+    /// changed or lost, so it cannot be said what was there. If it is not the
+    /// repository itself, commits are whole, and can be loaded and opened by their
+    /// pins.
+    #[cfg(feature = "sqlite")]
+    Damaged(Damage),
+    /// Notes of this kind are the engine's own. Nothing was written.
+    #[cfg(feature = "sqlite")]
+    Reserved(String),
     /// It cannot be read which commits a saved session needs. So a compaction
     /// dropped nothing.
     #[cfg(feature = "sqlite")]
@@ -38,6 +61,25 @@ impl fmt::Display for Failure {
             #[cfg(feature = "sqlite")]
             Self::Committed(e) => write!(f, "it was written, and then something failed: {e}"),
             #[cfg(feature = "sqlite")]
+            Self::Damaged(part) => {
+                let what = match part {
+                    Damage::Repository => return f.write_str("the repository itself is damaged"),
+                    Damage::Branches => "branches",
+                    Damage::Notes => "notes",
+                    Damage::Sessions => "saved sessions",
+                };
+                write!(
+                    f,
+                    "the list of {what} is damaged. The commits are not concerned, and can be \
+                     opened by their pins"
+                )
+            }
+            #[cfg(feature = "sqlite")]
+            Self::Reserved(kind) => write!(
+                f,
+                "nothing was written, because notes of the kind {kind:?} are the engine's own"
+            ),
+            #[cfg(feature = "sqlite")]
             Self::Unnamed { session, why } => write!(
                 f,
                 "nothing was dropped, because it is not known which commits the saved session \
@@ -53,7 +95,7 @@ impl error::Error for Failure {
             Self::Graph(e) => e.source(),
             Self::Io(e) => e.source(),
             #[cfg(feature = "sqlite")]
-            Self::Database(_) | Self::Unnamed { .. } => None,
+            Self::Database(_) | Self::Unnamed { .. } | Self::Damaged(_) | Self::Reserved(_) => None,
             #[cfg(feature = "sqlite")]
             Self::Committed(e) => e.source(),
         }
