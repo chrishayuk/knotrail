@@ -72,7 +72,6 @@ impl Ranges {
             _ => Some(Self::Many(ranges)),
         }
     }
-    #[cfg(any(feature = "sqlite", test))]
     fn list(&self) -> Vec<(u64, u64)> {
         match self {
             Self::One(start, end) => vec![(*start, *end)],
@@ -254,7 +253,6 @@ impl Stale {
     }
     /// Unmark a range of ticks. One that goes on through whatever ticks follow
     /// ends with the highest number there is.
-    #[cfg(any(feature = "sqlite", test))]
     pub fn clear(&mut self, node: Id, start: u64, end: u64) {
         self.single_out(node);
         let Some(ranges) = self.ranges.remove(&node) else {
