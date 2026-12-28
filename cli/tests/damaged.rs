@@ -24,9 +24,12 @@ const NOTES: &str = "knotrail_note";
 const PAGE: usize = 4096;
 
 fn audit(file: &Path) -> Output {
+    audit_of(file, &[])
+}
+fn audit_of(file: &Path, commit: &[&str]) -> Output {
     let mut tool = Command::new(env!("CARGO_BIN_EXE_knotrail"));
-    let args = [Path::new("audit"), file, Path::new("99")];
-    tool.args(args).output().unwrap()
+    let tool = tool.arg("audit").arg(file).args(commit).arg("99");
+    tool.output().unwrap()
 }
 /// A commit that takes more pages than a tree without an inner page has.
 fn large(store: &Store<'_>, parent: Pin, id: u64) -> Commit {
@@ -105,6 +108,8 @@ fn check(whole: &Scratch, revisions: usize) {
         let out = audit(&copy.file());
         assert_eq!(out.status.code(), Some(1), "{at}");
         assert!(was == files(&copy.0), "{at}: it was written to");
+        let of_one = audit_of(&copy.file(), &[MAIN]);
+        assert_eq!(of_one.status.code(), Some(1), "{at}");
         let said = String::from_utf8(out.stderr).unwrap();
         println!("{at}: {said}");
         assert!(out.stdout.is_empty(), "{at}");

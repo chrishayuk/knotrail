@@ -220,6 +220,7 @@ fn index_again(db: &Connection) -> Result<usize, Failure> {
             match db.execute_batch(&format!("REINDEX main.\"{index}\"")) {
                 // Two rows of the table are alike. That is for the checks of the table.
                 Err(e) if e.sqlite_error_code() == Some(ErrorCode::ConstraintViolation) => {}
+                // Without this the check of the whole new file would still refuse it.
                 done => made += done.map(|()| 1)?,
             }
         }

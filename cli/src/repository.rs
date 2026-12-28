@@ -105,7 +105,9 @@ impl Opened {
         match Repository::check_file(Path::new(file)) {
             Ok(found) if found.is_empty() => said,
             Ok(found) => Err(damaged(file, &found, said.err())),
-            // Whatever kept it from the file has mostly been said already.
+            // Whatever kept it from the file has mostly been said already. If not, an audit
+            // without this check must not pass. No test holds that, since what reads the
+            // rest of the file can read all of it.
             Err(e) => said.and(Err(format!("{file} cannot be checked as a whole: {e}"))),
         }
     }

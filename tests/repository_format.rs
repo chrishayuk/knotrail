@@ -513,3 +513,44 @@ fn a_hidden_object_is_damage_and_not_missing() {
         .unwrap();
     assert!(Graph::open(&store, next.pin()).is_ok());
 }
+
+// ---- What SQLite finds in a file ----
+
+#[test]
+fn a_check_of_the_file_repeats_all_that_is_found() {
+    const ROWS: usize = 300;
+    let scratch = Scratch::new("many-findings");
+    let db = Connection::open(scratch.file()).unwrap();
+    // The table gets its rows while nobody knows of the index.
+    let sql = format!(
+        "CREATE TABLE t(a INTEGER);
+         CREATE INDEX i ON t(a);
+         CREATE TEMP TABLE kept AS SELECT * FROM main.sqlite_schema WHERE name='i';
+         PRAGMA writable_schema=ON;
+         DELETE FROM main.sqlite_schema WHERE name='i';
+         PRAGMA writable_schema=RESET;
+         WITH n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<{ROWS})
+             INSERT INTO t SELECT i FROM n;
+         PRAGMA writable_schema=ON;
+         INSERT INTO main.sqlite_schema SELECT * FROM temp.kept;
+         PRAGMA writable_schema=RESET;"
+    );
+    db.execute_batch(&sql).unwrap();
+    drop(db);
+    let found = Repository::check_file(&scratch.file()).unwrap();
+    let missing = found
+        .iter()
+        .filter(|line| line.contains("missing from index"));
+    assert_eq!(missing.count(), ROWS);
+}
+/// SQLite says that with an error, and gives no line about it.
+#[test]
+fn a_file_too_broken_to_be_checked_is_a_finding() {
+    const FIRST_TREE: usize = 100;
+    let (_, scratch) = published("broken");
+    let mut bytes = fs::read(scratch.file()).unwrap();
+    bytes[FIRST_TREE] = 0xff;
+    fs::write(scratch.file(), bytes).unwrap();
+    let found = Repository::check_file(&scratch.file()).unwrap();
+    assert!(!found.is_empty());
+}
