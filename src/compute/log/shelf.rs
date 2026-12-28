@@ -56,6 +56,10 @@ pub(in crate::compute) struct Wanted<'w> {
 }
 impl Shelf {
     /// Remember a checkpoint that was read and found whole. Later entries come later.
+    ///
+    /// At opening this is only for what [`Log::start`](super::Log::start) names, which
+    /// leaves out what is behind the last one that a session can go on from. One of the
+    /// running session comes here after the save, since before that nobody can read it.
     pub fn add(&mut self, entry: u64, checkpoint: &Checkpoint) {
         debug_assert!(self.all.last().is_none_or(|last| last.entry < entry));
         let first = checkpoint.content.results.first_key_value();
@@ -72,6 +76,10 @@ impl Shelf {
     /// What a checkpoint says of a place, with its cause. None if none that counts has a
     /// result there, or if the repository knows of another refutation than the session.
     /// That is asked each time, also for what is in memory.
+    ///
+    /// **A session that is in doubt or learns again asks nothing here,** and at opening
+    /// nothing is added for one. Its graphs can differ before any checkpoint is void, so
+    /// neither the standings nor `changed` would notice.
     ///
     /// **Ask this only for a place that is lost,** and before its inputs are asked for. To
     /// find out its cause can take the whole past, which this is there to avoid. No cause
