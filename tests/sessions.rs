@@ -416,6 +416,63 @@ fn another_contract_is_refused_by_name() {
     assert_eq!(*logged, ExecutionContract::of(&Sums, &Bytes));
     assert_eq!(*given, ExecutionContract::of(&Sums, &Halves));
 }
+/// Writes like the codec of the other tests and says so, but reads every number above those
+/// that are observed here as another one.
+struct Misread;
+const MOST_OBSERVED: u64 = 2;
+impl Codec for Misread {
+    type Value = u64;
+    fn version(&self) -> Pin {
+        Bytes.version()
+    }
+    fn encode(&self, value: &u64) -> Vec<u8> {
+        Bytes.encode(value)
+    }
+    fn decode(&self, bytes: &[u8]) -> Option<u64> {
+        let value = Bytes.decode(bytes)?;
+        Some(value + 100 * u64::from(value > MOST_OBSERVED))
+    }
+}
+/// The bytes, their digest and the cause are right, so only the value itself shows it. It is
+/// computed again, whether it is taken from its row or found by its cause.
+#[test]
+fn a_changed_decoder_never_answers_with_another_value() {
+    let values = |s: &Session<Sums>| -> Vec<Option<u64>> {
+        let places = (0..s.ticks()).flat_map(|t| (1..=NODES).map(move |n| (t, n)));
+        places.map(|(t, n)| s.value(t, n).copied()).collect()
+    };
+    for (options, is_counted) in [
+        (LIMITS, true),
+        (LIMITS, false),
+        (ON_DEMAND, true),
+        (ON_DEMAND, false),
+    ] {
+        let mut desk = Desk::new();
+        let sessions = desk.sessions(ROOMY);
+        let mut s = observed(&desk.graph(), [1, MOST_OBSERVED]);
+        sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+        let right = values(&s);
+        assert!(right.iter().flatten().any(|value| *value > MOST_OBSERVED));
+        if !is_counted {
+            // Then no row is believed, and every result is looked for by its cause.
+            assert!(desk.run("DELETE FROM knotrail_derived") > 0);
+        }
+        let misread = Arc::new(Sessions::of(&mut desk.repo, Misread, ROOMY).unwrap());
+        let opened = misread.open(&desk.repo, NAME, Sums, &desk.store, options);
+        let mut again = opened.unwrap().unwrap();
+        for (is, right) in values(&again).iter().zip(&right) {
+            assert!(is.is_none() || is == right, "{is:?} is not {right:?}");
+        }
+        let g = desk.graph();
+        again.settle(&g).unwrap();
+        assert_eq!(values(&again), right);
+        for s in [&mut again, &mut s] {
+            s.observe(&g, [(1, 1)]).unwrap();
+            s.settle(&g).unwrap();
+        }
+        assert_eq!(values(&again), values(&s));
+    }
+}
 /// Moves the repository away while a result is written.
 struct Moving {
     from: std::path::PathBuf,
