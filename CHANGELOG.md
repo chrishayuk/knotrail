@@ -13,6 +13,7 @@
 
 ### Fixed
 
+- **Fix a save that said it was done and left out commits.** An evolution that was rebased on a commit it had learned itself, and that no save had written yet, was saved without what that commit builds on. The file could be opened, but its check said that it was damaged, and it could not be compacted. A save now writes all of it, or is refused as `Failed::Unpublished`. In v0.9.0.
 - **Fix a right evolution that could be refuted for good.** `Log::verify_evolution` compared graphs from before a `rebase` too. If one of them had been wrong, or had room for a correction that the right one has not, the receipt said that the checkpoint was wrong. An evolution is now followed from its last rebase, with all evidence from before. If some of that has no place on the graphs learned there, the receipt names it. In v0.9.0.
 
 ## [v0.9.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.9.0) — 2026-12-28
