@@ -199,6 +199,26 @@ One million occurrences and 10,000 ticks, on an M3 Max with 128 GB shared with o
 
 Peak memory was 4.0 GB. These chains are synthetic and short, so a change reaches at most nine other operations. Cost follows what a change can reach, which on a densely connected graph can be everything. [Larger runs](compute.md#operations-that-edit-the-graph) used an earlier version of this program.
 
+## Publishing small commits
+
+**Every sixteenth publication joins segments, and first reads the page of every part in the database.** So its cost grows with what is in the database and not yet in packs, whatever the number of commits. Larger commits get there sooner. [What it is for](ordered2-format.md#segments-in-the-database) is on the format page: damage in these pages would otherwise be made worse. A publication writes no more bytes than before.
+
+One occurrence is changed for each commit, about 1 KB. Before is the same without this check and the smaller ones that came with it. Instructions are the mean of 256 publications, in millions. A publication that joins is the median, in milliseconds, without the wait for the disk (`Durability::System`).
+
+| Commits | Parts not packed | Instructions before | Now | One that joins before | Now |
+|---:|---:|---:|---:|---:|---:|
+| 500 | 160, 0.6 MB | 1.2 | 1.5 | 0.46 | 0.37 |
+| 2,000 | 620, 2.5 MB | 1.2 | 1.8 | | |
+| 8,000 | 2,500, 10 MB | 1.1 | 2.6 | 0.40 | 5.3 |
+| 20,000 | 6,100, 25 MB | 1.3 | 4.6 | 0.43 | 10.1 |
+| 60,000 | 18,000, 74 MB | 2.0 | 10.3 | 0.34 | 17.8 |
+
+Spread over all publications that is about 1 ms for each at 60,000. **The first join after opening took 98 to 150 ms there,** in three runs, since nothing is in the cache of the connection yet.
+
+**It ends when the parts become a pack.** A segment that would be longer than 16 MiB is a file of its own, which with these commits happens at 65,536 by calculation. A compaction ends it earlier.
+
+Measured on an M3 Max, on macOS only, with other work on it (a load of 6 to 21). Times for 2,000 commits were not taken.
+
 ## Saving a session
 
 Experimental. The [saving example](../examples/saving.rs) takes a number of occurrences and ticks. Each tick changes one occurrence. After a first save, the session is saved again after each of 50 more ticks.
