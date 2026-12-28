@@ -1,4 +1,4 @@
-//! Experimental incremental execution over `ordered2` graphs.
+//! Incremental execution over `ordered2` graphs. The API can change before 1.0.
 //!
 //! An occurrence is an operation and its ordered uses are its inputs. The
 //! consumer supplies what operations do through [`Operations`]. This module

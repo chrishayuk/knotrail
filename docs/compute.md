@@ -1,8 +1,8 @@
-# Experimental incremental execution
+# Incremental execution
 
 [Follow one changed weight](operations/update.md) · [Demand a pending value](operations/demand.md) · [Replay an earlier correction](operations/replay.md) · [Wait](operations/wait.md) · [Learn a connection](operations/learn.md) · [Try it from the command line](cli.md#run-a-graph-that-waits-and-changes)
 
-**Prototype. The API will change.** Enable the `compute` feature to try it, and `sqlite` to save sessions in an `Archive`. It runs over [ordered2](ordered2.md) graphs.
+**Available. The API is from before 1.0 and can change,** and the [format on disk](adopting.md#replace-your-own-graph-structures) is experimental. Enable the `compute` feature to use it, and `sqlite` to save sessions in the repository of their graphs. It runs over [ordered2](ordered2.md) graphs.
 
 Change one weight, add an observation or replace a result, and only the operations it can affect are examined. The answer must equal a run from nothing, bit for bit, now and on every later input.
 

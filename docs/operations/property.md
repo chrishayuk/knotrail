@@ -1,6 +1,6 @@
 # Property
 
-[Operations](README.md) · Create · Experimental · ordered2 and compute
+[Operations](README.md) · Create · ordered2 and compute
 
 Store a fact with its units.
 

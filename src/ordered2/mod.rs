@@ -1,7 +1,7 @@
-//! Experimental versioned graph storage. **The bytes will change.**
+//! Versioned graph storage. **The format on disk is experimental.**
 //!
-//! Do not use this profile for data that must survive an upgrade. It exists to
-//! test the design in `docs/ordered2.md`.
+//! A later release can write other bytes, and the API can change before 1.0.
+//! `docs/ordered2.md` has the design and what is guaranteed.
 //!
 //! A [`Commit`] is a publication. It names its parents, the changes applied and
 //! a graph state. A state is the root of four canonical maps, so equal graphs

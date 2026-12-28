@@ -27,7 +27,16 @@ How far you can rely on them differs. **This is the only place that says so. Oth
 | | Modules | What you can count on |
 |---|---|---|
 | **Settled, for 0.8** | `undo`, `rows`, `chain`, and `Incoming`, `Outgoing` and `Related` in `linked` | Code that uses them keeps compiling and means the same in every 0.8 release. New functions can be added, and are settled only once an application runs on them. For `Incoming` that is still open for `take`, `remove_where` and `any` |
-| **Experimental** | Everything else: `acyclic`, `attributes`, `compact`, `identity`, the rest of `linked`, `names`, `postings`, `walk`, and also `compute`, `ordered2` and `substitution` | A minor release can change them, and the changelog says how. Pin the version |
+| **Available, before 1.0** | `ordered2` and `compute`: the graph engine, incremental computation, persistent sessions, checkpoints and recovery | They are there to be used. The API can change with a minor release, and the changelog says how. **The format on disk is experimental.** Pin the version |
+| **Experimental** | Everything else: `acyclic`, `attributes`, `compact`, `identity`, the rest of `linked`, `names`, `postings`, `walk`, and also `substitution` | A minor release can change them, and the changelog says how. Pin the version |
+
+**Three things are easily taken for one.** Each stands by itself:
+
+| | Where it stands | Evidence |
+|---|---|---|
+| **Stability of the format** | Experimental. A later release can write other bytes. A file of another format is refused by name and stays as it is. A repository of v0.4 to v0.8 can be [converted](cli.md#files-of-earlier-versions), its saved sessions cannot | The [bytes are described](ordered2-format.md) and [pinned by a test](../tests/pinned.rs), so they do not change unnoticed |
+| **Correctness of the computation** | An answer has to equal a run from nothing, bit for bit. Missing or damaged derived data costs time or is refused, and does not change it | [Random histories](compute.md#evidence) that are compared with a run from nothing, and damaged files. This is evidence and no proof, and all of it comes from this project |
+| **Durability** | An acknowledged write survives a killed process. On a loss of power it depends on `Durability`, and that is not shown on a real device. Damage that nobody noticed is [outside the guarantee](ordered2.md#what-is-guaranteed-about-damage) | [Faults at every system call](ordered2.md#what-faults-do), and [a simulated loss of power](releasing.md#the-simulated-loss-of-power) |
 
 A module is settled once its interface has not changed since it was released, and an application has deleted its own version for it and runs on it in production. [A test](../tests/settled.rs) uses every function and type of the settled modules, so breaking one breaks the build.
 
