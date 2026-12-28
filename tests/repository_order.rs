@@ -146,6 +146,10 @@ enum Act {
     /// Then again on top, since a compaction leaves the tables to the next one.
     CompactAndGoOn,
 }
+/// By SQLite's check of the whole file, which comes before a compaction.
+fn refused_whole<T: std::fmt::Debug>(out: Result<T, Failure>, at: &str) {
+    assert!(matches!(out, Err(Failure::File(_))), "{at}: {out:?}");
+}
 const ACTS: [Act; 5] = [
     Act::Publish,
     Act::Packed,
@@ -193,7 +197,10 @@ impl Table {
             drop(repo);
             let is_refused = out.is_err();
             if is_refused {
-                assert_eq!(damaged(out), Damage::Segments, "{at}");
+                match act {
+                    Act::Compact | Act::CompactAndGoOn => refused_whole(out, &at),
+                    _ => assert_eq!(damaged(out), Damage::Segments, "{at}"),
+                }
                 refused += 1;
             }
             if is_refused && said.is_empty() {
@@ -652,7 +659,7 @@ fn results_left_out_are_there_after_the_next_save() {
     let tip = Graph::open(&store, session.revision()).unwrap();
     session.observe(&tip, [(1, 3)]).unwrap();
     sessions.save(&mut repo, PUPIL, &mut session).unwrap();
-    audit().unwrap();
+    assert!(audit().unwrap().lost.is_empty());
 }
 /// Two rows of one page of any table or index are exchanged, or one is there twice, while
 /// segments are out of order too. The new repository is right in everything, or there is
@@ -786,7 +793,7 @@ fn no_join_removes_a_page_that_is_there_twice() {
         let out = quick(&file)
             .unwrap()
             .compact(&table.store, &table.pins, LIMIT);
-        assert_eq!(damaged(out), Damage::Segments, "{pair:?}");
+        refused_whole(out, &format!("{pair:?}"));
         assert!(was == fs::read(&file).unwrap(), "{pair:?}");
         let mut said = 0;
         for next in &table.more {

@@ -50,6 +50,9 @@ pub const FORMAT: &str = "SELECT format FROM knotrail_meta";
 pub const META: &str = "SELECT format,lineage,copy,state,digest FROM knotrail_meta";
 pub const SET_DIGEST: &str = "UPDATE knotrail_meta SET digest=?1";
 pub const SUMS: &str = "SELECT part,rows,sum FROM knotrail_sum ORDER BY part";
+#[cfg(feature = "compute")]
+pub const OTHER_SUMS: &str =
+    "SELECT part,rows,sum FROM knotrail_sum WHERE part<>'sessions' ORDER BY part";
 pub const SUM: &str = "SELECT rows,sum FROM knotrail_sum WHERE part=?1";
 pub const ADD_SUM: &str = "INSERT INTO knotrail_sum(part,rows,sum) VALUES(?1,?2,?3)";
 pub const SET_SUM: &str = "UPDATE knotrail_sum SET rows=?2,sum=?3 WHERE part=?1";
@@ -69,6 +72,9 @@ pub const VERSION: &str = "PRAGMA data_version";
 /// For a file that nobody has seen yet and that is flushed as a whole.
 pub const NO_JOURNAL: &str = "PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF;";
 pub const COPY: &str = "VACUUM INTO ?1";
+/// All pages and every tree. The first message is enough.
+#[cfg(not(feature = "compute"))]
+pub const CHECK: &str = "PRAGMA integrity_check(1)";
 
 pub const ADD_NOTE: &str =
     "INSERT INTO knotrail_note(sequence,kind,pin,data) VALUES(?1,?2,?3,?4) ON CONFLICT DO NOTHING";

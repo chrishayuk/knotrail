@@ -32,7 +32,6 @@ pub trait Methods {
     fn of(&self, node: &Occurrence<'_>) -> Option<Pin>;
 }
 /// The name of all methods of these operations.
-#[cfg(feature = "sqlite")]
 pub(super) fn named<O: Operations>(ops: &O) -> Option<Pin> {
     ops.methods().map(|methods| methods.name())
 }

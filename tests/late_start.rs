@@ -217,7 +217,7 @@ fn what_is_accepted_from_the_first_tick_serves_other_values_when_taken_up_later(
     let taken_up = session.revision_at(FROM).unwrap();
     assert_eq!(session.revision_at(FROM - 1), Some(root));
     assert_eq!(taken_up, done.receipt.candidate);
-    assert_eq!(evolution.check(&store, 0..TICKS).unwrap(), []);
+    assert!(evolution.check(&store, 0..TICKS).unwrap().is_clean());
     let again = requalify(&mut store, &done.receipt, &panel()).unwrap();
     assert_eq!(again.is_reproduced, Some(true));
     // Whoever asks about the tick at which it is taken up is told.

@@ -16,8 +16,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering::Relaxed},
 };
 
-/// Shows what was observed last and waits until something is.
-use world::*;
+use world::{Outcome, *};
 
 #[test]
 fn a_call_can_stop_at_every_point_and_then_be_repeated() {
@@ -241,24 +240,8 @@ fn after_the_first_settle_an_opened_session_is_refused_as_if_it_never_stopped() 
     let world = World::new(LIMITS);
     let store = &world.store;
     let graphs = world.bases.map(|pin| Graph::open(store, pin).unwrap());
-    let take = |s: &mut Session<Toy>, step: Step| {
-        let g = graphs.iter().find(|g| g.commit() == s.revision()).unwrap();
-        match step {
-            Step::Observe(values) => s.observe(g, values.iter().copied()),
-            Step::Intervene(tick, node, value) => s.intervene(g, tick, node, value),
-            Step::Withdraw(tick, node) => s.withdraw(g, tick, node),
-            Step::Reinstate(tick, node) => s.reinstate(g, tick, node),
-            Step::Rebase(is_other) => s.revise(&graphs[usize::from(is_other)]),
-        }
-        .map(|_| ())
-    };
-    let before = |steps: usize| {
-        let mut s = Session::new(Toy::default(), &graphs[0], LIMITS).unwrap();
-        STEPS[..steps]
-            .iter()
-            .for_each(|step| take(&mut s, *step).unwrap());
-        s
-    };
+    let take = |s: &mut Session<Toy>, step: Step| take(s, &graphs, step);
+    let before = |steps: usize| session_before(LIMITS, &graphs, steps);
     for (index, (room, loss)) in (0..STEPS.len()).flat_map(|i| LOSSES.map(|loss| (i, loss))) {
         let what = format!("step {index}, {room} bytes, {loss}");
         let (mut one, mut saved) = (before(index), before(index));
@@ -299,7 +282,7 @@ fn after_the_first_settle_an_opened_session_is_refused_as_if_it_never_stopped() 
     }
 }
 #[test]
-fn what_a_limit_dropped_costs_logical_work_once() {
+fn what_a_limit_dropped_is_no_logical_work_of_a_call() {
     const NAME: &str = "main";
     let mut store = Store::new();
     let base = build(&mut store, &edits());
@@ -320,12 +303,14 @@ fn what_a_limit_dropped_costs_logical_work_once() {
     };
     let (full, empty) = (spend(1 << 20), spend(0));
     fs::remove_dir_all(&dir).unwrap();
-    // What was settled holds. The rest is examined again, and counts.
+    // What was settled holds. The rest is brought back, which is counted apart, so
+    // that an opened session is refused where one that never stopped is.
     assert_eq!(
-        (full.logical, full.physical.operations),
-        (Work::default(), 0)
+        (full.logical, full.restoring, full.physical.operations),
+        (Work::default(), Work::default(), 0)
     );
-    assert_eq!(empty.logical.operations, 2 * NODES);
+    assert_eq!(empty.logical, Work::default());
+    assert_eq!(empty.restoring.operations, 2 * NODES);
     assert!(empty.physical.operations > 0);
 }
 /// Occurrences in a chain in which each reads the one before.
@@ -671,4 +656,142 @@ fn resuming_can_stop_at_every_point_and_then_be_repeated() {
         assert_eq!(back.value(tick, node), session.value(tick, node));
     }
     fs::remove_dir_all(&dir).unwrap();
+}
+/// Settle one that never stopped and an opened one under every bound that matters.
+/// `is_told` is false where work was in doubt at the save and rows are gone. Then
+/// nothing tells it from what was lost, and all of it only has to be restored.
+fn settle_both(
+    needed: Work,
+    is_told: bool,
+    what: &str,
+    mut settle: impl FnMut(Budget) -> [(Outcome, Spent); 2],
+) {
+    let mut last = None;
+    for budget in bounds(needed) {
+        let [(first, one), (second, other)] = settle(budget.clone());
+        if is_told {
+            assert_eq!(first, second, "{what}, {budget:?}");
+        } else {
+            assert_eq!(second, Ok(()), "{what}, {budget:?}");
+            assert_eq!(other.logical, Work::default(), "{what}, {budget:?}");
+        }
+        last = Some((first, one, other));
+    }
+    let (first, one, other) = last.unwrap();
+    assert_eq!(first, Ok(()), "the exact bound is enough: {what}");
+    assert!(!is_told || one.logical == other.logical, "{what}");
+}
+/// The first settle after opening is refused at the same logical point as without a
+/// stop, whatever fits and whatever is lost, if nothing was in doubt at the save or
+/// every row is there.
+#[test]
+fn the_first_settle_after_opening_is_refused_as_if_it_never_stopped() {
+    const NAME: &str = "main";
+    let world = World::new(LIMITS);
+    let graphs = world
+        .bases
+        .map(|pin| Graph::open(&world.store, pin).unwrap());
+    let mut untold = [0, 0];
+    for (evaluation, is_settled) in [
+        (Evaluation::Eager, true),
+        (Evaluation::OnDemand, true),
+        (Evaluation::OnDemand, false),
+    ] {
+        let limits = Options {
+            evaluation,
+            ..LIMITS
+        };
+        for (index, (room, loss)) in (0..STEPS.len()).flat_map(|i| LOSSES.map(|loss| (i, loss))) {
+            let what = format!("{evaluation:?} {is_settled} step {index}, {room} bytes, {loss}");
+            let dir = Room::new();
+            let open = || Shelf::open(&dir.0.join("graph"), Bits, room);
+            let before = || {
+                let mut world = World::before(limits.clone(), index);
+                if is_settled {
+                    world.e.settle(&world.store).unwrap();
+                }
+                world
+            };
+            let (mut one, mut other, mut trial) = (before(), before(), before());
+            trial.e.settle(&trial.store).unwrap();
+            let saved = open().save_evolution(NAME, &other.store, &mut other.e);
+            saved.unwrap();
+            dir.lose(loss);
+            let store = &mut other.store;
+            let opened = open().resume_evolution(NAME, Toy::default(), store, limits.clone());
+            other.e = opened.unwrap().unwrap();
+            let is_told = is_settled || !has_lost(other.e.session());
+            untold[0] += usize::from(!is_told);
+            settle_both(trial.spent().logical, is_told, &what, |budget| {
+                [&mut one, &mut other].map(|world| {
+                    world.e.change_options(|o| o.budget = budget.clone());
+                    let done = world.e.settle(&world.store).map(|_| ());
+                    (done, world.spent())
+                })
+            });
+
+            let dir = Room::new();
+            let open = || Shelf::open(&dir.0.join("graph"), Bits, room);
+            let before = || {
+                let mut s = session_before(limits.clone(), &graphs, index);
+                let tip = Graph::open(&world.store, s.revision()).unwrap();
+                if is_settled {
+                    s.settle(&tip).unwrap();
+                } else if index > 0 {
+                    // One result to lose, and all others in doubt.
+                    s.demand(&tip, 0, [1]).unwrap();
+                }
+                (s, tip)
+            };
+            let ((mut one, tip), (mut saved, _), (mut trial, _)) = (before(), before(), before());
+            trial.settle(&tip).unwrap();
+            open().save(NAME, &world.store, &mut saved).unwrap();
+            dir.lose(loss);
+            let opened = open().resume(NAME, Toy::default(), &world.store, limits.clone());
+            let mut other = opened.unwrap().unwrap();
+            let is_told = is_settled || !has_lost(&other);
+            untold[1] += usize::from(!is_told);
+            settle_both(trial.spent().logical, is_told, &what, |budget| {
+                [&mut one, &mut other].map(|s| {
+                    s.change_options(|o| o.budget = budget.clone());
+                    (s.settle(&tip).map(|_| ()), s.spent())
+                })
+            });
+        }
+    }
+    assert!(untold.iter().all(|count| *count > 0), "{untold:?}");
+}
+/// Bringing back what a limit dropped has a bound that the caller sets, and says how
+/// much it was.
+#[test]
+fn bringing_back_what_was_dropped_can_be_bounded() {
+    const NAME: &str = "main";
+    let open = |restoring| {
+        let mut world = World::before(LIMITS, STEPS.len());
+        let dir = Room::new();
+        let shelf = Shelf::open(&dir.0.join("graph"), Bits, 0);
+        let saved = shelf.save_evolution(NAME, &world.store, &mut world.e);
+        saved.unwrap();
+        let limits = Options {
+            restoring,
+            ..LIMITS
+        };
+        let opened = shelf.resume_evolution(NAME, Toy::default(), &mut world.store, limits);
+        world.e = opened.unwrap().unwrap();
+        world
+    };
+    let mut free = open(Work::UNLIMITED);
+    free.e.settle(&free.store).unwrap();
+    let needed = free.spent().restoring;
+    assert!(needed.operations > 0);
+    assert_eq!(free.spent().logical, Work::default());
+    let none = Work {
+        operations: 0,
+        ..Work::UNLIMITED
+    };
+    let mut bound = open(none);
+    let refused = bound.e.settle(&bound.store).map(|_| ()).unwrap_err();
+    let expected = Refusal::Budget(Measure::Restoring, Resource::Operations);
+    assert_eq!(refused, expected);
+    assert_eq!(bound.spent().restoring.operations, 0);
 }

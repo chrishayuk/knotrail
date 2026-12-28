@@ -14,7 +14,7 @@ use super::{
     memo::{Recall, Recalled},
     progress::{ArchiveId, Saved, SavedIn},
     timeline::{Held, Kept},
-    Codec, Evolution, Evolve, Evolved, Operations, Options, Refusal, Session,
+    Codec, Evolution, Evolve, Evolved, Operations, Options, Refusal, Session, Subject,
 };
 use crate::{
     database::{connect, create, has_table, log_ahead, patiently},
@@ -170,7 +170,7 @@ impl<C: Codec> Archive<C> {
     {
         // It keeps one commit, and that of an evolution or of a session that
         // moved on at a later tick is not all there is to know.
-        if session.is_driven() || !session.state().revisions.is_fixed() {
+        if session.subject() == Subject::Evolution || !session.state().revisions.is_fixed() {
             return Err(Error::Unsupported.into());
         }
         self.store(name, &layout::SESSION, session)
@@ -355,7 +355,8 @@ impl<C: Codec> Archive<C> {
         else {
             return Ok(None);
         };
-        let resumed = Evolution::resume(session, store).map_err(Unresumed::Refused)?;
+        let base = [(0, session.revision())];
+        let resumed = Evolution::resume(session, store, &base, 0).map_err(Unresumed::Refused)?;
         Ok(Some(resumed))
     }
     fn find_session<O>(

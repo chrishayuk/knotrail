@@ -73,6 +73,10 @@ impl<V> Memo<V> {
         }
         self.shrink();
     }
+    /// Give up all of it.
+    pub fn clear(&mut self) {
+        *self = Self::new(self.capacity);
+    }
     pub fn resize(&mut self, capacity: usize) {
         self.capacity = capacity;
         self.shrink();

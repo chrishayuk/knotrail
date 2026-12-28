@@ -5,6 +5,8 @@
 //! changes any of it renews the digest in the same transaction, and compares it
 //! before. Nothing is ever added up again from the rows to put a difference right,
 //! because that would hide the damage.
+#[cfg(feature = "compute")]
+use super::{heads, notes, sessions};
 use super::{
     meta::{recognise, Recognised},
     sql,
@@ -124,6 +126,10 @@ pub(crate) fn change(tx: &Connection, part: Damage, by: Tally) -> Result<(), Fai
 }
 /// The digest that is there, and the one that fits everything else.
 fn digests(db: &Connection) -> Result<(Pin, Pin), Failure> {
+    digests_with(db, sql::SUMS)
+}
+/// The same with these of the sums.
+fn digests_with(db: &Connection, sums: &str) -> Result<(Pin, Pin), Failure> {
     let mut stmt = db.prepare_cached(sql::META)?;
     let mut rows = stmt.query([])?;
     let damaged = Failure::Damaged(Damage::Repository);
@@ -139,7 +145,7 @@ fn digests(db: &Connection) -> Result<(Pin, Pin), Failure> {
     }
     type Add = fn(Row, &rusqlite::Row<'_>) -> rusqlite::Result<Row>;
     let lists: [(&str, Add); 3] = [
-        (sql::SUMS, |row, r| {
+        (sums, |row, r| {
             let row = row.text(r.get_ref(0)?.as_str()?).number(r.get(1)?);
             Ok(row.blob(&r.get::<_, Pin>(2)?))
         }),
@@ -179,6 +185,19 @@ pub(crate) fn check(db: &Connection) -> Result<(), Failure> {
 /// The digest that covers everything else here. Ask [`check`] before.
 pub(super) fn digest(db: &Connection) -> Result<Pin, Failure> {
     Ok(digests(db)?.0)
+}
+/// Compare every list with its sum, and return a digest of all that no save of a session
+/// changes once its commits are written. The digest in the file is left out, since it is
+/// renewed only at the end. None if this is no repository.
+#[cfg(feature = "compute")]
+pub(crate) fn standing(tx: &Connection) -> Result<Option<Pin>, Failure> {
+    if !sessions::is_sealed(tx)? {
+        return Ok(None);
+    }
+    heads::all(tx)?;
+    notes::check(tx)?;
+    sessions::check(tx)?;
+    Ok(Some(digests_with(tx, sql::OTHER_SUMS)?.1))
 }
 /// Seal what this transaction has changed. Only for one that began with [`check`],
 /// or it would seal damage.

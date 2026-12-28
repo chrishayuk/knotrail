@@ -1,5 +1,5 @@
 //! Results by cause, whichever sessions they hold in.
-use super::sql;
+use super::{gate::Sound, sql};
 use crate::{
     compute::{
         timeline::{Held, Kept},
@@ -154,7 +154,7 @@ pub(super) fn each(
     }
     Ok(())
 }
-/// The result with a number, which is there. None if it is damaged.
+/// The result with a number. None if it is damaged or not found.
 pub(super) fn numbered<C: Codec>(
     db: &Connection,
     codec: &C,
@@ -162,8 +162,8 @@ pub(super) fn numbered<C: Codec>(
 ) -> rusqlite::Result<Option<Kept<C::Value>>> {
     let mut find = db.prepare_cached(sql::RESULT)?;
     let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, Bytes::columns(r, 1)?));
-    let (cause, bytes): (Pin, Bytes) = find.query_row([number], row)?;
-    Ok(bytes.read(codec, cause))
+    let found: Option<(Pin, Bytes)> = find.query_row([number], row).optional()?;
+    Ok(found.and_then(|(cause, bytes)| bytes.read(codec, cause)))
 }
 pub(super) fn add(db: &Connection, codec: &Pin, cause: &Pin, new: &Bytes) -> rusqlite::Result<i64> {
     let mut add = db.prepare_cached(sql::ADD_RESULT)?;
@@ -177,16 +177,15 @@ pub(super) fn add(db: &Connection, codec: &Pin, cause: &Pin, new: &Bytes) -> rus
     ])
 }
 /// Put a whole result in the place of a damaged one of the same cause.
-pub(super) fn replace(db: &Connection, number: i64, new: &Bytes) -> rusqlite::Result<()> {
-    let mut set = db.prepare_cached(sql::SET_RESULT)?;
-    set.execute(params![
+/// Returns how many rows that changed.
+pub(super) fn replace(sound: &Sound<'_>, number: i64, new: &Bytes) -> rusqlite::Result<usize> {
+    sound.set_result(params![
         number,
         new.kind,
         new.identity,
         new.value,
         new.digest
-    ])?;
-    Ok(())
+    ])
 }
 /// Drop the oldest result that holds at no tick. Returns its digest and size.
 pub(super) fn drop_free(db: &Connection) -> rusqlite::Result<Option<(Pin, u64)>> {

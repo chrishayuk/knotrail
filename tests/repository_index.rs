@@ -204,6 +204,53 @@ fn named_sessions(file: &Path) -> i64 {
     let db = rusqlite::Connection::open(file).unwrap();
     db.query_row(count, [], |r| r.get(0)).unwrap()
 }
+/// SQLite finds that the index does not fit its table, so nothing is dropped any more. In a
+/// recovered repository the index is made again, and a compaction keeps what it hid.
+#[test]
+fn what_an_index_hides_is_recovered_and_can_be_compacted() {
+    let hidden = Hidden::new();
+    let whole = fs::read(hidden.desk.scratch.file()).unwrap();
+    for (name, table) in [(SESSION, "session"), (EVOLUTION, "session"), (KIND, "note")] {
+        let copy = hidden.desk.scratch.copy("hidden-index");
+        let file = copy.file();
+        let index = page_of(&file, &format!("sqlite_autoindex_knotrail_{table}_1"));
+        let mut names = whole[index.clone()].windows(name.len());
+        let at = index.start + names.position(|bytes| bytes == name.as_bytes()).unwrap();
+        let mut bytes = whole.clone();
+        bytes[at + 1] ^= 1;
+        fs::write(&file, &bytes).unwrap();
+        let refused = quick(&file).unwrap().compact(&hidden.store, &[], LIMIT);
+        assert!(
+            matches!(refused, Err(Failure::File(_))),
+            "{name}: {refused:?}"
+        );
+        assert!(bytes == fs::read(&file).unwrap(), "{name}");
+
+        for (what, act) in ACTS {
+            let dir = Scratch::new("hidden-recovered");
+            let (mut new, done) = Repository::recover(&file, &dir.file()).unwrap();
+            assert_eq!(done.indexes, 1, "{name}");
+            assert!(bytes == fs::read(&file).unwrap(), "{name}");
+            let sessions = sessions_of(&mut new).unwrap();
+            assert_eq!(
+                act(&hidden, &mut new, &sessions, &dir.0),
+                Some(true),
+                "{name}, {what}"
+            );
+            assert!(have(&new, &hidden.commits), "{name}, {what}");
+            assert_eq!(
+                named_sessions(&dir.file()),
+                named_sessions(&file),
+                "{name}, {what}"
+            );
+            assert_eq!(
+                Repository::check_file(&dir.file()).unwrap(),
+                [""; 0],
+                "{name}, {what}"
+            );
+        }
+    }
+}
 /// One of the two is changed, before the repository is opened or while it is open.
 #[test]
 fn a_name_that_changed_in_an_index_alone_does_not_hide_the_row() {
@@ -247,6 +294,8 @@ fn a_name_that_changed_in_an_index_alone_does_not_hide_the_row() {
                 .and_then(|sessions| act(&hidden, &mut repo, sessions, &copy.0));
             outcomes[usize::from(said.is_some())] += 1;
             let is_right = match is_in_index(at) {
+                // SQLite checks the indexes too before anything is dropped.
+                true if what == "compact" => said.is_none(),
                 true => said == Some(true),
                 false => said != Some(false),
             };
