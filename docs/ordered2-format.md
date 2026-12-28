@@ -266,8 +266,8 @@ For the sum a digest counts as four u64, little endian. Each of them is added up
 **What helps with damaged segments, in this order:**
 
 1. **The last good backup.** Nothing else brings everything back.
-2. **`Repository::recover`, if only the order of rows, an index or saved results are wrong.**
-3. **Branch by branch, what can still be read.** `load` with `Verify::Now` refuses the whole repository if one segment cannot be read, so load with `Verify::OnRead`. Ask `verify_history` for the tip of a branch, and give those that pass to `Repository::restore`. If a tip does not pass, one of the commits before it may, if you know it. **Sessions, and commits that no branch reaches, are not saved that way,** and often not every branch.
+2. **`Repository::recover`, if only the order of rows, an index or saved results are wrong.** It copies the whole file first, so it refuses if a page of an index or of saved results cannot be read at all. The third way still works then for graphs, and not for sessions.
+3. **Branch by branch, what can still be read.** `load` with `Verify::Now` refuses the whole repository if one segment cannot be read, so open a copy with `Repository::open` and load with `Verify::OnRead`. `Repository::look` reads everything at once. Ask `verify_history` for the tip of a branch, and give those that pass to `Repository::restore`. If a tip does not pass, one of the commits before it may, if you know it. **Sessions, and commits that no branch reaches, are not saved that way,** and often not every branch.
 
 In four damaged files in which a page of parts was there twice, `load` with `Verify::Now` and `recover` refused all four. The third way brought out 2 of 7 branches whole. Of the other five a commit 2 to 8 before the tip still passed and could be restored. The test knew these commits. Notes could be read in all four.
 

@@ -159,7 +159,8 @@ impl From<rusqlite::Error> for Failure {
 #[cfg(feature = "sqlite")]
 impl crate::read_only::Refusal for Failure {
     const REPAIR: &'static str = "opening it once with Repository::open repairs it, \
-        or with Repository::create if it was stopped while creating";
+        or with Repository::create if it was stopped while creating. That writes to it, so copy \
+        the file, its log and its packs first";
 
     fn refused(kind: io::ErrorKind, what: &str, file: &std::path::Path) -> Self {
         super::place::at(kind, what, file).into()

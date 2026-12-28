@@ -287,7 +287,10 @@ impl Repository {
     /// system clock, on which nothing rests. Backups keep it, and [`Self::check_heads`]
     /// gives it.
     ///
-    /// If this is refused, take the last good backup. Without one, load with
+    /// It copies the whole file first, so it also refuses if a page of an index or of saved
+    /// results cannot be read, though neither is taken over.
+    ///
+    /// If this is refused, take the last good backup. Without one, open a copy and load with
     /// [`Verify::OnRead`], ask [`verify_history`](crate::ordered2::verify_history) for each
     /// branch, and give those that pass to [`Self::restore`]. That can be some of them or
     /// none. It saves no session, no commit that only a session needs, and not the note above.

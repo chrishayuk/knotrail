@@ -30,10 +30,11 @@ const WHOLE: usize = 2 * size_of::<Pin>();
 const REPEATED: usize = 5;
 /// What helps with a damaged file, the best first.
 const HELP: &str =
-    "Write nothing more to this file, and keep a copy of it with its log and packs. \
+    "Write nothing more to this file, and copy it with its log and packs before anything else. \
     Then take the last good backup. Without one, Repository::recover makes a new repository if \
     only the order of rows, an index or saved results are wrong. That includes rows missing from \
-    an index. Otherwise load with Verify::OnRead and give \
+    an index. It refuses if a page of an index or of saved results cannot be read. Otherwise \
+    open a copy with Repository::open, load with Verify::OnRead and give \
     Repository::restore the branches that verify_history still accepts. That leaves out \
     sessions, commits that no branch reaches and every other branch";
 
