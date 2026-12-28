@@ -26,7 +26,7 @@ use crate::{
         sessions::{self, Listed},
         sum::Sum,
         wire::{Reader, Writer},
-        Failure,
+        Damage, Failure,
     },
     Error, Id, Pin,
 };
@@ -448,7 +448,7 @@ where
         }
         None => {
             let columns = params![name, FORMAT, [0u8; 0], [0u8; 32]];
-            tx.execute(sql::ADD_SESSION, columns)?;
+            seal::one_row(tx.execute(sql::ADD_SESSION, columns)?, Damage::Sessions)?;
             let id = tx.last_insert_rowid();
             sessions::changed(tx, None, id)?;
             write(id, &first)?;
@@ -498,7 +498,8 @@ fn set(tx: &Transaction<'_>, id: i64, name: &str, row: &SessionRow) -> Result<u6
     let content = row.write();
     let digest = digest(name, &content);
     let before = sessions::one(tx, id)?;
-    tx.execute(sql::SET_SESSION, params![id, content, digest])?;
+    let written = tx.execute(sql::SET_SESSION, params![id, content, digest])?;
+    seal::one_row(written, Damage::Sessions)?;
     sessions::changed(tx, Some(before), id)?;
     Ok(content.len() as u64)
 }

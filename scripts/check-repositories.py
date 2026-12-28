@@ -79,8 +79,10 @@ def check_lists(tables):
     require(set(kept) == set(list(SUMS)[:2 + has_sessions]), "other lists than there should be")
     for part, (rows, total) in kept.items():
         table, columns = SUMS[part]
-        found = [digest(table, encode(row)) for row in
-                 tables.execute(f"SELECT {columns} FROM {table} NOT INDEXED")]
+        rows_there = tables.execute(f"SELECT {columns} FROM {table} NOT INDEXED").fetchall()
+        keys = [row[0] for row in rows_there]
+        require(keys == sorted(set(keys)), f"a list of {part} that is out of order")
+        found = [digest(table, encode(row)) for row in rows_there]
         words = zip(*(struct.unpack("<4Q", each) for each in found)) if found else [(0,)] * 4
         added = struct.pack("<4Q", *(sum(word) % 2**64 for word in words))
         require((len(found), added) == (rows, total), f"a damaged list of {part}")

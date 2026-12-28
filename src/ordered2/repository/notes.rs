@@ -60,11 +60,14 @@ fn all(db: &Connection, kind: Option<&str>) -> Result<Vec<Held>, Failure> {
         Ok((r.get(0)?, Held { kind, pin, data }))
     })?;
     let (mut found, mut notes) = (Tally::default(), vec![]);
+    let mut sequences = vec![];
     for row in rows {
         let (sequence, note) = row?;
         found.add(&digest(sequence, &note.kind, &note.pin));
+        sequences.push(sequence);
         notes.push(note);
     }
+    seal::in_order(&sequences, Damage::Notes)?;
     seal::compare(db, Damage::Notes, found)?;
     Ok(notes)
 }

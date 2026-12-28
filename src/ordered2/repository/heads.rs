@@ -26,6 +26,8 @@ pub(super) fn all(db: &Connection) -> Result<Vec<(String, Pin, i64)>, Failure> {
         found.add(&is);
         heads.push((branch, tip, commits));
     }
+    let names: Vec<&str> = heads.iter().map(|head| head.0.as_str()).collect();
+    seal::in_order(&names, Damage::Branches)?;
     seal::compare(db, Damage::Branches, found)?;
     Ok(heads)
 }
@@ -58,7 +60,8 @@ pub(super) fn fill(tx: &Transaction<'_>, heads: &[(&str, (Pin, i64))]) -> Result
     let mut add = tx.prepare_cached(sql::START_HEAD)?;
     for (branch, head) in heads {
         let new = digest(branch, *head);
-        add.execute(params![branch, head.0, head.1, new])?;
+        let added = add.execute(params![branch, head.0, head.1, new])?;
+        seal::one_row(added, Damage::Branches)?;
         by.add(&new);
     }
     seal::change(tx, Damage::Branches, by)
@@ -71,8 +74,9 @@ pub(super) fn advance(
     to: (Pin, i64),
 ) -> Result<(), Failure> {
     let new = digest(branch, to);
-    tx.prepare_cached(sql::MOVE_HEAD)?
-        .execute(params![branch, to.0, to.1, new])?;
+    let mut set = tx.prepare_cached(sql::MOVE_HEAD)?;
+    let moved = set.execute(params![branch, to.0, to.1, new])?;
+    seal::one_row(moved, Damage::Branches)?;
     let mut by = Tally::default();
     by.take(&digest(branch, from));
     by.add(&new);

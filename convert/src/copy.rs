@@ -59,8 +59,11 @@ impl Copy {
         }
         // Not relative, since SQLite takes a name that begins with file: for a URI.
         let to = checked(path::absolute(to))?;
-        let scratch = Scratch(beside(&to, &format!(".reading-{}", process::id())));
-        checked(fs::create_dir(&scratch.0))?;
+        let scratch = beside(&to, &format!(".reading-{}", process::id()));
+        // Only what was made here is removed again. A converter on another machine can
+        // have the same number.
+        checked(fs::create_dir(&scratch))?;
+        let scratch = Scratch(scratch);
         let copy = scratch.0.join("old");
         for (suffix, _) in FILES.iter().zip(&before).filter(|(_, info)| info.is_some()) {
             checked(fs::copy(beside(&real, suffix), beside(&copy, suffix)))?;

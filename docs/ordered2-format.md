@@ -179,7 +179,7 @@ The result must be the state that the commit names. That is what makes a history
 
 A repository is a SQLite 3 database and pack files beside it. This is repository format 2, written since v0.9. Format 1 was only in development versions, and nothing reads it. The database can have a write-ahead log beside it, whose name ends in `-wal`. A reader has to go through SQLite or read that log too.
 
-The header of the database has the `application_id` 1263817292, the bytes `KTRL`. Refuse any other as no repository. A database without it that has a table `ordered2_head` is a repository of an older format, written by v0.4 to v0.8. `knotrail-convert` converts it.
+The header of the database has the `application_id` 1263817292, the bytes `KTRL`. Refuse any other as no repository, also while the file is open and has these tables. A database without it that has a table `ordered2_head` is a repository of an older format, written by v0.4 to v0.8. `knotrail-convert` converts it.
 
 All tables are `STRICT`. A pin or a random number is a blob of 32 bytes. Refuse a negative number. **Read `knotrail_meta` first and compare its [digest](#the-seal), then `knotrail_feature`,** and nothing else before both are accepted. Ignore tables that are not described here: a feature names those that matter.
 
@@ -230,6 +230,7 @@ For the sum a digest counts as four u64, little endian. Each of them is added up
 
 - compares the digest of `knotrail_meta` before it believes anything else.
 - compares the number of rows and their sum with the whole table before it uses any row, and refuses the table otherwise. Each branch is compared with its own digest too, so that a writer can check the one that it moves.
+- refuses a table whose rows do not come in ascending order of `branch`, `sequence` or `id` when it is read from its beginning. The sum does not depend on the order, so it cannot show that two rows have changed places on their page. A search can then miss a row that is there.
 - **believes "there is none" only of the rows that it has just added up, and never of a second query.** SQLite may answer that from an index, which is another copy of the names. So the rows are read from the table itself, with `NOT INDEXED`.
 - does all of this in one read transaction. Between two, somebody else can have written, and a whole file would seem damaged.
 - takes `knotrail_session` that is missing for damage if the feature `sessions` is there.
@@ -239,6 +240,7 @@ For the sum a digest counts as four u64, little endian. Each of them is added up
 - reads `knotrail_meta` in the transaction that writes and compares its digest, each time that it changes something here. Nothing of it is kept in memory.
 - takes the digest of the row as it was found out of the sum, adds that of the new one, and writes the sum and the digest of `knotrail_meta` in the same transaction. So whatever undoes the change undoes these too, and moving a branch costs the same however many there are.
 - compares the whole table before it says that there is no such row, and before it makes a branch or a session. A note is only added, and what is wrong with the others stays visible.
+- knows how many rows each of its statements has to change, which is one, and gives the whole transaction up otherwise. An `UPDATE` that finds no row is no error to SQLite.
 - **never makes a sum again from the rows to put a difference right.** That would seal the damage. A damaged row that is written later leaves the sum wrong for good, and that is meant.
 
 **Can two changes cancel out?** Each digest covers a key that no other row has, so no two are equal, and equal ones would add up, where an exclusive or would lose both. Two rows that swap their tips have two other digests. For damage that knows nothing of the digests, the chance to fit the sum is 1 in 2^256.

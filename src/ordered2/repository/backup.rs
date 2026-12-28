@@ -2,7 +2,7 @@
 use super::{
     files::{exists, replace, take, unread, Files},
     heads,
-    meta::{may_write, random, State},
+    meta::{self, may_write, random},
     notes, seal,
     segments::packs,
     sessions, sql, Durability, Repository,
@@ -15,7 +15,7 @@ use crate::{
     },
     Error,
 };
-use rusqlite::{params, OpenFlags};
+use rusqlite::OpenFlags;
 use std::{
     fs::{self, File},
     io,
@@ -90,7 +90,7 @@ impl Repository {
         heads::all(&db)?;
         notes::check(&db)?;
         sessions::check(&db)?;
-        db.execute(sql::NEW_COPY, params![files.copy, State::BeingMade as i64])?;
+        meta::set_copy(&db, &files.copy)?;
         seal::renew(&db)?;
         for pack in packs(&db, files)? {
             files.write_new(replace, |partial, file| {
@@ -103,8 +103,7 @@ impl Repository {
                 Ok((pack.path.clone(), ()))
             })?;
         }
-        db.execute(sql::SET_STATE, [State::Complete as i64])?;
-        seal::renew(&db)?;
+        meta::complete(&db)?;
         db.close().map_err(|(_, e)| e)?;
         Ok(())
     }

@@ -175,7 +175,7 @@ A `Failure` of a repository or of an archive adds errors of files and of the dat
 - Results that were finished may stay in memory, within `Options::remembered`. They only make a later call cheaper.
 - An evolution can leave commits in the store in memory. No branch names them.
 - A saved result that was found damaged is counted, and the next save replaces it.
-- A publication or compaction that ends early can leave a file that no repository names. `unreferenced` lists such files.
+- A publication or compaction that ends early can leave a file that no repository names. `unreferenced` lists such files. A call that fails removes only packs that it has made itself, and none if the repository is damaged. A pack that was there before stays, whether a row names it or not.
 
 ## 7. Resource accounting
 

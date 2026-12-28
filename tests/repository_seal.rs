@@ -328,6 +328,89 @@ fn a_name_that_changed_in_an_index_alone_does_not_hide_the_row() {
     assert!(outcomes[0] >= 2 && outcomes[1] >= 2);
 }
 
+// ---- Rows that are out of order ----
+
+/// Exchange two rows on the only page of a table. All of them are there, so the sum
+/// fits, but a search for one of them can go past it.
+fn exchange(file: &Path, table: &str, (i, j): (usize, usize)) {
+    const PAGE: usize = 4096;
+    /// Of a page that has no page below it. Behind it are the places of the rows.
+    const HEADER: usize = 8;
+    let db = Connection::open(file).unwrap();
+    let root = "SELECT rootpage FROM sqlite_schema WHERE name=?1";
+    let root: i64 = db.query_row(root, [table], |r| r.get(0)).unwrap();
+    let root = usize::try_from(root).unwrap();
+    drop(db);
+    let mut bytes = fs::read(file).unwrap();
+    let page = &mut bytes[PAGE * (root - 1)..][..PAGE];
+    assert!(usize::from(page[4]) > j, "too few rows in {table}");
+    for byte in 0..2 {
+        page.swap(HEADER + 2 * i + byte, HEADER + 2 * j + byte);
+    }
+    fs::write(file, bytes).unwrap();
+}
+const PAIRS: [(usize, usize); 3] = [(0, 1), (0, 2), (1, 2)];
+
+/// A publication is there or it is refused, and never only acknowledged.
+#[test]
+fn a_branch_that_a_write_does_not_find_is_never_said_to_have_moved() {
+    let mut refused = 0;
+    for pair in PAIRS {
+        let desk = Desk::new("order-moved");
+        exchange(&desk.scratch.file(), "knotrail_head", pair);
+        let tips = || {
+            let db = desk.db();
+            let mut all = db.prepare("SELECT tip FROM knotrail_head").unwrap();
+            let all = all.query_map([], |r| r.get::<_, Pin>(0)).unwrap();
+            all.map(Result::unwrap).collect::<Vec<_>>()
+        };
+        let before = tips();
+        let next = &desk.sample.next;
+        match desk.open().publish(MAIN, next, &[]) {
+            Ok(_) => assert!(tips().contains(&next.pin()), "{pair:?}"),
+            out => {
+                assert_eq!(damaged(out), Damage::Branches, "{pair:?}");
+                assert_eq!(tips(), before, "{pair:?}");
+                refused += 1;
+            }
+        }
+    }
+    assert!(refused > 0);
+}
+#[test]
+fn a_list_that_is_out_of_order_is_refused() {
+    for pair in PAIRS {
+        for (table, part) in [
+            ("knotrail_head", Damage::Branches),
+            ("knotrail_note", Damage::Notes),
+            ("knotrail_session", Damage::Sessions),
+        ] {
+            let desk = Desk::new("order-read");
+            let file = desk.scratch.file();
+            let mut repo = desk.open();
+            desk.save(&mut repo, "second", &mut desk.session([3]));
+            desk.save(&mut repo, "third", &mut desk.session([4]));
+            let store = repo.load(Verify::Now).unwrap();
+            drop(repo);
+            exchange(&file, table, pair);
+            let repo = desk.open();
+            let at = format!("{table} {pair:?}");
+            let asked = match part {
+                Damage::Branches => repo.branches().map(drop),
+                Damage::Notes => repo.notes(WHY).map(drop),
+                _ => match look(&repo, &file, PUPIL) {
+                    Err(Failed::Store(failure)) => Err(failure),
+                    out => panic!("{at}: {out:?}"),
+                },
+            };
+            assert_eq!(damaged(asked), part, "{at}");
+            assert_eq!(damaged(repo.check_heads(&store, LIMIT)), part, "{at}");
+            let to = backup_in(&desk.scratch.0);
+            assert_eq!(damaged(repo.backup(&to).map(drop)), part, "{at}");
+        }
+    }
+}
+
 // ---- Every bit ----
 
 type Answer = (
@@ -531,6 +614,110 @@ fn sessions_elsewhere_have_no_sum() {
     _ = tables::save(&tx, &[7; 32], PUPIL, &Bytes, &desk.session([5]), None).unwrap();
     assert!(tables::look(&tx, &[7; 32], PUPIL).unwrap().is_some());
     assert!(tables::look(&tx, &[7; 32], "never").unwrap().is_none());
+}
+
+/// Without the mark in its header the file still has the tables of a repository. So
+/// nobody takes it for a database without sums, where a lost session looks as if it
+/// had never been.
+#[test]
+fn a_repository_without_its_mark_does_not_lose_a_session_silently() {
+    for loss in [
+        "",
+        "DELETE FROM knotrail_session",
+        "DROP TABLE knotrail_session",
+    ] {
+        let desk = Desk::new("mark");
+        let mut repo = desk.open();
+        let sessions = Arc::new(Sessions::of(&mut repo, Bytes, 1 << 20).unwrap());
+        let store = repo.load(Verify::Now).unwrap();
+        desk.run(&format!("PRAGMA application_id=0; {loss}"));
+        let Err(Failed::Store(looked)) = sessions.look(&repo, PUPIL) else {
+            panic!("{loss}");
+        };
+        assert_eq!(damaged::<()>(Err(looked)), Damage::Repository, "{loss}");
+        let packed = repo.compact(&store, &[], LIMIT);
+        assert_eq!(damaged(packed), Damage::Repository, "{loss}");
+        assert_eq!(damaged(repo.head(MAIN)), Damage::Repository, "{loss}");
+        // The same through a connection of somebody else.
+        let found = look(&repo, &desk.scratch.file(), PUPIL);
+        assert!(!matches!(found, Ok(None)), "{loss}");
+        let mut db = desk.db();
+        let tx = db.transaction().unwrap();
+        let new = desk.session([5]);
+        let saved = tables::save(&tx, &repo.lineage(), "new", &Bytes, &new, None);
+        assert!(saved.is_err(), "{loss}");
+    }
+}
+
+// ---- What a failed call may remove ----
+
+fn packs(desk: &Desk) -> Vec<String> {
+    let names = fs::read_dir(&desk.scratch.0).unwrap();
+    let names = names.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    let mut packs: Vec<_> = names.filter(|name| name.ends_with(".pack")).collect();
+    packs.sort();
+    packs
+}
+const LOSS: &str = "DELETE FROM knotrail_pack";
+const FULL: &str = "CREATE TRIGGER full BEFORE INSERT ON knotrail_pack
+     BEGIN SELECT RAISE(ABORT,'full'); END";
+/// The row that names a pack is lost, with or without a seal that says so. The file
+/// holds the only copy, and a call that would have made the same one fails.
+#[test]
+fn a_failed_publication_removes_no_pack_that_was_there() {
+    for (loss, is_sealed) in [("", false), (LOSS, false), (LOSS, true)] {
+        let desk = Desk::new("again");
+        let mut repo = desk.open();
+        let next = &desk.sample.next;
+        repo.publish_packed(MAIN, next, &[]).unwrap();
+        let before = packs(&desk);
+        desk.run(loss);
+        if is_sealed {
+            seal::seal_meta(&desk.db());
+        }
+        match repo.publish_packed(MAIN, next, &[]) {
+            Err(Failure::Graph(Error::Stale)) => assert!(is_sealed || loss.is_empty()),
+            out => assert_eq!(damaged(out), Damage::Repository),
+        }
+        assert_eq!(packs(&desk), before, "{loss} {is_sealed}");
+    }
+}
+#[test]
+fn a_failed_compaction_removes_no_pack_that_was_there() {
+    for (loss, is_sealed) in [("", false), (LOSS, false), (LOSS, true)] {
+        let desk = Desk::new("compact-again");
+        let mut repo = desk.open();
+        let store = repo.load(Verify::Now).unwrap();
+        repo.compact(&store, &[], LIMIT).unwrap();
+        let before = packs(&desk);
+        desk.run(&format!("{loss}; {FULL}"));
+        if is_sealed {
+            seal::seal_meta(&desk.db());
+        }
+        match repo.compact(&store, &[], LIMIT) {
+            Err(Failure::Database(e)) => assert!(e.to_string().contains("full"), "{e}"),
+            out => assert_eq!(damaged(out), Damage::Repository),
+        }
+        assert_eq!(packs(&desk), before, "{loss} {is_sealed}");
+    }
+}
+/// What the call itself has made goes, unless the repository is damaged. Then nobody
+/// can say what is needed, and a file too many does no harm.
+#[test]
+fn a_failed_call_removes_what_it_made_and_nothing_if_there_is_damage() {
+    let desk = Desk::new("own");
+    let mut repo = desk.open();
+    let before = packs(&desk);
+    desk.run(FULL);
+    let next = &desk.sample.next;
+    assert!(repo.publish_packed(MAIN, next, &[]).is_err());
+    assert_eq!(packs(&desk), before);
+    desk.run("DROP TRIGGER full; UPDATE knotrail_sum SET rows=rows+1 WHERE part='notes'");
+    let out = repo.publish_packed(MAIN, next, &[]);
+    assert_eq!(damaged(out), Damage::Repository);
+    let after = packs(&desk);
+    assert_eq!(after.len(), before.len() + 1);
+    assert!(before.iter().all(|pack| after.contains(pack)));
 }
 
 // ---- Kinds of notes ----

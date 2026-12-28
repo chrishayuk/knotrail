@@ -66,10 +66,16 @@ impl Files {
         self.beside(&format!("{}.{PACK}", hex(pin)))
     }
     /// Write a complete pack under its final name before any row names it.
+    ///
+    /// Only if no file had that name before is it added to `made`, also if this fails
+    /// after that. Nothing else tells whose it is: one that was there can be the only
+    /// copy of what it holds, although no row names it any more.
     pub fn install(
         &self,
+        made: &mut Vec<Pack>,
         fill: impl FnOnce(&mut BufWriter<File>) -> Result<Pin, Failure>,
     ) -> Result<Pack, Failure> {
+        let mut is_new = false;
         let pack = self.write_new(replace, |partial, file| {
             let mut out = BufWriter::with_capacity(WRITE_BUFFER, file);
             let pin = fill(&mut out)?;
@@ -77,8 +83,10 @@ impl Files {
                 .map_err(io::IntoInnerError::into_error)?
                 .sync_all()?;
             let pack = Pack::measure(partial, pin, self.pack(&pin))?;
+            is_new = !pack.path.try_exists()?;
             Ok((pack.path.clone(), pack))
         })?;
+        made.extend(is_new.then(|| pack.clone()));
         File::open(directory(&self.file))?.sync_all()?;
         Ok(pack)
     }

@@ -4,7 +4,7 @@ use super::{
     files::{take, Files},
     heads,
     levels::add_pack,
-    meta::{self, random, State},
+    meta::{self, random},
     notes, seal,
     segments::packs,
     sql, Note, Repository,
@@ -18,7 +18,7 @@ use crate::{
     },
     Error, Pin,
 };
-use rusqlite::{params, Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags};
 use std::{
     fs::{self, File},
     io::ErrorKind::InvalidData,
@@ -85,11 +85,11 @@ fn fill(
     db.execute_batch(sql::NO_JOURNAL)?;
     let tx = db.transaction()?;
     meta::begin(&tx)?;
-    tx.execute(sql::NEW_COPY, params![files.copy, State::BeingMade as i64])?;
+    meta::set_copy(&tx, &files.copy)?;
     let tips: Vec<Pin> = branches.iter().map(|(_, tip)| *tip).collect();
     let order = Walk::default().add(store, &tips, limit)?;
     if !order.is_empty() {
-        let pack = files.install(|out| store.pack(&order, out))?;
+        let pack = files.install(&mut vec![], |out| store.pack(&order, out))?;
         add_pack(&tx, &pack)?;
     }
     let mut heads = vec![];
@@ -106,8 +106,7 @@ fn fill(
     seal::renew(&tx)?;
     tx.commit()?;
     check(&db, files, branches, limit)?;
-    db.execute(sql::SET_STATE, [State::Complete as i64])?;
-    seal::renew(&db)?;
+    meta::complete(&db)?;
     db.close().map_err(|(_, e)| e)?;
     Ok(())
 }
