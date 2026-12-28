@@ -113,17 +113,16 @@ pub struct Saved {
     #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
     pub(super) derived: Option<Written>,
     #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
-    sound: (Option<u64>, bool),
+    sound: (Option<Pin>, bool),
 }
 impl Saved {
     #[cfg(feature = "sqlite")]
-    pub(in crate::compute) fn with(&mut self, derived: Written, sound: (Option<u64>, bool)) {
+    pub(in crate::compute) fn with(&mut self, derived: Written, sound: (Option<Pin>, bool)) {
         (self.derived, self.sound) = (Some(derived), sound);
     }
-    /// How many receipts in the repository found a difference by then, if that is
-    /// known, and whether the results of the session count nevertheless.
+    /// A digest of the refutations in the repository by then, if they are known, and whether the results of the session count nevertheless.
     #[cfg(feature = "sqlite")]
-    pub(in crate::compute) fn sound(&self) -> (Option<u64>, bool) {
+    pub(in crate::compute) fn sound(&self) -> (Option<Pin>, bool) {
         self.sound
     }
     #[cfg(feature = "sqlite")]

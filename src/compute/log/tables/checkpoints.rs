@@ -1,5 +1,5 @@
 //! Rows of checkpoints, and what receipts say against them.
-use super::{digest, entry, known, sql, whole, Failed, Known, SessionRow};
+use super::{entry, known, sql, whole, Failed, Known};
 use crate::{
     compute::log::{checkpoint, Checkpoint, Entry, Fact, Kind, Log},
     ordered2::sessions::{self, Listed},
@@ -109,20 +109,4 @@ pub(super) fn attach_all(tx: &Transaction<'_>, known: &Known, log: &mut Log) -> 
         }
     }
     Ok(())
-}
-/// How many receipts in all logs found a difference. None if the row of a session
-/// is damaged, so that this is not known.
-pub(super) fn refuted(tx: &Connection) -> Result<Option<u64>, Failed> {
-    let mut statement = tx.prepare_cached(sql::ALL_SESSIONS)?;
-    let mut rows = statement.query([])?;
-    let mut sum = 0;
-    while let Some(r) = rows.next()? {
-        let (content, name, is): (Vec<u8>, String, Pin) = (r.get(0)?, r.get(1)?, r.get(2)?);
-        let row = SessionRow::read(&content);
-        match row.ok().filter(|_| digest(&name, &content) == is) {
-            Some(row) => sum += row.refuted,
-            None => return Ok(None),
-        }
-    }
-    Ok(Some(sum))
 }

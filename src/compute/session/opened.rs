@@ -4,12 +4,16 @@ use crate::compute::{
     dirty::Written,
     evidence::Filing,
     log::{
-        tables::{Lost, Span, Spans},
+        tables::{Lost, Span, Spans, NOTHING},
         Notes,
     },
     timeline::Held,
     Operations,
 };
+use crate::Pin;
+
+/// No digest of refutations is this one.
+const UNKNOWN: Pin = [u8::MAX; 32];
 
 impl<O: Operations> Session<O> {
     /// Take over what a save says of results. What it does not vouch for stays in
@@ -92,13 +96,13 @@ impl<O: Operations> Session<O> {
     }
     /// Go on behind the last entry of a log, with results from a repository in which
     /// so many receipts had found a difference, of whatever session.
-    pub(in crate::compute) fn opened(&mut self, notes: Notes<O::Value>, sound: Option<u64>) {
+    pub(in crate::compute) fn opened(&mut self, notes: Notes<O::Value>, sound: Option<Pin>) {
         self.state.notes = notes;
         // If it is not known, no number is the right one.
-        self.state.sound = Some(sound.unwrap_or(u64::MAX));
+        self.state.sound = Some(sound.unwrap_or(UNKNOWN));
         // Sessions share results, so the graphs here may have been learned from one
         // that only another session found wrong. Nothing says whether that was before
         // or after it, and the number never falls.
-        self.doubts_learned |= sound != Some(0);
+        self.doubts_learned |= sound != Some(NOTHING);
     }
 }

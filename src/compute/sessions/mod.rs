@@ -395,6 +395,7 @@ impl<C: Codec + 'static> Sessions<C> {
             let written = tables::vouch(&mut ledger, known, session, lacks);
             let (bytes, rows, results) = ledger.written;
             ledger.close()?;
+            put.keep_doubt(gate.tx())?;
             put.confirm(gate.tx())?;
             let changed = Changed {
                 entries: put.entries,

@@ -34,10 +34,10 @@ pub(super) struct State<V> {
     pub lost: Stale,
     /// Kept only for the next save.
     pub dirty: Dirty,
-    /// How many receipts in the repository had found a difference when the results
-    /// here were known to be sound. None if none of them came from there.
+    /// A digest of the refutations in the repository when the results here were known
+    /// to be sound. None if none of them came from there.
     #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
-    pub sound: Option<u64>,
+    pub sound: Option<Pin>,
     /// Whether results may be found by their cause outside the session. Not between
     /// a receipt that found a difference and the save that drops what is there.
     pub is_lent: bool,
