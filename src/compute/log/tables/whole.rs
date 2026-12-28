@@ -6,7 +6,7 @@
 use super::{sql, Failed};
 use crate::ordered2::Failure;
 use rusqlite::{ErrorCode, Transaction};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 /// Damage that leaves every page with its tree: what stands in the rows, their order and
 /// what an index lacks or has too many. A number stands as `#`, and the name of the
@@ -33,6 +33,8 @@ const HEADING: &str = "*** in database main ***";
 pub(super) struct Found {
     /// Within the tables of results, and only what can be repaired there.
     pub derived: Option<String>,
+    /// The same within the rows of ticks, which their own contents can put in order.
+    pub ticks: Option<String>,
     /// The same within any other table.
     pub other: Option<String>,
     /// All else, also what this version of SQLite says for the first time.
@@ -40,20 +42,24 @@ pub(super) struct Found {
 }
 impl Found {
     pub fn is_clean(&self) -> bool {
-        self.derived.is_none() && self.other.is_none() && self.map.is_none()
+        self.derived.is_none() && self.ticks.is_none() && self.beyond().is_none()
     }
-    /// What keeps everybody from repairing the results in place.
-    fn beyond(self) -> Option<String> {
-        self.map.or(self.other)
+    /// What keeps everybody from repairing anything in place.
+    pub fn beyond(&self) -> Option<&String> {
+        self.map.as_ref().or(self.other.as_ref())
     }
 }
 /// Reads the whole file.
 pub(super) fn check(tx: &Transaction<'_>) -> Result<Found, Failed> {
     let mut find = tx.prepare(sql::DERIVED_TREES)?;
-    let trees = find.query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)?.to_string())))?;
-    let trees: Vec<(String, String)> = trees.collect::<rusqlite::Result<_>>()?;
-    let names = BTreeSet::from_iter(trees.iter().map(|(name, _)| name.as_str()));
-    let roots = BTreeSet::from_iter(trees.iter().map(|(_, root)| root.as_str()));
+    let columns = |r: &rusqlite::Row<'_>| {
+        let (name, root, is_tick) = (r.get(0)?, r.get::<_, i64>(1)?, r.get(2)?);
+        Ok([(name, is_tick), (root.to_string(), is_tick)])
+    };
+    // By name and by first page. No name is a number.
+    let trees = find.query_map([], columns)?;
+    let trees: Vec<[(String, bool); 2]> = trees.collect::<rusqlite::Result<_>>()?;
+    let trees = BTreeMap::from_iter(trees.into_iter().flatten());
 
     let mut found = Found::default();
     let mut check = tx.prepare(sql::CHECK)?;
@@ -75,15 +81,12 @@ pub(super) fn check(tx: &Transaction<'_>) -> Result<Found, Failed> {
             .filter(|line| !["ok", "", HEADING].contains(line));
         for line in lines {
             let (what, place) = parts(line);
-            let is_derived = match what.as_str() {
-                ORDER => Some(roots.contains(place)),
-                what if IN_PLACE.contains(&what) => Some(names.contains(place)),
-                _ => None,
-            };
-            let kind = match is_derived {
-                Some(true) => &mut found.derived,
-                Some(false) => &mut found.other,
-                None => &mut found.map,
+            let is_in_place = what == ORDER || IN_PLACE.contains(&what.as_str());
+            let kind = match (is_in_place, trees.get(place)) {
+                (false, _) => &mut found.map,
+                (true, Some(false)) => &mut found.derived,
+                (true, Some(true)) => &mut found.ticks,
+                (true, None) => &mut found.other,
             };
             kind.get_or_insert_with(|| line.into());
         }
@@ -142,30 +145,11 @@ pub(in crate::compute) fn explain(tx: &Transaction<'_>, failed: Failed) -> Faile
     match check(tx) {
         Err(_) => failed,
         Ok(found) => match (found.derived.is_some(), found.beyond()) {
-            (_, Some(said)) => Failed::File(said),
+            (_, Some(said)) => Failed::File(said.clone()),
             (true, None) => Failed::Derived,
             (false, None) => failed,
         },
     }
-}
-/// Drop every result, if nothing but these tables is damaged. If they are not damaged
-/// and `is_wanted` is not set, they stay. [`finish`] has to follow.
-pub(in crate::compute) fn recover(tx: &Transaction<'_>, is_wanted: bool) -> Result<(), Failed> {
-    let found = check(tx)?;
-    let is_needed = is_wanted || found.derived.is_some();
-    if let Some(said) = found.beyond() {
-        return Err(Failed::File(said));
-    }
-    match is_needed {
-        true => Ok(tx.execute_batch(sql::FORGET)?),
-        false => Ok(()),
-    }
-}
-/// Refuse to commit a repair that left anything damaged.
-pub(in crate::compute) fn finish(tx: &Transaction<'_>) -> Result<(), Failed> {
-    let found = check(tx)?;
-    let is_left = found.derived.clone().or(found.beyond());
-    is_left.map_or(Ok(()), |said| Err(Failed::File(said)))
 }
 #[cfg(test)]
 mod tests {

@@ -4,6 +4,7 @@
 //! Each function works in a transaction of the caller, so that a session is
 //! saved together with whatever else belongs to it. Commit it, and only then
 //! call [`Session::hand_over`].
+mod gate;
 mod ledger;
 mod placed;
 mod results;
@@ -11,10 +12,11 @@ mod sql;
 mod ticks;
 mod whole;
 
+pub(in crate::compute) use gate::{guarded, Gate, Start};
 pub(in crate::compute) use ledger::{held, Ledger};
 pub(in crate::compute) use placed::{add as place, derive, vouch, Lost, Span, Spans};
 pub(in crate::compute) use results::recall;
-pub(in crate::compute) use whole::{explain, finish, recover};
+pub(in crate::compute) use whole::explain;
 
 pub use ticks::{Counts, TickRow};
 
@@ -161,7 +163,7 @@ impl fmt::Display for Failed {
             Self::File(said) => write!(
                 f,
                 "nothing was written, because the file is damaged beyond the saved results: \
-                 {said}. Do not write to it any more"
+                 {said}. Do not write to it any more, and go on from a backup"
             ),
             Self::Stopped => f.write_str("the caller stopped the call"),
             Self::Unpublished(commit) => write!(
@@ -340,18 +342,21 @@ where
     O: Operations,
     C: Codec<Value = O::Value>,
 {
-    let mut ledger = Ledger::open(tx)?;
-    let to = Some(branch);
-    let mut put = put(tx, lineage, name, codec, session, to)?;
-    let lacks = derive(&mut ledger, &put.known, session, |ledger| {
-        let changed = session.state().dirty.since(ledger.turn(put.known.id));
-        // Nothing new gets a row here.
-        Ok(changed.is_none_or(|changed| !changed.is_empty()))
-    })?;
-    let written = placed::vouch(&mut ledger, &put.known, session, lacks);
-    put.saved.with(written);
-    ledger.close()?;
-    Ok(put.saved)
+    guarded(tx, Start::Healthy, |gate| {
+        let mut ledger = Ledger::open(gate)?;
+        let to = Some(branch);
+        let mut put = put(gate, lineage, name, codec, session, to)?;
+        let lacks = derive(&mut ledger, &put.known, session, |ledger| {
+            let changed = session.state().dirty.since(ledger.turn(put.known.id));
+            // Nothing new gets a row here.
+            Ok(changed.is_none_or(|changed| !changed.is_empty()))
+        })?;
+        let written = placed::vouch(&mut ledger, &put.known, session, lacks);
+        put.saved.with(written);
+        ledger.close()?;
+        put.confirm(tx)?;
+        Ok(put.saved)
+    })
 }
 /// What the first part of a save did.
 pub(in crate::compute) struct Put {
@@ -361,11 +366,22 @@ pub(in crate::compute) struct Put {
     pub bytes: u64,
     /// Entries that were added.
     pub entries: u64,
+    /// The number and the digest of each.
+    new: Vec<(u64, Pin)>,
+    /// How many there are now.
+    count: u64,
+}
+impl Put {
+    /// Refuse what whoever opens would refuse. This has to come after all that a save
+    /// writes, because a row can go into a page that is not of its table.
+    pub fn confirm(&self, tx: &Transaction<'_>) -> Result<(), Failed> {
+        is_in_order(tx, &self.known, &self.new, self.count)
+    }
 }
 /// Write the truth. Then [`derive`] has to close every row that it puts in doubt. Without
 /// a branch the session goes on following the one that its row names.
 pub(in crate::compute) fn put<O, C>(
-    tx: &Transaction<'_>,
+    gate: &Gate<'_>,
     lineage: &Pin,
     name: &str,
     codec: &C,
@@ -376,6 +392,7 @@ where
     O: Operations,
     C: Codec<Value = O::Value>,
 {
+    let tx = gate.tx();
     let begin = Begin {
         lineage: *lineage,
         name: name.into(),
@@ -448,7 +465,6 @@ where
         changes.note(&last)?;
     }
     (row.entries, row.last) = (last.number() + 1, last.digest());
-    is_in_order(tx, &known, &new, row.entries)?;
 
     let commit = |tick| session.revision_at(tick);
     let moves = state.notes.moves();
@@ -464,7 +480,7 @@ where
         None => {
             let (_, all) = whole(tx, id, &row, &|| false)?;
             let before = before.unwrap_or_default();
-            all.put_all(tx, &known, &changes, &before, commit)?
+            all.put_all(gate, &known, &changes, &before, commit)?
         }
     };
     let bytes = set(tx, id, name, &row)?;
@@ -478,6 +494,8 @@ where
         known,
         bytes: written.0 + bytes,
         entries: written.1,
+        new,
+        count: row.entries,
     })
 }
 /// Returns how many bytes that is.
@@ -671,6 +689,7 @@ pub(in crate::compute) fn open<C: Codec>(
     };
     let commits = match commits(tx, &known, &row, stop) {
         lost @ Err(Failed::Tick(_) | Failed::Ticks) => lost,
+        Err(failed) if whole::is_malformed(&failed) => Err(Failed::Ticks),
         commits => Ok(commits?),
     };
     let (spans, written) = match is_ours(&row) {
