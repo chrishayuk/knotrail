@@ -394,6 +394,7 @@ The text is UTF-8. Each line ends with a line feed and has a name, one space and
 | `left_out` | How many rows about results of sessions the original had, in `knotrail_placed`, `knotrail_result` and `knotrail_derived`. None is taken over |
 | `unfit_checkpoints` | How many checkpoints are not what the logs say, and then for each a space, the `id` of its session, a colon and the number of its entry. They were taken over as they are |
 | `seconds` | Since the beginning of 1970 in UTC, by the clock of the system. It can be wrong, and nothing rests on it |
+| `doubt_again` | 1, and only there if SQLite found something wrong in `knotrail_doubt`. That table was made again from the logs |
 
 ## Pinned example
 

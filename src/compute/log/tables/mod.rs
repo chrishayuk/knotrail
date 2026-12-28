@@ -190,8 +190,8 @@ impl fmt::Display for Failed {
                 f,
                 "nothing was written, because the file is damaged beyond the saved results: \
                  {said}. Do not write to it any more, and go on from a backup. Without one, \
-                 `Repository::recover` makes a new repository if only the order of rows or an \
-                 index is wrong"
+                 `Repository::recover` makes a new repository if only the order of rows, an \
+                 index or the table of refutations is wrong"
             ),
             Self::Stopped => f.write_str("the caller stopped the call"),
             Self::Refuted => f.write_str(
@@ -918,6 +918,13 @@ pub(in crate::compute) fn open<C: Codec>(
         written,
         row,
     }))
+}
+/// Make the table of refutations again from the logs, in a copy that was made without it.
+pub(crate) fn doubt_again(tx: &Transaction<'_>) -> Result<(), Failure> {
+    doubt::again(tx).map_err(|failed| match failed {
+        Failed::Store(failure) => failure,
+        _ => Failure::Damaged(Damage::Sessions),
+    })
 }
 /// Every commit that some session cannot do without: where it began, what it was
 /// told to follow, and what its ticks ran on.

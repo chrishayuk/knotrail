@@ -106,8 +106,8 @@ impl fmt::Display for Failure {
                 "nothing was written, because the file is damaged: {said}. If this was a \
                  compaction, `Sessions::forget_results` may repair it. If that is refused too, \
                  do not write to the file any more, and go on from a backup. Without one, \
-                 `Repository::recover` makes a new repository if only the order of rows or an \
-                 index is wrong"
+                 `Repository::recover` makes a new repository if only the order of rows, an \
+                 index or the table of refutations is wrong"
             ),
             #[cfg(feature = "sqlite")]
             Self::Unnamed { session, why } => write!(
