@@ -25,7 +25,7 @@ impl<O: Operations> Session<O> {
         ticks: Range<u64>,
     ) -> Result<BTreeSet<Id>, Refusal<O::Error>> {
         if let Some(listed) = self.state.stale.listed_in() {
-            let listed = Graph::open(graph.store(), listed)?;
+            let listed = Graph::named(graph.store(), listed)?;
             for id in &difference.rewritten - &difference.removed {
                 if !listed.contains(id)? {
                     self.state.announce(id);
@@ -73,7 +73,7 @@ impl<O: Operations> Session<O> {
         let values = Tick::from_iter(values);
         for id in values.ids() {
             let unknown = Absent::Occurrence { node: *id, tick };
-            Refusal::unless(graph.get(*id), unknown.into())?;
+            Refusal::unless(graph.occurrence(*id), unknown.into())?;
         }
         // An evolution ends its own trial, after learning from this tick.
         let is_outermost = !self.state.is_trial();
@@ -217,7 +217,7 @@ impl<O: Operations> Session<O> {
         let graphs = self.graphs(graph);
         if graphs.kept(tick, node).is_none() {
             let unknown = Absent::Occurrence { node, tick };
-            Refusal::unless(graphs.at(tick)?.node(node), unknown.into())?;
+            Refusal::unless(graphs.at(tick)?.node_if_there(node), unknown.into())?;
         }
         let is_judged = matches!(correction, Correction::Withdraw(_));
         if is_judged && self.state.evidence.recorded(place)?.is_none() {
@@ -280,14 +280,14 @@ impl<O: Operations> Session<O> {
             }
         }
         for id in supplied {
-            Refusal::unless(graph.get(id), Refusal::Stranded(id))?;
+            Refusal::unless(graph.occurrence(id), Refusal::Stranded(id))?;
         }
         self.attempt(|session| {
             session.state.tell(note);
             let mut trace = Trace::default();
             if !session.traces_provenance() {
                 // There is an order only while all ticks run on one commit.
-                let before = Graph::open(graph.store(), session.revision())?;
+                let before = Graph::named(graph.store(), session.revision())?;
                 session.state.drop_order();
                 trace = session.change_everywhere(&before)?;
             }
@@ -311,7 +311,7 @@ impl<O: Operations> Session<O> {
         graph: &Graph<'_>,
         note: Note<O::Value>,
     ) -> Result<Trace, Refusal<O::Error>> {
-        let before = Graph::open(graph.store(), self.revision())?;
+        let before = Graph::named(graph.store(), self.revision())?;
         let difference = between(&self.meter, &before, graph)?;
         // A cold run could not supply a value to an occurrence that is gone.
         let is_gone = |id: &Id| difference.removed.contains(id);

@@ -57,6 +57,8 @@ pub use failure::Damage;
 pub use failure::Failure;
 pub use history::{compact, compact_to};
 pub use load::{load, Declared};
+#[cfg(feature = "compute")]
+pub(crate) use merge::revert_if_there;
 pub use merge::{merge, revert, Conflict, Merged};
 #[cfg(feature = "compute")]
 pub(crate) use record::Checked;

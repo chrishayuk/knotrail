@@ -107,8 +107,9 @@ impl Source for Shelf {
         let found = self.with(|db, listing| listing.find(db, id));
         Ok(found.map_err(told)?.map(|(_, entry)| entry.len))
     }
-    fn read(&self, id: &Pin) -> Result<Vec<u8>, Error> {
-        self.with(|db, listing| listing.get(db, id)).map_err(told)
+    fn read(&self, id: &Pin) -> Result<Option<Vec<u8>>, Error> {
+        self.with(|db, listing| listing.read_object(db, id))
+            .map_err(told)
     }
     fn size(&self) -> (usize, usize) {
         let reading = self.reading.lock().unwrap_or_else(PoisonError::into_inner);

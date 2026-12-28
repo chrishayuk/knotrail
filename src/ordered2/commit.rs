@@ -85,7 +85,7 @@ pub fn commit(store: &Store<'_>, parents: &[Pin], edits: &[Edit]) -> Result<Comm
         return Err(Error::Invalid);
     }
     for parent in parents {
-        Header::load(store, parent)?;
+        Header::asked(store, parent)?;
     }
     let mut stage = Stage::new(store);
     let roots = replay(&mut stage, store, parents.first(), edits)?;

@@ -104,7 +104,7 @@ impl<C: Codec + 'static> Sessions<C> {
             Err(lost) if !is_same => return Err(lost.into()),
             Err(_) => None,
         };
-        let is_there = |pin: &Pin| Graph::open(store, *pin).is_ok();
+        let is_there = |pin: &Pin| Graph::named(store, *pin).is_ok();
         let usable = commits.as_ref().filter(|_| is_same);
         let usable = usable.filter(|commits| commits.iter().all(is_there));
         let is_right = usable.is_some();
@@ -180,7 +180,7 @@ impl<C: Codec + 'static> Sessions<C> {
         let end = found.log.entries().len();
         let stop = || stop.as_ref().is_some_and(|stop| stop());
         let evidence = found.log.evidence(end, &*self.codec, stop)?;
-        let graph = Graph::open(store, commits[0].1).map_err(|e| Unopened::Refused(e.into()))?;
+        let graph = Graph::named(store, commits[0].1).map_err(|e| Unopened::Refused(e.into()))?;
         let options = Options {
             index: options.index.or(found.row.index),
             ..options

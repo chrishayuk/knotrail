@@ -47,7 +47,7 @@ impl Editors {
         if to == self.graph {
             return Ok(());
         }
-        let after = Graph::open(store, to)?;
+        let after = Graph::named(store, to)?;
         self.now = match self.seen.contains(&to) {
             true => self.known(ops, &after)?,
             false => self.found(ops, meter, store, &after)?,

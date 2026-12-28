@@ -9,8 +9,8 @@ use std::sync::{
 pub(crate) trait Source: Send + Sync {
     /// The length of an object, or None if it is not there.
     fn length(&self, id: &Pin) -> Result<Option<usize>, Error>;
-    /// The bytes of an object, compared with its digest.
-    fn read(&self, id: &Pin) -> Result<Vec<u8>, Error>;
+    /// The bytes of an object, compared with its digest, or None if it is not there.
+    fn read(&self, id: &Pin) -> Result<Option<Vec<u8>>, Error>;
     /// Number of objects and total bytes of all segments.
     fn size(&self) -> (usize, usize);
 }
@@ -92,17 +92,17 @@ impl Outside {
     }
     /// Whether the source has an object now, and can give it whole.
     pub fn has_whole(&self, id: &Pin) -> bool {
-        self.source.read(id).is_ok()
+        matches!(self.source.read(id), Ok(Some(_)))
     }
-    pub fn get(&self, id: &Pin) -> Result<&[u8], Error> {
-        match self.known.get(id) {
-            Some(body) => Ok(body),
-            None => {
-                let body = self.source.read(id)?;
-                self.known_bytes.fetch_add(body.len(), Relaxed);
-                Ok(self.known.keep(id, body))
-            }
+    pub fn find(&self, id: &Pin) -> Result<Option<&[u8]>, Error> {
+        if let Some(body) = self.known.get(id) {
+            return Ok(Some(body));
         }
+        let Some(body) = self.source.read(id)? else {
+            return Ok(None);
+        };
+        self.known_bytes.fetch_add(body.len(), Relaxed);
+        Ok(Some(self.known.keep(id, body)))
     }
     pub fn length(&self, id: &Pin) -> Result<Option<usize>, Error> {
         match self.known.get(id) {

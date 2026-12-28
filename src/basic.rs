@@ -24,8 +24,13 @@ pub enum Error {
     Damaged,
     /// Malformed directory, value or directed use.
     Invalid,
-    /// A required occurrence is unavailable.
+    /// An occurrence, use or commit that was asked for is not there. Everything that
+    /// could say so was read.
     Missing,
+    /// The store lacks something that the graph or a session names, for example because
+    /// a file was put back to an older copy. This says nothing about whether what was
+    /// asked for exists.
+    Incomplete,
     /// Declared bounds exhausted.
     Limit,
     /// A file or database that holds the content could not be read. This says
@@ -40,6 +45,7 @@ impl fmt::Display for Error {
             Self::Damaged => "the content is damaged, or is not what its digest says",
             Self::Invalid => "a record, value or use is malformed",
             Self::Missing => "something required is not there",
+            Self::Incomplete => "the store lacks a part of the graph",
             Self::Limit => "a declared bound is exceeded",
             Self::Unread => "the storage could not be read",
         })

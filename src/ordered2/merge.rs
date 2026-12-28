@@ -52,10 +52,22 @@ pub fn merge(store: &Store<'_>, ours: Pin, theirs: Pin, limit: usize) -> Result<
 /// need what would go. Directly after the commit it restores the exact state of
 /// its first parent. The limit bounds how many commits are searched, nearest first.
 pub fn revert(store: &Store<'_>, ours: Pin, undone: Pin, limit: usize) -> Result<Merged, Error> {
-    find_ancestor(store, ours, undone, limit)?;
+    let undone = revert_if_there(store, ours, undone, limit)?;
+    undone.ok_or(Error::Missing)
+}
+/// The same, or None if that commit is not in this history.
+pub(crate) fn revert_if_there(
+    store: &Store<'_>,
+    ours: Pin,
+    undone: Pin,
+    limit: usize,
+) -> Result<Option<Merged>, Error> {
+    if !find_ancestor(store, ours, undone, limit)? {
+        return Ok(None);
+    }
     let parents = Graph::open(store, undone)?.parents()?;
     let before = parents.first().ok_or(Error::Unsupported)?;
-    bring(store, undone, ours, *before, &[ours])
+    bring(store, undone, ours, *before, &[ours]).map(Some)
 }
 /// Apply to ours whatever leads from the base to theirs.
 fn bring(
@@ -65,10 +77,11 @@ fn bring(
     theirs: Pin,
     parents: &[Pin],
 ) -> Result<Merged, Error> {
+    // What the caller named was looked up before.
     let sides = Sides {
-        base: Graph::open(store, base)?,
-        ours: Graph::open(store, ours)?,
-        theirs: Graph::open(store, theirs)?,
+        base: Graph::named(store, base)?,
+        ours: Graph::named(store, ours)?,
+        theirs: Graph::named(store, theirs)?,
     };
     let (mut edits, mut conflicts) = (vec![], vec![]);
     for step in sides.nodes()?.into_iter().chain(sides.rows()?) {
@@ -82,6 +95,8 @@ fn bring(
     }
     match commit(store, parents, &edits) {
         Ok(c) => Ok(Merged::Clean(c)),
+        // The parents were opened above, so what is missing is a target or a use that
+        // one side removed. An object that the store lacks is no conflict.
         Err(e @ (Error::Missing | Error::Invalid)) => {
             Ok(Merged::Conflicts(vec![Conflict::Combined(e)]))
         }

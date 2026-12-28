@@ -269,11 +269,12 @@ struct Counting<'a> {
     bytes: Cell<u64>,
 }
 impl Stored for Counting<'_> {
-    fn get(&self, id: &Pin) -> Result<&[u8], Error> {
-        let bytes = self.store.get(id)?;
+    fn find(&self, id: &Pin) -> Result<Option<&[u8]>, Error> {
+        let found = self.store.find(id)?;
+        let bytes = found.map_or(0, <[u8]>::len);
         self.objects.set(self.objects.get() + 1);
-        self.bytes.set(self.bytes.get() + bytes.len() as u64);
-        Ok(bytes)
+        self.bytes.set(self.bytes.get() + bytes as u64);
+        Ok(found)
     }
 }
 fn counted(store: &Store<'_>, run: impl FnOnce(&Counting<'_>)) -> String {

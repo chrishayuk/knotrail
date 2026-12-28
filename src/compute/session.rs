@@ -241,7 +241,7 @@ impl<O: Operations> Session<O> {
         commits: &[(u64, Pin)],
     ) -> Result<(), Refusal<O::Error>> {
         for (tick, pin) in &commits[1..] {
-            self.redirect_rest(*tick, &Graph::open(store, *pin)?)?;
+            self.redirect_rest(*tick, &Graph::named(store, *pin)?)?;
         }
         Ok(())
     }
@@ -652,7 +652,7 @@ impl<O: Operations> Session<O> {
         let mut wanted = BTreeSet::new();
         for id in nodes {
             let unknown = Absent::Occurrence { node: id, tick };
-            Refusal::unless(at.get(id), unknown.into())?;
+            Refusal::unless(at.occurrence(id), unknown.into())?;
             if self.state.stale.contains((tick, id)) {
                 wanted.insert((tick, id));
             }
@@ -715,7 +715,7 @@ impl<O: Operations> Session<O> {
         let Some(commit) = self.state.stale.listed_in() else {
             return Ok(nodes);
         };
-        Graph::open(graph.store(), commit)?.visit_nodes(|node| {
+        Graph::named(graph.store(), commit)?.visit_nodes(|node| {
             self.meter.proceed()?;
             nodes.extend(Some(node.id).filter(|id| self.state.stale.is_everywhere(*id)));
             Ok::<_, Refusal<O::Error>>(())
@@ -744,7 +744,7 @@ impl<O: Operations> Session<O> {
         let mut whole = vec![];
         let listed = self.state.lost.listed_in();
         if let Some(commit) = listed.filter(|_| before < self.ticks()) {
-            Graph::open(graph.store(), commit)?.visit_nodes(|node| {
+            Graph::named(graph.store(), commit)?.visit_nodes(|node| {
                 whole.extend(Some(node.id).filter(|id| self.state.lost.is_everywhere(*id)));
                 Ok::<_, Error>(())
             })?;

@@ -178,11 +178,8 @@ impl<E> From<Absent> for Refusal<E> {
 }
 impl<E> Refusal<E> {
     /// Whether an occurrence is there, with the given refusal if not.
-    pub(super) fn unless<T>(found: Result<T, Error>, otherwise: Self) -> Result<T, Self> {
-        found.map_err(|error| match error {
-            Error::Missing => otherwise,
-            other => Self::Graph(other),
-        })
+    pub(super) fn unless<T>(found: Result<Option<T>, Error>, otherwise: Self) -> Result<T, Self> {
+        found?.ok_or(otherwise)
     }
 }
 impl<E> From<Error> for Refusal<E> {

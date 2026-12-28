@@ -15,7 +15,13 @@ use std::{
 
 /// Read access to objects by digest.
 pub(crate) trait Objects {
-    fn get(&self, id: &Pin) -> Result<&[u8], Error>;
+    /// None only if every place was read that could have it.
+    fn find(&self, id: &Pin) -> Result<Option<&[u8]>, Error>;
+    /// One that something else names. If it is not there, then a part of that is lost,
+    /// which is another answer than that nothing was there.
+    fn get(&self, id: &Pin) -> Result<&[u8], Error> {
+        self.find(id)?.ok_or(Error::Incomplete)
+    }
 }
 /// Accepts new objects and names them.
 pub(crate) trait Sink {
@@ -165,8 +171,8 @@ impl<'b> Store<'b> {
     ///
     /// A new commit goes only after all of it was read from the repository and found
     /// whole. One that was never published stays, however much that is. If the files are
-    /// lost or put back to an older copy later, what went is missing: a read of it is
-    /// refused, and never taken for something that was not there.
+    /// lost or put back to an older copy later, a read of what went is refused as
+    /// [`Error::Incomplete`], and never taken for something that was not there.
     ///
     /// The store looks at this when a commit is admitted and when an
     /// [`Evolution`](crate::compute::Evolution) changes something, so a single call can
@@ -244,7 +250,7 @@ impl<'b> Store<'b> {
     pub(crate) fn pack(&self, ids: &[Pin], out: &mut impl Write) -> Result<Pin, Failure> {
         let sizes = ids
             .iter()
-            .map(|id| Ok((*id, self.length(id)?.ok_or(Error::Missing)?)))
+            .map(|id| Ok((*id, self.length(id)?.ok_or(Error::Incomplete)?)))
             .collect::<Result<Vec<_>, Error>>()?;
         let (directory, _) = segment::directory(&sizes);
         out.write_all(&directory)?;
@@ -259,21 +265,21 @@ impl<'b> Store<'b> {
     }
 }
 impl Objects for Store<'_> {
-    fn get(&self, id: &Pin) -> Result<&[u8], Error> {
+    fn find(&self, id: &Pin) -> Result<Option<&[u8]>, Error> {
         let Some((segment, entry)) = self.index.get(id) else {
             let found = self.mounted.iter().find_map(|m| Some((m, m.find(id)?)));
             return match (found, &self.outside) {
-                (Some((mounted, (i, entry))), _) => mounted.body(i, &entry),
-                (None, Some(outside)) => outside.get(id),
-                (None, None) => Err(Error::Missing),
+                (Some((mounted, (i, entry))), _) => mounted.body(i, &entry).map(Some),
+                (None, Some(outside)) => outside.find(id),
+                (None, None) => Ok(None),
             };
         };
-        let segment = self.segments[*segment].as_ref().ok_or(Error::Missing)?;
+        let segment = self.segments[*segment].as_ref().ok_or(Error::Incomplete)?;
         let body = entry.body(&segment.bytes);
         if segment.verify == Verify::OnRead && pin(body) != *id {
             return Err(Error::Damaged);
         }
-        Ok(body)
+        Ok(Some(body))
     }
 }
 /// An object that a commit needs and did not bring, because the store that
@@ -346,10 +352,10 @@ impl Sink for Stage<'_> {
     }
 }
 impl Objects for Stage<'_> {
-    fn get(&self, id: &Pin) -> Result<&[u8], Error> {
+    fn find(&self, id: &Pin) -> Result<Option<&[u8]>, Error> {
         match self.positions.get(id) {
-            Some(i) => Ok(&self.new[*i].1),
-            None => self.store.get(id),
+            Some(i) => Ok(Some(&self.new[*i].1)),
+            None => self.store.find(id),
         }
     }
 }

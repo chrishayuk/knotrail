@@ -33,7 +33,7 @@ impl Base {
         pin: Pin,
     ) -> Result<(Self, u64), Unindexed> {
         let index = DeclaredIndex::open(graph.store(), pin).map_err(|error| match error {
-            Error::Missing => Unindexed::Lost,
+            Error::Incomplete => Unindexed::Lost,
             _ => Unindexed::Damaged,
         })?;
         if index.version() != ops.version() {

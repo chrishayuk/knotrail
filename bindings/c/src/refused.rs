@@ -66,6 +66,7 @@ impl From<Error> for Refused {
             Error::Unread => "unread",
             Error::Invalid => "invalid",
             Error::Missing => "missing",
+            Error::Incomplete => "incomplete",
             Error::Limit => "limit",
             _ => OTHER,
         };
