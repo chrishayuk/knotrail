@@ -1,10 +1,8 @@
-#![cfg(all(feature = "compute", feature = "sqlite", feature = "snapshot"))]
-//! Opening an archive or a journal never changes a file that is something else.
+#![cfg(all(feature = "compute", feature = "sqlite"))]
+//! Opening an archive never changes a file that is something else.
 use knotrail::{
     compute::{Archive, Codec},
-    journal::{self, Journal},
     ordered2::{Durability, Failure, Repository},
-    Error,
 };
 use rusqlite::Connection;
 use std::{
@@ -14,7 +12,9 @@ use std::{
 };
 
 const ROOM: u64 = 1 << 20;
-const LIMIT: usize = 1 << 20;
+/// A database of another program, with something in it.
+const OTHER: &str = "CREATE TABLE other_program(name TEXT PRIMARY KEY, data BLOB NOT NULL) STRICT;
+    INSERT INTO other_program VALUES('first',zeroblob(64));";
 /// The tables of a file that v0.2.0 to v0.4.1 wrote.
 const OLD: &str = "CREATE TABLE compute_session(
       name TEXT PRIMARY KEY,
@@ -84,10 +84,13 @@ fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 #[test]
 fn a_file_that_is_no_archive_is_refused_and_stays_as_it_was() {
     let scratch = Scratch::new("foreign");
-    let (graph, journal) = (scratch.file("graph"), scratch.file("journal"));
+    let (graph, other) = (scratch.file("graph"), scratch.file("other"));
     let (text, old) = (scratch.file("text"), scratch.file("old"));
     drop(Repository::create(&graph, Durability::System).unwrap());
-    drop(Journal::open(&journal, LIMIT).unwrap());
+    Connection::open(&other)
+        .unwrap()
+        .execute_batch(OTHER)
+        .unwrap();
     fs::write(
         &text,
         "not a database, but longer than its header".repeat(9),
@@ -95,28 +98,12 @@ fn a_file_that_is_no_archive_is_refused_and_stays_as_it_was() {
     .unwrap();
     Connection::open(&old).unwrap().execute_batch(OLD).unwrap();
     let before = files(&scratch.0);
-    for file in [&graph, &journal] {
+    for file in [&graph, &other] {
         assert!(refusal(file).contains("not an archive"));
     }
     // It says how to go on.
     assert!(refusal(&old).contains("v0.7.7"));
     assert!(matches!(open(&text), Err(Failure::Database(_))));
-    assert!(files(&scratch.0) == before);
-}
-#[test]
-fn a_file_that_is_no_journal_is_refused_and_stays_as_it_was() {
-    let scratch = Scratch::new("journal");
-    let (graph, archive) = (scratch.file("graph"), scratch.file("archive"));
-    drop(Repository::create(&graph, Durability::System).unwrap());
-    drop(open(&archive).unwrap());
-    let before = files(&scratch.0);
-    for file in [&graph, &archive] {
-        let refused = Journal::open(file, LIMIT).err().unwrap();
-        assert!(matches!(
-            refused,
-            journal::Failure::Graph(Error::Unsupported)
-        ));
-    }
     assert!(files(&scratch.0) == before);
 }
 /// A new or empty file is taken, by everybody who opens it at the same moment.
@@ -133,12 +120,6 @@ fn many_can_open_one_new_file() {
                 scope.spawn(|| drop(open(&file).unwrap()));
             }
         });
-        let journal = scratch.file(&format!("{round}-journal"));
-        thread::scope(|scope| {
-            for _ in 0..8 {
-                scope.spawn(|| drop(Journal::open(&journal, LIMIT).unwrap()));
-            }
-        });
     }
 }
 /// SQLite would read such a name as a URI and make another file, or none.
@@ -147,16 +128,12 @@ fn a_name_that_looks_like_a_uri_is_a_path() {
     let scratch = Scratch::new("uri");
     // Every other test here uses full paths.
     env::set_current_dir(&scratch.0).unwrap();
-    let names = ["graph", "copy", "archive", "journal"].map(|n| format!("file:{n}?mode=memory"));
-    let [graph, copy, archive, journal] = names.each_ref().map(Path::new);
+    let names = ["graph", "copy", "archive"].map(|n| format!("file:{n}?mode=memory"));
+    let [graph, copy, archive] = names.each_ref().map(Path::new);
     let repository = Repository::create(graph, Durability::System).unwrap();
     drop(repository.backup(copy).unwrap());
     drop(repository);
     drop(open(archive).unwrap());
-    let head = Journal::open(journal, LIMIT).unwrap().head().unwrap();
-    let read = Journal::read_only(journal, LIMIT).unwrap();
-    assert_eq!(read.head().unwrap(), head);
-    drop(read);
     let there = files(&scratch.0).into_iter();
     let mut there: Vec<_> = there
         .map(|(path, _)| path.file_name().unwrap().to_str().unwrap().to_owned())

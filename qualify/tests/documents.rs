@@ -21,9 +21,8 @@ fn is_open(path: &str, name: &str) -> bool {
 }
 
 /// The types that say why something failed or was refused.
-const REASONS: [(&str, &str); 20] = [
+const REASONS: [(&str, &str); 19] = [
     ("src/basic.rs", "Error"),
-    ("src/journal.rs", "Failure"),
     ("src/chain.rs", "Broken"),
     ("src/compact.rs", "NotKept"),
     ("src/linked.rs", "Refused"),

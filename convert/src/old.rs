@@ -1,6 +1,6 @@
 //! The files that can be converted.
-use knotrail::{journal::Journal, snapshot::Snapshot, Pin};
 use knotrail_cli::{checked, hex, read, Result, CAP};
+use knotrail_old::{journal::Journal, snapshot::Snapshot, Pin};
 use std::path::Path;
 
 /// How an ordered1 snapshot begins.

@@ -76,13 +76,9 @@ pub use basic::pin;
 #[cfg(feature = "ordered2")]
 pub(crate) use basic::Hex;
 pub use basic::{Error, Id, Pin};
-#[cfg(feature = "snapshot")]
-pub mod snapshot;
 
 #[cfg(feature = "sqlite")]
 mod database;
-#[cfg(all(feature = "sqlite", feature = "snapshot"))]
-pub mod journal;
 #[cfg(feature = "sqlite")]
 mod read_only;
 
@@ -96,8 +92,6 @@ pub mod compute;
 mod query;
 #[cfg(feature = "query")]
 pub use query::{Answer, Filter, Found, Limits, Output, Query, Unanswered};
-#[cfg(all(feature = "query", feature = "snapshot"))]
-pub use query::{Projection, Report};
 pub mod acyclic;
 pub mod attributes;
 pub mod chain;

@@ -7,9 +7,7 @@ use super::{
 };
 use knotrail::{
     compute::{Evolution, Session, Sessions},
-    journal::{self, Journal},
     ordered2::*,
-    snapshot::{encode, Node},
     Pin,
 };
 use rusqlite::Connection;
@@ -35,11 +33,6 @@ pub trait Work {
     /// only reach the cache of the device.
     fn safe(&self, done: usize) -> usize {
         done
-    }
-    /// Whether it bears a file system that shows what a removed file held where a
-    /// new one grew.
-    fn bears_old_bytes(&self) -> bool {
-        true
     }
     /// Do all of it, close, and say each time that a step is done.
     fn act(&self, dir: &Path);
@@ -546,90 +539,5 @@ impl Work for Saving {
     fn go_on(&self, dir: &Path, _: usize) -> Look {
         self.act(dir);
         self.look(dir)
-    }
-}
-
-// ---- Journals ----
-
-/// Publishes one graph after the other, and reopens the journal before the last.
-pub struct Ledger {
-    files: Scratch,
-    graphs: Vec<(Pin, Vec<u8>)>,
-}
-impl Ledger {
-    pub fn new(steps: i64) -> Self {
-        let (mut parent, mut graphs) = ([0; 32], vec![]);
-        for value in 1..=steps {
-            let node = Node {
-                id: 1,
-                label: "Op",
-                value,
-                origin: 1,
-            };
-            let bytes = encode(&[(node, &[])], parent, LIMIT).unwrap();
-            parent = knotrail::pin(&bytes);
-            graphs.push((parent, bytes));
-        }
-        let files = Scratch::new("power");
-        Self { files, graphs }
-    }
-    fn open(dir: &Path) -> Result<Journal, journal::Failure> {
-        Journal::open(&dir.join("journal"), LIMIT)
-    }
-    fn publish(&self, dir: &Path, step: usize) -> Result<(), journal::Failure> {
-        let mut journal = Self::open(dir)?;
-        for (n, (_, bytes)) in self.graphs.iter().enumerate().skip(step) {
-            if n + 1 == self.graphs.len() {
-                drop(journal);
-                journal = Self::open(dir)?;
-            }
-            let head = journal.head()?;
-            journal.publish(head, bytes)?;
-            trace::done();
-        }
-        Ok(())
-    }
-    fn see(&self, dir: &Path) -> Result<Look, journal::Failure> {
-        let mut journal = Self::open(dir)?;
-        let head = journal.head()?;
-        let steps = journal.audit(head, self.graphs.len())?;
-        for (root, bytes) in &self.graphs[..steps] {
-            if journal.read(*root)? != *bytes {
-                return Ok(Look::Damaged("another graph".into()));
-            }
-        }
-        let expected = steps.checked_sub(1).map_or([0; 32], |n| self.graphs[n].0);
-        Ok(match head == expected && is_sound(&dir.join("journal")) {
-            true => Look::Step(steps),
-            false => Look::Damaged(format!("{steps} graphs, another head or a damaged file")),
-        })
-    }
-}
-impl Work for Ledger {
-    fn name(&self) -> &str {
-        "Journal"
-    }
-    /// SQLite makes a new file for each commit, to undo it. If that begins with the
-    /// bytes of the one before, the commit before is undone.
-    fn bears_old_bytes(&self) -> bool {
-        false
-    }
-    fn files(&self) -> &Scratch {
-        &self.files
-    }
-    fn steps(&self) -> usize {
-        self.graphs.len()
-    }
-    fn act(&self, dir: &Path) {
-        self.publish(dir, 0).unwrap();
-    }
-    fn look(&self, dir: &Path) -> Look {
-        self.see(dir).unwrap_or_else(refused)
-    }
-    fn go_on(&self, dir: &Path, step: usize) -> Look {
-        match self.publish(dir, step) {
-            Ok(()) => self.look(dir),
-            Err(e) => refused(e),
-        }
     }
 }

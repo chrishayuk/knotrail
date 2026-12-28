@@ -65,7 +65,7 @@ Neither says who published a history. Keep the commit in a trusted place and nam
 
 ## Files of earlier versions
 
-The commands above do not read ordered1, the snapshots (`.ktr`) and journals of version 0.8 and before. They say what the file is and name `knotrail-convert`, which turns it into a repository. It is not released yet. Build it with `cargo build --locked -p knotrail-convert`:
+The commands above do not read ordered1, the snapshots (`.ktr`) and journals of version 0.8 and before. A snapshot is recognised by its first bytes, and the command names `knotrail-convert`, which turns it into a repository. A journal looks like any other SQLite database. So the command says that the file is a SQLite database of something else and not a repository, and that the converter is for it if it is an ordered1 journal. The converter is not released yet and is not part of the workspace. Build it with `cargo build --locked --manifest-path convert/Cargo.toml`:
 
 ```text
 knotrail-convert workbench/Fixtures/supply.ktr supply.db
@@ -73,7 +73,7 @@ knotrail-convert changes.journal changes.db
 knotrail-convert changes.journal earlier.db ROOT
 ```
 
-Each revision becomes a commit on `main`, up to the head of the journal or to ROOT. It turns every commit back into a snapshot and stops unless the bytes are the same. A snapshot that names one before it becomes a first commit without parents, because that one is not in the file. The report then has its root as `parent_left_out`. The report lists the commit for each root, and the repository keeps the same list as [notes](ordered2.md#carry-a-history-over). The one number that each node had is its property `value`. See [what is carried over](ordered2.md#carry-a-history-over).
+Each revision becomes a commit on `main`, up to the head of the journal or to ROOT. The converter reads the old file with knotrail 0.8.0, the version that wrote it. That version makes each commit and turns it back into a snapshot, and the converter stops unless the bytes are the same. The engine of this tree then makes the commit again, and the converter stops unless it is the same commit. A snapshot that names one before it becomes a first commit without parents, because that one is not in the file. The report then has its root as `parent_left_out`. The report lists the commit for each root, and the repository keeps the same list as [notes](ordered2.md#carry-a-history-over). The one number that each node had is its property `value`. See [what is carried over](ordered2.md#carry-a-history-over).
 
 **A repository that v0.4 to v0.8 wrote is converted by the same call,** `knotrail-convert old.db new.db`. The new one has the same branches and notes, and every commit that a branch reaches, with the same pins. Its history is in one pack beside it. All of the history is in memory at once.
 
