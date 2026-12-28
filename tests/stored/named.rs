@@ -110,6 +110,21 @@ pub fn renumber(file: &Path, table: &str, row: usize, number: u8) {
     page[at + 1] = number;
     fs::write(file, bytes).unwrap();
 }
+/// Give a row on the only page of a table the content of another one that is as long. It
+/// keeps its number.
+pub fn copy_row(file: &Path, table: &str, from: usize, to: usize) {
+    let place = page_of(file, table);
+    let mut bytes = fs::read(file).unwrap();
+    let page = &mut bytes[place];
+    let [from, to] = [from, to].map(|row| {
+        let at = u16::from_be_bytes([page[HEADER + 2 * row], page[HEADER + 2 * row + 1]]);
+        usize::from(at)
+    });
+    let long = page[from];
+    assert!(long < 128 && long == page[to]);
+    page.copy_within(from + 2..from + 2 + usize::from(long), to + 2);
+    fs::write(file, bytes).unwrap();
+}
 /// Of a page with pages below it. The number of the last one is at the end of it, the
 /// others are at the beginning of the rows.
 const INNER_HEADER: usize = 12;
@@ -146,6 +161,18 @@ pub fn double_child(file: &Path, table: &str, (i, j): (usize, usize)) {
     let page = &mut bytes[place];
     let places = child_places(page);
     page.copy_within(places[i]..places[i] + 4, places[j]);
+    fs::write(file, bytes).unwrap();
+}
+/// Name the last page of another table as the last one of this.
+pub fn last_child_of_another(file: &Path, table: &str, other: &str) {
+    let (place, from) = (page_of(file, table), page_of(file, other));
+    let mut bytes = fs::read(file).unwrap();
+    let last = |page: &[u8]| *child_places(page).last().unwrap();
+    let (to, from) = (
+        place.start + last(&bytes[place.clone()]),
+        from.start + last(&bytes[from.clone()]),
+    );
+    bytes.copy_within(from..from + 4, to);
     fs::write(file, bytes).unwrap();
 }
 /// Exchange two rows on the only page of a table. All of them are there, so the sum

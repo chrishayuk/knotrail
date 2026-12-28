@@ -23,6 +23,7 @@ mod levels;
 mod meta;
 mod notes;
 mod publish;
+mod recover;
 mod restore;
 pub(crate) mod seal;
 mod segments;
@@ -43,6 +44,7 @@ use crate::{
 };
 use files::{connect_safely, exists, found, is_lost, unread, Files};
 pub use meta::Recognised;
+pub use recover::Recovered;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use segments::{check_order, packs, Listing};
 use shelf::Shelf;
@@ -380,14 +382,17 @@ impl Repository {
     /// wrong as [`io::ErrorKind::InvalidData`]. This reads every commit of the
     /// history, but no graph. No history may have more commits than the limit. The
     /// lists of notes and of saved sessions are compared too, and a damaged one is
-    /// [`Failure::Damaged`]. So are segments or parts that lie out of order, also while
-    /// every commit still loads.
-    pub fn check_heads(&self, store: &Store<'_>, limit: usize) -> Result<(), Failure> {
-        let all = self.sealed(|db| {
+    /// [`Failure::Damaged`]. So are segments that lie out of order, and parts that are not
+    /// exactly theirs, also while every commit still loads.
+    ///
+    /// Gives a text for each time that this repository, or the one it was copied from, was
+    /// made by [`Self::recover`]. That is no damage. The page of the format has its lines.
+    pub fn check_heads(&self, store: &Store<'_>, limit: usize) -> Result<Vec<String>, Failure> {
+        let (all, recovered) = self.sealed(|db| {
             notes::check(db)?;
             sessions::check(db)?;
-            check_order(db)?;
-            heads::all(db)
+            Listing::to_write(db)?.check_parts(db)?;
+            Ok((heads::all(db)?, notes::of(db, notes::RECOVERED)?))
         })?;
         for (branch, tip, commits) in all {
             let found = ancestry(store, &[tip], limit)?.len();
@@ -396,6 +401,8 @@ impl Repository {
                 return Err(at(io::ErrorKind::InvalidData, what, &self.files.file).into());
             }
         }
-        Ok(())
+        let text =
+            |note| String::from_utf8(note).map_err(|_| Failure::Damaged(super::Damage::Notes));
+        recovered.into_iter().map(text).collect()
     }
 }

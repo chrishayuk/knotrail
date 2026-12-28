@@ -1,15 +1,20 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! The rows of a page can come to lie in another order, and SQLite says nothing. It
 //! then searches past rows that are there, and numbers a new one like an old one.
-//! No write makes such a repository worse, and a backup of it is in order again.
+//! No write makes such a repository worse, no backup hides it, and it can be recovered.
 #[path = "stored/named.rs"]
 mod named;
+#[path = "random/xorshift.rs"]
+mod random;
 #[allow(dead_code)]
 mod saved;
+#[path = "stored/seal.rs"]
+mod seal;
 mod stored;
 
 use knotrail::{ordered2::*, Pin};
 use named::*;
+use random::Random;
 use rusqlite::Connection;
 use std::{collections::BTreeSet, fs, path::Path};
 use stored::*;
@@ -210,33 +215,80 @@ impl Table {
             assert_eq!(refused, expected, "{at}");
         }
     }
-    /// The way out for such a file: what a backup of it holds.
-    fn check_backup(&self, at: &str, damage: &dyn Fn(&Path)) {
-        let copy = self.desk.scratch.copy("order-backup");
-        damage(&copy.file());
-        let was = fs::read(copy.file()).unwrap();
-        let to = backup_in(&copy.0);
-        let repo = quick(&copy.file()).unwrap();
-        let mut new = repo.backup(&to).unwrap();
-        let there = [heads(&repo), heads(&new)];
-        assert_eq!(there[0], there[1], "{at}");
-        assert_eq!(repo.notes(WHY).unwrap(), new.notes(WHY).unwrap(), "{at}");
-        let [old_row, new_row] = [(&repo, copy.file()), (&new, to.clone())]
-            .map(|(repo, file)| look(repo, &file, PUPIL).unwrap().unwrap());
+    /// The way out for such a file: a new one with everything, and the old one as it was.
+    fn check_recovery(&self, at: &str, damage: &dyn Fn(&Path)) -> Recovered {
+        let copy = self.desk.scratch.copy("order-recover");
+        let file = copy.file();
+        damage(&file);
+        let was = (fs::read(&file).unwrap(), all_names(&copy.0));
+        let dir = Scratch::new("order-recovered");
+        let to = dir.file();
+        let (mut new, recovered) = Repository::recover(&file, &to).unwrap();
+        assert!(
+            was == (fs::read(&file).unwrap(), all_names(&copy.0)),
+            "{at}"
+        );
+        // A backup says the same, and does nothing.
+        let repo = quick(&file).unwrap();
+        let backup = backup_in(&copy.0);
+        damaged(repo.backup(&backup));
+        assert!(nothing_left(&backup), "{at}");
+        assert_eq!(heads(&repo), heads(&new), "{at}");
+        let [old_row, new_row] = [(&repo, &file), (&new, &to)]
+            .map(|(repo, file)| look(repo, file, PUPIL).unwrap().unwrap());
         assert_eq!(old_row, new_row, "{at}");
-        drop(repo);
-        assert!(was == fs::read(copy.file()).unwrap(), "{at}");
+        assert_eq!(new.lineage(), repo.lineage(), "{at}");
+        assert_ne!(new.copy(), repo.copy(), "{at}");
+        let texts = ["two", "one"].map(|text| text.as_bytes().to_vec());
+        let mut notes = new.notes(WHY).unwrap();
+        notes.sort_by(|a, b| b.cmp(a));
+        assert_eq!(notes, texts, "{at}");
         assert_eq!(loads(&to, &self.pins), all(&self.pins), "{at}");
+        self.check_mark(&new, recovered);
         let (said, out) = self.act(&mut new, Act::Join);
         out.unwrap();
         drop(new);
         let pins = [&self.pins[..], &said].concat();
         assert_eq!(loads(&to, &pins), all(&pins), "{at}");
-        for table in [SEGMENTS, PARTS] {
-            let rows = rows(&to, table);
-            assert!(rows.windows(2).all(|two| two[0] < two[1]), "{at}: {rows:?}");
-        }
+        assert!(is_exact(&to), "{at}");
+        recovered
     }
+    /// It says that it was recovered, and so does its backup.
+    fn check_mark(&self, new: &Repository, recovered: Recovered) {
+        let dir = Scratch::new("order-marked");
+        let next = new.backup(&backup_in(&dir.0)).unwrap();
+        let said = [new, &next].map(|repo| {
+            let store = repo.load(Verify::Now).unwrap();
+            repo.check_heads(&store, LIMIT).unwrap()
+        });
+        assert_eq!(said[0], said[1]);
+        let lines: Vec<&str> = said[0].last().unwrap().lines().collect();
+        let names: Vec<&str> = lines.iter().map(|l| l.split(' ').next().unwrap()).collect();
+        let expected = [
+            "knotrail.recovered",
+            "lineage",
+            "copy",
+            "digest",
+            "segments",
+            "parts",
+            "notes",
+            "seconds",
+        ];
+        assert_eq!(names, expected);
+        assert_eq!(lines[4], format!("segments {}", recovered.segments));
+        assert_eq!(lines[5], format!("parts {}", recovered.parts));
+        assert_eq!(lines[6], format!("notes {}", recovered.notes));
+    }
+}
+/// Rows that lie in another place.
+fn moved(order: &[usize]) -> usize {
+    order.iter().enumerate().filter(|(i, at)| i != *at).count()
+}
+fn all_names(dir: &Path) -> BTreeSet<String> {
+    let names = fs::read_dir(dir).unwrap();
+    names
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect()
 }
 fn names(dir: &Path) -> BTreeSet<String> {
     let names = fs::read_dir(dir).unwrap();
@@ -252,25 +304,191 @@ fn no_write_makes_segments_worse_that_are_out_of_order() {
 fn no_write_makes_parts_worse_that_are_out_of_order() {
     Table::new("order-parts", 0).check_orders(PARTS);
 }
-/// Also if nothing loaded before because the parts are out of order. The file that was
-/// copied stays as it is.
+/// Also if nothing loaded before because the parts are out of order.
 #[test]
-fn a_backup_is_in_order_and_has_everything() {
-    let table = Table::new("order-backup", 0);
+fn what_is_out_of_order_can_be_recovered() {
+    const NOTES: &str = "knotrail_note";
+    let table = Table::new("order-recovery", 0);
     let step = amount(5, 1) as usize;
-    for order in all_orders().into_iter().step_by(step) {
+    for order in all_orders().into_iter().skip(1).step_by(step) {
         for name in [SEGMENTS, PARTS] {
             let damage = |file: &Path| reorder(file, name, &order);
-            table.check_backup(&format!("{name} {order:?}"), &damage);
+            let recovered = table.check_recovery(&format!("{name} {order:?}"), &damage);
+            let expected = if name == SEGMENTS {
+                [moved(&order), 0, 0]
+            } else {
+                [0, moved(&order), 0]
+            };
+            assert_eq!(
+                [recovered.segments, recovered.parts, recovered.notes],
+                expected
+            );
         }
     }
-    // Two segments with one number. Development versions of v0.9 could write that.
-    let twins = |file: &Path| {
-        renumber(file, SEGMENTS, ROWS - 2, ROWS as u8);
-        assert_eq!(rows(file, SEGMENTS), [1, 2, 3, 5, 5]);
+    for order in orders(&[0, 1, 2]).into_iter().skip(1) {
+        let damage = |file: &Path| reorder(file, NOTES, &order);
+        let recovered = table.check_recovery(&format!("{NOTES} {order:?}"), &damage);
+        assert_eq!(
+            [recovered.segments, recovered.parts, recovered.notes],
+            [0, 0, moved(&order)]
+        );
+    }
+}
+/// Nothing of the new one is left, and the old one is as it was.
+fn no_recovery(file: &Path, at: &str) -> Failure {
+    let was = (fs::read(file).unwrap(), all_names(file.parent().unwrap()));
+    let dir = Scratch::new("order-refused");
+    let out = Repository::recover(file, &dir.file()).map(drop);
+    assert!(nothing_left(&dir.file()), "{at}");
+    let is = (fs::read(file).unwrap(), all_names(file.parent().unwrap()));
+    assert!(was == is, "{at}");
+    out.expect_err(at)
+}
+/// Whatever cannot be put in order by moving rows, or does not hold afterwards.
+#[test]
+fn nothing_uncertain_is_recovered() {
+    const NOTES: &str = "knotrail_note";
+    let table = Table::new("order-uncertain", 0);
+    let run = |file: &Path, sql: &str| {
+        let db = Connection::open(file).unwrap();
+        assert_eq!(db.execute(sql, []).unwrap(), 1, "{sql}");
     };
-    table.check_backup("twins", &twins);
-    assert_eq!(table.check("twins", &twins), 2 * ACTS.len());
+    // Nothing is out of order.
+    let copy = table.desk.scratch.copy("order-uncertain-act");
+    let Failure::Io(e) = no_recovery(&copy.file(), "in order") else {
+        panic!("another refusal");
+    };
+    assert_eq!(e.kind(), std::io::ErrorKind::InvalidInput);
+    let order = [0, 1, 4, 3, 2];
+    type Damages<'a> = [(&'a str, &'a dyn Fn(&Path), Damage); 9];
+    let damages: Damages = [
+        (
+            "a segment instead of another",
+            &|file| {
+                run(
+                    file,
+                    "UPDATE knotrail_segment SET (level,pin,length,objects,part)=
+                (SELECT level,pin,length,objects,part FROM knotrail_segment WHERE sequence=2)
+                WHERE sequence=3",
+                );
+                reorder(file, SEGMENTS, &order);
+            },
+            Damage::Segments,
+        ),
+        (
+            "a lost segment",
+            &|file| {
+                run(file, "DELETE FROM knotrail_segment WHERE sequence=3");
+                reorder(file, SEGMENTS, &[0, 2, 1, 3]);
+            },
+            Damage::Segments,
+        ),
+        (
+            "a lost part",
+            &|file| {
+                run(file, "DELETE FROM knotrail_part WHERE part=3");
+                reorder(file, SEGMENTS, &order);
+            },
+            Damage::Segments,
+        ),
+        (
+            "a part of nobody",
+            &|file| {
+                run(file, "INSERT INTO knotrail_part VALUES(99,x'00')");
+                reorder(file, SEGMENTS, &order);
+            },
+            Damage::Segments,
+        ),
+        (
+            "two segments with one number",
+            &|file| {
+                renumber(file, SEGMENTS, ROWS - 2, ROWS as u8);
+            },
+            Damage::Segments,
+        ),
+        (
+            "a note instead of another",
+            &|file| {
+                copy_row(file, NOTES, 0, 1);
+                reorder(file, NOTES, &[1, 0, 2]);
+            },
+            Damage::Notes,
+        ),
+        (
+            "the content of another note",
+            &|file| {
+                run(
+                    file,
+                    "UPDATE knotrail_note SET data=
+                (SELECT data FROM knotrail_note WHERE sequence=1) WHERE sequence=2",
+                );
+                reorder(file, NOTES, &[1, 0, 2]);
+            },
+            Damage::Notes,
+        ),
+        (
+            "a wrong number of commits",
+            &|file| {
+                seal::change(file, "UPDATE knotrail_head SET commits=commits+1");
+                reorder(file, SEGMENTS, &order);
+            },
+            Damage::Branches,
+        ),
+        (
+            "a name of a branch",
+            &|file| {
+                run(
+                    file,
+                    "UPDATE knotrail_head SET branch='maim' WHERE branch='main'",
+                );
+                reorder(file, SEGMENTS, &order);
+            },
+            Damage::Branches,
+        ),
+    ];
+    for (at, damage, part) in damages {
+        let copy = table.desk.scratch.copy("order-uncertain-act");
+        damage(&copy.file());
+        assert_eq!(
+            damaged::<()>(Err(no_recovery(&copy.file(), at))),
+            part,
+            "{at}"
+        );
+    }
+}
+/// Rows of segments were lost and their parts are still there. They are the only trace, so
+/// nothing removes them, and whatever loads still does.
+#[test]
+fn parts_of_nobody_are_kept_and_never_written_on() {
+    let table = Table::new("order-nobody", 0);
+    // The last one is what a new part would follow on.
+    for (lost, goes_on) in [(2, true), (ROWS, false)] {
+        let copy = table.desk.scratch.copy("order-nobody-act");
+        let file = copy.file();
+        let db = Connection::open(&file).unwrap();
+        let sql = "DELETE FROM knotrail_segment WHERE sequence=?1";
+        assert_eq!(db.execute(sql, [lost as i64]).unwrap(), 1);
+        drop(db);
+        let before = loads(&file, &table.pins);
+        assert!(!before.is_empty());
+        let mut repo = quick(&file).unwrap();
+        let out = repo.compact(&table.store, &table.pins, LIMIT);
+        assert_eq!(damaged(out), Damage::Segments);
+        assert_eq!(damaged(repo.backup(&backup_in(&copy.0))), Damage::Segments);
+        let store = repo.load(Verify::Now).unwrap();
+        assert_eq!(damaged(repo.check_heads(&store, LIMIT)), Damage::Segments);
+        drop(repo);
+        let was = rows(&file, PARTS);
+        let out = quick(&file)
+            .unwrap()
+            .publish(MAIN, &table.desk.sample.next, &[]);
+        match goes_on {
+            true => drop(out.unwrap()),
+            false => assert_eq!(damaged(out), Damage::Segments),
+        }
+        assert!(rows(&file, PARTS).starts_with(&was));
+        assert!(loads(&file, &table.pins).is_superset(&before));
+    }
 }
 /// Without the sessions, and with the commits that a branch reaches.
 #[test]
@@ -299,7 +517,7 @@ fn no_write_makes_parts_worse_whose_pages_are_exchanged() {
     for pair in pairs.step_by(step) {
         let damage = |file: &Path| exchange_children(file, PARTS, pair);
         refused += table.check(&format!("{pair:?}"), &damage);
-        table.check_backup(&format!("{pair:?}"), &damage);
+        table.check_recovery(&format!("{pair:?}"), &damage);
     }
     assert!(refused > 0);
 }
@@ -326,13 +544,209 @@ fn no_backup_is_made_with_a_page_that_is_there_twice() {
         let out = quick(&copy.file()).unwrap().backup(&to);
         assert_eq!(damaged(out), Damage::Segments, "{pair:?}");
         assert!(nothing_left(&to), "{pair:?}");
+        let failure = no_recovery(&copy.file(), &format!("{pair:?}"));
+        assert_eq!(damaged::<()>(Err(failure)), Damage::Segments, "{pair:?}");
         assert!(was == fs::read(copy.file()).unwrap(), "{pair:?}");
     }
 }
-/// Rows that were moved are read back as a whole. If a byte is wrong as well, or a pack,
-/// there is no backup and nothing is left of it.
+/// Every other page can still be found there, and a commit that needs no other loads when
+/// it is read piece by piece. Publishing goes on until sixteen segments are due to be
+/// joined. A join would remove a part at both places of the page, so it is refused.
 #[test]
-fn a_backup_that_was_put_in_order_is_whole_or_not_there() {
+fn no_join_removes_a_page_that_is_there_twice() {
+    let table = Table::new("order-join", 6);
+    let pages = children(&table.desk.scratch.file(), PARTS);
+    let before_join = 15 - ROWS;
+    let (mut loaded, mut most) = (0, 0);
+    let pairs = (1..pages).step_by(amount(2, 1) as usize);
+    for pair in pairs.flat_map(|i| [(i - 1, i), (i, i - 1)]) {
+        let copy = table.desk.scratch.copy("order-join-act");
+        let file = copy.file();
+        double_child(&file, PARTS, pair);
+        let before = loads(&file, &table.pins);
+        let was = fs::read(&file).unwrap();
+        let out = quick(&file)
+            .unwrap()
+            .compact(&table.store, &table.pins, LIMIT);
+        assert_eq!(damaged(out), Damage::Segments, "{pair:?}");
+        assert!(was == fs::read(&file).unwrap(), "{pair:?}");
+        let mut said = 0;
+        for next in &table.more {
+            let was = (fs::read(&file).unwrap(), names(&copy.0));
+            let out = quick(&file).unwrap().publish(SMALL, next, &[]);
+            if out.is_ok() {
+                said += 1;
+                continue;
+            }
+            assert_eq!(damaged(out), Damage::Segments, "{pair:?}");
+            assert!(
+                was == (fs::read(&file).unwrap(), names(&copy.0)),
+                "{pair:?}"
+            );
+            break;
+        }
+        let after = loads(&file, &table.pins);
+        assert!(after.is_superset(&before), "{pair:?}: a commit is lost");
+        assert!(said <= before_join, "{pair:?}: {said}");
+        loaded += before.len();
+        most = most.max(said);
+    }
+    assert!(loaded > 0);
+    assert_eq!(most, before_join);
+}
+/// The sixteen are whole, and one page of theirs is named for an older segment too. The
+/// join would have read all that it needs and removed the page for both.
+#[test]
+fn a_join_leaves_an_older_segment_that_shares_a_page() {
+    let table = Table::new("order-shared", 6);
+    let last = MORE - 1;
+    let mut repo = table.desk.open();
+    for next in &table.more[..last] {
+        repo.publish(SMALL, next, &[]).unwrap();
+    }
+    drop(repo);
+    let pins: Vec<Pin> = table.more[..last].iter().map(Commit::pin).collect();
+    let pins = [&table.pins[..], &pins].concat();
+    let origin = table.desk.scratch.file();
+    assert_eq!(rows(&origin, SEGMENTS).len(), 16);
+    let pages = children(&origin, PARTS);
+    let mut loaded = 0;
+    // The last pages are those of the newest segments.
+    let pairs = (pages - 3..pages).flat_map(|i| (0..pages - 3).map(move |j| (i, j)));
+    for pair in pairs.step_by(amount(3, 1) as usize) {
+        let copy = table.desk.scratch.copy("order-shared-act");
+        let file = copy.file();
+        double_child(&file, PARTS, pair);
+        let before = loads(&file, &pins);
+        let was = (fs::read(&file).unwrap(), names(&copy.0));
+        let out = quick(&file).unwrap().publish(SMALL, &table.more[last], &[]);
+        let after = loads(&file, &pins);
+        assert!(after.is_superset(&before), "{pair:?}: a commit is lost");
+        assert_eq!(damaged(out), Damage::Segments, "{pair:?}");
+        assert!(
+            was == (fs::read(&file).unwrap(), names(&copy.0)),
+            "{pair:?}"
+        );
+        loaded += before.len();
+    }
+    assert!(loaded > 0);
+}
+/// The last page of the parts is taken for one that has notes. A new part would be written
+/// among them, and then the notes would be refused.
+#[test]
+fn no_part_is_written_among_the_notes() {
+    const NOTES: &str = "knotrail_note";
+    let table = Table::new("order-foreign", 6);
+    let mut tried = 0;
+    for count in (20..160).step_by(amount(35, 7) as usize) {
+        let copy = table.desk.scratch.copy("order-foreign-act");
+        let file = copy.file();
+        let notes: Vec<Note> = (0..count)
+            .map(|n| note(WHY, &format!("{n:0>90}")))
+            .collect();
+        quick(&file).unwrap().add_notes(&notes).unwrap();
+        if children(&file, PARTS) == 0 || rows(&file, NOTES).len() < 40 {
+            continue;
+        }
+        tried += 1;
+        last_child_of_another(&file, PARTS, NOTES);
+        let was = (fs::read(&file).unwrap(), names(&copy.0));
+        let mut repo = quick(&file).unwrap();
+        let held = repo.notes(WHY).unwrap();
+        let out = repo.publish(MAIN, &table.desk.sample.next, &[]);
+        assert_eq!(damaged(out), Damage::Segments, "{count}");
+        assert_eq!(repo.notes(WHY).unwrap(), held, "{count}");
+        drop(repo);
+        assert!(was == (fs::read(&file).unwrap(), names(&copy.0)), "{count}");
+    }
+    assert!(tried > 0);
+}
+/// The parts are exactly those of the segments, and the last of them is the last one.
+fn is_exact(file: &Path) -> bool {
+    let db = Connection::open(file).unwrap();
+    let mut stmt = db
+        .prepare("SELECT part,part+(length+4031)/4032 FROM knotrail_segment ORDER BY part")
+        .unwrap();
+    let ranges = stmt.query_map([], |r| Ok(r.get(0)?..r.get(1)?)).unwrap();
+    let expected: Vec<i64> = ranges.flat_map(Result::unwrap).collect();
+    rows(file, PARTS) == expected
+}
+/// Whatever is refused above holds in every repository that nothing has damaged: after
+/// joins, packs, compactions, writes that failed, copies, and with two writers.
+#[test]
+fn a_healthy_repository_is_never_refused() {
+    for seed in 1..=amount(6, 200) {
+        let mut random = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let mut below = |n: u64| (random.draw() >> 20) % n;
+        let scratch = Scratch::new("order-healthy");
+        let mut file = scratch.file();
+        let mut repo = Repository::create(&file, Durability::System).unwrap();
+        let mut other = quick(&file).unwrap();
+        let mut store = Store::new();
+        let mut tips: [Option<Pin>; 2] = [None; 2];
+        let largest = [40, 4000, 60_000][below(3) as usize];
+        for step in 0..150 {
+            let at = format!("seed {seed}, step {step}");
+            let act = below(100);
+            let b = below(2) as usize;
+            let name = [MAIN, SIDE][b];
+            if act < 88 {
+                // A few of the contents come back, so that segments share objects.
+                let long = vec![below(5) as u8; below(largest) as usize];
+                let nodes: u64 = if act < 3 { 30 } else { 1 };
+                let edit = |id| {
+                    let long = [("long", Value::Bytes(&long))];
+                    Edit::PutNode(1 + id, Body::new("Op", 1, &long).unwrap())
+                };
+                let edits: Vec<Edit> = (0..nodes).map(edit).collect();
+                let parents: Vec<Pin> = tips[b].into_iter().collect();
+                let next = commit(&store, &parents, &edits).unwrap();
+                let writer = if below(2) == 0 { &mut repo } else { &mut other };
+                let notes = [note(WHY, &at)];
+                if act < 80 {
+                    match act % 12 {
+                        0 => writer.publish_packed(name, &next, &notes),
+                        _ => writer.publish(name, &next, &notes),
+                    }
+                    .unwrap_or_else(|e| panic!("{at}: {e:?}"));
+                    tips[b] = Some(next.admit(&mut store).unwrap());
+                } else {
+                    // Refused after its parts were written.
+                    let stale = commit(&store, &[], &edits).unwrap();
+                    let out = writer.publish(name, &stale, &notes);
+                    assert!(out.is_err() || tips[b].is_none(), "{at}");
+                    if out.is_ok() {
+                        tips[b] = Some(stale.admit(&mut store).unwrap());
+                    }
+                }
+            } else if act < 92 {
+                repo.compact(&store, &[], LIMIT)
+                    .unwrap_or_else(|e| panic!("{at}: {e:?}"));
+            } else if act < 96 {
+                let to = scratch.0.join(format!("copy{step}"));
+                if act < 94 {
+                    drop(repo.backup(&to).unwrap_or_else(|e| panic!("{at}: {e:?}")));
+                } else {
+                    let branches = repo.branches().unwrap();
+                    Repository::restore(&to, &store, &branches, &[], LIMIT).unwrap();
+                }
+                file = to;
+                repo = quick(&file).unwrap();
+                other = quick(&file).unwrap();
+            } else {
+                repo = quick(&file).unwrap();
+            }
+            assert!(is_exact(&file), "{at}");
+        }
+        repo.check_heads(&repo.load(Verify::Now).unwrap(), LIMIT)
+            .unwrap();
+        complete(&file);
+    }
+}
+/// What was put in order is read back as a whole. If a byte is wrong as well, or a pack,
+/// there is no new repository.
+#[test]
+fn a_recovered_repository_is_whole_or_not_there() {
     let table = Table::new("order-whole", 0);
     let part = |file: &Path| {
         let db = Connection::open(file).unwrap();
@@ -351,32 +765,41 @@ fn a_backup_that_was_put_in_order_is_whole_or_not_there() {
     };
     for (at, damage) in [("part", &part as &dyn Fn(&Path)), ("pack", &pack)] {
         let copy = table.desk.scratch.copy("order-whole-act");
-        let file = copy.file();
-        damage(&file);
-        reorder(&file, SEGMENTS, &[0, 1, 4, 3, 2]);
-        let was = (fs::read(&file).unwrap(), names(&copy.0));
-        let to = backup_in(&copy.0);
-        let out = quick(&file).unwrap().backup(&to);
-        assert_eq!(damaged(out), Damage::Segments, "{at}");
-        assert!(nothing_left(&to), "{at}");
-        assert!(was == (fs::read(&file).unwrap(), names(&copy.0)), "{at}");
+        damage(&copy.file());
+        reorder(&copy.file(), SEGMENTS, &[0, 1, 4, 3, 2]);
+        match no_recovery(&copy.file(), at) {
+            Failure::Damaged(part) => assert_eq!((at, part), ("part", Damage::Segments)),
+            Failure::Io(e) => {
+                let is = (at, e.kind());
+                assert_eq!(is, ("pack", std::io::ErrorKind::InvalidData));
+            }
+            other => panic!("{other:?}"),
+        }
     }
 }
 /// Every commit loads, and whoever checks is told all the same.
 #[test]
 fn a_check_names_segments_that_are_out_of_order() {
     let table = Table::new("order-check", 0);
+    let mut refused = 0;
     for name in [SEGMENTS, PARTS] {
         for order in all_orders().into_iter().step_by(7) {
             let copy = table.disordered(name, &order);
             let repo = quick(&copy.file()).unwrap();
             let out = repo.check_heads(&table.store, LIMIT);
             match order.is_sorted() {
-                true => out.unwrap(),
+                true => drop(out.unwrap()),
                 false => assert_eq!(damaged(out), Damage::Segments, "{name} {order:?}"),
+            }
+            // Whoever loads learns why it does not work.
+            let out = repo.load(Verify::Now).map(drop);
+            if out.is_err() {
+                assert_eq!(damaged(out), Damage::Segments, "{name} {order:?}");
+                refused += 1;
             }
         }
     }
+    assert!(refused > 0);
 }
 /// A branch is moved by its own row alone. If that is acknowledged, the rest of the list
 /// can be out of order and refused as before, and the move is in it once it is sorted.

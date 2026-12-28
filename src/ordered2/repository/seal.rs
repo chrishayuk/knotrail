@@ -176,6 +176,10 @@ pub(crate) fn check(db: &Connection) -> Result<(), Failure> {
         false => Err(Failure::Damaged(Damage::Repository)),
     }
 }
+/// The digest that covers everything else here. Ask [`check`] before.
+pub(super) fn digest(db: &Connection) -> Result<Pin, Failure> {
+    Ok(digests(db)?.0)
+}
 /// Seal what this transaction has changed. Only for one that began with [`check`],
 /// or it would seal damage.
 pub(crate) fn renew(tx: &Connection) -> Result<(), Failure> {

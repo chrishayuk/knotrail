@@ -32,7 +32,7 @@ const TAKEN: &str = "there is something already";
 const NAMED: usize = 8;
 const WRITE_BUFFER: usize = 1 << 20;
 
-fn hex(bytes: &[u8]) -> String {
+pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 /// Every sync empties the cache of the device until [`Repository::ready`] says

@@ -58,7 +58,7 @@ Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered res
 
 **A commit is not the digest of a file.** Two repositories with the same commits can differ in every byte, so do not compare files, and `sha256sum` cannot check a commit. A commit names the state of the graph, the change that led to it and its parents, each by its digest. Two equal graphs with different histories have different commits and the same `state`.
 
-- `audit` builds every graph again, replays every change and compares both with the commits. `verify` does the first of these for one commit.
+- `audit` builds every graph again, replays every change and compares both with the commits. If the repository was [recovered](ordered2-format.md#a-recovered-repository), `recovered` says from what. That is no damage. `verify` does the first of these for one commit.
 - [`scripts/ordered2_reader.py`](../scripts/ordered2_reader.py) is a second reader in Python that shares no code with the engine and was written from the [description of the bytes](ordered2-format.md) alone.
 
 Both also compare the lists of branches, notes and saved sessions with [what there has to be](ordered2-format.md#the-seal), so a changed or lost name is refused.

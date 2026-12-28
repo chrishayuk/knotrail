@@ -37,6 +37,8 @@ pub struct Opened {
     /// How many commits each branch has, as it is written down.
     commits: Vec<Option<u64>>,
     packs: usize,
+    /// What it says about each time that it was recovered, if that was asked.
+    recovered: Vec<String>,
 }
 pub fn id(text: &str) -> Result<Id> {
     number(text, "an ID")
@@ -64,21 +66,22 @@ fn unsound(pack: &Pack) -> Option<Failure> {
 impl Opened {
     /// Read everything.
     pub fn read(file: &str) -> Result<Self> {
-        Self::read_and(file, |_, _| Ok(()))
+        Self::read_and(file, |_, _| Ok(vec![]))
     }
     /// The same, and refuse lists that are damaged or out of order even if every commit
     /// can be read. What is wrong with a history is told by the audit itself.
     pub fn check(file: &str) -> Result<Self> {
         Self::read_and(file, |repository, store| {
             match repository.check_heads(store, usize::MAX) {
+                Ok(recovered) => Ok(recovered),
                 Err(e @ Failure::Damaged(_)) => Err(e),
-                _ => Ok(()),
+                Err(_) => Ok(vec![]),
             }
         })
     }
     fn read_and(
         file: &str,
-        check: impl Fn(&Repository, &Store<'_>) -> std::result::Result<(), Failure>,
+        check: impl Fn(&Repository, &Store<'_>) -> std::result::Result<Vec<String>, Failure>,
     ) -> Result<Self> {
         Kind::expect_repository(file)?;
         let read = Repository::look(Path::new(file), |repository| {
@@ -87,7 +90,7 @@ impl Opened {
             let store = repository
                 .load(Verify::Now)
                 .map_err(|e| packs.iter().find_map(unsound).unwrap_or(e))?;
-            check(repository, &store)?;
+            let recovered = check(repository, &store)?;
             let branches = repository.branches()?;
             let commits = branches.iter().map(|(name, _)| repository.commits(name));
             Ok(Self {
@@ -95,6 +98,7 @@ impl Opened {
                 commits: commits.collect::<std::result::Result<_, _>>()?,
                 branches,
                 packs: packs.len(),
+                recovered,
             })
         });
         read.map_err(|e| match e {
@@ -297,7 +301,14 @@ impl Opened {
         let revisions = self.history([tip], most)?.len();
         self.verify(tip, revisions)?;
         self.counted(tip, revisions)?;
-        Ok(json!({"commit": hex(tip), "revisions": revisions}))
+        Ok(self.with_origin(json!({"commit": hex(tip), "revisions": revisions})))
+    }
+    /// Say that a repository was recovered, if it was. That is no damage.
+    fn with_origin(&self, mut said: Value) -> Value {
+        if !self.recovered.is_empty() {
+            said["recovered"] = json!(self.recovered);
+        }
+        said
     }
     /// The same for every branch.
     pub fn audit_all(&self, most: usize) -> Result<Value> {
@@ -310,7 +321,7 @@ impl Opened {
             }
             self.counted(tip, self.history([tip], most)?.len())?;
         }
-        Ok(json!({"branches": self.branches.len(), "revisions": all.len()}))
+        Ok(self.with_origin(json!({"branches": self.branches.len(), "revisions": all.len()})))
     }
     /// Compare the number of commits with what is written down for branches.
     fn counted(&self, tip: Pin, revisions: usize) -> Result<()> {

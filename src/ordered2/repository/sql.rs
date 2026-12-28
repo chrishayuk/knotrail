@@ -76,6 +76,7 @@ pub const LAST_NOTE: &str = "SELECT coalesce(max(sequence),0) FROM knotrail_note
 /// From the table itself, since the index is another copy of kinds and pins.
 pub const NOTES: &str = "SELECT sequence,kind,pin,CASE WHEN kind=?1 THEN data END
     FROM knotrail_note NOT INDEXED ORDER BY sequence";
+pub const NOTE_CONTENTS: &str = "SELECT pin,data FROM knotrail_note NOT INDEXED";
 
 /// Newest first, since what is asked for is most often new.
 pub const SEGMENTS: &str =
@@ -97,13 +98,19 @@ pub const DROP_PART: &str = "DELETE FROM knotrail_part WHERE part=?1";
 /// The numbers as the rows lie there.
 pub const SEQUENCES: &str = "SELECT sequence FROM knotrail_segment NOT INDEXED";
 pub const PART_NUMBERS: &str = "SELECT part FROM knotrail_part NOT INDEXED";
-/// Without the sign SQLite would take the rows to be in order already. Segments get new
-/// numbers, since two can have the same.
+pub const NOTE_NUMBERS: &str = "SELECT sequence FROM knotrail_note NOT INDEXED";
+/// Without the sign SQLite would take the rows to be in order already.
 pub const SORT_SEGMENTS: &str = "
     CREATE TEMP TABLE sorted AS SELECT * FROM main.knotrail_segment ORDER BY +sequence;
     DELETE FROM main.knotrail_segment;
-    INSERT INTO main.knotrail_segment(level,pin,length,objects,part)
-        SELECT level,pin,length,objects,part FROM temp.sorted ORDER BY rowid;
+    INSERT INTO main.knotrail_segment(sequence,level,pin,length,objects,part)
+        SELECT sequence,level,pin,length,objects,part FROM temp.sorted ORDER BY rowid;
+    DROP TABLE temp.sorted;";
+pub const SORT_NOTES: &str = "
+    CREATE TEMP TABLE sorted AS SELECT * FROM main.knotrail_note ORDER BY +sequence;
+    DELETE FROM main.knotrail_note;
+    INSERT INTO main.knotrail_note(sequence,kind,pin,data)
+        SELECT sequence,kind,pin,data FROM temp.sorted ORDER BY rowid;
     DROP TABLE temp.sorted;";
 pub const SORT_PARTS: &str = "
     CREATE TEMP TABLE sorted AS SELECT * FROM main.knotrail_part ORDER BY +part;

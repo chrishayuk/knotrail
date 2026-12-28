@@ -253,7 +253,19 @@ For the sum a digest counts as four u64, little endian. Each of them is added up
 
 **What was acknowledged beside such damage is in the file.** A branch is moved by its own row alone. If `publish` succeeds while the rest of the list is out of order, the branch has moved, the list is refused as before, and the move is in it once its rows are in order. A note gets the number after the last one, and is refused if that is not the number of the rows. So no two have one number, and the list can still be put in order. Publishing without notes does not look at them, and works beside a damaged list of notes.
 
-**Segments whose rows are out of order can still be read, and nothing is written to them.** Every commit can load, since a reader goes over all segments. A search for one would miss rows, and SQLite would give a new row the number of an old one. So `publish`, `publish_packed` and `compact` refuse them as `Damage::Segments` before the first change. Loading refuses parts that are out of order. `check_heads` and `knotrail audit` name both. **The way out is `backup`:** it sorts both tables in the new file and leaves the old one as it was. A copy that had to be sorted is read back as a whole, and is refused if anything in it is lost or changed. It has every commit, branch, note and session. Nobody is told by the call that rows were sorted. If the backup is refused and the commits still load, `load` with `Verify::Now` and `Repository::restore` make a new repository with the branches and notes that are given to it, **without the sessions and the commits that no branch reaches**. A backup copies the other tables of sessions as they are and does not sort them.
+**Segments whose rows are out of order can still be read, and nothing is written to them.** Every commit can load, since a reader goes over all segments. A search for one would miss rows, and SQLite would give a new row the number of an old one. So `publish`, `publish_packed`, `compact` and `backup` refuse them as `Damage::Segments` before the first change. Loading refuses parts that are out of order. `check_heads` and `knotrail audit` name both.
+
+**The way out for rows out of order is `Repository::recover`.** It opens the old file only to read, and makes a new repository in which the rows of segments, parts and notes lie in the order of their numbers. No row is added but [the note that says so](#a-recovered-repository), and none is left out, changed or given another number. Two rows with one number are refused, since nothing says which came first. Then all of the new one is read back: the seal and every list, the content of every note, every object, that the parts are exactly those of the segments, every commit that a branch or a saved session needs, and the log of every session. **Results of sessions are copied without that check.** Their digests are compared when a session is opened, and a result can be computed again. Without the feature `compute` the commits that sessions name are not asked for. If anything does not hold, there is no new repository. The tables of sessions are not sorted yet, so one with sessions whose rows are out of order is refused.
+
+**A page of parts that is there twice, or one of another table,** can hide some commits and leave the others readable. Then `compact` is refused at once. Publishing is refused at once if the beginning of a segment is not found, and otherwise goes on until a join is due, at most fifteen times, and is refused from then on. Each refusal is `Damage::Segments` and leaves the file as it was. A new commit that rests on something hidden cannot be loaded either, so stop at the first refusal of `load` with `Verify::Now` or of `check_heads`. 
+
+**What helps with damaged segments, in this order:**
+
+1. **The last good backup.** Nothing else brings everything back.
+2. **`Repository::recover`, if only the order of rows is wrong.** It refuses anything else.
+3. **Branch by branch, what can still be read.** `load` with `Verify::Now` refuses the whole repository if one segment cannot be read, so load with `Verify::OnRead`. Ask `verify_history` for the tip of a branch, and give those that pass to `Repository::restore`. If a tip does not pass, one of the commits before it may, if you know it. **Sessions, and commits that no branch reaches, are not saved that way,** and often not every branch.
+
+In four damaged files in which a page of parts was there twice, `load` with `Verify::Now` and `recover` refused all four. The third way brought out 2 of 7 branches whole. Of the other five a commit 2 to 8 before the tip still passed and could be restored. The test knew these commits. Notes could be read in all four.
 
 ### Features
 
@@ -303,9 +315,19 @@ For the sum a digest counts as four u64, little endian. Each of them is added up
 | `part` | integer, primary key | Number of the part |
 | `data` | blob | 4,032 bytes, or what is left for the last part of a segment |
 
-A segment of n bytes has n / 4,032 parts, rounded up, with numbers that follow each other. Put together in that order they are the segment. So byte b is in part `part` + b / 4,032, rounded down, at b modulo 4,032, and one object can be read without the rest. Refuse a segment with a missing part or one of another length. No part belongs to two segments. One that belongs to none is ignored.
+A segment of n bytes has n / 4,032 parts, rounded up, with numbers that follow each other. Put together in that order they are the segment. So byte b is in part `part` + b / 4,032, rounded down, at b modulo 4,032, and one object can be read without the rest. Refuse a segment with a missing part or one of another length. No part belongs to two segments. **One that belongs to none is damage,** since a segment and its parts come and go in one transaction. Its row in `knotrail_segment` was lost, and the part may be the only trace. A reader ignores it. A writer never deletes it: joins, compactions, backups and `recover` refuse the repository as `Damage::Segments` before the first change. Adding a commit goes on while none of that is due and the last part belongs to a segment. [What helps](#if-one-of-these-tables-is-damaged) is said above.
 
-**A writer gives the numbers itself,** and never leaves them to SQLite, which takes the one after the row that lies last. It reads the whole list in the transaction that writes and refuses it unless `sequence` ascends strictly. A new segment gets the number after the newest. Its parts begin after the last one, which has to be behind the parts of every row, and each is read back by its number. Before a commit is added, the first part of every segment is found by its number and has to fit the row. **The other parts are not looked at then,** so a segment that is damaged further on is noticed when it is loaded or joined. A row or part is removed only by the exact number and pin that were read, one at a time, and everything is given up if one is not there. A reader needs no order of the segments.
+**A writer gives the numbers itself,** and never leaves them to SQLite, which takes the one after the row that lies last. It reads the whole list in the transaction that writes and refuses it unless `sequence` ascends strictly. A new segment gets the number after the newest. Its parts begin after the last one, which has to be the last part of a segment that is listed, and each is read back by its number. Before a commit is added, the first part of every segment is found by its number and has to fit the row. **The other parts are not looked at then,** so a segment that is damaged further on is noticed when it is loaded or joined. Before a join and before a compaction the parts that are there, in the order in which they lie, have to be exactly those of the listed segments, because then something is removed. If a page of parts is there twice, a part that is removed at one place is gone at the other too. A row or part is removed only by the exact number and pin that were read, one at a time, and everything is given up if one is not there. A reader needs no order of the segments.
+
+**What that costs.** A join is due every sixteenth publication, and the check before it reads the page of every part in the database, so it grows with the parts and not with the notes. Measured was the reading of all numbers, without comparing them with the segments, on an M3 Max with other work and the file in the cache of the system:
+
+| Parts in the database | The check | Joining 16 commits of 1 KB | Joining 15 MB |
+|---|---|---|---|
+| 7 MB | 13 million instructions, 1 to 2 ms | 5 to 6 million, 6 to 52 ms | Not measured |
+| 93 MB | 154 million, 21 to 24 ms | 5 to 6 million, 9 to 28 ms | 834 to 852 million, 142 to 725 ms |
+| 187 MB | 307 million, 39 to 65 ms | 5 to 6 million, 8 to 32 ms | 784 to 851 million, 182 to 683 ms |
+
+A level holds at most 15 segments of 16 MiB, about 250 MB, since a longer one becomes a pack. Several full levels were not measured, nor was a file that is not in the cache.
 
 **A writer keeps fewer than 16 segments of each level.** In the transaction that adds the sixteenth, all of one level become one of the next level, with every object of them once, and so on upwards. If the new one would be longer than 16,777,216 bytes, it becomes a pack.
 
@@ -342,7 +364,24 @@ All segments together, in the database and in files, must hold every object that
 
 The first note has the number 1 and each later one the next, since none is ever taken out. A writer refuses to add one if the last number is not the number of rows in [the sums](#the-seal).
 
-A writer refuses a kind that begins with `knotrail.` from anybody but the engine, and the engine writes none yet. Such a note may later say that something was let go on purpose, and nobody else may have said that before.
+A writer refuses a kind that begins with `knotrail.` from anybody but the engine. Others may later say that something was let go on purpose, and nobody else may have said that before.
+
+### A recovered repository
+
+`Repository::recover` adds one note of the kind `knotrail.recovered` before it checks the new file and before that gets its name. So no recovered file is without it. A backup keeps it, and recovering again adds another. **`restore` into a new repository does not carry it over.** It is no damage, and no reader has to know it. `check_heads` gives the text, and `knotrail audit` has it as `recovered`.
+
+The text is UTF-8. Each line ends with a line feed and has a name, one space and a value, in this order:
+
+| Line | Value |
+|---|---|
+| `knotrail.recovered` | The version of this text, 1. Another one can have other lines |
+| `lineage` | That of the original, in 64 hexadecimal digits |
+| `copy` | That of the original, in the same form |
+| `digest` | The one in `knotrail_meta` of the original. It covers all lists and packs, but not the segments in the database |
+| `segments` | How many rows of `knotrail_segment` lay in another place than their number says |
+| `parts` | The same for `knotrail_part` |
+| `notes` | The same for `knotrail_note` |
+| `seconds` | Since the beginning of 1970 in UTC, by the clock of the system. It can be wrong, and nothing rests on it |
 
 ## Pinned example
 

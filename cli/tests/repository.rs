@@ -784,8 +784,17 @@ fn an_audit_names_segments_that_are_out_of_order() {
     fs::write(home.file(FILE), bytes).unwrap();
     home.ok(&["log", FILE, MAIN]);
     for args in [&["audit", FILE, "9"][..], &["audit", FILE, MAIN, "9"]] {
-        home.refuses(args, "out of order. A backup puts them in order");
+        home.refuses(args, "out of order. Take the last good backup");
     }
+    // That says where it comes from, and is as good as any other.
+    let (_, recovered) = Repository::recover(&home.file(FILE), &home.file("new")).unwrap();
+    assert_eq!(
+        (recovered.segments, recovered.parts, recovered.notes),
+        (2, 0, 0)
+    );
+    let said = home.ok(&["audit", "new", "9"]);
+    let text = said["recovered"][0].as_str().unwrap();
+    assert!(text.starts_with("knotrail.recovered 1\nlineage "), "{text}");
 }
 #[test]
 fn a_writer_beside_it_never_makes_an_answer_wrong() {
