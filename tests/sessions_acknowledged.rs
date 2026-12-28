@@ -11,7 +11,8 @@ mod saved;
 #[path = "saved/scratch.rs"]
 mod scratch;
 
-use damaged::{answers, open, shelf, Act, Damaged, NAMES, PAGE};
+use damaged::{answers, open, shelf, Act, Damage, Damaged, NAMES, PAGE};
+use knotrail::compute::tables::Failed;
 use rusqlite::Connection;
 use saved::LIMITS;
 use std::{env, fs, os::unix::fs::FileExt};
@@ -153,4 +154,41 @@ fn a_page_in_memory_hides_what_happened_to_the_file() {
         (is_saved, is_read, is_saved_by_another),
         (true, false, false)
     );
+}
+/// Entries from earlier saves, one bit changed in each, behind a session that is in
+/// memory and one that is opened then.
+#[test]
+fn a_changed_entry_is_found_by_the_next_save() {
+    let damaged = Damaged::of(2, 4);
+    let act = Act::GoOn;
+    let g = damaged.graph();
+    let right: Vec<_> = (0..2).map(|n| damaged.right(n, &[act])).collect();
+    let mut refused = 0;
+    for row in damaged.pages("knotrail_log").concat() {
+        for (number, name) in NAMES.iter().enumerate().take(2) {
+            damaged.exchange(0, 0);
+            let mut s = {
+                let (repo, sessions) = shelf(&damaged.file());
+                open(&repo, &sessions, name, LIMITS, &damaged.store)
+            };
+            damaged.damage(Damage::Flip(row));
+            let was = damaged.told(name);
+            act.run(&mut s, &g);
+            let saved = {
+                let (mut repo, sessions) = shelf(&damaged.file());
+                sessions.save(&mut repo, name, &mut s)
+            };
+            assert_eq!(saved.is_ok(), was.is_some(), "{row} {name}: {saved:?}");
+            match saved {
+                Ok(()) => assert_eq!(damaged.told(name).as_ref(), Some(&right[number])),
+                Err(failed) => {
+                    assert!(matches!(failed, Failed::Unread(_)), "{failed:?}");
+                    refused += 1;
+                }
+            }
+            // The one in memory still has all that it was told.
+            assert_eq!(answers(&mut s, &g), right[number]);
+        }
+    }
+    assert_eq!(refused, damaged.pages("knotrail_log").concat().len());
 }

@@ -170,19 +170,22 @@ A log that ends too early together with an older row of its session is an older 
 
 Rows that end and results that no longer fit are dropped by healthy saves without this check, because it reads the whole file.
 
-**A save walks over the whole log of its session.** SQLite says that a row was written also if no search comes past it. So before the commit a save reads the numbers of all entries in order, as whoever opens the session does, and searches for the first entry, each new one, the rows of ticks and the row of the session. If an entry is missing or out of order, new or old, the save is refused as `Unread::Damaged` and writes nothing, and the session in memory goes on. It does not hold the entries that were saved before, so it cannot be saved whole in another repository.
+**A save reads the whole log of its session.** SQLite says that a row was written also if no search comes past it, and an entry from an earlier save can have changed. So before the commit, and after all else is written, a save reads all entries in order, as whoever opens the session does, follows the digests from the first to the last, and searches for the first entry, each new one and the row of the session. If an entry is missing, out of order or another one, new or old, the save is refused as `Unread::Damaged` and writes nothing, and the session in memory goes on. It does not hold the entries that were saved before, so it cannot be saved whole in another repository.
 
-This takes longer the longer the log is. A save of one more tick, in ms, least and median of 21 on a busy Mac, built for tests, measured once with [`tests/saving_cost.rs`](../tests/saving_cost.rs):
+This takes longer the longer the log is. A save of one more tick, in ms, least and median of 21, and in million instructions. Built for tests and measured once with [`tests/saving_cost.rs`](../tests/saving_cost.rs) on a busy Mac with 16 cores, whose load went from 36 at the start to 10 at the end. So the times are rough:
 
 | Entries | 82 bytes each | 4,170 bytes each |
 |---:|---:|---:|
-| 1,000 | 0.30, 2.62 | 2.06, 2.85 |
-| 10,000 | 0.88, 1.28 | 20.68, 33.18 |
-| 100,000 | 12.13, 12.76 | 188.37, 275.46 |
+| 1,000 | 0.48, 0.57 (3.6) | 3.68, 4.22 (22) |
+| 10,000 | 3.57, 5.60 (28) | 33.97, 38.18 (197) |
+| 100,000 | 34.29, 44.24 (277) | 290.92, 297.06 (1,866) |
+
+Each save reads the whole history again, so saving after every tick costs more with every tick. **A long run saves every so many ticks.** A stop then loses the ticks since the last save.
+
+**The rows of ticks are made from the log and can be made again.** A save that meets a lost one makes all of them again. It does not look for one that it does not need, so such a row can stay lost. That costs nothing under the methods that the session was saved with. **An evolution opened under other methods is refused then,** as `Failed::Tick` or `Failed::Ticks`, because only these rows say what its ticks ran on. Opening it under its own methods and saving it makes them again. If nobody has these methods any more, it stays refused.
 
 **What a save does not notice in the log:**
 
-- **What old entries say.** A bit that changed in the content or the digest of an entry from an earlier save, other than the first and the last, is not read. The save succeeds, and opening is refused. The audit reads every entry.
 - **Damage that comes after the save.**
 - **Damage below pages that SQLite has in memory.** A connection does not read a page again that it read before and that no other connection changed through SQLite. If the file is damaged below it, a save by this connection can succeed although whoever reads the file is refused.
 
