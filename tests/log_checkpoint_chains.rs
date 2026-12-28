@@ -339,7 +339,7 @@ fn a_lost_result_is_not_taken_for_none() {
     // Where the waiting starts cannot be told while something behind it is lost.
     let tip = Graph::open(&run.store, twin.session().revision()).unwrap();
     let blockers = twin.session().blockers(&tip, 0, WAITS);
-    assert_eq!(blockers, Err(knotrail::Error::Missing));
+    assert_eq!(blockers, Err(knotrail::Error::Lost));
     assert!(bring_back(&mut twin, &run.store) > 0);
     assert!(seen(twin.session()) == seen(run.e.session()));
 }

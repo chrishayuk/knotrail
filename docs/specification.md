@@ -164,6 +164,7 @@ The errors of every layer:
 | `Invalid` | Values or bytes that no valid graph has: an id of zero, NaN, a use id given twice, a slot beyond the row, malformed bytes |
 | `Missing` | An occurrence, target or commit that was asked for is not there, or a commit was never published where a published one is needed. Everything that could say so was read |
 | `Incomplete` | The store lacks something that a graph or a saved session names, for example after a file was put back to an older copy. This says nothing about whether what was asked for exists |
+| `Lost` | A result was let go, for example because of `Options::held_ticks`, or was lost with what was saved. It existed, and demanding it brings it back |
 | `Limit` | A limit of the caller or of the format |
 
 A `Failure` of a repository adds errors of files and of the database. A missing file is `NotFound`, a name that is in use is `AlreadyExists`, a file that holds something else is `Unsupported`, and a database that stays locked is an error of the database. `Failed` says why a session was not saved. `Unopened` tells what was wrong with the saved one from a refusal. An error tells its cause, but the wording is not promised.

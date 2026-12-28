@@ -9,6 +9,8 @@
 - **`Repository::recover` makes the table of refutations again from the logs** if SQLite finds anything wrong in it, and says so as `Recovered::doubt_again`. Until then such a repository can be opened, and every save is refused as `Failed::File`.
 - **After a refutation a session gives up what was saved of its results, and a checkpoint counts only if it was made after that.** `Standing::is_doubted` says so. In v0.9.0 a session could take a wrong result back from a checkpoint of its own that had been verified with the same broken operation.
 - **A learned graph that could not be read just then is no longer taken for lost.** Opening is refused as `Error::Unread`, and nothing is learned again. The same holds for the commits of a checkpoint. In v0.9.0.
+- **Breaking: `Error::Incomplete` is new, and `Error::Missing` now only says that what was asked for is not there.** If a store lacks an object that a graph names, that says nothing about whether an occurrence exists. Before, it was said to be missing, and `merge`, `revert` and `requalify_at` could take it for a conflict or for a replacement that never was there. That happened for example with commits of a saved evolution that another process had corrected and compacted. In v0.9.0. The C interface calls it `incomplete`, and Python has `Incomplete`.
+- **Breaking: `Error::Lost` is new.** `Session::blockers`, a panel of a substitution, the C interface, Python and `knotrail live` said `Missing` for a result that was let go or lost, although it can be computed again.
 - `Graph::occurrence` is new. It returns `None` for one that the graph does not have, and an error if that cannot be told.
 
 ### Fixed
