@@ -6,8 +6,8 @@ mod random;
 
 use knotrail::{
     compute::{
-        Budget, Call, Evaluation, Evolution, Evolve, Measure, Operations, Options, Refusal,
-        Resource, Schedule, Session, Status, Topic, Wait,
+        Budget, Call, Codec, Evaluation, Evolution, Evolve, Log, Measure, Operations, Options,
+        Refusal, Resource, Schedule, Session, Status, Topic, Wait,
     },
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Record, Store, Value},
     pin, Id, Pin,
@@ -463,6 +463,19 @@ fn learned_graphs_and_corrected_pasts_are_followed_at_every_tick() {
     }
 }
 
+struct Bytes;
+impl Codec for Bytes {
+    type Value = u64;
+    fn version(&self) -> Pin {
+        [6; 32]
+    }
+    fn encode(&self, value: &u64) -> Vec<u8> {
+        value.to_le_bytes().to_vec()
+    }
+    fn decode(&self, bytes: &[u8]) -> Option<u64> {
+        Some(u64::from_le_bytes(bytes.try_into().ok()?))
+    }
+}
 /// The graphs that follow from the evidence, by plain commits and plain recursion.
 fn plain_graphs(store: &mut Store<'_>, base: Pin, history: &History) -> Vec<Pin> {
     let mut tips = vec![base];
@@ -482,11 +495,11 @@ fn plain_graphs(store: &mut Store<'_>, base: Pin, history: &History) -> Vec<Pin>
     tips
 }
 /// A change of the past reaches later ticks through what is found there too, also
-/// where every result was given up. The graphs are compared before anything else is
+/// where every result was given up or lost in a restart. The graphs are compared before anything else is
 /// computed.
 #[test]
 fn a_change_reaches_through_topics_what_was_given_up() {
-    let (mut moved, mut kept, mut based) = (0, 0, 0);
+    let (mut moved, mut kept, mut based, mut restarts) = (0, 0, 0, 0);
     for seed in 0..80 {
         let random = &mut Random(seed + 500);
         let mut store = Store::new();
@@ -500,7 +513,18 @@ fn a_change_reaches_through_topics_what_was_given_up() {
         let mut base = build(&mut store, &[], &edits);
         let mut history = History::default();
         let mut evolution = learned(&mut store, base, &history);
+        let made = Log::of([8; 32], "board", &Bytes, evolution.session());
+        let (mut log, saved) = made.unwrap();
+        evolution.hand_over(saved).unwrap();
         for _ in 0..30 {
+            if random.below(5) == 0 {
+                // It goes on from its log alone, and every result is lost.
+                let saved = log.add(&Bytes, evolution.session()).unwrap();
+                evolution.hand_over(saved).unwrap();
+                let made = log.evolution(Board, &Bytes, &mut store, LIMITS, Budget::UNLIMITED);
+                evolution = made.unwrap();
+                restarts += 1;
+            }
             evolution.change_options(|o| {
                 o.evaluation = [Evaluation::Eager, Evaluation::OnDemand][random.below(2) as usize];
                 o.remembered = [0, LIMITS.remembered][random.below(2) as usize];
@@ -551,8 +575,8 @@ fn a_change_reaches_through_topics_what_was_given_up() {
             }
         }
     }
-    println!("moved {moved} kept {kept} based {based}");
-    assert!(moved > 100 && kept > 100 && based > 100);
+    println!("moved {moved} kept {kept} based {based} restarts {restarts}");
+    assert!(moved > 100 && kept > 100 && based > 100 && restarts > 100);
 }
 
 const GATE: Id = 1;
