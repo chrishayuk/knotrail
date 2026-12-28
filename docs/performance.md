@@ -227,7 +227,7 @@ Version 0.4.0 took 833 and 977 ms per later save in two runs of the first row, a
 - **Below what the last tick needs, every restart pays at its first tick,** and that can be the whole history.
 - **Above that, a small limit is cheap until a change goes deep.** Then one call can compute the whole history again, once, and not more. In the first table below a change of 555 operations took 499,445 more, and about 2 s in place of 4 ms.
 
-So the smallest sensible limit is what the last tick needs, with a margin. If you often change the past, or if your operations are expensive, take a larger one or none.
+So the smallest sensible limit is what the next tick needs, with a margin. That is the last tick, and earlier ones too if a use reaches back several ticks. If you often change the past, or if your operations are expensive, take a larger one or none.
 
 ### Choosing one
 
@@ -394,12 +394,12 @@ A total reads only itself, so a correction computes again at most the ticks befo
 
 **Begin with room for about ten ticks.** Here one more tick of 1,000 totals takes about 0.11 MB, and 1.5 MB holds the last 13 ticks. To find your own setting, for this work or any other:
 
-1. **What the last tick needs:** the number of all occurrences, times the bytes of a value and 225. Count those too that never change.
-2. **What each further tick adds:** save after one more tick and read `Sessions::written()`. It is `rows` times 104 bytes, and `results` times the bytes of a value and 121. Take ten of these ticks, or a few more than you usually correct. Begin with the sum of both steps.
-3. **Try it.** Call `settle`, save with this limit and open the session again. Run a tick and look at `Session::spent().restoring`. Open it again for a usual correction, and look again. Do not save these trials. If something large was computed again, double the limit and do all of this step again. **A larger limit alone brings nothing back:** what was dropped is only there again once it was computed and saved.
-4. **Time a save.** If it is too slow, take a smaller limit, but never less than the last tick needs. With 0.1 MB the first tick computed 599,550 results again.
+1. **What holds at the last tick:** the number of all occurrences, times the bytes of a value and 225. Count those too that never change.
+2. **What each further tick adds:** save after one more tick and read `Sessions::written()`. It is `rows` times 104 bytes, and `results` times the bytes of a value and 121. Take ten of these ticks, or a few more than you usually correct. If a use reaches back several ticks, add as many as the longest one does. Begin with the sum of both steps. If the same inputs come again and again, a save finds results that are there already, and `results` is too low. Step 3 shows that.
+3. **Try it.** Save the session if it runs, and **open the saved one with the new limit.** Call `settle`, save, and open it again. Run a tick and look at `Session::spent().restoring`. Open it again for a usual correction, and look again. Do not save these trials. If something large was computed again, double the limit and do all of this step again. **A larger limit alone brings nothing back,** and neither does saving on from the running session: it does not write again what was dropped after an earlier save. A session that was opened computes it in `settle`, and then saves it.
+4. **Time a save.** If it is too slow, take a smaller limit, but never less than the next tick needs: step 1, and step 2 for as many ticks as the longest use reaches back. With 0.1 MB the first tick computed 599,550 results again.
 
-Mixed work shows why step 1 counts everything. With 1,000 occurrences of which 50 change at each tick, ten ticks add only 0.12 MB, and the last tick needs 0.23 MB. With 0.17 MB in all, a tick computed 10,131 operations again. With the 0.35 MB that the steps give, neither a tick nor a correction 8 ticks back computed any.
+Mixed work shows why step 1 counts everything. With 1,000 occurrences of which 50 change at each tick, ten ticks add only 0.12 MB, and what holds at the last tick takes 0.23 MB. With 0.17 MB in all, a tick computed 10,131 operations again. With the 0.35 MB that the steps give, neither a tick nor a correction 8 ticks back computed any.
 
 **Saving more often does not remove the cost of a save.** Each one writes the rows of all ticks since the last, as far as the limit has room. Saved in small steps, every row is written once and most are soon removed again. All saves of the same 1,000 ticks together, medians of three runs with the lowest and highest:
 
