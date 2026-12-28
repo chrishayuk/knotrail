@@ -211,4 +211,4 @@ fn main() {
 }
 ```
 
-Use [the circuit example](../examples/circuit.rs) for a complete resident application. The [persistent grid](../examples/grid.rs) shows encoding, validation, traversal and journal operations. Enable `query`, `sqlite` and `snapshot` to use both optional layers.
+Use [the circuit example](../examples/circuit.rs) for a complete resident application. The [branches example](../examples/branches.rs) keeps a graph in a repository, with branches and a merge. Enable `query` and `sqlite` to use both optional layers.
