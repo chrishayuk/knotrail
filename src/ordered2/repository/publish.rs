@@ -193,6 +193,7 @@ impl Repository {
         &mut self,
         write: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
+        self.is_writable()?;
         let tx = begin(&mut self.db, &self.place, &self.files)?;
         let out = write(&tx)?;
         seal::renew(&tx)?;
@@ -271,6 +272,13 @@ impl Repository {
         db.pragma_update(None, sql::ONLY_READ, true)?;
         self.place.check()?;
         Ok(Some(db))
+    }
+    /// Let the file grow no more, as if the disk were full.
+    #[cfg(all(test, feature = "compute"))]
+    pub(crate) fn stay_this_long(&self) -> rusqlite::Result<()> {
+        let pages: i64 = self.db.query_row("PRAGMA page_count", [], |r| r.get(0))?;
+        let limit = format!("PRAGMA max_page_count={pages}");
+        self.db.query_row(&limit, [], |_| Ok(()))
     }
     /// Start a branch at the current tip of another one.
     pub fn branch(&mut self, name: &str, from: &str) -> Result<Pin, Failure> {
@@ -477,6 +485,7 @@ impl Repository {
             let tips = heads::all(db)?.into_iter().map(|(_, tip, _)| tip);
             Ok(tips.chain(roots(db)?).collect())
         };
+        self.is_writable()?;
         let tips = {
             let tx = self.db.unchecked_transaction()?;
             // A compaction for nothing would take long.

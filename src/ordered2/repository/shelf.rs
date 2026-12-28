@@ -96,7 +96,10 @@ fn told(failure: Failure) -> Error {
         Failure::Io(_) | Failure::Database(_) => Error::Unread,
         Failure::Damaged(_) => Error::Damaged,
         // Only a write says these.
-        Failure::Committed(_) | Failure::Unnamed { .. } | Failure::Reserved(_) => Error::Unread,
+        Failure::Committed(_)
+        | Failure::File(_)
+        | Failure::Reserved(_)
+        | Failure::Unnamed { .. } => Error::Unread,
     }
 }
 impl Source for Shelf {

@@ -71,9 +71,10 @@ pub const SET_TICK: &str = "INSERT INTO knotrail_tick(session,tick,content,diges
      VALUES(?1,?2,?3,?4) ON CONFLICT(session,tick)
      DO UPDATE SET content=excluded.content,digest=excluded.digest";
 pub const TICK: &str = "SELECT content,digest FROM knotrail_tick WHERE session=?1 AND tick=?2";
-/// Rows of ticks that there are not.
-pub const DROP_TICKS: &str = "DELETE FROM knotrail_tick WHERE session=?1 AND (tick<0 OR tick>=?2)";
-pub const COUNT_TICKS: &str = "SELECT count(*) FROM knotrail_tick WHERE session=?1";
+/// The rows of a session, wherever they stand.
+pub const ALL_TICKS: &str = "SELECT count(*) FROM knotrail_tick NOT INDEXED WHERE +session=?1";
+/// Rows from this one on, as whoever reads all of them in order finds them.
+pub const COUNT_TICKS: &str = "SELECT count(*) FROM knotrail_tick WHERE session=?1 AND tick>=?2";
 
 pub const ADD_CHECKPOINT: &str = "INSERT INTO knotrail_checkpoint(session,number,content)
      VALUES(?1,?2,?3) ON CONFLICT(session,number) DO UPDATE SET content=excluded.content";
@@ -95,6 +96,9 @@ pub const PLACED_BEFORE: &str =
     placed!("WHERE p.session=?1 AND p.node=?2 AND p.first<?3 ORDER BY p.first DESC LIMIT 1");
 pub const PLACED_FROM: &str =
     placed!("WHERE p.session=?1 AND p.node=?2 AND p.first>=?3 AND p.first<?4 ORDER BY p.first");
+/// Where the rows of an occurrence begin that end there, from the index alone.
+pub const PLACED_UNTIL: &str = "SELECT first FROM knotrail_placed INDEXED BY knotrail_placed_until
+     WHERE until=?1 AND session=?2 AND node=?3 AND first<?4";
 pub const OLDEST_PLACED: &str = placed!("ORDER BY p.until LIMIT 1");
 pub const ADD_PLACED: &str =
     "INSERT INTO knotrail_placed(session,node,first,until,provenance,digest,result)
@@ -113,8 +117,6 @@ pub const RESULTS: &str =
 pub const ADD_RESULT: &str =
     "INSERT INTO knotrail_result(cause,codec,kind,identity,value,digest,holders)
      VALUES(?1,?2,?3,?4,?5,?6,0)";
-pub const SET_RESULT: &str =
-    "UPDATE knotrail_result SET kind=?2,identity=?3,value=?4,digest=?5 WHERE number=?1";
 pub const HOLD: &str = "UPDATE knotrail_result SET holders=holders+?2 WHERE number=?1";
 /// Numbers go up, so the lowest is the oldest.
 pub const DROP_FREE: &str = "DELETE FROM knotrail_result WHERE number=(
@@ -132,6 +134,12 @@ macro_rules! last_of {
     };
 }
 pub const LAST_OF: &str = last_of!("?1");
+/// The row of a session and the end of its log.
+pub const END_OF: &str = concat!(
+    "SELECT s.content,(",
+    last_of!("s.id"),
+    ") FROM knotrail_session s WHERE s.id=?1"
+);
 /// What is counted for every session and for the results, also where no row says it.
 pub const TALLIES: &str = concat!(
     "SELECT o.id,t.turn,t.rows,t.sum,t.bytes,t.gaps,t.digest,(",
@@ -146,13 +154,23 @@ pub const SET_TALLY: &str =
 pub const MISHELD: &str = "SELECT count(*) FROM knotrail_result r LEFT JOIN
     (SELECT result,count(*) AS n FROM knotrail_placed GROUP BY result) p
     ON p.result=r.number WHERE r.holders<>ifnull(p.n,0)";
-/// Count again how many rows hold each result.
-pub const HOLD_AGAIN: &str = "UPDATE knotrail_result SET holders=0 WHERE holders<>0;
-    UPDATE knotrail_result SET holders=p.n FROM
-    (SELECT result,count(*) AS n FROM knotrail_placed GROUP BY result) p
-    WHERE p.result=number;";
 /// Everything that can be made again from the logs, but the rows of ticks.
 pub const FORGET: &str = "DELETE FROM knotrail_placed; DELETE FROM knotrail_result;
     DELETE FROM knotrail_derived;";
+pub const OTHER_TURN: &str = "SELECT 1+(random()&0x3fffffffffffffff)";
+/// All pages, the list of free ones and every tree. A limit is needed, or it stops after
+/// a hundred messages. This is the largest.
+pub const CHECK: &str = "PRAGMA integrity_check(2147483647)";
+/// What can be repaired in place, and whether it is a tree of ticks.
+pub const DERIVED_TREES: &str = "SELECT name,rootpage,tbl_name='knotrail_tick' FROM sqlite_schema
+     WHERE rootpage>0
+     AND tbl_name IN ('knotrail_placed','knotrail_result','knotrail_derived','knotrail_tick')";
+/// Whether nothing at all is derived, so that nothing of it can be lost.
+pub const IS_EMPTY: &str = "SELECT NOT EXISTS(SELECT 1 FROM knotrail_placed NOT INDEXED)
+     AND NOT EXISTS(SELECT 1 FROM knotrail_result NOT INDEXED)
+     AND NOT EXISTS(SELECT 1 FROM knotrail_derived NOT INDEXED)";
 /// Every session, for the commits that each names.
+/// Of all sessions, wherever they stand and whoever they belong to.
+pub const EVERY_ENTRY: &str = "SELECT count(*) FROM knotrail_log NOT INDEXED";
+pub const EVERY_TICK: &str = "SELECT count(*) FROM knotrail_tick NOT INDEXED";
 pub const ALL_SESSIONS: &str = "SELECT content,name,digest FROM knotrail_session";

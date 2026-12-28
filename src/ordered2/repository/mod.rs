@@ -47,6 +47,7 @@ use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use segments::{packs, Listing};
 use shelf::Shelf;
 use std::{
+    cell::OnceCell,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -90,6 +91,9 @@ pub struct Repository {
     files: Files,
     lineage: Pin,
     place: Place,
+    /// The damage that a check of the whole file found and nobody can repair. From then
+    /// on nothing is written here. It is not kept in the file.
+    broken: OnceCell<String>,
 }
 /// Let everything here be of one moment. Inside a look or a transaction it is.
 fn at_once<T>(
@@ -227,6 +231,7 @@ impl Repository {
             files,
             lineage,
             place,
+            broken: OnceCell::new(),
         })
     }
     /// What a SQLite database is, before anything else about it is asked. This
@@ -254,6 +259,15 @@ impl Repository {
             seal::check(db)?;
             read(db)
         })
+    }
+    /// Refuse every write from now on.
+    #[cfg(feature = "compute")]
+    pub(crate) fn give_up(&self, damage: &str) {
+        self.broken.get_or_init(|| damage.into());
+    }
+    fn is_writable(&self) -> Result<(), Failure> {
+        let damage = self.broken.get().cloned();
+        damage.map_or(Ok(()), |damage| Err(Failure::File(damage)))
     }
     /// Whether this is lent by [`Self::look`], in a read of its own.
     fn is_looking(&self) -> bool {
