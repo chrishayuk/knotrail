@@ -80,6 +80,14 @@ impl<C: Codec> Sessions<C> {
     /// correction reaches them, so a small limit costs work there. It never changes an
     /// answer.
     ///
+    /// Computing what was dropped is no logical work of a call. [`Spent::restoring`]
+    /// says how much it was, and [`Options::restoring`] bounds it, which has no bound
+    /// by default. So a call after opening is refused at the same logical point as
+    /// without a stop, whatever this limit is, if nothing was in doubt at the save.
+    ///
+    /// [`Spent::restoring`]: crate::compute::Spent::restoring
+    /// [`Options::restoring`]: crate::compute::Options::restoring
+    ///
     /// The first call makes the tables. From then on a version of Knotrail that
     /// does not know them can read the repository but not write to it.
     pub fn of(repository: &mut Repository, codec: C, capacity: u64) -> Result<Self, Failure> {
