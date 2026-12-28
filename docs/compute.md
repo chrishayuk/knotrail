@@ -543,11 +543,23 @@ It happens if an evolution is rebased on a commit that it learned itself, and tw
 let mut copy = repository.backup(&path)?;                      // work on a copy
 let sessions = Sessions::of(&mut copy, codec, capacity)?;
 let mut store = copy.load(Verify::Now)?;
-for name in names {                                            // every evolution in the file
-    let saved = sessions.log(&copy, name)?.ok_or(Error::Missing)?;
-    let entries = saved.entries().iter();
-    let log = Log::read(entries.map(|e| (e.as_bytes().to_vec(), e.digest())))?;
-    log.evolution(operations(), &codec, &mut store, options.clone(), Budget::UNLIMITED)?;
+let mut left = names.to_vec();                                 // every evolution in the file
+while !left.is_empty() {
+    let (mut again, mut refused) = (vec![], None);
+    for name in &left {
+        let saved = sessions.log(&copy, name)?.ok_or(Error::Missing)?;
+        let entries = saved.entries().iter();
+        let log = Log::read(entries.map(|e| (e.as_bytes().to_vec(), e.digest())))?;
+        let made = log.evolution(operations(), &codec, &mut store, options.clone(), Budget::UNLIMITED);
+        if let Err(e) = made {
+            again.push(*name);                                 // perhaps after another one
+            refused = Some(e);
+        }
+    }
+    if again.len() == left.len() {
+        return Err(refused.unwrap().into());
+    }
+    left = again;
 }
 copy.compact(&store, &[], limit)?;                             // writes what was missing
 Repository::check_sessions(&path)?;
@@ -556,6 +568,7 @@ Repository::check_sessions(&path)?;
 - **It needs the operations that the evolution was saved with,** under the same version and methods, and it learns its whole history again.
 - **Follow every evolution in the file into the same store before you compact.** As long as commits of one are missing, the compaction is refused and changes nothing. So one damaged evolution that cannot be followed, because its operations are gone, keeps the whole file from being compacted. The others go on as before, as far as they open.
 - **`names` are the names that you save under.** v0.9.0 has no function that lists them.
+- **The order can matter.** If an evolution was rebased on a commit that another one learned, it can be refused as `Graph(Error::Missing)` until that other one was followed. So the loop tries the refused ones again as long as one more succeeds.
 - **Read the entries again with `Log::read`, as above.** A log from `Sessions::log` brings its checkpoints, and following it starts from the last one that counts. What is missing before that one stays missing.
 - **Then open every evolution** and go on with the copy. Keep the old file until you have.
 
