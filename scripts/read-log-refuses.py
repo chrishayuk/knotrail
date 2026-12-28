@@ -107,10 +107,11 @@ def u64(n): return struct.pack("<Q", n)
 def sha(*parts): return hashlib.sha256(b"".join(parts)).digest()
 
 
-def sealed(db, s, change=lambda log, checkpoints: None, again=lambda log, checkpoints: None):
+def sealed(db, s, change=lambda log, checkpoints: None, again=lambda log, checkpoints: None, refuted=None):
     """Changes entries and checkpoints and makes every digest fit, as a writer
     would. `again` comes after a checkpoint got its digests and before its own
-    digest is taken. The bytes before the content of an entry are 42 without a limit."""
+    digest is taken. `refuted` is a wrong count for the row of the session. The bytes
+    before the content of an entry are 42 without a limit."""
     log = [bytearray(e) for e, in db.execute("select entry from knotrail_log where session=? order by number", (s,))]
     rows = {n: bytearray(c) for n, c in db.execute("select number, content from knotrail_checkpoint where session=?", (s,))}
     change(log, rows)
@@ -136,8 +137,13 @@ def sealed(db, s, change=lambda log, checkpoints: None, again=lambda log, checkp
         db.execute("update knotrail_tick set digest=? where session=? and tick=?", (d, s, tick))
         sums = [(a + b) % 2**64 for a, b in zip(sums, struct.unpack("<4Q", d))]
     name, held = db.execute("select name, content from knotrail_session where id=?", (s,)).fetchone()
-    at = 16 + struct.unpack("<Q", held[8:16])[0] + 8  # behind the causes, the contract and the count
+    at = after_methods(held, 8) + 8  # behind the causes, the contract, the methods and the count
     held = held[:at] + last + held[at + 32:-32] + struct.pack("<4Q", *sums)
+    at += 32 + 16  # behind that digest, the ticks and the delay stands the optional branch
+    at += 9 + struct.unpack("<Q", held[at + 1:at + 9])[0] if held[at] else 1
+    at += 32  # and behind the commit the number of refuted checkpoints
+    if refuted is None: refuted = sum(e[8] == 11 and e[90] != 0 for e in log)
+    held = held[:at] + u64(refuted) + held[at + 8:]
     d = sha(b"knotrail.session.4", u64(len(name.encode())), name.encode(), held)
     db.execute("update knotrail_session set content=?, digest=? where id=?", (held, d, s))
 
@@ -147,10 +153,29 @@ def replaced(data, old, new):
     at = data.index(old); data[at:at + len(old)] = new
 
 
+def after_contract(data, at):
+    """Where the contract that begins at `at` ends, and the optional name of the methods begins."""
+    return at + 8 + struct.unpack("<Q", data[at:at + 8])[0]
+
+
+def after_methods(data, at):
+    at = after_contract(data, at)
+    return at + 1 + 32 * data[at]
+
+
+def contract_of(c):
+    """Where the contract of a checkpoint begins."""
+    return 41 + 32 * c[40] + 8
+
+
 def runs_of(c):
     """Where the ticks of a checkpoint and then its runs stand."""
-    at = 41 + 32 * c[40] + 8
-    return at + 8 + struct.unpack("<Q", c[at:at + 8])[0]
+    return after_methods(c, contract_of(c))
+
+
+def other_methods(data, at):
+    """Puts another name of all methods in the place of the optional one at `at`."""
+    data[at:at + 1 + 32 * data[at]] = b"\1" + b"\x5a" * 32
 
 
 # The checkpoints of the fixture are entries 8, void, 12, which counts, and 15.
@@ -298,7 +323,7 @@ def a_checkpoint_that_builds_on_a_later_one(db, s):
 
 
 def a_checkpoint_of_another_contract(db, s):
-    def change(log, rows): rows[12][runs_of(rows[12]) - 2] ^= 1
+    def change(log, rows): rows[12][after_contract(rows[12], contract_of(rows[12])) - 2] ^= 1
     sealed(db, s, change)
 
 
@@ -330,6 +355,19 @@ def a_receipt_that_changes_the_commit(db, s):
 def a_wait_of_an_unknown_kind(db, s):
     def change(log, rows): replaced(rows[15], b"\0" + u64(1) + b"\1" + u64(8), b"\0" + u64(1) + b"\4" + u64(8))
     sealed(db, s, change)
+
+
+def a_checkpoint_on_one_of_other_methods(db, s):
+    def change(log, rows): other_methods(rows[15], after_contract(rows[15], contract_of(rows[15])))
+    sealed(db, s, change)
+
+
+def a_receipt_of_other_methods(db, s):
+    def change(log, rows): other_methods(log[13], 91)
+    sealed(db, s, change)
+
+
+def a_wrong_number_of_refuted_checkpoints(db, s): sealed(db, s, refuted=1)
 
 
 # What read-log.py has to accept, and what it has to say about it.
@@ -369,6 +407,9 @@ CHECKPOINTS = [
     (a_result_that_waits_for_nothing, "waits for nothing"),
     (a_receipt_that_changes_the_commit, "a receipt does not change the commit"),
     (a_wait_of_an_unknown_kind, "unknown kind 4"),
+    (a_checkpoint_on_one_of_other_methods, "builds on checkpoint 12, which names other methods"),
+    (a_receipt_of_other_methods, "names other methods than its receipt, entry 13"),
+    (a_wrong_number_of_refuted_checkpoints, "row says 1 refuted checkpoints, the log has 0"),
 ]
 FAULTS = [a_byte_of_an_entry, a_byte_of_a_commit, a_byte_of_a_digest, a_byte_of_the_last_entry,
           two_entries_swapped, the_last_entry_dropped, a_middle_entry_dropped,
