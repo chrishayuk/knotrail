@@ -352,6 +352,19 @@ impl Listing {
             false => Err(Failure::Damaged(Damage::Segments)),
         }
     }
+    /// Names all segments and where they are, oldest first. The pin of each covers its
+    /// objects.
+    pub fn digest(&self) -> Pin {
+        let mut all = seal::Row::of("knotrail_segment");
+        for held in self.0.iter().rev() {
+            if let Some(row) = held.row {
+                let one = all.number(row.sequence).number(row.level).blob(&held.pin);
+                let sizes = [held.length as i64, held.objects as i64, row.part];
+                all = sizes.into_iter().fold(one, seal::Row::number);
+            }
+        }
+        all.digest()
+    }
     /// The segments of one level, the newest first.
     pub fn level(&self, level: i64) -> impl Iterator<Item = &Held> {
         let is_member = move |held: &&Held| held.row.is_some_and(|row| row.level == level);

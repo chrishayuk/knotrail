@@ -244,7 +244,11 @@ impl Table {
         notes.sort_by(|a, b| b.cmp(a));
         assert_eq!(notes, texts, "{at}");
         assert_eq!(loads(&to, &self.pins), all(&self.pins), "{at}");
-        self.check_mark(&new, recovered);
+        self.check_mark(
+            &new,
+            recovered,
+            seal::listing(&Connection::open(&file).unwrap()),
+        );
         let (said, out) = self.act(&mut new, Act::Join);
         out.unwrap();
         drop(new);
@@ -254,7 +258,7 @@ impl Table {
         recovered
     }
     /// It says that it was recovered, and so does its backup.
-    fn check_mark(&self, new: &Repository, recovered: Recovered) {
+    fn check_mark(&self, new: &Repository, recovered: Recovered, listing: Pin) {
         let dir = Scratch::new("order-marked");
         let next = new.backup(&backup_in(&dir.0)).unwrap();
         let said = [new, &next].map(|repo| {
@@ -269,15 +273,18 @@ impl Table {
             "lineage",
             "copy",
             "digest",
+            "listing",
             "segments",
             "parts",
             "notes",
             "seconds",
         ];
         assert_eq!(names, expected);
-        assert_eq!(lines[4], format!("segments {}", recovered.segments));
-        assert_eq!(lines[5], format!("parts {}", recovered.parts));
-        assert_eq!(lines[6], format!("notes {}", recovered.notes));
+        let listing: String = listing.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(lines[4], format!("listing {listing}"));
+        assert_eq!(lines[5], format!("segments {}", recovered.segments));
+        assert_eq!(lines[6], format!("parts {}", recovered.parts));
+        assert_eq!(lines[7], format!("notes {}", recovered.notes));
     }
 }
 /// Rows that lie in another place.
