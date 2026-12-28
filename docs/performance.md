@@ -240,7 +240,20 @@ fn limit(value: u64, occurrences: u64, changed_each_tick: u64, ticks_back: u64) 
 }
 ```
 
-Take `ticks_back` from how far back your corrections usually go. `Sessions::written().results` tells how many results a save added, and `Sessions::held` how many bytes there are now. With several sessions in one repository, add up their limits.
+Count every occurrence once, also those that hardly ever change: the last tick needs them all. Take `ticks_back` from how far back your corrections usually go. For `changed_each_tick`, save after one more tick and read `Sessions::written()`: take the larger of `rows` and `results`. `Sessions::held` says how many bytes there are now.
+
+**With several sessions in one repository, the sum of their limits is not enough.** Room is taken from whatever ended at the lowest tick number, in any session. What holds at the last tick of each session goes last. So a long session drives the past of a short one out, and it does not matter which was saved last.
+
+Measured with 200 totals in each session, one of 100 ticks and one of 1,000. All of them change at every tick, and a correction goes 5 ticks back in the short one:
+
+| | Limit | Computed again by a tick | By the correction |
+|---|---:|---:|---:|
+| The short one alone | 0.51 MB | 0 | 0 |
+| Both, the two limits added | 1.03 MB | 0 | 95 |
+| Both, half of what the rule below gives | 21.5 MB | 0 | 95 |
+| Both, by the rule | 43.0 MB | 0 | 0 |
+
+The rule: find the earliest tick that you want to keep in any session. The limit has to hold everything that all sessions have from that tick on, and one result of every occurrence of each. Here that is nearly the whole long session. So give sessions of very different length a repository each. Adding the limits was enough for two sessions of the same length.
 
 | Workload | Limit |
 |---|---|
@@ -344,7 +357,7 @@ Elapsed times are from one run on a shared M3 Max with a load of 7 to 10, before
 
 A running total, a counter or a memory that carries over reads itself one tick before. So its provenance is new at every tick, also when nothing arrives and the value stays the same. **A save then writes a row for each occurrence and tick,** and not only for what changed: 1,000,000 rows for 1,000 occurrences and 1,000 ticks. Unlimited results are not suited to this work.
 
-You can recognise it by `Sessions::written()`: `rows` is far larger than `results`. In the [example](../examples/totals.rs) a save after one more tick writes 1,000 rows and 2 results.
+In the [example](../examples/totals.rs) a save after one more tick writes 1,000 rows and 2 results, as `Sessions::written()` says. **That `rows` is far larger than `results` is a sign of it only with `Dependence::Value`,** as here. With `Dependence::History`, which is the default, a new provenance is a new result too. Then both numbers are high, and the file grows faster still. So look at whether `rows` stays near the number of occurrences when little arrives.
 
 ```sh
 cargo run --release --locked -p knotrail --example totals --features compute,sqlite -- 1000 1000 1500000
@@ -379,22 +392,26 @@ What a limit costs afterwards, with 1,000 ticks. Every step but the first tick b
 
 A total reads only itself, so a correction computes again at most the ticks before it, for that one total. That took 5 to 10 ms in most runs. If your occurrences read each other, a deep correction costs much more, as in the long case above.
 
-**Begin with room for about ten ticks.** A row took about 110 bytes here, so one tick of 1,000 totals takes about 0.11 MB, and 1.5 MB holds the last 13 ticks. To find your own setting:
+**Begin with room for about ten ticks.** Here one more tick of 1,000 totals takes about 0.11 MB, and 1.5 MB holds the last 13 ticks. To find your own setting, for this work or any other:
 
-1. Save after one more tick and read `Sessions::written().rows`. Multiply by 110 bytes, and add the results as described above. That is one tick.
-2. Take ten times that, or more if you usually correct further back.
-3. Open the session, run a tick and a usual correction, and look at `Session::spent().restoring`. If it is large, double the limit.
-4. Time a save. If it is too slow, take a smaller limit, but never less than one tick needs. With 0.1 MB the first tick computed 599,550 results again.
+1. **What the last tick needs:** the number of all occurrences, times the bytes of a value and 225. Count those too that never change.
+2. **What each further tick adds:** save after one more tick and read `Sessions::written()`. It is `rows` times 104 bytes, and `results` times the bytes of a value and 121. Take ten of these ticks, or a few more than you usually correct. Begin with the sum of both steps.
+3. **Try it.** Call `settle`, save with this limit and open the session again. Run a tick and look at `Session::spent().restoring`. Open it again for a usual correction, and look again. Do not save these trials. If something large was computed again, double the limit and do all of this step again. **A larger limit alone brings nothing back:** what was dropped is only there again once it was computed and saved.
+4. **Time a save.** If it is too slow, take a smaller limit, but never less than the last tick needs. With 0.1 MB the first tick computed 599,550 results again.
 
-**Saving more often does not remove the cost of a save.** Each one writes the rows of all ticks since the last, as far as the limit has room. Saved in small steps, every row is written once and most are soon removed again. All saves of the same 1,000 ticks together, medians of three runs:
+Mixed work shows why step 1 counts everything. With 1,000 occurrences of which 50 change at each tick, ten ticks add only 0.12 MB, and the last tick needs 0.23 MB. With 0.17 MB in all, a tick computed 10,131 operations again. With the 0.35 MB that the steps give, neither a tick nor a correction 8 ticks back computed any.
+
+**Saving more often does not remove the cost of a save.** Each one writes the rows of all ticks since the last, as far as the limit has room. Saved in small steps, every row is written once and most are soon removed again. All saves of the same 1,000 ticks together, medians of three runs with the lowest and highest:
 
 | Limit | Saved | Rows written | Time of all saves | Instructions, millions |
 |---|---|---:|---:|---:|
-| 1.5 MB | once | 13,151 | 0.37 s | 1,594 |
-| 1.5 MB | every 100 ticks | 141,668 | 5.7 s | 20,735 |
-| 1.5 MB | every 10 ticks | 1,000,000 | 19 s | 149,389 |
-| None | once | 1,000,000 | 184 s | 126,358 |
-| None | every 100 ticks | 1,000,000 | 46 s | 123,589 |
+| 1.5 MB | once | 13,151 | 0.37 s (0.26 to 0.44) | 1,594 (1,593 to 1,595) |
+| 1.5 MB | every 100 ticks | 141,668 | 5.7 s (4.7 to 14) | 20,735 (20,714 to 20,856) |
+| 1.5 MB | every 10 ticks | 1,000,000 | 19 s (19 to 48) | 149,389 (149,065 to 150,056) |
+| None | once | 1,000,000 | 184 s (43 to 341) | 126,358 (120,704 to 133,700) |
+| None | every 100 ticks | 1,000,000 | 46 s (33 to 75) | 123,589 (123,148 to 124,444) |
+
+Without a limit the work is nearly the same for one save and for ten. The times of these two overlap, so they do not show that ten saves are faster.
 
 So save as often as you need to be safe against a stop, and not to make saving cheaper.
 
