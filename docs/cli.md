@@ -73,7 +73,38 @@ knotrail-convert changes.journal changes.db
 knotrail-convert changes.journal earlier.db ROOT
 ```
 
-Each revision becomes a commit on `main`, up to the head of the journal or to ROOT. It turns every commit back into a snapshot and stops unless the bytes are the same. The old file is only read. A snapshot that names one before it becomes a first commit without parents, because that one is not in the file. The report then has its root as `parent_left_out`. The report lists the commit for each root, and the repository keeps the same list as [notes](ordered2.md#carry-a-history-over). The one number that each node had is its property `value`. See [what is carried over](ordered2.md#carry-a-history-over).
+Each revision becomes a commit on `main`, up to the head of the journal or to ROOT. It turns every commit back into a snapshot and stops unless the bytes are the same. A snapshot that names one before it becomes a first commit without parents, because that one is not in the file. The report then has its root as `parent_left_out`. The report lists the commit for each root, and the repository keeps the same list as [notes](ordered2.md#carry-a-history-over). The one number that each node had is its property `value`. See [what is carried over](ordered2.md#carry-a-history-over).
+
+**A repository that v0.4 to v0.8 wrote is converted by the same call,** `knotrail-convert old.db new.db`. The new one has the same branches and notes, and every commit that a branch reaches, with the same pins. Its history is in one pack beside it. All of the history is in memory at once.
+
+**The old files are only read, and no other program may write to them meanwhile.** A database is first copied beside the new repository, with its log, so there must be room for that.
+
+- **A link leads to the file and its log.** Before v0.7.8 a pack was named after a link if the repository was opened through one, so name the link that was used. If a pack is missing, the message says so.
+- **A file with several names (hard links) is refused.** Its log lies beside only one of them, and the file does not say which. Open and close it once with the old release under the name that was always used, copy it with its packs, and convert the copy.
+- **A file that a stopped process left in the middle of a write is refused,** if its log has no index or there is a journal to undo. Open it once with the release that wrote it, which repairs it.
+- **A file can hold a journal and a repository.** v0.4 to v0.7.8 allowed that. Convert each into a repository of its own, with `--journal` or `--repository` before the name of the file. Without that such a file is refused.
+
+**What stays only in the old file is in the report.** Keep the old file as long as you need any of it.
+
+| In the report | What it lists |
+|---|---|
+| `commits_left_in_old_file` | How many commits no branch reaches, for example after somebody removed a branch from the tables. To convert them too, first give them a branch with `Repository::branch_at` of v0.8.0 |
+| `sessions_left_in_old_file` | The names of saved sessions |
+| `tables_left_in_old_file` | Tables and views that Knotrail did not make |
+| `part_left_in_old_file` | `journal` or `repository`, if the file holds both |
+
+**Saved sessions are not converted.** v0.8.0 reads those of v0.4.2 and later. Those of v0.4.0 and v0.4.1 need v0.7.7. A session in a file of its own needs no conversion yet: `Archive` of this version still opens that file beside the converted graph and computes the results again. That ends when `Archive` is [removed](acceptance.md#what-stands-before-v09).
+
+**Whatever has the new name is complete, and any reader can open it.** What is made of a repository is read back and compared before it gets that name. A stopped conversion can leave these beside it, where NEW is the name that you gave:
+
+| Left over | What it is |
+|---|---|
+| `NEW.reading-` and a number | A directory with a copy of the old database |
+| `NEW.partial-` and a number, also with `-wal`, `-shm` or `-journal` behind it | An unfinished repository made of a journal or snapshot |
+| `NEW.`, 16 hexadecimal digits and a name that ends in `.partial` | An unfinished repository or pack |
+| `NEW.`, 16 hexadecimal digits, a dot, 64 more and `.pack` | A pack |
+
+The first three can always be deleted once no conversion is running. **A pack can hold the history of a finished repository, so delete none while there is a file NEW.** The conversion was finished then, or made again. A pack of an earlier attempt looks the same and does no harm. `Repository::packs` names the one that is needed. Only if there is no file NEW, and there never was a repository of that name, are its packs left over too.
 
 | Before | Now |
 |---|---|

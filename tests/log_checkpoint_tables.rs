@@ -368,3 +368,21 @@ fn a_checkpoint_that_counts_and_has_no_row_is_reported() {
     assert_eq!(db.execute(gone, [unverified]).unwrap(), 1);
     assert_eq!(serving(&mut db), is);
 }
+/// SQLite walks through a long value to reach what stands behind it.
+#[test]
+fn nothing_stands_behind_a_column_that_can_be_long() {
+    let dir = Dir::new("columns");
+    let mut db = dir.connect();
+    within(&mut db, create).unwrap();
+    for (table, long) in [
+        ("knotrail_session", "content"),
+        ("knotrail_log", "entry"),
+        ("knotrail_tick", "content"),
+        ("knotrail_checkpoint", "content"),
+        ("knotrail_result", "value"),
+    ] {
+        let last = "SELECT name FROM pragma_table_info(?1) ORDER BY cid DESC LIMIT 1";
+        let last: String = db.query_row(last, [table], |r| r.get(0)).unwrap();
+        assert_eq!(last, long, "{table}");
+    }
+}

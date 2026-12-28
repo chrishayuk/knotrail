@@ -236,6 +236,11 @@ impl Log {
     ///
     /// Only the commits that the evolution started from have to be in the store.
     /// Those that it learned are put there.
+    ///
+    /// Only the commit after each call is compared, and only checkpoints
+    /// and receipts name the [methods](Operations::methods). So under others an earlier tick can have learned
+    /// another graph that nobody notices here. `Sessions::open_evolution` compares
+    /// every tick, and a save over the same name is refused then.
     pub fn evolution<O, C>(
         &self,
         ops: O,

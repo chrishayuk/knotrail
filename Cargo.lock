@@ -177,6 +177,7 @@ version = "0.0.0"
 dependencies = [
  "knotrail",
  "knotrail-cli",
+ "rusqlite",
  "serde_json",
 ]
 
