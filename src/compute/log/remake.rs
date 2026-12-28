@@ -237,10 +237,14 @@ impl Log {
     /// Only the commits that the evolution started from have to be in the store.
     /// Those that it learned are put there.
     ///
-    /// Only the commit after each call is compared, and only checkpoints
-    /// and receipts name the [methods](Operations::methods). So under others an earlier tick can have learned
-    /// another graph that nobody notices here. `Sessions::open_evolution` compares
-    /// every tick, and a save over the same name is refused then.
+    /// The commit after each call is compared. That of every tick is compared too, as
+    /// `Sessions::open_evolution` does, if the log comes from `tables::load` and all rows
+    /// of ticks were there. One that differs is refused as [`Unmade::OtherCommit`].
+    ///
+    /// Without these rows, for example from [`Log::read`], an earlier tick can have
+    /// learned another graph that nobody notices here, since only checkpoints and
+    /// receipts name the [methods](Operations::methods). A save over the same name is
+    /// refused then.
     pub fn evolution<O, C>(
         &self,
         ops: O,
