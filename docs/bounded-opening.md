@@ -20,7 +20,10 @@ A design for v0.10.0 of 2026-12-28, being built. An independent reviewer attacke
 Such a value has no row and need not be in the table of results, so no cause finds it. It cannot just be let go: computing it from the beginning can exceed `Options::restoring`, and is impossible once its method is gone. So the session keeps the number and the digest of each checkpoint and the ticks that it speaks for, and reads it again when such a place is needed and its cause is not among the results. One checkpoint is in memory at a time.
 
 - **Whether it still counts is asked each time,** also for the one in memory. A receipt can have refuted it since, from this session or from another one of the repository, and then its causes are right and its values wrong. The comparison is that of doubted learning (N1 to N5), in the same transaction. Giving up all results drops these references too.
-- **One that was whole at opening and cannot be read later refuses the call.** Damaged means to open again, since that takes it for lost and goes on. Unread means to try again. Only the first reading, at opening, may take a damaged one as lost.
+- **One that was whole at opening can fail later.** If it is damaged or gone, the result is computed again where the evidence allows that. If it cannot be read just then, the call is refused and can be tried again. Neither is ever taken for "there is no result".
+- **A change that is under way counts already.** A checkpoint that reaches beyond the first tick that the running call has changed says nothing, although the standings hear of the change only when the call is accepted.
+- **A session in doubt, or one that learns again, takes nothing from checkpoints.** Its graphs can differ before any checkpoint is void.
+- **The checkpoint that was asked for last stays in memory, under no limit.** It holds the results of its last tick and what a delay can still read, so it grows with the graph and not with the history.
 
 A running session has the same problem today, since it drops these values after its first call.
 
