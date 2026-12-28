@@ -111,8 +111,12 @@ pub type Stop = Arc<dyn Fn() -> bool + Send + Sync>;
 /// less physical work.
 #[derive(Clone)]
 pub struct Budget {
-    /// Bound on [`Measure::Logical`]. Whether this refuses a call never
-    /// depends on caches or on the number of workers.
+    /// Bound on [`Measure::Logical`]. Whether this refuses a call never depends on
+    /// caches or on the number of workers.
+    ///
+    /// After [opening a saved session](super::Sessions::open) it does not depend on
+    /// results that the limit in bytes dropped or that were damaged either. Bringing
+    /// them back is [`Measure::Restoring`], which has a bound of its own.
     pub logical: Work,
     /// Bound on [`Measure::Physical`].
     pub physical: Work,

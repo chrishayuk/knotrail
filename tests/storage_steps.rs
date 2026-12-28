@@ -14,8 +14,15 @@ mod saved;
 mod stored;
 
 use calls::Fault;
-use knotrail::{compute::Session, ordered2::*, Pin};
-use std::{os::unix::process::ExitStatusExt, path::Path};
+use knotrail::{
+    compute::{
+        tables::{self, Failed},
+        Session, Sessions, Unopened,
+    },
+    ordered2::*,
+    Pin,
+};
+use std::{os::unix::process::ExitStatusExt, path::Path, sync::Arc};
 use stored::*;
 
 /// What each kind of work starts from.
@@ -24,22 +31,38 @@ struct Start {
     /// The graph that the saved session runs on.
     store: Store<'static>,
     tip: Pin,
+    /// Another graph, for the ticks after the one that a save adds.
+    next: Pin,
 }
 impl Start {
     fn new() -> Self {
         let mut store = Store::new();
         let tip = saved::graph(&mut store);
-        let sample = Sample::new();
-        Self { sample, store, tip }
+        let edit = Edit::PutNode(saved::NODES + 1, Body::new("Sum", 1, &[]).unwrap());
+        let next = commit(&store, &[tip], &[edit]).unwrap();
+        let next = next.admit(&mut store).unwrap();
+        Self {
+            sample: Sample::new(),
+            store,
+            tip,
+            next,
+        }
     }
     /// A repository and a saved session, both as a stopped process leaves them.
     fn files(&self) -> Scratch {
         let left = self.sample.left_behind("steps");
-        let live = saved::File::new();
-        let archive = live.open(saved::ROOMY);
-        archive.save(saved::NAME, &self.session(TICKS)).unwrap();
+        let live = Scratch::new("steps");
+        let file = live.0.join(SAVED);
+        let mut repo = Repository::create(&file, Durability::Device).unwrap();
+        repo.compact(&self.store, &[self.tip, self.next], 9)
+            .unwrap();
+        let sessions = Sessions::of(&mut repo, saved::Bytes, saved::ROOMY).unwrap();
+        let mut session = self.session(TICKS);
+        sessions
+            .save_on(&mut repo, saved::NAME, Some(BRANCH), &mut session)
+            .unwrap();
         copy_files(&live.0, &left.0);
-        assert!(left.0.join("archive-wal").exists());
+        assert!(left.0.join(format!("{SAVED}-wal")).exists());
         left
     }
     fn graph(&self) -> Graph<'_> {
@@ -51,18 +74,27 @@ impl Start {
     /// Opens, works, says that the work was reported as done, and closes.
     fn work(&self, work: Work, dir: &Path, done: impl FnOnce()) -> Result<(), Failure> {
         if work == Work::Save {
-            let file = dir.join("archive");
-            let archive = knotrail::compute::Archive::open(&file, saved::Bytes, saved::ROOMY)?;
-            let archive = std::sync::Arc::new(archive);
-            let g = self.graph();
-            let resumed = archive.resume(saved::NAME, saved::Sums, &self.store, saved::LIMITS);
-            let resumed = resumed.map_err(|e| match e {
-                knotrail::compute::Unresumed::Archive(failure) => failure,
+            let stored = |failed| match failed {
+                Failed::Store(failure) => failure,
+                other => panic!("{other:?}"),
+            };
+            let mut repo = Repository::open(&dir.join(SAVED), Durability::Device)?;
+            let sessions = Sessions::of(&mut repo, saved::Bytes, saved::ROOMY)?;
+            let sessions = Arc::new(sessions);
+            let opened = sessions.open(&repo, saved::NAME, saved::Sums, &self.store, saved::LIMITS);
+            let opened = opened.map_err(|e| match e {
+                Unopened::Saved(failed) => stored(failed),
                 other => panic!("{other:?}"),
             })?;
-            let mut session = resumed.expect("a saved session is never missing");
+            let mut session = opened.expect("a saved session is never missing");
+            let g = self.graph();
             session.observe(&g, [(1, TICKS + 1)]).unwrap();
-            archive.save(saved::NAME, &session)?;
+            // The branch goes on to another graph with the session.
+            let next = Graph::open(&self.store, self.next).unwrap();
+            session.revise_from(&next, TICKS + 1, None).unwrap();
+            sessions
+                .save_on(&mut repo, saved::NAME, Some(BRANCH), &mut session)
+                .map_err(stored)?;
             calls::aside(done);
             return Ok(());
         }
@@ -77,14 +109,22 @@ impl Start {
         if work != Work::Save {
             return self.sample.check(dir);
         }
-        let file = saved::File(dir.into());
-        let mut session = saved::resume(&file.open(saved::ROOMY), &self.store);
+        let mut repo = Repository::open(&dir.join(SAVED), Durability::Device).unwrap();
+        let sessions = Arc::new(Sessions::of(&mut repo, saved::Bytes, saved::ROOMY).unwrap());
+        let opened = sessions.open(&repo, saved::NAME, saved::Sums, &self.store, saved::LIMITS);
+        let mut session = opened.unwrap().unwrap();
+        assert_eq!(sessions.rejected(), 0);
         let ticks = session.ticks();
+        // The branch moved with the session or not at all.
+        assert_eq!(repo.head(BRANCH).unwrap(), Some(session.revision()));
+        assert_eq!(session.revision() == self.next, ticks > TICKS);
         assert!(ticks == TICKS || ticks == TICKS + 1, "{ticks}");
-        session.settle(&self.graph()).unwrap();
+        let tip = Graph::open(&self.store, session.revision()).unwrap();
+        session.settle(&tip).unwrap();
         assert_eq!(saved::live(&session), saved::live(&self.session(ticks)));
-        // Whoever owns the directory removes it.
-        std::mem::forget(file);
+        let mut db = rusqlite::Connection::open(dir.join(SAVED)).unwrap();
+        let tx = db.transaction().unwrap();
+        drop(tables::audit(&tx, &repo.lineage(), saved::NAME).unwrap());
         ticks > TICKS
     }
     /// Whatever was reported as done is there.
@@ -106,6 +146,9 @@ impl Start {
     }
 }
 const TICKS: u64 = 2;
+/// The repository with the session.
+const SAVED: &str = "sessions";
+const BRANCH: &str = "main";
 const FAILURES: [Fault; 3] = [
     Fault::Fail(libc::EIO),
     Fault::FailFrom(libc::ENOSPC),

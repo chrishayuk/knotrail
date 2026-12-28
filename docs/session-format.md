@@ -17,13 +17,15 @@ A reader that meets something this page does not allow must stop instead of gues
 
 | Table | Columns | Rows |
 |---|---|---|
-| `knotrail_session` | `id`, `name`, `format`, `content`, `digest` | One for each session. Names are unique |
-| `knotrail_log` | `session`, `number`, `entry`, `digest` | One for each entry. `session` is the `id` |
-| `knotrail_tick` | `session`, `tick`, `content`, `digest` | One for each tick, without gaps |
+| `knotrail_session` | `id`, `name`, `format`, `digest`, `content` | One for each session. Names are unique |
+| `knotrail_log` | `session`, `number`, `digest`, `entry` | One for each entry. `session` is the `id` |
+| `knotrail_tick` | `session`, `tick`, `digest`, `content` | One for each tick, without gaps |
 | `knotrail_checkpoint` | `session`, `number`, `content` | At most one for each Checkpoint entry. `number` is that of the entry |
 | `knotrail_placed` | `session`, `node`, `first`, `until`, `provenance`, `digest`, `result` | One for each occurrence and span of ticks at which one result holds |
-| `knotrail_result` | `number`, `cause`, `codec`, `kind`, `identity`, `value`, `digest`, `holders` | One for each result of a codec, whichever sessions use it. `cause` and `codec` together are unique |
+| `knotrail_result` | `number`, `cause`, `codec`, `kind`, `identity`, `digest`, `holders`, `value` | One for each result of a codec, whichever sessions use it. `cause` and `codec` together are unique |
 | `knotrail_derived` | `session`, `turn`, `rows`, `sum`, `bytes`, `gaps`, `digest` | One for each session, and one with `session` 0 for all results |
+
+**The columns stand in this order, and the one that can be long is the last,** because SQLite walks through all pages of a long value to reach a column behind it, so that digests can be read without the values.
 
 `name` is TEXT. `entry`, `content` and `digest` are BLOB, and a digest has 32 bytes. `provenance`, `cause`, `identity` and `sum` are BLOB with 32 bytes, and `value` is a BLOB. All others are INTEGER. Only `provenance` can be NULL. A database of this library has other tables beside these, which a reader leaves alone.
 

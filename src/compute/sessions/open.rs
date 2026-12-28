@@ -75,8 +75,10 @@ impl<C: Codec + 'static> Sessions<C> {
     /// runs on another commit than the one that was saved, this is refused as
     /// [`Unmade::OtherCommit`] with the tick and both commits, and the saved evolution
     /// stays as it is. Open it with the methods that it was saved with, or begin a new
-    /// one. If a row of a tick is lost, there is nothing to compare with, and only
-    /// its own methods open it.
+    /// one. If a row of a tick is lost, there is nothing to compare with, and this is
+    /// refused as [`Failed::Tick`](tables::Failed::Tick) or
+    /// [`Failed::Ticks`](tables::Failed::Ticks). Then open it with the methods that it
+    /// was saved with and save it once, which writes these rows again.
     pub fn open_evolution<O>(
         self: &Arc<Self>,
         repository: &Repository,

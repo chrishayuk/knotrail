@@ -6,18 +6,20 @@ mod history;
 mod learning;
 #[path = "random/xorshift.rs"]
 mod random;
+#[path = "saved/shelf.rs"]
+mod shelf;
 
 use history::{cold, mix, start, History, Refused, NOBODY, NODES};
 use knotrail::{compute::*, ordered2::*, Pin};
 use learning::{base, build, Toy, LEARNED, LIMITS};
 use random::Random;
+use shelf::Shelf;
 use std::{
     collections::BTreeMap,
-    env, fs, process,
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc,
-    },
+    env, fs,
+    path::PathBuf,
+    process,
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 /// The meaning of an evolution, without the engine. Graphs come from plain
@@ -138,22 +140,39 @@ impl Codec for Bits {
 }
 const NAME: &str = "main";
 /// Save, forget the learned graphs and derive them again from the first.
-fn through_a_file(store: &Store<'_>, e: &Evolution<Toy>, base: Pin, room: u64) -> Evolution<Toy> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let dir = env::temp_dir().join(format!("knotrail-evolution-{}-{n}", process::id()));
-    fs::create_dir(&dir).unwrap();
-    let open = || Arc::new(Archive::open(&dir.join("archive"), Bits, room).unwrap());
-    open().save_evolution(NAME, e).unwrap();
+fn through_a_file(
+    store: &Store<'_>,
+    e: &mut Evolution<Toy>,
+    base: Pin,
+    room: u64,
+    dir: &Directory,
+) -> Evolution<Toy> {
+    let open = || Shelf::open(&dir.0.join("graph"), Bits, room);
+    open().save_evolution(NAME, store, e).unwrap();
     let mut fresh = only(store, base);
     let ops = Toy::new(e.session().operations().values);
-    let resumed = open().resume_evolution(NAME, ops, &mut fresh, LIMITS);
-    let (resumed, _) = resumed.unwrap().unwrap();
+    let resumed = open().resume_evolution(NAME, ops, &mut fresh, e.session().options().clone());
+    let resumed = resumed.unwrap().unwrap();
     // A plain session must not pass for one that learns.
     let as_session = open().resume(NAME, Toy::default(), store, LIMITS);
     assert!(as_session.is_err());
-    fs::remove_dir_all(&dir).unwrap();
     resumed
+}
+/// Where one evolution is saved again and again.
+struct Directory(PathBuf);
+impl Directory {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = env::temp_dir().join(format!("knotrail-evolution-{}-{n}", process::id()));
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+}
+impl Drop for Directory {
+    fn drop(&mut self) {
+        _ = fs::remove_dir_all(&self.0);
+    }
 }
 fn only(store: &Store<'_>, base: Pin) -> Store<'static> {
     let packed = compact(store, &[base], 1 << 20).unwrap();
@@ -191,6 +210,7 @@ fn random_history(seed: u64, steps: u64) {
     let mut history = History::default();
     let g = Graph::open(&store, first).unwrap();
     let mut warm = Evolution::new(Toy::new(mix(seed)), &g, LIMITS).unwrap();
+    let dir = Directory::new();
     for _ in 0..steps {
         warm.change_options(|o| {
             o.workers = 1 + r.next(3) as usize;
@@ -206,7 +226,7 @@ fn random_history(seed: u64, steps: u64) {
         if r.next(6) == 0 {
             // The evolution continues where only the first commit exists.
             let room = [0, 200, 1 << 20][r.next(3) as usize];
-            warm = through_a_file(&store, &warm, first, room);
+            warm = through_a_file(&store, &mut warm, first, room, &dir);
             store = only(&store, first);
             for base in bases {
                 let edits = base_edits(base == bases[1]);
@@ -439,7 +459,7 @@ fn a_resumed_evolution_derives_its_graphs_without_running_anything() {
         e.observe(&mut store, [(1, n as f64 / 8.0)]).unwrap();
     }
     assert_ne!(e.session().revision(), first);
-    let mut resumed = through_a_file(&store, &e, first, 1 << 20);
+    let mut resumed = through_a_file(&store, &mut e, first, 1 << 20, &Directory::new());
     resumed.settle(&store).unwrap();
     assert_same(&resumed, &e);
     let ops = resumed.session().operations();
