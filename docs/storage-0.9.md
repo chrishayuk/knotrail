@@ -2,7 +2,7 @@
 
 [Specification of today](specification.md) · [Bytes of ordered2](ordered2-format.md) · [Causes](causes.md) · [Acceptance register](acceptance.md)
 
-**Nothing of this is built.** It is written to be reviewed first. v0.8.0 stays the reference for what came before. Where this page and the code disagree, the code of today is right about today.
+**This is the proposal, written before the code.** v0.9.0 was built from it, some parts otherwise and some not at all. The [bytes of a repository](ordered2-format.md) and [of a saved session](session-format.md) and the [guide to computation](compute.md) say what there is. Where they and this page disagree, they are right.
 
 ## What it is for
 

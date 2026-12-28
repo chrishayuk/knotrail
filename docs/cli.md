@@ -92,7 +92,7 @@ Neither says who published a history. Keep the commit in a trusted place and nam
 
 ## Files of earlier versions
 
-The commands above do not read ordered1, the snapshots (`.ktr`) and journals of version 0.8 and before. A snapshot is recognised by its first bytes, and the command names `knotrail-convert`, which turns it into a repository. A journal looks like any other SQLite database. So the command says that the file is a SQLite database of something else and not a repository, and that the converter is for it if it is an ordered1 journal. The converter is not released yet and is not part of the workspace. Build it with `cargo build --locked --manifest-path convert/Cargo.toml`:
+The commands above do not read ordered1, the snapshots (`.ktr`) and journals of version 0.8 and before. A snapshot is recognised by its first bytes, and the command names `knotrail-convert`, which turns it into a repository. A journal looks like any other SQLite database. So the command says that the file is a SQLite database of something else and not a repository, and that the converter is for it if it is an ordered1 journal. The converter is not on crates.io and not part of the workspace. Build it with `cargo build --locked --manifest-path convert/Cargo.toml`:
 
 ```text
 knotrail-convert workbench/Fixtures/supply.ktr supply.db

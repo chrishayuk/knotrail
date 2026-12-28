@@ -22,7 +22,7 @@ Ordered traversal is supported. The graph engine, incremental computation, persi
 12. [Check compatibility](conformance.md). Exercise refusal, malformed bytes, process interruption, causal edits and rollback.
 13. [Read the draft specification](specification.md). See what v1.0 could promise, and which of it is shown today.
 14. [Declare what a session needs to be restored](restorable.md). Where each kind of state belongs, and a test that finds what was forgotten.
-15. [Read the proposal for the storage of v0.9](storage-0.9.md). One file for graph and session, versions for each contract, and opening without reading everything. It says what is planned, and the documents of each part say what is built.
+15. [Read the proposal for the storage of v0.9](storage-0.9.md). One file for graph and session, versions for each contract, and opening without reading everything. It says what was planned, and the documents of each part say what was built.
 16. [Compute a cause yourself](causes.md). Every byte of the digest by which a result is found again, with a fixture and a small reader.
 17. [Read a saved session yourself](session-format.md). Every byte of the log and its tables, with a fixture and a small reader.
 18. [See where the ten goals stand](acceptance.md). For each, its condition, the evidence, what is missing and who works on it.

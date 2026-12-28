@@ -32,17 +32,17 @@ Run `cargo run --locked -p knotrail --example incremental --all-features` from t
 Use current stable Rust, Git and a C compiler for bundled SQLite. Start in an empty parent directory.
 
 ```sh
-git clone --branch v0.8.0 https://github.com/chrishayuk/knotrail.git
+git clone --branch v0.9.0 https://github.com/chrishayuk/knotrail.git
 cd knotrail
 cargo build --locked -p knotrail-cli
-target/debug/knotrail demo grid.ktr
-target/debug/knotrail query grid.ktr 4 'MATCH (s {id:1})-[:FEEDS]->(t) RETURN t.id'
-target/debug/knotrail view grid.ktr grid.html
+target/debug/knotrail demo grid.db
+target/debug/knotrail query grid.db main 4 'MATCH (s {id:1})-[:FEEDS]->(t) RETURN t.id'
+target/debug/knotrail view grid.db main grid.html
 ```
 
 Open **grid.html** in a browser to use the CLI’s portable read-only inspector. It contains the graph, needs no server and makes no network requests. Select **Generator #1**. The query returns `["4","4","5"]` because two different outputs feed Switch 4. Lower the visit budget from four to three and the query refuses without returning a partial result.
 
-These are the commands of v0.8.0. On `main` they work on repositories, see [the CLI](docs/cli.md). [Edit the middle connection and ask the graph as it was before →](docs/cli.md)
+[Edit the middle connection and ask the graph as it was before →](docs/cli.md)
 
 ## Knotrail Workbench for macOS
 
@@ -54,7 +54,7 @@ Add the library to an existing Rust project. `cargo install --locked knotrail-cl
 
 ```toml
 [dependencies]
-knotrail = "0.8"
+knotrail = "0.9"
 ```
 
 The library has **no default dependencies**. Callers supply a row reader and an observer. The reader can borrow a resident adjacency list or the rows of a stored graph. The observer decides how to retain or combine contributions.
@@ -77,7 +77,7 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `query` | Read-only bounded patterns through a Rust plan or a small Cypher subset, on `ordered2` graphs |
 | `sqlite` | Files. `ordered2::Repository` with branches, and with `compute` also `Sessions`, which saves sessions in the repository of their graphs. Needs a C compiler |
 | `knotrail-cli` | Local commands that query, show, compare, change and audit the graphs of an `ordered2` repository, an offline HTML inspector and experimental live graphs |
-| `knotrail-convert` | Turns ordered1 snapshots and journals, and repositories of v0.4 to v0.8, into new repositories. Not released yet, and built [on its own](docs/cli.md#files-of-earlier-versions) |
+| `knotrail-convert` | Turns ordered1 snapshots and journals, and repositories of v0.4 to v0.8, into new repositories. Not on crates.io, and built [on its own](docs/cli.md#files-of-earlier-versions) |
 | `ordered2` | Incremental commits, branches, merges, diffs, typed properties and stable edge identities. The format on disk is experimental |
 | `compute` | Runs your operations over a graph and recomputes only what a change can reach. Includes `substitution` (experimental), which replaces part of a graph with evidence |
 
