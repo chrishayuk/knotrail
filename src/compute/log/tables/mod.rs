@@ -9,10 +9,12 @@ mod placed;
 mod results;
 mod sql;
 mod ticks;
+mod whole;
 
 pub(in crate::compute) use ledger::{held, Ledger};
 pub(in crate::compute) use placed::{add as place, derive, vouch, Lost, Span, Spans};
 pub(in crate::compute) use results::recall;
+pub(in crate::compute) use whole::{explain, finish, recover};
 
 pub use ticks::{Counts, TickRow};
 
@@ -99,6 +101,10 @@ pub enum Failed {
     /// themselves. The audit says so, and so does [`save`] if that is in its way. A save
     /// by [`Sessions`](super::super::Sessions) drops them and goes on instead.
     Derived,
+    /// SQLite finds damage that does not end with the saved results, for example a page
+    /// that two tables name, and this is the first that it says. Dropping results could
+    /// destroy what else is in the file, so nothing was written.
+    File(String),
     /// The caller stopped it while it was read.
     Stopped,
     /// The session follows or followed this commit, and it is not in the repository.
@@ -152,6 +158,11 @@ impl fmt::Display for Failed {
                 let cause = crate::Hex(cause);
                 write!(f, "the result of {cause:?} is damaged. {REPAIR}")
             }
+            Self::File(said) => write!(
+                f,
+                "nothing was written, because the file is damaged beyond the saved results: \
+                 {said}. Do not write to it any more"
+            ),
             Self::Stopped => f.write_str("the caller stopped the call"),
             Self::Unpublished(commit) => write!(
                 f,
@@ -405,10 +416,11 @@ where
         sum: found.sum,
         is_needed: found.is_evolution && found.methods != row.methods,
     });
-    let mut written = (0, 0);
+    let (mut written, mut new) = ((0, 0), vec![]);
     let mut write = |id, entry: &Entry| {
         written.0 += entry.as_bytes().len() as u64;
         written.1 += 1;
+        new.push((entry.number(), entry.digest()));
         add(tx, id, entry)
     };
     let (id, sum, mut last) = match found {
@@ -435,8 +447,7 @@ where
         write(id, &last)?;
         changes.note(&last)?;
     }
-    let before_these = (last.number() + 1).saturating_sub(written.1 + 1);
-    is_behind(tx, id, before_these, last.number())?;
+    are_found(tx, id, &new)?;
     (row.entries, row.last) = (last.number() + 1, last.digest());
 
     let commit = |tick| session.revision_at(tick);
@@ -457,6 +468,11 @@ where
         }
     };
     let bytes = set(tx, id, name, &row)?;
+    // As with the entries, whoever opens it has to find this row.
+    let is_found = find(tx, name)?.is_some_and(|(is, now)| is == id && now == row);
+    if !is_found {
+        return Err(Failed::Session);
+    }
     Ok(Put {
         saved: state.notes.saved((first.digest(), &last), row.ticks),
         known,
@@ -499,15 +515,32 @@ fn add(tx: &Transaction<'_>, id: i64, entry: &Entry) -> Result<(), Failed> {
     tx.prepare_cached(sql::ADD_ENTRY)?.execute(columns)?;
     Ok(())
 }
-/// Refuse entries that whoever reads the log from this one on would not find up to the
-/// last. If the log is out of order, SQLite puts them elsewhere and says nothing.
-fn is_behind(tx: &Transaction<'_>, id: i64, first: u64, last: u64) -> Result<(), Failed> {
-    let count = |r: &rusqlite::Row<'_>| r.get(0);
-    let mut find = tx.prepare_cached(sql::COUNT_ENTRIES)?;
-    let count: i64 = find.query_row(params![id, first as i64], count)?;
-    match count as u64 == last - first + 1 {
+/// Refuse entries that nobody would find. If the log is out of order, SQLite puts them
+/// elsewhere and says that they were written. So this reads them as every reader does,
+/// one by one and in a row, from the one before them on.
+fn are_found(tx: &Transaction<'_>, id: i64, new: &[(u64, Pin)]) -> Result<(), Failed> {
+    let Some((first, _)) = new.first() else {
+        return Ok(());
+    };
+    let before = first.saturating_sub(1);
+    let mut all = tx.prepare_cached(sql::DIGESTS)?;
+    let all = all.query_map(params![id, before as i64], |r| {
+        Ok((r.get::<_, i64>(0)? as u64, r.get(1)?))
+    })?;
+    let mut found: Vec<(u64, Pin)> = all.collect::<rusqlite::Result<_>>()?;
+    if before < *first && found.first().is_some_and(|(number, _)| *number == before) {
+        found.remove(0);
+    }
+    let mut one = tx.prepare_cached(sql::ENTRY)?;
+    for (at, (number, digest)) in new.iter().enumerate() {
+        let is = one.query_row(params![id, *number as i64], |r| r.get::<_, Pin>(1));
+        if found.get(at) != Some(&(*number, *digest)) || is.optional()? != Some(*digest) {
+            return Err(Unread::Damaged { entry: *number }.into());
+        }
+    }
+    match found.len() == new.len() {
         true => Ok(()),
-        false => Err(Unread::Damaged { entry: last }.into()),
+        false => Err(Unread::Damaged { entry: before }.into()),
     }
 }
 /// One entry, checked with the digest of the one before it.
@@ -597,17 +630,6 @@ pub fn load(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<Option<Lo
     };
     Ok(Some(whole(tx, known.id, &row, &|| false)?.0))
 }
-/// Drop every result and every row that names one, for all sessions.
-pub(in crate::compute) fn forget(tx: &Transaction<'_>) -> Result<(), Failed> {
-    Ok(tx.execute_batch(sql::FORGET)?)
-}
-/// The same, if the tables are damaged now.
-pub(in crate::compute) fn forget_damaged(tx: &Transaction<'_>) -> Result<(), Failed> {
-    match ledger::are_sound(tx, &sql::CHECK_DERIVED)? {
-        true => Ok(()),
-        false => forget(tx),
-    }
-}
 /// All that opening a session reads.
 pub(in crate::compute) struct Opened<V> {
     pub row: SessionRow,
@@ -649,8 +671,9 @@ pub(in crate::compute) fn open<C: Codec>(
     let (spans, written) = match is_ours(&row) {
         true => {
             let read = placed::read(tx, &known, codec, stop);
-            match read.or_else(|failed| ledger::as_derived(tx, failed)) {
-                Err(Failed::Derived) => (vec![], None),
+            match read {
+                // Then nothing is known of what holds. The log is read by itself.
+                Err(failed) if whole::is_malformed(&failed) => (vec![], None),
                 read => read?,
             }
         }

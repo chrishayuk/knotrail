@@ -2,9 +2,10 @@
 //! back.
 use super::{
     go_on,
-    ledger::{are_sound, as_derived, tallies, tick, Ledger, Row, Tally, RESULTS},
-    results::{self},
-    sql, Failed, Known, Stop,
+    ledger::{tallies, tick, Ledger, Row, Tally, RESULTS},
+    results, sql,
+    whole::{self, as_derived},
+    Failed, Known, Stop,
 };
 use crate::{
     compute::{
@@ -34,7 +35,7 @@ pub(in crate::compute) fn derive<O: Operations, T>(
     let closed = close(ledger, known, session);
     closed
         .and_then(|()| add(ledger))
-        .or_else(|failed| as_derived(ledger.tx(), failed))
+        .map_err(|failed| as_derived(ledger.tx(), failed))
 }
 /// Take back what rows say of places that changed since the last save. If it is
 /// not known which, every row of the session goes.
@@ -276,7 +277,11 @@ pub(super) fn audit(tx: &Transaction<'_>, known: &Known, codec: &Pin) -> Result<
     })?;
     let misheld: i64 = tx.query_row(sql::MISHELD, [], |r| r.get(0))?;
     let is_right = is_counted(RESULTS, all) && misheld == 0;
-    match is_right && are_sound(tx, &sql::CHECK_DERIVED)? {
+    let found = whole::check(tx)?;
+    if let Some(said) = found.map {
+        return Err(Failed::File(said));
+    }
+    match is_right && found.derived.is_none() {
         true => Ok(()),
         false => Err(Failed::Derived),
     }
