@@ -67,7 +67,7 @@ Both also compare the lists of branches, notes and saved sessions with [what the
 
 1. Write nothing more to the file, and keep a copy of it with its log and packs.
 2. Take the last good backup.
-3. Without one, `Repository::recover` makes a new repository if only the order of rows is wrong.
+3. Without one, `Repository::recover` makes a new repository if only the order of rows, an index or saved results are wrong.
 4. Otherwise save [what can still be read](ordered2-format.md#if-one-of-these-tables-is-damaged), branch by branch. That leaves out sessions, commits that no branch reaches and every branch that does not pass.
 
 The library has the same check as `Repository::check_file`. It says nothing about what the rows mean, and does not look into packs. The rest of `audit` does that.

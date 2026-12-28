@@ -1,6 +1,7 @@
 //! A copy in order of a repository whose rows are not.
 use super::{
     backup::{copy_rows, free, give_packs},
+    check::whole,
     files::{found, hex, take, Files},
     heads,
     meta::{self, may_write, random},
@@ -11,6 +12,7 @@ use super::{
     sessions, sql, Durability, Note, Repository,
 };
 use crate::{
+    database::has_table,
     ordered2::{
         history::ancestry,
         place::{at, directory, target},
@@ -26,8 +28,8 @@ use std::{
     time::SystemTime,
 };
 
-/// How many rows of each table lay in another place than their number says, and were put
-/// in order by [`Repository::recover`].
+/// What [`Repository::recover`] did. Of the first three it is how many rows lay in another
+/// place than their number says, and were put in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Recovered {
@@ -37,17 +39,19 @@ pub struct Recovered {
     pub parts: usize,
     /// Notes about commits.
     pub notes: usize,
+    /// How many indexes were made again from their tables, because they did not fit them.
+    pub indexes: usize,
+    /// How many rows about results of sessions were left out. That is all of them, damaged
+    /// or not. They are computed again.
+    pub left_out: usize,
 }
 impl Recovered {
-    fn is_nothing(self) -> bool {
-        self.segments + self.parts + self.notes == 0
-    }
     /// What the new repository says about it. The format page has every line.
     fn note(self, from: &Repository, [digest, listing]: [Pin; 2]) -> Note {
         let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
         let text = format!(
             "{RECOVERED} 1\nlineage {}\ncopy {}\ndigest {}\nlisting {}\nsegments {}\nparts {}\nnotes {}\n\
-             seconds {}\n",
+             indexes {}\nleft_out {}\nseconds {}\n",
             hex(&from.lineage),
             hex(&from.files.copy),
             hex(&digest),
@@ -55,6 +59,8 @@ impl Recovered {
             self.segments,
             self.parts,
             self.notes,
+            self.indexes,
+            self.left_out,
             since.unwrap_or_default().as_secs(),
         );
         Note {
@@ -89,6 +95,37 @@ fn sort(db: &Connection, (numbers, sort): (&str, &str), part: Damage) -> Result<
         false => Err(Failure::Damaged(part)),
     }
 }
+/// Empty the tables of results, and say how many rows they had.
+fn leave_out(db: &Connection) -> Result<usize, Failure> {
+    let mut rows = 0;
+    for table in sql::DERIVED {
+        if has_table(db, table)? {
+            let count = format!("SELECT count(*) FROM {table} NOT INDEXED");
+            rows += db.query_row(&count, [], |r| r.get::<_, i64>(0))? as usize;
+            db.execute_batch(&format!("DELETE FROM {table}"))?;
+        }
+    }
+    Ok(rows)
+}
+/// Make every index again that does not fit its table, and say how many. Nothing is lost,
+/// since an index says only what its table says.
+fn index_again(db: &Connection) -> Result<usize, Failure> {
+    let mut stmt = db.prepare(sql::INDEXES)?;
+    let all = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let all = all.collect::<rusqlite::Result<Vec<(String, String)>>>()?;
+    let mut made = 0;
+    for (index, table) in all {
+        let check = format!("PRAGMA integrity_check(\"{table}\")");
+        if !whole(db, &check)?.is_empty() {
+            match db.execute_batch(&format!("REINDEX main.\"{index}\"")) {
+                // Two rows of the table are alike. That is for the checks of the table.
+                Err(e) if e.sqlite_error_code() == Some(ErrorCode::ConstraintViolation) => {}
+                done => made += done.map(|()| 1)?,
+            }
+        }
+    }
+    Ok(made)
+}
 /// Everything that a copy holds, read from its own files. Its rows were moved, so nothing
 /// is taken over from the original here.
 fn check_whole(db: &Connection, files: &Files) -> Result<(), Failure> {
@@ -119,18 +156,23 @@ impl Repository {
     /// has, and say what was out of order. The original is only read and stays as it is.
     ///
     /// This is for a repository that is refused as [`Failure::Damaged`] because rows of
-    /// segments, of their parts or of notes have changed places in the database. Nothing
-    /// is left out or changed. Only the places of rows are others.
+    /// segments, of their parts or of notes have changed places in the database. Only the
+    /// places of these rows are others. An index that does not fit its table is made again.
+    ///
+    /// **Results of sessions are left out,** always and all of them. They follow from the
+    /// logs, and nothing that was rescued rests on them. So each session computes again
+    /// when it is opened for the first time.
     ///
     /// The new one is then read back: every list, every note, every object, and every commit
     /// that a branch or a saved session needs. If anything of that is lost or changed, this
     /// is refused, and nothing is left of the new one.
     ///
-    /// **What sessions keep for each tick, and their results, are copied and not compared
-    /// yet.** If that is damaged, it still is in the new one. So open every session
-    /// afterwards.
+    /// Then SQLite checks the whole new file, as in [`Self::check_file`], and finds nothing,
+    /// or this is refused as [`InvalidData`](std::io::ErrorKind::InvalidData). That covers
+    /// the order of all other rows. **What sessions keep for each tick is not compared with
+    /// their logs yet,** so open every session afterwards.
     ///
-    /// If nothing is out of order, this is refused as [`InvalidInput`](std::io::ErrorKind::InvalidInput), and
+    /// If nothing is out of order or damaged, this is refused as [`InvalidInput`](std::io::ErrorKind::InvalidInput), and
     /// [`Self::backup`] does it.
     ///
     /// **The new one says that it was recovered,** in a note of the kind
@@ -175,10 +217,14 @@ impl Repository {
         // The seal of the copy is a new one, and must not hide damage.
         seal::check(&db)?;
         let digest = seal::digest(&db)?;
+        let was_right = whole(&db, sql::CHECK_FILE)?.is_empty();
+        let left_out = leave_out(&db)?;
         let recovered = Recovered {
             segments: sort(&db, (sql::SEQUENCES, sql::SORT_SEGMENTS), Damage::Segments)?,
             parts: sort(&db, (sql::PART_NUMBERS, sql::SORT_PARTS), Damage::Segments)?,
             notes: sort(&db, (sql::NOTE_NUMBERS, sql::SORT_NOTES), Damage::Notes)?,
+            indexes: index_again(&db)?,
+            left_out,
         };
         notes::check_content(&db)?;
         let listing = Listing::to_write(&db)?.digest();
@@ -191,11 +237,15 @@ impl Repository {
             Failure::Graph(_) => Failure::Damaged(Damage::Segments),
             e => e,
         })?;
-        if recovered.is_nothing() {
+        if was_right {
             let what = "nothing in it is out of order, so make a backup of it";
             return Err(at(InvalidInput, what, &self.files.file).into());
         }
         meta::complete(&db)?;
+        if let Some(first) = whole(&db, sql::CHECK_FILE)?.first() {
+            let what = format!("it is damaged in a way that cannot be recovered ({first})");
+            return Err(at(InvalidData, what, &self.files.file).into());
+        }
         db.close().map_err(|(_, e)| e)?;
         Ok(recovered)
     }

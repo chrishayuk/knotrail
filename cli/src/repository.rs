@@ -32,7 +32,7 @@ const REPEATED: usize = 5;
 const HELP: &str =
     "Write nothing more to this file, and keep a copy of it with its log and packs. \
     Then take the last good backup. Without one, Repository::recover makes a new repository if \
-    only the order of rows is wrong. Otherwise load with Verify::OnRead and give \
+    only the order of rows, an index or saved results are wrong. Otherwise load with Verify::OnRead and give \
     Repository::restore the branches that verify_history still accepts. That leaves out \
     sessions, commits that no branch reaches and every other branch";
 

@@ -12,11 +12,18 @@ mod saved;
 mod seal;
 mod stored;
 
-use knotrail::{ordered2::*, Pin};
+use knotrail::{
+    compute::{
+        tables::{self, Failed},
+        Session, Sessions,
+    },
+    ordered2::*,
+    Pin,
+};
 use named::*;
 use random::Random;
 use rusqlite::Connection;
-use std::{collections::BTreeSet, fs, path::Path};
+use std::{collections::BTreeSet, fs, path::Path, sync::Arc};
 use stored::*;
 
 const SEGMENTS: &str = "knotrail_segment";
@@ -244,6 +251,8 @@ impl Table {
         notes.sort_by(|a, b| b.cmp(a));
         assert_eq!(notes, texts, "{at}");
         assert_eq!(loads(&to, &self.pins), all(&self.pins), "{at}");
+        assert!(recovered.left_out > 0, "{at}");
+        assert_eq!(Repository::check_file(&to).unwrap(), [""; 0], "{at}");
         self.check_mark(
             &new,
             recovered,
@@ -256,6 +265,24 @@ impl Table {
         assert_eq!(loads(&to, &pins), all(&pins), "{at}");
         assert!(is_exact(&to), "{at}");
         recovered
+    }
+    /// What the session of a file has worked out when it is opened, and once it is settled.
+    fn values(&self, file: &Path) -> [Vec<Option<u64>>; 2] {
+        let mut repo = quick(file).unwrap();
+        let sessions = Arc::new(Sessions::of(&mut repo, saved::Bytes, saved::ROOMY).unwrap());
+        let store = repo.load(Verify::Now).unwrap();
+        let opened = sessions.open(&repo, PUPIL, saved::Sums, &store, saved::LIMITS);
+        let mut session = opened.unwrap().unwrap();
+        let all = |session: &Session<saved::Sums>| {
+            let ticks = 0..session.ticks();
+            let all = ticks.flat_map(|tick| (1..=saved::NODES).map(move |node| (tick, node)));
+            all.map(|(tick, node)| session.value(tick, node).copied())
+                .collect()
+        };
+        let opened = all(&session);
+        let tip = Graph::open(&store, session.revision()).unwrap();
+        session.settle(&tip).unwrap();
+        [opened, all(&session)]
     }
     /// It says that it was recovered, and so does its backup.
     fn check_mark(&self, new: &Repository, recovered: Recovered, listing: Pin) {
@@ -277,6 +304,8 @@ impl Table {
             "segments",
             "parts",
             "notes",
+            "indexes",
+            "left_out",
             "seconds",
         ];
         assert_eq!(names, expected);
@@ -285,6 +314,8 @@ impl Table {
         assert_eq!(lines[5], format!("segments {}", recovered.segments));
         assert_eq!(lines[6], format!("parts {}", recovered.parts));
         assert_eq!(lines[7], format!("notes {}", recovered.notes));
+        assert_eq!(lines[8], format!("indexes {}", recovered.indexes));
+        assert_eq!(lines[9], format!("left_out {}", recovered.left_out));
     }
 }
 /// Rows that lie in another place.
@@ -463,6 +494,57 @@ fn nothing_uncertain_is_recovered() {
         );
     }
 }
+/// Damage in what was saved of a session is not carried into a repository that is said to be
+/// whole. No branch reaches the commit in the last case.
+#[test]
+fn no_recovery_hides_damage_of_a_session() {
+    const NOTES: &str = "knotrail_note";
+    let mut desk = Desk::new("order-session");
+    let store = &mut desk.sample.store;
+    let late = commit(store, &[desk.runs], &[put(1 << 40, 1)]).unwrap();
+    let mut repo = quick(&desk.scratch.file()).unwrap();
+    repo.publish("runs", &late, &[]).unwrap();
+    let late = late.admit(store).unwrap();
+    let mut session = saved::observed(&Graph::open(store, late).unwrap(), [3, 4]);
+    desk.save(&mut repo, "late", &mut session);
+    drop(repo);
+    let turn = |file: &Path, table: &str| {
+        let db = Connection::open(file).unwrap();
+        let count = format!("SELECT count(*) FROM {table}");
+        let count: i64 = db.query_row(&count, [], |r| r.get(0)).unwrap();
+        drop(db);
+        assert!(count > 1, "{table}");
+        let order: Vec<usize> = (0..count as usize).rev().collect();
+        reorder(file, table, &order);
+    };
+    let runs: String = desk.runs.iter().map(|b| format!("{b:02x}")).collect();
+    let lose = |file: &Path| {
+        let sql = format!(
+            "UPDATE knotrail_head SET tip=x'{runs}',commits=commits-1 WHERE branch='runs';
+             DELETE FROM knotrail_part;
+             DELETE FROM knotrail_segment"
+        );
+        seal::change(file, &sql);
+    };
+    type Damaging<'a> = (&'a str, &'a dyn Fn(&Path));
+    let sessions: [Damaging; 4] = [
+        ("names", &|file| turn(file, "knotrail_session")),
+        ("log", &|file| turn(file, "knotrail_log")),
+        ("ticks", &|file| turn(file, "knotrail_tick")),
+        ("commit", &lose),
+    ];
+    let hidden = sessions.iter().filter(|(at, damage)| {
+        let copy = desk.scratch.copy("order-session-act");
+        damage(&copy.file());
+        turn(&copy.file(), NOTES);
+        let dir = Scratch::new("order-session-new");
+        let out = Repository::recover(&copy.file(), &dir.file()).map(drop);
+        println!("{at}: {out:?}");
+        out.is_ok() || !nothing_left(&dir.file())
+    });
+    let hidden: Vec<&str> = hidden.map(|(at, _)| *at).collect();
+    assert!(hidden.is_empty(), "{hidden:?}");
+}
 /// Rows of segments were lost and their parts are still there. They are the only trace, so
 /// nothing removes them, and whatever loads still does.
 #[test]
@@ -527,6 +609,135 @@ fn no_write_makes_parts_worse_whose_pages_are_exchanged() {
         table.check_recovery(&format!("{pair:?}"), &damage);
     }
     assert!(refused > 0);
+}
+/// Of the table of notes.
+const NOTE_INDEX: &str = "sqlite_autoindex_knotrail_note_1";
+/// Nothing else is wrong, and no row has to move.
+#[test]
+fn a_damaged_index_alone_is_made_again() {
+    let table = Table::new("order-index", 0);
+    let (copy, dir) = (
+        table.desk.scratch.copy("order-index-act"),
+        Scratch::new("order-index-new"),
+    );
+    exchange(&copy.file(), NOTE_INDEX, (0, 1));
+    assert_ne!(Repository::check_file(&copy.file()).unwrap(), [""; 0]);
+    let (_, done) = Repository::recover(&copy.file(), &dir.file()).unwrap();
+    assert_eq!(
+        (done.indexes, done.segments, done.parts, done.notes),
+        (1, 0, 0, 0)
+    );
+    assert_eq!(Repository::check_file(&dir.file()).unwrap(), [""; 0]);
+}
+/// Until then the audit of the session refuses as after `forget_results`.
+#[test]
+fn results_left_out_are_there_after_the_next_save() {
+    let table = Table::new("order-results", 0);
+    let (copy, dir) = (
+        table.disordered(SEGMENTS, &[0, 1, 4, 3, 2]),
+        Scratch::new("order-results-new"),
+    );
+    let (mut repo, _) = Repository::recover(&copy.file(), &dir.file()).unwrap();
+    let lineage = repo.lineage();
+    let audit = || {
+        let mut db = Connection::open(dir.file()).unwrap();
+        let tx = db.transaction().unwrap();
+        tables::audit(&tx, &lineage, PUPIL)
+    };
+    assert!(matches!(audit(), Err(Failed::Derived)));
+    let store = repo.load(Verify::Now).unwrap();
+    let sessions = Arc::new(Sessions::of(&mut repo, saved::Bytes, saved::ROOMY).unwrap());
+    let opened = sessions.open(&repo, PUPIL, saved::Sums, &store, saved::LIMITS);
+    let mut session = opened.unwrap().unwrap();
+    let tip = Graph::open(&store, session.revision()).unwrap();
+    session.observe(&tip, [(1, 3)]).unwrap();
+    sessions.save(&mut repo, PUPIL, &mut session).unwrap();
+    audit().unwrap();
+}
+/// Two rows of one page of any table or index are exchanged, or one is there twice, while
+/// segments are out of order too. The new repository is right in everything, or there is
+/// none.
+#[test]
+fn damage_elsewhere_is_repaired_or_refused() {
+    let table = Table::new("order-elsewhere", 0);
+    let whole = table.values(&table.desk.scratch.copy("order-elsewhere-whole").file());
+    assert!(whole[0] == whole[1] && whole[0].iter().all(Option::is_some));
+    let left_out = [vec![None; whole[0].len()], whole[1].clone()];
+    let names: Vec<String> = {
+        let named = "SELECT name FROM sqlite_schema WHERE rootpage>0 AND name LIKE '%knotrail%'";
+        let db = table.desk.db();
+        let mut stmt = db.prepare(named).unwrap();
+        let names = stmt.query_map([], |r| r.get(0)).unwrap();
+        names.map(Result::unwrap).collect()
+    };
+    type Harm<'a> = (&'a str, &'a dyn Fn(&Path, &str));
+    let harms: [Harm; 3] = [
+        ("exchanged", &|file, name| exchange(file, name, (0, 1))),
+        ("first twice", &|file, name| double(file, name, (0, 1))),
+        ("second twice", &|file, name| double(file, name, (1, 0))),
+    ];
+    let (mut recovered, mut refused) = (vec![], vec![]);
+    for name in names.iter().filter(|name| *name != SEGMENTS) {
+        if rows_on(&table.desk.scratch.file(), name) < 2 {
+            println!("{name} has too few rows");
+            continue;
+        }
+        for (how, harm) in harms {
+            let at = format!("{name}, {how}");
+            let copy = table.disordered(SEGMENTS, &[0, 1, 4, 3, 2]);
+            let (file, dir) = (copy.file(), Scratch::new("order-elsewhere-new"));
+            harm(&file, name);
+            let was = fs::read(&file).unwrap();
+            match Repository::recover(&file, &dir.file()) {
+                Err(e) => {
+                    println!("{at}: {e:?}");
+                    assert!(nothing_left(&dir.file()), "{at}");
+                    refused.push(at.clone());
+                }
+                Ok((new, done)) => {
+                    let made = usize::from(name == NOTE_INDEX);
+                    assert_eq!((done.indexes, done.segments), (made, 2), "{at}");
+                    drop(new);
+                    let new = dir.file();
+                    assert_eq!(Repository::check_file(&new).unwrap(), [""; 0], "{at}");
+                    assert_eq!(loads(&new, &table.pins), all(&table.pins), "{at}");
+                    assert_eq!(table.values(&new), left_out, "{at}");
+                    recovered.push(at.clone());
+                }
+            }
+            assert!(was == fs::read(&file).unwrap(), "{at}");
+        }
+    }
+    let named = |name: &str, how: &str| format!("{name}, {how}");
+    for (how, _) in harms {
+        // An index follows from its table, and results from the logs.
+        for name in [
+            NOTE_INDEX,
+            "sqlite_autoindex_knotrail_result_1",
+            "knotrail_placed",
+            "knotrail_placed_until",
+            "knotrail_result",
+            "knotrail_derived",
+        ] {
+            assert!(recovered.contains(&named(name, how)), "{name}, {how}");
+        }
+        for name in [
+            "knotrail_sum",
+            "knotrail_head",
+            "knotrail_log",
+            "knotrail_tick",
+        ] {
+            assert!(refused.contains(&named(name, how)), "{name}, {how}");
+        }
+        for name in [PARTS, "knotrail_note"] {
+            let out = if how == "exchanged" {
+                &recovered
+            } else {
+                &refused
+            };
+            assert!(out.contains(&named(name, how)), "{name}, {how}");
+        }
+    }
 }
 /// Nothing with this name, no pack and nothing unfinished.
 fn nothing_left(file: &Path) -> bool {
