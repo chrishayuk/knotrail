@@ -175,6 +175,16 @@ pub fn last_child_of_another(file: &Path, table: &str, other: &str) {
     bytes.copy_within(from..from + 4, to);
     fs::write(file, bytes).unwrap();
 }
+/// Put the first of these pages, with its rows alone, in the place of the one above it.
+pub fn first_child_for_all(file: &Path, table: &str) {
+    let place = page_of(file, table);
+    let mut bytes = fs::read(file).unwrap();
+    let at = place.start + child_places(&bytes[place.clone()])[0];
+    let child = u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+    let from = PAGE * (child as usize - 1);
+    bytes.copy_within(from..from + PAGE, place.start);
+    fs::write(file, bytes).unwrap();
+}
 /// How many rows are on the first page of a table or an index.
 pub fn rows_on(file: &Path, name: &str) -> usize {
     let place = page_of(file, name);
