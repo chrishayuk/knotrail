@@ -350,6 +350,7 @@ impl History<'_> {
                 (other, left) = (next, store);
                 let now = seen(other.session());
                 now.assert_part_of(&right, &at);
+                before.assert_told_in(&now, &right, &at);
                 met.interrupted += 1;
                 met.lossy += usize::from(now != before);
                 met.lost += usize::from(before.is_lost_in(&now));

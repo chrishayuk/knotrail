@@ -2,7 +2,10 @@
 //! the tests of the log.
 use crate::learning::{Blown, Toy, LEARNED};
 use knotrail::{compute::*, ordered2::*, Pin};
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::{
+    collections::BTreeSet,
+    sync::atomic::{AtomicU64, Ordering::Relaxed},
+};
 
 #[allow(dead_code)]
 pub mod kept;
@@ -185,6 +188,17 @@ impl Seen {
         for found in shown {
             let right = all.find(|other| (other.0, other.1) == (found.0, found.1));
             assert_eq!(Some(found), right, "{}", at());
+        }
+    }
+    /// Of what is right, all that this tells is told there too: shown, or said to be
+    /// lost. Nobody may take a result that is gone for one that there never was.
+    pub fn assert_told_in(&self, other: &Self, right: &Self, at: &dyn Fn() -> String) {
+        let of = |seen: &Self| -> BTreeSet<_> { seen.results.iter().map(|r| (r.0, r.1)).collect() };
+        let (here, there) = (of(self), of(other));
+        for (tick, id, ..) in &right.results {
+            let place = (*tick, *id);
+            let is_told = !here.contains(&place) || there.contains(&place);
+            assert!(is_told, "{} hides what {place:?} had", at());
         }
     }
     /// Whether something that this shows is lost there.
