@@ -18,6 +18,7 @@ use crate::{
         timeline::{Kept, Origin},
         Codec,
     },
+    ordered2::{Damage, Failure},
     Id, Pin,
 };
 use rusqlite::{params, OptionalExtension, Transaction};
@@ -202,7 +203,9 @@ fn other_turn(tx: &Transaction<'_>) -> Result<i64, Failed> {
 fn has_its_log(tx: &Transaction<'_>, session: i64) -> Result<bool, Failed> {
     let columns = |r: &rusqlite::Row<'_>| Ok((r.get::<_, Vec<u8>>(0)?, r.get(1)?));
     let mut find = tx.prepare_cached(sql::END_OF)?;
-    let (content, last): (_, Option<Pin>) = find.query_row([session], columns)?;
+    // SQLite takes the numbers from the index of the names, which can be damaged alone.
+    let found = find.query_row([session], columns).optional()?;
+    let (content, last): (_, Option<Pin>) = found.ok_or(Failure::Damaged(Damage::Sessions))?;
     Ok(SessionRow::read(&content).is_ok_and(|row| Some(row.last) == last))
 }
 /// What is there of a session whose count says nothing.
