@@ -28,7 +28,7 @@ mod operations;
 mod processes;
 mod reference;
 
-use keeper::{print_all, print_graph, print_step, revision, Keeper, Save, GRAPH, RESULTS};
+use keeper::{line, print_all, print_branch, print_graph, print_step, Keeper, Save, GRAPH};
 use knotrail::{
     ordered2::{diff, Graph},
     Id,
@@ -47,7 +47,7 @@ const USAGE: &str = "usage: learner create DIR SIZE
        learner what-if DIR TICK truth|SENSOR VALUE NEW_COURSE
        learner fork DIR truth|SENSOR VALUE NEW_COURSE
        learner compare < PRINTED
-       learner die DIR TICKS value|graph NUMBER
+       learner die DIR TICKS VALUE
        learner kills NEW_DIR SIZE COUNT
        learner demonstrate NEW_DIR SIZE
        learner measure NEW_DIR SIZE TICKS [all]";
@@ -120,8 +120,7 @@ fn history(directory: &Path, course: &str) -> Outcome<()> {
     for (ticks, found) in (0..).zip(&published) {
         print_graph(course, &keeper.store, *found, ticks)?;
     }
-    let learned = (0..=session.ticks()).map(|ticks| revision(session, ticks));
-    if !learned.eq(published) {
+    if !line(session).eq(published) {
         return Err("the branch is not what was learned".into());
     }
     Ok(())
@@ -172,11 +171,11 @@ fn what_if(directory: &Path, tick: u64, what: &str, value: f64, name: &str) -> O
         let ticks = 0..session.ticks();
         ticks.map(|t| session.value(t, MODEL).cloned()).collect()
     };
-    let before = predicted(session);
+    let (before, main) = (predicted(session), line(session).collect::<Vec<_>>());
     let store = &mut keeper.store;
     keeper
         .evolution
-        .intervene(store, tick, node, Some(replaced))?;
+        .intervene(store, tick, node, Some(replaced.clone()))?;
     print_all(name, keeper.session(), &keeper.store)?;
     let other = keeper.session().revision();
     if other != tried {
@@ -188,7 +187,8 @@ fn what_if(directory: &Path, tick: u64, what: &str, value: f64, name: &str) -> O
     let [before, after] = graphs;
     let uses = diff(&before?, &after?)?.edges.len();
     println!("compared {name} predictions {differ} uses {uses}");
-    keeper.save_as(name)?;
+    print_branch(name, &line(keeper.session()).collect::<Vec<_>>(), &main);
+    keeper.save_as(name, Some((tick, node, replaced)))?;
 
     let store = &mut keeper.store;
     keeper.evolution.intervene(store, tick, node, None)?;
@@ -196,16 +196,14 @@ fn what_if(directory: &Path, tick: u64, what: &str, value: f64, name: &str) -> O
     if keeper.session().revision() != tip {
         return Err("taking it back gave another graph".into());
     }
-    // Opening it publishes its graphs, on a branch from where it went apart.
-    drop(keeper);
-    Keeper::open(directory, name)?;
     Ok(())
 }
 /// A branch from the last graph, on which the next tick goes differently.
 fn fork(directory: &Path, what: &str, value: f64, name: &str) -> Outcome<()> {
     let mut keeper = Keeper::open(directory, MAIN)?;
     keeper.recall()?;
-    keeper.save_as(name)?;
+    let main: Vec<_> = line(keeper.session()).collect();
+    keeper.save_as(name, None)?;
     drop(keeper);
     let mut keeper = Keeper::open(directory, name)?;
     let tick = keeper.ticks();
@@ -214,33 +212,29 @@ fn fork(directory: &Path, what: &str, value: f64, name: &str) -> Outcome<()> {
     let (node, replaced) = change(&keeper, tick, what, value)?;
     println!("change {name} {tick} {what} {:016x}", value.to_bits());
     keeper.correct_last(node, replaced)?;
+    print_branch(name, &line(keeper.session()).collect::<Vec<_>>(), &main);
     print_all(name, keeper.session(), &keeper.store)?;
     keeper.save()?;
     Ok(())
 }
-/// All that SQLite wrote, whole pages with their journal, since the files were
-/// opened. That is only so if they were closed before.
+/// All that SQLite wrote, whole pages with their journal, since the file was
+/// opened. That is only so if it was closed before.
 fn print_logs(directory: &Path) {
-    let [graphs, results] = [GRAPH, RESULTS].map(|name| {
-        let log = directory.join(format!("{name}-wal"));
-        fs::metadata(log).map_or(0, |log| log.len())
-    });
-    eprintln!("first_save_log graphs={graphs} results={results}");
+    let log = directory.join(format!("{GRAPH}-wal"));
+    let log = fs::metadata(log).map_or(0, |log| log.len());
+    eprintln!("first_save_log={log}");
 }
 fn print_sizes(directory: &Path) -> Outcome<()> {
-    let (mut first, mut later, mut results) = (0, 0, 0);
+    let (mut first, mut later) = (0, 0);
     for entry in fs::read_dir(directory)? {
-        let (name, bytes) = {
-            let entry = entry?;
-            (entry.file_name(), entry.metadata()?.len())
-        };
-        match name.to_string_lossy() {
-            name if name.ends_with(".pack") => first += bytes,
-            name if name.starts_with(GRAPH) => later += bytes,
-            _ => results += bytes,
+        let entry = entry?;
+        let bytes = entry.metadata()?.len();
+        match entry.file_name().to_string_lossy().ends_with(".pack") {
+            true => first += bytes,
+            false => later += bytes,
         }
     }
-    eprintln!("disk first_graph={first} later_graphs={later} results={results}");
+    eprintln!("disk first_graph={first} later={later}");
     Ok(())
 }
 fn run() -> Outcome<()> {
@@ -264,8 +258,8 @@ fn run() -> Outcome<()> {
             }
             return Ok(());
         }
-        ["die", dir, ticks, point, number] => {
-            death::choose(point, number.parse()?)?;
+        ["die", dir, ticks, value] => {
+            death::choose(value.parse()?);
             learn(Path::new(dir), MAIN, ticks.parse()?, u64::MAX, false)?;
             Err("the process should have died".into())
         }
