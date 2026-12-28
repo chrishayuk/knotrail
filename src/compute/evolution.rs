@@ -40,7 +40,8 @@ pub struct Evolved {
 ///
 /// Results at a tick can propose edits, and the next tick runs on the graph
 /// with those edits applied. Edits never reach back, so earlier results stay
-/// what they were. If the past itself changes, later graphs are derived again.
+/// what they were. If the past itself changes, the later graphs that this affects
+/// are derived again.
 ///
 /// The learned graphs follow from the first commit and the evidence. The same
 /// inputs always give the same commits.
@@ -126,8 +127,9 @@ impl<O: Evolve> Evolution<O> {
         self.session.whole_checkpoint(&tip, codec)
     }
     /// See [`Session::admit`]. After a difference was found, the graphs of earlier
-    /// ticks can have been learned from wrong results. [Rebase](Evolution::rebase) to
-    /// the first commit to learn them again.
+    /// ticks can have been learned from wrong results, and they stay. To be sure of
+    /// them, tell a new evolution the same and compare the commit of every tick. A
+    /// [rebase](Evolution::rebase) to the first commit does not always repair them.
     pub fn admit(&mut self, receipt: &Receipt) -> Result<bool, Unadmitted> {
         self.session.admit(receipt)
     }
@@ -177,7 +179,7 @@ impl<O: Evolve> Evolution<O> {
         })
     }
     /// Replace the result of an operation at one tick, or restore it with
-    /// None, and derive again every graph that followed from it. The operation
+    /// None, and derive again the later graphs that this affects. The operation
     /// has to be in the graph of that tick, whether or not it is in the last one.
     pub fn intervene(
         &mut self,
@@ -191,14 +193,14 @@ impl<O: Evolve> Evolution<O> {
             session.intervene(&tip, tick, node, value).map(|_| ())
         })
     }
-    /// See [`Session::withdraw`]. Later graphs are derived again.
+    /// See [`Session::withdraw`]. Later graphs that this affects are derived again.
     pub fn withdraw(&mut self, store: &mut Store<'_>, tick: u64, node: Id) -> Outcome<Evolved, O> {
         self.rewrite(store, tick, |session, store| {
             let tip = Graph::open(store, session.revision())?;
             session.withdraw(&tip, tick, node).map(|_| ())
         })
     }
-    /// See [`Session::reinstate`]. Later graphs are derived again.
+    /// See [`Session::reinstate`]. Later graphs that this affects are derived again.
     pub fn reinstate(&mut self, store: &mut Store<'_>, tick: u64, node: Id) -> Outcome<Evolved, O> {
         self.rewrite(store, tick, |session, store| {
             let tip = Graph::open(store, session.revision())?;
@@ -206,7 +208,9 @@ impl<O: Evolve> Evolution<O> {
         })
     }
     /// Start from another commit in the same store and learn again from the
-    /// same evidence.
+    /// same evidence. Where a graph comes out as it was, later ones are only derived
+    /// again if a result that proposes edits is in doubt. So this does not check
+    /// every learned graph.
     pub fn rebase(&mut self, store: &mut Store<'_>, base: Pin) -> Outcome<Evolved, O> {
         self.rewrite(store, 0, |session, store| {
             session.redirect(0, &Graph::open(store, base)?)?;
