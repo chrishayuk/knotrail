@@ -670,6 +670,9 @@ fn other_files_are_refused_by_what_they_are() {
     assert!(home.everything() == before);
     let older = include_bytes!("../../tests/data/published-0.4.2.db");
     fs::write(home.file("older"), older).unwrap();
+    let saved = include_bytes!("../../tests/data/saved-0.7.7.db");
+    fs::write(home.file("saved"), saved).unwrap();
+    home.refuses(&["log", "saved", MAIN], "sessions saved by v0.4 to v0.8");
     for args in [&["log", "older", MAIN][..], &["audit", "older", "3"]] {
         home.refuses(args, "written by v0.4 to v0.8");
         home.refuses(args, "knotrail-convert");
@@ -682,6 +685,46 @@ fn other_files_are_refused_by_what_they_are() {
     older.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE ordered2_head(branch TEXT PRIMARY KEY, tip BLOB NOT NULL) STRICT;").unwrap();
     drop(older);
     home.refuses(&["inspect", "journal"], "knotrail-convert converts it");
+}
+/// Also with a log that a stopped process left, and while somebody has the file open.
+#[test]
+fn older_sessions_are_refused_and_no_file_beside_them_changes() {
+    let home = Home::new("left");
+    let files = [
+        (
+            "saved",
+            &include_bytes!("../../tests/data/left-0.8.0.db")[..],
+        ),
+        (
+            "saved-wal",
+            include_bytes!("../../tests/data/left-0.8.0.log"),
+        ),
+    ];
+    for (name, bytes) in files {
+        fs::write(home.file(name), bytes).unwrap();
+    }
+    let tried = || {
+        let before = home.everything();
+        for args in [
+            &["inspect", "saved"][..],
+            &["log", "saved", MAIN],
+            &["repoint", "saved", MAIN, "1", "0", "5", MAIN],
+            &["demo", "saved"],
+        ] {
+            let what = match args[0] {
+                "demo" => "saved is there already",
+                _ => "a file of sessions saved by v0.4 to v0.8",
+            };
+            home.refuses(args, what);
+            assert!(home.everything() == before, "{args:?}");
+        }
+    };
+    tried();
+    let held = rusqlite::Connection::open(home.file("saved")).unwrap();
+    let count = "SELECT count(*) FROM compute_session";
+    held.query_row(count, [], |_| Ok(())).unwrap();
+    assert!(home.file("saved-shm").exists());
+    tried();
 }
 #[test]
 fn damage_is_refused_in_words() {

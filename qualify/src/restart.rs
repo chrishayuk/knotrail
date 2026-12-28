@@ -1,20 +1,19 @@
 //! Leaving everything on disk and going on in another process.
 use crate::{truth::State, Outcome, Qualification, Subject};
 use knotrail::{
-    compute::{Archive, Codec, Evaluation, Operations, Session},
+    compute::{Codec, Evaluation, Operations, Session, Sessions},
     ordered2::{Durability, Graph, Repository, Store, Verify},
     pin, Id, Pin,
 };
 use std::{collections::BTreeMap, fmt::Debug, fmt::Write, fs, path::Path, sync::Arc};
 
 const GRAPH: &str = "graph.db";
-const RESULTS: &str = "results.db";
 const EXPECTED: &str = "expected.txt";
 const BRANCH: &str = "main";
 const SESSION: &str = "qualified";
 const RESULT: &str = "result";
 const REPLACED: &str = "replaced";
-/// Bytes of results that the archive may keep.
+/// Bytes of results that the repository may keep.
 const CAPACITY: u64 = 1 << 32;
 
 /// What going on from storage took.
@@ -22,8 +21,6 @@ const CAPACITY: u64 = 1 << 32;
 pub struct Restart {
     /// Operations that ran again.
     pub ran: usize,
-    /// Results that were read instead.
-    pub reused: usize,
     /// Results, causes and provenances compared with those of the process
     /// before.
     pub compared: usize,
@@ -53,15 +50,14 @@ where
 {
     /// Write the history of the graph, the session that stops early and what
     /// every result has to be to an empty directory.
-    pub fn leave(&self, directory: &Path) -> Outcome<()> {
+    pub fn leave(&mut self, directory: &Path) -> Outcome<()> {
         let file = directory.join(GRAPH);
         let mut repository = Repository::create(&file, Durability::System)?;
         for commit in &self.kept {
             repository.publish(BRANCH, commit, &[])?;
         }
-        let file = directory.join(RESULTS);
-        let archive = Archive::open(&file, (self.subject.codec)(), CAPACITY)?;
-        archive.save(SESSION, &self.early)?;
+        let sessions = Sessions::of(&mut repository, (self.subject.codec)(), CAPACITY)?;
+        sessions.save(&mut repository, SESSION, &mut self.early)?;
         let mut expected = String::new();
         for (id, bytes) in &self.truth.bytes {
             let cold = &self.truth.cold;
@@ -81,28 +77,27 @@ where
     ///
     /// A report starts anew. Leaving again from here is not supported.
     pub fn take_up(subject: Subject<'s, O, C>, directory: &Path) -> Outcome<(Self, Restart)> {
-        let repository = Repository::open(&directory.join(GRAPH), Durability::Device)?;
+        let mut repository = Repository::open(&directory.join(GRAPH), Durability::Device)?;
         let store: Store<'static> = repository.load(Verify::Now)?;
         let tip = repository.head(BRANCH)?.ok_or("no graph was left here")?;
         let codec = (subject.codec)();
-        let archive = Arc::new(Archive::open(&directory.join(RESULTS), codec, CAPACITY)?);
+        let sessions = Arc::new(Sessions::of(&mut repository, codec, CAPACITY)?);
         let expected = fs::read_to_string(directory.join(EXPECTED))?;
-        let resume = || -> Outcome<(Session<O>, usize, usize)> {
+        let resume = || -> Outcome<(Session<O>, usize)> {
             let ops = (subject.operations)();
-            let session = archive
-                .resume(SESSION, ops, &store, subject.options.clone())
+            let session = sessions
+                .open(&repository, SESSION, ops, &store, subject.options.clone())
                 .map_err(|e| format!("{e:?}"))?;
             let mut session = session.ok_or("no session was left here")?;
             let graph = Graph::open(&store, tip)?;
             let trace = session.settle(&graph).map_err(|e| format!("{e:?}"))?;
             session.change_options(|o| o.evaluation = Evaluation::Eager);
-            Ok((session, trace.ran(), trace.reused()))
+            Ok((session, trace.ran()))
         };
-        let (early, ran, reused) = resume()?;
-        let (full, ..) = resume()?;
+        let (early, ran) = resume()?;
+        let (full, _) = resume()?;
         let mut restart = Restart {
             ran,
-            reused,
             compared: 0,
             wrong: 0,
         };

@@ -6,7 +6,6 @@ use super::{
     index::{Base, Side},
     log::{Note, Notes},
     order::Order,
-    progress::Progress,
     reach::Difference,
     revisions::Revisions,
     stale::Stale,
@@ -47,7 +46,6 @@ pub(super) struct State<V> {
     /// [`super::Session::skip_provenance`].
     pub order: Option<Order>,
     pub topics: Topics,
-    pub progress: Progress,
     pub notes: Notes<V>,
     /// What the call under way was told. It becomes a note if that succeeds.
     told: Option<Note<V>>,
@@ -204,7 +202,6 @@ impl<V> State<V> {
             delays: Delays::default(),
             order: None,
             topics: Topics::default(),
-            progress: Progress::default(),
             notes: Notes::new(revision, limit),
             told: None,
             trial: None,
@@ -455,15 +452,7 @@ impl<V> State<V> {
             trial.results.push((place, old));
         }
         self.touch(place);
-        let cause = new.as_ref().map(|new| new.kept.cause);
-        if let Some(cause) = cause.filter(|cause| self.results.find(cause).is_none()) {
-            self.progress.add(cause);
-        }
-        let dropped = self.results.set(place, self.evidence.ticks(), new);
-        if let Some(dropped) = &dropped {
-            self.progress.drop(&dropped.cause);
-        }
-        dropped
+        self.results.set(place, self.evidence.ticks(), new)
     }
     /// Whatever a saved row says of a place no longer counts.
     fn touch(&mut self, (tick, node): Place) {
@@ -676,8 +665,6 @@ impl<V> State<V> {
         for (node, start, end) in self.results.release(before.min(ticks), ticks) {
             self.doubt(node, start, end);
         }
-        let results = &self.results;
-        self.progress.retain(|cause| results.find(cause).is_some());
     }
     /// Give up every result, because one of them was found to be wrong. It can hold
     /// on through later ticks, and others can rest on it.
@@ -691,7 +678,6 @@ impl<V> State<V> {
     pub fn drop_tick(&mut self, tick: u64) {
         self.evidence.truncate(tick);
         self.revisions.truncate(tick);
-        self.progress.truncate(tick);
     }
 }
 

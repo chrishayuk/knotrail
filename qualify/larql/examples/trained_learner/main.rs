@@ -90,8 +90,8 @@ fn run() -> Outcome<()> {
         ["learn", course, ticks, per_save] => {
             commands::learn(rules, directory, course, ticks.parse()?, per_save.parse()?)
         }
-        ["die", ticks, point, number] => {
-            death::choose(point, number.parse()?)?;
+        ["die", ticks, value] => {
+            death::choose(value.parse()?);
             commands::learn(rules, directory, courses::MAIN, ticks.parse()?, u64::MAX)?;
             Err("the process should have died".into())
         }

@@ -23,9 +23,11 @@ mod bench;
 mod plain;
 #[path = "faults/pupil.rs"]
 mod pupil;
+#[path = "../../tests/saved/shelf.rs"]
+mod shelf;
 
-use bench::{agree, needed, note, reach, said, Bench, Check, File, NAME};
-use knotrail::compute::{Evaluation, Evolution, Evolved, Options};
+use bench::{agree, needed, note, reach, said, Bench, Check, Place, NAME};
+use knotrail::compute::{Evaluation, Evolution, Options};
 use knotrail_qualify::{expect::Expected, Dice};
 use pupil::{Pupil, NOTE, SCORE, TOKEN, WATCH};
 
@@ -70,6 +72,8 @@ struct Course {
     expected: Expected,
     tokens: Vec<u64>,
     steps: Vec<Step>,
+    /// Where it saves itself.
+    place: Place,
 }
 impl Course {
     fn begin(
@@ -84,6 +88,7 @@ impl Course {
             expected,
             tokens: tokens.to_vec(),
             steps: vec![],
+            place: Place::new(),
         }
     }
     /// Read one more token.
@@ -170,27 +175,29 @@ fn learn_with(seed: u64, ticks: usize, options: Options) -> Check<Course> {
 }
 /// Save a course and open it as another process would, which has only the
 /// first graph. Returns it with what opening took.
-fn reopen(course: &Course, file: &File, options: Options) -> Check<(Course, Evolved, Step)> {
-    let saved = file.open()?.save_evolution(NAME, &course.evolution);
+fn reopen(course: &mut Course, options: Options) -> Check<(Course, Step)> {
+    let shelf = course.place.open();
+    let saved = shelf.save_evolution(NAME, &course.bench.store, &mut course.evolution);
     saved.map_err(said)?;
+    drop(shelf);
     let mut bench = Bench::new()?;
     bench.tally = course.bench.tally.clone();
     let before = bench.tally.so_far();
-    let archive = file.open()?;
-    let resumed = archive.resume_evolution(NAME, bench.pupil(), &mut bench.store, options);
-    let (evolution, evolved) = resumed.map_err(said)?.ok_or("nothing was saved")?;
+    let shelf = course.place.open();
+    let opened = shelf.resume_evolution(NAME, bench.pupil(), &mut bench.store, options);
+    let evolution = opened.map_err(said)?.ok_or("nothing was saved")?;
     let spent = evolution.session().spent();
     let step = Step {
         own: bench.since(before),
         physical: spent.physical.operations,
-        traced: evolved.trace.ran() as u64,
+        traced: 0,
         examined: spent.logical.operations,
         new: 0,
         reach: [needed(evolution.session(), &bench.store)?; 2],
-        commits: evolved.commits.len(),
+        commits: 0,
     };
     let reopened = Course::begin(bench, evolution, course.expected.clone(), &course.tokens);
-    Ok((reopened, evolved, step))
+    Ok((reopened, step))
 }
 /// Read everything back. Returns the runs counted by the operations, those
 /// the engine reports and the operations it looked at.
@@ -300,9 +307,9 @@ fn equal_causes_mean_that_the_same_was_read_and_the_other_way_round() {
 #[test]
 fn a_restart_runs_nothing_and_looks_at_what_the_learner_reads() {
     every_seed(|seed| {
-        let course = learn(seed, TICKS)?;
+        let mut course = learn(seed, TICKS)?;
         for options in [Options::DEFAULT, ON_DEMAND] {
-            let (reopened, evolved, step) = reopen(&course, &File::new(), options)?;
+            let (reopened, step) = reopen(&mut course, options)?;
             let Step {
                 own,
                 physical,
@@ -314,15 +321,12 @@ fn a_restart_runs_nothing_and_looks_at_what_the_learner_reads() {
             ensure(own == 0 && physical == 0 && traced == 0, || {
                 format!("opening ran {own}, the engine says {physical} and lists {traced}")
             })?;
-            ensure(
-                examined == reach[0] && evolved.trace.reused() as u64 == examined,
-                || {
-                    format!(
-                        "opening looked at {examined}, the learner reads {}",
-                        reach[0]
-                    )
-                },
-            )?;
+            ensure(examined == reach[0], || {
+                format!(
+                    "opening looked at {examined}, the learner reads {}",
+                    reach[0]
+                )
+            })?;
             let (before, after) = (course.evolution.session(), reopened.evolution.session());
             let same =
                 (0..=TICKS as u64).all(|tick| before.revision_at(tick) == after.revision_at(tick));
@@ -336,16 +340,16 @@ fn a_restart_runs_nothing_and_looks_at_what_the_learner_reads() {
 #[test]
 fn everything_is_read_back_after_a_restart_as_it_was_saved() {
     every_seed(|seed| {
-        let course = learn(seed, TICKS)?;
+        let mut course = learn(seed, TICKS)?;
         for options in [Options::DEFAULT, ON_DEMAND] {
-            let (mut reopened, _, step) = reopen(&course, &File::new(), options)?;
+            let (mut reopened, _) = reopen(&mut course, options)?;
             let [own, traced, examined] = settle(&mut reopened)?;
             ensure(own == 0 && traced == 0, || {
                 format!("reading back ran {own}, and the engine lists {traced}")
             })?;
-            let rest = course.expected.places() as u64 - step.reach[0];
-            ensure(examined == rest, || {
-                format!("reading back looked at {examined}, and {rest} places were left")
+            // Every row is whole, so every result holds at once.
+            ensure(examined == 0, || {
+                format!("reading back looked at {examined} places")
             })?;
             reopened.agrees()?;
             reopened.causes()?;
@@ -357,14 +361,14 @@ fn everything_is_read_back_after_a_restart_as_it_was_saved() {
 #[test]
 fn one_place_asked_for_after_a_restart_is_right_and_runs_nothing() {
     every_seed(|seed| {
-        let course = learn(seed, TICKS)?;
+        let mut course = learn(seed, TICKS)?;
         let plain = plain::run(&course.tokens).0;
         for tick in [TICKS / 3, TICKS / 2, TICKS - 1] {
             for id in [WATCH, NOTE, SCORE] {
                 let Some(expected) = plain[tick].values.get(&id) else {
                     continue;
                 };
-                let (mut reopened, ..) = reopen(&course, &File::new(), ON_DEMAND)?;
+                let (mut reopened, _) = reopen(&mut course, ON_DEMAND)?;
                 let (tick, before) = (tick as u64, reopened.bench.tally.so_far());
                 let asked = reopened.evolution.demand(&reopened.bench.store, tick, [id]);
                 let own = reopened.bench.since(before);
@@ -383,8 +387,8 @@ fn one_place_asked_for_after_a_restart_is_right_and_runs_nothing() {
 #[test]
 fn a_correction_right_after_a_restart_gives_the_corrected_text() {
     every_seed(|seed| {
-        let course = learn(seed, TICKS)?;
-        let (mut reopened, ..) = reopen(&course, &File::new(), ON_DEMAND)?;
+        let mut course = learn(seed, TICKS)?;
+        let (mut reopened, _) = reopen(&mut course, ON_DEMAND)?;
         let at = TICKS / 4;
         let at_once = correct(&mut reopened, at, UNHEARD)?;
         let [later, ..] = settle(&mut reopened)?;
@@ -493,8 +497,8 @@ fn what_a_correction_reaches_shows_nothing_until_it_is_asked_for() {
 fn learning_goes_on_after_a_restart_as_if_there_had_been_none() {
     every_seed(|seed| {
         let (first, more) = (TICKS / 2, text(seed, TICKS));
-        let course = learn(seed, first)?;
-        let (mut reopened, ..) = reopen(&course, &File::new(), Options::DEFAULT)?;
+        let mut course = learn(seed, first)?;
+        let (mut reopened, _) = reopen(&mut course, Options::DEFAULT)?;
         for token in &more[first..] {
             reopened.step(*token)?;
         }

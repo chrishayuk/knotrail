@@ -75,7 +75,7 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `acyclic` | Whether planned dependencies would close a cycle, charged step by step. No feature needed |
 | `digest` | `pin`, which names content by its SHA-256. The features below that store graphs bring it along |
 | `query` | Read-only bounded patterns through a Rust plan or a small Cypher subset, on `ordered2` graphs |
-| `sqlite` | Files. `ordered2::Repository` with branches, and with `compute` also `Archive` for saved sessions. Needs a C compiler |
+| `sqlite` | Files. `ordered2::Repository` with branches, and with `compute` also `Sessions`, which saves sessions in the repository of their graphs. Needs a C compiler |
 | `knotrail-cli` | Local commands that query, show, compare, change and audit the graphs of an `ordered2` repository, an offline HTML inspector and experimental live graphs |
 | `knotrail-convert` | Turns ordered1 snapshots and journals, and repositories of v0.4 to v0.8, into new repositories. Not released yet, and built [on its own](docs/cli.md#files-of-earlier-versions) |
 | `ordered2` | Incremental commits, branches, merges, diffs, typed properties and stable edge identities. The format on disk is experimental |

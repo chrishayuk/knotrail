@@ -48,7 +48,7 @@ Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered res
 
 **Only `demo`, `repoint` and `live` write,** and `view` writes its page. No other command creates or changes a file, not even the files that SQLite puts beside a database. Another process may have the repository open and publish meanwhile. If that spoils a read, the command reads again, and gives up if the file keeps changing.
 
-**A repository left by a stopped process** can usually be read as it is. If its log has no index, or if there is a journal to undo, only a writer can put that in order. The command then says so at once. Copy the file with its log and packs first, since what repairs it also writes to it, whether it is damaged or not. Then open it with `Repository::open` in the library.
+**A repository left by a stopped process** can usually be read as it is. If its log has no index, or if there is a journal to undo, only a writer can put that in order. The command then says so at once. Copy the file with its log and packs first, since what repairs it also writes to it, whether it is damaged or not. Then open it with `Repository::open` in the library. A file of an older version, or of another program, is never opened for writing: it is refused by name, and no file beside it changes.
 
 **Everything is read into memory and checked first,** packs included. A repository larger than memory needs the library, which can [map its packs](ordered2.md#repository-packs-and-recovery).
 
@@ -123,7 +123,7 @@ Each revision becomes a commit on `main`, up to the head of the journal or to RO
 | `tables_left_in_old_file` | Tables and views that Knotrail did not make |
 | `part_left_in_old_file` | `journal` or `repository`, if the file holds both |
 
-**Saved sessions are not converted.** v0.8.0 reads those of v0.4.2 and later. Those of v0.4.0 and v0.4.1 need v0.7.7. A session in a file of its own needs no conversion yet: `Archive` of this version still opens that file beside the converted graph and computes the results again. That ends when `Archive` is [removed](acceptance.md#what-stands-before-v09).
+**Saved sessions are not converted.** v0.8.0 reads those of v0.4.2 and later. Those of v0.4.0 and v0.4.1 need v0.7.7. A session in a file of its own is refused by name, by the command line and by the library. The file stays as it is.
 
 **Whatever has the new name is complete, and any reader can open it.** What is made of a repository is read back and compared before it gets that name. A stopped conversion can leave these beside it, where NEW is the name that you gave:
 

@@ -15,7 +15,7 @@ pub use refused::Unopened;
 
 use super::{
     log::tables::{self, Failed, Gate, Ledger, SessionRow, Start},
-    memo::{Recall, Recalled},
+    memo::Recall,
     timeline::Kept,
     Checkpoint, Codec, Evolution, Evolve, Index, Log, Operations, Session, Subject,
 };
@@ -47,6 +47,12 @@ pub struct Changed {
     pub bytes: u64,
 }
 /// Saves sessions into a [`Repository`] and opens them again.
+///
+/// **A save is as durable as the repository was opened.** With
+/// [`Durability::System`](crate::ordered2::Durability::System), a loss of power on
+/// macOS can undo a save that was acknowledged. Whoever comes from `Archive`, which
+/// always asked the device to empty its cache, takes
+/// [`Durability::Device`](crate::ordered2::Durability::Device).
 ///
 /// Digests catch accidental damage. They do not protect against someone who
 /// can write to the file.
@@ -212,6 +218,11 @@ impl<C: Codec> Sessions<C> {
     /// **This reads the whole log of the session,** so it takes longer the longer the log
     /// is. If an entry is missing, out of order or damaged, the save is refused and the
     /// session in memory goes on.
+    ///
+    /// **A saved session keeps its name.** Saving it under a second one is refused as
+    /// [`Error::Stale`] too, although nobody else saved anything: there is no log
+    /// under that name that this session could go on from. The same holds for an
+    /// evolution. To have another one, begin it anew and tell it the same.
     ///
     /// **[`Failure::Committed`] is no refusal.** Everything was saved, and the file was
     /// moved or replaced meanwhile. Open the session again where it is now. This one
@@ -436,20 +447,16 @@ fn named<O: Operations>(session: &Session<O>) -> BTreeSet<Pin> {
     named
 }
 impl<C: Codec> Recall<C::Value> for Sessions<C> {
-    fn recall(&self, cause: &Pin) -> Option<Recalled<C::Value>> {
+    fn recall(&self, cause: &Pin) -> Option<Kept<C::Value>> {
         let reader = lock(self.reader.as_ref()?);
         let found: Result<Option<Kept<C::Value>>, _> = tables::recall(&reader, &self.codec, cause);
-        let kept = found.unwrap_or_else(|failure| {
+        found.unwrap_or_else(|failure| {
             // One that could not be read now, for example because the database is
             // busy, is as good as missing. That says nothing against it.
             let is_damaged = matches!(failure, Failure::Graph(_));
             self.rejected
                 .fetch_add(is_damaged.into(), Ordering::Relaxed);
             None
-        })?;
-        Some(Recalled {
-            kept,
-            saved_in: None,
         })
     }
 }

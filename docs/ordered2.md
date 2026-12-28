@@ -186,9 +186,9 @@ The database uses a write-ahead log. Do not copy its file alone: use `backup`, t
 
 - **A backup gets its name last.** One that was stopped is not there under its name, and the same call makes it again. What it leaves begins with the name of the backup and ends in `.pack`, `.partial` or `.partial-journal`. Delete these files while no database of that name exists. A later backup has another random number and does not list them as its own. A name that is taken is refused, a finished backup included. **If two want one name at the same moment, one gets it and the other gets an error,** whether they make a backup or a new repository. That needs a file system with hard links. FAT and exFAT have none, so a backup there fails. Make it on another disk, close it and copy all its files.
 - **Rows that lie out of order are put in order only in a new file.** `Repository::recover` reads the damaged one, makes the new one, reads its lists, objects, commits and saved sessions back and says what was moved. Results of sessions are left out and computed again. The new one keeps [a note](ordered2-format.md#a-recovered-repository) of it. `backup` refuses such a file. See [which damage that is for](ordered2-format.md#if-one-of-these-tables-is-damaged). There is no command for it.
-- **A write fails if a file of the database is gone,** because somebody removed, renamed or replaced the database, its log (`-wal`) or the index of the log (`-shm`). Nobody would find what was written. The same holds for saving a session in an archive. Open it again before you go on. A database that somebody **overwrites in place**, for example with `cp`, stays the same file, so that is not noticed.
+- **A write fails if a file of the database is gone,** because somebody removed, renamed or replaced the database, its log (`-wal`) or the index of the log (`-shm`). Nobody would find what was written. The same holds for saving a session. Open it again before you go on. A database that somebody **overwrites in place**, for example with `cp`, stays the same file, so that is not noticed.
 - **A repository is one, whatever path leads to it.** Links are followed when it is opened, and packs lie beside the database, also after a change of directory. Their names carry a random number of this copy, and `unreferenced` lists only those.
-- **A repository says what it is.** One of an older format, of a later one, one that was never finished and one with an unknown feature are each refused by name.
+- **A repository says what it is.** One of an older format, of a later one, one that was never finished and one with an unknown feature are each refused by name. That is known before the file is opened for writing, so neither it nor its log changes. The exception is a file that another process puts in its place at that very moment: its log can then be moved into it, which loses nothing.
 - **A branch, a note or a session that is lost is not taken for one that never was.** The repository knows [how many there have to be and their sum](ordered2-format.md#the-seal). If a list was changed, everything that asks for it is refused as `Failure::Damaged`, and nothing is copied. The commits are whole all the same: load, and open one by a pin that you kept elsewhere. Asking for one branch reads the list of all: 8 ms with 10,000 branches and 0.1 ms with 100, on an M3 Max with other work. Whoever asks often calls `branches` once.
 - **Packs without their database are not an empty repository.** `create` refuses that name and `open` says that the database is lost. Put a backup of it back. The packs alone do not tell where the branches were. In a directory that may not be listed nobody can see the packs, so there is no such warning.
 
@@ -270,14 +270,14 @@ Two devices are simulated. One keeps whatever was synced. The other has a cache 
 | Work | A device that keeps what was synced | A device with a cache |
 |---|---|---|
 | `Durability::Device`: create, `publish`, `publish_packed`, `compact`, `backup` | The state before or after, and nothing acknowledged is lost | The same |
-| `Archive::save` and `save_evolution` | The same | The same |
+| `Sessions::save` and `save_evolution`, with `Durability::Device` | The same | The same |
 | `Durability::System` | The same | **The newest acknowledged steps can be lost.** What is left is an earlier state, complete and without an error |
 
 **What `System` can lose on macOS** is what was published since the repository was created, opened or compacted, or since SQLite last moved the log to the database, which it does by itself after about a thousand pages and when the last connection closes. Nothing older. **There is no error**, so only a pin that is kept elsewhere shows it.
 
 **A compaction can never go back** once `compact` has returned, at any durability, so that you may delete the old packs then.
 
-**How many states were opened.** One run of all but the last test, with 2 threads on an M3 Max on 27 December 2026, at commit `03d80ab`. The states of both devices are added up. Every third one was also worked on until all steps were done.
+**How many states were opened.** One run of all but the last test, with 2 threads on an M3 Max on 27 December 2026, at commit `03d80ab`. The states of both devices are added up. Every third one was also worked on until all steps were done. The two rows about sessions are from a run of their two tests alone, on 28 December 2026 at commit `07f92fc`. The other tests did not run again then.
 
 | Work | Calls written down | States |
 |---|---:|---:|
@@ -289,12 +289,12 @@ Two devices are simulated. One keeps whatever was synced. The other has a cache 
 | Create a repository and publish, `Device` | 59 | 1,815 |
 | All of these after each other, `Device` | 190 | 7,273 |
 | `publish`, `compact` and all after each other, `System` | 32, 36 and 190 | 9,838 |
-| `Archive::save`, in an old and in a new archive | 28 and 93 | 7,112 |
-| `save_evolution`, in an old and in a new archive | 28 and 93 | 7,112 |
+| `Sessions::save`, in an old and in a new repository | 53 and 145 | 19,628 |
+| `save_evolution`, in an old and in a new repository | 59 and 159 | 22,058 |
 
 With `System` and the cache, 2,196 of 7,670 states had lost acknowledged steps, at most three. All of them were complete. **The calls of macOS are covered only by such a run on a Mac with Apple silicon.** The same tests run on Linux with the calls that are made there. **They are run by hand** and not at every change, since 27 December 2026: after a change to what is written or synced, and in full [before 1.0](releasing.md#the-simulated-loss-of-power). That page says when they last ran.
 
-**The tests notice a missing sync.** They always run again without the syncs of files, without those of the directory, and with ordinary ones only. By hand, nine faults were planted in the engine, one at a time. Eight were noticed: a pack without a sync of its bytes or of its name, a row before its pack, `synchronous` at `OFF` and at `NORMAL`, no full flush for `Device` or for an archive, and a journal of ordered1, which the engine still had then, without its last sync. The ninth was a backup that does not sync its database before the hard link. It changed nothing, because SQLite has synced that file already.
+**The tests notice a missing sync.** They always run again without the syncs of files, without those of the directory, and with ordinary ones only. By hand, nine faults were planted in the engine, one at a time. Eight were noticed: a pack without a sync of its bytes or of its name, a row before its pack, `synchronous` at `OFF` and at `NORMAL`, no full flush for `Device` or for the file of sessions that the engine had then, and a journal of ordered1, which it had then too, without its last sync. The ninth was a backup that does not sync its database before the hard link. It changed nothing, because SQLite has synced that file already.
 
 **Not checked:** a second loss of power while the first one is repaired, a device that says that its cache is empty when it is not, sectors that are torn or hold something that nobody wrote, damage to what was safe, bytes of a removed file with another name, several writers at once, and a full disk at the same time. Of more than six things that were not safe, only some combinations are tried, always with everything up to one moment and nothing after it. The [file with the model](../tests/stored/power.rs) lists the rest.
 

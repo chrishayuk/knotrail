@@ -13,7 +13,7 @@ Open the saved session in a fresh process and request Town again.
 From the tutorial checkout run `cargo run --locked -p knotrail --example incremental --all-features`. Find this excerpt in [the full Rust example](../../examples/incremental.rs).
 
 ```rust
-let archive = Archive::open(&dir.join("results"), Bits, 1 << 20)?;
+let sessions = Arc::new(Sessions::of(&mut repo, Bits, 1 << 20)?);
 ```
 
 ## In Workbench
@@ -22,6 +22,6 @@ Choose **Learn → Grid operations → Reopen** (step 5). Select a node to inspe
 
 ## Cost and limits
 
-Six results are recalled with zero operation calls. Reading and checking the archive still costs time.
+All six results hold at once, and no operation is called. Reading and checking what was saved still costs time.
 
 [Return to the grid](README.md) · [Cookbook](../cookbook.md)
