@@ -180,6 +180,8 @@ Small revisions go into SQLite. Compaction writes everything reachable from the 
 | `System` | A stopped process. On macOS a power loss can still discard the newest ones, back to when SQLite last moved its log to the database |
 | `Device` | Also a request for the device to empty its cache. Slower on macOS |
 
+**Take `Device` for checkpoints that have to last, and if your program saved its sessions in an `Archive`,** which always flushed like that. A session is saved as durably as its repository. Surviving a killed process and surviving a loss of power are two things: the first is tested on real processes, the second [only in a simulation](#a-simulated-loss-of-power).
+
 The database uses a write-ahead log. Do not copy its file alone: use `backup`, then reload the copy with `Verify::Now` and compare its heads with pins kept elsewhere.
 
 - **A backup gets its name last.** One that was stopped is not there under its name, and the same call makes it again. What it leaves begins with the name of the backup and ends in `.pack`, `.partial` or `.partial-journal`. Delete these files while no database of that name exists. A later backup has another random number and does not list them as its own. A name that is taken is refused, a finished backup included. **If two want one name at the same moment, one gets it and the other gets an error,** whether they make a backup or a new repository. That needs a file system with hard links. FAT and exFAT have none, so a backup there fails. Make it on another disk, close it and copy all its files.
@@ -290,7 +292,7 @@ Two devices are simulated. One keeps whatever was synced. The other has a cache 
 | `Archive::save`, in an old and in a new archive | 28 and 93 | 7,112 |
 | `save_evolution`, in an old and in a new archive | 28 and 93 | 7,112 |
 
-With `System` and the cache, 2,196 of 7,670 states had lost acknowledged steps, at most three. All of them were complete. **The calls of macOS are covered only by such a run on a Mac with Apple silicon.** The same tests run on Linux with the calls that are made there. **They are run by hand** and not at every change, since 27 December 2026: [before each release](releasing.md) and after a change to what is written or synced.
+With `System` and the cache, 2,196 of 7,670 states had lost acknowledged steps, at most three. All of them were complete. **The calls of macOS are covered only by such a run on a Mac with Apple silicon.** The same tests run on Linux with the calls that are made there. **They are run by hand** and not at every change, since 27 December 2026: after a change to what is written or synced, and in full [before 1.0](releasing.md#the-simulated-loss-of-power). That page says when they last ran.
 
 **The tests notice a missing sync.** They always run again without the syncs of files, without those of the directory, and with ordinary ones only. By hand, nine faults were planted in the engine, one at a time. Eight were noticed: a pack without a sync of its bytes or of its name, a row before its pack, `synchronous` at `OFF` and at `NORMAL`, no full flush for `Device` or for an archive, and a journal of ordered1, which the engine still had then, without its last sync. The ninth was a backup that does not sync its database before the hard link. It changed nothing, because SQLite has synced that file already.
 
