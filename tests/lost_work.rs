@@ -246,7 +246,7 @@ fn follow(seed: u64, room: u64, met: &mut Met) {
     };
     let index = index.admit(&mut store).unwrap();
     let options = Options {
-        index: (seed % 3 > 0).then_some(index),
+        index: (!seed.is_multiple_of(3)).then_some(index),
         evaluation: match seed % 4 {
             0 => Evaluation::Eager,
             _ => Evaluation::OnDemand,
