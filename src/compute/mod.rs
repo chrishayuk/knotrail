@@ -41,7 +41,7 @@
 //! | What a session was told | `log` |
 //! | What must run | `reach`, `order`, `pass`, `step`, `trail` |
 //! | What is kept beside a graph | `index` |
-//! | What is known | `state`, `revisions`, `editors`, `evidence`, `timeline`, `stale`, `memo` |
+//! | What is known | `state`, `revisions`, `editors`, `evidence`, `timeline`, `stale`, `memo`, `rows` |
 //! | What a call may spend | `budget`, `meter` |
 //! | Identity and the consumer's side | `cause`, `operation`, `refusal` |
 #[cfg(feature = "sqlite")]
@@ -70,6 +70,7 @@ mod progress;
 mod reach;
 mod refusal;
 mod revisions;
+mod rows;
 mod runs;
 mod session;
 #[cfg(feature = "sqlite")]

@@ -155,6 +155,27 @@ impl From<Record<'_>> for Body {
         Self(record.bytes.to_vec())
     }
 }
+/// The result of having checked the bytes of a record, which then need not be
+/// checked again.
+#[cfg(feature = "compute")]
+pub(crate) struct Checked {
+    origin: Id,
+    label: Box<str>,
+}
+#[cfg(feature = "compute")]
+impl Checked {
+    /// The record in a copy of the bytes that this was made from.
+    pub fn record<'a>(&'a self, bytes: &'a [u8]) -> Record<'a> {
+        // The origin and the length of the label come first.
+        let start = size_of::<Id>() + 1 + self.label.len();
+        Record {
+            label: &self.label,
+            origin: self.origin,
+            bytes,
+            properties: &bytes[start..],
+        }
+    }
+}
 /// A borrowed declaration. Two records are equal when their bytes are equal,
 /// so signed zeros and property types are significant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,6 +220,14 @@ impl<'a> Record<'a> {
     #[cfg(feature = "compute")]
     pub(crate) fn as_bytes(&self) -> &'a [u8] {
         self.bytes
+    }
+    /// What a copy of its bytes needs to become this record again.
+    #[cfg(feature = "compute")]
+    pub(crate) fn checked(&self) -> Checked {
+        Checked {
+            origin: self.origin,
+            label: self.label.into(),
+        }
     }
     /// Properties in ascending name order.
     pub fn properties(&self) -> impl Iterator<Item = (&'a str, Value<'a>)> + 'a {

@@ -83,6 +83,10 @@ These were found by [simulating a loss of power](docs/ordered2.md#a-simulated-lo
 - **`Panel::from` judges a replacement from the tick at which it is taken up.** Up to there both versions run on the original, and then the candidate is taken up as an evolution would do it. This finds the wrong values that a trial from the first tick cannot see. `Tolerant` works on top of it. An evolution still does not look at receipts, and nothing checks that [enough ticks were judged](docs/substitution.md#taken-up-at-a-later-tick).
 - **A trial reports the work of both versions,** as `Side::effort`: operations examined, run and reused.
 
+### For v0.10, not part of v0.9
+
+- **Trying one change after another takes about half the instructions.** This is for `Session::probe` and `Evolution::probe`. A session now keeps what a trial read of the graph for the next one, for one commit and up to about 16 MiB. It also finds results by the first word of their cause, and looks up and copies less for each operation. On a board of 1,723 operations a trial went from 7.72 to 3.43 million instructions, and on a chain of 200 it takes about 38% fewer. A program outside this repository saw about the same as the board. Values, causes, provenance, traces, budgets and stored bytes are meant to stay the same, and what a trial reads is charged as before, also when it was kept. Nothing in the API changes. See [the figures](docs/performance.md#trying-one-change-after-another).
+
 ### Documents
 
 - Propose the [storage of v0.9](docs/storage-0.9.md) for review, and record in the [roadmap](roadmap.md) that ordered1 goes before v1.0. No code changes.

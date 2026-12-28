@@ -149,6 +149,30 @@ cargo run --release --locked -p knotrail --example trials --features compute -- 
 
 Each time is the median of three processes, on an M3 Max that was busy with other work. Single processes ranged from 0.057 to 0.109 ms, without an order by size. The counts are exact. So a trial costs what the change reaches, whatever the size of the graph. The first tick, which computes everything, took 0.04, 0.43 and 5.1 s.
 
+### Trying one change after another
+
+For v0.10. This does not go into v0.9. A search tries many changes on one small graph, and each reaches much of what the last one did. The [tries example](../examples/tries.rs) does that on two graphs. The board has 1,723 operations: cells, matches that read a few cells each, terms that add matches, and a sum of all terms. Only values count there, and provenance is not traced. The chain has 200 operations that each read up to three before them, with all history. A trial replaces one result, or observes a new tick.
+
+```sh
+cargo run --release --locked -p knotrail --example tries --features compute -- 1000
+```
+
+| Trial | Examined | Ran again | Thousand instructions, before | After | Fewer | Allocations, before | After |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Board, replace | 109 | 42 | 7,720 | 3,425 | 56% | 2,511 | 1,609 |
+| Board, observe | 150 | 43 | 8,170 | 3,923 | 52% | 2,702 | 1,811 |
+| Chain, replace | 102 | 101 | 5,776 | 3,565 | 38% | 3,369 | 2,974 |
+| Chain, observe | 200 | 102 | 10,121 | 6,342 | 37% | 5,394 | 4,671 |
+
+Each figure is the mean of 1,000 trials in one process on an M3 Max with macOS, the only system on which the example counts instructions. Two runs of the same program differed by less than half a percent. The machine was too busy for times to say much, so none are given. "Before" already hashes uses as they are stored. A program outside this repository that tries many changes saw about the same as the board.
+
+Most of the saving on the board comes from two things:
+
+- **What a trial read is kept for the next one:** occurrences, rows, who reads them, and what the consumer said of each use. Reading them again took about two fifths of the instructions of a trial on the board.
+- **Results are found by the first word of their cause.** A cause is a digest, so hashing all of it again gained nothing.
+
+The chain gains less, because nearly all that it examines runs again.
+
 ## A pattern query on both formats
 
 **A record.** Measured on 27 December 2026 at commit `e97d8bb`, after v0.8.0, when the engine still ran queries on ordered1.
