@@ -159,6 +159,10 @@ pub const OTHER_TURN: &str = "SELECT 1+(random()&0x3fffffffffffffff)";
 pub const DERIVED_TREES: &str = "SELECT name,rootpage,tbl_name='knotrail_tick' FROM sqlite_schema
      WHERE rootpage>0
      AND tbl_name IN ('knotrail_placed','knotrail_result','knotrail_derived','knotrail_tick')";
+/// Whether no row says anything of the results of a session.
+pub const HAS_NO_RESULTS: &str =
+    "SELECT NOT EXISTS(SELECT 1 FROM knotrail_placed NOT INDEXED WHERE +session=?1)
+     AND NOT EXISTS(SELECT 1 FROM knotrail_derived NOT INDEXED WHERE +session=?1)";
 /// Whether nothing at all is derived, so that nothing of it can be lost.
 pub const IS_EMPTY: &str = "SELECT NOT EXISTS(SELECT 1 FROM knotrail_placed NOT INDEXED)
      AND NOT EXISTS(SELECT 1 FROM knotrail_result NOT INDEXED)

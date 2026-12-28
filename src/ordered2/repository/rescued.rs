@@ -1,12 +1,13 @@
-//! What a recovery asks of saved sessions. Only a program that has sessions can read them.
-use super::{recover::UnfitCheckpoint, sessions};
+//! Whether saved sessions are whole, for a recovery and an audit. Only a program that has
+//! sessions can read them.
+use super::{files::found, recover::UnfitCheckpoint, sessions, Repository};
 use crate::{
     compute::tables::{self, Failed},
-    ordered2::{history::ancestry, Damage, Failure, Store},
-    Error, Pin,
+    ordered2::{history::ancestry, Damage, Failure, Store, Verify},
+    read_only, Error, Pin,
 };
 use rusqlite::Connection;
-use std::{cell::RefCell, collections::BTreeSet, io};
+use std::{cell::RefCell, collections::BTreeSet, io, path::Path};
 
 /// Say which session it is. What the repository itself says of its lists stays as it is.
 fn refused((name, why): (Option<String>, Failed)) -> Failure {
@@ -23,7 +24,7 @@ fn refused((name, why): (Option<String>, Failed)) -> Failure {
                 }
                 why => why.to_string(),
             };
-            let what = format!("the saved session {name:?} cannot be recovered: {why}");
+            let what = format!("the saved session {name:?} is damaged: {why}");
             io::Error::new(io::ErrorKind::InvalidData, what).into()
         }
     }
@@ -58,4 +59,36 @@ pub(super) fn check(db: &Connection, lineage: &Pin, store: &Store<'_>) -> Result
         Ok(true)
     };
     tables::check_all(&db.unchecked_transaction()?, lineage, &has).map_err(refused)
+}
+impl Repository {
+    /// Check every saved session: that its log is whole, that what it keeps for each tick is
+    /// what the log says, that every commit it names is there with its history, and that its
+    /// checkpoints and saved results are those that were saved. Results that were left out
+    /// or forgotten are no damage. The first that does not hold is refused, with the name of
+    /// its session.
+    ///
+    /// This opens the file like [`Self::look`], reads the whole history into memory and runs
+    /// nothing. It cannot tell whether an operation would give the same result again.
+    pub fn check_sessions(file: &Path) -> Result<(), Failure> {
+        found(file)?;
+        read_only::look(file, |db| {
+            // Without sessions nothing more is read.
+            if !sessions::are_kept(&db)? {
+                return Ok(());
+            }
+            let repository = Self::with(db, file)?;
+            let (db, lineage) = (&repository.db, &repository.lineage);
+            check(db, lineage, &repository.load(Verify::Now)?)?;
+            if let Some(UnfitCheckpoint { entry, session, .. }) = unfit(db, lineage)?.first() {
+                let what = format!(
+                    "the saved session {session:?} is damaged: the checkpoint of entry {entry} \
+                     is not what its log says. Without it the session still opens, and may \
+                     compute more"
+                );
+                return Err(io::Error::new(io::ErrorKind::InvalidData, what).into());
+            }
+            let tx = db.unchecked_transaction()?;
+            tables::check_results(&tx, lineage).map_err(refused)
+        })
+    }
 }

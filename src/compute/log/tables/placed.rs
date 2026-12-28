@@ -243,6 +243,19 @@ fn follows(last: Option<(Id, i64)>, node: Id, row: &Row) -> bool {
 }
 /// Compare what is there with the count. This runs nothing and reads all of it.
 pub(super) fn audit(tx: &Transaction<'_>, known: &Known, codec: &Pin) -> Result<(), Failed> {
+    let is_right = compare(tx, known, codec)?;
+    let found = whole::check(tx)?;
+    if let Some(said) = found.map {
+        return Err(Failed::File(said));
+    }
+    match is_right && found.derived.is_none() {
+        true => Ok(()),
+        false => Err(Failed::Derived),
+    }
+}
+/// The same without the check of the whole file. Says whether the results are those that
+/// were counted.
+pub(super) fn compare(tx: &Transaction<'_>, known: &Known, codec: &Pin) -> Result<bool, Failed> {
     let written = tallies(tx)?;
     let is_counted = |owner: i64, now: Tally| {
         let written = written.get(&owner).copied().flatten();
@@ -279,13 +292,5 @@ pub(super) fn audit(tx: &Transaction<'_>, known: &Known, codec: &Pin) -> Result<
         Ok(())
     })?;
     let misheld: i64 = tx.query_row(sql::MISHELD, [], |r| r.get(0))?;
-    let is_right = is_counted(RESULTS, all) && misheld == 0;
-    let found = whole::check(tx)?;
-    if let Some(said) = found.map {
-        return Err(Failed::File(said));
-    }
-    match is_right && found.derived.is_none() {
-        true => Ok(()),
-        false => Err(Failed::Derived),
-    }
+    Ok(is_counted(RESULTS, all) && misheld == 0)
 }

@@ -1,10 +1,11 @@
 //! An audit of a file whose pages are damaged, which the rows need not show.
-use knotrail::{ordered2::*, Pin};
+use knotrail::{compute::Sessions, ordered2::*, Pin};
 use serde_json::Value as Json;
 use std::{
     fs,
     path::Path,
     process::{Command, Output},
+    sync::Arc,
 };
 
 #[path = "../../tests/stored/named.rs"]
@@ -143,4 +144,62 @@ fn an_audit_finds_damaged_pages_beside_a_saved_session() {
     let count: i64 = desk.db().query_row(sessions, [], |r| r.get(0)).unwrap();
     assert_eq!(count, 1);
     check(&desk.scratch, 7);
+}
+/// SQLite finds nothing in any of these, and every commit is whole.
+#[test]
+fn an_audit_names_the_session_that_is_damaged() {
+    const LOG: &str = "knotrail_log SET entry";
+    const TICK: &str = "knotrail_tick SET content";
+    const RESULT: &str = "knotrail_result SET value";
+    const TALLY: &str = "knotrail_derived SET sum";
+    const CHECKPOINT: &str = "knotrail_checkpoint SET content";
+    let desk = Desk::new("damaged-content");
+    let (mut repo, graph) = (
+        desk.open(),
+        Graph::open(&desk.sample.store, desk.runs).unwrap(),
+    );
+    let sessions = Sessions::of(&mut repo, saved::Bytes, saved::ROOMY).unwrap();
+    let sessions = Arc::new(sessions);
+    let store = repo.load(Verify::Now).unwrap();
+    let opened = sessions.open(&repo, PUPIL, saved::Sums, &store, saved::LIMITS);
+    let mut session = opened.unwrap().unwrap();
+    session.observe(&graph, [(1, 3)]).unwrap();
+    sessions.save(&mut repo, PUPIL, &mut session).unwrap();
+    let checkpoint = session.checkpoint(&graph, &saved::Bytes).unwrap();
+    sessions
+        .save_checkpoint(&mut repo, PUPIL, &mut session, &checkpoint)
+        .unwrap();
+    drop((sessions, repo));
+    let whole = &desk.scratch;
+    let out = audit(&whole.file());
+    assert!(out.status.success(), "{out:?}");
+
+    for what in [LOG, TICK, RESULT, TALLY, CHECKPOINT] {
+        let (table, column) = what.split_once(" SET ").unwrap();
+        let copy = whole.copy("damaged-content-act");
+        let db = rusqlite::Connection::open(copy.file()).unwrap();
+        let first = format!("SELECT {column} FROM {table} WHERE length({column})>0");
+        let was: Vec<u8> = db.query_row(&first, [], |r| r.get(0)).unwrap();
+        let mut now = was.clone();
+        *now.last_mut().unwrap() ^= 1;
+        let set = format!("UPDATE {what}=?2 WHERE {column}=?1");
+        assert!(db.execute(&set, [was, now]).unwrap() > 0);
+        drop(db);
+        assert_eq!(Repository::check_file(&copy.file()).unwrap(), [""; 0]);
+        let was = files(&copy.0);
+        let out = audit(&copy.file());
+        assert_eq!(out.status.code(), Some(1), "{table}");
+        assert!(out.stdout.is_empty(), "{table}");
+        let said = String::from_utf8(out.stderr).unwrap();
+        println!("{table}: {said}");
+        assert!(said.contains(&format!("{PUPIL:?}")), "{table}: {said}");
+        assert!(was == files(&copy.0), "{table}: it was written to");
+    }
+    // Only time is lost with results that nobody kept.
+    let mut repo = desk.open();
+    let sessions = Sessions::of(&mut repo, saved::Bytes, saved::ROOMY).unwrap();
+    sessions.forget_results(&mut repo).unwrap();
+    drop((sessions, repo));
+    let out = audit(&whole.file());
+    assert!(out.status.success(), "{out:?}");
 }

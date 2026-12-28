@@ -87,12 +87,20 @@ fn damaged(file: &str, found: &[String], also: Option<String>) -> String {
     said + HELP
 }
 impl Opened {
-    /// Audit what `read` says, and let SQLite check the whole file, whatever came of that.
+    /// Audit what `read` says and every saved session, and let SQLite check the whole file, whatever came of that.
     pub fn audited(file: &str, read: impl FnOnce(Self) -> Result<Value>) -> Result<Value> {
         if Kind::of(file).is_ok_and(|kind| kind != Kind::Repository) {
             return Self::check(file).and_then(read);
         }
-        let said = Self::check(file).and_then(read);
+        let said = Self::check(file).and_then(read).and_then(|said| {
+            let sessions = Repository::check_sessions(Path::new(file));
+            let sessions = sessions.map_err(|e| match e {
+                // The kind says nothing here.
+                Failure::Io(e) => format!("{file} is damaged: {e}"),
+                e => format!("{file} is damaged: {e}"),
+            });
+            sessions.map(|()| said)
+        });
         match Repository::check_file(Path::new(file)) {
             Ok(found) if found.is_empty() => said,
             Ok(found) => Err(damaged(file, &found, said.err())),
