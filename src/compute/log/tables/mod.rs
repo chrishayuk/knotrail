@@ -20,8 +20,7 @@ pub(crate) use check::{check_all, check_results};
 pub(crate) use checkpoints::unfit;
 pub(in crate::compute) use doubt::{refutations, NOTHING};
 pub(in crate::compute) use gate::{guarded, Gate, Start};
-#[cfg_attr(not(test), allow(unused_imports))]
-pub(in crate::compute) use heard::{Ear, Heard};
+pub(in crate::compute) use heard::{Heard, Listener};
 pub(in crate::compute) use ledger::{held, Ledger};
 pub(in crate::compute) use placed::{add as place, derive, vouch, Lost, Span, Spans};
 pub(in crate::compute) use results::recall;
@@ -428,8 +427,9 @@ pub(in crate::compute) struct Put {
     pub is_shared: bool,
     /// The ticks that were new, each with its entry and the bytes of that.
     pub filed: Vec<(u64, Filed, usize)>,
-    /// Whether this save says that a result was wrong. Then no saved one may stay.
-    is_refuting: bool,
+    /// Whether every shared result goes, because one was found to be wrong now, or
+    /// because somebody wrote some who did not know of one.
+    drops_results: bool,
     /// The number and the digest of each.
     new: Vec<(u64, Pin)>,
     name: String,
@@ -608,9 +608,9 @@ where
             is_questioned,
             recovered,
         },
+        drops_results: is_refuting || !doubt.is_vouched(),
         doubt: Some(doubt),
         trusted,
-        is_refuting,
         is_shared: is_sound && !is_doubtful,
         filed,
         new,

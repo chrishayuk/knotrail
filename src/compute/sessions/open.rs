@@ -193,6 +193,8 @@ impl<C: Codec + 'static> Sessions<C> {
         let recall = is_lent.then(|| self.clone() as Arc<dyn Recall<C::Value>>);
         let session = Session::resume(ops, &graph, options, evidence, recall);
         let mut session = session.map_err(Unopened::Refused)?;
+        // Graphs that are learned again now may use shared results.
+        session.knows(found.refuted);
         session.run_on(store, commits).map_err(Unopened::Refused)?;
         Ok(session)
     }

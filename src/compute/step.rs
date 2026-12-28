@@ -3,7 +3,7 @@ use super::{
     budget::Work,
     cause::{Cause, Method, Source},
     evidence::{Evidence, Supplied},
-    memo::{Memo, Recall},
+    memo::{Lent, Memo},
     meter::Meter,
     order::Order,
     revisions::{Graphs, Opened},
@@ -36,7 +36,7 @@ pub(super) struct Context<'p, 'g, O: Operations> {
     pub lost: Option<&'p Stale>,
     pub topics: &'p Topics,
     pub memo: &'p Memo<O::Value>,
-    pub saved: Option<&'p dyn Recall<O::Value>>,
+    pub saved: Option<Lent<'p, O::Value>>,
     pub meter: &'p Meter,
     /// Whether places with the same cause may share one result.
     pub shares: bool,
@@ -525,7 +525,8 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
     pub fn prepare(&self, ready: &Ready<'_, O::Value>) -> Asked<O> {
         ready.meter.proceed()?;
         let reads = ready.reads();
-        let saved = self.saved.and_then(|saved| saved.recall(&ready.cause));
+        let saved = self.saved.as_ref();
+        let saved = saved.and_then(|saved| saved.recall(&ready.cause));
         // A changed decoder must not pass off another value under this cause.
         let is_true = |kept: &Kept<O::Value>| match &kept.held {
             Held::Value { identity, value } => self.ops.identity(value) == *identity,

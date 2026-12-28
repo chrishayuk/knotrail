@@ -130,7 +130,10 @@ impl Desk {
     }
     /// One that learned from wrong results, saved, and then somebody finds out.
     fn misled(&mut self) -> Evolution<Pupil> {
-        let mut misled = self.evolution(WRONG);
+        self.misled_by(WRONG)
+    }
+    fn misled_by(&mut self, drift: u64) -> Evolution<Pupil> {
+        let mut misled = self.evolution(drift);
         self.save_as(NAME, &mut misled).unwrap();
         self.refute(OTHER);
         misled
@@ -369,4 +372,245 @@ fn a_row_says_nothing_about_what_was_saved_without_it() {
     assert_eq!(desk.open_as(NAME, LIMITS).trust(), Trust::Unquestioned);
     desk.run("INSERT OR REPLACE INTO knotrail_doubt SELECT * FROM kept; DROP TABLE kept");
     assert_eq!(desk.open_as(NAME, LIMITS).trust(), Trust::Doubtful);
+}
+/// Somebody else finds a wrong result while this one runs and saves nothing. It hears of
+/// that where it looks for a result. The call is right, since it uses nothing from there,
+/// and the next change is refused.
+#[test]
+fn a_running_evolution_hears_of_a_refutation_without_a_save() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let mut misled = desk.evolution(WRONG);
+    desk.save_as(NAME, &mut misled).unwrap();
+    let mut opened = desk.open_as(NAME, LIMITS);
+    opened.observe(&mut desk.store, [(PROMPT, 0.625)]).unwrap();
+    assert_eq!(opened.trust(), Trust::Unquestioned);
+    desk.refute(OTHER);
+    assert_eq!(
+        opened.trust(),
+        Trust::Unquestioned,
+        "nobody has told it yet"
+    );
+    opened.observe(&mut desk.store, [(PROMPT, 0.875)]).unwrap();
+    assert_eq!(opened.trust(), Trust::Doubtful);
+    let before = commits(&opened);
+    let refused = opened.observe(&mut desk.store, []).unwrap_err();
+    assert_eq!(refused, Refusal::Doubtful);
+    assert!(commits(&opened) == before);
+    learn(&mut desk, &mut opened);
+    // The save that completes it has to be told first which refutations there are.
+    while opened.trust() != Trust::Unquestioned {
+        match desk.save_as(NAME, &mut opened) {
+            Ok(()) | Err(Failed::Refuted) => _ = opened.learn_again(&mut desk.store),
+            Err(failed) => panic!("{failed}"),
+        }
+    }
+    let mut right = desk.evolution(0);
+    for value in [0.625, 0.875] {
+        right.observe(&mut desk.store, [(PROMPT, value)]).unwrap();
+    }
+    assert!(commits(&opened) == commits(&right));
+}
+/// The log still has what was learned wrongly, before the entry with which everything was
+/// learned again. Whoever has to follow it, because rows are lost, gets the right graphs.
+#[test]
+fn the_log_can_be_followed_after_learning_again() {
+    let _alone = alone();
+    for corrected in [None, Some(PROMPT)] {
+        let mut desk = Desk::new();
+        let mut right = desk.evolution(0);
+        drop(desk.misled());
+        let mut opened = desk.open_as(NAME, LIMITS);
+        let amend = corrected.map(|node| (0, node, Amend::Replace(Some(0.75))));
+        opened.begin_again(&desk.store, None, amend).unwrap();
+        learn(&mut desk, &mut opened);
+        desk.save_as(NAME, &mut opened).unwrap();
+        if let Some(node) = corrected {
+            right
+                .intervene(&mut desk.store, 0, node, Some(0.75))
+                .unwrap();
+        }
+        assert!(commits(&opened) == commits(&right));
+        let log = desk.sessions.log(&desk.repo, NAME).unwrap().unwrap();
+        let mut store = desk.repo.load(Verify::OnRead).unwrap();
+        let made = log.evolution(drifting(0), &Bits, &mut store, LIMITS, FREE);
+        let made = made.unwrap_or_else(|unmade| panic!("{corrected:?}: {unmade}"));
+        assert!(commits(&made) == commits(&right), "{corrected:?}");
+        desk.run("DELETE FROM knotrail_tick");
+        let opened = desk.open_as(NAME, LIMITS);
+        assert!(commits(&opened) == commits(&right), "{corrected:?}");
+    }
+}
+/// The log names a correction before everything is learned again, on the graphs from
+/// before. So one of an occurrence that these do not have has to wait until it is done.
+#[test]
+fn a_correction_on_the_graphs_to_come_has_to_wait() {
+    let _alone = alone();
+    let ids = |evolution: &Evolution<Pupil>, store: &Store<'_>, tick| {
+        let pin = evolution.session().revision_at(tick).unwrap();
+        let graph = Graph::open(store, pin).unwrap();
+        let has = |node: &u64| graph.occurrence(*node).unwrap().is_some();
+        (1..2000).filter(has).collect::<Vec<u64>>()
+    };
+    let mut tried = 0;
+    for drift in 1..8 {
+        let mut desk = Desk::new();
+        let mut right = desk.evolution(0);
+        drop(desk.misled_by(drift));
+        let mut opened = desk.open_as(NAME, LIMITS);
+        let only = (0..4).find_map(|tick| {
+            let wrong = ids(&opened, &desk.store, tick);
+            let mut right = ids(&right, &desk.store, tick).into_iter();
+            Some((tick, right.find(|id| !wrong.contains(id))?))
+        });
+        let Some((tick, node)) = only else {
+            continue;
+        };
+        tried += 1;
+        let amend = [(tick, node, Amend::Replace(Some(0.75)))];
+        let refused = opened.begin_again(&desk.store, None, amend).unwrap_err();
+        assert_eq!(refused, Absent::Occurrence { node, tick }.into());
+        opened.begin_again(&desk.store, None, []).unwrap();
+        learn(&mut desk, &mut opened);
+        desk.save_as(NAME, &mut opened).unwrap();
+        for evolution in [&mut opened, &mut right] {
+            evolution
+                .intervene(&mut desk.store, tick, node, Some(0.75))
+                .unwrap();
+        }
+        assert!(commits(&opened) == commits(&right));
+    }
+    assert!(tried > 0, "every wrong graph has all occurrences");
+}
+/// SQLite finds the page of the table malformed. That stops nobody from opening, and it
+/// ends no doubt. No result can be dropped from such a file, so a save that has to is
+/// refused with what SQLite says, and changes nothing.
+#[test]
+fn a_damaged_page_of_the_table_ends_no_doubt() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let right = desk.evolution(0);
+    drop(desk.misled());
+    let mut opened = desk.open_as(NAME, LIMITS);
+    learn(&mut desk, &mut opened);
+    desk.save_as(NAME, &mut opened).unwrap();
+    drop(opened);
+    let db = desk.db();
+    let ask = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    let size = ask("PRAGMA page_size");
+    let page = ask("SELECT rootpage FROM sqlite_schema WHERE name='knotrail_doubt'");
+    let busy = ask("PRAGMA wal_checkpoint(TRUNCATE)");
+    assert_eq!(busy, 0);
+    let path = desk.scratch.0.join("graph");
+    let mut bytes = std::fs::read(&path).unwrap();
+    let start = ((page - 1) * size) as usize;
+    bytes[start..start + size as usize].fill(0x5a);
+    std::fs::write(&path, bytes).unwrap();
+    drop(db);
+    let read = desk
+        .db()
+        .query_row("SELECT count(*) FROM knotrail_doubt", [], |r| {
+            r.get::<_, i64>(0)
+        });
+    assert!(read.is_err(), "nothing is damaged");
+
+    desk.repo = Repository::open(&path, Durability::System).unwrap();
+    desk.sessions = Arc::new(Sessions::of(&mut desk.repo, Bits, ROOMY).unwrap());
+    let mut opened = desk.open_as(NAME, LIMITS);
+    assert_eq!(opened.trust(), Trust::Doubtful);
+    learn(&mut desk, &mut opened);
+    let entries = |desk: &Desk| {
+        let count = "SELECT count(*) FROM knotrail_log";
+        let count = desk.db().query_row(count, [], |r| r.get::<_, i64>(0));
+        count.unwrap()
+    };
+    let before = entries(&desk);
+    for _ in 0..2 {
+        let refused = desk.save_as(NAME, &mut opened).unwrap_err();
+        assert!(matches!(&refused, Failed::File(_)), "{refused:?}");
+        assert_eq!(entries(&desk), before);
+    }
+    // What was learned is still here, and the log can be read by whoever wants to export it.
+    assert!(commits(&opened) == commits(&right));
+    let log = desk.sessions.log(&desk.repo, NAME).unwrap().unwrap();
+    assert!(log.entries().len() > VALUES.len());
+    // A copy needs every page of the file.
+    let to = desk.scratch.0.join("recovered");
+    let refused = Repository::recover(&path, &to).map(drop).unwrap_err();
+    assert!(refused.to_string().contains("malformed"), "{refused}");
+    assert!(!to.exists());
+}
+/// Graphs that are learned again while a session is opened find shared results also after
+/// a refutation, once somebody vouches for them.
+#[test]
+fn opening_uses_shared_results_after_a_refutation() {
+    let _alone = alone();
+    let mut spent = vec![];
+    for is_refuted in [false, true] {
+        let mut desk = Desk::new();
+        let mut one = desk.evolution(0);
+        desk.save_as(NAME, &mut one).unwrap();
+        if is_refuted {
+            desk.refute(OTHER);
+        }
+        let mut opened = desk.open_as(NAME, LIMITS);
+        if is_refuted {
+            learn(&mut desk, &mut opened);
+        }
+        opened.settle(&desk.store).unwrap();
+        desk.save_as(NAME, &mut opened).unwrap();
+        desk.run("DELETE FROM knotrail_tick");
+        let opened = desk.open_as(NAME, LIMITS);
+        spent.push(opened.session().spent().physical);
+        assert!(commits(&opened) == commits(&one));
+    }
+    assert_eq!(spent[0], spent[1]);
+    assert!(spent[0].edits > 0, "nothing was learned again");
+    assert_eq!(spent[0].operations, 0);
+}
+/// What was wrong before everything was learned again says nothing about a checkpoint from
+/// after it, although the log still has it and one from before it was verified.
+#[test]
+fn a_cured_evolution_is_not_refuted_again() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let right = desk.evolution(0);
+    let graph = Graph::open(&desk.store, desk.first).unwrap();
+    let mut one = Evolution::new(drifting(0), &graph, LIMITS).unwrap();
+    let sessions = desk.sessions.clone();
+    // Others go on from a checkpoint only once it was verified.
+    let keep = |desk: &mut Desk, one: &mut Evolution<Pupil>| {
+        one.settle(&desk.store).unwrap();
+        desk.save_as(NAME, one).unwrap();
+        let checkpoint = one.whole_checkpoint(&desk.store, &Bits).unwrap();
+        sessions
+            .save_evolution_checkpoint(&mut desk.repo, NAME, one, &checkpoint)
+            .unwrap();
+        let log = sessions.log(&desk.repo, NAME).unwrap().unwrap();
+        let mut store = desk.repo.load(Verify::OnRead).unwrap();
+        let entry = log.last_entry();
+        let receipt = log
+            .verify_evolution(entry, drifting(0), &Bits, &mut store, LIMITS, FREE)
+            .unwrap();
+        assert_eq!(receipt.finding, None);
+        assert_eq!(one.admit(&receipt), Ok(true));
+        desk.save_as(NAME, one).unwrap();
+    };
+    for (tick, value) in VALUES.into_iter().enumerate() {
+        if tick == 2 {
+            keep(&mut desk, &mut one);
+            one.session().operations().drift.store(WRONG, Relaxed);
+        }
+        let values = [(PROMPT, value), (WAITS, 1.0)];
+        one.observe(&mut desk.store, values).unwrap();
+    }
+    one.settle(&desk.store).unwrap();
+    desk.save_as(NAME, &mut one).unwrap();
+    assert!(commits(&one) != commits(&right));
+    desk.refute(OTHER);
+    let mut one = desk.open_as(NAME, LIMITS);
+    learn(&mut desk, &mut one);
+    desk.save_as(NAME, &mut one).unwrap();
+    assert!(commits(&one) == commits(&right));
+    keep(&mut desk, &mut one);
 }

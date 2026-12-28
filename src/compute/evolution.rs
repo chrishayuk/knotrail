@@ -98,7 +98,6 @@ impl<O: Evolve> Evolution<O> {
     }
     /// Learn the graphs from a tick on again, on demand. The commits up to it are
     /// known, and those of the session already.
-    #[cfg(feature = "sqlite")]
     pub(super) fn resume(
         session: Session<O>,
         store: &mut Store<'_>,
