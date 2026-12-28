@@ -14,6 +14,8 @@
 //! | `tables` | The log and what is derived from it in SQLite |
 mod checkpoint;
 mod entry;
+#[cfg(feature = "sqlite")]
+mod mend;
 mod notes;
 mod remake;
 mod standing;

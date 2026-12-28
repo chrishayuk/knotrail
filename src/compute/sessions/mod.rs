@@ -266,7 +266,7 @@ impl<C: Codec + 'static> Sessions<C> {
         if session.subject() == Subject::Evolution {
             return Err(Error::Unsupported.into());
         }
-        let (saved, filed) = self.store(repository, name, branch, session, &[], None)?;
+        let (saved, filed) = self.store(repository, name, branch, session, (&[], &[]), None)?;
         session.hand_over(saved)?;
         session.file(filed);
         Ok(())
@@ -349,7 +349,14 @@ impl<C: Codec + 'static> Sessions<C> {
         if session.subject() == Subject::Evolution {
             return Err(Error::Unsupported.into());
         }
-        let (saved, filed) = self.store(repository, name, None, session, &[], Some(checkpoint))?;
+        let (saved, filed) = self.store(
+            repository,
+            name,
+            None,
+            session,
+            (&[], &[]),
+            Some(checkpoint),
+        )?;
         session.hand_over(saved)?;
         session.file(filed);
         Ok(())
@@ -378,7 +385,10 @@ impl<C: Codec + 'static> Sessions<C> {
     where
         O: Evolve<Value = C::Value>,
     {
-        let (session, learned) = (evolution.session(), evolution.learned());
+        let (session, learned) = (
+            evolution.session(),
+            (evolution.learned(), evolution.mended()),
+        );
         let (saved, filed) = self.store(repository, name, branch, session, learned, checkpoint)?;
         evolution.hand_over(saved)?;
         evolution.session_mut().file(filed);
@@ -416,7 +426,7 @@ impl<C: Codec + 'static> Sessions<C> {
         name: &str,
         branch: Option<&str>,
         session: &Session<O>,
-        learned: &[Commit],
+        (learned, mended): (&[Commit], &[Pin]),
         checkpoint: Option<&Checkpoint>,
     ) -> Result<Stored<C::Value>, Failed>
     where
@@ -427,6 +437,8 @@ impl<C: Codec + 'static> Sessions<C> {
             return Err(Error::Unsupported.into());
         }
         let mut named = named(session);
+        // A base that is there already does not say what it builds on.
+        named.extend(mended);
         let commits = needed(learned, &mut named);
         let named: Vec<Pin> = named.into_iter().collect();
         let lineage = repository.lineage();

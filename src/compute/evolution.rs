@@ -50,6 +50,9 @@ pub struct Evolution<O: Evolve> {
     /// Commits that were learned and that no save has taken yet.
     #[cfg(feature = "sqlite")]
     learned: Vec<Commit>,
+    /// Those of them that a base builds on and the repository lacked.
+    #[cfg(feature = "sqlite")]
+    mended: Vec<Pin>,
     /// What was learned again so far, while the graphs here are in doubt.
     pub(super) again: Option<Box<Again<O>>>,
 }
@@ -72,6 +75,8 @@ impl<O: Evolve> Evolution<O> {
             session,
             #[cfg(feature = "sqlite")]
             learned: vec![],
+            #[cfg(feature = "sqlite")]
+            mended: vec![],
             again: None,
         })
     }
@@ -90,6 +95,17 @@ impl<O: Evolve> Evolution<O> {
     pub(super) fn follow_editors(&mut self, store: &Store<'_>, to: Pin) -> Outcome<(), O> {
         let (ops, meter) = (self.session.operations(), self.session.meter());
         self.editors.follow(ops, meter, store, to)
+    }
+    /// Commits that this evolution builds on and that its repository lacked, learned again
+    /// by whoever followed its log. The next save writes them.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn mended(&self) -> &[Pin] {
+        &self.mended
+    }
+    #[cfg(feature = "sqlite")]
+    pub(super) fn mended_with(&mut self, commits: Vec<Commit>) {
+        self.mended.extend(commits.iter().map(Commit::pin));
+        self.learned.extend(commits);
     }
     /// Commits that a save has to write if it names them.
     #[cfg(feature = "sqlite")]
@@ -180,6 +196,7 @@ impl<O: Evolve> Evolution<O> {
         #[cfg(feature = "sqlite")]
         if self.session.unsaved() == 0 {
             self.learned.clear();
+            self.mended.clear();
         }
         Ok(())
     }

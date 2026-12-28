@@ -145,7 +145,7 @@ impl<E> From<Unread> for Unmade<E> {
 }
 /// On demand, so that nothing runs which a learned graph does not need, and
 /// bounded only by the budget for all of it.
-fn making(options: &Options, budget: Budget) -> Options {
+pub(super) fn making(options: &Options, budget: Budget) -> Options {
     Options {
         operations: usize::MAX,
         evaluation: Evaluation::OnDemand,
@@ -153,7 +153,7 @@ fn making(options: &Options, budget: Budget) -> Options {
         ..options.clone()
     }
 }
-fn refused<E>(entry: u64) -> impl Fn(Refusal<E>) -> Unmade<E> {
+pub(super) fn refused<E>(entry: u64) -> impl Fn(Refusal<E>) -> Unmade<E> {
     move |refusal| Unmade::Refused { entry, refusal }
 }
 impl Log {
@@ -236,7 +236,9 @@ impl Log {
     /// yet, as with [`Log::session`].
     ///
     /// Only the commits that the evolution started from have to be in the store.
-    /// Those that it learned are put there.
+    /// Those that it learned are put there. If it [started again](Evolution::rebase) from
+    /// one that it had learned, and v0.9.0 left out what that one builds on, that is
+    /// learned again first. See [`Unopened::Lacking`](crate::compute::Unopened::Lacking).
     ///
     /// The commit after each call is compared. That of every tick is compared too, as
     /// `Sessions::open_evolution` does, if the log comes from `tables::load` and all rows
@@ -261,17 +263,21 @@ impl Log {
         O: Evolve,
         C: Codec<Value = O::Value>,
     {
+        let end = self.entries.len();
+        #[cfg(feature = "sqlite")]
+        let mended = self.mend(end, &ops, codec, store, &options, &budget)?;
         let start = self.start(store, operation::named(&ops))?;
         let making = making(&options, budget);
-        let end = self.entries.len();
         let compared = Compared::OrRefused;
         let evolution = self.evolution_until((end, compared), &start, ops, codec, store, making);
         let mut evolution = evolution?;
         self.finish(evolution.session_mut(), options)?;
+        #[cfg(feature = "sqlite")]
+        evolution.mended_with(mended);
         Ok(evolution)
     }
     /// See [`Log::session_until`].
-    fn evolution_until<O, C>(
+    pub(super) fn evolution_until<O, C>(
         &self,
         (end, mut compared): (usize, Compared<'_>),
         start: &Start,
@@ -602,10 +608,15 @@ impl Log {
         O: Evolve,
         C: Codec<Value = O::Value>,
     {
+        self.checkpoints
+            .get(&entry)
+            .ok_or(Unread::Damaged { entry })?;
+        let end = entry as usize;
+        #[cfg(feature = "sqlite")]
+        self.mend(end, &ops, codec, store, &options, &budget)?;
         let (start, held) = self.claim(entry, store, operation::named(&ops))?;
         let making = making(&options, budget);
         let mut first = None;
-        let end = entry as usize;
         let made = self.evolution_until(
             (end, Compared::Noted(&mut first)),
             &start,
@@ -700,14 +711,23 @@ impl Log {
     /// and that commit.
     fn last_rebase(&self, end: usize) -> Result<Option<(u64, Pin)>, Unread> {
         for entry in self.entries[1..end].iter().rev() {
-            if entry.kind() != Kind::Rebase {
-                continue;
-            }
-            if let Fact::Rebase { base } = entry.fact()? {
+            if let Some(base) = entry.base()? {
                 return Ok(Some((entry.number(), base)));
             }
         }
         Ok(None)
+    }
+}
+impl Entry {
+    /// The commit that an evolution started from again with this entry.
+    pub(super) fn base(&self) -> Result<Option<Pin>, Unread> {
+        if self.kind() != Kind::Rebase {
+            return Ok(None);
+        }
+        Ok(match self.fact()? {
+            Fact::Rebase { base } => Some(base),
+            _ => None,
+        })
     }
 }
 impl Compared<'_> {
@@ -738,7 +758,7 @@ impl Compared<'_> {
     }
 }
 /// What becomes of an entry that leads to another commit than the one that it names.
-enum Compared<'f> {
+pub(super) enum Compared<'f> {
     /// The log is not followed any further.
     OrRefused,
     /// The first one since the evolution last started from a commit is kept here.
