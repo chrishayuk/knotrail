@@ -29,6 +29,7 @@ mod segments;
 pub(crate) mod sessions;
 mod shelf;
 mod sql;
+mod turn;
 
 use super::{
     history::ancestry,
@@ -49,8 +50,8 @@ use shelf::Shelf;
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard, PoisonError},
 };
+use turn::Turn;
 
 /// What an acknowledged publication has reached.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,12 +102,6 @@ fn at_once<T>(
         .then(|| db.unchecked_transaction())
         .transpose()?;
     read(db)
-}
-/// Held while a file is judged and until it is open. If a thread began to write while
-/// another one only looks, SQLite would refuse its writes.
-static OPENING: Mutex<()> = Mutex::new(());
-fn opening() -> MutexGuard<'static, ()> {
-    OPENING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 /// Find out what a file is before anything opens it for writing, which can already
 /// change it: a log that a stopped process left goes into the database, and the
@@ -191,7 +186,7 @@ impl Repository {
     /// If somebody else reads the new file for more than five seconds just then,
     /// this fails as busy, and the repository is there. Open it.
     pub fn create(file: &Path, durability: Durability) -> Result<Self, Failure> {
-        let _opening = opening();
+        let _turn = Turn::at(file);
         unused(file)?;
         let mut db = connect_safely(file, OpenFlags::SQLITE_OPEN_CREATE)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -224,7 +219,7 @@ impl Repository {
     /// [`Self::look`] at the same file. Writes would be refused.
     pub fn open(file: &Path, durability: Durability) -> Result<Self, Failure> {
         found(file)?;
-        let _opening = opening();
+        let _turn = Turn::at(file);
         judged(file, |db| meta::understood(db, file))?;
         let db = connect_safely(file, OpenFlags::empty())?;
         at_once(&db, |db| meta::read(db, file, PathBuf::new()))?;
@@ -295,7 +290,7 @@ impl Repository {
         match looked {
             // The advice to open it is only good for a repository.
             Err(e) if is_stopped(&e) => {
-                let _opening = opening();
+                let _turn = Turn::at(file);
                 let judged = judged(file, |db| meta::understood(db, file));
                 Err(judged.err().unwrap_or(e))
             }
@@ -330,7 +325,7 @@ impl Repository {
         if meta::is_ours(file) {
             return Ok(Recognised::Repository);
         }
-        let _opening = opening();
+        let _turn = Turn::at(file);
         match read_only::look_whatever(file, |db| Ok(meta::recognise(&db)?)) {
             Err(e) if is_stopped(&e) => Err(stranger(file)),
             recognised => recognised,
