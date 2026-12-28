@@ -16,7 +16,7 @@ impl Scratch {
             let dir = env::temp_dir().join(format!("knotrail-saved-{}-{n}", process::id()));
             match fs::create_dir(&dir) {
                 Ok(()) => return Self(dir),
-                // Left behind by a process that was stopped and had the same number.
+                // Left by a test that was killed, whose process had this number too.
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
                 Err(e) => panic!("{}: {e}", dir.display()),
             }

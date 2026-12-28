@@ -26,10 +26,16 @@ pub struct Scratch(pub PathBuf);
 impl Scratch {
     pub fn new(name: &str) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let dir = env::temp_dir().join(format!("knotrail-{name}-{}-{n}", process::id()));
-        fs::create_dir(&dir).unwrap();
-        Self(dir)
+        loop {
+            let n = NEXT.fetch_add(1, Ordering::Relaxed);
+            let dir = env::temp_dir().join(format!("knotrail-{name}-{}-{n}", process::id()));
+            match fs::create_dir(&dir) {
+                Ok(()) => return Self(dir),
+                // Left by a test that was killed, whose process had this number too.
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(e) => panic!("{}: {e}", dir.display()),
+            }
+        }
     }
     /// A new directory with the same files.
     pub fn copy(&self, name: &str) -> Self {

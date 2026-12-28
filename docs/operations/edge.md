@@ -1,6 +1,6 @@
 # Edge
 
-[Operations](README.md) · Create · Experimental · ordered2 and compute
+[Operations](README.md) · Create · ordered2 and compute
 
 Connect two occurrences without losing the reason for the connection.
 

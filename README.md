@@ -23,7 +23,7 @@ flowchart LR
 
 Only Town runs again. Its input from East increases by 9 and its total rises from 129.6 to 138.6. Now drop North to 10. East opens its reserve line and Town gets 92.7. West keeps its earlier result.
 
-Run `cargo run --locked -p knotrail --example incremental --all-features` from this checkout or open **Learn → Grid operations** in [Workbench](workbench/README.md#get-the-app), which you can download for macOS. This six-node tutorial uses experimental execution. The released CLI demo below uses twelve nodes to teach parallel connections.
+Run `cargo run --locked -p knotrail --example incremental --all-features` from this checkout or open **Learn → Grid operations** in [Workbench](workbench/README.md#get-the-app), which you can download for macOS. This six-node tutorial uses the `compute` feature. The released CLI demo below uses twelve nodes to teach parallel connections.
 
 [Explore the operations](docs/operations/README.md) · [Try the cookbook](docs/cookbook.md)
 
@@ -32,17 +32,17 @@ Run `cargo run --locked -p knotrail --example incremental --all-features` from t
 Use current stable Rust, Git and a C compiler for bundled SQLite. Start in an empty parent directory.
 
 ```sh
-git clone --branch v0.8.0 https://github.com/chrishayuk/knotrail.git
+git clone --branch v0.9.0 https://github.com/chrishayuk/knotrail.git
 cd knotrail
 cargo build --locked -p knotrail-cli
-target/debug/knotrail demo grid.ktr
-target/debug/knotrail query grid.ktr 4 'MATCH (s {id:1})-[:FEEDS]->(t) RETURN t.id'
-target/debug/knotrail view grid.ktr grid.html
+target/debug/knotrail demo grid.db
+target/debug/knotrail query grid.db main 4 'MATCH (s {id:1})-[:FEEDS]->(t) RETURN t.id'
+target/debug/knotrail view grid.db main grid.html
 ```
 
 Open **grid.html** in a browser to use the CLI’s portable read-only inspector. It contains the graph, needs no server and makes no network requests. Select **Generator #1**. The query returns `["4","4","5"]` because two different outputs feed Switch 4. Lower the visit budget from four to three and the query refuses without returning a partial result.
 
-These are the commands of v0.8.0. On `main` they work on repositories, see [the CLI](docs/cli.md). [Edit the middle connection and ask the graph as it was before →](docs/cli.md)
+[Edit the middle connection and ask the graph as it was before →](docs/cli.md)
 
 ## Knotrail Workbench for macOS
 
@@ -54,7 +54,7 @@ Add the library to an existing Rust project. `cargo install --locked knotrail-cl
 
 ```toml
 [dependencies]
-knotrail = "0.8"
+knotrail = "0.9"
 ```
 
 The library has **no default dependencies**. Callers supply a row reader and an observer. The reader can borrow a resident adjacency list or the rows of a stored graph. The observer decides how to retain or combine contributions.
@@ -75,19 +75,19 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `acyclic` | Whether planned dependencies would close a cycle, charged step by step. No feature needed |
 | `digest` | `pin`, which names content by its SHA-256. The features below that store graphs bring it along |
 | `query` | Read-only bounded patterns through a Rust plan or a small Cypher subset, on `ordered2` graphs |
-| `sqlite` | Files. `ordered2::Repository` with branches, and with `compute` also `Archive` for saved sessions. Needs a C compiler |
+| `sqlite` | Files. `ordered2::Repository` with branches, and with `compute` also `Sessions`, which saves sessions in the repository of their graphs. Needs a C compiler |
 | `knotrail-cli` | Local commands that query, show, compare, change and audit the graphs of an `ordered2` repository, an offline HTML inspector and experimental live graphs |
-| `knotrail-convert` | Turns ordered1 snapshots and journals, and repositories of v0.4 to v0.8, into new repositories. Not released yet, and built [on its own](docs/cli.md#files-of-earlier-versions) |
-| `ordered2` (experimental) | Incremental commits, branches, merges, diffs, typed properties and stable edge identities |
-| `compute` (experimental) | Runs your operations over a graph and recomputes only what a change can reach. Includes `substitution`, which replaces part of a graph with evidence |
+| `knotrail-convert` | Turns ordered1 snapshots and journals, and repositories of v0.4 to v0.8, into new repositories. Not on crates.io, and built [on its own](docs/cli.md#files-of-earlier-versions) |
+| `ordered2` | Incremental commits, branches, merges, diffs, typed properties and stable edge identities. The format on disk is experimental |
+| `compute` | Runs your operations over a graph and recomputes only what a change can reach. Includes `substitution` (experimental), which replaces part of a graph with evidence |
 
 The parts that need no feature are structures for an application with a graph of its own. Some are settled and some are experimental. See [what you can count on](docs/adopting.md#replace-your-own-graph-structures).
 
 Run `cargo run --locked -p knotrail --example circuit` for a dependency-free circuit, or see the [branches example](examples/branches.rs) for a graph in a repository. Generate API documentation with `cargo doc --locked --all-features -p knotrail --no-deps --open`.
 
-## Experimental: versioned graphs that compute
+## Versioned graphs that compute
 
-These features are off by default. Their API and stored bytes will change, so do not keep data in them that must survive an upgrade.
+The graph engine, incremental computation, persistent sessions, checkpoints and recovery are available. The features are off by default. **Knotrail is pre-1.0. The on-disk format may change between releases. Keep backups of important work and consult the [migration guide](docs/cli.md#files-of-earlier-versions) before upgrading.** The API can change too. See [what you can count on](docs/adopting.md#replace-your-own-graph-structures).
 
 [**ordered2**](docs/ordered2.md) stores only what a commit changed. A one-edge revision of a million-node graph takes about 0.12 ms without a full disk flush, or 4.6 ms with one. Branch a graph, change both sides, compare them, merge compatible changes and read any past state. The command line tool [shows what a repository holds](docs/cli.md#commands).
 
@@ -127,6 +127,6 @@ The [power grid](examples/incremental.rs) opens a reserve line when supply runs 
 
 ## Status
 
-**v0.8.0 is an engineering preview.** The API and experimental bytes can change. One independent application, QLM, uses the ordered traversal and most of the structures that need no feature. Stored graphs, `compute` and `substitution` have so far been used only in tests, examples and experiments. The [acceptance register](docs/acceptance.md) says so for each capability. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
+**Knotrail is before 1.0.** The API can change, and the format on disk is experimental. One independent application, QLM, uses the ordered traversal and most of the structures that need no feature. Stored graphs, `compute` and `substitution` have so far been used only in tests, examples and experiments. The [acceptance register](docs/acceptance.md) says so for each capability. Recovery after process interruption has tests. Device failure, untrusted SQLite files, distributed execution and general query language compatibility remain outside the current guarantees. Consumers supply domain operations, learning and model formats. Knotrail owns the [generic graph infrastructure](roadmap.md#who-owns-what).
 
 Knotrail grew out of QLM's working graph and storage experiments. This workspace builds independently. Licensed under [Apache-2.0](LICENSE).

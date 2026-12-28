@@ -5,11 +5,19 @@
 #[allow(dead_code)]
 #[path = "stored/calls.rs"]
 mod calls;
+#[path = "saved/desk.rs"]
+mod desk;
 #[allow(dead_code)]
 mod saved;
+#[path = "saved/scratch.rs"]
+mod scratch;
 mod stored;
 
-use knotrail::ordered2::*;
+use desk::{stored, Desk};
+use knotrail::{
+    compute::{tables::Failed, Unopened},
+    ordered2::*,
+};
 use std::{
     env, fs, io,
     os::unix::fs::{symlink, PermissionsExt},
@@ -155,19 +163,36 @@ fn a_write_into_a_lost_log_is_no_success() {
 }
 #[test]
 fn a_save_into_a_lost_log_is_no_success() {
-    let mut store = Store::new();
-    let tip = saved::graph(&mut store);
-    let g = Graph::open(&store, tip).unwrap();
-    let [session, more] = [2, 3].map(|ticks| saved::observed(&g, 1..=ticks));
-    for name in ["archive-wal", "archive-shm"] {
+    for name in WHERE {
         for is_replaced in [false, true] {
-            let file = saved::File::new();
-            let archive = file.open(saved::ROOMY);
-            archive.save(saved::NAME, &session).unwrap();
-            lose(&file.0.join(name), is_replaced);
-            let refused = archive.save(saved::NAME, &more);
-            assert_eq!(kind(refused), io::ErrorKind::NotFound, "{name}");
-            assert_eq!(saved::resume(&archive, &store).ticks(), 2);
+            let mut desk = Desk::new();
+            let sessions = desk.sessions(desk::ROOMY);
+            let mut session = saved::observed(&desk.graph(), 1..=2);
+            sessions
+                .save(&mut desk.repo, desk::NAME, &mut session)
+                .unwrap();
+            session.observe(&desk.graph(), [(1, 3)]).unwrap();
+            lose(&desk.scratch.0.join(name), is_replaced);
+            let refused = sessions.save(&mut desk.repo, desk::NAME, &mut session);
+            assert_eq!(kind(stored(refused)), io::ErrorKind::NotFound, "{name}");
+            // Nor does this one go on reading what nobody else can find.
+            let opened = sessions.open(
+                &desk.repo,
+                desk::NAME,
+                saved::Sums,
+                &desk.store,
+                saved::LIMITS,
+            );
+            let Err(Unopened::Saved(Failed::Store(failure))) = opened else {
+                panic!("{name} is lost and was read");
+            };
+            assert_eq!(kind::<()>(Err(failure)), io::ErrorKind::NotFound, "{name}");
+            // Whoever opens the repository anew finds what was acknowledged.
+            if is_replaced {
+                desk.repo = quick(&desk.scratch.0.join("graph")).unwrap();
+                let sessions = desk.sessions(desk::ROOMY);
+                assert_eq!(desk.open(&sessions, saved::LIMITS).ticks(), 2, "{name}");
+            }
         }
     }
 }
@@ -201,20 +226,19 @@ fn a_file_lost_during_a_write_is_noticed() {
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[test]
 fn a_file_lost_during_a_save_is_noticed() {
-    let mut store = Store::new();
-    let tip = saved::graph(&mut store);
-    let g = Graph::open(&store, tip).unwrap();
-    for name in ["archive", "archive-wal", "archive-shm"] {
+    for name in ["graph", "graph-wal", "graph-shm"] {
         let run = |is_lost, at| {
-            let file = saved::File::new();
-            let archive = file.open(saved::ROOMY);
-            let session = saved::observed(&g, 1..=2);
-            let path = file.0.join(name).to_str().unwrap().to_string();
+            let mut desk = Desk::new();
+            let sessions = desk.sessions(desk::ROOMY);
+            let mut session = saved::observed(&desk.graph(), 1..=2);
+            let path = desk.scratch.0.join(name).to_str().unwrap().to_string();
             let fault = match is_lost {
                 true => calls::Fault::Lose(path.leak()),
                 false => calls::Fault::None,
             };
-            calls::with(fault, at, || archive.save(saved::NAME, &session))
+            calls::with(fault, at, || {
+                sessions.save(&mut desk.repo, desk::NAME, &mut session)
+            })
         };
         let (out, calls) = run(false, 0);
         out.unwrap();

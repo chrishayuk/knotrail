@@ -1,6 +1,6 @@
 # API of v0.8
 
-**What v0.8.0 changed, and [how to move to it from v0.7.7](#moving-from-v077).** It covers `compute` and `ordered2`, and says what happened to the modules around them. The last section lists what was decided and why.
+**What v0.8.0 changed, and [how to move to it from v0.7.7](#moving-from-v077).** It covers `compute` and `ordered2` as they were then. v0.9 has no `Archive` any more: `Sessions` saves a session [in the repository of its graphs](compute.md#saving-in-the-repository). This page also says what happened to the modules around them. The last section lists what was decided and why.
 
 v0.8 is a smaller engine whose parts have one way to do each thing. So it mostly removes and joins. It adds `Options`, names for what a refusal was about, and a few functions that the [changelog](../CHANGELOG.md) lists.
 

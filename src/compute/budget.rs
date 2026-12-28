@@ -78,8 +78,8 @@ impl fmt::Display for Resource {
 #[non_exhaustive]
 pub enum Measure {
     /// What the answer takes. Every result that the call establishes counts in
-    /// full, once at each tick, whether it ran or was found in memory or in an
-    /// archive. So a full cache allows no more than an empty one.
+    /// full, once at each tick, whether it ran or was found in memory or among
+    /// what is saved. So a full cache allows no more than an empty one.
     Logical,
     /// What was really done. Each repeated look at a use counts again, and a
     /// result that was found costs no operation.
@@ -114,9 +114,12 @@ pub struct Budget {
     /// Bound on [`Measure::Logical`]. Whether this refuses a call never depends on
     /// caches or on the number of workers.
     ///
-    /// After [opening a saved session](super::Sessions::open) it does not depend on
-    /// results that the limit in bytes dropped or that were damaged either. Bringing
-    /// them back is [`Measure::Restoring`], which has a bound of its own.
+    /// After [opening a saved session](super::Sessions::open) it does not depend either
+    /// on results that the limit in bytes dropped or that were damaged, if nothing was
+    /// in doubt at the save. Bringing them back is [`Measure::Restoring`]. It has a
+    /// bound of its own, [`super::Options::restoring`], and [`Spent::restoring`] says
+    /// how much it was. If something was in doubt and any result is gone, all of it
+    /// counts as that, and less is refused here than without a stop.
     pub logical: Work,
     /// Bound on [`Measure::Physical`].
     pub physical: Work,

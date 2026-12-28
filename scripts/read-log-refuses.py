@@ -367,6 +367,24 @@ def a_receipt_of_other_methods(db, s):
     sealed(db, s, change)
 
 
+def one_receipt_more(db, s, change=lambda log, rows: None):
+    """Behind the last entry, a receipt for checkpoint 15 that started from checkpoint 12."""
+    e, last = bytearray(row(db, s, 13)[0]), row(db, s, 15)[0]
+    e[:8], e[9:42], e[42:50], e[50:82], e[82:90] = u64(16), last[9:42], u64(15), last[42:74], u64(12)
+    db.execute("insert into knotrail_log values(?,?,?,?)", (s, 16, bytes(32), bytes(e)))
+    held = bytearray(db.execute("select content from knotrail_session where id=?", (s,)).fetchone()[0])
+    at = after_methods(held, 8); held[at:at + 8] = u64(17)
+    db.execute("update knotrail_session set content=? where id=?", (bytes(held), s))
+    sealed(db, s, change)
+
+
+def a_receipt_that_started_from_a_checkpoint_of_other_methods(db, s):
+    def change(log, rows):
+        other_methods(rows[15], after_contract(rows[15], contract_of(rows[15])))
+        other_methods(log[16], 91)
+    one_receipt_more(db, s, change)
+
+
 def a_wrong_number_of_refuted_checkpoints(db, s): sealed(db, s, refuted=1)
 
 
@@ -374,6 +392,7 @@ def a_wrong_number_of_refuted_checkpoints(db, s): sealed(db, s, refuted=1)
 FINE = [(untouched, "goes on from checkpoint 12"), (only_sealed_again, "goes on from checkpoint 12"),
         (a_difference_and_the_later_checkpoint_lost, "goes on from the beginning"),
         (another_commit_and_the_later_checkpoint_lost, "goes on from the beginning"),
+        (one_receipt_more, "goes on from checkpoint 15"),
         (a_checkpoint_lost, "NOT CHECKED: the content of checkpoint 12")]
 CHECKPOINTS = [
     (a_byte_of_a_checkpoint, "digest is not that of its entry"),
@@ -409,6 +428,7 @@ CHECKPOINTS = [
     (a_wait_of_an_unknown_kind, "unknown kind 4"),
     (a_checkpoint_on_one_of_other_methods, "builds on checkpoint 12, which names other methods"),
     (a_receipt_of_other_methods, "names other methods than its receipt, entry 13"),
+    (a_receipt_that_started_from_a_checkpoint_of_other_methods, "started from checkpoint 12, which names other methods"),
     (a_wrong_number_of_refuted_checkpoints, "row says 1 refuted checkpoints, the log has 0"),
 ]
 FAULTS = [a_byte_of_an_entry, a_byte_of_a_commit, a_byte_of_a_digest, a_byte_of_the_last_entry,

@@ -91,14 +91,6 @@ pub(super) struct Timeline<V> {
     /// anything else. Kept only for whoever asks with [`Timeline::follow_starts`].
     starts: Option<BTreeSet<Place>>,
 }
-/// What [`Timeline::drop_ended`] dropped.
-#[derive(Default)]
-pub(super) struct Dropped {
-    /// Every range of ticks that lost its result.
-    pub ranges: Vec<(Id, u64, u64)>,
-    /// Causes of results that hold nowhere any more.
-    pub causes: Vec<Pin>,
-}
 impl<V> Default for Timeline<V> {
     fn default() -> Self {
         Self {
@@ -317,8 +309,8 @@ impl<V> Timeline<V> {
     /// Drop every run that ended at a tick or before it. One that still goes on stays
     /// whole, since what it holds is needed anyway. This costs time for what has
     /// started since the last call, and needs [`Timeline::follow_starts`].
-    pub fn drop_ended(&mut self, before: u64) -> Dropped {
-        let mut dropped = Dropped::default();
+    pub fn drop_ended(&mut self, before: u64) -> Vec<(Id, u64, u64)> {
+        let mut dropped = vec![];
         let mut nodes = BTreeSet::new();
         while let Some(starts) = &mut self.starts {
             match starts.first() {
@@ -334,9 +326,8 @@ impl<V> Timeline<V> {
             };
             while let Some((start, end)) = runs.first_ends().filter(|(_, end)| *end <= before) {
                 if let Some(ended) = runs.remove(start).flatten() {
-                    dropped.ranges.push((node, start, end));
-                    let gone = self.live.drop(Some(ended.cause));
-                    dropped.causes.extend(gone.map(|gone| gone.cause));
+                    dropped.push((node, start, end));
+                    self.live.drop(Some(ended.cause));
                 }
             }
             if self.waited.contains(&node) && !self.has_waited(node) {
@@ -434,7 +425,7 @@ impl<V> Timeline<V> {
         }
     }
     /// Every distinct result that holds at some tick, by cause.
-    #[cfg(any(test, feature = "sqlite"))]
+    #[cfg(test)]
     pub fn iter(&self) -> impl Iterator<Item = &Kept<V>> {
         let mut all: Vec<_> = self.live.iter().collect();
         all.sort_unstable_by_key(|kept| kept.cause);

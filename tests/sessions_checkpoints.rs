@@ -7,6 +7,8 @@ mod learning;
 mod logged;
 #[path = "saved/scratch.rs"]
 mod scratch;
+#[path = "stored/seal.rs"]
+mod seal;
 
 use knotrail::{
     compute::{tables::Failed, *},
@@ -477,7 +479,8 @@ fn a_checkpoint_of_another_session_is_not_kept() {
     assert_eq!(desk.count("SELECT count(*) FROM knotrail_checkpoint"), 0);
 }
 /// The number of refuted checkpoints is in the row of the session, and the log says
-/// it too. A row with a right digest and another number is refused.
+/// it too. A row with another number is refused, although its digest and the sum over
+/// the list of sessions are right.
 #[test]
 fn the_audit_counts_the_receipts_that_found_a_difference() {
     let _alone = alone();
@@ -504,5 +507,6 @@ fn the_audit_counts_the_receipts_that_found_a_difference() {
     let digest = knotrail::pin(&sealed.concat());
     let set = "UPDATE knotrail_session SET content=?1, digest=?2";
     db.execute(set, (content, digest)).unwrap();
+    seal::seal(&db);
     assert!(matches!(desk.audit(NAME), Err(Failed::Session)));
 }

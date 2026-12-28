@@ -108,6 +108,15 @@ def identity(tables):
     return copy
 
 
+def check_parts(tables):
+    """The parts have to be exactly those of the segments, in the order of their numbers."""
+    listed = tables.execute("SELECT part, length FROM knotrail_segment NOT INDEXED")
+    ranges = [range(first, first + -(-length // PART)) for first, length in listed]
+    expected = [number for each in sorted(ranges, key=lambda each: each.start) for number in each]
+    there = [number for number, in tables.execute("SELECT part FROM knotrail_part NOT INDEXED")]
+    require(there == expected, "other parts than those of the segments")
+
+
 def in_database(tables):
     """Every segment in the database, put together from its parts."""
     rows = "SELECT pin, length, objects, part FROM knotrail_segment ORDER BY sequence"
@@ -131,6 +140,7 @@ def read_repository(database):
     """Return ({branch: tip}, {pin: (Commit, Graph)}) after a complete check."""
     with contextlib.closing(sqlite3.connect(database)) as tables:
         copy = identity(tables)
+        check_parts(tables)
         objects = {}
         for source in in_files(database, copy, tables), in_database(tables):
             for data, pin, length, count in source:

@@ -58,12 +58,7 @@ impl Repository {
             File::open(directory(&files.file))?.sync_all()?;
             Ok((files.file.clone(), ()))
         });
-        done.inspect_err(|_| {
-            // Best effort. Nobody else has files with this number.
-            for left in files.all().unwrap_or_default() {
-                let _ = fs::remove_file(left);
-            }
-        })?;
+        done.inspect_err(|_| files.remove_all())?;
         let synced = File::open(directory(&files.file)).and_then(|names| names.sync_all());
         synced.map_err(|e| {
             let what = format!(

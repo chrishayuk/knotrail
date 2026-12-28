@@ -6,6 +6,10 @@
 //!
 //! See the `circuit` example for a non-language
 //! application. The library does not select an operation or decide eligibility.
+//!
+//! The features `ordered2` and `compute` add versioned graphs, incremental
+//! computation, saved sessions, checkpoints and recovery. Their API can change
+//! before 1.0, and the format on disk is experimental.
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 

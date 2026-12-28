@@ -33,12 +33,12 @@ fn ended(output: Output) -> Outcome<(String, bool)> {
     printed.truncate(printed.rfind('\n').map_or(0, |end| end + 1));
     Ok((printed, code.is_none()))
 }
-/// Let a process learn that dies by itself at a point of its only save, or while
-/// it publishes what another one left. Returns what it had printed.
-pub fn die(directory: &Path, ticks: u64, point: &str, number: u64) -> Outcome<String> {
+/// Let a process learn that dies by itself at a value of its only save. Returns
+/// what it had printed.
+pub fn die(directory: &Path, ticks: u64, value: u64) -> Outcome<String> {
     let mut learner = Command::new(env::current_exe()?);
     let learner = learner.arg("die").arg(directory);
-    let learner = learner.args([&ticks.to_string(), point, &number.to_string()]);
+    let learner = learner.args([&ticks.to_string(), &value.to_string()]);
     match ended(learner.output()?)? {
         (printed, true) => Ok(printed),
         _ => Err("the process did not die".into()),

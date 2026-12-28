@@ -7,7 +7,7 @@ mod support;
 
 use knotrail::{
     compute::{
-        Archive, Call, Codec, Dependence, Evaluation, Input, Operations, Options, Session, Trace,
+        Call, Codec, Dependence, Evaluation, Input, Operations, Options, Session, Sessions, Trace,
     },
     ordered2::{
         commit, Body, Durability, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Repository, Verify,
@@ -267,9 +267,9 @@ fn run(dir: &Path) -> Outcome<()> {
     assert!(!trace.costs().any(|(_, node, _)| node == WEST));
     let expected = session.value(1, TOWN).copied().unwrap();
 
-    let archive = Archive::open(&dir.join("results"), Bits, 1 << 20)?;
-    archive.save(SESSION, &session)?;
-    drop((session, archive, repo));
+    let sessions = Sessions::of(&mut repo, Bits, 1 << 20)?;
+    sessions.save(&mut repo, SESSION, &mut session)?;
+    drop((session, sessions, repo));
     let status = process::Command::new(env::current_exe()?)
         .arg("--resume")
         .arg(dir)
@@ -310,12 +310,12 @@ fn run(dir: &Path) -> Outcome<()> {
     Ok(())
 }
 fn resume(dir: &Path, expected: u64) -> Outcome<()> {
-    let repo = Repository::open(&dir.join("graph"), Durability::Device)?;
+    let mut repo = Repository::open(&dir.join("graph"), Durability::Device)?;
     let store = repo.load(Verify::Now)?;
     let new = Graph::open(&store, repo.head("upgrade")?.ok_or("missing upgrade")?)?;
-    let archive = Arc::new(Archive::open(&dir.join("results"), Bits, 1 << 20)?);
-    let mut session = archive
-        .resume(SESSION, Grid, &store, LIMITS)?
+    let sessions = Arc::new(Sessions::of(&mut repo, Bits, 1 << 20)?);
+    let mut session = sessions
+        .open(&repo, SESSION, Grid, &store, LIMITS)?
         .ok_or("nothing was saved")?;
     let trace = session.demand(&new, 1, [TOWN])?;
     show("resume", &new, &session, &trace)?;

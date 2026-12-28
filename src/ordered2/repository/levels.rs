@@ -7,7 +7,7 @@
 use super::{
     files::Files,
     seal,
-    segments::{Held, Listing, PART},
+    segments::{as_damage, if_taken, Exact, Held, Listing, PART},
     sql, Pack,
 };
 use crate::{
@@ -17,11 +17,11 @@ use crate::{
     },
     pin, Error, Pin,
 };
-use rusqlite::{params, Transaction};
+use rusqlite::{params, OptionalExtension, Transaction};
 use std::{collections::HashSet, io::Write};
 
 /// How many segments of one level become one of the next.
-const JOINED: usize = 16;
+pub(super) const JOINED: usize = 16;
 /// A segment that is longer than this is a file of its own. SQLite would write
 /// all of it twice, and joining would write it again and again.
 pub(super) const LARGEST: usize = 16 << 20;
@@ -37,21 +37,29 @@ impl Parts<'_> {
         self.waiting.extend(bytes);
         let whole = self.waiting.len() / PART * PART;
         for part in self.waiting[..whole].chunks(PART) {
-            self.tx
-                .prepare_cached(sql::ADD_PART)?
-                .execute(params![self.next, part])?;
+            add_part(self.tx, self.next, part)?;
             self.next += 1;
         }
         self.waiting.drain(..whole);
         Ok(())
     }
     fn finish(self) -> Result<(), Failure> {
-        if !self.waiting.is_empty() {
-            let mut add = self.tx.prepare_cached(sql::ADD_PART)?;
-            add.execute(params![self.next, self.waiting])?;
+        match self.waiting.is_empty() {
+            true => Ok(()),
+            false => add_part(self.tx, self.next, &self.waiting),
         }
-        Ok(())
     }
+}
+/// Whoever reads it searches for its number. So does this, before it is acknowledged. That
+/// is a second line: [`Listing::next`] gives only a number behind the last row, which a
+/// search finds.
+fn add_part(tx: &Transaction<'_>, number: i64, part: &[u8]) -> Result<(), Failure> {
+    let row = params![number, part];
+    let mut add = tx.prepare_cached(sql::ADD_PART)?;
+    add.execute(row).map_err(if_taken)?;
+    let mut is_part = tx.prepare_cached(sql::IS_PART)?;
+    let is_there = is_part.query_row(row, |r| r.get(0)).optional()?;
+    seal::one_row(usize::from(is_there == Some(true)), Damage::Segments)
 }
 fn has(tx: &Transaction<'_>, pin: &Pin) -> Result<bool, Failure> {
     Ok(tx.query_row(sql::HAS_SEGMENT, [pin], |r| r.get(0))?)
@@ -70,7 +78,8 @@ fn add(
     if has(tx, &pin)? {
         return Ok(());
     }
-    let part: i64 = tx.query_row(sql::NEXT_PART, [], |r| r.get(0))?;
+    // SQLite would number them by the last row of the last page, whatever that is.
+    let (sequence, part) = Listing::to_write(tx)?.next(tx)?;
     let mut out = Parts {
         tx,
         next: part,
@@ -79,9 +88,12 @@ fn add(
     out.write(head)?;
     fill(&mut out)?;
     out.finish()?;
-    let row = params![level, pin, length as i64, objects as i64, part];
-    tx.execute(sql::ADD_SEGMENT, row)?;
-    Ok(())
+    let row = params![sequence, level, pin, length as i64, objects as i64, part];
+    tx.execute(sql::ADD_SEGMENT, row).map_err(if_taken)?;
+    // A second line: the numbers were in order, and this one is above all of them.
+    let newest = Listing::to_write(tx)?.0.into_iter().next();
+    let is_there = newest.is_some_and(|held| held.pin == pin);
+    seal::one_row(usize::from(is_there), Damage::Segments)
 }
 pub(super) fn add_segment(tx: &Transaction<'_>, segment: &Segment) -> Result<(), Failure> {
     let bytes = segment.bytes();
@@ -103,38 +115,49 @@ pub(super) fn add_pack(tx: &Transaction<'_>, pack: &Pack) -> Result<(), Failure>
     }
     Ok(())
 }
-/// Remove a segment from the database, with its bytes.
-pub(super) fn drop_segment(tx: &Transaction<'_>, held: &Held) -> Result<(), Failure> {
+/// Remove a segment from the database, with its bytes: this row and these parts, or
+/// nothing. The caller has listed it in the same transaction.
+pub(super) fn drop_segment(tx: &Transaction<'_>, held: &Held, _: &Exact) -> Result<(), Failure> {
     if let (Some(row), Some((first, end))) = (held.row, held.parts()) {
-        // Somebody else may have joined it since it was listed.
-        if tx
-            .prepare_cached(sql::DROP_SEGMENT)?
-            .execute([row.sequence])?
-            == 1
-        {
-            tx.prepare_cached(sql::DROP_PARTS)?.execute([first, end])?;
+        // The number alone would do, since [`Listing::to_write`] lets no two have one. The
+        // rest is a second line.
+        let dropped = tx.prepare_cached(sql::DROP_SEGMENT)?.execute(params![
+            row.sequence,
+            held.pin,
+            row.part
+        ])?;
+        seal::one_row(dropped, Damage::Segments)?;
+        let mut drop = tx.prepare_cached(sql::DROP_PART)?;
+        for part in first..end {
+            seal::one_row(drop.execute([part])?, Damage::Segments)?;
         }
     }
     Ok(())
 }
 /// Join what is due, from the lowest level up.
-/// The packs that this made are given in `made`, also if this fails.
+/// The packs that this made are given in `made`, also if this fails. All parts are
+/// checked before the first join, unless the caller has done it.
 pub(super) fn settle(
     tx: &Transaction<'_>,
     files: &Files,
+    mut exact: Option<Exact>,
     made: &mut Vec<Pack>,
 ) -> Result<(), Failure> {
     for level in 0.. {
-        let all = Listing::read(tx, files, Listing::default(), |_| false)?;
-        let is_member = |held: &Held| held.row.is_some_and(|row| row.level == level);
-        let mut members: Vec<Held> = all.0.into_iter().filter(is_member).collect();
+        let all = Listing::to_write(tx)?;
         // A level gets a segment only from the one below.
-        if members.len() < JOINED {
+        if all.level(level).count() < JOINED {
             break;
         }
+        let exact = match &mut exact {
+            Some(exact) => exact,
+            none => none.insert(all.check_parts(tx)?),
+        };
+        let is_member = |held: &Held| held.row.is_some_and(|row| row.level == level);
+        let mut members: Vec<Held> = all.0.into_iter().filter(is_member).collect();
         // Oldest first, as the objects were made.
         members.reverse();
-        join(tx, files, level + 1, &mut members, made)?;
+        join(tx, files, level + 1, (&mut members, exact), made).map_err(as_damage)?;
     }
     Ok(())
 }
@@ -145,7 +168,7 @@ fn join(
     tx: &Transaction<'_>,
     files: &Files,
     level: i64,
-    members: &mut [Held],
+    (members, exact): (&mut [Held], &Exact),
     made: &mut Vec<Pack>,
 ) -> Result<(), Failure> {
     let mut seen = HashSet::new();
@@ -163,13 +186,13 @@ fn join(
     let (head, length) = segment::directory(&sizes);
     // One of them can have all of it already.
     if let Some(all) = members.iter().find(|held| held.pin == pin(&head)) {
-        let (all, row) = (all.pin, all.row);
+        let (all, sequence) = (all.pin, all.row.map(|row| row.sequence));
         for held in members.iter().filter(|held| held.pin != all) {
-            drop_segment(tx, held)?;
+            drop_segment(tx, held, exact)?;
         }
-        let sequence = row.map(|row| row.sequence);
-        tx.execute(sql::RAISE_SEGMENT, params![sequence, level])?;
-        return Ok(());
+        // A second line: it was listed in this transaction, and not dropped above.
+        let raised = tx.execute(sql::RAISE_SEGMENT, params![sequence, all, level])?;
+        return seal::one_row(raised, Damage::Segments);
     }
     let mut padded = |i: usize, entry: &Entry| -> Result<Vec<u8>, Failure> {
         let mut bytes = vec![];
@@ -185,7 +208,7 @@ fn join(
             Ok(pin(&head))
         })?;
         for held in members.iter() {
-            drop_segment(tx, held)?;
+            drop_segment(tx, held, exact)?;
         }
         return add_pack(tx, &pack);
     }
@@ -196,7 +219,7 @@ fn join(
         Ok(())
     })?;
     for held in members.iter() {
-        drop_segment(tx, held)?;
+        drop_segment(tx, held, exact)?;
     }
     Ok(())
 }

@@ -131,10 +131,10 @@ fn evolve(name: &str, times: u32, cells: u64, graph: Vec<Declared>, steps: u64) 
     let first = Graph::open(&store, tip)?;
     let mut evolution = Evolution::new(Rules(times), &first, Options::DEFAULT)?;
     let time = |what: &str, count: u64, run: &mut dyn FnMut(u64) -> Outcome<()>| {
-        let (start, begun) = (instructions::retired(), Instant::now());
+        let (start, begun) = (instructions::so_far(), Instant::now());
         (0..count).try_for_each(&mut *run)?;
         let us = begun.elapsed().as_secs_f64() * 1e6 / count as f64;
-        let took = instructions::retired()
+        let took = instructions::so_far()
             .zip(start)
             .map_or(0, |(end, start)| end - start);
         println!(
@@ -202,15 +202,15 @@ fn evolve_long(
                 .take(seen as usize)
                 .chain([(learner, tick as f64)])
                 .collect();
-            let start = instructions::retired().unwrap_or(0);
+            let start = instructions::so_far().unwrap_or(0);
             evolution.observe(&mut store, given)?;
-            let end = instructions::retired().unwrap_or(0);
+            let end = instructions::so_far().unwrap_or(0);
             observing += end - start;
             if tick % EACH == EACH - 1 {
                 let value = Some(tick as f64 + 0.5);
                 let at = tick + 1 - EACH;
                 evolution.intervene(&mut store, at, scatter(tick, cells), value)?;
-                correcting += instructions::retired().unwrap_or(0) - end;
+                correcting += instructions::so_far().unwrap_or(0) - end;
                 corrections += 1;
             }
             tick += 1;
@@ -244,24 +244,24 @@ fn evolve_long(
     );
     for back in [20, 40, 100, 400, 1_600] {
         if back < tick {
-            let start = instructions::retired().unwrap_or(0);
+            let start = instructions::so_far().unwrap_or(0);
             let value = Some(back as f64 + 0.25);
             let done = evolution
                 .intervene(&mut store, tick - back, 5, value)
                 .map(|e| e.trace.events().count());
             println!(
                 "correction back={back} million={:.1} live_kb={:.0} {done:?}",
-                (instructions::retired().unwrap_or(0) - start) as f64 / 1e6,
+                (instructions::so_far().unwrap_or(0) - start) as f64 / 1e6,
                 counting::live() as f64 / 1e3
             );
         }
     }
     // One whose result was read by nobody since: only the results behind it.
-    let start = instructions::retired().unwrap_or(0);
+    let start = instructions::so_far().unwrap_or(0);
     evolution.demand(&store, tick - 1_000, [cells + 91])?;
     println!(
         "one result of the past million={:.1} live_kb={:.0}",
-        (instructions::retired().unwrap_or(0) - start) as f64 / 1e6,
+        (instructions::so_far().unwrap_or(0) - start) as f64 / 1e6,
         counting::live() as f64 / 1e3
     );
     let all = counting::live();
@@ -313,11 +313,11 @@ fn evolve_reach(graph: Vec<Declared>, cells: u64, ticks: u64, mode: &str) -> Out
         _ => learner,
     };
     let (at, before) = (ticks - BACK, counting::live());
-    let (start, begun) = (instructions::retired().unwrap_or(0), Instant::now());
+    let (start, begun) = (instructions::so_far().unwrap_or(0), Instant::now());
     let done = evolution.intervene(&mut store, at, node, Some(at as f64 + 0.25 + 1e6))?;
     println!(
         "{mode} million={:.1} ms={:.0} examined={} commits={} live_mb={:.0} -> {:.0}",
-        (instructions::retired().unwrap_or(0) - start) as f64 / 1e6,
+        (instructions::so_far().unwrap_or(0) - start) as f64 / 1e6,
         begun.elapsed().as_secs_f64() * 1e3,
         done.trace.events().count(),
         done.commits.len(),
@@ -408,7 +408,7 @@ fn measure(
     for n in 0..tries.min(100) {
         session.probe(|probe| try_it(probe, n))?;
     }
-    let (calls, begun, start) = (counting::calls(), instructions::retired(), Instant::now());
+    let (calls, begun, start) = (counting::calls(), instructions::so_far(), Instant::now());
     for n in 0..tries {
         session.probe(|probe| {
             try_it(probe, n)?;
@@ -422,7 +422,7 @@ fn measure(
     }
     let took = start.elapsed().as_secs_f64() * 1e6 / tries as f64;
     let each = |all: u64| all as f64 / tries as f64;
-    let retired = instructions::retired()
+    let retired = instructions::so_far()
         .zip(begun)
         .map(|(end, begun)| end - begun);
     println!(
@@ -449,12 +449,12 @@ fn keep(
     steps: u64,
     built: u64,
 ) -> Outcome<()> {
-    let start = instructions::retired();
+    let start = instructions::so_far();
     let calls = counting::calls();
     for n in 0..steps {
         session.intervene(graph, 0, scatter(n, cells), Some(n as f64 + 2.0))?;
     }
-    let took = instructions::retired()
+    let took = instructions::so_far()
         .zip(start)
         .map_or(0, |(end, start)| end - start);
     println!(
@@ -489,9 +489,9 @@ fn learn(
         let edits = [Edit::PutNode(scatter(n, cells), count)];
         tip = commit(&store, &[tip], &edits)?.admit(&mut store)?;
         let graph = Graph::open(&store, tip)?;
-        let start = instructions::retired();
+        let start = instructions::so_far();
         session.revise(&graph)?;
-        took += instructions::retired()
+        took += instructions::so_far()
             .zip(start)
             .map_or(0, |(end, start)| end - start);
     }
@@ -582,9 +582,9 @@ fn run() -> Outcome<()> {
         };
         let g = Graph::open(&store, tip)?;
         let last = g.counts()?.0;
-        let start = instructions::retired();
+        let start = instructions::so_far();
         let mut session = session_of(times, &g, cells, is_wide)?;
-        let built = instructions::retired()
+        let built = instructions::so_far()
             .zip(start)
             .map_or(0, |(end, start)| end - start);
         // Before any trial has kept what it read.

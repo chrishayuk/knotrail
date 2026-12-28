@@ -38,8 +38,9 @@ pub struct Options {
     /// depends on this, and neither does the logical work that a call is charged.
     /// Evidence is always kept.
     ///
-    /// The one exception is a session that also calls [`super::Session::release`]:
-    /// restoring something can then take what was released, and that is charged.
+    /// To restore something can take a result that was [released](super::Session::release).
+    /// That counts as restoring too, unless the call needs that result itself, and
+    /// it stays released.
     pub held_ticks: u64,
     /// Bytes of saved evidence that stay in memory, counted as the log holds it. What
     /// goes is read again from the repository when something needs it, and compared with

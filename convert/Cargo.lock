@@ -146,14 +146,6 @@ dependencies = [
 [[package]]
 name = "knotrail"
 version = "0.8.0"
-dependencies = [
- "rusqlite",
- "sha2",
-]
-
-[[package]]
-name = "knotrail"
-version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6496327ed5c968ebb9d4aea53ddbc04f8a40916ea5620dd3729567da08f45d1b"
 dependencies = [
@@ -162,10 +154,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "knotrail-cli"
-version = "0.8.0"
+name = "knotrail"
+version = "0.9.0"
 dependencies = [
- "knotrail 0.8.0",
+ "rusqlite",
+ "sha2",
+]
+
+[[package]]
+name = "knotrail-cli"
+version = "0.9.0"
+dependencies = [
+ "knotrail 0.9.0",
  "rusqlite",
  "serde",
  "serde_json",
@@ -176,7 +176,7 @@ name = "knotrail-convert"
 version = "0.0.0"
 dependencies = [
  "knotrail 0.8.0",
- "knotrail 0.8.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "knotrail 0.9.0",
  "knotrail-cli",
  "rusqlite",
  "serde_json",

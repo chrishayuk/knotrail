@@ -1,19 +1,12 @@
 //! Results found by cause.
-use super::{progress::SavedIn, timeline::Kept};
+use super::timeline::Kept;
 use crate::{ordered2::ByPin, Pin};
 use std::collections::{HashSet, VecDeque};
 
 /// Somewhere outside the session that may still hold a result. Returning
 /// None is always safe.
 pub(super) trait Recall<V>: Send + Sync {
-    fn recall(&self, cause: &Pin) -> Option<Recalled<V>>;
-}
-/// A result from there.
-#[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
-pub(super) struct Recalled<V> {
-    pub kept: Kept<V>,
-    /// Set if it is in use there, so that saving need not mention it again.
-    pub saved_in: Option<SavedIn>,
+    fn recall(&self, cause: &Pin) -> Option<Kept<V>>;
 }
 /// Superseded results that a later revision may need again. The oldest go
 /// first once their total size passes a fixed number of bytes.
@@ -91,11 +84,6 @@ impl<V> Memo<V> {
     }
     pub fn held(&self) -> usize {
         self.held
-    }
-    /// Every result held, oldest first.
-    #[cfg(feature = "sqlite")]
-    pub fn iter(&self) -> impl Iterator<Item = &Kept<V>> {
-        self.oldest.iter().filter_map(|cause| self.get(cause))
     }
 }
 #[cfg(test)]

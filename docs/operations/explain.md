@@ -1,6 +1,6 @@
 # Explain
 
-[Operations](README.md) · Inspect · Experimental · ordered2 and compute
+[Operations](README.md) · Inspect · ordered2 and compute
 
 Identify why the standby line becomes active.
 

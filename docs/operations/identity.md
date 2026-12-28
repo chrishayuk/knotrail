@@ -1,6 +1,6 @@
 # Identity
 
-[Operations](README.md) · Create · Experimental · ordered2 and compute
+[Operations](README.md) · Create · ordered2 and compute
 
 Keep the name of a connection across a change.
 

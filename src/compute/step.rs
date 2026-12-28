@@ -6,7 +6,6 @@ use super::{
     memo::{Memo, Recall},
     meter::Meter,
     order::Order,
-    progress::SavedIn,
     revisions::{Graphs, Opened},
     rows::Known,
     stale::Stale,
@@ -37,7 +36,7 @@ pub(super) struct Context<'p, 'g, O: Operations> {
     pub lost: Option<&'p Stale>,
     pub topics: &'p Topics,
     pub memo: &'p Memo<O::Value>,
-    pub archive: Option<&'p dyn Recall<O::Value>>,
+    pub saved: Option<&'p dyn Recall<O::Value>>,
     pub meter: &'p Meter,
     /// Whether places with the same cause may share one result.
     pub shares: bool,
@@ -86,14 +85,14 @@ pub(super) struct Done<V> {
     pub took: Option<Duration>,
     /// What the result takes logically, except its size.
     pub work: Work,
-    /// See [`super::memo::Recalled`].
-    pub saved_in: Option<SavedIn>,
+    /// See [`Ready::read`].
+    pub read: Vec<Place>,
 }
 impl<V> Clone for Done<V> {
     fn clone(&self) -> Self {
         Self {
             kept: self.kept.clone(),
-            saved_in: self.saved_in.clone(),
+            read: self.read.clone(),
             ..*self
         }
     }
@@ -114,6 +113,8 @@ pub(super) struct Ready<'k, V> {
     place: Place,
     node: Occurrence<'k>,
     pub inputs: Vec<Input<'k, V>>,
+    /// Which inputs this pass had to establish. Listed only if something is lost.
+    pub read: Vec<Place>,
     observed: Option<Supplied<V>>,
     /// The identity of what was observed.
     witness: Option<Pin>,
@@ -260,10 +261,14 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             stale: &nothing.stale,
             lost: None,
             memo: &nothing.memo,
-            archive: None,
+            saved: None,
             shares: false,
             ..*self
         }
+    }
+    /// Whether anything is lost at all.
+    pub fn has_lost(&self) -> bool {
+        self.lost.is_some_and(|lost| !lost.is_empty())
     }
     pub fn is_lost(&self, place: Place) -> bool {
         self.lost.is_some_and(|lost| lost.contains(place))
@@ -288,9 +293,9 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         &'k self,
         fresh: &'k Fresh<O::Value>,
         tick: u64,
-        uses: &[Outgoing<'_>],
-        row: Option<&Known>,
+        (uses, row): (&[Outgoing<'_>], Option<&Known>),
         links: &mut [Link<'k, O::Value>],
+        read: &mut Vec<Place>,
         is_chosen: impl Fn(&Outgoing<'_>) -> bool,
     ) -> Result<BTreeSet<Place>, Error> {
         let mut missing = BTreeSet::new();
@@ -315,6 +320,9 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             }
             match self.known(fresh, (at, edge.target)) {
                 Some((kept, provenance)) => {
+                    if self.has_lost() && fresh.contains_key(&(at, edge.target)) {
+                        read.push((at, edge.target));
+                    }
                     // The target may have been declared otherwise at that tick.
                     let is_here = || at == tick || self.graphs.revisions.at(at) == Some(here);
                     let dependence = match said {
@@ -350,7 +358,8 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         let reuse = |kept: &Kept<O::Value>, outcome| {
             let cost = kept.value().map_or(0, |_| self.ops.cost(&ready.call()));
             let work = one(ready.reads(), cost);
-            Ok(done(kept.clone(), provenance, outcome, work))
+            let read = ready.read.clone();
+            Ok(done(kept.clone(), provenance, outcome, work, read))
         };
         let origin = self.results.origin(place);
         let before = origin.and_then(|origin| self.results.find(&origin.cause));
@@ -408,7 +417,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
                 seen: None,
             };
             let provenance = kept.cause;
-            return Ok(done(kept, provenance, Outcome::Replaced, one(0, 0)));
+            return Ok(done(kept, provenance, Outcome::Replaced, one(0, 0), vec![]));
         }
         let refuse = |error| Refusal::Operation {
             node: id,
@@ -423,9 +432,12 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         meter.read(uses.len())?;
         let observed = self.evidence.observation(place)?;
         let mut links: Vec<_> = uses.iter().map(|_| Link::Blocked).collect();
+        let mut read = vec![];
 
         let is_candidate = |edge: &Outgoing<'_>| self.ops.is_candidate(edge);
-        let missing = self.link(fresh, tick, uses, row, &mut links, |e| !is_candidate(e))?;
+        let missing = self.link(fresh, tick, (uses, row), &mut links, &mut read, |e| {
+            !is_candidate(e)
+        })?;
         if !missing.is_empty() {
             return Ok(Step::Needs(missing.into_iter().collect()));
         }
@@ -453,7 +465,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
                 return Err(Refusal::Foreign { node: id, tick });
             }
             meter.read(chosen.len())?;
-            let missing = self.link(fresh, tick, uses, row, &mut links, is_chosen)?;
+            let missing = self.link(fresh, tick, (uses, row), &mut links, &mut read, is_chosen)?;
             if !missing.is_empty() {
                 return Ok(Step::Needs(missing.into_iter().collect()));
             }
@@ -466,6 +478,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             place,
             node,
             inputs: inputs(uses, &links),
+            read,
             witness: observed.as_deref().map(|v| self.ops.identity(v)),
             observed,
             found,
@@ -507,21 +520,21 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         }
         Ok(found)
     }
-    /// Read the result from the archive, or find out whether the operation
+    /// Take the result from what is saved, or find out whether the operation
     /// waits and what it costs to run.
     pub fn prepare(&self, ready: &Ready<'_, O::Value>) -> Asked<O> {
         ready.meter.proceed()?;
         let reads = ready.reads();
-        let archived = self.archive.and_then(|a| a.recall(&ready.cause));
+        let saved = self.saved.and_then(|saved| saved.recall(&ready.cause));
         // A changed decoder must not pass off another value under this cause.
         let is_true = |kept: &Kept<O::Value>| match &kept.held {
             Held::Value { identity, value } => self.ops.identity(value) == *identity,
             Held::Pending(_) => false,
         };
-        if let Some(found) = archived.filter(|found| is_true(&found.kept)) {
+        if let Some(kept) = saved.filter(is_true) {
             return Ok(Prepared::Done(Box::new(Done {
-                kept: found.kept,
-                saved_in: found.saved_in,
+                kept,
+                read: vec![],
                 provenance: ready.provenance,
                 outcome: Outcome::Recalled,
                 took: None,
@@ -574,7 +587,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             outcome: Outcome::Ran,
             took,
             work,
-            saved_in: None,
+            read: vec![],
         }))
     }
 }
@@ -599,7 +612,7 @@ fn suspended<V>(ready: &Ready<'_, V>, waits: Vec<Wait>) -> Box<Done<V>> {
         outcome: Outcome::Suspended,
         took: None,
         work: one(ready.reads(), 0),
-        saved_in: None,
+        read: ready.read.clone(),
     })
 }
 fn done<'k, V>(
@@ -607,6 +620,7 @@ fn done<'k, V>(
     provenance: Pin,
     outcome: fn(Pin) -> Outcome,
     work: Work,
+    read: Vec<Place>,
 ) -> Step<'k, V> {
     Step::Done(Box::new(Done {
         kept,
@@ -614,7 +628,7 @@ fn done<'k, V>(
         outcome,
         took: None,
         work,
-        saved_in: None,
+        read,
     }))
 }
 fn inputs<'c, V>(uses: &[Outgoing<'c>], links: &[Link<'c, V>]) -> Vec<Input<'c, V>> {

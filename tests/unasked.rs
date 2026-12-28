@@ -177,13 +177,13 @@ mod resumed {
         }
         let name = format!("knotrail-unasked-{}-{occurrences}", std::process::id());
         let file = std::env::temp_dir().join(name);
-        let archive = Shelf::open(&file, Bytes, ROOM);
-        archive.save(SAVED, &store, &mut session).unwrap();
+        let shelf = Shelf::open(&file, Bytes, ROOM);
+        shelf.save(SAVED, &store, &mut session).unwrap();
         let (options, asked) = counting();
-        let resumed = archive.resume(SAVED, Counts, &store, options);
+        let resumed = shelf.resume(SAVED, Counts, &store, options);
         let mut resumed = resumed.unwrap().unwrap();
         let spent = tick(&mut resumed, &graph, &asked);
-        drop((resumed, archive));
+        drop((resumed, shelf));
         for end in ["", "-wal", "-shm"] {
             let mut path = file.clone().into_os_string();
             path.push(end);

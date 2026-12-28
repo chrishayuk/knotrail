@@ -25,8 +25,7 @@ cargo install --locked knotrail-cli
 knotrail --version
 ```
 
-Expect `knotrail 0.8.0`. With an existing checkout, use `cargo install --locked --path cli` from the root instead. **This page describes the checkout.** The commands for graphs changed since v0.8.0, whose [own guide](https://github.com/chrishayuk/knotrail/blob/v0.8.0/docs/getting-started.md) has the earlier ones.
-
+Expect `knotrail 0.9.0`. With an existing checkout, use `cargo install --locked --path cli` from the root instead.
 ## Follow two wires
 
 Run these commands in an empty directory. Knotrail refuses to overwrite existing files.
@@ -52,7 +51,7 @@ Open `grid.html` locally. Select Generator 1 and compare its first two slots. Th
 
 ## Run a graph that waits
 
-Experimental. The demo is an order that needs a price and two of three approvals.
+The demo is an order that needs a price and two of three approvals.
 
 ```sh
 knotrail live demo shop
@@ -67,7 +66,7 @@ After the second command `payment` names `grace` and `edsger` under `waits_for`.
 Create a Rust binary with `cargo new bill`. In its directory, run the following command.
 
 ```sh
-cargo add knotrail@0.8 --features compute
+cargo add knotrail@0.9 --features compute
 ```
 
 Replace `src/main.rs` with this program. It adds up a bill of three numbers and two steps.
@@ -187,11 +186,11 @@ Back to the first version
   total Some(34)
 ```
 
-The goods were not worked out again. Going back runs nothing, because the earlier results were kept. `compute` is experimental, so its API can still change. [How it works](compute.md) · [An operation that waits](../examples/approvals.rs) · [One that depends on nothing being there](../examples/blockers.rs)
+The goods were not worked out again. Going back runs nothing, because the earlier results were kept. The API of `compute` can still change before 1.0. [How it works](compute.md) · [An operation that waits](../examples/approvals.rs) · [One that depends on nothing being there](../examples/blockers.rs)
 
 ## Embed a traversal
 
-Without any feature the library has no dependencies and walks rows that you already have. Add it with `cargo add knotrail@0.8`. The first row supplies a direct weight of 0.5. The second hop contributes 0.5 × 0.5 × 0.25.
+Without any feature the library has no dependencies and walks rows that you already have. Add it with `cargo add knotrail@0.9`. The first row supplies a direct weight of 0.5. The second hop contributes 0.5 × 0.5 × 0.25.
 
 ```rust
 fn main() {

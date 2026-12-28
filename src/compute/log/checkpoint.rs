@@ -118,7 +118,7 @@ impl Checkpoint {
         self.content.results.len()
     }
 }
-fn digest(bytes: &[u8]) -> Pin {
+pub(super) fn digest(bytes: &[u8]) -> Pin {
     let h = Sha256::new_with_prefix(DOMAIN);
     h.chain_update(bytes).finalize().into()
 }

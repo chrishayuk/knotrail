@@ -1,6 +1,6 @@
 # Cache
 
-[Operations](README.md) · Optimise · Experimental · ordered2 and compute
+[Operations](README.md) · Optimise · ordered2 and compute
 
 Recognise a previous computation under the same execution contract.
 

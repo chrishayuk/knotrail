@@ -93,7 +93,7 @@ impl<O: Operations> Session<O> {
         })
     }
     fn next_tick(&mut self, graph: &Graph<'_>, tick: u64) -> Result<Trace, Refusal<O::Error>> {
-        let seeds: BTreeSet<Id> = match tick.checked_sub(1) {
+        let (seeds, lost): (BTreeSet<Id>, _) = match tick.checked_sub(1) {
             // Nothing is known of any occurrence yet, and nobody asks for one. A
             // probe has to name what it touches.
             None if self.options.evaluation == Evaluation::OnDemand && !self.state.is_probe() => {
@@ -128,12 +128,16 @@ impl<O: Operations> Session<O> {
                     })
                     .collect();
                 // What was in doubt stays so by itself. Only a change that is
-                // computed at once has to go through it.
+                // computed at once has to go through it. What is lost is no part of
+                // the change, but this tick has to have it too.
                 let is_eager = self.evaluation() == Evaluation::Eager;
                 let in_doubt = match is_eager {
                     true => self.in_doubt_at_last(graph)?,
                     false => vec![],
                 };
+                let (lost, in_doubt): (Vec<Id>, _) = in_doubt
+                    .into_iter()
+                    .partition(|id| self.state.is_lost((last, *id)));
                 let seeds: BTreeSet<Id> = supplied
                     .chain(delayed)
                     .chain(in_doubt)
@@ -141,10 +145,15 @@ impl<O: Operations> Session<O> {
                     .chain(difference.changed)
                     .collect();
                 self.clear(tick, &difference.removed);
-                &seeds - &difference.removed
+                (&seeds - &difference.removed, lost)
             }
         };
-        self.change(graph, seeds.into_iter().map(|id| (tick, id)).collect())
+        let seeds = seeds.into_iter().map(|id| (tick, id)).collect();
+        let mut trace = self.change(graph, seeds)?;
+        let lost = lost.into_iter().map(|id| (tick, id));
+        let lost: BTreeSet<Place> = lost.filter(|place| self.state.is_lost(*place)).collect();
+        trace.extend(self.evaluate(graph, lost)?);
+        Ok(trace)
     }
     /// Record that occurrences are absent at a tick.
     fn clear(&mut self, tick: u64, removed: &BTreeSet<Id>) {

@@ -1,6 +1,6 @@
 [package]
 name = "knotrail"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 rust-version = "1.88"
 repository = "https://github.com/chrishayuk/knotrail"
@@ -19,9 +19,9 @@ digest = ["dep:sha2"]
 query = ["ordered2"]
 # Files for ordered2 and compute.
 sqlite = ["ordered2", "dep:rusqlite"]
-# Experimental. The bytes and API will change without notice.
+# Versioned graphs. The API can change before 1.0, and the format on disk is experimental.
 ordered2 = ["digest"]
-# Experimental. Incremental execution over ordered2 graphs.
+# Incremental execution over ordered2 graphs. The API can change before 1.0.
 compute = ["ordered2"]
 
 [dependencies]
@@ -89,6 +89,10 @@ name = "memory"
 required-features = ["compute"]
 
 [[example]]
+name = "limits"
+required-features = ["compute", "sqlite"]
+
+[[example]]
 name = "propagation"
 required-features = ["compute"]
 
@@ -106,6 +110,10 @@ required-features = ["compute"]
 
 [[example]]
 name = "saving"
+required-features = ["compute", "sqlite"]
+
+[[example]]
+name = "totals"
 required-features = ["compute", "sqlite"]
 
 [[example]]

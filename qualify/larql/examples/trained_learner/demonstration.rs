@@ -14,21 +14,10 @@ use std::{
 const LONG: u64 = 100;
 /// Ticks in the save of a process that gets killed.
 const PER_SAVE: u64 = 4;
-/// Processes that die one after the other, each at the value or the graph of its
-/// save with this number, and how many graphs are then left to publish. The
-/// second of a pair dies while it publishes what the first one left.
-///
-/// A save encodes the observation of each tick first and then the results, so
-/// value 2 is among the ticks and the later ones are among the results. That is
-/// checked by counting.
-const DEATHS: [(&[(&str, u64)], u64); 6] = [
-    (&[("value", 2)], 0),
-    (&[("value", PER_SAVE + 1)], 0),
-    (&[("value", 40)], 0),
-    (&[("graph", 1)], PER_SAVE - 1),
-    (&[("graph", 1), ("graph", 2)], PER_SAVE - 3),
-    (&[("graph", PER_SAVE - 1)], 1),
-];
+/// Values of a save at which processes die, one after the other. A save encodes
+/// the observation of each tick first and then the results, so the first is among
+/// the ticks and the later ones are among the results. That is checked by counting.
+const DEATHS: [u64; 3] = [2, PER_SAVE + 1, 40];
 
 struct Processes<'d> {
     checkpoint: &'d Path,
@@ -52,14 +41,13 @@ impl Processes<'_> {
         }
         Ok(String::from_utf8(output.stdout)?)
     }
-    /// Learn in a process that kills itself inside its save, or while it
-    /// publishes what another one left.
-    fn die(&self, point: &str, number: u64) -> Outcome<String> {
-        let output = self.output(&["die", &PER_SAVE.to_string(), point, &number.to_string()])?;
+    /// Learn in a process that kills itself inside its save.
+    fn die(&self, value: u64) -> Outcome<String> {
+        let output = self.output(&["die", &PER_SAVE.to_string(), &value.to_string()])?;
         // Only a signal leaves no code.
         if output.status.code().is_some() {
             let reason = String::from_utf8_lossy(&output.stderr);
-            return Err(format!("it did not die at {point} {number}: {reason}").into());
+            return Err(format!("it did not die at value {value}: {reason}").into());
         }
         Ok(String::from_utf8(output.stdout)?)
     }
@@ -128,7 +116,7 @@ fn writes_only_what_is_new(printed: &str, ticks: u64) -> Outcome<()> {
         "a save is missing",
     )?;
     for (step, saved) in steps.iter().zip(saves) {
-        let [_, ticks, results, graphs, encoded] = saved[..] else {
+        let [_, ticks, rows, results, graphs, encoded] = saved[..] else {
             return Err("a save says too little".into());
         };
         ensure(
@@ -140,43 +128,26 @@ fn writes_only_what_is_new(printed: &str, ticks: u64) -> Outcome<()> {
             "a save wrote other results than those that ran",
         )?;
         ensure(
-            encoded == ticks + results,
-            "a save encoded more than it wrote",
+            encoded == ticks + rows,
+            "a save looked at more than the places that are new",
         )?;
     }
     Ok(())
 }
-/// Processes that die inside a save. A complete one follows, and must find
+/// Processes that die inside a save. A complete one follows each, and must find
 /// exactly what was saved. Returns the ticks there are then.
-fn die_and_go_on(all: &Processes<'_>, mut ticks: u64) -> Outcome<(u64, usize)> {
-    let mut killed = 0;
-    for (deaths, unpublished) in DEATHS {
-        let (point, _) = deaths[0];
-        for (n, (point, number)) in deaths.iter().enumerate() {
-            let printed = all.die(point, *number)?;
-            let [found, _] = line(&printed, "opened")?;
-            let expected = if n == 0 { ticks } else { ticks + PER_SAVE };
-            ensure(found == expected as f64, "it opened something else")?;
-            // Only the first of a pair gets as far as saving.
-            let is_saving = printed.contains("saving ");
-            ensure(is_saving == (n == 0), "it died outside its save")?;
-            let is_there = printed.contains("evidence ");
-            ensure(
-                is_there == (n == 0 && *point == "graph"),
-                "it died elsewhere",
-            )?;
-            ensure(!printed.contains("saved "), "it finished its save")?;
-            killed += 1;
-        }
-        if point == "graph" {
-            ticks += PER_SAVE;
-        }
-        let next = all.learn(MAIN, 1, 1)?;
-        let is_found = line(&next, "opened")? == [ticks as f64, unpublished as f64];
-        ensure(is_found, "it did not find what was saved")?;
+fn die_and_go_on(all: &Processes<'_>, mut ticks: u64) -> Outcome<u64> {
+    for value in DEATHS {
+        let printed = all.die(value)?;
+        let [found] = line(&printed, "opened")?;
+        ensure(found == ticks as f64, "it opened something else")?;
+        ensure(printed.contains("saving "), "it died before its save")?;
+        ensure(!printed.contains("saved "), "it finished its save")?;
+        let [found] = line(&all.learn(MAIN, 1, 1)?, "opened")?;
+        ensure(found == ticks as f64, "it did not find what was saved")?;
         ticks += 1;
     }
-    Ok((ticks, killed))
+    Ok(ticks)
 }
 fn size(directory: &Path) -> Outcome<u64> {
     let mut bytes = 0;
@@ -205,14 +176,15 @@ pub fn run(checkpoint: &Path, directory: &Path) -> Outcome<()> {
     println!("3 save: each tick wrote only itself, its graph and the results that ran in it");
     measures(&learned);
 
-    let (ticks, killed) = die_and_go_on(&all, LONG)?;
+    let ticks = die_and_go_on(&all, LONG)?;
+    let killed = DEATHS.len();
     println!("4 stop: {killed} processes killed themselves inside a save, and each next one found what was saved and ran nothing of it again");
     let grouped = all.learn(MAIN, 5 * PER_SAVE, PER_SAVE)?;
     for saved in lines(&grouped, "saved") {
-        let [_, ticks, results, _, encoded] = saved[..] else {
+        let [_, ticks, rows, _, _, encoded] = saved[..] else {
             return Err("a save says too little".into());
         };
-        let is_known = ticks == PER_SAVE as f64 && encoded == ticks + results && encoded > 40.0;
+        let is_known = ticks == PER_SAVE as f64 && encoded == ticks + rows && encoded > 40.0;
         ensure(is_known, "the processes did not die where they should have")?;
     }
     let ticks = ticks + 5 * PER_SAVE;
@@ -224,12 +196,14 @@ pub fn run(checkpoint: &Path, directory: &Path) -> Outcome<()> {
     let misheard = all.run(&["mishear"])?;
     let [compared, ran, derived, took] = line(&misheard, "corrected")?;
     println!("  correct: {ran} operations ran and {derived} graphs were derived in {took} ms, then {compared} results were those of the reference that was right from the start");
-    let corrected = all.run(&["correct"])?;
-    let is_branch = lines(&corrected, "branched") == [vec![MISHEARD_AT as f64]];
+    let is_branch = lines(&misheard, "branched") == [vec![MISHEARD_AT as f64]];
     ensure(
         is_branch,
         "the wrong course does not leave the right one where it was wrong",
     )?;
+    let corrected = all.run(&["correct"])?;
+    let is_shared = lines(&corrected, "branched") == [vec![HEARD as f64]];
+    ensure(is_shared, "the corrected course needed graphs of its own")?;
     let [compared, ran, derived, took] = line(&corrected, "corrected")?;
     println!("  correct in another process: {ran} operations ran, since the first course had saved the same results. {derived} graphs were derived in {took} ms, and {compared} results and the names of all graphs were those of the first course");
     for (course, ticks) in [(RIGHT, HEARD as u64), (WRONG, HEARD as u64)] {
@@ -238,16 +212,12 @@ pub fn run(checkpoint: &Path, directory: &Path) -> Outcome<()> {
             line::<3>(&read, "history")?[0] == ticks as f64,
             "a course is not whole",
         )?;
-        if course == RIGHT {
-            let is_shared = lines(&read, "branched") == [vec![ticks as f64]];
-            ensure(is_shared, "the corrected course needed graphs of its own")?;
-        }
     }
 
     let silenced = all.run(&["silence"])?;
     let [compared, effects, differ, worse] = line(&silenced, "silenced")?;
-    let other = all.learn(OTHER, 3, 1)?;
-    let start = lines(&other, "branched");
+    all.learn(OTHER, 3, 1)?;
+    let start = lines(&silenced, "branched");
     let is_there = start.len() == 1 && (SILENCED_AT as f64..ticks as f64).contains(&start[0][0]);
     ensure(
         is_there,
@@ -261,7 +231,7 @@ pub fn run(checkpoint: &Path, directory: &Path) -> Outcome<()> {
     let rest = NOTES.len() as u64 - ticks;
     let last = all.learn(MAIN, rest, 1)?;
     ensure(
-        line(&last, "opened")? == [ticks as f64, 0.0],
+        line(&last, "opened")? == [ticks as f64],
         "another course moved the first",
     )?;
     writes_only_what_is_new(&last, rest)?;

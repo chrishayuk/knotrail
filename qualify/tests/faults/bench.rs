@@ -3,9 +3,10 @@
 use crate::{
     plain::{self, Learned},
     pupil::{first, Bytes, Pupil, AGO, BEFORE, FLAG, LEARNER, NOTE, SCALED, SCORE, TOKEN, WATCH},
+    shelf::Shelf,
 };
 use knotrail::{
-    compute::{Archive, Evolution, Options, Session},
+    compute::{Evolution, Options, Session},
     ordered2::{commit, Graph, Outgoing, Store, Value},
     Id, Pin,
 };
@@ -26,7 +27,7 @@ use std::{
 
 pub type Check<T> = Result<T, String>;
 pub const NAME: &str = "pupil";
-/// Bytes of results that an archive may keep.
+/// Bytes of results that a repository may keep.
 const ROOM: u64 = 1 << 30;
 
 pub fn said(error: impl Debug) -> String {
@@ -239,9 +240,9 @@ pub fn needed(session: &Session<Pupil>, store: &Store<'_>) -> Check<u64> {
     }
     Ok(places.len() as u64)
 }
-/// A file for an archive, removed when this goes.
-pub struct File(PathBuf);
-impl File {
+/// A directory for a repository, removed when this goes.
+pub struct Place(PathBuf);
+impl Place {
     pub fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let name = format!(
@@ -249,16 +250,17 @@ impl File {
             process::id(),
             NEXT.fetch_add(1, Relaxed)
         );
-        Self(env::temp_dir().join(name))
+        let path = env::temp_dir().join(name);
+        fs::create_dir(&path).unwrap();
+        Self(path)
     }
-    pub fn open(&self) -> Check<Arc<Archive<Bytes>>> {
-        Ok(Arc::new(Archive::open(&self.0, Bytes, ROOM).map_err(said)?))
+    /// The sessions that are saved here, as a new process would open them.
+    pub fn open(&self) -> Shelf<Bytes> {
+        Shelf::open(&self.0.join("graph"), Bytes, ROOM)
     }
 }
-impl Drop for File {
+impl Drop for Place {
     fn drop(&mut self) {
-        for end in ["", "-wal", "-shm", "-journal"] {
-            let _ = fs::remove_file(format!("{}{end}", self.0.display()));
-        }
+        let _ = fs::remove_dir_all(&self.0);
     }
 }

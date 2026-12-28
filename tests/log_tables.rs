@@ -795,3 +795,37 @@ fn bytes_for_each_call() {
         );
     }
 }
+
+/// The row is whole, and names a commit that no new entry explains.
+#[test]
+fn a_save_over_a_row_from_an_earlier_time_makes_all_rows_again() {
+    let mut tried = 0;
+    for value in [0.0, 0.25, 0.375, 0.5, 0.75, 1.0, 2.0] {
+        let dir = Dir::new(&format!("over{value}"));
+        let mut db = dir.database();
+        within(&mut db, create).unwrap();
+        let mut store = Store::new();
+        let mut e = start(&mut store);
+        for value in [0.375, 1.0, 0.75] {
+            e.observe(&mut store, [(PROMPT, value), (WAITS, 1.0)])
+                .unwrap();
+        }
+        keep(&mut db, "pupil", &mut e);
+        let older = rows(&db, "knotrail_tick");
+        let was = e.session().revision_at(1);
+        e.intervene(&mut store, 0, PROMPT, Some(value)).unwrap();
+        if e.session().revision_at(1) == was {
+            continue;
+        }
+        keep(&mut db, "pupil", &mut e);
+        let (_, tick, content, digest) = &older[1];
+        let sql = "UPDATE knotrail_tick SET content=?1,digest=?2 WHERE tick=?3";
+        db.execute(sql, params![content, digest, tick]).unwrap();
+        assert!(matches!(inspect(&mut db, "pupil"), Err(Failed::Ticks)));
+        e.withdraw(&mut store, 1, WAITS).unwrap();
+        keep(&mut db, "pupil", &mut e);
+        tried += 1;
+        inspect(&mut db, "pupil").unwrap();
+    }
+    assert!(tried > 0);
+}

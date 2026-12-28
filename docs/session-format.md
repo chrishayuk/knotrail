@@ -199,17 +199,19 @@ A row whose digest does not match says nothing, and neither does one that names 
 
 **What a save does to them.** In the transaction that adds the entries of the log, every row that speaks for a place that changed is ended or dropped. Only then are new ones added, as far as there is room. A program that adds entries and knows nothing of results has to do the first part too, or drop all rows of the session.
 
+**A save knows which rows it has to find.** SQLite says nothing if rows are out of order in their tree or missing in an index: it finds fewer of them. So whoever ends rows of an occurrence compares what the search by occurrence finds with what the index by `until` says, or with all rows of the session, read in order and compared with their count. Each statement has to change as many rows as it should. If something does not fit, or SQLite calls one of these three tables malformed, nothing is written, and the save begins once more in a new transaction. That one reads everything again, since somebody else can have written meanwhile. It asks SQLite's `integrity_check` for the whole file, drops all rows of the three tables if these are still damaged and nothing else is, and writes the rows of this session anew. Before the commit the same check has to find nothing. The other sessions find no count then, and do the same when they are saved next.
+
 `knotrail_derived` counts: `rows`, their `bytes` and in `sum` their digests added up as for the ticks, four u64 one after the other. A row of `knotrail_placed` counts as 72 bytes, or 104 with a provenance, and a result as 121 bytes and its value. `turn` goes up with each save of the session that wrote results. Whoever finds another number than after his own last save writes all rows anew. The digest is that of `"knotrail.derived.4"`, `session` as 8 bytes, the digest of the last entry of the log of that session, or 32 zero bytes for the row of the results, and `turn`, `rows`, `sum`, `bytes` and `gaps`, each number as 8 bytes. All `bytes` together stay below the limit that the consumer sets. The results that no row names go first, then the rows whose span ends earliest.
 
 **`gaps` says whether something that held has no row.** It is zero only if every result that held when the session was saved still has its row, and the session that saved it had lost none. Then a place without a row was in doubt when the session was saved. Each row that is dropped for room adds one, in the row of the session it belonged to. Its value means nothing else.
 
-**Whoever opens a session must not use any of its rows unless all of them together are what `knotrail_derived` says of them,** in number, bytes and sum, and that row is there with a right digest. A row can be whole and still be wrong: an older one can speak for a tick at which it was closed since. Without the rows every result is in doubt, and can still be found by its cause. That is always right, because a cause names all that a result follows from.
+**Whoever opens a session must not use any of its rows unless all of them together are what `knotrail_derived` says of them,** in number, bytes and sum, they come in the order of `node` and `first` without overlapping, and that row is there with a right digest. A row can be whole and still be wrong: an older one can speak for a tick at which it was closed since. Without the rows every result is in doubt, and can still be found by its cause. That is always right, because a cause names all that a result follows from.
 
 **If `gaps` is not zero, if the rows are not used, or if a single row or its result is missing or damaged, every place without a whole row is lost.** That is more than being in doubt. A result that holds at the last tick can rest on one that is lost, and an occurrence that reads an earlier tick has a new result at each tick. So at the next tick everything above such an occurrence is in doubt, also if that occurrence itself is lost. A program that ends or drops rows without adding all new ones has to raise `gaps`.
 
 ### When a result was found wrong
 
-A Verified entry with a finding other than 0 says that the log leads to something else than a session once had. The receipt names the first difference only, others can rest on it, and other sessions share results by their cause. So **the transaction that adds such an entry drops all rows of `knotrail_placed` and `knotrail_result`**, of every session, and leaves a new row of `knotrail_derived` for each with `turn` 0 and `gaps` 1. There is no moment at which the entry is there and the results are too.
+A Verified entry with a finding other than 0 says that the log leads to something else than a session once had. The receipt names the first difference only, others can rest on it, and other sessions share results by their cause. So **the transaction that adds such an entry drops all rows of `knotrail_placed` and `knotrail_result`**, of every session, and leaves a new row of `knotrail_derived` for each with a `turn` that no save had and `gaps` 1. There is no moment at which the entry is there and the results are too. Dropping them goes the way of every [repair](#what-says-that-something-can-be-used): SQLite checks the whole file before and after, and in a file with other damage the save is refused and the entry is not there either.
 
 A session that was open then can still hold such a result. The sum of the numbers of refuted checkpoints in the rows of all sessions tells it: **whoever finds another sum than when it was opened or last saved writes no result,** gives up all that it holds and computes it again. If the row of a session is damaged the sum is not known, and nobody who counted before writes a result.
 
@@ -225,10 +227,11 @@ A session that was open then can still hold such a result. The sum of the number
 | `gaps` | What has no row was in doubt, and not lost | Checked by the digest, which covers the last entry of the log. Else doubted | No row is used |
 | `turn` | Nobody else saved results since | Checked by the same digest. Else doubted | The next save writes all rows anew |
 | No row in `knotrail_derived` | Nothing | Doubted | No row is used |
+| The order of rows in a tree, and an index | That a search finds what is there | Checked by what a save has to find, and at opening by order, count and sum. All of it only by the audit | A row that is missed is doubted. If it is in the way of a save, the last three tables are dropped |
 | The row of the results there | How much room they take | Made again by counting them | A save counts again. No answer rests on it |
 | `cause`, `codec` and `digest` of a result | This is the result of that cause | Checked by the digest, with the whole pin of the codec. The value is named again and compared with `identity` | It is damaged, and as good as missing |
 | `holders` | Who needs a result | Made again by counting. Only what goes first when room is short rests on it | A result goes too early, or too late |
-| The rows of ticks | On which commit a tick ran, and what counts there | Checked by digest and by the sum in the row of the session. Made again from the log | They are written anew. An evolution learns again, and until then a compaction is refused |
+| The rows of ticks | On which commit a tick ran, and what counts there | Checked by digest, by the sum in the row of the session and by their number. Made again from the log | They are written anew, those of others in order beside them. An evolution learns again, and until then a compaction is refused |
 | The row of a session | Where the log ends, and that sum | Checked by its digest and against the log | The session is refused by name |
 | The number of refuted checkpoints in it | Results from before are not shared | Checked by the digest of the row and against the log | The audit refuses the session. A result that nobody trusts any more could come back only if the number were too low |
 | The name of the methods in it | Which methods made all these results, and the graphs of an evolution | Checked by the digest of the row, compared at opening. That it names what the consumer does is trusted | No row is used. An evolution whose ticks then ran on other commits is refused |
@@ -237,7 +240,42 @@ A session that was open then can still hold such a result. The sum of the number
 
 A log that ends too early together with an older row of its session is an older file, and nothing in it says otherwise.
 
-**The repair** for derived data that the audit refuses is `Sessions::forget_results`. It drops the last three tables, and the next save of each session writes again what it knows. Opening and saving a session repairs its own rows as well.
+**The repair** for derived data that the audit refuses is `Sessions::forget_results`. It drops the last three tables, and the next save of each session writes again what it knows. Until then the audit still finds no count. Opening and saving a session repairs its own rows as well, and a save that meets damage in these tables does by itself what this call does.
+
+**Damage that no save meets can stay in the file.** An index that does not find a result is one case: the result is computed and stored again, within the limit in bytes. This costs time and changes no answer, neither after further saves nor in a backup. Only the audit names it, and `Sessions::forget_results` removes it.
+
+**Dropping rows must never make a file worse.** SQLite gives back every page that a tree names, also one that belongs to another tree, and reports no error. So from the moment that a save notices damage in what is derived, and always in `forget_results`, SQLite first checks all pages, the list of free ones and every tree. Before that nothing more is dropped or written over, and nothing is committed before the same check finds nothing. Rows are repaired only if every message is about the order, the entries of an index or the contents within the last three tables or the rows of ticks. Results are dropped, and rows of ticks are put in order and made again from the log. A page that is named twice, one that nobody names, damage in any other table and any message that is not known are refused as `Failed::File`, with the first message of SQLite, and nothing is written.
+
+SQLite does not know which rows a list has to hold. So in a repository both checks also compare the branches, notes and sessions with [the seal](ordered2-format.md#the-seal), and the second one the format, features, packs and those sums with what the first one saw. A difference is refused as `Failure::Damaged`, and nothing is written.
+
+**A session that is there is never reported as missing.** Whoever asks for one reads the list of all of them in order and compares it with the seal, and does not search in the index of names. If that index lacks a name, the session opens. If the list lacks it, that is `Failure::Damaged`.
+
+**After this refusal nothing at all may be written to the file, compactions included, by any process.** The open `Repository` remembers it in memory. From then on it refuses every write by the same name: saves, `forget_results`, publications, notes, branches and `compact`, as `Failed::File` or `Failure::File`. Reading, the audit and `backup` go on, since they are the ways out. Nothing is marked in the file. So another process, or a repository that is opened anew, finds out for itself when it meets the damage, and until then its writes can make the file worse. A compaction always finds out: it checks the whole database in the transaction that drops the rest, refuses any damage as `Failure::File` and repairs nothing. If only results or rows of ticks are damaged, the `Repository` stays open for writes, and `forget_results` makes the compaction possible again. `tables::save` works in a transaction of the caller, who has to keep to this himself.
+
+Rows that end and results that no longer fit are dropped by healthy saves without this check, because it reads the whole file.
+
+**A save reads the whole log of its session.** SQLite says that a row was written also if no search comes past it, and an entry from an earlier save can have changed. So before the commit, and after all else is written, a save reads all entries in order, as whoever opens the session does, follows the digests from the first to the last, and searches for the first entry, each new one and the row of the session. If an entry is missing, out of order or another one, new or old, the save is refused as `Unread::Damaged` and writes nothing, and the session in memory goes on. It does not hold the entries that were saved before, so it cannot be saved whole in another repository.
+
+This takes longer the longer the log is. A save of one more tick, in ms, least and median of 21, and in million instructions. Built for tests and measured once with [`tests/saving_cost.rs`](../tests/saving_cost.rs) on a busy Mac with 16 cores, whose load went from 36 at the start to 10 at the end. So the times are rough:
+
+| Entries | 82 bytes each | 4,170 bytes each |
+|---:|---:|---:|
+| 1,000 | 0.48, 0.57 (3.6) | 3.68, 4.22 (22) |
+| 10,000 | 3.57, 5.60 (28) | 33.97, 38.18 (197) |
+| 100,000 | 34.29, 44.24 (277) | 290.92, 297.06 (1,866) |
+
+Each save reads the whole history again, so saving after every tick costs more with every tick. **A long run saves every so many ticks.** A stop then loses the ticks since the last save.
+
+**The rows of ticks are made from the log and can be made again.** A save that meets a lost one makes all of them again. It does not look for one that it does not need, so such a row can stay lost. That costs nothing under the methods that the session was saved with. **An evolution opened under other methods is refused then,** as `Failed::Tick` or `Failed::Ticks`, because only these rows say what its ticks ran on. Opening it under its own methods and saving it makes them again. If nobody has these methods any more, it stays refused.
+
+**What a save does not notice in the log:**
+
+- **Damage that comes after the save.**
+- **Damage below pages that SQLite has in memory.** A connection does not read a page again that it read before and that no other connection changed through SQLite. If the file is damaged below it, a save by this connection can succeed although whoever reads the file is refused.
+
+**One kind of damage is not noticed by a save.** If a tree of results names a page of another tree of the same kind, for example of the log, and nothing contradicts itself, a save can put its rows into that page. Then other sessions can be lost. Only a check of the whole file shows this. `knotrail audit`, `Repository::check_file`, a compaction and the repair make one.
+
+**Damage elsewhere never drops a result.** A full disk, and damage in the log, in the ticks or in the list of sessions, are refused by what they are or repaired in their own table. If the end of a log is not the one that the row of its session names, the rows of that session stay and nobody relies on them.
 
 ### What a cause has in it, and who notices a change
 
@@ -263,7 +301,7 @@ A row that is taken over is not compared with a cause made anew. This is what st
 2. Read every entry in order. Check number, digest, kind and content. Compare the last one with the row.
 3. Work out which corrections count at each tick. Compare with the rows of the ticks, of which there must be one for each and no other.
 4. Compare the digest of each checkpoint with its entry, and the content with the entry before that, with the checkpoint before, with the commits and replacements in the log, and with the other checkpoints. Refuse a row that no Checkpoint entry names. Report a missing one as not checked. Whether a result is right, only the operations can tell.
-5. Add up the digests of these rows and compare with the row of the session. This notices a whole row from an earlier time. Rows and results are counted and added up in the same way, and a difference there costs time only.
+5. Add up the digests of these rows and compare with the row of the session. This notices a whole row from an earlier time. Rows and results are counted and added up in the same way, and a difference there costs time only. SQLite's `integrity_check` of the whole file notices what is out of order in the last three tables or missing in an index, and pages that are in the wrong tree.
 
 A reader that follows the calls once more with the consumer's operations compares the commit after each with that of the entry.
 

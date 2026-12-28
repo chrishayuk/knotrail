@@ -9,8 +9,10 @@ use crate::{
 };
 use rusqlite::{params, Connection, Transaction};
 
-/// Kinds that begin like this are the engine's own word, and it writes none yet.
+/// Kinds that begin like this are the engine's own word.
 const OURS: &str = "knotrail.";
+/// Where a repository comes from that was put in order.
+pub(super) const RECOVERED: &str = "knotrail.recovered";
 
 fn digest(sequence: i64, kind: &str, pin: &Pin) -> Pin {
     let row = Row::of("knotrail_note").number(sequence).text(kind);
@@ -23,15 +25,32 @@ pub(super) fn may_say(notes: &[Note]) -> Result<(), Failure> {
         None => Ok(()),
     }
 }
-/// Keep them. An equal one is kept once.
+/// The number of the last note. None was ever taken out, so it is how many there are. If
+/// it is not, the rows are out of order or some are lost, and another one could get the
+/// number of one that is there. The list could not be put in order then.
+fn last(tx: &Transaction<'_>, count: i64) -> Result<i64, Failure> {
+    let last = tx.prepare_cached(sql::LAST_NOTE)?;
+    let last: i64 = { last }.query_row([], |r| r.get(0))?;
+    seal::one_row(usize::from(last == count), Damage::Notes)?;
+    Ok(last)
+}
+/// Keep them. An equal one is kept once, unless the index that finds it is damaged.
+/// Then it can be there twice.
 pub(super) fn add(tx: &Transaction<'_>, notes: &[Note]) -> Result<(), Failure> {
+    if notes.is_empty() {
+        return Ok(());
+    }
     let (mut by, mut held) = (Tally::default(), vec![]);
+    let mut count = last(tx, seal::rows(tx, Damage::Notes)?)?;
     let mut add = tx.prepare_cached(sql::ADD_NOTE)?;
     for note in notes {
         let id = pin(&note.data);
-        match add.execute(params![note.kind, id, note.data])? {
+        match add.execute(params![count + 1, note.kind, id, note.data])? {
             0 => held.push((&note.kind, id)),
-            _ => by.add(&digest(tx.last_insert_rowid(), &note.kind, &id)),
+            _ => {
+                count = last(tx, count + 1)?;
+                by.add(&digest(count, &note.kind, &id));
+            }
         }
     }
     seal::change(tx, Damage::Notes, by)?;
@@ -74,6 +93,19 @@ fn all(db: &Connection, kind: Option<&str>) -> Result<Vec<Held>, Failure> {
 /// Refuse a damaged table.
 pub(super) fn check(db: &Connection) -> Result<(), Failure> {
     all(db, None).map(|_| ())
+}
+/// Refuse a damaged table, and content that does not have its digest. The sums do not
+/// cover the content.
+pub(super) fn check_content(db: &Connection) -> Result<(), Failure> {
+    check(db)?;
+    let mut stmt = db.prepare(sql::NOTE_CONTENTS)?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        if pin(row.get_ref(1)?.as_blob().map_err(rusqlite::Error::from)?) != row.get::<_, Pin>(0)? {
+            return Err(Failure::Damaged(Damage::Notes));
+        }
+    }
+    Ok(())
 }
 /// The content of all notes of one kind, oldest first.
 pub(super) fn of(db: &Connection, kind: &str) -> Result<Vec<Vec<u8>>, Failure> {

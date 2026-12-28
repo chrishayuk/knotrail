@@ -1,17 +1,17 @@
-//! Instructions that this process has retired. A busy machine changes them far
-//! less than it changes times.
+//! Instructions of this process so far, which other work on the machine changes little.
 
-/// None where the system does not tell.
-pub fn retired() -> Option<u64> {
-    #[cfg(target_os = "macos")]
-    // SAFETY: the structure is plain numbers, and the call fills the version of
-    // it that is asked for.
+#[cfg(target_os = "macos")]
+pub fn so_far() -> Option<u64> {
+    // SAFETY: the call fills in a plain structure of the version that it is told.
     unsafe {
         let mut usage: libc::rusage_info_v4 = std::mem::zeroed();
-        let to = (&raw mut usage).cast();
-        let failed = libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V4, to);
+        let into = (&raw mut usage).cast::<libc::rusage_info_t>();
+        let failed = libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V4, into);
         (failed == 0).then_some(usage.ri_instructions)
     }
-    #[cfg(not(target_os = "macos"))]
+}
+/// Nobody counts them here without further rights.
+#[cfg(not(target_os = "macos"))]
+pub fn so_far() -> Option<u64> {
     None
 }
