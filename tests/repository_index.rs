@@ -1,6 +1,7 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! An index is another copy of what is in its table, and can be damaged alone. SQLite
-//! believes it. The answer is what is in the table, or a refusal.
+//! believes it. The answer is what is in the table, or a refusal. A compaction beside such
+//! an index is always refused, since it would drop rows by it.
 #[path = "stored/named.rs"]
 mod named;
 #[allow(dead_code)]
@@ -20,7 +21,7 @@ use rusqlite::types::Value as Sql;
 use saved::{live, observed, Bytes, Sums, LIMITS, NODES};
 use std::{
     fs,
-    io::{Seek, SeekFrom, Write},
+    io::{Read, Seek, SeekFrom, Write},
     ops::Range,
     path::Path,
     sync::Arc,
@@ -199,6 +200,14 @@ const ACTS: [(&str, Act); 8] = [
         Some(is_same && notes(&copy).unwrap() && have(&copy, &hidden.commits))
     }),
 ];
+/// The names of all packs beside a database.
+fn packs(dir: &Path) -> Vec<String> {
+    let all = fs::read_dir(dir).unwrap();
+    let names = all.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    let mut packs: Vec<String> = names.filter(|name| name.ends_with(".pack")).collect();
+    packs.sort();
+    packs
+}
 fn named_sessions(file: &Path) -> i64 {
     let count = "SELECT count(*) FROM knotrail_session NOT INDEXED";
     let db = rusqlite::Connection::open(file).unwrap();
@@ -282,20 +291,41 @@ fn a_name_that_changed_in_an_index_alone_does_not_hide_the_row() {
             };
             let before = is_open.then(open);
             // Closing it would take the locks of SQLite away.
-            let mut bytes = fs::File::options().write(true).open(&file).unwrap();
+            let mut bytes = fs::File::options()
+                .read(true)
+                .write(true)
+                .open(&file)
+                .unwrap();
             bytes.seek(SeekFrom::Start(at as u64 + 1)).unwrap();
             bytes.write_all(&[whole[at + 1] ^ 1]).unwrap();
             // Whoever has it open reads its pages again after this.
             let db = rusqlite::Connection::open(&file).unwrap();
             db.execute_batch("PRAGMA user_version=1").unwrap();
             let (mut repo, sessions) = before.unwrap_or_else(open);
-            let said = sessions
-                .as_ref()
-                .and_then(|sessions| act(&hidden, &mut repo, sessions, &copy.0));
+            let mut stored = || {
+                let mut all = vec![];
+                bytes.seek(SeekFrom::Start(0)).unwrap();
+                bytes.read_to_end(&mut all).unwrap();
+                (
+                    all,
+                    fs::read(copy.0.join("graph-wal")).unwrap(),
+                    packs(&copy.0),
+                )
+            };
+            let said = match what == "compact" && is_in_index(at) {
+                // SQLite's own check finds this, and then nothing may be dropped.
+                true => {
+                    let before = stored();
+                    let refused = repo.compact(&hidden.store, &[], LIMIT);
+                    let is_named = matches!(refused, Err(Failure::File(_)));
+                    Some(is_named && stored() == before)
+                }
+                false => sessions
+                    .as_ref()
+                    .and_then(|sessions| act(&hidden, &mut repo, sessions, &copy.0)),
+            };
             outcomes[usize::from(said.is_some())] += 1;
             let is_right = match is_in_index(at) {
-                // SQLite checks the indexes too before anything is dropped.
-                true if what == "compact" => said.is_none(),
                 true => said == Some(true),
                 false => said != Some(false),
             };
