@@ -7,7 +7,7 @@ use super::{
 use crate::{pin, Error, Pin};
 use std::{
     borrow::Cow,
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     fmt,
     hash::{BuildHasherDefault, Hasher},
     io::Write,
@@ -46,15 +46,37 @@ impl Hasher for Prefix {
 pub(crate) type ByPin<T> = HashMap<Pin, T, BuildHasherDefault<Prefix>>;
 
 struct Attached<'b> {
+    pin: Pin,
     bytes: Cow<'b, [u8]>,
     verify: Verify,
 }
+impl Attached<'_> {
+    /// Bytes that this store has to itself.
+    fn own(&self) -> usize {
+        match &self.bytes {
+            Cow::Owned(bytes) => bytes.len(),
+            Cow::Borrowed(_) => 0,
+        }
+    }
+}
+/// How many segments that its repository lacks a store passes over at a time, when it
+/// looks for some to give up.
+const PASSED: usize = 8;
 
 /// Immutable segments and a rebuilt directory. Segments can borrow a mapping
 /// owned by the caller. The backing bytes must not change while borrowed.
 #[derive(Default)]
 pub struct Store<'b> {
-    segments: Vec<Attached<'b>>,
+    /// None where one was given up.
+    segments: Vec<Option<Attached<'b>>>,
+    /// Places in that list which are free.
+    free: Vec<usize>,
+    /// Segments with bytes of their own, and how many bytes. The next one to give up
+    /// comes first.
+    own: VecDeque<usize>,
+    own_bytes: usize,
+    /// See [`Store::hold_at_most`]. None without a limit.
+    most: Option<usize>,
     index: ByPin<(usize, Entry)>,
     mounted: Vec<Mounted<'b>>,
     /// What a repository holds besides, read when it is asked for.
@@ -83,7 +105,12 @@ impl<'b> Store<'b> {
     ) -> Result<(), Error> {
         let bytes = bytes.into();
         let entries = segment::open(&bytes, expected, verify)?;
-        self.insert(bytes, entries, verify);
+        let segment = Attached {
+            pin: expected,
+            bytes,
+            verify,
+        };
+        self.insert(segment, entries);
         Ok(())
     }
     /// Read a large segment in place, for example through a memory mapping.
@@ -104,20 +131,96 @@ impl<'b> Store<'b> {
     pub(crate) fn admit(&mut self, segment: Segment) -> Result<(), Error> {
         let pin = segment.pin();
         let entries = segment::open(segment.bytes(), pin, Verify::OnRead)?;
-        self.insert(Cow::Owned(segment.into_bytes()), entries, Verify::Now);
+        let segment = Attached {
+            pin,
+            bytes: Cow::Owned(segment.into_bytes()),
+            verify: Verify::Now,
+        };
+        self.insert(segment, entries);
+        self.trim();
         Ok(())
     }
-    fn insert(&mut self, bytes: Cow<'b, [u8]>, entries: Vec<Entry>, verify: Verify) {
-        let segment = self.segments.len();
-        self.segments.push(Attached { bytes, verify });
+    fn insert(&mut self, segment: Attached<'b>, entries: Vec<Entry>) {
+        let own = segment.own();
+        let at = self.free.pop().unwrap_or(self.segments.len());
+        match self.segments.get_mut(at) {
+            Some(slot) => *slot = Some(segment),
+            None => self.segments.push(Some(segment)),
+        }
+        if own > 0 {
+            self.own.push_back(at);
+            self.own_bytes += own;
+        }
         for e in entries {
-            self.index.entry(e.pin).or_insert((segment, e));
+            self.index.entry(e.pin).or_insert((at, e));
+        }
+    }
+    /// Keep about so many bytes of the graph in memory, from now on. Whatever goes is
+    /// read again from the repository when somebody asks for it, and checked.
+    ///
+    /// This counts for a store that [`Repository::load`](super::Repository::load) opened
+    /// with [`Verify::OnRead`]. Any other store has nothing to read again from and keeps
+    /// all. What was read from the repository can take one half, and new commits the
+    /// other, the oldest of which go first.
+    ///
+    /// A new commit goes only after all of it was read from the repository and found
+    /// whole. One that was never published stays, however much that is. If the files are
+    /// lost or put back to an older copy later, what went is missing: a read of it is
+    /// refused, and never taken for something that was not there.
+    ///
+    /// The store looks at this when a commit is admitted and when an
+    /// [`Evolution`](crate::compute::Evolution) changes something, so a single call can
+    /// go beyond the limit. Setting it again looks at once.
+    pub fn hold_at_most(&mut self, bytes: usize) {
+        self.most = (bytes < usize::MAX).then_some(bytes);
+        self.trim();
+    }
+    /// About how many bytes of the graph are in memory now, without what is mapped or
+    /// borrowed and without the directories.
+    pub fn in_memory(&self) -> usize {
+        self.own_bytes + self.outside.as_ref().map_or(0, Outside::known_bytes)
+    }
+    /// Give up what [`Store::hold_at_most`] leaves no room for.
+    pub(crate) fn trim(&mut self) {
+        let (Some(most), Some(outside)) = (self.most, &mut self.outside) else {
+            return;
+        };
+        let half = most / 2;
+        outside.forget_beyond(half);
+        let mut passed = 0;
+        for _ in 0..self.own.len() {
+            if self.own_bytes <= half || passed == PASSED {
+                break;
+            }
+            let Some(at) = self.own.pop_front() else {
+                break;
+            };
+            let Some(segment) = &self.segments[at] else {
+                continue;
+            };
+            let entries = segment::open(&segment.bytes, segment.pin, Verify::OnRead);
+            let entries = entries.unwrap_or_default();
+            // Read all of it, so that good bytes never go for damaged ones.
+            let is_there = |e: &Entry| outside.has_whole(&e.pin);
+            if entries.is_empty() || !entries.iter().all(is_there) {
+                self.own.push_back(at);
+                passed += 1;
+                continue;
+            }
+            self.own_bytes -= segment.own();
+            self.segments[at] = None;
+            self.free.push(at);
+            for e in entries {
+                if self.index.get(&e.pin).is_some_and(|(is, _)| *is == at) {
+                    self.index.remove(&e.pin);
+                }
+            }
         }
     }
     /// Stored objects and total segment bytes. An object that several segments
     /// hold can count more than once.
     pub fn size(&self) -> (usize, usize) {
-        let attached: usize = self.segments.iter().map(|s| s.bytes.len()).sum();
+        let attached: usize = self.segments.iter().flatten().map(|s| s.bytes.len()).sum();
         let mounted: usize = self.mounted.iter().map(Mounted::size).sum();
         let in_mounted: usize = self.mounted.iter().map(Mounted::len).sum();
         let (outside, more) = self.outside.as_ref().map_or((0, 0), Outside::size);
@@ -165,7 +268,7 @@ impl Objects for Store<'_> {
                 (None, None) => Err(Error::Missing),
             };
         };
-        let segment = &self.segments[*segment];
+        let segment = self.segments[*segment].as_ref().ok_or(Error::Missing)?;
         let body = entry.body(&segment.bytes);
         if segment.verify == Verify::OnRead && pin(body) != *id {
             return Err(Error::Damaged);

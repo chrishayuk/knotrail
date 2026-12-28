@@ -164,6 +164,7 @@ impl<O: Evolve> Evolution<O> {
         store: &mut Store<'_>,
         values: impl IntoIterator<Item = (Id, O::Value)>,
     ) -> Outcome<Evolved, O> {
+        store.trim();
         self.session.restart();
         let tick = self.session.ticks();
         self.session.begin();
@@ -225,6 +226,7 @@ impl<O: Evolve> Evolution<O> {
         is_unknown: bool,
         change: impl FnOnce(&mut Session<O>, &Store<'_>) -> Outcome<(), O>,
     ) -> Outcome<Evolved, O> {
+        store.trim();
         self.session.restart();
         self.session.begin();
         let run = |evolution: &mut Self| {
