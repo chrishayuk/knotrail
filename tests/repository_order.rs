@@ -985,6 +985,26 @@ fn no_backup_is_made_with_a_page_that_is_there_twice() {
         assert!(was == fs::read(copy.file()).unwrap(), "{pair:?}");
     }
 }
+/// The parts that are there are in order and begin with the first, and the rest is not
+/// there. A copy would look whole to whoever does not ask for the last one.
+#[test]
+fn no_backup_is_made_without_the_last_parts() {
+    let table = Table::new("order-end", 6);
+    let copy = table.desk.scratch.copy("order-end-act");
+    let file = copy.file();
+    let before = rows(&file, PARTS);
+    first_child_for_all(&file, PARTS);
+    let left = rows(&file, PARTS);
+    assert!(!left.is_empty() && left.len() < before.len() && before.starts_with(&left));
+    let was = fs::read(&file).unwrap();
+    let to = backup_in(&copy.0);
+    let out = quick(&file).unwrap().backup(&to);
+    assert_eq!(damaged(out), Damage::Segments);
+    assert!(nothing_left(&to));
+    let failure = no_recovery(&file, "the last parts");
+    assert_eq!(damaged::<()>(Err(failure)), Damage::Segments);
+    assert!(was == fs::read(&file).unwrap());
+}
 /// Every other page can still be found there, and a commit that needs no other loads when
 /// it is read piece by piece. Publishing goes on until sixteen segments are due to be
 /// joined. A join would remove a part at both places of the page, so it is refused.
