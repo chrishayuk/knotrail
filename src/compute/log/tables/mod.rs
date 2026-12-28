@@ -197,7 +197,10 @@ impl From<Unread> for Failed {
 }
 impl<F: Into<Failure>> From<F> for Failed {
     fn from(failure: F) -> Self {
-        Self::Store(failure.into())
+        match failure.into() {
+            Failure::File(said) => Self::File(said),
+            failure => Self::Store(failure),
+        }
     }
 }
 /// Which rows belong to a session.

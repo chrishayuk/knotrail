@@ -93,7 +93,7 @@ fn told(failure: Failure) -> Error {
         Failure::Graph(e) => e,
         Failure::Io(_) | Failure::Database(_) => Error::Unread,
         // Only a write says these.
-        Failure::Committed(_) | Failure::Unnamed { .. } => Error::Unread,
+        Failure::Committed(_) | Failure::File(_) | Failure::Unnamed { .. } => Error::Unread,
     }
 }
 impl Source for Shelf {

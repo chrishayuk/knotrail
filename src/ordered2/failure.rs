@@ -18,6 +18,11 @@ pub enum Failure {
     /// repository where its file is now.
     #[cfg(feature = "sqlite")]
     Committed(Box<Failure>),
+    /// SQLite's check of the whole file found this damage, now or in an earlier call on
+    /// this [`Repository`](super::Repository), and it cannot be repaired. Nothing was
+    /// written, and nobody may write to the file any more. Go on from a backup.
+    #[cfg(feature = "sqlite")]
+    File(String),
     /// It cannot be read which commits a saved session needs. So a compaction
     /// dropped nothing.
     #[cfg(feature = "sqlite")]
@@ -38,6 +43,12 @@ impl fmt::Display for Failure {
             #[cfg(feature = "sqlite")]
             Self::Committed(e) => write!(f, "it was written, and then something failed: {e}"),
             #[cfg(feature = "sqlite")]
+            Self::File(said) => write!(
+                f,
+                "nothing was written, because the file is damaged: {said}. Do not write to it any \
+                 more, and go on from a backup"
+            ),
+            #[cfg(feature = "sqlite")]
             Self::Unnamed { session, why } => write!(
                 f,
                 "nothing was dropped, because it is not known which commits the saved session \
@@ -53,7 +64,7 @@ impl error::Error for Failure {
             Self::Graph(e) => e.source(),
             Self::Io(e) => e.source(),
             #[cfg(feature = "sqlite")]
-            Self::Database(_) | Self::Unnamed { .. } => None,
+            Self::Database(_) | Self::File(_) | Self::Unnamed { .. } => None,
             #[cfg(feature = "sqlite")]
             Self::Committed(e) => e.source(),
         }

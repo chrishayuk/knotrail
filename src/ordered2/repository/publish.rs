@@ -207,6 +207,7 @@ impl Repository {
         &mut self,
         write: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
+        self.is_writable()?;
         let tx = begin(&mut self.db, &self.place, &self.files)?;
         let out = write(&tx)?;
         tx.commit().map_err(Failure::from)?;
@@ -503,6 +504,7 @@ impl Repository {
             let tips = heads(db)?.into_iter().map(|(_, tip, _)| tip);
             Ok(tips.chain(roots(db)?).collect())
         };
+        self.is_writable()?;
         let tips = {
             let tx = self.db.unchecked_transaction()?;
             // A compaction for nothing would take long.
