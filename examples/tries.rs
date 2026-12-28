@@ -49,6 +49,8 @@ const STATES: u64 = 3;
 const LINKS: u64 = 200;
 const BACK: u64 = 3;
 const TRIES: u64 = 2_000;
+/// The use through which a sum reads itself a tick back.
+const GOES_ON: Id = 1 << 40;
 /// How many inputs the one operation of a wide graph reads.
 const WIDTHS: [(&str, u64); 3] = [("wide_40", 40), ("wide_360", 360), ("wide_3600", 3_600)];
 
@@ -63,6 +65,10 @@ impl Operations for Rules {
     }
     fn identity(&self, value: &f64) -> Pin {
         pin(&value.to_bits().to_le_bytes())
+    }
+    /// Only one use reads the past: what goes on from tick to tick.
+    fn delay(&self, edge: &Outgoing<'_>) -> u64 {
+        u64::from(edge.id == GOES_ON)
     }
     /// On the board only values count. The chain keeps all history.
     fn dependence(&self, _: &Outgoing<'_>, target: &Occurrence<'_>) -> Dependence {
@@ -260,6 +266,55 @@ fn evolve_long(
         "without the evolution live_kb={:.0} -> {:.0}",
         all as f64 / 1e3,
         counting::live() as f64 / 1e3
+    );
+    Ok(())
+}
+/// What a correction costs by how much rests on it, 1,600 ticks back.
+fn evolve_reach(graph: Vec<Declared>, cells: u64, ticks: u64, mode: &str) -> Outcome<()> {
+    const BACK: u64 = 1_600;
+    let learner = 1_000_001 + cells;
+    let (total, goes_on, shows) = (cells + 91, learner + 1, learner + 2);
+    let sum = |uses| Ok::<_, GraphError>((Body::new(SUM, 1, &[])?, uses));
+    let mut graph = graph;
+    graph.push((learner, Body::new(LEARN, 1, &[])?, vec![]));
+    let (body, uses) = sum(vec![reads(GOES_ON, goes_on, &[])?])?;
+    graph.push((goes_on, body, uses));
+    let both = vec![
+        reads(GOES_ON + 1, goes_on, &[])?,
+        reads(GOES_ON + 2, total, &[])?,
+    ];
+    let (body, uses) = sum(both)?;
+    graph.push((shows, body, uses));
+    let mut store = Store::new();
+    let all = graph.into_iter().map(Ok::<_, GraphError>);
+    let tip = load(&store, SOURCE, all)?.admit(&mut store)?;
+    let first = Graph::open(&store, tip)?;
+    let mut evolution = Evolution::new(Rules(1), &first, Options::DEFAULT)?;
+    for tick in 0..ticks {
+        let given = (1..=cells).map(|cell| (cell, (scatter(tick + cell, 5)) as f64));
+        evolution.observe(&mut store, given.chain([(learner, tick as f64)]))?;
+        if mode.contains("release") && tick % 100 == 99 {
+            evolution.release(&store, tick - 49)?;
+        }
+    }
+    // A cell of one tick, what every later tick goes on from, and what a learner
+    // concluded, which every later graph has until the same cell is declared again.
+    let node = match mode {
+        m if m.contains("little") => 5,
+        m if m.contains("results") => goes_on,
+        _ => learner,
+    };
+    let (at, before) = (ticks - BACK, counting::live());
+    let (start, begun) = (instructions::retired().unwrap_or(0), Instant::now());
+    let done = evolution.intervene(&mut store, at, node, Some(at as f64 + 0.25 + 1e6))?;
+    println!(
+        "{mode} million={:.1} ms={:.0} examined={} commits={} live_mb={:.0} -> {:.0}",
+        (instructions::retired().unwrap_or(0) - start) as f64 / 1e6,
+        begun.elapsed().as_secs_f64() * 1e3,
+        done.trace.events().count(),
+        done.commits.len(),
+        before as f64 / 1e6,
+        counting::live() as f64 / 1e6
     );
     Ok(())
 }
@@ -546,6 +601,10 @@ fn run() -> Outcome<()> {
             Ok(probe.intervene(&g, 0, scatter(n, cells), Some(n as f64 + 2.0))?)
         })?;
         keep(name, &mut session, &g, cells, tries.min(300), built)?;
+    }
+    if let Some(mode) = only.as_ref().filter(|name| name.starts_with("reach_")) {
+        let graph = groups(90).collect::<Result<_, _>>()?;
+        return evolve_reach(graph, 90 * 8, tries, mode);
     }
     if only
         .as_deref()
