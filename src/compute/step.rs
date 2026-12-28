@@ -7,7 +7,7 @@ use super::{
     meter::Meter,
     order::Order,
     progress::SavedIn,
-    revisions::Graphs,
+    revisions::{Graphs, Opened},
     rows::Known,
     stale::Stale,
     timeline::{Held, Kept, Timeline},
@@ -16,10 +16,11 @@ use super::{
     Call, Dependence, Input, Operations, Outcome, Place, Read, Refusal, Schedule, Wait,
 };
 use crate::{
-    ordered2::{Lookups, Maps, Occurrence, Outgoing},
+    ordered2::{Maps, Occurrence, Outgoing},
     Error, Id, Pin,
 };
 use std::{
+    cell::OnceCell,
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
     time::{Duration, Instant},
@@ -220,6 +221,18 @@ impl<'k, V> Link<'k, V> {
         }
     }
 }
+/// The graph of a tick, opened again only if the last one was another.
+fn last_at<'l, 'r, 'g>(
+    last: &'l mut Option<(u64, Opened<'r, 'g>)>,
+    graphs: &'r Graphs<'_, 'g>,
+    at: u64,
+) -> Result<&'l Opened<'r, 'g>, Error> {
+    let opened = match last.take_if(|(tick, _)| *tick == at) {
+        Some(opened) => opened,
+        None => (at, graphs.at(at)?),
+    };
+    Ok(&last.insert(opened).1)
+}
 /// Uses whose input is pending although the operation needs it.
 fn awaited<O: Operations>(
     ops: &O,
@@ -282,6 +295,8 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
     ) -> Result<BTreeSet<Place>, Error> {
         let mut missing = BTreeSet::new();
         let here = self.graphs.revisions.at(tick).ok_or(Error::Missing)?;
+        // Most uses read the same tick as the one before them.
+        let mut last: Option<(u64, Opened<'_, 'g>)> = None;
         for (slot, (edge, link)) in uses.iter().zip(links).enumerate() {
             if !is_chosen(edge) {
                 continue;
@@ -294,18 +309,20 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
                 continue;
             };
             // The target may be newer than the tick this reads.
-            let graph = self.graphs.at(at)?;
-            if at < tick && !graph.has_node(edge.target)? {
+            if at < tick && !last_at(&mut last, self.graphs, at)?.has_node(edge.target)? {
                 *link = Link::BeforeStart;
                 continue;
             }
             match self.known(fresh, (at, edge.target)) {
                 Some((kept, provenance)) => {
                     // The target may have been declared otherwise at that tick.
-                    let is_here = || at == tick || graph.graph().commit() == here;
+                    let is_here = || at == tick || self.graphs.revisions.at(at) == Some(here);
                     let dependence = match said {
                         Some(said) if is_here() => said.dependence,
-                        _ => self.ops.dependence(edge, &graph.node(edge.target)?),
+                        _ => {
+                            let graph = last_at(&mut last, self.graphs, at)?;
+                            self.ops.dependence(edge, &graph.node(edge.target)?)
+                        }
                     };
                     *link = Link::Kept {
                         kept,
@@ -367,10 +384,18 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         let meter = self.meter;
         meter.proceed()?;
         let (tick, id) = place;
-        let graph = self.graphs.at(tick)?;
+        // Opened only if something is not known already.
+        let graph = OnceCell::new();
+        let open = || match graph.get() {
+            Some(graph) => Ok(graph),
+            None => {
+                let opened = self.graphs.at(tick)?;
+                Ok::<&Opened<'_, 'g>, Error>(graph.get_or_init(|| opened))
+            }
+        };
         // Whoever shares nothing checks what is known, so it looks for itself.
         let row = self.graphs.kept(tick, id).filter(|_| self.shares);
-        let node = row.map_or_else(|| graph.node(id), |row| Ok(row.node()))?;
+        let node = row.map_or_else(|| open()?.node(id), |row| Ok(row.node()))?;
         if let Some(value) = self.evidence.replacement(place) {
             let identity = self.ops.identity(value);
             let cause = Cause::operation(&Method::of(self.ops, &node), &node);
@@ -392,7 +417,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         };
         let uses = match row.and_then(Known::uses) {
             Some(uses) => uses.collect(),
-            None => graph.complete_row(id)?.into_uses(),
+            None => open()?.complete_row(id)?.into_uses(),
         };
         let uses = &uses[..];
         meter.read(uses.len())?;
@@ -404,7 +429,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         if !missing.is_empty() {
             return Ok(Step::Needs(missing.into_iter().collect()));
         }
-        let found = self.find(&graph, place)?;
+        let found = self.find(open, place)?;
         let mut waits = awaited(self.ops, uses, &links);
         let mut consulted = Slots::default();
         if waits.is_empty() && uses.iter().any(is_candidate) {
@@ -457,7 +482,14 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         Ok(Step::Ready(ready))
     }
     /// What there is under the topics that an operation watches.
-    fn find(&self, graph: &Lookups<'g>, (tick, id): Place) -> Result<Found<'g>, Refusal<O::Error>> {
+    fn find<'r>(
+        &self,
+        open: impl Fn() -> Result<&'r Opened<'r, 'g>, Error>,
+        (tick, id): Place,
+    ) -> Result<Found<'g>, Refusal<O::Error>>
+    where
+        'g: 'r,
+    {
         let mut found = Found::new();
         let index = self.graphs.index.as_ref();
         let watched = index.map_or(Ok(None), |index| index.watched_by(id))?;
@@ -470,7 +502,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
                 ids.push(id);
             }
             ids.sort_unstable();
-            let nodes = ids.into_iter().map(|id| graph.node(id));
+            let nodes = ids.into_iter().map(|id| open()?.node(id));
             found.insert(topic, nodes.collect::<Result<_, _>>()?);
         }
         Ok(found)

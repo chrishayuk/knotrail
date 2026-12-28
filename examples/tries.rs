@@ -14,8 +14,10 @@ mod instructions;
 mod support;
 
 use knotrail::{
-    compute::{Call, Dependence, Operations, Options, Probe, Session, Trace},
-    ordered2::{load, Body, Declared, EdgeDecl, Graph, Occurrence, Outgoing, Store, Value},
+    compute::{Call, Dependence, Evolution, Evolve, Operations, Options, Probe, Session, Trace},
+    ordered2::{
+        commit, load, Body, Declared, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value,
+    },
     pin, Error as GraphError, Id, Pin,
 };
 use std::{env, time::Instant};
@@ -31,6 +33,7 @@ const MATCH: &str = "Match";
 const TERM: &str = "Term";
 /// Adds what it reads and what was observed for it.
 const SUM: &str = "Sum";
+const LEARN: &str = "Learn";
 const READS: &str = "READS";
 const MASK: &str = "mask";
 const WEIGHT: &str = "weight";
@@ -49,7 +52,9 @@ const TRIES: u64 = 2_000;
 /// How many inputs the one operation of a wide graph reads.
 const WIDTHS: [(&str, u64); 3] = [("wide_40", 40), ("wide_360", 360), ("wide_3600", 3_600)];
 
-struct Rules;
+/// How often each operation computes its value. What a second time adds is the
+/// cost of the consumer.
+struct Rules(u32);
 impl Operations for Rules {
     type Value = f64;
     type Error = ();
@@ -67,6 +72,14 @@ impl Operations for Rules {
         }
     }
     fn run(&self, call: Call<'_, f64>) -> Result<f64, ()> {
+        for _ in 1..self.0 {
+            std::hint::black_box(value(std::hint::black_box(&call))?);
+        }
+        value(&call)
+    }
+}
+fn value(call: &Call<'_, f64>) -> Result<f64, ()> {
+    {
         let inputs = call.inputs.iter();
         let sum = || {
             inputs
@@ -90,6 +103,111 @@ impl Operations for Rules {
             _ => call.observed.copied().unwrap_or(0.0) + sum(),
         })
     }
+}
+impl Evolve for Rules {
+    fn is_editor(&self, node: &Occurrence<'_>) -> bool {
+        node.record.label == LEARN
+    }
+    /// Declares one cell anew, and says how many ticks there were.
+    fn edits(&self, node: &Occurrence<'_>, value: &f64) -> Vec<Edit> {
+        let tick = *value as u64;
+        let count = Body::new(CELL, 1, &[("count", Value::Uint(tick + 1))]);
+        let cell = scatter(tick, node.id - 1_000_001);
+        count.map_or(vec![], |body| vec![Edit::PutNode(cell, body)])
+    }
+}
+/// A graph that learns: each tick runs on what the one before it declared.
+fn evolve(name: &str, times: u32, cells: u64, graph: Vec<Declared>, steps: u64) -> Outcome<()> {
+    let learner = (1_000_001 + cells, Body::new(LEARN, 1, &[])?, vec![]);
+    let mut store = Store::new();
+    let all = graph.into_iter().chain([learner]).map(Ok::<_, GraphError>);
+    let tip = load(&store, SOURCE, all)?.admit(&mut store)?;
+    let first = Graph::open(&store, tip)?;
+    let mut evolution = Evolution::new(Rules(times), &first, Options::DEFAULT)?;
+    let time = |what: &str, count: u64, run: &mut dyn FnMut(u64) -> Outcome<()>| {
+        let (start, begun) = (instructions::retired(), Instant::now());
+        (0..count).try_for_each(&mut *run)?;
+        let us = begun.elapsed().as_secs_f64() * 1e6 / count as f64;
+        let took = instructions::retired()
+            .zip(start)
+            .map_or(0, |(end, start)| end - start);
+        println!(
+            "{name}_{what} thousand_instructions={:.1} live_kb={:.0} us={us:.1}",
+            took as f64 / count as f64 / 1e3,
+            counting::live() as f64 / 1e3
+        );
+        Outcome::Ok(())
+    };
+    let observed = |tick: u64| {
+        let given = (1..=cells).map(|cell| (cell, 1.0));
+        given
+            .chain([(1_000_001 + cells, tick as f64)])
+            .collect::<Vec<_>>()
+    };
+    let warm = 3;
+    for tick in 0..warm {
+        evolution.observe(&mut store, observed(tick))?;
+    }
+    time("tick", steps, &mut |n| {
+        evolution.observe(&mut store, observed(warm + n))?;
+        Ok(())
+    })?;
+    let last = warm + steps - 1;
+    // A correction at the last tick, and one that ten ticks follow.
+    for (what, tick) in [("fix_last", last), ("fix_past", last - 10)] {
+        time(what, steps, &mut |n| {
+            let value = Some(n as f64 + 2.0);
+            evolution.intervene(&mut store, tick, scatter(n, cells), value)?;
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+/// The same for long, with a correction now and then. Says what each part cost, to
+/// show whether it grows.
+fn evolve_long(times: u32, cells: u64, graph: Vec<Declared>, ticks: u64) -> Outcome<()> {
+    const PARTS: u64 = 8;
+    /// Ticks from one correction to the next, and how far each reaches back.
+    const EACH: u64 = 10;
+    let learner = 1_000_001 + cells;
+    let node = (learner, Body::new(LEARN, 1, &[])?, vec![]);
+    let mut store = Store::new();
+    let all = graph.into_iter().chain([node]).map(Ok::<_, GraphError>);
+    let tip = load(&store, SOURCE, all)?.admit(&mut store)?;
+    let first = Graph::open(&store, tip)?;
+    let mut evolution = Evolution::new(Rules(times), &first, Options::DEFAULT)?;
+    let mut tick = 0;
+    for part in 0..PARTS {
+        let (mut observing, mut correcting, mut corrections) = (0, 0, 0);
+        for _ in 0..ticks / PARTS {
+            let given = (1..=cells).map(|cell| (cell, (scatter(tick + cell, 5)) as f64));
+            let given: Vec<_> = given.chain([(learner, tick as f64)]).collect();
+            let start = instructions::retired().unwrap_or(0);
+            evolution.observe(&mut store, given)?;
+            let end = instructions::retired().unwrap_or(0);
+            observing += end - start;
+            if tick % EACH == EACH - 1 {
+                let value = Some(tick as f64 + 0.5);
+                let at = tick + 1 - EACH;
+                evolution.intervene(&mut store, at, scatter(tick, cells), value)?;
+                correcting += instructions::retired().unwrap_or(0) - end;
+                corrections += 1;
+            }
+            tick += 1;
+        }
+        println!(
+            "evolve_long part={part} ticks={tick} tick_thousand={:.0} correction_thousand={:.0} live_kb={:.0}",
+            observing as f64 / (ticks / PARTS) as f64 / 1e3,
+            correcting as f64 / corrections.max(1) as f64 / 1e3,
+            counting::live() as f64 / 1e3
+        );
+    }
+    let last = tick - 1;
+    println!(
+        "evolve_long end cause={:?}",
+        evolution.session().cause(last, cells + 91)
+    );
+    Ok(())
 }
 fn reads(id: Id, target: Id, properties: &[(&str, Value<'_>)]) -> Result<EdgeDecl, GraphError> {
     Ok(EdgeDecl {
@@ -205,10 +323,91 @@ fn measure(
     );
     Ok(())
 }
+/// Changes that stay, one after another, and what the session took to build.
+fn keep(
+    name: &str,
+    session: &mut Session<Rules>,
+    graph: &Graph<'_>,
+    cells: u64,
+    steps: u64,
+    built: u64,
+) -> Outcome<()> {
+    let start = instructions::retired();
+    let calls = counting::calls();
+    for n in 0..steps {
+        session.intervene(graph, 0, scatter(n, cells), Some(n as f64 + 2.0))?;
+    }
+    let took = instructions::retired()
+        .zip(start)
+        .map_or(0, |(end, start)| end - start);
+    println!(
+        "{name}_kept thousand_instructions={:.1} allocations={:.0} first_million_instructions={:.2} live_kb={:.0}",
+        took as f64 / steps as f64 / 1e3,
+        (counting::calls() - calls) as f64 / steps as f64,
+        built as f64 / 1e6,
+        counting::live() as f64 / 1e3,
+    );
+    Ok(())
+}
+fn session_of(times: u32, g: &Graph<'_>, cells: u64, is_wide: bool) -> Outcome<Session<Rules>> {
+    let mut session = Session::new(Rules(times), g, Options::DEFAULT)?;
+    if is_wide {
+        assert!(session.skip_provenance(g)?);
+    }
+    session.observe(g, (1..=cells).map(|cell| (cell, 1.0)))?;
+    Ok(session)
+}
+/// Each step declares one cell anew, and the session goes on with that commit.
+fn learn(
+    name: &str,
+    mut session: Session<Rules>,
+    mut store: Store<'_>,
+    mut tip: Pin,
+    cells: u64,
+    steps: u64,
+) -> Outcome<()> {
+    let mut took = 0;
+    for n in 0..steps {
+        let count = Body::new(CELL, 1, &[("count", Value::Uint(n + 1))])?;
+        let edits = [Edit::PutNode(scatter(n, cells), count)];
+        tip = commit(&store, &[tip], &edits)?.admit(&mut store)?;
+        let graph = Graph::open(&store, tip)?;
+        let start = instructions::retired();
+        session.revise(&graph)?;
+        took += instructions::retired()
+            .zip(start)
+            .map_or(0, |(end, start)| end - start);
+    }
+    println!(
+        "{name}_learned thousand_instructions={:.1}",
+        took as f64 / steps as f64 / 1e3
+    );
+    Ok(())
+}
+/// Like a learned model with counts: links under groups of 8, and a reader over
+/// all groups.
+fn groups(width: u64) -> impl Iterator<Item = Result<Declared, GraphError>> {
+    const EACH: u64 = 8;
+    let cells = width * EACH;
+    (1..=cells + width + 1).map(move |id| {
+        if id <= cells {
+            return Ok((id, Body::new(CELL, 1, &[])?, vec![]));
+        }
+        let from: Vec<Id> = match id <= cells + width {
+            true => (1..=EACH).map(|n| (id - cells - 1) * EACH + n).collect(),
+            false => (cells + 1..=cells + width).collect(),
+        };
+        let uses = (1..)
+            .zip(from)
+            .map(|(slot, from)| reads(id * 10_000 + slot, from, &[]));
+        Ok((id, Body::new(SUM, 1, &[])?, uses.collect::<Result<_, _>>()?))
+    })
+}
 fn run() -> Outcome<()> {
     let mut args = env::args().skip(1);
     let tries = args.next().map_or(Ok(TRIES), |n| n.parse())?;
-    let only = args.next();
+    let only = args.next().filter(|name| name != "all");
+    let times = args.next().map_or(Ok(1), |n| n.parse())?;
     let is_wanted = |name: &str| only.as_ref().is_none_or(|only| only == name);
     if is_wanted("board") {
         let mut store = Store::new();
@@ -216,7 +415,7 @@ fn run() -> Outcome<()> {
         let g = Graph::open(&store, tip)?;
         let (last, uses) = g.counts()?;
         println!("board operations={last} uses={uses}");
-        let mut session = Session::new(Rules, &g, Options::DEFAULT)?;
+        let mut session = Session::new(Rules(times), &g, Options::DEFAULT)?;
         assert!(session.skip_provenance(&g)?);
         let state = |n: u64| (scatter(n, STATES) - 1) as f64;
         session.observe(&g, (1..=CELLS).map(|cell| (cell, state(cell))))?;
@@ -239,7 +438,7 @@ fn run() -> Outcome<()> {
         let tip = load(&store, SOURCE, chain())?.admit(&mut store)?;
         let g = Graph::open(&store, tip)?;
         println!("chain operations={LINKS} uses={}", g.counts()?.1);
-        let mut session = Session::new(Rules, &g, Options::DEFAULT)?;
+        let mut session = Session::new(Rules(times), &g, Options::DEFAULT)?;
         session.observe(&g, [(1, 1.0)])?;
         // Everything behind the change follows, half of the chain on average.
         measure(
@@ -253,16 +452,63 @@ fn run() -> Outcome<()> {
             Ok(probe.observe(&g, [(1, 1.0), (scatter(n, LINKS), n as f64)])?)
         })?;
     }
-    for (name, width) in WIDTHS.into_iter().filter(|(name, _)| is_wanted(name)) {
+    let shapes = WIDTHS.into_iter().chain([("groups_360", 360)]);
+    for (name, width) in shapes.filter(|(name, _)| is_wanted(name)) {
         let mut store = Store::new();
-        let tip = load(&store, SOURCE, wide(width))?.admit(&mut store)?;
+        let is_wide = name.starts_with("wide");
+        let (tip, cells) = match is_wide {
+            true => (load(&store, SOURCE, wide(width))?.admit(&mut store)?, width),
+            false => (
+                load(&store, SOURCE, groups(width))?.admit(&mut store)?,
+                width * 8,
+            ),
+        };
         let g = Graph::open(&store, tip)?;
-        let mut session = Session::new(Rules, &g, Options::DEFAULT)?;
-        assert!(session.skip_provenance(&g)?);
-        session.observe(&g, (1..=width).map(|cell| (cell, 1.0)))?;
-        measure(name, &mut session, width + 1, tries, &|probe, n| {
-            Ok(probe.intervene(&g, 0, scatter(n, width), Some(n as f64 + 2.0))?)
+        let last = g.counts()?.0;
+        let start = instructions::retired();
+        let mut session = session_of(times, &g, cells, is_wide)?;
+        let built = instructions::retired()
+            .zip(start)
+            .map_or(0, |(end, start)| end - start);
+        // Before any trial has kept what it read.
+        keep(
+            &format!("{name}_untried"),
+            &mut session,
+            &g,
+            cells,
+            tries.min(300),
+            built,
+        )?;
+        {
+            let mut store = Store::new();
+            let tip = match is_wide {
+                true => load(&store, SOURCE, wide(width))?.admit(&mut store)?,
+                false => load(&store, SOURCE, groups(width))?.admit(&mut store)?,
+            };
+            let session = session_of(times, &Graph::open(&store, tip)?, cells, is_wide)?;
+            learn(name, session, store, tip, cells, tries.min(300))?;
+        }
+        measure(name, &mut session, last, tries, &|probe, n| {
+            Ok(probe.intervene(&g, 0, scatter(n, cells), Some(n as f64 + 2.0))?)
         })?;
+        keep(name, &mut session, &g, cells, tries.min(300), built)?;
+    }
+    if only.as_deref() == Some("evolve_long") {
+        let graph = groups(90).collect::<Result<_, _>>()?;
+        return evolve_long(times, 90 * 8, graph, tries);
+    }
+    let steps = tries.min(30);
+    if is_wanted("evolve_wide_360") {
+        let graph = wide(360).collect::<Result<_, _>>()?;
+        evolve("evolve_wide_360", times, 360, graph, steps)?;
+    }
+    if is_wanted("evolve_wide_3600") {
+        let graph = wide(3_600).collect::<Result<_, _>>()?;
+        evolve("evolve_wide_3600", times, 3_600, graph, steps)?;
+    }
+    if is_wanted("evolve_groups_360") {
+        let graph = groups(360).collect::<Result<_, _>>()?;
+        evolve("evolve_groups_360", times, 360 * 8, graph, steps)?;
     }
     Ok(())
 }
