@@ -178,6 +178,11 @@ impl<C: Codec> Sessions<C> {
     /// one does not go on from. After a refusal the file and the session are as
     /// they were.
     ///
+    /// **A saved session keeps its name.** Saving it under a second one is refused as
+    /// [`Error::Stale`] too, although nobody else saved anything: there is no log
+    /// under that name that this session could go on from. The same holds for an
+    /// evolution. To have another one, begin it anew and tell it the same.
+    ///
     /// **[`Failure::Committed`] is no refusal.** Everything was saved, and the file was
     /// moved or replaced meanwhile. Open the session again where it is now. This one
     /// cannot be saved any more.

@@ -7,7 +7,6 @@ use knotrail::{
 use rusqlite::types::Value;
 
 pub const NAME: &str = "main";
-pub const OTHER: &str = "other";
 pub const ROOMY: u64 = 1 << 20;
 pub const NODES: Id = 4;
 const YESTERDAY: &str = "YESTERDAY";
