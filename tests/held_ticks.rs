@@ -46,6 +46,35 @@ fn a_limit_changes_no_answer_and_no_charge() {
         "{met:?}"
     );
 }
+/// One that holds the results of so many ticks, after some.
+fn limited(store: &mut Store<'_>, held: u64, ticks: u64) -> Evolution<Pupil> {
+    let first = build(store, &[], &base(0.25));
+    let first = Graph::open(store, first).unwrap();
+    let options = Options {
+        held_ticks: held,
+        ..LIMITS
+    };
+    let mut e = Evolution::new(Pupil::new(7), &first, options).unwrap();
+    for tick in 0..ticks {
+        let values = [(PROMPT, tick as f64), (WAITS, 1.0)];
+        e.observe(store, values).unwrap();
+    }
+    e
+}
+#[test]
+fn a_refused_tick_drops_nothing() {
+    for held in [0, 1, 5, 12] {
+        let mut store = Store::new();
+        let mut e = limited(&mut store, held, 30);
+        let before = seen(e.session());
+        e.change_options(|o| o.budget.logical.operations = 1);
+        for _ in 0..3 {
+            let refused = e.observe(&mut store, [(PROMPT, 1.0)]).unwrap_err();
+            assert!(matches!(refused, Refusal::Budget(Measure::Logical, _)));
+            assert!(seen(e.session()) == before, "{held} ticks");
+        }
+    }
+}
 fn history_of(seed: u64, met: &mut Met) {
     let mut r = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x5A);
     let values = mix(seed);
