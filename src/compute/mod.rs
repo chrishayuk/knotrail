@@ -102,7 +102,7 @@ pub use log::{
     Begin, Checkpoint, Entry, Fact, Finding, Kind, Log, Receipt, Saved, Serving, Standing, Subject,
     Unadmitted, Unmade, Unread,
 };
-pub use operation::{Call, Dependence, Input, Operations, Read, Topic, Wait};
+pub use operation::{Call, Dependence, Input, Methods, Operations, Read, Topic, Wait};
 pub use options::Options;
 pub use probe::{Effect, Probe};
 pub use refusal::{Absent, Refusal, Unindexed};

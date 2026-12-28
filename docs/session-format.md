@@ -57,7 +57,7 @@ Its digest is that of `"knotrail.log.4"`, the digest of the entry before it and 
 | 8 | Rebase | Pin of the commit that an evolution starts from now. The commit of the entry is what it learned from there |
 | 9 | Contract | The contract that holds from here on. Nothing writes this yet |
 | 10 | Checkpoint | Pin of a [checkpoint](#a-checkpoint), u64 number of ticks. The checkpoint stands on the entry directly before this one |
-| 11 | Verified | u64 number of the entry of a checkpoint, the pin of that checkpoint, u64 number of the entry it was made again from, u8 finding, what the finding says, text with who compared. The finding is 0 if both agree, and says nothing more. It is 1 if a tick ran on another commit, and says u64 tick, the pin in the checkpoint and the pin that came out. The tick can be the one to come. It is 2 if a result is another one, is missing or should not be there, and says u64 tick and u64 occurrence |
+| 11 | Verified | u64 number of the entry of a checkpoint, the pin of that checkpoint, u64 number of the entry it was made again from, u8 finding, what the finding says, an optional pin with the name of all methods that it was made again under, text with who compared. The finding is 0 if both agree, and says nothing more. It is 1 if a tick ran on another commit, and says u64 tick, the pin in the checkpoint and the pin that came out. The tick can be the one to come. It is 2 if a result is another one, is missing or should not be there, and says u64 tick and u64 occurrence |
 | 12 | Cut | Reserved. Its content is not defined, so a reader refuses it by name |
 
 - The first entry is a Begin, and no other is.
@@ -93,6 +93,7 @@ What the session was after so many ticks. Its digest is that of `"knotrail.check
 | Optional pin | The digest of an earlier checkpoint that this one builds on, or nothing if it has the commits of all ticks. The earlier one [counts](#a-checkpoint) when this one is made |
 | u64 version of the rules for causes | 2 |
 | Contract | The one that holds at the entry |
+| Optional pin | The name of all methods that the results were made under, from `Methods::name` |
 | u64 number of ticks | That of the entry, at least 1 |
 | u64 number of runs, and for each a u64 tick and a pin | The commit from this tick on, until the next one. In ascending order of ticks. The first is the number of ticks of the checkpoint named above, or 0 without one. The last holds for the tick to come and is the commit of the entry. Two runs in a row never name one commit |
 | u64 number of results, and for each: | In ascending order of tick and then of occurrence |
@@ -105,6 +106,7 @@ What the session was after so many ticks. Its digest is that of `"knotrail.check
 The results are all of the last tick, and of the ticks before it those that a use with a delay can still read from the tick to come on, by the uses in the commit for that tick. The longest delay in the row of the session does not bound them, since that commit may never have run. An occurrence that the graph of a tick does not have has no result there, also if something was observed for it: learning again can take it away. So a reader without the graphs cannot tell whether a result is left out.
 
 - **Any checkpoint may have all commits.** A session builds on the last one that counts and that it knows to be there, and on none if there is no such one or if the caller wants a whole one. So one that nobody verified, or that was never kept, does not make those after it useless.
+- **Nobody uses a checkpoint under other methods than those it names,** also if only one side has a name. Who goes on starts from an earlier one or from the beginning, and a new one builds only on one with the same name. Who verifies one under another name refuses that and writes no receipt, because a difference would say nothing about the checkpoint. So the name in a Verified is the one in the checkpoint that it is about. The entry does not say it, so without the checkpoint a reader cannot compare them. That a checkpoint names other methods than the row of the session is no damage.
 - **Everything is written out,** also results that the checkpoint before has. It does not say how far back it reaches. An evolution started from the commit of tick 0.
 - A result that was replaced is a value with the bytes of the Replace entry, and has no provenance of its own.
 - Two results with the same cause are the same: both wait for the same, or both have the same identity and the same bytes. Only their provenance can differ.
@@ -132,6 +134,7 @@ Three things that a reader may ask:
 |---|---|
 | Digest of the content | Checked by itself: the entry names it |
 | The entry it stands on, its contract, its number of ticks, the commit for the tick to come | Checked by themselves against the log, when it is put with the log |
+| The methods it names | Compared with those of whoever wants to use it. That a name stands for what the consumer does is trusted, as with the version |
 | What it builds on, and where its commits begin | Checked against the log in the same way: an earlier entry names that digest and that many ticks. A lost one gives doubt, and the session starts further back |
 | Its other commits and its results | Made again from the log by whoever verifies it. Before that they are in doubt, and nobody goes on from them |
 | The identity of each value | Checked by itself: the value is decoded and named again. If that fails the session is refused, because then the codec is another one than its version says |
@@ -148,6 +151,7 @@ Three things that a reader may ask:
 |---|---|
 | u64 version of the rules for [causes](causes.md) | 2 |
 | Contract | The one that the log names last |
+| Optional pin | The name of all methods that the results were made under, from `Methods::name`. Under another one, or if only one side has one, a reader uses no row of `knotrail_placed`, and derives the graphs of an evolution again |
 | u64 number of entries | That of the log, at least 1 |
 | Pin | The digest of the last entry |
 | u64 number of ticks | The number of Observe entries |
@@ -209,7 +213,7 @@ A session that was open then can still hold such a result. The sum of the number
 
 ## What says that something can be used
 
-**No missing, damaged or inconsistent derived state may change a result without a refusal, and that includes what tells whether it is valid.** **A result is used at a place only if that place is not in doubt.** At opening every place is, and only these take that away, in this order: the row of the place and its result, a checkpoint that counts with all it builds on, a result found by its cause, computing it. Each later one is asked only about what is still in doubt. [What a checkpoint rests on](#a-checkpoint) is above. Everything that says that something is complete, current or absent is one of three. It can be **checked** by itself, it can be **made again** from what has authority, or it is **doubted**, which means that whoever cannot establish it takes the more expensive way.
+**No missing, damaged or inconsistent derived state may change a result without a refusal, and that includes what tells whether it is valid.** **A result is used at a place only if that place is not in doubt.** At opening every place is, and only these take that away, in this order: the row of the place and its result, a checkpoint that counts with all it builds on, a result found by its cause, computing it. Each later one is asked only about what is still in doubt. **For the method of an operation** the row rests on the name in the row of the session, a checkpoint on the name in itself, and a cause names the method of its operation. Computing runs the one of today. [What a checkpoint rests on](#a-checkpoint) is above. Everything that says that something is complete, current or absent is one of three. It can be **checked** by itself, it can be **made again** from what has authority, or it is **doubted**, which means that whoever cannot establish it takes the more expensive way.
 
 | What | Says that | Which | If it is wrong |
 |---|---|---|---|
@@ -225,12 +229,31 @@ A session that was open then can still hold such a result. The sum of the number
 | The rows of ticks | On which commit a tick ran, and what counts there | Checked by digest and by the sum in the row of the session. Made again from the log | They are written anew. An evolution learns again, and until then a compaction is refused |
 | The row of a session | Where the log ends, and that sum | Checked by its digest and against the log | The session is refused by name |
 | The number of refuted checkpoints in it | Results from before are not shared | Checked by the digest of the row and against the log | The audit refuses the session. A result that nobody trusts any more could come back only if the number were too low |
+| The name of the methods in it | Which methods made all these results, and the graphs of an evolution | Checked by the digest of the row, compared at opening. That it names what the consumer does is trusted | No row is used. An evolution whose ticks then ran on other commits is refused |
 | `delay` in it | How far back a use reaches | Nobody relies on it | Nothing |
 | `index` in it | Who reads what in that graph | Checked: it is found by its pin and names the graph and the version of the operations | The graph is read instead |
 
 A log that ends too early together with an older row of its session is an older file, and nothing in it says otherwise.
 
 **The repair** for derived data that the audit refuses is `Sessions::forget_results`. It drops the last three tables, and the next save of each session writes again what it knows. Opening and saving a session repairs its own rows as well.
+
+### What a cause has in it, and who notices a change
+
+A row that is taken over is not compared with a cause made anew. This is what stands in for that, for each part of [a cause](causes.md):
+
+| Part of the cause | A change between saving and opening |
+|---|---|
+| Version of the operations, numerical rules | Refused by name: the contract in the row of the session and in the log |
+| Version of the codec | The same. It is not in a cause, but in the digest of each result |
+| Rules for causes | The version in the row of the session. No row is used |
+| Method of an operation | The name of all methods in the row of the session. No row is used |
+| Occurrence, its declaration, its uses, their order and weights | The commit of each tick. For a session the log names it. For an evolution its row does, under the digest and the sum |
+| What each use reads: delay, dependence, candidates and the choice among them, whether it accepts what is pending | The answers are under the version of the operations. **If they change and it does not, nobody notices** |
+| Provenance or identity of an input | A session that changes an input puts what follows in doubt, and its save ends those rows in the same transaction. The sum notices an older row. If `identity` changes under the same version, no saved value of which it says something else is used. **What rests on such a value is not looked at** |
+| Observation, replacement, withdrawal | Only the log says them, with a digest over all entries before. The digest of the count covers the last entry |
+| Topics that were watched and what was found | As for uses: the commit of the tick, and the version for the answers |
+
+`run`, `waits`, `cost` and `size` are no part of a cause and are under the version too, and so are `is_editor` and `edits` of an evolution.
 
 ## What a complete check does
 

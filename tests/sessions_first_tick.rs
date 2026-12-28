@@ -151,3 +151,70 @@ fn the_same_with_many_occurrences() {
         println!("{is_indexed}: {:?}", uses(100_000, is_indexed));
     }
 }
+/// The first tick after opening when only ten occurrences read an earlier one, and
+/// each has nine above it. Run with `--release -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement"]
+fn what_the_first_tick_costs_with_few_affected() {
+    const FEW: u64 = 10;
+    for (occurrences, is_indexed) in [10_000, 100_000]
+        .into_iter()
+        .flat_map(|n| [(n, true), (n, false)])
+    {
+        let scratch = Scratch::new();
+        let file = scratch.0.join("graph");
+        let mut repo = Repository::create(&file, Durability::System).unwrap();
+        let mut store = Store::new();
+        let is_kept = |edit: &Edit| match edit {
+            Edit::SetRow(id, _) => id % PART != 1 || *id < 10 * PART * FEW,
+            _ => true,
+        };
+        let edits: Vec<Edit> = graph(occurrences).into_iter().filter(is_kept).collect();
+        let first = commit(&store, &[], &edits).unwrap();
+        repo.publish("main", &first, &[]).unwrap();
+        let tip = first.admit(&mut store).unwrap();
+        let g = Graph::open(&store, tip).unwrap();
+        let mut one = Session::new(Sums::default(), &g, OPTIONS).unwrap();
+        for _ in 0..3 {
+            one.observe(&g, []).unwrap();
+        }
+        one.settle(&g).unwrap();
+        let sessions = Arc::new(Sessions::of(&mut repo, Numbers, 1 << 30).unwrap());
+        sessions.save(&mut repo, NAME, &mut one).unwrap();
+        if is_indexed {
+            let index = DeclaredIndex::build(&Sums::default(), &g).unwrap();
+            sessions.save_index(&mut repo, NAME, &index).unwrap();
+        }
+        let store = repo.load(Verify::OnRead).unwrap();
+        let g = Graph::open(&store, tip).unwrap();
+        let db = Connection::open(&file).unwrap();
+        let open = |name, lost: &str| {
+            db.execute_batch(lost).unwrap();
+            let began = std::time::Instant::now();
+            let opened = sessions.open(&repo, NAME, Sums::default(), &store, OPTIONS);
+            (name, opened.unwrap().unwrap(), began.elapsed())
+        };
+        let ways = [
+            ("never stopped", one, Default::default()),
+            open("all rows", ""),
+            open("one row lost", "DELETE FROM knotrail_placed WHERE node=5"),
+            open("no rows", "DELETE FROM knotrail_placed"),
+        ];
+        for (name, mut session, opening) in ways {
+            print!("{occurrences:>6} index {is_indexed:<5} {name:<13} opened {opening:>9.2?}");
+            for tick in ["first", "second"] {
+                session.operations().0.store(0, Relaxed);
+                let began = std::time::Instant::now();
+                session.observe(&g, []).unwrap();
+                let observed = began.elapsed();
+                let invalidated = session.spent().invalidated;
+                let last = session.ticks() - 1;
+                session.demand(&g, last, [PART]).unwrap();
+                let asked = session.operations().0.load(Relaxed);
+                let demanded = began.elapsed() - observed;
+                print!(" | {tick} {observed:>9.2?} + {demanded:>9.2?} asked {asked:>3} put in doubt {invalidated}");
+            }
+            println!();
+        }
+    }
+}

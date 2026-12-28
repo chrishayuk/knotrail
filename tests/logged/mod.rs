@@ -26,6 +26,8 @@ pub struct Pupil {
     pub drift: AtomicU64,
     pub version: Pin,
     pub numerics: Option<Pin>,
+    /// How one occurrence is carried out. That differs in the last bits.
+    pub method: Option<(u64, Pin)>,
 }
 impl std::fmt::Display for Blown {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -49,6 +51,7 @@ impl Pupil {
             drift: AtomicU64::new(0),
             version: [2; 32],
             numerics: Some([4; 32]),
+            method: None,
         }
     }
     #[allow(dead_code)]
@@ -66,6 +69,18 @@ impl Pupil {
         &self.toy
     }
 }
+impl Methods for Pupil {
+    fn name(&self) -> Pin {
+        let named = self
+            .method
+            .map(|(id, method)| [&id.to_le_bytes()[..], &method].concat());
+        knotrail::pin(&named.unwrap_or_default())
+    }
+    fn of(&self, node: &Occurrence<'_>) -> Option<Pin> {
+        let own = self.method.filter(|(id, _)| *id == node.id);
+        own.map(|(_, method)| method)
+    }
+}
 impl Operations for Pupil {
     type Value = f64;
     type Error = Blown;
@@ -75,8 +90,12 @@ impl Operations for Pupil {
     fn numerics(&self) -> Option<Pin> {
         self.numerics
     }
+    fn methods(&self) -> Option<&dyn Methods> {
+        self.method.is_some().then_some(self)
+    }
     fn run(&self, call: Call<'_, f64>) -> Result<f64, Blown> {
-        let drift = self.drift.load(Relaxed) as f64;
+        let own = self.of(&call.node).map_or(0.0, |_| 1e-9);
+        let drift = self.drift.load(Relaxed) as f64 + own;
         let sum = self.burn().run(call)? + drift;
         // Refuses the same inputs each time, whoever asks.
         match sum.abs() < TOO_MUCH {
@@ -108,6 +127,14 @@ impl Evolve for Pupil {
     }
     fn edits(&self, node: &Occurrence<'_>, value: &f64) -> Vec<Edit> {
         self.burn().edits(node, value)
+    }
+}
+/// One occurrence has a method of its own, so that there is a name to write down.
+#[allow(dead_code)]
+pub fn with_a_method() -> Pupil {
+    Pupil {
+        method: Some((WAITS, [9; 32])),
+        ..Pupil::default()
     }
 }
 pub struct Bits;

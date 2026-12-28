@@ -352,7 +352,7 @@ def check_session(db, sid, name, fmt, content, digest, verbose):
         P.append("digest of the session row is not reproduced")
     try:
         r = Rd(content)
-        is_evo = r.u8(); causes = r.u64(); rc = contract(r); nent = r.u64(); last = r.pin(); nticks = r.u64()
+        is_evo = r.u8(); causes = r.u64(); rc = contract(r); methods = r.opt(r.pin); nent = r.u64(); last = r.pin(); nticks = r.u64()
         delay = r.u64(); branch = r.opt(r.text); commit = r.pin(); index = r.opt(r.pin); sums = [r.u64() for _ in range(4)]; r.end()
     except Bad as x:
         return P + ["session row: %s" % x], N

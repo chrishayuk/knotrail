@@ -18,7 +18,7 @@ use knotrail::{
     pin, Error, Pin,
 };
 use learning::{base, body, build, LIMITS};
-use logged::{seen, Bits, Pupil, LINEAGE, PROMPT, WAITS};
+use logged::{seen, with_a_method, Bits, Pupil, LINEAGE, PROMPT, WAITS};
 use random::Random;
 use rusqlite::{params, Connection};
 use std::{collections::BTreeMap, env, fmt::Write as _, fs, path::PathBuf, process};
@@ -69,8 +69,7 @@ fn start(store: &mut Store<'_>) -> Evolution<Pupil> {
     Evolution::new(Pupil::default(), &graph, LIMITS).unwrap()
 }
 fn remake(log: &Log, store: &mut Store<'_>) -> Evolution<Pupil> {
-    let ops = Pupil::default();
-    let made = log.evolution(ops, &Bits, store, LIMITS, Budget::UNLIMITED);
+    let made = log.evolution(Pupil::default(), &Bits, store, LIMITS, Budget::UNLIMITED);
     let mut made = made.unwrap();
     made.settle(store).unwrap();
     made
@@ -487,7 +486,7 @@ fn mark(db: &mut Connection, store: &mut Store<'_>, e: &mut Evolution<Pupil>, is
     if is_verified {
         let log = inspect(db, "pupil").unwrap().unwrap();
         let entry = log.entries().len() as u64 - 1;
-        let (ops, budget) = (Pupil::default(), Budget::UNLIMITED);
+        let (ops, budget) = (with_a_method(), Budget::UNLIMITED);
         let receipt = log.verify_evolution(entry, ops, &Bits, store, LIMITS, budget);
         let mut receipt = receipt.unwrap();
         assert_eq!(receipt.finding, None);
@@ -499,7 +498,9 @@ fn mark(db: &mut Connection, store: &mut Store<'_>, e: &mut Evolution<Pupil>, is
 }
 /// Two sessions with every kind of entry that a call makes.
 fn fixture(db: &mut Connection, store: &mut Store<'_>) {
-    let mut e = start(store);
+    let first = build(store, &[], &base(0.0));
+    let graph = Graph::open(store, first).unwrap();
+    let mut e = Evolution::new(with_a_method(), &graph, LIMITS).unwrap();
     for value in [0.375, 1.0, 0.75] {
         e.observe(store, [(PROMPT, value), (WAITS, 1.0)]).unwrap();
     }
@@ -562,15 +563,17 @@ fn hex(bytes: &[u8]) -> String {
 fn told(db: &mut Connection, name: &str) -> String {
     let log = inspect(db, name).unwrap().unwrap();
     let row = within(db, |tx| look(tx, &LINEAGE, name)).unwrap().unwrap();
+    let optional = |pin: Option<Pin>| pin.map_or("-".into(), |pin| hex(&pin));
     let mut out = format!(
-        "{name} entries {} ticks {} delay {} branch {} commit {}\n",
+        "{name} entries {} ticks {} delay {} branch {} commit {} methods {} refuted {}\n",
         row.entries,
         row.ticks,
         row.delay,
         row.branch.as_deref().unwrap_or("-"),
-        hex(&row.commit)
+        hex(&row.commit),
+        optional(row.methods),
+        row.refuted
     );
-    let optional = |pin: Option<Pin>| pin.map_or("-".into(), |pin| hex(&pin));
     for entry in log.entries() {
         let says = match entry.fact().unwrap() {
             Fact::Begin(Begin {
@@ -604,7 +607,11 @@ fn told(db: &mut Connection, name: &str) -> String {
             Fact::Verified(receipt) => {
                 assert_eq!(receipt.finding, None);
                 let (entry, from, by) = (receipt.entry, receipt.from, receipt.by);
-                format!("{entry} {} {from} 0 {by}", hex(&receipt.checkpoint))
+                let methods = optional(receipt.methods);
+                format!(
+                    "{entry} {} {from} 0 {methods} {by}",
+                    hex(&receipt.checkpoint)
+                )
             }
             other => panic!("{other:?}"),
         };
@@ -697,7 +704,14 @@ fn the_format_is_the_pinned_one() {
         assert_eq!(rows(&pinned, table), rows(&db, table), "{table}");
     }
     let log = inspect(&mut pinned, "pupil").unwrap().unwrap();
-    assert_eq!(remake(&log, &mut store).session().ticks(), 6);
+    let made = log.evolution(
+        with_a_method(),
+        &Bits,
+        &mut store,
+        LIMITS,
+        Budget::UNLIMITED,
+    );
+    assert_eq!(made.unwrap().session().ticks(), 6);
 }
 /// Prints what each kind of call costs. Run with --ignored --nocapture.
 #[test]

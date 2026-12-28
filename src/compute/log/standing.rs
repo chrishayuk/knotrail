@@ -1,7 +1,10 @@
 //! Which checkpoints of a session count.
 use super::{checkpoint::Receipt, Entry, Fact, Note, Unread};
 use crate::{compute::evidence::Correction, Pin};
-use std::{collections::BTreeMap, fmt};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+};
 
 /// Where a checkpoint stands with its session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,8 +71,12 @@ pub struct Serving {
     /// missing, damaged or does not belong there.
     pub lost: Vec<u64>,
     /// The entries of those that count and are there, but build on one that is lost
-    /// or does not count. Nobody can go on from them.
+    /// or does not count, or that was made under other methods. Nobody can go on from
+    /// them.
     pub stranded: Vec<u64>,
+    /// The entries of those that count and are there, and were made under other
+    /// methods than those that were asked about.
+    pub other_methods: Vec<u64>,
 }
 /// Every checkpoint of a session.
 #[derive(Clone, Debug, Default)]
@@ -78,8 +85,10 @@ pub(in crate::compute) struct Standings {
     pub all: Vec<Standing>,
     /// The entry of the checkpoint that each one builds on, for those whose
     /// content is known to have been there: made by this session, or with the log
-    /// that it was made from.
+    /// that it was made from. Only those under the methods that are asked about.
     pub held: BTreeMap<u64, Option<u64>>,
+    /// Those that are there and were made under other methods.
+    pub others: BTreeSet<u64>,
 }
 impl Standings {
     pub fn add(&mut self, entry: u64, checkpoint: Pin, ticks: u64) {
@@ -117,11 +126,15 @@ impl Standings {
     pub fn serving(&self) -> Serving {
         let counts = self.all.iter().filter(|s| s.has_authority());
         let useless = counts.map(|s| s.entry).filter(|e| self.chain(*e).is_none());
-        let (stranded, lost) = useless.partition(|entry| self.held.contains_key(entry));
+        let (stranded, gone): (Vec<_>, Vec<_>) =
+            useless.partition(|entry| self.held.contains_key(entry));
+        let is_other = |entry: &u64| self.others.contains(entry);
+        let (other_methods, lost) = gone.into_iter().partition(is_other);
         Serving {
             goes_on_from: self.last().map(|standing| standing.entry),
             lost,
             stranded,
+            other_methods,
         }
     }
     /// A tick changed.

@@ -3,6 +3,7 @@ use super::Session;
 use crate::{
     compute::{
         log::{Checkpoint, Content, Note, Receipt, Standing, Stored, StoredAs, Unadmitted},
+        operation,
         reach::everything,
         timeline::{Held, Kept, Placed},
         Codec, ExecutionContract, Operations, Place, Refusal,
@@ -25,8 +26,12 @@ impl<O: Operations> Session<O> {
     /// next tick on. Results of these that are in doubt are computed first, as part of this call and its budget.
     /// Nothing else runs, and no entry of the log is read.
     ///
-    /// With an [index](Options::index) this asks about every occurrence that reads an
+    /// With an [index](crate::compute::Options::index) this asks about every occurrence that reads an
     /// earlier tick, once.
+    ///
+    /// It names the [methods](Operations::methods) that its results were made under.
+    /// Nobody goes on from it under others, and one that was made under others is none
+    /// to build on.
     ///
     /// Nobody goes on from it before a [receipt](Session::admit) says that it was
     /// verified.
@@ -158,6 +163,7 @@ impl<O: Operations> Session<O> {
         let ticks = self.ticks();
         Ok(Content {
             contract: ExecutionContract::of(&self.ops, codec),
+            methods: operation::named(&self.ops),
             ticks,
             commits: self.state.revisions.runs(start),
             results,
