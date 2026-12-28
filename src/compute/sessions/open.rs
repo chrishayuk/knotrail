@@ -176,8 +176,17 @@ impl<C: Codec + 'static> Sessions<C> {
         };
         let lineage = repository.lineage();
         let stop = || options.budget.stop.as_ref().is_some_and(|stop| stop());
-        let found =
-            repository.read(|tx| tables::open(tx, &lineage, name, &*self.codec, is_ours, &stop));
+        let found = repository.read(|tx| {
+            tables::open(
+                tx,
+                &lineage,
+                name,
+                &*self.codec,
+                is_ours,
+                options.held_ticks,
+                &stop,
+            )
+        });
         // Only if SQLite calls the file malformed is all of it read.
         let found = found.map_err(|failed| self.explain(repository, failed))?;
         let Some(found) = found else {
@@ -232,7 +241,7 @@ impl<C: Codec + 'static> Sessions<C> {
         O: Operations<Value = C::Value>,
     {
         let is_doubtful = found.is_doubtful();
-        let (damaged, is_whole) = session.restore(found.written, found.spans);
+        let (damaged, is_whole) = session.restore(found.rows);
         self.rejected.fetch_add(damaged, Ordering::Relaxed);
         let log = &found.log;
         if !is_whole || is_derived {

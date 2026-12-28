@@ -179,16 +179,39 @@ pub(in crate::compute) struct Span<V> {
 }
 /// What the rows of a session say, by occurrence and in the order of ticks.
 pub(in crate::compute) type Spans<V> = Vec<(Id, Vec<Span<V>>)>;
-/// Every row of a session, and what the last save wrote down about them. None if
-/// these are not all of its rows and no others, or not in order. **Then none can be relied
-/// on:** one that is whole can be from an earlier time and speak for a tick for which it
-/// was closed since.
+/// What the rows of a session say.
+pub(in crate::compute) struct Rows<V> {
+    pub spans: Spans<V>,
+    /// Occurrence, first tick and end of rows that ended before the ticks that are
+    /// wanted, in this order. Each row is whole, so something held there. **Whether its
+    /// result is whole nobody has looked at.** Two are one here only if one begins where
+    /// the other ends, since what lies between two others was in doubt.
+    pub left_out: Vec<(Id, u64, u64)>,
+    /// What the last save wrote down about all of them. None if these are not all of its
+    /// rows and no others, or not in order. **Then none can be relied on:** one that is
+    /// whole can be from an earlier time and speak for a tick for which it was closed
+    /// since.
+    pub written: Option<Written>,
+}
+impl<V> Default for Rows<V> {
+    /// Nothing is known.
+    fn default() -> Self {
+        Self {
+            spans: vec![],
+            left_out: vec![],
+            written: None,
+        }
+    }
+}
+/// Every row of a session. Each is checked and counted, and the result is read if it
+/// holds at this tick or later.
 pub(super) fn read<C: Codec>(
     tx: &Transaction<'_>,
     known: &Known,
     codec: &C,
+    from: u64,
     stop: Stop<'_>,
-) -> Result<(Spans<C::Value>, Option<Written>), Failed> {
+) -> Result<Rows<C::Value>, Failed> {
     let counted = tallies(tx)?.remove(&known.id).flatten();
     let mut are_in_order = true;
     let mut now = Tally::default();
@@ -197,6 +220,7 @@ pub(super) fn read<C: Codec>(
     let mut found: BTreeMap<i64, Option<Kept<C::Value>>> = BTreeMap::new();
     let mut rows = find.query([known.id])?;
     let mut all: Spans<C::Value> = vec![];
+    let mut left_out: Vec<(Id, u64, u64)> = vec![];
     let mut last = None;
     while let Some(r) = rows.next()? {
         go_on(stop)?;
@@ -207,6 +231,14 @@ pub(super) fn read<C: Codec>(
         let held = match row.origin(&known.begin, node) {
             None if row.cause.is_none() => Err(Lost::Missing),
             None => Err(Lost::Damaged),
+            Some(_) if tick(row.until) <= from => {
+                let (first, until) = (tick(row.first), tick(row.until));
+                match left_out.last_mut() {
+                    Some((id, _, end)) if (*id, *end) == (node, first) => *end = until,
+                    _ => left_out.push((node, first, until)),
+                }
+                continue;
+            }
             Some(origin) => {
                 let kept = match found.entry(row.result) {
                     Entry::Occupied(entry) => entry.into_mut(),
@@ -238,7 +270,11 @@ pub(super) fn read<C: Codec>(
         gaps,
         ..Written::default()
     });
-    Ok((all, written))
+    Ok(Rows {
+        spans: all,
+        left_out,
+        written,
+    })
 }
 /// Whether a row comes after the one before it, of which this is the occurrence and the
 /// end, and begins no earlier than that.

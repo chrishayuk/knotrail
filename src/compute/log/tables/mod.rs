@@ -22,7 +22,7 @@ pub(in crate::compute) use doubt::{refutations, NOTHING};
 pub(in crate::compute) use gate::{guarded, Gate, Start};
 pub(in crate::compute) use heard::{Heard, Listener};
 pub(in crate::compute) use ledger::{held, Ledger};
-pub(in crate::compute) use placed::{add as place, derive, vouch, Lost, Span, Spans};
+pub(in crate::compute) use placed::{add as place, derive, vouch, Lost, Rows, Span};
 pub(in crate::compute) use results::recall;
 pub(crate) use whole::damage;
 pub(in crate::compute) use whole::explain;
@@ -35,7 +35,6 @@ use super::{
 };
 use crate::{
     compute::{
-        dirty::Written,
         evidence::{Filed, Tick},
         operation, Codec, ExecutionContract, Operations, Session, CAUSE_VERSION,
     },
@@ -883,10 +882,7 @@ pub(in crate::compute) struct Opened<V> {
     /// The commit of each tick. Refused if a row of a tick is damaged or missing, or
     /// if together they are not those that were saved last.
     pub commits: Result<Vec<Pin>, Failed>,
-    pub spans: Spans<V>,
-    /// What the last save wrote down about these rows. None if they are not those
-    /// that it left behind, or if that is not known. Then none is to be used.
-    pub written: Option<Written>,
+    pub rows: Rows<V>,
     /// See [`Refutations`]. None if that is not known.
     pub refuted: Option<Refutations>,
     /// The entry with which an evolution had learned everything after the last of
@@ -910,12 +906,16 @@ fn go_on(stop: Stop<'_>) -> Result<(), Failed> {
 }
 /// Read a session, or None if there is none of that name. No value is decoded if
 /// `is_ours` refuses the contract, and no row of a result is used.
+///
+/// Of the results only those are read that hold in the last ticks, of which there are
+/// `held`, or as many as a use can read back if that is more.
 pub(in crate::compute) fn open<C: Codec>(
     tx: &Transaction<'_>,
     lineage: &Pin,
     name: &str,
     codec: &C,
     is_ours: impl FnOnce(&SessionRow) -> bool,
+    held: u64,
     stop: Stop<'_>,
 ) -> Result<Option<Opened<C::Value>>, Failed> {
     go_on(stop)?;
@@ -927,22 +927,24 @@ pub(in crate::compute) fn open<C: Codec>(
         Err(failed) if whole::is_malformed(&failed) => Err(Failed::Ticks),
         commits => Ok(commits?),
     };
-    let (spans, written) = match is_ours(&row) {
+    let rows = match is_ours(&row) {
         true => {
-            let read = placed::read(tx, &known, codec, stop);
+            let held = held.max(row.delay.saturating_add(1));
+            let from = row.ticks.saturating_sub(held);
+            let read = placed::read(tx, &known, codec, from, stop);
             match read {
                 // Then nothing is known of what holds. The log is read by itself.
-                Err(failed) if whole::is_malformed(&failed) => (vec![], None),
+                Err(failed) if whole::is_malformed(&failed) => Rows::default(),
                 read => read?,
             }
         }
-        false => (vec![], None),
+        false => Rows::default(),
     };
     let mut log = whole(tx, known.id, &row, stop)?.0;
     attach_all(tx, &known, &mut log)?;
     let (refuted, found) = judge(tx, known.id, &mut log)?;
     let recovered = found.map(|(at, _)| at);
-    let (mut spans, mut written) = (spans, written);
+    let mut rows = rows;
     // Somebody who knows nothing of this may have written them.
     if refuted != Some(NOTHING) {
         let are_its_own = found.is_some_and(|(_, are_its_own)| are_its_own);
@@ -950,7 +952,7 @@ pub(in crate::compute) fn open<C: Codec>(
         // of every session that shares it stay as they are.
         let is_vouched = refuted.map_or(Ok(false), |now| doubt::is_vouched_here(tx, now))?;
         if !are_its_own || !is_vouched {
-            (spans, written) = (vec![], None);
+            rows = Rows::default();
         }
     }
     Ok(Some(Opened {
@@ -959,8 +961,7 @@ pub(in crate::compute) fn open<C: Codec>(
         refuted,
         recovered,
         commits,
-        spans,
-        written,
+        rows,
         row,
     }))
 }
