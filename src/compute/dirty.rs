@@ -61,6 +61,11 @@ impl Dirty {
     /// Ranges of ticks, if the save of this number was the last one.
     #[cfg(feature = "sqlite")]
     pub fn since(&self, turn: i64) -> Option<Vec<(Id, u64, u64)>> {
-        self.last(turn).map(|_| self.marks.ranges().collect())
+        self.last(turn).and_then(|_| self.ranges())
+    }
+    /// Ranges of ticks since the last save, if it can be relied on.
+    #[cfg(feature = "sqlite")]
+    pub fn ranges(&self) -> Option<Vec<(Id, u64, u64)>> {
+        self.last.map(|_| self.marks.ranges().collect())
     }
 }
