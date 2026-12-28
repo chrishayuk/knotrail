@@ -105,7 +105,7 @@ def entry(raw):
         if e["finding"] not in FINDINGS: raise Bad("finding %d is not known" % e["finding"])
         if e["finding"] == 1: e["at"] = (r.u64(), r.pin(), r.pin())
         elif e["finding"] == 2: e["at"] = (r.u64(), r.u64())
-        e["who"] = r.text()
+        e["methods"] = r.opt(r.pin); e["who"] = r.text()
     r.end()
     return e
 
@@ -123,7 +123,7 @@ def checkpoint(raw):
     """The content of a row of a checkpoint, with what it promises by itself."""
     r = Rd(raw)
     c = {"on": (r.u64(), r.pin()), "before": r.opt(r.pin), "causes": r.u64(), "contract": contract(r),
-         "ticks": r.u64(), "results": {}}
+         "methods": r.opt(r.pin), "ticks": r.u64(), "results": {}}
     c["runs"] = [(r.u64(), r.pin()) for _ in range(r.u64())]
     places = []
     for _ in range(r.u64()):
@@ -239,7 +239,7 @@ class Log:
             "replaced": {(t, o): self.entries[at["r"]]["value"] for t, c in enumerate(self.corrections)
                          for o, at in c.items() if at["r"] is not None},
             # From which entry it was found equal, None if that does not count.
-            "void": False, "equal": None, "different": [], "row": None}
+            "void": False, "equal": None, "different": [], "receipts": [], "row": None}
 
     def verified(self, i, e):
         c = self.checkpoints.get(e["of"]); start = e["start"]
@@ -251,6 +251,7 @@ class Log:
         if e["commit"] != self.commit: self.P.append("entry %d: a receipt does not change the commit" % i)
         if start and not self.counts(start):
             self.P.append("entry %d: made again from checkpoint %d, which does not count there" % (i, start)); return
+        c["receipts"].append((i, e))
         if e["finding"] == 0:
             if c["equal"] is None or start < c["equal"]: c["equal"] = start
             return
@@ -301,6 +302,13 @@ def check_checkpoints(db, sid, log, P, N, verbose):
             if not named: bad("builds on a checkpoint that no earlier entry names")
             elif named[0] not in c["counted"]: bad("builds on checkpoint %d, which did not count when this one was made" % named[0])
             else: before = log.checkpoints[named[0]]
+        if before and before["row"] and before["row"]["methods"] != row["methods"]:
+            bad("builds on checkpoint %d, which names other methods" % named[0])
+        for i, e in c["receipts"]:
+            if e["methods"] != row["methods"]: bad("names other methods than its receipt, entry %d" % i)
+            start = log.checkpoints[e["start"]]["row"] if e["start"] else None
+            if start and start["methods"] != e["methods"]:
+                bad("its receipt, entry %d, started from checkpoint %d, which names other methods" % (i, e["start"]))
         if row["on"] != c["on"]: bad("stands on another entry than the one before it")
         if row["contract"]["raw"] != c["contract"]: bad("is of another contract")
         if row["ticks"] != c["ticks"]: bad("is of %d ticks, its entry of %d" % (row["ticks"], c["ticks"]))
@@ -329,7 +337,8 @@ def check_checkpoints(db, sid, log, P, N, verbose):
             if (t, o) in c["replaced"] and (not has or said[1] != c["replaced"][t, o] or provenance is not None):
                 bad("tick %d place %d is not the replacement in the log" % (t, o))
             if t < len(c["touched"]):
-                key = (t, o, c["touched"][t], c["contract"])
+                # Under other methods a result has another cause and can be another one.
+                key = (t, o, c["touched"][t], c["contract"], row["methods"])
                 if results.setdefault(key, (result, number))[0] != result:
                     bad("tick %d place %d is not what checkpoint %d says" % (t, o, results[key][1]))
             if causes.setdefault((cause, c["contract"]), ((has, said), number, t, o))[0] != (has, said):
@@ -352,11 +361,10 @@ def check_session(db, sid, name, fmt, content, digest, verbose):
         P.append("digest of the session row is not reproduced")
     try:
         r = Rd(content)
-        is_evo = r.u8(); causes = r.u64(); rc = contract(r); methods = r.opt(r.pin); nent = r.u64(); last = r.pin(); nticks = r.u64()
-        delay = r.u64(); branch = r.opt(r.text); commit = r.pin(); index = r.opt(r.pin); sums = [r.u64() for _ in range(4)]; r.end()
+        causes = r.u64(); rc = contract(r); methods = r.opt(r.pin); nent = r.u64(); last = r.pin(); nticks = r.u64()
+        delay = r.u64(); branch = r.opt(r.text); commit = r.pin(); refuted = r.u64(); index = r.opt(r.pin); sums = [r.u64() for _ in range(4)]; r.end()
     except Bad as x:
         return P + ["session row: %s" % x], N
-    if is_evo > 1: P.append("neither a session nor an evolution: %d" % is_evo)
     if causes != 2: P.append("version of the rules for causes is %d" % causes)
     if nent < 1: P.append("no entries")
     rows = db.execute("select number, entry, digest from knotrail_log where session=? order by number", (sid,)).fetchall()
@@ -387,6 +395,8 @@ def check_session(db, sid, name, fmt, content, digest, verbose):
     if prev != last and rows: P.append("row's digest of the last entry is not that of the log")
     if nticks != nobs: P.append("row says %d ticks, the log observes %d" % (nticks, nobs))
     if good and good[-1]["commit"] != commit: P.append("row's commit is not that of the last entry")
+    found = sum(e["kind"] == 11 and e["finding"] != 0 for e in good)
+    if refuted != found: P.append("row says %d refuted checkpoints, the log has %d" % (refuted, found))
     if contracts and contracts[-1][1]["raw"] != rc["raw"]: P.append("row's contract is not the one the log names last")
     # ticks
     trs = db.execute("select tick, content, digest from knotrail_tick where session=? order by tick", (sid,)).fetchall()
