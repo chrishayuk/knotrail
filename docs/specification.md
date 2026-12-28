@@ -294,7 +294,7 @@ No check shows who wrote the bytes, or that a repository was not replaced by an 
 **What was tested by stopping processes:**
 
 - A writer of a repository is killed 25 times while it publishes and compacts, with `System`. A run with `Device` was [made by hand](ordered2.md#measurements) and is not a test.
-- A process that saves a session is killed 20 times. A learner is [killed while it saves](../qualify/tests/learner.rs) and goes on, bit for bit like one that was not.
+- A process that saves a session is killed 12 times. A learner is [killed while it saves](../qualify/tests/learner.rs) and goes on, bit for bit like one that was not.
 - A backup is stopped at every system call that changes something, on macOS. The copy is complete or not there.
 
 **Power loss was only simulated, and never tried on a device.** A [test](../tests/power_loss.rs) works out what a disk may hold after each call and opens all of it. [What it assumes, shows and leaves out](ordered2.md#a-simulated-loss-of-power) is written there. The table says what follows if the system and the device do what they are asked, not what was seen.

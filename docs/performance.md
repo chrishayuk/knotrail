@@ -203,7 +203,7 @@ Peak memory was 4.0 GB. These chains are synthetic and short, so a change reache
 
 **Measured with v0.8,** which saved a session in a file beside the repository and published each graph in a transaction of its own. The table has not been taken again since a session is saved with its graphs.
 
-**Saving this example is much slower now.** The history of every total grows at every tick, so a save writes a row for each occurrence and tick, also where the value stays the same: 349,000 rows for 2,694 results with 1,000 occurrences and 349 ticks. In one run on a very busy machine, the first save of the first row of the table took 86 s, and a later one 153 ms.
+**Saving this example is much slower now,** because the history of every total grows at every tick and a save writes a row for each occurrence and tick. A limit on the bytes of saved results bounds that.
 
 Experimental. The [saving example](../examples/saving.rs) takes a number of occurrences and ticks. Each tick changes one occurrence. After a first save, the session is saved again after each of 50 more ticks.
 
