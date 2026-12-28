@@ -4,7 +4,7 @@
 
 ### Documentation
 
-- Say what an operation that changed under the same version can do to other sessions of the repository, and [how to find and repair the evolutions](docs/compute.md#when-an-operation-changed-under-the-same-version) that learned from it. A refuted checkpoint does not repair them, and the audit does not show them.
+- Say what an operation that changed under the same version can do to other sessions of the repository, and [how to find and repair the evolutions and sessions](docs/compute.md#when-an-operation-changed-under-the-same-version) that learned from it. A refuted checkpoint does not repair them, and the audit does not show them.
 
 ## [v0.9.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.9.0) — 2026-12-28
 

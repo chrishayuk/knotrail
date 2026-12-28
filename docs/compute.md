@@ -505,18 +505,19 @@ evolution.admit(&receipt)?;
 
 **A refuted checkpoint of the first session repairs only a part of that.** Once the receipt is saved:
 
-- The other session drops the shared results at its next save or when it is opened, and computes them again. A `Session` on graphs that you gave it is right after that.
+- The other session drops the shared results at its next save or when it is opened, and computes them again. A `Session` on graphs that you gave it is right after that, **unless the changed operation confirmed a checkpoint of it.** Opening takes the results of that checkpoint over, and they are wrong. Begin that one anew too.
 - **An `Evolution` keeps the graphs that it learned from the wrong results, and nothing tells you.** `knotrail audit` is clean. `Session::check` shows mismatches before that save and is clean afterwards, because it computes on the graphs as they were learned.
 
-**After any refutation, look at every evolution in the repository:**
+**After any refutation, look at every evolution in the repository, and at every session with a confirmed checkpoint:**
 
-1. Use operations that are right, and save the refuted session with its receipt.
+1. Use operations that are right, still under the old version, and save the refuted session with its receipt. What was saved can only be opened under the version that it was saved with.
 2. Ask `Log::evolution` for each evolution, with the log from `Sessions::log`. It refuses one that learned a wrong graph as `Unmade::OtherCommit`, with the first tick that ran on another commit. **That it accepts a log is no proof.** It learns again only since the last checkpoint that counts. If the changed operation also confirmed that checkpoint, wrong graphs before it are not noticed.
-3. To be sure, and to repair it, begin a new evolution from the same first commit under a new name, and tell it the same observations and corrections. Settle both. Compare `revision_at` for every tick, `revision` and the values. If anything differs, go on with the new one.
+3. To be sure, and to repair it, begin a new one from the same first commit under a new name, and tell it the same observations and corrections. **Give its operations a new version.** The version is in every cause, so the new one never finds a wrong result of an old one, whoever saves what.
+4. Open the old one under the old version, only to compare it, and **do not save it.** Settle both. `settle` leaves what is lost before a checkpoint, and `value` gives None there, so `demand` those results first. Then compare `revision_at` for every tick, `revision` and the values. If anything differs, go on with the new one.
 
 In the tests the new evolution was right each time, `Log::evolution` accepted it, and its checkpoint was verified.
 
-**Do not open an old one again if the changed operation confirmed a checkpoint of it.** Opening takes the results of that checkpoint over, and the next save shares them again. In the test a new evolution beside it then got wrong results when it was opened again.
+**Do not save an old one again until the comparison has shown it to be right.** You cannot always know which operation confirmed a checkpoint. If it was the changed one, opening takes wrong results over, and the next save shares them again. In the test a new evolution under the old version then got wrong results when it was opened again. One under a new version stayed right.
 
 **A `rebase` to the first commit is no general repair.** It learns the first graph again, and goes on only as long as that changes something. If the first learned graph was wrong, all of them were right afterwards. If the first ones were right and a later one was wrong, the wrong ones stayed, and `Session::check` was clean. In an evolution that still runs with the wrong results it changes nothing. Where it did help, the evolution opened and went on with right answers. But its log keeps the old entries, so `Log::evolution` goes on refusing it, and no later checkpoint of it can be verified. Only the comparison with a new evolution shows whether it helped.
 
