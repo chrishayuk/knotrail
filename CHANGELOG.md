@@ -6,8 +6,13 @@
 
 - **Breaking: `Error::Incomplete` is new, and `Error::Missing` now only says that what was asked for is not there.** If a store lacks an object that a graph names, that says nothing about whether an occurrence exists. Before, it was said to be missing, and `merge`, `revert` and `requalify_at` could take it for a conflict or for a replacement that never was there. That happened for example with commits of a saved evolution that another process had corrected and compacted. In v0.9.0. The C interface calls it `incomplete`.
 - **Breaking: what an evolution learned is in doubt once a result was found to be wrong,** in it or in any session of the repository, and that is known after every restart. It can be read and saved, and every change is refused as `Refusal::Doubtful`. `Evolution::trust` says so. `Evolution::learn_again` learns all graphs again, in as many calls as the budget needs, and the next save completes it. The graphs from before keep a branch, `knotrail/replaced/…`. In v0.9.0 a restart forgot the doubt.
+- **`Repository::recover` makes the table of refutations again from the logs** if SQLite finds anything wrong in it, and says so as `Recovered::doubt_again`. Until then such a repository can be opened, and every save is refused as `Failed::File`.
 - **A learned graph that could not be read just then is no longer taken for lost.** Opening is refused as `Error::Unread`, and nothing is learned again. The same holds for the commits of a checkpoint. In v0.9.0.
 - `Graph::occurrence` is new. It returns `None` for one that the graph does not have, and an error if that cannot be told.
+
+### Fixed
+
+- **Fix a right evolution that could be refuted for good.** `Log::verify_evolution` compared graphs from before a `rebase` too. If one of them had been wrong, or had room for a correction that the right one has not, the receipt said that the checkpoint was wrong. An evolution is now followed from its last rebase, with all evidence from before. In v0.9.0.
 
 ## [v0.9.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.9.0) — 2026-12-28
 

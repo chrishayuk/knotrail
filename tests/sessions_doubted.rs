@@ -482,63 +482,115 @@ fn a_correction_on_the_graphs_to_come_has_to_wait() {
     }
     assert!(tried > 0, "every wrong graph has all occurrences");
 }
-/// SQLite finds the page of the table malformed. That stops nobody from opening, and it
-/// ends no doubt. No result can be dropped from such a file, so a save that has to is
-/// refused with what SQLite says, and changes nothing.
-#[test]
-fn a_damaged_page_of_the_table_ends_no_doubt() {
-    let _alone = alone();
-    let mut desk = Desk::new();
-    let right = desk.evolution(0);
-    drop(desk.misled());
-    let mut opened = desk.open_as(NAME, LIMITS);
-    learn(&mut desk, &mut opened);
-    desk.save_as(NAME, &mut opened).unwrap();
-    drop(opened);
-    let db = desk.db();
-    let ask = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
-    let size = ask("PRAGMA page_size");
-    let page = ask("SELECT rootpage FROM sqlite_schema WHERE name='knotrail_doubt'");
-    let busy = ask("PRAGMA wal_checkpoint(TRUNCATE)");
-    assert_eq!(busy, 0);
-    let path = desk.scratch.0.join("graph");
-    let mut bytes = std::fs::read(&path).unwrap();
-    let start = ((page - 1) * size) as usize;
-    bytes[start..start + size as usize].fill(0x5a);
-    std::fs::write(&path, bytes).unwrap();
-    drop(db);
-    let read = desk
-        .db()
-        .query_row("SELECT count(*) FROM knotrail_doubt", [], |r| {
-            r.get::<_, i64>(0)
-        });
-    assert!(read.is_err(), "nothing is damaged");
-
-    desk.repo = Repository::open(&path, Durability::System).unwrap();
-    desk.sessions = Arc::new(Sessions::of(&mut desk.repo, Bits, ROOMY).unwrap());
-    let mut opened = desk.open_as(NAME, LIMITS);
-    assert_eq!(opened.trust(), Trust::Doubtful);
-    learn(&mut desk, &mut opened);
-    let entries = |desk: &Desk| {
-        let count = "SELECT count(*) FROM knotrail_log";
-        let count = desk.db().query_row(count, [], |r| r.get::<_, i64>(0));
-        count.unwrap()
-    };
-    let before = entries(&desk);
-    for _ in 0..2 {
-        let refused = desk.save_as(NAME, &mut opened).unwrap_err();
-        assert!(matches!(&refused, Failed::File(_)), "{refused:?}");
-        assert_eq!(entries(&desk), before);
+impl Desk {
+    /// The logs with a refutation that the row of the repository lists.
+    fn listed(&self) -> usize {
+        let row = "SELECT content FROM knotrail_doubt WHERE owner=x''";
+        let row = self.db().query_row(row, [], |r| r.get::<_, Vec<u8>>(0));
+        let row = row.unwrap();
+        // The digest of the sessions, and that of the results if there are any.
+        let rest = row.len() - if row[32] == 0 { 33 } else { 65 };
+        assert_eq!(rest % 40, 0);
+        rest / 40
     }
-    // What was learned is still here, and the log can be read by whoever wants to export it.
-    assert!(commits(&opened) == commits(&right));
-    let log = desk.sessions.log(&desk.repo, NAME).unwrap().unwrap();
-    assert!(log.entries().len() > VALUES.len());
-    // A copy needs every page of the file.
-    let to = desk.scratch.0.join("recovered");
-    let refused = Repository::recover(&path, &to).map(drop).unwrap_err();
-    assert!(refused.to_string().contains("malformed"), "{refused}");
-    assert!(!to.exists());
+    fn audited(&self, name: &str) -> Result<Serving, Failed> {
+        let mut db = self.db();
+        let tx = db.transaction().unwrap();
+        tables::audit(&tx, &self.repo.lineage(), name)
+    }
+}
+/// SQLite cannot read a page of the table. It is as in v0.9.0 with a page of
+/// `knotrail_derived`: every save is refused with what SQLite says and changes nothing, and
+/// so is `forget_results`. Whoever only reads asks the logs, and the doubt stays.
+/// Unlike there, a recovery does without the table and makes it again.
+#[test]
+fn a_page_of_the_table_that_cannot_be_read_ends_no_doubt() {
+    let _alone = alone();
+    // Where in the page: its kind, the number of its cells, and where the first one is.
+    for at in [0, 3, 8] {
+        let mut desk = Desk::new();
+        let right = desk.evolution(0);
+        drop(desk.misled());
+        desk.refute("third");
+        assert_eq!(desk.listed(), 2);
+        let mut opened = desk.open_as(NAME, LIMITS);
+        learn(&mut desk, &mut opened);
+        desk.save_as(NAME, &mut opened).unwrap();
+        drop(opened);
+        let db = desk.db();
+        let ask = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        let size = ask("PRAGMA page_size");
+        let page = ask("SELECT rootpage FROM sqlite_schema WHERE name='knotrail_doubt'");
+        assert_eq!(ask("PRAGMA wal_checkpoint(TRUNCATE)"), 0);
+        drop(db);
+        let path = desk.scratch.0.join("graph");
+        let mut bytes = std::fs::read(&path).unwrap();
+        let start = ((page - 1) * size) as usize + at;
+        bytes[start..start + 2].iter_mut().for_each(|b| *b ^= 0x7f);
+        std::fs::write(&path, bytes).unwrap();
+
+        let same = |desk: &mut Desk| {
+            desk.repo = Repository::open(&path, Durability::System).unwrap();
+            desk.sessions = Arc::new(Sessions::of(&mut desk.repo, Bits, ROOMY).unwrap());
+        };
+        same(&mut desk);
+        let mut opened = desk.open_as(NAME, LIMITS);
+        // In the last case SQLite finds the row of the session and not that of the
+        // repository. The logs still say which refutations there are, and it knows them all.
+        let is_lost = at != 8;
+        let trust = [Trust::Unquestioned, Trust::Doubtful][usize::from(is_lost)];
+        assert_eq!(opened.trust(), trust, "{at}");
+        // An audit says what is wrong, and the log can be read by itself.
+        let found = desk.audited(NAME).unwrap_err();
+        assert!(matches!(&found, Failed::File(_)), "{at}: {found:?}");
+        let log = desk.sessions.log(&desk.repo, NAME).unwrap().unwrap();
+        assert!(log.entries().len() > VALUES.len());
+        if is_lost {
+            learn(&mut desk, &mut opened);
+        } else {
+            opened.intervene(&mut desk.store, 0, PROMPT, None).unwrap();
+        }
+        let entries = |desk: &Desk| {
+            let count = "SELECT count(*) FROM knotrail_log";
+            let count = desk.db().query_row(count, [], |r| r.get::<_, i64>(0));
+            count.unwrap()
+        };
+        let before = entries(&desk);
+        for _ in 0..2 {
+            let refused = desk.save_as(NAME, &mut opened).unwrap_err();
+            assert!(matches!(&refused, Failed::File(_)), "{at}: {refused:?}");
+            assert!(refused.to_string().contains("Repository::recover"));
+        }
+        same(&mut desk);
+        let sessions = desk.sessions.clone();
+        let refused = sessions.forget_results(&mut desk.repo).unwrap_err();
+        assert!(matches!(refused, Failed::File(_)), "{at}: {refused:?}");
+        assert_eq!(entries(&desk), before);
+        if is_lost {
+            // What was learned is still here.
+            assert!(commits(&opened) == commits(&right));
+        }
+
+        let to = desk.scratch.0.join("recovered");
+        let (_, recovered) = Repository::recover(&path, &to).unwrap();
+        assert!(recovered.doubt_again, "{at}");
+        std::fs::rename(&to, &path).unwrap();
+        for rest in ["graph-wal", "graph-shm"] {
+            _ = std::fs::remove_file(desk.scratch.0.join(rest));
+        }
+        same(&mut desk);
+        assert_eq!(Repository::check_file(&path).unwrap(), Vec::<String>::new());
+        assert_eq!(desk.listed(), 2, "{at}");
+        let mut opened = desk.open_as(NAME, LIMITS);
+        assert_eq!(opened.trust(), Trust::Doubtful, "{at}");
+        learn(&mut desk, &mut opened);
+        desk.save_as(NAME, &mut opened).unwrap();
+        assert!(commits(&opened) == commits(&right));
+        drop(opened);
+        // Until a save it lacks the results, as after every recovery.
+        assert!(desk.audited(NAME).unwrap().lost.is_empty());
+        assert_eq!(desk.open_as(NAME, LIMITS).trust(), Trust::Unquestioned);
+    }
 }
 /// Graphs that are learned again while a session is opened find shared results also after
 /// a refutation, once somebody vouches for them.

@@ -5,7 +5,7 @@
 //! asked. **This is the one place that decides it.** See `docs/doubted-learning.md`,
 //! points N1 to N4.
 use super::{
-    doubt::{is_vouched, list, Refutations},
+    doubt::{is_vouched_here, refutations, Refutations},
     Failed,
 };
 use rusqlite::{Connection, Transaction};
@@ -74,10 +74,10 @@ impl Listener {
 }
 impl Said {
     fn now(tx: &Connection) -> Result<Self, Failed> {
-        let refuted = list(tx)?.map(|list| list.digest());
+        let refuted = refutations(tx)?;
         Ok(Self {
             refuted,
-            is_vouched: refuted.map_or(Ok(false), |refuted| is_vouched(tx, refuted))?,
+            is_vouched: refuted.map_or(Ok(false), |refuted| is_vouched_here(tx, refuted))?,
         })
     }
 }

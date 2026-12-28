@@ -21,13 +21,19 @@ use crate::{
     },
     read_only, Pin,
 };
-use rusqlite::{Connection, ErrorCode};
+use rusqlite::{
+    backup::{Backup, StepResult},
+    Connection, ErrorCode,
+};
 use std::{
     fs::{self, File},
-    io::ErrorKind::{InvalidData, InvalidInput},
+    io::ErrorKind::{self, InvalidData, InvalidInput},
     path::{self, Path},
     time::SystemTime,
 };
+
+/// SQLite takes this for as many pages as there are.
+const ALL_PAGES: i32 = -1;
 
 /// What [`Repository::recover`] did. Of everything up to the checkpoints it is how many
 /// rows lay in another place than their number says, and were put in order.
@@ -53,6 +59,9 @@ pub struct Recovered {
     /// How many rows about results of sessions were left out. That is all of them, damaged
     /// or not. They are computed again.
     pub left_out: usize,
+    /// Whether SQLite found something wrong in `knotrail_doubt`, the table that says which
+    /// results were found to be wrong. It was made again from the logs, which say the same.
+    pub doubt_again: bool,
     /// Checkpoints that are not what the log of their session says. The rows that are there
     /// were taken over as they are, and nobody goes on from one of these.
     pub unfit_checkpoints: Vec<UnfitCheckpoint>,
@@ -79,7 +88,7 @@ impl Recovered {
         let text = format!(
             "{RECOVERED} 1\nlineage {}\ncopy {}\ndigest {}\nlisting {}\nsegments {}\nparts {}\nnotes {}\n\
              sessions {}\nentries {}\nticks {}\ncheckpoints {}\n\
-             indexes {}\nleft_out {}\nunfit_checkpoints {}{unfit}\nseconds {}\n",
+             indexes {}\nleft_out {}\nunfit_checkpoints {}{unfit}\nseconds {}\n{}",
             hex(&from.lineage),
             hex(&from.files.copy),
             hex(&digest),
@@ -95,6 +104,7 @@ impl Recovered {
             self.left_out,
             self.unfit_checkpoints.len(),
             since.unwrap_or_default().as_secs(),
+            if self.doubt_again { "doubt_again 1\n" } else { "" },
         );
         Note {
             kind: RECOVERED.into(),
@@ -196,6 +206,29 @@ fn sort(db: &Connection, what: &Ordered) -> Result<usize, Failure> {
         false => Err(Failure::Damaged(part)),
     }
 }
+/// What the logs say too, so that a copy can do without it.
+const DOUBT: &str = "knotrail_doubt";
+/// Copy every row, but not that table if SQLite finds anything wrong in it. Says whether it
+/// was left out. SQLite can copy a damaged page and say nothing, so it is asked before.
+fn copy_readable(from: &Connection, partial: &Path) -> Result<(Connection, bool), Failure> {
+    let check = format!("PRAGMA integrity_check(\"{DOUBT}\")");
+    if !has_table(from, DOUBT)? || soundness::find(from, &check)?.is_empty() {
+        return Ok((copy_rows(from, partial)?, false));
+    }
+    // A temporary file of SQLite. It gets the pages as they are, and nobody reads those of
+    // a table that the schema does not name.
+    let mut pages = Connection::open("")?;
+    match Backup::new(from, &mut pages)?.step(ALL_PAGES)? {
+        StepResult::Done => {}
+        _ => return Err(ErrorKind::ResourceBusy.into()),
+    }
+    pages.execute_batch(&format!(
+        "PRAGMA writable_schema=ON;
+         DELETE FROM sqlite_schema WHERE tbl_name='{DOUBT}';
+         PRAGMA writable_schema=RESET;"
+    ))?;
+    Ok((copy_rows(&pages, partial)?, true))
+}
 /// Empty the tables of results, and say how many rows they had.
 fn leave_out(db: &Connection) -> Result<usize, Failure> {
     let mut rows = 0;
@@ -290,8 +323,9 @@ impl Repository {
     /// system clock, on which nothing rests. Backups keep it, and [`Self::check_heads`]
     /// gives it.
     ///
-    /// It copies the whole file first, so it also refuses if a page of an index, of saved
-    /// results or of what is known of refutations cannot be read, though nobody needs these.
+    /// It copies the whole file first, so it also refuses if a page of an index or of saved
+    /// results cannot be read, though neither is taken over. Only the table that says which
+    /// results were found to be wrong is made again from the logs then.
     ///
     /// If this is refused, take the last good backup. Without one, open a copy and load with
     /// [`Verify::OnRead`], ask [`verify_history`](crate::ordered2::verify_history) for each
@@ -328,11 +362,11 @@ impl Repository {
     fn recover_into(&self, partial: &Path, files: &Files) -> Result<Recovered, Failure> {
         // Whoever does not know everything cannot say that everything is there.
         self.sealed(|db| may_write(db, &self.files.file))?;
-        let db = copy_rows(&self.db, partial)?;
+        let (db, doubt_again) = copy_readable(&self.db, partial)?;
         // The seal of the copy is a new one, and must not hide damage.
         seal::check(&db)?;
         let digest = seal::digest(&db)?;
-        let was_right = soundness::whole(&db)?.is_empty();
+        let was_right = !doubt_again && soundness::whole(&db)?.is_empty();
         let left_out = leave_out(&db)?;
         let recovered = Recovered {
             segments: sort(&db, &SEGMENTS)?,
@@ -344,6 +378,7 @@ impl Repository {
             checkpoints: sort(&db, &CHECKPOINTS)?,
             indexes: index_again(&db)?,
             left_out,
+            doubt_again,
             #[cfg(feature = "compute")]
             unfit_checkpoints: rescued::unfit(&db, &self.lineage)?,
             #[cfg(not(feature = "compute"))]
@@ -354,6 +389,10 @@ impl Repository {
         notes::check_content(&db)?;
         let listing = Listing::to_write(&db)?.digest();
         let tx = db.unchecked_transaction()?;
+        #[cfg(feature = "compute")]
+        if doubt_again {
+            crate::compute::tables::doubt_again(&tx)?;
+        }
         notes::add(&tx, &[recovered.note(self, [digest, listing])])?;
         seal::renew(&tx)?;
         tx.commit()?;

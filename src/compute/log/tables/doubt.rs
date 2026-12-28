@@ -1,9 +1,10 @@
 //! Which results were found to be wrong, kept beside the logs that say so.
 //!
-//! The logs are the truth. This table is optional: without it, or if it is damaged, all of
-//! it is found again from them. Its list never lets go of a refutation, so one that is no
+//! The logs are the truth. This table is optional: without it, or if a row is damaged, all
+//! of it is found again from them. If SQLite cannot read one of its pages, whoever only
+//! reads asks the logs, and every save is refused, as for a damaged page of any table. Its list never lets go of a refutation, so one that is no
 //! longer in a log still counts. See `docs/doubted-learning.md`, points E and T.
-use super::{digest, ledger::RESULTS, sql, Entry, Failed, Log, SessionRow};
+use super::{digest, ledger::RESULTS, sql, whole::is_malformed, Entry, Failed, Log, SessionRow};
 use crate::{
     compute::log::Kind,
     database::has_table,
@@ -146,9 +147,14 @@ pub(super) fn list(tx: &Connection) -> Result<Option<List>, Failed> {
         })),
     }
 }
-/// See [`Refutations`]. None if that is not known.
+/// See [`Refutations`]. None if that is not known. For whoever only reads: if a page of
+/// the table cannot be read, the logs say it.
 pub(in crate::compute) fn refutations(tx: &Connection) -> Result<Option<Refutations>, Failed> {
-    Ok(list(tx)?.map(|list| list.digest()))
+    let list = match if_readable(list(tx))? {
+        Some(list) => list,
+        None => from_logs(tx)?,
+    };
+    Ok(list.map(|list| list.digest()))
 }
 /// The number of an entry, and its digest.
 type Marked = (u64, Pin);
@@ -208,7 +214,8 @@ pub(super) fn recovered(
     refuted: Refutations,
 ) -> Result<Option<(Marked, bool)>, Failed> {
     let begin = log.entries()[0].digest();
-    let found = row_of(tx, &begin)?.and_then(|content| Recovery::read(&content).ok());
+    let found = if_readable(row_of(tx, &begin))?.flatten();
+    let found = found.and_then(|content| Recovery::read(&content).ok());
     let last = (log.last().number(), log.last().digest());
     let Some(row) = found.filter(|row| row.last == last && row.refuted == refuted) else {
         return Ok(None);
@@ -234,31 +241,37 @@ fn row_of(tx: &Connection, owner: &[u8]) -> Result<Option<Vec<u8>>, Failed> {
     }
     let mut find = tx.prepare_cached(sql::DOUBT)?;
     let columns = |r: &rusqlite::Row<'_>| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?));
-    let found = unless_damaged(find.query_row([owner], columns).optional())?.flatten();
+    let found = match find.query_row([owner], columns).optional() {
+        // No page is damaged, and what is in the row is of another kind.
+        Err(rusqlite::Error::InvalidColumnType(..)) => None,
+        found => found?,
+    };
     let whole = found.filter(|(content, is)| seal_of(owner, content)[..] == is[..]);
     Ok(whole.map(|(content, _)| content))
 }
-/// None if SQLite finds the table damaged, or what is in it is of another kind. Nobody
-/// needs it, so it stops nothing. That it could not be read just then is an error.
-fn unless_damaged<T>(done: rusqlite::Result<T>) -> Result<Option<T>, Failed> {
-    use rusqlite::{Error::InvalidColumnType, ErrorCode::DatabaseCorrupt};
-    match done {
-        Ok(done) => Ok(Some(done)),
-        Err(InvalidColumnType(..)) => Ok(None),
-        Err(e) if e.sqlite_error_code() == Some(DatabaseCorrupt) => Ok(None),
-        Err(e) => Err(e.into()),
-    }
-}
-/// If the table is damaged nothing is written. What it says does not fit the rest then,
-/// so whoever reads it asks the logs, and whoever learned again has to do so once more
-/// after a restart.
 fn set_row(tx: &Connection, owner: &[u8], content: &[u8]) -> Result<(), Failed> {
     if !has_table(tx, TABLE)? {
         tx.execute_batch(sql::DOUBT_SCHEMA)?;
     }
     let row = params![owner, content, seal_of(owner, content)];
-    unless_damaged(tx.prepare_cached(sql::SET_DOUBT)?.execute(row))?;
+    tx.prepare_cached(sql::SET_DOUBT)?.execute(row)?;
     Ok(())
+}
+/// The same for whoever only reads: None if SQLite cannot read a page of the table. A save
+/// is refused then, as for a page of any other table.
+fn if_readable<T>(read: Result<T, Failed>) -> Result<Option<T>, Failed> {
+    match read {
+        Err(failed) if is_malformed(&failed) => Ok(None),
+        read => read.map(Some),
+    }
+}
+/// Make the table in a copy that lacks it, from the logs.
+pub(super) fn again(tx: &Transaction<'_>) -> Result<(), Failed> {
+    Before::read(tx)?.keep(tx, None)
+}
+/// See [`is_vouched`]. For whoever only reads: nobody does if the table cannot be read.
+pub(super) fn is_vouched_here(tx: &Connection, refuted: Refutations) -> Result<bool, Failed> {
+    Ok(if_readable(is_vouched(tx, refuted))?.unwrap_or(false))
 }
 /// Whether whoever wrote the shared results last knew of these refutations. **Results
 /// that somebody else wrote never count again,** since nobody compared them.
