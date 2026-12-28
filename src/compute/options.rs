@@ -38,6 +38,10 @@ pub struct Options {
     /// depends on this, and neither does the logical work that a call is charged.
     /// Evidence is always kept.
     ///
+    /// [`Session::demand`](super::Session::demand) lets the caller read what it asked for
+    /// until the next call, however old it is.
+    /// [`Session::settle`](super::Session::settle) restores only what stays.
+    ///
     /// To restore something can take a result that was [released](super::Session::release).
     /// That counts as restoring too, unless the call needs that result itself, and
     /// it stays released.
@@ -62,7 +66,8 @@ pub struct Options {
     /// is not covered.
     pub budget: Budget,
     /// The most logical work of one call to restore results that were lost when a
-    /// session was [made again](super::Log::session). See [`super::Measure::Restoring`].
+    /// session was [made again](super::Log::session) or that
+    /// [`Options::held_ticks`] left no room for. See [`super::Measure::Restoring`].
     pub restoring: Work,
     /// A [`super::DeclaredIndex`] of the commit that a session starts from or
     /// resumes with. The store of the graph has to hold it.

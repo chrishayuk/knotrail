@@ -6,6 +6,9 @@
 
 - **Breaking: `Error::Incomplete` is new, and `Error::Missing` now only says that what was asked for is not there.** If a store lacks an object that a graph names, that says nothing about whether an occurrence exists. Before, it was said to be missing, and `merge`, `revert` and `requalify_at` could take it for a conflict or for a replacement that never was there. That happened for example with commits of a saved evolution that another process had corrected and compacted. In v0.9.0. The C interface calls it `incomplete`.
 - `Graph::occurrence` is new. It returns `None` for one that the graph does not have, and an error if that cannot be told.
+- **`Session::settle` says how far it came.** If the limit on restoring or the budget for physical work ends it, `Session::settling` gives the tick, and the next call goes on there. If a limit is too small for even one step, the call is refused as `Refusal::NoProgress`, with what the step needs. Before, that was `Refusal::Budget` without a size. With `Options::held_ticks` it restores only what stays afterwards, and `Session::held_from` says from which tick on that is.
+- With `Options::held_ticks`, what `Session::demand` was asked for can be read until the next call, however old it is.
+- A session that was saved with something in doubt is charged for it after an opening also if a limit on held ticks had dropped results that were saved before. They counted as one with what was in doubt, and nobody was charged for either.
 
 ## [v0.9.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.9.0) — 2026-12-28
 
