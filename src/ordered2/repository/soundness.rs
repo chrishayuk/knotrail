@@ -1,5 +1,5 @@
 //! What SQLite finds when it reads a whole file.
-use super::{files::found, sql, Repository};
+use super::{files::found, Repository};
 use crate::{ordered2::Failure, read_only};
 use rusqlite::{Connection, ErrorCode};
 use std::path::Path;
@@ -12,26 +12,41 @@ fn is_malformed(e: &rusqlite::Error) -> bool {
         Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
     )
 }
-/// One line for each thing that is wrong, and none if nothing is.
-pub(super) fn whole(db: &Connection, check: &str) -> rusqlite::Result<Vec<String>> {
+/// Every page, the list of free ones and every tree. Without a number SQLite stops after a
+/// hundred messages. This is the largest.
+const WHOLE: &str = "PRAGMA integrity_check(2147483647)";
+
+/// What is wrong in the whole file.
+pub(crate) fn whole(db: &Connection) -> rusqlite::Result<Vec<String>> {
+    find(db, WHOLE)
+}
+/// One line for each thing that is wrong in what `check` covers, and none if nothing is.
+pub(super) fn find(db: &Connection, check: &str) -> rusqlite::Result<Vec<String>> {
+    match db.prepare(check) {
+        Ok(mut check) => lines(check.query_map([], |r| r.get(0))?),
+        Err(e) => lines([Err(e)].into_iter()),
+    }
+}
+/// The same from the rows of the answer.
+pub(crate) fn lines(
+    rows: impl Iterator<Item = rusqlite::Result<String>>,
+) -> rusqlite::Result<Vec<String>> {
     const RIGHT: &str = "ok";
     const HEADING: &str = "*** in database";
     let mut lines = vec![];
-    let mut read = || -> rusqlite::Result<()> {
-        let mut check = db.prepare(check)?;
-        let mut rows = check.query([])?;
-        while let Some(row) = rows.next()? {
-            let said: String = row.get(0)?;
-            let said = said.lines().map(str::trim);
-            let said = said.filter(|l| !l.is_empty() && *l != RIGHT);
-            lines.extend(said.filter(|l| !l.starts_with(HEADING)).map(String::from));
+    for said in rows {
+        match said {
+            Ok(said) => {
+                let said = said.lines().filter(|l| !l.is_empty() && *l != RIGHT);
+                lines.extend(said.filter(|l| !l.starts_with(HEADING)).map(String::from));
+            }
+            // The check gives up where it cannot go on.
+            Err(e) if is_malformed(&e) => {
+                lines.push(e.to_string());
+                break;
+            }
+            Err(e) => return Err(e),
         }
-        Ok(())
-    };
-    match read() {
-        // The check gives up where it cannot go on.
-        Err(e) if is_malformed(&e) => lines.push(e.to_string()),
-        done => done?,
     }
     Ok(lines)
 }
@@ -50,6 +65,6 @@ impl Repository {
     /// takes as long as reading all of it. `docs/cli.md` has the costs.
     pub fn check_file(file: &Path) -> Result<Vec<String>, Failure> {
         found(file)?;
-        read_only::look(file, |db| Ok(whole(&db, sql::CHECK_FILE)?))
+        read_only::look(file, |db| Ok(whole(&db)?))
     }
 }

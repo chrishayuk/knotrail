@@ -4,7 +4,10 @@
 //! tree names, also one that belongs to another tree, and says nothing. So damage in the
 //! map of the file, which says whose each page is, is refused and never repaired in place.
 use super::{sql, Failed};
-use crate::{ordered2::Failure, Error};
+use crate::{
+    ordered2::{soundness, Failure},
+    Error,
+};
 use rusqlite::{ErrorCode, Transaction};
 use std::collections::BTreeMap;
 
@@ -26,7 +29,6 @@ const IN_PLACE: [&str; 11] = [
 ];
 /// The only one that names a tree by its first page.
 const ORDER: &str = "Tree # page # cell # Rowid # out of order";
-const HEADING: &str = "*** in database main ***";
 
 /// The first message of each kind.
 #[derive(Default)]
@@ -61,43 +63,24 @@ pub(super) fn check(tx: &Transaction<'_>) -> Result<Found, Failed> {
     let trees: Vec<[(String, bool); 2]> = trees.collect::<rusqlite::Result<_>>()?;
     let trees = BTreeMap::from_iter(trees.into_iter().flatten());
 
-    let mut check = tx.prepare(sql::CHECK)?;
-    let said = check.query_map([], |r| r.get(0))?;
-    sort(said, &trees)
+    Ok(sort(soundness::whole(tx)?, &trees))
 }
 /// What each message is about. These are the trees that can be repaired, by name and by
 /// first page, and whether they hold ticks.
-fn sort(
-    messages: impl Iterator<Item = rusqlite::Result<String>>,
-    trees: &BTreeMap<String, bool>,
-) -> Result<Found, Failed> {
+fn sort(lines: Vec<String>, trees: &BTreeMap<String, bool>) -> Found {
     let mut found = Found::default();
-    for said in messages {
-        let said = match said.map_err(Failed::from) {
-            Ok(said) => said,
-            // The check gives up where it cannot go on.
-            Err(failed) if is_malformed(&failed) => {
-                found.map.get_or_insert_with(|| failed.to_string());
-                break;
-            }
-            Err(failed) => return Err(failed),
+    for line in lines {
+        let (what, place) = parts(&line);
+        let is_in_place = what == ORDER || IN_PLACE.contains(&what.as_str());
+        let kind = match (is_in_place, trees.get(place)) {
+            (false, _) => &mut found.map,
+            (true, Some(false)) => &mut found.derived,
+            (true, Some(true)) => &mut found.ticks,
+            (true, None) => &mut found.other,
         };
-        let lines = said
-            .lines()
-            .filter(|line| !["ok", "", HEADING].contains(line));
-        for line in lines {
-            let (what, place) = parts(line);
-            let is_in_place = what == ORDER || IN_PLACE.contains(&what.as_str());
-            let kind = match (is_in_place, trees.get(place)) {
-                (false, _) => &mut found.map,
-                (true, Some(false)) => &mut found.derived,
-                (true, Some(true)) => &mut found.ticks,
-                (true, None) => &mut found.other,
-            };
-            kind.get_or_insert_with(|| line.into());
-        }
+        kind.get_or_insert(line);
     }
-    Ok(found)
+    found
 }
 /// A message without its numbers, and the table, index or first page that it names.
 fn parts(line: &str) -> (String, &str) {
@@ -173,7 +156,7 @@ pub(in crate::compute) fn explain(tx: &Transaction<'_>, failed: Failed) -> Faile
 }
 #[cfg(test)]
 mod tests {
-    use super::{check, parts, sort, Found, IN_PLACE, ORDER};
+    use super::{check, parts, sort, soundness, Found, IN_PLACE, ORDER};
     use crate::compute::tables::create;
     use rusqlite::{ffi, Connection, Error};
     use std::collections::BTreeMap;
@@ -182,7 +165,8 @@ mod tests {
         let trees = [("7", false), ("knotrail_result", false), ("9", true)];
         let trees = trees.map(|(tree, is_tick)| (tree.to_owned(), is_tick));
         let messages = messages.into_iter().map(|said| said.map(Into::into));
-        sort(messages, &BTreeMap::from(trees)).ok()
+        let lines = soundness::lines(messages).ok()?;
+        Some(sort(lines, &BTreeMap::from(trees)))
     }
     #[test]
     fn a_tree_that_is_not_known_is_none_of_the_results() {

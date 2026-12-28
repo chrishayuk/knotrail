@@ -3,14 +3,13 @@
 use super::rescued;
 use super::{
     backup::{copy_rows, free, give_packs},
-    check::whole,
     files::{found, hex, take, Files},
     heads,
     meta::{self, may_write, random},
     notes::{self, RECOVERED},
     seal,
     segments::{packs, Listing},
-    sessions, sql, Durability, Note, Repository,
+    sessions, soundness, sql, Durability, Note, Repository,
 };
 use crate::{
     database::has_table,
@@ -136,7 +135,7 @@ fn index_again(db: &Connection) -> Result<usize, Failure> {
     let mut made = 0;
     for (index, table) in all {
         let check = format!("PRAGMA integrity_check(\"{table}\")");
-        if !whole(db, &check)?.is_empty() {
+        if !soundness::find(db, &check)?.is_empty() {
             match db.execute_batch(&format!("REINDEX main.\"{index}\"")) {
                 // Two rows of the table are alike. That is for the checks of the table.
                 Err(e) if e.sqlite_error_code() == Some(ErrorCode::ConstraintViolation) => {}
@@ -243,7 +242,7 @@ impl Repository {
         // The seal of the copy is a new one, and must not hide damage.
         seal::check(&db)?;
         let digest = seal::digest(&db)?;
-        let was_right = whole(&db, sql::CHECK_FILE)?.is_empty();
+        let was_right = soundness::whole(&db)?.is_empty();
         let left_out = leave_out(&db)?;
         let recovered = Recovered {
             segments: sort(&db, (sql::SEQUENCES, sql::SORT_SEGMENTS), Damage::Segments)?,
@@ -272,7 +271,7 @@ impl Repository {
             return Err(at(InvalidInput, what, &self.files.file).into());
         }
         meta::complete(&db)?;
-        if let Some(first) = whole(&db, sql::CHECK_FILE)?.first() {
+        if let Some(first) = soundness::whole(&db)?.first() {
             let what = format!("it is damaged in a way that cannot be recovered ({first})");
             return Err(at(InvalidData, what, &self.files.file).into());
         }
