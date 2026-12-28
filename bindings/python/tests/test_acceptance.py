@@ -53,8 +53,10 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(resumed, output(RUST, "resume", self.rust))
 
         before = resumed[:resumed.index("step ")]
-        # Every result was saved with the session and holds at once.
-        self.assertNotIn("trace ", before)
+        # They name all their methods together differently, so no saved row says what
+        # holds. Every result is found by its cause, and nothing runs.
+        self.assertIn(" recalled", before)
+        self.assertNotIn(" ran", before)
         steps = {**by_step(warm), **by_step(resumed)}
         self.assertEqual(sorted(steps), list(range(15)))
         restarted = [line for line in before.splitlines() if not line.startswith("trace ")]
