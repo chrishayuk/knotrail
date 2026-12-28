@@ -510,3 +510,69 @@ fn the_audit_counts_the_receipts_that_found_a_difference() {
     seal::seal(&db);
     assert!(matches!(desk.audit(NAME), Err(Failed::Session)));
 }
+/// The commit of every tick and of the one to come.
+fn commits(evolution: &Evolution<Pupil>) -> Vec<Option<Pin>> {
+    let session = evolution.session();
+    let ticks = (0..session.ticks()).map(|tick| session.revision_at(tick));
+    ticks.chain([Some(session.revision())]).collect()
+}
+/// An evolution learned from wrong results, and only the checkpoint of another one
+/// shows that such results were there. Once it is opened again, a correction at the
+/// first tick derives every graph again, whichever occurrence it is at. That holds
+/// too if it ran on and was saved after the other one had found the difference.
+#[test]
+fn a_correction_mends_what_was_learned_before_another_session_was_refuted() {
+    let _alone = alone();
+    for (node, runs_on) in (1..=8).flat_map(|node| [(node, false), (node, true)]) {
+        let mut desk = Desk::new();
+        let sessions = desk.sessions.clone();
+        let mut misled = desk.evolution(WRONG);
+        sessions
+            .save_evolution(&mut desk.repo, OTHER, &mut misled)
+            .unwrap();
+
+        // The graphs of this one are right, and its results are not.
+        let mut one = desk.evolution(0);
+        one.release(&desk.store, 3).unwrap();
+        one.session().operations().drift.store(WRONG, Relaxed);
+        one.settle(&desk.store).unwrap();
+        let receipt = desk.mark_evolution(&mut one);
+        assert!(receipt.finding.is_some());
+        [&one, &misled].into_iter().for_each(|e| mend(e.session()));
+        assert_eq!(one.admit(&receipt), Ok(true));
+        sessions
+            .save_evolution(&mut desk.repo, NAME, &mut one)
+            .unwrap();
+
+        let mut right = desk.evolution(0);
+        if runs_on {
+            right.observe(&mut desk.store, []).unwrap();
+            misled.observe(&mut desk.store, []).unwrap();
+            sessions
+                .save_evolution(&mut desk.repo, OTHER, &mut misled)
+                .unwrap();
+            misled.settle(&desk.store).unwrap();
+            misled.observe(&mut desk.store, []).unwrap();
+            right.observe(&mut desk.store, []).unwrap();
+            sessions
+                .save_evolution(&mut desk.repo, OTHER, &mut misled)
+                .unwrap();
+        }
+        let mut store = desk.repo.load(Verify::OnRead).unwrap();
+        let opened = sessions.open_evolution(&desk.repo, OTHER, drifting(0), &mut store, LIMITS);
+        let mut opened = opened.unwrap().unwrap();
+        assert!(commits(&opened) != commits(&right), "nothing to mend");
+        // Its own save has told the one that ran on.
+        if runs_on {
+            let first = desk.first;
+            misled.rebase(&mut desk.store, first).unwrap();
+            assert!(commits(&misled) == commits(&right), "rebased");
+        }
+        let changed = right.intervene(&mut desk.store, 0, node, Some(0.75));
+        let mended = opened.intervene(&mut store, 0, node, Some(0.75));
+        assert_eq!(mended.is_ok(), changed.is_ok(), "{node}, {runs_on}");
+        if changed.is_ok() {
+            assert!(commits(&opened) == commits(&right), "{node}, {runs_on}");
+        }
+    }
+}

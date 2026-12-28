@@ -91,10 +91,14 @@ impl<O: Operations> Session<O> {
         }
     }
     /// Go on behind the last entry of a log, with results from a repository in which
-    /// so many receipts had found a difference.
+    /// so many receipts had found a difference, of whatever session.
     pub(in crate::compute) fn opened(&mut self, notes: Notes<O::Value>, sound: Option<u64>) {
         self.state.notes = notes;
         // If it is not known, no number is the right one.
         self.state.sound = Some(sound.unwrap_or(u64::MAX));
+        // Sessions share results, so the graphs here may have been learned from one
+        // that only another session found wrong. Nothing says whether that was before
+        // or after it, and the number never falls.
+        self.doubts_learned |= sound != Some(0);
     }
 }

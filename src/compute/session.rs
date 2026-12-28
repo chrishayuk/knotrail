@@ -127,6 +127,17 @@ pub struct Session<O: Operations> {
     /// See [`Session::doubts_learned`]. Never taken back.
     doubts_learned: bool,
 }
+/// At which results an evolution looks to know which graph follows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Which {
+    /// Those that this call put in doubt.
+    Affected,
+    /// All that are in doubt, since the graphs that were recorded do not count.
+    InDoubt,
+    /// Every one, since a graph may have been learned from a wrong result that was
+    /// computed again since then and is in doubt no more.
+    All,
+}
 impl<O: Operations> Session<O> {
     /// Follow a graph from before its first tick. Nothing runs yet, but without
     /// an [index](Options::index) this looks at every use once. That is the first call that [`Options::budget`]
@@ -393,27 +404,32 @@ impl<O: Operations> Session<O> {
         &self,
         tick: u64,
         nodes: &BTreeSet<Id>,
-        is_unknown: bool,
+        which: Which,
     ) -> Option<u64> {
-        if is_unknown {
-            let next = |id: &Id| self.state.stale.next(*id, tick);
-            return nodes.iter().filter_map(next).min();
+        match which {
+            Which::Affected => {}
+            Which::InDoubt => {
+                let next = |id: &Id| self.state.stale.next(*id, tick);
+                return nodes.iter().filter_map(next).min();
+            }
+            Which::All => return (!nodes.is_empty()).then_some(tick),
         }
         let mut places = self.affected.range((tick, 0)..);
         let place = places.find(|(_, id)| nodes.contains(id));
         place.map(|(tick, _)| *tick)
     }
     /// Whether one of these occurrences has to be computed at a tick to know which
-    /// graph follows: this call put it in doubt, or it is in doubt at all and the
-    /// graphs that were recorded do not count.
-    pub(super) fn is_to_learn(&self, tick: u64, nodes: &BTreeSet<Id>, is_unknown: bool) -> bool {
+    /// graph follows.
+    pub(super) fn is_to_learn(&self, tick: u64, nodes: &BTreeSet<Id>, which: Which) -> bool {
         let mut places = nodes.iter().map(|id| (tick, *id));
-        places.any(|place| {
-            self.state.stale.contains(place) && (is_unknown || self.affected.contains(&place))
+        places.any(|place| match which {
+            Which::Affected => self.state.stale.contains(place) && self.affected.contains(&place),
+            Which::InDoubt => self.state.stale.contains(place),
+            Which::All => true,
         })
     }
-    /// Whether graphs that were learned may be wrong, because a result was. The log
-    /// says so of the checkpoints of this session, also after a restart.
+    /// Whether graphs that were learned may be wrong, because a result was: here, or
+    /// in another session of the repository before this one was opened or last saved.
     pub(super) fn doubts_learned(&self) -> bool {
         self.doubts_learned || self.checkpoints().iter().any(|s| s.is_refuted)
     }

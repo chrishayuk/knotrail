@@ -1,7 +1,7 @@
 //! A computation whose operations edit the graph they run on.
 use super::{
-    budget::Work, editors::Editors, log::Note, trace::Trace, unwind::concluded, Checked,
-    Checkpoint, Codec, Evaluation, Operations, Options, Receipt, Refusal, Saved, Session,
+    budget::Work, editors::Editors, log::Note, session::Which, trace::Trace, unwind::concluded,
+    Checked, Checkpoint, Codec, Evaluation, Operations, Options, Receipt, Refusal, Saved, Session,
     Unadmitted,
 };
 use crate::{
@@ -301,8 +301,8 @@ impl<O: Evolve> Evolution<O> {
     /// where nothing else is missing.
     ///
     /// The first tick is new if nothing was learned from it yet, and later ones are if
-    /// their graph has changed. If all is unknown, no recorded graph counts and every
-    /// tick is visited.
+    /// their graph has changed. If all is unknown, no recorded graph counts. Once a
+    /// result is known to have been wrong, every tick is visited.
     fn derive(
         &mut self,
         store: &mut Store<'_>,
@@ -310,7 +310,12 @@ impl<O: Evolve> Evolution<O> {
         (mut is_new, is_unknown): (bool, bool),
         redirect: fn(&mut Session<O>, u64, &Graph<'_>) -> Outcome<(), O>,
     ) -> Outcome<Evolved, O> {
-        let is_unknown = is_unknown || self.session.doubts_learned();
+        let which = match (self.session.doubts_learned(), is_unknown) {
+            (true, _) => Which::All,
+            (false, true) => Which::InDoubt,
+            (false, false) => Which::Affected,
+        };
+        let is_unknown = which != Which::Affected;
         let mut evolved = Evolved::default();
         let mut next_tick = Some(from);
         while let Some(tick) = next_tick.filter(|tick| *tick < self.session.ticks()) {
@@ -320,10 +325,10 @@ impl<O: Evolve> Evolution<O> {
             let (ops, meter) = (self.session.operations(), self.session.meter());
             self.editors.follow(ops, meter, store, here)?;
             let editors = self.editors.now();
-            if !is_new && !self.session.is_to_learn(tick, editors, is_unknown) {
+            if !is_new && !self.session.is_to_learn(tick, editors, which) {
                 // What is in doubt here proposes nothing any more.
                 let ever = self.editors.ever();
-                next_tick = self.session.next_to_learn(tick + 1, ever, is_unknown);
+                next_tick = self.session.next_to_learn(tick + 1, ever, which);
                 continue;
             }
             if is_new || is_unknown {
@@ -354,7 +359,7 @@ impl<O: Evolve> Evolution<O> {
             }
             next_tick = Some(tick + 1);
             if next == recorded {
-                next_tick = self.next_to_learn(store, tick + 1, is_unknown)?;
+                next_tick = self.next_to_learn(store, tick + 1, which)?;
                 is_new = false;
             } else {
                 is_new = true;
@@ -371,16 +376,16 @@ impl<O: Evolve> Evolution<O> {
         &self,
         store: &Store<'_>,
         mut from: u64,
-        is_unknown: bool,
+        which: Which,
     ) -> Result<Option<u64>, Error> {
         let (session, ever) = (&self.session, self.editors.ever());
-        while let Some(tick) = session.next_to_learn(from, ever, is_unknown) {
+        while let Some(tick) = session.next_to_learn(from, ever, which) {
             if tick >= session.ticks() {
                 break;
             }
             let graph = Graph::open(store, session.pin(tick)?)?;
             for id in ever {
-                let is_in_doubt = session.is_to_learn(tick, &BTreeSet::from([*id]), is_unknown);
+                let is_in_doubt = session.is_to_learn(tick, &BTreeSet::from([*id]), which);
                 if is_in_doubt
                     && graph.contains(*id)?
                     && session.operations().is_editor(&graph.get(*id)?)
