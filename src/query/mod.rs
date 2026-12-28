@@ -1,12 +1,8 @@
 //! One typed, bounded path as a plan, and what runs it.
-#[cfg(feature = "snapshot")]
-mod ordered1;
 mod search;
 
 use crate::{Error, Id};
 
-#[cfg(feature = "snapshot")]
-pub use ordered1::{Projection, Report};
 pub use search::{Answer, Found, Limits, Unanswered};
 
 /// Most hops that a plan may ask for.

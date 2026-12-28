@@ -1,12 +1,12 @@
 # Create
 node|Give a component a place in the graph.|No East hub|East is node 4|Allocate a body and a row. Reusing an ID would address the same occurrence.|edits.push(Edit::PutNode
 edge|Connect two occurrences without losing the reason for the connection.|Town needs East|Use 6 reads East at 0.8|One entry occupies one ordered slot. Preserve another connection even when both endpoints match.|line(TOWN_FROM_EAST, EAST, 0.8
-property|Store a fact with its units.|Town supplies 129.6|Snapshot stores 1296|The inspection value uses one integer in tenths. Rounding loses precision, so never resume computation from this projection.|let value = (*session
+property|Store a fact with its units.|Town supplies 129.6|The view stores 1296|The inspection value uses one integer in tenths. Rounding loses precision, so never resume computation from this projection.|let value = (*session
 identity|Keep the name of a connection across a change.|Use 6 at 0.8|Use 6 at 0.9|Compare the revision and use together. A weight alone cannot identify which of two parallel wires changed.|let stronger =
 # Navigate
 traverse|Follow supply from North through East to Town.|Start at 1|Two hops reach 6|One start and two slots cost three visits. A budget of two refuses the entire result.|*2..2
 expand|Open one outgoing row and stop after the first hop.|North selected|East is 4|One start and one slot cost two visits. Asking for one hop leaves Town outside the result.|single
-reverse|Find suppliers by starting at the consumer.|Town selected|East and West|One start and two incoming slots cost three visits. The inverse order belongs to this snapshot profile.|reverse
+reverse|Find suppliers by starting at the consumer.|Town selected|East and West|One start and two incoming slots cost three visits. The answers come in the order of owners and their slots.|reverse
 filter|Test the endpoint without pruning intermediate stations.|Two paths to Town|Only East matches|Both incoming slots are charged even though only one survives the filter.|filter
 # Query
 match|Ask for a typed connection rather than every neighbour.|Reserve selected|No FEEDS match|The RESERVE slot is still inspected. An empty result and a budget refusal are different outcomes.|reserve
@@ -18,7 +18,7 @@ update|Change the contribution of East without changing its supplier.|Town 129.6
 remove|Withdraw an earlier correction while keeping the graph intact.|South override 90|Original 80|Zero additional runs in this trace depend on retained causes. This removes an override, leaving every wire intact.|let trace = session.intervene(&new, 0, SOUTH, None)
 repoint|Redirect one link while retaining its occurrence ID.|Object 2 feeds 3|Object 2 feeds 4|One in-memory slot changes. Missing target 4 causes the recipe to refuse until insertion.|build[2][0] =
 # Persist
-snapshot|Freeze supply directions for offline inspection.|Eight input uses|Five visible lines|Encoding visits all rows. The one MiB bound applies to this example. The projection omits three delayed reads.|let bytes = encode
+load|Bring a complete graph in as the first commit of a repository.|Eight input uses|Five visible lines in a commit of their own|Rows come in ascending order of ID and are stored as they arrive. The commit names what it was made from, and a history check cannot make it again without that. The view omits three delayed reads.|let view = load
 commit|Prepare a child revision before advancing a branch.|Root pinned|Child prepared|Parent and edits must validate. Preparation alone cannot advance a head and a stale publication must fail.|let second = commit
 reopen|Open the saved session in a fresh process and request Town again.|Process closed|Town 92.7|Six results are recalled with zero operation calls. Reading and checking the archive still costs time.|let archive = Arc
 verify|Check stored data before trusting graph reads.|Bytes on disk|Checked store|Immediate verification adds admission work. A valid older revision can still be the wrong one. Check the expected root separately.|let mut store = repo.load

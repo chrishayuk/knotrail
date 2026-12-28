@@ -6,10 +6,8 @@ use crate::{
 };
 use knotrail::{
     ordered2::{
-        commit, import, merge, verify_history, Commit, Durability, Graph, Merged, Repository,
-        Store, Verify,
+        commit, merge, verify_history, Commit, Durability, Graph, Merged, Repository, Store, Verify,
     },
-    snapshot::Snapshot,
     Pin,
 };
 use serde_json::{json, Value};
@@ -140,11 +138,6 @@ pub(crate) fn attach(request: &Value) -> Result<Value> {
     let shelf = find(request)?;
     shelf.write()?.attach(bytes, expected, Verify::Now)?;
     Ok(Value::Null)
-}
-pub(crate) fn import_snapshot(request: &Value) -> Result<Value> {
-    let (bytes, expected) = (unhex(&request["snapshot"])?, pin(&request["pin"])?);
-    let snapshot = Snapshot::open(&bytes, expected, bytes.len())?;
-    find(request)?.add(&request["branch"], |store| Ok(import(store, snapshot)?))
 }
 pub(crate) fn commit_edits(request: &Value) -> Result<Value> {
     let parents = list(request, "parents")?.iter().map(pin);
