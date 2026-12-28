@@ -15,6 +15,9 @@ pub enum Damage {
     Notes,
     /// The names of saved sessions.
     Sessions,
+    /// Which segments are in the database, or their parts. Nothing is written then, and
+    /// [`Repository::backup`](super::Repository::backup) can put their rows in order.
+    Segments,
 }
 /// Why reading from or writing to an outside place did not complete.
 #[derive(Debug)]
@@ -33,9 +36,9 @@ pub enum Failure {
     #[cfg(feature = "sqlite")]
     Committed(Box<Failure>),
     /// This part of a repository is not what it has to be. Something in it was
-    /// changed or lost, so it cannot be said what was there. If it is not the
-    /// repository itself, commits are whole, and can be loaded and opened by their
-    /// pins.
+    /// changed or lost, so it cannot be said what was there. If it is neither the
+    /// repository itself nor its segments, commits are whole, and can be loaded and
+    /// opened by their pins.
     #[cfg(feature = "sqlite")]
     Damaged(Damage),
     /// Notes of this kind are the engine's own. Nothing was written.
@@ -67,6 +70,12 @@ impl fmt::Display for Failure {
                     Damage::Branches => "branches",
                     Damage::Notes => "notes",
                     Damage::Sessions => "saved sessions",
+                    Damage::Segments => {
+                        return f.write_str(
+                            "the segments in the database are damaged or out of order. A backup \
+                             puts them in order if nothing of them is lost",
+                        )
+                    }
                 };
                 write!(
                     f,

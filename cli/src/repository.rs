@@ -64,6 +64,22 @@ fn unsound(pack: &Pack) -> Option<Failure> {
 impl Opened {
     /// Read everything.
     pub fn read(file: &str) -> Result<Self> {
+        Self::read_and(file, |_, _| Ok(()))
+    }
+    /// The same, and refuse lists that are damaged or out of order even if every commit
+    /// can be read. What is wrong with a history is told by the audit itself.
+    pub fn check(file: &str) -> Result<Self> {
+        Self::read_and(file, |repository, store| {
+            match repository.check_heads(store, usize::MAX) {
+                Err(e @ Failure::Damaged(_)) => Err(e),
+                _ => Ok(()),
+            }
+        })
+    }
+    fn read_and(
+        file: &str,
+        check: impl Fn(&Repository, &Store<'_>) -> std::result::Result<(), Failure>,
+    ) -> Result<Self> {
         Kind::expect_repository(file)?;
         let read = Repository::look(Path::new(file), |repository| {
             let packs = repository.packs()?;
@@ -71,6 +87,7 @@ impl Opened {
             let store = repository
                 .load(Verify::Now)
                 .map_err(|e| packs.iter().find_map(unsound).unwrap_or(e))?;
+            check(repository, &store)?;
             let branches = repository.branches()?;
             let commits = branches.iter().map(|(name, _)| repository.commits(name));
             Ok(Self {

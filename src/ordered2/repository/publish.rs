@@ -132,6 +132,9 @@ fn write_commits(
         if here.has(&commit.pin())? {
             continue;
         }
+        if added.is_empty() {
+            Listing::check(tx)?;
+        }
         if let Some(lacking) = lacking(tx, files, commit)? {
             add_segment(tx, &lacking)?;
         }
@@ -239,6 +242,7 @@ impl Repository {
         let (files, mut made) = (self.files.clone(), vec![]);
         let out = self.transact_as(|tx| {
             if !Contents::of(tx, &files)?.has(&pin)? {
+                Listing::check(tx)?;
                 add_segment(tx, segment)?;
                 settle(tx, &files, &mut made)?;
             }
@@ -314,6 +318,12 @@ impl Repository {
     ///
     /// Notes about the commit are kept with it. The store in memory does not
     /// change. To read the commit there, follow this with [`Commit::admit`].
+    ///
+    /// Segments that are out of order in the database, or whose beginning is not found,
+    /// are refused as [`Damage::Segments`] before anything is written, and
+    /// [`Self::backup`] can put them in order. Of the branches only this one is
+    /// compared. If the list is damaged elsewhere, this can still succeed: the branch has
+    /// moved, and [`Self::branches`] and [`Self::head`] refuse the list as before.
     pub fn publish(
         &mut self,
         branch: &str,
@@ -343,6 +353,11 @@ impl Repository {
     /// index of the notes is damaged, it can be there twice, and none is lost. A kind
     /// that begins with `knotrail.` is refused as [`Failure::Reserved`], here and
     /// by every other call that takes notes.
+    ///
+    /// If the last note is not the one that has to be last, the list is out of order or
+    /// not whole, and this is refused as [`Damage::Notes`] before anything is written.
+    /// If only others have changed places, this succeeds: the note is there, and
+    /// [`Self::notes`] refuses the list as before.
     pub fn add_notes(&mut self, notes: &[Note]) -> Result<(), Failure> {
         notes::may_say(notes)?;
         self.transact(|tx| notes::add(tx, notes))
@@ -380,6 +395,7 @@ impl Repository {
             .transpose()?;
         let files = self.files.clone();
         let out = self.transact(|tx| {
+            Listing::check(tx)?;
             if let Some(lacking) = lacking(tx, &files, commit)? {
                 add_segment(tx, &lacking)?;
             }
@@ -440,6 +456,9 @@ impl Repository {
     /// every current head.
     ///
     /// The database file does not shrink. SQLite uses the space again.
+    ///
+    /// Segments that are out of order are refused as [`Damage::Segments`], and nothing is
+    /// dropped. See [`Self::backup`].
     pub fn compact(
         &mut self,
         store: &Store<'_>,
@@ -482,6 +501,7 @@ impl Repository {
             // A compaction for nothing would take long.
             seal::check(&tx)?;
             may_write(&tx, &self.files.file)?;
+            Listing::check_found(&tx)?;
             named(&tx)?
         };
         let mut walk = Walk::default();
@@ -506,7 +526,7 @@ impl Repository {
                 let pin = now.pack(&order, &mut bytes)?;
                 rest = Some(Segment::from_parts(pin, bytes));
             }
-            for held in &Listing::read(tx, &files, Listing::default(), |_| false)?.0 {
+            for held in &Listing::to_write(tx)?.0 {
                 drop_segment(tx, held)?;
             }
             for old in packs(tx, &files)? {

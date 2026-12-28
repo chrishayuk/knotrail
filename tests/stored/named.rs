@@ -84,11 +84,73 @@ pub fn page_of(file: &Path, name: &str) -> Range<usize> {
     let end = PAGE * usize::try_from(root).unwrap();
     end - PAGE..end
 }
+/// Of a page that has no page below it. Behind it are the places of the rows.
+const HEADER: usize = 8;
+/// Put the rows on the only page of a table in this order of their old places.
+pub fn reorder(file: &Path, table: &str, order: &[usize]) {
+    let place = page_of(file, table);
+    let mut bytes = fs::read(file).unwrap();
+    let page = &mut bytes[place];
+    assert_eq!(usize::from(page[4]), order.len(), "rows in {table}");
+    let was = page[HEADER..][..2 * order.len()].to_vec();
+    for (to, from) in order.iter().enumerate() {
+        page[HEADER + 2 * to..][..2].copy_from_slice(&was[2 * from..][..2]);
+    }
+    fs::write(file, bytes).unwrap();
+}
+/// Give a row on the only page of a table another number below 128.
+pub fn renumber(file: &Path, table: &str, row: usize, number: u8) {
+    let place = page_of(file, table);
+    let mut bytes = fs::read(file).unwrap();
+    let page = &mut bytes[place];
+    let at = u16::from_be_bytes([page[HEADER + 2 * row], page[HEADER + 2 * row + 1]]);
+    // One byte says how long the row is, and the next one is its number.
+    let at = usize::from(at);
+    assert!(page[at] < 128 && page[at + 1] < 128);
+    page[at + 1] = number;
+    fs::write(file, bytes).unwrap();
+}
+/// Of a page with pages below it. The number of the last one is at the end of it, the
+/// others are at the beginning of the rows.
+const INNER_HEADER: usize = 12;
+fn child_places(page: &[u8]) -> Vec<usize> {
+    const INNER_TABLE: u8 = 5;
+    assert_eq!(page[0], INNER_TABLE, "no page below it");
+    let rows = usize::from(u16::from_be_bytes([page[3], page[4]]));
+    let place = |i| {
+        let at = INNER_HEADER + 2 * i;
+        usize::from(u16::from_be_bytes([page[at], page[at + 1]]))
+    };
+    (0..rows).map(place).chain([HEADER]).collect()
+}
+/// How many pages are right below the first one of a table.
+pub fn children(file: &Path, table: &str) -> usize {
+    let place = page_of(file, table);
+    child_places(&fs::read(file).unwrap()[place]).len()
+}
+/// Exchange two of these pages, with all that is in them.
+pub fn exchange_children(file: &Path, table: &str, (i, j): (usize, usize)) {
+    let place = page_of(file, table);
+    let mut bytes = fs::read(file).unwrap();
+    let page = &mut bytes[place];
+    let places = child_places(page);
+    for byte in 0..4 {
+        page.swap(places[i] + byte, places[j] + byte);
+    }
+    fs::write(file, bytes).unwrap();
+}
+/// Name the first of these pages in place of the second as well.
+pub fn double_child(file: &Path, table: &str, (i, j): (usize, usize)) {
+    let place = page_of(file, table);
+    let mut bytes = fs::read(file).unwrap();
+    let page = &mut bytes[place];
+    let places = child_places(page);
+    page.copy_within(places[i]..places[i] + 4, places[j]);
+    fs::write(file, bytes).unwrap();
+}
 /// Exchange two rows on the only page of a table. All of them are there, so the sum
 /// fits, but a search for one of them can go past it.
 pub fn exchange(file: &Path, table: &str, (i, j): (usize, usize)) {
-    /// Of a page that has no page below it. Behind it are the places of the rows.
-    const HEADER: usize = 8;
     let place = page_of(file, table);
     let mut bytes = fs::read(file).unwrap();
     let page = &mut bytes[place];

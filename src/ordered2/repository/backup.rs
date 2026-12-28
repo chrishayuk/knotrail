@@ -4,18 +4,19 @@ use super::{
     heads,
     meta::{self, may_write, random},
     notes, seal,
-    segments::packs,
+    segments::{packs, put_in_order, Listing},
     sessions, sql, Durability, Repository,
 };
 use crate::{
     database::{connect, plain, sibling, JOURNAL, LOG_FILE},
     ordered2::{
+        history::ancestry,
         place::{at, directory, target},
-        Failure,
+        Damage, Failure, Store, Verify,
     },
     Error,
 };
-use rusqlite::OpenFlags;
+use rusqlite::{Connection, OpenFlags};
 use std::{
     fs::{self, File},
     io,
@@ -28,6 +29,28 @@ pub(super) fn free(file: &Path) -> Result<(), Failure> {
     for taken in ["", LOG_FILE, JOURNAL].map(|suffix| sibling(file, suffix)) {
         if taken.try_exists()? {
             return Err(exists(&taken));
+        }
+    }
+    Ok(())
+}
+/// Everything that a copy holds, read from its own files. Its rows were moved, so nothing
+/// is taken over from the original here.
+fn check_whole(db: &Connection, files: &Files) -> Result<(), Failure> {
+    seal::check(db)?;
+    notes::check(db)?;
+    sessions::check(db)?;
+    let mut store = Store::new();
+    for pack in packs(db, files)? {
+        store.attach(fs::read(&pack.path)?, pack.pin, Verify::Now)?;
+    }
+    let mut listing = Listing::to_write(db)?;
+    for held in &mut listing.0 {
+        store.attach(held.whole(db)?, held.pin, Verify::Now)?;
+    }
+    for (_, tip, commits) in heads::all(db)? {
+        let found = ancestry(&store, &[tip], usize::MAX)?.len();
+        if i64::try_from(found) != Ok(commits) {
+            return Err(Failure::Damaged(Damage::Branches));
         }
     }
     Ok(())
@@ -54,6 +77,13 @@ impl Repository {
     /// backup fails as [`io::ErrorKind::Unsupported`] and leaves nothing. Make it
     /// elsewhere, close it and copy all its files.
     ///
+    /// **This is the way out if writing is refused as [`Damage::Segments`].** The copy has
+    /// all rows of segments and parts in the order of their numbers, and this repository
+    /// stays as it is. Such a copy is read back as a whole. If any object, branch, note
+    /// or name of a session in it is not what it has to be, this is refused and leaves
+    /// nothing. Nothing in the copy says that it was put in order. Ask
+    /// [`Self::check_heads`] of this repository, which refuses the disorder.
+    ///
     /// Inside [`Self::look`] this is refused as [`Error::Unsupported`].
     pub fn backup(&self, to: &Path) -> Result<Repository, Failure> {
         if self.is_looking() {
@@ -65,14 +95,15 @@ impl Repository {
         free(&to)?;
         let copy = random(&self.db)?;
         let files = Files { file: to, copy };
-        files.write_new(take, |partial, file| {
+        let done = files.write_new(take, |partial, file| {
             files.has_links(partial)?;
             self.copy_into(partial, &files)?;
             file.sync_all()?;
             // The packs keep their names before the database gets its own.
             File::open(directory(&files.file))?.sync_all()?;
             Ok((files.file.clone(), ()))
-        })?;
+        });
+        done.inspect_err(|_| files.remove_all())?;
         // SQLite makes files beside it when it is opened, and those without the
         // database would keep the next backup from its name.
         File::open(directory(&files.file))?.sync_all()?;
@@ -90,6 +121,7 @@ impl Repository {
         heads::all(&db)?;
         notes::check(&db)?;
         sessions::check(&db)?;
+        let is_sorted = put_in_order(&db)?;
         meta::set_copy(&db, &files.copy)?;
         seal::renew(&db)?;
         for pack in packs(&db, files)? {
@@ -101,6 +133,12 @@ impl Repository {
                 }
                 file.sync_all()?;
                 Ok((pack.path.clone(), ()))
+            })?;
+        }
+        if is_sorted {
+            check_whole(&db, files).map_err(|e| match e {
+                Failure::Graph(_) => Failure::Damaged(Damage::Segments),
+                e => e,
             })?;
         }
         meta::complete(&db)?;

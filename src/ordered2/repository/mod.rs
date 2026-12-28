@@ -44,7 +44,7 @@ use crate::{
 use files::{connect_safely, exists, found, is_lost, unread, Files};
 pub use meta::Recognised;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
-use segments::{packs, Listing};
+use segments::{check_order, packs, Listing};
 use shelf::Shelf;
 use std::{
     fs, io,
@@ -338,10 +338,14 @@ impl Repository {
                 add(store, &pack)?;
             }
             let mut listing = Listing::read(db, &self.files, Listing::default(), |_| false)?;
-            for held in listing.0.iter_mut().rev() {
-                store.attach(held.whole(db)?, held.pin, verify)?;
-            }
-            Ok(())
+            let mut read = || -> Result<(), Failure> {
+                for held in listing.0.iter_mut().rev() {
+                    store.attach(held.whole(db)?, held.pin, verify)?;
+                }
+                Ok(())
+            };
+            // If they are out of order, there is a way out, so say that.
+            read().or_else(|e| check_order(db).and(Err(e)))
         })
     }
     /// Packed files in use.
@@ -376,11 +380,13 @@ impl Repository {
     /// wrong as [`io::ErrorKind::InvalidData`]. This reads every commit of the
     /// history, but no graph. No history may have more commits than the limit. The
     /// lists of notes and of saved sessions are compared too, and a damaged one is
-    /// [`Failure::Damaged`].
+    /// [`Failure::Damaged`]. So are segments or parts that lie out of order, also while
+    /// every commit still loads.
     pub fn check_heads(&self, store: &Store<'_>, limit: usize) -> Result<(), Failure> {
         let all = self.sealed(|db| {
             notes::check(db)?;
             sessions::check(db)?;
+            check_order(db)?;
             heads::all(db)
         })?;
         for (branch, tip, commits) in all {

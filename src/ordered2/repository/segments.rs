@@ -5,17 +5,17 @@
 //! read without what comes before. A pack is read at a position of its file.
 use super::{
     files::{unread, Files},
-    sql, Pack,
+    seal, sql, Pack,
 };
 use crate::{
     ordered2::{
         segment::{self, Entry, ENTRY, HEADER},
         wire::Reader,
-        Failure,
+        Damage, Failure,
     },
     pin, Error, Pin,
 };
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, ErrorCode, OptionalExtension};
 use std::{
     collections::BTreeMap,
     fs::File,
@@ -192,6 +192,46 @@ impl Held {
         }
     }
 }
+/// What does not fit in the rows of segments or parts is damage to whoever writes.
+pub(super) fn as_damage(failure: Failure) -> Failure {
+    match failure {
+        Failure::Graph(Error::Invalid | Error::Unsupported) => Failure::Damaged(Damage::Segments),
+        other => other,
+    }
+}
+/// A number that should be free is not: a row that a look over all of them did not show,
+/// or two with one number.
+pub(super) fn if_taken(e: rusqlite::Error) -> Failure {
+    match e.sqlite_error_code() {
+        Some(ErrorCode::ConstraintViolation) => Failure::Damaged(Damage::Segments),
+        _ => e.into(),
+    }
+}
+/// Whether the rows of a table lie in the order of their numbers.
+fn in_order(db: &Connection, numbers: &str) -> Result<(), Failure> {
+    let mut stmt = db.prepare(numbers)?;
+    let found = stmt.query_map([], |r| r.get(0))?;
+    let found = found.collect::<rusqlite::Result<Vec<i64>>>()?;
+    seal::in_order(&found, Damage::Segments)
+}
+/// Refuse segments or parts that are out of order. This reads every part.
+pub(super) fn check_order(db: &Connection) -> Result<(), Failure> {
+    in_order(db, sql::SEQUENCES)?;
+    in_order(db, sql::PART_NUMBERS)
+}
+/// Put both in order, in a new file that nobody else has seen, and say whether that was
+/// needed. Compare everything afterwards. Two parts with one number are refused, since
+/// nobody can say which is right.
+pub(super) fn put_in_order(db: &Connection) -> Result<bool, Failure> {
+    if check_order(db).is_ok() {
+        return Ok(false);
+    }
+    for sort in [sql::SORT_SEGMENTS, sql::SORT_PARTS] {
+        db.execute_batch(sort).map_err(if_taken)?;
+    }
+    check_order(db)?;
+    Ok(true)
+}
 /// Packs as the database lists them.
 pub(super) fn packs(db: &Connection, files: &Files) -> Result<Vec<Pack>, Failure> {
     let mut stmt = db.prepare_cached(sql::PACKS)?;
@@ -226,6 +266,28 @@ impl Listing {
     ) -> Result<Self, Failure> {
         let mut before: BTreeMap<_, _> =
             before.0.into_iter().map(|held| (held.pin, held)).collect();
+        let mut out = Self::rows(db, &mut before)?;
+        for pack in packs(db, files)?
+            .into_iter()
+            .filter(|pack| is_wanted(&pack.pin))
+        {
+            out.push(match before.remove(&pack.pin) {
+                Some(held) if held.row.is_none() => held,
+                _ => {
+                    pack.check()?;
+                    let file = File::open(&pack.path).map_err(|e| unread(&e, &pack.path))?;
+                    let sizes = [pack.length, pack.objects].map(i64::try_from);
+                    let [Ok(length), Ok(objects)] = sizes else {
+                        return Err(Error::Invalid.into());
+                    };
+                    Held::new(None, pack.pin, (length, objects), Bytes::Pack(file))?
+                }
+            });
+        }
+        Ok(Self(out))
+    }
+    /// Those in the database, the newest first.
+    fn rows(db: &Connection, before: &mut BTreeMap<Pin, Held>) -> Result<Vec<Held>, Failure> {
         let mut out = vec![];
         let mut stmt = db.prepare_cached(sql::SEGMENTS)?;
         let mut rows = stmt.query([])?;
@@ -248,24 +310,44 @@ impl Listing {
             }
             out.push(held);
         }
-        for pack in packs(db, files)?
-            .into_iter()
-            .filter(|pack| is_wanted(&pack.pin))
-        {
-            out.push(match before.remove(&pack.pin) {
-                Some(held) if held.row.is_none() => held,
-                _ => {
-                    pack.check()?;
-                    let file = File::open(&pack.path).map_err(|e| unread(&e, &pack.path))?;
-                    let sizes = [pack.length, pack.objects].map(i64::try_from);
-                    let [Ok(length), Ok(objects)] = sizes else {
-                        return Err(Error::Invalid.into());
-                    };
-                    Held::new(None, pack.pin, (length, objects), Bytes::Pack(file))?
-                }
-            });
+        Ok(out)
+    }
+    /// Those in the database, for somebody who writes. A reader takes the rows as they
+    /// come. A writer gives them numbers and searches for these, so it refuses rows
+    /// that are out of order.
+    pub fn to_write(tx: &Connection) -> Result<Self, Failure> {
+        let listing = Self(Self::rows(tx, &mut BTreeMap::new()).map_err(as_damage)?);
+        let rows = listing.0.iter().rev().filter_map(|held| held.row);
+        let numbers: Vec<i64> = rows.map(|row| row.sequence).collect();
+        seal::in_order(&numbers, Damage::Segments)?;
+        Ok(listing)
+    }
+    /// Ask this before a commit is added. A search has to find the beginning of every
+    /// segment, or what is written now would rest on something that nobody can read.
+    /// Levels keep them few. The other parts are not read.
+    pub fn check(tx: &Connection) -> Result<(), Failure> {
+        let mut listing = Self::to_write(tx)?;
+        let mut all = listing.0.iter_mut();
+        all.try_for_each(|held| held.measure(tx).map_err(as_damage))
+    }
+    /// Ask this before everything is dropped. What the segments say does not matter
+    /// then, and whoever still has all of it can repair them that way.
+    pub fn check_found(tx: &Connection) -> Result<(), Failure> {
+        let listing = Self::to_write(tx)?;
+        let begin = |held: &Held| held.load(tx, 0).map(drop).map_err(as_damage);
+        listing.0.iter().try_for_each(begin)
+    }
+    /// The numbers for a new segment and its first part, above all that are there.
+    pub fn next(&self, tx: &Connection) -> Result<(i64, i64), Failure> {
+        let newest = self.0.first().and_then(|held| held.row);
+        let newest = newest.map_or(0, |row| row.sequence);
+        let last: i64 = tx.query_row(sql::LAST_PART, [], |r| r.get(0))?;
+        let named = self.0.iter().filter_map(Held::parts);
+        let end = named.map(|(_, end)| end).max().unwrap_or(0);
+        match (newest.checked_add(1), last.checked_add(1)) {
+            (Some(sequence), Some(part)) if part >= end => Ok((sequence, part)),
+            _ => Err(Failure::Damaged(Damage::Segments)),
         }
-        Ok(Self(out))
     }
     /// Which segment has an object, and where.
     pub fn find(&mut self, db: &Connection, id: &Pin) -> Result<Option<(usize, Entry)>, Failure> {

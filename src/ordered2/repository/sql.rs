@@ -71,7 +71,8 @@ pub const NO_JOURNAL: &str = "PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF
 pub const COPY: &str = "VACUUM INTO ?1";
 
 pub const ADD_NOTE: &str =
-    "INSERT INTO knotrail_note(kind,pin,data) VALUES(?1,?2,?3) ON CONFLICT DO NOTHING";
+    "INSERT INTO knotrail_note(sequence,kind,pin,data) VALUES(?1,?2,?3,?4) ON CONFLICT DO NOTHING";
+pub const LAST_NOTE: &str = "SELECT coalesce(max(sequence),0) FROM knotrail_note";
 /// From the table itself, since the index is another copy of kinds and pins.
 pub const NOTES: &str = "SELECT sequence,kind,pin,CASE WHEN kind=?1 THEN data END
     FROM knotrail_note NOT INDEXED ORDER BY sequence";
@@ -79,16 +80,37 @@ pub const NOTES: &str = "SELECT sequence,kind,pin,CASE WHEN kind=?1 THEN data EN
 /// Newest first, since what is asked for is most often new.
 pub const SEGMENTS: &str =
     "SELECT sequence,level,pin,length,objects,part FROM knotrail_segment ORDER BY sequence DESC";
-pub const ADD_SEGMENT: &str =
-    "INSERT INTO knotrail_segment(level,pin,length,objects,part) VALUES(?1,?2,?3,?4,?5)";
+pub const ADD_SEGMENT: &str = "INSERT INTO knotrail_segment(sequence,level,pin,length,objects,part)
+    VALUES(?1,?2,?3,?4,?5,?6)";
 pub const HAS_SEGMENT: &str = "SELECT EXISTS(SELECT 1 FROM knotrail_segment WHERE pin=?1)
     OR EXISTS(SELECT 1 FROM knotrail_pack WHERE pin=?1)";
-pub const RAISE_SEGMENT: &str = "UPDATE knotrail_segment SET level=?2 WHERE sequence=?1";
-pub const DROP_SEGMENT: &str = "DELETE FROM knotrail_segment WHERE sequence=?1";
-pub const NEXT_PART: &str = "SELECT coalesce(max(part),0)+1 FROM knotrail_part";
+pub const RAISE_SEGMENT: &str = "UPDATE knotrail_segment SET level=?3 WHERE sequence=?1 AND pin=?2";
+pub const DROP_SEGMENT: &str =
+    "DELETE FROM knotrail_segment WHERE sequence=?1 AND pin=?2 AND part=?3";
+pub const LAST_PART: &str = "SELECT coalesce(max(part),0) FROM knotrail_part";
 pub const PART: &str = "SELECT data FROM knotrail_part WHERE part=?1";
 pub const ADD_PART: &str = "INSERT INTO knotrail_part(part,data) VALUES(?1,?2)";
-pub const DROP_PARTS: &str = "DELETE FROM knotrail_part WHERE part>=?1 AND part<?2";
+pub const IS_PART: &str = "SELECT data=?2 FROM knotrail_part WHERE part=?1";
+/// One at a time. A range goes on from where it begins, over whatever lies there.
+pub const DROP_PART: &str = "DELETE FROM knotrail_part WHERE part=?1";
+
+/// The numbers as the rows lie there.
+pub const SEQUENCES: &str = "SELECT sequence FROM knotrail_segment NOT INDEXED";
+pub const PART_NUMBERS: &str = "SELECT part FROM knotrail_part NOT INDEXED";
+/// Without the sign SQLite would take the rows to be in order already. Segments get new
+/// numbers, since two can have the same.
+pub const SORT_SEGMENTS: &str = "
+    CREATE TEMP TABLE sorted AS SELECT * FROM main.knotrail_segment ORDER BY +sequence;
+    DELETE FROM main.knotrail_segment;
+    INSERT INTO main.knotrail_segment(level,pin,length,objects,part)
+        SELECT level,pin,length,objects,part FROM temp.sorted ORDER BY rowid;
+    DROP TABLE temp.sorted;";
+pub const SORT_PARTS: &str = "
+    CREATE TEMP TABLE sorted AS SELECT * FROM main.knotrail_part ORDER BY +part;
+    DELETE FROM main.knotrail_part;
+    INSERT INTO main.knotrail_part(part,data)
+        SELECT part,data FROM temp.sorted ORDER BY rowid;
+    DROP TABLE temp.sorted;";
 
 pub const PACKS: &str = "SELECT pin,length,objects FROM knotrail_pack ORDER BY pin";
 pub const ADD_PACK: &str =
