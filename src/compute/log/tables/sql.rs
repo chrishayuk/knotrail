@@ -80,8 +80,8 @@ pub const COUNT_TICKS: &str = "SELECT count(*) FROM knotrail_tick WHERE session=
 
 pub const ADD_CHECKPOINT: &str = "INSERT INTO knotrail_checkpoint(session,number,content)
      VALUES(?1,?2,?3) ON CONFLICT(session,number) DO UPDATE SET content=excluded.content";
-pub const CHECKPOINTS: &str =
-    "SELECT number,content FROM knotrail_checkpoint WHERE session=?1 ORDER BY number";
+pub const CHECKPOINT: &str =
+    "SELECT content FROM knotrail_checkpoint WHERE session=?1 AND number=?2";
 
 /// The columns of a row and the cause of its result.
 macro_rules! placed {
