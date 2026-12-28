@@ -20,6 +20,8 @@ mod ops;
 mod plain;
 #[path = "histories/runner.rs"]
 mod runner;
+#[path = "../../tests/saved/shelf.rs"]
+mod shelf;
 #[path = "histories/steps.rs"]
 mod steps;
 #[path = "histories/unasked.rs"]
