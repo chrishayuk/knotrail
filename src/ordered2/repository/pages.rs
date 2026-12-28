@@ -22,8 +22,39 @@ use std::{
     ops::Range,
 };
 
-const LOG: &str = "knotrail_log";
-const LIST: &str = "knotrail_session";
+/// Every table with rows that a save must not write over unnoticed, **and the one place
+/// where they are named.** With a new one here nothing compiles until it is said how its
+/// rows are read from a page, and with what stands there in [`Stands`], how a save looks
+/// for them again. A test compares this with the tables that a repository has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Table {
+    Log,
+    List,
+}
+impl Table {
+    pub const ALL: [Self; 2] = [Self::Log, Self::List];
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Log => "knotrail_log",
+            Self::List => "knotrail_session",
+        }
+    }
+    /// Whether it has row numbers. Then all rows stand on its leaves. In one without, some
+    /// stand on the pages that lead to them.
+    fn has_numbers(self) -> bool {
+        match self {
+            Self::Log => false,
+            Self::List => true,
+        }
+    }
+    /// What the beginning of a row says. None if this is no row of the table.
+    fn stands(self, record: &[u8], number: Option<u64>) -> Option<Stands> {
+        match self {
+            Self::Log => entry(record),
+            Self::List => listed(record, number? as i64),
+        }
+    }
+}
 /// What the first byte of a page says.
 const INDEX_INNER: u8 = 2;
 const INDEX_LEAF: u8 = 10;
@@ -132,9 +163,9 @@ impl Map {
             stands: BTreeMap::new(),
         };
         let mut count = 0;
-        for table in [LOG, LIST] {
+        for table in Table::ALL {
             let mut find = db.prepare_cached(sql::PAGES_OF).map_err(never)?;
-            let mut rows = find.query([table]).map_err(never)?;
+            let mut rows = find.query([table.name()]).map_err(never)?;
             while let Some(r) = rows.next().map_err(never)? {
                 count += 1;
                 if count > most {
@@ -142,9 +173,10 @@ impl Map {
                 }
                 let page = r.get(0).map_err(never)?;
                 let kind = r.get_ref(1).map_err(never)?;
-                match (table, kind.as_str().unwrap_or_default()) {
-                    (_, "leaf") | (LOG, "internal") => map.unread.add(page),
-                    (_, "overflow") | (LIST, "internal") => map.held.add(page),
+                match kind.as_str().unwrap_or_default() {
+                    "leaf" => map.unread.add(page),
+                    "internal" if !table.has_numbers() => map.unread.add(page),
+                    "internal" | "overflow" => map.held.add(page),
                     _ => return Err(Unmapped::Never),
                 }
             }
@@ -319,17 +351,22 @@ struct Cell {
     /// The page on which it goes on.
     more: Option<u32>,
 }
-/// What stands on a page of a log or of the list of sessions. None if this is another page,
-/// or if something on it is not understood.
+/// What stands on a page of one of these tables. None if this is another page, or if
+/// something on it is not understood.
 fn cells(number: u32, page: &[u8]) -> Option<Vec<Cell>> {
+    // A page does not say to which table it belongs, but its rows do.
+    let mut found = Table::ALL.into_iter();
+    found.find_map(|table| cells_of(table, number, page))
+}
+fn cells_of(table: Table, number: u32, page: &[u8]) -> Option<Vec<Cell>> {
     // The file begins with a head of its own.
     if number == 1 {
         return None;
     }
     let kind = *page.first()?;
-    let head = match kind {
-        INDEX_LEAF | TABLE_LEAF => 8,
-        INDEX_INNER => 12,
+    let head = match (kind, table.has_numbers()) {
+        (INDEX_LEAF, false) | (TABLE_LEAF, true) => 8,
+        (INDEX_INNER, false) => 12,
         _ => return None,
     };
     let count = short(page, 3)?;
@@ -339,14 +376,17 @@ fn cells(number: u32, page: &[u8]) -> Option<Vec<Cell>> {
         if kind == INDEX_INNER {
             at += 4;
         }
-        all.push(cell(page, kind, at)?);
+        all.push(cell(page, table, at)?);
     }
     (!all.is_empty()).then_some(all)
 }
-fn cell(page: &[u8], kind: u8, mut at: usize) -> Option<Cell> {
-    let is_row = kind == TABLE_LEAF;
+fn cell(page: &[u8], table: Table, mut at: usize) -> Option<Cell> {
+    let is_row = table.has_numbers();
     let size = varint(page, &mut at)? as usize;
-    let row = is_row.then(|| varint(page, &mut at)).flatten();
+    let row = match is_row {
+        true => Some(varint(page, &mut at)?),
+        false => None,
+    };
     // How much of it stands here. The last four bytes of a page are used too.
     let most = match is_row {
         true => page.len() - 35,
@@ -370,10 +410,7 @@ fn cell(page: &[u8], kind: u8, mut at: usize) -> Option<Cell> {
         false => None,
     };
     let record = page.get(start..start + here)?;
-    let stands = match row {
-        Some(id) => listed(record, id as i64)?,
-        None => entry(record)?,
-    };
+    let stands = table.stands(record, row)?;
     Some(Cell { stands, more })
 }
 fn kinds<const N: usize>(record: &[u8]) -> Option<([u64; N], usize)> {
