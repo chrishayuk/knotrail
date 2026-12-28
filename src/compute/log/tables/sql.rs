@@ -139,6 +139,12 @@ macro_rules! last_of {
     };
 }
 pub const LAST_OF: &str = last_of!("?1");
+/// The row of a session and the end of its log.
+pub const END_OF: &str = concat!(
+    "SELECT s.content,(",
+    last_of!("s.id"),
+    ") FROM knotrail_session s WHERE s.id=?1"
+);
 /// What is counted for every session and for the results, also where no row says it.
 pub const TALLIES: &str = concat!(
     "SELECT o.id,t.turn,t.rows,t.sum,t.bytes,t.gaps,t.digest,(",

@@ -2,6 +2,9 @@
 //! Rows that are out of order on their page. Each of them is whole, and so is their sum,
 //! but SQLite does not find every one and says nothing. Whoever goes on then has every
 //! answer of a session that never stopped.
+#[allow(dead_code)]
+#[path = "saved/damaged.rs"]
+mod damaged;
 #[path = "saved/desk.rs"]
 mod desk;
 #[allow(dead_code)]
@@ -9,243 +12,15 @@ mod saved;
 #[path = "saved/scratch.rs"]
 mod scratch;
 
-use desk::{Desk, NAME, OTHER, ROOMY};
+use damaged::{open, shelf, Act, Damage, Damaged, NAMES};
+use desk::{Desk, NAME, ROOMY};
 use knotrail::{
-    compute::{
-        tables::{self, Failed},
-        Evaluation, Options, Session, Sessions,
-    },
-    ordered2::{commit, Body, Durability, Edit, Graph, Repository, Store},
-    Pin,
+    compute::{tables::Failed, Session},
+    ordered2::{commit, Body, Edit, Graph, Store},
 };
-use rusqlite::Connection;
-use saved::{observed, Bytes, Sums, LIMITS, NODES};
-use scratch::Scratch;
-use std::{
-    env, fs,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use saved::{Sums, LIMITS};
+use std::fs;
 
-const PAGE: usize = 4096;
-/// Saved in this order, so the rows of the second lie between those of the others.
-const NAMES: [&str; 3] = [NAME, OTHER, "third"];
-const TICKS: u64 = 3;
-/// How many exchanges are tried on each tree, spread over all of them.
-const PAIRS: usize = 16;
-
-/// What somebody does with a session that he opened.
-#[derive(Clone, Copy, Debug)]
-enum Act {
-    /// Observe a tick and correct an earlier one.
-    GoOn,
-    /// Correct a tick and compute nothing, so that no new row takes the place of an old
-    /// one.
-    Doubt,
-}
-impl Act {
-    fn options(self) -> Options {
-        let evaluation = match self {
-            Self::GoOn => Evaluation::Eager,
-            Self::Doubt => Evaluation::OnDemand,
-        };
-        Options {
-            evaluation,
-            ..LIMITS
-        }
-    }
-    fn run(self, s: &mut Session<Sums>, g: &Graph<'_>) {
-        if let Self::GoOn = self {
-            s.observe(g, [(1, 7)]).unwrap();
-        }
-        s.intervene(g, 1, 2, Some(50)).unwrap();
-    }
-}
-/// Every value and its cause.
-fn answers(s: &mut Session<Sums>, g: &Graph<'_>) -> Vec<(Option<u64>, Option<Pin>)> {
-    s.settle(g).unwrap();
-    let places = (0..s.ticks()).flat_map(|tick| (1..=NODES).map(move |id| (tick, id)));
-    let answer = |(tick, id)| (s.value(tick, id).copied(), s.cause(tick, id));
-    places.map(answer).collect()
-}
-fn begun(name: usize, g: &Graph<'_>) -> Session<Sums> {
-    let first = 10 * name as u64;
-    observed(g, (0..TICKS).map(|tick| first + tick))
-}
-#[derive(Clone, Copy, Debug)]
-enum Damage {
-    /// The places of two rows on their page.
-    Exchange(usize, usize),
-    /// One bit at the end of the row that this place names.
-    Flip(usize),
-}
-/// Three sessions in one file, whose bytes can be changed.
-struct Damaged {
-    scratch: Scratch,
-    store: Store<'static>,
-    tip: Pin,
-    whole: Vec<u8>,
-}
-impl Damaged {
-    fn new() -> Self {
-        let mut desk = Desk::new();
-        let sessions = desk.sessions(ROOMY);
-        for (number, name) in NAMES.iter().enumerate() {
-            let mut s = begun(number, &desk.graph());
-            sessions.save(&mut desk.repo, name, &mut s).unwrap();
-        }
-        drop(sessions);
-        let Desk {
-            scratch,
-            repo,
-            store,
-            tip,
-        } = desk;
-        // Whoever closes the file last leaves no log beside it.
-        drop(repo);
-        assert!(!scratch.0.join("graph-wal").exists());
-        Self {
-            whole: fs::read(scratch.0.join("graph")).unwrap(),
-            scratch,
-            store,
-            tip,
-        }
-    }
-    fn file(&self) -> PathBuf {
-        self.scratch.0.join("graph")
-    }
-    fn graph(&self) -> Graph<'_> {
-        Graph::open(&self.store, self.tip).unwrap()
-    }
-    fn number<const N: usize>(&self, at: usize) -> usize {
-        let bytes = self.whole[at..at + N].iter();
-        bytes.fold(0, |number, byte| number << 8 | usize::from(*byte))
-    }
-    /// The two bytes that say where a row is, for every row of each page of a tree.
-    fn pages(&self, tree: &str) -> Vec<Vec<usize>> {
-        fs::write(self.file(), &self.whole).unwrap();
-        let root = "SELECT rootpage FROM sqlite_schema WHERE name=?1";
-        let db = Connection::open(self.file()).unwrap();
-        let root: u32 = db.query_row(root, [tree], |r| r.get(0)).unwrap();
-        let (mut pages, mut next) = (vec![], vec![root as usize]);
-        while let Some(page) = next.pop() {
-            let at = (page - 1) * PAGE;
-            let is_leaf = matches!(self.whole[at], 0x0a | 0x0d);
-            let first = at + if is_leaf { 8 } else { 12 };
-            let rows = 0..self.number::<2>(at + 3);
-            let rows: Vec<usize> = rows.map(|row| first + 2 * row).collect();
-            if !is_leaf {
-                next.push(self.number::<4>(at + 8));
-                next.extend(
-                    rows.iter()
-                        .map(|row| self.number::<4>(at + self.number::<2>(*row))),
-                );
-            }
-            pages.push(rows);
-        }
-        pages
-    }
-    /// Rows of the same page.
-    fn pairs(&self, tree: &str) -> Vec<(usize, usize)> {
-        let pairs = |rows: Vec<usize>| {
-            let firsts = 0..rows.len();
-            let pairs = firsts.flat_map(move |j| (0..j).map(move |i| (i, j)));
-            pairs.map(move |(i, j)| (rows[i], rows[j]))
-        };
-        let pairs: Vec<_> = self.pages(tree).into_iter().flat_map(pairs).collect();
-        assert!(!pairs.is_empty());
-        // All of them take minutes.
-        let step = match env::var_os("KNOTRAIL_LONG") {
-            Some(_) => 1,
-            None => pairs.len().div_ceil(PAIRS),
-        };
-        pairs.into_iter().step_by(step).collect()
-    }
-    /// Every way to damage a tree that is tried.
-    fn damages(&self, tree: &str) -> Vec<Damage> {
-        let exchanged = self.pairs(tree).into_iter();
-        let mut all: Vec<_> = exchanged.map(|(i, j)| Damage::Exchange(i, j)).collect();
-        if self.is_index(tree) {
-            let cells: Vec<usize> = self.pages(tree).concat();
-            let step = cells.len().div_ceil(PAIRS);
-            all.extend(cells.into_iter().step_by(step).map(Damage::Flip));
-        }
-        all
-    }
-    fn is_index(&self, tree: &str) -> bool {
-        let db = Connection::open(self.file()).unwrap();
-        let kind = "SELECT type='index' FROM sqlite_schema WHERE name=?1";
-        db.query_row(kind, [tree], |r| r.get(0)).unwrap()
-    }
-    /// Write the file with two rows exchanged.
-    fn exchange(&self, i: usize, j: usize) {
-        self.damage(Damage::Exchange(i, j));
-    }
-    fn damage(&self, damage: Damage) {
-        let mut bytes = self.whole.clone();
-        match damage {
-            Damage::Exchange(i, j) => (0..2).for_each(|k| bytes.swap(i + k, j + k)),
-            Damage::Flip(row) => {
-                // The size of an entry is before it. One of these is below 128 bytes.
-                let at = row / PAGE * PAGE + self.number::<2>(row);
-                let is_leaf = bytes[row / PAGE * PAGE] == 0x0a;
-                let at = if is_leaf { at } else { at + 4 };
-                assert!(bytes[at] < 0x80);
-                let last = at + usize::from(bytes[at]);
-                bytes[last] ^= 1;
-            }
-        }
-        for log in ["graph-wal", "graph-shm"] {
-            _ = fs::remove_file(self.scratch.0.join(log));
-        }
-        fs::write(self.file(), bytes).unwrap();
-    }
-    /// Go on with a session of the damaged file and save it.
-    fn go_on(&self, name: &str, act: Act) -> Result<(), Failed> {
-        let (mut repo, sessions) = shelf(&self.file());
-        let mut s = open(&repo, &sessions, name, act.options(), &self.store);
-        act.run(&mut s, &self.graph());
-        sessions.save(&mut repo, name, &mut s)
-    }
-    /// What a session says to whoever opens it now. None if it is refused.
-    fn told(&self, name: &str) -> Option<Vec<(Option<u64>, Option<Pin>)>> {
-        let (repo, sessions) = shelf(&self.file());
-        let opened = sessions.open(&repo, name, Sums, &self.store, LIMITS);
-        Some(answers(&mut opened.ok()??, &self.graph()))
-    }
-    fn forget(&self) {
-        let (mut repo, sessions) = shelf(&self.file());
-        sessions.forget_results(&mut repo).unwrap();
-    }
-    fn audit(&self, name: &str) -> Result<(), Failed> {
-        let (repo, _) = shelf(&self.file());
-        let mut db = Connection::open(self.file()).unwrap();
-        let tx = db.transaction().unwrap();
-        tables::audit(&tx, &repo.lineage(), name)
-    }
-    /// What each session says that never stopped, without and with an act.
-    fn right(&self, number: usize, acts: &[Act]) -> Vec<(Option<u64>, Option<Pin>)> {
-        let g = self.graph();
-        let mut s = begun(number, &g);
-        acts.iter().for_each(|act| act.run(&mut s, &g));
-        answers(&mut s, &g)
-    }
-}
-fn shelf(file: &Path) -> (Repository, Arc<Sessions<Bytes>>) {
-    let mut repo = Repository::open(file, Durability::System).unwrap();
-    let sessions = Sessions::of(&mut repo, Bytes, ROOMY).unwrap();
-    (repo, Arc::new(sessions))
-}
-fn open(
-    repo: &Repository,
-    sessions: &Arc<Sessions<Bytes>>,
-    name: &str,
-    options: Options,
-    store: &Store<'_>,
-) -> Session<Sums> {
-    let opened = sessions.open(repo, name, Sums, store, options);
-    opened.unwrap().unwrap()
-}
 /// The whole life after damage: go on, save, open somewhere else, go on once more and save.
 /// Every session then says what one says that never stopped.
 struct Life<'a> {

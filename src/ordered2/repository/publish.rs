@@ -284,6 +284,13 @@ impl Repository {
         self.place.check()?;
         Ok(Some(db))
     }
+    /// Let the file grow no more, as if the disk were full.
+    #[cfg(all(test, feature = "compute"))]
+    pub(crate) fn stay_this_long(&self) -> rusqlite::Result<()> {
+        let pages: i64 = self.db.query_row("PRAGMA page_count", [], |r| r.get(0))?;
+        let limit = format!("PRAGMA max_page_count={pages}");
+        self.db.query_row(&limit, [], |_| Ok(()))
+    }
     /// Say in the file what whoever writes to it has to understand.
     #[cfg(feature = "compute")]
     pub(crate) fn add_feature(
