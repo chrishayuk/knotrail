@@ -159,8 +159,7 @@ impl<O: Operations> Session<O> {
             if !self.state.is_lost(place) {
                 continue;
             }
-            self.state.unmark(place);
-            self.keep(place, Some(placed));
+            self.establish_at(place, placed);
         }
         *lost = lost.split_off(&front.next);
         Some(front.next)
@@ -194,9 +193,7 @@ impl<O: Operations> Session<O> {
         self.drop_old();
         let (measure, resource) = match refusal {
             Refusal::Budget(Measure::Restoring, resource) => (Measure::Restoring, resource),
-            Refusal::Budget(Measure::Physical, resource) if step.is_some() => {
-                (Measure::Physical, resource)
-            }
+            Refusal::Budget(Measure::Physical, resource) => (Measure::Physical, resource),
             refusal => return refusal,
         };
         if has_kept {

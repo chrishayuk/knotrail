@@ -156,6 +156,60 @@ fn what_had_no_row_when_it_was_opened_is_still_lost_after_the_next_save() {
         assert_eq!(opened.spent().restoring.operations, NODES, "{held_ticks}");
     }
 }
+/// Whoever only looks at an old result changes nothing. Its row stays, so there is no gap,
+/// and what is in doubt elsewhere is charged as before.
+#[test]
+fn looking_at_an_old_result_costs_no_row() {
+    let charged = [u64::MAX, 3].map(|held_ticks| {
+        let mut world = World::new();
+        let mut session = world.saved(held_ticks);
+        session.demand(&world.graph(), 2, [NODES]).unwrap();
+        session.probe(|probe| {
+            probe.demand(&world.graph(), 3, [NODES]).unwrap();
+        });
+        world.save(ROOMY, "one", &mut session);
+        let mut opened = world.open(u64::MAX);
+        let old: Vec<bool> = (1..=NODES)
+            .map(|id| opened.value(2, id).is_some())
+            .collect();
+        opened.demand(&world.graph(), TICKS - 1, [NODES]).unwrap();
+        let spent = opened.spent();
+        (old, spent.logical.operations, spent.restoring.operations)
+    });
+    assert_eq!(charged[0], charged[1]);
+}
+/// The same for a limit that goes up for a while. What was brought back goes again, and
+/// its rows stay.
+#[test]
+fn settling_with_more_room_for_a_while_costs_no_row() {
+    let mut world = World::new();
+    let mut session = world.saved(3);
+    session.change_options(|options| options.held_ticks = u64::MAX);
+    session.settle(&world.graph()).unwrap();
+    session.change_options(|options| options.held_ticks = 3);
+    session.settle(&world.graph()).unwrap();
+    assert_eq!(session.status(2, NODES), Some(Status::Lost));
+    world.save(ROOMY, "one", &mut session);
+    let opened = world.open(u64::MAX);
+    assert!((0..TICKS).all(|tick| opened.value(tick, NODES).is_some()));
+}
+/// What is in doubt is one step. A budget that cannot hold it says what it needs.
+#[test]
+fn a_step_for_what_is_in_doubt_says_what_it_needs() {
+    let world = World::new();
+    let options = Options {
+        evaluation: Evaluation::OnDemand,
+        ..Options::DEFAULT
+    };
+    let mut session = Session::new(Sums, &world.graph(), options).unwrap();
+    session.observe(&world.graph(), []).unwrap();
+    session.change_options(|options| options.budget.physical.operations = 1);
+    let refusal = session.settle(&world.graph()).map(|_| ()).unwrap_err();
+    let Refusal::NoProgress { tick, needs, .. } = refusal else {
+        panic!("{refusal:?}");
+    };
+    assert_eq!((tick, needs.operations > 1), (None, true));
+}
 /// Giving up a result says that nobody needs it any more. To have it again is work, also
 /// if a limit had dropped it before and its row was still in the file.
 #[test]
