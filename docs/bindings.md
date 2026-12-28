@@ -89,7 +89,7 @@ Knotrail has no kernels. A consumer that uses a GPU, SIMD or a library states th
 |---|---|
 | **Precision** | The number format of inputs, intermediate results and output, the rounding, and what happens to subnormal numbers, NaN and signed zero. "Close enough" is not a contract. Equal means equal bytes |
 | **Determinism** | The same method gives the same bytes for the same inputs, on every machine that uses its name. If the order of a reduction, the number of threads or the batch changes a bit, it is fixed or part of the name. A method that cannot promise this may not be used |
-| **Version** | Covers the code that all operations share and every table, weight file or seed they read. **Also how the host writes a value as bytes,** because the library sees only bytes. An archive finds nothing under a new one, and everything runs again |
+| **Version** | Covers the code that all operations share and every table, weight file or seed they read. **Also how the host writes a value as bytes,** because the library sees only bytes. A saved session is refused under a new one, by name |
 | **Method** | Covers how one operation is carried out: kernel and its version, device family, precision, layout, batch size. A new one runs only the operations concerned again, and what follows from them. Both names are fixed while a session is open |
 | **Memory** | Inputs belong to the engine and are only valid during the call. Device memory belongs to the consumer. The result is complete and copied out before the operation returns. Nothing writes to it later |
 | **Cancellation** | A long operation asks `is_stopped` between pieces of work. Once it is true, the consumer ends or waits for what it started on the device and returns anything. That is thrown away |
@@ -105,7 +105,7 @@ The [example](../bindings/python/tests/test_methods.py) adds 0.1, 0.2, 0.3 and -
 | An audit that reads its history | | Differs | Yes |
 | A copy that reads its value alone | Differs | Differs | Yes. If the sums had equal bytes, it would not |
 
-Even with equal bytes the sum has another cause. Going back to the first method finds its old results in the archive, under their own cause.
+Even with equal bytes the sum has another cause. Going back to the first method finds its old results among the saved ones, under their own cause.
 
 What the names cannot do: In Rust a method is named per occurrence, but these bindings only set it per label. The name of all of them follows from what was declared. And nothing notices a wrong name, unless `Session::check` runs in Rust and happens to compute different bytes.
 

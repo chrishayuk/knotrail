@@ -42,7 +42,7 @@ impl Directory {
         fs::create_dir(&dir).unwrap();
         Self(dir)
     }
-    fn archive(&self) -> Shelf<Numbers> {
+    fn shelf(&self) -> Shelf<Numbers> {
         Shelf::open(&self.0.join("graph"), Numbers, 1 << 20)
     }
 }
@@ -186,15 +186,15 @@ fn a_session_with_an_index_never_differs_from_one_without() {
                     }
                 }
                 11 => {
-                    let archives = files.each_ref().map(Directory::archive);
-                    archives[0].save("main", &store, &mut plain).unwrap();
-                    archives[1].save("main", &store, &mut with_index).unwrap();
+                    let shelves = files.each_ref().map(Directory::shelf);
+                    shelves[0].save("main", &store, &mut plain).unwrap();
+                    shelves[1].save("main", &store, &mut with_index).unwrap();
                     let options = [with(None, evaluation), with(Some(index), evaluation)];
                     let [one, other] = options;
                     let again = Desk::default();
-                    let found = archives[0].resume("main", Desk::default(), &store, one);
+                    let found = shelves[0].resume("main", Desk::default(), &store, one);
                     plain = found.unwrap().unwrap();
-                    let found = archives[1].resume("main", again.clone(), &store, other);
+                    let found = shelves[1].resume("main", again.clone(), &store, other);
                     with_index = found.unwrap().unwrap();
                     assert_eq!((again.asked(), with_index.is_indexed()), (0, true));
                     resumed += 1;
@@ -269,23 +269,19 @@ fn an_evolution_with_an_index_never_differs_from_one_without() {
                     (one, other.rebase(&mut store, next))
                 }
                 _ => {
-                    let archives = files.each_ref().map(Directory::archive);
-                    archives[0]
+                    let shelves = files.each_ref().map(Directory::shelf);
+                    shelves[0]
                         .save_evolution("main", &store, &mut plain)
                         .unwrap();
-                    archives[1]
+                    shelves[1]
                         .save_evolution("main", &store, &mut other)
                         .unwrap();
-                    let found = archives[0].resume_evolution(
-                        "main",
-                        ops.clone(),
-                        &mut store,
-                        options(None),
-                    );
+                    let found =
+                        shelves[0].resume_evolution("main", ops.clone(), &mut store, options(None));
                     plain = found.unwrap().unwrap();
                     let options = options(Some(index));
                     let found =
-                        archives[1].resume_evolution("main", ops.clone(), &mut store, options);
+                        shelves[1].resume_evolution("main", ops.clone(), &mut store, options);
                     other = found.unwrap().unwrap();
                     assert!(other.session().is_indexed());
                     resumed += 1;
@@ -392,12 +388,12 @@ fn a_check_covers_what_does_not_run() {
     let options = with(Some(index), Evaluation::Eager);
     let mut session = Session::new(Desk::default(), &graph, options.clone()).unwrap();
     session.observe(&graph, []).unwrap();
-    file.archive().save("main", &store, &mut session).unwrap();
+    file.shelf().save("main", &store, &mut session).unwrap();
     let slipped = Desk {
         slip: Some(Slip::Topics),
         ..Desk::default()
     };
-    let found = file.archive().resume("main", slipped, &store, options);
+    let found = file.shelf().resume("main", slipped, &store, options);
     let mut session = found.unwrap().unwrap();
     session.settle(&graph).unwrap();
     assert_eq!(session.spent().physical.operations, 0);
@@ -511,9 +507,9 @@ fn opening_a_large_session_asks_nobody() {
     let mut session = Session::new(Desk::default(), &graph, options.clone()).unwrap();
     session.observe(&graph, []).unwrap();
     session.observe(&graph, []).unwrap();
-    file.archive().save("main", &store, &mut session).unwrap();
+    file.shelf().save("main", &store, &mut session).unwrap();
     let ops = Desk::default();
-    let found = file.archive().resume("main", ops.clone(), &store, options);
+    let found = file.shelf().resume("main", ops.clone(), &store, options);
     let mut session = found.unwrap().unwrap();
     assert_eq!((ops.asked(), session.spent().physical.reads), (0, 0));
     session.demand(&graph, 1, [5_000]).unwrap();

@@ -77,9 +77,9 @@ An item is done when its change is in main, and somebody who did not write it ha
 | ☐ | **Missing, damaged or inconsistent derived data never silently changes an answer.** It may cost time, or lead to a refusal by name. The same history has to give the same values, graphs, causes and later predictions with results without a limit, exactly enough room, too little, room for one, none, results left out at random, and a restart after every tick. With delayed uses, learning, corrections, substitution and checkpoints | Repaired in [#118](https://github.com/chrishayuk/knotrail/pull/118). After opening a session with one lost result, the next tick could give wrong values, and they were saved. A limit that is too small was enough. Random histories in `tests/sessions_missing.rs` fail without the repair. A review of `daf2eb4` found no wrong answer, and later commits are in review. **Open:** substitution and checkpoints are not in these histories |
 | ☐ | **The same holds for what says whether a result can be trusted.** Each such mark can be checked by itself, can be made again from the evidence, or is taken as doubt when neither is possible. Tests damage each, alone and together with missing results, and every planted fault that changes a meaning is noticed | **Not yet.** The repair keeps a mark of what is missing without protection. Set wrongly it gave wrong answers in 4 of 60 histories, and the audit did not notice. The tests of the repair missed 6 of 13 planted faults |
 | ☑ | Whether v0.8.0 has the same fault | No wrong answer in 330 random histories of 25 ticks, with 32,943 reopenings and results lost in nine ways. The same test notices the fault when it is planted. That is evidence and not a proof, and longer histories are being run |
-| ☐ | Graph and session saved together in one repository, and `Archive` removed | [#118](https://github.com/chrishayuk/knotrail/pull/118), blocked by the first item. Saving both or neither, refusing an outdated save and several processes at once held in the review. `Archive` is still there |
+| ☐ | Graph and session saved together in one repository, and `Archive` removed | [#118](https://github.com/chrishayuk/knotrail/pull/118), blocked by the first item. Saving both or neither, refusing an outdated save and several processes at once held in the review. `Archive` goes in [#146](https://github.com/chrishayuk/knotrail/pull/146) |
 | ☐ | **A program that converts repositories of v0.4 to v0.8,** compared with what the old version reads | In [#131](https://github.com/chrishayuk/knotrail/pull/131), approved by a reviewer at `e70a28e` and not in main yet: [`knotrail-convert`](cli.md#files-of-earlier-versions). Every commit that a branch reaches came through equal from each of four old versions, in the review and in random histories, also after a stopped writer and through a link. A repository from a program's normal work came through equal too. What stays only in the old file is in the report. The converter is not released |
-| ☐ | Sessions that an older version saved are refused by name, the original file stays as it is, and a tool carries over what is practical | The owner decided for a clean break: no code that runs old sessions stays in the engine, and results may be computed again. How much a tool can carry over is not studied. The refusal exists for repositories |
+| ☐ | Sessions that an older version saved are refused by name, the original file stays as it is, and a tool carries over what is practical | The owner decided for a clean break: no code that runs old sessions stays in the engine, and results may be computed again. No tool carries them over. The refusal exists for repositories and for files of sessions |
 | ☐ | Checkpoints that are verified and go on as if nothing had stopped | [#127](https://github.com/chrishayuk/knotrail/pull/127), not reviewed. It has to pass the first item too. Removing old evidence is designed and not built, and whether v0.9 needs it is open |
 | ☐ | **A check of the names of branches in a repository,** since the format changes only once | Written, and not reviewed yet: [the seal](ordered2-format.md#the-seal), in format 2. It covers branches, notes and saved sessions, what the repository says about itself, and its packs. Of 3,175 changed bits in a file with all of these, 975 were refused, 2,200 changed no answer, and none gave another one ([tests](../tests/repository_seal.rs)). v0.8.0 has no such check: there one changed bit of 321 changed the name of a branch, and audit accepted it. An older whole file and a log without its end still look right, so keep the commit you trust outside the repository |
 
@@ -91,14 +91,14 @@ This follows the [rule until version 1.0](../CONTRIBUTING.md#until-version-10-on
 |---|---|---|
 | ☐ | The command line and Workbench on ordered2 | [#126](https://github.com/chrishayuk/knotrail/pull/126) and [#133](https://github.com/chrishayuk/knotrail/pull/133), reviewed and not yet in main. Answers were compared with those of v0.8.0 |
 | ☐ | ordered1 gone from the engine, and only in the converter | In [#141](https://github.com/chrishayuk/knotrail/pull/141), not reviewed yet. `snapshot`, `journal`, the queries over them and the two modules that convert them are gone. [`knotrail-convert`](cli.md#files-of-earlier-versions) reads ordered1 with v0.8.0 from crates.io, and the engine of this tree makes each commit again |
-| ☐ | `Archive` gone, and one way to save a session | Waits for [#118](https://github.com/chrishayuk/knotrail/pull/118). 1,113 lines. The converter has to do what is practical for old sessions first |
+| ☐ | `Archive` gone, and one way to save a session | In [#146](https://github.com/chrishayuk/knotrail/pull/146), not reviewed yet. Files of saved sessions that older versions wrote are refused by name and are not converted |
 | ☐ | Old layouts of receipts and checks gone from the engine | Not begun. `substitution` still reads those of v0.7 and v0.8. Whether the converter should rewrite them or they are refused is open |
 
 ### Cost
 
 | | Needed | State |
 |---|---|---|
-| ☐ | [The conditions](format-0.9-conditions.md) measured by the reviewer against v0.8.0, **opening without reading everything** first among them. Done when each is met, or the owner has accepted that it is not | Measured for v0.8.0. For v0.9, at `8b860c3`: resuming with an index asks about no use of the graph, where v0.8.0 asks about 2.95 for each occurrence. A new session's first tick on demand asks about none, where v0.8.0 asks about 5.9 for each. Making the index costs more than half of the old resume. Opening still reads the whole pack. At `61863f6`, what was settled at a save read the same right after opening in all 476,074 reads of 600 continued histories. **C4, the first tick after a restart, is not met at `8b860c3`.** With 100,000 occurrences, a restart after tick 100 and results that come back from `Archive`, demanding the results of tick 101 asked about 1,216,898 uses, where a session that never stopped asks about 11,766. The author and the reviewer measured the same number. The tick after it costs the same as without a restart. With [#118](https://github.com/chrishayuk/knotrail/pull/118), at `ace29f9`, it asked about 11,766 with a restart as well. Not measured for v0.9: C2, C3, C5, C7, C8, C10 and C11 |
+| ☐ | [The conditions](format-0.9-conditions.md) measured by the reviewer against v0.8.0, **opening without reading everything** first among them. Done when each is met, or the owner has accepted that it is not | Measured for v0.8.0. For v0.9, at `8b860c3`: resuming with an index asks about no use of the graph, where v0.8.0 asks about 2.95 for each occurrence. A new session's first tick on demand asks about none, where v0.8.0 asks about 5.9 for each. Making the index costs more than half of the old resume. Opening still reads the whole pack. At `61863f6`, what was settled at a save read the same right after opening in all 476,074 reads of 600 continued histories. **C4, the first tick after a restart, is not met at `8b860c3`.** With 100,000 occurrences, a restart after tick 100 and results that came back from the file of sessions it still had, demanding the results of tick 101 asked about 1,216,898 uses, where a session that never stopped asks about 11,766. The author and the reviewer measured the same number. The tick after it costs the same as without a restart. With [#118](https://github.com/chrishayuk/knotrail/pull/118), at `ace29f9`, it asked about 11,766 with a restart as well. Not measured for v0.9: C2, C3, C5, C7, C8, C10 and C11 |
 | ☐ | The first save after a restart does not read the repository again | The cause is known: the page cache of SQLite is too small. One case read 463,385 pages, and 5,318 with 64 MB. The size will be chosen from measurements of memory and of several repositories at once |
 | ☐ | What a saved result takes is known and can be limited | The owner decided against one fixed number of bytes for all, as condition C5 had it. Needed instead: the measured bytes for each result, with values, identities and provenance apart, a limit that the consumer sets, results dropped safely when it is reached, and growth that stays bounded on representative work. A limit exists. The rest is open |
 
@@ -267,9 +267,9 @@ The runs on QLM and TinyStories in the table of evidence were made with programs
 
 | Evidence | How |
 |---|---|
-| [A later save writes only what is new](../tests/archive.rs), and [a killed process loses no saved tick](../tests/archive.rs) | Automatic |
+| [A later save writes only what is new](../tests/sessions.rs), and [a killed process loses no saved tick](../tests/sessions_process.rs) | Automatic |
 | [A learner](../qualify/tests/learner.rs) that is killed while it saves, goes on, branches from its past and equals a reference without the engine | Automatic, with 500 and 5,000 occurrences. The processes are killed at chosen points of a save |
-| [After a restart](../tests/resuming.rs) a save writes only what is new, and [a tick](../tests/unasked.rs) costs nothing for what was never asked for | Automatic |
+| [After a restart](../tests/sessions.rs) a save writes only what is new, and [a tick](../tests/unasked.rs) costs nothing for what was never asked for | Automatic |
 | [Costs of that learner](performance.md#a-learner-that-is-stopped-and-goes-on) with up to 100 million occurrences | By hand, on the state of 27 December 2026 before the last changes to v0.8 |
 | [A learner that opens TinyStories](performance.md#a-trained-model-that-learns-while-it-reads), saves only what is new, is killed inside its saves and goes on. It would not notice every mistake in what is in doubt after a restart | By hand |
 | Costs of [storage alone](ordered2.md#measurements) at 1 and 100 million nodes | By hand |
@@ -285,7 +285,7 @@ The runs on QLM and TinyStories in the table of evidence were made with programs
 
 | Capability | Standing | Who uses it, or why not |
 |---|---|---|
-| Saving a session and going on in a new process | Experiment only | The third program and an unpublished experiment, with `Archive`, which v0.9 replaces |
+| Saving a session and going on in a new process | Experiment only | The third program and an unpublished experiment, with the way to save that v0.8 had and v0.9 replaces |
 | A program that is killed and goes on, without storage of its own | Experiment only | The third program |
 | The [log of a session](session-format.md) | Tests only | In no release |
 | Costs at 1, 10 and 100 million | Tests only | By hand, here |
@@ -340,18 +340,17 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 
 | Evidence | How |
 |---|---|
-| **Upgrades.** [Sessions saved by v0.4.2 and v0.7.7](../tests/saved_by.rs) continue with all evidence and compute their results again, [a repository of v0.4.2](../tests/repository_format.rs) is refused by name and left as it was, and [receipts of v0.6.1](../tests/verdict.rs) keep their meaning | Automatic |
+| **Upgrades.** [A repository of v0.4.2 and sessions saved by v0.4.2 and v0.7.7](../tests/repository_format.rs) are refused by name and left as they were, and [receipts of v0.6.1](../tests/verdict.rs) keep their meaning | Automatic |
 | **Upgrades.** The [bytes of an ordered2 history](../tests/pinned.rs) stay the same | Automatic |
-| **Faults.** Killed processes in a [repository](../tests/ordered2_recovery.rs) and an [archive](../tests/archive.rs), [every changed byte of a segment](../tests/ordered2.rs), [panics](../tests/panics.rs) and [stops at every point](../tests/budget.rs) | Automatic |
+| **Faults.** Killed processes in a [repository](../tests/ordered2_recovery.rs) and at [saving sessions](../tests/sessions_process.rs), [every changed byte of a segment](../tests/ordered2.rs), [panics](../tests/panics.rs) and [stops at every point](../tests/budget.rs) | Automatic |
 | **Faults.** [Files that are lost, shared or half written](../tests/repository_faults.rs), and a full disk. Seven defects were found and fixed | Automatic, some of it only on macOS |
-| **Faults.** [Files that hold something else](../tests/archive_open.rs) are refused and stay as they were | Automatic |
+| **Faults.** [Files that hold something else](../tests/ordered2_open.rs) are refused and stay as they were | Automatic |
 | **Faults.** A process that is killed or [fails at every system call](../tests/storage_steps.rs) that changes a file, [damaged, lost and locked files](../tests/storage_faults.rs), [random histories](../tests/storage_histories.rs) and [several processes](../tests/storage_processes.rs) | Automatic. The system calls and the full disk only on macOS |
 | **Readers.** A [Python reader](../scripts/ordered2_reader.py) of ordered2, one of [whole repositories](ordered2-format.md#repositories) and one of [causes](causes.md) | Automatic, as steps of the check script |
-| **Upgrades.** Random histories of sessions and evolutions that v0.7.7 saved [are continued](../qualify/tests/upgrade.rs) | By hand. Both tests are ignored and need files that a checkout of v0.7.7 writes |
 
 | Missing | Who |
 |---|---|
-| An independent reader of the tables of archives | Engine or independent review |
+| An independent reader of the rows that say where saved results hold. The [reader of sessions](../scripts/read-log.py) reads the log and not these | Engine or independent review |
 | Power loss on real devices. Only [a simulation](ordered2.md#a-simulated-loss-of-power) was tried | Engine |
 
 | Capability | Standing | Who uses it, or why not |
@@ -368,7 +367,7 @@ The roadmap puts [what QLM needs first](../roadmap.md#first-the-qlm-foundation) 
 |---|---|
 | A [draft specification](specification.md) that names the test behind each promise, or says that there is none | Written and reviewed once. The changes made after the review were not reviewed |
 | [Every byte of a cause](causes.md), with a fixture and a reader in Python that uses the page alone | Automatic, as a step of the check script |
-| Fixtures for [ordered1](../workbench/Fixtures/grid.ktr), [ordered2](../tests/data/ordered2-history.seg), a [saved session](../tests/data/saved-0.7.7.db), [causes](../tests/data/causes.json) and one [output of the CLI](../cli/tests/data/live-status.json) | Automatic |
+| Fixtures for [ordered1](../workbench/Fixtures/grid.ktr), [ordered2](../tests/data/ordered2-history.seg), a [saved session](../tests/data/session-4.db), [causes](../tests/data/causes.json) and one [output of the CLI](../cli/tests/data/live-status.json) | Automatic |
 
 | Missing | Who |
 |---|---|
