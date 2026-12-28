@@ -34,7 +34,7 @@ The application owns cancellation, start validation, score domain, overflow chec
 
 ## Two ways to compute
 
-| | Visitor | Incremental engine (experimental) |
+| | Visitor | Incremental engine |
 |---|---|---|
 | Entry point | `visit` | `compute::Session`, or `compute::Evolution` when operations edit the graph |
 | Who drives | The application asks for each expansion | The engine finds and runs what a change affects |

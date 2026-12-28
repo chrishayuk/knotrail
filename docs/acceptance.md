@@ -109,6 +109,7 @@ This follows the [rule until version 1.0](../CONTRIBUTING.md#until-version-10-on
 | ☐ | All checks on macOS at the commit that is released | By hand if CI gets no Mac, which is most of the time |
 | ☐ | A review of the whole, after the last part is in | Not begun |
 | ☐ | Consumers do on the candidate what they do on v0.8.0, with equal results: QLM, the other two programs in [the plan](consumer-qualification.md), and the Python examples | Not begun. The rest of that plan has to be reached before v0.10 and does not hold up v0.9 |
+| | The full [simulated loss of power](releasing.md#the-simulated-loss-of-power) | **Not needed for v0.9,** by the owner's decision of 28 December 2026. It is a condition of 1.0. It last ran at `07f92fc`, where the two tests of saved sessions passed over 41,686 states |
 | ☐ | One version number everywhere | Still 0.8.0 in the library, the command line and the C interface, which asks for exactly that version |
 
 Substitution inside a learning session, prepared execution and faster aggregation are not on this list. They belong to [v0.10](../roadmap.md#towards-v10).
@@ -162,7 +163,7 @@ Substitution inside a learning session, prepared execution and faster aggregatio
 | An independent reader gives the same verdict on forged histories | Automatic, in the [check script](../scripts/check-ordered2.py) |
 | [A killed writer](../tests/ordered2_recovery.rs) leaves a complete history | Automatic with `System`. [By hand](ordered2.md#measurements) with `Device` |
 | [Seven defects](../tests/repository_faults.rs) in how a repository handled failed, lost and shared files are fixed. A [backup](../tests/repository_faults.rs) is complete or not there wherever the process stops | Automatic. Stopping at every step only on macOS with arm64 |
-| [A simulated loss of power](../tests/power_loss.rs) after every call leaves the old or the new state. With `Durability::System` and a device that has a cache, the newest publications can be gone. It says nothing about real devices | By hand, before each release and after a change to what is written or synced |
+| [A simulated loss of power](../tests/power_loss.rs) after every call leaves the old or the new state. With `Durability::System` and a device that has a cache, the newest publications can be gone. It says nothing about real devices | By hand, after a change to what is written or synced. All of it is a [condition of 1.0](releasing.md#the-simulated-loss-of-power) and was left out of v0.9 |
 | [Every revision of an ordered1 journal](../convert/tests/convert.rs) becomes a commit, and comes back byte for byte before it is published | Automatic, as a step of the check script |
 | Queries on ordered1 files that v0.8.0 wrote [answer as they did](../convert/tests/convert.rs) once the files are converted | Automatic, as a step of the check script |
 | [The acceptance test](../examples/branches.rs) of this goal | Automatic with 1,000 nodes, as a step of the check script. By hand with a million |

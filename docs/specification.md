@@ -303,6 +303,8 @@ No check shows who wrote the bytes, or that a repository was not replaced by an 
 
 **Creating and opening are apart.** `Repository::create` makes a new repository and refuses a file that holds something. `Repository::open` never creates one, and refuses a file that is something else, which keeps its content. `branch_at` starts a branch at any commit that was published. `Archive::open` creates one only where nothing is. It refuses a file that holds something else, or an old layout, and leaves it as it was. An empty file is taken. `Repository::look` writes nothing, and creates no file beside the database either. It opens the file anew, so it sees what was published before. What a stopped process left and only a writer can put in order is refused.
 
+**Recovery never makes the original state worse.** No maintenance operation, such as a compaction, the joining of segments or a repair, may turn a repository that can be recovered into one that cannot. In this order: preserve the evidence, never return a wrong result in silence, recover without being asked only where that is shown to be safe, refuse clearly otherwise, and document the procedure for that case. [What is guaranteed about damage](ordered2.md#what-is-guaranteed-about-damage) says how far this goes today. Tests of damage have to run on [past the point where maintenance runs by itself](../CONTRIBUTING.md#recovery-never-makes-it-worse).
+
 To copy a repository, use `backup`, since the database file alone is not all of it. It never replaces anything: whoever wants a name that somebody else has or just took gets `AlreadyExists`. It needs a file system with hard links. Then compare the heads of the copy with pins kept elsewhere.
 
 ## 10. Compatibility policy

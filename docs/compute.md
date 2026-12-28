@@ -1,8 +1,8 @@
-# Experimental incremental execution
+# Incremental execution
 
 [Follow one changed weight](operations/update.md) · [Demand a pending value](operations/demand.md) · [Replay an earlier correction](operations/replay.md) · [Wait](operations/wait.md) · [Learn a connection](operations/learn.md) · [Try it from the command line](cli.md#run-a-graph-that-waits-and-changes)
 
-**Prototype. The API will change.** Enable the `compute` feature to try it, and `sqlite` to save sessions in an `Archive`. It runs over [ordered2](ordered2.md) graphs.
+**Available. The API is from before 1.0 and can change,** and the [format on disk](adopting.md#replace-your-own-graph-structures) is experimental. Enable the `compute` feature to use it, and `sqlite` to save sessions in the repository of their graphs. It runs over [ordered2](ordered2.md) graphs.
 
 Change one weight, add an observation or replace a result, and only the operations it can affect are examined. The answer must equal a run from nothing, bit for bit, now and on every later input.
 
@@ -572,8 +572,25 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 - Observations are never trimmed, and a resumed session looks at every tick before it settles.
 - Replacements and withdrawals are saved in full each time, so a session with very many of them still saves slowly.
 - A save over the byte limit goes through all results that hold, to decide what to drop.
+- **Opening and saving a long session is slower than in v0.8.0 if saved results have no limit.** [Below](#what-long-sessions-cost) are the figures.
 - Operations run one at a time from the engine's view. A consumer whose runtime executes a whole subgraph at once must declare it as one operation.
 - A dependency the consumer forgets to declare is noticed only if `check` runs after it has changed a result.
 - Budgets count neither saving a session nor the memory used while a call runs.
 - A stop is noticed only when the engine asks. An operation that never asks runs to its end.
 - A call refused while it learned can leave unreferenced commits in the store in memory. Nothing is published.
+
+### What long sessions cost
+
+**Set a limit in bytes on saved results when the history is long.** Without one, this is a regression against v0.8.0. Opening reads every saved result with its value, where an `Archive` of v0.8.0 read a value only when something asked for it. A save writes a row for each occurrence whose provenance is new, also when its value stays the same.
+
+| | v0.8.0, no limit | Now, no limit | Now, limit of 1.5 MB |
+|---|---:|---:|---:|
+| Open and run the first tick, millions of instructions | 434 to 438 | 27,538 to 27,564 | 308 to 310 |
+| Elapsed | about 0.5 s | 7 to 14 s | about 0.07 s |
+| Peak heap, MB | 2.8 | 446 | 4.1 |
+| First save of the whole history | 0.11 s | 184 s (43 to 341) | 0.37 s |
+| Each later save, of one more tick | 10 ms | 158 ms | 37 ms |
+
+The first three rows are 2,000 occurrences and 2,000 ticks, and nothing reads an earlier tick. The last two are 1,000 running totals and 1,000 ticks, where each total reads its own value of the tick before. Values have 8 bytes. The M3 Max was shared, so the times are rough. More is under [performance](performance.md). A limit never changes an answer, but what it dropped is computed again when a correction needs it.
+
+**A save also reads the whole log of its session.** With entries of 82 bytes that is about 28 million instructions for 10,000 entries and 277 million for 100,000, or 5.6 and 44 ms. The [format](session-format.md) has the table. So a long run saves every so many ticks.

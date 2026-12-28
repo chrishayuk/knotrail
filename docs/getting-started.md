@@ -52,7 +52,7 @@ Open `grid.html` locally. Select Generator 1 and compare its first two slots. Th
 
 ## Run a graph that waits
 
-Experimental. The demo is an order that needs a price and two of three approvals.
+The demo is an order that needs a price and two of three approvals.
 
 ```sh
 knotrail live demo shop
@@ -187,7 +187,7 @@ Back to the first version
   total Some(34)
 ```
 
-The goods were not worked out again. Going back runs nothing, because the earlier results were kept. `compute` is experimental, so its API can still change. [How it works](compute.md) · [An operation that waits](../examples/approvals.rs) · [One that depends on nothing being there](../examples/blockers.rs)
+The goods were not worked out again. Going back runs nothing, because the earlier results were kept. The API of `compute` can still change before 1.0. [How it works](compute.md) · [An operation that waits](../examples/approvals.rs) · [One that depends on nothing being there](../examples/blockers.rs)
 
 ## Embed a traversal
 

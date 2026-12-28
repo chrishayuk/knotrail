@@ -1,6 +1,6 @@
 # ordered2 bytes
 
-This describes every byte of the experimental [ordered2 storage](ordered2.md), so that a reader can be written without looking at the Rust code. **The bytes will change** until the profile is qualified. A change of bytes changes one of the identifiers below.
+This describes every byte of the [ordered2 storage](ordered2.md), so that a reader can be written without looking at the Rust code. **The format is experimental:** a later release may change the bytes. A change of bytes changes one of the identifiers below.
 
 Words such as *refuse* are requirements. A reader that meets something this page does not allow must stop instead of guessing.
 
@@ -118,7 +118,7 @@ hash(key, level):  h = level + 1
 
 ### Indexes
 
-Experimental. A session can keep [two indexes](compute.md#opening-without-asking-the-consumer) beside a graph. **They are derived and no part of any history.** The kind `D` and the letters below appear in nothing that a commit reaches. So a check of a history never meets them, compaction leaves them out, and a reader of graphs can pass over them. A segment can hold them beside other objects. Whoever loses one makes it again.
+A session can keep [two indexes](compute.md#opening-without-asking-the-consumer) beside a graph. **They are derived and no part of any history.** The kind `D` and the letters below appear in nothing that a commit reaches. So a check of a history never meets them, compaction leaves them out, and a reader of graphs can pass over them. A segment can hold them beside other objects. Whoever loses one makes it again.
 
 The root of an index is an object of the kind `D`. Its first detail byte says which index it is, and the others are zero. The content is the pin of the state that it describes, the 32 bytes of `Operations::version`, a u64 and the pins of its root chunks.
 

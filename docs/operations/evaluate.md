@@ -1,6 +1,6 @@
 # Evaluate
 
-[Operations](README.md) · Execute · Experimental · ordered2 and compute
+[Operations](README.md) · Execute · ordered2 and compute
 
 Compute a value using the ordered inputs selected by the consumer.
 
