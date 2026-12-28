@@ -21,6 +21,18 @@ No missing, damaged or inconsistent derived data may silently change the result 
 
 A change that stores a new mark of this kind says which of the three it is, and comes with a test that damages it.
 
+## Recovery never makes it worse
+
+Recovery never makes the original state worse, and no maintenance operation may turn a repository that can be recovered into one that cannot. This holds for every version. In this order:
+
+1. **Preserve the evidence.** The damaged original stays as it is, and what is recovered goes somewhere else, unless it is shown that nothing else can be lost.
+2. **Never return a wrong result in silence.**
+3. **Recover by itself only where that is shown to be safe.**
+4. **Otherwise refuse clearly,** by a name that says what is damaged.
+5. **Document the procedure** that somebody follows then.
+
+A damage test does not stop at the first answer. It goes on working until maintenance has run by itself, such as the joining of segments, the dropping of results over the limit and the emptying of SQLite's log. Damage that costs nothing at first can spread there.
+
 ## Evidence
 
 Describe the previous implementation, what can be removed, the conformance gate and remaining gaps. Never claim equivalence from final values alone. Do not include private model data, credentials, local captures or build products.
