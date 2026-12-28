@@ -510,6 +510,43 @@ evolution.admit(&receipt)?;
 
 **Not done:** results behind the last checkpoint and those before its reach are not kept, so they are lost until something computes them. Opening takes over the results of every checkpoint that counts, also of old ones. A call other than `settle` that is refused by the limit on restoring keeps nothing. Opening still reads every entry. There is no cut, which would take the entries before a checkpoint away. There is no call for an observation that arrives late, and none that takes over a session under another contract. The logical limit of a call is stored, and making a session again does not hold the call to it. A commit is compared after each call and for the next tick, and for all others with the rows of ticks, if the log comes from `tables::load`. These count only if all of them are there and are those of the last save. **With them an earlier learned graph that comes out differently,** for example under other [methods](#which-method-made-a-result), is refused as `Unmade::OtherCommit` when the log is made into an evolution, as when it is opened. Without them, also after `Log::read`, that can stay unnoticed there if the last one is the same. **A save over the same name then notices it** and is refused as `Failed::Moved`, with the tick and both commits. If a row is missing, it is refused as `Failed::Tick` or `Failed::Ticks` when the methods differ.
 
+### Commits that v0.9.0 left out
+
+**v0.9.0 could leave commits out of a save and say that it was done.** It happened if an evolution was rebased on a commit that it had learned itself, and two or more commits up to that one were learned since the last save. The save wrote the new base and not what it builds on. This version writes all of it, or refuses the save as `Failed::Unpublished`.
+
+**How to recognise such a file:**
+
+- `Sessions::open_evolution` refuses the evolution as `Unopened::Lacking` with a commit that is missing. v0.9.0 often opened it all the same.
+- `knotrail audit` and `Repository::check_sessions` say that a saved session is damaged. They name only the first one that they find. Only they notice what an evolution lacks that was rebased on a commit of another damaged one.
+- `Repository::compact` is refused as `Failure::Graph(Error::Incomplete)` and drops nothing. In v0.9.0 the error is `Error::Missing`.
+
+**`Repository::backup` copies the damage.** Check older backups too. An evolution that still runs in v0.9.0 is told nothing, so check the file.
+
+**What the evolution was told is not lost.** It is in the log, and the same operations make the same commits from it again, under the same names:
+
+```rust,ignore
+let mut copy = repository.backup(&path)?;                      // work on a copy
+let sessions = Sessions::of(&mut copy, codec, capacity)?;
+let mut store = copy.load(Verify::Now)?;
+for name in names {                                            // every evolution in the file
+    let log = sessions.log(&copy, name)?.ok_or(Error::Missing)?;
+    log.evolution(operations(), &codec, &mut store, options, Budget::UNLIMITED)?;
+}
+copy.compact(&store, &[], limit)?;                             // writes what was missing
+Repository::check_sessions(&path)?;
+```
+
+- **It needs the operations that the evolution was saved with,** under the same version and methods. It can learn the whole history again, so nothing does it without being asked.
+- **Follow every evolution in the file into the same store before you compact.** As long as commits of one are missing, the compaction is refused and changes nothing. If one was rebased on what another one had learned, follow the other one first.
+- **In v0.9.0 the log has to be read again** with `Log::read` from its entries, because following it starts from the last checkpoint that counts. That works here too and gives the same.
+- **Then open every evolution** and go on with the copy. Keep the old file until you have.
+
+**If the operations of that time are gone,** nothing can make those commits again, and this version does not open the evolution. The log still has everything that it was told. Begin a new evolution under a new name, with the operations that you have and a commit that is there, and tell it the observations and corrections from `Log::entries`. It learns its own graphs, which need not be those of the old one. v0.9.0 may still open the old one, to read its results.
+
+**A `rebase` to the first commit is no cure.** After several rounds of learning and rebasing it learns other graphs than those that were saved.
+
+The rescue is tested on a file that v0.9.0 wrote, with three damaged evolutions. One of them does not open there, and one has verified checkpoints. Of 400 random files that v0.9.0 wrote, 219 had such a gap. This version refused exactly those, and after the rescue each had the commits that its log names.
+
 ## Evidence
 
 - Sixteen random histories of 40 steps mix graph edits, observations, replacements, refusals, evaluation modes, thread counts, released results, memory limits and restarts through a file. After each step the results equal a run from repacked storage and a separate evaluator that shares no engine code. Another 602 histories passed by hand.
