@@ -61,13 +61,20 @@ pub(super) fn check(tx: &Transaction<'_>) -> Result<Found, Failed> {
     let trees: Vec<[(String, bool); 2]> = trees.collect::<rusqlite::Result<_>>()?;
     let trees = BTreeMap::from_iter(trees.into_iter().flatten());
 
-    let mut found = Found::default();
     let mut check = tx.prepare(sql::CHECK)?;
-    let mut rows = check.query([])?;
-    loop {
-        let row = match rows.next().map_err(Failed::from) {
-            Ok(Some(row)) => row,
-            Ok(None) => break,
+    let said = check.query_map([], |r| r.get(0))?;
+    sort(said, &trees)
+}
+/// What each message is about. These are the trees that can be repaired, by name and by
+/// first page, and whether they hold ticks.
+fn sort(
+    messages: impl Iterator<Item = rusqlite::Result<String>>,
+    trees: &BTreeMap<String, bool>,
+) -> Result<Found, Failed> {
+    let mut found = Found::default();
+    for said in messages {
+        let said = match said.map_err(Failed::from) {
+            Ok(said) => said,
             // The check gives up where it cannot go on.
             Err(failed) if is_malformed(&failed) => {
                 found.map.get_or_insert_with(|| failed.to_string());
@@ -75,7 +82,6 @@ pub(super) fn check(tx: &Transaction<'_>) -> Result<Found, Failed> {
             }
             Err(failed) => return Err(failed),
         };
-        let said: String = row.get(0)?;
         let lines = said
             .lines()
             .filter(|line| !["ok", "", HEADING].contains(line));
@@ -153,7 +159,58 @@ pub(in crate::compute) fn explain(tx: &Transaction<'_>, failed: Failed) -> Faile
 }
 #[cfg(test)]
 mod tests {
-    use super::{parts, IN_PLACE, ORDER};
+    use super::{check, parts, sort, Found, IN_PLACE, ORDER};
+    use crate::compute::tables::create;
+    use rusqlite::{ffi, Connection, Error};
+    use std::collections::BTreeMap;
+
+    fn sorted(messages: Vec<rusqlite::Result<&str>>) -> Option<Found> {
+        let trees = [("7", false), ("knotrail_result", false), ("9", true)];
+        let trees = trees.map(|(tree, is_tick)| (tree.to_owned(), is_tick));
+        let messages = messages.into_iter().map(|said| said.map(Into::into));
+        sort(messages, &BTreeMap::from(trees)).ok()
+    }
+    #[test]
+    fn a_tree_that_is_not_known_is_none_of_the_results() {
+        let order = |tree| format!("Tree {tree} page 12 cell 3: Rowid 4 out of order");
+        let found = sorted(vec![Ok(&order(7))]).unwrap();
+        assert!(found.derived.is_some() && found.beyond().is_none());
+        let found = sorted(vec![Ok(&order(9))]).unwrap();
+        assert!(found.ticks.is_some() && found.beyond().is_none());
+        for tree in [1, 70, 77] {
+            let found = sorted(vec![Ok(&order(tree))]).unwrap();
+            assert!(found.derived.is_none() && found.other.is_some(), "{tree}");
+        }
+        let foreign = "wrong # of entries in index knotrail_result_free";
+        assert!(sorted(vec![Ok(foreign)]).unwrap().other.is_some());
+    }
+    #[test]
+    fn a_check_that_did_not_end_is_no_sound_file() {
+        let failure = |code| Err(Error::SqliteFailure(ffi::Error::new(code), None));
+        let found = sorted(vec![Ok("ok"), failure(ffi::SQLITE_CORRUPT)]).unwrap();
+        assert!(found.map.is_some() && !found.is_clean());
+        for code in [ffi::SQLITE_INTERRUPT, ffi::SQLITE_IOERR, ffi::SQLITE_NOMEM] {
+            assert!(sorted(vec![Ok("ok"), failure(code)]).is_none());
+        }
+        assert!(sorted(vec![Ok("ok")]).unwrap().is_clean());
+    }
+    #[test]
+    fn no_damage_is_hidden_behind_other_damage() {
+        let mut db = Connection::open_in_memory().unwrap();
+        let tx = db.transaction().unwrap();
+        create(&tx).unwrap();
+        tx.execute_batch(
+            "PRAGMA ignore_check_constraints=1;
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<300)
+            INSERT INTO knotrail_derived SELECT i,0,0,x'00',0,0,x'00' FROM n;
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<300)
+            INSERT INTO knotrail_session SELECT i,'s'||i,4,x'00',x'00' FROM n;
+            PRAGMA ignore_check_constraints=0;",
+        )
+        .unwrap();
+        let found = check(&tx).unwrap();
+        assert!(found.derived.is_some() && found.other.is_some());
+    }
 
     #[test]
     fn a_message_is_known_or_says_that_the_map_is_damaged() {

@@ -7,7 +7,13 @@
 //! them and says nothing. So a save knows by another way which rows it has to find, and
 //! each statement has to change as many as it should. If the tables contradict
 //! themselves, this is refused as [`Failed::Derived`].
-use super::{gate::Gate, results, sql, ticks::Sum, whole::as_derived, Failed, Known, SessionRow};
+use super::{
+    gate::{Gate, Sound},
+    results, sql,
+    ticks::Sum,
+    whole::as_derived,
+    Failed, Known, SessionRow,
+};
 use crate::{
     compute::{
         timeline::{Kept, Origin},
@@ -284,7 +290,7 @@ impl<'t> Ledger<'t> {
         if ledger.before.get(&RESULTS) == Some(&None) {
             match is_new {
                 true => _ = ledger.tallies.insert(RESULTS, Tally::default()),
-                false => ledger.recount()?,
+                false => ledger.recount(&gate.open()?)?,
             }
         }
         let lost = ledger.before.iter().filter(|(_, tally)| tally.is_none());
@@ -300,8 +306,8 @@ impl<'t> Ledger<'t> {
         Ok(ledger)
     }
     /// Count the results again, and the rows of each. Somebody may have removed some.
-    fn recount(&mut self) -> Result<(), Failed> {
-        self.gate.open()?.hold_again()?;
+    fn recount(&mut self, sound: &Sound<'_>) -> Result<(), Failed> {
+        sound.hold_again()?;
         let now = count_results(self.tx)?;
         let before = self.tallies.insert(RESULTS, now).unwrap_or_default();
         self.held += now.bytes - before.bytes;
@@ -313,7 +319,7 @@ impl<'t> Ledger<'t> {
     }
     fn write(&mut self) -> Result<(), Failed> {
         if self.is_miscounted {
-            self.recount()?;
+            self.recount(&self.gate.open()?)?;
         }
         let mut set = self.tx.prepare_cached(sql::SET_TALLY)?;
         let mut last = self.tx.prepare_cached(sql::LAST_OF)?;
@@ -410,6 +416,17 @@ impl<'t> Ledger<'t> {
         // Its result can be gone already.
         self.hold(row.result, -1)?;
         Ok(())
+    }
+    /// The same for one that is damaged or whose result is gone.
+    fn drop_damaged(
+        &mut self,
+        _: &Sound<'_>,
+        session: i64,
+        node: Id,
+        row: &Row,
+    ) -> Result<(), Failed> {
+        self.is_miscounted = true;
+        self.drop_row(session, node, row)
     }
     /// Let a row end at another tick.
     fn end(
@@ -518,9 +535,7 @@ impl<'t> Ledger<'t> {
         }
         for row in rows {
             let Some(origin) = row.origin(&known.begin, node) else {
-                self.gate.open()?;
-                self.is_miscounted = true;
-                self.drop_row(known.id, node, &row)?;
+                self.drop_damaged(&self.gate.open()?, known.id, node, &row)?;
                 continue;
             };
             match row.first < start {
@@ -559,7 +574,7 @@ impl<'t> Ledger<'t> {
         };
         match is_as_counted && (rows.is_empty() || is_held(self.tx)?) {
             true => Ok(()),
-            false => self.recount(),
+            false => self.recount(&self.gate.open()?),
         }
     }
     /// Say that a result holds at these ticks, of which no row speaks now. A row
@@ -606,7 +621,7 @@ impl<'t> Ledger<'t> {
                 if new.size() > room {
                     return Ok(None);
                 }
-                one(self.gate.open()?.replace(number, &new)?)?;
+                one(results::replace(&self.gate.open()?, number, &new)?)?;
                 self.is_miscounted = true;
                 self.discount(RESULTS, &bytes.digest, bytes.size());
                 self.count(RESULTS, &new.digest, new.size());

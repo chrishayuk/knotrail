@@ -1,5 +1,9 @@
 //! One row for every tick: where it ran and which entries count there.
-use super::{super::entry::Fact, gate::Gate, sql, Failed, Known};
+use super::{
+    super::entry::Fact,
+    gate::{Gate, Sound},
+    sql, Failed, Known,
+};
 use crate::{
     compute::log::Entry,
     ordered2::wire::{Reader, Writer},
@@ -150,6 +154,20 @@ fn put(
         .execute(params![known.id, tick as i64, bytes, digest])?;
     let found = find(tx, known, tick)?;
     Ok(found.map(|(_, is)| is).filter(|is| *is == digest))
+}
+/// Drop the rows of a session and write these.
+fn put_again(
+    sound: &Sound<'_>,
+    tx: &Transaction<'_>,
+    known: &Known,
+    rows: &[(u64, TickRow, Option<Pin>)],
+) -> Result<Sum, Failed> {
+    sound.drop_ticks(known.id)?;
+    let mut sum = Sum::default();
+    for (tick, row, _) in rows {
+        sum.add(&put(tx, known, *tick, row)?.ok_or(Failed::Tick(*tick))?);
+    }
+    Ok(sum)
 }
 /// How many rows there are from this tick on.
 fn count(tx: &Transaction<'_>, known: &Known, first: i64) -> Result<u64, Failed> {
@@ -340,11 +358,7 @@ impl Changes {
         }
         if !are_right || count(tx, known, i64::MIN)? != ticks {
             // A row is lost, or stands where no search finds it, or there is one too many.
-            gate.open()?.drop_ticks(known.id)?;
-            sum = Sum::default();
-            for (tick, row, _) in &rows {
-                sum.add(&put(tx, known, *tick, row)?.ok_or(Failed::Tick(*tick))?);
-            }
+            sum = put_again(&gate.open()?, tx, known, &rows)?;
         }
         Ok(sum)
     }

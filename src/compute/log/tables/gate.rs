@@ -6,12 +6,20 @@
 //! again. The statements for that are here, and each asks for [`Sound`], which only that
 //! check hands out. What a healthy save deletes, such as rows that end and results that
 //! no longer fit, does not come through here.
+//!
+//! Healthy saves share some statements with repairs, and there the compiler can hold only
+//! what takes [`Sound`] as an argument. Two places open the gate first and rely on that:
+//!
+//! - `Ledger::clear_all` drops the rows of a session also if they are not as counted. Held
+//!   by `rows_that_do_not_fit_are_not_dropped_from_a_damaged_file`.
+//! - `Ledger::write` counts everybody again after a count was lost, which `Ledger::read`
+//!   noticed. Held by `a_lost_count_is_not_written_into_a_damaged_file`.
 use super::{
     whole::{check, Found},
     Failed,
 };
 use crate::Pin;
-use rusqlite::{params, Transaction};
+use rusqlite::{params, Params, Transaction};
 use std::cell::Cell;
 
 /// Drops everything that can be made again from the logs, but the rows of ticks. Without
@@ -25,6 +33,9 @@ const FORGET_TICKS: &str = "DELETE FROM knotrail_tick";
 const KEEP_TICK: &str = "INSERT INTO knotrail_tick(session,tick,content,digest)
      VALUES(?1,?2,?3,?4) ON CONFLICT DO NOTHING";
 const DROP_TICKS: &str = "DELETE FROM knotrail_tick WHERE session=?1";
+/// Puts a whole result in the place of a damaged one.
+const SET_RESULT: &str =
+    "UPDATE knotrail_result SET kind=?2,identity=?3,value=?4,digest=?5 WHERE number=?1";
 /// Count again how many rows hold each result.
 const HOLD_AGAIN: &str = "UPDATE knotrail_result SET holders=0 WHERE holders<>0;
     UPDATE knotrail_result SET holders=p.n FROM
@@ -111,8 +122,9 @@ impl<'t> Gate<'t> {
     }
 }
 impl Sound<'_> {
-    pub fn tx(&self) -> &Transaction<'_> {
-        self.0
+    /// Returns how many results that changed.
+    pub fn set_result(&self, result: impl Params) -> rusqlite::Result<usize> {
+        self.0.prepare_cached(SET_RESULT)?.execute(result)
     }
     pub fn forget_results(&self) -> Result<(), Failed> {
         Ok(self.0.execute_batch(FORGET)?)
@@ -147,7 +159,7 @@ impl Sound<'_> {
 #[cfg(test)]
 mod tests {
     use super::{guarded, Gate, Start};
-    use crate::compute::tables::{create, Failed};
+    use crate::compute::tables::{create, Failed, Ledger};
     use rusqlite::{Connection, Transaction};
 
     /// SQLite says of this row that it breaks a condition of its table.
@@ -200,6 +212,33 @@ mod tests {
             assert!(matches!(done, Err(Failed::File(_))), "{done:?}");
             assert_eq!(count(&tx, "knotrail_derived"), 1);
         }
+    }
+    #[test]
+    fn a_lost_count_is_not_written_into_a_damaged_file() {
+        let mut db = file();
+        let tx = db.transaction().unwrap();
+        hurt(&tx);
+        let done = guarded(&tx, Start::Healthy, |gate| Ledger::open(gate)?.close());
+        assert!(matches!(done, Err(Failed::File(_))), "{done:?}");
+        let turn = "SELECT count(*) FROM knotrail_derived WHERE digest=zeroblob(32)";
+        assert_eq!(tx.query_row(turn, [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+    }
+    #[test]
+    fn rows_that_do_not_fit_are_not_dropped_from_a_damaged_file() {
+        let mut db = file();
+        let tx = db.transaction().unwrap();
+        // This counts all that is there, so nothing is lost any more.
+        guarded(&tx, Start::Healthy, |gate| Ledger::open(gate)?.close()).unwrap();
+        let row = "INSERT INTO knotrail_placed VALUES(5,1,0,9,NULL,zeroblob(32),1)";
+        tx.execute(row, []).unwrap();
+        hurt(&tx);
+        let done = guarded(&tx, Start::Healthy, |gate| {
+            let mut ledger = Ledger::open(gate)?;
+            ledger.clear_all(5)?;
+            ledger.close()
+        });
+        assert!(matches!(done, Err(Failed::File(_))), "{done:?}");
+        assert_eq!(count(&tx, "knotrail_placed"), 1);
     }
     #[test]
     fn a_healthy_save_does_not_read_the_whole_file() {
