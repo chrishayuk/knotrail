@@ -10,7 +10,7 @@ use crate::{
         operation, Codec, Evolution, Evolve, ExecutionContract, Operations, Options, Session,
         Unmade, CAUSE_VERSION,
     },
-    ordered2::{Graph, Repository, Store},
+    ordered2::{Graph, Repository, Store, Verify},
     Pin,
 };
 use std::{
@@ -98,8 +98,19 @@ impl<C: Codec + 'static> Sessions<C> {
         else {
             return Ok(None);
         };
-        if let Some(pin) = found.log.lacking(store).map_err(Unopened::Unmade)? {
-            return Err(Unopened::Lacking(pin));
+        // A store may lack what nothing here needs, such as the base of an earlier rebase.
+        // Only the file says whether a commit is lost.
+        if found
+            .log
+            .lacking(store)
+            .map_err(Unopened::Unmade)?
+            .is_some()
+        {
+            let all = repository.load(Verify::OnRead);
+            let all = all.map_err(tables::Failed::from)?;
+            if let Some(pin) = found.log.lacking(&all).map_err(Unopened::Unmade)? {
+                return Err(Unopened::Lacking(pin));
+            }
         }
         let is_same = found.row.methods == operation::named(&ops);
         let commits = match mem::replace(&mut found.commits, Ok(vec![])) {

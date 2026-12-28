@@ -516,7 +516,8 @@ evolution.admit(&receipt)?;
 
 **How to recognise such a file:**
 
-- `Sessions::open_evolution` refuses the evolution as `Unopened::Lacking` with a commit that the store lacks. First load the store again, because one that is older than the save, or that of another file, lacks it too. v0.9.0 often opened such a file all the same.
+- `Sessions::open_evolution` refuses the evolution as `Unopened::Lacking` with a commit that the file lacks. v0.9.0 often opened such a file all the same.
+- If a call is refused as `Error::Incomplete` in a file that v0.9.0 wrote, run `Repository::check_sessions` and the rescue below. An evolution can open while something is missing further back in its history.
 - `knotrail audit` and `Repository::check_sessions` say that a saved session is damaged. They name only the first one that they find. Only they notice what an evolution lacks that was rebased on a commit of another damaged one.
 - `Repository::compact` is refused as `Failure::Graph(Error::Incomplete)` and drops nothing. In v0.9.0 the error is `Error::Missing`.
 
@@ -538,7 +539,7 @@ Repository::check_sessions(&path)?;
 
 - **It needs the operations that the evolution was saved with,** under the same version and methods. It can learn the whole history again, so nothing does it without being asked.
 - **Follow every evolution in the file into the same store before you compact.** As long as commits of one are missing, the compaction is refused and changes nothing. If one was rebased on what another one had learned, following it can be refused as `Error::Incomplete` until the other one was followed. So follow the others, and try those that were refused again.
-- **The budget is for the whole call,** for all rebases with a gap and for following the log behind them. It has to be enough for all of it: a second try with the same budget and a new store gets no further. The work grows with the number of rebases that have a gap, because each is followed by itself. In one measurement 1, 10 and 100 rounds of four ticks took 47, 1,432 and 69,277 operations, the last in 1.3 seconds, and 24, 211 and 921 once nothing was missing.
+- **The budget is for the whole call,** for all rebases with a gap and for following the log behind them. It has to be enough for all of it: a second try with the same budget and a new store gets no further. The work grows with the number of rebases that have a gap, because each is followed by itself. In one measurement 1, 10 and 100 rounds of four ticks took 47, 1,432 and 69,277 operations, the last in 1.3 seconds, and 24, 211 and 921 once nothing was missing. 327 rounds of two ticks took 227,606 in 3.8 seconds.
 - **In v0.9.0 the log has to be read again** with `Log::read` from its entries, because following it starts from the last checkpoint that counts. That works here too and gives the same.
 - **Then open every evolution** and go on with the copy. Keep the old file until you have.
 
