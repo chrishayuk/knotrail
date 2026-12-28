@@ -30,7 +30,7 @@ with kt.Store.create("graphs") as store:
     session.observe({1: 100.0})
     session.intervene(0, 1, 50.0)
     print(session.result(0, 2).value)
-    session.save("saved", "bill")
+    session.save("bill")
 ```
 
 ## The boundary
@@ -63,6 +63,7 @@ A reply holds `done` or `refused`. A refusal has one of these kinds, a `message`
 | `request`, `format`, `closed`, `busy`, `panicked` | How the call was made | With `format`: `library`, `caller` |
 | `unsupported`, `stale`, `damaged`, `unread`, `invalid`, `missing`, `limit`, `conflict` | The graph or its history | With `conflict`: `places` |
 | `no_file`, `file_exists`, `file`, `database`, `committed` | A file. After `committed` everything was written, and the file has been moved or replaced since | |
+| `contract`, `unpublished` | A saved session, or one that is to be saved. `contract`: another version of the operations or the values. `unpublished`: a commit that it followed is on no branch | With `unpublished`: `commit` |
 | `absent`, `stranded`, `foreign` | What a change or an operation names | `node`, `tick`, and with `absent` `what` it is |
 | `operation` | What the host answered or raised | `node`, `tick`, `reason` |
 | `cycle`, `operations`, `budget`, `stopped`, `other_graph` | The computation as a whole | |

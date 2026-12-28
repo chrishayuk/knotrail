@@ -14,7 +14,10 @@ mod scratch;
 mod stored;
 
 use desk::{stored, Desk};
-use knotrail::ordered2::*;
+use knotrail::{
+    compute::{tables::Failed, Unopened},
+    ordered2::*,
+};
 use std::{
     env, fs, io,
     os::unix::fs::{symlink, PermissionsExt},
@@ -172,7 +175,24 @@ fn a_save_into_a_lost_log_is_no_success() {
             lose(&desk.scratch.0.join(name), is_replaced);
             let refused = sessions.save(&mut desk.repo, desk::NAME, &mut session);
             assert_eq!(kind(stored(refused)), io::ErrorKind::NotFound, "{name}");
-            assert_eq!(desk.open(&sessions, saved::LIMITS).ticks(), 2);
+            // Nor does this one go on reading what nobody else can find.
+            let opened = sessions.open(
+                &desk.repo,
+                desk::NAME,
+                saved::Sums,
+                &desk.store,
+                saved::LIMITS,
+            );
+            let Err(Unopened::Saved(Failed::Store(failure))) = opened else {
+                panic!("{name} is lost and was read");
+            };
+            assert_eq!(kind::<()>(Err(failure)), io::ErrorKind::NotFound, "{name}");
+            // Whoever opens the repository anew finds what was acknowledged.
+            if is_replaced {
+                desk.repo = quick(&desk.scratch.0.join("graph")).unwrap();
+                let sessions = desk.sessions(desk::ROOMY);
+                assert_eq!(desk.open(&sessions, saved::LIMITS).ticks(), 2, "{name}");
+            }
         }
     }
 }
