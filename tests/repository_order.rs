@@ -982,6 +982,25 @@ fn no_backup_is_made_with_a_page_that_is_there_twice() {
         assert!(was == fs::read(copy.file()).unwrap(), "{pair:?}");
     }
 }
+/// The index still has the right name, so the digest fits until it is made again from the
+/// table. A backup takes the index as it is, opens like the original and has the same damage.
+#[test]
+fn a_changed_name_of_a_feature_leaves_no_new_repository() {
+    const NAME: &str = "sessions";
+    let table = Table::new("order-feature", 0);
+    for byte in 0..NAME.len() {
+        let copy = table.desk.scratch.copy("order-feature-act");
+        let file = copy.file();
+        change_text(&file, "knotrail_feature", NAME, byte);
+        let found = Repository::check_file(&file).unwrap();
+        assert!(!found.is_empty(), "{byte}");
+        let failure = no_recovery(&file, &format!("byte {byte}"));
+        assert_eq!(damaged::<()>(Err(failure)), Damage::Repository, "{byte}");
+        let to = backup_in(&copy.0);
+        drop(quick(&file).unwrap().backup(&to).unwrap());
+        assert_eq!(Repository::check_file(&to).unwrap(), found, "{byte}");
+    }
+}
 /// The parts that are there are in order and begin with the first, and the rest is not
 /// there. A copy would look whole to whoever does not ask for the last one.
 #[test]
