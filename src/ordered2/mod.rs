@@ -58,6 +58,8 @@ pub use failure::Failure;
 pub use history::{compact, compact_to};
 pub use load::{load, Declared};
 pub use merge::{merge, revert, Conflict, Merged};
+#[cfg(feature = "compute")]
+pub(crate) use record::Checked;
 pub use record::{Body, Record, Value};
 #[cfg(all(feature = "compute", feature = "sqlite"))]
 pub(crate) use repository::{seal, sessions};
@@ -67,6 +69,8 @@ pub use repository::{Durability, Note, Pack, Recognised, Repository};
 pub(crate) use schema::{node_key, slot_key, use_key, Map};
 pub use segment::{Segment, Verify};
 pub use store::Store;
+#[cfg(feature = "compute")]
+pub(crate) use store::{ByPin, Prefix};
 pub use view::{Graph, Occurrence, Row, Rows};
 #[cfg(any(feature = "compute", feature = "query"))]
 pub(crate) use view::{Lookups, Maps};

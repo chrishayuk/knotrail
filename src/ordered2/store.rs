@@ -30,7 +30,7 @@ impl Sink for Digests {
 }
 /// Digests are already uniform, so their first word is a sufficient hash.
 #[derive(Default)]
-struct Prefix(u64);
+pub(crate) struct Prefix(u64);
 impl Hasher for Prefix {
     fn write(&mut self, bytes: &[u8]) {
         if let Some(word) = bytes.first_chunk() {
@@ -43,7 +43,7 @@ impl Hasher for Prefix {
         self.0
     }
 }
-type ByPin<T> = HashMap<Pin, T, BuildHasherDefault<Prefix>>;
+pub(crate) type ByPin<T> = HashMap<Pin, T, BuildHasherDefault<Prefix>>;
 
 struct Attached<'b> {
     bytes: Cow<'b, [u8]>,

@@ -44,6 +44,10 @@ impl<'a> Row<'a> {
     pub fn uses(&self) -> &[Outgoing<'a>] {
         &self.0
     }
+    #[cfg(feature = "compute")]
+    pub(crate) fn into_uses(self) -> Vec<Outgoing<'a>> {
+        self.0
+    }
 }
 impl<'s> ScoredRow<Outgoing<'s>> for Row<'s> {
     fn scored<'a>(&'a self) -> impl Iterator<Item = (Outgoing<'s>, f64)> + 'a
