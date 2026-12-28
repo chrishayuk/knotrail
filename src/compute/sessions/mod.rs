@@ -46,6 +46,12 @@ pub struct Changed {
 }
 /// Saves sessions into a [`Repository`] and opens them again.
 ///
+/// **A save is as durable as the repository was opened.** With
+/// [`Durability::System`](crate::ordered2::Durability::System), a loss of power on
+/// macOS can undo a save that was acknowledged. Whoever comes from `Archive`, which
+/// always asked the device to empty its cache, takes
+/// [`Durability::Device`](crate::ordered2::Durability::Device).
+///
 /// Digests catch accidental damage. They do not protect against someone who
 /// can write to the file.
 pub struct Sessions<C> {
