@@ -6,7 +6,9 @@ use super::{
 };
 use crate::{
     compute::{log::tables::Failed, tables, Options, Session},
-    ordered2::{commit, Body, Damage, Durability, Edit, Failure, Graph, Repository, Store},
+    ordered2::{
+        commit, pages::Table, Body, Damage, Durability, Edit, Failure, Graph, Repository, Store,
+    },
     Error, Pin,
 };
 use rusqlite::{params_from_iter, types::Value};
@@ -447,4 +449,55 @@ fn a_row_behind_the_end_is_refused_at_once() {
     desk.tell(&mut mine, 1);
     let refused = desk.save("mine", &mut mine);
     assert!(matches!(refused, Err(Failed::Unread(_))), "{refused:?}");
+}
+/// A table that is forgotten here can be written over without a save that says so.
+#[test]
+fn every_table_is_looked_after_by_a_save_or_said_not_to_be() {
+    // These can be made again.
+    let derived = [
+        "knotrail_derived",
+        "knotrail_placed",
+        "knotrail_result",
+        "knotrail_tick",
+    ];
+    // No save has ever read these again: the graphs, whose objects are named by their
+    // digests, the lists under the seal, and the checkpoints, without which a log is whole.
+    let others = [
+        "knotrail_checkpoint",
+        "knotrail_feature",
+        "knotrail_head",
+        "knotrail_meta",
+        "knotrail_note",
+        "knotrail_pack",
+        "knotrail_part",
+        "knotrail_segment",
+        "knotrail_sum",
+    ];
+    let mut desk = Desk::new(ROOMY);
+    let mut mine = desk.begin();
+    desk.many("mine", &mut mine, 0);
+    let names: Vec<String> = desk
+        .repo
+        .read(|tx| {
+            let all = "SELECT name FROM sqlite_schema WHERE type='table'
+                AND name NOT LIKE 'sqlite_%' ORDER BY name";
+            let mut find = tx.prepare(all)?;
+            let names = find.query_map([], |r| r.get(0))?;
+            names
+                .collect::<rusqlite::Result<_>>()
+                .map_err(Failure::from)
+        })
+        .unwrap();
+    let looked_after = Table::ALL.map(Table::name);
+    for name in &names {
+        let name = name.as_str();
+        let count = [&looked_after[..], &derived, &others]
+            .iter()
+            .filter(|all| all.contains(&name))
+            .count();
+        assert_eq!(count, 1, "say in which of these {name} is");
+    }
+    assert!(looked_after
+        .iter()
+        .all(|one| names.iter().any(|name| name == one)));
 }
