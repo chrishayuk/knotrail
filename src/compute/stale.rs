@@ -282,6 +282,11 @@ impl Stale {
             ranges.map(|(start, end)| (*id, start, end))
         })
     }
+    /// Whether an occurrence is marked anywhere in a range of ticks.
+    #[cfg(feature = "sqlite")]
+    pub fn meets(&self, node: Id, start: u64, end: u64) -> bool {
+        self.next(node, start).is_some_and(|tick| tick < end)
+    }
     /// The parts of a range of ticks at which an occurrence is not marked.
     pub fn gaps(&self, node: Id, start: u64, end: u64) -> Vec<(u64, u64)> {
         if self.whole.contains(node) {
