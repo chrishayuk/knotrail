@@ -76,7 +76,7 @@ Decided on 27 December 2026:
 
 - **ordered1 goes before v1.0.** The CLI, the Workbench and Cypher queries first move to ordered2 and must answer as before. A converter that stands alone keeps old files readable. The engine no longer has ordered1.
 - **v0.9 may break the saved format once.** The specification is written and reviewed before any code.
-- **Power loss is simulated first.** Real power cuts need hardware that may break.
+- **Power loss is simulated first.** Real power cuts need hardware that may break. Decided on 28 December 2026: the [full simulation](docs/releasing.md#the-simulated-loss-of-power) is a condition of v1.0 and was left out of v0.9.
 
 Each release before v1.0 also has to leave less behind than it found, by the [rule of one way for each thing](CONTRIBUTING.md#until-version-10-one-way-for-each-thing): v0.9 for how things are stored, v0.10 for how a computation is changed and revised, v0.11 for how it is made faster. Consumers move with it and delete what was replaced.
 
@@ -89,6 +89,7 @@ What stands before v0.9 is in [one list](docs/acceptance.md#what-stands-before-v
 | Changes in memory that are published at chosen points, and not one commit for each step | QLM, for training | About 45 of 50 KB for each step were the steps between, in a synthetic test. A session can move to a copy of the present graph without parents today, at a price that follows the size of the graph. A study recommends one call that lets go of every commit in memory that the named ones do not need. As a trial of 36 lines, not reviewed, it kept 100,000 steps in 296 MB and not 7,171 MB, for 8% more instructions, with equal results. It changes no format |
 | One replacement after another inside a session that learns | QLM and a program that changes its own graph | A session can take up one replacement in [a pull request](https://github.com/chrishayuk/knotrail/pull/132), and a session that learns none |
 | A consumer that learns, saves, stops, goes on and uses what it learned, through the public API alone | A program that changes its own graph | It needs the storage of v0.9 |
+| A new branch and its first commit in one write | The command line, for `repoint` on a new branch | Today [these are two writes](docs/cli.md#commands). If the second one fails, the new branch is left at the earlier commit |
 
 ### Goal 3 — Graph evolution
 
