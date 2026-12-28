@@ -14,12 +14,13 @@ mod scratch;
 
 use damaged::{answers, open, shelf, Act, Damage, Damaged, NAMES};
 use knotrail::{
-    compute::{tables::Failed, Sessions, Unopened},
-    ordered2::{Durability, Repository, Verify},
+    compute::{tables::Failed, DeclaredIndex, Session, Sessions, Unopened},
+    ordered2::{Durability, Failure, Note, Repository, Verify},
+    Pin,
 };
 use rusqlite::{types::Value, Connection};
 use saved::{Bytes, Sums, LIMITS};
-use std::{collections::BTreeMap, env, sync::Arc};
+use std::{collections::BTreeMap, env, fs, sync::Arc};
 
 const TREES: [&str; 6] = [
     "knotrail_tick",
@@ -268,4 +269,89 @@ fn opening_names_the_damage() {
         wrong.len(),
         &wrong[..wrong.len().min(20)]
     );
+}
+/// Everything that writes to a repository, with what it says.
+fn writes(
+    repo: &mut Repository,
+    sessions: &Arc<Sessions<Bytes>>,
+    damaged: &Damaged,
+    healthy: &mut Session<Sums>,
+) -> Vec<(&'static str, Result<(), Failed>)> {
+    let (store, tip) = (&damaged.store, damaged.tip);
+    let next = desk::wider(store, tip);
+    let note = Note {
+        kind: "why".into(),
+        data: vec![1],
+    };
+    let index = DeclaredIndex::build(&Sums, &damaged.graph()).unwrap();
+    let said = |done: Result<Pin, Failure>| Ok(done.map(drop)?);
+    let mut done = vec![
+        ("save", sessions.save(repo, NAMES[1], healthy)),
+        ("index", sessions.save_index(repo, NAMES[1], &index)),
+        ("forget", sessions.forget_results(repo)),
+        ("notes", repo.add_notes(&[note]).map_err(Failed::from)),
+        ("branch_at", said(repo.branch_at("main", tip, store))),
+        ("branch", said(repo.branch("one", "main"))),
+        ("publish", said(repo.publish("main", &next, &[]))),
+        ("packed", said(repo.publish_packed("one", &next, &[]))),
+    ];
+    let whole = repo.load(Verify::Now).unwrap();
+    let compacted = repo.compact(&whole, &[], 9);
+    done.push(("compact", compacted.map(drop).map_err(Failed::from)));
+    done
+}
+fn is_given_up(done: &Result<(), Failed>) -> bool {
+    matches!(done, Err(Failed::File(_)))
+}
+/// One session met the damage. From then on this repository takes no write, also not from
+/// a session that is healthy, and everything that only reads goes on.
+#[test]
+fn after_the_file_was_given_up_nothing_is_written() {
+    let damaged = Damaged::of(NAMES.len(), TICKS);
+    let twice = damaged.foreign("knotrail_placed").into_iter();
+    let mut damage = twice.filter(|damage| matches!(damage, Damage::Twice(..)));
+    let damage = damage.next_back().unwrap();
+    damaged.damage(damage);
+    let (mut repo, sessions) = shelf(&damaged.file());
+    let mut healthy = open(&repo, &sessions, NAMES[1], LIMITS, &damaged.store);
+    Act::GoOn.run(&mut healthy, &damaged.graph());
+    let refused = sessions.forget_results(&mut repo);
+    assert!(is_given_up(&refused), "{refused:?}");
+
+    let all = || fs::read_dir(&damaged.scratch.0).unwrap().count();
+    let before = (evidence(&damaged), repo.branches().unwrap(), all());
+    for (call, done) in writes(&mut repo, &sessions, &damaged, &mut healthy) {
+        assert!(is_given_up(&done), "{call}: {done:?}");
+    }
+    let after = (evidence(&damaged), repo.branches().unwrap(), all());
+    assert!(before == after, "something was written");
+
+    // The ways out.
+    let store = repo.load(Verify::Now).unwrap();
+    repo.check_heads(&store, 9).unwrap();
+    sessions.look(&repo, NAMES[1]).unwrap().unwrap();
+    let mut again = open(&repo, &sessions, NAMES[1], LIMITS, &store);
+    let right = damaged.right(1, &[]);
+    assert!(answers(&mut again, &damaged.graph()) == right);
+    let copy = repo.backup(&damaged.scratch.0.join("copy")).unwrap();
+    assert_eq!(copy.branches().unwrap(), repo.branches().unwrap());
+
+    // It is in memory only. Whoever opens the file finds out for himself.
+    let mut other = Repository::open(&damaged.file(), Durability::System).unwrap();
+    other.add_notes(&[]).unwrap();
+}
+/// Damage that was repaired, and a refusal for another reason, are no reason to give up.
+#[test]
+fn a_file_that_was_repaired_takes_every_write() {
+    let damaged = Damaged::new();
+    let (one, other) = damaged.pairs("knotrail_placed")[0];
+    damaged.exchange(one, other);
+    let (mut repo, sessions) = shelf(&damaged.file());
+    let mut healthy = open(&repo, &sessions, NAMES[1], LIMITS, &damaged.store);
+    Act::GoOn.run(&mut healthy, &damaged.graph());
+    sessions.forget_results(&mut repo).unwrap();
+    repo.branch("one", "nobody").unwrap_err();
+    for (call, done) in writes(&mut repo, &sessions, &damaged, &mut healthy) {
+        assert!(done.is_ok(), "{call}: {done:?}");
+    }
 }

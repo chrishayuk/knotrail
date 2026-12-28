@@ -351,17 +351,22 @@ impl<C: Codec> Sessions<C> {
     }
 }
 impl<C> Sessions<C> {
-    /// Name the damage, if SQLite only says that there is some.
+    /// Name the damage, if SQLite only says that there is some. If it cannot be repaired,
+    /// the repository takes no write any more.
     pub(super) fn explain(&self, repository: &Repository, failed: Failed) -> Failed {
         let mut failed = Some(failed);
         let said = repository.read(|tx| {
             let said = failed.take().map(|failed| tables::explain(tx, failed));
             Ok::<_, Failed>(said)
         });
-        match (said, failed) {
+        let failed = match (said, failed) {
             (Ok(Some(failed)), _) | (_, Some(failed)) | (Err(failed), None) => failed,
             (Ok(None), None) => Failed::Derived,
+        };
+        if let Failed::File(said) = &failed {
+            repository.give_up(said);
         }
+        failed
     }
 }
 /// Commits that this save names and no earlier one did.
