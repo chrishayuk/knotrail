@@ -31,6 +31,9 @@ pub enum Error {
     /// a file was put back to an older copy. This says nothing about whether what was
     /// asked for exists.
     Incomplete,
+    /// A result was let go, for example because of a limit on what is held, or was lost
+    /// with what was saved. It existed. Demand it, and it is computed again or found.
+    Lost,
     /// Declared bounds exhausted.
     Limit,
     /// A file or database that holds the content could not be read. This says
@@ -46,6 +49,7 @@ impl fmt::Display for Error {
             Self::Invalid => "a record, value or use is malformed",
             Self::Missing => "something required is not there",
             Self::Incomplete => "the store lacks a part of the graph",
+            Self::Lost => "a result was let go or lost, and can be computed again",
             Self::Limit => "a declared bound is exceeded",
             Self::Unread => "the storage could not be read",
         })

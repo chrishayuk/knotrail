@@ -65,7 +65,8 @@ pub(crate) fn revert_if_there(
     if !find_ancestor(store, ours, undone, limit)? {
         return Ok(None);
     }
-    let parents = Graph::open(store, undone)?.parents()?;
+    // Its history names it.
+    let parents = Graph::named(store, undone)?.parents()?;
     let before = parents.first().ok_or(Error::Unsupported)?;
     bring(store, undone, ours, *before, &[ours]).map(Some)
 }

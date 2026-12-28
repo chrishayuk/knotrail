@@ -61,12 +61,12 @@ A reply holds `done` or `refused`. A refusal has one of these kinds, a `message`
 | `kind` | Refused because of | Also has |
 |---|---|---|
 | `request`, `format`, `closed`, `busy`, `panicked` | How the call was made | With `format`: `library`, `caller` |
-| `unsupported`, `stale`, `damaged`, `unread`, `invalid`, `missing`, `limit`, `conflict` | The graph or its history | With `conflict`: `places` |
+| `unsupported`, `stale`, `damaged`, `unread`, `invalid`, `missing`, `incomplete`, `lost`, `limit`, `conflict` | The graph or its history. `missing`: it is not there. `incomplete`: the store lacks a part, so nobody can tell. `lost`: a result that can be computed again | With `conflict`: `places` |
 | `no_file`, `file_exists`, `file`, `database`, `committed` | A file. After `committed` everything was written, and the file has been moved or replaced since | |
 | `contract`, `unpublished` | A saved session, or one that is to be saved. `contract`: another version of the operations or the values. `unpublished`: a commit that it followed is on no branch | With `unpublished`: `commit` |
 | `absent`, `stranded`, `foreign` | What a change or an operation names | `node`, `tick`, and with `absent` `what` it is |
 | `operation` | What the host answered or raised | `node`, `tick`, `reason` |
-| `cycle`, `operations`, `budget`, `stopped`, `other_graph` | The computation as a whole | |
+| `cycle`, `operations`, `budget`, `no_progress`, `stopped`, `other_graph` | The computation as a whole. `no_progress`: a limit is too small for the next step alone | With `no_progress`: `tick`, if there is one |
 | `other` | Something that this version of the boundary has no name for yet | |
 
 An operation gets its label, properties, ordered inputs and observation. It can also pick candidates and say what it waits for. What a use means, such as its delay, and which method carries out an operation are declared by label when the session starts, because the engine asks that of every use.

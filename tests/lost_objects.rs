@@ -112,7 +112,7 @@ fn a_lost_object_is_no_conflict() {
         let found = clean(merge(&store, h.ours, h.theirs, LIMIT));
         lost_in_merge += usize::from(agrees(found, merged, has(&[h.ours, h.theirs])));
         let found = clean(revert(&store, h.ours, h.undone, LIMIT));
-        lost_in_revert += usize::from(agrees(found, reverted, has(&[h.ours, h.undone])));
+        lost_in_revert += usize::from(agrees(found, reverted, has(&[h.ours])));
     }
     assert!(lost_in_merge > 0 && lost_in_revert > 0);
     // What really is not there is still said to be missing.
