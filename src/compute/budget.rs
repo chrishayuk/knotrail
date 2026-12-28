@@ -33,6 +33,21 @@ impl Work {
             edits: self.edits.saturating_add(more.edits),
         }
     }
+    /// What is left of a bound. One that allows everything still does.
+    #[cfg(feature = "sqlite")]
+    fn minus(self, spent: &Self) -> Self {
+        let left = |most: u64, spent: u64| match most {
+            u64::MAX => most,
+            _ => most.saturating_sub(spent),
+        };
+        Self {
+            operations: left(self.operations, spent.operations),
+            reads: left(self.reads, spent.reads),
+            cost: left(self.cost, spent.cost),
+            bytes: left(self.bytes, spent.bytes),
+            edits: left(self.edits, spent.edits),
+        }
+    }
     /// How much of one resource this is.
     pub fn of(&self, resource: Resource) -> u64 {
         match resource {
@@ -147,6 +162,15 @@ impl Budget {
         physical: Work::UNLIMITED,
         stop: None,
     };
+    /// What is left of this for the next step of the same call.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn after(&self, spent: &Spent) -> Self {
+        Self {
+            logical: self.logical.minus(&spent.logical),
+            physical: self.physical.minus(&spent.physical),
+            stop: self.stop.clone(),
+        }
+    }
 }
 impl fmt::Debug for Budget {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

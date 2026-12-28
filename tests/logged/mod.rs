@@ -19,6 +19,9 @@ pub const TOO_MUCH: f64 = 1e9;
 const DECLARED: u64 = 9;
 /// What was asked of any `Pupil` in this process.
 pub static CALLS: AtomicU64 = AtomicU64::new(0);
+/// How often any `Pupil` in this process ran an operation, which is what a budget counts.
+#[allow(dead_code)]
+pub static RUNS: AtomicU64 = AtomicU64::new(0);
 
 /// Learns like [`Toy`], waits, and can be made to panic after some calls.
 pub struct Pupil {
@@ -99,6 +102,7 @@ impl Operations for Pupil {
     fn run(&self, call: Call<'_, f64>) -> Result<f64, Blown> {
         let own = self.of(&call.node).map_or(0.0, |_| 1e-9);
         let drift = self.drift.load(Relaxed) as f64 + own;
+        RUNS.fetch_add(1, Relaxed);
         let sum = self.burn().run(call)? + drift;
         // Refuses the same inputs each time, whoever asks.
         match sum.abs() < TOO_MUCH {

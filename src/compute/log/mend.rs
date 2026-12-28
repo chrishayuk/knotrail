@@ -116,7 +116,8 @@ impl Log {
     /// Learn again what a base in this log builds on and the store lacks, and put it there.
     /// Returns those commits, or none if nothing is lacking.
     ///
-    /// This follows the log up to the rebase, and runs what learning needs.
+    /// This follows the log up to the rebase, and runs what learning needs. What that spends
+    /// is taken from the budget, so that one budget holds for the whole call.
     pub(in crate::compute) fn mend<O, C>(
         &self,
         end: usize,
@@ -124,7 +125,7 @@ impl Log {
         codec: &C,
         store: &mut Store<'_>,
         options: &Options,
-        budget: &Budget,
+        budget: &mut Budget,
     ) -> Result<Vec<Commit>, Unmade<O::Error>>
     where
         O: Evolve,
@@ -150,6 +151,7 @@ impl Log {
                 store,
                 making(options, budget.clone()),
             )?;
+            *budget = budget.after(&evolution.session().spent());
             made.extend(behind(evolution.learned(), store, base).map_err(failed)?);
             // If it still lacks something, that was learned by somebody else or by other
             // operations. Whatever needs it is refused as incomplete.

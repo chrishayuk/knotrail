@@ -1,9 +1,10 @@
 //! Which results were found to be wrong, kept beside the logs that say so.
 //!
-//! The logs are the truth. This table is optional: without it, or if a row is damaged, all
-//! of it is found again from them. If SQLite cannot read one of its pages, whoever only
-//! reads asks the logs, and every save is refused, as for a damaged page of any table. Its list never lets go of a refutation, so one that is no
-//! longer in a log still counts. See `docs/doubted-learning.md`, points E and T.
+//! The logs are the truth, and nothing takes an entry out of one: learning again adds to it.
+//! This table is optional: without it, or if a row is damaged, all of it is found again from
+//! them. If SQLite cannot read one of its pages, whoever only reads asks the logs, and every
+//! save is refused, as for a damaged page of any table. Whatever deletes a whole session one
+//! day has to write the list first, since its log is what says it. See `docs/doubted-learning.md`, points E and T.
 use super::{digest, ledger::RESULTS, sql, whole::is_malformed, Entry, Failed, Log, SessionRow};
 use crate::{
     compute::log::{Kind, Subject},
@@ -141,11 +142,28 @@ pub(super) fn list(tx: &Connection) -> Result<Option<List>, Failed> {
     let now = sessions_now(tx)?;
     match kept {
         Some(kept) if Some(kept.sessions) == now => Ok(Some(kept.list)),
-        kept => Ok(from_logs(tx)?.map(|mut list| {
-            list.join(kept.map_or(List::default(), |kept| kept.list));
+        Some(kept) => Ok(from_logs(tx)?.map(|mut list| {
+            list.join(kept.list);
             list
         })),
+        // The row of a session is only written after a refutation, so there was one.
+        None => {
+            let list = from_logs(tx)?;
+            let is_contradicted = list.as_ref().is_some_and(|list| list.0.is_empty());
+            match is_contradicted && names_one(tx)? {
+                true => Ok(None),
+                false => Ok(list),
+            }
+        }
     }
+}
+/// Whether a row of any session is there, damaged or not.
+fn names_one(tx: &Connection) -> Result<bool, Failed> {
+    if !has_table(tx, TABLE)? {
+        return Ok(false);
+    }
+    let mut find = tx.prepare_cached(sql::DOUBTS_OF_SESSIONS)?;
+    Ok(find.exists([])?)
 }
 /// See [`Refutations`]. None if that is not known. For whoever only reads: if a page of
 /// the table cannot be read, the logs say it.
