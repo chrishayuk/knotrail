@@ -201,6 +201,10 @@ impl Log {
         for (bytes, digest) in entries {
             read.push(Entry::read(read.last(), bytes, digest)?);
         }
+        Self::of_whole(read)
+    }
+    /// Entries that were found whole, each behind the one before it.
+    fn of_whole(read: Vec<Entry>) -> Result<Self, Unread> {
         let first = read.first().ok_or(Unread::Damaged { entry: 0 })?;
         let Fact::Begin(begin) = first.fact()? else {
             return Err(Unread::Damaged { entry: 0 });

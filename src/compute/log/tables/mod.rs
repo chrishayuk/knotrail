@@ -12,6 +12,7 @@ mod placed;
 mod results;
 mod sql;
 mod ticks;
+mod walk;
 mod whole;
 
 pub(crate) use check::{check_all, check_results};
@@ -47,6 +48,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, error, fmt};
 use ticks::{Before, Changes};
+use walk::walk;
 
 /// The format of a saved session that this reads and writes.
 pub const FORMAT: i64 = 4;
@@ -697,24 +699,9 @@ fn whole(
     row: &SessionRow,
     stop: Stop<'_>,
 ) -> Result<(Log, Changes), Failed> {
-    let mut statement = tx.prepare(sql::ENTRIES)?;
-    let columns = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
-    let (mut entries, mut next) = (vec![], 0);
-    for found in statement.query_map([id], columns)? {
-        go_on(stop)?;
-        let (number, bytes, digest): (i64, Vec<u8>, Pin) = found?;
-        if number != next || next as u64 >= row.entries {
-            return Err(Unread::Damaged { entry: next as u64 }.into());
-        }
-        entries.push((bytes, digest));
-        next += 1;
-    }
-    let log = Log::read(entries)?;
-    let last = log.last();
-    if (last.number() + 1, last.digest()) != (row.entries, row.last) {
-        let entry = last.number() + 1;
-        return Err(Unread::Damaged { entry }.into());
-    }
+    let mut entries = vec![];
+    walk(tx, id, row, None, None, stop, |entry| entries.push(entry))?;
+    let log = Log::of_whole(entries)?;
     let mut changes = Changes::default();
     log.entries().iter().try_for_each(|e| changes.note(e))?;
     Ok((log, changes))
