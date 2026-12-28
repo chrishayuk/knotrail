@@ -13,7 +13,7 @@ pub(super) struct Written {
     /// What it wrote into the column of that name. If there is another number
     /// now, rows were dropped since.
     pub gaps: i64,
-    /// Whether something that holds at the last tick may have no row.
+    /// Whether something that holds may have no row.
     pub is_short: bool,
 }
 

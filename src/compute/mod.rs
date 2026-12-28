@@ -89,7 +89,7 @@ pub use archive::{Archive, Resumed, Unresumed, Written};
 pub use basis::{Basis, Given, Used};
 pub use budget::{Budget, Measure, Resource, Spent, Stop, Work};
 pub use cause::CAUSE_VERSION;
-pub use check::Mismatch;
+pub use check::{Checked, Mismatch};
 pub use codec::Codec;
 pub use contract::ExecutionContract;
 pub use evidence::Observed;
@@ -98,7 +98,10 @@ pub use evolution_probe::EvolutionProbe;
 pub use index::{DeclaredIndex, Index, OrderIndex};
 #[cfg(feature = "sqlite")]
 pub use log::tables;
-pub use log::{Begin, Entry, Fact, Kind, Log, Saved, Unmade, Unread};
+pub use log::{
+    Begin, Checkpoint, Entry, Fact, Finding, Kind, Log, Receipt, Saved, Serving, Standing, Subject,
+    Unadmitted, Unmade, Unread,
+};
 pub use operation::{Call, Dependence, Input, Methods, Operations, Read, Topic, Wait};
 pub use options::Options;
 pub use probe::{Effect, Probe};

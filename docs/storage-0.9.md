@@ -214,6 +214,8 @@ Going on after a restart never replays the log, because the derived tables are s
 - Each of those results with status, value, cause and provenance. What is pending is stored as pending, with what it waits for. What is in doubt is settled first.
 - The digest of the checkpoint before it, if there is one. Results that are the same as there are not written again, because a reach can be most of a graph.
 
+**What is built differs in three points,** and [its bytes](session-format.md#a-checkpoint) are right about today. Every result is written again. The reach is not written down and cannot be made larger. The base of an evolution is the commit of tick 0 and has no field.
+
 **Whatever changes later computation or learning must be in the graph, in the log or in a result.** That is the consumer's part of the contract, since the engine cannot see what is kept elsewhere. It includes learned relationships and weights, new operations, the conditions under which something applies, statistics that steer later decisions, work that is pending, and the state of a random generator. A cache whose loss changes only the time may stay outside.
 
 One test finds most omissions: end the process, continue in a new one that is given only the repository and the code, and compare with the session that went on.
@@ -259,7 +261,7 @@ Making a checkpoint settles only what it needs of what is in doubt, and takes th
 - It reads only what never changes: log entries up to a number, commits by their pins, and the checkpoint by its digest. What the session does meanwhile is not seen.
 - It ends in a receipt that names the digest of the checkpoint, the digest of the log up to there, the contract, the range it covered and the verdict. It says nothing about any later state.
 - A session has one writer, so the verifier does not write into the log. The session admits the receipt: it compares these digests with its own at once and adds an entry. **The checkpoint has authority once that entry is saved,** so a cut needs a saved one. The same receipt a second time changes nothing. If the process ends before the save, the receipt is offered again.
-- A verifier sees a checkpoint only after it was saved. A receipt for one that no log has is refused as unknown.
+- A verifier sees a checkpoint only after it was saved. A receipt for one that no log has is refused as unknown. A receipt that started from a checkpoint which does not count any more is refused too, whatever it found, and the checkpoint has to be verified again from one that counts or from the beginning.
 - The receipt is compared with the contract of the checkpoint, not with that of the session now.
 - **Void is a fact of its own, and final.** A correction of an earlier tick comes after the checkpoint in the log, so the digest up to the checkpoint stays the same and cannot show it. Which checkpoints it makes void follows from its tick by the rule below, so the entry need not name them. They stay void when the correction is taken back, and a receipt for them is refused as void.
 - **What makes a checkpoint void:** every accepted entry that touches a tick up to and including its own. That is a late observation, a replacement, a withdrawal, a reinstatement, a revise whose first tick is not after it, and every rebase. It does not matter whether the occurrence is in the reach or whether the value is the same, since the evidence is no longer what was verified. An entry that names another contract does not.

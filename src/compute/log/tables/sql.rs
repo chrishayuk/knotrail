@@ -22,6 +22,11 @@ pub const SCHEMA: &str = "CREATE TABLE knotrail_session(
       digest BLOB NOT NULL CHECK(length(digest)=32),
       content BLOB NOT NULL,
       PRIMARY KEY(session,tick)) STRICT, WITHOUT ROWID;
+    CREATE TABLE knotrail_checkpoint(
+      session INTEGER NOT NULL,
+      number INTEGER NOT NULL,
+      content BLOB NOT NULL,
+      PRIMARY KEY(session,number)) STRICT;
     CREATE TABLE knotrail_placed(
       session INTEGER NOT NULL,
       node INTEGER NOT NULL,
@@ -69,6 +74,11 @@ pub const TICK: &str = "SELECT content,digest FROM knotrail_tick WHERE session=?
 /// Rows of ticks that there are not.
 pub const DROP_TICKS: &str = "DELETE FROM knotrail_tick WHERE session=?1 AND (tick<0 OR tick>=?2)";
 pub const COUNT_TICKS: &str = "SELECT count(*) FROM knotrail_tick WHERE session=?1";
+
+pub const ADD_CHECKPOINT: &str = "INSERT INTO knotrail_checkpoint(session,number,content)
+     VALUES(?1,?2,?3) ON CONFLICT(session,number) DO UPDATE SET content=excluded.content";
+pub const CHECKPOINTS: &str =
+    "SELECT number,content FROM knotrail_checkpoint WHERE session=?1 ORDER BY number";
 
 /// The columns of a row and the cause of its result.
 macro_rules! placed {
@@ -145,4 +155,4 @@ pub const HOLD_AGAIN: &str = "UPDATE knotrail_result SET holders=0 WHERE holders
 pub const FORGET: &str = "DELETE FROM knotrail_placed; DELETE FROM knotrail_result;
     DELETE FROM knotrail_derived;";
 /// Every session, for the commits that each names.
-pub const ALL_SESSIONS: &str = "SELECT content FROM knotrail_session";
+pub const ALL_SESSIONS: &str = "SELECT content,name,digest FROM knotrail_session";

@@ -63,7 +63,7 @@ impl Desk {
     pub fn audit_of(&self, name: &str) -> Result<(), Failed> {
         let mut db = self.db();
         let tx = db.transaction().unwrap();
-        tables::audit(&tx, &self.repo.lineage(), name)
+        tables::audit(&tx, &self.repo.lineage(), name).map(|_| ())
     }
     pub fn open(&self, sessions: &Arc<Sessions<Bytes>>, options: Options) -> Session<Sums> {
         let opened = sessions.open(&self.repo, NAME, Sums, &self.store, options);

@@ -1,7 +1,7 @@
 //! What a session holds, asked by tick and occurrence.
 use super::{Session, Status};
 use crate::{
-    compute::{evidence::Observed, timeline::Kept, Operations, Wait},
+    compute::{evidence::Observed, Operations, Wait},
     ordered2::{Graph, Maps},
     Error, Id, Pin,
 };
@@ -9,14 +9,20 @@ use std::collections::BTreeSet;
 
 impl<O: Operations> Session<O> {
     /// The result of an operation at a tick, or None if it is pending or not
-    /// computed.
+    /// computed. None also if it is [lost](Status::Lost), which only
+    /// [`Session::status`] tells apart.
     pub fn value(&self, tick: u64, node: Id) -> Option<&O::Value> {
         self.current(tick, node)?.value()
     }
     /// The result of an operation or what it waits for, or None if neither is
-    /// computed.
+    /// computed. If it was computed before this session was made again from its log
+    /// and is not here yet, this says [so](Status::Lost).
     pub fn status(&self, tick: u64, node: Id) -> Option<Status<'_, O::Value>> {
-        self.current(tick, node).map(Kept::status)
+        let is_lost = tick < self.ticks() && self.state.is_lost((tick, node));
+        match self.current(tick, node) {
+            Some(kept) => Some(kept.status()),
+            None => is_lost.then_some(Status::Lost),
+        }
     }
     /// When an occurrence was observed, and what. Withdrawn observations are
     /// listed too, as they can be reinstated. This looks at every tick once.
@@ -24,7 +30,8 @@ impl<O: Operations> Session<O> {
         self.state.evidence.observed(node)
     }
     /// Every operation known to be pending at a tick, with what it waits for.
-    /// This looks at every occurrence that has been pending at any tick held.
+    /// This looks at every occurrence that has been pending at any tick held. What
+    /// is [lost](Status::Lost) is left out.
     pub fn pending(&self, tick: u64) -> impl Iterator<Item = (Id, &[Wait])> {
         let is_known = tick < self.ticks();
         let pending = self.state.results.pending(tick);
@@ -33,6 +40,10 @@ impl<O: Operations> Session<O> {
     /// Where the waiting of a pending operation starts, as tick and occurrence:
     /// operations that wait for an observation or an edit, and candidates that
     /// were not selected. Empty unless the operation is known to be pending.
+    ///
+    /// Refused as [`Error::Missing`] if something on the way there is not known,
+    /// because it was [released](Session::release) or is [lost](Status::Lost).
+    /// Demand it first.
     pub fn blockers(
         &self,
         graph: &Graph<'_>,
@@ -45,12 +56,16 @@ impl<O: Operations> Session<O> {
         let (mut todo, mut seen) = (vec![(tick, node)], BTreeSet::new());
         let mut blockers = BTreeSet::new();
         while let Some(place) = todo.pop() {
-            let Some(Status::Pending(waits)) = self.status(place.0, place.1) else {
+            let waits = match self.status(place.0, place.1) {
+                Some(Status::Pending(waits)) => waits,
+                Some(Status::Lost) => return Err(Error::Missing),
                 // Something waits for this although it is not pending.
-                if place != (tick, node) {
+                Some(Status::Value(_)) if place != (tick, node) => {
                     blockers.insert(place);
+                    continue;
                 }
-                continue;
+                None if place != (tick, node) => return Err(Error::Missing),
+                _ => continue,
             };
             if !seen.insert(place) {
                 continue;
@@ -73,7 +88,8 @@ impl<O: Operations> Session<O> {
         Ok(blockers)
     }
     /// How that result came about. Equal causes imply equal results. Equal
-    /// results do not imply equal causes.
+    /// results do not imply equal causes. None as for [`Session::value`], but not
+    /// for one that is pending.
     pub fn cause(&self, tick: u64, node: Id) -> Option<Pin> {
         self.current(tick, node).map(|k| k.cause)
     }
@@ -85,7 +101,8 @@ impl<O: Operations> Session<O> {
     /// It covers declarations, uses, versions, observations and replacements.
     /// It does not say why a learned graph has the uses it has.
     ///
-    /// None also where [it is skipped](Session::skip_provenance).
+    /// None as for [`Session::cause`], and also where
+    /// [it is skipped](Session::skip_provenance).
     pub fn provenance(&self, tick: u64, node: Id) -> Option<Pin> {
         self.current(tick, node)
             .filter(|_| self.traces().covers(node))?;

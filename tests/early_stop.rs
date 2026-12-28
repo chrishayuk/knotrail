@@ -369,12 +369,12 @@ fn stopping_early_changes_nothing_but_what_is_looked_at() {
         }
         early.settle(&graph).unwrap();
         if early.ticks() > 0 {
-            assert!(early.check(&graph, 0..early.ticks()).unwrap().is_empty());
+            assert!(early.check(&graph, 0..early.ticks()).unwrap().is_clean());
         }
         early.trace_provenance(&graph).unwrap();
         alike(&plain, &mut early, &graph);
         if early.ticks() > 0 {
-            assert!(early.check(&graph, 0..early.ticks()).unwrap().is_empty());
+            assert!(early.check(&graph, 0..early.ticks()).unwrap().is_clean());
         }
     }
     println!("stopped {stopped} ended {ended} refused {refused} doubted {doubted} heard {heard}");
@@ -466,7 +466,7 @@ fn a_target_that_says_something_else_to_its_readers_is_read_again() {
             let found = s.find_provenance(&open(pin), tick, id).unwrap();
             assert_eq!(found, plain.provenance(tick, id), "{tick} {id}");
         }
-        assert!(s.check(&open(pin), 0..3).unwrap().is_empty());
+        assert!(s.check(&open(pin), 0..3).unwrap().is_clean());
         assert!(!s.traces_provenance());
     }
 }

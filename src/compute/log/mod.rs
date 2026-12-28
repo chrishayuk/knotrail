@@ -6,31 +6,53 @@
 //!
 //! | Module | Content |
 //! |---|---|
+//! | `checkpoint` | What a session was at one tick, and what came of verifying it |
 //! | `entry` | One entry as bytes, and the digests that chain them |
 //! | `notes` | Entries of a running session that no save has taken yet |
 //! | `remake` | A session or an evolution from its log |
+//! | `standing` | Which checkpoints count |
 //! | `tables` | The log and what is derived from it in SQLite |
+mod checkpoint;
 mod entry;
 mod notes;
 mod remake;
+mod standing;
 #[cfg(feature = "sqlite")]
 pub mod tables;
 
-pub use entry::{Begin, Entry, Fact, Kind, Unread};
+pub use checkpoint::{Checkpoint, Finding, Receipt};
+pub(super) use checkpoint::{Content, Stored, StoredAs};
+pub use entry::{Begin, Entry, Fact, Kind, Subject, Unread};
 pub use notes::Saved;
 pub(super) use notes::{Note, Notes};
 pub use remake::Unmade;
+pub(super) use standing::Standings;
+pub use standing::{Serving, Standing, Unadmitted};
 
 use super::{Codec, ExecutionContract, Operations, Session, Work};
 use crate::{Error, Pin};
+use checkpoint::commit_at;
+use std::collections::BTreeMap;
 
 /// The entries of one session, whole and in order.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// Two are equal if they have the same entries, whatever came with these.
+#[derive(Clone, Debug)]
 pub struct Log {
     begin: Begin,
     /// Never empty. The first one is the beginning.
     entries: Vec<Entry>,
+    /// Those that came with it, by the entry that names each.
+    checkpoints: BTreeMap<u64, Checkpoint>,
+    /// The commit that rows say a tick ran on, as they were at the last entry.
+    ran: BTreeMap<u64, Pin>,
 }
+impl PartialEq for Log {
+    fn eq(&self, other: &Self) -> bool {
+        self.entries == other.entries
+    }
+}
+impl Eq for Log {}
 impl Log {
     /// Everything that a session of this lineage and name was told since it began,
     /// for example to keep it elsewhere than in a database. Then [`Session::hand_over`] frees what is
@@ -50,6 +72,7 @@ impl Log {
     {
         let begin = Begin {
             lineage,
+            subject: session.subject(),
             name: name.into(),
             contract: ExecutionContract::of(session.operations(), codec),
         };
@@ -57,6 +80,8 @@ impl Log {
         let mut log = Self {
             begin,
             entries: vec![first],
+            checkpoints: BTreeMap::new(),
+            ran: BTreeMap::new(),
         };
         let saved = log.extend(codec, session);
         Ok((log, saved))
@@ -77,11 +102,80 @@ impl Log {
         following(&self.begin, session, Some(end))?;
         Ok(self.extend(codec, session))
     }
+    /// Put a checkpoint with the log, so that a session can go on from it once it
+    /// is [verified](Log::verify_session). Refused as [`Error::Missing`] if no
+    /// entry names it, and as [`Error::Invalid`] if it does not belong there.
+    pub fn attach(&mut self, checkpoint: Checkpoint) -> Result<(), Error> {
+        let names = |entry: &&Entry| {
+            let fact = entry.fact();
+            matches!(fact, Ok(Fact::Checkpoint { checkpoint: is, .. }) if is == checkpoint.digest())
+        };
+        // It is close to the end more often than not.
+        let entry = self.entries.iter().rev().find(names);
+        let entry = entry.ok_or(Error::Missing)?;
+        let Ok(Fact::Checkpoint { ticks, .. }) = entry.fact() else {
+            return Err(Error::Missing);
+        };
+        let on = &self.entries[entry.number() as usize - 1];
+        let content = &checkpoint.content;
+        // The commits begin where those of the one that it builds on end.
+        let start = checkpoint.before.map_or(Some(0), |before| {
+            let earlier = &self.entries[..entry.number() as usize];
+            earlier.iter().rev().find_map(|entry| match entry.fact() {
+                Ok(Fact::Checkpoint { checkpoint, ticks }) if checkpoint == before => Some(ticks),
+                _ => None,
+            })
+        });
+        let belongs = checkpoint.on == (on.number(), on.digest())
+            && start.is_some()
+            && content.commits.first().map(|(tick, _)| *tick) == start
+            && content.ticks == ticks
+            && content.contract == self.begin.contract
+            && commit_at(&content.commits, ticks) == Some(entry.commit());
+        if !belongs {
+            return Err(Error::Invalid);
+        }
+        self.checkpoints.insert(entry.number(), checkpoint);
+        Ok(())
+    }
+    /// Every checkpoint that the entries name, the oldest first.
+    pub fn standings(&self) -> Result<Vec<Standing>, Unread> {
+        Ok(Standings::of(&self.entries)?.all)
+    }
+    /// Which checkpoints that count can be gone on from, and which are lost. Ask
+    /// this after loading a log: a session that goes on from an earlier entry than it
+    /// could says nothing about that. If the latest one is lost or stranded, make a
+    /// [whole one](Session::whole_checkpoint).
+    ///
+    /// One that was made under other methods does not serve either. Give the
+    /// [name](super::Methods::name) of those that the session will have.
+    pub fn serving(&self, methods: Option<Pin>) -> Result<Serving, Unread> {
+        Ok(self.known(methods)?.serving())
+    }
+    /// The same as [`Log::standings`], and which of them came with the log and were
+    /// made under these methods.
+    pub(in crate::compute) fn known(&self, methods: Option<Pin>) -> Result<Standings, Unread> {
+        let mut known = Standings::of(&self.entries)?;
+        for (entry, checkpoint) in &self.checkpoints {
+            if checkpoint.content.methods != methods {
+                known.others.insert(*entry);
+                continue;
+            }
+            let is_it = |s: &&Standing| Some(s.checkpoint) == checkpoint.before;
+            let before = known.all.iter().find(is_it).map(|s| s.entry);
+            // Attaching it has found the one that it names.
+            if before.is_some() == checkpoint.before.is_some() {
+                known.held.insert(*entry, before);
+            }
+        }
+        Ok(known)
+    }
     fn extend<O, C>(&mut self, codec: &C, session: &Session<O>) -> Saved
     where
         O: Operations,
         C: Codec<Value = O::Value>,
     {
+        self.ran.clear();
         for noted in session.state().notes.unsaved() {
             let next = noted.sealed(self.last(), codec, &session.state().evidence);
             self.entries.push(next);
@@ -105,6 +199,8 @@ impl Log {
         Ok(Self {
             begin,
             entries: read,
+            checkpoints: BTreeMap::new(),
+            ran: BTreeMap::new(),
         })
     }
     /// Whose log it is.
@@ -132,6 +228,12 @@ impl Log {
         }
         commits
     }
+    /// How many receipts found a difference in a checkpoint.
+    #[cfg(feature = "sqlite")]
+    fn refuted(&self) -> Result<u64, Unread> {
+        let mut entries = self.entries.iter();
+        entries.try_fold(0, |sum, entry| Ok(sum + u64::from(entry.is_refuting()?)))
+    }
     /// The commit and the limit that the session began with.
     fn base(&self) -> (Pin, Option<Work>) {
         (self.entries[0].commit(), self.entries[0].limit())
@@ -149,6 +251,13 @@ impl Log {
         Some(Self {
             begin: self.begin.clone(),
             entries: self.entries.get(..count)?.to_vec(),
+            checkpoints: self
+                .checkpoints
+                .range(..=number)
+                .map(|(n, c)| (*n, c.clone()))
+                .collect(),
+            // The rows are those of the end.
+            ran: BTreeMap::new(),
         })
     }
 }
@@ -168,5 +277,110 @@ fn following<O: Operations>(
     match state.notes.end() == end.map(|(entries, last)| (first.digest(), entries, last)) {
         true => Ok(first),
         false => Err(Error::Stale),
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CONTRACT: ExecutionContract = ExecutionContract {
+        operations: [1; 32],
+        codec: [2; 32],
+        numerics: None,
+    };
+    fn add(log: &mut Log, commit: u8, fact: &Fact<Vec<u8>>) -> (u64, Pin) {
+        let next = Entry::seal(log.entries.last(), [commit; 32], None, fact);
+        log.entries.push(next);
+        (log.last().number(), log.last().digest())
+    }
+    /// Its entry names it whatever it says, as in a log that somebody made up. So
+    /// only what it says shows that it does not belong there.
+    #[test]
+    fn a_checkpoint_that_does_not_fit_its_entry_is_refused() {
+        let begin = Begin {
+            lineage: [7; 32],
+            subject: Subject::Evolution,
+            name: "s".into(),
+            contract: CONTRACT,
+        };
+        let mut log = Log {
+            begin: begin.clone(),
+            entries: vec![],
+            checkpoints: BTreeMap::new(),
+            ran: BTreeMap::new(),
+        };
+        add(&mut log, 1, &Fact::Begin(begin));
+        let observe = |tick| Fact::Observe {
+            tick,
+            values: vec![],
+        };
+        let content = |ticks, commits: &[(u64, u8)]| Content {
+            contract: CONTRACT,
+            methods: None,
+            ticks,
+            commits: commits.iter().map(|(t, pin)| (*t, [*pin; 32])).collect(),
+            results: BTreeMap::new(),
+        };
+        let on = add(&mut log, 2, &observe(0));
+        let first = Checkpoint::new(on, None, content(1, &[(0, 1), (1, 2)]));
+        let names = |checkpoint: &Checkpoint, ticks| Fact::Checkpoint {
+            checkpoint: checkpoint.digest(),
+            ticks,
+        };
+        add(&mut log, 2, &names(&first, 1));
+        log.attach(first.clone()).unwrap();
+        let on = add(&mut log, 3, &observe(1));
+
+        let before = Some(first.digest());
+        let mut other = content(2, &[(1, 2), (2, 3)]);
+        other.contract.operations = [9; 32];
+        let all = [
+            (
+                true,
+                Checkpoint::new(on, before, content(2, &[(1, 2), (2, 3)])),
+            ),
+            (
+                true,
+                Checkpoint::new(on, None, content(2, &[(0, 1), (1, 2), (2, 3)])),
+            ),
+            // Another entry, digest there, contract, number of ticks or commit.
+            (
+                false,
+                Checkpoint::new((1, on.1), before, content(2, &[(1, 2), (2, 3)])),
+            ),
+            (
+                false,
+                Checkpoint::new((on.0, [0; 32]), before, content(2, &[(1, 2), (2, 3)])),
+            ),
+            (false, Checkpoint::new(on, before, other)),
+            (
+                false,
+                Checkpoint::new(on, before, content(3, &[(1, 2), (2, 3)])),
+            ),
+            (
+                false,
+                Checkpoint::new(on, before, content(2, &[(1, 2), (2, 4)])),
+            ),
+            // Commits that begin too late or too early, or behind one that no entry
+            // names.
+            (
+                false,
+                Checkpoint::new(on, None, content(2, &[(1, 2), (2, 3)])),
+            ),
+            (
+                false,
+                Checkpoint::new(on, before, content(2, &[(0, 1), (2, 3)])),
+            ),
+            (
+                false,
+                Checkpoint::new(on, Some([8; 32]), content(2, &[(1, 2), (2, 3)])),
+            ),
+        ];
+        for (number, (belongs, checkpoint)) in all.into_iter().enumerate() {
+            let mut log = log.clone();
+            add(&mut log, 3, &names(&checkpoint, 2));
+            let expected = if belongs { Ok(()) } else { Err(Error::Invalid) };
+            assert_eq!(log.attach(checkpoint), expected, "{number}");
+        }
     }
 }
