@@ -28,8 +28,8 @@ use std::{
     time::SystemTime,
 };
 
-/// What [`Repository::recover`] did. Of the first three it is how many rows lay in another
-/// place than their number says, and were put in order.
+/// What [`Repository::recover`] did. Of everything up to the checkpoints it is how many
+/// rows lay in another place than their number says, and were put in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Recovered {
@@ -39,6 +39,14 @@ pub struct Recovered {
     pub parts: usize,
     /// Notes about commits.
     pub notes: usize,
+    /// Saved sessions.
+    pub sessions: usize,
+    /// Entries of their logs.
+    pub entries: usize,
+    /// What they keep for each tick.
+    pub ticks: usize,
+    /// Checkpoints. The numbers that say their places are SQLite's own.
+    pub checkpoints: usize,
     /// How many indexes were made again from their tables, because they did not fit them.
     pub indexes: usize,
     /// How many rows about results of sessions were left out. That is all of them, damaged
@@ -69,6 +77,7 @@ impl Recovered {
             .collect();
         let text = format!(
             "{RECOVERED} 1\nlineage {}\ncopy {}\ndigest {}\nlisting {}\nsegments {}\nparts {}\nnotes {}\n\
+             sessions {}\nentries {}\nticks {}\ncheckpoints {}\n\
              indexes {}\nleft_out {}\nunfit_checkpoints {}{unfit}\nseconds {}\n",
             hex(&from.lineage),
             hex(&from.files.copy),
@@ -77,6 +86,10 @@ impl Recovered {
             self.segments,
             self.parts,
             self.notes,
+            self.sessions,
+            self.entries,
+            self.ticks,
+            self.checkpoints,
             self.indexes,
             self.left_out,
             self.unfit_checkpoints.len(),
@@ -88,13 +101,74 @@ impl Recovered {
         }
     }
 }
+/// A table in which the place of a row has to follow from its numbers.
+struct Ordered {
+    table: &'static str,
+    /// What its rows are ordered by, or the same twice if one number says all.
+    by: [&'static str; 2],
+    columns: &'static str,
+    part: Damage,
+}
+const SEGMENTS: Ordered = Ordered {
+    table: "knotrail_segment",
+    by: ["sequence", "sequence"],
+    columns: "sequence,level,pin,length,objects,part",
+    part: Damage::Segments,
+};
+const PARTS: Ordered = Ordered {
+    table: "knotrail_part",
+    by: ["part", "part"],
+    columns: "part,data",
+    part: Damage::Segments,
+};
+const NOTES: Ordered = Ordered {
+    table: "knotrail_note",
+    by: ["sequence", "sequence"],
+    columns: "sequence,kind,pin,data",
+    part: Damage::Notes,
+};
+const SESSIONS: Ordered = Ordered {
+    table: "knotrail_session",
+    by: ["id", "id"],
+    columns: "id,name,format,digest,content",
+    part: Damage::Sessions,
+};
+const ENTRIES: Ordered = Ordered {
+    table: "knotrail_log",
+    by: ["session", "number"],
+    columns: "session,number,digest,entry",
+    part: Damage::Sessions,
+};
+const TICKS: Ordered = Ordered {
+    table: "knotrail_tick",
+    by: ["session", "tick"],
+    columns: "session,tick,digest,content",
+    part: Damage::Sessions,
+};
+/// SQLite keeps these by a number of its own.
+const CHECKPOINTS: Ordered = Ordered {
+    table: "knotrail_checkpoint",
+    by: ["rowid", "rowid"],
+    columns: "rowid,session,number,content",
+    part: Damage::Sessions,
+};
 /// Put a table of a new file in the order of its numbers, and say how many rows moved.
 /// Only the places change. Two rows with one number are refused, since nobody can say
 /// which is right.
-fn sort(db: &Connection, (numbers, sort): (&str, &str), part: Damage) -> Result<usize, Failure> {
-    let read = || -> rusqlite::Result<Vec<i64>> {
-        let mut stmt = db.prepare(numbers)?;
-        let found = stmt.query_map([], |r| r.get(0))?;
+fn sort(db: &Connection, what: &Ordered) -> Result<usize, Failure> {
+    let Ordered {
+        table,
+        by: [first, second],
+        columns,
+        part,
+    } = *what;
+    if !has_table(db, table)? {
+        return Ok(0);
+    }
+    let read = || -> rusqlite::Result<Vec<(i64, i64)>> {
+        let numbers = format!("SELECT {first},{second} FROM {table} NOT INDEXED");
+        let mut stmt = db.prepare(&numbers)?;
+        let found = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         found.collect()
     };
     let found = read()?;
@@ -104,7 +178,14 @@ fn sort(db: &Connection, (numbers, sort): (&str, &str), part: Damage) -> Result<
     if found == sorted {
         return Ok(0);
     }
-    let done = db.execute_batch(sort);
+    // Without the signs SQLite would take the rows to be in order already.
+    let done = db.execute_batch(&format!(
+        "CREATE TEMP TABLE sorted AS SELECT {columns} FROM main.{table} NOT INDEXED
+             ORDER BY +{first},+{second};
+         DELETE FROM main.{table};
+         INSERT INTO main.{table}({columns}) SELECT * FROM temp.sorted;
+         DROP TABLE temp.sorted;"
+    ));
     done.map_err(|e| match e.sqlite_error_code() {
         Some(ErrorCode::ConstraintViolation) => Failure::Damaged(part),
         _ => e.into(),
@@ -178,7 +259,8 @@ impl Repository {
     /// has, and say what was out of order. The original is only read and stays as it is.
     ///
     /// This is for a repository that is refused as [`Failure::Damaged`] because rows of
-    /// segments, of their parts or of notes have changed places in the database. Only the
+    /// segments, of their parts, of notes or of saved sessions have changed places in the
+    /// database. Only the
     /// places of these rows are others. An index that does not fit its table is made again.
     ///
     /// **Results of sessions are left out,** always and all of them. They follow from the
@@ -245,9 +327,13 @@ impl Repository {
         let was_right = soundness::whole(&db)?.is_empty();
         let left_out = leave_out(&db)?;
         let recovered = Recovered {
-            segments: sort(&db, (sql::SEQUENCES, sql::SORT_SEGMENTS), Damage::Segments)?,
-            parts: sort(&db, (sql::PART_NUMBERS, sql::SORT_PARTS), Damage::Segments)?,
-            notes: sort(&db, (sql::NOTE_NUMBERS, sql::SORT_NOTES), Damage::Notes)?,
+            segments: sort(&db, &SEGMENTS)?,
+            parts: sort(&db, &PARTS)?,
+            notes: sort(&db, &NOTES)?,
+            sessions: sort(&db, &SESSIONS)?,
+            entries: sort(&db, &ENTRIES)?,
+            ticks: sort(&db, &TICKS)?,
+            checkpoints: sort(&db, &CHECKPOINTS)?,
             indexes: index_again(&db)?,
             left_out,
             #[cfg(feature = "compute")]
