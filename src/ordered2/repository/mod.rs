@@ -88,7 +88,7 @@ pub struct Pack {
     /// Number of objects in it.
     pub objects: u64,
 }
-/// Experimental reference repository in a dedicated private directory.
+/// A repository in a dedicated private directory. Its format is experimental.
 /// Heads are discovery aids. Keep trusted commit pins elsewhere.
 #[derive(Debug)]
 pub struct Repository {

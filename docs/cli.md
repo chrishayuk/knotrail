@@ -23,7 +23,7 @@ Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered res
 
 ## Commands
 
-**Experimental,** like the [format](ordered2.md). All of these work on a repository: one that `demo` or the library made, one that [`knotrail-convert`](#files-of-earlier-versions) made, or the `graph.db` of a live graph.
+**The [format](ordered2.md) of the files is experimental,** and the commands can change before 1.0. All of these work on a repository: one that `demo` or the library made, one that [`knotrail-convert`](#files-of-earlier-versions) made, or the `graph.db` of a live graph.
 
 | Command | Result |
 |---|---|
@@ -43,6 +43,8 @@ Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered res
 **COMMIT** is the name of a branch, or a commit by at least its first four hexadecimal digits, in either case. Whatever could mean two commits is refused.
 
 **BRANCH** has to end at COMMIT, so nobody's later change is passed over. If there is no such branch, it begins there. That is also how you continue from an earlier commit. A change that would change nothing is refused. A branch cannot be removed.
+
+**A new branch and its first commit are two writes.** If the second one fails, because the disk is full, somebody holds the lock or the repository is damaged, the command fails and the new branch is there, at COMMIT. No commit is lost, and no other branch moves. The same command goes on from there once the cause is gone. On a branch that is there already, `repoint` is one write, which happens or does not.
 
 **Only `demo`, `repoint` and `live` write,** and `view` writes its page. No other command creates or changes a file, not even the files that SQLite puts beside a database. Another process may have the repository open and publish meanwhile. If that spoils a read, the command reads again, and gives up if the file keeps changing.
 

@@ -1,6 +1,6 @@
 # Reopen
 
-[Operations](README.md) · Persist · Experimental · ordered2 and compute
+[Operations](README.md) · Persist · ordered2 and compute
 
 Open the saved session in a fresh process and request Town again.
 

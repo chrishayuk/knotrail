@@ -1,6 +1,6 @@
 # Profile
 
-[Operations](README.md) · Inspect · Experimental · ordered2 and compute
+[Operations](README.md) · Inspect · ordered2 and compute
 
 Measure the work across every affected tick.
 

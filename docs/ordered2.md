@@ -1,6 +1,6 @@
-# Experimental ordered2 storage
+# ordered2 storage
 
-**Prototype. The bytes will change.** Enable the `ordered2` feature to try it, and `sqlite` for the repository on disk. Do not store data that must survive an upgrade. It is the one storage format of the engine.
+**Knotrail is pre-1.0. The on-disk format may change between releases. Keep backups of important work and consult the [migration guide](cli.md#files-of-earlier-versions) before upgrading.** Enable the `ordered2` feature to use it, and `sqlite` for the repository on disk. The stability of the format, the correctness of the computation and durability are [three things](adopting.md#replace-your-own-graph-structures). It is the one storage format of the engine.
 
 ordered2 writes only the parts that a commit changed and keeps the rest shared between revisions. It has branches, merges, typed properties and edge identities that survive edits.
 
@@ -180,6 +180,8 @@ Small revisions go into SQLite. Compaction writes everything reachable from the 
 | `System` | A stopped process. On macOS a power loss can still discard the newest ones, back to when SQLite last moved its log to the database |
 | `Device` | Also a request for the device to empty its cache. Slower on macOS |
 
+**Take `Device` for checkpoints that have to last, and if your program saved its sessions in an `Archive`,** which always flushed like that. A session is saved as durably as its repository. Surviving a killed process and surviving a loss of power are two things: the first is tested on real processes, the second [only in a simulation](#a-simulated-loss-of-power).
+
 The database uses a write-ahead log. Do not copy its file alone: use `backup`, then reload the copy with `Verify::Now` and compare its heads with pins kept elsewhere.
 
 - **A backup gets its name last.** One that was stopped is not there under its name, and the same call makes it again. What it leaves begins with the name of the backup and ends in `.pack`, `.partial` or `.partial-journal`. Delete these files while no database of that name exists. A later backup has another random number and does not list them as its own. A name that is taken is refused, a finished backup included. **If two want one name at the same moment, one gets it and the other gets an error,** whether they make a backup or a new repository. That needs a file system with hard links. FAT and exFAT have none, so a backup there fails. Make it on another disk, close it and copy all its files.
@@ -206,6 +208,28 @@ let (tip, store) = Repository::look(path, |repository| {
 - **No other thread of the same process may open the repository for writing meanwhile.** SQLite has one index of its log for each file and process. If looking came first, that index is only for reading, and the writer is refused until it is opened again. A repository that was open before is not disturbed.
 - **A stopped process can leave files that only a writer can put in order:** a log without its index, or a journal to undo. `look` refuses them as `Interrupted` after about a tenth of a second. Open the repository once with `Repository::open`, or with `create` if it was stopped while creating.
 
+### What is guaranteed about damage
+
+| State of the file | What holds |
+|---|---|
+| **Healthy** | Acknowledged writes are kept, under the [model of failure](#what-faults-do) that this page documents |
+| **Logical damage:** SQLite reads the file, but a row is changed, lost or in the wrong place | It never influences a result in silence. It costs time, or it is refused by name |
+| **Physical damage that was noticed:** the structure of the database is broken, for example two trees name one page | Recovery and maintenance never make it worse. The write that met it is refused and changes nothing, as `Failure::File` if the check of the whole file found it. One exception: if a save finds that only saved results are damaged, it drops them, and they are found by cause or computed again |
+| **Physical damage that nobody noticed** | **Outside the guarantee of v0.9.** An ordinary save or publication on such a file can lose data, also data that was acknowledged before. Checking the whole file before each write would cost too much |
+
+An older state of the whole file, or a log without its end, is not damage that the file itself can show. Only a pin that is kept elsewhere reveals it.
+
+**After a refusal as `Failure::File`, no process should write to the file.** The repository that met the damage refuses every write until it is opened again. Another process, or one that opens it anew, does not know of it. Stop them all, keep the file with its log and its packs, and go back to a backup from before the damage. Reading and `backup` still work, but a backup made now copies the damage.
+
+**Audit and back up before long training, and after copying or restoring a repository.** Make a backup and check the copy:
+
+```sh
+sqlite3 backup.db 'PRAGMA integrity_check'   # has to say ok
+knotrail audit backup.db 1000000             # the most steps it may take
+```
+
+Both are needed. The audit reads the history, and does not ask SQLite whether the structure of the database is whole. `compute::tables::audit` compares one saved session with its log. **Keep every backup until the next one has passed.** Compare its heads with pins kept elsewhere.
+
 ### What faults do
 
 The tests cause each fault and then read every branch and all of its history again. No commit that was reported as done was lost, except where the table says that heads go back.
@@ -218,7 +242,7 @@ The tests cause each fault and then read every branch and all of its history aga
 | Only the full flush of the device fails, and an ordinary sync works | A pack that is being written: an error. The database: SQLite makes the ordinary sync and **reports nothing** |
 | A full disk, or a file that may not grow | An error. Everything published stays, and trying again with room works |
 | A pack that is cut, changed, missing or unreadable | Refused, also by `compact`, which then drops nothing. Another length is noticed when the repository is opened. Only `Verify::Now` looks at the zeros between objects, which hold no data |
-| A changed byte in the database | Refused, or the same branches and commits. SQLite has no digests, so [the repository keeps sums](ordered2-format.md#the-seal). A write that does not find its row is refused too, and never said to be saved |
+| A changed byte in the database | **Reading** is refused, or gives the same branches and commits. SQLite has no digests, so [the repository keeps sums](ordered2-format.md#the-seal). A write that does not find its row is refused too, and never said to be saved. **Writing** to a file whose structure is damaged can lose data if nobody has noticed the damage. See [what is guaranteed](#what-is-guaranteed-about-damage) |
 | A log that is cut or changed | An earlier state, complete, **without an error** |
 | An old log beside a newer database | The old heads, **without an error** |
 | The database, its log or the index of the log is removed, renamed or replaced while it is open | Every write is an error, also one that is on its way. What was written since is lost, and what was only in the log too |
@@ -269,7 +293,7 @@ Two devices are simulated. One keeps whatever was synced. The other has a cache 
 | `Archive::save`, in an old and in a new archive | 28 and 93 | 7,112 |
 | `save_evolution`, in an old and in a new archive | 28 and 93 | 7,112 |
 
-With `System` and the cache, 2,196 of 7,670 states had lost acknowledged steps, at most three. All of them were complete. **The calls of macOS are covered only by such a run on a Mac with Apple silicon.** The same tests run on Linux with the calls that are made there. **They are run by hand** and not at every change, since 27 December 2026: [before each release](releasing.md) and after a change to what is written or synced.
+With `System` and the cache, 2,196 of 7,670 states had lost acknowledged steps, at most three. All of them were complete. **The calls of macOS are covered only by such a run on a Mac with Apple silicon.** The same tests run on Linux with the calls that are made there. **They are run by hand** and not at every change, since 27 December 2026: after a change to what is written or synced, and in full [before 1.0](releasing.md#the-simulated-loss-of-power). That page says when they last ran.
 
 **The tests notice a missing sync.** They always run again without the syncs of files, without those of the directory, and with ordinary ones only. By hand, nine faults were planted in the engine, one at a time. Eight were noticed: a pack without a sync of its bytes or of its name, a row before its pack, `synchronous` at `OFF` and at `NORMAL`, no full flush for `Device` or for an archive, and a journal of ordered1, which the engine still had then, without its last sync. The ninth was a backup that does not sync its database before the hard link. It changed nothing, because SQLite has synced that file already.
 

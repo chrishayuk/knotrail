@@ -1,6 +1,6 @@
 # Compare
 
-[Operations](README.md) · Inspect · Experimental · ordered2 and compute
+[Operations](README.md) · Inspect · ordered2 and compute
 
 Test whether returning to an old graph changed its published history.
 
