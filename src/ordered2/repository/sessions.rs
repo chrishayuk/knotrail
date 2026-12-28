@@ -36,7 +36,8 @@ impl Listed {
             digest: r.get(3)?,
         })
     }
-    fn row(&self) -> Pin {
+    /// What it adds to the sum.
+    pub fn row(&self) -> Pin {
         let row = Row::of(TABLE).number(self.id).text(&self.name);
         row.number(self.format).blob(&self.digest).digest()
     }
@@ -73,6 +74,14 @@ pub(crate) fn all(db: &Connection) -> Result<Vec<Listed>, Failure> {
         seal::compare(db, Damage::Sessions, found)?;
     }
     Ok(all)
+}
+/// The row of this name, compared with nothing. If a search finds none, only [`all`] can
+/// say that there is none.
+#[cfg(feature = "compute")]
+pub(crate) fn named(db: &Connection, name: &str) -> Result<Option<Listed>, Failure> {
+    let mut stmt = db.prepare_cached(sql::NAMED_SESSION)?;
+    let found = stmt.query_row([name], Listed::read).optional()?;
+    Ok(found.filter(|one| one.name == name))
 }
 /// Refuse a damaged list, if there is one.
 pub(super) fn check(db: &Connection) -> Result<(), Failure> {

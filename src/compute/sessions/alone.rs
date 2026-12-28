@@ -1,0 +1,450 @@
+//! A save changes the list of sessions and the counts of results by its own rows alone.
+//! What is wrong with another row stays wrong, whatever is saved.
+use super::{
+    meanwhile::{Bytes, Given},
+    Sessions,
+};
+use crate::{
+    compute::{log::tables::Failed, tables, Options, Session},
+    ordered2::{commit, Body, Damage, Durability, Edit, Failure, Graph, Repository, Store},
+    Error, Pin,
+};
+use rusqlite::{params_from_iter, types::Value};
+use std::{
+    env, fs,
+    path::PathBuf,
+    process,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+};
+
+const ROOMY: u64 = 1 << 20;
+const SAVES: u64 = 8;
+
+struct Desk {
+    dir: PathBuf,
+    store: Store<'static>,
+    tip: Pin,
+    repo: Repository,
+    sessions: Arc<Sessions<Bytes>>,
+}
+impl Drop for Desk {
+    fn drop(&mut self) {
+        _ = fs::remove_dir_all(&self.dir);
+    }
+}
+impl Desk {
+    fn new(capacity: u64) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = env::temp_dir().join(format!("knotrail-alone-{}-{n}", process::id()));
+        fs::create_dir(&dir).unwrap();
+        let mut repo = Repository::create(&dir.join("graph"), Durability::System).unwrap();
+        let mut store = Store::new();
+        let node = Edit::PutNode(1, Body::new("Given", 1, &[]).unwrap());
+        let first = commit(&store, &[], &[node]).unwrap();
+        repo.publish("main", &first, &[]).unwrap();
+        let tip = first.admit(&mut store).unwrap();
+        let sessions = Arc::new(Sessions::of(&mut repo, Bytes, capacity).unwrap());
+        Self {
+            dir,
+            store,
+            tip,
+            repo,
+            sessions,
+        }
+    }
+    fn graph(&self) -> Graph<'_> {
+        Graph::open(&self.store, self.tip).unwrap()
+    }
+    fn begin(&self) -> Session<Given> {
+        Session::new(Given, &self.graph(), Options::DEFAULT).unwrap()
+    }
+    fn tell(&self, session: &mut Session<Given>, value: u64) {
+        session.observe(&self.graph(), [(1, value)]).unwrap();
+    }
+    fn save(&mut self, name: &str, session: &mut Session<Given>) -> Result<(), Failed> {
+        self.sessions.save(&mut self.repo, name, session)
+    }
+    fn many(&mut self, name: &str, session: &mut Session<Given>, first: u64) {
+        for value in first..first + SAVES {
+            self.tell(session, value);
+            self.save(name, session).unwrap();
+        }
+    }
+    /// So that other rows of the list stand on other pages than the next one.
+    fn crowd(&mut self) {
+        for n in 0..40 {
+            let mut one = self.begin();
+            self.tell(&mut one, n);
+            self.save(&format!("one of many {n}"), &mut one).unwrap();
+        }
+    }
+    /// Until saves of this session write only pages that were seen before. A save that writes
+    /// another one reads everything, and refuses whatever is wrong anywhere.
+    fn learn_pages(&mut self, mine: &mut Session<Given>) {
+        for _ in 0..6 {
+            self.many("mine", mine, 100);
+        }
+        assert!(self.repo.has_map());
+    }
+    /// Take the row out, and return what puts it back.
+    fn take(&mut self, table: &str, which: &str) -> (String, Vec<Value>) {
+        let row = self.repo.read(|tx| {
+            let mut find = tx.prepare(&format!("SELECT * FROM {table} WHERE {which}"))?;
+            let columns = find.column_count();
+            let all = |r: &rusqlite::Row<'_>| (0..columns).map(|i| r.get(i)).collect();
+            find.query_row([], all).map_err(Failure::from)
+        });
+        let row: Vec<Value> = row.unwrap();
+        let delete = format!("DELETE FROM {table} WHERE {which}");
+        self.repo.hurt_unseen(&delete, []);
+        let places = vec!["?"; row.len()].join(",");
+        (format!("INSERT INTO {table} VALUES({places})"), row)
+    }
+    fn give(&mut self, (sql, row): &(String, Vec<Value>)) {
+        self.repo.hurt_unseen(sql, params_from_iter(row));
+    }
+    /// Whoever reads the whole list.
+    fn is_listed(&self) -> bool {
+        match self.sessions.look(&self.repo, "mine") {
+            Ok(found) => {
+                assert!(found.is_some());
+                true
+            }
+            Err(Failed::Store(Failure::Damaged(Damage::Sessions))) => false,
+            Err(other) => panic!("{other:?}"),
+        }
+    }
+    fn audit(&self, name: &str) -> Result<(), Failed> {
+        let lineage = self.repo.lineage();
+        self.repo
+            .read(|tx| tables::audit(tx, &lineage, name).map(drop))
+    }
+}
+#[test]
+fn a_lost_row_of_another_session_stays_lost_whatever_is_saved() {
+    let mut desk = Desk::new(ROOMY);
+    let (mut mine, mut theirs) = (desk.begin(), desk.begin());
+    desk.many("theirs", &mut theirs, 0);
+    desk.crowd();
+    desk.many("mine", &mut mine, 100);
+    desk.learn_pages(&mut mine);
+    assert!(desk.is_listed());
+    let lost = desk.take("knotrail_session", "name='theirs'");
+    assert!(!desk.is_listed());
+    desk.many("mine", &mut mine, 200);
+    assert!(!desk.is_listed());
+    // Neither of these can be answered from one row.
+    for name in ["theirs", "new"] {
+        let refused = desk.save(name, &mut desk.begin());
+        let is = matches!(
+            refused,
+            Err(Failed::Store(Failure::Damaged(Damage::Sessions)))
+        );
+        assert!(is, "{refused:?}");
+    }
+    desk.many("mine", &mut mine, 300);
+    assert!(!desk.is_listed());
+    // Only the row itself makes the list right again, so nothing else was changed.
+    desk.give(&lost);
+    assert!(desk.is_listed());
+    desk.many("theirs", &mut theirs, 400);
+    desk.audit("mine").unwrap();
+    desk.audit("theirs").unwrap();
+}
+#[test]
+fn an_older_row_of_another_session_stays_wrong_and_one_of_its_own_is_refused() {
+    let mut desk = Desk::new(ROOMY);
+    let (mut mine, mut theirs) = (desk.begin(), desk.begin());
+    desk.many("theirs", &mut theirs, 0);
+    let older = desk.take("knotrail_session", "name='theirs'");
+    desk.give(&older);
+    desk.many("theirs", &mut theirs, 50);
+    desk.crowd();
+    desk.many("mine", &mut mine, 100);
+    desk.learn_pages(&mut mine);
+    let newer = desk.take("knotrail_session", "name='theirs'");
+    desk.give(&older);
+    desk.many("mine", &mut mine, 200);
+    assert!(!desk.is_listed());
+    desk.tell(&mut theirs, 1);
+    let refused = desk.save("theirs", &mut theirs);
+    let is = matches!(
+        refused,
+        Err(Failed::Store(Failure::Damaged(Damage::Sessions)))
+    );
+    assert!(is, "{refused:?}");
+    desk.take("knotrail_session", "name='theirs'");
+    desk.give(&newer);
+    assert!(desk.is_listed());
+    desk.save("theirs", &mut theirs).unwrap();
+}
+/// On the page that a save writes, a lost row of another session is noticed at once.
+#[test]
+fn a_lost_row_beside_the_own_one_is_refused() {
+    let mut desk = Desk::new(ROOMY);
+    let (mut mine, mut theirs) = (desk.begin(), desk.begin());
+    desk.many("theirs", &mut theirs, 0);
+    desk.many("mine", &mut mine, 100);
+    let lost = desk.take("knotrail_session", "name='theirs'");
+    desk.tell(&mut mine, 1);
+    let refused = desk.save("mine", &mut mine);
+    let is = matches!(
+        refused,
+        Err(Failed::Store(Failure::Damaged(Damage::Sessions)))
+    );
+    assert!(is, "{refused:?}");
+    desk.give(&lost);
+    desk.many("mine", &mut mine, 200);
+    desk.audit("theirs").unwrap();
+}
+#[test]
+fn a_lost_result_stays_missing_in_the_count_whatever_is_saved() {
+    let mut desk = Desk::new(ROOMY);
+    let (mut mine, mut theirs) = (desk.begin(), desk.begin());
+    desk.many("theirs", &mut theirs, 0);
+    desk.many("mine", &mut mine, 100);
+    desk.audit("theirs").unwrap();
+    let lost = desk.take("knotrail_result", "number=2");
+    assert!(desk.audit("theirs").is_err());
+    desk.many("mine", &mut mine, 200);
+    assert!(desk.audit("theirs").is_err());
+    desk.give(&lost);
+    desk.audit("theirs").unwrap();
+    desk.audit("mine").unwrap();
+}
+#[test]
+fn a_lost_count_of_another_session_is_met_by_its_own_save() {
+    let mut desk = Desk::new(ROOMY);
+    let (mut mine, mut theirs) = (desk.begin(), desk.begin());
+    desk.many("theirs", &mut theirs, 0);
+    desk.many("mine", &mut mine, 100);
+    desk.take("knotrail_derived", "session=1");
+    desk.many("mine", &mut mine, 200);
+    assert!(desk.audit("theirs").is_err());
+    desk.many("theirs", &mut theirs, 300);
+    desk.audit("theirs").unwrap();
+    desk.audit("mine").unwrap();
+}
+/// Then nothing that was seen before counts.
+#[test]
+fn what_another_connection_wrote_is_read_again() {
+    let mut desk = Desk::new(1_500);
+    let file = desk.dir.join("graph");
+    let mut other = Repository::open(&file, Durability::System).unwrap();
+    // It fills the room, and the next save here has to notice that.
+    let there = Arc::new(Sessions::of(&mut other, Bytes, ROOMY).unwrap());
+    let (mut mine, mut theirs) = (desk.begin(), desk.begin());
+    there.save(&mut other, "theirs", &mut theirs).unwrap();
+    // Otherwise the page that both rows stand on shows it too.
+    desk.crowd();
+    for turn in 0..6 {
+        desk.many("mine", &mut mine, turn * 100);
+        for value in 0..SAVES {
+            desk.tell(&mut theirs, turn * 100 + 50 + value);
+            there.save(&mut other, "theirs", &mut theirs).unwrap();
+        }
+        if turn == 4 {
+            there.forget_results(&mut other).unwrap();
+        }
+        if turn % 2 == 1 {
+            // Then nothing of what it wrote stands in the log of SQLite any more.
+            let done = rusqlite::Connection::open(&file).unwrap().query_row(
+                "PRAGMA wal_checkpoint(TRUNCATE)",
+                [],
+                |r| r.get::<_, i64>(0),
+            );
+            assert_eq!(done, Ok(0));
+        }
+        desk.many("mine", &mut mine, turn * 100 + 70);
+        desk.audit("theirs").unwrap();
+        desk.audit("mine").unwrap();
+        let held = desk.sessions.held(&desk.repo).unwrap();
+        assert!(held > 0 && held <= 1_500, "{held}");
+    }
+}
+/// With little room each save drops rows of the other session, and has to count them.
+#[test]
+fn what_is_dropped_of_another_session_is_counted_there() {
+    let mut desk = Desk::new(1_500);
+    let (mut mine, mut theirs) = (desk.begin(), desk.begin());
+    for turn in 0..6 {
+        desk.many("theirs", &mut theirs, turn * 100);
+        desk.many("mine", &mut mine, turn * 100 + 50);
+        desk.audit("theirs").unwrap();
+        desk.audit("mine").unwrap();
+        let held = desk.sessions.held(&desk.repo).unwrap();
+        assert!(held > 0 && held <= 1_500, "{held}");
+    }
+}
+#[test]
+fn a_refused_save_leaves_what_the_next_one_needs() {
+    let mut desk = Desk::new(ROOMY);
+    let mut mine = desk.begin();
+    desk.many("mine", &mut mine, 0);
+    let strict = Sessions::of(&mut desk.repo, Bytes, ROOMY).unwrap();
+    let strict = strict.with_most_written(1);
+    desk.tell(&mut mine, 9);
+    let refused = strict.save(&mut desk.repo, "mine", &mut mine);
+    assert!(
+        matches!(refused, Err(Failed::Store(Failure::Graph(Error::Limit)))),
+        "{refused:?}"
+    );
+    desk.many("mine", &mut mine, 100);
+    desk.audit("mine").unwrap();
+    desk.sessions.forget_results(&mut desk.repo).unwrap();
+    desk.many("mine", &mut mine, 200);
+    desk.audit("mine").unwrap();
+}
+/// Each of these can move pages or hide what was written, so the next save reads all.
+#[test]
+fn whatever_makes_the_pages_uncertain_costs_a_whole_read() {
+    let mut desk = Desk::new(ROOMY);
+    let mut mine = desk.begin();
+    desk.many("mine", &mut mine, 0);
+    assert!(desk.repo.has_map());
+    let file = desk.dir.join("graph");
+    let other = rusqlite::Connection::open(&file).unwrap();
+    for sql in [
+        "VACUUM",
+        "PRAGMA wal_checkpoint(TRUNCATE)",
+        "PRAGMA wal_checkpoint(RESTART)",
+        "UPDATE knotrail_derived SET turn=turn",
+        "CREATE TABLE more(x)",
+        "DROP TABLE more",
+    ] {
+        let run = other
+            .prepare(sql)
+            .unwrap()
+            .query([])
+            .unwrap()
+            .next()
+            .map(drop);
+        run.unwrap();
+        // An old entry is lost at the same time, and only a whole read finds that.
+        let is_noticed =
+            sql != "PRAGMA wal_checkpoint(RESTART)" && sql != "PRAGMA wal_checkpoint(TRUNCATE)";
+        let mut lost = None;
+        if is_noticed {
+            let hide = "UPDATE knotrail_log SET number=-3 WHERE session=1 AND number=3";
+            lost = Some(other.execute(hide, []).unwrap());
+        }
+        desk.tell(&mut mine, 1);
+        let saved = desk.save("mine", &mut mine);
+        if lost.is_some() {
+            assert!(matches!(saved, Err(Failed::Unread(_))), "{sql}: {saved:?}");
+            let show = "UPDATE knotrail_log SET number=3 WHERE session=1 AND number=-3";
+            assert_eq!(other.execute(show, []).unwrap(), 1);
+            desk.save("mine", &mut mine).unwrap();
+        } else {
+            saved.unwrap();
+        }
+        desk.many("mine", &mut mine, 50);
+        assert!(desk.repo.has_map(), "{sql}");
+    }
+}
+/// An old entry that was lost without any sign is found before the log grew by a third.
+#[test]
+fn a_lost_old_entry_is_found_within_one_round() {
+    let mut desk = Desk::new(ROOMY);
+    let mut mine = desk.begin();
+    // The log has to be longer than what each save reads anyway.
+    for value in 0..4_000 {
+        desk.tell(&mut mine, value);
+    }
+    desk.save("mine", &mut mine).unwrap();
+    desk.many("mine", &mut mine, 0);
+    assert!(desk.repo.has_map());
+    let old = 4_000 + SAVES;
+    let damage = "UPDATE knotrail_log SET digest=zeroblob(32) WHERE session=1 AND number=2100";
+    desk.repo.hurt_unseen(damage, []);
+    let mut saves = 0;
+    let refused = loop {
+        for _ in 0..50 {
+            desk.tell(&mut mine, 5);
+        }
+        match desk.save("mine", &mut mine) {
+            Ok(()) => saves += 1,
+            Err(refused) => break refused,
+        }
+        assert!(desk.repo.has_map());
+        assert!(saves * 50 * 3 <= old, "{saves}");
+    };
+    assert!(matches!(refused, Failed::Unread(_)), "{refused:?}");
+    // Otherwise each save has read everything.
+    assert!(saves > 1, "{saves}");
+    // It stays refused, and also for whoever begins there.
+    assert!(desk.save("mine", &mut mine).is_err());
+    let saved = desk
+        .sessions
+        .open(&desk.repo, "mine", Given, &desk.store, Options::DEFAULT);
+    assert!(saved.is_err());
+}
+/// It has pages in it that never were in the file, and may lack others.
+#[test]
+fn a_map_made_in_a_transaction_that_is_taken_back_is_forgotten() {
+    let mut desk = Desk::new(ROOMY);
+    let mut mine = desk.begin();
+    desk.many("mine", &mut mine, 0);
+    // Then the next save makes a new one.
+    desk.sessions.forget_results(&mut desk.repo).unwrap();
+    assert!(!desk.repo.has_map());
+    let begun = mine.ticks();
+    desk.tell(&mut mine, 1);
+    desk.repo.refuse_next_save();
+    let refused = desk.save("mine", &mut mine);
+    let is = matches!(refused, Err(Failed::Store(Failure::Graph(Error::Limit))));
+    assert!(is, "{refused:?}");
+    assert!(!desk.repo.has_map());
+    // One that was there before a refused save is still right.
+    desk.many("mine", &mut mine, 100);
+    assert!(desk.repo.has_map());
+    desk.tell(&mut mine, 1);
+    desk.repo.refuse_next_save();
+    assert!(desk.save("mine", &mut mine).is_err());
+    assert!(desk.repo.has_map());
+    desk.many("mine", &mut mine, 200);
+    assert_eq!(mine.ticks(), begun + 2 + 2 * SAVES);
+    desk.audit("mine").unwrap();
+}
+/// Whatever else this repository writes is looked at too, a publish for example.
+#[test]
+fn an_old_entry_that_another_call_wrote_over_is_noticed_at_once() {
+    let mut desk = Desk::new(ROOMY);
+    let mut mine = desk.begin();
+    for value in 0..4_000 {
+        desk.tell(&mut mine, value);
+    }
+    desk.save("mine", &mut mine).unwrap();
+    desk.many("mine", &mut mine, 0);
+    assert!(desk.repo.has_map());
+    let harmless = "UPDATE knotrail_derived SET turn=turn";
+    desk.repo
+        .transact(|tx| Ok(tx.execute(harmless, [])?))
+        .unwrap();
+    assert!(desk.repo.has_map());
+    let damage = "UPDATE knotrail_log SET digest=zeroblob(32) WHERE session=1 AND number=2100";
+    desk.repo
+        .transact(|tx| Ok(tx.execute(damage, [])?))
+        .unwrap();
+    desk.tell(&mut mine, 1);
+    let refused = desk.save("mine", &mut mine);
+    assert!(matches!(refused, Err(Failed::Unread(_))), "{refused:?}");
+}
+/// Behind the last entry no walk that ends there comes past.
+#[test]
+fn a_row_behind_the_end_is_refused_at_once() {
+    let mut desk = Desk::new(ROOMY);
+    let mut mine = desk.begin();
+    desk.many("mine", &mut mine, 0);
+    let copy = "INSERT INTO knotrail_log SELECT session,99,digest,entry FROM knotrail_log
+        WHERE session=1 AND number=3";
+    desk.repo.hurt_unseen(copy, []);
+    assert!(desk.repo.has_map());
+    desk.tell(&mut mine, 1);
+    let refused = desk.save("mine", &mut mine);
+    assert!(matches!(refused, Err(Failed::Unread(_))), "{refused:?}");
+}
