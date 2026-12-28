@@ -220,6 +220,140 @@ A third number limits the bytes of results in the file. With 1,000 occurrences, 
 
 Version 0.4.0 took 833 and 977 ms per later save in two runs of the first row, and 9,197 ms in one of the second. Most of what is left is the time until the drive confirms the write.
 
+## How large the limit on saved results should be
+
+`Sessions::of` takes the most bytes that saved results may have, for all sessions in the repository together. **The limit changes time and memory, and never an answer.** Two facts decide it:
+
+- **Below what the last tick needs, every restart pays at its first tick,** and that can be the whole history.
+- **Above that, a small limit is cheap until a change goes deep.** Then one call can compute the whole history again, once, and not more. In the first table below a change of 555 operations took 499,445 more, and about 2 s in place of 4 ms.
+
+So the smallest sensible limit is what the last tick needs, with a margin. If you often change the past, or if your operations are expensive, take a larger one or none.
+
+### Choosing one
+
+A saved result takes the bytes of its value and about 210 more. The [example](../examples/limits.rs) works out a limit like this:
+
+```rust,ignore
+/// Room for everything that holds now, and for all that changed in the last ticks.
+fn limit(value: u64, occurrences: u64, changed_each_tick: u64, ticks_back: u64) -> u64 {
+    (value + 250) * (occurrences + changed_each_tick * ticks_back)
+}
+```
+
+Take `ticks_back` from how far back your corrections usually go. `Sessions::written().results` tells how many results a save added, and `Sessions::held` how many bytes there are now. With several sessions in one repository, add up their limits.
+
+| Workload | Limit |
+|---|---|
+| Changes are recent, the history is long, processes start often | Small: the last tick and the ticks that you usually correct |
+| Large values and cheap operations | Small, since every result kept costs its value in the file, at opening and in memory |
+| Many occurrences and few ticks | Room for a result of every occurrence, which is most of the file anyway |
+| Changes far back are common, or operations are expensive | Large or none, if opening and memory allow it |
+
+**There is no size that suits everyone.** 1.5 MB was good for one of the cases below, with 2,000 occurrences, small values and nothing that reads an earlier tick. In the wide case below it is too little for a single tick.
+
+**Between the last ticks and everything there is often little to gain.** If occurrences read what they were a tick before, a result that is gone needs all those before it. So the cost does not rise slowly with the depth of a change. It jumps once the change is further back than what was kept. If nothing reads an earlier tick, a deep change stays cheap: 75 operations in place of 54 in the middle of the last case below, with 1.5 MB.
+
+### Seeing that it is too small, and bounding it
+
+`Session::spent().restoring` says what the last call computed again because it was lost. If it is large after ordinary calls, and not only after a rare deep change, the limit is too small.
+
+`Options::restoring` bounds it. A call that needs more is refused as `Measure::Restoring` and changes nothing. Then `settle` does the work in steps. Each call to it keeps what it did, if the bound is enough for one tick:
+
+```rust,ignore
+session.change_options(|options| options.restoring.operations = most);
+// Refused as Refusal::Budget(Measure::Restoring, _) if it needs more.
+session.intervene(&graph, tick, node, Some(value))?;
+// Then call this until it is no longer refused, and make the change again.
+session.settle(&graph)?;
+```
+
+The example does this in `change_in_steps`. In the long case without any saved result it took 50 calls of up to 10,000 operations, 27% more instructions than one call, and half its peak memory. `settle` brings back everything that is lost, also what the change does not need. In the wide case that is 400,000 operations, and the change alone needs 2,845.
+
+**The memory of a running session does not follow the limit.** It is about the results in the file. What a call computed again stays in the session, so another change there computes nothing again. In the long case with 0.8 MB, a session held 3.0 MB after opening and 106 MB after one deep change. `release` gives results before a tick up, and brought it to 7.7 MB. They are lost to later calls then. Opening again after a save does the same.
+
+### What it costs
+
+```sh
+cargo run --release --locked -p knotrail --example limits --features compute,sqlite
+```
+
+Occurrences stand in layers of which each reads two of the layer below. Those at the top also read themselves one tick before, so a change goes on to the last tick. That is the worst case for a small limit. Two inputs are observed at each tick, and the session is saved every 50 ticks. Every step begins with a session that was just opened. Peak heap is what is beyond the graph. One change is a hundredth of the ticks before the end, one in the middle and one a hundredth after the start.
+
+Each cell gives the operations that the call needs by itself, + those computed again, and millions of instructions in brackets. Other work on the machine hardly changes these figures, and it does change times. Instructions are counted on macOS only.
+
+**Long and narrow:** 100 occurrences, 5,000 ticks, values of 8 bytes.
+
+| Limit | File, MB | Opening | Peak heap at opening, MB | Change near the end | In the middle | Near the start |
+|---|---:|---:|---:|---:|---:|---:|
+| None, 80.7 MB held | 106.5 | 13,868 | 181 | 555 + 0 (44) | 25,045 + 0 (1,837) | 49,535 + 0 (3,638) |
+| 8.1 MB | 13.5 | 882 | 16.1 | 555 + 0 (41) | 25,045 + 429,948 (30,280) | 49,535 + 405,458 (35,267) |
+| 0.8 MB | 3.6 | 160 | 5.5 | 555 + 494,938 (26,031) | 25,045 + 470,448 (26,543) | 49,535 + 445,958 (27,492) |
+| 52 KB, the last tick | 1.6 | 89 | 4.5 | 555 + 499,167 (26,414) | 25,045 + 474,677 (26,762) | 49,535 + 450,187 (27,358) |
+| 0 | 1.5 | 83 | 4.4 | 555 + 499,445 (27,642) | 25,045 + 474,955 (27,028) | 49,535 + 450,465 (26,740) |
+
+**Wide and short:** 20,000 occurrences, 20 ticks, values of 8 bytes.
+
+| Limit | File, MB | Opening | Peak heap at opening, MB | Change near the end | In the middle | Near the start |
+|---|---:|---:|---:|---:|---:|---:|
+| None, 12.0 MB held | 21.5 | 1,201 | 30.3 | 55 + 0 (8) | 145 + 0 (12) | 235 + 0 (25) |
+| 10.3 MB, the last tick | 19.3 | 1,102 | 23.7 | 55 + 0 (8) | 145 + 0 (12) | 235 + 276 (44) |
+| 1.2 MB | 7.6 | 169 | 5.1 | 55 + 2,566 (131) | 145 + 1,595 (77) | 235 + 348 (36) |
+| 0.12 MB | 6.2 | 64 | 3.0 | 55 + 2,766 (149) | 145 + 2,755 (140) | 235 + 2,665 (113) |
+| 0 | 6.0 | 52 | 2.7 | 55 + 2,845 (156) | 145 + 2,755 (132) | 235 + 2,665 (106) |
+
+**Large values:** 200 occurrences, 300 ticks, values of 4,096 bytes.
+
+| Limit | File, MB | Opening | Peak heap at opening, MB | Change near the end | In the middle | Near the start |
+|---|---:|---:|---:|---:|---:|---:|
+| None, 139 MB held | 156.6 | 1,830 | 147 | 85 + 0 (9) | 1,545 + 0 (131) | 3,005 + 0 (285) |
+| 13.9 MB | 33.6 | 203 | 19.3 | 85 + 0 (9) | 1,545 + 37,929 (1,956) | 3,005 + 36,483 (1,999) |
+| 1.7 MB, the last tick | 6.7 | 47 | 7.0 | 85 + 42,892 (2,189) | 1,545 + 41,449 (2,213) | 3,005 + 39,980 (2,157) |
+| 1.4 MB | 5.9 | 43 | 6.6 | 85 + 42,998 (2,234) | 1,545 + 41,573 (2,242) | 3,005 + 40,079 (2,160) |
+| 0 | 2.8 | 26 | 5.2 | 85 + 43,415 (2,825) | 1,545 + 41,955 (2,479) | 3,005 + 40,495 (2,160) |
+
+A second change at the same place computed nothing again in any of them.
+
+**These operations are very cheap ones.** They add up a few numbers, so most of what is counted is the engine. Yours decide the time: 499,445 operations of 1 ms each are more than eight minutes. With expensive operations, look at the count of operations and not at the instructions.
+
+The first tick after opening and the first save, in the same form. A save computes nothing.
+
+| | Limit | First tick | First save |
+|---|---|---:|---:|
+| Long | None | 88 + 0 (5) | 58 |
+| | 8.1 MB | 88 + 0 (7) | 41 |
+| | 0.8 MB | 88 + 0 (5) | 34 |
+| | 52 KB | 88 + 0 (5) | 21 |
+| | 0 | 100 + 500,000 (27,890) | 376 |
+| Wide | None | 2,114 + 0 (218) | 516 |
+| | 10.3 MB | 2,114 + 0 (224) | 663 |
+| | 1.2 MB | open: 16,140 in all (1,373) | 1,300 |
+| | 0.12 MB | open: 324,098 in all (20,417) | 465 |
+| | 0 | open: 420,000 in all (25,458) | 298 |
+| Large values | None | 134 + 0 (12) | 55 |
+| | 13.9 MB | 134 + 0 (9) | 58 |
+| | 1.7 MB | 134 + 0 (10) | 48 |
+| | 1.4 MB | 134 + 0 (10) | 47 |
+| | 0 | 200 + 60,000 (4,030) | 38 |
+
+**Open in this draft:** the first ticks after opening with lost results are measured again once a fault in how they are counted is repaired. They count some of the lost results as work of the call itself.
+
+Elapsed times are from one run on a shared M3 Max with a load of 7 to 10, so take them as rough. In the long case the change near the end took 4 ms without a limit, 5 ms with 8.1 MB and 2.1 s with 0.8 MB. Opening took 1.2 s, 71 ms and 11 ms.
+
+### Opening without a limit is slower than in v0.8.0
+
+**This is a regression.** Opening reads every saved result, its values too. An `Archive` of v0.8.0 read a value only when something asked for it. What the limit left there takes memory as well. The same history of 2,000 occurrences and 2,000 ticks on both, with values of 8 bytes and nothing that reads an earlier tick, measured with another program that is not in this repository:
+
+| | Opening and first tick, millions of instructions | Elapsed | Peak heap, MB |
+|---|---:|---:|---:|
+| v0.8.0, no limit | 434 to 438 | about 0.5 s | 2.8 |
+| v0.9, no limit | 27,439 to 27,471 | 7 to 10 s | 446 |
+| v0.9, 11.6 MB | 1,447 to 1,449 | not taken, the machine was too busy | 25 |
+| v0.8.0, 1.5 MB | 366 to 367 | about 0.3 s | 2.8 |
+| v0.9, 1.5 MB | 306 | about 0.07 s | 4.1 |
+| v0.9, 0.5 MB | 199 to 200 | about 0.04 s | 3.1 |
+
+So with a long history, set a limit. Opening that reads only what a call needs is planned for v0.10.
+
 ## Indexes beside a graph
 
 Experimental. [Two indexes](compute.md#opening-without-asking-the-consumer) let a session open without asking about every occurrence.
