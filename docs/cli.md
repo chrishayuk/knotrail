@@ -98,7 +98,7 @@ Each revision becomes a commit on `main`, up to the head of the journal or to RO
 | `tables_left_in_old_file` | Tables and views that Knotrail did not make |
 | `part_left_in_old_file` | `journal` or `repository`, if the file holds both |
 
-**Saved sessions are not converted.** v0.8.0 reads those of v0.4.2 and later. Those of v0.4.0 and v0.4.1 need v0.7.7. A session in a file of its own needs no conversion yet: `Archive` of this version still opens that file beside the converted graph and computes the results again. That ends when `Archive` is [removed](acceptance.md#what-stands-before-v09).
+**Saved sessions are not converted.** v0.8.0 reads those of v0.4.2 and later. Those of v0.4.0 and v0.4.1 need v0.7.7. A session in a file of its own is refused by name, by the command line and by the library. The file stays as it is.
 
 **Whatever has the new name is complete, and any reader can open it.** What is made of a repository is read back and compared before it gets that name. A stopped conversion can leave these beside it, where NEW is the name that you gave:
 

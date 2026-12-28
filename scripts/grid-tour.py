@@ -55,7 +55,7 @@ assert frames[2]['values']==[None]*6
 assert frames[3]['values'][0]==10 and frames[3]['values'][3]==39
 assert frames[5]['ran']==[[0,5],[0,6],[1,2],[1,5],[1,6]]
 assert frames[1]['ran']==[[0,6]] and frames[3]['outcomes'][4]=='new provenance'
-assert frames[4]['outcomes']==['recalled']*6
+assert frames[4]['outcomes']==['not examined']*6
 assert frames[0]['commit']==frames[-1]['commit'] and len(set(f['commit'] for f in frames))==4
 data=json.dumps(dict(names=names,frames=frames),ensure_ascii=False,separators=(',',':'))
 emit('docs/operations/grid.json',(data+'\n').encode())
