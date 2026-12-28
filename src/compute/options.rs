@@ -41,6 +41,14 @@ pub struct Options {
     /// The one exception is a session that also calls [`super::Session::release`]:
     /// restoring something can then take what was released, and that is charged.
     pub held_ticks: u64,
+    /// Bytes of saved evidence that stay in memory, counted as the log holds it. What
+    /// goes is read again from the repository when something needs it, and compared with
+    /// its digest. If that fails the call is refused and nothing has changed.
+    ///
+    /// This counts for sessions that [`Sessions`](super::Sessions) saves or opens, from
+    /// the next save on. What no save has taken stays, and so do replacements. Without a
+    /// limit nothing goes. No answer and no charge depends on it.
+    pub held_evidence: usize,
     /// When affected results are computed.
     pub evaluation: Evaluation,
     /// In which order operations run.
@@ -78,6 +86,7 @@ impl Options {
         workers: 1,
         remembered: 0,
         held_ticks: u64::MAX,
+        held_evidence: usize::MAX,
         evaluation: Evaluation::Eager,
         schedule: Schedule::Waves,
         budget: Budget::UNLIMITED,

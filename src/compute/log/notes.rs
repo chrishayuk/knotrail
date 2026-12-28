@@ -40,6 +40,14 @@ pub(in crate::compute) struct Noted<V> {
     limit: Option<Box<Work>>,
 }
 impl<V> Noted<V> {
+    /// The tick that it observed, if it did.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn observed(&self) -> Option<u64> {
+        match self.note {
+            Note::Observe { tick } => Some(tick),
+            _ => None,
+        }
+    }
     pub(super) fn sealed<C>(&self, before: &Entry, codec: &C, evidence: &Evidence<V>) -> Entry
     where
         C: Codec<Value = V>,

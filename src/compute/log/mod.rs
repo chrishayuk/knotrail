@@ -29,6 +29,8 @@ pub use remake::Unmade;
 pub(super) use standing::Standings;
 pub use standing::{Serving, Standing, Unadmitted};
 
+#[cfg(feature = "sqlite")]
+use super::evidence::Filed;
 use super::{Codec, ExecutionContract, Operations, Session, Work};
 use crate::{Error, Pin};
 use checkpoint::commit_at;
@@ -181,6 +183,13 @@ impl Log {
             self.entries.push(next);
         }
         self.saved_by(session)
+    }
+    /// Each tick that was observed, with its entry and the bytes of that.
+    #[cfg(feature = "sqlite")]
+    pub(in crate::compute) fn filed(&self) -> Vec<(u64, Filed, usize)> {
+        let observing = self.entries.iter().filter(|e| e.kind() == Kind::Observe);
+        let ticks = (0..).zip(observing);
+        ticks.map(|(tick, entry)| entry.filed(tick)).collect()
     }
     fn saved_by<O: Operations>(&self, session: &Session<O>) -> Saved {
         let ends = (self.entries[0].digest(), self.last());
