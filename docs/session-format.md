@@ -272,7 +272,9 @@ A save that goes on from one through the same `Repository` reads three things in
 | The row of another session that anything else has damaged | At the next save that reads everything, at opening any session, and by the audit |
 | An entry of another session that anything else has damaged | When that session is saved or opened, and by the audit |
 
-Version 0.9.0 read everything at each save, so it noticed the third and the fourth at the next save. Run `knotrail audit` before a backup replaces an older one.
+Version 0.9.0 read everything at each save, so it noticed the third and the fourth at the next save. **So a save can now go on for a while in a file with a lost or changed row that 0.9.0 would have refused at once.** Run `knotrail audit` before a backup replaces an older one.
+
+**Neither version notices everything.** If the list of free pages names a page that a log still uses, and publishing a commit writes over it between two saves, an entry can be lost before a save looks. In a comparison of 441 files, all but one of them damaged on purpose, that happened in 9, the same 9 with both versions. This is [physical damage that nobody noticed](ordered2.md#what-is-guaranteed-about-damage), which is outside the guarantee. Among the 100 files that 0.9.0 refused earlier, no entry was lost that was whole before.
 
 **Whatever is not certain costs the whole read,** which is what version 0.9.0 did each time. A save reads everything
 

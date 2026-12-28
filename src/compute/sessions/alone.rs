@@ -5,7 +5,10 @@ use super::{
     Sessions,
 };
 use crate::{
-    compute::{log::tables::Failed, tables, Options, Session},
+    compute::{
+        log::tables::{guarded, held, Failed, Ledger, Start},
+        tables, Options, Session,
+    },
     ordered2::{
         commit, pages::Table, Body, Damage, Durability, Edit, Failure, Graph, Repository, Store,
     },
@@ -500,4 +503,23 @@ fn every_table_is_looked_after_by_a_save_or_said_not_to_be() {
     assert!(looked_after
         .iter()
         .all(|one| names.iter().any(|name| name == one)));
+}
+/// With too large a number every later save drops more than it needs.
+#[test]
+fn a_save_that_drops_every_result_leaves_no_bytes_counted() {
+    let mut desk = Desk::new(ROOMY);
+    let (mut mine, mut theirs) = (desk.begin(), desk.begin());
+    desk.many("theirs", &mut theirs, 0);
+    desk.many("mine", &mut mine, 100);
+    let done: Result<(), Failed> = desk.repo.read(|tx| {
+        let before = held(tx)?;
+        assert!(before > 0);
+        guarded(tx, Start::Healthy, |gate| {
+            let mut ledger = Ledger::open_for(gate, Some(1), Some(before as i64))?;
+            ledger.forget()?;
+            assert_eq!((ledger.close()?, held(tx)?), (0, 0));
+            Ok(())
+        })
+    });
+    done.unwrap();
 }
