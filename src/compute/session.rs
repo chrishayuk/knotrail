@@ -665,7 +665,15 @@ impl<O: Operations> Session<O> {
             return Err(Error::Stale);
         }
         let before = before.min(self.ticks());
-        self.state.release(before);
+        let mut whole = vec![];
+        let listed = self.state.lost.listed_in();
+        if let Some(commit) = listed.filter(|_| before < self.ticks()) {
+            Graph::open(graph.store(), commit)?.visit_nodes(|node| {
+                whole.extend(Some(node.id).filter(|id| self.state.lost.is_everywhere(*id)));
+                Ok::<_, Error>(())
+            })?;
+        }
+        self.state.release(before, whole);
         Ok(())
     }
     /// Compute the results at some ticks from nothing, compare them with those

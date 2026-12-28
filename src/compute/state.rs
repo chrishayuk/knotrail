@@ -660,9 +660,18 @@ impl<V> State<V> {
         self.dirty.note(node, 0, u64::MAX, self.evidence.ticks());
         self.sort_reader(node);
     }
-    /// Give up results that only earlier ticks use.
-    pub fn release(&mut self, before: u64) {
+    /// Give up results that only earlier ticks use, given what is lost everywhere.
+    /// One that is lost is given up too: to a session that never stopped it is work to
+    /// have it again, and no longer something that only has to be restored.
+    pub fn release(&mut self, before: u64, whole: Vec<Id>) {
         let ticks = self.evidence.ticks();
+        if before < ticks {
+            self.lost.clear_before(before, whole);
+        } else if !self.lost.is_empty() {
+            self.lost = Stale::default();
+            let readers = Vec::from_iter(self.delays.readers.iter().copied());
+            readers.into_iter().for_each(|id| self.sort_reader(id));
+        }
         for (node, start, end) in self.results.release(before.min(ticks), ticks) {
             self.doubt(node, start, end);
         }
@@ -673,7 +682,7 @@ impl<V> State<V> {
     /// on through later ticks, and others can rest on it.
     pub fn give_up(&mut self) {
         debug_assert!(self.trial.is_none());
-        self.release(u64::MAX);
+        self.release(u64::MAX, vec![]);
         self.dirty.everything();
     }
     /// Forget what was supplied at the newest tick, after everything that

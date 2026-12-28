@@ -265,6 +265,13 @@ impl Stale {
             self.insert(node, end.max(from), to, OPEN);
         }
     }
+    /// Unmark every occurrence before a tick, given those marked everywhere.
+    pub fn clear_before(&mut self, tick: u64, whole: Vec<Id>) {
+        let nodes = whole.into_iter().chain(self.ranges.keys().copied());
+        for node in Vec::from_iter(nodes) {
+            self.clear(node, 0, tick);
+        }
+    }
     /// All marks as ranges of ticks, where nothing is marked everywhere at once. One
     /// that reaches the last tick ends with the highest number there is.
     #[cfg(feature = "sqlite")]
