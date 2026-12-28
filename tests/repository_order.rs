@@ -311,6 +311,10 @@ impl Table {
             "segments",
             "parts",
             "notes",
+            "sessions",
+            "entries",
+            "ticks",
+            "checkpoints",
             "indexes",
             "left_out",
             "unfit_checkpoints",
@@ -322,9 +326,9 @@ impl Table {
         assert_eq!(lines[5], format!("segments {}", recovered.segments));
         assert_eq!(lines[6], format!("parts {}", recovered.parts));
         assert_eq!(lines[7], format!("notes {}", recovered.notes));
-        assert_eq!(lines[8], format!("indexes {}", recovered.indexes));
-        assert_eq!(lines[9], format!("left_out {}", recovered.left_out));
-        assert_eq!(lines[10], "unfit_checkpoints 0");
+        assert_eq!(lines[12], format!("indexes {}", recovered.indexes));
+        assert_eq!(lines[13], format!("left_out {}", recovered.left_out));
+        assert_eq!(lines[14], "unfit_checkpoints 0");
     }
 }
 /// Rows that lie in another place.
@@ -536,10 +540,7 @@ fn no_recovery_hides_damage_of_a_session() {
         seal::change(file, &sql);
     };
     type Damaging<'a> = (&'a str, &'a dyn Fn(&Path));
-    let sessions: [Damaging; 6] = [
-        ("names", &|file| turn(file, "knotrail_session")),
-        ("log", &|file| turn(file, "knotrail_log")),
-        ("ticks", &|file| turn(file, "knotrail_tick")),
+    let sessions: [Damaging; 3] = [
         // In order, and with contents that do not belong there.
         ("tick", &|file| {
             let sql = "UPDATE knotrail_tick AS t SET (content,digest)=
@@ -647,6 +648,118 @@ fn a_damaged_index_alone_is_made_again() {
         (1, 0, 0, 0)
     );
     assert_eq!(Repository::check_file(&dir.file()).unwrap(), [""; 0]);
+}
+/// Orders of five rows of each table of sessions, all of them in a long run. Every row is
+/// there again. After every
+/// tenth, the repository is compacted, and every session opens, computes the same and goes
+/// on.
+#[test]
+fn sessions_out_of_order_can_be_recovered() {
+    const TABLES: [(&str, &str); 4] = [
+        (
+            "knotrail_session",
+            "id||name||format||hex(digest)||hex(content)",
+        ),
+        (
+            "knotrail_log",
+            "session||':'||number||hex(digest)||hex(entry)",
+        ),
+        (
+            "knotrail_tick",
+            "session||':'||tick||hex(digest)||hex(content)",
+        ),
+        (
+            "knotrail_checkpoint",
+            "rowid||':'||session||':'||number||hex(content)",
+        ),
+    ];
+    let desk = Desk::new("order-sessions");
+    let mut repo = desk.open();
+    let sessions = Arc::new(Sessions::of(&mut repo, saved::Bytes, saved::ROOMY).unwrap());
+    let store = repo.load(Verify::Now).unwrap();
+    let tip = Graph::open(&store, desk.runs).unwrap();
+    let names = [PUPIL, "b", "c", "d", "e"];
+    for (name, value) in names[1..].iter().zip(3..) {
+        let mut session = desk.session([value]);
+        sessions.save(&mut repo, name, &mut session).unwrap();
+        if value < 5 {
+            continue;
+        }
+        let checkpoint = session.checkpoint(&tip, &saved::Bytes).unwrap();
+        sessions
+            .save_checkpoint(&mut repo, name, &mut session, &checkpoint)
+            .unwrap();
+    }
+    drop((sessions, repo));
+    let read = |file: &Path| {
+        TABLES.map(|(table, columns)| {
+            let sql = format!("SELECT {columns} AS row FROM {table} NOT INDEXED ORDER BY row");
+            let db = Connection::open(file).unwrap();
+            let mut stmt = db.prepare(&sql).unwrap();
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0)).unwrap();
+            rows.map(Result::unwrap).collect::<Vec<_>>()
+        })
+    };
+    let open = |file: &Path| {
+        let mut repo = quick(file).unwrap();
+        let sessions = Arc::new(Sessions::of(&mut repo, saved::Bytes, saved::ROOMY).unwrap());
+        names.map(|name| {
+            let opened = sessions.open(&repo, name, saved::Sums, &store, saved::LIMITS);
+            let mut session = opened.unwrap().unwrap();
+            session.settle(&tip).unwrap();
+            let causes = saved::live(&session);
+            session.observe(&tip, [(1, 9)]).unwrap();
+            sessions.save(&mut repo, name, &mut session).unwrap();
+            causes
+        })
+    };
+    let (right, rows) = (
+        open(&desk.scratch.copy("order-sessions-whole").file()),
+        read(&desk.scratch.file()),
+    );
+    for (i, (table, _)) in TABLES.into_iter().enumerate() {
+        let count = rows_on(&desk.scratch.file(), table);
+        assert!(count >= 2, "{table}");
+        let step = amount(4, 1) as usize;
+        for (number, order) in all_orders().into_iter().step_by(step).enumerate() {
+            // The rows behind these stay where they are.
+            let first: Vec<usize> = order.into_iter().filter(|row| *row < count).collect();
+            let order = [first.clone(), (first.len()..count).collect()].concat();
+            if order.is_sorted() {
+                continue;
+            }
+            let at = format!("{table} {order:?}");
+            let copy = desk.scratch.copy("order-sessions-act");
+            reorder(&copy.file(), table, &order);
+            let was = fs::read(copy.file()).unwrap();
+            let dir = Scratch::new("order-sessions-new");
+            let (mut new, done) = Repository::recover(&copy.file(), &dir.file()).unwrap();
+            assert!(was == fs::read(copy.file()).unwrap(), "{at}");
+            let mut expected = [0; 4];
+            expected[i] = moved(&order);
+            let moved = [done.sessions, done.entries, done.ticks, done.checkpoints];
+            assert_eq!(moved, expected, "{at}");
+            assert!(done.unfit_checkpoints.is_empty(), "{at}");
+            assert_eq!(read(&dir.file()), rows, "{at}");
+            assert_eq!(
+                Repository::check_file(&dir.file()).unwrap(),
+                [""; 0],
+                "{at}"
+            );
+            if number % 10 != 1 {
+                continue;
+            }
+            new.compact(&store, &[], LIMIT).unwrap();
+            assert!(have_all(&new, &[desk.runs]), "{at}");
+            drop(new);
+            assert_eq!(open(&dir.file()), right, "{at}");
+        }
+    }
+}
+fn have_all(repo: &Repository, commits: &[Pin]) -> bool {
+    let store = repo.load(Verify::Now).unwrap();
+    let mut commits = commits.iter();
+    commits.all(|commit| verify_history(&store, *commit, LIMIT).is_ok())
 }
 /// Those that are what the log says are there again byte for byte. The others are named, and
 /// what is there of them is kept.
@@ -831,15 +944,10 @@ fn damage_elsewhere_is_repaired_or_refused() {
         ] {
             assert!(recovered.contains(&named(name, how)), "{name}, {how}");
         }
-        for name in [
-            "knotrail_sum",
-            "knotrail_head",
-            "knotrail_log",
-            "knotrail_tick",
-        ] {
+        for name in ["knotrail_sum", "knotrail_head"] {
             assert!(refused.contains(&named(name, how)), "{name}, {how}");
         }
-        for name in [PARTS, "knotrail_note"] {
+        for name in [PARTS, "knotrail_note", "knotrail_log", "knotrail_tick"] {
             let out = if how == "exchanged" {
                 &recovered
             } else {

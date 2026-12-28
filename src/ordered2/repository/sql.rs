@@ -107,26 +107,6 @@ pub const DERIVED: [&str; 3] = ["knotrail_placed", "knotrail_result", "knotrail_
 /// The numbers as the rows lie there.
 pub const SEQUENCES: &str = "SELECT sequence FROM knotrail_segment NOT INDEXED";
 pub const PART_NUMBERS: &str = "SELECT part FROM knotrail_part NOT INDEXED";
-pub const NOTE_NUMBERS: &str = "SELECT sequence FROM knotrail_note NOT INDEXED";
-/// Without the sign SQLite would take the rows to be in order already.
-pub const SORT_SEGMENTS: &str = "
-    CREATE TEMP TABLE sorted AS SELECT * FROM main.knotrail_segment ORDER BY +sequence;
-    DELETE FROM main.knotrail_segment;
-    INSERT INTO main.knotrail_segment(sequence,level,pin,length,objects,part)
-        SELECT sequence,level,pin,length,objects,part FROM temp.sorted ORDER BY rowid;
-    DROP TABLE temp.sorted;";
-pub const SORT_NOTES: &str = "
-    CREATE TEMP TABLE sorted AS SELECT * FROM main.knotrail_note ORDER BY +sequence;
-    DELETE FROM main.knotrail_note;
-    INSERT INTO main.knotrail_note(sequence,kind,pin,data)
-        SELECT sequence,kind,pin,data FROM temp.sorted ORDER BY rowid;
-    DROP TABLE temp.sorted;";
-pub const SORT_PARTS: &str = "
-    CREATE TEMP TABLE sorted AS SELECT * FROM main.knotrail_part ORDER BY +part;
-    DELETE FROM main.knotrail_part;
-    INSERT INTO main.knotrail_part(part,data)
-        SELECT part,data FROM temp.sorted ORDER BY rowid;
-    DROP TABLE temp.sorted;";
 
 pub const PACKS: &str = "SELECT pin,length,objects FROM knotrail_pack ORDER BY pin";
 pub const ADD_PACK: &str =
