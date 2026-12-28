@@ -72,9 +72,6 @@ pub const VERSION: &str = "PRAGMA data_version";
 /// For a file that nobody has seen yet and that is flushed as a whole.
 pub const NO_JOURNAL: &str = "PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF;";
 pub const COPY: &str = "VACUUM INTO ?1";
-/// All pages and every tree. The first message is enough.
-#[cfg(not(feature = "compute"))]
-pub const CHECK: &str = "PRAGMA integrity_check(1)";
 
 pub const ADD_NOTE: &str =
     "INSERT INTO knotrail_note(sequence,kind,pin,data) VALUES(?1,?2,?3,?4) ON CONFLICT DO NOTHING";
@@ -101,9 +98,6 @@ pub const IS_PART: &str = "SELECT data=?2 FROM knotrail_part WHERE part=?1";
 /// One at a time. A range goes on from where it begins, over whatever lies there.
 pub const DROP_PART: &str = "DELETE FROM knotrail_part WHERE part=?1";
 
-/// Every page, the list of free ones and every tree. Without a number SQLite stops after a
-/// hundred messages. This is the largest.
-pub const CHECK_FILE: &str = "PRAGMA integrity_check(2147483647)";
 /// Every index that is a tree of its own, and the table that it follows from.
 pub const INDEXES: &str =
     "SELECT name,tbl_name FROM sqlite_schema WHERE type='index' AND rootpage>0 ORDER BY name";

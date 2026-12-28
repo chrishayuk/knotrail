@@ -17,7 +17,6 @@
 //! | `publish` | Branches, commits, notes and compaction |
 //! | `backup` | Copies, and files that nobody needs |
 mod backup;
-mod check;
 mod files;
 mod heads;
 mod levels;
@@ -32,6 +31,7 @@ pub(crate) mod seal;
 mod segments;
 pub(crate) mod sessions;
 mod shelf;
+pub(crate) mod soundness;
 mod sql;
 
 use super::{

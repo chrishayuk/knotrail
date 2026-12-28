@@ -1,6 +1,8 @@
 //! What changes a repository: branches, publications, notes and compaction.
 #[cfg(feature = "compute")]
 use super::files::connect_safely;
+#[cfg(not(feature = "compute"))]
+use super::soundness;
 use super::{
     files::Files,
     heads,
@@ -125,13 +127,8 @@ fn damage(tx: &Transaction<'_>) -> Result<Option<(String, bool)>, Failure> {
 }
 #[cfg(not(feature = "compute"))]
 fn damage(tx: &Transaction<'_>) -> Result<Option<(String, bool)>, Failure> {
-    let said = match tx.query_row(sql::CHECK, [], |r| r.get::<_, String>(0)) {
-        Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseCorrupt) => {
-            e.to_string()
-        }
-        said => said?,
-    };
-    Ok((said != "ok").then_some((said, false)))
+    let found = soundness::whole(tx)?;
+    Ok(found.into_iter().next().map(|said| (said, false)))
 }
 /// Returns a commit of `named` that is neither here nor among these.
 #[cfg(feature = "compute")]

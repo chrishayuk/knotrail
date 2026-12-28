@@ -155,9 +155,6 @@ pub const MISHELD: &str = "SELECT count(*) FROM knotrail_result r LEFT JOIN
     (SELECT result,count(*) AS n FROM knotrail_placed GROUP BY result) p
     ON p.result=r.number WHERE r.holders<>ifnull(p.n,0)";
 pub const OTHER_TURN: &str = "SELECT 1+(random()&0x3fffffffffffffff)";
-/// All pages, the list of free ones and every tree. A limit is needed, or it stops after
-/// a hundred messages. This is the largest.
-pub const CHECK: &str = "PRAGMA integrity_check(2147483647)";
 /// What can be repaired in place, and whether it is a tree of ticks.
 pub const DERIVED_TREES: &str = "SELECT name,rootpage,tbl_name='knotrail_tick' FROM sqlite_schema
      WHERE rootpage>0
