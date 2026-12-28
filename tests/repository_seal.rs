@@ -1,6 +1,8 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! What names things in a repository cannot change or get lost without a refusal,
 //! and a whole repository is never refused.
+#[path = "stored/named.rs"]
+mod named;
 #[allow(dead_code)]
 mod saved;
 #[path = "stored/seal.rs"]
@@ -10,76 +12,16 @@ mod stored;
 use knotrail::{
     compute::{
         tables::{self, Failed, SessionRow},
-        Session, Sessions,
+        Sessions,
     },
     ordered2::*,
     Error, Pin,
 };
+use named::*;
 use rusqlite::{Connection, TransactionBehavior};
-use saved::{graph, observed, Bytes, Sums};
+use saved::Bytes;
 use std::{fs, io, path::Path, sync::Arc};
 use stored::*;
-
-const PUPIL: &str = "pupil";
-const WHY: &str = "why";
-
-fn note(kind: &str, text: &str) -> Note {
-    let (kind, data) = (kind.into(), text.as_bytes().to_vec());
-    Note { kind, data }
-}
-/// Two branches, a pack, segments, notes and a saved session.
-struct Desk {
-    sample: Sample,
-    scratch: Scratch,
-    /// What the session runs on.
-    runs: Pin,
-}
-impl Desk {
-    fn new(name: &str) -> Self {
-        let (mut sample, scratch) = (Sample::new(), Scratch::new(name));
-        let mut repo = sample.publish(&scratch.file());
-        let runs = graph(&mut sample.store);
-        repo.compact(&sample.store, &[runs], LIMIT).unwrap();
-        repo.branch_at("runs", runs, &sample.store).unwrap();
-        let notes = ["one", "two"].map(|text| note(WHY, text));
-        repo.add_notes(&notes).unwrap();
-        repo.add_notes(&[note("other", "three")]).unwrap();
-        let desk = Self {
-            sample,
-            scratch,
-            runs,
-        };
-        desk.save(&mut repo, PUPIL, &mut desk.session([1, 2]));
-        desk
-    }
-    fn session<const N: usize>(&self, values: [u64; N]) -> Session<Sums> {
-        observed(&Graph::open(&self.sample.store, self.runs).unwrap(), values)
-    }
-    fn save(&self, repo: &mut Repository, name: &str, session: &mut Session<Sums>) {
-        let sessions = Arc::new(Sessions::of(repo, Bytes, 1 << 20).unwrap());
-        sessions.save(repo, name, session).unwrap();
-    }
-    fn open(&self) -> Repository {
-        quick(&self.scratch.file()).unwrap()
-    }
-    fn db(&self) -> Connection {
-        Connection::open(self.scratch.file()).unwrap()
-    }
-    fn run(&self, sql: &str) {
-        self.db().execute_batch(sql).unwrap();
-    }
-}
-fn look(repo: &Repository, file: &Path, name: &str) -> Result<Option<SessionRow>, Failed> {
-    let mut db = Connection::open(file).unwrap();
-    let tx = db.transaction().unwrap();
-    tables::look(&tx, &repo.lineage(), name)
-}
-fn damaged<T: std::fmt::Debug>(out: Result<T, Failure>) -> Damage {
-    match out {
-        Err(Failure::Damaged(part)) => part,
-        other => panic!("{other:?}"),
-    }
-}
 
 // ---- Damage ----
 
@@ -213,6 +155,17 @@ fn nothing_opens_if_the_repository_itself_is_damaged() {
 fn desk_open(file: &Path) -> Repository {
     quick(file).unwrap()
 }
+/// Otherwise it would say of an object in that pack that it was never there.
+#[test]
+fn a_store_that_reads_on_use_notices_that_a_pack_was_lost() {
+    let desk = Desk::new("on-use");
+    let repo = desk.open();
+    let tip = desk.sample.main.pin();
+    let [before, after] = [(); 2].map(|()| repo.load(Verify::OnRead).unwrap());
+    Graph::open(&before, tip).unwrap();
+    desk.run(LOSS);
+    assert_eq!(Graph::open(&after, tip).err(), Some(Error::Damaged));
+}
 /// A list that should be there and is not, with a right digest around it.
 #[test]
 fn a_missing_sum_is_damage_and_an_unknown_one_is_refused_by_name() {
@@ -285,70 +238,9 @@ fn a_damaged_branch_is_not_moved() {
     );
     assert_eq!(tip.unwrap(), desk.sample.main.pin());
 }
-/// Names are in an index too. One of the two is changed, and the answer is what is
-/// in the table or a refusal, but not that there is none.
-#[test]
-fn a_name_that_changed_in_an_index_alone_does_not_hide_the_row() {
-    let desk = Desk::new("index");
-    let repo = desk.open();
-    let file = desk.scratch.file();
-    let ask = |repo: &Repository| {
-        (
-            look(repo, &file, PUPIL).unwrap(),
-            repo.notes("other").unwrap(),
-        )
-    };
-    let expected = ask(&repo);
-    assert!(expected.0.is_some() && expected.1.len() == 1);
-    let lineage = repo.lineage();
-    drop(repo);
-    let whole = fs::read(&file).unwrap();
-    let mut outcomes = [0, 0];
-    for (name, is_session) in [(PUPIL, true), ("other", false)] {
-        let places = whole.windows(name.len()).enumerate();
-        for (at, _) in places.filter(|(_, bytes)| *bytes == name.as_bytes()) {
-            let mut bytes = whole.clone();
-            bytes[at + 1] ^= 1;
-            fs::write(&file, bytes).unwrap();
-            let Ok(repo) = quick(&file) else { continue };
-            assert_eq!(repo.lineage(), lineage);
-            let is_found = match is_session {
-                true => look(&repo, &file, name)
-                    .map(|row| assert_eq!(row, expected.0))
-                    .is_ok(),
-                false => repo
-                    .notes(name)
-                    .map(|notes| assert_eq!(notes, expected.1))
-                    .is_ok(),
-            };
-            outcomes[usize::from(is_found)] += 1;
-        }
-    }
-    println!("{} refused, {} found", outcomes[0], outcomes[1]);
-    assert!(outcomes[0] >= 2 && outcomes[1] >= 2);
-}
 
 // ---- Rows that are out of order ----
 
-/// Exchange two rows on the only page of a table. All of them are there, so the sum
-/// fits, but a search for one of them can go past it.
-fn exchange(file: &Path, table: &str, (i, j): (usize, usize)) {
-    const PAGE: usize = 4096;
-    /// Of a page that has no page below it. Behind it are the places of the rows.
-    const HEADER: usize = 8;
-    let db = Connection::open(file).unwrap();
-    let root = "SELECT rootpage FROM sqlite_schema WHERE name=?1";
-    let root: i64 = db.query_row(root, [table], |r| r.get(0)).unwrap();
-    let root = usize::try_from(root).unwrap();
-    drop(db);
-    let mut bytes = fs::read(file).unwrap();
-    let page = &mut bytes[PAGE * (root - 1)..][..PAGE];
-    assert!(usize::from(page[4]) > j, "too few rows in {table}");
-    for byte in 0..2 {
-        page.swap(HEADER + 2 * i + byte, HEADER + 2 * j + byte);
-    }
-    fs::write(file, bytes).unwrap();
-}
 const PAIRS: [(usize, usize); 3] = [(0, 1), (0, 2), (1, 2)];
 
 /// A publication is there or it is refused, and never only acknowledged.
@@ -373,6 +265,49 @@ fn a_branch_that_a_write_does_not_find_is_never_said_to_have_moved() {
                 assert_eq!(tips(), before, "{pair:?}");
                 refused += 1;
             }
+        }
+    }
+    assert!(refused > 0);
+}
+/// The same for a session. SQLite reads its row by the number that it writes to, so
+/// apart from an exchange only a trigger can keep the two from finding the same.
+#[test]
+fn a_session_that_a_write_does_not_find_is_never_said_to_be_saved() {
+    const SKIP: &str = "CREATE TRIGGER skip BEFORE UPDATE ON knotrail_session
+         BEGIN SELECT RAISE(IGNORE); END";
+    let mut refused = 0;
+    for pair in [None].into_iter().chain(PAIRS.map(Some)) {
+        let desk = Desk::new("order-saved");
+        let file = desk.scratch.file();
+        let mut repo = desk.open();
+        let mut session = desk.session([3]);
+        desk.save(&mut repo, "second", &mut session);
+        desk.save(&mut repo, "third", &mut desk.session([4]));
+        let runs = Graph::open(&desk.sample.store, desk.runs).unwrap();
+        session.observe(&runs, [(1, 5)]).unwrap();
+        drop(repo);
+        match pair {
+            Some(pair) => exchange(&file, "knotrail_session", pair),
+            None => desk.run(SKIP),
+        }
+        let entries = || {
+            let count = "SELECT count(*) FROM knotrail_log";
+            desk.db().query_row(count, [], |r| r.get::<_, i64>(0))
+        };
+        let before = entries().unwrap();
+        let mut repo = desk.open();
+        let sessions = Arc::new(Sessions::of(&mut repo, Bytes, 1 << 20).unwrap());
+        match sessions.save(&mut repo, "second", &mut session) {
+            Ok(()) => {
+                let row = look(&repo, &file, "second").unwrap().unwrap();
+                assert_eq!(row.ticks, session.ticks(), "{pair:?}");
+            }
+            Err(Failed::Store(failure)) => {
+                assert_eq!(damaged::<()>(Err(failure)), Damage::Sessions, "{pair:?}");
+                assert_eq!(entries().unwrap(), before, "{pair:?}");
+                refused += 1;
+            }
+            Err(other) => panic!("{pair:?}: {other}"),
         }
     }
     assert!(refused > 0);
