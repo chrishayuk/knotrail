@@ -1,6 +1,6 @@
 # One read-only plan
 
-The optional `query` feature runs a plan on one version of a graph: `Query::run` on an [ordered2](ordered2.md) graph, which is experimental. A host may construct that plan directly. A bounded text frontend lowers to the same plan. This is a small Cypher-style subset. No ISO GQL, full Cypher, LQL integration, writes, inference, or model-family dispatch is claimed.
+The optional `query` feature runs a plan on one version of a graph: `Query::run` on an [ordered2](ordered2.md) graph. A host may construct that plan directly. A bounded text frontend lowers to the same plan. This is a small Cypher-style subset. No ISO GQL, full Cypher, LQL integration, writes, inference, or model-family dispatch is claimed.
 
 ```cypher
 MATCH (d:Device {id:1})-[:LINK*1..3]->(v) WHERE v.id = 2 RETURN v.id

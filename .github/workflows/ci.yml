@@ -49,7 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --release --locked -p knotrail --all-features --no-fail-fast --test evolution --test compute --test defer --test topics --test analysis -- --ignored --skip costs_at_a_million
+      - run: cargo test --release --locked -p knotrail --all-features --no-fail-fast --test evolution --test compute --test defer --test topics --test analysis --test lost_work -- --ignored --skip costs_at_a_million
   minimum:
     name: Declared minimum Rust version
     runs-on: ubuntu-latest

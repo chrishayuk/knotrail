@@ -39,7 +39,7 @@ A tick records inputs. A commit records a graph revision. The same commit can yi
 
 ## Find an operation
 
-This preview includes traversal, bounded queries and repositories. The six-node execution example uses experimental ordered2 and compute features. Operations that wait or edit the graph use the same features and a different story, a [small shop](../cli.md#run-a-graph-that-waits-and-changes) that you can run from the command line. Substitution has its own [guide](../substitution.md). A general visual editor for these experiments is planned. This guide and its recordings require the tutorial checkout.
+This preview includes traversal, bounded queries and repositories. The six-node execution example uses the ordered2 and compute features. Operations that wait or edit the graph use the same features and a different story, a [small shop](../cli.md#run-a-graph-that-waits-and-changes) that you can run from the command line. Substitution has its own [guide](../substitution.md). A general visual editor for these experiments is planned. This guide and its recordings require the tutorial checkout.
 
 """
 queries = {
@@ -83,7 +83,7 @@ for line in Path('scripts/lessons.txt').read_text().splitlines():
     title=name.capitalize()
     intro+=f'- [{title}]({name}.md) — {why}\n'
     demo='recipes' if name in ('insert','repoint') else 'substitute' if group=='Substitute' else 'incremental'
-    status='Experimental · ordered2 and compute'
+    status=('Experimental · ' if group=='Substitute' else '')+'ordered2 and compute'
     more=''
     if name in live:
         tour,demo,step=live[name]

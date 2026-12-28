@@ -7,6 +7,8 @@ mod learning;
 mod logged;
 #[path = "random/xorshift_high.rs"]
 mod random;
+#[path = "missing/replaced.rs"]
+mod replaced;
 #[path = "saved/scratch.rs"]
 mod scratch;
 #[path = "missing/mod.rs"]
@@ -18,7 +20,7 @@ use random::Random;
 use rusqlite::{params, Connection};
 use scratch::Scratch;
 use std::sync::Arc;
-use together::{GoesOn, History, Met, Next, Runs};
+use together::{Extra, GoesOn, History, Met, Next, Runs};
 
 const NAME: &str = "main";
 const ROOMY: u64 = 1 << 24;
@@ -45,6 +47,10 @@ struct Saves<'a> {
     opens: u64,
     /// Whether rows are removed and damaged after a save.
     loses: bool,
+    /// One in so many saves makes a checkpoint, or none does.
+    marks: Option<u64>,
+    /// Checkpoints that were verified.
+    marked: usize,
     /// The most bytes that a save left there.
     held: u64,
     /// Of the graphs to begin with, for every other history. Then nobody is asked
@@ -85,11 +91,14 @@ impl<'a> Saves<'a> {
             room,
             opens,
             loses,
+            marks: None,
+            marked: 0,
             held: 0,
             indexes: vec![],
         }
     }
     fn save(&mut self, runs: &mut Runs) -> Arc<Sessions<Bits>> {
+        replaced::publish(&mut self.repo, runs);
         let room = match self.room {
             Room::Is(room) => room,
             Room::Any => [0, ONE, 3000, 10_000, ROOMY][self.r.next(5) as usize],
@@ -107,6 +116,54 @@ impl<'a> Saves<'a> {
         self.held = self.held.max(sessions.held(&self.repo).unwrap());
         assert!(self.held <= room || matches!(self.room, Room::Any));
         sessions
+    }
+    /// Make a checkpoint, have it verified and take that in, as somebody does who wants
+    /// to go on from there. Returns the room that all was saved with.
+    fn mark(
+        &mut self,
+        runs: &mut Runs,
+        store: &Store<'_>,
+        sessions: Arc<Sessions<Bits>>,
+    ) -> Arc<Sessions<Bits>> {
+        let ticks = runs.session().ticks();
+        let is_new = |s: &Session<_>| s.checkpoints().last().is_none_or(|last| last.ticks < ticks);
+        if ticks == 0 || !is_new(runs.session()) {
+            return sessions;
+        }
+        match runs {
+            Runs::Session(s) => {
+                let graph = Graph::open(store, s.revision()).unwrap();
+                let checkpoint = s.checkpoint(&graph, &Bits).unwrap();
+                let saved = sessions.save_checkpoint(&mut self.repo, NAME, s, &checkpoint);
+                saved.unwrap();
+            }
+            Runs::Evolution(e) => {
+                let checkpoint = e.checkpoint(store, &Bits).unwrap();
+                let repo = &mut self.repo;
+                let saved = sessions.save_evolution_checkpoint(repo, NAME, e, &checkpoint);
+                saved.unwrap();
+            }
+        }
+        let log = sessions.log(&self.repo, NAME).unwrap().unwrap();
+        let entry = log.entries().last().unwrap().number();
+        let mut whole = self.repo.load(Verify::OnRead).unwrap();
+        let (ops, free) = (self.history.pupil(), Budget::UNLIMITED);
+        let options = self.history.options();
+        let receipt = match runs {
+            Runs::Session(_) => log.verify_session(entry, ops, &Bits, &whole, options, free),
+            Runs::Evolution(_) => {
+                log.verify_evolution(entry, ops, &Bits, &mut whole, options, free)
+            }
+        };
+        let receipt = receipt.unwrap();
+        assert_eq!(receipt.finding, None);
+        let admitted = match runs {
+            Runs::Session(s) => s.admit(&receipt),
+            Runs::Evolution(e) => e.admit(&receipt),
+        };
+        assert_eq!(admitted, Ok(true));
+        self.marked += 1;
+        self.save(runs)
     }
     fn harm(&mut self) {
         for _ in 0..self.r.next(3) {
@@ -131,8 +188,14 @@ impl GoesOn for Saves<'_> {
         }
         store
     }
-    fn go_on(&mut self, runs: &mut Runs, _: &mut Store<'static>) -> Option<Next> {
-        let sessions = self.save(runs);
+    fn leaves_lost(&self) -> bool {
+        self.marked > 0
+    }
+    fn go_on(&mut self, runs: &mut Runs, store: &mut Store<'static>) -> Option<Next> {
+        let mut sessions = self.save(runs);
+        if self.marks.is_some_and(|marks| self.r.next(marks) == 0) {
+            sessions = self.mark(runs, store, sessions);
+        }
         if self.r.next(6) == 0 {
             // Somebody else drops every commit that nothing names. Whoever goes on
             // without opening again has read some of what is gone.
@@ -180,6 +243,16 @@ fn under(
     loses: bool,
     seeds: u64,
 ) -> (Met, Vec<(u64, Seen)>) {
+    under_told(&[], room, opens, loses, seeds)
+}
+/// The same, told more than the usual calls.
+fn under_told(
+    extra: &[Extra],
+    room: impl Fn(usize) -> Room,
+    opens: u64,
+    loses: bool,
+    seeds: u64,
+) -> (Met, Vec<(u64, Seen)>) {
     let (mut met, mut held) = (Met::default(), vec![]);
     for seed in 1..=seeds {
         for evolves in [false, true] {
@@ -189,7 +262,7 @@ fn under(
                     calls: 24,
                     evolves,
                     evaluation,
-                    extra: &[],
+                    extra,
                 };
                 let mut way = Saves::new(&history, room(held.len()), opens, loses);
                 let last = history.run(&mut way, &mut met);
@@ -239,6 +312,105 @@ fn no_answer_depends_on_how_often_results_are_dropped_and_come_again() {
     // The same with rows that somebody removed.
     let (met, _) = under(|_| Room::Any, 2, true, 12);
     assert!(met.lossy > 100, "{met:?}");
+}
+/// Changes far in the past of a history of so many ticks, with checkpoints and stops
+/// anywhere, under limits from none to nothing. Every other seed opens with an index.
+fn far_back(extra: &[Extra], ticks: u64, calls: usize, seeds: u64) {
+    let (mut met, mut marked) = ([0; 5].map(|_| Met::default()), 0);
+    for seed in 1..=seeds {
+        for evolves in [false, true] {
+            for evaluation in [Evaluation::Eager, Evaluation::OnDemand] {
+                let history = History {
+                    seed,
+                    calls,
+                    evolves,
+                    evaluation,
+                    extra,
+                };
+                let mut whole = 0;
+                for (number, met) in met.iter_mut().enumerate() {
+                    // All, a third, a thirtieth, less than two results and nothing.
+                    let room = [ROOMY.max(ticks << 14), whole / 3, whole / 30, ONE, 0][number];
+                    let mut way = Saves::new(&history, Room::Is(room), 2, false);
+                    way.marks = Some(4);
+                    history.run_after(ticks, &mut way, met);
+                    marked += way.marked;
+                    whole = whole.max(way.held);
+                }
+            }
+        }
+    }
+    println!("{marked} checkpoints, {met:?}");
+    assert!(marked > 0);
+    for (number, met) in met.iter().enumerate() {
+        assert!(
+            met.deep > 0 && met.learned > 0 && met.indexed > 0,
+            "{met:?}"
+        );
+        assert_eq!(met.lost > 0, number > 0, "{met:?}");
+    }
+}
+#[test]
+fn a_change_far_in_the_past_is_right_under_any_limit() {
+    far_back(&[], 60, 24, 2);
+}
+/// The same with KNOTRAIL_TICKS, 2,000 if that is not set. Run it with `--release`.
+#[test]
+#[ignore = "takes long"]
+fn a_change_very_far_in_the_past_is_right_under_any_limit() {
+    let ticks = std::env::var("KNOTRAIL_TICKS").map_or(2000, |n| n.parse().unwrap());
+    far_back(&[], ticks, 24, 2);
+}
+/// About one call in five replaces a part of the graph.
+const REPLACES: [Extra; 3] = [replaced::take_up; 3];
+/// A session and an evolution ran on replacements, the first `kinds` of them all and the
+/// wrong one never, and also where ticks had run already.
+fn assert_replaced(kinds: usize) {
+    let tally = replaced::tally();
+    println!("{tally:?}");
+    let (wrong, right) = tally.accepted.split_last().unwrap();
+    assert!(
+        *wrong == 0 && right[..kinds].iter().all(|n| *n > 0),
+        "{tally:?}"
+    );
+    let all = [tally.rejected, tally.back, tally.sessions, tally.evolutions];
+    assert!(all.iter().all(|n| *n > 20), "{tally:?}");
+}
+#[test]
+fn no_answer_depends_on_room_when_parts_are_replaced() {
+    let (met, whole) = under_told(&REPLACES, |_| Room::Is(ROOMY), 1, false, 6);
+    assert_eq!(met.lossy, 0, "{met:?}");
+    let exactly = |run: usize| Room::Is(whole[run].0);
+    let (met, same) = under_told(&REPLACES, exactly, 1, false, 6);
+    assert!(met.lossy == 0 && same == whole, "{met:?}");
+    for (part, least) in [(1, 0), (2, 100), (4, 200)] {
+        let less = |run: usize| Room::Is((whole[run].0 - 1) / part);
+        let (met, last) = under_told(&REPLACES, less, 1, false, 6);
+        assert!(met.lossy > least, "{met:?}");
+        assert!(last.iter().zip(&whole).all(|(a, b)| a.1 == b.1));
+    }
+    assert_replaced(4);
+}
+#[test]
+fn no_answer_depends_on_whether_there_are_results_when_parts_are_replaced() {
+    for room in [ONE, 0] {
+        let (met, _) = under_told(&REPLACES, |_| Room::Is(room), 1, false, 6);
+        assert!(met.lossy > 300, "{met:?}");
+    }
+    assert_replaced(4);
+}
+#[test]
+fn no_answer_depends_on_which_results_are_lost_when_parts_are_replaced() {
+    let (met, _) = under_told(&REPLACES, |_| Room::Is(ROOMY), 1, true, 24);
+    assert!(met.lossy > 500, "{met:?}");
+    let (met, _) = under_told(&REPLACES, |_| Room::Any, 3, true, 12);
+    assert!(met.lossy > 100, "{met:?}");
+    assert_replaced(4);
+}
+#[test]
+fn a_part_replaced_far_in_the_past_is_right_under_any_limit() {
+    far_back(&REPLACES, 60, 24, 2);
+    assert_replaced(3);
 }
 /// Everything by which it is told whether a saved result can be used, damaged. The
 /// list is in `docs/session-format.md`.

@@ -10,8 +10,7 @@ pub trait Codec: Send + Sync {
     /// still reads them rightly keeps its version.
     ///
     /// Saved results of another version are not used, and a [log](super::Log) of
-    /// another version is refused. Evidence in an `Archive` does not say which
-    /// codec wrote it.
+    /// another version is refused.
     fn version(&self) -> Pin;
     /// Every bit that [`super::Operations::identity`] covers.
     fn encode(&self, value: &Self::Value) -> Vec<u8>;

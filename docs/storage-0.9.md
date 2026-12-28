@@ -2,7 +2,7 @@
 
 [Specification of today](specification.md) · [Bytes of ordered2](ordered2-format.md) · [Causes](causes.md) · [Acceptance register](acceptance.md)
 
-**Nothing of this is built.** It is written to be reviewed first. v0.8.0 stays the reference for what came before. Where this page and the code disagree, the code of today is right about today.
+**This is the proposal, written before the code.** v0.9.0 was built from it, some parts otherwise and some not at all. The [bytes of a repository](ordered2-format.md) and [of a saved session](session-format.md) and the [guide to computation](compute.md) say what there is. Where they and this page disagree, they are right.
 
 ## What it is for
 
@@ -38,7 +38,7 @@ One field comes before all others: tag 13, whose content is the text `knotrail.c
 
 ## One file for graph and session
 
-A repository is one SQLite database with its packs beside it. Saved sessions live in the same database. A separate archive file is no longer written.
+A repository is one SQLite database with its packs beside it. Saved sessions live in the same database, and nowhere else.
 
 **One transaction moves a branch head and saves the session that rests on it.** So a head ahead of its session can no longer come from a process that stopped between two files. Either can still be saved alone. Then the session row names the commit it follows, and opening reports when the branch has moved on.
 
@@ -393,11 +393,9 @@ This is a type in the API and no change of bytes. The reserved feature `referenc
 |---|---|
 | ordered1 snapshot or journal | A repository, one commit for each revision. Slots and IDs stay |
 | v0.8 repository | The same commits with the same pins. Packs are copied, not rewritten |
-| v0.8 archive | The log. Values are taken over as bytes, so the consumer's codec is not needed. Results are left out and run again |
+| v0.4 to v0.8 file of saved sessions | Nothing. The engine refuses it by name and leaves it as it is, and v0.8 still reads it |
 
-It writes a new file, never changes the old one, and compares both before it marks the new one complete. The engine itself refuses older files and names the converter.
-
-A v0.8 archive holds the replacements that count, not the order in which they came. So the log it becomes gives today's answers, and not what was believed at the time.
+It writes a new file, never changes the old one, and compares both before it marks the new one complete. The engine itself refuses older files, and names the converter for those that it takes.
 
 ### How ordered1 leaves
 

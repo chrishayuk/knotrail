@@ -15,6 +15,10 @@ pub enum Damage {
     Notes,
     /// The names of saved sessions.
     Sessions,
+    /// Which segments are in the database, or their parts. Nothing is written then. If
+    /// only their order is wrong, [`Repository::recover`](super::Repository::recover) makes
+    /// a new repository of it.
+    Segments,
 }
 /// Why reading from or writing to an outside place did not complete.
 #[derive(Debug)]
@@ -33,14 +37,23 @@ pub enum Failure {
     #[cfg(feature = "sqlite")]
     Committed(Box<Failure>),
     /// This part of a repository is not what it has to be. Something in it was
-    /// changed or lost, so it cannot be said what was there. If it is not the
-    /// repository itself, commits are whole, and can be loaded and opened by their
-    /// pins.
+    /// changed or lost, so it cannot be said what was there. If it is neither the
+    /// repository itself nor its segments, commits are whole, and can be loaded and
+    /// opened by their pins.
     #[cfg(feature = "sqlite")]
     Damaged(Damage),
     /// Notes of this kind are the engine's own. Nothing was written.
     #[cfg(feature = "sqlite")]
     Reserved(String),
+    /// SQLite's check of the whole file found this damage, now or in an earlier call on
+    /// this [`Repository`](super::Repository), and nothing was written. If a compaction
+    /// says so and only saved results or rows of ticks are damaged,
+    /// `Sessions::forget_results` repairs them. It refuses anything else. Then nobody may
+    /// write to the file any more. Go on from a backup. Without one,
+    /// [`Repository::recover`](super::Repository::recover) makes a new repository if only the
+    /// order of rows or an index is wrong.
+    #[cfg(feature = "sqlite")]
+    File(String),
     /// It cannot be read which commits a saved session needs. So a compaction
     /// dropped nothing.
     #[cfg(feature = "sqlite")]
@@ -67,6 +80,14 @@ impl fmt::Display for Failure {
                     Damage::Branches => "branches",
                     Damage::Notes => "notes",
                     Damage::Sessions => "saved sessions",
+                    Damage::Segments => {
+                        return f.write_str(
+                            "the segments in the database are damaged or out of order. Take the \
+                             last good backup. Without one, Repository::recover makes a new \
+                             repository if only the order is wrong. Otherwise \
+                             Repository::restore can save the branches that can still be read",
+                        )
+                    }
                 };
                 write!(
                     f,
@@ -78,6 +99,15 @@ impl fmt::Display for Failure {
             Self::Reserved(kind) => write!(
                 f,
                 "nothing was written, because notes of the kind {kind:?} are the engine's own"
+            ),
+            #[cfg(feature = "sqlite")]
+            Self::File(said) => write!(
+                f,
+                "nothing was written, because the file is damaged: {said}. If this was a \
+                 compaction, `Sessions::forget_results` may repair it. If that is refused too, \
+                 do not write to the file any more, and go on from a backup. Without one, \
+                 `Repository::recover` makes a new repository if only the order of rows or an \
+                 index is wrong"
             ),
             #[cfg(feature = "sqlite")]
             Self::Unnamed { session, why } => write!(
@@ -95,7 +125,11 @@ impl error::Error for Failure {
             Self::Graph(e) => e.source(),
             Self::Io(e) => e.source(),
             #[cfg(feature = "sqlite")]
-            Self::Database(_) | Self::Unnamed { .. } | Self::Damaged(_) | Self::Reserved(_) => None,
+            Self::Database(_)
+            | Self::Damaged(_)
+            | Self::File(_)
+            | Self::Reserved(_)
+            | Self::Unnamed { .. } => None,
             #[cfg(feature = "sqlite")]
             Self::Committed(e) => e.source(),
         }
@@ -125,7 +159,8 @@ impl From<rusqlite::Error> for Failure {
 #[cfg(feature = "sqlite")]
 impl crate::read_only::Refusal for Failure {
     const REPAIR: &'static str = "opening it once with Repository::open repairs it, \
-        or with Repository::create if it was stopped while creating";
+        or with Repository::create if it was stopped while creating. That writes to it, so copy \
+        the file, its log and its packs first";
 
     fn refused(kind: io::ErrorKind, what: &str, file: &std::path::Path) -> Self {
         super::place::at(kind, what, file).into()

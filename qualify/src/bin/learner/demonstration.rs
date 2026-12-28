@@ -10,24 +10,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Ticks between two saves of a process that gets killed. Each has a graph of
-/// its own to publish, so a save takes a while.
+/// Ticks between two saves of a process that gets killed.
 const PER_SAVE: u64 = 6;
-/// Processes that die one after the other, each at the value or the graph of its
-/// save with this number, and how many graphs are then left to publish. The
-/// second of a pair dies while it publishes what the first one left.
-///
-/// A save encodes the values of its ticks first and those of its results from
-/// the 55th on. If results were written in a transaction of their own, only a
-/// death among them would show it.
-const DEATHS: [(&[(&str, u64)], u64); 6] = [
-    (&[("value", 1)], 0),
-    (&[("value", 40)], 0),
-    (&[("value", 60)], 0),
-    (&[("graph", 1)], PER_SAVE - 1),
-    (&[("graph", 1), ("graph", 2)], PER_SAVE - 3),
-    (&[("graph", PER_SAVE - 1)], 1),
-];
+/// Values of a save at which processes die, one after the other. A save encodes
+/// the values of its ticks first and those of its results from the 55th on, so
+/// they die among both.
+const DEATHS: [u64; 3] = [1, 40, 60];
 /// The learner has at most eight inputs, so it touches no more than this.
 const MOST_RESULTS: u64 = 24;
 const MOST_GRAPH_BYTES: u64 = 1 << 16;
@@ -58,14 +46,11 @@ impl Demonstration<'_> {
     }
 }
 /// What a process found when it opened a course.
-fn opened(printed: &str) -> Outcome<(u64, u64)> {
+fn opened(printed: &str) -> Outcome<u64> {
     let mut lines = printed.lines();
     let line = lines.find_map(|line| line.strip_prefix("opened "));
-    let words: Vec<&str> = line.unwrap_or_default().split(' ').collect();
-    match words[..] {
-        [_, ticks, "unpublished", graphs] => Ok((ticks.parse()?, graphs.parse()?)),
-        _ => Err("nothing was opened".into()),
-    }
+    let ticks = line.and_then(|line| line.split(' ').nth(1));
+    Ok(ticks.ok_or("nothing was opened")?.parse()?)
 }
 /// What the processes so far must have saved, and what they may have.
 #[derive(Default)]
@@ -77,8 +62,6 @@ struct Saved {
     unopened: u64,
     /// Processes that did not find the last save, because it was cut off.
     lost: u64,
-    /// Processes that found some graphs of a save published and some not.
-    between_graphs: u64,
 }
 impl Saved {
     fn at(ticks: u64) -> Self {
@@ -91,19 +74,16 @@ impl Saved {
     fn follow(&mut self, printed: &str) -> Outcome<()> {
         for line in printed.lines() {
             match line.split(' ').collect::<Vec<_>>()[..] {
-                ["opened", _, found, "unpublished", graphs] => {
-                    let (found, graphs) = (found.parse()?, graphs.parse::<u64>()?);
+                ["opened", _, found] => {
+                    let found = found.parse()?;
                     // A save can have finished just before the end.
                     let is_saved = [self.complete, self.possible].contains(&found);
                     ensure(is_saved, "it is not the last complete save")?;
-                    let is_one_save = graphs <= PER_SAVE;
-                    ensure(is_one_save, "more graphs are missing than one save")?;
                     self.lost += u64::from(found < self.possible);
-                    self.between_graphs += u64::from((1..PER_SAVE).contains(&graphs));
                     (self.complete, self.possible) = (found, found);
                 }
                 ["saving", ticks] => self.possible = ticks.parse()?,
-                ["evidence", ticks] | ["saved", ticks, ..] => {
+                ["saved", ticks, ..] => {
                     self.complete = ticks.parse()?;
                     self.possible = self.complete;
                 }
@@ -142,13 +122,12 @@ fn learn_long(directory: &Path) -> Outcome<String> {
 fn persists_only_changes(small: &str, large: &str) -> Outcome<String> {
     let mut most = 0;
     for printed in [small, large] {
-        let saves = figures(printed, "ticks").len() as u64;
-        ensure(saves == LONG, "a save is missing")?;
-        let is_one = |name| figures(printed, name).iter().all(|n| *n == 1);
-        ensure(
-            is_one("ticks") && is_one("graphs"),
-            "a save wrote old ticks",
-        )?;
+        // The first save writes the beginning too.
+        let entries = figures(printed, "entries");
+        ensure(entries.len() as u64 == LONG, "a save is missing")?;
+        let is_new = entries[0] == 2 && entries[1..].iter().all(|n| *n == 1);
+        let is_one = figures(printed, "graphs").iter().all(|n| *n == 1);
+        ensure(is_new && is_one, "a save wrote old ticks")?;
         let results = figures(printed, "results").into_iter().max();
         ensure(results <= Some(MOST_RESULTS), "a save wrote old results")?;
         let bytes = figures(printed, "graph_bytes").into_iter().max();
@@ -167,29 +146,24 @@ fn persists_only_changes(small: &str, large: &str) -> Outcome<String> {
 /// find exactly what was saved.
 fn die_and_go_on(shown: &mut Demonstration<'_>) -> Outcome<Saved> {
     let mut saved = Saved::at(shown.ticks);
-    for (deaths, unpublished) in DEATHS {
-        for (point, number) in deaths {
-            let printed = processes::die(shown.directory, PER_SAVE, point, *number)?;
-            shown.printed += &printed;
-            saved.follow_killed(&printed)?;
-        }
-        // The second of a pair does not get as far as learning.
-        let learned = saved.possible - shown.ticks;
-        ensure(learned == PER_SAVE, "it did not die while catching up")?;
-        let is_lost = saved.complete < saved.possible;
-        ensure(is_lost == (deaths[0].0 == "value"), "it died elsewhere")?;
-        let complete = saved.complete;
+    for value in DEATHS {
+        let printed = processes::die(shown.directory, PER_SAVE, value)?;
+        shown.printed += &printed;
+        saved.follow_killed(&printed)?;
+        let is_inside = saved.possible == shown.ticks + PER_SAVE && saved.complete == shown.ticks;
+        ensure(is_inside, "it did not die inside its save")?;
         let next = shown.run("learn", &[MAIN, "1", "1"])?;
-        let is_found = opened(&next)? == (complete, unpublished);
-        ensure(is_found, "it did not find what was saved")?;
+        ensure(
+            opened(&next)? == shown.ticks,
+            "it did not find what was saved",
+        )?;
         saved.follow(&next)?;
         shown.ticks = saved.complete;
     }
     Ok(saved)
 }
 /// Kill processes at random moments, by hand, since where they die depends on
-/// the machine. A complete one follows only half of the time, so that some are
-/// killed while they make up for the one before.
+/// the machine. A complete one follows only half of the time.
 pub fn random_kills(directory: &Path, size: &str, count: u64) -> Outcome<()> {
     fs::create_dir(directory)?;
     processes::run(directory, "create", &[size], Stdio::piped())?;
@@ -218,9 +192,8 @@ pub fn random_kills(directory: &Path, size: &str, count: u64) -> Outcome<()> {
     }
     saved.follow(&shown.run("history", &[MAIN])?)?;
     println!(
-        "{} of {count} were killed, {} before they had opened. {} saves were cut off before the \
-         evidence was there and {} between two graphs",
-        saved.killed, saved.unopened, saved.lost, saved.between_graphs
+        "{} of {count} were killed, {} before they had opened. {} saves were cut off",
+        saved.killed, saved.unopened, saved.lost
     );
     for line in shown.agrees()? {
         println!("{line}");
@@ -258,7 +231,7 @@ fn branch(shown: &mut Demonstration<'_>) -> Outcome<usize> {
             "the branch does not start where the change was made",
         )?;
         let read = shown.run("history", &[change[3]])?;
-        ensure(opened(&read)?.0 == ticks, "the other course is not whole")?;
+        ensure(opened(&read)? == ticks, "the other course is not whole")?;
         shown.run("learn", &[change[3], "5", "2"])?;
     }
     let fork = shown.run("fork", &["truth", "-4", "trial"])?;
@@ -267,7 +240,7 @@ fn branch(shown: &mut Demonstration<'_>) -> Outcome<usize> {
     ensure(is_there, "the branch does not start at the last graph")?;
     shown.run("learn", &["trial", "8", "3"])?;
     let main = shown.run("learn", &[MAIN, "8", "3"])?;
-    ensure(opened(&main)?.0 == ticks, "another course moved the first")?;
+    ensure(opened(&main)? == ticks, "another course moved the first")?;
     shown.ticks += 8;
     Ok(changes.len())
 }
@@ -284,7 +257,7 @@ pub fn run(directory: &Path, size: u64) -> Outcome<()> {
         ticks: 0,
     };
     let first = shown.run("learn", &[MAIN, "0", "1"])?;
-    ensure(opened(&first)? == (0, 0), "the first graph is not empty")?;
+    ensure(opened(&first)? == 0, "the first graph is not empty")?;
     shown.agrees()?;
     println!("1 create: shown, a graph of about {size} occurrences opened in another process");
 
@@ -313,9 +286,7 @@ pub fn run(directory: &Path, size: u64) -> Outcome<()> {
     let killed = saved.killed;
     println!(
         "5 stop: shown for processes and not for power, some ended by themselves and {killed} \
-         killed themselves with SIGKILL inside a save, {} before the evidence was there and {} \
-         between two graphs, one of these while it published what another one had left",
-        saved.lost, saved.between_graphs
+         killed themselves with SIGKILL inside a save"
     );
     println!(
         "6 reopen in another process: shown, after each of {killed} the next one to open found the last \

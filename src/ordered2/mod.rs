@@ -1,7 +1,7 @@
-//! Experimental versioned graph storage. **The bytes will change.**
+//! Versioned graph storage. **The format on disk is experimental.**
 //!
-//! Do not use this profile for data that must survive an upgrade. It exists to
-//! test the design in `docs/ordered2.md`.
+//! A later release can write other bytes, and the API can change before 1.0.
+//! `docs/ordered2.md` has the design and what is guaranteed.
 //!
 //! A [`Commit`] is a publication. It names its parents, the changes applied and
 //! a graph state. A state is the root of four canonical maps, so equal graphs
@@ -62,9 +62,9 @@ pub use merge::{merge, revert, Conflict, Merged};
 pub(crate) use record::Checked;
 pub use record::{Body, Record, Value};
 #[cfg(all(feature = "compute", feature = "sqlite"))]
-pub(crate) use repository::{seal, sessions};
+pub(crate) use repository::{seal, sessions, soundness};
 #[cfg(feature = "sqlite")]
-pub use repository::{Durability, Note, Pack, Recognised, Repository};
+pub use repository::{Durability, Note, Pack, Recognised, Recovered, Repository, UnfitCheckpoint};
 #[cfg(feature = "query")]
 pub(crate) use schema::{node_key, slot_key, use_key, Map};
 pub use segment::{Segment, Verify};

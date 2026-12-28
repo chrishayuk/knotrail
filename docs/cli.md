@@ -23,7 +23,7 @@ Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered res
 
 ## Commands
 
-**Experimental,** like the [format](ordered2.md). All of these work on a repository: one that `demo` or the library made, one that [`knotrail-convert`](#files-of-earlier-versions) made, or the `graph.db` of a live graph.
+**The [format](ordered2.md) of the files is experimental,** and the commands can change before 1.0. All of these work on a repository: one that `demo` or the library made, one that [`knotrail-convert`](#files-of-earlier-versions) made, or the `graph.db` of a live graph.
 
 | Command | Result |
 |---|---|
@@ -44,9 +44,11 @@ Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered res
 
 **BRANCH** has to end at COMMIT, so nobody's later change is passed over. If there is no such branch, it begins there. That is also how you continue from an earlier commit. A change that would change nothing is refused. A branch cannot be removed.
 
+**A new branch and its first commit are two writes.** If the second one fails, because the disk is full, somebody holds the lock or the repository is damaged, the command fails and the new branch is there, at COMMIT. No commit is lost, and no other branch moves. The same command goes on from there once the cause is gone. On a branch that is there already, `repoint` is one write, which happens or does not.
+
 **Only `demo`, `repoint` and `live` write,** and `view` writes its page. No other command creates or changes a file, not even the files that SQLite puts beside a database. Another process may have the repository open and publish meanwhile. If that spoils a read, the command reads again, and gives up if the file keeps changing.
 
-**A repository left by a stopped process** can usually be read as it is. If its log has no index, or if there is a journal to undo, only a writer can put that in order. The command then says so at once. Open the repository with `Repository::open` in the library, which repairs it.
+**A repository left by a stopped process** can usually be read as it is. If its log has no index, or if there is a journal to undo, only a writer can put that in order. The command then says so at once. Copy the file with its log and packs first, since what repairs it also writes to it, whether it is damaged or not. Then open it with `Repository::open` in the library. A file of an older version, or of another program, is never opened for writing: it is refused by name, and no file beside it changes.
 
 **Everything is read into memory and checked first,** packs included. A repository larger than memory needs the library, which can [map its packs](ordered2.md#repository-packs-and-recovery).
 
@@ -58,16 +60,45 @@ Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered res
 
 **A commit is not the digest of a file.** Two repositories with the same commits can differ in every byte, so do not compare files, and `sha256sum` cannot check a commit. A commit names the state of the graph, the change that led to it and its parents, each by its digest. Two equal graphs with different histories have different commits and the same `state`.
 
-- `audit` builds every graph again, replays every change and compares both with the commits. `verify` does the first of these for one commit.
+- `audit` builds every graph again, replays every change and compares both with the commits. If the repository was [recovered](ordered2-format.md#a-recovered-repository), `recovered` says from what. That is no damage. `verify` does the first of these for one commit.
 - [`scripts/ordered2_reader.py`](../scripts/ordered2_reader.py) is a second reader in Python that shares no code with the engine and was written from the [description of the bytes](ordered2-format.md) alone.
 
 Both also compare the lists of branches, notes and saved sessions with [what there has to be](ordered2-format.md#the-seal), so a changed or lost name is refused.
+
+**`audit` also checks every saved session:** that its log is whole, that what it keeps for each tick is what the log says, that every commit it names is there with its history, and that checkpoints and saved results are those that were saved. If something does not hold, the command exits with 1 and names the first such session. Results that were left out or forgotten are no damage. It runs no operation, so it cannot tell whether one would give the same result again. The library has the same check as `Repository::check_sessions`.
+
+**After a checkpoint is damaged or lost, the audit of that file does not pass again.** The message names the session and the entry of the first one. `Repository::recover` and `backup` keep the row as it is, so neither cures it.
+
+- **What still works:** the session opens without that checkpoint, goes on and is saved. No answer changes, and opening may compute more. The branches, the logs, the ticks and the commits were checked before the audit stopped, and SQLite still checks the whole file.
+- **What was not checked:** the saved results, and whether other checkpoints are damaged too. `compute::tables::audit` checks the results of one session. `Sessions::forget_results` drops those of all, and they are computed again.
+- **What to do:** take the last good backup if nothing that you need came after it. Otherwise open the session again and make a new checkpoint, so that later ones do not rest on the damaged one. The audit goes on naming the old one.
+
+**`audit` also lets SQLite check the whole file,** whatever came of the rest: every page, the list of free pages and every index. A damaged page need not show in any commit, and still make the next write destroy something. If SQLite finds anything, the command exits with 1, repeats up to five of its messages and says what to do:
+
+1. Write nothing more to the file, and copy it with its log and packs before anything else. Opening it with `Repository::open` writes too.
+2. Take the last good backup. One made from the damaged file is none: it has the same wrong rows, and SQLite may not find them there any more.
+3. Without one, `Repository::recover` makes a new repository if only the order of rows, an index or saved results are wrong. `row … missing from index` is such damage. The row is still there, and in the new repository its index is made again. It refuses if a page of an index or of saved results cannot be read at all, since it copies the whole file first.
+4. Otherwise save [what can still be read](ordered2-format.md#if-one-of-these-tables-is-damaged), branch by branch, from a copy that is opened with `Repository::open` and loaded with `Verify::OnRead`. `Repository::look` reads everything at once. That leaves out sessions, commits that no branch reaches and every branch that does not pass.
+
+The library has the same check as `Repository::check_file`. It says nothing about what the rows mean, and does not look into packs. The rest of `audit` does that.
+
+### What an audit costs
+
+The check of SQLite reads the whole file. Measured on an M3 Max with other work, on a disk in memory:
+
+| Database | The check |
+|---|---|
+| 9 MB | 5 to 11 ms |
+| 105 MB | 72 to 225 ms |
+| 1.05 GB | 0.65 to 2.3 s |
+
+**A file that is not in the cache of the system was not measured** and takes at least as long as reading it. The rest of `audit` replays the whole history, and that was not measured here. With saved sessions it reads the history a second time, and all saved results once for each session.
 
 Neither says who published a history. Keep the commit in a trusted place and name it by all 64 digits. A branch only says where the file ends.
 
 ## Files of earlier versions
 
-The commands above do not read ordered1, the snapshots (`.ktr`) and journals of version 0.8 and before. A snapshot is recognised by its first bytes, and the command names `knotrail-convert`, which turns it into a repository. A journal looks like any other SQLite database. So the command says that the file is a SQLite database of something else and not a repository, and that the converter is for it if it is an ordered1 journal. The converter is not released yet and is not part of the workspace. Build it with `cargo build --locked --manifest-path convert/Cargo.toml`:
+The commands above do not read ordered1, the snapshots (`.ktr`) and journals of version 0.8 and before. A snapshot is recognised by its first bytes, and the command names `knotrail-convert`, which turns it into a repository. A journal looks like any other SQLite database. So the command says that the file is a SQLite database of something else and not a repository, and that the converter is for it if it is an ordered1 journal. The converter is not on crates.io and not part of the workspace. Build it with `cargo build --locked --manifest-path convert/Cargo.toml`:
 
 ```text
 knotrail-convert workbench/Fixtures/supply.ktr supply.db
@@ -98,7 +129,7 @@ Each revision becomes a commit on `main`, up to the head of the journal or to RO
 | `tables_left_in_old_file` | Tables and views that Knotrail did not make |
 | `part_left_in_old_file` | `journal` or `repository`, if the file holds both |
 
-**Saved sessions are not converted.** v0.8.0 reads those of v0.4.2 and later. Those of v0.4.0 and v0.4.1 need v0.7.7. A session in a file of its own needs no conversion yet: `Archive` of this version still opens that file beside the converted graph and computes the results again. That ends when `Archive` is [removed](acceptance.md#what-stands-before-v09).
+**Saved sessions are not converted.** v0.8.0 reads those of v0.4.2 and later. Those of v0.4.0 and v0.4.1 need v0.7.7. A session in a file of its own is refused by name, by the command line and by the library. The file stays as it is.
 
 **Whatever has the new name is complete, and any reader can open it.** What is made of a repository is read back and compared before it gets that name. A stopped conversion can leave these beside it, where NEW is the name that you gave:
 

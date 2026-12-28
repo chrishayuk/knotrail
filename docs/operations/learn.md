@@ -1,6 +1,6 @@
 # Learn
 
-[Operations](README.md) · Evolve · Experimental · ordered2 and compute
+[Operations](README.md) · Evolve · ordered2 and compute
 
 Let an operation add a connection that nobody typed in.
 

@@ -111,7 +111,8 @@ pub struct Session<O: Operations> {
     memo: Memo<O::Value>,
     /// What trials read of the graph.
     rows: Rows,
-    archive: Option<Arc<dyn Recall<O::Value>>>,
+    /// What is saved, to look for results there.
+    saved: Option<Arc<dyn Recall<O::Value>>>,
     meter: Meter,
     /// Whether an evolution decides where one call ends and the next begins.
     is_driven: bool,
@@ -178,7 +179,7 @@ impl<O: Operations> Session<O> {
             state: State::new(graph.commit(), options.budget.logical),
             memo: Memo::new(options.remembered),
             rows: Rows::default(),
-            archive: None,
+            saved: None,
             meter,
             is_driven: false,
             is_remaking: false,
@@ -208,7 +209,7 @@ impl<O: Operations> Session<O> {
         graph: &Graph<'_>,
         options: Options,
         evidence: Evidence<O::Value>,
-        archive: Option<Arc<dyn Recall<O::Value>>>,
+        saved: Option<Arc<dyn Recall<O::Value>>>,
     ) -> Result<Self, Refusal<O::Error>> {
         let mut session = Self::new(ops, graph, options)?;
         if evidence.ticks() > 0 {
@@ -218,7 +219,7 @@ impl<O: Operations> Session<O> {
         session.state.revisions =
             super::revisions::Revisions::fixed(graph.commit(), evidence.ticks());
         session.state.evidence = evidence;
-        session.archive = archive;
+        session.saved = saved;
         Ok(session)
     }
     /// Run the ticks on these commits, each from its tick on, while nothing is known
@@ -534,11 +535,6 @@ impl<O: Operations> Session<O> {
             self.state.drop_tick(tick);
         }
     }
-    /// Superseded results still remembered, with their true causes.
-    #[cfg(feature = "sqlite")]
-    pub(super) fn superseded(&self) -> impl Iterator<Item = &Kept<O::Value>> {
-        self.memo.iter()
-    }
     fn current(&self, tick: u64, node: Id) -> Option<&Kept<O::Value>> {
         self.state.current((tick, node))
     }
@@ -718,7 +714,8 @@ impl<O: Operations> Session<O> {
         Ok(nodes)
     }
     /// Give up results at ticks before the given one to save memory. They are
-    /// computed again if something needs them. Evidence is always kept.
+    /// computed again if something needs them, which is logical work, also for one that
+    /// was [lost](Status::Lost) before. Evidence is always kept.
     ///
     /// This looks at every occurrence each time, whatever it gives up, and no
     /// budget bounds it. So release many ticks at once rather than one after
@@ -779,7 +776,7 @@ impl<O: Operations> Session<O> {
             lost: Some(&self.state.lost),
             topics: &self.state.topics,
             memo: &self.memo,
-            archive: self.archive.as_deref().filter(|_| self.state.is_lent),
+            saved: self.saved.as_deref().filter(|_| self.state.is_lent),
             meter: &self.meter,
             shares: true,
             schedule: self.options.schedule,

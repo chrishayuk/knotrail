@@ -1,6 +1,6 @@
 # Verify
 
-[Operations](README.md) · Persist · Experimental · ordered2 and compute
+[Operations](README.md) · Persist · ordered2 and compute
 
 Check stored data before trusting graph reads.
 

@@ -1,4 +1,4 @@
-//! Experimental incremental execution over `ordered2` graphs.
+//! Incremental execution over `ordered2` graphs. The API can change before 1.0.
 //!
 //! An occurrence is an operation and its ordered uses are its inputs. The
 //! consumer supplies what operations do through [`Operations`]. This module
@@ -37,15 +37,13 @@
 //!
 //! | Layer | Modules |
 //! |---|---|
-//! | What a caller holds | `evolution`, `session`, `probe`, `archive`, `trace` |
+//! | What a caller holds | `evolution`, `session`, `probe`, `sessions`, `trace` |
 //! | What a session was told | `log` |
 //! | What must run | `reach`, `order`, `pass`, `step`, `trail` |
 //! | What is kept beside a graph | `index` |
 //! | What is known | `state`, `revisions`, `editors`, `evidence`, `timeline`, `stale`, `memo`, `rows` |
 //! | What a call may spend | `budget`, `meter` |
 //! | Identity and the consumer's side | `cause`, `operation`, `refusal` |
-#[cfg(feature = "sqlite")]
-mod archive;
 mod basis;
 mod budget;
 mod cause;
@@ -66,7 +64,6 @@ mod options;
 mod order;
 mod pass;
 mod probe;
-mod progress;
 mod reach;
 mod refusal;
 mod revisions;
@@ -85,8 +82,6 @@ mod trail;
 mod unread;
 mod unwind;
 
-#[cfg(feature = "sqlite")]
-pub use archive::{Archive, Resumed, Unresumed, Written};
 pub use basis::{Basis, Given, Used};
 pub use budget::{Budget, Measure, Resource, Spent, Stop, Work};
 pub use cause::CAUSE_VERSION;

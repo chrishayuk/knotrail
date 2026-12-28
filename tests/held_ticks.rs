@@ -3,8 +3,8 @@
 //! One evolution has a limit that changes all the time and its twin has none. Each
 //! call ends the same for both, is charged the same and leaves the same log.
 //!
-//! Nothing is released by hand here. That is a known gap: to restore something that was
-//! dropped can take something that was released, which is charged to the call.
+//! Both release results by hand as well. To restore something that was dropped can take
+//! something that was released. The call pays for that only if it needs it itself.
 #[path = "learning/history.rs"]
 #[allow(dead_code)]
 mod history;
@@ -29,6 +29,7 @@ struct Met {
     refused: usize,
     over_budget: usize,
     restored: usize,
+    released: usize,
     dropped: usize,
 }
 #[test]
@@ -40,7 +41,10 @@ fn a_limit_changes_no_answer_and_no_charge() {
     println!("{met:?}");
     assert!(met.accepted > 1000 && met.refused > 100, "{met:?}");
     assert!(met.over_budget > 50, "{met:?}");
-    assert!(met.restored > 200 && met.dropped > 1000, "{met:?}");
+    assert!(
+        met.restored > 200 && met.dropped > 1000 && met.released > 300,
+        "{met:?}"
+    );
 }
 fn history_of(seed: u64, met: &mut Met) {
     let mut r = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x5A);
@@ -62,6 +66,17 @@ fn history_of(seed: u64, met: &mut Met) {
         let evaluation = [Evaluation::Eager, Evaluation::OnDemand][r.next(2) as usize];
         for e in &mut pair {
             e.change_options(|o| o.evaluation = evaluation);
+        }
+        let schedule = [Schedule::Waves, Schedule::OneByOne][r.next(2) as usize];
+        for e in &mut pair {
+            e.change_options(|o| o.schedule = schedule);
+        }
+        if r.next(6) == 0 {
+            let before = r.next(pair[0].session().ticks() + 1);
+            for e in &mut pair {
+                e.release(&store, before).unwrap();
+            }
+            met.released += 1;
         }
         let most = if r.next(5) == 0 { r.next(40) } else { u64::MAX };
         let ticks = pair[0].session().ticks();

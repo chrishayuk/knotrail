@@ -494,6 +494,25 @@ fn an_evolution_that_lost_a_tick_opens_only_under_its_own_methods() {
     desk.evolve(&sessions, Works::new(SAME)).unwrap();
 }
 
+/// What stays open: a save does not look for a lost row of a tick that it does not need.
+/// Whoever opens under other methods is told, and the own ones go on.
+#[test]
+fn a_lost_row_of_an_old_tick_is_named_when_other_methods_open() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let mut e = desk.learnt(Works::new(PLAIN), &TOLD);
+    desk.save(&sessions, &mut e);
+    desk.run("DELETE FROM knotrail_tick WHERE tick=0");
+    e.observe(&mut desk.store, [(SOURCE, 60)]).unwrap();
+    desk.save(&sessions, &mut e);
+    let refused = desk.evolve(&sessions, Works::new(SAME)).unwrap_err();
+    let is_named = matches!(refused, Unopened::Saved(Failed::Tick(0)));
+    assert!(is_named, "{refused:?}");
+    let mut again = desk.evolve(&sessions, Works::new(PLAIN)).unwrap();
+    again.settle(&desk.store).unwrap();
+    assert_same(again.session(), e.session(), "under its own methods");
+}
+
 /// Adds what makes the editor of [`Desk::late`] learn a tick later.
 const SIX: Kernels = &[(CHANGED, "six", 6)];
 impl Desk {
@@ -522,14 +541,23 @@ impl Desk {
         e.intervene(&mut self.store, 1, SOURCE, Some(10)).unwrap();
         e
     }
-    /// Made from nothing but the log, which names no methods.
-    fn made_again(&mut self, kernels: Kernels) -> Evolution<Works> {
+    /// The log with the commits in the rows of ticks, if all of these are there.
+    fn log(&self) -> Log {
         let mut db = self.db();
         let log = tables::load(&db.transaction().unwrap(), &self.repo.lineage(), NAME);
-        let log = log.unwrap().unwrap();
+        log.unwrap().unwrap()
+    }
+    fn make(&mut self, log: &Log, kernels: Kernels) -> Result<Evolution<Works>, Unmade<()>> {
         let (ops, store) = (Works::new(kernels), &mut self.store);
-        let made = log.evolution(ops, &Bytes, store, LIMITS, Budget::UNLIMITED);
-        made.unwrap()
+        log.evolution(ops, &Bytes, store, LIMITS, Budget::UNLIMITED)
+    }
+    /// Made from nothing but the entries, which name no methods.
+    fn made_again(&mut self, kernels: Kernels) -> Evolution<Works> {
+        let log = self.log();
+        let entries = log.entries().iter();
+        let entries = entries.map(|entry| (entry.as_bytes().to_vec(), entry.digest()));
+        let log = Log::read(entries).unwrap();
+        self.make(&log, kernels).unwrap()
     }
     fn db(&self) -> Connection {
         Connection::open(self.scratch.0.join("graph")).unwrap()
@@ -598,6 +626,15 @@ fn a_save_moves_no_saved_tick_that_no_entry_explains() {
             let mut other = desk.made_again(SIX);
             assert_eq!(e.session().revision(), other.session().revision());
             assert_ne!(ran(&e, 2), ran(&other, 2));
+            // With the rows it is not even made, so only entries alone come to a save.
+            let log = desk.log();
+            match desk.make(&log, SIX).unwrap_err() {
+                Unmade::OtherCommit {
+                    tick, logged, made, ..
+                } => assert_eq!((tick, logged, made), (2, ran(&e, 2), ran(&other, 2))),
+                other => panic!("{other:?}"),
+            }
+            desk.make(&log, PLAIN).unwrap();
             told(&mut other, &mut desk.store);
             let before = desk.all();
             let saved = desk.try_save(&sessions, &mut other, is_plain);

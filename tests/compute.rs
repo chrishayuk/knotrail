@@ -342,12 +342,12 @@ fn through_a_file(
     capacity: u64,
     place: &Place,
 ) -> Session<Signals> {
-    let archive = place.open(capacity);
-    archive.save(NAME, store, s).unwrap();
-    assert!(archive.held() <= capacity);
-    drop(archive);
-    let archive = place.open(capacity);
-    let resumed = archive.resume(
+    let shelf = place.open(capacity);
+    shelf.save(NAME, store, s).unwrap();
+    assert!(shelf.held() <= capacity);
+    drop(shelf);
+    let shelf = place.open(capacity);
+    let resumed = shelf.resume(
         NAME,
         Signals::new(s.operations().values),
         store,
@@ -369,18 +369,18 @@ fn an_opened_session_runs_only_what_the_file_lost() {
         s
     });
     let place = Place::new();
-    let resume = |archive: &Shelf<Bits>| {
-        let resumed = archive.resume(NAME, Signals::default(), &store, LIMITS);
+    let resume = |shelf: &Shelf<Bits>| {
+        let resumed = shelf.resume(NAME, Signals::default(), &store, LIMITS);
         resumed.unwrap().unwrap()
     };
-    let archive = place.open(1 << 20);
-    assert!(archive
+    let shelf = place.open(1 << 20);
+    assert!(shelf
         .resume(NAME, Signals::default(), &store, LIMITS)
         .unwrap()
         .is_none());
-    archive.save(NAME, &store, &mut s).unwrap();
+    shelf.save(NAME, &store, &mut s).unwrap();
 
-    let mut intact = resume(&archive);
+    let mut intact = resume(&shelf);
     let trace = intact.settle(&g).unwrap();
     assert_eq!(ran(&intact), 0);
     assert!(trace.events().next().is_none(), "all of it holds");
@@ -388,15 +388,15 @@ fn an_opened_session_runs_only_what_the_file_lost() {
 
     // Damage costs a rerun, is counted, and the next save repairs it.
     assert!(place.sql("UPDATE knotrail_result SET value=randomblob(16) WHERE number=2") == 1);
-    let mut damaged = resume(&archive);
+    let mut damaged = resume(&shelf);
     damaged.settle(&g).unwrap();
-    assert_eq!((ran(&damaged), archive.sessions.rejected() > 0), (1, true));
+    assert_eq!((ran(&damaged), shelf.sessions.rejected() > 0), (1, true));
     assert_same(&g, &damaged, &s);
-    archive.save(NAME, &store, &mut damaged).unwrap();
-    let met = archive.sessions.rejected();
-    let mut repaired = resume(&archive);
+    shelf.save(NAME, &store, &mut damaged).unwrap();
+    let met = shelf.sessions.rejected();
+    let mut repaired = resume(&shelf);
     repaired.settle(&g).unwrap();
-    assert_eq!((ran(&repaired), archive.sessions.rejected()), (0, met));
+    assert_eq!((ran(&repaired), shelf.sessions.rejected()), (0, met));
 
     // Without any saved result everything runs, and nothing else differs.
     let other = Place::new();
@@ -410,7 +410,7 @@ fn an_opened_session_runs_only_what_the_file_lost() {
 
     // Evidence is not a cache. Damage to it is refused.
     place.sql("UPDATE knotrail_log SET entry=zeroblob(length(entry))");
-    assert!(archive
+    assert!(shelf
         .resume(NAME, Signals::default(), &store, LIMITS)
         .is_err());
 }

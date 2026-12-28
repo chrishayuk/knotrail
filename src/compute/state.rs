@@ -6,7 +6,6 @@ use super::{
     index::{Base, Side},
     log::{Note, Notes},
     order::Order,
-    progress::Progress,
     reach::Difference,
     revisions::Revisions,
     stale::Stale,
@@ -47,7 +46,6 @@ pub(super) struct State<V> {
     /// [`super::Session::skip_provenance`].
     pub order: Option<Order>,
     pub topics: Topics,
-    pub progress: Progress,
     pub notes: Notes<V>,
     /// What the call under way was told. It becomes a note if that succeeds.
     told: Option<Note<V>>,
@@ -101,8 +99,9 @@ fn is_last(tick: u64, ticks: u64) -> bool {
 ///   rely on nothing here. An evolution leaves out what the same call put in doubt,
 ///   with everything above it. A probe that adds a tick leaves case 3 as it was.
 /// - **Stopping early** where values stay the same needs that nothing is in doubt.
-/// - **Establishing** a result establishes what it reads first. So it never makes a
-///   new case, and once nothing is in doubt there is none.
+/// - **Establishing** a result establishes what it reads first. Only what was released
+///   and is read by nothing but what is lost stays in doubt, which is the first case.
+///   So this never makes a new case, and once nothing is in doubt there is none.
 /// - **A save** writes down whether anything that holds has no row, and dropping a row
 ///   later for room does too. Opening compares the rows with their count. If all are
 ///   there, what has none was in doubt. If not, everything that has none is lost.
@@ -203,7 +202,6 @@ impl<V> State<V> {
             delays: Delays::default(),
             order: None,
             topics: Topics::default(),
-            progress: Progress::default(),
             notes: Notes::new(revision, limit),
             told: None,
             trial: None,
@@ -454,15 +452,7 @@ impl<V> State<V> {
             trial.results.push((place, old));
         }
         self.touch(place);
-        let cause = new.as_ref().map(|new| new.kept.cause);
-        if let Some(cause) = cause.filter(|cause| self.results.find(cause).is_none()) {
-            self.progress.add(cause);
-        }
-        let dropped = self.results.set(place, self.evidence.ticks(), new);
-        if let Some(dropped) = &dropped {
-            self.progress.drop(&dropped.cause);
-        }
-        dropped
+        self.results.set(place, self.evidence.ticks(), new)
     }
     /// Whatever a saved row says of a place no longer counts.
     fn touch(&mut self, (tick, node): Place) {
@@ -675,8 +665,6 @@ impl<V> State<V> {
         for (node, start, end) in self.results.release(before.min(ticks), ticks) {
             self.doubt(node, start, end);
         }
-        let results = &self.results;
-        self.progress.retain(|cause| results.find(cause).is_some());
     }
     /// Drop results that hold only at ticks before the given one, which is not after the
     /// last. They are lost: whoever needs one restores it. What was in doubt for
@@ -685,15 +673,11 @@ impl<V> State<V> {
         debug_assert!(self.trial.is_none() && self.probe.is_none());
         let ticks = self.evidence.ticks();
         debug_assert!(before < ticks);
-        let dropped = self.results.drop_ended(before);
-        for (node, start, end) in dropped.ranges {
+        for (node, start, end) in self.results.drop_ended(before) {
             for (from, to) in self.stale.gaps(node, start, end) {
                 self.stale.insert(node, from, to, ticks);
                 self.lost.insert(node, from, to, ticks);
             }
-        }
-        for cause in &dropped.causes {
-            self.progress.forget(cause);
         }
     }
     /// Give up every result, because one of them was found to be wrong. It can hold
@@ -708,7 +692,6 @@ impl<V> State<V> {
     pub fn drop_tick(&mut self, tick: u64) {
         self.evidence.truncate(tick);
         self.revisions.truncate(tick);
-        self.progress.truncate(tick);
     }
 }
 

@@ -149,7 +149,7 @@ fn a_change_does_not_leave_evidence_without_its_occurrence() {
         assert_eq!(evolution.session().revision(), tip);
     }
 }
-/// The archive keeps no results, so whatever is computed runs.
+/// The shelf keeps no results, so whatever is computed runs.
 #[cfg(feature = "sqlite")]
 #[test]
 fn the_first_tick_after_a_restart_does_not_compute_the_past() {
@@ -170,12 +170,10 @@ fn the_first_tick_after_a_restart_does_not_compute_the_past() {
     let file = env::temp_dir().join(format!("knotrail-rest-{}", process::id()));
     let mut store = Store::new();
     let mut unsaved = learned(&mut store);
-    let archive = shelf::Shelf::open(&file, Bits, 0);
-    archive
-        .save_evolution("rest", &store, &mut unsaved)
-        .unwrap();
+    let shelf = shelf::Shelf::open(&file, Bits, 0);
+    shelf.save_evolution("rest", &store, &mut unsaved).unwrap();
 
-    let resumed = archive.resume_evolution("rest", Toy::default(), &mut store, LIMITS);
+    let resumed = shelf.resume_evolution("rest", Toy::default(), &mut store, LIMITS);
     let mut resumed = resumed.unwrap().unwrap();
     // Those that count need every tick before, and so do editors.
     runs(&resumed);
