@@ -342,8 +342,11 @@ fn learning_again_makes_progress_or_says_what_was_too_little() {
                     calls += 1;
                 }
                 Err(refusal) => {
-                    let named = Refusal::Budget(Measure::Logical, Resource::Operations);
-                    assert_eq!(refusal, named);
+                    let Refusal::NoProgress { tick, needs, .. } = refusal else {
+                        panic!("{refusal}");
+                    };
+                    assert_eq!(tick, Some(done));
+                    assert!(needs.operations > operations);
                     if calls > 0 {
                         assert_eq!(opened.trust(), before);
                     }
@@ -819,4 +822,87 @@ fn a_taken_name_does_not_stop_completing() {
     assert_eq!(opened.trust(), Trust::Unquestioned);
     assert_eq!(tip(&desk, &name), Some(desk.first));
     assert_eq!(tip(&desk, &format!("{name}/2")), Some(old));
+}
+/// With what a refusal says that is needed, the next call comes further, until all is
+/// learned. So nobody has to guess, whatever it was that was too little.
+#[test]
+fn what_is_needed_is_enough_to_go_on() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let right = desk.evolution(0);
+    drop(desk.misled());
+    let copy = desk.scratch.0.join("copy");
+    desk.repo.backup(&copy).unwrap();
+    let only = |resource, most| {
+        let mut work = Work::UNLIMITED;
+        match resource {
+            Resource::Operations => work.operations = most,
+            Resource::Reads => work.reads = most,
+            Resource::Cost => work.cost = most,
+            Resource::Bytes => work.bytes = most,
+            Resource::Edits => work.edits = most,
+            _ => unreachable!(),
+        }
+        work
+    };
+    let resources = [
+        Resource::Operations,
+        Resource::Reads,
+        Resource::Cost,
+        Resource::Bytes,
+        Resource::Edits,
+    ];
+    let mut refusals = [0; 3];
+    for (index, asked) in [Measure::Pass, Measure::Logical, Measure::Physical]
+        .into_iter()
+        .enumerate()
+    {
+        for resource in resources {
+            if asked == Measure::Pass && resource != Resource::Operations {
+                continue;
+            }
+            let mut opened = desk.open_as(NAME, LIMITS);
+            let (mut most, mut before) = (0, 0);
+            loop {
+                opened.change_options(|options| match asked {
+                    Measure::Pass => options.operations = most as usize,
+                    Measure::Logical => options.budget.logical = only(resource, most),
+                    _ => options.budget.physical = only(resource, most),
+                });
+                match opened.learn_again(&mut desk.store) {
+                    Ok(relearned) if relearned.is_complete() => break,
+                    Ok(_) => {}
+                    Err(Refusal::NoProgress {
+                        measure,
+                        resource: named,
+                        needs,
+                        allowed,
+                        tick,
+                    }) => {
+                        assert_eq!((measure, named), (asked, resource));
+                        assert_eq!(allowed.of(resource), most);
+                        assert!(needs.of(resource) > most, "{asked} {resource}");
+                        if tick.is_none() {
+                            before += 1;
+                        }
+                        most = needs.of(resource);
+                        refusals[index] += 1;
+                    }
+                    Err(refusal) => panic!("{asked} {resource}: {refusal}"),
+                }
+            }
+            // To begin takes a known number of looks and nothing else.
+            let is_looking = (asked, resource) == (Measure::Physical, Resource::Reads);
+            assert_eq!(before, u32::from(is_looking), "{asked} {resource}");
+            opened.change_options(|options| *options = LIMITS);
+            desk.save_as(NAME, &mut opened).unwrap();
+            assert!(commits(&opened) == commits(&right), "{asked} {resource}");
+            desk.repo = Repository::open(&copy, Durability::System).unwrap();
+            let next = desk.scratch.0.join(format!("{asked}-{resource}"));
+            desk.repo.backup(&next).unwrap();
+            desk.repo = Repository::open(&next, Durability::System).unwrap();
+            desk.sessions = Arc::new(Sessions::of(&mut desk.repo, Bits, ROOMY).unwrap());
+        }
+    }
+    assert!(refusals.iter().all(|times| *times > 0), "{refusals:?}");
 }

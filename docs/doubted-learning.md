@@ -87,7 +87,7 @@ L1. The old results go first, so there is one working set and not two.
 
 L2. Every tick is derived anew from the evidence, from 0 on, on the base of now. It never stops where a graph equals the recorded one. It uses no shared result and no earlier checkpoint.
 
-L3. It keeps to the limits of the caller. If operations run out, it says how many ticks of how many are done, and the next call goes on. If the graphs do not fit, it is refused with the size that it needs.
+L3. It keeps to the limits of the caller. If operations run out, it says how many ticks of how many are done, and the next call goes on. If not even one tick fits, it is refused with the size that it needs at least, by the measure that was too small: the size of a pass or a budget. What an operation needs is only known once it is asked, so with that size it comes further, and it can turn out to need more. To begin needs a look at every use, and that number is exact.
 
 L4. It takes corrections that apply before it begins, and only those. A correction can name an occurrence that only the wrong graph had, and that would otherwise be refused for good. What was learned before the tick of a correction stays.
 

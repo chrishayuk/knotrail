@@ -67,7 +67,8 @@ impl Payer {
     fn pays(&self, place: Place) -> bool {
         self.0.as_ref().is_none_or(|own| own.contains(&place))
     }
-    /// How many of those known the call itself has to examine.
+    /// How many of those known the call itself has to examine. Reuse counts too, so a
+    /// refusal does not depend on what was kept. What is only restored is bounded apart.
     fn examined(&self, known: &BTreeSet<Place>) -> usize {
         self.0.as_ref().map_or(known.len(), BTreeSet::len)
     }
@@ -135,7 +136,9 @@ fn one_by_one<O: Operations>(
     let mut next: Vec<Place> = wanted.into_iter().rev().collect();
     let mut waiting = BTreeSet::new();
     while let Some(place) = next.pop() {
-        within(limits, payer.examined(&known))?;
+        context
+            .meter
+            .pass(payer.examined(&known), limits.operations)?;
         if fresh.contains_key(&place) {
             continue;
         }
@@ -161,7 +164,9 @@ fn one_by_one<O: Operations>(
             }
         }
     }
-    within(limits, payer.examined(&known))?;
+    context
+        .meter
+        .pass(payer.examined(&known), limits.operations)?;
     Ok(fresh)
 }
 /// In waves of operations that can run at the same time. Inputs are discovered
@@ -180,7 +185,9 @@ fn in_waves<O: Operations>(
     let mut ready = wanted.clone();
     let mut known = wanted;
     while !ready.is_empty() {
-        within(limits, payer.examined(&known))?;
+        context
+            .meter
+            .pass(payer.examined(&known), limits.operations)?;
         let wave: Vec<Place> = std::mem::take(&mut ready).into_iter().collect();
         let found = attempt(context, limits, &fresh, &mut Earlier::new(), payer, &wave)?;
         let mut needed = vec![];
@@ -211,7 +218,9 @@ fn in_waves<O: Operations>(
         let work = payer.need(context, &fresh, &needed);
         context.meter.charge(work, Work::default())?;
     }
-    within(limits, payer.examined(&known))?;
+    context
+        .meter
+        .pass(payer.examined(&known), limits.operations)?;
     // Whatever is still waiting is waiting for itself.
     match fresh.len() == known.len() {
         true => Ok(fresh),
@@ -341,14 +350,6 @@ fn attempt<O: Operations>(
     meter.charge(logical, physical)?;
     meter.restore(restoring)?;
     Ok(found)
-}
-/// Reuse counts too, so a refusal does not depend on what was kept. What is only
-/// restored is bounded apart.
-fn within<E>(limits: Limits, examined: usize) -> Result<(), Refusal<E>> {
-    match examined > limits.operations {
-        true => Err(Refusal::Limit),
-        false => Ok(()),
-    }
 }
 /// What a result takes once it is there.
 fn size<O: Operations>(context: &Context<'_, '_, O>, done: &Done<O::Value>) -> Work {
