@@ -4,14 +4,17 @@ use super::Session;
 #[cfg(feature = "sqlite")]
 use crate::compute::log::{tables::NOTHING, Verdict};
 use crate::{
-    compute::{log::Note, state::State, Absent, Operations, Place, Refusal},
+    compute::{log::Note, memo::Lent, state::State, Absent, Operations, Place, Refusal},
     ordered2::Graph,
     Pin,
 };
-use std::mem;
+use std::{
+    mem,
+    sync::atomic::{AtomicBool, Ordering::Relaxed},
+};
 
 /// What a session knows of doubt.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Debug, Default)]
 pub(in crate::compute) struct Doubt {
     /// How often it was told of a refutation. What was learned again before the last one
     /// does not count.
@@ -23,6 +26,8 @@ pub(in crate::compute) struct Doubt {
     /// The refutations when it began, if it was told before its first tick.
     #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
     begun: Option<Pin>,
+    /// Set by a lookup that found out about another refutation. See [`Session::notice`].
+    is_heard: AtomicBool,
     /// Whether graphs that it learned may come from a wrong result.
     is_doubtful: bool,
     /// The commit that it followed before everything was learned again, while the save
@@ -33,10 +38,37 @@ impl<O: Operations> Session<O> {
     pub(in crate::compute) fn is_doubtful(&self) -> bool {
         self.doubt.is_doubtful
     }
+    /// The same, or a lookup of the last call found out and the next call will be refused.
+    pub(in crate::compute) fn will_be_doubtful(&self) -> bool {
+        self.is_doubtful() || self.is_driven && self.doubt.is_heard.load(Relaxed)
+    }
     /// A result was found to be wrong. Only an evolution learns from results.
     pub(in crate::compute) fn question(&mut self) {
         self.doubt.times += 1;
         self.doubt.is_doubtful |= self.is_driven;
+    }
+    /// What the repository says of refutations while this is opened. Lookups compare with it.
+    #[cfg(feature = "sqlite")]
+    pub(in crate::compute) fn knows(&mut self, refuted: Option<Pin>) {
+        self.state.sound = refuted;
+    }
+    /// Where this may look results up, and what it knows of refutations.
+    pub(in crate::compute) fn lent(&self) -> Option<Lent<'_, O::Value>> {
+        let from = self.saved.as_deref().filter(|_| self.state.is_lent)?;
+        Some(Lent {
+            from,
+            known: self.state.sound,
+            is_refuted: &self.doubt.is_heard,
+        })
+    }
+    /// At the beginning of a call: if a lookup of the last one found out that a result was
+    /// refuted, everything here is given up, and nothing is looked up before the next save.
+    pub(in crate::compute) fn notice(&mut self) {
+        if !self.state.is_probe() && mem::take(self.doubt.is_heard.get_mut()) {
+            self.give_up();
+            self.question();
+            self.state.is_lent = false;
+        }
     }
     /// How often that happened.
     pub(in crate::compute) fn questioned(&self) -> u64 {
@@ -89,7 +121,8 @@ impl<O: Operations> Session<O> {
         self.doubt.is_doubtful = false;
     }
     /// Refuse a change while graphs are in doubt. Whoever follows a log does what it says.
-    pub(in crate::compute) fn is_changeable(&self) -> Result<(), Refusal<O::Error>> {
+    pub(in crate::compute) fn is_changeable(&mut self) -> Result<(), Refusal<O::Error>> {
+        self.notice();
         match self.doubt.is_doubtful && !self.is_remaking {
             true => Err(Refusal::Doubtful),
             false => Ok(()),

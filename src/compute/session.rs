@@ -320,6 +320,7 @@ impl<O: Operations> Session<O> {
             self.rows.begin(self.revision());
         }
         if !self.is_driven {
+            self.notice();
             self.restart();
         }
     }
@@ -784,7 +785,7 @@ impl<O: Operations> Session<O> {
             lost: Some(&self.state.lost),
             topics: &self.state.topics,
             memo: &self.memo,
-            saved: self.saved.as_deref().filter(|_| self.state.is_lent),
+            saved: self.lent(),
             meter: &self.meter,
             shares: true,
             schedule: self.options.schedule,

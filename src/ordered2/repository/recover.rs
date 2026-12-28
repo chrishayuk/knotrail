@@ -290,8 +290,8 @@ impl Repository {
     /// system clock, on which nothing rests. Backups keep it, and [`Self::check_heads`]
     /// gives it.
     ///
-    /// It copies the whole file first, so it also refuses if a page of an index or of saved
-    /// results cannot be read, though neither is taken over.
+    /// It copies the whole file first, so it also refuses if a page of an index, of saved
+    /// results or of what is known of refutations cannot be read, though nobody needs these.
     ///
     /// If this is refused, take the last good backup. Without one, open a copy and load with
     /// [`Verify::OnRead`], ask [`verify_history`](crate::ordered2::verify_history) for each

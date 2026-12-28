@@ -234,17 +234,42 @@ fn row_of(tx: &Connection, owner: &[u8]) -> Result<Option<Vec<u8>>, Failed> {
     }
     let mut find = tx.prepare_cached(sql::DOUBT)?;
     let columns = |r: &rusqlite::Row<'_>| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?));
-    let found = find.query_row([owner], columns).optional()?;
+    let found = unless_damaged(find.query_row([owner], columns).optional())?.flatten();
     let whole = found.filter(|(content, is)| seal_of(owner, content)[..] == is[..]);
     Ok(whole.map(|(content, _)| content))
 }
+/// None if SQLite finds the table damaged, or what is in it is of another kind. Nobody
+/// needs it, so it stops nothing. That it could not be read just then is an error.
+fn unless_damaged<T>(done: rusqlite::Result<T>) -> Result<Option<T>, Failed> {
+    use rusqlite::{Error::InvalidColumnType, ErrorCode::DatabaseCorrupt};
+    match done {
+        Ok(done) => Ok(Some(done)),
+        Err(InvalidColumnType(..)) => Ok(None),
+        Err(e) if e.sqlite_error_code() == Some(DatabaseCorrupt) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+/// If the table is damaged nothing is written. What it says does not fit the rest then,
+/// so whoever reads it asks the logs, and whoever learned again has to do so once more
+/// after a restart.
 fn set_row(tx: &Connection, owner: &[u8], content: &[u8]) -> Result<(), Failed> {
     if !has_table(tx, TABLE)? {
         tx.execute_batch(sql::DOUBT_SCHEMA)?;
     }
     let row = params![owner, content, seal_of(owner, content)];
-    tx.prepare_cached(sql::SET_DOUBT)?.execute(row)?;
+    unless_damaged(tx.prepare_cached(sql::SET_DOUBT)?.execute(row))?;
     Ok(())
+}
+/// Whether whoever wrote the shared results last knew of these refutations. **Results
+/// that somebody else wrote never count again,** since nobody compared them.
+pub(super) fn is_vouched(tx: &Connection, refuted: Refutations) -> Result<bool, Failed> {
+    if refuted == NOTHING {
+        return Ok(true);
+    }
+    match kept(tx)? {
+        Some(kept) => Ok(kept.results == derived_digest(tx, RESULTS)?),
+        None => Ok(false),
+    }
 }
 /// An evolution whose graphs count, for its row.
 pub(super) struct Trusted {
@@ -256,17 +281,30 @@ pub(super) struct Trusted {
     pub old: Option<Pin>,
 }
 /// What a save finds before it writes, for the row that it leaves behind.
-pub(super) struct Before(Option<List>);
+pub(super) struct Before {
+    list: Option<List>,
+    is_vouched: bool,
+}
 impl Before {
     pub fn read(tx: &Transaction<'_>) -> Result<Self, Failed> {
-        list(tx).map(Self)
+        let list = list(tx)?;
+        let refuted = list.as_ref().map(List::digest);
+        Ok(Self {
+            is_vouched: refuted.map_or(Ok(false), |refuted| is_vouched(tx, refuted))?,
+            list,
+        })
     }
     pub fn refutations(&self) -> Option<Refutations> {
-        self.0.as_ref().map(List::digest)
+        self.list.as_ref().map(List::digest)
+    }
+    /// Whether the shared results may stay. If not, the save drops all of them, or the
+    /// row that it writes would vouch for what nobody compared.
+    pub fn is_vouched(&self) -> bool {
+        self.is_vouched
     }
     /// The log that begins with this entry has so many refutations now.
     pub fn count(&mut self, begin: Pin, refuted: u64) {
-        if let Some(list) = self.0.as_mut().filter(|_| refuted > 0) {
+        if let Some(list) = self.list.as_mut().filter(|_| refuted > 0) {
             list.join(List(BTreeMap::from([(begin, refuted)])));
         }
     }
@@ -274,7 +312,7 @@ impl Before {
     /// results. Nothing is written if the refutations are not known, or outside of a
     /// repository.
     pub fn keep(self, tx: &Transaction<'_>, trusted: Option<Trusted>) -> Result<(), Failed> {
-        let (Some(list), Some(sessions)) = (self.0, sessions_now(tx)?) else {
+        let (Some(list), Some(sessions)) = (self.list, sessions_now(tx)?) else {
             return Ok(());
         };
         let refuted = list.digest();

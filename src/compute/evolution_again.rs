@@ -12,7 +12,7 @@ use super::{
     session::Session,
     state::State,
     unwind::concluded,
-    Evolve, Operations, Place, Refusal, Trace,
+    Absent, Evolve, Operations, Place, Refusal, Trace,
 };
 use crate::{
     ordered2::{commit, Commit, Graph, Store},
@@ -123,7 +123,7 @@ impl<O: Evolve> Evolution<O> {
                 },
                 ticks: self.session().ticks(),
             },
-            None if self.session().is_doubtful() => Trust::Doubtful,
+            None if self.session().will_be_doubtful() => Trust::Doubtful,
             None => Trust::Unquestioned,
         }
     }
@@ -132,7 +132,8 @@ impl<O: Evolve> Evolution<O> {
     /// again before counts for nothing, and the evolution stays as it is.
     ///
     /// The corrections apply before anything is learned. One can be for an occurrence
-    /// that only the wrong graphs had. A withdrawal needs a recorded observation, or it is
+    /// that only the wrong graphs had. One for an occurrence that these do not have is
+    /// refused as [`Absent::Occurrence`]. Correct it after the save that completes this. A withdrawal needs a recorded observation, or it is
     /// refused as [`Absent::Observation`](super::Absent::Observation).
     ///
     /// Refused as [`Error::Unsupported`] unless the evolution is
@@ -144,6 +145,7 @@ impl<O: Evolve> Evolution<O> {
         corrections: impl IntoIterator<Item = (u64, Id, Amend<O::Value>)>,
     ) -> Outcome<(), O> {
         let session = self.session_mut();
+        session.notice();
         if !session.is_doubtful() || session.state().is_probe() {
             return Err(Error::Unsupported.into());
         }
@@ -152,6 +154,10 @@ impl<O: Evolve> Evolution<O> {
         for (tick, node, amend) in corrections {
             let place = (tick, node);
             session.can_correct(place, !matches!(amend, Amend::Replace(_)))?;
+            let graph = Graph::named(store, session.pin(tick)?)?;
+            if graph.occurrence(node)?.is_none() {
+                return Err(Absent::Occurrence { node, tick }.into());
+            }
             let correction = match amend {
                 Amend::Replace(value) => Correction::Replace(value.map(Arc::new)),
                 Amend::Withdraw => Correction::Withdraw(true),
@@ -199,6 +205,7 @@ impl<O: Evolve> Evolution<O> {
     /// Every operation that it needs runs again, and no saved result is looked up.
     pub fn learn_again(&mut self, store: &mut Store<'_>) -> Outcome<Relearned, O> {
         store.trim();
+        self.session_mut().notice();
         match self.again.as_ref().filter(|again| self.is_outdated(again)) {
             // With what the caller asked for. Nothing that was learned is kept.
             Some(again) => {

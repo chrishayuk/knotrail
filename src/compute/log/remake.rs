@@ -242,6 +242,9 @@ impl Log {
     /// `Sessions::open_evolution` does, if the log comes from `tables::load` and all rows
     /// of ticks were there. One that differs is refused as [`Unmade::OtherCommit`].
     ///
+    /// If it was [rebased](Evolution::rebase) or [learned again](Evolution::learn_again),
+    /// this starts there with all evidence from before, and no earlier commit is compared.
+    ///
     /// Without these rows, for example from [`Log::read`], an earlier tick can have
     /// learned another graph that nobody notices here, since only checkpoints and
     /// receipts name the [methods](Operations::methods). A save over the same name is
@@ -270,7 +273,7 @@ impl Log {
     /// See [`Log::session_until`].
     fn evolution_until<O, C>(
         &self,
-        (end, compared): (usize, Compared<'_>),
+        (end, mut compared): (usize, Compared<'_>),
         start: &Start,
         ops: O,
         codec: &C,
@@ -282,19 +285,41 @@ impl Log {
         C: Codec<Value = O::Value>,
     {
         self.agree(Subject::Evolution, &ExecutionContract::of(&ops, codec))?;
-        let mut evolution = match start.entry() {
-            Some(entry) => {
+        let fresh = self.last_rebase(end)?;
+        // Starting anew makes every earlier checkpoint void, except one before any tick,
+        // from which there is nothing to take over.
+        let held = start.entry();
+        let held = held.filter(|held| fresh.is_none_or(|(entry, _)| entry < *held));
+        let mut from = held.unwrap_or(0);
+        let mut evolution = match (held, fresh) {
+            (Some(entry), _) => {
                 let session = self.held(entry, start, ops, codec, store, options)?;
                 Evolution::with_commits(session, store, &start.commits).map_err(refused(entry))?
             }
-            None => {
+            // Everything was learned anew there, so what was learned before says nothing.
+            // It can come from a wrong result and need not be what is learned now.
+            (None, Some((entry, base))) => {
+                let stop = options.budget.stop.clone();
+                let stop = || stop.as_ref().is_some_and(|stop| stop());
+                let evidence = self.evidence(entry as usize + 1, codec, stop)?;
+                let open = Graph::named(store, base).map_err(|e| refused(entry)(e.into()))?;
+                let session = Session::resume(ops, &open, options, evidence, None);
+                let session = session.map_err(refused(entry))?;
+                let made = Evolution::resume(session, store, &[(0, base)], 0);
+                let (evolution, _) = made.map_err(refused(entry))?;
+                let session = evolution.session();
+                let (tick, made) = (session.ticks(), session.revision());
+                compared.judge(&self.entries[entry as usize], tick, made)?;
+                from = entry;
+                evolution
+            }
+            (None, None) => {
                 let first = |e: Error| refused(0)(e.into());
                 let graph = Graph::named(store, self.entries[0].commit()).map_err(first)?;
                 Evolution::new(ops, &graph, options).map_err(refused(0))?
             }
         };
         evolution.session_mut().make();
-        let from = start.entry().unwrap_or(0);
         self.follow(from, end, codec, compared, |entry, fact| {
             let number = entry.number();
             let done = match fact {
@@ -655,26 +680,43 @@ impl Log {
             ) {
                 continue;
             }
-            if let (Fact::Rebase { .. }, Compared::Noted(first)) = (&fact, &mut compared) {
-                // Everything is learned anew from here on.
-                **first = None;
-            }
             let (tick, made) = call(entry, fact)?;
-            if made != entry.commit() {
-                if let Compared::Noted(first) = &mut compared {
-                    let held = entry.commit();
-                    first.get_or_insert(Finding::OtherCommit { tick, held, made });
-                    continue;
-                }
-                return Err(Unmade::OtherCommit {
-                    entry: number,
-                    tick,
-                    logged: entry.commit(),
-                    made,
-                });
-            }
+            compared.judge(entry, tick, made)?;
         }
         Ok(())
+    }
+    /// The last entry before an end with which an evolution started from a commit again,
+    /// and that commit.
+    fn last_rebase(&self, end: usize) -> Result<Option<(u64, Pin)>, Unread> {
+        for entry in self.entries[1..end].iter().rev() {
+            if entry.kind() != Kind::Rebase {
+                continue;
+            }
+            if let Fact::Rebase { base } = entry.fact()? {
+                return Ok(Some((entry.number(), base)));
+            }
+        }
+        Ok(None)
+    }
+}
+impl Compared<'_> {
+    fn judge<E>(&mut self, entry: &Entry, tick: u64, made: Pin) -> Result<(), Unmade<E>> {
+        let held = entry.commit();
+        if made == held {
+            return Ok(());
+        }
+        match self {
+            Self::Noted(first) => {
+                first.get_or_insert(Finding::OtherCommit { tick, held, made });
+                Ok(())
+            }
+            Self::OrRefused => Err(Unmade::OtherCommit {
+                entry: entry.number(),
+                tick,
+                logged: held,
+                made,
+            }),
+        }
     }
 }
 /// What becomes of an entry that leads to another commit than the one that it names.

@@ -674,3 +674,30 @@ fn refutations_are_found_again_without_their_table() {
         assert_eq!(refutations(&desk).as_ref(), Some(&known), "{harm}");
     }
 }
+/// A session that only runs has results of another one. Once somebody finds that one to be
+/// wrong, a lookup says so, and from the next call on nothing of it is left.
+#[test]
+fn a_running_session_gives_up_what_somebody_else_refuted() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let mut wrong = desk.session(WRONG, LIMITS);
+    desk.save(OTHER, &mut wrong);
+    let mut running = desk.open(OTHER);
+    let mut honest = desk.session(0, LIMITS);
+    assert!(seen(&running) != seen(&honest), "nothing to mend");
+    // The same results, found to be wrong under another name.
+    let mut one = desk.session(WRONG, LIMITS);
+    let receipt = desk.mark(&mut one);
+    assert!(receipt.finding.is_some());
+    assert!(one.admit(&receipt).unwrap());
+    desk.save(NAME, &mut one);
+
+    let graph = Graph::open(&desk.store, desk.first).unwrap();
+    for value in [0.625, 0.875] {
+        for session in [&mut running, &mut honest] {
+            session.observe(&graph, [(PROMPT, value)]).unwrap();
+        }
+    }
+    let [running, honest] = [&mut running, &mut honest].map(|s| settled(s, &graph));
+    assert!(running == honest);
+}

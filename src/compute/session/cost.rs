@@ -5,7 +5,7 @@ use crate::{
     compute::{
         evidence::{Evidence, Tick},
         memo::Recall,
-        timeline::Kept,
+        memo::Recalled,
     },
     ordered2::{
         commit,
@@ -78,8 +78,8 @@ impl Source for Counting {
 }
 struct NoResults;
 impl Recall<u64> for NoResults {
-    fn recall(&self, _: &Pin) -> Option<Kept<u64>> {
-        None
+    fn recall(&self, _: Option<Pin>, _: &Pin) -> Recalled<u64> {
+        Recalled::Nothing
     }
 }
 fn graph(occurrences: u64) -> Vec<Edit> {

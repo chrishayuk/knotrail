@@ -3,7 +3,8 @@
 use super::Sessions;
 use crate::{
     compute::{
-        log::tables::{self, Ear, Heard},
+        log::tables::{self, Heard},
+        memo::{Recall, Recalled},
         Budget, Call, Codec, DeclaredIndex, Evolution, Evolve, Finding, Operations, Options,
         Refusal, Session, Trust, Unmade, Unopened,
     },
@@ -254,22 +255,24 @@ fn whoever_looks_something_up_hears_of_a_refutation() {
     let mut receipt = receipt.unwrap();
     receipt.finding = Some(Finding::Result { tick: 0, node: 1 });
 
-    let mut ear = Ear::default();
-    let mut db = super::lock(sessions.reader.as_ref().unwrap());
+    let results = "SELECT count(*) FROM knotrail_result";
+    let count = |db: &rusqlite::Connection| db.query_row(results, [], |r| r.get::<_, i64>(0));
+    let reader = sessions.reader.clone().unwrap();
+    let hear = |known| super::lock(&reader).look(known, |_| ()).unwrap();
     let none = Some(tables::NOTHING);
-    let tx = db.transaction().unwrap();
-    assert_eq!(ear.hear(&tx, none).unwrap(), Heard::Same);
-    assert_eq!(ear.hear(&tx, None).unwrap(), Heard::Unsure);
+    assert_eq!(hear(none), Heard::Same(()));
+    assert_eq!(hear(None), Heard::Unsure);
     assert_eq!(session.admit(&receipt), Ok(true));
-    sessions.save(&mut repo, "one", &mut session).unwrap();
-    // This transaction still reads what was there before.
-    assert_eq!(ear.hear(&tx, none).unwrap(), Heard::Same);
-    drop(tx);
+    // What is read together with the answer is from the same time, whoever writes then.
+    let looked = super::lock(&reader).look(none, |tx| {
+        sessions.save(&mut repo, "one", &mut session).unwrap();
+        count(tx).unwrap()
+    });
+    assert_eq!(looked.unwrap(), Heard::Same(1));
     let now = repo.read(|tx| tables::refutations(tx)).unwrap();
-    let mut hear = |known| ear.hear(&db.transaction().unwrap(), known).unwrap();
     for _ in 0..2 {
         assert_eq!(hear(none), Heard::Refuted);
-        assert_eq!(hear(now), Heard::Same);
+        assert_eq!(hear(now), Heard::Same(()));
         assert_eq!(hear(None), Heard::Unsure);
     }
 
@@ -291,11 +294,38 @@ fn whoever_looks_something_up_hears_of_a_refutation() {
         // The logs still say what was refuted.
         assert_eq!(hear(none), Heard::Refuted, "{harm}");
         other.execute_batch(repair).unwrap();
-        assert_eq!(hear(now), Heard::Same, "{repair}");
+        assert_eq!(hear(now), Heard::Same(()), "{repair}");
+    }
+    // Somebody writes results and knows nothing of the row. The next save here knows, and
+    // may not vouch for them. So it drops them, and what it writes itself counts.
+    let foreign = "UPDATE knotrail_derived SET digest=randomblob(32) WHERE session=0";
+    let lost = "DELETE FROM knotrail_doubt";
+    for harm in [foreign, lost] {
+        let graph = Graph::open(&store, first).unwrap();
+        let mut two = Session::new(Given, &graph, Options::DEFAULT).unwrap();
+        two.observe(&graph, [(1, 70)]).unwrap();
+        sessions
+            .save(&mut repo, &format!("two {harm}"), &mut two)
+            .unwrap();
+        assert!(count(&other).unwrap() > 0);
+        other.execute_batch(harm).unwrap();
+        assert_eq!(hear(now), Heard::Unsure, "{harm}");
+        let mut three = Session::new(Given, &graph, Options::DEFAULT).unwrap();
+        three.observe(&graph, [(1, 80)]).unwrap();
+        sessions
+            .save(&mut repo, &format!("three {harm}"), &mut three)
+            .unwrap();
+        assert_eq!(hear(now), Heard::Same(()), "{harm}");
+        let of = |session: &Session<Given>| session.cause(0, 1).unwrap();
+        let has = |session| {
+            let found = sessions.recall(now, &of(session));
+            matches!(found, Recalled::Found(_))
+        };
+        assert_eq!((has(&two), has(&three)), (false, true), "{harm}");
     }
     // Without the row and with a damaged session nobody can tell.
     let harm = "DROP TABLE knotrail_doubt; UPDATE knotrail_session SET digest=zeroblob(32)";
     other.execute_batch(harm).unwrap();
-    assert_eq!([now, none].map(&mut hear), [Heard::Unsure; 2]);
+    assert_eq!([now, none].map(hear), [Heard::Unsure; 2]);
     fs::remove_dir_all(&dir).unwrap();
 }

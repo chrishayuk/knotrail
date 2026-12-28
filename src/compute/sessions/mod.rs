@@ -17,9 +17,8 @@ use reread::Reader;
 
 use super::{
     evidence::{Filed, Filing},
-    log::tables::{self, Failed, Gate, Ledger, SessionRow, Start},
-    memo::Recall,
-    timeline::Kept,
+    log::tables::{self, Failed, Gate, Heard, Ledger, Listener, SessionRow, Start},
+    memo::{Recall, Recalled},
     unwind::concluded,
     Checkpoint, Codec, Evolution, Evolve, Index, Log, Operations, Session, Subject,
 };
@@ -27,7 +26,6 @@ use crate::{
     ordered2::{sessions, Commit, Failure, Repository},
     Error, Pin,
 };
-use rusqlite::Connection;
 use std::{
     collections::BTreeSet,
     fmt::Write,
@@ -66,7 +64,7 @@ pub struct Sessions<C> {
     copy: Pin,
     /// Finds results by cause while the caller writes. None for a repository in
     /// memory, which has no second connection.
-    reader: Option<Arc<Mutex<Connection>>>,
+    reader: Option<Arc<Mutex<Listener>>>,
     codec: Arc<C>,
     /// The most bytes of everything derived, for all sessions together.
     capacity: u64,
@@ -121,7 +119,9 @@ impl<C: Codec + 'static> Sessions<C> {
         }
         Ok(Self {
             copy: repository.copy(),
-            reader: repository.reader()?.map(|db| Arc::new(Mutex::new(db))),
+            reader: repository
+                .reader()?
+                .map(|db| Arc::new(Mutex::new(Listener::new(db)))),
             codec: Arc::new(codec),
             capacity,
             most: u64::MAX,
@@ -531,16 +531,26 @@ fn named<O: Operations>(session: &Session<O>) -> BTreeSet<Pin> {
     named
 }
 impl<C: Codec> Recall<C::Value> for Sessions<C> {
-    fn recall(&self, cause: &Pin) -> Option<Kept<C::Value>> {
-        let reader = lock(self.reader.as_ref()?);
-        let found: Result<Option<Kept<C::Value>>, _> = tables::recall(&reader, &*self.codec, cause);
-        found.unwrap_or_else(|failure| {
+    fn recall(&self, known: Option<Pin>, cause: &Pin) -> Recalled<C::Value> {
+        let Some(reader) = &self.reader else {
+            return Recalled::Nothing;
+        };
+        let codec = &*self.codec;
+        let found = lock(reader).look(known, |tx| tables::recall(tx, codec, cause));
+        let found = match found {
+            Ok(Heard::Same(found)) => found,
+            Ok(Heard::Refuted) => return Recalled::Refuted,
+            // What cannot be read now is as good as missing, here and below.
+            Ok(Heard::Unsure) | Err(_) => return Recalled::Nothing,
+        };
+        let found = found.unwrap_or_else(|failure| {
             // One that could not be read now, for example because the database is
             // busy, is as good as missing. That says nothing against it.
             let is_damaged = matches!(failure, Failure::Graph(_));
             self.rejected
                 .fetch_add(is_damaged.into(), Ordering::Relaxed);
             None
-        })
+        });
+        found.map_or(Recalled::Nothing, |kept| Recalled::Found(Box::new(kept)))
     }
 }
