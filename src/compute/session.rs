@@ -458,7 +458,7 @@ impl<O: Operations> Session<O> {
         self.state.notes.hand_over(saved)?;
         #[cfg(feature = "sqlite")]
         if let Some(written) = derived {
-            self.state.dirty.saved(written);
+            self.state.saved(written);
             self.state.is_lent = true;
             if refuted.is_some() {
                 if !is_sound {
@@ -526,7 +526,9 @@ impl<O: Operations> Session<O> {
                 let changes = self.state.undo();
                 self.meter.undid(changes);
                 // Otherwise it would count as one of the ticks to hold.
-                added.into_iter().for_each(|tick| self.state.drop_tick(tick));
+                added
+                    .into_iter()
+                    .for_each(|tick| self.state.drop_tick(tick));
             }
         }
         self.drop_old();
