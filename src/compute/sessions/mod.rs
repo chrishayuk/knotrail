@@ -589,3 +589,30 @@ impl<C: Codec> Recall<C::Value> for Sessions<C> {
         found.map_or(Recalled::Nothing, |kept| Recalled::Found(Box::new(kept)))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ordered2::{commit, Body, Edit, Store};
+
+    /// So a save does not follow the whole history: what is behind the first commit that
+    /// it has no copy of is in the file with it.
+    #[test]
+    fn a_save_follows_what_was_learned_and_one_commit_more() {
+        let (mut store, mut learned) = (Store::new(), vec![]);
+        let mut chain: Vec<Pin> = vec![];
+        for id in 1..=8 {
+            let put = Edit::PutNode(id, Body::new("Op", id, &[]).unwrap());
+            let parents = Vec::from_iter(chain.last().copied());
+            let next = commit(&store, &parents, &[put]).unwrap();
+            chain.push(next.clone().admit(&mut store).unwrap());
+            learned.push(next);
+        }
+        let (saved, newest) = (5, chain[7]);
+        let mut named = BTreeSet::from([newest]);
+        let written = needed(&learned[saved..], &mut named);
+        let written: Vec<Pin> = written.iter().map(|c| c.pin()).collect();
+        assert_eq!(written, chain[saved..]);
+        assert_eq!(named, chain[saved - 1..].iter().copied().collect());
+    }
+}
