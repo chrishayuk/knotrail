@@ -32,7 +32,8 @@ pub struct Options {
     /// How many ticks keep their results after each call, the latest ones first. At
     /// least the last one does, and as many as the longest delay reads back.
     ///
-    /// What goes counts as [lost](super::Status::Lost): something that needs it
+    /// A result that has not changed since an earlier tick stays for that one too. What
+    /// goes counts as [lost](super::Status::Lost): something that needs it
     /// restores it, which [`Options::restoring`] bounds. No answer, cause or commit
     /// depends on this, and neither does the logical work that a call is charged.
     /// Evidence is always kept.

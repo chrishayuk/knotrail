@@ -518,10 +518,12 @@ impl<O: Operations> Session<O> {
         if self.state.is_trial() || self.state.is_probe() {
             return;
         }
+        let is_limited = self.options.held_ticks < u64::MAX;
+        self.state.results.follow_starts(is_limited);
         let read_back = self.state.delays.longest.saturating_add(1);
         let held = self.options.held_ticks.max(read_back);
         let before = self.ticks().saturating_sub(held);
-        if before > self.state.oldest {
+        if is_limited && before > 0 {
             self.state.drop_before(before);
         }
     }

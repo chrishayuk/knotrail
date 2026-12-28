@@ -86,6 +86,18 @@ pub(super) struct Timeline<V> {
     live: Live<V>,
     /// Every occurrence with a pending result at some tick, and perhaps others.
     waited: BTreeSet<Id>,
+    /// Where runs start, by tick, and perhaps some that are gone. A run that starts
+    /// ends the one before it, so this finds what has ended without looking at
+    /// anything else. Kept only for whoever asks with [`Timeline::follow_starts`].
+    starts: Option<BTreeSet<Place>>,
+}
+/// What [`Timeline::drop_ended`] dropped.
+#[derive(Default)]
+pub(super) struct Dropped {
+    /// Every range of ticks that lost its result.
+    pub ranges: Vec<(Id, u64, u64)>,
+    /// Causes of results that hold nowhere any more.
+    pub causes: Vec<Pin>,
 }
 impl<V> Default for Timeline<V> {
     fn default() -> Self {
@@ -93,6 +105,7 @@ impl<V> Default for Timeline<V> {
             runs: BTreeMap::new(),
             live: Live(HashSet::default()),
             waited: BTreeSet::new(),
+            starts: None,
         }
     }
 }
@@ -227,6 +240,9 @@ impl<V> Timeline<V> {
         let is_split = next < ticks && runs.starting(next).is_none();
         if is_split {
             runs.insert(next, before.map(Stored::from));
+            self.starts
+                .as_mut()
+                .map(|starts| starts.insert((next, node)));
         }
         let is_joined = runs.starting(next) == Some(&stored);
         if is_joined {
@@ -236,6 +252,9 @@ impl<V> Timeline<V> {
         let is_start = last.and_then(|last| latest(runs, last)) != origin;
         if is_start {
             runs.insert(tick, stored);
+            self.starts
+                .as_mut()
+                .map(|starts| starts.insert((tick, node)));
         }
         if runs.is_empty() {
             self.runs.remove(&node);
@@ -282,6 +301,49 @@ impl<V> Timeline<V> {
         waited.retain(|node| self.has_waited(*node));
         self.waited = waited;
         lost
+    }
+    /// Know from now on where runs start, or no longer. The first time this looks at
+    /// every run.
+    pub fn follow_starts(&mut self, is_wanted: bool) {
+        if is_wanted == self.starts.is_some() {
+            return;
+        }
+        self.starts = is_wanted.then(|| {
+            let runs = self.runs.iter();
+            runs.flat_map(|(id, runs)| runs.starts().map(|start| (start, *id)))
+                .collect()
+        });
+    }
+    /// Drop every run that ended at a tick or before it. One that still goes on stays
+    /// whole, since what it holds is needed anyway. This costs time for what has
+    /// started since the last call, and needs [`Timeline::follow_starts`].
+    pub fn drop_ended(&mut self, before: u64) -> Dropped {
+        let mut dropped = Dropped::default();
+        let mut nodes = BTreeSet::new();
+        while let Some(starts) = &mut self.starts {
+            match starts.first() {
+                Some((tick, _)) if *tick <= before => {
+                    nodes.extend(starts.pop_first().map(|(_, id)| id))
+                }
+                _ => break,
+            }
+        }
+        for node in nodes {
+            let Some(runs) = self.runs.get_mut(&node) else {
+                continue;
+            };
+            while let Some((start, end)) = runs.first_ends().filter(|(_, end)| *end <= before) {
+                if let Some(ended) = runs.remove(start).flatten() {
+                    dropped.ranges.push((node, start, end));
+                    let gone = self.live.drop(Some(ended.cause));
+                    dropped.causes.extend(gone.map(|gone| gone.cause));
+                }
+            }
+            if self.waited.contains(&node) && !self.has_waited(node) {
+                self.waited.remove(&node);
+            }
+        }
+        dropped
     }
     fn has_waited(&self, node: Id) -> bool {
         let runs = self.runs.get(&node).into_iter().flat_map(Runs::iter);
@@ -353,6 +415,9 @@ impl<V> Timeline<V> {
             runs.insert(end, None);
         }
         if !runs.is_empty() {
+            if let Some(starts) = &mut self.starts {
+                starts.extend(runs.starts().map(|start| (start, node)));
+            }
             self.runs.insert(node, runs);
         }
     }
@@ -396,6 +461,59 @@ mod tests {
         Placed {
             kept: kept(cause),
             provenance: [provenance; 32],
+        }
+    }
+    /// Against a plain list per occurrence: what ended is gone, with every result that
+    /// nothing else holds, and all else stays. Following starts late finds the same.
+    #[test]
+    fn dropping_what_ended_leaves_everything_else() {
+        const NODES: u64 = 5;
+        const EMPTY: Option<u8> = None;
+        for late in [false, true] {
+            let mut line = Timeline::default();
+            line.follow_starts(!late);
+            let mut plain = [[EMPTY; TICKS as usize]; NODES as usize];
+            let (mut x, mut before) = (3u64, 0);
+            for step in 0..20_000 {
+                x = x
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                if step == 500 {
+                    line.follow_starts(true);
+                }
+                let (tick, id) = ((x >> 40) % TICKS, (x >> 50) % NODES);
+                let cause = (x >> 55) as u8 % 5;
+                // A new history now and then, or everything would have ended soon.
+                if step % 700 == 699 {
+                    (0..NODES).for_each(|id| line.forget(id));
+                    plain = [[EMPTY; TICKS as usize]; NODES as usize];
+                    before = 0;
+                }
+                let new = (cause > 0).then_some(cause);
+                plain[id as usize][tick as usize] = new;
+                line.set((tick, id), TICKS, new.map(|cause| placed((cause, cause))));
+                if step < 500 || (x >> 60) % 8 > 0 {
+                    continue;
+                }
+                before = (before + (x >> 45) % 3).min(TICKS - 1);
+                line.drop_ended(before);
+                for row in &mut plain {
+                    // Where the run begins that the given tick belongs to.
+                    let here = row[before as usize];
+                    let earlier = row[..before as usize].iter().rev();
+                    let kept = before as usize - earlier.take_while(|held| **held == here).count();
+                    row[..kept].fill(None);
+                }
+                let mut held = BTreeSet::new();
+                for (id, row) in (0..).zip(&plain) {
+                    for (tick, cause) in (0..).zip(row) {
+                        let is = line.origin((tick, id)).map(|origin| origin.cause[0]);
+                        assert_eq!(is, *cause, "step {step} tick {tick} node {id}");
+                        held.extend(*cause);
+                    }
+                }
+                assert_eq!(line.live.iter().count(), held.len(), "step {step}");
+            }
         }
     }
     #[test]

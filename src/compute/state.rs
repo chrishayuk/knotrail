@@ -33,8 +33,6 @@ pub(super) struct State<V> {
     /// nothing that it was told since has put them in doubt. Computing them restores
     /// what the one that never stopped still has, so no call pays for it.
     pub lost: Stale,
-    /// No tick before this one has a result here.
-    pub oldest: u64,
     /// Kept only for the next save.
     pub dirty: Dirty,
     /// How many receipts in the repository had found a difference when the results
@@ -199,7 +197,6 @@ impl<V> State<V> {
             results: Timeline::default(),
             stale: Stale::default(),
             lost: Stale::default(),
-            oldest: 0,
             dirty: Dirty::default(),
             sound: None,
             is_lent: true,
@@ -457,7 +454,6 @@ impl<V> State<V> {
             trial.results.push((place, old));
         }
         self.touch(place);
-        self.oldest = self.oldest.min(place.0);
         let cause = new.as_ref().map(|new| new.kept.cause);
         if let Some(cause) = cause.filter(|cause| self.results.find(cause).is_none()) {
             self.progress.add(cause);
@@ -682,22 +678,23 @@ impl<V> State<V> {
         let results = &self.results;
         self.progress.retain(|cause| results.find(cause).is_some());
     }
-    /// Drop results that only ticks before the given one use, which is not after the
+    /// Drop results that hold only at ticks before the given one, which is not after the
     /// last. They are lost: whoever needs one restores it. What was in doubt for
     /// another reason stays so. A saved row still says what it said.
     pub fn drop_before(&mut self, before: u64) {
         debug_assert!(self.trial.is_none() && self.probe.is_none());
         let ticks = self.evidence.ticks();
         debug_assert!(before < ticks);
-        for (node, start, end) in self.results.release(before, ticks) {
+        let dropped = self.results.drop_ended(before);
+        for (node, start, end) in dropped.ranges {
             for (from, to) in self.stale.gaps(node, start, end) {
                 self.stale.insert(node, from, to, ticks);
                 self.lost.insert(node, from, to, ticks);
             }
         }
-        self.oldest = before;
-        let results = &self.results;
-        self.progress.retain(|cause| results.find(cause).is_some());
+        for cause in &dropped.causes {
+            self.progress.forget(cause);
+        }
     }
     /// Give up every result, because one of them was found to be wrong. It can hold
     /// on through later ticks, and others can rest on it.

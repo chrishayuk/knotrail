@@ -104,12 +104,26 @@ fn history_of(seed: u64, met: &mut Met) {
             false => met.refused += 1,
         }
         let ticks = pair[0].session().ticks();
-        // No use reads back further than this.
-        for tick in 0..ticks.saturating_sub(9) {
-            let session = pair[0].session();
-            let mut all = 0..=2 * LEARNED + 9;
-            assert!(all.all(|id| session.value(tick, id).is_none()), "{}", at());
-            met.dropped += 1;
+        // No use reads back further than this. What is still there before it is held
+        // for that tick too.
+        let session = pair[0].session();
+        let kept_from = ticks.saturating_sub(9);
+        for tick in 0..kept_from {
+            for id in 0..=2 * LEARNED + 9 {
+                let cause = session.cause(tick, id);
+                match cause {
+                    None => met.dropped += 1,
+                    Some(_) => assert!(
+                        (tick..=kept_from).all(|later| {
+                            // It can be in doubt there without having ended.
+                            let then = session.cause(later, id);
+                            then.is_none() || then == cause
+                        }),
+                        "{} tick {tick} node {id}",
+                        at()
+                    ),
+                }
+            }
         }
         let graphs = |e: &Evolution<Pupil>| {
             let s = e.session();
