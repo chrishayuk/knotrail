@@ -1,11 +1,13 @@
 # Measuring the grid
 
+**The first two sections are a record of ordered1,** which the engine had up to v0.8.0. Their figures were measured between v0.1.0 and v0.2.0 with the example `grid`. That example is no longer in this tree, so the commands need a checkout of v0.8.0 or before.
+
 ```sh
 cargo build --release --locked -p knotrail --all-features --example grid
 python3 scripts/benchmark.py --repeat 15
 ```
 
-The [grid](../examples/grid.rs) has two outgoing slots per node, a shared destination and two complete publications. A fresh process per size builds an original, edits a target, commits, closes, reopens, audits, checks an unaffected route and repeats a two-hop read from the same start 10,000 times. Every read emits six ordered contributions including their weight bits. The test checks the query projection too.
+The [grid](https://github.com/chrishayuk/knotrail/blob/v0.8.0/examples/grid.rs) has two outgoing slots per node, a shared destination and two complete publications. A fresh process per size builds an original, edits a target, commits, closes, reopens, audits, checks an unaffected route and repeats a two-hop read from the same start 10,000 times. Every read emits six ordered contributions including their weight bits. The test checks the query projection too.
 
 These figures are medians of 15 fresh processes per size, or 7 at one million nodes, on shared macOS arm64 hardware with Rust 1.98, release mode and bundled SQLite. Times are wall milliseconds. Size columns are bytes. Peak RSS is the largest observed.
 
@@ -149,6 +151,8 @@ Each time is the median of three processes, on an M3 Max that was busy with othe
 
 ## A pattern query on both formats
 
+**A record.** Measured on 27 December 2026 at commit `e97d8bb`, after v0.8.0, when the engine still ran queries on ordered1.
+
 Instructions of one query on ordered1 and on ordered2, for the same graph. Every node has three uses of scattered targets. One more node has a row of 10,000 uses, and one is read by 10,000 others. Queries for the first four rows are the mean over 1,000 starts by ID, and the last two go over the whole graph and count. The segment of ordered2 was checked when it was attached:
 
 | Query | Visits | ordered1, 100,000 nodes | ordered2 | ordered1, 1,000,000 nodes | ordered2 |
@@ -168,9 +172,9 @@ Instructions of one query on ordered1 and on ordered2, for the same graph. Every
 
 **A long row costs whoever asks for its targets.** The slots are only in the row, so five visits read all 10,000 uses. A query does so once. **In the worst case measured, two visits read a row of 1,000,000 uses.** That took 518 million instructions, against 10,000 on ordered1. The visits do not prevent this, and `Limits::reads` does. `Answer::reads` shows how many there were. Where three hops backwards meet that row, they pay for it too, which is more often in the smaller graph.
 
-**Opening is the other way round.** `Snapshot::open` checks the whole graph, with 0.31 and 2.9 billion instructions. Attaching the segment and checking it takes 0.07 and 0.69 billion. Mounted, it took 8,000 to 21,000, and then each chunk is checked when a query reads it, which adds up to 18 percent to the small queries here.
+**Opening is the other way round.** `Snapshot::open` of ordered1 checked the whole graph, with 0.31 and 2.9 billion instructions. Attaching the segment and checking it takes 0.07 and 0.69 billion. Mounted, it took 8,000 to 21,000, and then each chunk is checked when a query reads it, which adds up to 18 percent to the small queries here.
 
-Printed on one M3 Max, on macOS only, by `cargo test --release --features query --test query_costs -- --ignored --nocapture`. Counts of instructions vary by a few percent between runs. Times were not taken, because the machine was shared.
+Printed on one M3 Max, on macOS only, by `cargo test --release --features query --test query_costs -- --ignored --nocapture`. That test now measures ordered2 alone. Counts of instructions vary by a few percent between runs. Times were not taken, because the machine was shared.
 
 ## Waiting and learning
 

@@ -8,7 +8,7 @@ mod older;
 #[path = "../../tests/stored/mod.rs"]
 mod stored;
 
-use knotrail::{
+use knotrail_old::{
     journal::Journal,
     snapshot::{encode, Node},
 };

@@ -1,9 +1,6 @@
 //! What a file is, so that a command can say what it was given.
-use crate::{Result, CAP};
-use knotrail::{
-    journal::Journal,
-    ordered2::{Recognised, Repository},
-};
+use crate::Result;
+use knotrail::ordered2::{Recognised, Repository};
 use std::{
     fmt,
     fs::{self, File},
@@ -14,12 +11,13 @@ use std::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Snapshot,
-    Journal,
     Repository,
     /// A repository that a version before 0.9 wrote.
     Older,
     /// Part of a repository, in a file of its own.
     Pack,
+    /// A database of something else, or a journal of ordered1, which only the
+    /// converter can tell apart.
     Database,
     Directory,
     Unknown,
@@ -35,7 +33,6 @@ impl fmt::Display for Kind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Snapshot => "an ordered1 snapshot",
-            Self::Journal => "an ordered1 journal",
             Self::Repository => "a repository",
             Self::Older => "a repository of an older format, written by v0.4 to v0.8",
             Self::Pack => "a pack of a repository",
@@ -76,8 +73,6 @@ impl Kind {
         Ok(
             match what.map_err(|e| format!("{file} cannot be read: {e}"))? {
                 Recognised::Repository => Self::Repository,
-                // Before 0.8 the library could add its tables to a journal.
-                _ if is_journal(file) => Self::Journal,
                 Recognised::Older => Self::Older,
                 Recognised::Other => Self::Database,
             },
@@ -86,13 +81,16 @@ impl Kind {
     /// What can be done with it instead.
     const fn hint(self) -> &'static str {
         match self {
-            Self::Snapshot | Self::Journal => "Turn it into one with knotrail-convert",
+            Self::Snapshot => "Turn it into one with knotrail-convert",
             Self::Older => "knotrail-convert converts it",
             Self::Pack => {
                 "Name the repository, which is the file beside it that its name begins with"
             }
             Self::Directory => "The repository of a live graph is graph.db in its directory",
-            Self::Repository | Self::Database | Self::Unknown => "See knotrail --help",
+            Self::Database => {
+                "If it is an ordered1 journal, turn it into a repository with knotrail-convert"
+            }
+            Self::Repository | Self::Unknown => "See knotrail --help",
         }
     }
     /// Refuse whatever is no repository.
@@ -106,8 +104,4 @@ impl Kind {
             )),
         }
     }
-}
-/// Asks for the first thing that every journal has.
-fn is_journal(file: &str) -> bool {
-    Journal::read_only(Path::new(file), CAP).is_ok_and(|journal| journal.head().is_ok())
 }
