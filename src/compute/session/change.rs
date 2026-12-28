@@ -252,7 +252,11 @@ impl<O: Operations> Session<O> {
         wanted: BTreeSet<Place>,
         limits: Limits,
     ) -> Result<Trace, Refusal<O::Error>> {
-        let fresh = pass::run(&self.context(&self.graphs(graph)), limits, wanted)?;
+        let passed = pass::run(&self.context(&self.graphs(graph)), limits, wanted)?;
+        // Asked for again, these need not run again.
+        let given_up = passed.given_up.into_iter();
+        given_up.for_each(|kept| self.remember(kept));
+        let fresh = passed.kept;
         // Whoever is no longer in doubt at the last tick is news at the next one
         // if it reads an earlier tick.
         let last = self.ticks().saturating_sub(1);
