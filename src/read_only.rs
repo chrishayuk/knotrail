@@ -201,6 +201,15 @@ fn is_unheld(error: &rusqlite::Error) -> bool {
     let code = error.sqlite_error_code();
     is_busy(error) || is_passing(error) || code == Some(ErrorCode::SystemIoFailure)
 }
+/// Whether no log, index or journal lies beside a database, not even an empty one.
+pub(crate) fn is_single(file: &Path) -> io::Result<bool> {
+    for rest in [LOG_FILE, LOG_INDEX, JOURNAL] {
+        if sibling(file, rest).try_exists()? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
 /// Whether there is a journal with something in it.
 pub(crate) fn has_journal(file: &Path) -> io::Result<bool> {
     Ok(Stamp::of(&sibling(file, JOURNAL))?.is_some_and(|journal| journal.len > 0))
