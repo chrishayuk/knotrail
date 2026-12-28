@@ -58,8 +58,14 @@ fn run(args: &[&str]) -> Result<Value> {
         ["diff", file, from, to] => Opened::read(file)?.diff(from, to),
         ["reach", file, at, node] => Opened::read(file)?.reach(at, node),
         ["why", file, at, node, input] => Opened::read(file)?.why(at, node, input),
-        ["audit", file, steps] => Opened::check(file)?.audit_all(count(steps)?),
-        ["audit", file, at, steps] => Opened::check(file)?.audit(at, count(steps)?),
+        ["audit", file, steps] => {
+            let most = count(steps)?;
+            Opened::audited(file, |all| all.audit_all(most))
+        }
+        ["audit", file, at, steps] => {
+            let most = count(steps)?;
+            Opened::audited(file, |all| all.audit(at, most))
+        }
         ["live", rest @ ..] => live::run(rest),
         _ => Err(HELP.into()),
     }

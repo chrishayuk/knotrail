@@ -748,6 +748,7 @@ fn a_healthy_repository_is_never_refused() {
         repo.check_heads(&repo.load(Verify::Now).unwrap(), LIMIT)
             .unwrap();
         complete(&file);
+        assert_eq!(Repository::check_file(&file).unwrap(), [""; 0]);
     }
 }
 /// What was put in order is read back as a whole. If a byte is wrong as well, or a pack,

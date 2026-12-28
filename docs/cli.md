@@ -63,6 +63,27 @@ Generator 1 has three uses. Repointing zero-based slot 1 changes the ordered res
 
 Both also compare the lists of branches, notes and saved sessions with [what there has to be](ordered2-format.md#the-seal), so a changed or lost name is refused.
 
+**`audit` also lets SQLite check the whole file,** whatever came of the rest: every page, the list of free pages and every index. A damaged page need not show in any commit, and still make the next write destroy something. If SQLite finds anything, the command exits with 1, repeats up to five of its messages and says what to do:
+
+1. Write nothing more to the file, and keep a copy of it with its log and packs.
+2. Take the last good backup.
+3. Without one, `Repository::recover` makes a new repository if only the order of rows is wrong.
+4. Otherwise save [what can still be read](ordered2-format.md#if-one-of-these-tables-is-damaged), branch by branch. That leaves out sessions, commits that no branch reaches and every branch that does not pass.
+
+The library has the same check as `Repository::check_file`. It says nothing about what the rows mean, and does not look into packs. The rest of `audit` does that.
+
+### What an audit costs
+
+The check of SQLite reads the whole file. Measured on an M3 Max with other work, on a disk in memory:
+
+| Database | The check |
+|---|---|
+| 9 MB | 5 to 11 ms |
+| 105 MB | 72 to 225 ms |
+| 1.05 GB | 0.65 to 2.3 s |
+
+**A file that is not in the cache of the system was not measured** and takes at least as long as reading it. The rest of `audit` replays the whole history, and that was not measured here.
+
 Neither says who published a history. Keep the commit in a trusted place and name it by all 64 digits. A branch only says where the file ends.
 
 ## Files of earlier versions

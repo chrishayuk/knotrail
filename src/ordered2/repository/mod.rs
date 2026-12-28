@@ -45,7 +45,7 @@ use crate::{
 use files::{connect_safely, exists, found, is_lost, unread, Files};
 pub use meta::Recognised;
 pub use recover::Recovered;
-use rusqlite::{Connection, OpenFlags, TransactionBehavior};
+use rusqlite::{Connection, ErrorCode, OpenFlags, TransactionBehavior};
 use segments::{check_order, packs, Listing};
 use shelf::Shelf;
 use std::{
@@ -102,6 +102,14 @@ fn at_once<T>(
         .then(|| db.unchecked_transaction())
         .transpose()?;
     read(db)
+}
+/// Whether SQLite cannot read the file as a database.
+fn is_malformed(e: &rusqlite::Error) -> bool {
+    let code = e.sqlite_error_code();
+    matches!(
+        code,
+        Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
+    )
 }
 impl Repository {
     /// Create a repository in a new file. Its directory must exist.
@@ -209,6 +217,43 @@ impl Repository {
         read_only::look(file, |db| {
             db.execute_batch(sql::ONE_MOMENT)?;
             read(&Self::with(db, file)?)
+        })
+    }
+    /// Let SQLite check the whole file, and give what it finds in its own words, one line
+    /// for each. No line means that every page, the list of free pages and every index is
+    /// as it has to be. This reads all of the file and changes nothing.
+    ///
+    /// **Write nothing more to a file in which this finds something.** SQLite can free a
+    /// page that belongs to another table and not notice it. The other checks here can all
+    /// succeed beside such damage. This one in turn does not know what the rows mean, so
+    /// it takes no place of [`Self::check_heads`] or of loading with
+    /// [`Verify::Now`](super::Verify::Now), and it does not look into packs.
+    ///
+    /// It opens the file like [`Self::look`], also if it is too damaged for that, and
+    /// takes as long as reading all of it. `docs/cli.md` has the costs.
+    pub fn check_file(file: &Path) -> Result<Vec<String>, Failure> {
+        const RIGHT: &str = "ok";
+        const HEADING: &str = "*** in database";
+        found(file)?;
+        read_only::look(file, |db| {
+            let mut lines = vec![];
+            let mut read = || -> rusqlite::Result<()> {
+                let mut check = db.prepare(sql::CHECK_FILE)?;
+                let mut rows = check.query([])?;
+                while let Some(row) = rows.next()? {
+                    let said: String = row.get(0)?;
+                    let said = said.lines().map(str::trim);
+                    let said = said.filter(|l| !l.is_empty() && *l != RIGHT);
+                    lines.extend(said.filter(|l| !l.starts_with(HEADING)).map(String::from));
+                }
+                Ok(())
+            };
+            match read() {
+                // The check gives up where it cannot go on.
+                Err(e) if is_malformed(&e) => lines.push(e.to_string()),
+                done => done?,
+            }
+            Ok(lines)
         })
     }
     fn ready(db: Connection, file: &Path, durability: Durability) -> Result<Self, Failure> {

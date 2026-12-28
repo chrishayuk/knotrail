@@ -26,6 +26,15 @@ const LISTED: usize = 100;
 const DIGITS: usize = 4;
 /// All digits of a commit.
 const WHOLE: usize = 2 * size_of::<Pin>();
+/// Messages of SQLite about a damaged file that are repeated.
+const REPEATED: usize = 5;
+/// What helps with a damaged file, the best first.
+const HELP: &str =
+    "Write nothing more to this file, and keep a copy of it with its log and packs. \
+    Then take the last good backup. Without one, Repository::recover makes a new repository if \
+    only the order of rows is wrong. Otherwise load with Verify::OnRead and give \
+    Repository::restore the branches that verify_history still accepts. That leaves out \
+    sessions, commits that no branch reaches and every other branch";
 
 /// Commits with their parents.
 type History = BTreeMap<Pin, Vec<Pin>>;
@@ -63,7 +72,33 @@ fn unsound(pack: &Pack) -> Option<Failure> {
     Some(io::Error::other(what).into())
 }
 
+fn damaged(file: &str, found: &[String], also: Option<String>) -> String {
+    let mut said = format!("{file} is damaged. SQLite finds:\n");
+    for line in found.iter().take(REPEATED) {
+        said += &format!("  {line}\n");
+    }
+    if let Some(more @ 1..) = found.len().checked_sub(REPEATED) {
+        said += &format!("  and {more} more\n");
+    }
+    if let Some(also) = also {
+        said += &format!("The rest of the audit: {also}\n");
+    }
+    said + HELP
+}
 impl Opened {
+    /// Audit what `read` says, and let SQLite check the whole file, whatever came of that.
+    pub fn audited(file: &str, read: impl FnOnce(Self) -> Result<Value>) -> Result<Value> {
+        if Kind::of(file).is_ok_and(|kind| kind != Kind::Repository) {
+            return Self::check(file).and_then(read);
+        }
+        let said = Self::check(file).and_then(read);
+        match Repository::check_file(Path::new(file)) {
+            Ok(found) if found.is_empty() => said,
+            Ok(found) => Err(damaged(file, &found, said.err())),
+            // Whatever kept it from the file has mostly been said already.
+            Err(e) => said.and(Err(format!("{file} cannot be checked as a whole: {e}"))),
+        }
+    }
     /// Read everything.
     pub fn read(file: &str) -> Result<Self> {
         Self::read_and(file, |_, _| Ok(vec![]))
