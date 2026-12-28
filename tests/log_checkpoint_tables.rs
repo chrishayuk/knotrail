@@ -337,7 +337,7 @@ fn a_checkpoint_that_counts_and_has_no_row_is_reported() {
     let serving = |db: &mut Connection| {
         let audited = within(db, |tx| audit(tx, &LINEAGE, "pupil")).unwrap();
         // Whoever only loads the log can see the same.
-        assert_eq!(read(db).serving().unwrap(), audited);
+        assert_eq!(read(db).serving(None).unwrap(), audited);
         (audited.goes_on_from, audited.lost, audited.stranded)
     };
     let first = add(&mut db, false);

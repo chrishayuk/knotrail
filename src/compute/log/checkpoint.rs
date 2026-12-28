@@ -26,6 +26,9 @@ pub(in crate::compute) enum StoredAs {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::compute) struct Content {
     pub contract: ExecutionContract,
+    /// The [name of all methods](crate::compute::Methods::name) that the results were
+    /// made under. Nobody goes on from it under another one.
+    pub methods: Option<Pin>,
     /// Number of ticks.
     pub ticks: u64,
     /// The commit of each tick from the first of these on, and last that of the
@@ -122,6 +125,7 @@ fn digest(bytes: &[u8]) -> Pin {
 impl Content {
     fn write(&self, w: &mut Writer) {
         w.blob(&self.contract.encode());
+        put_optional(w, self.methods.as_ref());
         w.u64(self.ticks);
         w.u64(self.commits.len() as u64);
         for (tick, pin) in &self.commits {
@@ -151,6 +155,7 @@ impl Content {
     }
     fn read(r: &mut Reader<'_>) -> Result<Self, Error> {
         let contract = ExecutionContract::decode(r.blob()?)?;
+        let methods = optional(r)?;
         let ticks = r.u64()?;
         let mut commits: Vec<(u64, Pin)> = vec![];
         for _ in 0..r.u64()? {
@@ -194,6 +199,7 @@ impl Content {
             true => Err(Error::Invalid),
             false => Ok(Self {
                 contract,
+                methods,
                 ticks,
                 commits,
                 results,
@@ -268,6 +274,9 @@ pub struct Receipt {
     pub from: u64,
     /// The first difference, or None if there is none.
     pub finding: Option<Finding>,
+    /// The [name of all methods](crate::compute::Methods::name) that it was computed
+    /// again under, which is that of the checkpoint.
+    pub methods: Option<Pin>,
     /// The program that verified it.
     pub by: String,
 }
@@ -303,6 +312,7 @@ impl Receipt {
                 w.u64(*node);
             }
         }
+        put_optional(w, self.methods.as_ref());
         w.blob(self.by.as_bytes());
     }
     pub(super) fn read(r: &mut Reader<'_>) -> Result<Self, Error> {
@@ -323,6 +333,7 @@ impl Receipt {
                 }),
                 _ => return Err(Error::Invalid),
             },
+            methods: optional(r)?,
             by: String::from_utf8(r.blob()?.into()).map_err(|_| Error::Invalid)?,
         })
     }

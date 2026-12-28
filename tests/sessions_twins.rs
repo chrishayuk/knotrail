@@ -124,11 +124,15 @@ fn history_of(seed: u64, room: u64, calls: usize, is_indexed: bool, met: &mut Me
         let (done, spent) = told.to(&mut one, &mut store);
         let (again, spent_again) = told.to(&mut twin, &mut other);
         assert_eq!(done, again, "{}", at());
-        assert_eq!(spent.logical, spent_again.logical, "{}", at());
+        // One that is refused can have come further before it met what it lacked.
+        if room == ROOMY || !done.contains("Budget") {
+            assert_eq!(spent.logical, spent_again.logical, "{}", at());
+        }
         met.refused += usize::from(done.starts_with("Err"));
         met.over_budget += usize::from(done.contains("Budget"));
-        // Now and then what is in doubt stays so while it is saved.
-        if r.next(4) > 0 {
+        // Now and then what is in doubt stays so while it is saved. If its row could
+        // be dropped too, it would be lost for the twin, and that costs no logical work.
+        if r.next(4) > 0 || room < ROOMY {
             one.settle(&store).unwrap();
             twin.settle(&other).unwrap();
             assert!(seen(one.session()) == seen(twin.session()), "{}", at());
@@ -164,10 +168,8 @@ fn history_of(seed: u64, room: u64, calls: usize, is_indexed: bool, met: &mut Me
             false => met.partly += 1,
         }
         if room < ROOMY {
-            // What had no room is in doubt, which would count as work of the next call.
-            one.settle(&store).unwrap();
-            twin.settle(&other).unwrap();
-            assert!(seen(one.session()) == seen(twin.session()), "{}", at());
+            // What had no room is lost. The next call spends and refuses as if it were not.
+            seen(twin.session()).assert_part_of(&before, &at);
         } else {
             assert!(seen(twin.session()) == before, "{}", at());
         }

@@ -13,6 +13,28 @@ use std::{
     },
 };
 
+/// How single operations are carried out, where that can differ between them: a
+/// kernel, a memory layout, a precision or a batch size. See [`Operations::methods`].
+///
+/// Two methods that agree on paper can differ in the last bits. A result is only
+/// ever used again under the method that made it, so after a change here only the
+/// operations concerned run again, and what follows from them. A new
+/// [`version`](Operations::version) makes all of them run.
+pub trait Methods {
+    /// Names all of them together. **It has to change whenever [`Methods::of`] gives
+    /// another answer for any occurrence,** also for one that is no longer there.
+    ///
+    /// Knotrail trusts it as it does the version. It is what a saved session is
+    /// compared by, because opening one does not ask about every occurrence. If it
+    /// stays the same by mistake, old results go on under the new methods.
+    fn name(&self) -> Pin;
+    /// Names the one of this occurrence, or None if it needs no name.
+    fn of(&self, node: &Occurrence<'_>) -> Option<Pin>;
+}
+/// The name of all methods of these operations.
+pub(super) fn named<O: Operations>(ops: &O) -> Option<Pin> {
+    ops.methods().map(|methods| methods.name())
+}
 /// Domain operations. Knotrail never interprets a value or a label.
 ///
 /// Every method must be a deterministic function of its arguments. Anything
@@ -26,8 +48,15 @@ pub trait Operations: Sync {
 
     /// Names the implementation and every outside resource it reads.
     ///
-    /// This covers [`Operations::delay`], [`Operations::topics`] and
-    /// [`Operations::watches`] too. A [`super::DeclaredIndex`] keeps what they said
+    /// **It covers every answer that is given here, except what
+    /// [`Operations::methods`] and [`Operations::numerics`] name.** That is `run`,
+    /// `delay`, `dependence`, `is_candidate`, `select`, `waits`, `accepts_pending`,
+    /// `topics`, `watches`, `identity`, `cost` and `size`, and for an evolution
+    /// [`is_editor`](super::Evolve::is_editor) and [`edits`](super::Evolve::edits). If
+    /// one of them changes under the same version, the engine cannot notice it:
+    /// saved results that were made with the old answer are used as they are.
+    ///
+    /// A [`super::DeclaredIndex`] keeps what they said
     /// under this version, and a session that opens with one asks again only
     /// when an operation runs.
     fn version(&self) -> Pin;
@@ -42,16 +71,11 @@ pub trait Operations: Sync {
     fn numerics(&self) -> Option<Pin> {
         None
     }
-    /// Names how this one operation is carried out, if that can differ between
-    /// operations: a kernel, a memory layout, a precision or a batch size.
+    /// How single operations are carried out, if that can differ between them.
+    /// See [`Methods`].
     ///
-    /// Two methods that agree on paper can differ in the last bits. A result is
-    /// only ever used again under the method that made it, so after a change
-    /// here only the operations concerned run again, and what follows from
-    /// them. A new [`version`](Operations::version) makes all of them run.
-    ///
-    /// Like the version it must not change while a session is open.
-    fn method(&self, _node: &Occurrence<'_>) -> Option<Pin> {
+    /// Like the version they must not change while a session is open.
+    fn methods(&self) -> Option<&dyn Methods> {
         None
     }
     /// Compute one result. Everything in [`Operations::waits`] has arrived.

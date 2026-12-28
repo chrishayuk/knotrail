@@ -146,13 +146,21 @@ impl Log {
     /// this after loading a log: a session that goes on from an earlier entry than it
     /// could says nothing about that. If the latest one is lost or stranded, make a
     /// [whole one](Session::whole_checkpoint).
-    pub fn serving(&self) -> Result<Serving, Unread> {
-        Ok(self.known()?.serving())
+    ///
+    /// One that was made under other methods does not serve either. Give the
+    /// [name](super::Methods::name) of those that the session will have.
+    pub fn serving(&self, methods: Option<Pin>) -> Result<Serving, Unread> {
+        Ok(self.known(methods)?.serving())
     }
-    /// The same as [`Log::standings`], and which of them came with the log.
-    pub(in crate::compute) fn known(&self) -> Result<Standings, Unread> {
+    /// The same as [`Log::standings`], and which of them came with the log and were
+    /// made under these methods.
+    pub(in crate::compute) fn known(&self, methods: Option<Pin>) -> Result<Standings, Unread> {
         let mut known = Standings::of(&self.entries)?;
         for (entry, checkpoint) in &self.checkpoints {
+            if checkpoint.content.methods != methods {
+                known.others.insert(*entry);
+                continue;
+            }
             let is_it = |s: &&Standing| Some(s.checkpoint) == checkpoint.before;
             let before = known.all.iter().find(is_it).map(|s| s.entry);
             // Attaching it has found the one that it names.
@@ -308,6 +316,7 @@ mod tests {
         };
         let content = |ticks, commits: &[(u64, u8)]| Content {
             contract: CONTRACT,
+            methods: None,
             ticks,
             commits: commits.iter().map(|(t, pin)| (*t, [*pin; 32])).collect(),
             results: BTreeMap::new(),

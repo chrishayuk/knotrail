@@ -6,8 +6,8 @@ use super::{
 use crate::{
     compute::{
         evidence::{Correction, Evidence},
-        Budget, Codec, Evaluation, Evolution, Evolve, ExecutionContract, Operations, Options,
-        Refusal, Session,
+        operation, Budget, Codec, Evaluation, Evolution, Evolve, ExecutionContract, Operations,
+        Options, Refusal, Session,
     },
     ordered2::{Graph, Store},
     Error, Hex, Pin,
@@ -36,6 +36,12 @@ pub enum Unmade<E> {
         /// What it is the log of.
         logged: Subject,
     },
+    /// A checkpoint was made under other [methods](Operations::methods) than those
+    /// given, so computing it again under these says nothing about it.
+    OtherMethods {
+        /// The number of the entry that names the checkpoint.
+        entry: u64,
+    },
     /// Only an evolution has entries of this kind, or only a session.
     OtherKind {
         /// The number of the entry.
@@ -53,11 +59,12 @@ pub enum Unmade<E> {
     OtherCommit {
         /// The number of the entry.
         entry: u64,
-        /// The tick that runs on it. The number of ticks stands for the next one.
+        /// The first tick that runs on another commit than it did, or the one that
+        /// would come next.
         tick: u64,
-        /// The commit that the entry names, or the row of the tick.
+        /// The commit that it ran on then.
         logged: Pin,
-        /// The commit that came out now.
+        /// The one that came out now.
         made: Pin,
     },
     /// A call is refused that was accepted then, for example because the budget
@@ -90,6 +97,10 @@ impl<E: fmt::Display> fmt::Display for Unmade<E> {
                 };
                 write!(f, "the log is that of {logged}")
             }
+            Self::OtherMethods { entry } => write!(
+                f,
+                "the checkpoint of entry {entry} was made under other methods"
+            ),
             Self::OtherKind { entry, kind } => {
                 write!(
                     f,
@@ -109,7 +120,7 @@ impl<E: fmt::Display> fmt::Display for Unmade<E> {
                 made,
             } => write!(
                 f,
-                "entry {entry} of the log led to commit {:?} for tick {tick} and now to {:?}",
+                "after entry {entry} of the log tick {tick} ran on commit {:?} and now on {:?}",
                 Hex(logged),
                 Hex(made)
             ),
@@ -164,7 +175,7 @@ impl Log {
         O: Operations,
         C: Codec<Value = O::Value>,
     {
-        let start = self.start(store)?;
+        let start = self.start(store, operation::named(&ops))?;
         let making = making(&options, budget);
         let mut session =
             self.session_until(self.entries.len(), &start, ops, codec, store, making)?;
@@ -237,7 +248,7 @@ impl Log {
         O: Evolve,
         C: Codec<Value = O::Value>,
     {
-        let start = self.start(store)?;
+        let start = self.start(store, operation::named(&ops))?;
         let making = making(&options, budget);
         let end = self.entries.len();
         let mut evolution = self.evolution_until(end, &start, ops, codec, store, making)?;
@@ -314,19 +325,27 @@ impl Log {
             }
         }
         let saved = self.saved_by(session);
-        session.made(options, saved, self.base(), self.known()?);
+        let standings = self.known(operation::named(session.operations()))?;
+        session.made(options, saved, self.base(), standings);
         Ok(())
     }
     /// Where a session goes on: from the latest checkpoint that it can, with all
     /// earlier ones that count, so that what a call needs of an earlier tick is
     /// made again from the one before that.
-    pub(in crate::compute) fn start(&self, store: &Store<'_>) -> Result<Start, Unread> {
-        let standings = self.known()?;
+    ///
+    /// One that was made under other methods than these is passed over, and so is
+    /// what builds on it.
+    pub(in crate::compute) fn start(
+        &self,
+        store: &Store<'_>,
+        methods: Option<Pin>,
+    ) -> Result<Start, Unread> {
+        let standings = self.known(methods)?;
         let Some((entry, commits)) = self.latest(&standings, u64::MAX, store) else {
             return Ok(Start::default());
         };
         let counts = |s: &&Standing| {
-            s.entry <= entry && s.has_authority() && self.checkpoints.contains_key(&s.entry)
+            s.entry <= entry && s.has_authority() && standings.held.contains_key(&s.entry)
         };
         let held = standings.all.iter().filter(counts).map(|s| s.entry);
         Ok(Start {
@@ -468,7 +487,9 @@ impl Log {
     /// [as it was attached](Log::attach).
     ///
     /// The budget is for all of it. A checkpoint that is not in the log or did not
-    /// come with it is refused as [`Unread::Damaged`] with its entry.
+    /// come with it is refused as [`Unread::Damaged`] with its entry, and one that
+    /// was made under other [methods](Operations::methods) than those of `ops` as
+    /// [`Unmade::OtherMethods`]. Neither says anything about it.
     pub fn verify_session<O, C>(
         &self,
         entry: u64,
@@ -482,7 +503,7 @@ impl Log {
         O: Operations,
         C: Codec<Value = O::Value>,
     {
-        let (start, held) = self.claim(entry, store)?;
+        let (start, held) = self.claim(entry, store, operation::named(&ops))?;
         let making = making(&options, budget);
         let mut session = self.session_until(entry as usize, &start, ops, codec, store, making)?;
         let open = |pin| Graph::open(store, pin).map_err(|e| refused(entry)(e.into()));
@@ -505,7 +526,7 @@ impl Log {
         O: Evolve,
         C: Codec<Value = O::Value>,
     {
-        let (start, held) = self.claim(entry, store)?;
+        let (start, held) = self.claim(entry, store, operation::named(&ops))?;
         let making = making(&options, budget);
         let mut evolution =
             self.evolution_until(entry as usize, &start, ops, codec, store, making)?;
@@ -516,19 +537,28 @@ impl Log {
         Ok(receipt(entry, &start, held, &made))
     }
     /// What a checkpoint says, and where verifying it can start.
-    fn claim(&self, entry: u64, store: &Store<'_>) -> Result<(Start, &Checkpoint), Unread> {
+    fn claim<E>(
+        &self,
+        entry: u64,
+        store: &Store<'_>,
+        methods: Option<Pin>,
+    ) -> Result<(Start, &Checkpoint), Unmade<E>> {
         let held = self.checkpoints.get(&entry);
         let held = held.ok_or(Unread::Damaged { entry })?;
+        if held.content.methods != methods {
+            return Err(Unmade::OtherMethods { entry });
+        }
         // The receipt names one checkpoint, so it must not rest on another.
-        let start = self.latest(&self.known()?, entry, store);
+        let start = self.latest(&self.known(methods)?, entry, store);
         let start = start.map_or_else(Start::default, |(entry, commits)| Start {
             held: vec![entry],
             commits,
         });
         Ok((start, held))
     }
-    /// Whether this is asked of the right log, and every contract in it is this one. Asked before any value is
-    /// decoded, since another codec can read the same bytes as other values.
+    /// Whether this is asked of the right log, and every contract in it is this one.
+    /// Asked before any value is decoded, since another codec can read the same bytes
+    /// as other values.
     pub(in crate::compute) fn agree<E>(
         &self,
         subject: Subject,
@@ -621,6 +651,7 @@ fn receipt(entry: u64, start: &Start, held: &Checkpoint, made: &Content) -> Rece
         checkpoint: held.digest(),
         from: start.entry().unwrap_or(0),
         finding: other_commit.or_else(other_result),
+        methods: held.content.methods,
         by: concat!("knotrail ", env!("CARGO_PKG_VERSION")).into(),
     }
 }
@@ -661,6 +692,7 @@ mod tests {
                 codec: [2; 32],
                 numerics: None,
             },
+            methods: None,
             ticks: 4,
             commits: commits
                 .iter()

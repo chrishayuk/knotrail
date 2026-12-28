@@ -5,7 +5,7 @@ use crate::{
     wire::{a_use, count, hex, list, node, only, option, pin, text, unhex},
 };
 use knotrail::{
-    compute::{Call, Codec, Dependence, Input, Operations, Read, Wait},
+    compute::{Call, Codec, Dependence, Input, Methods, Operations, Read, Wait},
     ordered2::{Occurrence, Outgoing},
     Id, Pin,
 };
@@ -148,14 +148,31 @@ fn input(input: &Input<'_, Vec<u8>>) -> Value {
     out["history"] = input.history().map(|pin| hex(&pin)).into();
     out
 }
+/// The host declares them by label, so what it declared names them all.
+impl Methods for Hosted {
+    fn name(&self) -> Pin {
+        let mut all: Vec<_> = self.methods.iter().collect();
+        all.sort_unstable();
+        let mut bytes = vec![];
+        for (label, method) in all {
+            bytes.extend((label.len() as u64).to_le_bytes());
+            bytes.extend(label.as_bytes());
+            bytes.extend(method);
+        }
+        knotrail::pin(&bytes)
+    }
+    fn of(&self, node: &Occurrence<'_>) -> Option<Pin> {
+        self.methods.get(node.record.label).copied()
+    }
+}
 impl Operations for Hosted {
     type Value = Vec<u8>;
     type Error = String;
     fn version(&self) -> Pin {
         self.version
     }
-    fn method(&self, node: &Occurrence<'_>) -> Option<Pin> {
-        self.methods.get(node.record.label).copied()
+    fn methods(&self) -> Option<&dyn Methods> {
+        (!self.methods.is_empty()).then_some(self)
     }
     fn run(&self, call: Call<'_, Vec<u8>>) -> Result<Vec<u8>, String> {
         let reply = self.ask("run", "value", &call)?;
