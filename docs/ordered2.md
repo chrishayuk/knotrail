@@ -1,8 +1,8 @@
 # Experimental ordered2 storage
 
-**Prototype. The bytes will change.** Enable the `ordered2` feature to try it, and `sqlite` for the repository on disk. Do not store data that must survive an upgrade. The [ordered1 profile](storage-format.md) remains the supported format, and nothing here changes its bytes, journal or checks.
+**Prototype. The bytes will change.** Enable the `ordered2` feature to try it, and `sqlite` for the repository on disk. Do not store data that must survive an upgrade. It is the one storage format of the engine.
 
-ordered1 writes the whole graph for every revision. ordered2 writes only the parts that changed and keeps the rest shared between revisions. It adds branches, merges, typed properties and edge identities that survive edits.
+ordered2 writes only the parts that a commit changed and keeps the rest shared between revisions. It has branches, merges, typed properties and edge identities that survive edits.
 
 ## What it must provide
 
@@ -10,7 +10,7 @@ ordered1 writes the whole graph for every revision. ordered2 writes only the par
 |---|---|---|
 | Stable occurrence and edge identity | Every use has its own ID. Its slot is a position, not an identity | Moves and equal siblings keep separate IDs |
 | Identity, content and location kept apart | IDs name things, digests name content, segments hold positions | Compaction moves every object and changes no commit |
-| Ordered dependencies with repeats | Rows are keyed by owner and slot | The ordered visitor gives the same walks as ordered1 |
+| Ordered dependencies with repeats | Rows are keyed by owner and slot | A loaded graph [reads and walks as it was declared](../tests/ordered2_load.rs) |
 | Immutable, independently verifiable segments | One digest covers a directory of object digests | Every changed byte is refused |
 | Sharing across revisions | Canonical maps cut into content-addressed chunks | [Measured below](#measurements) |
 | Several parents | A commit names up to 16 ordered parents | Merge tests |
@@ -40,7 +40,7 @@ All numbers are little endian. Digests are SHA-256 over the complete object. Eve
 | `S` state | Four root digests in the order below |
 | `C` commit | u64 parent count, parent digests, state digest, changes digest |
 | `X` edits | u64 count, then the edits in the order requested |
-| `I` import | Root of the source ordered1 snapshot |
+| `I` import | A digest that names the source of a graph that was loaded whole |
 
 | Map | Key words | Value | Role |
 |---|---|---|---|
@@ -49,7 +49,7 @@ All numbers are little endian. Digests are SHA-256 over the complete object. Eve
 | `R` | target, owner, edge | Empty | Derived |
 | `E` | edge | Owner | Derived |
 
-A declaration holds a u64 origin, a label and properties in ascending name order. Names carry a u8 length and use the ordered1 identifier syntax, up to 255 bytes. Property types are boolean, i64, u64, finite binary64, text, bytes and an external resource named by digest and length. A declaration is at most 64 KiB. Put larger payloads in external resources. The graph does not hold or check them.
+A declaration holds a u64 origin, a label and properties in ascending name order. Names carry a u8 length and are ASCII identifiers of up to 255 bytes: a letter or an underscore, then letters, digits and underscores. Property types are boolean, i64, u64, finite binary64, text, bytes and an external resource named by digest and length. A declaration is at most 64 KiB. Put larger payloads in external resources. The graph does not hold or check them.
 
 **Chunks.** A chunk ends after a key whose mixed hash has five zero low bits, or at 128 entries. The average is 32 entries. Boundaries depend on keys alone, so changing a value never moves one, and a node with many uses spreads over several chunks. Each parent entry holds a child's last key, digest and leaf count.
 
@@ -68,11 +68,15 @@ A declaration holds a u64 origin, a label and properties in ascending name order
 | `audit` | A complete rebuild gives the same state | That the history is honest |
 | `verify_history` | Every ancestor audits and its edits reproduce its state | Who published it |
 
-Obtain commit and segment pins from a trusted place. An imported commit names its source root. Replay cannot check it without that snapshot.
+Obtain commit and segment pins from a trusted place. A commit that `load` made names its source. Replay cannot check it without that source.
+
+A check holds for the bytes as they were when it ran. Damage that comes later shows only when they are checked again.
 
 ## Edits, branches and merges
 
 A batch of edits is judged by its final state. Every target must exist, and an edge ID cannot move to another owner. A refused batch prepares nothing.
+
+**A whole graph comes in with `load`.** It builds a first commit from every occurrence with its complete row, in ascending order of ID, and refuses a graph that is not complete or not in order. Rows are encoded as they arrive, so the graph can be far larger than a batch of edits. The caller gives a digest that names the source, and the commit records it.
 
 Preparing a commit publishes nothing. The reference repository stores the new segment and moves a branch in one SQLite transaction, only if the branch still points at the commit's first parent. A store in memory can hold more than was published, such as a trial. Whatever a commit shares with that is stored with it, so a published branch never rests on something that only one process had. A merge is refused unless all its parents are published.
 
@@ -244,13 +248,10 @@ Two devices are simulated. One keeps whatever was synced. The other has a cache 
 | `Durability::Device`: create, `publish`, `publish_packed`, `compact`, `backup` | The state before or after, and nothing acknowledged is lost | The same |
 | `Archive::save` and `save_evolution` | The same | The same |
 | `Durability::System` | The same | **The newest acknowledged steps can be lost.** What is left is an earlier state, complete and without an error |
-| `Journal` of ordered1 | The same | The same |
 
 **What `System` can lose on macOS** is what was published since the repository was created, opened or compacted, or since SQLite last moved the log to the database, which it does by itself after about a thousand pages and when the last connection closes. Nothing older. **There is no error**, so only a pin that is kept elsewhere shows it.
 
 **A compaction can never go back** once `compact` has returned, at any durability, so that you may delete the old packs then.
-
-**A journal needs a file system that never shows what a removed file held.** SQLite writes a file to undo each commit. If that file began with the bytes of the one before, the last acknowledged commit would be undone. ext4 with `data=writeback` can do that. The tests found it and leave this one case out for journals. Repositories and archives bear it.
 
 **How many states were opened.** One run of all but the last test, with 2 threads on an M3 Max on 27 December 2026, at commit `03d80ab`. The states of both devices are added up. Every third one was also worked on until all steps were done.
 
@@ -266,11 +267,10 @@ Two devices are simulated. One keeps whatever was synced. The other has a cache 
 | `publish`, `compact` and all after each other, `System` | 32, 36 and 190 | 9,838 |
 | `Archive::save`, in an old and in a new archive | 28 and 93 | 7,112 |
 | `save_evolution`, in an old and in a new archive | 28 and 93 | 7,112 |
-| `Journal`, four publications | 100 | 1,975 |
 
 With `System` and the cache, 2,196 of 7,670 states had lost acknowledged steps, at most three. All of them were complete. **The calls of macOS are covered only by such a run on a Mac with Apple silicon.** The same tests run on Linux with the calls that are made there. **They are run by hand** and not at every change, since 27 December 2026: [before each release](releasing.md) and after a change to what is written or synced.
 
-**The tests notice a missing sync.** They always run again without the syncs of files, without those of the directory, and with ordinary ones only. By hand, nine faults were planted in the engine, one at a time. Eight were noticed: a pack without a sync of its bytes or of its name, a row before its pack, `synchronous` at `OFF` and at `NORMAL`, no full flush for `Device` or for an archive, and a journal without its last sync. The ninth was a backup that does not sync its database before the hard link. It changed nothing, because SQLite has synced that file already.
+**The tests notice a missing sync.** They always run again without the syncs of files, without those of the directory, and with ordinary ones only. By hand, nine faults were planted in the engine, one at a time. Eight were noticed: a pack without a sync of its bytes or of its name, a row before its pack, `synchronous` at `OFF` and at `NORMAL`, no full flush for `Device` or for an archive, and a journal of ordered1, which the engine still had then, without its last sync. The ninth was a backup that does not sync its database before the hard link. It changed nothing, because SQLite has synced that file already.
 
 **Not checked:** a second loss of power while the first one is repaired, a device that says that its cache is empty when it is not, sectors that are torn or hold something that nobody wrote, damage to what was safe, bytes of a removed file with another name, several writers at once, and a full disk at the same time. Of more than six things that were not safe, only some combinations are tried, always with everything up to one moment and nothing after it. The [file with the model](../tests/stored/power.rs) lists the rest.
 
@@ -288,18 +288,15 @@ cargo test --release --all-features --test power_loss -- --ignored --nocapture t
 
 ## Carry a history over
 
-`Migration` turns the revisions of an ordered1 journal into commits, oldest first. Like `import` and `export` it needs the `snapshot` feature. The first is stored whole and each later one as only what it changed. [`knotrail-convert`](cli.md#files-of-earlier-versions) does this for a journal and leaves the journal as it is:
+[`knotrail-convert`](cli.md#files-of-earlier-versions) turns the revisions of an ordered1 journal into commits, oldest first, and one snapshot into one commit. The first is stored whole and each later one as only what it changed. The old file is only read:
 
 ```sh
 knotrail-convert grid.journal grid.db
 ```
 
-It turns every commit back into a snapshot before publishing it, and stops unless the bytes are the same. It lists the commit for each root, since anything that referred to a root must refer to the commit instead. The repository keeps this too, one note for each commit. `Repository::notes("converted.ordered1")` gives them in order, each as the 32 bytes of the old root and then the 32 bytes of the commit. Keep the journal until nothing needs it. 200 revisions of a graph with 10,000 nodes and 30,000 uses, each with one changed connection, went from 521 MB to 5.9 MB in 6 seconds.
+The converter reads the old file with knotrail 0.8.0, the version that wrote it. That version makes each commit and turns it back into a snapshot, and the converter stops unless the bytes are the same. The engine of this tree then makes the commit again, and the conversion is refused unless it is the same commit. It lists the commit for each root, since anything that referred to a root must refer to the commit instead. The repository keeps this too, one note for each commit. `Repository::notes("converted.ordered1")` gives them in order, each as the 32 bytes of the old root and then the 32 bytes of the commit. Keep the old file until nothing needs it. Measured for v0.5.2, when the engine carried histories over itself: 200 revisions of a graph with 10,000 nodes and 30,000 uses, each with one changed connection, went from 521 MB to 5.9 MB in 6 seconds.
 
 **Uses get IDs, which ordered1 does not have.** In a row that changed, the uses before the first difference and after the last one keep theirs. Those in between keep theirs if there are as many as before. Otherwise they get new ones. So of two equal connections it cannot say which one was removed. Whoever knows should publish that change as an ordered2 edit.
-
-**To go back,** call `export` with the root of the snapshot's parent. It gives the same bytes for every revision that was carried over. A later graph can hold more than ordered1 can express, such as properties on uses or other node properties than the value. `export` refuses those. Edge IDs are left out.
-
 ## Measurements
 
 ```sh
@@ -327,9 +324,9 @@ Measured with Rust 1.98 on a shared macOS arm64 machine with 128 GiB of memory. 
 | Audit | 557 | 77,648 | 23,729 |
 | Compact | 385 | 45,602 | 12,290 |
 
-A revision covers editing and publishing. It no longer follows graph size. A whole ordered1 revision of one million nodes takes about 1,030 ms.
+A revision covers editing and publishing. It does not follow graph size. A whole ordered1 revision of one million nodes took about 1,030 ms when it was [measured before v0.2.0](performance.md#cost-of-admission-hashing).
 
-The next table compares both formats in memory with the same content. A walk visits a node's uses and their uses.
+The next table is a record. It compares ordered2 with ordered1, which the engine had up to v0.8.0, in memory with the same content. The example no longer measures ordered1. A walk visits a node's uses and their uses.
 
 | | ordered1 | ordered2 | Difference |
 |---|---:|---:|---:|
@@ -391,7 +388,7 @@ Other costs:
 
 - **Peak memory was 43 GB** while the 100M run built, audited and compacted its graph. Reading a mapped pack needs far less.
 - **Cold rows at 100M nodes take about 20 ms.** Other builds were using the machine, so repeat this before relying on it.
-- **An empty row costs two lookups.** The first finds no uses and the second tells an empty row from an unknown occurrence. ordered1 needs one. Uniformly long rows were not slower.
+- **An empty row costs two lookups.** The first finds no uses and the second tells an empty row from an unknown occurrence. ordered1 needed one. Uniformly long rows were not slower.
 - **Edge names are stored on every use.** That is why the git pack is much larger than the same graph without them.
 
 ### Why 32 entries per chunk
@@ -441,6 +438,8 @@ These come from the QLM storage experiments (FORMAT-004 to FORMAT-020) and VINDE
 
 ## Before this can replace ordered1
 
+ordered1 has left the engine. This list stays as the record of what ordered2 has to show, and its open points are still open.
+
 - [x] An independent reader [reproduces a pinned history and its refusals](ordered2-format.md#a-second-reader).
 - [x] A process killed while publishing or compacting recovers a complete history.
 - [ ] Power loss tests pass on real devices. Only [a simulation](#a-simulated-loss-of-power) was tried.
@@ -449,4 +448,4 @@ These come from the QLM storage experiments (FORMAT-004 to FORMAT-020) and VINDE
 - [ ] Chunk size is chosen from edit, walk and size measurements on real QLM graphs.
 - [ ] Scattered walks meet a target agreed with consumers.
 - [x] A QLM graph survives import, edits, merge, compaction and historical replay [with its behaviour checked](#a-trained-qlm-graph).
-- [x] [Migration from ordered1](#carry-a-history-over) is documented and reversible where the content allows it.
+- [x] [Conversion from ordered1](#carry-a-history-over) is documented, and every revision comes back byte for byte before it is published.

@@ -1,13 +1,12 @@
 #![cfg(all(feature = "query", target_os = "macos"))]
-//! Counts the instructions of queries on both formats, for docs/performance.md.
+//! Counts the instructions of queries, for docs/performance.md.
 //! Run it by hand, in release mode.
 use knotrail::{
     cypher::parse,
-    ordered2::{import, Graph, Store, Verify},
-    snapshot::{encode, Edge, Node, Snapshot},
-    Found, Id, Limits, Pin, Projection,
+    ordered2::{load, Body, Commit, Declared, EdgeDecl, Graph, Store, Value, Verify},
+    Found, Id, Limits, Pin,
 };
-use std::{hint::black_box, mem::zeroed};
+use std::mem::zeroed;
 
 /// Uses in the one long row, and readers of the one busy target.
 const MANY: Id = 10_000;
@@ -35,41 +34,43 @@ fn cost(work: impl FnOnce()) -> u64 {
     work();
     instructions() - before
 }
+/// A complete graph of nodes that are all alike, with edge IDs that count from
+/// one in the order of owners and slots.
+fn loaded(rows: impl Iterator<Item = (Id, Vec<Id>)>) -> Commit {
+    let mut last = 0;
+    let rows = rows.map(|(id, targets)| -> Result<Declared, knotrail::Error> {
+        let uses = targets.into_iter().map(|target| {
+            last += 1;
+            EdgeDecl {
+                id: last,
+                target,
+                port: 0,
+                weight: 1.0,
+                body: Body::new("FEEDS", 1, &[]).unwrap(),
+            }
+        });
+        let body = Body::new("Op", 1, &[("value", Value::Int(1))])?;
+        Ok((id, body, uses.collect()))
+    });
+    load(&Store::new(), Pin::default(), rows).unwrap()
+}
 /// Every node has three scattered uses. Then come a node with a long row and one
 /// that many read.
-fn graph(nodes: Id) -> Vec<u8> {
+fn graph(nodes: Id) -> Commit {
     let (long, busy) = (nodes + 1, nodes + 2);
-    let edge = |target| Edge {
-        target,
-        port: 0,
-        role: "FEEDS",
-        weight: 1.0,
-        origin: 1,
-    };
-    let scattered = |n: Id| edge(1 + n.wrapping_mul(0x9e37_79b9_7f4a_7c15) % nodes);
-    let row = |id: Id| -> Vec<_> {
+    let scattered = |n: Id| 1 + n.wrapping_mul(0x9e37_79b9_7f4a_7c15) % nodes;
+    let row = move |id: Id| -> Vec<Id> {
         if id == long {
-            return (1..=MANY).map(edge).collect();
+            return (1..=MANY).collect();
         }
         let uses = if id == busy { 0 } else { USES };
         let mut row: Vec<_> = (0..uses).map(|slot| scattered(id * USES + slot)).collect();
         if (MANY..2 * MANY).contains(&id) {
-            row.push(edge(busy));
+            row.push(busy);
         }
         row
     };
-    let rows: Vec<_> = (1..=busy).map(row).collect();
-    let node = |id| Node {
-        id,
-        label: "Op",
-        value: 1,
-        origin: 1,
-    };
-    let rows: Vec<_> = (1..)
-        .map(node)
-        .zip(rows.iter().map(|row| &row[..]))
-        .collect();
-    encode(&rows, Pin::default(), usize::MAX).unwrap()
+    loaded((1..=busy).map(|id| (id, row(id))))
 }
 /// One owner uses every other node once, and somebody asks who reads one of them.
 /// That is two visits.
@@ -78,26 +79,11 @@ fn graph(nodes: Id) -> Vec<u8> {
 fn worst() {
     const OWNER: Id = 1;
     const USES: Id = 1_000_000;
-    let node = |id| Node {
-        id,
-        label: "Op",
-        value: 1,
-        origin: 1,
+    let row = |id| match id {
+        OWNER => (0..USES).map(|n| OWNER + 1 + n).collect(),
+        _ => vec![],
     };
-    let edge = |target| Edge {
-        target,
-        port: 0,
-        role: "FEEDS",
-        weight: 1.0,
-        origin: 1,
-    };
-    let row: Vec<_> = (0..USES).map(|n| edge(OWNER + 1 + n)).collect();
-    let rows: Vec<_> = (OWNER..=OWNER + USES)
-        .map(|id| (node(id), if id == OWNER { &row[..] } else { &[] }))
-        .collect();
-    let bytes = encode(&rows, Pin::default(), usize::MAX).unwrap();
-    let old = Snapshot::identify(&bytes, usize::MAX).unwrap();
-    let made = import(&Store::new(), old).unwrap();
+    let made = loaded((OWNER..=OWNER + USES).map(|id| (id, row(id))));
     let segment = made.segment();
     let mut store = Store::new();
     store
@@ -105,30 +91,25 @@ fn worst() {
         .unwrap();
     let graph = Graph::open(&store, made.pin()).unwrap();
     let plan = parse("MATCH (a {id:5})<-[:FEEDS]-(b) RETURN b.id").unwrap();
-    let on_ordered1 = cost(|| assert_eq!(plan.inspect(old, 2).unwrap().visits, 2));
     let mut reads = 0;
-    let on_ordered2 = cost(|| reads = plan.run(&graph, within(2)).unwrap().reads);
+    let instructions = cost(|| reads = plan.run(&graph, within(2)).unwrap().reads);
     assert_eq!(reads as Id, USES);
-    println!("2 visits, {reads} reads: {on_ordered1} and {on_ordered2} instructions");
+    println!("2 visits, {reads} reads: {instructions} instructions");
 }
 #[test]
 #[ignore = "a measurement"]
 fn costs() {
     for nodes in [100_000, 1_000_000] {
-        let bytes = graph(nodes);
-        let old = Snapshot::identify(&bytes, usize::MAX).unwrap();
-        let mut first = Store::new();
-        let made = import(&first, old).unwrap();
+        let made = graph(nodes);
         let (segment, pin) = (made.segment().bytes().to_vec(), made.segment().pin());
-        let tip = made.admit(&mut first).unwrap();
-        drop(first);
+        let tip = made.pin();
         let (mut now, mut on_read) = (Store::new(), Store::new());
+        // Checked when it is attached, and checked when it is read.
         let opened = [
-            cost(|| _ = black_box(Snapshot::open(&bytes, old.root(), usize::MAX).unwrap())),
             cost(|| now.attach(&segment[..], pin, Verify::Now).unwrap()),
             cost(|| on_read.mount(&segment[..]).unwrap()),
         ];
-        println!("{nodes} nodes, {} and {} bytes", bytes.len(), segment.len());
+        println!("{nodes} nodes, {} bytes", segment.len());
         println!("open: {opened:?}");
         let graphs = [&now, &on_read].map(|store| Graph::open(store, tip).unwrap());
 
@@ -163,21 +144,10 @@ fn costs() {
         ] {
             let plans: Vec<_> = texts.iter().map(|text| parse(text).unwrap()).collect();
             let limit = usize::MAX;
-            let mut visits = [0; 3];
-            let mut results = [0; 3];
-            let mut costs = [0; 3];
-            costs[0] = cost(|| {
-                for plan in &plans {
-                    let report = plan.inspect(old, limit).unwrap();
-                    visits[0] += report.visits;
-                    results[0] += match report.result {
-                        Projection::Nodes(nodes) => nodes.len(),
-                        Projection::Ids(ids) => ids.len(),
-                        Projection::Count(count) => count,
-                    };
-                }
-            });
-            for (at, graph) in (1..).zip(&graphs) {
+            let mut visits = [0; 2];
+            let mut results = [0; 2];
+            let mut costs = [0; 2];
+            for (at, graph) in (0..).zip(&graphs) {
                 costs[at] = cost(|| {
                     for plan in &plans {
                         let answer = plan.run(graph, within(limit)).unwrap();
@@ -190,7 +160,7 @@ fn costs() {
                     }
                 });
             }
-            assert!(visits == [visits[0]; 3] && results == [results[0]; 3]);
+            assert!(visits == [visits[0]; 2] && results == [results[0]; 2]);
             let each = costs.map(|cost| cost / plans.len() as u64);
             let a_visit = costs.map(|cost| cost / visits[0] as u64);
             println!(
@@ -204,7 +174,6 @@ fn costs() {
             cost(|| times.for_each(|_| assert!(ask()))) / STARTS
         };
         let refused = [
-            often(&|| plan.inspect(old, 10).is_err()),
             often(&|| plan.run(&graphs[0], within(10)).is_err()),
             often(&|| plan.run(&graphs[1], within(10)).is_err()),
         ];

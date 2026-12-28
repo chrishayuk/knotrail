@@ -1,7 +1,6 @@
 //! What the tool says about a repository, against what the library
 //! says, and that looking changes nothing.
 use knotrail::{
-    journal::Journal,
     ordered2::{
         analysis::{path, reach, Direction},
         commit, diff, merge, verify_history, Body, Durability, EdgeDecl, Edit, Graph, Merged,
@@ -9,7 +8,7 @@ use knotrail::{
     },
     Id, Pin,
 };
-use knotrail_cli::{hex, CAP, FORMAT};
+use knotrail_cli::{hex, FORMAT};
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -618,8 +617,11 @@ fn other_files_are_refused_by_what_they_are() {
     );
     let grid = fs::read(grid).unwrap();
     fs::write(home.file("snapshot"), &grid).unwrap();
-    let mut journal = Journal::open(&home.file("journal"), CAP).unwrap();
-    journal.publish(Pin::default(), &grid).unwrap();
+    // The table of an ordered1 journal. Only the converter reads one.
+    let journal = rusqlite::Connection::open(home.file("journal")).unwrap();
+    journal
+        .execute_batch("CREATE TABLE qgraph_v1(root BLOB PRIMARY KEY, data BLOB NOT NULL)")
+        .unwrap();
     drop(journal);
     home.ok(&["live", "demo", "shop"]);
     let database = rusqlite::Connection::open(home.file("database")).unwrap();
@@ -638,7 +640,8 @@ fn other_files_are_refused_by_what_they_are() {
         ),
         (
             "journal",
-            "ordered1 journal and not a repository. Turn it into one with knotrail-convert",
+            "journal is a SQLite database of something else and not a repository. If it is an \
+             ordered1 journal, turn it into a repository with knotrail-convert",
         ),
         ("database", "database is a SQLite database"),
         (pack, "is a pack of a repository"),
@@ -669,12 +672,12 @@ fn other_files_are_refused_by_what_they_are() {
     }
     // A live graph keeps a repository, which can be looked into.
     assert_eq!(home.ok(&["inspect", &live])["profile"], "ordered2");
-    // A release before this one could add its tables to a journal. It still is
-    // the journal that it was.
+    // A release before 0.8 could add its tables to a journal. The converter is
+    // named for it all the same.
     let older = rusqlite::Connection::open(home.file("journal")).unwrap();
     older.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE ordered2_head(branch TEXT PRIMARY KEY, tip BLOB NOT NULL) STRICT;").unwrap();
     drop(older);
-    home.refuses(&["inspect", "journal"], "ordered1 journal");
+    home.refuses(&["inspect", "journal"], "knotrail-convert converts it");
 }
 #[test]
 fn damage_is_refused_in_words() {

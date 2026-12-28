@@ -1,8 +1,7 @@
 //! Experimental versioned graph storage. **The bytes will change.**
 //!
 //! Do not use this profile for data that must survive an upgrade. It exists to
-//! test the design in `docs/ordered2.md`. The `ordered1` snapshot profile and
-//! its journal are unaffected.
+//! test the design in `docs/ordered2.md`.
 //!
 //! A [`Commit`] is a publication. It names its parents, the changes applied and
 //! a graph state. A state is the root of four canonical maps, so equal graphs
@@ -14,7 +13,7 @@
 //!
 //! | Layer | Modules |
 //! |---|---|
-//! | Histories | `merge`, `history`, `audit`, `migrate`, `convert`, `load`, `repository` |
+//! | Histories | `merge`, `history`, `audit`, `load`, `repository` |
 //! | Graph | `commit`, `apply`, `diff`, `view`, `assemble`, `edit`, `header`, `schema` |
 //! | Declarations | `edge`, `record` |
 //! | Storage | `tree`, `store`, `outside`, `segment`, `failure`, `place`, `wire` |
@@ -23,8 +22,6 @@ mod apply;
 mod assemble;
 mod audit;
 mod commit;
-#[cfg(feature = "snapshot")]
-mod convert;
 mod diff;
 mod edge;
 pub(crate) mod edit;
@@ -33,8 +30,6 @@ mod header;
 mod history;
 mod load;
 mod merge;
-#[cfg(feature = "snapshot")]
-mod migrate;
 pub(crate) mod outside;
 #[cfg(feature = "sqlite")]
 pub(crate) mod place;
@@ -52,8 +47,6 @@ pub(crate) mod wire;
 
 pub use audit::{audit, verify_history};
 pub use commit::{commit, Commit};
-#[cfg(feature = "snapshot")]
-pub use convert::{export, import};
 #[cfg(feature = "compute")]
 pub(crate) use diff::diff_within;
 pub use diff::{diff, Change, Diff};
@@ -65,8 +58,6 @@ pub use failure::Failure;
 pub use history::{compact, compact_to};
 pub use load::{load, Declared};
 pub use merge::{merge, revert, Conflict, Merged};
-#[cfg(feature = "snapshot")]
-pub use migrate::Migration;
 pub use record::{Body, Record, Value};
 #[cfg(all(feature = "compute", feature = "sqlite"))]
 pub(crate) use repository::{seal, sessions};

@@ -31,6 +31,6 @@ Choose **Learn → Grid operations → Query original grid…** and select **Rev
 
 ## Cost and limits
 
-One start and two incoming slots cost three visits. The inverse order belongs to this snapshot profile.
+One start and two incoming slots cost three visits. The answers come in the order of owners and their slots.
 
 [Return to the grid](README.md) · [Cookbook](../cookbook.md)

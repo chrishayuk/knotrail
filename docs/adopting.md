@@ -33,7 +33,7 @@ A module is settled once its interface has not changed since it was released, an
 
 v0.8 made `holders`, `incident` and `outgoing` private. `linked` has everything of the last two, and `attributes` or `postings` finds who holds a value. See the [API of v0.8](api-0.8.md#everything-around-them).
 
-The visitor and the [ordered1 format](storage-format.md) with its journal are supported. They are not structures to replace your own with, so they are not in this table.
+The visitor is supported. It is not a structure to replace your own with, so it is not in this table.
 
 ## How to go about it
 
