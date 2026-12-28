@@ -111,8 +111,9 @@ pub enum Measure {
     Physical,
     /// The logical work of computing what the call needs and what a session that
     /// never stopped still has. Only one that was [made again](super::Log::session)
-    /// has such work. It has a bound of its own, [`super::Options::restoring`], and
-    /// is not part of [`Measure::Logical`], so that one refuses the same calls.
+    /// or that [holds only so many ticks](super::Options::held_ticks) has such work.
+    /// It has a bound of its own, [`super::Options::restoring`], and is not part of
+    /// [`Measure::Logical`], so that one refuses the same calls.
     Restoring,
     /// The operations examined in one pass, which [`super::Options::operations`] bounds.
     /// Only [`super::Refusal::NoProgress`] names it.
