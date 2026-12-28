@@ -118,7 +118,7 @@ hash(key, level):  h = level + 1
 
 ### Indexes
 
-A session can keep [two indexes](compute.md#opening-without-asking-the-consumer) beside a graph. **They are derived and no part of any history.** The kind `D` and the letters below appear in nothing that a commit reaches. So a check of a history never meets them, compaction leaves them out, and a reader of graphs can pass over them. A segment can hold them beside other objects. Whoever loses one makes it again.
+A session can keep [two indexes](compute.md#opening-without-asking-the-consumer) beside a graph. **They are derived and no part of any history.** The kind `D` and the letters below appear in nothing that a commit reaches. So a check of a history never meets them, compaction leaves them out, and a reader of graphs can pass over them. A segment can hold them beside other objects. Whoever loses one makes it again. A session that runs with one from a store that reads on use has to be opened again then.
 
 The root of an index is an object of the kind `D`. Its first detail byte says which index it is, and the others are zero. The content is the pin of the state that it describes, the 32 bytes of `Operations::version`, a u64 and the pins of its root chunks.
 

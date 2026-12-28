@@ -260,6 +260,37 @@ fn what_an_index_hides_is_recovered_and_can_be_compacted() {
         }
     }
 }
+/// SQLite takes the numbers of all sessions from the index. One that no session has is
+/// damage of the list, and not a row that SQLite did not find.
+#[test]
+fn a_number_that_only_an_index_has_is_named_as_damage() {
+    let hidden = Hidden::new();
+    let copy = hidden.desk.scratch.copy("other-number");
+    let file = copy.file();
+    let mut bytes = fs::read(&file).unwrap();
+    let index = page_of(&file, "sqlite_autoindex_knotrail_session_1");
+    let mut names = bytes[index.clone()].windows(EVOLUTION.len());
+    let name = names.position(|bytes| bytes == EVOLUTION.as_bytes());
+    // The number stands behind the name. Only 0 and 1 take no byte.
+    let at = index.start + name.unwrap() + EVOLUTION.len();
+    assert_eq!(bytes[at], 3);
+    bytes[at] = 66;
+    fs::write(&file, &bytes).unwrap();
+
+    let mut repo = quick(&file).unwrap();
+    let sessions = sessions_of(&mut repo).unwrap();
+    let mut session = open(&hidden, &repo, &sessions).unwrap().unwrap();
+    let graph = Graph::open(&hidden.store, hidden.commits[0]).unwrap();
+    session.observe(&graph, [(1, 5)]).unwrap();
+    let before = rows(&repo, &sessions).unwrap();
+    let refused = sessions.save(&mut repo, SESSION, &mut session);
+    let is_named = matches!(
+        refused,
+        Err(Failed::Store(Failure::Damaged(Damage::Sessions)))
+    );
+    assert!(is_named, "{refused:?}");
+    assert_eq!(rows(&repo, &sessions).unwrap(), before);
+}
 /// One of the two is changed, before the repository is opened or while it is open.
 #[test]
 fn a_name_that_changed_in_an_index_alone_does_not_hide_the_row() {
