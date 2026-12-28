@@ -1,4 +1,6 @@
 //! A copy in order of a repository whose rows are not.
+#[cfg(feature = "compute")]
+use super::rescued;
 use super::{
     backup::{copy_rows, free, give_packs},
     check::whole,
@@ -6,7 +8,6 @@ use super::{
     heads,
     meta::{self, may_write, random},
     notes::{self, RECOVERED},
-    publish::saved,
     seal,
     segments::{packs, Listing},
     sessions, sql, Durability, Note, Repository,
@@ -127,8 +128,8 @@ fn index_again(db: &Connection) -> Result<usize, Failure> {
     Ok(made)
 }
 /// Everything that a copy holds, read from its own files. Its rows were moved, so nothing
-/// is taken over from the original here.
-fn check_whole(db: &Connection, files: &Files) -> Result<(), Failure> {
+/// is taken over from the original here but its lineage.
+fn check_whole(db: &Connection, files: &Files, lineage: &Pin) -> Result<(), Failure> {
     seal::check(db)?;
     notes::check_content(db)?;
     sessions::check(db)?;
@@ -148,7 +149,10 @@ fn check_whole(db: &Connection, files: &Files) -> Result<(), Failure> {
             return Err(Failure::Damaged(Damage::Branches));
         }
     }
-    ancestry(&store, &saved(db)?, usize::MAX)?;
+    #[cfg(feature = "compute")]
+    rescued::check(db, lineage, &store)?;
+    #[cfg(not(feature = "compute"))]
+    let _ = lineage;
     Ok(())
 }
 impl Repository {
@@ -160,17 +164,19 @@ impl Repository {
     /// places of these rows are others. An index that does not fit its table is made again.
     ///
     /// **Results of sessions are left out,** always and all of them. They follow from the
-    /// logs, and nothing that was rescued rests on them. So each session computes again
-    /// when it is opened for the first time.
+    /// logs, and nothing that was rescued rests on them. So a session that is
+    /// opened has no value before it is settled again.
     ///
     /// The new one is then read back: every list, every note, every object, and every commit
     /// that a branch or a saved session needs. If anything of that is lost or changed, this
     /// is refused, and nothing is left of the new one.
     ///
-    /// Then SQLite checks the whole new file, as in [`Self::check_file`], and finds nothing,
-    /// or this is refused as [`InvalidData`](std::io::ErrorKind::InvalidData). That covers
-    /// the order of all other rows. **What sessions keep for each tick is not compared with
-    /// their logs yet,** so open every session afterwards.
+    /// So is every saved session: its log, that what it keeps for each tick is what the log
+    /// says, and that every commit it names is there. That needs the feature `compute`.
+    /// Without it nobody reads that.
+    ///
+    /// Last, SQLite checks the whole new file, as in [`Self::check_file`], and finds nothing,
+    /// or this is refused as [`InvalidData`](std::io::ErrorKind::InvalidData).
     ///
     /// If nothing is out of order or damaged, this is refused as [`InvalidInput`](std::io::ErrorKind::InvalidInput), and
     /// [`Self::backup`] does it.
@@ -233,7 +239,7 @@ impl Repository {
         seal::renew(&tx)?;
         tx.commit()?;
         give_packs(&db, &self.files, files)?;
-        check_whole(&db, files).map_err(|e| match e {
+        check_whole(&db, files, &self.lineage).map_err(|e| match e {
             Failure::Graph(_) => Failure::Damaged(Damage::Segments),
             e => e,
         })?;

@@ -534,10 +534,20 @@ fn no_recovery_hides_damage_of_a_session() {
         seal::change(file, &sql);
     };
     type Damaging<'a> = (&'a str, &'a dyn Fn(&Path));
-    let sessions: [Damaging; 4] = [
+    let sessions: [Damaging; 6] = [
         ("names", &|file| turn(file, "knotrail_session")),
         ("log", &|file| turn(file, "knotrail_log")),
         ("ticks", &|file| turn(file, "knotrail_tick")),
+        // In order, and with contents that do not belong there.
+        ("tick", &|file| {
+            let sql = "UPDATE knotrail_tick AS t SET (content,digest)=
+                (SELECT content,digest FROM knotrail_tick WHERE session=t.session AND tick=1-t.tick)";
+            Connection::open(file).unwrap().execute(sql, []).unwrap();
+        }),
+        ("tick lost", &|file| {
+            let sql = "DELETE FROM knotrail_tick WHERE tick=1";
+            Connection::open(file).unwrap().execute(sql, []).unwrap();
+        }),
         ("commit", &lose),
     ];
     let hidden = sessions.iter().filter(|(at, damage)| {
