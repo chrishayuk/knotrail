@@ -489,4 +489,5 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 - **The engine believes the consumer.** A wrong `identity` or a wrong declaration gives wrong results, and only `check` or the qualification suite can show it.
 - An evolution cannot stop early where values stay the same, and neither can a session under a logical budget.
 - One writer at a time publishes to a branch. The others are refused and have to try again.
+- `merge` and `revert` can name [a conflict that is none](ordered2.md#a-conflict-that-is-none) if the store cannot find an object. To be repaired in v0.10.0.
 - The roadmap calls resource accounting a prototype. The rows above show what it does today, not that its rules are final.
