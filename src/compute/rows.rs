@@ -268,7 +268,7 @@ impl Rows {
         self.is_open = false;
     }
     /// Go on with another commit. What the two declare alike stays, and the rest
-    /// goes. If something cannot be read, all of it goes.
+    /// goes. If something cannot be read or the consumer panics, all of it goes.
     pub fn advance<'g, O: Operations>(
         &mut self,
         ops: &O,
@@ -279,9 +279,12 @@ impl Rows {
         if !(self.is_open && self.is_for(before.commit())) {
             return;
         }
-        match self.move_on(ops, before, after, difference) {
-            Ok(()) => self.commit = Some(after.graph().commit()),
-            Err(_) => *self = Self::default(),
+        // Until the last answer of the consumer is there, these are the rows of no
+        // commit. If it panics they are lost, and read again.
+        let mut rows = std::mem::take(self);
+        if rows.move_on(ops, before, after, difference).is_ok() {
+            rows.commit = Some(after.graph().commit());
+            *self = rows;
         }
     }
     fn move_on<'g, O: Operations>(
