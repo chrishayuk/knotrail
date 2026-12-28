@@ -215,6 +215,10 @@ impl Repository {
     /// A feature that this version has to know to write is refused by each write
     /// and not here.
     ///
+    /// Threads that open the same file do it one after the other. If another process
+    /// holds it, each of them waits its five seconds before it fails as busy, so the
+    /// last one waits for all of them.
+    ///
     /// Do not call it while another thread of this process is in
     /// [`Self::look`] at the same file. Writes would be refused.
     pub fn open(file: &Path, durability: Durability) -> Result<Self, Failure> {
