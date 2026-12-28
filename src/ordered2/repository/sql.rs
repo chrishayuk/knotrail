@@ -95,6 +95,10 @@ pub const IS_PART: &str = "SELECT data=?2 FROM knotrail_part WHERE part=?1";
 /// One at a time. A range goes on from where it begins, over whatever lies there.
 pub const DROP_PART: &str = "DELETE FROM knotrail_part WHERE part=?1";
 
+/// Every page, the list of free ones and every tree. Without a number SQLite stops after a
+/// hundred messages. This is the largest.
+pub const CHECK_FILE: &str = "PRAGMA integrity_check(2147483647)";
+
 /// The numbers as the rows lie there.
 pub const SEQUENCES: &str = "SELECT sequence FROM knotrail_segment NOT INDEXED";
 pub const PART_NUMBERS: &str = "SELECT part FROM knotrail_part NOT INDEXED";
