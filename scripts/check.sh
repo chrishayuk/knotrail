@@ -3,18 +3,21 @@ set -eu
 cd "$(dirname "$0")/.."
 cargo fmt --all --check
 cargo fmt --manifest-path qualify/larql/Cargo.toml --check
+cargo fmt --manifest-path convert/Cargo.toml --check
 cargo clippy --workspace --locked --all-targets --all-features -- -D warnings
 cargo test --locked -p knotrail --no-default-features
-for feature in digest snapshot query sqlite ordered2 compute; do
+for feature in digest query sqlite ordered2 compute; do
   cargo clippy --locked -p knotrail --lib --features "$feature" -- -D warnings
   cargo test --locked -p knotrail --features "$feature"
 done
 cargo test --workspace --locked --all-features
+# The converter is outside the workspace, since it builds version 0.8.0 as well.
+cargo clippy --locked --manifest-path convert/Cargo.toml --all-targets -- -D warnings
+cargo test --locked --manifest-path convert/Cargo.toml
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --all-features --workspace
 cargo run --locked -p knotrail --example circuit
 cargo run --locked -p knotrail --example arrivals
 cargo run --locked -p knotrail --example round
-cargo run --locked -p knotrail --example grid --all-features -- 1024
 cargo run --locked -p knotrail --example branches --all-features -- 1000
 cargo run --locked -p knotrail --example incremental --all-features
 cargo run --locked -p knotrail --example learning --all-features
@@ -33,7 +36,6 @@ cargo run --locked -p knotrail --example memory --all-features -- 1000
 cargo run --locked -p knotrail --example memory --all-features -- 1000 10
 cargo run --locked -p knotrail --example ceiling --all-features -- 10000 4
 cargo run --locked -p knotrail --example rates --all-features -- 1000 100
-cargo run --locked -p knotrail --example evolve --all-features -- 1000
 cargo run --locked -p knotrail --example saving --all-features -- 100 10
 cargo run --locked -p knotrail --example scale --all-features -- synthetic 1000
 cargo run --locked -p knotrail --example trials --all-features -- 1000
@@ -57,7 +59,7 @@ python3 scripts/read-log.py tests/data/session-4.db > /dev/null
 python3 scripts/read-log-refuses.py tests/data/session-4.db
 forged=$(mktemp -d)
 KNOTRAIL_FORGED="$forged" python3 scripts/check-ordered2.py
-KNOTRAIL_FORGED="$forged" cargo test --locked -p knotrail --features ordered2,snapshot --test pinned -- --ignored
+KNOTRAIL_FORGED="$forged" cargo test --locked -p knotrail --features ordered2 --test pinned -- --ignored
 rm -r "$forged"
 repositories=$(mktemp -d)
 KNOTRAIL_REPOSITORIES="$repositories" cargo test --locked -p knotrail --all-features --test storage_histories

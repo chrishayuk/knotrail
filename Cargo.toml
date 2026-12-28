@@ -15,10 +15,9 @@ include = ["src/**", "examples/**", "tests/**", "docs/**", "README.md", "LICENSE
 default = []
 # Names content by its SHA-256. The features that store graphs bring it along.
 digest = ["dep:sha2"]
-snapshot = ["digest"]
-# Runs over ordered2 graphs, and with `snapshot` over ordered1 snapshots too.
-query = ["ordered2", "snapshot"]
-# Files for ordered2 and compute, and with `snapshot` the journal of ordered1.
+# Runs over ordered2 graphs.
+query = ["ordered2"]
+# Files for ordered2 and compute.
 sqlite = ["ordered2", "dep:rusqlite"]
 # Experimental. The bytes and API will change without notice.
 ordered2 = ["digest"]
@@ -30,20 +29,12 @@ sha2 = { version = "0.11", optional = true, default-features = false }
 rusqlite = { version = "0.40.2", optional = true, features = ["bundled"] }
 
 [[example]]
-name = "grid"
-required-features = ["sqlite", "query"]
-
-[[example]]
-name = "evolve"
-required-features = ["ordered2", "sqlite", "snapshot"]
-
-[[example]]
 name = "branches"
 required-features = ["ordered2", "sqlite"]
 
 [[example]]
 name = "scale"
-required-features = ["ordered2", "sqlite", "snapshot"]
+required-features = ["ordered2", "sqlite"]
 
 [[example]]
 name = "outgrown"
@@ -51,7 +42,7 @@ required-features = ["ordered2", "sqlite"]
 
 [[example]]
 name = "incremental"
-required-features = ["compute", "sqlite", "snapshot"]
+required-features = ["compute", "sqlite"]
 
 [[example]]
 name = "learning"
@@ -124,7 +115,7 @@ memmap2 = "0.9"
 
 [workspace]
 resolver = "2"
-members = ["bindings/c", "cli", "convert", "importers/contract", "importers/vindex3", "mcp", "qualify"]
+members = ["bindings/c", "cli", "importers/contract", "importers/vindex3", "mcp", "qualify"]
 default-members = [".", "cli"]
 
 # The tests run long random histories. A little optimisation saves more time than

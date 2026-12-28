@@ -40,7 +40,7 @@ Every object starts with eight bytes: `KTR2`, a kind and three detail bytes. The
 | `C` | Commit | u64 number of parents, at most 16. Their pins in order. The pin of the state. The pin of the changes |
 | `S` | State | The pins of the four root chunks: `N`, `F`, `R`, `E` |
 | `X` | Edits | u64 number of edits, then the [edits](#edits) |
-| `I` | Import | The root of the ordered1 snapshot that the graph came from, a pin. Whoever has no such snapshot cannot check it |
+| `I` | Import | A pin that names where the graph came from. For a history that was converted it is the root of an ordered1 snapshot. Whoever does not have that source cannot check it |
 | `T` | Chunk | A piece of a [map](#maps) |
 | `D` | Root of an index | See [indexes](#indexes). No commit names one |
 

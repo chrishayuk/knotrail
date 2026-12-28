@@ -49,7 +49,7 @@ pub(crate) fn has_table(db: &Connection, name: &str) -> rusqlite::Result<bool> {
     db.query_row(HAS_TABLE, [name], |r| r.get(0))
 }
 /// Give an empty file its tables, and leave any other as it is.
-#[cfg(any(feature = "snapshot", feature = "compute"))]
+#[cfg(feature = "compute")]
 pub(crate) fn create(db: &mut Connection, schema: &str) -> rusqlite::Result<()> {
     if !patiently(|| is_empty(db))? {
         return Ok(());
