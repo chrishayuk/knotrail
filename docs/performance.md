@@ -267,7 +267,7 @@ session.intervene(&graph, tick, node, Some(value))?;
 session.settle(&graph)?;
 ```
 
-The example does this in `change_in_steps`. In the long case without any saved result it took 50 calls of up to 10,000 operations, 27% more instructions than one call, and half its peak memory. `settle` brings back everything that is lost, also what the change does not need. In the wide case that is 400,000 operations, and the change alone needs 2,845.
+The example does this in `change_in_steps`. In the long case without any saved result it took 50 calls of up to 10,000 operations, 25% more instructions than one call, and half its peak memory. `settle` brings back everything that is lost, also what the change does not need. In the wide case that is 400,000 operations, and the change alone needs 2,845.
 
 **The memory of a running session does not follow the limit.** It is about the results in the file. What a call computed again stays in the session, so another change there computes nothing again. In the long case with 0.8 MB, a session held 3.0 MB after opening and 106 MB after one deep change. `release` gives results before a tick up, and brought it to 7.7 MB. They are lost to later calls then. Opening again after a save does the same.
 
@@ -285,31 +285,31 @@ Each cell gives the operations that the call needs by itself, + those computed a
 
 | Limit | File, MB | Opening | Peak heap at opening, MB | Change near the end | In the middle | Near the start |
 |---|---:|---:|---:|---:|---:|---:|
-| None, 80.7 MB held | 106.5 | 13,868 | 181 | 555 + 0 (44) | 25,045 + 0 (1,837) | 49,535 + 0 (3,638) |
-| 8.1 MB | 13.5 | 882 | 16.1 | 555 + 0 (41) | 25,045 + 429,948 (30,280) | 49,535 + 405,458 (35,267) |
-| 0.8 MB | 3.6 | 160 | 5.5 | 555 + 494,938 (26,031) | 25,045 + 470,448 (26,543) | 49,535 + 445,958 (27,492) |
-| 52 KB, the last tick | 1.6 | 89 | 4.5 | 555 + 499,167 (26,414) | 25,045 + 474,677 (26,762) | 49,535 + 450,187 (27,358) |
-| 0 | 1.5 | 83 | 4.4 | 555 + 499,445 (27,642) | 25,045 + 474,955 (27,028) | 49,535 + 450,465 (26,740) |
+| None, 80.7 MB held | 106.5 | 13,873 | 181 | 555 + 0 (44) | 25,045 + 0 (1,846) | 49,535 + 0 (3,662) |
+| 8.1 MB | 13.5 | 880 | 16.1 | 555 + 0 (43) | 25,045 + 429,948 (31,431) | 49,535 + 405,458 (36,851) |
+| 0.8 MB | 3.6 | 159 | 5.5 | 555 + 494,938 (26,486) | 25,045 + 470,448 (27,671) | 49,535 + 445,958 (29,134) |
+| 52 KB, the last tick | 1.6 | 89 | 4.5 | 555 + 499,167 (26,838) | 25,045 + 474,677 (27,865) | 49,535 + 450,187 (29,069) |
+| 0 | 1.5 | 83 | 4.4 | 555 + 499,445 (28,256) | 25,045 + 474,955 (28,157) | 49,535 + 450,465 (28,444) |
 
 **Wide and short:** 20,000 occurrences, 20 ticks, values of 8 bytes.
 
 | Limit | File, MB | Opening | Peak heap at opening, MB | Change near the end | In the middle | Near the start |
 |---|---:|---:|---:|---:|---:|---:|
-| None, 12.0 MB held | 21.5 | 1,201 | 30.3 | 55 + 0 (8) | 145 + 0 (12) | 235 + 0 (25) |
-| 10.3 MB, the last tick | 19.3 | 1,102 | 23.7 | 55 + 0 (8) | 145 + 0 (12) | 235 + 276 (44) |
-| 1.2 MB | 7.6 | 169 | 5.1 | 55 + 2,566 (131) | 145 + 1,595 (77) | 235 + 348 (36) |
-| 0.12 MB | 6.2 | 64 | 3.0 | 55 + 2,766 (149) | 145 + 2,755 (140) | 235 + 2,665 (113) |
-| 0 | 6.0 | 52 | 2.7 | 55 + 2,845 (156) | 145 + 2,755 (132) | 235 + 2,665 (106) |
+| None, 12.0 MB held | 21.5 | 1,209 | 30.3 | 55 + 0 (8) | 145 + 0 (12) | 235 + 0 (25) |
+| 10.3 MB, the last tick | 19.3 | 1,103 | 23.7 | 55 + 0 (8) | 145 + 0 (13) | 235 + 276 (45) |
+| 1.2 MB | 7.6 | 172 | 5.1 | 55 + 2,566 (135) | 145 + 1,595 (80) | 235 + 348 (37) |
+| 0.12 MB | 6.2 | 67 | 3.0 | 55 + 2,766 (151) | 145 + 2,755 (144) | 235 + 2,665 (118) |
+| 0 | 6.0 | 55 | 2.7 | 55 + 2,845 (157) | 145 + 2,755 (136) | 235 + 2,665 (112) |
 
 **Large values:** 200 occurrences, 300 ticks, values of 4,096 bytes.
 
 | Limit | File, MB | Opening | Peak heap at opening, MB | Change near the end | In the middle | Near the start |
 |---|---:|---:|---:|---:|---:|---:|
-| None, 139 MB held | 156.6 | 1,830 | 147 | 85 + 0 (9) | 1,545 + 0 (131) | 3,005 + 0 (285) |
-| 13.9 MB | 33.6 | 203 | 19.3 | 85 + 0 (9) | 1,545 + 37,929 (1,956) | 3,005 + 36,483 (1,999) |
-| 1.7 MB, the last tick | 6.7 | 47 | 7.0 | 85 + 42,892 (2,189) | 1,545 + 41,449 (2,213) | 3,005 + 39,980 (2,157) |
-| 1.4 MB | 5.9 | 43 | 6.6 | 85 + 42,998 (2,234) | 1,545 + 41,573 (2,242) | 3,005 + 40,079 (2,160) |
-| 0 | 2.8 | 26 | 5.2 | 85 + 43,415 (2,825) | 1,545 + 41,955 (2,479) | 3,005 + 40,495 (2,160) |
+| None, 139 MB held | 156.6 | 1,839 | 147 | 85 + 0 (9) | 1,545 + 0 (129) | 3,005 + 0 (283) |
+| 13.9 MB | 33.6 | 204 | 19.3 | 85 + 0 (9) | 1,545 + 37,929 (2,041) | 3,005 + 36,483 (2,115) |
+| 1.7 MB, the last tick | 6.7 | 47 | 7.0 | 85 + 42,892 (2,300) | 1,545 + 41,449 (2,301) | 3,005 + 39,980 (2,283) |
+| 1.4 MB | 5.9 | 43 | 6.6 | 85 + 42,998 (2,287) | 1,545 + 41,573 (2,333) | 3,005 + 40,079 (2,289) |
+| 0 | 2.8 | 24 | 5.2 | 85 + 43,415 (2,882) | 1,545 + 41,955 (2,570) | 3,005 + 40,495 (2,285) |
 
 A second change at the same place computed nothing again in any of them.
 
@@ -319,25 +319,25 @@ The first tick after opening and the first save, in the same form. A save comput
 
 | | Limit | First tick | First save |
 |---|---|---:|---:|
-| Long | None | 88 + 0 (5) | 58 |
-| | 8.1 MB | 88 + 0 (7) | 41 |
+| Long | None | 88 + 0 (5) | 61 |
+| | 8.1 MB | 88 + 0 (8) | 42 |
 | | 0.8 MB | 88 + 0 (5) | 34 |
-| | 52 KB | 88 + 0 (5) | 21 |
-| | 0 | 100 + 500,000 (27,890) | 376 |
-| Wide | None | 2,114 + 0 (218) | 516 |
-| | 10.3 MB | 2,114 + 0 (224) | 663 |
-| | 1.2 MB | open: 16,140 in all (1,373) | 1,300 |
-| | 0.12 MB | open: 324,098 in all (20,417) | 465 |
-| | 0 | open: 420,000 in all (25,458) | 298 |
-| Large values | None | 134 + 0 (12) | 55 |
-| | 13.9 MB | 134 + 0 (9) | 58 |
-| | 1.7 MB | 134 + 0 (10) | 48 |
-| | 1.4 MB | 134 + 0 (10) | 47 |
-| | 0 | 200 + 60,000 (4,030) | 38 |
+| | 52 KB | 88 + 0 (5) | 22 |
+| | 0 | 88 + 500,012 (28,376) | 378 |
+| Wide | None | 2,114 + 0 (219) | 479 |
+| | 10.3 MB | 2,114 + 0 (227) | 636 |
+| | 1.2 MB | 2,114 + 13,998 (1,201) | 1,293 |
+| | 0.12 MB | 2,114 + 321,963 (20,383) | 461 |
+| | 0 | 2,114 + 417,886 (25,362) | 299 |
+| Large values | None | 134 + 0 (12) | 51 |
+| | 13.9 MB | 134 + 0 (10) | 55 |
+| | 1.7 MB | 134 + 0 (10) | 46 |
+| | 1.4 MB | 134 + 0 (11) | 46 |
+| | 0 | 134 + 60,066 (4,098) | 38 |
 
-**Open in this draft:** the first ticks after opening with lost results are measured again once a fault in how they are counted is repaired. They count some of the lost results as work of the call itself.
+The limit does not change what the tick needs by itself. In the wide case 0.12 MB is less than one tick needs, so the tick computes 321,963 results again.
 
-Elapsed times are from one run on a shared M3 Max with a load of 7 to 10, so take them as rough. In the long case the change near the end took 4 ms without a limit, 5 ms with 8.1 MB and 2.1 s with 0.8 MB. Opening took 1.2 s, 71 ms and 11 ms.
+Elapsed times are from one run on a shared M3 Max with a load of 7 to 10, before the last changes to v0.9, so take them as rough. In the long case the change near the end took 4 ms without a limit, 5 ms with 8.1 MB and 2.1 s with 0.8 MB. Opening took 1.2 s, 71 ms and 11 ms.
 
 ### Opening without a limit is slower than in v0.8.0
 
@@ -346,11 +346,11 @@ Elapsed times are from one run on a shared M3 Max with a load of 7 to 10, so tak
 | | Opening and first tick, millions of instructions | Elapsed | Peak heap, MB |
 |---|---:|---:|---:|
 | v0.8.0, no limit | 434 to 438 | about 0.5 s | 2.8 |
-| v0.9, no limit | 27,439 to 27,471 | 7 to 10 s | 446 |
-| v0.9, 11.6 MB | 1,447 to 1,449 | not taken, the machine was too busy | 25 |
+| v0.9, no limit | 27,538 to 27,564 | 7 to 14 s, by load | 446 |
+| v0.9, 11.6 MB | 1,443 to 1,447 | about 0.45 s | 25 |
 | v0.8.0, 1.5 MB | 366 to 367 | about 0.3 s | 2.8 |
-| v0.9, 1.5 MB | 306 | about 0.07 s | 4.1 |
-| v0.9, 0.5 MB | 199 to 200 | about 0.04 s | 3.1 |
+| v0.9, 1.5 MB | 308 to 310 | about 0.07 s | 4.1 |
+| v0.9, 0.5 MB | 200 to 201 | about 0.04 s | 3.1 |
 
 So with a long history, set a limit. Opening that reads only what a call needs is planned for v0.10.
 
