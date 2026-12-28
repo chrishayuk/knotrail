@@ -64,14 +64,22 @@ fn index_of(store: &mut Store<'_>, tip: Pin) -> Pin {
     index.admit(store).unwrap()
 }
 type Call<'c> = dyn Fn(&mut Session<Desk>) -> Result<(), Refusal<()>> + 'c;
-type Seen = BTreeMap<(u64, Id), (Option<u64>, Option<Pin>, Option<Pin>)>;
+/// What stands at a place.
+#[derive(Debug, PartialEq)]
+enum Stands {
+    Value(u64),
+    Pending,
+    /// It was there when the session was saved, and nobody has asked for it since.
+    Lost,
+}
+type Seen = BTreeMap<(u64, Id), (Stands, Option<Pin>, Option<Pin>)>;
 fn seen(session: &Session<Desk>, ids: &BTreeSet<Id>) -> Seen {
     let places = (0..session.ticks()).flat_map(|t| ids.iter().map(move |id| (t, *id)));
     let look = |(tick, id): (u64, Id)| {
         let value = match session.status(tick, id)? {
-            Status::Value(value) => Some(*value),
-            Status::Pending(_) => None,
-            Status::Lost => unreachable!("not made from a log"),
+            Status::Value(value) => Stands::Value(*value),
+            Status::Pending(_) => Stands::Pending,
+            Status::Lost => Stands::Lost,
         };
         let pins = (session.cause(tick, id), session.provenance(tick, id));
         Some(((tick, id), (value, pins.0, pins.1)))
