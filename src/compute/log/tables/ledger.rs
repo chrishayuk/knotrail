@@ -313,9 +313,10 @@ impl<'t> Ledger<'t> {
         Ok(())
     }
     /// Drop every result and every row, because a result was found to be wrong. It
-    /// can be under any row, and others can rest on it.
+    /// can be under any row, and others can rest on it. This reads the whole file, since
+    /// dropping the rows of a damaged tree can give back pages of another one.
     pub fn forget(&mut self) -> Result<(), Failed> {
-        self.tx.execute_batch(sql::FORGET)?;
+        self.gate.open()?.forget_results()?;
         for (owner, tally) in &mut self.tallies {
             *tally = Tally::default();
             if *owner != RESULTS {
