@@ -48,6 +48,8 @@ struct Desk {
     store: Store<'static>,
     sessions: Arc<Sessions<Bits>>,
     first: Pin,
+    /// Where the wrong one begins, before it is rebased onto the first.
+    other: Pin,
 }
 impl Desk {
     fn new() -> Self {
@@ -56,10 +58,13 @@ impl Desk {
         let mut repo = Repository::create(&file, Durability::System).unwrap();
         let first = commit(&Store::new(), &[], &base(0.0)).unwrap();
         repo.publish("base", &first, &[]).unwrap();
+        let other = commit(&Store::new(), &[], &base(0.5)).unwrap();
+        repo.publish("other base", &other, &[]).unwrap();
         Self {
             store: repo.load(Verify::OnRead).unwrap(),
             sessions: Arc::new(Sessions::of(&mut repo, Bits, ROOMY).unwrap()),
             first: first.pin(),
+            other: other.pin(),
             file,
             scratch,
             repo,
@@ -86,11 +91,18 @@ impl Desk {
         let store = &mut self.store;
         evolution.observe(store, values).unwrap();
         match tick {
-            1 => _ = evolution.intervene(store, 1, PROMPT, Some(0.625)).unwrap(),
+            1 => {
+                evolution.intervene(store, 1, PROMPT, Some(0.875)).unwrap();
+                evolution.intervene(store, 1, PROMPT, Some(0.625)).unwrap();
+            }
             2 => _ = evolution.withdraw(store, 2, WAITS).unwrap(),
             3 => {
                 evolution.intervene(store, 3, PROMPT, Some(9.0)).unwrap();
                 evolution.intervene(store, 3, PROMPT, None).unwrap();
+            }
+            4 => {
+                evolution.withdraw(store, 4, PROMPT).unwrap();
+                evolution.reinstate(store, 4, PROMPT).unwrap();
             }
             _ => {}
         }
@@ -151,10 +163,17 @@ impl Desk {
 /// A desk with one that learned wrongly, was told of occurrences that only its graphs have,
 /// and is in doubt. With what the right graphs have no place for.
 fn stranded() -> (Desk, Vec<Named>) {
+    let (mut desk, named) = misled();
+    desk.refute(OTHER);
+    (desk, named)
+}
+/// The same before anybody finds out.
+fn misled() -> (Desk, Vec<Named>) {
     let mut found = (1..8).filter_map(|drift| {
         let mut desk = Desk::new();
         let right = desk.right();
-        let mut wrong = desk.begun(drift);
+        let graph = Graph::open(&desk.store, desk.other).unwrap();
+        let mut wrong = Evolution::new(pupil(drift), &graph, LIMITS).unwrap();
         let mut named = vec![];
         for tick in 0..VALUES.len() as u64 {
             let there = ids(&desk.store, right.session().revision_at(tick).unwrap());
@@ -162,10 +181,14 @@ fn stranded() -> (Desk, Vec<Named>) {
             let only: Vec<u64> = here.difference(&there).copied().collect();
             let more: Vec<_> = only.iter().map(|id| (*id, 0.5 + *id as f64)).collect();
             desk.tell(&mut wrong, tick, &more);
+            if tick == 0 {
+                wrong.rebase(&mut desk.store, desk.first).unwrap();
+            }
             named.extend(only.iter().map(|id| (tick, *id, Supply::Observation)));
             // One is replaced too, and one is withdrawn.
             if let Some(id) = only.first() {
                 let store = &mut desk.store;
+                wrong.intervene(store, tick, *id, Some(0.5)).unwrap();
                 wrong.intervene(store, tick, *id, Some(0.75)).unwrap();
                 named.push((tick, *id, Supply::Replacement));
             }
@@ -178,7 +201,6 @@ fn stranded() -> (Desk, Vec<Named>) {
         }
         wrong.settle(&desk.store).unwrap();
         desk.save(OLD, &mut wrong).unwrap();
-        desk.refute(OTHER);
         Some((desk, named))
     });
     found
@@ -422,7 +444,8 @@ fn a_refutation_before_the_first_save_keeps_the_origin() {
     assert_eq!(commits(&opened), commits(&right));
     assert_eq!(desk.origin(NEW), Some(origin));
 }
-/// A row that vouches for nothing gives no trust where it is the only thing that is left.
+/// A row that only names an origin says nothing about trust, neither for nor against it. It
+/// counts for nobody where nothing is refuted, and if it is damaged nobody knows what it was.
 #[test]
 fn a_row_that_only_names_an_origin_gives_no_trust() {
     let _alone = alone();
@@ -453,11 +476,15 @@ fn a_row_that_only_names_an_origin_gives_no_trust() {
     let db = Connection::open(&clean.file).unwrap();
     let add = "INSERT INTO knotrail_doubt VALUES(?1,?2,?3)";
     db.execute(add, (owner, &content, digest)).unwrap();
-    assert_eq!(
-        clean.open(NEW).trust(),
-        Trust::Doubtful,
-        "nobody knows whether there was one"
-    );
+    assert_eq!(clean.open(NEW).trust(), Trust::Unquestioned);
+    clean.run("UPDATE knotrail_doubt SET digest=zeroblob(32)");
+    assert_eq!(clean.open(NEW).trust(), Trust::Doubtful);
+    let restore = "UPDATE knotrail_doubt SET digest=?1";
+    db.execute(restore, [digest]).unwrap();
+    // As soon as the log of anybody has a refutation, it gives no trust.
+    clean.refute(OTHER);
+    clean.run("DELETE FROM knotrail_doubt WHERE owner=x''");
+    assert_eq!(clean.open(NEW).trust(), Trust::Doubtful);
     // What it says of an origin belongs to another session.
     let said = clean.sessions.origin(&clean.repo, NEW);
     assert!(
@@ -685,4 +712,43 @@ fn an_edit_that_is_refused_on_the_way_begins_nothing() {
     let mut opened = opened.unwrap().unwrap();
     let relearned = opened.learn_again(store).unwrap();
     assert_eq!((relearned.done, relearned.misplaced), (1, vec![]));
+}
+/// One that began where a result was refuted is saved in a copy from before that. Nothing is
+/// refuted there, and a lost row does not make it so.
+#[test]
+fn a_lost_list_refutes_nothing_in_a_copy_from_before() {
+    let _alone = alone();
+    let (mut desk, named) = misled();
+    let copy = desk.scratch.0.join("copy");
+    let before = desk.repo.backup(&copy).unwrap();
+    desk.refute(OTHER);
+    let mut one = desk.begin(&named).unwrap().evolution;
+    (desk.repo, desk.file) = (before, copy);
+    desk.sessions = Arc::new(Sessions::of(&mut desk.repo, Bits, ROOMY).unwrap());
+    desk.save(NEW, &mut one).unwrap();
+    drop(one);
+    let origin = desk.origin(NEW);
+    assert!(origin.is_some());
+    let check = |desk: &mut Desk, trust: Trust| {
+        for name in [OLD, NEW] {
+            assert_eq!(desk.open(name).trust(), trust, "{name}");
+        }
+        assert_eq!(desk.origin(NEW), origin);
+    };
+    check(&mut desk, Trust::Unquestioned);
+    desk.run("DELETE FROM knotrail_doubt WHERE owner=x''");
+    check(&mut desk, Trust::Unquestioned);
+    let mut opened = desk.open(NEW);
+    opened.observe(&mut desk.store, [(PROMPT, 0.25)]).unwrap();
+    desk.save(NEW, &mut opened).unwrap();
+    check(&mut desk, Trust::Unquestioned);
+    // A refutation here counts, also without the list, and learning again ends the doubt.
+    desk.refute("third");
+    desk.run("DELETE FROM knotrail_doubt WHERE owner=x''");
+    check(&mut desk, Trust::Doubtful);
+    let mut opened = desk.open(NEW);
+    assert_eq!(learn(&mut desk, &mut opened), vec![]);
+    desk.save(NEW, &mut opened).unwrap();
+    assert_eq!(desk.open(NEW).trust(), Trust::Unquestioned);
+    assert_eq!(desk.origin(NEW), origin);
 }
