@@ -1,6 +1,7 @@
 #![cfg(feature = "compute")]
-//! Results that are taken in beforehand, in case an operation chooses them, never make
-//! something run for the first time that nobody has asked for.
+//! With a limit on held ticks a call takes in results that nobody has asked for, to restore
+//! others or in case an operation chooses them. None of that makes something run for the first
+//! time, and whoever asks for it later in the same call pays for it.
 #[path = "random/congruential.rs"]
 mod random;
 
@@ -56,7 +57,7 @@ fn mixed(call: &Call<'_, u64>, or: u64) -> u64 {
 fn below(random: &mut Random, n: u64) -> u64 {
     random.draw() % n
 }
-fn graph(random: &mut Random) -> Vec<Edit> {
+fn edits(random: &mut Random) -> Vec<Edit> {
     let body = || Body::new("Chooses", 1, &[]).unwrap();
     let read = |id, target, port| EdgeDecl {
         id,
@@ -128,12 +129,57 @@ fn story(
 fn what_never_ran_does_not_run_on_the_way_to_what_did() {
     for seed in 0..120 {
         let mut store = Store::new();
-        let first = commit(&store, &[], &graph(&mut Random(seed))).unwrap();
+        let first = commit(&store, &[], &edits(&mut Random(seed))).unwrap();
         let first = first.admit(&mut store).unwrap();
         let graph = Graph::open(&store, first).unwrap();
         let [free, less] = [u64::MAX, 9].map(|held_ticks| story(&graph, seed, held_ticks));
         assert_eq!((&less.1, less.2), (&free.1, free.2), "{seed}");
         let early: Vec<_> = less.0.difference(&free.0).collect();
         assert!(early.is_empty(), "{seed}: {early:?}");
+    }
+}
+
+/// Release results, hold more ticks or fewer, and settle all in a probe. That restores what a
+/// limit let go of first, and it can need what was released. The probe asks for that
+/// afterwards, and it is in the window already.
+fn charges(graph: &Graph<'_>, seed: u64, limit: Option<u64>) -> Vec<Work> {
+    let options = Options {
+        held_ticks: limit.unwrap_or(u64::MAX),
+        evaluation: [Evaluation::Eager, Evaluation::OnDemand][seed as usize % 2],
+        ..Options::DEFAULT
+    };
+    let mut session = Session::new(Chooses::default(), graph, options).unwrap();
+    let mut random = Random(seed);
+    let mut charged = vec![];
+    for tick in 0..TICKS {
+        let given = (1..=NODES).map(|id| (id, below(&mut random, 1000)));
+        let given: Vec<_> = given.chain([(CLOCK, tick)]).collect();
+        session.observe(graph, given).unwrap();
+        charged.push(session.spent().logical);
+        let (kind, held_ticks) = (below(&mut random, 6), below(&mut random, 14));
+        let earlier = below(&mut random, tick + 1);
+        match kind {
+            0 if limit.is_some() => session.change_options(|o| o.held_ticks = held_ticks),
+            1 => session.release(graph, earlier).unwrap(),
+            2 | 3 => _ = session.probe(|probe| probe.settle(graph).unwrap()),
+            4 => {
+                let id = 1 + below(&mut random, NODES);
+                session.demand(graph, earlier, [id]).unwrap();
+            }
+            _ => {}
+        }
+        charged.push(session.spent().logical);
+    }
+    charged
+}
+#[test]
+fn what_only_a_lost_result_needed_is_charged_to_whoever_asks_for_it() {
+    for seed in 0..120 {
+        let mut store = Store::new();
+        let first = commit(&store, &[], &edits(&mut Random(seed))).unwrap();
+        let first = first.admit(&mut store).unwrap();
+        let graph = Graph::open(&store, first).unwrap();
+        let [free, less] = [None, Some(seed % 7)].map(|limit| charges(&graph, seed, limit));
+        assert_eq!(less, free, "{seed}");
     }
 }
