@@ -297,12 +297,12 @@ cargo run --locked -p knotrail --example vote --all-features
 
 What a trial costs follows from what the change reaches, not from the size of the graph. See the [measurements](performance.md#trying-a-change-and-taking-it-back).
 
-**Trying again is cheaper than the first time.** This comes with v0.10. A session keeps what its trials read of the graph, and what `delay` and `dependence` said of each use. Four things follow:
+**Trying again is cheaper than the first time, and so is the next tick.** A session keeps what trials and ticks read of the graph, and what `delay` and `dependence` said of each use. Four things follow:
 
 | | |
 |---|---|
-| What it keeps | Only the commit that the session followed when the probe began, up to about 16 MiB for each session. What finds no room is read each time. The very first tick keeps nothing, since it reads the whole graph once. No option sets the size, and nothing reports it |
-| When it goes | When a probe begins on another commit, or with the session. It stays in memory after a probe |
+| What it keeps | What it read of the commit that it follows, up to about 16 MiB for each session. Of an earlier commit only what is the same there, up to 64 commits back. What finds no room is read each time. The very first tick keeps nothing, since it reads the whole graph once. No option sets the size, and nothing reports it |
+| When it goes | What a new commit changes goes with it, all of it if the session is told to follow something else, and the rest with the session. It stays in memory after a call |
 | What a budget says | The same as without it. Every read is charged, and the stop is asked as often |
 | What is not noticed | Damage to the store in something that was already kept. `Session::check` reads operations and their uses from the store again |
 
@@ -457,8 +457,8 @@ Both go into segments like those of a graph, and neither is history: compaction 
 - **A result that found no room is not tried again by the session that runs.** Whoever opens the session next finds it missing, computes it if it is needed, and saves it if there is room.
 - **A result that a correction replaced before the first save is not saved.** If the correction is taken back after opening, it runs again.
 - `save_index` names the `DeclaredIndex` to open with. It has to describe the commit of the first tick. If it is lost, opening does without it, which costs time, or is refused if `needs_index` is set. **A session that runs with it needs it.** If its store reads on use, it is refused with `Error::Missing` until it is opened again.
-- **Opening reads the whole log and every row of the session,** and makes the values when it does. So it takes time with the size of what was saved. Reading only what a call needs is not done yet.
-- **The limit in bytes also decides what opening costs,** in time and in memory. Opening reads and holds every saved result that the limit let stay, so without a limit it grows with the history. Results that were dropped are computed again when a correction reaches them, so a small limit costs work there. It never changes an answer.
+- **Opening reads the whole log and every row of the session.** So it takes time with the size of what was saved, also if little of it stays in memory. It makes the values of the ticks that [`Options::held_ticks`](#limits-on-memory) keeps. Reading only what a call needs is not done yet.
+- **The limit in bytes also decides what opening costs,** in time and in memory. Opening reads the row of every saved result that this limit let stay, so without a limit it grows with the history. Results that were dropped are computed again when a correction reaches them, so a small limit costs work there. It never changes an answer.
 
 ### The log
 
@@ -614,6 +614,24 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 - Budgets count neither saving a session nor the memory used while a call runs.
 - A stop is noticed only when the engine asks. An operation that never asks runs to its end.
 - A call refused while it learned can leave unreferenced commits in the store in memory. Nothing is published.
+
+### Limits on memory
+
+By default a session keeps everything, as in v0.9.0. A long run sets three limits:
+
+| Limit | What it is for | What goes |
+|---|---|---|
+| `Options::held_ticks` | Results of the latest ticks, and as many as the longest delay reads back | `Status::Lost`. It is found by its cause or computed again when a call needs it |
+| `Options::held_evidence` | Bytes of what was observed and saved | Read again from the log and compared with its digest. If that fails, the call is refused and nothing has changed |
+| `Store::hold_at_most` | Bytes of graphs that the repository has | Read again from the repository |
+
+- **No answer, cause or commit depends on them.** What is computed again counts as `Spent::restoring` and has a bound of its own, `Options::restoring`. The logical work of a call is the same, also after an opening. If the file does not tell what a limit had dropped, for example because v0.9.0 saved it last or a table is damaged, a call can be charged for more and never for less.
+- **Memory still grows with the ticks.** With all limits set, a session of 10,000 ticks held 128 to 165 bytes for each after it was opened, about 250 with the windows of a fixed size, and needed 319 to 337 at the peak while it opened. A shorter one needs more for each tick: from 500 to 2,000 ticks the peak grew by 469 to 578. The design expected 72 bytes: the commit, and the number and digest of the entry. The rest is room in lists, and what is known of the operations that propose edits. Corrections and the heads of checkpoints stay as well. So the memory of a session is not bounded, only what takes most of it. This is to be reduced in v0.10.1.
+- **A single call can need more than the limits.** They are applied after a call, so a correction far back holds what it computes until it ends.
+- **They save memory and not work.** Opening still reads the whole log and all rows. A tick can take more instructions with limits than without, and a correction of a tick that is no longer held costs its restoring.
+- They do not limit the file. That is what the limit in bytes of `Sessions` does.
+
+**What the work of a call should depend on is what the change affects,** and not the age of the session, the number of other sessions or the size of the graph. That is the permanent goal. Not reached yet are opening and saving, which read the whole log of the session.
 
 ### What long sessions cost
 

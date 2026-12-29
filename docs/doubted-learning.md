@@ -61,7 +61,7 @@ N2. What can skip this is `PRAGMA data_version`, read inside the transaction, to
 
 N3. If F changed, the session is Doubtful from then on and says so.
 
-N4. If F is the same and the tally of the results is not, somebody wrote who does not know this. Then the lookup finds nothing and the session computes. It stays Current, since everything that it took before was compared. It vouches for no shared result. Opening asks the same (T4).
+N4. If F is the same and the tally of the results is not, somebody wrote who does not know this. Then the lookup finds nothing and the session computes. It stays Current, since everything that it took before was compared. It vouches for no shared result. Opening asks the same (T4). **The tally speaks for the results only if the list beside it gives the F of now.** The same results can come back after a refutation, for example from a checkpoint that v0.9.0 still takes, and then they are the wrong ones again. A tally that is missing on either side, or a list that was made again from the logs, speaks for nothing.
 
 N5. A session that neither saves nor looks anything up is not told. The documents say so. They also say that after a refutation every process should move to v0.10: beside v0.9.0 it is safe and shares nothing.
 
