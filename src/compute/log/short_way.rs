@@ -8,7 +8,7 @@ use crate::{
 };
 use learning::{base, build, Blown, Toy, LEARNED, LIMITS, READER};
 use random::Random;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "../../../tests/learning/mod.rs"]
 #[allow(dead_code)]
@@ -140,7 +140,12 @@ struct Met {
     spent: usize,
     /// A commit was not in the store.
     gone: usize,
+    /// By how many ticks were held: how many were confirmed without the earlier ticks from
+    /// behind a first checkpoint, and how many needed them.
+    held: BTreeMap<u64, [usize; 2]>,
 }
+/// How many ticks keep their results.
+const HELD: [u64; 5] = [1, 2, 3, 7, u64::MAX];
 fn commits(e: &Evolution<Finder>) -> BTreeSet<Pin> {
     let session = e.session();
     let ran = (0..session.ticks()).map(|tick| session.revision_at(tick).unwrap());
@@ -166,12 +171,22 @@ struct Asked<'a> {
     store: &'a Store<'a>,
     there: &'a BTreeSet<Pin>,
     values: u64,
+    held_ticks: u64,
 }
 impl Asked<'_> {
+    fn options(&self) -> Options {
+        Options {
+            held_ticks: self.held_ticks,
+            ..LIMITS
+        }
+    }
     /// None if it needs what it does not know.
     fn made(&self, wrong: Option<Id>, budget: &Budget, is_short: bool) -> Option<Made> {
         let mut store = store_with(self.store, self.there);
-        let (ops, how) = (Finder::new(self.values, wrong), (LIMITS, budget.clone()));
+        let (ops, how) = (
+            Finder::new(self.values, wrong),
+            (self.options(), budget.clone()),
+        );
         let done = (self.log).verified(self.entry, ops, &Bits, &mut store, how, is_short);
         match done {
             Ok(Verified::Done(made)) => Some(made),
@@ -182,17 +197,23 @@ impl Asked<'_> {
     fn whole(&self, wrong: Option<Id>, budget: &Budget) -> Made {
         let mut store = store_with(self.store, self.there);
         let (ops, budget) = (Finder::new(self.values, wrong), budget.clone());
-        (self.log).verify_evolution(self.entry, ops, &Bits, &mut store, LIMITS, budget)
+        (self.log).verify_evolution(self.entry, ops, &Bits, &mut store, self.options(), budget)
     }
     fn compare(&self, wrong: Option<Id>, met: &mut Met) {
         let all = Budget::UNLIMITED;
         let long = self.made(wrong, &all, false).unwrap();
         assert_eq!(self.whole(wrong, &all), long);
         match self.made(wrong, &all, true) {
-            None => met.lacked += 1,
+            None => {
+                met.lacked += 1;
+                met.held.entry(self.held_ticks).or_default()[1] += 1;
+            }
             Some(short) => {
-                assert_eq!(short, long);
+                assert_eq!(short, long, "held {}", self.held_ticks);
                 met.short += 1;
+                let is_later = |made: &Receipt| made.from > 0 && made.finding.is_none();
+                let is_confirmed = short.as_ref().is_ok_and(is_later);
+                met.held.entry(self.held_ticks).or_default()[0] += usize::from(is_confirmed);
                 met.later += usize::from(short.is_ok_and(|receipt| receipt.from > 0));
             }
         }
@@ -247,6 +268,7 @@ fn history_of(seed: u64, met: &mut Met) {
                 store: &store,
                 there: &there,
                 values,
+                held_ticks: HELD[r.next(5) as usize],
             };
             asked.compare(None, met);
             let wrong = match r.next(3) {
@@ -309,6 +331,9 @@ fn without_the_past_it_finds_the_same_or_says_that_it_needs_it() {
     assert!(met.later > 200 && met.lacked > 50, "{met:?}");
     assert!(met.findings > 100 && met.gone > 100, "{met:?}");
     assert!(met.spent > 50, "{met:?}");
+    // The other way would find the same, so nobody would notice if this one never did.
+    let is_enough = |held| met.held.get(&held).is_some_and(|[short, _]| *short > 70);
+    assert!(HELD.into_iter().all(is_enough), "{met:?}");
 }
 /// What counts the objects that are read.
 #[cfg(feature = "sqlite")]

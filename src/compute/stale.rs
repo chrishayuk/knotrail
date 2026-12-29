@@ -389,11 +389,16 @@ impl Stale {
     }
     /// The parts of a range of ticks at which an occurrence is not marked.
     pub fn gaps(&self, node: Id, start: u64, end: u64) -> Vec<(u64, u64)> {
-        if self.whole.contains(node) {
-            return vec![];
+        // Of the ticks that nobody has gone over, only what was established since is known.
+        let unseen = start..end.min(self.since);
+        let known = unseen.filter(|tick| self.established.contains(&(*tick, node)));
+        let mut gaps: Vec<(u64, u64)> = known.map(|tick| (tick, tick + 1)).collect();
+        let start = start.max(self.since);
+        if self.whole.contains(node) || start >= end {
+            return gaps;
         }
         let marked = self.ranges.get(&node).map_or(vec![], Ranges::list);
-        let (mut gaps, mut from) = (vec![], start);
+        let mut from = start;
         for (low, high) in marked {
             if from < low.min(end) {
                 gaps.push((from, low.min(end)));
@@ -749,6 +754,27 @@ mod tests {
                     assert!(taken.eq((tick..end.min(ticks)).filter(|t| is_marked(*t))));
                 }
             }
+        }
+    }
+    /// Nobody has gone over the first ticks. What is established there and let go of again is
+    /// in doubt again.
+    #[test]
+    fn what_is_established_before_all_that_is_known_can_go_again() {
+        for mut stale in [Stale::default(), Stale::everywhere([1; 32], 1)] {
+            let is_whole = stale.is_everywhere(7);
+            stale.known_since(5);
+            assert_eq!(stale.gaps(7, 0, 5), vec![]);
+            stale.remove((2, 7), 8);
+            let later = (!is_whole).then_some((5, 8));
+            let all: Vec<_> = [(2, 3)].into_iter().chain(later).collect();
+            assert_eq!(stale.gaps(7, 0, 8), all);
+            assert_eq!(stale.gaps(7, 3, 5), vec![]);
+            assert_eq!(stale.gaps(8, 2, 3), vec![]);
+            for (from, to) in stale.gaps(7, 0, 5) {
+                stale.insert(7, from, to, 8);
+            }
+            assert!(stale.contains((2, 7)));
+            assert_eq!(stale.gaps(7, 0, 5), vec![]);
         }
     }
 }
