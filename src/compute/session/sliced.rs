@@ -18,6 +18,24 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
+/// Whether a call that began again gets any further by that.
+#[derive(Default)]
+struct Progress {
+    /// How many places were chosen, how many were looked at or established, and how far back
+    /// anybody reads. None of these ever goes down.
+    known: (u64, u64, u64),
+    /// The highest tick that it came to since one of these went up.
+    highest: Option<u64>,
+}
+impl Progress {
+    /// It begins again because of what it needed at this tick. That is of use only if it
+    /// knows more than the last time, or came further with the same.
+    fn is_further(&mut self, known: (u64, u64, u64), widens: bool, tick: u64) -> bool {
+        let is_more = widens || known != self.known || self.highest < Some(tick);
+        (self.known, self.highest) = (known, Some(tick));
+        is_more
+    }
+}
 impl<O: Operations> Session<O> {
     /// Whether there are ticks whose results do not stay.
     pub(super) fn is_windowed(&self) -> bool {
@@ -170,6 +188,7 @@ impl<O: Operations> Session<O> {
         let held_from = self.held_from();
         let size = most.min(self.ticks() - held_from).max(1);
         let mut reach = self.state.delays.longest;
+        let mut progress = Progress::default();
         // What the call wants and what was there already.
         if let Some(trace) = trace.as_deref_mut() {
             self.take_in(graph, window, (0, 0), trace)?;
@@ -231,6 +250,8 @@ impl<O: Operations> Session<O> {
                 // so stay, and there is one window however often this happens.
                 reach = reach.max(first.saturating_sub(lowest));
                 window.ceiling = window.ceiling.min(first);
+                let known = (window.chosen.count(), window.done(), reach);
+                let is_further = progress.is_further(known, widens, first);
                 let mut needs: BTreeSet<Place> = window.chosen.iter().collect();
                 if widens {
                     // Of these only what is certain has been looked at.
@@ -249,6 +270,14 @@ impl<O: Operations> Session<O> {
                 };
                 given_up.into_iter().for_each(|kept| self.remember(kept));
                 self.plan(graph, window, needs, false)?;
+                // All that it needs is to be established now. If something is not, or if it
+                // has been here before, this would go on for ever.
+                let is_planned = |place: &&Place| window.rest.contains(**place);
+                let unplanned = behind.iter().find(|place| !is_planned(place));
+                if let Some((tick, node)) = unplanned.or(behind.first().filter(|_| !is_further)) {
+                    let (node, tick) = (*node, *tick);
+                    return Err(Refusal::Stuck { node, tick });
+                }
             }
         }
         Ok(())
