@@ -430,7 +430,7 @@ impl Repository {
         #[cfg(feature = "compute")]
         {
             if doubt_again {
-                crate::compute::tables::doubt_again(&tx)?;
+                crate::compute::tables::doubt_again(&tx, &self.db)?;
             }
             crate::compute::tables::unlist(&tx)?;
         }
