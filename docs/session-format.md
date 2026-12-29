@@ -311,6 +311,7 @@ Version 0.9.0 read everything at each save, so it noticed the third and the four
 - if it is the first one of this session through this `Repository`, or the one before was not saved through it,
 - if another process or connection wrote since,
 - if it writes a page of a log or of the list on which nobody has looked yet, which happens a few times after opening,
+- if `Sessions::forget_results` or `Sessions::save_index` wrote through this `Repository` since,
 - if pages can have moved or cannot be told: after a compaction, a repair, a `VACUUM` or a change of the tables, if the list of sessions gets a page more, and if the write-ahead log cannot be read,
 - in a database in memory, in one with `auto_vacuum`, and in `tables::save`, which cannot see what else the transaction of the caller writes.
 
