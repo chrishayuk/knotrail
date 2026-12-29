@@ -7,12 +7,14 @@
 #[cfg(test)]
 mod again;
 mod based;
+mod corrected;
 #[cfg(test)]
 mod meanwhile;
 mod open;
 mod refused;
 mod reread;
 
+pub use corrected::{Corrected, Origin, Uncorrected};
 pub use refused::Unopened;
 use reread::Reader;
 
@@ -455,8 +457,14 @@ impl<C: Codec + 'static> Sessions<C> {
         let lineage = repository.lineage();
         let head = branch.map(|branch| (branch, session.revision()));
         let old = session.completing().zip(session.state().notes.end());
-        let old = old.map(|(old, (begin, entries, _))| (replaced(&begin, entries), old));
-        let old = old.as_ref().map(|(name, old)| (name.as_str(), *old));
+        let old = old.map(|(old, (begin, entries, _))| (replaced(&begin, entries), old, true));
+        let old = match corrected::branch(&lineage, name, &*self.codec, session)? {
+            Some((name, base)) => Some((name, base, false)),
+            None => old,
+        };
+        let old = old
+            .as_ref()
+            .map(|(name, at, is_any)| (name.as_str(), *at, *is_any));
         let write = |gate: &Gate<'_>, is_anew| {
             let mut ledger = Ledger::open(gate)?;
             let (codec, to) = (&*self.codec, branch.map(Some));

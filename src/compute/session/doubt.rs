@@ -4,7 +4,10 @@ use super::Session;
 #[cfg(feature = "sqlite")]
 use crate::compute::{
     bases::{BaseTrust, Looked},
-    log::{tables::NOTHING, Verdict},
+    log::{
+        tables::{Source, NOTHING},
+        Verdict,
+    },
 };
 use crate::{
     compute::{
@@ -13,6 +16,8 @@ use crate::{
     ordered2::Graph,
     Pin,
 };
+#[cfg(feature = "sqlite")]
+use std::sync::Arc;
 use std::{
     mem,
     sync::atomic::{AtomicBool, Ordering::Relaxed},
@@ -42,6 +47,9 @@ pub(in crate::compute) struct Doubt {
     /// The commit that it followed before everything was learned again, while the save
     /// that completes this is under way.
     completes: Option<Pin>,
+    /// Where a corrected evolution comes from. One that was opened leaves that to its row.
+    #[cfg(feature = "sqlite")]
+    source: Option<Arc<Source>>,
     /// What was found out about the graph that this was given.
     #[cfg(feature = "sqlite")]
     pub(super) base: Looked,
@@ -166,6 +174,15 @@ impl<O: Operations> Session<O> {
     #[cfg(feature = "sqlite")]
     pub(in crate::compute) fn begins(&mut self, refuted: Pin) {
         self.doubt.begun = Some(refuted);
+    }
+    /// See [`Sessions::begin_corrected`](crate::compute::Sessions::begin_corrected).
+    #[cfg(feature = "sqlite")]
+    pub(in crate::compute) fn source(&self) -> Option<&Arc<Source>> {
+        self.doubt.source.as_ref()
+    }
+    #[cfg(feature = "sqlite")]
+    pub(in crate::compute) fn comes_from(&mut self, source: Source) {
+        self.doubt.source = Some(Arc::new(source));
     }
     /// A log that is followed learns everything anew here.
     pub(in crate::compute) fn learned_anew(&mut self) {

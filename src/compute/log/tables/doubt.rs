@@ -5,7 +5,14 @@
 //! them. If SQLite cannot read one of its pages, whoever only reads asks the logs, and every
 //! save is refused, as for a damaged page of any table. Whatever deletes a whole session one
 //! day has to write the list first, since its log is what says it. See `docs/doubted-learning.md`, points E and T.
-use super::{digest, ledger::RESULTS, sql, whole::is_malformed, Entry, Failed, Log, SessionRow};
+use super::{
+    digest,
+    ledger::RESULTS,
+    origin::{self, Source},
+    sql,
+    whole::is_malformed,
+    Entry, Failed, Log, SessionRow,
+};
 use crate::{
     compute::log::{Kind, Subject},
     database::has_table,
@@ -213,13 +220,28 @@ pub(super) fn list(tx: &Connection) -> Result<Option<List>, Failed> {
         }
     }
 }
-/// Whether a row of any session is there, damaged or not.
+/// Whether a row of any session is there, damaged or not. One that is whole and holds only
+/// where a session comes from tells of no refutation: it is written without one too, such as
+/// in a copy from before it.
 fn names_one(tx: &Connection) -> Result<bool, Failed> {
     if !has_table(tx, TABLE)? {
         return Ok(false);
     }
     let mut find = tx.prepare_cached(sql::DOUBTS_OF_SESSIONS)?;
-    Ok(find.exists([])?)
+    let mut rows = find.query([])?;
+    while let Some(r) = rows.next()? {
+        let owner: Vec<u8> = match r.get(0) {
+            // It is there, whatever it is.
+            Err(rusqlite::Error::InvalidColumnType(..)) => return Ok(true),
+            owner => owner?,
+        };
+        let content = row_of(tx, &owner)?;
+        let vouched = content.map(|content| Recovery::read(&mut Reader::new(&content)));
+        if !matches!(vouched, Some(Ok(None))) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 /// See [`Refutations`]. None if that is not known. For whoever only reads: if a page of
 /// the table cannot be read, the logs say it.
@@ -254,6 +276,9 @@ fn read_session(r: &rusqlite::Row<'_>) -> Result<Option<SessionRow>, Failed> {
 }
 /// The number of an entry, and its digest.
 type Marked = (u64, Pin);
+/// In place of the number of an entry: nothing vouches for the session. No entry has it, and
+/// no refutations are named with it that could ever be those of now.
+const NEVER: u64 = u64::MAX;
 /// What says that a session holds nothing from before the last refutation.
 pub(super) struct Recovery {
     /// The entry with which an evolution had learned everything again, or the last one
@@ -281,17 +306,26 @@ impl Recovery {
         }
         w.finish()
     }
-    fn read(bytes: &[u8]) -> Result<Self, Error> {
-        let mut r = Reader::new(bytes);
-        let row = Self {
-            at: (r.u64()?, r.pin()?),
+    /// This part of a row if nothing vouches for the session.
+    pub fn none() -> Vec<u8> {
+        NEVER.to_le_bytes().into()
+    }
+    /// None if the row says that nothing does. What follows is the [origin].
+    pub fn read(r: &mut Reader<'_>) -> Result<Option<Self>, Error> {
+        let number = r.u64()?;
+        if number == NEVER {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            at: (number, r.pin()?),
             last: (r.u64()?, r.pin()?),
             refuted: r.pin()?,
-            derived: optional(&mut r)?,
-            old: optional(&mut r)?,
-        };
-        r.finish()?;
-        Ok(row)
+            derived: optional(r)?,
+            old: optional(r)?,
+        }))
+    }
+    fn of(content: &[u8]) -> Option<Self> {
+        Self::read(&mut Reader::new(content)).ok().flatten()
     }
 }
 fn optional(r: &mut Reader<'_>) -> Result<Option<Pin>, Error> {
@@ -305,7 +339,7 @@ fn optional(r: &mut Reader<'_>) -> Result<Option<Pin>, Error> {
 /// cannot be read, which says nothing.
 pub(super) fn saved(tx: &Connection, begin: &Pin) -> Result<Option<Recovery>, Failed> {
     let found = if_readable(row_of(tx, begin))?.flatten();
-    Ok(found.and_then(|content| Recovery::read(&content).ok()))
+    Ok(found.and_then(|content| Recovery::of(&content)))
 }
 /// The entry with which the session of this log recovered, if its row fits all that is
 /// there now, and whether its results are still those that were saved with it. **None
@@ -339,7 +373,7 @@ pub(super) fn recovered(
 /// some entries. This decides nothing.
 pub(super) fn marked(tx: &Connection, begin: &Pin) -> Result<Option<u64>, Failed> {
     let found = if_readable(row_of(tx, begin))?.flatten();
-    let found = found.and_then(|content| Recovery::read(&content).ok());
+    let found = found.and_then(|content| Recovery::of(&content));
     Ok(found.map(|row| row.at.0))
 }
 pub(super) fn derived_digest(tx: &Connection, id: i64) -> Result<Option<Pin>, Failed> {
@@ -348,6 +382,11 @@ pub(super) fn derived_digest(tx: &Connection, id: i64) -> Result<Option<Pin>, Fa
 }
 /// The content of a row, or None if it is not there or damaged, which says nothing.
 fn row_of(tx: &Connection, owner: &[u8]) -> Result<Option<Vec<u8>>, Failed> {
+    let whole = any_row(tx, owner)?.filter(|(_, is_whole)| *is_whole);
+    Ok(whole.map(|(content, _)| content))
+}
+/// The content of a row and whether it is whole, or None if it is not there.
+pub(super) fn any_row(tx: &Connection, owner: &[u8]) -> Result<Option<(Vec<u8>, bool)>, Failed> {
     if !has_table(tx, TABLE)? {
         return Ok(None);
     }
@@ -355,13 +394,15 @@ fn row_of(tx: &Connection, owner: &[u8]) -> Result<Option<Vec<u8>>, Failed> {
     let columns = |r: &rusqlite::Row<'_>| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?));
     let found = match find.query_row([owner], columns).optional() {
         // No page is damaged, and what is in the row is of another kind.
-        Err(rusqlite::Error::InvalidColumnType(..)) => None,
+        Err(rusqlite::Error::InvalidColumnType(..)) => return Ok(Some((vec![], false))),
         found => found?,
     };
-    let whole = found.filter(|(content, is)| seal_of(owner, content)[..] == is[..]);
-    Ok(whole.map(|(content, _)| content))
+    Ok(found.map(|(content, is)| {
+        let is_whole = seal_of(owner, &content)[..] == is[..];
+        (content, is_whole)
+    }))
 }
-fn set_row(tx: &Connection, owner: &[u8], content: &[u8]) -> Result<(), Failed> {
+pub(super) fn set_row(tx: &Connection, owner: &[u8], content: &[u8]) -> Result<(), Failed> {
     if !has_table(tx, TABLE)? {
         tx.execute_batch(sql::DOUBT_SCHEMA)?;
     }
@@ -371,20 +412,22 @@ fn set_row(tx: &Connection, owner: &[u8], content: &[u8]) -> Result<(), Failed> 
 }
 /// The same for whoever only reads: None if SQLite cannot read a page of the table. A save
 /// is refused then, as for a page of any other table.
-fn if_readable<T>(read: Result<T, Failed>) -> Result<Option<T>, Failed> {
+pub(super) fn if_readable<T>(read: Result<T, Failed>) -> Result<Option<T>, Failed> {
     match read {
         Err(failed) if is_malformed(&failed) => Ok(None),
         read => read.map(Some),
     }
 }
-/// Make the table in a copy that lacks it, from the logs.
-pub(super) fn again(tx: &Transaction<'_>) -> Result<(), Failed> {
+/// Make the table in a copy that lacks it, from the logs. Of the damaged one it takes only
+/// where a session comes from, which no log says and which has a digest of its own.
+pub(super) fn again(tx: &Transaction<'_>, damaged: &Connection) -> Result<(), Failed> {
     // Nobody compared the results that are there, if any are.
     let before = Before {
         vouches: false,
         ..Before::read(tx)?
     };
-    before.keep(tx, None)
+    origin::rescue(tx, damaged)?;
+    before.keep(tx, None, None)
 }
 /// See [`is_vouched`]. For whoever only reads: nobody does if the table cannot be read.
 pub(super) fn is_vouched_here(tx: &Connection, refuted: Refutations) -> Result<bool, Failed> {
@@ -454,16 +497,22 @@ impl Before {
         Ok(())
     }
     /// Write the row, after everything else that the save writes about sessions and
-    /// results. Nothing is written if the refutations are not known, or outside of a
-    /// repository.
-    pub fn keep(self, tx: &Transaction<'_>, trusted: Option<Trusted>) -> Result<(), Failed> {
-        let (Some(list), Some(sessions)) = (self.list, sessions_now(tx)?) else {
+    /// results. Outside of a repository nothing is written, and if the refutations are not
+    /// known only where a session comes from, by the first entry of its log.
+    pub fn keep(
+        self,
+        tx: &Transaction<'_>,
+        trusted: Option<Trusted>,
+        source: Option<(&Pin, &Source)>,
+    ) -> Result<(), Failed> {
+        let Some(sessions) = sessions_now(tx)? else {
             return Ok(());
         };
-        let refuted = list.digest();
-        if let Some(trusted) = trusted.filter(|_| refuted != NOTHING) {
+        let refuted = self.list.as_ref().map(List::digest);
+        let trusted = trusted.filter(|_| refuted != Some(NOTHING));
+        if let Some((trusted, refuted)) = trusted.zip(refuted) {
             let before = row_of(tx, &trusted.begin)?;
-            let before = before.and_then(|content| Recovery::read(&content).ok());
+            let before = before.and_then(|content| Recovery::of(&content));
             let row = Recovery {
                 at: trusted.at,
                 last: trusted.last,
@@ -471,8 +520,14 @@ impl Before {
                 derived: derived_digest(tx, trusted.id)?,
                 old: trusted.old.or(before.and_then(|row| row.old)),
             };
-            set_row(tx, &trusted.begin, &row.write())?;
+            let origin = origin::carried(tx, &trusted.begin, source.map(|(_, own)| own))?;
+            set_row(tx, &trusted.begin, &[row.write(), origin].concat())?;
+        } else if let Some((begin, own)) = source {
+            origin::keep(tx, begin, own)?;
         }
+        let Some(list) = self.list else {
+            return Ok(());
+        };
         let results = match self.vouches {
             true => derived_digest(tx, RESULTS)?,
             false => None,
@@ -520,6 +575,13 @@ mod tests {
             }
         }
         assert_eq!(all[0].digest(), NOTHING);
+    }
+    /// It is no digest of refutations that never matches, but no recovery at all.
+    #[test]
+    fn a_row_that_vouches_for_nothing_is_no_recovery() {
+        let none = Recovery::none();
+        assert!(matches!(Recovery::read(&mut Reader::new(&none)), Ok(None)));
+        assert!(Recovery::of(&none).is_none());
     }
     /// The results are the same as then in each case but the last.
     #[test]
