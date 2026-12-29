@@ -564,7 +564,8 @@ impl<O: Operations> Session<O> {
     /// Whether a call can be charged for a result that is only [lost](Status::Lost). That
     /// is so after an opening if the repository cannot tell any more which of them there
     /// were, for example after a recovery. Such a call takes more than in a session that
-    /// never stopped, and never less. [`Session::settle`] ends it step by step.
+    /// never stopped, and less only by what the opening itself established, from a checkpoint
+    /// or by learning graphs again. [`Session::settle`] ends it step by step.
     pub fn owes(&self) -> bool {
         !self.state.lost.owed().is_empty()
     }

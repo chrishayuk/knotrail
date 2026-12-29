@@ -1,7 +1,8 @@
 //! Which places without a row a call pays for, once the session is opened again.
 //!
 //! This is only about who pays, and never about what holds. Whatever here is missing or does
-//! not fit makes a session charge more, never less. See `docs/dropped-ranges.md`.
+//! not fit makes a session charge more, and less only for what the opening itself establishes.
+//! See `docs/dropped-ranges.md`.
 use super::{
     doubt,
     ledger::{tallies, tick, Row, Tally},

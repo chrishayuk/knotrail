@@ -91,7 +91,7 @@ Where lost work is charged, the session says so, and so does the audit, unless i
 
 A backup is a copy of the file, so the list goes along and still fits. `compact` does not touch it.
 
-A recovery leaves the results out. It writes a head that says *not known* for each session, so nothing is free by mistake, also if v0.9.0 opens the new file first. More is charged then than without a recovery, and never less. A recovery by v0.9.0 takes the table along as it is. The results are gone, so there is no valid row for the session, and the third line of the table above holds.
+A recovery leaves the results out. It writes a head that says *not known* for each session, so nothing is free by mistake, also if v0.9.0 opens the new file first. More is charged then than without a recovery, and less only for [what the opening itself establishes](compute.md#checkpoints). A recovery by v0.9.0 takes the table along as it is. The results are gone, so there is no valid row for the session, and the third line of the table above holds.
 
 ## Damage
 
