@@ -15,7 +15,7 @@ use desk::{stored, Desk};
 use knotrail::{
     compute::{tables, Sessions},
     ordered2::*,
-    Pin,
+    Error, Pin,
 };
 use rusqlite::{Connection, ErrorCode};
 use std::{
@@ -94,6 +94,66 @@ fn a_damaged_pack_is_refused_and_never_packed_again() {
     // Nothing was made worse on the way.
     fs::set_permissions(&pack, PermissionsExt::from_mode(0o600)).unwrap();
     sample.retry(Work::Compact, &scratch.0, false);
+}
+/// Every object of the pack hidden, by each kind of damage that can hide it: a changed bit
+/// in its digest, and the entry of its neighbour in place of its own.
+fn hidden(whole: &[u8], id: &Pin) -> [Vec<u8>; 2] {
+    const HEADER: usize = 32;
+    const ENTRY: usize = 48;
+    let is_it = |at: &usize| whole[HEADER + ENTRY * at..][..32] == *id;
+    let at = (0..).find(is_it).unwrap();
+    let place = |at: usize| HEADER + ENTRY * at..HEADER + ENTRY * (at + 1);
+    let (mut bit, mut copied) = (whole.to_vec(), whole.to_vec());
+    bit[place(at).start + 31] ^= 1;
+    copied.copy_within(place(if at == 0 { 1 } else { at - 1 }), place(at).start);
+    [bit, copied]
+}
+/// An object that is in a pack is never said to be missing because the directory of the
+/// pack is damaged, however it is read. What is really missing is.
+#[test]
+fn a_damaged_directory_of_a_pack_hides_nothing() {
+    let sample = Sample::new();
+    let scratch = Scratch::new("directory");
+    let mut repo = sample.publish(&scratch.file());
+    let pack = repo.packs().unwrap().remove(0).path;
+    let whole = fs::read(&pack).unwrap();
+    let first = sample.first.pin();
+    let is_damaged = |e: &Failure| matches!(e, Failure::Graph(Error::Damaged));
+    // Where only a pin was given, the store has to know the commit.
+    let known = &sample.store;
+    for (n, damaged) in hidden(&whole, &first).into_iter().enumerate() {
+        fs::write(&pack, damaged).unwrap();
+        let mut again = quick(&scratch.file()).unwrap();
+        for store in [again.load(Verify::OnRead), again.load_mapped(fs::read)] {
+            let store = store.unwrap();
+            for _ in 0..2 {
+                assert_eq!(Graph::open(&store, first).unwrap_err(), Error::Damaged);
+            }
+            // Damage of a pack takes nothing from what lies elsewhere.
+            Graph::open(&store, sample.main.pin()).unwrap();
+            let refused = again.branch_at("early", first, &store).unwrap_err();
+            assert!(is_damaged(&refused), "{refused:?}");
+        }
+        let refused = again.branch_at("early", first, known).unwrap_err();
+        assert!(is_damaged(&refused), "{n}: {refused:?}");
+        assert_eq!(heads(&again), sample.before());
+    }
+    fs::write(&pack, &whole).unwrap();
+    let absent = sample.next.pin();
+    for store in [repo.load(Verify::OnRead), repo.load_mapped(fs::read)] {
+        let store = store.unwrap();
+        assert_eq!(Graph::open(&store, absent).unwrap_err(), Error::Missing);
+    }
+    let mut knows = Store::new();
+    sample.first.clone().admit(&mut knows).unwrap();
+    sample.main.clone().admit(&mut knows).unwrap();
+    sample.next.clone().admit(&mut knows).unwrap();
+    let refused = repo.branch_at("early", absent, &knows).unwrap_err();
+    assert!(
+        matches!(refused, Failure::Graph(Error::Missing)),
+        "{refused:?}"
+    );
+    repo.branch_at("early", first, known).unwrap();
 }
 /// Change bytes of the database itself. SQLite has no digests of its own, but the
 /// repository compares its lists with their sums. So no branch is lost or found under

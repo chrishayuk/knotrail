@@ -123,9 +123,22 @@ impl<'b> Store<'b> {
     ///
     /// Only the header is read here, so the cost does not depend on size.
     /// Each object is hashed when first used. The bytes must not change
-    /// afterwards. Damage surfaces as a refused read, not at this call.
+    /// afterwards. Damage surfaces as a refused read, not at this call. No pin is given,
+    /// so if the directory is damaged, an object that is there can be reported as missing.
     pub fn mount(&mut self, bytes: impl AsRef<[u8]> + Send + Sync + 'b) -> Result<(), Error> {
-        self.mounted.push(Mounted::open(Box::new(bytes))?);
+        self.mounted.push(Mounted::open(Box::new(bytes), None)?);
+        Ok(())
+    }
+    /// The same for one whose pin is known. Its directory is compared with that before
+    /// anything counts as absent.
+    #[cfg(feature = "sqlite")]
+    pub(crate) fn mount_as(
+        &mut self,
+        bytes: impl AsRef<[u8]> + Send + Sync + 'b,
+        pin: Pin,
+    ) -> Result<(), Error> {
+        self.mounted
+            .push(Mounted::open(Box::new(bytes), Some(pin))?);
         Ok(())
     }
     /// Look there for everything that is not here.
@@ -233,7 +246,7 @@ impl<'b> Store<'b> {
         let objects = in_mounted + self.index.len() + outside;
         (objects, attached + mounted + more)
     }
-    /// The length of an object, or None if it is not here.
+    /// The length of an object, or None if it is not found. A damaged directory can hide it.
     fn length(&self, id: &Pin) -> Result<Option<usize>, Error> {
         if let Some((_, entry)) = self.index.get(id) {
             return Ok(Some(entry.len));
@@ -250,7 +263,11 @@ impl<'b> Store<'b> {
     pub(crate) fn pack(&self, ids: &[Pin], out: &mut impl Write) -> Result<Pin, Failure> {
         let sizes = ids
             .iter()
-            .map(|id| Ok((*id, self.length(id)?.ok_or(Error::Incomplete)?)))
+            .map(|id| match self.length(id)? {
+                Some(len) => Ok((*id, len)),
+                // This says why.
+                None => Ok((*id, self.get(id)?.len())),
+            })
             .collect::<Result<Vec<_>, Error>>()?;
         let (directory, _) = segment::directory(&sizes);
         out.write_all(&directory)?;
@@ -270,8 +287,13 @@ impl Objects for Store<'_> {
             let found = self.mounted.iter().find_map(|m| Some((m, m.find(id)?)));
             return match (found, &self.outside) {
                 (Some((mounted, (i, entry))), _) => mounted.body(i, &entry).map(Some),
-                (None, Some(outside)) => outside.find(id),
-                (None, None) => Ok(None),
+                (None, outside) => {
+                    let found = outside.as_ref().map_or(Ok(None), |o| o.find(id))?;
+                    if found.is_none() {
+                        self.mounted.iter().try_for_each(Mounted::check)?;
+                    }
+                    Ok(found)
+                }
             };
         };
         let segment = self.segments[*segment].as_ref().ok_or(Error::Incomplete)?;

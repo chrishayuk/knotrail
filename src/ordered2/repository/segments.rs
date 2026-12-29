@@ -457,7 +457,8 @@ impl Listing {
             _ => Err(Failure::Damaged(Damage::Segments)),
         }
     }
-    /// Which segment has an object, and where.
+    /// Which segment has an object, and where. None says only that it was not found, as a
+    /// damaged directory can hide it. That is enough to write it once more.
     pub fn find(&mut self, db: &Connection, id: &Pin) -> Result<Option<(usize, Entry)>, Failure> {
         for (i, held) in self.0.iter_mut().enumerate() {
             if let Some(entry) = held.find(db, id)? {
@@ -466,19 +467,22 @@ impl Listing {
         }
         Ok(None)
     }
-    /// An object, or None if no segment has it.
+    /// As [`Listing::find`], and None only if no segment has it.
     ///
-    /// Damage in a directory can hide one. So before one of the database counts
-    /// as missing, every directory there is compared with its pin, once. **Then this
+    /// Damage in a directory can hide an object. So before one counts as missing, the
+    /// directory of every segment and pack is compared with its pin, once. **Then this
     /// searches again,** since a window that was damaged in the first search can have been
-    /// let go, and read anew and whole for the comparison. The directory of a pack can be
-    /// very long, and is not compared.
-    pub fn read_object(&mut self, db: &Connection, id: &Pin) -> Result<Option<Vec<u8>>, Failure> {
+    /// let go, and read anew and whole for the comparison. The bodies are not read for it.
+    pub fn find_surely(
+        &mut self,
+        db: &Connection,
+        id: &Pin,
+    ) -> Result<Option<(usize, Entry)>, Failure> {
         loop {
-            if let Some((i, entry)) = self.find(db, id)? {
-                return self.0[i].body(db, &entry).map(Some);
+            if let Some(found) = self.find(db, id)? {
+                return Ok(Some(found));
             }
-            let is_new = |held: &&mut Held| held.row.is_some() && held.checked.is_empty();
+            let is_new = |held: &&mut Held| held.checked.is_empty();
             let mut are_checked = true;
             for held in self.0.iter_mut().filter(is_new) {
                 held.compare(db)?;
@@ -488,6 +492,13 @@ impl Listing {
                 return Ok(None);
             }
         }
+    }
+    /// An object, or None if no segment has it.
+    pub fn read_object(&mut self, db: &Connection, id: &Pin) -> Result<Option<Vec<u8>>, Failure> {
+        let found = self.find_surely(db, id)?;
+        found
+            .map(|(i, entry)| self.0[i].body(db, &entry))
+            .transpose()
     }
     /// One that something else names.
     pub fn get(&mut self, db: &Connection, id: &Pin) -> Result<Vec<u8>, Failure> {
