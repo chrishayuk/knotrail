@@ -198,6 +198,17 @@ fn learning_again_does_not_call_its_own_base_missing() {
         let refused = world.evolution.learn_again(&mut store).unwrap_err();
         assert_eq!(refused, Refusal::Graph(Error::Incomplete));
         world.hide(false);
+        // Once it began on that one, it knows it too.
+        world
+            .evolution
+            .begin_again(&store, Some(other), [])
+            .unwrap();
+        let fresh = world.store();
+        world.hide(true);
+        let refused = world.evolution.begin_again(&fresh, Some(other), []);
+        assert_eq!(refused.unwrap_err(), Refusal::Graph(Error::Incomplete));
+        world.hide(false);
+        world.evolution.begin_again(&store, None, []).unwrap();
         assert!(world
             .evolution
             .learn_again(&mut store)
