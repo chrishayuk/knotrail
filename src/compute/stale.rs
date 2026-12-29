@@ -423,6 +423,10 @@ impl Stale {
     }
     /// What this marks and the other one does not. If both have occurrences that are marked
     /// everywhere, those are of one commit.
+    ///
+    /// **Whatever either of them names and that commit does not have has to be
+    /// [announced](Stale::announce) to both before.** Whoever is marked everywhere is only
+    /// known by not being named, so it would count as marked otherwise.
     #[cfg(feature = "sqlite")]
     pub fn without(&self, other: &Self) -> Self {
         debug_assert!(
@@ -455,6 +459,12 @@ impl Stale {
             }
         }
         left
+    }
+    /// Every occurrence that is named here, marked or not.
+    #[cfg(feature = "sqlite")]
+    pub fn named(&self) -> impl Iterator<Item = Id> + '_ {
+        let left = self.whole.left.iter().copied();
+        left.chain(self.ranges.keys().copied())
     }
     pub fn is_empty(&self) -> bool {
         self.ranges.is_empty() && self.whole.commit.is_none()
@@ -499,6 +509,52 @@ mod tests {
         }
     }
     const NODES: u64 = 3;
+    /// Taking marks away, against plain sets. Some occurrences are not in the commit whose
+    /// occurrences are marked everywhere, and each was told of the others.
+    #[cfg(feature = "sqlite")]
+    #[test]
+    fn what_is_left_matches_a_plain_set() {
+        const ALL: u64 = NODES + 2;
+        const TICKS: u64 = 6;
+        let mut x = 1u64;
+        let mut next = |most: u64| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 20) % most
+        };
+        for _ in 0..4000 {
+            let mut any = || {
+                let (mut stale, mut plain) = (Stale::default(), BTreeSet::new());
+                if next(2) == 0 {
+                    stale = Stale::everywhere([1; 32], NODES);
+                    plain.extend((0..TICKS).flat_map(|tick| (0..NODES).map(move |id| (tick, id))));
+                }
+                (NODES..ALL).for_each(|id| stale.announce(id));
+                for _ in 0..next(9) {
+                    let place = (next(TICKS), next(ALL));
+                    match next(2) {
+                        0 => {
+                            stale.mark([place], TICKS);
+                            plain.insert(place);
+                        }
+                        _ => {
+                            stale.remove(place, TICKS);
+                            plain.remove(&place);
+                        }
+                    }
+                }
+                (stale, plain)
+            };
+            let ((one, all), (other, less)) = (any(), any());
+            let left = one.without(&other);
+            let right: BTreeSet<Place> = &all - &less;
+            for place in (0..TICKS).flat_map(|tick| (0..ALL).map(move |id| (tick, id))) {
+                assert_eq!(left.contains(place), right.contains(&place), "{place:?}");
+            }
+            assert_eq!(left.count(TICKS), right.len() as u64);
+        }
+    }
     fn compare(mut ranges: Stale, mut plain: BTreeSet<Place>, seed: u64) {
         let (mut ticks, mut x) = (plain.last().map_or(1, |(tick, _)| tick + 1), seed);
         let steps = if plain.is_empty() { 20_000 } else { 300 };
