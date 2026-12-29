@@ -1,5 +1,5 @@
 //! Everything that came from outside the graph.
-use super::Place;
+use super::{grow::make_room, Place};
 use crate::{Error, Id, Pin};
 use std::{
     collections::{btree_map::Entry, BTreeMap, BTreeSet},
@@ -203,6 +203,8 @@ impl<V> Evidence<V> {
         for id in tick.ids() {
             *self.names.entry(*id).or_default() += 1;
         }
+        let length = self.ticks.len() + 1;
+        make_room(&mut self.ticks, length);
         self.ticks.push(Slot::Here(Arc::new(tick)));
     }
     /// What was observed at a tick.

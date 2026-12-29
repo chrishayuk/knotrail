@@ -39,6 +39,7 @@ use super::{
 use crate::{
     compute::{
         evidence::{Evidence, Filed, Tick},
+        grow::make_room,
         operation, Codec, ExecutionContract, Operations, Session, CAUSE_VERSION,
     },
     ordered2::{
@@ -927,6 +928,8 @@ pub(in crate::compute) fn open<C: Codec>(
     let mut runs: Commits = vec![];
     let read = each_commit(tx, &known, &row, stop, |tick, commit| {
         if runs.last().map(|(_, pin)| *pin) != Some(commit) {
+            let length = runs.len() + 1;
+            make_room(&mut runs, length);
             runs.push((tick, commit));
         }
     });

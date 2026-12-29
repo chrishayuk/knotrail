@@ -56,6 +56,7 @@ mod evidence;
 mod evolution;
 mod evolution_again;
 mod evolution_probe;
+mod grow;
 mod index;
 mod log;
 mod memo;
