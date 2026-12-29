@@ -9,7 +9,7 @@
 //! over, and a stretch of the rest of the log. **Only together these replace the whole
 //! read.** The pages show what this save has harmed, and the stretches what was harmed by
 //! anything else. Whatever is not certain costs the whole read.
-use super::{ledger, sql, walk, Failed, Place, Put, SessionRow};
+use super::{damage, ledger, sql, walk, Failed, Place, Put, SessionRow};
 use crate::{
     compute::log::{
         entry::{digest, START},
@@ -149,6 +149,10 @@ impl Put {
             for one in all.iter().filter(|one| one.id != self.known.id) {
                 let (id, row) = super::read(tx, one)?;
                 whole(tx, id, &row)?;
+            }
+            // What was written there can say the same as before, and has two owners all the same.
+            if let Some((said, false)) = damage(tx)? {
+                return Err(Failed::File(said));
             }
         }
         ledger::are_counted(tx)?;

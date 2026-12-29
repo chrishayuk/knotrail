@@ -22,7 +22,7 @@ use super::{
     log::tables::{self, Failed, Gate, Ledger, Put, SessionRow, Start},
     memo::Recall,
     timeline::Kept,
-    Checkpoint, Codec, Evolution, Evolve, Index, Log, Operations, Session, Subject,
+    Checkpoint, Codec, Evolution, Evolve, Index, Log, Operations, Session, Subject, Unread,
 };
 use crate::{
     ordered2::{seen::Seen, sessions, Commit, Failure, Repository},
@@ -441,7 +441,7 @@ impl<C: Codec + 'static> Sessions<C> {
             self.meet(again::Moment::Between, true);
             done = save(Start::Damaged);
         }
-        let (put, changed) = done.map_err(|failed| self.explain(repository, failed))?;
+        let (put, changed) = done.map_err(|failed| self.refused(repository, failed))?;
         *lock(&self.changed) = changed;
         let filed = self.filing(put.known.id, put.filed);
         Ok((put.saved, filed))
@@ -457,6 +457,22 @@ impl<C: Codec + 'static> Sessions<C> {
     }
 }
 impl<C> Sessions<C> {
+    /// The same as [`Self::explain`] for a save. A page that has two owners can also show as
+    /// something saved that is not whole. Then the name stays, but no later write may meet
+    /// the same page and not notice it.
+    fn refused(&self, repository: &Repository, failed: Failed) -> Failed {
+        let failed = self.explain(repository, failed);
+        let is_saved = matches!(
+            failed,
+            Failed::Unread(Unread::Damaged { .. })
+                | Failed::Session
+                | Failed::Store(Failure::Damaged(_))
+        );
+        if is_saved {
+            repository.check_once(tables::damage);
+        }
+        failed
+    }
     /// Name the damage, if SQLite only says that there is some. If it cannot be repaired,
     /// the repository takes no write any more.
     pub(super) fn explain(&self, repository: &Repository, failed: Failed) -> Failed {

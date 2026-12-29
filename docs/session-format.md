@@ -276,7 +276,7 @@ Version 0.9.0 read everything at each save, so it noticed the third and the four
 
 **Neither version notices everything.** If the list of free pages names a page that a log still uses, and publishing a commit writes over it between two saves, an entry can be lost before a save looks. The same can happen at the first save after opening, to an entry of another session. This is [physical damage that nobody noticed](ordered2.md#what-is-guaranteed-about-damage), which is outside the guarantee.
 
-**Whatever is not certain costs the whole read,** which is what version 0.9.0 did each time: the list of sessions, the counts of all of them with the end of each log, and the log of this session. **If a save has written over something that another session saved, it reads the log of every session,** and is refused if one is not whole. Version 0.9.0 did not notice that. A save reads everything
+**Whatever is not certain costs the whole read,** which is what version 0.9.0 did each time: the list of sessions, the counts of all of them with the end of each log, and the log of this session. **If a save has written over something that another session saved, it reads the log of every session, and SQLite checks the whole file.** It is refused if one log is not whole, or if the file is damaged beyond the saved results. Version 0.9.0 did not notice that. A save reads everything
 
 - if it is the first one of this session through this `Repository`, or the one before was not saved through it,
 - if another process or connection wrote since,
