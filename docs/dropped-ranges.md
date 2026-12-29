@@ -81,7 +81,7 @@ Where lost work is charged, the session says so, and so does the audit, unless i
 
 ### After a refutation
 
-**If a result was found to be wrong in the file, and another session then drops rows of a session for want of room, that session is charged for more after its next opening.** Its row of recovery names the count of its rows, and that is another one now. So it gives up its rows and its list (T4 in [doubted learning](doubted-learning.md#the-table)), and all that it held is lost and charged. In one test a correction was charged for 39 operations where 11 were due. `Session::owes` says so. No value is wrong. `Session::settle` ends it step by step. This is to be repaired in v0.10.1. Until then, give the limit in bytes of `Sessions` room for all sessions of such a file, or a file to each.
+**If a result was found to be wrong in the file, another session that needs room changes no charge either.** Its save drops rows of this one and writes the new count of them into the row that says that this one recovered, but only if everything that this row names was right until then (T4 in [doubted learning](doubted-learning.md#the-table)). Nobody becomes trusted by it. Two things are not carried along, and then all that the session held is lost and charged after its next opening: what version 0.9.0 drops, and a save that drops rows because it has another result for the same cause. `Session::owes` says so, no value is wrong, and `Session::settle` ends it step by step.
 
 **After `Sessions::forget_results` everything is charged again** for whoever opens a session, until it was computed and saved.
 
