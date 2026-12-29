@@ -31,6 +31,10 @@ const ROUNDS: usize = 8;
 
 #[derive(Debug, Default)]
 struct Met {
+    /// Budgets that were not enough, and for how many of them the two had spent another
+    /// amount when they were refused.
+    too_little: usize,
+    spent_otherwise: usize,
     opened: usize,
     refused: usize,
     lost: usize,
@@ -86,6 +90,7 @@ fn compare(is_charge_compared: bool) {
     assert!(met.opened > 200 && met.refused > 50, "{met:?}");
     assert!(met.lost > 200 && met.checkpoints > 20, "{met:?}");
     assert!(met.from_whole > 50, "{met:?}");
+    assert!(met.too_little > 100 || !is_charge_compared, "{met:?}");
 }
 fn history_of(seed: u64, is_charge_compared: bool, met: &mut Met) {
     let mut r = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x0B);
@@ -119,41 +124,51 @@ fn history_of(seed: u64, is_charge_compared: bool, met: &mut Met) {
             let node = [1 + r.next(8), LEARNED + r.next(9)][usize::from(r.next(4) == 0)];
             let waits = (r.next(3) > 0).then(|| (WAITS, r.number()));
             let to = bases[r.next(3) as usize];
-            let ends = pair.each_mut().map(|(store, e)| {
-                e.change_options(|o| o.budget.logical.operations = most);
-                let judged = PROMPT + node % 2;
-                let done = match choice {
-                    0..=7 => e.observe(store, [(PROMPT, value)].into_iter().chain(waits)),
-                    8..=10 => e.intervene(store, tick, node, Some(value)),
-                    11 => e.intervene(store, tick, node, None),
-                    12 | 13 => e.withdraw(store, tick, judged),
-                    14 => e.reinstate(store, tick, judged),
-                    15 => e.rebase(store, to),
-                    // Asks for something in the past, which is charged unless it was lost.
-                    _ if tick < ticks => {
-                        let done = e.demand(store, tick, [PROMPT + node % 8]);
-                        let spent = e.session().spent();
-                        e.change_options(|o| o.budget = Budget::UNLIMITED);
-                        return (format!("{:?}", done.map(|_| ())), spent.logical);
-                    }
-                    _ => e.observe(store, [(PROMPT, value)]),
-                };
-                let spent = e.session().spent();
-                e.change_options(|o| o.budget = Budget::UNLIMITED);
-                let commits =
-                    |evolved: Evolved| Vec::from_iter(evolved.commits.iter().map(Commit::pin));
-                (format!("{:?}", done.map(commits)), spent.logical)
-            });
-            assert_eq!(ends[0].0, ends[1].0, "{}", at());
-            // Refused for the same budgets and charged the same once one is enough. What a
-            // refused call had spent by then can differ: work is charged one wave at a
-            // time, a wave that does not fit is not counted, and one that waits for
-            // something lost to be restored can come a wave later.
-            if is_charge_compared && ends[0].0.contains("Budget") {
+            let mut most = most;
+            let ends = loop {
+                let ends = pair.each_mut().map(|(store, e)| {
+                    e.change_options(|o| o.budget.logical.operations = most);
+                    let judged = PROMPT + node % 2;
+                    let done = match choice {
+                        0..=7 => e.observe(store, [(PROMPT, value)].into_iter().chain(waits)),
+                        8..=10 => e.intervene(store, tick, node, Some(value)),
+                        11 => e.intervene(store, tick, node, None),
+                        12 | 13 => e.withdraw(store, tick, judged),
+                        14 => e.reinstate(store, tick, judged),
+                        15 => e.rebase(store, to),
+                        // Asks for something in the past, which is charged unless it was lost.
+                        _ if tick < ticks => {
+                            let done = e.demand(store, tick, [PROMPT + node % 8]);
+                            let spent = e.session().spent();
+                            e.change_options(|o| o.budget = Budget::UNLIMITED);
+                            return (format!("{:?}", done.map(|_| ())), spent.logical);
+                        }
+                        _ => e.observe(store, [(PROMPT, value)]),
+                    };
+                    let spent = e.session().spent();
+                    e.change_options(|o| o.budget = Budget::UNLIMITED);
+                    let commits =
+                        |evolved: Evolved| Vec::from_iter(evolved.commits.iter().map(Commit::pin));
+                    (format!("{:?}", done.map(commits)), spent.logical)
+                });
+                assert_eq!(ends[0].0, ends[1].0, "{} within {most}", at());
+                if !is_charge_compared {
+                    break ends;
+                }
+                if !ends[0].0.contains("Budget") {
+                    assert_eq!(ends[0].1, ends[1].1, "{} within {most}", at());
+                    break ends;
+                }
+                // The least budget that is enough has to be the same for both, so one more
+                // is allowed until that is found. What a refused call had spent by then can
+                // differ: work is charged one wave at a time, a wave that does not fit is
+                // not counted, and an operation that waits for something lost to be
+                // restored can come a wave later.
                 assert!(ends.iter().all(|(_, spent)| spent.operations <= most));
-            } else if is_charge_compared {
-                assert_eq!(ends[0].1, ends[1].1, "{}", at());
-            }
+                met.too_little += 1;
+                met.spent_otherwise += usize::from(ends[0].1 != ends[1].1);
+                most += 1;
+            };
             met.refused += usize::from(ends[0].0.starts_with("Err"));
         }
         let at = || format!("seed {seed} round {round}");
@@ -340,4 +355,62 @@ fn a_delay_that_became_shorter_costs_nothing_at_opening() {
         (spent.logical, spent.restoring, everything(&store, &mut e))
     });
     assert!(ends[0] == ends[1], "{:?} {:?}", ends[0].1, ends[1].1);
+}
+/// If the list of what was in doubt is damaged, a call pays for every place that has no row.
+/// It pays nothing for a place that has one, also if a limit left that row out.
+#[test]
+fn a_damaged_list_charges_the_same_with_limits_and_without() {
+    let (mut charged, mut left_out) = (0, 0);
+    for seed in 1..=12 {
+        let mut r = Random(seed);
+        let scratch = Scratch::new();
+        let file = scratch.0.join("graph");
+        let mut repo = Repository::create(&file, Durability::System).unwrap();
+        let first = commit(&Store::new(), &[], &base(0.0)).unwrap();
+        repo.publish("base", &first, &[]).unwrap();
+        let sessions = Arc::new(Sessions::of(&mut repo, Bits, ROOM).unwrap());
+        let mut store = repo.load(Verify::OnRead).unwrap();
+        let graph = Graph::open(&store, first.pin()).unwrap();
+        let options = Options {
+            held_ticks: 3,
+            ..LIMITS
+        };
+        let mut e = Evolution::new(Pupil::new(mix(seed)), &graph, options).unwrap();
+        for tick in 0..20 {
+            e.observe(&mut store, [(PROMPT, r.number()), (WAITS, 1.0)])
+                .unwrap();
+            // The results of a correction far back go again before the next save.
+            if tick % 7 == 6 {
+                e.intervene(&mut store, r.next(tick), 1 + r.next(8), Some(r.number()))
+                    .unwrap();
+            }
+            if tick % 5 == 4 {
+                sessions
+                    .save_evolution(&mut repo, NAMES[0], &mut e)
+                    .unwrap();
+            }
+        }
+        let db = Connection::open(&file).unwrap();
+        let harmed = db.execute("UPDATE knotrail_dropped SET digest=zeroblob(32)", []);
+        assert!(harmed.unwrap() > 0);
+        for (tick, node) in (0..20).flat_map(|t| (1..=8).map(move |id| (t, PROMPT + id))) {
+            let spent = [(3, 100), (u64::MAX, usize::MAX)].map(|limits| {
+                let opened = open(&repo, &sessions, NAMES[0], mix(seed), limits);
+                let (store, mut e) = opened.unwrap();
+                let is_lost = matches!(e.session().status(tick, node), Some(Status::Lost));
+                let done = e.demand(&store, tick, [node]).map(|_| ());
+                (format!("{done:?}"), e.session().spent().logical, is_lost)
+            });
+            let [few, all] = spent;
+            assert_eq!(
+                (&few.0, few.1),
+                (&all.0, all.1),
+                "seed {seed} {node} at {tick}"
+            );
+            charged += u64::from(few.1 != Work::default());
+            left_out += u64::from(few.2 && !all.2);
+        }
+    }
+    println!("{charged} charged, {left_out} left out");
+    assert!(charged > 0 && left_out > 0);
 }

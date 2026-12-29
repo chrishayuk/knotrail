@@ -647,6 +647,31 @@ mod tests {
             }
         }
     }
+    /// One bit of a digest is another one, and the order of the entries is as before. Only
+    /// the pin of the whole directory shows that.
+    #[test]
+    fn a_directory_that_is_not_what_its_pin_says_is_refused() {
+        let whole = segment(0..MANY);
+        for window in [EARLY as usize, WINDOWS + 10] {
+            let n = inside(&whole, window)[EACH / 2];
+            let from = window * PART;
+            let mut data = whole.bytes()[from..from + PART].to_vec();
+            let at = data.windows(32).position(|bytes| bytes == id(n)).unwrap();
+            data[at + 31] ^= 1;
+            let mut file = File::new(&whole);
+            let harm = "UPDATE knotrail_part SET data=?2 WHERE part=?1";
+            let harm = file.db.execute(harm, params![window as i64 + 1, data]);
+            assert_eq!(harm.unwrap(), 1);
+            for n in [n, MANY] {
+                let refused = file.read(n).unwrap_err();
+                assert!(
+                    matches!(refused, Failure::Graph(Error::Damaged)),
+                    "{refused:?}"
+                );
+                assert!(file.listing.0[0].checked.is_empty());
+            }
+        }
+    }
     /// The search misses in a damaged window. That one is let go while the whole directory
     /// is read, and by then somebody has repaired it.
     #[test]

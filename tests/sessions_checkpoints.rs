@@ -749,12 +749,36 @@ fn a_checkpoint_that_goes_while_it_is_opened_changes_no_answer() {
     desk.run("DELETE FROM knotrail_placed; DELETE FROM knotrail_result;");
     desk.run("CREATE TABLE kept AS SELECT * FROM knotrail_checkpoint;");
     assert_eq!(desk.count("SELECT count(*) FROM kept"), 2);
+    // Two that are whole, of another session that was told other values.
+    let mut other = Desk::new();
+    let graph = Graph::open(&other.store, other.first).unwrap();
+    let mut foreign = Session::new(drifting(0), &graph, LIMITS).unwrap();
+    desk.run("CREATE TABLE forged(content BLOB)");
+    for round in 0..2 {
+        let graph = Graph::open(&other.store, other.first).unwrap();
+        for value in VALUES {
+            let told = [(PROMPT, value + 1.0), (WAITS, 1.0)];
+            foreign.observe(&graph, told).unwrap();
+        }
+        foreign.settle(&graph).unwrap();
+        let receipt = other.mark(&mut foreign);
+        assert!(foreign.admit(&receipt).unwrap());
+        let last = "SELECT content FROM knotrail_checkpoint ORDER BY number DESC LIMIT 1";
+        let content: Vec<u8> = other.db().query_row(last, [], |r| r.get(0)).unwrap();
+        let add = "INSERT INTO forged VALUES(?1)";
+        assert_eq!(desk.db().execute(add, [content]).unwrap(), 1, "{round}");
+    }
     let file = desk.scratch.0.join("graph");
     const BACK: &str = "DELETE FROM knotrail_checkpoint;
          INSERT INTO knotrail_checkpoint SELECT * FROM kept;";
     let harms = [
         ("DELETE FROM knotrail_checkpoint", BACK),
         ("UPDATE knotrail_checkpoint SET content=x'00'", BACK),
+        (
+            "UPDATE knotrail_checkpoint SET content=(SELECT content FROM forged WHERE rowid=
+             (SELECT count(*) FROM kept WHERE kept.number<=knotrail_checkpoint.number))",
+            BACK,
+        ),
         (
             "ALTER TABLE knotrail_checkpoint RENAME TO gone",
             "ALTER TABLE gone RENAME TO knotrail_checkpoint",
