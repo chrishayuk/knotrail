@@ -85,51 +85,74 @@ fn chain() -> Vec<Edit> {
     edits
 }
 /// The first of two steps, in the version that writes lists: everything is saved, two ticks are
-/// corrected, somebody lets go of all results, and then the list is lost.
+/// corrected, and the list is lost. In `both` somebody lets go of all results before that.
 #[test]
 #[ignore = "makes a file for the released v0.9.0"]
 fn make_for_both() {
-    let file = path_of("both");
-    let _ = fs::remove_file(&file);
-    let mut repo = Repository::create(Path::new(&file), Durability::System).unwrap();
-    let first = commit(&Store::new(), &[], &chain()).unwrap();
-    repo.publish("base", &first, &[]).unwrap();
-    let store = repo.load(Verify::OnRead).unwrap();
-    let graph = Graph::open(&store, first.pin()).unwrap();
-    let sessions = Arc::new(Sessions::of(&mut repo, Plain, ROOMY).unwrap());
-    let mut one = Session::new(Sums, &graph, options()).unwrap();
-    for tick in 0..TICKS {
-        one.observe(&graph, [(1, 10 * tick)]).unwrap();
+    for name in ["both", "taken"] {
+        let file = path_of(name);
+        let _ = fs::remove_file(&file);
+        let mut repo = Repository::create(Path::new(&file), Durability::System).unwrap();
+        let first = commit(&Store::new(), &[], &chain()).unwrap();
+        repo.publish("base", &first, &[]).unwrap();
+        let store = repo.load(Verify::OnRead).unwrap();
+        let graph = Graph::open(&store, first.pin()).unwrap();
+        let sessions = Arc::new(Sessions::of(&mut repo, Plain, ROOMY).unwrap());
+        let mut one = Session::new(Sums, &graph, options()).unwrap();
+        for tick in 0..TICKS {
+            one.observe(&graph, [(1, 10 * tick)]).unwrap();
+        }
+        one.settle(&graph).unwrap();
+        for tick in 0..2 {
+            one.intervene(&graph, tick, 1, Some(7)).unwrap();
+        }
+        sessions.save(&mut repo, "one", &mut one).unwrap();
+        if name == "both" {
+            sessions.forget_results(&mut repo).unwrap();
+        }
+        drop((sessions, repo));
+        let db = rusqlite::Connection::open(&file).unwrap();
+        db.execute_batch("DELETE FROM knotrail_dropped").unwrap();
+        db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            .unwrap();
     }
-    one.settle(&graph).unwrap();
-    for tick in 0..2 {
-        one.intervene(&graph, tick, 1, Some(7)).unwrap();
-    }
-    sessions.save(&mut repo, "one", &mut one).unwrap();
-    sessions.forget_results(&mut repo).unwrap();
-    drop((sessions, repo));
-    let db = rusqlite::Connection::open(&file).unwrap();
-    db.execute_batch("DELETE FROM knotrail_dropped").unwrap();
-    db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
-        .unwrap();
 }
-/// The second step, in the released v0.9.0, which begins to count anew.
+/// The second step, in the released v0.9.0: it begins to count anew, or another session takes
+/// the room.
 #[test]
 #[ignore = "goes on with that file in the released v0.9.0"]
 fn go_on_with_both() {
-    let file = path_of("both");
-    let mut repo = Repository::open(Path::new(&file), Durability::System).unwrap();
-    let store = repo.load(Verify::OnRead).unwrap();
-    let sessions = Arc::new(Sessions::of(&mut repo, Plain, ROOMY).unwrap());
-    let opened = sessions.open(&repo, "one", Sums, &store, options());
-    let mut one = opened.unwrap().unwrap();
-    sessions.save(&mut repo, "one", &mut one).unwrap();
-    drop((sessions, repo));
-    let db = rusqlite::Connection::open(&file).unwrap();
-    db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
-        .unwrap();
-    drop(db);
-    assert_eq!(settled(Path::new(&file)), (0, 12));
+    for name in ["both", "taken"] {
+        let file = path_of(name);
+        let mut repo = Repository::open(Path::new(&file), Durability::System).unwrap();
+        let store = repo.load(Verify::OnRead).unwrap();
+        let sessions = Arc::new(Sessions::of(&mut repo, Plain, ROOMY).unwrap());
+        match name {
+            "both" => {
+                let opened = sessions.open(&repo, "one", Sums, &store, options());
+                let mut one = opened.unwrap().unwrap();
+                sessions.save(&mut repo, "one", &mut one).unwrap();
+            }
+            _ => squeeze(&mut repo, &store),
+        }
+        drop((sessions, repo));
+        let db = rusqlite::Connection::open(&file).unwrap();
+        db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            .unwrap();
+        drop(db);
+        assert_eq!(settled(Path::new(&file)).0, 0, "{name}");
+    }
+}
+/// Another session is saved, and there is too little room for both.
+fn squeeze(repo: &mut Repository, store: &Store<'_>) {
+    let sessions = Arc::new(Sessions::of(repo, Plain, 900).unwrap());
+    let base = repo.head("base").unwrap().unwrap();
+    let graph = Graph::open(store, base).unwrap();
+    let mut other = Session::new(Sums, &graph, Options::DEFAULT).unwrap();
+    for tick in 0..2 {
+        other.observe(&graph, [(1, 500 + tick)]).unwrap();
+    }
+    sessions.save(repo, "other", &mut other).unwrap();
 }
 #[test]
 #[ignore = "makes the files"]
@@ -157,14 +180,7 @@ fn make() {
         }
         match name {
             "forgotten" => sessions.forget_results(&mut repo).unwrap(),
-            "squeezed" => {
-                let sessions = Arc::new(Sessions::of(&mut repo, Plain, 900).unwrap());
-                let mut other = Session::new(Sums, &graph, Options::DEFAULT).unwrap();
-                for tick in 0..2 {
-                    other.observe(&graph, [(1, 500 + tick)]).unwrap();
-                }
-                sessions.save(&mut repo, "other", &mut other).unwrap();
-            }
+            "squeezed" => squeeze(&mut repo, &store),
             _ => {}
         }
         drop((sessions, repo));
@@ -201,8 +217,9 @@ fn a_file_without_a_list_that_is_whole_costs_what_it_did() {
         assert_eq!(paid, here, "{name}");
     }
 }
-/// v0.10 wrote to the file, the list was lost, and v0.9.0 counts anew without saying that a
-/// list is needed. One of the tables of v0.10 is enough to tell that from a file of v0.9.0.
+/// v0.10 wrote to the file, the list was lost, and v0.9.0 counts anew or drops rows without
+/// saying that a list is needed. One of the tables of v0.10 is enough to tell that from a file
+/// of v0.9.0.
 #[test]
 fn a_file_of_both_versions_without_a_list_is_paid_for() {
     let lost = [
@@ -210,15 +227,75 @@ fn a_file_of_both_versions_without_a_list_is_paid_for() {
         "DROP TABLE knotrail_dropped",
         "DROP TABLE knotrail_doubt",
     ];
-    for sql in lost {
+    for name in ["both", "taken"] {
+        for sql in lost {
+            let scratch = Scratch::new();
+            let file = scratch.0.join("graph");
+            fs::copy(path_of(name), &file).unwrap();
+            run(&file, sql);
+            let (charged, restored) = settled(&file);
+            assert!(charged >= 2 * NODES, "{name}, {sql}: {charged}");
+            assert_eq!(restored, 0, "{name}, {sql}");
+        }
+    }
+}
+/// A file that only v0.9.0 wrote is believed as long as all rows are there that it counted.
+#[test]
+fn a_damaged_file_without_a_list_is_paid_for() {
+    let scratch = Scratch::new();
+    let file = scratch.0.join("squeezed");
+    fs::copy(path_of("squeezed"), &file).unwrap();
+    run(&file, "DELETE FROM knotrail_placed");
+    assert_eq!(settled(&file), (TICKS * NODES, 0));
+}
+fn run(file: &Path, sql: &str) {
+    let db = rusqlite::Connection::open(file).unwrap();
+    db.execute_batch(sql).unwrap();
+    db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+        .unwrap();
+}
+/// The same contract as [`Sums`], and it breaks it.
+struct Broken;
+impl Operations for Broken {
+    type Value = u64;
+    type Error = ();
+    fn version(&self) -> Pin {
+        Sums.version()
+    }
+    fn identity(&self, value: &u64) -> Pin {
+        Sums.identity(value)
+    }
+    fn run(&self, call: Call<'_, u64>) -> Result<u64, ()> {
+        Ok(Sums.run(call)? + 1)
+    }
+}
+/// v0.9.0 saved a session with something in doubt. Another one has other results for the same
+/// causes, so neither keeps them. That leaves the first gap, and nothing is damaged. The count
+/// says by itself that only a list could tell what was in doubt.
+#[test]
+fn a_result_that_was_contradicted_makes_nothing_free() {
+    for sql in ["", "DROP TABLE knotrail_dropped; DROP TABLE knotrail_doubt"] {
         let scratch = Scratch::new();
-        let file = scratch.0.join("both");
-        fs::copy(path_of("both"), &file).unwrap();
+        let file = scratch.0.join("doubted");
+        fs::copy(path_of("doubted"), &file).unwrap();
+        let mut repo = Repository::open(&file, Durability::System).unwrap();
+        let store = repo.load(Verify::OnRead).unwrap();
+        let graph = Graph::open(&store, repo.head("base").unwrap().unwrap()).unwrap();
+        let sessions = Arc::new(Sessions::of(&mut repo, Plain, ROOMY).unwrap());
+        let mut other = Session::new(Broken, &graph, Options::DEFAULT).unwrap();
+        for tick in 0..TICKS {
+            other.observe(&graph, [(1, 10 * tick)]).unwrap();
+        }
+        sessions.save(&mut repo, "other", &mut other).unwrap();
+        drop((sessions, repo));
+        let gaps = "SELECT count(*) FROM knotrail_derived WHERE session=1 AND gaps<>0";
         let db = rusqlite::Connection::open(&file).unwrap();
-        db.execute_batch(sql).unwrap();
-        db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
-            .unwrap();
+        let has_gap: bool = db.query_row(gaps, [], |r| r.get(0)).unwrap();
+        assert!(has_gap, "nothing was contradicted");
         drop(db);
-        assert_eq!(settled(&file), (TICKS * NODES, 0), "{sql}");
+        run(&file, sql);
+        let (charged, restored) = settled(&file);
+        assert!(charged >= 2 * NODES, "{sql}: {charged}");
+        assert_eq!(restored, 0, "{sql}");
     }
 }
