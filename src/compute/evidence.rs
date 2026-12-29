@@ -422,6 +422,59 @@ mod tests {
         // Nobody ever observed this one, which needs no tick to say.
         assert!(matches!(evidence.recorded((1, 2)), Ok(None)));
     }
+    /// Reads every tick as its number, from entries of so many bytes, and counts.
+    #[cfg(feature = "sqlite")]
+    struct Counted {
+        bytes: usize,
+        reads: std::sync::atomic::AtomicUsize,
+    }
+    #[cfg(feature = "sqlite")]
+    impl Reread<u64> for Counted {
+        fn reread(&self, tick: u64, _: &Filed) -> Result<(Tick<u64>, usize), Error> {
+            self.reads
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Ok((Tick::from_iter([(1, tick)]), self.bytes))
+        }
+    }
+    /// However much is read again, no more of it stays than the limit says. What was asked
+    /// for last is still there.
+    #[test]
+    #[cfg(feature = "sqlite")]
+    fn what_is_read_again_stays_within_its_limit() {
+        const TICKS: u64 = 12;
+        const BYTES: usize = 30;
+        for (most, stay) in [(0, 0), (BYTES - 1, 0), (BYTES, 1), (4 * BYTES - 1, 3)] {
+            let source = Arc::new(Counted {
+                bytes: BYTES,
+                reads: 0.into(),
+            });
+            let reads = || source.reads.load(std::sync::atomic::Ordering::Relaxed);
+            let mut evidence = Evidence::default();
+            (0..TICKS).for_each(|tick| evidence.push(Tick::from_iter([(1, tick)])));
+            let ticks = (0..TICKS).map(|number| {
+                let digest = [0; 32];
+                (number, Filed { number, digest }, BYTES)
+            });
+            let filing = Filing {
+                source: source.clone(),
+                ticks: ticks.collect(),
+            };
+            evidence.file(filing, most);
+            let is_within = || {
+                let cache = evidence.cache();
+                assert!(cache.held <= most, "{} of {most}", cache.held);
+                assert_eq!((cache.ticks.len(), cache.turns.len()), (stay, stay));
+            };
+            is_within();
+            for tick in (0..TICKS).chain((0..TICKS).rev()) {
+                assert_eq!(*evidence.recorded((tick, 1)).unwrap().unwrap(), tick);
+                is_within();
+                let before = reads();
+                assert_eq!(*evidence.recorded((tick, 1)).unwrap().unwrap(), tick);
+                assert_eq!(reads() == before, stay > 0, "{tick} {most}");
+            }
+        }
+    }
     #[test]
     fn a_value_outlives_the_evidence() {
         let mut evidence = Evidence::default();
