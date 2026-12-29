@@ -267,7 +267,7 @@ The first save also makes a branch at the commit where the corrected one began. 
 
 A log that ends too early together with an older row of its session is an older file, and nothing in it says otherwise.
 
-**The repair** for derived data that the audit refuses is `Sessions::forget_results`. It drops the last three tables, and the next save of each session writes again what it knows. Until then the audit still finds no count. Opening and saving a session repairs its own rows as well, and a save that meets damage in these tables does by itself what this call does.
+**The repair** for derived data that the audit refuses is `Sessions::forget_results`. It drops the last three tables, and the next save of each session writes again what it knows. Until then the audit still finds no count. Opening and saving a session repairs its own rows as well, and a save that meets damage in these tables does by itself what this call does. It is for damage. For results that are whole and wrong it is [one step of several](compute.md#if-you-do-not-trust-the-saved-results).
 
 **Damage that no save meets can stay in the file.** An index that does not find a result is one case: the result is computed and stored again, within the limit in bytes. This costs time and changes no answer, neither after further saves nor in a backup. Only the audit names it, and `Sessions::forget_results` removes it.
 
