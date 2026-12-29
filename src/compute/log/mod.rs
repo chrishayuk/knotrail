@@ -9,7 +9,9 @@
 //! | `checkpoint` | What a session was at one tick, and what came of verifying it |
 //! | `entry` | One entry as bytes, and the digests that chain them |
 //! | `notes` | Entries of a running session that no save has taken yet |
+//! | `outline` | What opening keeps of a log |
 //! | `remake` | A session or an evolution from its log |
+//! | `shelf` | Values of checkpoints that are not in memory |
 //! | `standing` | Which checkpoints count |
 //! | `tables` | The log and what is derived from it in SQLite |
 mod checkpoint;
@@ -17,7 +19,13 @@ mod entry;
 #[cfg(feature = "sqlite")]
 mod mend;
 mod notes;
+#[cfg(feature = "sqlite")]
+mod outline;
 mod remake;
+// Nobody asks it yet. The lookup of lost results will.
+#[cfg(feature = "sqlite")]
+#[allow(dead_code)]
+mod shelf;
 mod standing;
 #[cfg(feature = "sqlite")]
 pub mod tables;
@@ -29,12 +37,14 @@ pub use notes::Saved;
 #[cfg(feature = "sqlite")]
 pub(super) use notes::Verdict;
 pub(super) use notes::{Before, Note, Notes};
+#[cfg(feature = "sqlite")]
+pub(super) use outline::{Outline, Outlining};
 pub use remake::Unmade;
+#[cfg(feature = "sqlite")]
+pub(super) use remake::{Commits, Start, Unsupplied};
 pub(super) use standing::Standings;
 pub use standing::{Serving, Standing, Unadmitted};
 
-#[cfg(feature = "sqlite")]
-use super::evidence::Filed;
 use super::{Codec, ExecutionContract, Operations, Session, Work};
 use crate::{Error, Pin};
 use checkpoint::commit_at;
@@ -121,16 +131,16 @@ impl Log {
             matches!(fact, Ok(Fact::Checkpoint { checkpoint: is, .. }) if is == checkpoint.digest())
         };
         // It is close to the end more often than not.
-        let entry = self.entries.iter().rev().find(names);
-        let entry = entry.ok_or(Error::Missing)?;
+        let at = self.entries.iter().rposition(|entry| names(&entry));
+        let at = at.ok_or(Error::Missing)?;
+        let (earlier, entry) = (&self.entries[..at], &self.entries[at]);
         let Ok(Fact::Checkpoint { ticks, .. }) = entry.fact() else {
             return Err(Error::Missing);
         };
-        let on = &self.entries[entry.number() as usize - 1];
+        let on = earlier.last().ok_or(Error::Missing)?;
         let content = &checkpoint.content;
         // The commits begin where those of the one that it builds on end.
         let start = checkpoint.before.map_or(Some(0), |before| {
-            let earlier = &self.entries[..entry.number() as usize];
             earlier.iter().rev().find_map(|entry| match entry.fact() {
                 Ok(Fact::Checkpoint { checkpoint, ticks }) if checkpoint == before => Some(ticks),
                 _ => None,
@@ -195,13 +205,6 @@ impl Log {
         }
         self.saved_by(session)
     }
-    /// Each tick that was observed, with its entry and the bytes of that.
-    #[cfg(feature = "sqlite")]
-    pub(in crate::compute) fn filed(&self) -> Vec<(u64, Filed, usize)> {
-        let observing = self.entries.iter().filter(|e| e.kind() == Kind::Observe);
-        let ticks = (0..).zip(observing);
-        ticks.map(|(tick, entry)| entry.filed(tick)).collect()
-    }
     fn saved_by<O: Operations>(&self, session: &Session<O>) -> Saved {
         let ends = (self.entries[0].digest(), self.last());
         session.state().notes.saved(ends, session.ticks())
@@ -212,6 +215,10 @@ impl Log {
         for (bytes, digest) in entries {
             read.push(Entry::read(read.last(), bytes, digest)?);
         }
+        Self::of_whole(read)
+    }
+    /// Entries that were found whole, each behind the one before it.
+    fn of_whole(read: Vec<Entry>) -> Result<Self, Unread> {
         let first = read.first().ok_or(Unread::Damaged { entry: 0 })?;
         let Fact::Begin(begin) = first.fact()? else {
             return Err(Unread::Damaged { entry: 0 });

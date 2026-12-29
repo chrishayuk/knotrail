@@ -239,8 +239,10 @@ pub(super) fn recovered(
     let Some(row) = found.filter(|row| row.last == last && row.refuted == refuted) else {
         return Ok(None);
     };
-    let entry = usize::try_from(row.at.0).ok();
-    let entry = entry.and_then(|number| log.entries().get(number));
+    // Not by its index, since an outline leaves entries out.
+    let entries = log.entries();
+    let entry = entries.binary_search_by_key(&row.at.0, Entry::number);
+    let entry = entry.ok().map(|at| &entries[at]);
     let is_one = |entry: &&Entry| {
         let has_begun = matches!(entry.kind(), Kind::Rebase | Kind::Begin);
         entry.digest() == row.at.1 && (has_begun || log.begin().subject == Subject::Session)
@@ -249,6 +251,13 @@ pub(super) fn recovered(
         Some(_) => Some((row.at, derived_digest(tx, id)? == row.derived)),
         None => None,
     })
+}
+/// The entry that [`recovered`] is going to look for, for whoever reads a log and keeps only
+/// some entries. This decides nothing.
+pub(super) fn marked(tx: &Connection, begin: &Pin) -> Result<Option<u64>, Failed> {
+    let found = if_readable(row_of(tx, begin))?.flatten();
+    let found = found.and_then(|content| Recovery::read(&content).ok());
+    Ok(found.map(|row| row.at.0))
 }
 pub(super) fn derived_digest(tx: &Connection, id: i64) -> Result<Option<Pin>, Failed> {
     let mut find = tx.prepare_cached(sql::DERIVED_DIGEST)?;

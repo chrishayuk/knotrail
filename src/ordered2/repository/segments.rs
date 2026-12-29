@@ -17,8 +17,9 @@ use crate::{
     pin, Error, Pin,
 };
 use rusqlite::{Connection, ErrorCode, OptionalExtension};
+use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     fs::File,
     io::{Read, Seek, SeekFrom},
 };
@@ -26,6 +27,10 @@ use std::{
 /// Bytes in every part of a segment but the last. With what SQLite adds, one
 /// part fills one page of 4,096 bytes.
 pub(super) const PART: usize = 4032;
+/// How many windows of its directory a segment keeps in memory. A directory has an entry
+/// for each object, so it grows with the history, and this does not. Digests are uniform:
+/// a search needs one or two windows, and no window more often than another.
+const WINDOWS: usize = 32;
 
 enum Bytes {
     /// The first part, and the one after the last.
@@ -40,14 +45,16 @@ pub(super) struct Held {
     pub length: usize,
     pub objects: usize,
     bytes: Bytes,
-    /// Windows of the directory by number. They stay, since every search needs
-    /// some of them.
-    directory: BTreeMap<usize, Vec<u8>>,
+    /// Some windows of the directory by number, the one read last at the end.
+    directory: VecDeque<(usize, Vec<u8>)>,
     /// The last other window.
     last: Option<(usize, Vec<u8>)>,
     is_measured: bool,
-    /// Whether the whole directory has the digest that names the segment.
-    is_checked: bool,
+    /// The digest of each window of the directory, made in the same reading that found the
+    /// whole of it to have the digest that names the segment. Empty before that.
+    ///
+    /// **An object counts as absent only by windows that were compared with these.**
+    checked: Vec<Pin>,
 }
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Row {
@@ -75,10 +82,10 @@ impl Held {
             length: size(length)?,
             objects: size(objects)?,
             bytes,
-            directory: BTreeMap::new(),
+            directory: VecDeque::new(),
             last: None,
             is_measured: false,
-            is_checked: false,
+            checked: vec![],
         })
     }
     /// Where the bodies begin.
@@ -112,12 +119,26 @@ impl Held {
             .ok_or(Error::Invalid.into())
     }
     fn window(&mut self, db: &Connection, window: usize) -> Result<&[u8], Failure> {
-        if (window * PART) < self.start()? {
-            if !self.directory.contains_key(&window) {
-                let bytes = self.load(db, window)?;
-                self.directory.insert(window, bytes);
-            }
-            return Ok(&self.directory[&window]);
+        let start = self.start()?;
+        if (window * PART) < start {
+            let held = self.directory.iter().position(|(held, _)| *held == window);
+            let at = match held {
+                Some(at) => at,
+                None => {
+                    let bytes = self.load(db, window)?;
+                    let is_same = |is: &Pin| pin(listed(&bytes, window, start)) == *is;
+                    if !self.checked.get(window).is_none_or(is_same) {
+                        self.forget();
+                        return Err(Error::Damaged.into());
+                    }
+                    if self.directory.len() == WINDOWS {
+                        self.directory.pop_front();
+                    }
+                    self.directory.push_back((window, bytes));
+                    self.directory.len() - 1
+                }
+            };
+            return Ok(&self.directory[at].1);
         }
         if self.last.as_ref().is_none_or(|(held, _)| *held != window) {
             self.last = Some((window, self.load(db, window)?));
@@ -157,7 +178,8 @@ impl Held {
         })?;
         Ok(found.map(|(_, entry)| entry))
     }
-    /// Read it again next time. Somebody may have repaired what was damaged.
+    /// Read it again next time. Somebody may have repaired what was damaged. The digests
+    /// of the windows stay, since they are those of the directory that the pin names.
     fn forget(&mut self) {
         self.directory.clear();
         self.last = None;
@@ -174,11 +196,51 @@ impl Held {
     }
     /// The whole directory, compared with the pin of the segment.
     pub fn entries(&mut self, db: &Connection) -> Result<Vec<Entry>, Failure> {
-        let head = self.range(db, 0, self.start()?)?;
+        let start = self.start()?;
+        let mut head = Vec::with_capacity(start);
+        let mut checked = Vec::with_capacity(start.div_ceil(PART));
+        for window in 0..start.div_ceil(PART) {
+            let part = listed(self.window(db, window)?, window, start);
+            checked.push(pin(part));
+            head.extend(part);
+        }
         let entries = segment::entries(&head, self.length, self.pin);
         let entries = entries.inspect_err(|_| self.forget())?;
-        self.is_checked = true;
+        self.checked = checked;
         Ok(entries)
+    }
+    /// Compare the whole directory with the pin of the segment, one window after the other,
+    /// and note the digest of each. As [`Held::entries`], and nothing of it stays.
+    fn compare(&mut self, db: &Connection) -> Result<(), Failure> {
+        let start = self.start()?;
+        let head = self.range(db, 0, HEADER)?;
+        segment::measure(&head, self.length)?;
+        let mut whole = Sha256::new();
+        let mut checked = Vec::with_capacity(start.div_ceil(PART));
+        // Entries can begin in one window and end in the next.
+        let (mut rest, mut last): (Vec<u8>, Option<Pin>) = (vec![], None);
+        let mut is_sorted = true;
+        for window in 0..start.div_ceil(PART) {
+            let part = listed(self.window(db, window)?, window, start);
+            whole.update(part);
+            checked.push(pin(part));
+            rest.extend(if window == 0 { &part[HEADER..] } else { part });
+            let ends = rest.len() - rest.len() % ENTRY;
+            for entry in rest[..ends].as_chunks::<ENTRY>().0 {
+                let next = Entry::read(&mut Reader::new(entry))?.pin;
+                is_sorted &= last.replace(next).is_none_or(|last| last < next);
+            }
+            rest.drain(..ends);
+        }
+        if <Pin>::from(whole.finalize()) != self.pin {
+            self.forget();
+            return Err(Error::Damaged.into());
+        }
+        if !is_sorted {
+            return Err(Error::Invalid.into());
+        }
+        self.checked = checked;
+        Ok(())
     }
     /// Everything. Only its header is compared with the row.
     pub fn whole(&mut self, db: &Connection) -> Result<Vec<u8>, Failure> {
@@ -192,6 +254,10 @@ impl Held {
             Bytes::Pack(_) => None,
         }
     }
+}
+/// What a window has of a directory that ends here. Bodies can follow in the last one.
+fn listed(bytes: &[u8], window: usize, start: usize) -> &[u8] {
+    &bytes[..bytes.len().min(start - window * PART)]
 }
 /// What does not fit in the rows of segments or parts is damage to whoever writes.
 pub(super) fn as_damage(failure: Failure) -> Failure {
@@ -305,7 +371,7 @@ impl Listing {
             let mut held = Held::new(Some(row), pin, (length, r.get(4)?), bytes)?;
             if let Some(before) = before.remove(&pin).filter(|b| b.length == held.length) {
                 held.directory = before.directory;
-                held.is_checked = before.is_checked;
+                held.checked = before.checked;
             }
             out.push(held);
         }
@@ -391,7 +457,8 @@ impl Listing {
             _ => Err(Failure::Damaged(Damage::Segments)),
         }
     }
-    /// Which segment has an object, and where.
+    /// Which segment has an object, and where. None says only that it was not found, as a
+    /// damaged directory can hide it. That is enough to write it once more.
     pub fn find(&mut self, db: &Connection, id: &Pin) -> Result<Option<(usize, Entry)>, Failure> {
         for (i, held) in self.0.iter_mut().enumerate() {
             if let Some(entry) = held.find(db, id)? {
@@ -400,27 +467,244 @@ impl Listing {
         }
         Ok(None)
     }
-    /// An object, or None if no segment has it.
+    /// As [`Listing::find`], and None only if no segment has it.
     ///
-    /// Damage in a directory can hide one. So before one of the database counts
-    /// as missing, every directory there is compared with its pin, once. That
-    /// of a pack can be very long, and is not.
+    /// Damage in a directory can hide an object. So before one counts as missing, the
+    /// directory of every segment and pack is compared with its pin, once. **Then this
+    /// searches again,** since a window that was damaged in the first search can have been
+    /// let go, and read anew and whole for the comparison. The bodies are not read for it.
+    pub fn find_surely(
+        &mut self,
+        db: &Connection,
+        id: &Pin,
+    ) -> Result<Option<(usize, Entry)>, Failure> {
+        loop {
+            if let Some(found) = self.find(db, id)? {
+                return Ok(Some(found));
+            }
+            let is_new = |held: &&mut Held| held.checked.is_empty();
+            let mut are_checked = true;
+            for held in self.0.iter_mut().filter(is_new) {
+                held.compare(db)?;
+                are_checked = false;
+            }
+            if are_checked {
+                return Ok(None);
+            }
+        }
+    }
+    /// An object, or None if no segment has it.
     pub fn read_object(&mut self, db: &Connection, id: &Pin) -> Result<Option<Vec<u8>>, Failure> {
-        if let Some((i, entry)) = self.find(db, id)? {
-            return self.0[i].body(db, &entry).map(Some);
-        }
-        for held in self
-            .0
-            .iter_mut()
-            .filter(|held| held.row.is_some() && !held.is_checked)
-        {
-            held.entries(db)?;
-        }
-        Ok(None)
+        let found = self.find_surely(db, id)?;
+        found
+            .map(|(i, entry)| self.0[i].body(db, &entry))
+            .transpose()
     }
     /// One that something else names.
     pub fn get(&mut self, db: &Connection, id: &Pin) -> Result<Vec<u8>, Failure> {
         let found = self.read_object(db, id)?;
         found.ok_or(Error::Incomplete.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ordered2::Segment;
+    use rusqlite::params;
+    use std::mem;
+
+    /// Entries that begin in one window.
+    const EACH: usize = PART / ENTRY;
+    /// More windows than are kept.
+    const MANY: usize = EACH * (WINDOWS + 18);
+    /// The window that gets damaged.
+    const EARLY: i64 = 5;
+
+    fn id(n: usize) -> Pin {
+        pin(&n.to_le_bytes())
+    }
+    fn body(n: usize) -> Vec<u8> {
+        n.to_le_bytes().to_vec()
+    }
+    fn segment(numbers: impl Iterator<Item = usize>) -> Segment {
+        Segment::seal(numbers.map(|n| (id(n), body(n))).collect())
+    }
+    struct File {
+        db: Connection,
+        listing: Listing,
+    }
+    impl File {
+        fn new(segment: &Segment) -> Self {
+            let db = Connection::open_in_memory().unwrap();
+            db.execute_batch(
+                "CREATE TABLE knotrail_segment(sequence INTEGER PRIMARY KEY, level INTEGER,
+                   pin BLOB, length INTEGER, objects INTEGER, part INTEGER);
+                 CREATE TABLE knotrail_part(part INTEGER PRIMARY KEY, data BLOB);",
+            )
+            .unwrap();
+            let listing = Listing::default();
+            let mut file = Self { db, listing };
+            file.put(segment, 1);
+            file
+        }
+        /// Have only this segment, with its first part here, as another writer leaves it.
+        fn put(&mut self, segment: &Segment, first: i64) {
+            let drop = "DELETE FROM knotrail_segment; DELETE FROM knotrail_part;";
+            self.db.execute_batch(drop).unwrap();
+            for (part, data) in (first..).zip(segment.bytes().chunks(PART)) {
+                self.db.execute(sql::ADD_PART, params![part, data]).unwrap();
+            }
+            let (objects, _) = segment::measure(segment.bytes(), segment.bytes().len()).unwrap();
+            let sizes = [segment.bytes().len(), objects].map(|n| n as i64);
+            let add = "INSERT INTO knotrail_segment VALUES(1,0,?1,?2,?3,?4)";
+            let row = params![segment.pin(), sizes[0], sizes[1], first];
+            self.db.execute(add, row).unwrap();
+            let before = mem::take(&mut self.listing).0.into_iter();
+            let mut before = before.map(|held| (held.pin, held)).collect();
+            self.listing = Listing(Listing::rows(&self.db, &mut before).unwrap());
+        }
+        fn run(&self, sql: &str) {
+            self.db.execute_batch(sql).unwrap();
+        }
+        fn read(&mut self, n: usize) -> Result<Option<Vec<u8>>, Failure> {
+            self.listing.read_object(&self.db, &id(n))
+        }
+    }
+    /// The numbers of the objects whose entries lie in this window alone.
+    fn inside(segment: &Segment, window: usize) -> Vec<usize> {
+        let place = |n: &usize| {
+            let found = segment.bytes()[HEADER..].chunks(ENTRY);
+            let at = found.take(MANY).position(|entry| entry[..32] == id(*n));
+            HEADER + ENTRY * at.unwrap()
+        };
+        let is_inside = |n: &usize| {
+            let at = place(n);
+            at / PART == window && (at + ENTRY - 1) / PART == window
+        };
+        (0..MANY).filter(is_inside).collect()
+    }
+    #[test]
+    fn a_long_directory_is_not_kept_and_answers_the_same() {
+        let mut file = File::new(&segment(0..MANY));
+        for round in 0..2 {
+            for n in 0..MANY {
+                assert_eq!(file.read(n).unwrap(), Some(body(n)), "{round}");
+                assert!(file.listing.0[0].directory.len() <= WINDOWS);
+            }
+            assert_eq!(file.read(MANY + round).unwrap(), None);
+            assert!(!file.listing.0[0].checked.is_empty());
+        }
+    }
+    /// Whether the directory was compared before or not, an object that is there is never
+    /// said to be absent because a window is not what it was.
+    #[test]
+    fn a_window_that_is_not_what_it_was_hides_nothing() {
+        let whole = segment(0..MANY);
+        let of_window = inside(&whole, EARLY as usize);
+        let first = EARLY + 1;
+        let faults = [
+            // Exchanged with another one of the segment.
+            format!(
+                "CREATE TEMP TABLE two AS SELECT * FROM knotrail_part WHERE part IN ({first},9);
+                 UPDATE knotrail_part SET data=(SELECT data FROM two WHERE two.part<>knotrail_part.part)
+                 WHERE part IN ({first},9);"
+            ),
+            // What the window was in another directory, whole in itself.
+            format!("UPDATE knotrail_part SET data=older FROM (SELECT data AS older FROM other)
+                     WHERE part={first};"),
+            // Of all entries only the first bytes are others.
+            format!("UPDATE knotrail_part SET data=CAST(zeroblob(1) || substr(data,2) AS BLOB)
+                     WHERE part={first};"),
+            format!("UPDATE knotrail_part SET data=substr(data,1,4000) WHERE part={first};"),
+            format!("DELETE FROM knotrail_part WHERE part={first};"),
+            "ALTER TABLE knotrail_part RENAME TO gone;".to_string(),
+        ];
+        let older = segment(MANY..2 * MANY);
+        for (at, fault) in faults.iter().enumerate() {
+            for is_checked in [false, true] {
+                let mut file = File::new(&whole);
+                if is_checked {
+                    assert_eq!(file.read(MANY).unwrap(), None);
+                    file.listing.0[0].directory.clear();
+                }
+                let from = EARLY as usize * PART;
+                let other = &older.bytes()[from..from + PART];
+                file.run("CREATE TABLE other(data BLOB)");
+                file.db
+                    .execute("INSERT INTO other VALUES(?1)", [other])
+                    .unwrap();
+                file.run(fault);
+                let mut refused = 0;
+                for n in &of_window {
+                    match file.read(*n) {
+                        Ok(found) => assert_eq!(found, Some(body(*n)), "{at} {is_checked}"),
+                        Err(_) => refused += 1,
+                    }
+                }
+                // Without a comparison, what is found by the other entries is right.
+                assert!(refused > 0 || !is_checked, "{at}");
+            }
+        }
+    }
+    /// One bit of a digest is another one, and the order of the entries is as before. Only
+    /// the pin of the whole directory shows that.
+    #[test]
+    fn a_directory_that_is_not_what_its_pin_says_is_refused() {
+        let whole = segment(0..MANY);
+        for window in [EARLY as usize, WINDOWS + 10] {
+            let n = inside(&whole, window)[EACH / 2];
+            let from = window * PART;
+            let mut data = whole.bytes()[from..from + PART].to_vec();
+            let at = data.windows(32).position(|bytes| bytes == id(n)).unwrap();
+            data[at + 31] ^= 1;
+            let mut file = File::new(&whole);
+            let harm = "UPDATE knotrail_part SET data=?2 WHERE part=?1";
+            let harm = file.db.execute(harm, params![window as i64 + 1, data]);
+            assert_eq!(harm.unwrap(), 1);
+            for n in [n, MANY] {
+                let refused = file.read(n).unwrap_err();
+                assert!(
+                    matches!(refused, Failure::Graph(Error::Damaged)),
+                    "{refused:?}"
+                );
+                assert!(file.listing.0[0].checked.is_empty());
+            }
+        }
+    }
+    /// The search misses in a damaged window. That one is let go while the whole directory
+    /// is read, and by then somebody has repaired it.
+    #[test]
+    fn what_a_damaged_window_hid_is_found_once_it_is_whole() {
+        let whole = segment(0..MANY);
+        let last = WINDOWS + 10;
+        let n = inside(&whole, last)[EACH / 2];
+        let mut file = File::new(&whole);
+        let part = last as i64 + 1;
+        file.run(&format!(
+            "UPDATE knotrail_part SET data=zeroblob({PART}) WHERE part={part}"
+        ));
+        assert!(file.listing.find(&file.db, &id(n)).unwrap().is_none());
+        let data = &whole.bytes()[last * PART..][..PART];
+        let repair = "UPDATE knotrail_part SET data=?2 WHERE part=?1";
+        file.db.execute(repair, params![part, data]).unwrap();
+        assert_eq!(file.read(n).unwrap(), Some(body(n)));
+    }
+    #[test]
+    fn another_directory_takes_nothing_over_from_the_one_before() {
+        let (one, two) = (segment(0..MANY), segment(MANY / 2..2 * MANY));
+        let mut file = File::new(&one);
+        assert_eq!(file.read(2 * MANY).unwrap(), None);
+        // The same one at another place keeps what is known of it.
+        file.put(&one, 1000);
+        assert!(!file.listing.0[0].checked.is_empty());
+        assert_eq!(file.read(1).unwrap(), Some(body(1)));
+        file.put(&two, 1);
+        let held = &file.listing.0[0];
+        assert!(held.checked.is_empty() && held.directory.is_empty());
+        for n in [MANY, 2 * MANY - 1] {
+            assert_eq!(file.read(n).unwrap(), Some(body(n)));
+        }
+        assert_eq!(file.read(1).unwrap(), None);
     }
 }
