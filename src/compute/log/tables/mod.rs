@@ -132,8 +132,9 @@ pub enum Failed {
     Result(Pin),
     /// Rows or results are not those that were saved last, or their tables contradict
     /// themselves. The audit says so, and so does [`save`] if that is in its way. A save
-    /// by [`Sessions`](super::super::Sessions) drops them and goes on instead, or is refused as
-    /// [`Self::Suspect`] if something was found to be wrong before.
+    /// by [`Sessions`](super::super::Sessions) drops them and goes on instead. It is refused as
+    /// [`Self::Suspect`] if something was found to be wrong before and the count of the results
+    /// is lost or does not match them any more.
     Derived,
     /// The checkpoint of this entry was written and is not found, so the table of
     /// checkpoints is damaged. Nothing was saved. The session can be saved without it.

@@ -170,8 +170,10 @@ impl<C: Codec + 'static> Sessions<C> {
     ///
     /// This is the repair for derived data that
     /// [`audit`](crate::compute::tables::audit) refuses. A save does it by itself if the
-    /// damage is in its way and nothing was ever found to be wrong. Damage that no save meets stays until this is called, and
-    /// costs time only.
+    /// damage is in its way. If something was found to be wrong before and the count of the
+    /// results is lost or does not match them any more, the save is refused as
+    /// [`Failed::Suspect`] instead, and only this call drops them. Damage that no save
+    /// meets stays until this is called, and costs time only.
     ///
     /// **It is also for whoever does not trust the saved results.** A running session that took
     /// one of them, here or in another process, gives up the results that it holds with its
