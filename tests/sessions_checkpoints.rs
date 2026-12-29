@@ -105,6 +105,21 @@ impl Desk {
     fn save(&mut self, name: &str, session: &mut Session<Pupil>) {
         self.sessions.save(&mut self.repo, name, session).unwrap();
     }
+    /// Nobody can vouch for the results that are there. So the save is refused, which the file
+    /// said before, and the same session is saved once somebody dropped them.
+    fn save_or_forget(&mut self, name: &str, session: &mut Session<Pupil>, refused: &mut u32) {
+        let before = *refused;
+        let is_suspect = Repository::has_suspect_results(&self.scratch.0.join("graph")).unwrap();
+        match self.sessions.save(&mut self.repo, name, session) {
+            Err(Failed::Suspect) => {
+                *refused += 1;
+                self.sessions.forget_results(&mut self.repo).unwrap();
+                self.save(name, session);
+            }
+            done => done.unwrap(),
+        }
+        assert_eq!(*refused > before, is_suspect);
+    }
     fn open(&self, name: &str) -> Session<Pupil> {
         let (ops, store) = (drifting(0), &self.store);
         let opened = self.sessions.open(&self.repo, name, ops, store, LIMITS);
@@ -662,6 +677,7 @@ fn refutations_are_found_again_without_their_table() {
     let known = refutations(&desk).unwrap();
     // One log with one receipt.
     assert_eq!(known.len(), 80);
+    let mut refused = 0;
     for harm in [
         "DROP TABLE knotrail_doubt",
         "DELETE FROM knotrail_doubt",
@@ -673,9 +689,11 @@ fn refutations_are_found_again_without_their_table() {
         let mut again = desk.open(OTHER);
         let graph = desk.graph();
         again.observe(&graph, [(PROMPT, 0.5)]).unwrap();
-        desk.save(OTHER, &mut again);
+        desk.save_or_forget(OTHER, &mut again, &mut refused);
         assert_eq!(refutations(&desk).as_ref(), Some(&known), "{harm}");
     }
+    // The refutation dropped all results, so there was none to vouch for at the first one.
+    assert_eq!(refused, 4);
 }
 /// A session that only runs has results of another one. Once somebody finds that one to be
 /// wrong, a lookup says so, and from the next call on nothing of it is left.
@@ -895,6 +913,7 @@ fn older_tables_do_not_bring_back_what_was_refuted() {
     let all = ["placed", "result", "derived"];
     let mut wrong = vec![];
     let mut all_cases = 0;
+    let mut refused = 0;
     let ways =
         [Doubt::Kept, Doubt::Lost, Doubt::Older].map(|doubt| [(doubt, false), (doubt, true)]);
     let ways = ways.concat();
@@ -953,11 +972,11 @@ fn older_tables_do_not_bring_back_what_was_refuted() {
                 Saver::Nobody => {}
                 Saver::New => {
                     let mut new = desk.session(0, LIMITS);
-                    desk.save("third", &mut new);
+                    desk.save_or_forget("third", &mut new, &mut refused);
                 }
                 Saver::Running => {
                     opened.observe(&desk.graph(), [(PROMPT, 0.75)]).unwrap();
-                    desk.save(NAME, &mut opened);
+                    desk.save_or_forget(NAME, &mut opened, &mut refused);
                 }
             }
             for name in [OTHER, NAME] {
@@ -981,4 +1000,6 @@ fn older_tables_do_not_bring_back_what_was_refuted() {
         wrong.len(),
         wrong.join("\n")
     );
+    println!("{refused} saves refused in {all_cases} cases");
+    assert!(refused > 0 && refused < all_cases);
 }
