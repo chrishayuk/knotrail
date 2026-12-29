@@ -25,6 +25,9 @@ const FOREIGN: &[u8] = include_bytes!("data/foreign-0.9.0.db");
 const REPLACED: &str = "tests/data/replaced-0.9.0.db";
 /// STAGE=6 in the version that made the table, and STAGE=7 in v0.9.0.
 const VOUCHED: &str = "tests/data/vouched-0.9.0.db";
+/// STAGE=8 in the version that gives the results another number when they are dropped, and
+/// STAGE=9 in v0.9.0, where that number was always zero.
+const FORGOTTEN: &str = "tests/data/forgotten-0.9.0.db";
 const ROOMY: u64 = 1 << 20;
 /// What was observed, and what the broken operation made of it.
 const GIVEN: u64 = 77;
@@ -134,6 +137,20 @@ impl Desk {
         all.map(Result::unwrap).collect()
     }
 }
+/// What the shared results have until all of them are dropped.
+fn number(file: &Path) -> i64 {
+    let db = rusqlite::Connection::open(file).unwrap();
+    let sql = "SELECT turn FROM knotrail_derived WHERE session=0";
+    db.query_row(sql, [], |r| r.get(0)).unwrap()
+}
+fn audit(desk: &Desk, file: &Path) {
+    let mut db = rusqlite::Connection::open(file).unwrap();
+    let tx = db.transaction().unwrap();
+    for name in ["old", "also"] {
+        let found = tables::audit(&tx, &desk.repo.lineage(), name);
+        found.map(drop).unwrap();
+    }
+}
 #[test]
 #[ignore = "makes the file"]
 fn make() {
@@ -207,7 +224,47 @@ fn make() {
             let made = log.session(Given(0), &Bytes, &desk.store, options, free);
             desk.save("old", &mut made.unwrap());
         }
-        _ => panic!("STAGE is 1 to 7"),
+        // All results are dropped on purpose, and computed and saved again.
+        Ok("8") => {
+            let mut desk = Desk::new(file);
+            let sessions = desk.sessions.clone();
+            let mut both = ["old", "also"].map(|name| (name, desk.session(0)));
+            for (name, session) in &mut both {
+                desk.observe(session, GIVEN);
+                desk.save(name, session);
+            }
+            sessions.forget_results(&mut desk.repo).unwrap();
+            for (name, session) in &mut both {
+                desk.save(name, session);
+            }
+            assert_ne!(number(file), 0);
+        }
+        // v0.9.0 opens it, runs nothing, goes on with one session, and finds nothing wrong.
+        Ok("9") => {
+            let before = number(file);
+            let mut desk = Desk::open(file);
+            for name in ["old", "also"] {
+                let session = desk.saved(name);
+                assert_eq!(session.value(0, 1), Some(&GIVEN));
+                assert_eq!(session.spent().physical.operations, 0);
+            }
+            let mut old = desk.saved("old");
+            desk.observe(&mut old, 3);
+            desk.save("old", &mut old);
+            assert_eq!(number(file), before);
+            audit(&desk, file);
+            // A pack would lie beside the file, so it compacts a copy.
+            let copy = file.with_extension("copy");
+            fs::copy(file, &copy).unwrap();
+            let wal = |file: &Path| format!("{}-wal", file.display());
+            fs::copy(wal(file), wal(&copy)).unwrap();
+            let mut there = Desk::open(&copy);
+            let head = there.repo.head("main").unwrap().unwrap();
+            there.repo.compact(&there.store, &[head], 9).unwrap();
+            audit(&there, &copy);
+            assert_eq!(number(&copy), before);
+        }
+        _ => panic!("STAGE is 1 to 9"),
     }
     let db = rusqlite::Connection::open(file).unwrap();
     let end = "PRAGMA wal_checkpoint(TRUNCATE)";
@@ -777,4 +834,36 @@ fn no_save_vouches_for_what_nobody_compared() {
         assert_eq!(desk.ask("asks"), Some(GIVEN), "after {saves}");
         assert_eq!(desk.ask("asks again"), Some(GIVEN), "after {saves}");
     }
+}
+/// All results were dropped, which gave them another number. v0.9.0 went on with the file, kept
+/// the number and found nothing wrong. So nothing is computed again here, and whoever took
+/// some still notices when they are dropped once more.
+#[test]
+fn v0_9_0_goes_on_with_results_that_were_dropped_once() {
+    let scratch = Scratch::new();
+    let file = scratch.0.join("graph");
+    fs::write(&file, fs::read(FORGOTTEN).unwrap()).unwrap();
+    let before = number(&file);
+    assert_ne!(before, 0);
+    let mut desk = Desk::open(&file);
+    audit(&desk, &file);
+    let [mut old, mut also] = ["old", "also"].map(|name| desk.saved(name));
+    assert_eq!([old.ticks(), also.ticks()], [2, 1]);
+    for session in [&old, &also] {
+        assert_eq!(session.value(0, 1), Some(&GIVEN));
+        assert_eq!(session.spent().physical.operations, 0);
+    }
+    assert_eq!(old.value(1, 1), Some(&3));
+    desk.observe(&mut old, 4);
+    desk.save("old", &mut old);
+    assert_eq!(number(&file), before);
+    assert_eq!(old.value(0, 1), Some(&GIVEN), "nothing was dropped");
+
+    let sessions = desk.sessions.clone();
+    sessions.forget_results(&mut desk.repo).unwrap();
+    desk.save("also", &mut also);
+    assert_eq!(also.value(0, 1), None, "it keeps what it took");
+    also.settle(&desk.graph()).unwrap();
+    assert_eq!(also.value(0, 1), Some(&GIVEN));
+    assert_ne!(number(&file), before);
 }

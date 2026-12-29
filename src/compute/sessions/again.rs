@@ -204,6 +204,13 @@ fn go_on(file: &Path, name: &str, value: u64) {
         session.0.settle(&graph).unwrap();
         sessions.save(&mut repo, name, &mut session.0).unwrap();
     }
+    // All of it is back, here and for whoever opens it: nothing runs.
+    let (mut again, _) = open(&repo, &sessions, name);
+    for session in [&mut session.0, &mut again] {
+        session.settle(&graph).unwrap();
+        assert_eq!(session.spent().physical.operations, 0);
+        assert_eq!(session.value(0, 1), Some(&value));
+    }
 }
 fn told(number: u64, corrected: Option<u64>) -> Vec<Option<u64>> {
     let place = |tick, node| 10 * number + tick + node;

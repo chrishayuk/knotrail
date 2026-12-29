@@ -274,6 +274,53 @@ fn what_was_forgotten_on_purpose_does_not_come_back() {
         desk.audit().unwrap();
     }
 }
+/// **Only results are given up.** What was observed and replaced, the log and the checkpoints
+/// that count stay as they were, in the session and in the file.
+#[test]
+fn evidence_and_checkpoints_are_never_given_up() {
+    let mut desk = Desk::new();
+    let sessions = desk.sessions(ROOMY);
+    let mut s = observed(&desk.graph(), [1, 2, 3, 4]);
+    s.intervene(&desk.graph(), 1, NODE, Some(50)).unwrap();
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+    let checkpoint = s.checkpoint(&desk.graph(), &Bytes).unwrap();
+    let marked = sessions.save_checkpoint(&mut desk.repo, NAME, &mut s, &checkpoint);
+    marked.unwrap();
+    let log = sessions.log(&desk.repo, NAME).unwrap().unwrap();
+    let entry = log.entries().last().unwrap().number();
+    let free = knotrail::compute::Budget::UNLIMITED;
+    let receipt = log.verify_session(entry, Sums, &Bytes, &desk.store, LIMITS, free);
+    assert_eq!(s.admit(&receipt.unwrap()), Ok(true));
+    sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+
+    let mut again = desk.open(&sessions, LIMITS);
+    again.settle(&desk.graph()).unwrap();
+    let evidence = |session: &Session<Sums>| {
+        let all = (1..=NODES).flat_map(|node| session.observed(node).map(move |one| (node, one)));
+        format!("{:?}", all.collect::<Vec<_>>())
+    };
+    let (was, stood) = (evidence(&again), again.checkpoints().to_vec());
+    assert!(stood[0].has_authority());
+    let entries = |desk: &Desk| {
+        let log = sessions.log(&desk.repo, NAME).unwrap().unwrap();
+        assert!(log.standings().unwrap()[0].has_authority());
+        log.entries()
+            .iter()
+            .map(|entry| entry.digest())
+            .collect::<Vec<_>>()
+    };
+    let logged = entries(&desk);
+
+    sessions.forget_results(&mut desk.repo).unwrap();
+    sessions.save(&mut desk.repo, NAME, &mut again).unwrap();
+    assert!(!is_same(&again, &s), "nothing was given up");
+    assert_eq!(evidence(&again), was);
+    assert_eq!(again.checkpoints(), stood);
+    assert_eq!(entries(&desk), logged);
+    again.settle(&desk.graph()).unwrap();
+    assert!(is_same(&again, &s));
+    assert_eq!(again.value(1, NODE), Some(&50));
+}
 /// Whoever computed everything itself keeps and shares it, although the count was lost.
 #[test]
 fn what_nobody_took_stays_and_is_shared() {
