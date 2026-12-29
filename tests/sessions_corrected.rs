@@ -907,6 +907,8 @@ fn the_first_save_of_a_corrected_one_writes_over_nothing() {
     warm.observe(&mut desk.store, [(PROMPT, 3.0), (WAITS, 1.0)])
         .unwrap();
     desk.save(WARM, &mut warm).unwrap();
+    // It holds a connection that reads. Nobody may have the file open when it is replaced.
+    drop(warm);
     // Then there are free pages.
     let note = Note {
         kind: "much".into(),
