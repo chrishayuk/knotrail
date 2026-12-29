@@ -350,6 +350,10 @@ impl<O: Operations> Session<O> {
     fn start_call(&mut self) {
         if !self.state.is_probe() {
             self.rows.begin(self.revision());
+            if self.ticks() == 0 {
+                // A first tick reads the whole graph, and the next one may need little of it.
+                self.rows.end();
+            }
         }
         if !self.is_driven {
             self.notice();
