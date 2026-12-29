@@ -1,6 +1,6 @@
 # Replacing part of a graph
 
-**Experimental**, with the `compute` feature. Publishing also needs `sqlite`. The API and the stored bytes will change.
+**Available, and can change with a minor release**, with the `compute` feature. Publishing also needs `sqlite`. The API and the stored bytes will change.
 
 A smaller formula, a cheaper model or a program can take the place of part of a graph if whatever reads that part cannot tell the difference. Knotrail checks the shape of a replacement, shows both versions to a contract that you supply and keeps what the contract saw. **You decide what counts as the same.**
 
