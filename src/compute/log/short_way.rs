@@ -2,7 +2,9 @@
 //! that it needs them.
 use super::{remake::Verified, Checkpoint, Log, Receipt, Unmade};
 use crate::{
-    compute::{Budget, Call, Codec, Dependence, Evolution, Evolve, Operations, Options, Topic},
+    compute::{
+        Budget, Call, Codec, Dependence, Evolution, Evolve, Operations, Options, Topic, Wait,
+    },
     ordered2::{compact, Edit, Graph, Occurrence, Outgoing, Store, Value, Verify},
     Id, Pin,
 };
@@ -44,6 +46,18 @@ struct Finder {
     wrong: Option<Id>,
     /// No result may be as large as this.
     most: f64,
+    /// Whether some uses are read only if the others say so, and learned occurrences wait now
+    /// and then. A choice can reach behind what a limit holds.
+    chooses: bool,
+}
+fn is_chosen(edge: Id) -> bool {
+    edge % 3 == 1
+}
+/// Which operations a history has.
+#[derive(Clone, Copy)]
+struct Kind {
+    values: u64,
+    chooses: bool,
 }
 fn topic(id: Id) -> Topic {
     Topic::new("parity", &[(id % 2) as u8])
@@ -54,18 +68,25 @@ impl Finder {
     fn patient() -> Self {
         Self {
             most: f64::INFINITY,
-            ..Self::new(0, None)
+            ..Self::new(
+                Kind {
+                    values: 0,
+                    chooses: false,
+                },
+                None,
+            )
         }
     }
-    fn new(values: u64, wrong: Option<Id>) -> Self {
+    fn new(kind: Kind, wrong: Option<Id>) -> Self {
         let toy = Toy {
-            values,
+            values: kind.values,
             ..Toy::default()
         };
         Self {
             toy,
             wrong,
             most: TOO_MUCH,
+            chooses: kind.chooses,
         }
     }
 }
@@ -93,6 +114,25 @@ impl Operations for Finder {
         // before the checkpoint, and then it is made again there.
         let is_finder = [FINDS, READER].contains(&node.id) || node.id >= LEARNED;
         is_finder.then(|| topic(node.id / 2)).into_iter().collect()
+    }
+    fn is_candidate(&self, edge: &Outgoing<'_>) -> bool {
+        self.chooses && is_chosen(edge.id)
+    }
+    fn select(&self, call: &Call<'_, f64>) -> Result<Vec<Id>, Blown> {
+        let sum: f64 = call.inputs.iter().filter_map(|input| input.value()).sum();
+        let pick = (sum.abs() * 8.0) as u64;
+        let ids = call.inputs.iter().map(|input| input.edge.id);
+        let is_picked = |id: &Id| is_chosen(*id) && (pick + id / 10).is_multiple_of(2);
+        Ok(ids.filter(is_picked).collect())
+    }
+    fn waits(&self, call: &Call<'_, f64>) -> Result<Vec<Wait>, Blown> {
+        let sum: f64 = call.inputs.iter().filter_map(|input| input.value()).sum();
+        let is_early = self.chooses && call.node.id >= LEARNED;
+        let waits = is_early && (sum.abs() * 8.0) as u64 % 5 == 1;
+        Ok(waits.then_some(Wait::Observation).into_iter().collect())
+    }
+    fn accepts_pending(&self, edge: &Outgoing<'_>) -> bool {
+        self.chooses && edge.id.is_multiple_of(2)
     }
     fn run(&self, call: Call<'_, f64>) -> Result<f64, Blown> {
         let id = call.node.id;
@@ -142,7 +182,7 @@ struct Met {
     gone: usize,
     /// By how many ticks were held: how many were confirmed without the earlier ticks from
     /// behind a first checkpoint, and how many needed them.
-    held: BTreeMap<u64, [usize; 2]>,
+    held: BTreeMap<(bool, u64), [usize; 2]>,
 }
 /// How many ticks keep their results.
 const HELD: [u64; 5] = [1, 2, 3, 7, u64::MAX];
@@ -170,7 +210,7 @@ struct Asked<'a> {
     entry: u64,
     store: &'a Store<'a>,
     there: &'a BTreeSet<Pin>,
-    values: u64,
+    kind: Kind,
     held_ticks: u64,
 }
 impl Asked<'_> {
@@ -184,7 +224,7 @@ impl Asked<'_> {
     fn made(&self, wrong: Option<Id>, budget: &Budget, is_short: bool) -> Option<Made> {
         let mut store = store_with(self.store, self.there);
         let (ops, how) = (
-            Finder::new(self.values, wrong),
+            Finder::new(self.kind, wrong),
             (self.options(), budget.clone()),
         );
         let done = (self.log).verified(self.entry, ops, &Bits, &mut store, how, is_short);
@@ -196,24 +236,43 @@ impl Asked<'_> {
     }
     fn whole(&self, wrong: Option<Id>, budget: &Budget) -> Made {
         let mut store = store_with(self.store, self.there);
-        let (ops, budget) = (Finder::new(self.values, wrong), budget.clone());
+        let (ops, budget) = (Finder::new(self.kind, wrong), budget.clone());
         (self.log).verify_evolution(self.entry, ops, &Bits, &mut store, self.options(), budget)
     }
     fn compare(&self, wrong: Option<Id>, met: &mut Met) {
         let all = Budget::UNLIMITED;
         let long = self.made(wrong, &all, false).unwrap();
         assert_eq!(self.whole(wrong, &all), long);
+        let free = Asked {
+            held_ticks: u64::MAX,
+            ..*self
+        };
+        let free = free.made(wrong, &all, false).unwrap();
+        // Which difference it names first can be another one. Whether there is any can not.
+        match (&long, &free) {
+            (Ok(one), Ok(other)) => assert_eq!(
+                one.finding.is_none(),
+                other.finding.is_none(),
+                "held {}",
+                self.held_ticks
+            ),
+            _ => assert_eq!(long, free, "held {}", self.held_ticks),
+        }
         match self.made(wrong, &all, true) {
             None => {
                 met.lacked += 1;
-                met.held.entry(self.held_ticks).or_default()[1] += 1;
+                met.held
+                    .entry((self.kind.chooses, self.held_ticks))
+                    .or_default()[1] += 1;
             }
             Some(short) => {
                 assert_eq!(short, long, "held {}", self.held_ticks);
                 met.short += 1;
                 let is_later = |made: &Receipt| made.from > 0 && made.finding.is_none();
                 let is_confirmed = short.as_ref().is_ok_and(is_later);
-                met.held.entry(self.held_ticks).or_default()[0] += usize::from(is_confirmed);
+                met.held
+                    .entry((self.kind.chooses, self.held_ticks))
+                    .or_default()[0] += usize::from(is_confirmed);
                 met.later += usize::from(short.is_ok_and(|receipt| receipt.from > 0));
             }
         }
@@ -243,11 +302,15 @@ fn history_of(seed: u64, met: &mut Met) {
         1 => u64::MAX,
         _ => seed.wrapping_mul(0x9E37_79B9_7F4A_7C15),
     };
+    let kind = Kind {
+        values,
+        chooses: seed.is_multiple_of(2),
+    };
     let mut store = Store::new();
     let bases = [0.0, 0.25].map(|extra| build(&mut store, &[], &base(extra)));
     let first = Graph::open(&store, bases[0]).unwrap();
     let options = Options { ..LIMITS };
-    let mut e = Evolution::new(Finder::new(values, None), &first, options).unwrap();
+    let mut e = Evolution::new(Finder::new(kind, None), &first, options).unwrap();
     let (mut log, saved) = Log::of(LINEAGE, "finder", &Bits, e.session()).unwrap();
     e.hand_over(saved).unwrap();
     for _ in 0..STEPS {
@@ -267,7 +330,7 @@ fn history_of(seed: u64, met: &mut Met) {
                 entry,
                 store: &store,
                 there: &there,
-                values,
+                kind,
                 held_ticks: HELD[r.next(5) as usize],
             };
             asked.compare(None, met);
@@ -288,7 +351,7 @@ fn history_of(seed: u64, met: &mut Met) {
                 asked.compare(None, met);
                 met.gone += 1;
             }
-            let receipt = asked_receipt(&log, entry, &store, &there, values);
+            let receipt = asked_receipt(&log, entry, &store, &there, kind);
             if r.next(4) > 0 {
                 e.admit(&receipt).unwrap();
                 save(&mut log, &mut e);
@@ -314,10 +377,10 @@ fn asked_receipt(
     entry: u64,
     store: &Store<'_>,
     there: &BTreeSet<Pin>,
-    values: u64,
+    kind: Kind,
 ) -> Receipt {
     let mut store = store_with(store, there);
-    let (ops, budget) = (Finder::new(values, None), Budget::UNLIMITED);
+    let (ops, budget) = (Finder::new(kind, None), Budget::UNLIMITED);
     let made = log.verify_evolution(entry, ops, &Bits, &mut store, LIMITS, budget);
     made.unwrap()
 }
@@ -332,8 +395,14 @@ fn without_the_past_it_finds_the_same_or_says_that_it_needs_it() {
     assert!(met.findings > 100 && met.gone > 100, "{met:?}");
     assert!(met.spent > 50, "{met:?}");
     // The other way would find the same, so nobody would notice if this one never did.
-    let is_enough = |held| met.held.get(&held).is_some_and(|[short, _]| *short > 70);
-    assert!(HELD.into_iter().all(is_enough), "{met:?}");
+    for chooses in [false, true] {
+        let short = |held| {
+            met.held
+                .get(&(chooses, held))
+                .map_or(0, |[short, _]| *short)
+        };
+        assert!(HELD.into_iter().all(|held| short(held) > 30), "{met:?}");
+    }
 }
 /// What counts the objects that are read.
 #[cfg(feature = "sqlite")]
