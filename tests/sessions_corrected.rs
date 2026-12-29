@@ -752,3 +752,34 @@ fn a_lost_list_refutes_nothing_in_a_copy_from_before() {
     assert_eq!(desk.open(NEW).trust(), Trust::Unquestioned);
     assert_eq!(desk.origin(NEW), origin);
 }
+/// It is told what `begin_evolution` tells: what is known of its base, or that the file does
+/// not say any more what was found to be wrong.
+#[test]
+fn it_begins_only_where_the_refutations_are_known() {
+    let _alone = alone();
+    let (mut desk, named) = stranded();
+    let one = desk.begin(&named).unwrap().evolution;
+    let mut other = desk.begun(0);
+    desk.sessions
+        .begin_evolution(&desk.repo, &mut other)
+        .unwrap();
+    assert_ne!(one.session().base_trust(), BaseTrust::default());
+    assert_eq!(one.session().base_trust(), other.session().base_trust());
+    drop((one, other));
+    // A row of a session says that there was one, and no list and no log says which.
+    let (mut desk, named) = misled();
+    desk.run(
+        "DELETE FROM knotrail_doubt;
+         INSERT INTO knotrail_doubt VALUES(randomblob(32),x'00',zeroblob(32))",
+    );
+    let before = desk.repo.branches().unwrap();
+    let refused = desk.begin(&named).unwrap_err();
+    assert!(
+        matches!(
+            &refused,
+            Uncorrected::Unopened(Unopened::Saved(Failed::Refuted))
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(desk.repo.branches().unwrap(), before);
+}

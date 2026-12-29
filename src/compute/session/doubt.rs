@@ -2,9 +2,12 @@
 //! doubted. See `docs/doubted-learning.md`.
 use super::Session;
 #[cfg(feature = "sqlite")]
-use crate::compute::log::{
-    tables::{Source, NOTHING},
-    Verdict,
+use crate::compute::{
+    bases::{BaseTrust, Looked},
+    log::{
+        tables::{Source, NOTHING},
+        Verdict,
+    },
 };
 use crate::{
     compute::{
@@ -47,6 +50,22 @@ pub(in crate::compute) struct Doubt {
     /// Where a corrected evolution comes from. One that was opened leaves that to its row.
     #[cfg(feature = "sqlite")]
     source: Option<Arc<Source>>,
+    /// What was found out about the graph that this was given.
+    #[cfg(feature = "sqlite")]
+    pub(super) base: Looked,
+}
+#[cfg(feature = "sqlite")]
+impl Doubt {
+    /// Whether a lookup of this call found out about another refutation.
+    pub(super) fn is_told(&self) -> bool {
+        self.is_heard.load(Relaxed)
+    }
+    /// There are other refutations. A warning stays, and nothing else that was said does.
+    fn asks_again(&mut self) {
+        if self.base.trust == BaseTrust::NoKnownIssue {
+            self.base = Looked::default();
+        }
+    }
 }
 impl<O: Operations> Session<O> {
     pub(in crate::compute) fn is_doubtful(&self) -> bool {
@@ -61,6 +80,8 @@ impl<O: Operations> Session<O> {
         self.doubt.times += 1;
         self.doubt.is_doubtful |= self.is_driven;
         self.doubt.recovered = None;
+        #[cfg(feature = "sqlite")]
+        self.doubt.asks_again();
         self.doubt_checkpoints();
     }
     /// No checkpoint so far counts any more in the repository that this is saved in. A log
@@ -114,6 +135,11 @@ impl<O: Operations> Session<O> {
         }
         self.doubt.recovered = verdict.recovered;
         let has_none = verdict.refuted == Some(NOTHING);
+        if has_none {
+            self.doubt.base = Looked::nothing_refuted();
+        } else if self.doubt.base.refuted != verdict.refuted {
+            self.doubt.asks_again();
+        }
         if !has_none {
             // The same as whoever opens this finds. If nothing says since when it holds
             // nothing from before, no checkpoint counts.

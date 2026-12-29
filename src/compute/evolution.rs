@@ -279,6 +279,8 @@ impl<O: Evolve> Evolution<O> {
             Ok(())
         })?;
         self.session.learned_anew();
+        #[cfg(feature = "sqlite")]
+        self.session.look_at_base(store);
         Ok(evolved)
     }
     /// Change something at a tick and follow the consequences. Either all of
@@ -385,6 +387,8 @@ impl<O: Evolve> Evolution<O> {
         let mut evolved = Evolved::default();
         let mut next_tick = Some(from);
         while let Some(tick) = next_tick.filter(|tick| *tick < self.session.ticks()) {
+            // Each tick can have a graph of its own.
+            store.forget_read();
             let (here, recorded) = (self.session.pin(tick)?, self.session.pin(tick + 1)?);
             self.session.meter().proceed()?;
             let graph = Graph::named(store, here)?;

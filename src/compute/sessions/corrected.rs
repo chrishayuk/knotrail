@@ -2,12 +2,12 @@
 //!
 //! The first one stays as it is, with all that it was told. See
 //! `docs/doubted-learning.md`, points L6 and L6a.
-use super::{Sessions, Unopened};
+use super::{based, Sessions, Unopened};
 use crate::{
     compute::{
         log::{
             first_entry,
-            tables::{self, Failed, Source, Traced},
+            tables::{self, Failed, Limit, Source, Traced},
         },
         Codec, Evolution, Evolve, ExecutionContract, Misplaced, Operations, Options, Session,
         Subject, Supply,
@@ -118,6 +118,9 @@ impl<C: Codec + 'static> Sessions<C> {
     /// so has each correction, as if the caller had told them. If one is refused, nothing
     /// remains of this call. Only what was saved of the first one counts.
     ///
+    /// If the file does not say any more what was found to be wrong, this is refused as
+    /// [`Failed::Refuted`], as [`Sessions::begin_evolution`] is.
+    ///
     /// Save it under another name. Under the same one that is refused as [`Error::Stale`].
     /// Its first save also says where it comes from, for [`Sessions::origin`], and makes a
     /// branch `knotrail/corrected/…` at its base. If there is a branch of that name already,
@@ -139,8 +142,10 @@ impl<C: Codec + 'static> Sessions<C> {
         self.belongs(repository).map_err(Failed::from)?;
         let found = repository.read(|tx| {
             let log = tables::load(tx, &repository.lineage(), name)?;
-            // What is found to be wrong after this puts the new one in doubt.
-            Ok(log.zip(Some(tables::refutations(tx)?)))
+            // What is found to be wrong after this puts the new one in doubt. If nobody knows
+            // what was before, it would stay in doubt here.
+            log.map(|log| Ok((log, tables::refutations_or_why(tx)?)))
+                .transpose()
         });
         let found = found.map_err(|failed| self.explain(repository, failed))?;
         let Some((log, refuted)) = found else {
@@ -164,9 +169,9 @@ impl<C: Codec + 'static> Sessions<C> {
             });
         }
         let session = evolution.session_mut();
-        if let Some(refuted) = refuted {
-            session.begins(refuted);
-        }
+        session.begins(refuted);
+        let looked = based::look_in(repository, session, Limit::UNASKED);
+        session.found_of_base(looked);
         let last = log.last();
         session.comes_from(Source {
             begin: log.entries()[0].digest(),

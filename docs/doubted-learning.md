@@ -131,6 +131,8 @@ B4. While nothing is refuted, opening and running cost what they did before. Thi
 ## Limits
 
 - An older copy of the file does not know of a refutation that came later.
+- **A log can lack a refutation that the list has,** if it is from an older copy than the list. Then only the list names it. If the row of the list is lost as well and rows of sessions are still there, F is not known (E2), and learning again is refused as `Failed::Refuted` each time, since no save can say after which refutations it came. That is safe and does not end by itself. `Sessions::begin_evolution` is refused for the same reason, so a new name in the same file is no way out. A new repository is, with an evolution that is told the observations and corrections of the log.
+- **If the whole table is lost in that state, nothing in the file names the refutation any more,** and nobody is in doubt because of it. A log that has the refutation does not need the table.
 - After a refutation the old values are gone from the file. Only the graphs of the old history stay, and the evidence.
 
 ## Still to be tried
