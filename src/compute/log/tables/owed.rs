@@ -3,6 +3,7 @@
 //! This is only about who pays, and never about what holds. Whatever here is missing or does
 //! not fit makes a session charge more, never less. See `docs/dropped-ranges.md`.
 use super::{
+    doubt,
     ledger::{tallies, tick, Row, Tally},
     sql,
     whole::is_malformed,
@@ -50,7 +51,7 @@ pub(in crate::compute) enum Owing {
     Listed(Box<Doubts>),
     /// There was a list, or there should be one, and it does not fit.
     Unknown,
-    /// Only v0.9.0 ever saved this, which knows no list, **if all its rows are whole and as
+    /// Only v0.9.0 ever wrote to this file, which knows no list, or nothing has a gap, **if all its rows are whole and as
     /// many as were counted.** If not, a list can be lost too. See [`super::placed::read`].
     Never,
 }
@@ -401,12 +402,18 @@ fn owing(
     (last, ticks): (&Pin, u64),
 ) -> Result<Owing, Failed> {
     let has_mark = counted.is_none_or(|tally| tally.gaps & LISTED != 0);
+    let has_gap = counted.is_none_or(|tally| tally.gaps != 0);
     let found = match rows_of(tx, &known.begin) {
         Err(failed) if is_malformed(&failed) => return Ok(Owing::Unknown),
         found => found?,
     };
     Ok(match found {
         None if has_mark => Owing::Unknown,
+        // v0.9.0 can have begun its count anew after a list was lost. Its own files have
+        // neither table.
+        None if has_gap && (has_table(tx, TABLE)? || has_table(tx, doubt::TABLE)?) => {
+            Owing::Unknown
+        }
         None => Owing::Never,
         Some(rows) => {
             let turn = counted.map(|tally| tally.turn);

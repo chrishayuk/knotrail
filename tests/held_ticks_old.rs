@@ -4,7 +4,8 @@
 //! results are gone.
 //!
 //! The files were made by this file, which compiles with the released v0.9.0 too:
-//! `cargo test --all-features --test held_ticks_old -- --ignored` there.
+//! `cargo test --all-features --test held_ticks_old -- --ignored make` there. The file of both
+//! versions is made by `make_for_both` here and `go_on_with_both` there.
 #[path = "saved/scratch.rs"]
 #[allow(dead_code)]
 mod scratch;
@@ -83,6 +84,53 @@ fn chain() -> Vec<Edit> {
     }));
     edits
 }
+/// The first of two steps, in the version that writes lists: everything is saved, two ticks are
+/// corrected, somebody lets go of all results, and then the list is lost.
+#[test]
+#[ignore = "makes a file for the released v0.9.0"]
+fn make_for_both() {
+    let file = path_of("both");
+    let _ = fs::remove_file(&file);
+    let mut repo = Repository::create(Path::new(&file), Durability::System).unwrap();
+    let first = commit(&Store::new(), &[], &chain()).unwrap();
+    repo.publish("base", &first, &[]).unwrap();
+    let store = repo.load(Verify::OnRead).unwrap();
+    let graph = Graph::open(&store, first.pin()).unwrap();
+    let sessions = Arc::new(Sessions::of(&mut repo, Plain, ROOMY).unwrap());
+    let mut one = Session::new(Sums, &graph, options()).unwrap();
+    for tick in 0..TICKS {
+        one.observe(&graph, [(1, 10 * tick)]).unwrap();
+    }
+    one.settle(&graph).unwrap();
+    for tick in 0..2 {
+        one.intervene(&graph, tick, 1, Some(7)).unwrap();
+    }
+    sessions.save(&mut repo, "one", &mut one).unwrap();
+    sessions.forget_results(&mut repo).unwrap();
+    drop((sessions, repo));
+    let db = rusqlite::Connection::open(&file).unwrap();
+    db.execute_batch("DELETE FROM knotrail_dropped").unwrap();
+    db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+        .unwrap();
+}
+/// The second step, in the released v0.9.0, which begins to count anew.
+#[test]
+#[ignore = "goes on with that file in the released v0.9.0"]
+fn go_on_with_both() {
+    let file = path_of("both");
+    let mut repo = Repository::open(Path::new(&file), Durability::System).unwrap();
+    let store = repo.load(Verify::OnRead).unwrap();
+    let sessions = Arc::new(Sessions::of(&mut repo, Plain, ROOMY).unwrap());
+    let opened = sessions.open(&repo, "one", Sums, &store, options());
+    let mut one = opened.unwrap().unwrap();
+    sessions.save(&mut repo, "one", &mut one).unwrap();
+    drop((sessions, repo));
+    let db = rusqlite::Connection::open(&file).unwrap();
+    db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+        .unwrap();
+    drop(db);
+    assert_eq!(settled(Path::new(&file)), (0, 12));
+}
 #[test]
 #[ignore = "makes the files"]
 fn make() {
@@ -151,5 +199,26 @@ fn a_file_without_a_list_that_is_whole_costs_what_it_did() {
     for (name, here, _) in FILES {
         let paid = settled(Path::new(&path_of(name)));
         assert_eq!(paid, here, "{name}");
+    }
+}
+/// v0.10 wrote to the file, the list was lost, and v0.9.0 counts anew without saying that a
+/// list is needed. One of the tables of v0.10 is enough to tell that from a file of v0.9.0.
+#[test]
+fn a_file_of_both_versions_without_a_list_is_paid_for() {
+    let lost = [
+        "",
+        "DROP TABLE knotrail_dropped",
+        "DROP TABLE knotrail_doubt",
+    ];
+    for sql in lost {
+        let scratch = Scratch::new();
+        let file = scratch.0.join("both");
+        fs::copy(path_of("both"), &file).unwrap();
+        let db = rusqlite::Connection::open(&file).unwrap();
+        db.execute_batch(sql).unwrap();
+        db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            .unwrap();
+        drop(db);
+        assert_eq!(settled(&file), (TICKS * NODES, 0), "{sql}");
     }
 }
