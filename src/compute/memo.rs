@@ -40,7 +40,7 @@ pub(super) struct Lent<'s, V> {
     /// beginning of its next call.
     pub is_refuted: &'s AtomicBool,
     /// Set with the first result that is found: a number that the shared results have until
-    /// they are dropped because nobody vouches for them. If a save finds another one, what
+    /// all of them are dropped. If a save finds another one, what
     /// was taken before is worth no more than what was dropped.
     pub taken: &'s OnceLock<i64>,
 }

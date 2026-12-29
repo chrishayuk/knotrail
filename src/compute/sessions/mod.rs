@@ -173,6 +173,12 @@ impl<C: Codec + 'static> Sessions<C> {
     /// damage is in its way. Damage that no save meets stays until this is called, and
     /// costs time only.
     ///
+    /// **It is also for whoever does not trust the saved results.** A running session that took
+    /// one of them, here or in another process, gives up what it holds with its next save and
+    /// computes it again. So this costs computing also if it is only called to save space. A
+    /// session that computed all of it itself keeps it. v0.10.1 and earlier do not notice, and
+    /// a session that runs there has to be opened again.
+    ///
     /// SQLite checks the whole file before and after. If anything else in it is damaged,
     /// this is refused as [`Failed::File`] and changes nothing.
     pub fn forget_results(&self, repository: &mut Repository) -> Result<(), Failed> {

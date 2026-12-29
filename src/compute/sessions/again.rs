@@ -198,8 +198,12 @@ fn go_on(file: &Path, name: &str, value: u64) {
     correct(&repo, &mut session, value);
     let store = repo.load(Verify::Now).unwrap();
     let graph = Graph::open(&store, session.1).unwrap();
-    session.0.settle(&graph).unwrap();
-    sessions.save(&mut repo, name, &mut session.0).unwrap();
+    // If the first save drops what is damaged, the session gives up what it took of that, and
+    // shares it again when it has computed it.
+    for _ in 0..2 {
+        session.0.settle(&graph).unwrap();
+        sessions.save(&mut repo, name, &mut session.0).unwrap();
+    }
 }
 fn told(number: u64, corrected: Option<u64>) -> Vec<Option<u64>> {
     let place = |tick, node| 10 * number + tick + node;

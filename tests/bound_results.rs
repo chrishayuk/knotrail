@@ -244,6 +244,36 @@ fn a_new_count_does_not_vouch_for_what_another_session_took_before() {
         }
     }
 }
+/// Somebody does not trust the results and has all of them forgotten, while a session goes on
+/// that took a wrong one. It gives that up and does not bring it back.
+#[test]
+fn what_was_forgotten_on_purpose_does_not_come_back() {
+    for times in 1..=2 {
+        let mut desk = Desk::new();
+        let sessions = desk.sessions(ROOMY);
+        let mut s = observed(&desk.graph(), [1, 2, 3, 4]);
+        sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+        change(&desk, Change::Whole);
+        let sessions = desk.sessions(ROOMY);
+        let mut again = desk.open(&sessions, LIMITS);
+        again.settle(&desk.graph()).unwrap();
+        assert!(!is_same(&again, &s));
+
+        for _ in 0..times {
+            sessions.forget_results(&mut desk.repo).unwrap();
+        }
+        sessions.save(&mut desk.repo, NAME, &mut again).unwrap();
+        again.settle(&desk.graph()).unwrap();
+        assert!(is_same(&again, &s), "it is kept");
+        sessions.save(&mut desk.repo, NAME, &mut again).unwrap();
+        let sessions = desk.sessions(ROOMY);
+        let mut last = desk.open(&sessions, LIMITS);
+        last.settle(&desk.graph()).unwrap();
+        assert_eq!(last.spent().physical.operations, 0, "nothing is shared");
+        assert!(is_same(&last, &s), "it is shared");
+        desk.audit().unwrap();
+    }
+}
 /// Whoever computed everything itself keeps and shares it, although the count was lost.
 #[test]
 fn what_nobody_took_stays_and_is_shared() {

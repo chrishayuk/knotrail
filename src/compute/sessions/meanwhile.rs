@@ -271,9 +271,14 @@ fn whoever_looks_something_up_hears_of_a_refutation() {
     });
     assert_eq!(looked.unwrap(), Heard::Same(1, 0));
     let now = repo.read(|tx| tables::refutations(tx)).unwrap();
+    // All results were dropped with that, so they have another number.
+    let Heard::Same((), epoch) = hear(now) else {
+        panic!("nobody vouches for the results");
+    };
+    assert_ne!(epoch, 0);
     for _ in 0..2 {
         assert_eq!(hear(none), Heard::Refuted);
-        assert_eq!(hear(now), Heard::Same((), 0));
+        assert_eq!(hear(now), Heard::Same((), epoch));
         assert_eq!(hear(None), Heard::Unsure);
     }
 
