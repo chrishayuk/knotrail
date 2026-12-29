@@ -27,10 +27,18 @@ use std::{
 /// Bytes in every part of a segment but the last. With what SQLite adds, one
 /// part fills one page of 4,096 bytes.
 pub(super) const PART: usize = 4032;
-/// How many windows of its directory a segment keeps in memory. A directory has an entry
-/// for each object, so it grows with the history, and this does not. Digests are uniform:
-/// a search needs one or two windows, and no window more often than another.
+/// How many windows of its directory a segment keeps in memory at least, whatever the
+/// limit. A directory has an entry for each object, so it grows with the history. Digests
+/// are uniform: a search needs one or two windows, and no window more often than another.
+/// **If a directory has many more than are kept, nearly every search reads one again.** See
+/// [`Listing::share`].
 const WINDOWS: usize = 32;
+
+#[cfg(test)]
+thread_local! {
+    /// How many windows of directories this thread has read.
+    pub(super) static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 enum Bytes {
     /// The first part, and the one after the last.
@@ -45,8 +53,12 @@ pub(super) struct Held {
     pub length: usize,
     pub objects: usize,
     bytes: Bytes,
-    /// Some windows of the directory by number, the one read last at the end.
-    directory: VecDeque<(usize, Vec<u8>)>,
+    /// Windows of the directory by number.
+    directory: BTreeMap<usize, Vec<u8>>,
+    /// Their numbers, in the order in which they were read.
+    order: VecDeque<usize>,
+    /// How many of them stay.
+    most: usize,
     /// The last other window.
     last: Option<(usize, Vec<u8>)>,
     is_measured: bool,
@@ -82,7 +94,9 @@ impl Held {
             length: size(length)?,
             objects: size(objects)?,
             bytes,
-            directory: VecDeque::new(),
+            directory: BTreeMap::new(),
+            order: VecDeque::new(),
+            most: WINDOWS,
             last: None,
             is_measured: false,
             checked: vec![],
@@ -118,27 +132,36 @@ impl Held {
             .then_some(found)
             .ok_or(Error::Invalid.into())
     }
+    /// How many windows its directory has.
+    fn windows(&self) -> usize {
+        self.objects.saturating_mul(ENTRY).div_ceil(PART)
+    }
+    /// Keep no more windows than this, the last ones that were read.
+    fn let_go(&mut self, most: usize) {
+        while self.directory.len() > most {
+            match self.order.pop_front() {
+                Some(window) => self.directory.remove(&window),
+                None => return,
+            };
+        }
+    }
     fn window(&mut self, db: &Connection, window: usize) -> Result<&[u8], Failure> {
         let start = self.start()?;
         if (window * PART) < start {
-            let held = self.directory.iter().position(|(held, _)| *held == window);
-            let at = match held {
-                Some(at) => at,
-                None => {
-                    let bytes = self.load(db, window)?;
-                    let is_same = |is: &Pin| pin(listed(&bytes, window, start)) == *is;
-                    if !self.checked.get(window).is_none_or(is_same) {
-                        self.forget();
-                        return Err(Error::Damaged.into());
-                    }
-                    if self.directory.len() == WINDOWS {
-                        self.directory.pop_front();
-                    }
-                    self.directory.push_back((window, bytes));
-                    self.directory.len() - 1
+            if !self.directory.contains_key(&window) {
+                let bytes = self.load(db, window)?;
+                #[cfg(test)]
+                READS.set(READS.get() + 1);
+                let is_same = |is: &Pin| pin(listed(&bytes, window, start)) == *is;
+                if !self.checked.get(window).is_none_or(is_same) {
+                    self.forget();
+                    return Err(Error::Damaged.into());
                 }
-            };
-            return Ok(&self.directory[at].1);
+                self.let_go(self.most.saturating_sub(1));
+                self.directory.insert(window, bytes);
+                self.order.push_back(window);
+            }
+            return Ok(&self.directory[&window]);
         }
         if self.last.as_ref().is_none_or(|(held, _)| *held != window) {
             self.last = Some((window, self.load(db, window)?));
@@ -182,6 +205,7 @@ impl Held {
     /// of the windows stay, since they are those of the directory that the pin names.
     fn forget(&mut self) {
         self.directory.clear();
+        self.order.clear();
         self.last = None;
         self.is_measured = false;
     }
@@ -351,6 +375,25 @@ impl Listing {
         }
         Ok(Self(out))
     }
+    /// Keep about so many bytes of all directories in memory from now on, or all that is
+    /// read of them if there is no limit. A segment has its part of this by the length of its
+    /// directory, and never less than [`WINDOWS`]. Without this call each keeps those.
+    pub fn share(&mut self, room: Option<usize>) {
+        // The numbers come from the file, so their sum can be too large.
+        let lengths = self.0.iter().map(Held::windows);
+        let all = lengths.fold(0, usize::saturating_add).max(1);
+        for held in &mut self.0 {
+            held.most = match room {
+                // In floating point, since the product can be too large for a usize.
+                Some(bytes) => {
+                    let part = held.windows() as f64 / all as f64;
+                    WINDOWS.max(((bytes / PART) as f64 * part) as usize)
+                }
+                None => usize::MAX,
+            };
+            held.let_go(held.most);
+        }
+    }
     /// Those in the database, the newest first.
     fn rows(db: &Connection, before: &mut BTreeMap<Pin, Held>) -> Result<Vec<Held>, Failure> {
         let mut out = vec![];
@@ -371,6 +414,8 @@ impl Listing {
             let mut held = Held::new(Some(row), pin, (length, r.get(4)?), bytes)?;
             if let Some(before) = before.remove(&pin).filter(|b| b.length == held.length) {
                 held.directory = before.directory;
+                held.order = before.order;
+                held.most = before.most;
                 held.checked = before.checked;
             }
             out.push(held);
@@ -595,6 +640,56 @@ mod tests {
             assert_eq!(file.read(MANY + round).unwrap(), None);
             assert!(!file.listing.0[0].checked.is_empty());
         }
+    }
+    /// **Without a limit each window is read once, however long the directory is.** With one
+    /// it is read again and again, but no more stay than there is room for.
+    #[test]
+    fn a_directory_is_read_once_if_there_is_no_limit() {
+        let windows = (HEADER + ENTRY * MANY).div_ceil(PART);
+        let room = |windows: usize| Some(windows * PART);
+        let cases = [
+            (None, windows),
+            (room(windows), windows),
+            (room(WINDOWS + 5), WINDOWS + 5),
+            (room(0), WINDOWS),
+        ];
+        for (room, most) in cases {
+            let mut file = File::new(&segment(0..MANY));
+            file.listing.share(room);
+            READS.set(0);
+            for n in (0..MANY).chain(0..MANY) {
+                assert_eq!(file.read(n).unwrap(), Some(body(n)));
+            }
+            let held = &file.listing.0[0];
+            assert_eq!(held.directory.len(), most, "{room:?}");
+            assert_eq!(held.order.len(), most);
+            match most == windows {
+                true => assert_eq!(READS.get(), windows, "{room:?}"),
+                false => assert!(READS.get() > 10 * windows, "{room:?}"),
+            }
+            // A limit that comes later counts for what is there.
+            file.listing.share(Some(0));
+            assert_eq!(file.listing.0[0].directory.len(), WINDOWS);
+            assert_eq!(file.read(1).unwrap(), Some(body(1)));
+        }
+    }
+    /// A long directory gets more of the room than a short one, and all of it is one number.
+    #[test]
+    fn segments_share_the_room_by_the_length_of_their_directories() {
+        let held = |objects| {
+            let bytes = Bytes::Parts(0, 0);
+            Held::new(None, id(0), (i64::MAX, objects), bytes).unwrap()
+        };
+        let each = EACH as i64;
+        let mut listing = Listing(vec![held(each), held(1_000 * each), held(3_000 * each)]);
+        listing.share(Some(400 * PART));
+        let most: Vec<_> = listing.0.iter().map(|held| held.most).collect();
+        assert_eq!(most, [WINDOWS, 99, 299]);
+        // Numbers of a damaged file.
+        let mut listing = Listing(vec![held(i64::MAX), held(i64::MAX)]);
+        listing.share(Some(usize::MAX));
+        listing.share(None);
+        assert!(listing.0.iter().all(|held| held.most == usize::MAX));
     }
     /// Whether the directory was compared before or not, an object that is there is never
     /// said to be absent because a window is not what it was.

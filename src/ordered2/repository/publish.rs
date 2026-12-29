@@ -720,7 +720,8 @@ impl Repository {
             // written yet. A database in memory has no other writers.
             let mut now = Store::new();
             if can_lend {
-                now.read_from(Outside::new(Shelf::open(&files, BTreeSet::new())?));
+                // Whatever limit the caller has, this one is gone soon.
+                now.read_from(Outside::new(Shelf::open(&files, BTreeSet::new(), Some(0))?));
             }
             let now = if can_lend { &now } else { store };
             let indexes = indexes(tx, now)?;

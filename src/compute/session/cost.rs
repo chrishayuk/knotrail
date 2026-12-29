@@ -77,6 +77,7 @@ impl Source for Counting {
     fn size(&self) -> (usize, usize) {
         (0, 0)
     }
+    fn hold_directories(&self, _: Option<usize>) {}
 }
 struct NoResults;
 impl Recall<u64> for NoResults {
