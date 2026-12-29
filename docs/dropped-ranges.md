@@ -73,7 +73,7 @@ Where lost work is charged, the session says so, and so does the audit, unless i
 
 **In a file that both versions write, a session that only v0.9.0 saved is charged for more once it has a gap.** Nobody can tell it from one that lost its list.
 
-**One hole stays.** If somebody drops both tables, and v0.9.0 begins its count anew after all results were dropped, the file looks like one that only v0.9.0 ever wrote. Then work that was in doubt can be free.
+**One hole stays.** If both tables are lost, and v0.9.0 then takes room for another session or begins its count anew after all results were dropped, the file looks like one that only v0.9.0 ever wrote. Then work that was in doubt can be free, and the session does not say that it owes anything.
 
 **A digest is no signature.** It shows damage. Whoever writes another list and computes its digests can make a call cost less, and no value changes by that.
 
