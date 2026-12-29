@@ -77,7 +77,7 @@ R3. Shared results are dropped by learning again if the tally differs, or by a c
 
 S1. They have nothing to learn again. When one notices a refutation it gives up what it holds, in memory and in its placed rows, and computes from its evidence. Its row then names the last entry that it had when it did. One that finds out by its own save gets its row with the next one. One that was made again from a checkpoint of its log counts as if it had just found out, since it holds what the checkpoint says. A log that is read from the repository says the same of its checkpoints, as `Standing::is_doubted`. One that is kept elsewhere cannot say it.
 
-S2. An evolution that v0.10 begins after a refutation is Recovered from its first entry on. If F changes before its first save, it gets no row.
+S2. An evolution that v0.10 begins after a refutation is Recovered from its first entry on. If F changes before its first save, it gets no row, apart from what L6a keeps.
 
 S3. One that v0.9.0 began after a refutation is Doubtful in v0.10, since nobody says what it took over.
 
@@ -96,6 +96,10 @@ L5. It reports every observation and correction found that the right graph has n
 L6. An observation of such an occurrence cannot be taken back in the log, and v0.10.0 adds no kind of entry for that. The same holds for a correction that nothing withdraws. The session stays Doubtful and readable with all its evidence. **The way out is an explicit call that begins a corrected evolution under another name,** from the evidence of the old one without the observations that the caller names. Nothing is left out that was not named. The call returns what was left out, so that the caller can keep it: the corrected session alone does not show it.
 
 L6a. The optional row of the corrected one names where it came from: the digest of the first entry and the last entry of the old one, and what was left out. This is judged by the first entry and a digest of its own and not by T3, and it is carried on whenever the row is written again. The entries have no place for it. So that the relationship does not hang on that row alone, the first save also makes a branch at the base of the corrected one, with the digest of the first entry of both in its name. v0.9.0 keeps that too. What was left out is known only from the row, or by comparing the two logs.
+
+If F changes before the first save, nothing vouches for the corrected one. Its row then holds only where it comes from, behind a mark that says so in place of the entry of recovery. **That mark is no F, so it can never match one,** and the session is saved Doubtful and learns again like any other. If that row is there and nothing else tells of a refutation, F is not known (E2). A recovery that has to make the table again takes over each origin that it can still read there and whose own digest is right. It takes no trust from there. For the others the branch remains, and nobody claims to know what was left out.
+
+L6b. The corrected one is told each tick and then its corrections, as a caller would. So an edit can be refused that a later correction of that tick prevents. Then nothing begins, and the call says what the graph refused. Learning again in the old one does not have this, since it knows the corrections before.
 
 L7. Completion is one transaction: the corrections, a `Rebase` onto the base of now, the ticks, a branch at the old tip, and the row of T2. In that transaction F and the last entry are compared with those at the beginning. If one differs, nothing is written. If only the tally of the results differs, it completes, since it took no shared result, and vouches for none. Otherwise it would never complete beside v0.9.0.
 

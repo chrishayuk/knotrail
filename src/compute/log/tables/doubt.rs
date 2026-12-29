@@ -320,13 +320,16 @@ pub(super) fn if_readable<T>(read: Result<T, Failed>) -> Result<Option<T>, Faile
         read => read.map(Some),
     }
 }
-/// Make the table in a copy that lacks it, from the logs.
-pub(super) fn again(tx: &Transaction<'_>) -> Result<(), Failed> {
+/// Make the table in a copy that lacks it, from the logs. Of the damaged one it takes only
+/// where a session comes from, which no log says and which has a digest of its own.
+pub(super) fn again(tx: &Transaction<'_>, damaged: &Connection) -> Result<(), Failed> {
     // Nobody compared the results that are there, if any are.
     let before = Before {
         vouches: false,
         ..Before::read(tx)?
     };
+    // After the list was read, since a row of a session says that there was a refutation.
+    origin::rescue(tx, damaged)?;
     before.keep(tx, None, None)
 }
 /// See [`is_vouched`]. For whoever only reads: nobody does if the table cannot be read.

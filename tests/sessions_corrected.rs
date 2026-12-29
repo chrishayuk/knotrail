@@ -13,7 +13,7 @@ use knotrail::{
     ordered2::*,
     Error, Pin,
 };
-use learning::{base, LIMITS};
+use learning::{base, Blown, Toy, LIMITS};
 use logged::{seen, Bits, Pupil, PROMPT, RUNS, WAITS};
 use rusqlite::Connection;
 use scratch::Scratch;
@@ -141,10 +141,7 @@ impl Desk {
         assert_eq!(one.admit(&receipt), Ok(true));
         self.save(name, &mut one).unwrap();
     }
-    fn begin(
-        &mut self,
-        without: &[Named],
-    ) -> Result<Corrected<Pupil>, Uncorrected<learning::Blown>> {
+    fn begin(&mut self, without: &[Named]) -> Result<Corrected<Pupil>, Uncorrected<Blown>> {
         let (sessions, without) = (self.sessions.clone(), without.iter().copied());
         let store = &mut self.store;
         let begun = sessions.begin_corrected(&self.repo, OLD, without, pupil(0), store, LIMITS);
@@ -566,4 +563,127 @@ fn a_call_that_is_stopped_leaves_nothing() {
     assert_eq!((desk.digests(OLD), desk.repo.branches().unwrap()), before);
     let mut one = desk.begin(&named).unwrap().evolution;
     desk.save(NEW, &mut one).unwrap();
+}
+/// SQLite cannot read a page of the table. A recovery makes it again from the logs, which do
+/// not say where a session comes from. So it carries over what can still be read, and the
+/// branch says the rest.
+#[test]
+fn a_recovery_keeps_the_origin_that_it_can_read() {
+    let _alone = alone();
+    // Where in the page: its kind, or where its first row is, that of the repository.
+    for (at, is_read) in [(0, false), (8, true)] {
+        let (mut desk, named) = stranded();
+        let mut one = desk.begin(&named).unwrap().evolution;
+        desk.save(NEW, &mut one).unwrap();
+        drop(one);
+        let mut expected = desk.origin(NEW).unwrap();
+        let entries = (desk.digests(OLD), desk.digests(NEW));
+        let db = Connection::open(&desk.file).unwrap();
+        let ask = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        let page = ask("SELECT rootpage FROM sqlite_schema WHERE name='knotrail_doubt'");
+        let start = ((page - 1) * ask("PRAGMA page_size")) as usize + at;
+        assert_eq!(ask("PRAGMA wal_checkpoint(TRUNCATE)"), 0);
+        drop(db);
+        let mut bytes = std::fs::read(&desk.file).unwrap();
+        bytes[start..start + 2].iter_mut().for_each(|b| *b ^= 0x7f);
+        std::fs::write(&desk.file, bytes).unwrap();
+
+        let to = desk.scratch.0.join("recovered");
+        let (repo, recovered) = Repository::recover(&desk.file, &to).unwrap();
+        assert!(recovered.doubt_again, "{at}");
+        (desk.repo, desk.file) = (repo, to);
+        desk.sessions = Arc::new(Sessions::of(&mut desk.repo, Bits, ROOMY).unwrap());
+        assert_eq!(Repository::check_file(&desk.file).unwrap(), [""; 0]);
+        if !is_read {
+            (expected.last, expected.left_out) = (None, None);
+        }
+        assert_eq!(desk.origin(NEW).as_ref(), Some(&expected), "{at}");
+        assert_eq!((desk.digests(OLD), desk.digests(NEW)), entries, "{at}");
+        // It carries over no trust, and the refutation is known.
+        for name in [OLD, NEW] {
+            assert_eq!(desk.open(name).trust(), Trust::Doubtful, "{at}");
+        }
+        let mut opened = desk.open(NEW);
+        assert_eq!(learn(&mut desk, &mut opened), vec![]);
+        desk.save(NEW, &mut opened).unwrap();
+        assert_eq!(desk.open(NEW).trust(), Trust::Unquestioned, "{at}");
+        assert_eq!(desk.origin(NEW), Some(expected), "{at}");
+    }
+}
+/// The prompt removes an occurrence that is not there if its value is 2. It can drift.
+struct Picky {
+    toy: Toy,
+    drift: f64,
+}
+impl Operations for Picky {
+    type Value = f64;
+    type Error = Blown;
+    fn version(&self) -> Pin {
+        [6; 32]
+    }
+    fn run(&self, call: Call<'_, f64>) -> Result<f64, Blown> {
+        let drift = if call.node.id == PROMPT {
+            self.drift
+        } else {
+            0.0
+        };
+        Ok(self.toy.run(call)? + drift)
+    }
+    fn identity(&self, value: &f64) -> Pin {
+        self.toy.identity(value)
+    }
+    fn delay(&self, edge: &Outgoing<'_>) -> u64 {
+        self.toy.delay(edge)
+    }
+}
+impl Evolve for Picky {
+    fn is_editor(&self, node: &Occurrence<'_>) -> bool {
+        node.id == PROMPT
+    }
+    fn edits(&self, _: &Occurrence<'_>, value: &f64) -> Vec<Edit> {
+        let is_refused = *value == 2.0;
+        is_refused
+            .then_some(Edit::RemoveNode(999))
+            .into_iter()
+            .collect()
+    }
+}
+/// A correction would have prevented the edit, and it follows after the observation. So the
+/// call is refused with what the graph said, and nothing is written.
+#[test]
+fn an_edit_that_is_refused_on_the_way_begins_nothing() {
+    let _alone = alone();
+    let picky = |drift| Picky {
+        toy: Toy::default(),
+        drift,
+    };
+    let mut desk = Desk::new();
+    let graph = Graph::open(&desk.store, desk.first).unwrap();
+    let mut old = Evolution::new(picky(1.0), &graph, LIMITS).unwrap();
+    drop(graph);
+    old.observe(&mut desk.store, [(PROMPT, 2.0)]).unwrap();
+    old.intervene(&mut desk.store, 0, PROMPT, Some(1.0))
+        .unwrap();
+    old.settle(&desk.store).unwrap();
+    let sessions = desk.sessions.clone();
+    sessions
+        .save_evolution(&mut desk.repo, OLD, &mut old)
+        .unwrap();
+    desk.refute(OTHER);
+    let before = (desk.digests(OLD), desk.repo.branches().unwrap());
+    let store = &mut desk.store;
+    let made = sessions.begin_corrected(&desk.repo, OLD, [], picky(0.0), store, LIMITS);
+    let why = match made {
+        Err(Uncorrected::Unopened(Unopened::Refused(why))) => why,
+        Err(other) => panic!("{other:?}"),
+        Ok(_) => panic!("an edit that does not fit was taken"),
+    };
+    assert_eq!(why, Refusal::Graph(Error::Missing));
+    assert_eq!((desk.digests(OLD), desk.repo.branches().unwrap()), before);
+    // The first one does not need it: learning again there knows the correction before.
+    let store = &mut desk.store;
+    let opened = sessions.open_evolution(&desk.repo, OLD, picky(0.0), store, LIMITS);
+    let mut opened = opened.unwrap().unwrap();
+    let relearned = opened.learn_again(store).unwrap();
+    assert_eq!((relearned.done, relearned.misplaced), (1, vec![]));
 }
