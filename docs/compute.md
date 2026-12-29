@@ -627,6 +627,30 @@ After a receipt found a wrong result, an evolution that may have learned from on
 - What v0.9.0 replaced when it learned again is not confirmed to be wrong. It is `Affected` as long as the log names it.
 - A commit that a doubtful evolution learned is `Affected` also if another one learned the same and is not in doubt.
 
+### Graphs that v0.10.0 learned wrongly under a limit
+
+**In v0.10.0 an evolution could learn wrong graphs without a word.** Nothing is wrong unless all of this holds for it:
+
+- `Options::held_ticks` was set, at some time while it was corrected.
+- Its operations choose what they read, with `Operations::is_candidate` and `Operations::select`.
+- An earlier tick was changed with `intervene`, `withdraw` or `reinstate`, further back than the ticks that were held. Those are `held_ticks`, or one more than the longest delay if that is more. In every case that we found the change went further back than that.
+
+An editor proposes edits to the graph. The result of one could be let go before it was asked what it proposes, and it then counted as one that waits. So its edits are missing in the graphs of later ticks. The observations and corrections in the log are right, and so is what each operation gives for its inputs.
+
+**Nothing says so by itself.** The wrong graphs were saved. Opening such an evolution and `knotrail audit` do not notice them. In v0.10.0 `Log::verify_evolution` with `held_ticks` makes the same mistake, so it could confirm a wrong checkpoint and find a right one to be wrong.
+
+**To find out,** use this version, work on a copy of the file, and leave `held_ticks` at its default in all of these steps:
+
+1. Open the evolution.
+2. Verify every checkpoint again that still counts (`Standing::has_authority`), **the oldest first,** and also those that have a receipt. Then make a new one and verify that. An evolution without a checkpoint needs only the new one.
+3. Admit each receipt and save. If one has a finding, stop there.
+
+**A new checkpoint alone is not enough.** Verifying starts from the latest earlier one that counts. If that was confirmed wrongly, it starts from the wrong graphs and finds nothing. From the oldest on, each starts from one that was just looked at again.
+
+If no receipt has a finding, the graphs are what the evidence leads to. **If one has, learn again** as described [above](#when-a-result-was-found-to-be-wrong), and save. [This test](../tests/foreign_held.rs) does all of it with three files that v0.10.0 wrote.
+
+**Graphs that others took over stay as they are.** That goes for a branch that was published, and for an evolution that was begun or rebased on such a graph. Once the finding is saved, `Session::base_trust` [names them](#graphs-that-come-from-a-wrong-result) for the sessions in the same repository. Give those another base. The repository of somebody who took a graph elsewhere does not know of the finding, so tell them. After a merge, look at each of the evolutions that went into it.
+
 ### Commits that v0.9.0 left out
 
 **v0.9.0 could leave commits out of a save and say that it was done.** It happened if an evolution was rebased on a commit that it had learned itself, and two or more commits up to that one were learned since the last save. The save wrote the new base and not what it builds on. This version writes all of it, or refuses the save as `Failed::Unpublished`.
