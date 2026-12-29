@@ -17,7 +17,7 @@ mod random;
 use history::mix;
 use knotrail::{compute::*, ordered2::*, Pin};
 use learning::{base, build, LEARNED, LIMITS};
-use logged::{seen, Bits, Pupil, LINEAGE, PROMPT, WAITS};
+use logged::{seen, seen_ids, Bits, Pupil, Seen, LINEAGE, PROMPT, WAITS};
 use random::Random;
 
 const HISTORIES: u64 = 80;
@@ -45,6 +45,226 @@ fn a_limit_changes_no_answer_and_no_charge() {
         met.restored > 200 && met.dropped > 1000 && met.released > 300,
         "{met:?}"
     );
+}
+/// One that holds the results of so many ticks, after some.
+fn limited(store: &mut Store<'_>, held: u64, ticks: u64) -> Evolution<Pupil> {
+    let first = build(store, &[], &base(0.25));
+    let first = Graph::open(store, first).unwrap();
+    let options = Options {
+        held_ticks: held,
+        ..LIMITS
+    };
+    let mut e = Evolution::new(Pupil::new(7), &first, options).unwrap();
+    for tick in 0..ticks {
+        let values = [(PROMPT, tick as f64), (WAITS, 1.0)];
+        e.observe(store, values).unwrap();
+    }
+    e
+}
+#[test]
+fn a_refused_tick_drops_nothing() {
+    for held in [0, 1, 5, 12] {
+        let mut store = Store::new();
+        let mut e = limited(&mut store, held, 30);
+        let before = seen(e.session());
+        e.change_options(|o| o.budget.logical.operations = 1);
+        for _ in 0..3 {
+            let refused = e.observe(&mut store, [(PROMPT, 1.0)]).unwrap_err();
+            assert!(matches!(refused, Refusal::Budget(Measure::Logical, _)));
+            assert!(seen(e.session()) == before, "{held} ticks");
+        }
+    }
+}
+/// One without a limit that was told the same.
+fn whole(store: &mut Store<'_>, ticks: u64) -> Seen {
+    let mut e = limited(store, u64::MAX, ticks);
+    e.settle(store).unwrap();
+    seen(e.session())
+}
+fn is_there(e: &Evolution<Pupil>, ticks: std::ops::Range<u64>) -> bool {
+    let mut places = ticks.flat_map(|tick| seen_ids().map(move |id| (tick, id)));
+    places.all(|(tick, id)| e.session().status(tick, id) != Some(Status::Lost))
+}
+#[test]
+fn settling_restores_only_what_stays() {
+    let mut store = Store::new();
+    let mut e = limited(&mut store, 5, 30);
+    let before = seen(e.session());
+    assert_eq!(e.session().held_from(), 25);
+    e.settle(&store).unwrap();
+    assert_eq!(e.session().spent().restoring, Work::default());
+    assert!(seen(e.session()) == before && is_there(&e, 25..30));
+}
+/// The limit on held ticks goes up, and the work to get there is bounded. Each call goes on
+/// where the last one ended, also with other calls in between, and holds no more than one
+/// that has settled.
+#[test]
+fn settling_in_steps_makes_progress_and_ends() {
+    for (held, more, between) in [
+        (1, 20, false),
+        (5, 12, false),
+        (2, 25, true),
+        (0, 60, false),
+    ] {
+        let mut store = Store::new();
+        let mut e = limited(&mut store, held, 40);
+        e.change_options(|o| {
+            o.held_ticks = more;
+            o.restoring.operations = 60;
+        });
+        let (mut last, mut calls) = (0, 0);
+        while let Err(refusal) = e.settle(&store) {
+            let expected = Refusal::Budget(Measure::Restoring, Resource::Operations);
+            assert_eq!(refusal, expected);
+            let now = e.session().settling().unwrap();
+            assert!(now.next > last && now.next <= now.ticks, "{now:?}");
+            (last, calls) = (now.next, calls + 1);
+            if between {
+                e.observe(&mut store, []).unwrap();
+                e.demand(&store, 39, [PROMPT]).unwrap();
+            }
+        }
+        assert!(calls > 1, "{calls}");
+        assert_eq!(e.session().settling(), None);
+        let ticks = e.session().ticks();
+        assert!(is_there(&e, e.session().held_from()..ticks));
+        if !between {
+            seen(e.session()).assert_part_of(&whole(&mut store, 40), &|| format!("{held}"));
+        }
+        // Now a change there restores nothing.
+        let from = ticks.saturating_sub(more) + 10;
+        e.change_options(|o| o.restoring = Work::default());
+        e.intervene(&mut store, from.min(ticks - 1), PROMPT, Some(9.0))
+            .unwrap();
+    }
+}
+fn larger(one: Work, other: Work) -> Work {
+    Work {
+        operations: one.operations.max(other.operations),
+        reads: one.reads.max(other.reads),
+        cost: one.cost.max(other.cost),
+        bytes: one.bytes.max(other.bytes),
+        edits: one.edits.max(other.edits),
+    }
+}
+/// Whoever gives a step what it says that it needs comes to the end.
+#[test]
+fn a_step_that_can_keep_nothing_says_what_it_needs() {
+    for measure in [Measure::Restoring, Measure::Physical] {
+        let mut store = Store::new();
+        let mut e = limited(&mut store, 1, 30);
+        e.change_options(|o| o.held_ticks = 20);
+        let (mut most, mut stuck, mut calls) = (Work::default(), 0, 0);
+        loop {
+            e.change_options(|o| match measure {
+                Measure::Physical => o.budget.physical = most,
+                _ => o.restoring = most,
+            });
+            match e.settle(&store) {
+                Ok(_) => break,
+                Err(Refusal::NoProgress { needs, allowed, .. }) => {
+                    assert_eq!(allowed, most);
+                    let raised = larger(needs, most);
+                    assert!(raised != most, "{needs:?}");
+                    // The same again, and nothing else happens.
+                    let before = seen(e.session());
+                    let again = e.settle(&store).map(|_| ()).unwrap_err();
+                    let is_same =
+                        matches!(again, Refusal::NoProgress { needs: same, .. } if same == needs);
+                    assert!(is_same, "{again:?}");
+                    assert!(seen(e.session()) == before);
+                    most = raised;
+                    stuck += 1;
+                }
+                Err(refusal) => {
+                    assert!(matches!(refusal, Refusal::Budget(by, _) if by == measure));
+                }
+            }
+            calls += 1;
+            assert!(calls < 500, "it never ends");
+        }
+        assert!(stuck > 0);
+        assert!(is_there(&e, 10..30));
+    }
+}
+/// What a step holds for the next one is not believed after a change behind it, also if
+/// the change was computed and dropped again.
+#[test]
+fn a_change_behind_a_step_is_not_missed() {
+    let mut taken_up = 0;
+    for (operations, changed) in (30..=120)
+        .step_by(30)
+        .flat_map(|o| (0..12).map(move |t| (o, t)))
+    {
+        let mut store = Store::new();
+        let mut e = limited(&mut store, 1, 24);
+        let mut twin = limited(&mut store, u64::MAX, 24);
+        e.change_options(|o| {
+            o.held_ticks = 12;
+            o.restoring.operations = operations;
+        });
+        if e.settle(&store).is_ok() {
+            continue;
+        }
+        let reached = e.session().settling().unwrap().next;
+        e.change_options(|o| o.restoring = Work::UNLIMITED);
+        for one in [&mut e, &mut twin] {
+            one.intervene(&mut store, changed, PROMPT, Some(changed as f64 + 0.5))
+                .unwrap();
+        }
+        e.change_options(|o| {
+            o.held_ticks = 20;
+            o.restoring.operations = operations;
+        });
+        let mut last = None;
+        while let Err(refusal) = e.settle(&store) {
+            assert!(
+                matches!(refusal, Refusal::Budget(Measure::Restoring, _)),
+                "{refusal:?}"
+            );
+            let now = e.session().settling().unwrap().next;
+            assert!(last.is_none_or(|last| now > last));
+            last = Some(now);
+        }
+        twin.settle(&store).unwrap();
+        let what = || format!("{operations} operations, a change at {changed}");
+        seen(e.session()).assert_part_of(&seen(twin.session()), &what);
+        assert!(is_there(&e, 4..24));
+        taken_up += usize::from(changed < reached);
+    }
+    assert!(taken_up > 0);
+}
+#[test]
+fn what_was_asked_for_can_be_read_until_the_next_call() {
+    let mut store = Store::new();
+    let mut e = limited(&mut store, 2, 30);
+    let right = {
+        let mut twin = limited(&mut store, u64::MAX, 30);
+        twin.settle(&store).unwrap();
+        twin
+    };
+    let (e_seen, mut read) = (seen(e.session()), 0);
+    for tick in [0, 4, 11, 27, 29] {
+        for id in 1..=8 {
+            e.demand(&store, tick, [id, PROMPT]).unwrap();
+            let [here, there] = [&e, &right].map(|e| {
+                let s = e.session();
+                let status = format!("{:?}", s.status(tick, id));
+                (
+                    status,
+                    s.value(tick, id).copied().map(f64::to_bits),
+                    s.cause(tick, id),
+                    s.provenance(tick, id),
+                )
+            });
+            assert_eq!(here, there, "{id} at {tick}");
+            read += usize::from(here.1.is_some());
+            // Whoever is asked next does not see it any more.
+            _ = e.demand(&store, 29, [PROMPT]).unwrap();
+            assert!(seen(e.session()) == e_seen, "{id} at {tick}");
+        }
+    }
+    assert!(read > 20, "{read}");
 }
 fn history_of(seed: u64, met: &mut Met) {
     let mut r = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x5A);
