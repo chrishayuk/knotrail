@@ -763,8 +763,13 @@ fn it_begins_only_where_the_refutations_are_known() {
     desk.sessions
         .begin_evolution(&desk.repo, &mut other)
         .unwrap();
-    assert_ne!(one.session().base_trust(), BaseTrust::default());
-    assert_eq!(one.session().base_trust(), other.session().base_trust());
+    // What was given up before the first save is no damage, so nothing speaks against the base.
+    // Whoever is not saved yet does not hear of what others find, and says that nobody asked.
+    for new in [&one, &other] {
+        let asked = desk.sessions.base_trust(&desk.repo, new.session(), 100);
+        assert_eq!(asked.unwrap(), BaseTrust::NoKnownIssue);
+        assert_eq!(new.session().base_trust(), BaseTrust::default());
+    }
     drop((one, other));
     // A row of a session says that there was one, and no list and no log says which.
     let (mut desk, named) = misled();
