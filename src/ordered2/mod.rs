@@ -64,7 +64,7 @@ pub use merge::{merge, revert, Conflict, Merged};
 pub(crate) use record::Checked;
 pub use record::{Body, Record, Value};
 #[cfg(all(feature = "compute", feature = "sqlite"))]
-pub(crate) use repository::{seal, sessions, soundness};
+pub(crate) use repository::{heads, seal, sessions, soundness};
 #[cfg(feature = "sqlite")]
 pub use repository::{Durability, Note, Pack, Recognised, Recovered, Repository, UnfitCheckpoint};
 #[cfg(feature = "query")]

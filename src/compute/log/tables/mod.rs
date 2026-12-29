@@ -4,6 +4,7 @@
 //! Each function works in a transaction of the caller, so that a session is
 //! saved together with whatever else belongs to it. Commit it, and only then
 //! call [`Session::hand_over`].
+mod bases;
 mod check;
 mod checkpoints;
 mod doubt;
@@ -18,6 +19,8 @@ mod ticks;
 mod walk;
 mod whole;
 
+pub(in crate::compute) use bases::REPLACED;
+pub(crate) use bases::{given, is_refuted, look as look_at, Limit, Parents};
 pub(crate) use check::{check_all, check_results};
 pub(in crate::compute) use checkpoints::again;
 pub(crate) use checkpoints::unfit;
@@ -365,13 +368,16 @@ fn find(tx: &Connection, name: &str) -> Result<Option<(i64, SessionRow)>, Failed
     let Some(one) = sessions::all(tx)?.into_iter().find(|one| one.name == name) else {
         return Ok(None);
     };
+    Ok(Some((one.id, read_row(tx, &one)?)))
+}
+fn read_row(tx: &Connection, one: &Listed) -> Result<SessionRow, Failed> {
     if one.format != FORMAT {
         return Err(Failed::Format(one.format));
     }
     let content: Vec<u8> = tx.query_row(sql::CONTENT, [one.id], |r| r.get(0))?;
     let row = SessionRow::read(&content).ok();
-    let row = row.filter(|_| digest(name, &content) == one.digest);
-    Ok(Some((one.id, row.ok_or(Failed::Session)?)))
+    let row = row.filter(|_| digest(&one.name, &content) == one.digest);
+    row.ok_or(Failed::Session)
 }
 /// Save what a session was told since its last save, and what follows for its
 /// row and those of its ticks. For an evolution give [`super::super::Evolution::session`].

@@ -565,6 +565,32 @@ Whoever opens the copy and observes the next tick can get a value that was compu
 
 This was reproduced with copies made on purpose. A session that computes everything at once, or was settled before each save, was right.
 
+### Graphs that come from a wrong result
+
+After a receipt found a wrong result, an evolution that may have learned from one is doubtful and says so itself. **Another session can run on a graph that such an evolution learned.** Nobody knows that it computed anything wrong, so it is refused nothing. It is told: `Session::base_trust` says what is known of the graph that it was given, for an evolution through `Evolution::session`.
+
+| `BaseTrust` | Meaning |
+|---|---|
+| `Wrong` | An evolution learned this graph, or one in its history, and learned another in its place after the refutation. Learning again on the same base does not help. Name another one, with `rebase` or `begin_again` |
+| `Affected` | An evolution learned it and is still in doubt, or gave it up before it learned again. That is a possibility and not a finding |
+| `NoKnownIssue` | Nothing was found to be wrong, or nothing that this is known to rest on |
+| `NotKnown` | Nobody can say, and `Unsure` says why: nobody has looked, there was more to look at than the limit allows, or something is damaged or could not be read |
+
+`Wrong` and `Affected` name the base, the commit that was learned, the evolution that learned it, and every session with a refutation. Which of these results the graph comes from is not recorded.
+
+- **This only reports.** No graph is repaired, given up or written anew, and a session that is warned goes on and is saved as before.
+- **When it looks:** at opening, at a `rebase`, when a session without learning is revised, when learning again completes, and in `Sessions::begin_evolution`. **A session that was begun and not opened cannot ask by itself,** also after it was saved, and neither can one in a repository in memory. They never say that there is no known issue while they cannot know of refutations, but that nobody has looked. `Sessions::base_trust` looks when you call it, and `Repository::check_bases` and `knotrail audit` do so for every saved session.
+- **It is as old as the look.** Only `NoKnownIssue` is compared with the refutations of now. That an evolution has learned again since is not noticed before the next look.
+- **The look has a limit,** at opening 10,000 commits of history, as many of what was replaced, and 250,000 entries of logs. It does not count as work of a call. If the limit ends it, the answer is `NotKnown`, or a warning that was found by then.
+- **Once a result was found to be wrong, each look reads the logs of all evolutions again.** It took 2.6 ms with 4 sessions of 500 entries, and 33 ms and 12 MB more memory with 10,500 entries. From that, a look that reaches its limit at opening takes about 0.25 s, which was not measured. **A session without learning that moves to another commit at every tick pays that every time.**
+- **While no result was found to be wrong, it reads nothing more.** Measured in processor instructions on small sessions, against the same version without all of this, in two series of two runs each: opening took between 0.2% less and 0.6% more, a rebase between 0.2% less and 1.0% more, a revision between 1.0% less and 0.6% more. A build in which only the look at opening was left out took 0.6 to 0.8% more to open too, so this is the spread of the measurement.
+
+**What it does not find:**
+
+- **A graph that somebody built anew by hand from doubted values.** It has no commit in its history that says so, and the answer is `NoKnownIssue`.
+- What v0.9.0 replaced when it learned again is not confirmed to be wrong. It is `Affected` as long as the log names it.
+- A commit that a doubtful evolution learned is `Affected` also if another one learned the same and is not in doubt.
+
 ### Commits that v0.9.0 left out
 
 **v0.9.0 could leave commits out of a save and say that it was done.** It happened if an evolution was rebased on a commit that it had learned itself, and two or more commits up to that one were learned since the last save. The save wrote the new base and not what it builds on. This version writes all of it, or refuses the save as `Failed::Unpublished`.
