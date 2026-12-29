@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## [v0.10.2](https://github.com/chrishayuk/knotrail/releases/tag/v0.10.2) — 2026-12-30
+
+**A repair for repositories in which a result was found to be wrong, and long runs that take less.** It concerns you if v0.10.0 or v0.10.1 wrote into such a repository. If another evolution with a broken operation was then saved for the first time, without `Sessions::begin_evolution` after the finding, one with the right operations could learn wrong graphs without a word. **If nothing was found to be wrong in your repository, this fault cannot have hit you, and no save is refused for suspect results.**
+
+**Before you upgrade, copy each repository and its packs.** After the upgrade a save into a file in which something was found to be wrong can be refused, until you drop its saved results yourself. They can be the only copy there is. The first point below says what to do. The format of the files has not changed.
+
+The history of the repository was written again on 29 December 2026, so nearly every commit has a new id. The files are the same. [Old and new ids](COMMITS.md).
 
 ### Changed
 
