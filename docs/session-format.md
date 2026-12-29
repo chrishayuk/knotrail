@@ -219,14 +219,14 @@ A session that was open then can still hold such a result. The sum of the number
 
 ### Which results were found to be wrong
 
-`knotrail_doubt` has the columns `owner`, `content` and `digest`, all BLOB. The digest is that of `"knotrail.doubt.2"`, the length of `owner` as u64, `owner` and `content`. **The refutations** are one pin: the digest of `"knotrail.refuted.2"` and, for each session that has one, in ascending order of the first pin: the digest of its first entry, how many Verified entries of its log found a difference as u64, and the digest of the last of these. If no session has one, they are 32 zero bytes.
+`knotrail_doubt` has the columns `owner`, `content` and `digest`, all BLOB. The digest is that of `"knotrail.doubt.3"`, the length of `owner` as u64, `owner` and `content`. **The refutations** are one pin: the digest of `"knotrail.refuted.3"` and a **mark** for each log that has one: the digest of its first entry, how many of its Verified entries found a difference as u64, the number of the last of these as u64, and its digest. Marks stand in ascending order of the first pin and then of the last. If no session has one, they are 32 zero bytes.
 
 | Owner | Content |
 |---|---|
-| Empty, for the repository | The sum over the list of sessions. An optional pin, the digest of the row with `session` 0 in `knotrail_derived`. Then for each session with a refutation the two pins and the number between them, as above |
+| Empty, for the repository | The sum over the list of sessions. An optional pin, the digest of the row with `session` 0 in `knotrail_derived`. Then the marks, as above |
 | The digest of the first entry of a session | A u64 and a pin, the entry with which it had given up or learned again everything. A u64 and a pin, the last entry of its log then. The refutations then. An optional pin, the digest of its row in `knotrail_derived`. An optional pin, the commit that it followed before it learned again |
 
-**A row counts only if all that it names is so now.** Otherwise it says nothing, which costs computing or learning again and never gives trust. If the sum of the first row differs, the numbers come from the rows of the sessions and the last entries from the logs, and the larger number of each session counts. If a row that is needed for that is damaged, the refutations are not known, and that never means that there are none. Shared results count only if the first row names the refutations of now and the row that `knotrail_derived` has now.
+**A row counts only if all that it names is so now.** Otherwise it says nothing, which costs computing or learning again and never gives trust. If the sum of the first row differs, each session whose row counts a refutation is asked again: if a mark has as many and the log has its digest at its number, it holds, and otherwise the last such entry of the log takes its place. A mark that names no entry of the log, for example because the log is from an older copy, stays beside it. If a row that is needed for that is damaged, the refutations are not known, and that never means that there are none. Shared results count only if the first row names the refutations of now and the row that `knotrail_derived` has now.
 
 ## What says that something can be used
 

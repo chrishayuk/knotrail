@@ -550,7 +550,7 @@ A graph that somebody built by hand from results in doubt is not found by any of
 
 ### One session saved into two copies
 
-**With v0.9.0, one running session that was saved into two copies of a file could leave one of them wrong.** This version does not do that. A file from then can still be:
+**With v0.9.0, one running session that was saved into two copies of a file could leave one of them wrong.** This version does not do that. **Two copies that are both saved by v0.9.0 still can,** so move every process that writes to either. It took all of this together:
 
 - The session computed on demand (`Evaluation::OnDemand`), and something was not computed yet at a save.
 - The file was copied, and then the session was saved equally often in the original and in the copy, with no new entry in its log.
