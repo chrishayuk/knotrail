@@ -6,6 +6,7 @@
 //! `docs/session-format.md` describes the tables.
 #[cfg(test)]
 mod again;
+mod based;
 #[cfg(test)]
 mod meanwhile;
 mod open;
@@ -16,8 +17,9 @@ pub use refused::Unopened;
 use reread::Reader;
 
 use super::{
+    bases::Looked,
     evidence::{Filed, Filing, Reread},
-    log::tables::{self, Failed, Gate, Heard, Ledger, Listener, SessionRow, Start},
+    log::tables::{self, Failed, Gate, Heard, Ledger, Limit, Listener, Parents, SessionRow, Start},
     memo::{Recall, Recalled},
     unwind::concluded,
     Checkpoint, Codec, Evolution, Evolve, Index, Log, Operations, Session, Subject,
@@ -326,6 +328,11 @@ impl<C: Codec + 'static> Sessions<C> {
             let refuted = repository.read(|tx| tables::refutations(tx))?;
             evolution.session_mut().questioned_by(refuted);
         }
+        if done.is_ok() {
+            // It can have been learned again on another base, or on the wrong one.
+            let looked = based::look_in(repository, evolution.session(), Limit::UNASKED);
+            evolution.session_mut().found_of_base(looked);
+        }
         done
     }
     /// Save a session with a [checkpoint](Session::checkpoint) that it just made.
@@ -414,6 +421,8 @@ impl<C: Codec + 'static> Sessions<C> {
         }
         let refuted = repository.read(|tx| tables::refutations_or_why(tx))?;
         evolution.session_mut().begins(refuted);
+        let looked = based::look_in(repository, evolution.session(), Limit::UNASKED);
+        evolution.session_mut().found_of_base(looked);
         Ok(())
     }
     /// The log of a saved session with its checkpoints, to verify one while the
@@ -542,7 +551,7 @@ impl<C> Sessions<C> {
 /// The branch that keeps the graphs of an evolution that were learned again since, by the
 /// digest of the first entry of its log and the number of entries that it had by then.
 fn replaced(begin: &Pin, entries: u64) -> String {
-    let mut name = String::from("knotrail/replaced/");
+    let mut name = String::from(tables::REPLACED);
     begin.iter().for_each(|byte| _ = write!(name, "{byte:02x}"));
     _ = write!(name, "/{entries}");
     name
@@ -573,7 +582,13 @@ fn named<O: Operations>(session: &Session<O>) -> BTreeSet<Pin> {
     named.insert(session.revision());
     named
 }
-impl<C: Codec> Recall<C::Value> for Sessions<C> {
+impl<C: Codec + 'static> Recall<C::Value> for Sessions<C> {
+    fn look_at(&self, bases: &[Pin], parents: Parents<'_>) -> Looked {
+        self.look_beside(bases, parents)
+    }
+    fn refuted(&self) -> Option<Pin> {
+        lock(self.reader.as_ref()?).refuted().ok().flatten()
+    }
     fn recall(&self, known: Option<Pin>, cause: &Pin) -> Recalled<C::Value> {
         let Some(reader) = &self.reader else {
             return Recalled::Nothing;

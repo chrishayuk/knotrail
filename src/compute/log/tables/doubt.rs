@@ -255,13 +255,13 @@ fn read_session(r: &rusqlite::Row<'_>) -> Result<Option<SessionRow>, Failed> {
 /// The number of an entry, and its digest.
 type Marked = (u64, Pin);
 /// What says that a session holds nothing from before the last refutation.
-struct Recovery {
+pub(super) struct Recovery {
     /// The entry with which an evolution had learned everything again, or the last one
     /// when another session had given up what it held, and its digest.
-    at: (u64, Pin),
+    pub at: (u64, Pin),
     /// The last entry that this speaks for.
-    last: (u64, Pin),
-    refuted: Refutations,
+    pub last: (u64, Pin),
+    pub refuted: Refutations,
     /// What the row of the session in `knotrail_derived` said.
     derived: Option<Pin>,
     /// The commit that it followed before that, if there was one.
@@ -301,6 +301,12 @@ fn optional(r: &mut Reader<'_>) -> Result<Option<Pin>, Error> {
         _ => Err(Error::Invalid),
     }
 }
+/// The row of the session whose log begins with this entry. None if it is not there or
+/// cannot be read, which says nothing.
+pub(super) fn saved(tx: &Connection, begin: &Pin) -> Result<Option<Recovery>, Failed> {
+    let found = if_readable(row_of(tx, begin))?.flatten();
+    Ok(found.and_then(|content| Recovery::read(&content).ok()))
+}
 /// The entry with which the session of this log recovered, if its row fits all that is
 /// there now, and whether its results are still those that were saved with it. **None
 /// means that it has to learn again, or to give up what is saved,** whatever the reason.
@@ -311,8 +317,7 @@ pub(super) fn recovered(
     refuted: Refutations,
 ) -> Result<Option<(Marked, bool)>, Failed> {
     let begin = log.entries()[0].digest();
-    let found = if_readable(row_of(tx, &begin))?.flatten();
-    let found = found.and_then(|content| Recovery::read(&content).ok());
+    let found = saved(tx, &begin)?;
     let last = (log.last().number(), log.last().digest());
     let Some(row) = found.filter(|row| row.last == last && row.refuted == refuted) else {
         return Ok(None);

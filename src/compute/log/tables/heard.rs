@@ -5,7 +5,7 @@
 //! asked. **This is the one place that decides it.** See `docs/doubted-learning.md`,
 //! points N1 to N4.
 use super::{
-    doubt::{is_vouched_here, refutations, Refutations},
+    doubt::{is_vouched_here, refutations, Refutations, NOTHING},
     Failed,
 };
 use rusqlite::{Connection, Transaction};
@@ -54,6 +54,27 @@ impl Listener {
         known: Option<Refutations>,
         read: impl FnOnce(&Transaction<'_>) -> T,
     ) -> Result<Heard<T>, Failed> {
+        let (tx, said) = self.hear()?;
+        Ok(match (said.refuted, known) {
+            (Some(now), Some(known)) if now != known => Heard::Refuted,
+            (Some(_), Some(_)) if said.is_vouched => Heard::Same(read(&tx)),
+            _ => Heard::Unsure,
+        })
+    }
+    /// Read something for whoever only reports, if somebody found a result to be wrong or
+    /// nobody can tell. None if no result was, and then this read almost nothing.
+    pub fn report<T>(
+        &mut self,
+        read: impl FnOnce(&Transaction<'_>) -> T,
+    ) -> Result<Option<T>, Failed> {
+        let (tx, said) = self.hear()?;
+        Ok((said.refuted != Some(NOTHING)).then(|| read(&tx)))
+    }
+    /// All refutations of now. None if they are not known.
+    pub fn refuted(&mut self) -> Result<Option<Refutations>, Failed> {
+        Ok(self.hear()?.1.refuted)
+    }
+    fn hear(&mut self) -> Result<(Transaction<'_>, Said), Failed> {
         let tx = self.db.transaction()?;
         // This begins to read, so it is about what the rest of the transaction sees.
         let version = tx.query_row("PRAGMA data_version", [], |r| r.get(0))?;
@@ -65,11 +86,7 @@ impl Listener {
                 said
             }
         };
-        Ok(match (said.refuted, known) {
-            (Some(now), Some(known)) if now != known => Heard::Refuted,
-            (Some(_), Some(_)) if said.is_vouched => Heard::Same(read(&tx)),
-            _ => Heard::Unsure,
-        })
+        Ok((tx, said))
     }
 }
 impl Said {
