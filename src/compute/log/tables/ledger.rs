@@ -678,12 +678,11 @@ impl<'t> Ledger<'t> {
                 break;
             };
             self.drop_row(session, node as Id, &row)?;
-            let gaps = self.gaps(session) + 1;
-            let listed = match gaps & LISTED == 0 && has_list(self.tx, session)? {
-                true => LISTED,
-                false => 0,
-            };
-            self.set_gaps(session, gaps | listed);
+            let gaps = self.gaps(session);
+            // Until now whatever had no row was in doubt. From here on only a list can say so.
+            let needs_list = gaps == 0 || (gaps & LISTED == 0 && has_list(self.tx, session)?);
+            let listed = if needs_list { LISTED } else { 0 };
+            self.set_gaps(session, (gaps + 1) | listed);
         }
         Ok(())
     }
