@@ -3,7 +3,7 @@ use super::{
     budget::Work,
     cause::{Cause, Method, Source},
     evidence::{Evidence, Supplied},
-    lost::Lost,
+    lost::{Lost, Ran},
     memo::{Lent, Memo},
     meter::Meter,
     order::Order,
@@ -13,6 +13,7 @@ use super::{
     timeline::{Held, Kept, Timeline},
     topics::{Found, Topics},
     unread::{Seen, Slots},
+    window::Choice,
     Call, Dependence, Input, Operations, Outcome, Place, Read, Refusal, Schedule, Wait,
 };
 use crate::{
@@ -35,6 +36,10 @@ pub(super) struct Context<'p, 'g, O: Operations> {
     pub stale: &'p Stale,
     /// What is restored and not computed for the call.
     pub lost: Option<&'p Lost>,
+    pub ran: &'p Ran,
+    /// Whether this only takes in results beforehand. Then what may never have run does not
+    /// run now either.
+    pub is_ahead: bool,
     pub topics: &'p Topics,
     pub memo: &'p Memo<O::Value>,
     pub saved: Option<Lent<'p, O::Value>>,
@@ -275,6 +280,18 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
     pub fn is_free(&self, place: Place) -> bool {
         self.lost.is_some_and(|lost| lost.is_free(place))
     }
+    /// The same for taking in results beforehand.
+    pub fn ahead(&self) -> Context<'_, 'g, O> {
+        Context {
+            is_ahead: true,
+            ..*self
+        }
+    }
+    /// Whether establishing this runs no operation that may never have run there.
+    pub fn has_run(&self, place: Place) -> bool {
+        let is_supplied = || self.evidence.replacement(place).is_some();
+        self.is_free(place) || self.ran.contains(place) || is_supplied()
+    }
     /// A result that holds, with its provenance.
     fn known<'k>(
         &'k self,
@@ -344,6 +361,47 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             }
         }
         Ok(missing)
+    }
+    /// What an operation is certain to read and what is not known yet. What it selects
+    /// depends on values, so what it could select comes second, as far as that is foreseen.
+    pub fn lacks(
+        &self,
+        fresh: &Fresh<O::Value>,
+        (tick, id): Place,
+        foresees: Choice,
+    ) -> Result<[BTreeSet<Place>; 2], Refusal<O::Error>> {
+        self.meter.proceed()?;
+        if self.evidence.replacement((tick, id)).is_some() {
+            return Ok(Default::default());
+        }
+        let graph = self.graphs.at(tick)?;
+        let row = self.graphs.kept(tick, id);
+        let uses = match row.and_then(Known::uses) {
+            Some(uses) => uses.collect(),
+            None => graph.complete_row(id)?.into_uses(),
+        };
+        self.meter.read(uses.len())?;
+        let mut links: Vec<_> = uses.iter().map(|_| Link::Blocked).collect();
+        let is_candidate = |edge: &Outgoing<'_>| self.ops.is_candidate(edge);
+        let uses = (&uses[..], row);
+        let mut link = |are_candidates: bool| {
+            let is_asked = |edge: &Outgoing<'_>| is_candidate(edge) == are_candidates;
+            self.link(fresh, tick, uses, &mut links, &mut vec![], is_asked)
+        };
+        let certain = link(false)?;
+        let mut possible = BTreeSet::new();
+        match foresees {
+            Choice::Unseen | Choice::AsNeeded => {}
+            Choice::Lost => {
+                possible = link(true)?;
+                possible.retain(|place| self.is_free(*place));
+            }
+            Choice::All => {
+                possible = link(true)?;
+                possible.retain(|place| self.has_run(*place));
+            }
+        }
+        Ok([certain, possible])
     }
     /// Places for which this is the same establish one result together.
     pub fn share(&self, ready: &Ready<'_, O::Value>) -> (Pin, Option<Place>) {
