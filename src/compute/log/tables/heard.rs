@@ -9,6 +9,7 @@ use super::{
     ledger::epoch_of,
     Failed,
 };
+use crate::ordered2::seen::Established;
 use rusqlite::{Connection, Transaction};
 
 /// What a lookup gives to a session that knows of these refutations.
@@ -78,6 +79,29 @@ impl Listener {
     /// All refutations of now. None if they are not known.
     pub fn refuted(&mut self) -> Result<Option<Refutations>, Failed> {
         Ok(self.hear()?.1.refuted)
+    }
+    /// Somebody just saved through another connection and says what that left. This takes it
+    /// over, so that the next lookup does not compare all results again.
+    ///
+    /// `is_last` says whether nobody else has written since. **It is asked once this sees a
+    /// fixed state.** That is the one that was saved or a later one, so if nobody wrote until
+    /// then, it is the one that was saved.
+    pub fn follow(
+        &mut self,
+        left: Established,
+        is_last: impl FnOnce() -> bool,
+    ) -> Result<(), Failed> {
+        let tx = self.db.transaction()?;
+        let version = tx.query_row("PRAGMA data_version", [], |r| r.get(0))?;
+        if is_last() {
+            let said = Said {
+                refuted: Some(left.refuted),
+                is_vouched: true,
+                epoch: left.epoch,
+            };
+            self.last = Some((version, said));
+        }
+        Ok(())
     }
     fn hear(&mut self) -> Result<(Transaction<'_>, Said), Failed> {
         let tx = self.db.transaction()?;

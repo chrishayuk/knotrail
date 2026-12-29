@@ -7,7 +7,7 @@
 //! day has to write the list first, since its log is what says it. See `docs/doubted-learning.md`, points E and T.
 use super::{
     digest,
-    ledger::{are_established, RESULTS},
+    ledger::{are_established, epoch_of, RESULTS},
     origin::{self, Source},
     sql,
     whole::is_malformed,
@@ -17,7 +17,9 @@ use crate::{
     compute::log::{Kind, Subject},
     database::has_table,
     ordered2::{
-        seal, sessions,
+        seal,
+        seen::Established,
+        sessions,
         wire::{Reader, Writer},
         Damage, Failure,
     },
@@ -453,19 +455,44 @@ pub(super) fn again(tx: &Transaction<'_>, damaged: &Connection) -> Result<(), Fa
     // Nobody compared the results that are there, if any are.
     let before = Before {
         vouches: false,
-        ..Before::read(tx)?
+        ..Before::read(tx, None)?
     };
     origin::rescue(tx, damaged)?;
     before.keep(tx, None, None)
 }
 /// See [`is_vouched`]. For whoever only reads: nobody does if the table cannot be read.
 pub(super) fn is_vouched_here(tx: &Connection, refuted: Refutations) -> Result<bool, Failed> {
-    Ok(if_readable(may_stay(tx, refuted))?.unwrap_or(false))
+    Ok(if_readable(may_stay(tx, refuted, None))?.unwrap_or(false))
 }
 /// Whether the shared results may be used: they are those that were counted, and whoever did
-/// that knew of these refutations.
-fn may_stay(tx: &Connection, refuted: Refutations) -> Result<bool, Failed> {
-    Ok(is_vouched(tx, refuted)? && are_established(tx, refuted != NOTHING)?)
+/// that knew of these refutations. To compare them again reads all, so it is left out if
+/// they still have the count that the save before this one established.
+fn may_stay(
+    tx: &Connection,
+    refuted: Refutations,
+    established: Option<Pin>,
+) -> Result<bool, Failed> {
+    if !is_vouched(tx, refuted)? {
+        return Ok(false);
+    }
+    let is_known = established.is_some() && established == derived_digest(tx, RESULTS)?;
+    are_established(tx, refuted != NOTHING && !is_known)
+}
+/// What a save leaves of the shared results, after its last write. None if nobody vouches for
+/// them. If nothing was refuted nobody compares them, so nobody needs this.
+pub(super) fn established(tx: &Connection) -> Result<Option<Established>, Failed> {
+    let Some(kept) = kept(tx)? else {
+        return Ok(None);
+    };
+    let (refuted, epoch) = (kept.list.digest(), epoch_of(tx)?);
+    let count = kept.results.filter(|_| refuted != NOTHING);
+    let is_now = count.is_some() && count == derived_digest(tx, RESULTS)?;
+    let found = count.zip(epoch).filter(|_| is_now);
+    Ok(found.map(|(count, epoch)| Established {
+        count,
+        epoch,
+        refuted,
+    }))
 }
 /// Whether whoever wrote the shared results last knew of these refutations. **Results
 /// that somebody else wrote never count again,** since nobody compared them.
@@ -498,11 +525,12 @@ pub(super) struct Before {
     vouches: bool,
 }
 impl Before {
-    pub fn read(tx: &Transaction<'_>) -> Result<Self, Failed> {
+    /// With the count of the shared results that is known to be theirs, if there is one.
+    pub fn read(tx: &Transaction<'_>, established: Option<Pin>) -> Result<Self, Failed> {
         let list = list(tx)?;
         let refuted = list.as_ref().map(List::digest);
         Ok(Self {
-            is_vouched: refuted.map_or(Ok(false), |refuted| may_stay(tx, refuted))?,
+            is_vouched: refuted.map_or(Ok(false), |refuted| may_stay(tx, refuted, established))?,
             list,
             vouches: true,
         })

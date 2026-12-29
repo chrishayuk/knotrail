@@ -29,6 +29,8 @@ pub(in crate::compute) use checkpoints::{again, keep_in};
 pub(in crate::compute) use doubt::{refutations, refutations_or_why, NOTHING};
 pub(in crate::compute) use gate::{guarded, Gate, Start};
 pub(in crate::compute) use heard::{Heard, Listener};
+#[cfg(test)]
+pub(in crate::compute) use ledger::COMPARED;
 pub(in crate::compute) use ledger::{held, Ledger};
 pub(in crate::compute) use origin::{begun_by, origin, Source, Traced};
 pub(in crate::compute) use owed::{list, Doubts, Owing};
@@ -443,7 +445,7 @@ where
         guarded(tx, Start::Healthy, |gate| {
             let mut ledger = Ledger::open(gate)?;
             let to = Some(branch);
-            let mut put = put(gate, (lineage, name, false), codec, session, to)?;
+            let mut put = put((gate, None), (lineage, name, false), codec, session, to)?;
             let lacks = derive(&mut ledger, &put, session, |ledger| {
                 let changed = session.state().dirty.since(ledger.turn(put.known.id));
                 // Nothing new gets a row here.
@@ -512,9 +514,10 @@ impl Put {
 }
 /// Write the truth. Then [`derive`] has to close every row that it puts in doubt. Without
 /// a branch the session goes on following the one that its row names. Beside the name
-/// stands whether [`seen`] knows it.
+/// stands whether [`seen`] knows it, and beside the gate the count of the shared results
+/// that they are known to have.
 pub(in crate::compute) fn put<O, C>(
-    gate: &Gate<'_>,
+    (gate, established): (&Gate<'_>, Option<Pin>),
     (lineage, name, is_seen): (&Pin, &str, bool),
     codec: &C,
     session: &Session<O>,
@@ -532,7 +535,7 @@ where
         contract: ExecutionContract::of(session.operations(), codec),
     };
     let found = find_in(tx, is_seen, name)?;
-    let mut doubt = doubt::Before::read(tx)?;
+    let mut doubt = doubt::Before::read(tx, established)?;
     let before = doubt.refutations();
     let sound = session.state().sound;
     // One that took nothing from here yet has nothing to doubt.

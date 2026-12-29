@@ -26,6 +26,8 @@ pub(super) enum Moment {
     Between,
     /// The second has written everything and is not committed.
     Written,
+    /// A save is committed, and the lookups have not heard of it.
+    Committed,
 }
 pub(super) type During = Box<dyn FnMut(Moment) + Send>;
 

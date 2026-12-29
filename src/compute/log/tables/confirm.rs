@@ -9,7 +9,7 @@
 //! over, and a stretch of the rest of the log. **Only together these replace the whole
 //! read.** The pages show what this save has harmed, and the stretches what was harmed by
 //! anything else. Whatever is not certain costs the whole read.
-use super::{damage, ledger, sql, walk, Failed, Place, Put, SessionRow};
+use super::{damage, doubt, ledger, sql, walk, Failed, Place, Put, SessionRow};
 use crate::{
     compute::log::{
         entry::{digest, START},
@@ -227,6 +227,7 @@ impl Put {
             held,
             entries: self.row.entries - self.entries..self.row.entries,
             read: read.whole,
+            results: doubt::established(tx)?,
         })
     }
 }

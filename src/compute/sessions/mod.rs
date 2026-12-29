@@ -488,7 +488,9 @@ impl<C: Codec + 'static> Sessions<C> {
             let whose = (&lineage, name, id.is_some());
             let mut ledger = Ledger::open_for(gate, id, seen.held())?;
             let (codec, to) = (&*self.codec, branch.map(Some));
-            let mut put = tables::put(gate, whose, codec, session, to)?;
+            // Nobody else wrote since, so to compare the results again would find the same.
+            let established = seen.results().filter(|_| !is_anew).map(|left| left.count);
+            let mut put = tables::put((gate, established), whose, codec, session, to)?;
             // What it took goes if the shared results were dropped since, now or by somebody
             // else. What it computed without any of them says nothing worse than before.
             let taken = session.state().taken.get();
@@ -551,6 +553,15 @@ impl<C: Codec + 'static> Sessions<C> {
         }
         let (put, changed) = done.map_err(|failed| self.refused(repository, failed))?;
         *lock(&self.changed) = changed;
+        if let Some((left, reader)) = repository.established().zip(self.reader.as_ref()) {
+            // If this fails, or somebody looks something up just now, the next lookup finds
+            // out by itself. A save does not wait for that.
+            if let Ok(mut reader) = reader.try_lock() {
+                #[cfg(test)]
+                self.meet(again::Moment::Committed, true);
+                _ = reader.follow(left, || repository.established().is_some());
+            }
+        }
         let filed = self.filing(put.known.id, put.filed);
         Ok((put.saved, filed))
     }

@@ -190,8 +190,15 @@ pub(super) fn are_established(tx: &Connection, was_refuted: bool) -> Result<bool
 pub(super) fn epoch_of(tx: &Connection) -> Result<Option<i64>, Failed> {
     Ok(tally_of(tx, RESULTS)?.map(|tally| tally.turn))
 }
+#[cfg(test)]
+std::thread_local! {
+    /// How often this thread read the digests of all results.
+    pub(in crate::compute) static COMPARED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
 /// Whether the results are those that were counted.
 fn are_those(tx: &Connection, tally: &Tally) -> Result<bool, Failed> {
+    #[cfg(test)]
+    COMPARED.set(COMPARED.get() + 1);
     let mut now = Tally::default();
     let mut find = tx.prepare_cached(sql::RESULT_DIGESTS)?;
     let mut rows = find.query([])?;

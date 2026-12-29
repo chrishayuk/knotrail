@@ -63,6 +63,8 @@ N3. If F changed, the session is Doubtful from then on and says so.
 
 N4. If F is the same and the tally of the results is not, somebody wrote who does not know this. Then the lookup finds nothing and the session computes. It stays Current, since everything that it took before was compared. It vouches for no shared result. Opening asks the same (T4). **The tally speaks for the results only if the list beside it gives the F of now.** The same results can come back after a refutation, for example from a checkpoint that v0.9.0 still takes, and then they are the wrong ones again. A tally that is missing on either side, or a list that was made again from the logs, speaks for nothing.
 
+N5. After a refutation all results are compared with their tally, which takes longer the more there are. A save leaves that out if the one before it through the same `Repository` compared them or wrote them itself, and nobody else has written since: `PRAGMA data_version` is the same, the tally is the same, and the pages show that nothing was written over. After a save the lookups take over what it left, if nobody has written until they see a fixed state. **Whatever is not certain costs a comparison:** the first save after opening, one after a write of somebody else, one after a save that failed, and one that does not know the pages of the file.
+
 N5. A session that neither saves nor looks anything up is not told. The documents say so. They also say that after a refutation every process should move to v0.10: beside v0.9.0 it is safe and shares nothing.
 
 ## Results and checkpoints

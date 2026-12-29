@@ -1,6 +1,6 @@
 //! What a compaction does to a session: one that is saved meanwhile, and the index that
 //! one opens with.
-use super::Sessions;
+use super::{again::Moment, Sessions};
 use crate::{
     compute::{
         log::tables::{self, Heard},
@@ -334,4 +334,135 @@ fn whoever_looks_something_up_hears_of_a_refutation() {
     other.execute_batch(harm).unwrap();
     assert_eq!([now, none].map(hear), [Heard::Unsure; 2]);
     fs::remove_dir_all(&dir).unwrap();
+}
+/// After a refutation all results are compared with their count. That takes longer the more
+/// there are, so a save and the lookups behind it leave it out while nobody else writes.
+/// Whatever is not certain costs a comparison, and a result that was tampered with is not used.
+#[test]
+fn results_are_compared_again_only_if_somebody_else_can_have_written() {
+    let dir = env::temp_dir().join(format!("knotrail-compared-{}", process::id()));
+    fs::create_dir(&dir).unwrap();
+    let file = dir.join("graph");
+    let mut repo = Repository::create(&file, Durability::System).unwrap();
+    let mut store = Store::new();
+    let first = commit(&store, &[], &[put(1)]).unwrap();
+    repo.publish("main", &first, &[]).unwrap();
+    let first = first.admit(&mut store).unwrap();
+    let graph = Graph::open(&store, first).unwrap();
+    let sessions = Arc::new(Sessions::of(&mut repo, Bytes, 1 << 20).unwrap());
+    let mut wrong = Session::new(Given, &graph, Options::DEFAULT).unwrap();
+    wrong.observe(&graph, [(1, 5)]).unwrap();
+    sessions.save(&mut repo, "wrong", &mut wrong).unwrap();
+    let checkpoint = wrong.checkpoint(&graph, &Bytes).unwrap();
+    sessions
+        .save_checkpoint(&mut repo, "wrong", &mut wrong, &checkpoint)
+        .unwrap();
+    let log = sessions.log(&repo, "wrong").unwrap().unwrap();
+    let entry = log.entries().last().unwrap().number();
+    let (options, budget) = (Options::DEFAULT, Budget::UNLIMITED);
+    let receipt = log.verify_session(entry, Given, &Bytes, &store, options, budget);
+    let mut receipt = receipt.unwrap();
+    receipt.finding = Some(Finding::Result { tick: 0, node: 1 });
+
+    let mut session = Session::new(Given, &graph, Options::DEFAULT).unwrap();
+    let mut value = 100;
+    let mut save = |sessions: &Arc<Sessions<Bytes>>, repo: &mut Repository| {
+        value += 1;
+        session.observe(&graph, [(1, value)]).unwrap();
+        // The save after a refutation gives it up.
+        let cause = session.cause(session.ticks() - 1, 1).unwrap();
+        tables::COMPARED.set(0);
+        let saved = sessions.save(repo, "one", &mut session);
+        (saved.is_ok(), tables::COMPARED.replace(0), cause)
+    };
+    let recall = |cause: &Pin| {
+        let known = repo_refuted(&file);
+        let found = matches!(sessions.recall(known, cause), Recalled::Found(..));
+        (found, tables::COMPARED.replace(0))
+    };
+    // Nothing was refuted, and nobody ever compares.
+    let (_, compared, cause) = save(&sessions, &mut repo);
+    assert_eq!((compared, recall(&cause)), (0, (true, 0)));
+    assert_eq!(wrong.admit(&receipt), Ok(true));
+    sessions.save(&mut repo, "wrong", &mut wrong).unwrap();
+    // The session hears of it and gives up what it has. Then it goes on as before.
+    save(&sessions, &mut repo);
+    for _ in 0..4 {
+        let (is_saved, compared, cause) = save(&sessions, &mut repo);
+        assert_eq!((is_saved, compared), (true, 0));
+        assert_eq!([recall(&cause); 2], [(true, 0); 2]);
+    }
+
+    let other = rusqlite::Connection::open(&file).unwrap();
+    let touch = |number: u32| {
+        let sql = format!("CREATE TABLE other_{number}(a)");
+        other.execute_batch(&sql).unwrap();
+    };
+    // Somebody writes before the lookup, which finds out by itself, and the next save too.
+    let (.., cause) = save(&sessions, &mut repo);
+    touch(1);
+    assert_eq!([recall(&cause), recall(&cause)], [(true, 1), (true, 0)]);
+    let (is_saved, compared, cause) = save(&sessions, &mut repo);
+    assert_eq!((is_saved, compared), (true, 1));
+    // That one says it to the lookups again.
+    assert_eq!(recall(&cause), (true, 0));
+    // Somebody writes between the save and the moment when the lookups hear of it.
+    let late = rusqlite::Connection::open(&file).unwrap();
+    let mut is_done = false;
+    *super::lock(&sessions.during) = Some(Box::new(move |moment| {
+        if moment == Moment::Committed && !is_done {
+            late.execute_batch("CREATE TABLE late(a)").unwrap();
+            is_done = true;
+        }
+    }));
+    let (.., cause) = save(&sessions, &mut repo);
+    assert_eq!([recall(&cause), recall(&cause)], [(true, 1), (true, 0)]);
+    assert_eq!(save(&sessions, &mut repo).1, 1);
+    // A save that fails leaves nothing that the next one relies on.
+    repo.refuse_next_save();
+    assert!(!save(&sessions, &mut repo).0);
+    let (is_saved, compared, _) = save(&sessions, &mut repo);
+    assert_eq!((is_saved, compared), (true, 1));
+    // Nor does one that is not sure of the pages that it wrote.
+    repo.doubt_next_save();
+    save(&sessions, &mut repo);
+    assert!(save(&sessions, &mut repo).1 > 0);
+    // Another connection knows nothing of all that, and this one notices that it wrote.
+    let mut beside = Repository::open(&file, Durability::System).unwrap();
+    let theirs = Arc::new(Sessions::of(&mut beside, Bytes, 1 << 20).unwrap());
+    let mut two = Session::new(Given, &graph, Options::DEFAULT).unwrap();
+    two.observe(&graph, [(1, 9)]).unwrap();
+    tables::COMPARED.set(0);
+    theirs.save(&mut beside, "two", &mut two).unwrap();
+    assert_eq!(tables::COMPARED.replace(0), 1);
+    assert_eq!(save(&sessions, &mut repo).1, 1);
+
+    // One result is gone and its count is not. That is noticed by whoever comes first, and a
+    // save drops all of them. It writes again what its session computed itself.
+    let foreign = two.cause(0, 1).unwrap();
+    assert!(recall(&foreign).0);
+    for is_looked_up in [false, true] {
+        let (.., cause) = save(&sessions, &mut repo);
+        let (.., last) = save(&sessions, &mut repo);
+        assert_eq!(recall(&cause), (true, 0));
+        let gone = "DELETE FROM knotrail_result WHERE cause=?1";
+        assert_eq!(other.execute(gone, [cause]).unwrap(), 1);
+        if is_looked_up {
+            assert_eq!(recall(&last), (false, 1));
+        }
+        let (is_saved, compared, _) = save(&sessions, &mut repo);
+        assert!(is_saved && compared > 0);
+        assert_eq!(
+            [&last, &foreign].map(|cause| recall(cause).0),
+            [true, false]
+        );
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}
+/// What was refuted in this file, as another connection finds it.
+fn repo_refuted(file: &std::path::Path) -> Option<Pin> {
+    let db = rusqlite::Connection::open(file).unwrap();
+    let refuted = tables::refutations(&db).unwrap();
+    // This may have compared something for itself.
+    refuted
 }
