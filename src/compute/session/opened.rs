@@ -166,6 +166,9 @@ impl<O: Operations> Session<O> {
             Some((places, owed))
         });
         let all = || {
+            // If only now a graph cannot be read, rows were left out as with a list: holes
+            // between them are joined, and nobody looked at their results. All of that is
+            // free then, and would not be without a limit. No answer depends on it.
             let owed = self.state.stale.without(&self.state.lost);
             (self.state.stale.clone(), owed)
         };

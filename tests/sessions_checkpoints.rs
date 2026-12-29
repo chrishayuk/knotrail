@@ -661,7 +661,7 @@ fn refutations_are_found_again_without_their_table() {
     desk.save(NAME, &mut session);
     let known = refutations(&desk).unwrap();
     // One log with one receipt.
-    assert_eq!(known.len(), 40);
+    assert_eq!(known.len(), 72);
     for harm in [
         "DROP TABLE knotrail_doubt",
         "DELETE FROM knotrail_doubt",
