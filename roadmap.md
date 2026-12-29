@@ -76,10 +76,10 @@ Planned contents, without dates.
 |---|---|
 | **v0.10.1** | Less memory for each tick. In v0.10.0 a session still holds 130 to 170 bytes for each after it was opened, and more than 300 while it opens. Cheaper checkpoints in long runs, also for graphs that learn. Cheaper corrections further back than what is held in memory |
 | **Later in v0.10** | Consumers that run on the engine, computational substitution, and speed where a consumer needs it. This was the plan for v0.10.0, which brought only part of the speed. [What is open](#open-after-v0100) |
-| **v0.11** | Storage isolation: what was recorded is kept apart from what can be worked out again. Efficient persistence. Research on execution |
+| **v0.11** | Storage isolation: what was recorded is kept apart from what can be worked out again. Efficient persistence. Research on execution, acceleration included |
 | **v1.0** | Stability, compatibility, and guarantees that somebody independent has verified |
 
-**From v0.12 on, a new capability comes in only when several consumers have shown that it is necessary.** Making what exists faster is not a new capability, so it does not have to wait for that.
+**From v0.12 on, a new capability comes in only when several consumers have shown that it is necessary.** Making what exists faster is not a new capability, so it does not have to wait for that. Where this page says that something waits for a consumer, it means several from v0.12 on.
 
 Decided on 27 December 2026:
 
@@ -93,16 +93,16 @@ What v0.9 needed, as it stood when v0.9.0 was prepared, is in [one list](docs/ac
 
 #### Open after v0.10.0
 
-Three programs are to [do their own work on the engine](docs/consumer-qualification.md). That was planned for before v0.10, and no page here shows yet that it was reached. After it come these, in this order. The first three are about cost and come before anything new about replacing computations. Each needs a consumer that uses it through the public API. By the [rule for v0.12 and later](#towards-v10), a row with only one consumer waits for a second one, except where it is only about speed. The second column says which it is:
+Three programs are to [do their own work on the engine](docs/consumer-qualification.md). That was planned for before v0.10, and no page here shows yet that it was reached. After it come these, in this order. The first three are about cost and come before anything new about replacing computations. Each needs a consumer that uses it through the public API. By the [rule for v0.12 and later](#towards-v10), a row with only one consumer waits for a second one, except where it is only about speed or the second column gives another reason:
 
 | Wanted | Who needs it | What is known |
 |---|---|---|
 | Executions that are prepared once and repeated | A program that tries many changes and keeps few. Speed does not wait. A mode of its own waits for a second consumer | A study found that most of the cost of such a trial can go with every guarantee kept. No second consumer gained enough from a mode of its own. **In part in v0.10.0:** a trial after another one [takes about half the instructions](docs/performance.md#trying-one-change-after-another), without a new mode |
 | The cause of an operation with many inputs built from what changed | QLM. Only speed, so it does not wait | Today it is built over all inputs. In a synthetic test with 360 inputs and one that changed, following the change took about 0.8 ms |
-| Changes in memory that are published at chosen points, and not one commit for each step | QLM, for training. This is efficient persistence, which belongs to v0.11, before the rule begins | About 45 of 50 KB for each step were the steps between, in a synthetic test. A session can move to a copy of the present graph without parents today, at a price that follows the size of the graph. A study recommends one call that lets go of every commit in memory that the named ones do not need. As a trial of 36 lines, not reviewed, it kept 100,000 steps in 296 MB and not 7,171 MB, for 8% more instructions, with equal results. It changes no format |
+| Changes in memory that are published at chosen points, and not one commit for each step | QLM, for training. Planned for a later release of v0.10, before the rule begins, so it does not wait | About 45 of 50 KB for each step were the steps between, in a synthetic test. A session can move to a copy of the present graph without parents today, at a price that follows the size of the graph. A study recommends one call that lets go of every commit in memory that the named ones do not need. As a trial of 36 lines, not reviewed, it kept 100,000 steps in 296 MB and not 7,171 MB, for 8% more instructions, with equal results. It changes no format |
 | One replacement after another inside a session that learns | Two: QLM, and a program that changes its own graph | A session can take up one replacement in [a pull request](https://github.com/chrishayuk/knotrail/pull/132) that is not merged, and a session that learns none |
 | A consumer that learns, saves, stops, goes on and uses what it learned, through the public API alone | A program that changes its own graph. This is a proof with what exists, not a new capability | The storage that it needs came with v0.9.0 |
-| A new branch and its first commit in one write | The command line, for `repoint` on a new branch. Waits for a second consumer | Today [these are two writes](docs/cli.md#commands). If the second one fails, the new branch is left at the earlier commit |
+| A new branch and its first commit in one write | The command line, for `repoint` on a new branch. Planned for a later release of v0.10. It closes a weakness and is no new capability, so it does not wait | Today [these are two writes](docs/cli.md#commands). If the second one fails, the new branch is left at the earlier commit |
 
 ### Goal 3 — Graph evolution
 
@@ -309,7 +309,7 @@ Each gap is closed with an example that has nothing to do with language models: 
 
 ## Computational graph interoperability
 
-Models and programs stored in other formats should be able to become Knotrail graphs. Each importer is its own crate that depends on Knotrail. **Nothing about transformers or any file format enters the core.** Importers for ONNX or SafeTensors could follow in the same way.
+Models and programs stored in other formats should be able to become Knotrail graphs. Each importer is its own crate that depends on Knotrail. **Nothing about transformers or any file format enters the core.** Importers for ONNX or SafeTensors could follow in the same way. **Nothing that is open in this section is planned for a release now.**
 
 | Milestone | Deliverable | State |
 |---|---|---|
