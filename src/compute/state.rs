@@ -7,6 +7,7 @@ use super::{
     evidence::{Correction, Evidence},
     index::{Base, Side},
     log::{Note, Notes},
+    lost::Lost,
     order::Order,
     reach::Difference,
     revisions::Revisions,
@@ -34,10 +35,7 @@ pub(super) struct State<V> {
     /// no room for them: nothing that it was told since has put them in doubt.
     /// Computing them restores what the one that never stopped still has, so no call
     /// pays for it.
-    pub lost: Stale,
-    /// Lost places that had no row at the last save or opening. Those that are not lost any
-    /// more stay in here until the next save.
-    rowless: Stale,
+    pub lost: Lost,
     /// What the last call asked for although it does not stay. These places are lost.
     asked: BTreeMap<Place, Placed<V>>,
     /// Whatever came to be in doubt since somebody set this is at this tick or later.
@@ -152,8 +150,8 @@ struct Trial<V> {
     results: Vec<(Place, Option<Box<Placed<V>>>)>,
     /// Places, and whether they were stale.
     marks: Vec<(Place, bool)>,
-    /// Places that are not lost any more.
-    found: Vec<Place>,
+    /// Places that are not lost any more, and whether they were owed.
+    found: Vec<(Place, bool)>,
     /// How many occurrences were put in doubt at once, where nothing was before.
     whole: Option<u64>,
     revisions: Vec<Redirected>,
@@ -206,8 +204,7 @@ impl<V> State<V> {
             evidence: Evidence::default(),
             results: Timeline::default(),
             stale: Stale::default(),
-            lost: Stale::default(),
-            rowless: Stale::default(),
+            lost: Lost::default(),
             asked: BTreeMap::new(),
             doubted_from: 0,
             dirty: Dirty::default(),
@@ -349,10 +346,10 @@ impl<V> State<V> {
             }
         }
         // Marking them again took them for news.
-        self.lost
-            .mark(trial.found.iter().copied(), self.evidence.ticks());
-        for (_, id) in trial.found {
-            self.sort_reader(id);
+        let ticks = self.evidence.ticks();
+        for (place, was_owed) in trial.found {
+            self.lost.put_back(place, was_owed, ticks);
+            self.sort_reader(place.1);
         }
         if trial.whole.is_some() {
             self.stale = Stale::default();
@@ -538,10 +535,13 @@ impl<V> State<V> {
     }
     /// Everything that is in doubt now is in doubt because it was lost.
     pub fn lose(&mut self) {
+        self.lose_these(self.stale.clone(), Stale::default());
+    }
+    /// The same for some of it. What is owed is part of that.
+    pub fn lose_these(&mut self, places: Stale, owed: Stale) {
         debug_assert!(self.trial.is_none());
         self.shake(0);
-        self.lost = self.stale.clone();
-        self.rowless = self.lost.clone();
+        self.lost = Lost::of(places, owed);
         let readers: Vec<Id> = self.delays.readers.iter().copied().collect();
         readers.into_iter().for_each(|id| self.sort_reader(id));
     }
@@ -551,28 +551,26 @@ impl<V> State<V> {
     pub fn leave_out(&mut self, node: Id, start: u64, end: u64) {
         debug_assert!(self.trial.is_none() && end < self.evidence.ticks());
         let ticks = self.evidence.ticks();
-        self.lost.insert(node, start, end, ticks);
+        self.lost.drop_range(node, start, end, ticks);
     }
     /// A place is not lost any more.
     fn find(&mut self, place: Place) {
         let ticks = self.evidence.ticks();
-        if !self.lost.contains(place) {
+        let Some(was_owed) = self.lost.remove(place, ticks) else {
             return;
-        }
-        self.lost.remove(place, ticks);
+        };
         if is_last(place.0, ticks) {
             self.sort_reader(place.1);
         }
         if let Some(trial) = &mut self.trial {
-            trial.found.push(place);
+            trial.found.push((place, was_owed));
         }
     }
     /// A result is there again. **If it was only lost and its row speaks for it, nothing has
     /// changed.** If it counted as changed and went again before a save, the save would
     /// drop the row. Returns the result that held here before, if there was one.
     pub fn establish(&mut self, place: Place, placed: Placed<V>) -> Option<Kept<V>> {
-        let has_row = self.lost.contains(place) && !self.rowless.contains(place);
-        if !has_row {
+        if !self.lost.has_row(place) {
             self.touch(place);
         }
         self.unmark_quietly(place);
@@ -731,9 +729,9 @@ impl<V> State<V> {
         let ticks = self.evidence.ticks();
         self.give_up_rows(before);
         if before < ticks {
-            self.lost.clear_before(before, whole);
+            self.lost.clear_before(before, &whole);
         } else if !self.lost.is_empty() {
-            self.lost = Stale::default();
+            self.lost = Lost::default();
             let readers = Vec::from_iter(self.delays.readers.iter().copied());
             readers.into_iter().for_each(|id| self.sort_reader(id));
         }
@@ -759,13 +757,11 @@ impl<V> State<V> {
         debug_assert!(self.trial.is_none() && self.probe.is_none());
         let ticks = self.evidence.ticks();
         debug_assert!(before < ticks);
-        if self.lost.is_empty() {
-            self.rowless = Stale::default();
-        }
+        self.lost.tidy();
         for (node, start, end) in self.results.drop_ended(before) {
             for (from, to) in self.stale.gaps(node, start, end) {
                 self.stale.insert(node, from, to, ticks);
-                self.lost.insert(node, from, to, ticks);
+                self.lost.drop_range(node, from, to, ticks);
             }
         }
     }
@@ -791,34 +787,15 @@ impl<V> State<V> {
                 changed.any(|(node, start, end)| self.lost.meets(node, start, end))
             })
         };
-        !self.lost.is_empty() && (self.is_rowless() || is_unsaved())
-    }
-    /// Whether something that had no row at the last save is still lost.
-    #[cfg(feature = "sqlite")]
-    fn is_rowless(&self) -> bool {
-        if self.rowless.listed_in().is_some() {
-            return true;
-        }
-        let mut ranges = self.rowless.ranges();
-        ranges.any(|(node, start, end)| self.lost.meets(node, start, end))
+        !self.lost.is_empty() && (self.lost.is_rowless() || is_unsaved())
     }
     /// A save is certain, and has taken what had changed by then.
     #[cfg(feature = "sqlite")]
     pub fn saved(&mut self, written: Written) {
-        // Whatever changed has a row now if it holds, and none if it is lost.
-        match self.dirty.ranges() {
-            Some(changed) if self.lost.listed_in().is_none() => {
-                let ticks = self.evidence.ticks();
-                for (node, start, end) in changed {
-                    self.rowless.clear(node, start, end);
-                    for (from, to) in self.lost.parts(node, start, end) {
-                        self.rowless.insert(node, from, to, ticks);
-                    }
-                }
-            }
-            _ => self.rowless = self.lost.clone(),
-        }
-        debug_assert_eq!(self.is_rowless() && !self.lost.is_empty(), written.has_gap);
+        // What had changed says nothing if somebody else dropped the rows meanwhile.
+        let changed = self.dirty.ranges().filter(|_| !written.is_anew);
+        self.lost.saved(changed, self.evidence.ticks());
+        debug_assert_eq!(self.lost.is_rowless(), written.has_gap);
         self.dirty.saved(written);
     }
     /// Give up every result, because one of them was found to be wrong. It can hold

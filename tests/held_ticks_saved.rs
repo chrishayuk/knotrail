@@ -193,6 +193,55 @@ fn settling_with_more_room_for_a_while_costs_no_row() {
     let opened = world.open(u64::MAX);
     assert!((0..TICKS).all(|tick| opened.value(tick, NODES).is_some()));
 }
+/// No list says what was in doubt, as after a save by v0.9.0, and everything else had a
+/// row. Then another session needs the room. Nobody can tell the two apart from then on,
+/// so a call pays for both.
+#[test]
+fn a_first_gap_without_a_list_makes_nothing_free() {
+    let mut world = World::new();
+    let mut session = world.saved(u64::MAX);
+    session
+        .intervene(&world.graph(), TICKS - 1, 1, Some(5))
+        .unwrap();
+    world.save(ROOMY, "one", &mut session);
+    let db = rusqlite::Connection::open(world._dir.0.join("graph")).unwrap();
+    db.execute_batch("DROP TABLE knotrail_dropped").unwrap();
+    let mut opened = world.open(u64::MAX);
+    assert!(!opened.owes());
+    opened.demand(&world.graph(), TICKS - 1, [NODES]).unwrap();
+    assert_eq!(opened.spent().logical.operations, NODES);
+
+    let mut other = Session::new(Sums, &world.graph(), Options::DEFAULT).unwrap();
+    world.save(0, "other", &mut other);
+    let mut opened = world.open(u64::MAX);
+    assert!(opened.owes());
+    opened.demand(&world.graph(), TICKS - 1, [NODES]).unwrap();
+    assert_eq!(opened.value(TICKS - 1, NODES), Some(&25));
+    assert_eq!(opened.spent().logical.operations, NODES);
+    // And still if it is saved before the rest is settled.
+    world.save(ROOMY, "one", &mut opened);
+    let mut opened = world.open(u64::MAX);
+    assert!(opened.owes());
+    opened.settle(&world.graph()).unwrap();
+    assert!(!opened.owes());
+    assert_eq!(opened.spent().restoring, Work::default());
+}
+/// Somebody lets go of all saved results between two saves. What was dropped from memory
+/// has no row any more, so one that comes back needs a new one.
+#[test]
+fn what_comes_back_after_all_rows_were_forgotten_gets_one() {
+    let mut world = World::new();
+    let mut session = world.saved(3);
+    let sessions = Sessions::of(&mut world.repo, Plain, ROOMY).unwrap();
+    sessions.forget_results(&mut world.repo).unwrap();
+    world.save(ROOMY, "one", &mut session);
+    session.change_options(|options| options.held_ticks = u64::MAX);
+    session.settle(&world.graph()).unwrap();
+    assert_eq!(session.spent().logical, Work::default());
+    world.save(ROOMY, "one", &mut session);
+    let opened = world.open(u64::MAX);
+    assert!((0..TICKS).all(|tick| opened.value(tick, NODES).is_some()));
+}
 /// What is in doubt is one step. A budget that cannot hold it says what it needs.
 #[test]
 fn a_step_for_what_is_in_doubt_says_what_it_needs() {
@@ -227,11 +276,10 @@ fn what_was_released_is_charged_for_however_little_was_held() {
         }
     }
 }
-/// **A case in which a limit changes the charge.** Something was dropped before any save
-/// took it, and a save does not say which it was. So after the next opening what was only
-/// in doubt counts as lost as well, and nobody pays for it.
+/// Something was dropped before any save took it, so it has no row either. The save wrote
+/// down what was in doubt, and that is charged for.
 #[test]
-fn what_was_in_doubt_beside_a_gap_is_restored_for_nothing() {
+fn what_was_in_doubt_beside_a_gap_is_charged_for() {
     let charged = [u64::MAX, 3].map(|held_ticks| {
         let mut world = World::new();
         let options = Options {
@@ -253,12 +301,12 @@ fn what_was_in_doubt_beside_a_gap_is_restored_for_nothing() {
         let spent = opened.spent();
         [spent.logical.operations, spent.restoring.operations]
     });
-    assert_eq!(charged, [[NODES, 0], [0, NODES]]);
+    assert_eq!(charged, [[NODES, 0]; 2]);
 }
 /// The same after a save with every call, if a change is further back than what is held.
 /// What it computed again is dropped before a save can take it.
 #[test]
-fn a_change_further_back_than_what_is_held_leaves_a_gap() {
+fn a_change_further_back_than_what_is_held_does_not_change_the_charge() {
     let charged = [u64::MAX, 3].map(|held_ticks| {
         let mut world = World::new();
         let mut session = world.saved(held_ticks);
@@ -277,7 +325,7 @@ fn a_change_further_back_than_what_is_held_leaves_a_gap() {
         let spent = opened.spent();
         [spent.logical.operations, spent.restoring.operations]
     });
-    assert_eq!(charged, [[NODES, 0], [0, NODES]]);
+    assert_eq!(charged, [[NODES, 0]; 2]);
 }
 /// What was asked for can be read until the next call, and a probe is one.
 #[test]
