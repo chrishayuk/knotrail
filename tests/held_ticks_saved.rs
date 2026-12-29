@@ -193,6 +193,39 @@ fn settling_with_more_room_for_a_while_costs_no_row() {
     let opened = world.open(u64::MAX);
     assert!((0..TICKS).all(|tick| opened.value(tick, NODES).is_some()));
 }
+/// No list says what was in doubt, as after a save by v0.9.0, and everything else had a
+/// row. Then another session needs the room. Nobody can tell the two apart from then on,
+/// so a call pays for both.
+#[test]
+fn a_first_gap_without_a_list_makes_nothing_free() {
+    let mut world = World::new();
+    let mut session = world.saved(u64::MAX);
+    session
+        .intervene(&world.graph(), TICKS - 1, 1, Some(5))
+        .unwrap();
+    world.save(ROOMY, "one", &mut session);
+    let db = rusqlite::Connection::open(world._dir.0.join("graph")).unwrap();
+    db.execute_batch("DROP TABLE knotrail_dropped").unwrap();
+    let mut opened = world.open(u64::MAX);
+    assert!(!opened.owes());
+    opened.demand(&world.graph(), TICKS - 1, [NODES]).unwrap();
+    assert_eq!(opened.spent().logical.operations, NODES);
+
+    let mut other = Session::new(Sums, &world.graph(), Options::DEFAULT).unwrap();
+    world.save(0, "other", &mut other);
+    let mut opened = world.open(u64::MAX);
+    assert!(opened.owes());
+    opened.demand(&world.graph(), TICKS - 1, [NODES]).unwrap();
+    assert_eq!(opened.value(TICKS - 1, NODES), Some(&25));
+    assert_eq!(opened.spent().logical.operations, NODES);
+    // And still if it is saved before the rest is settled.
+    world.save(ROOMY, "one", &mut opened);
+    let mut opened = world.open(u64::MAX);
+    assert!(opened.owes());
+    opened.settle(&world.graph()).unwrap();
+    assert!(!opened.owes());
+    assert_eq!(opened.spent().restoring, Work::default());
+}
 /// Somebody lets go of all saved results between two saves. What was dropped from memory
 /// has no row any more, so one that comes back needs a new one.
 #[test]

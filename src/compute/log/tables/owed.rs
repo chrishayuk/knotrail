@@ -22,13 +22,13 @@ const TABLE: &str = "knotrail_dropped";
 const DOMAIN: &[u8] = b"knotrail.dropped.1";
 /// The number of the head among the parts of a session.
 const HEAD: i64 = 0;
-/// A part ends with the entry that makes it longer than this.
-const PART: usize = 4000;
-/// And after one entry in so many, whichever comes first. That follows from the entry alone,
-/// so whatever is added in front of others does not change the parts behind it.
-const CUT: u64 = 256;
-/// In the number of gaps: whoever wrote it left a list behind. v0.9.0 only counts on from
-/// there.
+/// A part has at most so many entries.
+const PART: usize = 4096;
+/// And ends after one entry in so many, whichever comes first. That follows from the entry
+/// alone, so whatever is added in front of others does not change the parts behind it.
+const CUT: u64 = 2048;
+/// In the number of gaps: only a list can tell what was in doubt, and if there is none, all
+/// is charged. v0.9.0 only counts on from there.
 pub(super) const LISTED: i64 = 1 << 32;
 /// The end of a range that goes on through every tick to come.
 const OPEN: u64 = u64::MAX;
@@ -50,8 +50,11 @@ pub(in crate::compute) enum Owing {
     /// Only v0.9.0 ever saved this, which knows no list.
     Never,
 }
-/// One entry: of which kind, for which occurrence, and from which tick to which.
-type Entry = (u8, Id, u64, u64);
+/// One entry: up to which tick, from which one, of which kind, and for which occurrence.
+///
+/// **They are written in this order.** A range that reaches the last tick has no end, so all
+/// that a new tick brings comes last, and the parts before it stay as they are.
+type Entry = (u64, u64, u8, Id);
 const IN_DOUBT: u8 = 0;
 const OWED: u8 = 1;
 /// One that is not among those in doubt everywhere, or not among those owed everywhere.
@@ -146,33 +149,46 @@ fn take(r: &mut Reader<'_>) -> Result<u64, Error> {
     }
     Err(Error::Invalid)
 }
-fn is_cut((kind, node, start, _): &Entry) -> bool {
+fn is_cut((_, start, kind, node): &Entry) -> bool {
     let mixed = (node ^ start.rotate_left(32) ^ u64::from(*kind) << 60)
         .wrapping_add(1)
         .wrapping_mul(0x9E37_79B9_7F4A_7C15);
     (mixed ^ mixed >> 29).wrapping_mul(0xBF58_476D_1CE4_E5B9) >> 32 & (CUT - 1) == 0
 }
+/// Each part can be read alone.
 fn parts(entries: &[Entry]) -> Vec<Vec<u8>> {
-    let (mut parts, mut part) = (vec![], vec![]);
-    for entry @ (kind, node, start, end) in entries {
-        part.push(*kind);
-        put(&mut part, *node);
-        put(&mut part, *start);
+    let whole = entries.split_inclusive(is_cut);
+    whole.flat_map(|e| e.chunks(PART)).map(part_of).collect()
+}
+/// Each range once, with how many occurrences have it and how far each of them is from the
+/// one before.
+fn part_of(entries: &[Entry]) -> Vec<u8> {
+    let mut part = vec![];
+    for alike in entries.chunk_by(|a, b| (a.0, a.1, a.2) == (b.0, b.1, b.2)) {
+        let (end, start, kind, _) = alike[0];
+        part.push(kind);
+        put(&mut part, start);
         // Zero for a range without an end.
         put(&mut part, end.wrapping_add(1));
-        if part.len() >= PART || is_cut(entry) {
-            parts.push(std::mem::take(&mut part));
+        put(&mut part, alike.len() as u64);
+        let mut last = 0;
+        for (.., node) in alike {
+            put(&mut part, node - last);
+            last = *node;
         }
     }
-    parts.extend(Some(part).filter(|part| !part.is_empty()));
-    parts
+    part
 }
 fn entries_of(part: &[u8]) -> Result<Vec<Entry>, Error> {
     let (mut r, mut out) = (Reader::new(part), vec![]);
     while !r.is_empty() {
         let kind = r.byte()?;
-        let entry = (kind, take(&mut r)?, take(&mut r)?, take(&mut r)?);
-        out.push((entry.0, entry.1, entry.2, entry.3.wrapping_sub(1)));
+        let (start, end) = (take(&mut r)?, take(&mut r)?.wrapping_sub(1));
+        let mut node: Id = 0;
+        for _ in 0..take(&mut r)? {
+            node = node.checked_add(take(&mut r)?).ok_or(Error::Invalid)?;
+            out.push((end, start, kind, node));
+        }
     }
     Ok(out)
 }
@@ -186,11 +202,11 @@ fn listed(doubts: &Doubts, ticks: u64) -> (Vec<Entry>, [Whole; 2], [u64; 2]) {
     ];
     for (at, (kind, not, places)) in both.into_iter().enumerate() {
         for (node, start, end) in places.single().filter(|(_, start, _)| *start < ticks) {
-            entries.push((kind, node, start, end));
+            entries.push((end, start, kind, node));
             count[at] += end.min(ticks) - start;
         }
         if let Some((commit, rest, left)) = places.whole() {
-            entries.extend(left.map(|node| (not, node, 0, OPEN)));
+            entries.extend(left.map(|node| (OPEN, 0, not, node)));
             whole[at] = Some((commit, rest));
             count[at] += rest * ticks;
         }
@@ -336,6 +352,9 @@ pub(super) fn has_list(tx: &Transaction<'_>, session: i64) -> Result<bool, Faile
 }
 /// What is counted for a session, and what the file says of its places without a row. Never
 /// refused because of the table itself: if that cannot be read, nothing is known.
+///
+/// This reads and checks the list alone and needs no row of a result, so it can come first.
+/// Then ask [`Owing::speaks_of`] about each row.
 pub(super) fn found(
     tx: &Transaction<'_>,
     known: &Known,
@@ -418,12 +437,7 @@ fn read(owner: &Pin, rows: &Rows, (last, turn, ticks): (&Pin, i64, u64)) -> Opti
         let is: Pin = Sha256::digest(content).into();
         entries.extend(entries_of(content).ok().filter(|_| is == *digest)?);
     }
-    let follows = |two: &[Entry]| {
-        let [(kind, node, _, end), (other, next, start, _)] = [two[0], two[1]];
-        // Two that touch would be one.
-        (kind, node) < (other, next) || (kind, node) == (other, next) && end < start
-    };
-    let is_range = |(kind, _, start, end): &Entry| {
+    let is_range = |(end, start, kind, _): &Entry| {
         let is_there = start < end && *start < ticks;
         match *kind {
             IN_DOUBT | OWED => is_there,
@@ -432,19 +446,23 @@ fn read(owner: &Pin, rows: &Rows, (last, turn, ticks): (&Pin, i64, u64)) -> Opti
         }
     };
     let is_right = entries.len() as u64 == head.entries
-        && entries.windows(2).all(follows)
+        && entries.is_sorted_by(|one, next| one < next)
         && entries.iter().all(is_range);
     if !is_right {
         return None;
     }
     let of = |kind: u8, not: u8, whole: Whole| {
-        let left = entries.iter().filter(|entry| entry.0 == not);
-        let left: BTreeSet<Id> = left.map(|entry| entry.1).collect();
-        let single = entries.iter().filter(|entry| entry.0 == kind);
-        let single: Vec<_> = single.map(|entry| (entry.1, entry.2, entry.3)).collect();
+        let left = entries.iter().filter(|entry| entry.2 == not);
+        let left: BTreeSet<Id> = left.map(|entry| entry.3).collect();
+        let single = entries.iter().filter(|entry| entry.2 == kind);
+        let mut single: Vec<_> = single.map(|entry| (entry.3, entry.1, entry.0)).collect();
+        single.sort_unstable();
+        // Two of one occurrence that touch would be one.
+        let is_apart = |two: &[(Id, u64, u64)]| two[0].0 != two[1].0 || two[0].2 < two[1].1;
         // One that is marked everywhere has no range beside that.
         let is_single = |(node, ..): &(Id, u64, u64)| whole.is_none() || left.contains(node);
         let is_right = single.iter().all(is_single)
+            && single.windows(2).all(is_apart)
             && (whole.is_some() || left.is_empty())
             && whole.is_none_or(|(_, count)| count > 0);
         let whole = whole.map(|(commit, count)| (commit, count, left));
@@ -460,13 +478,28 @@ impl Owing {
     /// also those that nobody has loaded, each with its first tick and the one after its
     /// last.
     pub fn beside(self, mut rows: impl Iterator<Item = (Id, u64, u64)>) -> Self {
-        let Self::Listed(doubts) = self else {
-            return self;
-        };
-        let both = [&doubts.in_doubt, &doubts.owed];
-        match rows.any(|(node, first, until)| both.iter().any(|p| p.meets(node, first, until))) {
+        match rows.any(|(node, first, until)| self.speaks_of(node, first, until)) {
             true => Self::Unknown,
-            false => Self::Listed(doubts),
+            false => self,
+        }
+    }
+    /// Whether the list has an occurrence anywhere from one tick to before another.
+    ///
+    /// **Asked about every row while they are read, this notices what [`Self::beside`] does.**
+    /// That has to be every row of the session, also one that is left out for want of room.
+    /// If it is true for any of them, take [`Owing::Unknown`] for all, also for places that
+    /// were dealt with before.
+    ///
+    /// If it is false for a range without a row, all of that is alike: free, or owed if
+    /// nothing is known.
+    pub fn speaks_of(&self, node: Id, first: u64, until: u64) -> bool {
+        match self {
+            Self::Listed(doubts) => {
+                let both = [&doubts.in_doubt, &doubts.owed];
+                both.iter().any(|places| places.meets(node, first, until))
+            }
+            // Then all places without a row are alike.
+            Self::Unknown | Self::Never => false,
         }
     }
 }
@@ -554,14 +587,16 @@ mod tests {
     /// The digests are right, and what they cover contradicts itself.
     #[test]
     fn ranges_out_of_order_say_nothing() {
-        let right = [(IN_DOUBT, 1, 0, 5), (IN_DOUBT, 1, 6, 9), (OWED, 1, 5, 6)];
+        let right = [(5, 0, IN_DOUBT, 1), (6, 5, OWED, 1), (9, 6, IN_DOUBT, 1)];
         let wrong = [
             vec![right[1], right[0], right[2]],
-            vec![(IN_DOUBT, 1, 0, 6), right[1]],
-            vec![(IN_DOUBT, 1, 5, 5)],
-            vec![(IN_DOUBT, 1, TICKS, OPEN)],
-            vec![(NOT_IN_DOUBT, 1, 0, OPEN)],
-            vec![(4, 1, 0, 5)],
+            vec![right[0], right[0]],
+            vec![(6, 0, IN_DOUBT, 1), right[2]],
+            vec![(7, 0, IN_DOUBT, 1), right[2]],
+            vec![(5, 5, IN_DOUBT, 1)],
+            vec![(OPEN, TICKS, IN_DOUBT, 1)],
+            vec![(OPEN, 0, NOT_IN_DOUBT, 1)],
+            vec![(5, 0, 4, 1)],
         ];
         let is_read = |entries: &[Entry]| {
             let rows = rows_of(entries, [None; 2]);
@@ -577,6 +612,7 @@ mod tests {
         let beside = |doubts, row| Owing::Listed(Box::new(doubts)).beside([row].into_iter());
         assert!(matches!(beside(single, (6, 0, 40)), Owing::Listed(_)));
         assert!(matches!(beside(everywhere, (3, 17, 18)), Owing::Listed(_)));
+        assert!(!Owing::Unknown.speaks_of(3, 0, OPEN) && !Owing::Never.speaks_of(3, 0, OPEN));
         for doubts in examples().into_iter().skip(1) {
             let row = match doubts.in_doubt.listed_in() {
                 Some(_) => (4, 0, 1),
