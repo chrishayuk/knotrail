@@ -324,7 +324,9 @@ impl<O: Operations> Session<O> {
             false => self.options.evaluation,
         }
     }
-    /// What the last call spent, also if it was refused.
+    /// What the last call spent, also if it was refused. For one that was refused for its
+    /// budget, that is up to where it stopped, which can depend on what had to be restored.
+    /// Which budget is enough and what a finished call is charged do not.
     pub fn spent(&self) -> Spent {
         self.meter.spent()
     }

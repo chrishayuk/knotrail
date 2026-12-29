@@ -4,7 +4,7 @@ use crate::compute::{
     dirty::Written,
     evidence::Filing,
     log::{
-        tables::{Doubts, Lost, Owing, Span, Spans, NOTHING},
+        tables::{Doubts, Lost, Owing, Rows, Span, NOTHING},
         Notes, Verdict,
     },
     timeline::Held,
@@ -63,11 +63,12 @@ impl<O: Operations> Session<O> {
     /// doubt, and so does a value that the codec reads as another one than it was.
     /// Returns how many were damaged, and whether all is there that held. Then what
     /// has no row was in doubt. Otherwise [`Session::lose`] has to follow.
-    pub(in crate::compute) fn restore(
-        &mut self,
-        last: Option<Written>,
-        mut spans: Spans<O::Value>,
-    ) -> (u64, bool) {
+    pub(in crate::compute) fn restore(&mut self, rows: Rows<O::Value>) -> (u64, bool) {
+        let Rows {
+            mut spans,
+            left_out,
+            written: last,
+        } = rows;
         let is_true = |held: &Held<O::Value>| match held {
             Held::Value { identity, value } => self.ops.identity(value) == *identity,
             Held::Pending(_) => true,
@@ -83,15 +84,15 @@ impl<O: Operations> Session<O> {
         let ticks = state.evidence.ticks();
         let changes = state.dirty.changes();
         let mut is_whole = last.is_some_and(|last| last.gaps == 0);
-        let spans = match last {
+        let (spans, left_out) = match last {
             Some(last) => {
                 state.dirty.saved(Written { changes, ..last });
-                spans
+                (spans, left_out)
             }
             // Every result is in doubt, and found by its cause or computed.
             None => {
                 state.dirty.everything();
-                vec![]
+                (vec![], vec![])
             }
         };
         // What was computed to get here may have no row that says so. The next save
@@ -105,6 +106,16 @@ impl<O: Operations> Session<O> {
         let mut held = spans.iter().flat_map(|(_, spans)| spans).map(|s| &s.held);
         if held.any(Result::is_err) {
             state.dirty.everything();
+        }
+        for (node, first, until) in left_out {
+            // Something was computed to get here, so it says already what holds.
+            match state.results.has_runs(node) {
+                true => {
+                    is_whole = false;
+                    state.dirty.note(node, first, until, ticks);
+                }
+                false => state.leave_out(node, first, until),
+            }
         }
         for (node, spans) in spans {
             // Something was computed to get here, so it says already what holds.
@@ -127,8 +138,10 @@ impl<O: Operations> Session<O> {
         (damaged, is_whole)
     }
     /// Everything that is in doubt now had a result when this was saved, but for what the
-    /// file lists. If it does not know, all of it is lost and owed. It must not be in doubt
-    /// then: something above it can hold, and that would not hear of a change.
+    /// file lists. If it does not know, all of it is lost and owed, but for what a row
+    /// speaks for that was left out here: there was a result, or a limit at opening would
+    /// change what a call is charged. It must not be in doubt then: something above it can
+    /// hold, and that would not hear of a change.
     pub(in crate::compute) fn lose_but(&mut self, store: &Store<'_>, owing: Owing) {
         let listed = self.state.stale.listed_in();
         let doubts = match owing {
@@ -152,7 +165,10 @@ impl<O: Operations> Session<O> {
             let owed = places.without(&free);
             Some((places, owed))
         });
-        let all = || (self.state.stale.clone(), self.state.stale.clone());
+        let all = || {
+            let owed = self.state.stale.without(&self.state.lost);
+            (self.state.stale.clone(), owed)
+        };
         let (places, owed) = known.unwrap_or_else(all);
         self.state.lose_these(places, owed);
     }

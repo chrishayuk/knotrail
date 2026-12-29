@@ -15,16 +15,18 @@ mod placed;
 mod results;
 mod sql;
 mod ticks;
+mod walk;
 mod whole;
 
 pub(crate) use check::{check_all, check_results};
+pub(in crate::compute) use checkpoints::again;
 pub(crate) use checkpoints::unfit;
 pub(in crate::compute) use doubt::{refutations, NOTHING};
 pub(in crate::compute) use gate::{guarded, Gate, Start};
 pub(in crate::compute) use heard::{Heard, Listener};
 pub(in crate::compute) use ledger::{held, Ledger};
 pub(in crate::compute) use owed::{list, Doubts, Owing};
-pub(in crate::compute) use placed::{add as place, derive, vouch, Lost, Span, Spans};
+pub(in crate::compute) use placed::{add as place, derive, vouch, Lost, Rows, Span};
 pub(in crate::compute) use results::recall;
 pub(crate) use whole::damage;
 pub(in crate::compute) use whole::explain;
@@ -33,12 +35,13 @@ pub use checkpoints::keep;
 pub use ticks::{Counts, TickRow};
 
 use super::{
-    entry::flag, following, Begin, Entry, Fact, Log, Saved, Serving, Subject, Unread, Verdict,
+    entry::flag, following, Begin, Commits, Entry, Fact, Log, Outline, Outlining, Saved, Serving,
+    Subject, Unread, Unsupplied, Verdict,
 };
 use crate::{
     compute::{
-        dirty::Written,
-        evidence::{Filed, Tick},
+        evidence::{Evidence, Filed, Tick},
+        grow::make_room,
         operation, Codec, ExecutionContract, Operations, Session, CAUSE_VERSION,
     },
     ordered2::{
@@ -50,12 +53,13 @@ use crate::{
     },
     Error, Id, Pin,
 };
-use checkpoints::attach_all;
+use checkpoints::{attach_all, outline_all};
 use doubt::Refutations;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, error, fmt};
 use ticks::{Before, Changes};
+use walk::walk;
 
 /// The format of a saved session that this reads and writes.
 pub const FORMAT: i64 = 4;
@@ -790,24 +794,9 @@ fn whole(
     row: &SessionRow,
     stop: Stop<'_>,
 ) -> Result<(Log, Changes), Failed> {
-    let mut statement = tx.prepare(sql::ENTRIES)?;
-    let columns = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
-    let (mut entries, mut next) = (vec![], 0);
-    for found in statement.query_map([id], columns)? {
-        go_on(stop)?;
-        let (number, bytes, digest): (i64, Vec<u8>, Pin) = found?;
-        if number != next || next as u64 >= row.entries {
-            return Err(Unread::Damaged { entry: next as u64 }.into());
-        }
-        entries.push((bytes, digest));
-        next += 1;
-    }
-    let log = Log::read(entries)?;
-    let last = log.last();
-    if (last.number() + 1, last.digest()) != (row.entries, row.last) {
-        let entry = last.number() + 1;
-        return Err(Unread::Damaged { entry }.into());
-    }
+    let mut entries = vec![];
+    walk(tx, id, row, None, None, stop, |entry| entries.push(entry))?;
+    let log = Log::of_whole(entries)?;
     let mut changes = Changes::default();
     log.entries().iter().try_for_each(|e| changes.note(e))?;
     Ok((log, changes))
@@ -881,17 +870,14 @@ fn judge(tx: &Connection, id: i64, log: &mut Log) -> Result<Judged, Failed> {
 type Judged = (Option<Refutations>, Option<((u64, Pin), bool)>);
 /// All that opening a session reads.
 pub(in crate::compute) struct Opened<V> {
-    pub id: i64,
+    pub known: Known,
     pub row: SessionRow,
-    pub log: Log,
-    /// The commit of each tick. Refused if a row of a tick is damaged or missing, or
+    pub outline: Outline,
+    /// The first tick of each run and the commit that the rows of these ticks name. Refused if a row of a tick is damaged or missing, or
     /// if together they are not those that were saved last.
-    pub commits: Result<Vec<Pin>, Failed>,
-    pub spans: Spans<V>,
-    /// What the last save wrote down about these rows. None if they are not those
-    /// that it left behind, or if that is not known. Then none is to be used.
-    pub written: Option<Written>,
-    /// What it wrote down about places without a row.
+    pub commits: Result<Commits, Failed>,
+    pub rows: Rows<V>,
+    /// What the last save wrote down about places without a row.
     pub owing: Owing,
     /// See [`Refutations`]. None if that is not known.
     pub refuted: Option<Refutations>,
@@ -902,7 +888,7 @@ pub(in crate::compute) struct Opened<V> {
 impl<V> Opened<V> {
     /// Whether the graphs that it learned can come from a wrong result.
     pub fn is_doubtful(&self) -> bool {
-        let is_evolution = self.log.begin.subject == Subject::Evolution;
+        let is_evolution = self.outline.log.begin.subject == Subject::Evolution;
         is_evolution && self.refuted != Some(NOTHING) && self.recovered.is_none()
     }
 }
@@ -914,58 +900,89 @@ fn go_on(stop: Stop<'_>) -> Result<(), Failed> {
         false => Ok(()),
     }
 }
-/// Read a session, or None if there is none of that name. No value is decoded if
-/// `is_ours` refuses the contract, and no row of a result is used.
+/// How a session is opened.
+pub(in crate::compute) struct Opening<'a, C: Codec> {
+    pub codec: &'a C,
+    pub contract: &'a ExecutionContract,
+    pub methods: Option<Pin>,
+    /// How many of the last ticks are held.
+    pub held_ticks: u64,
+    /// The evidence of the session with this number, with nothing in it yet.
+    pub evidence: &'a dyn Fn(i64) -> Evidence<C::Value>,
+    pub stop: Stop<'a>,
+}
+/// What a log supplied, or why it cannot be used. This is refused only after whatever
+/// else there is to refuse.
+pub(in crate::compute) type Found<V> = (Opened<V>, Result<Evidence<V>, Unsupplied>);
+/// Read a session, or None if there is none of that name. No value is decoded under
+/// another contract, and no row of a result is used then.
+///
+/// Of the results only those are read that hold in the last ticks that are held, or in as
+/// many as a use can read back if that is more. The log is read one entry at a time, and
+/// what there is no room for is let go at once.
 pub(in crate::compute) fn open<C: Codec>(
     tx: &Transaction<'_>,
     lineage: &Pin,
     name: &str,
-    codec: &C,
-    is_ours: impl FnOnce(&SessionRow) -> bool,
-    stop: Stop<'_>,
-) -> Result<Option<Opened<C::Value>>, Failed> {
+    how: &Opening<'_, C>,
+) -> Result<Option<Found<C::Value>>, Failed> {
+    let (codec, stop) = (how.codec, how.stop);
     go_on(stop)?;
     let Some((known, row)) = known(tx, lineage, name)? else {
         return Ok(None);
     };
-    let commits = match commits(tx, &known, &row, stop) {
-        lost @ Err(Failed::Tick(_) | Failed::Ticks) => lost,
+    let mut runs: Commits = vec![];
+    let read = each_commit(tx, &known, &row, stop, |tick, commit| {
+        if runs.last().map(|(_, pin)| *pin) != Some(commit) {
+            let length = runs.len() + 1;
+            make_room(&mut runs, length);
+            runs.push((tick, commit));
+        }
+    });
+    let commits = match read {
+        Err(lost @ (Failed::Tick(_) | Failed::Ticks)) => Err(lost),
         Err(failed) if whole::is_malformed(&failed) => Err(Failed::Ticks),
-        commits => Ok(commits?),
+        read => read.map(|()| Ok(runs))?,
     };
-    let is_known = is_ours(&row);
-    let (spans, written) = match is_known {
+    // A result of another method can still be found by its cause, which names the
+    // method. Where it held says nothing any more, and neither does a row above
+    // it. Results of other rules for causes would never be found again.
+    let is_ours =
+        row.contract == *how.contract && row.methods == how.methods && row.causes == CAUSE_VERSION;
+    let mut owing = Owing::Unknown;
+    let mut rows = match is_ours {
         true => {
-            let read = placed::read(tx, &known, codec, stop);
+            let held = how.held_ticks.max(row.delay.saturating_add(1));
+            let from = row.ticks.saturating_sub(held);
+            owing = owed::found(tx, &known, &row)?.1;
+            let read = match placed::read(tx, &known, codec, from, &owing, stop) {
+                Ok(None) => {
+                    owing = Owing::Unknown;
+                    placed::read(tx, &known, codec, from, &owing, stop)
+                }
+                read => read,
+            };
             match read {
                 // Then nothing is known of what holds. The log is read by itself.
-                Err(failed) if whole::is_malformed(&failed) => (vec![], None),
-                read => read?,
+                Err(failed) if whole::is_malformed(&failed) => {
+                    owing = Owing::Unknown;
+                    Rows::default()
+                }
+                read => read?.unwrap_or_default(),
             }
         }
-        false => (vec![], None),
+        false => Rows::default(),
     };
-    let mut log = whole(tx, known.id, &row, stop)?.0;
-    let ranges = |(node, spans): &(Id, Vec<Span<C::Value>>)| {
-        let node = *node;
-        let spans = spans.iter().map(move |span| (node, span.first, span.until));
-        spans.collect::<Vec<_>>()
-    };
-    let mut owing = match is_known {
-        true => owed::found(tx, &known, &row)?
-            .1
-            .beside(spans.iter().flat_map(ranges)),
-        false => Owing::Unknown,
-    };
-    let is_listed = matches!(owing, Owing::Listed(_));
-    let written = written.map(|written| Written {
-        is_listed,
-        ..written
-    });
-    attach_all(tx, &known, &mut log)?;
-    let (refuted, found) = judge(tx, known.id, &mut log)?;
+    let marked = doubt::marked(tx, &known.begin)?;
+    let evidence = (how.evidence)(known.id);
+    let mut outlining = Outlining::new(codec, how.contract, evidence, marked);
+    walk(tx, known.id, &row, None, None, stop, |entry| {
+        outlining.take(entry)
+    })?;
+    let (mut outline, evidence) = outlining.finish()?;
+    outline_all(tx, &known, &mut outline.log)?;
+    let (refuted, found) = judge(tx, known.id, &mut outline.log)?;
     let recovered = found.map(|(at, _)| at);
-    let (mut spans, mut written) = (spans, written);
     // Somebody who knows nothing of this may have written them.
     if refuted != Some(NOTHING) {
         let are_its_own = found.is_some_and(|(_, are_its_own)| are_its_own);
@@ -973,22 +990,23 @@ pub(in crate::compute) fn open<C: Codec>(
         // of every session that shares it stay as they are.
         let is_vouched = refuted.map_or(Ok(false), |now| doubt::is_vouched_here(tx, now))?;
         if !are_its_own || !is_vouched {
-            (spans, written) = (vec![], None);
-            // One that never stopped gave up everything then, and pays for all of it again.
-            owing = Owing::Unknown;
+            (rows, owing) = (Rows::default(), Owing::Unknown);
         }
     }
-    Ok(Some(Opened {
-        id: known.id,
-        log,
+    if let Some(written) = &mut rows.written {
+        written.is_listed = matches!(owing, Owing::Listed(_));
+    }
+    let opened = Opened {
+        known,
+        outline,
         refuted,
         recovered,
         commits,
-        spans,
-        written,
+        rows,
         owing,
         row,
-    }))
+    };
+    Ok(Some((opened, evidence)))
 }
 /// Make the table of refutations again from the logs, in a copy that was made without it.
 pub(crate) fn doubt_again(tx: &Transaction<'_>) -> Result<(), Failure> {
@@ -1068,15 +1086,27 @@ fn commits(
     row: &SessionRow,
     stop: Stop<'_>,
 ) -> Result<Vec<Pin>, Failed> {
-    let (mut commits, mut sum) = (vec![], Sum::default());
+    let mut commits = vec![];
+    each_commit(db, known, row, stop, |_, commit| commits.push(commit))?;
+    Ok(commits)
+}
+/// The same, handed on one by one. **They count only if this does not fail.**
+fn each_commit(
+    db: &Connection,
+    known: &Known,
+    row: &SessionRow,
+    stop: Stop<'_>,
+    mut visit: impl FnMut(u64, Pin),
+) -> Result<(), Failed> {
+    let mut sum = Sum::default();
     for number in 0..row.ticks {
         go_on(stop)?;
         let (tick, digest) = ticks::find(db, known, number)?.ok_or(Failed::Tick(number))?;
         sum.add(&digest);
-        commits.push(tick.commit);
+        visit(number, tick.commit);
     }
     match sum == row.sum {
-        true => Ok(commits),
+        true => Ok(()),
         false => Err(Failed::Ticks),
     }
 }

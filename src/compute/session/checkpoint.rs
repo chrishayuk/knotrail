@@ -198,13 +198,17 @@ impl<O: Operations> Session<O> {
         }
         Ok(reach)
     }
+    /// What is lost before this tick stays lost when this settles.
+    pub(in crate::compute) fn goes_on_from(&mut self, ticks: u64) {
+        self.went_on_from = ticks;
+    }
     /// Take results over as they are, where nothing is known. False if the codec cannot read one of them,
     /// or reads another value than it was. The latest checkpoint comes last.
     pub(in crate::compute) fn hold<C>(&mut self, codec: &C, content: &Content) -> bool
     where
         C: Codec<Value = O::Value>,
     {
-        self.went_on_from = content.ticks;
+        self.goes_on_from(content.ticks);
         for (place, saved) in &content.results {
             if !self.state.stale.contains(*place) {
                 continue;

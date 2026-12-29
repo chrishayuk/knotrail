@@ -545,6 +545,14 @@ impl<V> State<V> {
         let readers: Vec<Id> = self.delays.readers.iter().copied().collect();
         readers.into_iter().for_each(|id| self.sort_reader(id));
     }
+    /// A saved row says that something held at these ticks, which are in doubt here and
+    /// not the last ones. It is not in memory. That is no [gap](State::has_gap).
+    #[cfg(feature = "sqlite")]
+    pub fn leave_out(&mut self, node: Id, start: u64, end: u64) {
+        debug_assert!(self.trial.is_none() && end < self.evidence.ticks());
+        let ticks = self.evidence.ticks();
+        self.lost.drop_range(node, start, end, ticks);
+    }
     /// A place is not lost any more.
     fn find(&mut self, place: Place) {
         let ticks = self.evidence.ticks();
