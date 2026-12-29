@@ -1,13 +1,5 @@
 # Changelog
 
-## [v0.10.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.10.1) — 2026-12-29
-
-**A repair for evolutions with `Options::held_ticks`.** v0.10.0 could learn wrong graphs under that limit and save them without a word. If you have set it, read the first point. Nothing else in the engine has changed, and files stay as they are.
-
-### Fixed
-
-- **An evolution with `Options::held_ticks` could learn wrong graphs without a word.** This can have hit you if all of these are true: you set `held_ticks`, your operations choose what they read (`Operations::is_candidate` and `Operations::select`), and you changed a tick further back than those that are held, with `Evolution::intervene`, `withdraw` or `reinstate`. The call answered `Ok`, and the graphs of later ticks could lack edits that an editor had proposed. They were saved, and neither opening nor `knotrail audit` notices them. `Log::verify_evolution` with `held_ticks` could confirm them. By default `held_ticks` is not set, and then nothing was wrong. What was observed, and the corrections, are right in the log. [How to find out, and how to mend it](docs/compute.md#graphs-that-v0100-learned-wrongly-under-a-limit).
-- **`Session::demand` hands out all that it was asked for.** Under the same conditions it could answer `Ok` although a result still read as `Status::Lost`. If a result cannot be had, it now refuses with `Refusal::Stuck`.
 ## Unreleased
 
 ### Changed
