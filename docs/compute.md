@@ -180,7 +180,7 @@ Methods that agree on paper can differ in the last bits, so a result is never us
 
 An evolution opened under other methods derives every graph again and compares each tick, because the same edits can be learned at another tick and end in the same commit. After a refusal, open it with the methods that it was saved with, or begin a new evolution. If a row of a tick is lost, nothing says what was learned, and opening is refused as `Failed::Tick` or `Failed::Ticks`. Open it with the methods that it was saved with and save it once. That writes the row again, and then other methods can be compared.
 
-**`version` covers every other answer of the consumer:** `run`, `delay`, `dependence`, `is_candidate`, `select`, `waits`, `accepts_pending`, `topics`, `watches`, `identity`, `cost` and `size`, and `is_editor` and `edits` of an evolution. If one of them changes under the same version, the engine cannot notice it, and saved results are used as they are.
+**`version` covers every other answer of the consumer:** `run`, `delay`, `dependence`, `is_candidate`, `select`, `waits`, `accepts_pending`, `topics`, `watches`, `identity`, `cost` and `size`, and `is_editor` and `edits` of an evolution. If one of them changes under the same version, the engine cannot notice it, and saved results are used as they are, **also by other sessions of the same repository**. So give a new version whenever an operation can give something else. [What to do if that was missed](#when-a-result-was-found-to-be-wrong) is below.
 
 ## What a result rests on
 
@@ -382,14 +382,14 @@ cargo run --locked -p knotrail --example supply_chain --all-features
 ```
 
 - **Edits never reach back.** Each tick keeps the commit it ran on, so earlier results stay what they were. A use that reads a tick before its target existed gets `BeforeStart`.
-- **The past can change.** Replace an earlier result with `intervene`, or start from another commit with `rebase`. Every later graph is then derived again, and only results that this affects run.
-- **Learned graphs are derived data.** The first commit and the evidence give the same commits every time. `Sessions` saves the commits in the same transaction, and opening takes them from the repository. One that is missing is derived again.
+- **The past can change.** Replace an earlier result with `intervene`, or start from another commit with `rebase`. From there on graphs are derived again as long as one comes out different from before, or a result that proposes edits is in doubt. The others stay as they were learned, and only results that this affects run. So neither call [checks every learned graph](#when-a-result-was-found-to-be-wrong).
+- **Learned graphs are derived data.** With the same operations, the first commit and the evidence give the same commits every time. `Sessions` saves the commits in the same transaction, and opening takes them from the repository. One that is missing is derived again.
 - **A saved evolution has one name.** Under another one, or in another repository, saving it is refused as `Error::Stale`. To go on beside it, start another evolution and tell it the same. Results with the same cause and equal graphs are shared.
 - **Two results for one cause mean that an operation broke its contract.** The save that meets both cannot say which one is wrong, so it keeps neither, and every session that had one computes it again. Nobody is told, and this is no refutation: an evolution that learned from either is not in doubt. Nothing in the file remembers it. If the broken operation runs again and saves first, others can take its value until a save meets the right one. v0.9.0 puts the newer one in the place of the other. An old checkpoint that nobody refuted can bring its wrong value back as well. Verify checkpoints to find such an operation. What counts is the identity of a value: a codec may write the same value in different bytes.
 - **All or nothing.** An edit that does not apply refuses the whole call, and the evolution stays as it was. Undoing costs time for what changed, not for what is held.
 - **Rivals have an order.** All edits of a tick form one commit, in ascending order of the occurrences that proposed them. If two replace the same row, the later one stands. A consumer that wants another policy lets one operation decide for both.
 - **Try it first.** `Evolution::probe` takes everything back at the end, later graphs included.
-- **Branches merge as graphs.** Two learned graphs can be merged like any commits, and an evolution can start from the result or be rebased onto it. Their evidence is not merged.
+- **Branches merge as graphs.** Two learned graphs can be merged like any commits, and an evolution can start from the result or be rebased onto it. Their evidence is not merged. If another process has corrected the past meanwhile, a merge can be [refused because commits are gone](ordered2.md#a-conflict-that-is-none).
 
 `observe`, `intervene` and `rebase` return the commits they prepared. Publish them to a `Repository` to keep the learned graph itself. After a change to the past they belong on a new branch.
 
@@ -456,7 +456,7 @@ Both go into segments like those of a graph, and neither is history: compaction 
 - **A save writes only what is new:** entries, rows and results. `written` counts them and their bytes, and `with_most_written` refuses a save that would write more. The file then stays as it was, and the session can be saved again. A save that had to drop damaged results writes those of its session anew, and they count too. What SQLite adds for its own pages and log is not in the count, and neither are the commits. `Commit::segment` gives the size of one before it is published.
 - **A result that found no room is not tried again by the session that runs.** Whoever opens the session next finds it missing, computes it if it is needed, and saves it if there is room.
 - **A result that a correction replaced before the first save is not saved.** If the correction is taken back after opening, it runs again.
-- `save_index` names the `DeclaredIndex` to open with. It has to describe the commit of the first tick. If it is lost, opening does without it, which costs time, or is refused if `needs_index` is set. **A session that runs with it needs it.** If its store reads on use, it is refused with `Error::Missing` until it is opened again.
+- `save_index` names the `DeclaredIndex` to open with. It has to describe the commit of the first tick. If it is lost, opening does without it, which costs time, or is refused if `needs_index` is set. **A session that runs with it needs it.** If its store reads on use and the index cannot be found, it is refused as `Error::Incomplete` until it is opened again.
 - **Opening reads the whole log and every row of the session.** So it takes time with the size of what was saved, also if little of it stays in memory. It makes the values of the ticks that [`Options::held_ticks`](#limits-on-memory) keeps. Reading only what a call needs is not done yet.
 - **The limit in bytes also decides what opening costs,** in time and in memory. Opening reads the row of every saved result that this limit let stay, so without a limit it grows with the history. Results that were dropped are computed again when a correction reaches them, so a small limit costs work there. It never changes an answer.
 
@@ -503,7 +503,7 @@ evolution.admit(&receipt)?;
 - **A receipt is trusted.** Whoever can write the file can write one. It guards against faults and not against forgery. What it says in `from` is taken on its word, and with it which other checkpoints lose their authority if that one is found different. The bytes of `Receipt::encode` carry no digest. If you take them to another process, protect them on the way.
 - **Whatever changes a tick before it makes it void for good,** also if the change is taken back. A receipt for it is then refused as `Unadmitted::Void`.
 - **A checkpoint is of use only under the [methods](#which-method-made-a-result) that it was made under.** Under others opening starts from an earlier one or from the beginning, and a new checkpoint does not build on it. Verifying it is refused as `Unmade::OtherMethods` and gives no receipt, because a difference would say nothing about it. `Serving::other_methods` names them.
-- **A receipt that finds a difference takes the authority away,** also from those that were confirmed from that checkpoint. The session gives up all its results and computes them again when they are needed, since the receipt names only the first one that is wrong. The save with that receipt drops every saved result in the repository, for all sessions, because they share results by their cause. Another session that is running gives up what it holds at its next save. Until then it can still show such a result, and so can whoever opens a session between `admit` and that save. **The graphs of an evolution stay,** also if they were learned from something wrong. `rebase` to the first commit learns them again.
+- **A receipt that finds a difference takes the authority away,** also from those that were confirmed from that checkpoint. The session gives up all its results and computes them again when they are needed, since the receipt names only the first one that is wrong. The save with that receipt drops every saved result in the repository, for all sessions, because they share results by their cause. Another session that is running hears of it at its next save, or earlier when it looks for a saved result, and gives up what it holds. Until then it can still show such a result, and so can whoever opens a session between `admit` and that save. **The graphs of an evolution stay,** also if they were learned from something wrong. So it is in doubt from then on, and [has to learn again](#when-a-result-was-found-to-be-wrong).
 - **`Log::session` and `Log::evolution` start from the last one that counts.** Nothing before it runs. Reading or changing an earlier tick computes what it needs from the log, from the last checkpoint before that tick that counts. A checkpoint that is lost or damaged is passed over. After a refutation, save a session that was made from its log once before you make a checkpoint of it, because one that its first save writes does not count. That costs only computation, unless an operation can no longer run for an old tick and its saved results are gone too. Then that tick stays lost and `settle` is refused, while the session still opens and goes on as far as nothing reads that tick.
 - **`Status::Lost` says that a result is not here yet.** `status` gives it for whatever the session had before it was made again and has not computed since. `value`, `cause` and `provenance` are None there, and only `status` tells that from a result that there is not. `demand` brings it back. After opening, **`status` can also say it of an id that the graph of that tick never had,** because opening asks about no occurrence. `demand` then refuses that id by name.
 - **`settle` leaves what is lost before the checkpoint,** so it costs the ticks since then and not the whole past. Without a checkpoint it computes everything. It does lost ticks one after another and keeps each, so under a limit on restoring you call it again until it is done, if the limit is enough for one tick.
@@ -512,48 +512,45 @@ evolution.admit(&receipt)?;
 
 **Not done:** results behind the last checkpoint and those before its reach are not kept, so they are lost until something computes them. Opening takes over the results of every checkpoint that counts, also of old ones. A call other than `settle` that is refused by the limit on restoring keeps nothing. Opening still reads every entry. There is no cut, which would take the entries before a checkpoint away. There is no call for an observation that arrives late, and none that takes over a session under another contract. The logical limit of a call is stored, and making a session again does not hold the call to it. A commit is compared after each call and for the next tick, and for all others with the rows of ticks, if the log comes from `tables::load`. These count only if all of them are there and are those of the last save. **With them an earlier learned graph that comes out differently,** for example under other [methods](#which-method-made-a-result), is refused as `Unmade::OtherCommit` when the log is made into an evolution, as when it is opened. Without them, also after `Log::read`, that can stay unnoticed there if the last one is the same. **A save over the same name then notices it** and is refused as `Failed::Moved`, with the tick and both commits. If a row is missing, it is refused as `Failed::Tick` or `Failed::Ticks` when the methods differ.
 
-### Commits that v0.9.0 left out
+### When a result was found to be wrong
 
-**v0.9.0 could leave commits out of a save and say that it was done.** It happened if an evolution was rebased on a commit that it had learned itself, and two or more commits up to that one were learned since the last save. The save wrote the new base and not what it builds on. This version writes all of it, or refuses the save as `Failed::Unpublished`.
+**One session can hand wrong results to another.** The sessions of a repository share results by their cause, and the cause has the `version` of the operations in it. If an operation gives something else under the same version, another session can take over what it saved, although its own operations are right. The engine cannot notice that by itself, and `knotrail audit` does not show it. So verify checkpoints, in another process and with operations that you trust.
 
-**How to recognise such a file:**
+A receipt with a difference that is admitted and saved is a **refutation**. It counts for the whole repository, since all sessions there share results, and no restart forgets it. A file in which v0.9.0 saved one opens with the doubt too. A session without learning gives up what it held and computes it again. An evolution can have learned graphs from a wrong result, and nothing in the graphs shows that. So **every evolution of the repository is in doubt then,** also one that has nothing to do with it. Unrelated runs belong in repositories of their own.
 
-- `Sessions::open_evolution` refuses the evolution as `Unopened::Lacking` with a commit that the file lacks. v0.9.0 often opened such a file all the same.
-- If a call is refused as `Error::Incomplete` in a file that v0.9.0 wrote, run `Repository::check_sessions` and the rescue below. An evolution can open while something is missing further back in its history.
-- `knotrail audit` and `Repository::check_sessions` say that a saved session is damaged. They name only the first one that they find. Only they notice what an evolution lacks that was rebased on a commit of another damaged one.
-- `Repository::compact` is refused as `Failure::Graph(Error::Incomplete)` and drops nothing. In v0.9.0 the error is `Error::Missing`.
+`Evolution::trust` says how it stands. While it is `Trust::Doubtful`, the evolution can be read, explained and saved, and every change is refused as `Refusal::Doubtful`. Two cases differ:
 
-**`Repository::backup` copies the damage.** Check older backups too. An evolution that still runs in v0.9.0 is told nothing, so check the file.
+- **The code was right and one run of it was not,** for example because of a fault of the machine, or a build that was not the one that its `version` names. Run the right one again, under the same version, and learn everything again as below.
+- **The operation itself has to change.** Then it needs a new `version`, and a saved evolution does not open under another one. Begin a new evolution from the same first commit under a new name, with `Sessions::begin_evolution` as said below, and tell it the observations and corrections from `Log::entries`. Since the version is in every cause, it never finds a result of the old one. This way is open in the first case too.
 
-**What the evolution was told is not lost.** It is in the log, and the same operations make the same commits from it again, under the same names:
+Learning again goes like this:
 
 ```rust,ignore
-let mut copy = repository.backup(&path)?;                      // work on a copy
-let sessions = Sessions::of(&mut copy, codec, capacity)?;
-let mut store = copy.load(Verify::Now)?;
-for name in names {                                            // every evolution in the file
-    let log = sessions.log(&copy, name)?.ok_or(Error::Missing)?;
-    log.evolution(operations(), &codec, &mut store, options, Budget::UNLIMITED)?;
+loop {
+    let relearned = evolution.learn_again(&mut store)?;        // as far as the budget reaches
+    if relearned.is_complete() {
+        break;
+    }
+    if relearned.done == relearned.ticks {
+        return Err(misplaced(relearned.misplaced));            // see below
+    }
 }
-copy.compact(&store, &[], limit)?;                             // writes what was missing
-Repository::check_sessions(&path)?;
+sessions.save_evolution(&mut repository, name, &mut evolution)?; // only this makes it count
 ```
 
-- **It needs the operations that the evolution was saved with,** under the same version and methods. It can learn the whole history again, so nothing does it without being asked.
-- **Follow every evolution in the file into the same store before you compact.** As long as commits of one are missing, the compaction is refused and changes nothing. If one was rebased on what another one had learned, following it can be refused as `Error::Incomplete` until the other one was followed. So follow the others, and try those that were refused again.
-- **The budget is for the whole call,** for all rebases with a gap and for following the log behind them. It has to be enough for all of it: a second try with the same budget and a new store gets no further. The work grows with the number of rebases that have a gap, because each is followed by itself. In one measurement 1, 10 and 100 rounds of four ticks took 47, 1,432 and 69,277 operations, the last in 1.3 seconds, and 24, 211 and 921 once nothing was missing. 327 rounds of two ticks took 227,606 in 3.8 seconds.
-- **In v0.9.0 the log has to be read again** with `Log::read` from its entries, because following it starts from the last checkpoint that counts. That works here too and gives the same.
-- **Then open every evolution** and go on with the copy. Keep the old file until you have.
+- **Nothing of it counts before that save.** A program that ends earlier begins again with the next one, and the evolution is in doubt until then. The save also keeps the old graphs, on a branch whose name begins with `knotrail/replaced/`.
+- **A call that is too small for one tick** is refused as `Refusal::NoProgress` with what it needs at least. Give it more.
+- **The save can say no.** `Failed::Refuted`: another result was found to be wrong meanwhile, and nothing was written. `Failed::Superseded`: evidence and results were saved, and what was learned again does not count, for the same reason. After both, learn again once more.
+- **Evidence without a place.** `Relearned::misplaced` names observations and replacements for occurrences that only the wrong graphs had. While there is one, learning again cannot complete. `Evolution::begin_again` starts over with corrections, for example without a replacement. An observation cannot be taken out of a log. The evolution then stays readable and in doubt, and [`Sessions::begin_corrected`](#when-evidence-has-no-place-any-more) begins another one without it.
+- **Learned again does not mean right.** If the operation is still broken, the graphs are wrong again. Verify a checkpoint in another process afterwards.
+- **A new evolution** in a repository that has a refutation needs `Sessions::begin_evolution` before its first tick. Without it nobody knows what it took over, and it is in doubt from its first save on. After its first tick the call is refused as `Error::Unsupported`.
+- **Move every process to v0.10 after a refutation.** v0.9.0 does not know of the doubt. It opens such an evolution and lets it go on learning from the graphs in question. v0.10 finds it in doubt again afterwards, and gives up shared results that v0.9.0 wrote.
 
-**If the operations of that time are gone,** nothing can make those commits again, and this version does not open the evolution. The log still has everything that it was told. Begin a new evolution under a new name, with the operations that you have and a commit that is there, and tell it the observations and corrections from `Log::entries`. It learns its own graphs, which need not be those of the old one. v0.9.0 may still open the old one, to read its results.
-
-**A `rebase` to the first commit is no cure.** After several rounds of learning and rebasing it learns other graphs than those that were saved.
-
-The rescue is tested on a file that v0.9.0 wrote, with three damaged evolutions. One of them does not open there, and one has verified checkpoints. Of 400 random files that v0.9.0 wrote, 219 had such a gap. This version refused exactly those, and after the rescue each had the commits that its log names.
+A graph that somebody built by hand from results in doubt is not found by any of this. How it works is in [the design](doubted-learning.md).
 
 ### When evidence has no place any more
 
-After a refutation an evolution learns all its graphs again with `learn_again`. It can have been told something about an occurrence that only the wrong graphs had. The right ones have no place for that, and nothing can be taken out of a log. So it stays doubtful: it can be read and saved, and not changed. The way out is a **corrected evolution** under another name, from the same evidence without what has no place:
+An evolution that learns again can have been told something about an occurrence that only the wrong graphs had. The right ones have no place for that, and nothing can be taken out of a log. So it stays doubtful: it can be read and saved, and not changed. The way out is a **corrected evolution** under another name, from the same evidence without what has no place:
 
 ```rust,ignore
 let relearned = evolution.learn_again(&mut store)?;            // until all ticks are done
@@ -577,6 +574,72 @@ sessions.save_evolution(&mut repository, "learner, corrected", &mut corrected.ev
 - **If another result is found to be wrong before its first save,** it is saved and doubtful, and learns again like any other. After v0.9.0 has saved it, that holds too.
 
 **If the base itself is wrong, this does not help,** since it learns on the same one. Begin a new evolution with `Evolution::new` on a commit that is right, and tell it the observations and corrections from `Log::entries`. Nothing in the file then says where it comes from.
+
+### One session saved into two copies
+
+**With v0.9.0, one running session that was saved into two copies of a file could leave one of them wrong.** This version does not do that. **Two copies that are both saved by v0.9.0 still can,** so move every process that writes to either. It took all of this together:
+
+- The session computed on demand (`Evaluation::OnDemand`), and something was not computed yet at a save.
+- The file was copied, and then the session was saved equally often in the original and in the copy, with no new entry in its log.
+- The running session, which was saved in the original, was then saved into the copy. That save said that it was done, and the copy lacks what was computed before the last save in the original.
+
+Whoever opens the copy and observes the next tick can get a value that was computed from an old one. `knotrail audit` and `Repository::check_sessions` find nothing. **If that may have happened to a file:**
+
+- **A `Session`:** call `Sessions::forget_results` for the file and open the session again. It computes from its evidence.
+- **An `Evolution`:** call `forget_results` before the next tick. If it has learned since, its graph can be wrong, and that stays. `Log::verify_evolution` with a checkpoint of it then finds another commit, and it has to learn again as above.
+
+This was reproduced with copies made on purpose. A session that computes everything at once, or was settled before each save, was right.
+
+### Commits that v0.9.0 left out
+
+**v0.9.0 could leave commits out of a save and say that it was done.** It happened if an evolution was rebased on a commit that it had learned itself, and two or more commits up to that one were learned since the last save. The save wrote the new base and not what it builds on. This version writes all of it, or refuses the save as `Failed::Unpublished`.
+
+**How to recognise such a file:**
+
+- `Sessions::open_evolution` refuses the evolution as `Unopened::Lacking` with a commit that the file lacks. v0.9.0 often opened such a file all the same.
+- If a call is refused as `Error::Incomplete` in a file that v0.9.0 wrote, run `Repository::check_sessions` and the rescue below. An evolution can open while something is missing further back in its history.
+- `knotrail audit` and `Repository::check_sessions` say that a saved session is damaged. They name only the first one that they find. Only they notice what an evolution lacks that was rebased on a commit of another damaged one.
+- `Repository::compact` is refused as `Failure::Graph(Error::Incomplete)` and drops nothing. In v0.9.0 the error is `Error::Missing`.
+
+**`Repository::backup` copies the damage.** Check older backups too. An evolution that still runs in v0.9.0 is told nothing, so check the file.
+
+**What the evolution was told is not lost.** It is in the log, and the same operations make the same commits from it again, under the same names:
+
+```rust,ignore
+let mut copy = repository.backup(&path)?;                      // work on a copy
+let sessions = Sessions::of(&mut copy, codec, capacity)?;
+let mut store = copy.load(Verify::Now)?;
+let mut left = names.to_vec();                                 // every evolution in the file
+while !left.is_empty() {
+    let (mut again, mut refused) = (vec![], None);
+    for name in &left {
+        let log = sessions.log(&copy, name)?.ok_or(Error::Missing)?;
+        let made = log.evolution(operations(), &codec, &mut store, options.clone(), Budget::UNLIMITED);
+        if let Err(e) = made {
+            again.push(*name);                                 // perhaps after another one
+            refused = Some(e);
+        }
+    }
+    if again.len() == left.len() {
+        return Err(refused.unwrap().into());
+    }
+    left = again;
+}
+copy.compact(&store, &[], limit)?;                             // writes what was missing
+Repository::check_sessions(&path)?;
+```
+
+- **It needs the operations that the evolution was saved with,** under the same version and methods. It can learn the whole history again, so nothing does it without being asked.
+- **Follow every evolution in the file into the same store before you compact.** As long as commits of one are missing, the compaction is refused and changes nothing. If one was rebased on what another one had learned, following it can be refused as `Error::Incomplete` until the other one was followed. So the loop tries the refused ones again as long as one more succeeds. One whose operations are gone keeps the whole file from being compacted, and the others go on as before, as far as they open.
+- **The budget is for the whole call,** for all rebases with a gap and for following the log behind them. It has to be enough for all of it: a second try with the same budget and a new store gets no further. The work grows with the number of rebases that have a gap, because each is followed by itself. In one measurement 1, 10 and 100 rounds of four ticks took 47, 1,432 and 69,277 operations, the last in 1.3 seconds, and 24, 211 and 921 once nothing was missing. 327 rounds of two ticks took 227,606 in 3.8 seconds.
+- **In v0.9.0 the log has to be read again** with `Log::read` from its entries, because following it starts from the last checkpoint that counts. That works here too and gives the same.
+- **Then open every evolution** and go on with the copy. Keep the old file until you have.
+
+**If the operations of that time are gone,** nothing can make those commits again, and this version does not open the evolution. The log still has everything that it was told. Begin a new evolution under a new name, with the operations that you have and a commit that is there, call [`Sessions::begin_evolution`](#when-a-result-was-found-to-be-wrong) before its first tick, and tell it the observations and corrections from `Log::entries`. It learns its own graphs, which need not be those of the old one. v0.9.0 may still open the old one, to read its results.
+
+**A `rebase` to the first commit is no cure.** After several rounds of learning and rebasing it learns other graphs than those that were saved.
+
+The rescue is tested on a file that v0.9.0 wrote, with three damaged evolutions. One of them does not open there, and one has verified checkpoints. Of 400 random files that v0.9.0 wrote, 219 had such a gap. This version refused exactly those, and after the rescue each had the commits that its log names.
 
 ## Evidence
 
@@ -628,11 +691,11 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 - Alternatives with equal inputs run separately unless they share an occurrence, because the occurrence is part of the cause.
 - Each step of a loop takes a tick, which is kept.
 - One trained model has [learned through `Evolution`](performance.md#a-trained-model-that-learns-while-it-reads), on scales and a bonus of its own. Its trained weights did not change, and no consumer outside this repository has done it.
-- A correction that changes a graph derives every later graph again, one commit per tick, and holds the results it replaces until it succeeds. Nothing bounds that memory yet.
+- A correction that changes a graph can derive every later graph again, one commit per tick, and holds the results it replaces until it succeeds. Nothing bounds that memory yet.
 - A change examines everything downstream, even where [only the evidence can have changed](#values-and-evidence), unless the session [skips provenance](#stopping-where-values-stay-the-same).
 - Provenance does not say why a learned graph has the uses it has. A wrong `dependence` is found only by `check`, once it has had an effect.
 - With uses that depend on values, a result that stays the same over many ticks can still need a record per tick, because its history grows.
-- Observations are never trimmed, and a resumed session looks at every tick before it settles.
+- Observations are never removed from the log. [`Options::held_evidence`](#limits-on-memory) only takes them out of memory. A resumed session looks at every tick before it settles.
 - Replacements and withdrawals are saved in full each time, so a session with very many of them still saves slowly.
 - A save over the byte limit goes through all results that hold, to decide what to drop.
 - **Opening and saving a long session is slower than in v0.8.0 if saved results have no limit.** [Below](#what-long-sessions-cost) are the figures.
@@ -653,10 +716,11 @@ By default a session keeps everything, as in v0.9.0. A long run sets three limit
 | `Store::hold_at_most` | Bytes of graphs that the repository has | Read again from the repository |
 
 - **No answer, cause or commit depends on them.** What is computed again counts as `Spent::restoring` and has a bound of its own, `Options::restoring`. The logical work of a call is the same, also after an opening. If the file does not tell what a limit had dropped, for example because v0.9.0 saved it last or a table is damaged, a call can be charged for more and never for less.
-- **Memory still grows with the ticks.** With all limits set, a session of 10,000 ticks held 128 to 165 bytes for each after it was opened, about 250 with the windows of a fixed size, and needed 319 to 337 at the peak while it opened. A shorter one needs more for each tick: from 500 to 2,000 ticks the peak grew by 469 to 578. The design expected 72 bytes: the commit, and the number and digest of the entry. The rest is room in lists, and what is known of the operations that propose edits. Corrections and the heads of checkpoints stay as well. So the memory of a session is not bounded, only what takes most of it. This is to be reduced in v0.10.1.
+- **Memory still grows with the ticks.** With all limits set, a session of 10,000 ticks held 128 to 165 bytes for each after it was opened, about 250 with the windows of segments. At the peak while it opened it was about 220 for each, and windows of up to 129 kB for each segment on top. A shorter one needs more for each tick: from 500 to 2,000 ticks the peak grew by 469 to 578. With a checkpoint every 100 ticks it was about 340 at the peak, without the windows. It is the commit, number and digest of each entry, room in lists, and what is known of the operations that propose edits. All of it grows evenly, so 100,000 ticks would take 13 to 17 MB. That is calculated and not measured. Corrections and the heads of checkpoints stay as well. So the memory of a session is not bounded, only what takes most of it. This is to be reduced in v0.10.1.
 - **A single call can need more than the limits.** They are applied after a call, so a correction far back holds what it computes until it ends.
+- **Two more bounds belong to them.** `Options::restoring` says how much one call may compute again of what was let go, and has no limit unless you set one. The limit in bytes of `Sessions` says how many results stay in the file. What is in neither place has to be computed again.
+- **Opening keeps to them.** It reads the log entry by entry and one checkpoint after another, and results outside `held_ticks` are not read. A damaged one among those is noticed when it is looked for, and then computed again. `knotrail audit` finds it at any time.
 - **They save memory and not work.** Opening still reads the whole log and all rows. A tick can take more instructions with limits than without, and a correction of a tick that is no longer held costs its restoring.
-- They do not limit the file. That is what the limit in bytes of `Sessions` does.
 
 **What the work of a call should depend on is what the change affects,** and not the age of the session, the number of other sessions or the size of the graph. That is the permanent goal. Not reached yet are opening and saving, which read the whole log of the session.
 
@@ -664,7 +728,7 @@ By default a session keeps everything, as in v0.9.0. A long run sets three limit
 
 **Set a limit in bytes on saved results when the history is long.** Without one, this is a regression against v0.8.0. Opening reads every saved result with its value, where an `Archive` of v0.8.0 read a value only when something asked for it. A save writes a row for each occurrence whose provenance is new, also when its value stays the same.
 
-| | v0.8.0, no limit | Now, no limit | Now, limit of 1.5 MB |
+| | v0.8.0, no limit | v0.9.0, no limit | v0.9.0, limit of 1.5 MB |
 |---|---:|---:|---:|
 | Open and run the first tick, millions of instructions | 434 to 438 | 27,538 to 27,564 | 308 to 310 |
 | Elapsed | about 0.5 s | 7 to 14 s | about 0.07 s |
@@ -674,8 +738,8 @@ By default a session keeps everything, as in v0.9.0. A long run sets three limit
 
 The first three rows are 2,000 occurrences and 2,000 ticks, and nothing reads an earlier tick. The last two are 1,000 running totals and 1,000 ticks, where each total reads its own value of the tick before. Values have 8 bytes. The M3 Max was shared, so the times are rough. More is under [performance](performance.md). A limit never changes an answer, but what it dropped is computed again when a correction needs it.
 
-**Without a limit the files are larger too, and the first save after a restart reads more the longer the history is.** In another program with a history, all files took 4.3 times as much as with v0.8.0 after 200 ticks and 5.5 times after 2,000, 828 MB against 150. A first save of 585 new results read 47 MB after 200 ticks and 318 MB after 2,000. With a limit of 3 MB all files took 8.4 MB after 2,000 ticks.
+**Without a limit the files are larger too, and the first save after a restart reads more the longer the history is.**
 
-**Set a limit before you correct a long history far back.** The save after a change at the middle of 2,000 ticks wrote 4.23 GB without a limit, where v0.8.0 wrote 87.9 MB. With a limit of 3 MB it wrote 23 MB. After 200 ticks it was 122 MB without a limit, against 9.0.
+**Set a limit before you correct a long history far back.** The save after a change at the middle writes the rows of all later results anew, and without a limit that can be many times what v0.8.0 wrote.
 
 **A save also reads the whole log of its session.** With entries of 82 bytes that is about 28 million instructions for 10,000 entries and 277 million for 100,000, or 5.6 and 44 ms. The [format](session-format.md) has the table. So a long run saves every so many ticks.

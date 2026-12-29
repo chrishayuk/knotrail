@@ -193,6 +193,76 @@ fn doubt_outlives_every_restart() {
         assert_eq!(opened.trust(), Trust::Doubtful);
     }
 }
+/// A new evolution is told what was found before it began, or it is in doubt from its first
+/// save on. Later is too late, since nobody knows what it took over by then.
+#[test]
+fn a_new_evolution_is_told_what_was_found_before() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    desk.refute(OTHER);
+    let sessions = desk.sessions.clone();
+    for is_told in [true, false] {
+        let graph = Graph::open(&desk.store, desk.first).unwrap();
+        let mut new = Evolution::new(drifting(0), &graph, LIMITS).unwrap();
+        if is_told {
+            sessions.begin_evolution(&desk.repo, &mut new).unwrap();
+        }
+        let values = [(PROMPT, VALUES[0]), (WAITS, 1.0)];
+        new.observe(&mut desk.store, values).unwrap();
+        let late = sessions.begin_evolution(&desk.repo, &mut new).unwrap_err();
+        let expected = Failed::from(Error::Unsupported);
+        assert_eq!(late.to_string(), expected.to_string());
+
+        let name = if is_told { "told" } else { "untold" };
+        desk.save_as(name, &mut new).unwrap();
+        let expected = match is_told {
+            true => Trust::Unquestioned,
+            false => Trust::Doubtful,
+        };
+        assert_eq!(new.trust(), expected);
+        let mut opened = desk.open_as(name, LIMITS);
+        assert_eq!(opened.trust(), expected);
+        let change = opened.observe(&mut desk.store, values).map(drop);
+        assert_eq!(change.is_ok(), is_told, "{change:?}");
+    }
+}
+/// An operation that has to change needs a new version. The saved evolution does not open
+/// under that. A new one that is told the log learns what is right, and finds nothing of
+/// what the old one shared.
+#[test]
+fn an_operation_that_changes_needs_a_new_evolution() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let right = desk.evolution(0);
+    let wrong = commits(&desk.misled());
+    let changed = || Pupil {
+        version: [8; 32],
+        ..Pupil::default()
+    };
+    let sessions = desk.sessions.clone();
+    desk.store = desk.repo.load(Verify::OnRead).unwrap();
+    let opened = sessions.open_evolution(&desk.repo, NAME, changed(), &mut desk.store, LIMITS);
+    let refused = opened.map(drop).unwrap_err().to_string();
+    assert!(refused.contains("operations"), "{refused}");
+
+    let log = sessions.log(&desk.repo, NAME).unwrap().unwrap();
+    let graph = Graph::open(&desk.store, desk.first).unwrap();
+    let mut new = Evolution::new(changed(), &graph, LIMITS).unwrap();
+    sessions.begin_evolution(&desk.repo, &mut new).unwrap();
+    let mut told = 0;
+    for entry in log.entries() {
+        if let Fact::Observe { values, .. } = entry.fact().unwrap() {
+            let values = values.into_iter();
+            let values = values.map(|(node, bytes)| (node, Bits.decode(bytes).unwrap()));
+            new.observe(&mut desk.store, values).unwrap();
+            told += 1;
+        }
+    }
+    assert_eq!(told, VALUES.len());
+    desk.save_as("new", &mut new).unwrap();
+    assert_eq!(new.trust(), Trust::Unquestioned);
+    assert!(commits(&new) == commits(&right) && commits(&new) != wrong);
+}
 /// What was learned again is what honest results teach. It counts from the save on that
 /// completes it, also after a restart, and the old graphs keep a branch.
 #[test]
@@ -624,8 +694,8 @@ impl Desk {
         let row = row.unwrap();
         // The digest of the sessions, and that of the results if there are any.
         let rest = row.len() - if row[32] == 0 { 33 } else { 65 };
-        assert_eq!(rest % 72, 0);
-        rest / 72
+        assert_eq!(rest % 80, 0);
+        rest / 80
     }
     fn audited(&self, name: &str) -> Result<Serving, Failed> {
         let mut db = self.db();

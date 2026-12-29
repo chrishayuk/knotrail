@@ -443,7 +443,7 @@ fn a_row_that_only_names_an_origin_gives_no_trust() {
     let owner = clean.digests(NEW)[0];
     let digest = knotrail::pin(
         &[
-            b"knotrail.doubt.2",
+            b"knotrail.doubt.3",
             &32u64.to_le_bytes()[..],
             &owner,
             &content,

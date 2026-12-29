@@ -577,8 +577,7 @@ where
         changes.note(&last)?;
         if last.is_refuting()? {
             row.refuted += 1;
-            let (count, last) = (row.refuted, last.digest());
-            doubt.count(known.begin, doubt::Refuted { count, last });
+            doubt.count(tx, id, known.begin, row.refuted)?;
         }
     }
     (row.entries, row.last) = (last.number() + 1, last.digest());
