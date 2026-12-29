@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## [v0.10.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.10.1) — 2026-12-29
+
+**A repair for evolutions with `Options::held_ticks`.** v0.10.0 could learn wrong graphs under that limit and save them without a word. If you have set it, read the first point. Nothing else in the engine has changed, and files stay as they are.
 
 ### Fixed
 
@@ -11,7 +13,7 @@
 
 **Long runs in less memory, and no trust in what was learned from a wrong result.** A session can hold the results of some ticks only, read its evidence and graphs again from the repository, and open within the same limits. Changes in a growing graph and corrections of the recent past take fewer instructions. A computation that was found to be wrong is not forgotten by a restart.
 
-**Memory is not completely bounded yet.** A session still holds 130 to 170 bytes for each tick after it was opened, and needs more than 300 while it opens, measured with 10,000 ticks. This is to come down in v0.10.1. [What the limits cover](docs/compute.md#limits-on-memory).
+**Memory is not completely bounded yet.** A session still holds 130 to 170 bytes for each tick after it was opened, and needs more than 300 while it opens, measured with 10,000 ticks. This is to come down in a later v0.10. [What the limits cover](docs/compute.md#limits-on-memory).
 
 Files of v0.9.0 open, and v0.9.0 opens files of this version. Two tables are new and optional, and what v0.9.0 does not know of them costs computation. **After a result was found to be wrong, [move every process to this version](docs/compute.md#when-a-result-was-found-to-be-wrong):** v0.9.0 goes on learning from graphs that are in doubt. **Look for [commits that v0.9.0 left out](docs/compute.md#commits-that-v090-left-out)** if you ever rebased an evolution on a commit that it had learned itself.
 
