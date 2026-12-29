@@ -91,7 +91,7 @@ pub use codec::Codec;
 pub use contract::ExecutionContract;
 pub use evidence::Observed;
 pub use evolution::{Evolution, Evolve, Evolved};
-pub use evolution_again::{Amend, Misplaced, Relearned, Supply, Trust};
+pub use evolution_again::{Amend, Misplaced, NoPlace, Relearned, Supply, Trust};
 pub use evolution_probe::EvolutionProbe;
 pub use index::{DeclaredIndex, Index, OrderIndex};
 #[cfg(feature = "sqlite")]
@@ -106,7 +106,7 @@ pub use probe::{Effect, Probe};
 pub use refusal::{Absent, Refusal, Unindexed};
 pub use session::{Evaluation, Schedule, Session, Status};
 #[cfg(feature = "sqlite")]
-pub use sessions::{Changed, Sessions, Unopened};
+pub use sessions::{Changed, Corrected, Origin, Sessions, Uncorrected, Unopened};
 pub use trace::{Outcome, Trace};
 
 /// One operation at one tick, ordered by tick.
