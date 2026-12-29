@@ -62,6 +62,11 @@ pub struct Recovered {
     /// Whether SQLite found something wrong in `knotrail_doubt`, the table that says which
     /// results were found to be wrong. It was made again from the logs, which say the same.
     pub doubt_again: bool,
+    /// Whether SQLite found something wrong in `knotrail_dropped`, the table that says for
+    /// which lost results a call pays. The copy begins it anew in any case, because it has no
+    /// results. So nothing is known of them, and a call may be charged for more than in a
+    /// session that never stopped, and never for less.
+    pub dropped_again: bool,
     /// Checkpoints that are not what the log of their session says. The rows that are there
     /// were taken over as they are, and nobody goes on from one of these.
     pub unfit_checkpoints: Vec<UnfitCheckpoint>,
@@ -104,7 +109,12 @@ impl Recovered {
             self.left_out,
             self.unfit_checkpoints.len(),
             since.unwrap_or_default().as_secs(),
-            if self.doubt_again { "doubt_again 1\n" } else { "" },
+            [
+                (self.doubt_again, "doubt_again 1\n"),
+                (self.dropped_again, "dropped_again 1\n"),
+            ]
+            .map(|(is, line)| if is { line } else { "" })
+            .concat(),
         );
         Note {
             kind: RECOVERED.into(),
@@ -206,14 +216,19 @@ fn sort(db: &Connection, what: &Ordered) -> Result<usize, Failure> {
         false => Err(Failure::Damaged(part)),
     }
 }
-/// What the logs say too, so that a copy can do without it.
-const DOUBT: &str = "knotrail_doubt";
-/// Copy every row, but not that table if SQLite finds anything wrong in it. Says whether it
-/// was left out. SQLite can copy a damaged page and say nothing, so it is asked before.
-fn copy_readable(from: &Connection, partial: &Path) -> Result<(Connection, bool), Failure> {
-    let check = format!("PRAGMA integrity_check(\"{DOUBT}\")");
-    if !has_table(from, DOUBT)? || soundness::find(from, &check)?.is_empty() {
-        return Ok((copy_rows(from, partial)?, false));
+/// What a copy can do without. The logs say which results were found to be wrong, and what
+/// calls pay for only depends on results, which a copy has not.
+const OPTIONAL: [&str; 2] = ["knotrail_doubt", "knotrail_dropped"];
+/// Copy every row, but none of those tables in which SQLite finds anything wrong. Says which
+/// were left out. SQLite can copy a damaged page and say nothing, so it is asked before.
+fn copy_readable(from: &Connection, partial: &Path) -> Result<(Connection, [bool; 2]), Failure> {
+    let mut is_left_out = [false; 2];
+    for (table, is_left_out) in OPTIONAL.iter().zip(&mut is_left_out) {
+        let check = format!("PRAGMA integrity_check(\"{table}\")");
+        *is_left_out = has_table(from, table)? && !soundness::find(from, &check)?.is_empty();
+    }
+    if is_left_out == [false; 2] {
+        return Ok((copy_rows(from, partial)?, is_left_out));
     }
     // A temporary file of SQLite. It gets the pages as they are, and nobody reads those of
     // a table that the schema does not name.
@@ -222,12 +237,14 @@ fn copy_readable(from: &Connection, partial: &Path) -> Result<(Connection, bool)
         StepResult::Done => {}
         _ => return Err(ErrorKind::ResourceBusy.into()),
     }
-    pages.execute_batch(&format!(
-        "PRAGMA writable_schema=ON;
-         DELETE FROM sqlite_schema WHERE tbl_name='{DOUBT}';
-         PRAGMA writable_schema=RESET;"
-    ))?;
-    Ok((copy_rows(&pages, partial)?, true))
+    for (table, _) in OPTIONAL.iter().zip(is_left_out).filter(|(_, is)| *is) {
+        pages.execute_batch(&format!(
+            "PRAGMA writable_schema=ON;
+             DELETE FROM sqlite_schema WHERE tbl_name='{table}';
+             PRAGMA writable_schema=RESET;"
+        ))?;
+    }
+    Ok((copy_rows(&pages, partial)?, is_left_out))
 }
 /// Empty the tables of results, and say how many rows they had.
 fn leave_out(db: &Connection) -> Result<usize, Failure> {
@@ -362,11 +379,11 @@ impl Repository {
     fn recover_into(&self, partial: &Path, files: &Files) -> Result<Recovered, Failure> {
         // Whoever does not know everything cannot say that everything is there.
         self.sealed(|db| may_write(db, &self.files.file))?;
-        let (db, doubt_again) = copy_readable(&self.db, partial)?;
+        let (db, [doubt_again, dropped_again]) = copy_readable(&self.db, partial)?;
         // The seal of the copy is a new one, and must not hide damage.
         seal::check(&db)?;
         let digest = seal::digest(&db)?;
-        let was_right = !doubt_again && soundness::whole(&db)?.is_empty();
+        let was_right = !doubt_again && !dropped_again && soundness::whole(&db)?.is_empty();
         let left_out = leave_out(&db)?;
         let recovered = Recovered {
             segments: sort(&db, &SEGMENTS)?,
@@ -379,6 +396,7 @@ impl Repository {
             indexes: index_again(&db)?,
             left_out,
             doubt_again,
+            dropped_again,
             #[cfg(feature = "compute")]
             unfit_checkpoints: rescued::unfit(&db, &self.lineage)?,
             #[cfg(not(feature = "compute"))]
@@ -390,8 +408,11 @@ impl Repository {
         let listing = Listing::to_write(&db)?.digest();
         let tx = db.unchecked_transaction()?;
         #[cfg(feature = "compute")]
-        if doubt_again {
-            crate::compute::tables::doubt_again(&tx)?;
+        {
+            if doubt_again {
+                crate::compute::tables::doubt_again(&tx)?;
+            }
+            crate::compute::tables::unlist(&tx)?;
         }
         notes::add(&tx, &[recovered.note(self, [digest, listing])])?;
         seal::renew(&tx)?;

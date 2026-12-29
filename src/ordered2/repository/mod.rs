@@ -425,7 +425,7 @@ impl Repository {
         let mount = |store: &mut Store<'static>, pack: &Pack| {
             let mapped = map(pack.path.clone())?;
             pack.agrees(mapped.as_ref())?;
-            Ok(store.mount(mapped)?)
+            Ok(store.mount_as(mapped, pack.pin)?)
         };
         if self.can_lend() {
             let packs = self.packs()?;

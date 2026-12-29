@@ -101,12 +101,40 @@ pub(crate) fn unfit(
 }
 /// Put every whole row of a checkpoint with its log.
 pub(super) fn attach_all(tx: &Transaction<'_>, known: &Known, log: &mut Log) -> Result<(), Failed> {
+    attach_each(tx, known, log, |checkpoint| checkpoint)
+}
+/// The same, and of each only what says where a session can go on. **All of each is
+/// compared with its digest,** and then its results are let go. See [`again`].
+pub(super) fn outline_all(
+    tx: &Transaction<'_>,
+    known: &Known,
+    log: &mut Log,
+) -> Result<(), Failed> {
+    attach_each(tx, known, log, Checkpoint::without_results)
+}
+fn attach_each(
+    tx: &Transaction<'_>,
+    known: &Known,
+    log: &mut Log,
+    keep: impl Fn(Checkpoint) -> Checkpoint,
+) -> Result<(), Failed> {
     for (number, checkpoint) in marks(log) {
         let found = find(tx, known, number)?;
         if let Some(Ok(checkpoint)) = found.map(|bytes| Checkpoint::read(bytes, checkpoint)) {
             // One that does not belong here is as good as lost.
-            _ = log.attach(checkpoint);
+            _ = log.attach(keep(checkpoint));
         }
     }
     Ok(())
+}
+/// A checkpoint that was found whole before, read again. None if somebody has removed or
+/// damaged it since: then nothing is known from it, and its places stay lost.
+pub(in crate::compute) fn again(
+    tx: &Connection,
+    known: &Known,
+    number: u64,
+    digest: Pin,
+) -> Result<Option<Checkpoint>, Failed> {
+    let found = find(tx, known, number)?;
+    Ok(found.and_then(|bytes| Checkpoint::read(bytes, digest).ok()))
 }

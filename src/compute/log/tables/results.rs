@@ -52,6 +52,15 @@ impl Bytes {
     pub fn is_whole(&self, codec: &Pin, cause: &Pin) -> bool {
         self.sealed(codec, cause) == self.digest
     }
+    /// Whether this is the same result, perhaps in other bytes: a codec may write one value
+    /// in several ways, and the identity says what it is. What is awaited has no identity.
+    pub fn says_what(&self, other: &Self) -> bool {
+        let is_value = self.kind == VALUE && other.kind == VALUE;
+        self == other || is_value && self.identity == other.identity
+    }
+    pub fn is_read_by<C: Codec>(&self, codec: &C) -> bool {
+        self.kind == PENDING || codec.decode(&self.value).is_some()
+    }
     pub fn size(&self) -> u64 {
         ENTRY + self.value.len() as u64
     }

@@ -86,21 +86,21 @@ fn seal_of(owner: &Pin, bytes: &[u8]) -> Pin {
 }
 /// What a row says of an origin.
 #[derive(Debug, PartialEq, Eq)]
-pub(in crate::compute) enum Found {
+pub(in crate::compute) enum Traced {
     /// There is no row, or it is whole and names none.
     Nothing,
     /// There is a row, and nobody can tell whether it named one.
     Damaged,
     Source(Source),
 }
-fn found(tx: &Connection, owner: &Pin) -> Result<Found, Failed> {
+fn found(tx: &Connection, owner: &Pin) -> Result<Traced, Failed> {
     let Some((content, is_whole)) = doubt::any_row(tx, owner)? else {
-        return Ok(Found::Nothing);
+        return Ok(Traced::Nothing);
     };
     Ok(match behind(&content, owner) {
-        Ok(Some(source)) => Found::Source(source),
-        Ok(None) if is_whole => Found::Nothing,
-        _ => Found::Damaged,
+        Ok(Some(source)) => Traced::Source(source),
+        Ok(None) if is_whole => Traced::Nothing,
+        _ => Traced::Damaged,
     })
 }
 fn behind(content: &[u8], owner: &Pin) -> Result<Option<Source>, Error> {
@@ -123,7 +123,7 @@ pub(super) fn carried(
     own: Option<&Source>,
 ) -> Result<Vec<u8>, Failed> {
     let source = match found(tx, owner)? {
-        Found::Source(source) => Some(source),
+        Traced::Source(source) => Some(source),
         _ => own.cloned(),
     };
     Ok(source.map_or(vec![], |source| source.sealed(owner)))
@@ -131,7 +131,7 @@ pub(super) fn carried(
 /// Keep the origin of a session that nothing vouches for. Its row then says so.
 pub(super) fn keep(tx: &Transaction<'_>, owner: &Pin, own: &Source) -> Result<(), Failed> {
     match found(tx, owner)? {
-        Found::Source(_) => Ok(()),
+        Traced::Source(_) => Ok(()),
         _ => {
             let content = [Recovery::none(), own.sealed(owner)].concat();
             doubt::set_row(tx, owner, &content)
@@ -143,10 +143,10 @@ pub(in crate::compute) fn origin(
     tx: &Transaction<'_>,
     lineage: &Pin,
     name: &str,
-) -> Result<(Pin, Found), Failed> {
+) -> Result<(Pin, Traced), Failed> {
     let (known, _) = known(tx, lineage, name)?.ok_or(Error::Missing)?;
     let found = doubt::if_readable(found(tx, &known.begin))?;
-    Ok((known.begin, found.unwrap_or(Found::Damaged)))
+    Ok((known.begin, found.unwrap_or(Traced::Damaged)))
 }
 /// The name of the session whose log begins with this entry, if it is here.
 pub(in crate::compute) fn begun_by(tx: &Connection, begin: &Pin) -> Result<Option<String>, Failed> {
