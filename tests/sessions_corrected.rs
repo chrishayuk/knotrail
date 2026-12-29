@@ -771,6 +771,23 @@ fn it_begins_only_where_the_refutations_are_known() {
         assert_eq!(new.session().base_trust(), BaseTrust::default());
     }
     drop((one, other));
+    // The log of somebody whom nobody doubts cannot be read, so it can have learned the base.
+    // Both write down what they found, although neither is saved.
+    let mut third = desk.right();
+    desk.save("third", &mut third).unwrap();
+    desk.run(
+        "UPDATE knotrail_log SET digest=zeroblob(32) WHERE number=1 AND
+         session=(SELECT id FROM knotrail_session WHERE name='third')",
+    );
+    let one = desk.begin(&named).unwrap().evolution;
+    let mut other = desk.begun(0);
+    let sessions = desk.sessions.clone();
+    sessions.begin_evolution(&desk.repo, &mut other).unwrap();
+    for new in [&one, &other] {
+        let unread = BaseTrust::NotKnown(Unsure::Unread);
+        assert_eq!(new.session().base_trust(), unread);
+    }
+    drop((one, other));
     // A row of a session says that there was one, and no list and no log says which.
     let (mut desk, named) = misled();
     desk.run(
