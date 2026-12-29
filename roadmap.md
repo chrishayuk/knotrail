@@ -30,7 +30,7 @@ Ten goals lead to a stable engine. **A goal is not a version.** Releases carry w
 | Goal | Focus | Done when |
 |---|---|---|
 | **1** | Embedded foundation | Released as a source preview |
-| **2** | Faster hashing, native Workbench, experimental ordered2 storage and computation | Both crates are on crates.io |
+| **2** | Faster hashing, native Workbench, ordered2 storage with an experimental format, and computation | Both crates are on crates.io |
 | **3** | Storage qualification and graph evolution | ordered2 passes its [qualification list](docs/ordered2.md#before-this-can-replace-ordered1). ordered1 is gone, and a converter of its own reads its files |
 | **4** | Production-quality incremental runtime | The [acceptance test](#goal-4-acceptance-test) passes under independent review, for more than one consumer on the same engine |
 | **5** | [Computational substitution](docs/substitution.md) | A replaced region is accepted only with evidence that covers later edits and observations |
