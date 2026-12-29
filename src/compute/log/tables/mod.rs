@@ -944,8 +944,14 @@ pub(in crate::compute) fn open<C: Codec>(
     let recovered = found.map(|(at, _)| at);
     let (mut spans, mut written) = (spans, written);
     // Somebody who knows nothing of this may have written them.
-    if refuted != Some(NOTHING) && !found.is_some_and(|(_, are_its_own)| are_its_own) {
-        (spans, written) = (vec![], None);
+    if refuted != Some(NOTHING) {
+        let are_its_own = found.is_some_and(|(_, are_its_own)| are_its_own);
+        // v0.9.0 puts a result in the place of another one of the same cause, and the rows
+        // of every session that shares it stay as they are.
+        let is_vouched = refuted.map_or(Ok(false), |now| doubt::is_vouched_here(tx, now))?;
+        if !are_its_own || !is_vouched {
+            (spans, written) = (vec![], None);
+        }
     }
     Ok(Some(Opened {
         id: known.id,
