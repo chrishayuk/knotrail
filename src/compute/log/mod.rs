@@ -32,7 +32,7 @@ mod remake;
 #[allow(dead_code)]
 mod shelf;
 #[cfg(test)]
-mod short_way;
+pub(super) mod short_way;
 mod standing;
 #[cfg(feature = "sqlite")]
 pub mod tables;

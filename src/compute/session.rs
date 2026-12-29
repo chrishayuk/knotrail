@@ -42,6 +42,8 @@ mod edit;
 mod held;
 #[cfg(test)]
 mod known;
+#[cfg(test)]
+mod loses;
 #[cfg(feature = "sqlite")]
 mod opened;
 mod read;
@@ -142,6 +144,9 @@ pub struct Session<O: Operations> {
     front: Option<Window<O::Value>>,
     /// What the call under way can still read of ticks whose results do not stay.
     window: Window<O::Value>,
+    /// Where a test lets go of what was asked for, as a fault here would.
+    #[cfg(test)]
+    loses: Option<loses::When>,
 }
 /// At which results an evolution looks to know which graph follows.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -209,6 +214,8 @@ impl<O: Operations> Session<O> {
             saved: None,
             meter,
             is_driven: false,
+            #[cfg(test)]
+            loses: None,
             is_remaking: false,
             went_on_from: 0,
             affected: BTreeSet::new(),
@@ -764,12 +771,16 @@ impl<O: Operations> Session<O> {
         self.window.asked = wanted.clone();
         let trace = self.evaluate(graph, wanted)?;
         self.hand_out(tick, asked.clone());
+        #[cfg(test)]
+        self.lose(loses::When::Unchecked);
         // Whoever asked reads them next, and would take one that is lost for one that waits.
         let is_there = |id: &Id| self.state.current((tick, *id)).is_some();
-        match asked.into_iter().find(|id| !is_there(id)) {
-            Some(node) => Err(Refusal::Stuck { node, tick }),
-            None => Ok(trace),
+        if let Some(node) = asked.into_iter().find(|id| !is_there(id)) {
+            return Err(Refusal::Stuck { node, tick });
         }
+        #[cfg(test)]
+        self.lose(loses::When::Checked);
+        Ok(trace)
     }
     /// Establish what this call of an evolution affected, and what is in doubt
     /// at a tick that it added. Anything else that was in doubt already, because

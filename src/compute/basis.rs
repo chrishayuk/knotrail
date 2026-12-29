@@ -57,7 +57,8 @@ pub enum Given {
     Blocked,
 }
 impl<O: Operations> Session<O> {
-    /// What a current result rests on, or None if there is none. No operation
+    /// What a current result rests on, or None if there is none. **None can also mean that it
+    /// is [lost](super::Status::Lost),** which [`Session::status`] tells apart. No operation
     /// runs. Its [`Operations::select`] is asked again, and nothing of this
     /// counts towards a [budget](super::Budget).
     ///

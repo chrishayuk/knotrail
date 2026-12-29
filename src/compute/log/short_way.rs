@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "../../../tests/learning/mod.rs"]
 #[allow(dead_code)]
-mod learning;
+pub(in crate::compute) mod learning;
 #[path = "../../../tests/random/xorshift_high.rs"]
 mod random;
 
