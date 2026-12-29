@@ -342,6 +342,68 @@ mod tests {
         }
         assert!(counts.iter().all(|count| *count > 10), "{counts:?}");
     }
+    /// A session of an old file, to put rows of checkpoints there.
+    fn with_rows(name: &str, run: impl FnOnce(&Transaction<'_>, &Known)) {
+        let dir = env::temp_dir().join(format!("knotrail-rows-{}-{name}", process::id()));
+        fs::create_dir(&dir).unwrap();
+        let file = dir.join("graph");
+        fs::copy("tests/data/vouched-0.9.0.db", &file).unwrap();
+        let lineage = Repository::open(&file, Durability::System).map(|repo| repo.lineage());
+        let mut db = Connection::open(&file).unwrap();
+        let tx = db.transaction().unwrap();
+        let Listed { name, .. } = sessions::all(&tx).unwrap().remove(0);
+        let (known, _) = known(&tx, &lineage.unwrap(), &name).unwrap().unwrap();
+        run(&tx, &known);
+        drop(tx);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+    fn put(tx: &Transaction<'_>, known: &Known, number: u64, one: &Checkpoint) {
+        let columns = params![known.id, number as i64, one.as_bytes()];
+        tx.execute(sql::ADD_CHECKPOINT, columns).unwrap();
+    }
+    /// Two entries name the same one, and each has its row. Only the last of them counts,
+    /// and it does not stand there. So nobody has it, whichever row is read.
+    #[test]
+    fn a_row_belongs_to_the_last_entry_that_names_it() {
+        with_rows("twice", |tx, known| {
+            let (log, all) = chained("mine");
+            for (i, again) in all.iter().enumerate() {
+                let mut twice = log.clone();
+                named(&mut twice, again, again.content.ticks);
+                tx.execute("DELETE FROM knotrail_checkpoint", []).unwrap();
+                for (number, digest) in marks(&twice) {
+                    let one = all.iter().find(|one| one.digest() == digest).unwrap();
+                    put(tx, known, number, one);
+                }
+                let mut old = twice.clone();
+                let refused = all.iter().map(|one| searched(&mut old, one.clone()));
+                let refused: Vec<bool> = refused.map(|done| done.is_err()).collect();
+                assert!(refused.iter().enumerate().all(|(at, is)| *is == (at == i)));
+                attach_all(tx, known, &mut twice).unwrap();
+                assert_eq!(twice.checkpoints, old.checkpoints);
+            }
+        });
+    }
+    /// The first of many is found as fast as the last one, from the front and from the end.
+    #[test]
+    fn each_row_costs_the_same_wherever_its_entry_is() {
+        with_rows("many", |tx, known| {
+            let decoded = |most: u64| {
+                let mut log = begun("long");
+                for _ in 0..most {
+                    let on = observed(&mut log, 0);
+                    let one = made(on, None, 0, 1);
+                    named(&mut log, &one, 1);
+                    put(tx, known, on.0 + 1, &one);
+                }
+                let before = DECODED.get();
+                attach_all(tx, known, &mut log).unwrap();
+                assert_eq!(log.checkpoints.len() as u64, most);
+                DECODED.get() - before
+            };
+            assert_eq!(decoded(40), 2 * decoded(20));
+        });
+    }
     #[test]
     fn an_entry_that_does_not_name_it_takes_no_checkpoint() {
         let (log, all) = chained("mine");
