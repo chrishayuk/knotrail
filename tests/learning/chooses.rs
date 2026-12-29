@@ -2,8 +2,9 @@
 use crate::learning::{Blown, Toy, LEARNED};
 use knotrail::{compute::*, ordered2::*, Id, Pin};
 
-/// Learns like [`Toy`], and chooses a third of the uses by what the others say.
-pub struct Chooses(pub Toy);
+/// Learns like [`Toy`], and chooses a third of the uses by what the others say. With anything
+/// but zero every result is wrong by that much.
+pub struct Chooses(pub Toy, pub f64);
 fn is_chosen(edge: Id) -> bool {
     edge % 3 == 1
 }
@@ -42,7 +43,11 @@ impl Operations for Chooses {
         edge.id.is_multiple_of(2)
     }
     fn run(&self, call: Call<'_, f64>) -> Result<f64, Blown> {
-        self.0.run(call)
+        let value = self.0.run(call)?;
+        Ok(match self.1 == 0.0 {
+            true => value,
+            false => value + self.1,
+        })
     }
 }
 impl Evolve for Chooses {
