@@ -36,7 +36,7 @@ pub struct Options {
     /// goes counts as [lost](super::Status::Lost): something that needs it
     /// restores it, which [`Options::restoring`] bounds. No answer, cause or commit
     /// depends on this, and neither does the logical work that a call is charged.
-    /// Evidence is always kept.
+    /// Evidence is not concerned. See [`Options::held_evidence`].
     ///
     /// [`Session::demand`](super::Session::demand) lets the caller read what it asked for
     /// until the next call, however old it is.

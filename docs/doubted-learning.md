@@ -1,6 +1,6 @@
 # Doubted learning
 
-A design for v0.10, reviewed and decided on 2026-12-28, and not built yet. Each point has a number, so that a test can name it.
+The design of v0.10, reviewed on 2026-12-28 and built. Each point has a number, so that a test can name it. For users, [what to do when a result was found to be wrong](compute.md#when-a-result-was-found-to-be-wrong) says it in short.
 
 ## What it is for
 
@@ -8,7 +8,7 @@ A receipt can show that a saved result was wrong although its cause was right, f
 
 **The rule:** knowledge that something has to be learned again is never lost. Work that was only begun may be.
 
-The user decided on 2026-12-28: the doubt survives every restart. Learning again keeps to the budgets. A part of it never counts as valid. The original history stays readable. A completed one lets checkpoints be verified again. Progress over a restart can wait for a later v0.10. Observations that the right graph has no place for need an explicit new session, and learning that depends on doubted learning is reported and not repaired. Where it is uncertain, that costs performance before it costs correctness.
+What was decided: the doubt survives every restart. Learning again keeps to the budgets. A part of it never counts as valid. The original history stays readable. A completed one lets checkpoints be verified again. Progress over a restart can wait for a later v0.10. Observations that the right graph has no place for need an explicit new session, and learning that depends on doubted learning is reported and not repaired. Where it is uncertain, that costs performance before it costs correctness.
 
 ## The states
 
@@ -134,4 +134,4 @@ B4. While nothing is refuted, opening and running cost what they did before. Thi
 - An edit that the right graph refuses while learning again.
 - What reading F from all session rows costs with many sessions.
 - Two processes that complete at the same time.
-- Which commit the entries of the corrections of L4 name. A test decides it, and it is a condition of the release: v0.9.0 opens a file after a completion, goes on and saves, and v0.10 opens it again.
+- Tried since, in `tests/foreign_evolutions.rs`: v0.9.0 saves into a file after a completion, and v0.10 opens it again.
