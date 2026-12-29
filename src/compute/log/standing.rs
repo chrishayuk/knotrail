@@ -121,8 +121,14 @@ impl Standings {
     #[cfg(feature = "sqlite")]
     #[allow(dead_code)]
     pub fn vouches_for(&self, entry: u64) -> bool {
-        let counts = self.at(entry).is_some_and(Standing::has_authority);
-        counts && self.held.contains_key(&entry)
+        self.ticks_of(entry).is_some()
+    }
+    /// The number of ticks before one of these.
+    #[cfg(feature = "sqlite")]
+    pub fn ticks_of(&self, entry: u64) -> Option<u64> {
+        let counts = self.at(entry).filter(|standing| standing.has_authority());
+        let there = counts.filter(|_| self.held.contains_key(&entry));
+        there.map(|standing| standing.ticks)
     }
     /// A checkpoint and all that it builds on, the latest first. None unless each
     /// of them counts and is there.
