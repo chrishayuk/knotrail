@@ -111,6 +111,8 @@ L10. The graphs of a tick before and after can both be asked for, with the refut
 
 L11. There is no short cut for a session that took nothing from others. Its own process may have run the same broken operation. So unrelated runs belong in repositories of their own.
 
+L12. **Forgetting is no refutation.** `Sessions::forget_results` drops results and puts nothing in doubt, since it does not know whether one was wrong. An evolution that learned from one keeps its graphs. Only a receipt with a finding makes it doubtful, and that needs a checkpoint made after the wrong result was taken. [The steps](compute.md#if-you-do-not-trust-the-saved-results) make one. Open for later: whether a refutation should reach by itself all that was learned from the result, with the history kept.
+
 ## Bases
 
 B1. A session can begin on a graph that another evolution learned wrongly. While there is a refutation, opening, a call of the public API and `knotrail audit` look in the history of the base, within a limit, for a commit that a Doubtful evolution learned, or one that a Recovered evolution replaced: behind the branch of L9 or the old tip in its row. What v0.9.0 replaced is not known. They report the graph, the session that it came from and the refutation. **They only report.** No published graph is repaired, voided or written anew, and the session that is warned is not refused anything. Every new base is looked at: at opening, at a rebase, and when a session without learning moves to another commit.

@@ -386,7 +386,7 @@ cargo run --locked -p knotrail --example supply_chain --all-features
 - **The past can change.** Replace an earlier result with `intervene`, or start from another commit with `rebase`. From there on graphs are derived again as long as one comes out different from before, or a result that proposes edits is in doubt. The others stay as they were learned, and only results that this affects run. So neither call [checks every learned graph](#when-a-result-was-found-to-be-wrong).
 - **Learned graphs are derived data.** With the same operations, the first commit and the evidence give the same commits every time. `Sessions` saves the commits in the same transaction, and opening takes them from the repository. One that is missing is derived again.
 - **A saved evolution has one name.** Under another one, or in another repository, saving it is refused as `Error::Stale`. To go on beside it, start another evolution and tell it the same. Results with the same cause and equal graphs are shared.
-- **Two results for one cause mean that an operation broke its contract.** The save that meets both cannot say which one is wrong, so it keeps neither, and every session that had one computes it again. Nobody is told, and this is no refutation: an evolution that learned from either is not in doubt. Nothing in the file remembers it. If the broken operation runs again and saves first, others can take its value until a save meets the right one. v0.9.0 puts the newer one in the place of the other. An old checkpoint that nobody refuted can bring its wrong value back as well. Verify checkpoints to find such an operation. What counts is the identity of a value: a codec may write the same value in different bytes.
+- **Two results for one cause mean that an operation broke its contract.** The save that meets both cannot say which one is wrong, so it keeps neither, and every session that had one computes it again. Nobody is told, and this is no refutation: an evolution that learned from either is not in doubt. Nothing in the file remembers it. If the broken operation runs again and saves first, others can take its value until a save meets the right one. v0.9.0 puts the newer one in the place of the other. An old checkpoint that nobody refuted can bring its wrong value back as well. To find such an operation and mend what was learned from it, take [all of these steps](#if-you-do-not-trust-the-saved-results). Verifying old checkpoints alone is not enough. What counts is the identity of a value: a codec may write the same value in different bytes.
 - **All or nothing.** An edit that does not apply refuses the whole call, and the evolution stays as it was. Undoing costs time for what changed, not for what is held.
 - **Rivals have an order.** All edits of a tick form one commit, in ascending order of the occurrences that proposed them. If two replace the same row, the later one stands. A consumer that wants another policy lets one operation decide for both.
 - **Try it first.** `Evolution::probe` takes everything back at the end, later graphs included.
@@ -517,14 +517,16 @@ evolution.admit(&receipt)?;
 
 ### When a result was found to be wrong
 
-**One session can hand wrong results to another.** The sessions of a repository share results by their cause, and the cause has the `version` of the operations in it. If an operation gives something else under the same version, another session can take over what it saved, although its own operations are right. The engine cannot notice that by itself, and `knotrail audit` does not show it. So verify checkpoints, in another process and with operations that you trust.
+**One session can hand wrong results to another.** The sessions of a repository share results by their cause, and the cause has the `version` of the operations in it. If an operation gives something else under the same version, another session can take over what it saved, although its own operations are right. The engine cannot notice that by itself, and `knotrail audit` does not show it. So verify checkpoints, in another process and with operations that you trust. If you have a reason to doubt what is saved, [more is needed](#if-you-do-not-trust-the-saved-results).
 
 A receipt with a difference that is admitted and saved is a **refutation**. It counts for the whole repository, since all sessions there share results, and no restart forgets it. A file in which v0.9.0 saved one opens with the doubt too. A session without learning gives up what it held and computes it again. An evolution can have learned graphs from a wrong result, and nothing in the graphs shows that. So **every evolution of the repository is in doubt then,** also one that has nothing to do with it. Unrelated runs belong in repositories of their own.
 
 `Evolution::trust` says how it stands. While it is `Trust::Doubtful`, the evolution can be read, explained and saved, and every change is refused as `Refusal::Doubtful`. Two cases differ:
 
-- **The code was right and one run of it was not,** for example because of a fault of the machine, or a build that was not the one that its `version` names. Run the right one again, under the same version, and learn everything again as below.
+- **The code was right and one run of it was not,** for example because of a fault of the machine, or a build that was not the one that its `version` names. Run the right one again, under the same version, and learn everything again as below. If nothing was refuted yet, begin with [these steps](#if-you-do-not-trust-the-saved-results).
 - **The operation itself has to change.** Then it needs a new `version`, and a saved evolution does not open under another one. Begin a new evolution from the same first commit under a new name, with `Sessions::begin_evolution` as said below, and tell it the observations and corrections from `Log::entries`. Since the version is in every cause, it never finds a result of the old one. This way is open in the first case too.
+
+**Three things are not the same.** To *forget* discards computed results, and they are computed again. To *refute* establishes that something was computed wrongly. To *unlearn* means to consider again what was learned from it. **Forgetting a result does not undo what was learned from it.** So if you do not trust the saved results, follow [all the steps below](#if-you-do-not-trust-the-saved-results).
 
 Learning again goes like this:
 
@@ -554,6 +556,21 @@ sessions.save_evolution(&mut repository, name, &mut evolution)?; // only this ma
 **If the save is refused as `Failed::Refuted` every time** although nothing else is found to be wrong, the file has lost which refutations there are, for example after parts of an older copy were put into it. Learning again cannot complete there, and `Sessions::begin_evolution` is refused too. Make a new repository, begin the evolution there from the same first commit, and tell it what `Log::entries` has. So never put single tables or rows of one copy into another: the refutation can then be gone without a trace.
 
 A graph that somebody built by hand from results in doubt is not found by any of this. How it works is in [the design](doubted-learning.md).
+
+### If you do not trust the saved results
+
+Perhaps an operation gave something else under the same version for a while, or the machine had a fault. Nothing was found to be wrong yet, and an evolution can have learned from a wrong result. These steps find out and mend it. **They are for v0.10.1. They need all of the steps, and this order.** Close the other processes that use the repository first.
+
+<!-- CALLS FOR v0.10.1: NOT VERIFIED YET. DO NOT PUBLISH BEFORE THEY STAND HERE. -->
+**[The calls for v0.10.1 go here once they are verified.]**
+
+- **`Sessions::forget_results` has to be among them.** Without it a wrong result can stay in the file. Verifying computes from the evidence and compares graphs and what the checkpoint holds. If the wrong result changed neither, nothing is found, and its value is served as before.
+- **In this version a running session does not notice that call.** It goes on with the results that it took, and its next save can write them back.
+- **A new checkpoint has to be made, also if there are older ones.** If every checkpoint is from before the wrong result was taken, each of them is right and is confirmed. Nothing is in doubt then, the wrong graphs stay, and the ticks after the last one were looked at by nobody.
+- **If learning again is refused as `Refusal::NoProgress`,** give it a larger budget and go on.
+- **Do this for each evolution of the repository.** That nothing was found in one says nothing about the others.
+
+For graphs that v0.10.0 learned wrongly with `held_ticks` there are [steps of their own](#graphs-that-v0100-learned-wrongly-under-a-limit): there the results were right.
 
 ### When evidence has no place any more
 
@@ -596,7 +613,7 @@ sessions.save_evolution(&mut repository, "learner, corrected", &mut corrected.ev
 Whoever opens the copy and observes the next tick can get a value that was computed from an old one. `knotrail audit` and `Repository::check_sessions` find nothing. **If that may have happened to a file:**
 
 - **A `Session`:** call `Sessions::forget_results` for the file and open the session again. It computes from its evidence.
-- **An `Evolution`:** call `forget_results` before the next tick. If it has learned since, its graph can be wrong, and that stays. `Log::verify_evolution` with a checkpoint of it then finds another commit, and it has to learn again as above.
+- **An `Evolution`:** take [all of these steps](#if-you-do-not-trust-the-saved-results). `forget_results` alone is enough only before the next tick, and if the evolution is opened again after it. If it has learned since, its graph can be wrong, and that stays. A checkpoint from before says nothing about it, so a new one has to be made and verified.
 
 This was reproduced with copies made on purpose. A session that computes everything at once, or was settled before each save, was right.
 
