@@ -60,11 +60,11 @@ fn run(args: &[&str]) -> Result<Value> {
         ["why", file, at, node, input] => Opened::read(file)?.why(at, node, input),
         ["audit", file, steps] => {
             let most = count(steps)?;
-            Opened::audited(file, |all| all.audit_all(most))
+            Opened::audited(file, most, |all| all.audit_all(most))
         }
         ["audit", file, at, steps] => {
             let most = count(steps)?;
-            Opened::audited(file, |all| all.audit(at, most))
+            Opened::audited(file, most, |all| all.audit(at, most))
         }
         ["live", rest @ ..] => live::run(rest),
         _ => Err(HELP.into()),
