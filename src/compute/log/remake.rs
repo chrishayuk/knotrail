@@ -337,6 +337,7 @@ impl Log {
                 Evolution::new(ops, &graph, options).map_err(refused(0))?
             }
         };
+        evolution.started_from(self.starts(end)?);
         evolution.session_mut().make();
         self.follow(from, end, codec, compared, |entry, fact| {
             let number = entry.number();
@@ -685,6 +686,14 @@ impl Log {
             compared.judge(entry, tick, made)?;
         }
         Ok(())
+    }
+    /// Every commit that an evolution started from before an end, the first one included.
+    pub(super) fn starts(&self, end: usize) -> Result<Vec<Pin>, Unread> {
+        let mut all = vec![self.entries[0].commit()];
+        for entry in &self.entries[1..end] {
+            all.extend(entry.base()?);
+        }
+        Ok(all)
     }
     /// The last entry before an end with which an evolution started from a commit again,
     /// and that commit.

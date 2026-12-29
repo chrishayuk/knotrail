@@ -164,6 +164,8 @@ impl<C: Codec + 'static> Sessions<C> {
                 evolution
             }
         };
+        let starts = found.outline.starts();
+        evolution.started_from(starts.map_err(Unmade::from)?);
         let is_there = finding(store);
         let session = evolution.session_mut();
         let is_lost = self.fill(repository, session, is_there, &mut found, !is_right)?;

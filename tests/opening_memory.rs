@@ -3,10 +3,10 @@
 //! after many ticks. It may grow by a fixed number of bytes for each tick, which stand
 //! for its commit and its entry, and never by what was observed or computed there.
 //!
-//! **Windows into the directories of segments are counted apart.** At most 32 of each
-//! segment are held, and there are more segments after more commits until sixteen of them
-//! are joined. So their number goes up and down with the length: opening took 2.1 MB
-//! after 4,000 ticks and 1.7 MB after 6,000. Between any two lengths that says nothing
+//! **Windows into the directories of segments are counted apart.** With a limit as small
+//! as here, at most 32 of each segment are held, and there are more segments after more
+//! commits until sixteen of them are joined. So their number goes up and down with the
+//! length: opening took 2.1 MB after 4,000 ticks and 1.7 MB after 6,000. Between any two lengths that says nothing
 //! about what each tick takes.
 //!
 //! SQLite asks for its memory itself, so that is not counted here.
