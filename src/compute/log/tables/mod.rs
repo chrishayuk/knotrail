@@ -6,6 +6,7 @@
 //! call [`Session::hand_over`].
 mod check;
 mod checkpoints;
+mod confirm;
 mod doubt;
 mod gate;
 mod heard;
@@ -19,8 +20,8 @@ mod walk;
 mod whole;
 
 pub(crate) use check::{check_all, check_results};
-pub(in crate::compute) use checkpoints::again;
 pub(crate) use checkpoints::unfit;
+pub(in crate::compute) use checkpoints::{again, keep_in};
 pub(in crate::compute) use doubt::{refutations, NOTHING};
 pub(in crate::compute) use gate::{guarded, Gate, Start};
 pub(in crate::compute) use heard::{Heard, Listener};
@@ -46,6 +47,7 @@ use crate::{
     },
     ordered2::{
         seal,
+        seen::Seen,
         sessions::{self, Listed},
         sum::Sum,
         wire::{Reader, Writer},
@@ -57,9 +59,9 @@ use checkpoints::{attach_all, outline_all};
 use doubt::Refutations;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeSet, error, fmt};
+use std::{cell::Cell, collections::BTreeSet, error, fmt};
 use ticks::{Before, Changes};
-use walk::walk;
+use walk::{walk, Place};
 
 /// The format of a saved session that this reads and writes.
 pub const FORMAT: i64 = 4;
@@ -361,17 +363,40 @@ fn sealing<T>(
     }
     Ok(out)
 }
+/// Reads the whole list, since only that shows whether a row is missing or an older one.
 fn find(tx: &Connection, name: &str) -> Result<Option<(i64, SessionRow)>, Failed> {
-    let Some(one) = sessions::all(tx)?.into_iter().find(|one| one.name == name) else {
-        return Ok(None);
-    };
+    let one = sessions::all(tx)?.into_iter().find(|one| one.name == name);
+    one.map(|one| read(tx, &one)).transpose()
+}
+/// The number of a session if its row is as the last save through this repository left it.
+/// Then nothing else of the list has to be read to save it again. **If the search fails, it
+/// was not seen,** and whoever reads the whole list says what is wrong.
+pub(in crate::compute) fn seen(tx: &Connection, seen: &Seen, name: &str) -> Option<i64> {
+    let one = sessions::named(tx, name).ok().flatten();
+    one.filter(|one| seen.has(one)).map(|one| one.id)
+}
+/// The same as [`find`] in a save. If its session was not seen, the whole list is read.
+fn find_in(
+    tx: &Connection,
+    is_seen: bool,
+    name: &str,
+) -> Result<Option<(i64, SessionRow)>, Failed> {
+    match is_seen {
+        true => {
+            let one = sessions::named(tx, name)?.ok_or(Failure::Damaged(Damage::Sessions))?;
+            read(tx, &one).map(Some)
+        }
+        false => find(tx, name),
+    }
+}
+fn read(tx: &Connection, one: &Listed) -> Result<(i64, SessionRow), Failed> {
     if one.format != FORMAT {
         return Err(Failed::Format(one.format));
     }
     let content: Vec<u8> = tx.query_row(sql::CONTENT, [one.id], |r| r.get(0))?;
     let row = SessionRow::read(&content).ok();
-    let row = row.filter(|_| digest(name, &content) == one.digest);
-    Ok(Some((one.id, row.ok_or(Failed::Session)?)))
+    let row = row.filter(|_| digest(&one.name, &content) == one.digest);
+    Ok((one.id, row.ok_or(Failed::Session)?))
 }
 /// Save what a session was told since its last save, and what follows for its
 /// row and those of its ticks. For an evolution give [`super::super::Evolution::session`].
@@ -413,7 +438,7 @@ where
         guarded(tx, Start::Healthy, |gate| {
             let mut ledger = Ledger::open(gate)?;
             let to = Some(branch);
-            let mut put = put(gate, lineage, name, codec, session, to)?;
+            let mut put = put(gate, (lineage, name, false), codec, session, to)?;
             let lacks = derive(&mut ledger, &put, session, |ledger| {
                 let changed = session.state().dirty.since(ledger.turn(put.known.id));
                 // Nothing new gets a row here.
@@ -425,7 +450,7 @@ where
             written.is_listed = list(tx, &put.known, session, (before, written.turn))?;
             put.saved.with(written, put.verdict);
             put.keep_doubt(tx)?;
-            put.confirm(tx)?;
+            put.confirm(tx, None)?;
             Ok(put.saved)
         })
     })
@@ -451,7 +476,13 @@ pub(in crate::compute) struct Put {
     drops_results: bool,
     /// The number and the digest of each.
     new: Vec<(u64, Pin)>,
+    /// The last entry before this save.
+    before: Option<Place>,
+    /// Whether the whole log was read again.
+    is_whole: Cell<bool>,
     name: String,
+    /// See [`find_in`].
+    is_seen: bool,
     row: SessionRow,
 }
 impl Put {
@@ -462,23 +493,21 @@ impl Put {
         let doubt = self.doubt.take();
         doubt.map_or(Ok(()), |doubt| doubt.keep(tx, trusted))
     }
-    /// Refuse what whoever opens would refuse. This has to come after all that a save
-    /// writes, because a row can go into a page that is not of its table.
-    pub fn confirm(&self, tx: &Transaction<'_>) -> Result<(), Failed> {
+    fn is_found(&self, tx: &Transaction<'_>) -> Result<(), Failed> {
         // Whoever opens searches by name too. No damage is known that only this finds.
-        let found = find(tx, &self.name)?;
-        if found.is_none_or(|(id, row)| id != self.known.id || row != self.row) {
-            return Err(Failed::Session);
+        let found = find_in(tx, self.is_seen, &self.name)?;
+        match found.is_some_and(|(id, row)| id == self.known.id && row == self.row) {
+            true => Ok(()),
+            false => Err(Failed::Session),
         }
-        is_readable(tx, &self.known, &self.new, &self.row)
     }
 }
 /// Write the truth. Then [`derive`] has to close every row that it puts in doubt. Without
-/// a branch the session goes on following the one that its row names.
+/// a branch the session goes on following the one that its row names. Beside the name
+/// stands whether [`seen`] knows it.
 pub(in crate::compute) fn put<O, C>(
     gate: &Gate<'_>,
-    lineage: &Pin,
-    name: &str,
+    (lineage, name, is_seen): (&Pin, &str, bool),
     codec: &C,
     session: &Session<O>,
     branch: Option<Option<&str>>,
@@ -494,7 +523,7 @@ where
         name: name.into(),
         contract: ExecutionContract::of(session.operations(), codec),
     };
-    let found = find(tx, name)?;
+    let found = find_in(tx, is_seen, name)?;
     let mut doubt = doubt::Before::read(tx)?;
     let before = doubt.refutations();
     let sound = session.state().sound;
@@ -517,6 +546,10 @@ where
         });
     }
     let end = found.as_ref().map(|(_, row)| (row.entries, row.last));
+    let before_new = end.and_then(|(entries, digest)| {
+        let number = entries.checked_sub(1)?;
+        Some(Place { number, digest })
+    });
     let first = following(&begin, session, end)?;
     let state = session.state();
     let mut row = SessionRow {
@@ -656,7 +689,10 @@ where
         is_shared: is_sound && !is_doubtful,
         filed,
         new,
+        before: before_new,
+        is_whole: Cell::new(false),
         name: name.into(),
+        is_seen,
         row,
     })
 }
@@ -696,42 +732,6 @@ fn add(tx: &Transaction<'_>, id: i64, entry: &Entry) -> Result<(), Failed> {
     let number = entry.number() as i64;
     let columns = params![id, number, entry.as_bytes(), entry.digest()];
     tx.prepare_cached(sql::ADD_ENTRY)?.execute(columns)?;
-    Ok(())
-}
-/// Refuse a save that whoever opens would refuse. SQLite says that a new entry was
-/// written also if the log is out of order and nobody finds it, and an old one can have
-/// changed. So this reads the whole log once, as a reader does, and follows the digests
-/// from the first entry to the last. It also searches for the first one and each new one.
-/// That takes longer the longer the log is.
-fn is_readable(
-    tx: &Transaction<'_>,
-    known: &Known,
-    new: &[(u64, Pin)],
-    row: &SessionRow,
-) -> Result<(), Failed> {
-    let damaged = |entry| Err(Unread::Damaged { entry }.into());
-    let (mut next, mut last) = (0, super::entry::START);
-    let mut walk = tx.prepare_cached(sql::ENTRIES)?;
-    let mut rows = walk.query([known.id])?;
-    while let Some(row) = rows.next()? {
-        let entry = row.get_ref(1)?.as_blob().unwrap_or_default();
-        last = super::entry::digest(&last, entry);
-        if row.get::<_, i64>(0)? as u64 != next || row.get::<_, Pin>(2)? != last {
-            return damaged(next);
-        }
-        next += 1;
-    }
-    if (next, last) != (row.entries, row.last) {
-        return damaged(next);
-    }
-    // `entry` searches for single ones too. No damage is known that only this finds.
-    let mut one = tx.prepare_cached(sql::ENTRY)?;
-    for (number, digest) in [(0, known.begin)].iter().chain(new) {
-        let is = one.query_row(params![known.id, *number as i64], |r| r.get::<_, Pin>(1));
-        if is.optional()? != Some(*digest) {
-            return damaged(*number);
-        }
-    }
     Ok(())
 }
 /// One entry, checked with the digest of the one before it.
@@ -813,9 +813,17 @@ fn known(
     lineage: &Pin,
     name: &str,
 ) -> Result<Option<(Known, SessionRow)>, Failed> {
-    let Some((id, row)) = find(tx, name)? else {
-        return Ok(None);
-    };
+    let found = find(tx, name)?;
+    found
+        .map(|row| known_as(tx, lineage, name, row))
+        .transpose()
+}
+fn known_as(
+    tx: &Transaction<'_>,
+    lineage: &Pin,
+    name: &str,
+    (id, row): (i64, SessionRow),
+) -> Result<(Known, SessionRow), Failed> {
     let first = entry(tx, id, &row, 0)?;
     let Fact::Begin(begin) = first.fact()? else {
         return Err(Unread::Damaged { entry: 0 }.into());
@@ -831,7 +839,7 @@ fn known(
         return Err(Failed::Session);
     }
     let begin = first.digest();
-    Ok(Some((Known { id, begin }, row)))
+    Ok((Known { id, begin }, row))
 }
 /// What there is to know about a saved session without reading its whole log.
 /// None if there is no session of that name.

@@ -267,9 +267,42 @@ SQLite does not know which rows a list has to hold. So in a repository both chec
 
 Rows that end and results that no longer fit are dropped by healthy saves without this check, because it reads the whole file.
 
-**A save reads the whole log of its session.** SQLite says that a row was written also if no search comes past it, and an entry from an earlier save can have changed. So before the commit, and after all else is written, a save reads all entries in order, as whoever opens the session does, follows the digests from the first to the last, and searches for the first entry, each new one and the row of the session. If an entry is missing, out of order or another one, new or old, the save is refused as `Unread::Damaged` and writes nothing, and the session in memory goes on. It does not hold the entries that were saved before, so it cannot be saved whole in another repository.
+**A save reads again what it wrote and what it could have harmed.** SQLite says that a row was written also if no search comes past it, and a damaged file can make it write over an entry from an earlier save. So before the commit, and after all else is written, a save reads as whoever opens the session does. The first save of a session through a `Repository` reads the whole log in order, follows the digests from the first entry to the last, searches for the first one and each new one, and reads the whole list of sessions. If an entry is missing, out of order or another one, new or old, the save is refused as `Unread::Damaged` and writes nothing, and the session in memory goes on. It does not hold the entries that were saved before, so it cannot be saved whole in another repository.
 
-This takes longer the longer the log is. A save of one more tick, in ms, least and median of 21, and in million instructions. Built for tests and measured once with [`tests/saving_cost.rs`](../tests/saving_cost.rs) on a busy Mac with 16 cores, whose load went from 36 at the start to 10 at the end. So the times are rough:
+A save that goes on from one through the same `Repository` reads three things in place of that, and only the three together replace it:
+
+- **The end of the log:** the last entry of the save before, with its digest, each new one, and that nothing stands behind the last.
+- **What stood on the pages that it writes.** The transaction is written into SQLite's write-ahead log before the commit, and the numbers of its pages are read from there. The `Repository` remembers which entries and which rows of the list stood on each. All of them have to be found again and be what they were, those of other sessions included. It also remembers for every page of the file, whatever table it is in, which page names it.
+- **A stretch of the log,** at least 64 KB and four times the bytes of the new entries. The next save reads on from there, and at the end it begins again at the first entry. This position is in memory only and is never saved.
+
+**What is noticed when:**
+
+| Damage | Noticed |
+|---|---|
+| A new entry that is not found, or a row behind the last one | At this save |
+| An old entry of any log, or a row of the list, that this save writes over | At this save, before the commit. Not at the first save after opening, for an entry of another session |
+| An old entry of this log that anything else has damaged | Within one round, before the log has grown by a third |
+| A page of any table that the list of free pages names although it is in use | When a save or a publish writes over it, before the commit. Not before the `Repository` knows the pages, see below |
+| The row of another session that anything else has damaged | At the next save that reads everything, at opening any session, and by the audit |
+| An entry of another session that anything else has damaged | When that session is saved or opened, and by the audit |
+
+Version 0.9.0 read everything at each save, so it noticed the third and the fourth at the next save. **So a save can now go on for a while in a file with a lost or changed row that 0.9.0 would have refused at once.** With 102 sessions and 15,000 entries, damage of this kind was noticed 11 to 311 saves later. Nothing more was lost by it. Run `knotrail audit` before a backup replaces an older one.
+
+**In a sound file every page in use is named by exactly one other.** If a save or a publish makes a second one name it, or writes a page as something else than it was, SQLite checks the whole file before the commit. **Only that check refuses.** So if the `Repository` is wrong about a page, a sound file loses time and no write. That also protects branches, notes, segments and their parts. Version 0.9.0 had nothing like it for a publish. In 600 rounds of saves, evolutions, publishes, compactions and dropped results on a sound file, none of the 1,200 looks asked for the check.
+
+**Neither version notices everything.** After opening, and after another process wrote, the `Repository` does not know the pages at first. If the list of free pages then names a page in use, a publish can write over it, and so can a save if it belongs to another session or to another table. This is [physical damage that nobody noticed](ordered2.md#what-is-guaranteed-about-damage), which is outside the guarantee.
+
+**Whatever is not certain costs the whole read,** which is what version 0.9.0 did each time: the list of sessions, the counts of all of them with the end of each log, and the log of this session. **If a save has written over something that another session saved, it reads the log of every session, and SQLite checks the whole file.** It is refused if one log is not whole, or if the file is damaged beyond the saved results. Version 0.9.0 did not notice that. A save reads everything
+
+- if it is the first one of this session through this `Repository`, or the one before was not saved through it,
+- if another process or connection wrote since,
+- if it writes a page of a log or of the list on which nobody has looked yet, which happens a few times after opening,
+- if pages can have moved or cannot be told: after a compaction, a repair, a `VACUUM` or a change of the tables, if the list of sessions gets a page more, and if the write-ahead log cannot be read,
+- in a database in memory, in one with `auto_vacuum`, and in `tables::save`, which cannot see what else the transaction of the caller writes.
+
+Which page names which is asked of SQLite once, which reads all pages of the file. Packs are files of their own and are not read. This is tried only for as many pages as the whole reads before it have cost, and for 32 more. So in a large file it takes some saves. **With two processes that save in turn, each save reads everything, as in version 0.9.0,** and the pages are never known for long. The `Repository` keeps 16 bytes for each page, about 4 MB for a gigabyte of the database without its packs. It is never saved, and the file has no sign of it.
+
+**A whole read takes longer the longer the log is.** A save of one more tick that reads everything, in ms, least and median of 21, and in million instructions. Built for tests and measured once with [`tests/saving_cost.rs`](../tests/saving_cost.rs) on a busy Mac with 16 cores, whose load went from 36 at the start to 10 at the end. So the times are rough:
 
 | Entries | 82 bytes each | 4,170 bytes each |
 |---:|---:|---:|
@@ -277,7 +310,7 @@ This takes longer the longer the log is. A save of one more tick, in ms, least a
 | 10,000 | 3.57, 5.60 (28) | 33.97, 38.18 (197) |
 | 100,000 | 34.29, 44.24 (277) | 290.92, 297.06 (1,866) |
 
-Each save reads the whole history again, so saving after every tick costs more with every tick. **A long run saves every so many ticks.** A stop then loses the ticks since the last save.
+**A long run saves every so many ticks.** A stop then loses the ticks since the last save.
 
 **The rows of ticks are made from the log and can be made again.** A save that meets a lost one makes all of them again. It does not look for one that it does not need, so such a row can stay lost. That costs nothing under the methods that the session was saved with. **An evolution opened under other methods is refused then,** as `Failed::Tick` or `Failed::Ticks`, because only these rows say what its ticks ran on. Opening it under its own methods and saving it makes them again. If nobody has these methods any more, it stays refused.
 
@@ -286,7 +319,7 @@ Each save reads the whole history again, so saving after every tick costs more w
 - **Damage that comes after the save.**
 - **Damage below pages that SQLite has in memory.** A connection does not read a page again that it read before and that no other connection changed through SQLite. If the file is damaged below it, a save by this connection can succeed although whoever reads the file is refused.
 
-**One kind of damage is not noticed by a save.** If a tree of results names a page of another tree of the same kind, for example of the log, and nothing contradicts itself, a save can put its rows into that page. Then other sessions can be lost. Only a check of the whole file shows this. `knotrail audit`, `Repository::check_file`, a compaction and the repair make one.
+**One kind of damage is not always noticed by a save.** If a tree of results names a page of another tree of the same kind, for example of the log, and nothing contradicts itself, a save can put its rows into that page. Then other sessions can be lost, unless the save goes on from another one and it is known what stood there. Only a check of the whole file shows this. `knotrail audit`, `Repository::check_file`, a compaction and the repair make one.
 
 **Damage elsewhere never drops a result.** A full disk, and damage in the log, in the ticks or in the list of sessions, are refused by what they are or repaired in their own table. If the end of a log is not the one that the row of its session names, the rows of that session stay and nobody relies on them.
 

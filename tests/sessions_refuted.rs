@@ -181,3 +181,71 @@ fn ending_wrong_results_in_a_damaged_file_loses_nothing_else() {
     assert!(wrong.is_empty(), "{}: {wrong:#?}", wrong.len());
     assert!(count("refused by name") > 0 && count("saved") > 0);
 }
+/// What the repository remembers of the saves before says nothing about results.
+#[test]
+fn saves_that_go_on_use_nothing_from_before_a_refutation() {
+    const MORE: u64 = 6;
+    let (damaged, receipt) = refuted();
+    let graph = damaged.graph();
+    let tell = |session: &mut Session<Pupil>, turn: u64| {
+        let values = [(PROMPT, turn as f64 / 7.0), (WAITS, 1.0)];
+        session.observe(&graph, values).unwrap();
+        session.settle(&graph).unwrap();
+    };
+    let mut right = told(0, &graph);
+    let (mut repo, sessions) = shelf(&damaged);
+    let mut all = NAMES.map(|name| {
+        let opened = sessions.open(&repo, name, drifting(0), &damaged.store, LIMITS);
+        (name, opened.unwrap().unwrap())
+    });
+    for turn in 0..3 * MORE {
+        // Both have gone on for a while, and go on after it.
+        if turn == MORE {
+            assert_eq!(all[0].1.admit(&receipt), Ok(true));
+        }
+        if turn == 2 * MORE {
+            // One that was opened before holds what it took from the wrong results.
+            for (name, session) in &mut all {
+                let opened = sessions.open(&repo, name, drifting(0), &damaged.store, LIMITS);
+                *session = opened.unwrap().unwrap();
+            }
+        }
+        for (name, session) in &mut all {
+            tell(session, turn);
+            sessions.save(&mut repo, name, session).unwrap();
+            // At once, since a later save puts a count right that this one left wrong.
+            let lineage = repo.lineage();
+            let db = Connection::open(damaged.file()).unwrap();
+            let tx = db.unchecked_transaction().unwrap();
+            for name in NAMES {
+                let serving = tables::audit(&tx, &lineage, name).unwrap();
+                assert!(serving.lost.is_empty() && serving.stranded.is_empty());
+            }
+        }
+        tell(&mut right, turn);
+        for name in NAMES {
+            sessions.look(&repo, name).unwrap().unwrap();
+        }
+    }
+    drop((repo, sessions, all));
+    assert!(is_sound(&damaged));
+    let right = seen(&right);
+    for name in NAMES {
+        assert_eq!(
+            settled(open(&damaged, name).unwrap(), &graph),
+            right,
+            "{name}"
+        );
+        let (repo, _) = shelf(&damaged);
+        let lineage = repo.lineage();
+        drop(repo);
+        let mut db = Connection::open(damaged.file()).unwrap();
+        let tx = db.transaction().unwrap();
+        let serving = tables::audit(&tx, &lineage, name).unwrap();
+        assert!(
+            serving.lost.is_empty() && serving.stranded.is_empty(),
+            "{name}"
+        );
+        assert!(serving.other_methods.is_empty(), "{name}");
+    }
+}
