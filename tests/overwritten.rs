@@ -219,8 +219,16 @@ fn go_on(
             let to = format!("beside {turn}");
             if let Err(why) = now.repo.publish(&to, &beside, &[]) {
                 refused = Some((turn, format!("{why:?}")));
-                let next = now.sessions.save(&mut now.repo, "main", &mut session);
-                assert!(is_anew || next.is_err(), "{why:?}, then {next:?}");
+                // A list of the repository that is not whole refuses only what needs it, as
+                // in v0.9.0. Whatever the sessions do then, nothing may be lost.
+                let is_list = matches!(why, Failure::Damaged(_));
+                for tick in 0..5 {
+                    let told = [(PROMPT, f64::from(tick) / 7.0), (WAITS, 1.0)];
+                    session.observe(&graph, told).unwrap();
+                    session.settle(&graph).unwrap();
+                    let next = now.sessions.save(&mut now.repo, "main", &mut session);
+                    assert!(is_anew || is_list || next.is_err(), "{why:?}, {next:?}");
+                }
                 break;
             }
         }
