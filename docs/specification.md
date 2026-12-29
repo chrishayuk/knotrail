@@ -211,7 +211,7 @@ Both count operations, reads, the cost that the consumer declares, bytes of resu
 
 **Not covered:** memory, time, work inside the consumer's code beyond the cost it declares, and saving. `Sessions::with_most_written` bounds a save. `commit.segment()` gives the bytes of a commit's own part. That is no bound for a publication: `publish` also writes whatever the commit shares with something that was never published in this repository, such as an earlier trial.
 
-**The goal for every release:** what a call costs follows from the work that it affects, and not from the age of the session, the size of the graph or the number of other sessions. Opening and saving do not reach it yet, since they read the whole log of the session. [Limits on memory](compute.md#limits-on-memory) bound most of what a session holds, and not all of it.
+**The goal for every release:** what a call costs follows from the work that it affects, and not from the age of the session, the size of the graph or the number of other sessions. Opening does not reach it yet, since it reads the whole log of the session, and so does the first save after it. [Limits on memory](compute.md#limits-on-memory) bound most of what a session holds, and not all of it.
 
 ### Limits
 
