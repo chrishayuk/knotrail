@@ -2,25 +2,41 @@
 
 ## Unreleased
 
+**v0.10.0: long runs in less memory, and no trust in what was learned from a wrong result.** A session can hold the results of some ticks only, read its evidence and graphs again from the repository, and open within the same limits. Changes in a growing graph and corrections of the recent past take fewer instructions. A computation that was found to be wrong is not forgotten by a restart.
+
+**Memory is not completely bounded yet.** A session that runs or is opened still holds about 72 bytes for each tick, and more while it opens. [What the limits cover](docs/compute.md#limits-on-memory).
+
+Files of v0.9.0 open, and v0.9.0 opens files of this version. Two tables are new and optional, and [what v0.9.0 does not know of them](docs/compute.md#limits-on-memory) costs computation. **Look for [commits that v0.9.0 left out](docs/compute.md#commits-that-v090-left-out)** if you ever rebased an evolution on a commit that it had learned itself.
+
+### Added
+
+- **Limits on memory:** `Options::held_ticks` for results, `Options::held_evidence` for what was observed, and `Store::hold_at_most` for graphs. By default nothing is limited. No answer, cause or commit depends on them, and neither does the logical work that a call is charged. What a call restores is counted apart, as `Spent::restoring`.
+- **Opening keeps to the same limits.** The log is read once, one entry at a time, and one checkpoint after another. Results outside `held_ticks` are not read. [How](docs/bounded-opening.md).
+- `Session::held_from` says from which tick on results stay, and what `Session::demand` was asked for can be read until the next call, however old it is.
+- **`Session::settle` says how far it came.** If a limit ends it, `Session::settling` gives the tick, and the next call goes on there.
+- `Evolution::trust` and `Evolution::learn_again`, for an evolution that learned from a wrong result. See below.
+- `Graph::occurrence` returns `None` for one that the graph does not have, and an error if that cannot be told.
+
 ### Changed
 
-- **Breaking: `Error::Incomplete` is new, and `Error::Missing` now only says that what was asked for is not there.** If a store lacks an object that a graph names, that says nothing about whether an occurrence exists. Before, it was said to be missing, and `merge`, `revert` and `requalify_at` could take it for a conflict or for a replacement that never was there. That happened for example with commits of a saved evolution that another process had corrected and compacted. In v0.9.0. The C interface calls it `incomplete`.
-- **Breaking: what an evolution learned is in doubt once a result was found to be wrong,** in it or in any session of the repository, and that is known after every restart. It can be read and saved, and every change is refused as `Refusal::Doubtful`. `Evolution::trust` says so. `Evolution::learn_again` learns all graphs again, in as many calls as the budget needs, and the next save completes it. If not even one tick fits, `Refusal::NoProgress` says how much it needs at least. The graphs from before keep a branch, `knotrail/replaced/…`. In v0.9.0 a restart forgot the doubt.
-- **`Repository::recover` makes the table of refutations again from the logs** if SQLite finds anything wrong in it, and says so as `Recovered::doubt_again`. Until then such a repository can be opened, and every save is refused as `Failed::File`.
+- **Breaking: `Session::observed` can fail,** since what was observed can be read again from the repository. Each item is a `Result`.
+- **Breaking: what an evolution learned is in doubt once a result was found to be wrong,** in it or in any session of the repository, and that is known after every restart. It can be read and saved, and every change is refused as `Refusal::Doubtful`. `Evolution::learn_again` learns all graphs again, in as many calls as the budget needs, and the next save completes it. The graphs from before keep a branch, `knotrail/replaced/…`. In v0.9.0 a restart forgot the doubt.
 - **After a refutation a session gives up what was saved of its results, and a checkpoint counts only if it was made after that.** `Standing::is_doubted` says so. In v0.9.0 a session could take a wrong result back from a checkpoint of its own that had been verified with the same broken operation.
-- **A learned graph that could not be read just then is no longer taken for lost.** Opening is refused as `Error::Unread`, and nothing is learned again. The same holds for the commits of a checkpoint. In v0.9.0.
+- **Breaking: a call that a limit is too small for is refused as `Refusal::NoProgress`,** with what the next step needs. Before, that was `Refusal::Budget` without a size, and calling again did not help.
 - **Breaking: `Error::Incomplete` is new, and `Error::Missing` now only says that what was asked for is not there.** If a store lacks an object that a graph names, that says nothing about whether an occurrence exists. Before, it was said to be missing, and `merge`, `revert` and `requalify_at` could take it for a conflict or for a replacement that never was there. That happened for example with commits of a saved evolution that another process had corrected and compacted. In v0.9.0. The C interface calls it `incomplete`, and Python has `Incomplete`.
 - **Breaking: `Error::Lost` is new.** `Session::blockers`, a panel of a substitution, the C interface, Python and `knotrail live` said `Missing` for a result that was let go or lost, although it can be computed again.
-- `Graph::occurrence` is new. It returns `None` for one that the graph does not have, and an error if that cannot be told.
-- **`Session::settle` says how far it came.** If the limit on restoring or the budget for physical work ends it, `Session::settling` gives the tick, and the next call goes on there. If a limit is too small for even one step, the call is refused as `Refusal::NoProgress`, with what the step needs. Before, that was `Refusal::Budget` without a size. With `Options::held_ticks` it restores only what stays afterwards, and `Session::held_from` says from which tick on that is.
-- With `Options::held_ticks`, what `Session::demand` was asked for can be read until the next call, however old it is.
-- A session that was saved with something in doubt is charged for it after an opening also if a limit on held ticks had dropped results that were saved before. They counted as one with what was in doubt, and nobody was charged for either.
+- **`Repository::recover` makes the table of refutations again from the logs** if SQLite finds anything wrong in it, and says so as `Recovered::doubt_again`. Until then such a repository can be opened, and every save is refused as `Failed::File`. It leaves out the table of what a limit dropped in the same way, as `Recovered::dropped_again`. Then nothing is known of those places, and a call pays for more and never for less.
+- **Trying one change after another takes about half the instructions.** This is for `Session::probe` and `Evolution::probe`. A session now keeps what a trial read of the graph for the next one, up to about 16 MiB for each session. It also finds results by the first word of their cause, and looks up and copies less for each operation. On a board of 1,723 operations a trial went from 7.72 to 3.43 million instructions, and on a chain of 200 it takes about 38% fewer. A program outside this repository saw about the same as the board. Values, causes, provenance, traces, budgets and stored bytes are meant to stay the same, and what a trial reads is charged as before, also when it was kept. Nothing in the API changes. See [the figures](docs/performance.md#trying-one-change-after-another).
+- **A tick on a graph that learns, and a correction of recent ticks, take fewer instructions.** What was read of the graph is kept from one commit to the next where the two are alike, and a change in the past is followed only where it reaches.
 
 ### Fixed
 
 - **Fix a save that said it was done and left out commits.** An evolution that was rebased on a commit it had learned itself, and that no save had written yet, was saved without what that commit builds on. The file could be opened, but its check said that it was damaged, and it could not be compacted. A save now writes all of it, or is refused as `Failed::Unpublished`. In v0.9.0.
-- **Files that v0.9.0 left without such commits can be mended.** `Sessions::open_evolution` refuses them as `Unopened::Lacking` and says how. In a copy, `Log::evolution` learns the commits again from the log, with the same names, and `Repository::compact` with the same store writes them. The evidence and the log stay as they are. [How to recognise and rescue such a file](docs/compute.md#commits-that-v090-left-out).
+- **Files that v0.9.0 left without such commits can be mended.** `Sessions::open_evolution` refuses them as `Unopened::Lacking` and says how. In a copy, `Log::evolution` learns the commits again from the log, with the same names, and `Repository::compact` with the same store writes them. Nothing is mended without being asked. [How to recognise and rescue such a file](docs/compute.md#commits-that-v090-left-out).
+- **Fix a session that opened with a result it never had.** If another one had saved a different result for the same cause, it took the place of the first, also for the session that had saved that one. This happens only if an operation gives two results for one cause. Now [neither is kept](docs/compute.md#saving-in-the-repository) and both sessions compute it again. In v0.9.0.
 - **Fix a right evolution that could be refuted for good.** `Log::verify_evolution` compared graphs from before a `rebase` too. If one of them had been wrong, or had room for a correction that the right one has not, the receipt said that the checkpoint was wrong. An evolution is now followed from its last rebase, with all evidence from before. If some of that has no place on the graphs learned there, the receipt names it. In v0.9.0.
+- **A learned graph that could not be read just then is no longer taken for lost.** Opening is refused as `Error::Unread`, and nothing is learned again. The same holds for the commits of a checkpoint. In v0.9.0.
+- A session that was saved with something in doubt is charged for it after an opening also if a limit on held ticks had dropped results that were saved before. They counted as one with what was in doubt, and nobody was charged for either.
 
 ## [v0.9.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.9.0) — 2026-12-28
 
@@ -120,10 +136,6 @@ Another defect was found by stopping a process at every call:
 - **`Verdict::Preferred`** is for a replacement that behaves otherwise on purpose, because [the consumer's own objective](docs/substitution.md#a-preference) prefers it. It names the objective and both scores, is published, and never looks like an accepted one. `Panel` and `Tolerant` do not return it. A `match` on `Verdict` needs an arm for it.
 - **`Panel::from` judges a replacement from the tick at which it is taken up.** Up to there both versions run on the original, and then the candidate is taken up as an evolution would do it. This finds the wrong values that a trial from the first tick cannot see. `Tolerant` works on top of it. An evolution still does not look at receipts, and nothing checks that [enough ticks were judged](docs/substitution.md#taken-up-at-a-later-tick).
 - **A trial reports the work of both versions,** as `Side::effort`: operations examined, run and reused.
-
-### For v0.10, not part of v0.9
-
-- **Trying one change after another takes about half the instructions.** This is for `Session::probe` and `Evolution::probe`. A session now keeps what a trial read of the graph for the next one, for one commit and up to about 16 MiB. It also finds results by the first word of their cause, and looks up and copies less for each operation. On a board of 1,723 operations a trial went from 7.72 to 3.43 million instructions, and on a chain of 200 it takes about 38% fewer. A program outside this repository saw about the same as the board. Values, causes, provenance, traces, budgets and stored bytes are meant to stay the same, and what a trial reads is charged as before, also when it was kept. Nothing in the API changes. See [the figures](docs/performance.md#trying-one-change-after-another).
 
 ### Documents
 
