@@ -230,3 +230,32 @@ impl<V> Window<V> {
         given_up
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compute::{Budget, Options, Work};
+
+    #[test]
+    fn a_limit_that_only_foresight_meets_does_not_end_the_call() {
+        let physical = Work {
+            reads: 3,
+            ..Work::UNLIMITED
+        };
+        let budget = Budget {
+            physical,
+            ..Budget::UNLIMITED
+        };
+        let mut meter = Meter::default();
+        meter.set_limits(&Options {
+            budget,
+            ..Options::DEFAULT
+        });
+        let mut window = Window::<u64>::default();
+        let foreseen = window.foresee(&meter, |_| meter.read::<()>(4));
+        assert!(matches!(foreseen, Ok(None)));
+        // What did not fit was not counted.
+        assert!(meter.read::<()>(3).is_ok());
+        assert!(meter.read::<()>(1).is_err());
+    }
+}
