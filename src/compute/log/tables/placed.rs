@@ -34,7 +34,10 @@ pub(in crate::compute) fn derive<O: Operations, T>(
     session: &Session<O>,
     add: impl FnOnce(&mut Ledger<'_>) -> Result<T, Failed>,
 ) -> Result<T, Failed> {
-    let forgotten = match put.drops_results {
+    // The refutation took all of its rows, and one in doubt gets none here. So an older version
+    // shared its results since, and others can hold them by now.
+    let was_shared = put.was_in_doubt && ledger.tally(put.known.id).rows > 0;
+    let forgotten = match put.drops_results || was_shared {
         true => ledger.forget(),
         false => Ok(()),
     };

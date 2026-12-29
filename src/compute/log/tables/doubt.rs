@@ -475,6 +475,11 @@ fn may_stay(
     if !is_vouched(tx, refuted)? {
         return Ok(false);
     }
+    // v0.10.0 and v0.10.1 dropped all results after a refutation and left a zero here. They
+    // could share those of an evolution in doubt afterwards, and nothing tells which.
+    if refuted != NOTHING && epoch_of(tx)? == Some(0) {
+        return Ok(false);
+    }
     let is_known = established.is_some() && established == derived_digest(tx, RESULTS)?;
     are_established(tx, refuted != NOTHING && !is_known)
 }

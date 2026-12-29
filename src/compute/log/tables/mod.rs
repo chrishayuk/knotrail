@@ -483,6 +483,8 @@ pub(in crate::compute) struct Put {
     /// Whether every shared result goes, because one was found to be wrong now, or
     /// because somebody wrote some who did not know of one.
     drops_results: bool,
+    /// Whether this is an evolution that nothing vouched for until this save.
+    was_in_doubt: bool,
     /// The number and the digest of each.
     new: Vec<(u64, Pin)>,
     /// The last entry before this save.
@@ -682,7 +684,13 @@ where
         last: (row.entries - 1, row.last),
         old: completing,
     });
-    let is_doubtful = session.is_doubtful() && completing.is_none();
+    // This decides from what the save itself found, since the session hears of it only when all
+    // is written. The next evolution would learn from what is shared until then.
+    let now = doubt.refutations();
+    let is_trusted = match session.subject() {
+        Subject::Session => now.is_some(),
+        _ => now == Some(NOTHING) || recovered.is_some(),
+    };
     Ok(Put {
         saved: state.notes.saved((first.digest(), &last), row.ticks),
         known,
@@ -696,10 +704,13 @@ where
             recovered,
         },
         drops_results: is_refuting || !doubt.is_vouched(),
+        was_in_doubt: session.subject() != Subject::Session
+            && now != Some(NOTHING)
+            && (recovered.is_none() || completing.is_some()),
         doubt: Some(doubt),
         trusted,
         source: session.source().cloned(),
-        is_shared: is_sound && !is_doubtful,
+        is_shared: is_sound && is_trusted,
         filed,
         new,
         before: before_new,

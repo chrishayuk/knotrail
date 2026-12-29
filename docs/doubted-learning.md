@@ -67,15 +67,19 @@ N4. If F is the same and the tally of the results is not, somebody wrote who doe
 
 N5. After a refutation all results are compared with their tally, which takes longer the more there are. A save leaves that out if the one before it through the same `Repository` compared them or wrote them itself, and nobody else has written since: `PRAGMA data_version` is the same, the tally is the same, and the pages show that nothing was written over. After a save the lookups take over what it left, if nobody has written until they see a fixed state. **Whatever is not certain costs a comparison:** the first save after opening, one after a write of somebody else, one after a save that failed, and one that does not know the pages of the file.
 
-N6. A session that neither saves nor looks anything up is not told. The documents say so. They also say that after a refutation every process should move to v0.10: beside v0.9.0 it is safe and shares nothing.
+N6. A session that neither saves nor looks anything up is not told. The documents say so. They also say that after a refutation every process should move to v0.10.2: beside v0.9.0 it is safe and shares nothing, and v0.10.0 and v0.10.1 can share what is in doubt (R1).
 
 ## Results and checkpoints
 
-R1. A Doubtful session shares no result.
+R1. A Doubtful session shares no result. **The save decides that from what it finds itself, before it shares anything,** and not from what the session knew before. An evolution shares only if nothing was refuted or this save finds that something vouches for it. If the refutations are not known, nobody shares. v0.10.0 and v0.10.1 asked the session, which hears of the doubt only after the save, so its first save shared.
 
 R2. While there is a refutation, a checkpoint counts only if its entry is after the entry of recovery. This is decided before the first value is shown.
 
 R3. Shared results are dropped by learning again if the tally differs, or by a call of the user. Otherwise each session that learns again would take away what the recovered ones shared. A lookup that finds another tally drops nothing.
+
+R4. **Two signs tell that an older version shared results of a Doubtful one.** If there is a refutation and the `turn` of the shared results is 0, v0.10.0 or v0.10.1 dropped them last, since this version leaves another number. Then nobody vouches for them, and the next save drops them. And a Doubtful evolution has no rows, since the refutation dropped them and it gets none, so if it has some, its save drops all shared results. Neither sees what v0.10.1 shares from an evolution in a file of this version if that evolution learns again there as well.
+
+R5. A refutation names a tick and a place or a commit, and no cause, operation or version. It is the first difference, and what caused it can lie further up. So the results of the operation that was wrong cannot be held back, neither for an evolution that was begun after the refutation nor for a session without learning.
 
 ## Sessions without learning
 
