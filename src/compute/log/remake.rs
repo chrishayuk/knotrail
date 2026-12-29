@@ -591,7 +591,8 @@ impl Log {
     ///
     /// It first tries to do without them. If a tick from before turns out to be needed, for
     /// example because a use with a longer delay was learned, it begins again and goes over all
-    /// of them. Each attempt has the whole budget and asks the stop function, so the physical
+    /// of them. It also does so before it says that there is a difference, and before it
+    /// refuses, unless the caller stopped it. Each attempt has the whole budget and asks the stop function, so the physical
     /// work can be up to twice what the budget allows. The logical work is that of one
     /// attempt, and what comes of it is the same.
     pub fn verify_evolution<O, C>(
@@ -618,15 +619,14 @@ impl Log {
         // what is computed there tells, so this tries it, with all of the budget.
         let tried = (options.clone(), budget.clone());
         let borrowed = Borrowed(&ops);
-        match self.verified(entry, borrowed, codec, store, tried, true)? {
+        let tried = self.verified(entry, borrowed, codec, store, tried, true)?;
+        if let Some(made) = tried.counts() {
+            return made;
+        }
+        match self.verified(entry, ops, codec, store, (options, budget), false)? {
             Verified::Done(made) => made,
-            Verified::LacksPast => {
-                match self.verified(entry, ops, codec, store, (options, budget), false)? {
-                    Verified::Done(made) => made,
-                    // Nothing is left out here.
-                    Verified::LacksPast => Err(Unread::Damaged { entry }.into()),
-                }
-            }
+            // Nothing is left out here.
+            Verified::LacksPast => Err(Unread::Damaged { entry }.into()),
         }
     }
     /// Make a checkpoint again. The short way knows no tick before the one that it starts from.
@@ -925,6 +925,21 @@ pub(super) enum Verified<E> {
     Done(Result<Receipt, Unmade<E>>),
     /// It needed a tick that this way does not know, so nothing counts that it found.
     LacksPast,
+}
+impl<E> Verified<E> {
+    /// What counts of the way that knows no earlier tick: that there is no difference, and
+    /// that the caller stopped it. **A finding refutes a checkpoint and a refusal leaves it
+    /// without a receipt,** so neither is given out before the other way has come to it too.
+    fn counts(self) -> Option<Result<Receipt, Unmade<E>>> {
+        match self {
+            Self::Done(made) => Some(made).filter(|made| match made {
+                Ok(receipt) => receipt.finding.is_none(),
+                Err(Unmade::Refused { refusal, .. }) => matches!(refusal, Refusal::Stopped),
+                Err(_) => false,
+            }),
+            Self::LacksPast => None,
+        }
+    }
 }
 impl Start {
     /// The commits that have to be compared.

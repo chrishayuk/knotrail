@@ -296,6 +296,11 @@ impl<O: Operations> Session<O> {
     /// made from the first of these. **It knows its ticks only from that one on.** Whoever
     /// needs an earlier one is refused and sets the flag, and then nothing counts that came
     /// of this session. See [`super::past`].
+    ///
+    /// A limit on the ticks that are held keeps as many as the longest delay reads back. The
+    /// delays are those of the whole graph at the first tick that is known and of all that is
+    /// learned from there. If one were missing, too much would be let go of, and restoring it
+    /// would ask for an earlier tick. So that costs time and confirms nothing.
     pub(super) fn run_since(
         &mut self,
         store: &crate::ordered2::Store<'_>,
