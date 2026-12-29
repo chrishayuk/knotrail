@@ -117,6 +117,12 @@ impl<'a> Saves<'a> {
         assert!(self.held <= room || matches!(self.room, Room::Any));
         sessions
     }
+    /// If a save drops all results because one is damaged, the session gives up what it took of
+    /// them. It computes that again, and this save writes it.
+    fn save_again(&mut self, runs: &mut Runs, store: &Store<'_>) -> Arc<Sessions<Bits>> {
+        runs.settle(store);
+        self.save(runs)
+    }
     /// Make a checkpoint, have it verified and take that in, as somebody does who wants
     /// to go on from there. Returns the room that all was saved with.
     fn mark(
@@ -602,6 +608,9 @@ fn a_tick_after_a_dropped_result_is_right_whatever_the_file_says_of_it() {
                 sessions = way.save(&mut other);
                 way.audit().unwrap();
             }
+            if damage.is_some() {
+                sessions = way.save_again(&mut other, &left);
+            }
             assert!(seen(way.open(&sessions).0.session()) == right, "{at}");
         }
     }
@@ -704,9 +713,16 @@ fn a_tick_after_one_lost_result_is_right_and_so_is_what_is_saved_then() {
                 seen(other.session()) == right,
                 "{evolves} {evaluation:?} {loss}"
             );
-            let sessions = way.save(&mut other);
+            let mut sessions = way.save(&mut other);
             // That repairs it.
             way.audit().unwrap();
+            if is_counted {
+                sessions = way.save_again(&mut other, &left);
+            }
+            assert!(
+                seen(other.session()) == right,
+                "{evolves} {evaluation:?} {loss}"
+            );
             let (saved, _) = way.open(&sessions);
             assert!(
                 seen(saved.session()) == right,
