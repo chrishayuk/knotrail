@@ -954,15 +954,21 @@ pub(in crate::compute) fn open<C: Codec>(
         true => {
             let held = how.held_ticks.max(row.delay.saturating_add(1));
             let from = row.ticks.saturating_sub(held);
-            let read = placed::read(tx, &known, codec, from, stop);
+            owing = owed::found(tx, &known, &row)?.1;
+            let read = match placed::read(tx, &known, codec, from, &owing, stop) {
+                Ok(None) => {
+                    owing = Owing::Unknown;
+                    placed::read(tx, &known, codec, from, &owing, stop)
+                }
+                read => read,
+            };
             match read {
                 // Then nothing is known of what holds. The log is read by itself.
-                Err(failed) if whole::is_malformed(&failed) => Rows::default(),
-                read => {
-                    let rows = read?;
-                    owing = owed::found(tx, &known, &row)?.1.beside(rows.ranges());
-                    rows
+                Err(failed) if whole::is_malformed(&failed) => {
+                    owing = Owing::Unknown;
+                    Rows::default()
                 }
+                read => read?.unwrap_or_default(),
             }
         }
         false => Rows::default(),
