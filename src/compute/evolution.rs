@@ -2,7 +2,7 @@
 use super::{
     budget::Work, editors::Editors, evolution_again::Again, log::Note, session::Which,
     trace::Trace, unwind::concluded, Checked, Checkpoint, Codec, Evaluation, Operations, Options,
-    Receipt, Refusal, Saved, Session, Unadmitted,
+    Receipt, Refusal, Saved, Session, Status, Unadmitted,
 };
 use crate::{
     ordered2::{commit, Commit, Edit, Graph, Occurrence, Store},
@@ -515,9 +515,15 @@ impl<O: Evolve> Evolution<O> {
         trace.extend(self.session.establish(graph, tick, nodes)?);
         let mut edits = vec![];
         for id in self.editors.now() {
-            // An editor that waits has nothing to propose yet.
-            if let Some(value) = self.session.value(tick, *id) {
-                edits.extend(self.session.operations().edits(&graph.get(*id)?, value));
+            match self.session.status(tick, *id) {
+                Some(Status::Value(value)) => {
+                    edits.extend(self.session.operations().edits(&graph.get(*id)?, value));
+                }
+                // It has nothing to propose yet.
+                Some(Status::Pending(_)) => {}
+                // **Nobody knows what it proposes,** and to go on would leave that out of the
+                // graph without a word.
+                Some(Status::Lost) | None => return Err(Refusal::Stuck { node: *id, tick }),
             }
         }
         // All of them are applied, or the call is refused.
