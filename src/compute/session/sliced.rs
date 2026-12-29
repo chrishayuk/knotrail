@@ -9,10 +9,11 @@ use crate::{
     compute::{
         options::Limits,
         pass,
+        step::Context,
         window::{Choice, Window},
         Operations, Place, Refusal, Trace, Work,
     },
-    ordered2::Lookups,
+    ordered2::{Lookups, Store},
     Id,
 };
 use std::collections::BTreeSet;
@@ -62,12 +63,33 @@ impl<O: Operations> Session<O> {
             |place: &Place| !window.rest.contains(*place) && !window.fresh.contains_key(place);
         let places: Vec<Place> = places.into_iter().filter(is_new).collect();
         window.todo.extend(places);
+        loop {
+            let Some(aside) = graph.graph().store().aside() else {
+                return self.look(&context, window, || false);
+            };
+            // Not the one that is open, which reads all of the call in one store.
+            let open = Lookups::new(*graph.graph());
+            let graphs = self.graphs_in(&open).beside(Some(&aside));
+            self.look(&self.context(&graphs), window, || aside.is_full())?;
+            if !aside.is_full() {
+                return Ok(());
+            }
+        }
+    }
+    /// Look at what is left to look at, until there is no more room for the graphs.
+    fn look(
+        &self,
+        context: &Context<'_, '_, O>,
+        window: &mut Window<O::Value>,
+        is_full: impl Fn() -> bool,
+    ) -> Result<(), Refusal<O::Error>> {
         // From the highest tick down, so that most are looked at once.
-        while let Some(place) = window.next() {
+        while !is_full() {
+            let Some(place) = window.next() else { break };
             if !context.stale.contains(place) || window.fresh.contains_key(&place) {
                 continue;
             }
-            let is_paid = window.payer.pays(&context, place);
+            let is_paid = window.payer.pays(context, place);
             let foresees = window.choice;
             let [reads, possible] = match context.lacks(&window.fresh, place, foresees) {
                 Ok(reads) => reads,
@@ -81,7 +103,7 @@ impl<O: Operations> Session<O> {
             window.moved += 1;
             window.looked.insert(place);
             for read in reads {
-                let is_news = is_paid && window.payer.take(&context, read);
+                let is_news = is_paid && window.payer.take(context, read);
                 if is_news || !window.rest.contains(read) {
                     window.todo.insert(read);
                 }
@@ -89,7 +111,10 @@ impl<O: Operations> Session<O> {
             window.more.extend(possible);
         }
         window.foresee(context.meter, |window| {
-            while let Some(place) = window.more.pop_last() {
+            while !is_full() {
+                let Some(place) = window.more.pop_last() else {
+                    break;
+                };
                 let is_there = window.fresh.contains_key(&place)
                     || window.rest.contains(place)
                     || window.extra.contains(place);
@@ -130,71 +155,80 @@ impl<O: Operations> Session<O> {
         let mut reach = self.state.delays.longest;
         // What the call wants and what was there already.
         self.take_in(graph, window, (0, 0), trace)?;
-        while let Some(needed) = window.rest.first_tick() {
-            let first = window
-                .extra
-                .first_tick()
-                .map_or(needed, |tick| needed.min(tick));
-            if first >= window.ceiling {
-                window.ceiling = u64::MAX;
-            }
-            let end = first.saturating_add(size).min(window.ceiling);
-            // Nobody asks for anything before that any more.
-            let from = first.saturating_sub(reach).min(held_from);
-            let mut widens = false;
-            let behind = {
-                let graphs = self.graphs_in(graph);
-                let context = self.context(&graphs);
-                let given_up = window.trim(&context, from);
-                let mut slice = window.rest.within(first, end);
-                slice.retain(|place| {
-                    !window.fresh.contains_key(place) && context.stale.contains(*place)
-                });
-                let behind = window.run(&context, limits, slice, first);
-                if let Ok(chosen) = behind.as_ref() {
-                    widens = window.note_chosen(&context, chosen);
-                }
-                let behind = match behind {
-                    Ok(behind) if behind.is_empty() => {
-                        let ahead = window.look_ahead(&context, limits, (first, end));
-                        ahead.map(|()| behind)
-                    }
-                    behind => behind,
+        while window.rest.first_tick().is_some() {
+            // The graphs of the ticks, read as the call goes.
+            let aside = graph.graph().store().aside();
+            let is_full = || aside.as_ref().is_some_and(Store::is_full);
+            let open = Lookups::new(*graph.graph());
+            while !is_full() {
+                let Some(needed) = window.rest.first_tick() else {
+                    break;
                 };
-                (behind, given_up)
-            };
-            let (behind, given_up) = behind;
-            // Asked for again, these need not run again.
-            given_up.into_iter().for_each(|kept| self.remember(kept));
-            let behind = behind?;
-            self.take_in(graph, window, (first, end), trace)?;
-            let Some((lowest, _)) = behind.first().copied() else {
-                window.rest.cut(end);
-                continue;
-            };
-            // An operation chose something that nobody could foresee. Begin again from
-            // there. Only the names of what this slice reads and of all that was chosen
-            // so stay, and there is one window however often this happens.
-            reach = reach.max(first.saturating_sub(lowest));
-            window.ceiling = window.ceiling.min(first);
-            let mut needs: BTreeSet<Place> = window.chosen.iter().collect();
-            if widens {
-                // Of these only what is certain has been looked at.
-                window.again = std::mem::take(&mut window.rest);
+                let first = window
+                    .extra
+                    .first_tick()
+                    .map_or(needed, |tick| needed.min(tick));
+                if first >= window.ceiling {
+                    window.ceiling = u64::MAX;
+                }
+                let end = first.saturating_add(size).min(window.ceiling);
+                // Nobody asks for anything before that any more.
+                let from = first.saturating_sub(reach).min(held_from);
+                let mut widens = false;
+                let behind = {
+                    let graphs = self.graphs_in(&open).beside(aside.as_ref());
+                    let context = self.context(&graphs);
+                    let given_up = window.trim(&context, from);
+                    let mut slice = window.rest.within(first, end);
+                    slice.retain(|place| {
+                        !window.fresh.contains_key(place) && context.stale.contains(*place)
+                    });
+                    let behind = window.run(&context, limits, slice, first);
+                    if let Ok(chosen) = behind.as_ref() {
+                        widens = window.note_chosen(&context, chosen);
+                    }
+                    let behind = match behind {
+                        Ok(behind) if behind.is_empty() => {
+                            let ahead = window.look_ahead(&context, limits, (first, end));
+                            ahead.map(|()| behind)
+                        }
+                        behind => behind,
+                    };
+                    (behind, given_up)
+                };
+                let (behind, given_up) = behind;
+                // Asked for again, these need not run again.
+                given_up.into_iter().for_each(|kept| self.remember(kept));
+                let behind = behind?;
+                self.take_in(graph, window, (first, end), trace)?;
+                let Some((lowest, _)) = behind.first().copied() else {
+                    window.rest.cut(end);
+                    continue;
+                };
+                // An operation chose something that nobody could foresee. Begin again from
+                // there. Only the names of what this slice reads and of all that was chosen
+                // so stay, and there is one window however often this happens.
+                reach = reach.max(first.saturating_sub(lowest));
+                window.ceiling = window.ceiling.min(first);
+                let mut needs: BTreeSet<Place> = window.chosen.iter().collect();
+                if widens {
+                    // Of these only what is certain has been looked at.
+                    window.again = std::mem::take(&mut window.rest);
+                }
+                let names = window.fresh.range(..(first, 0)).map(|(place, _)| *place);
+                let (ahead, names): (Vec<_>, Vec<_>) =
+                    names.partition(|place| window.ahead.contains(*place));
+                needs.extend(names);
+                if matches!(window.choice, Choice::Lost | Choice::All) {
+                    window.more.extend(ahead);
+                }
+                let given_up = {
+                    let graphs = self.graphs_in(graph);
+                    window.trim(&self.context(&graphs), u64::MAX)
+                };
+                given_up.into_iter().for_each(|kept| self.remember(kept));
+                self.plan(graph, window, needs, false)?;
             }
-            let names = window.fresh.range(..(first, 0)).map(|(place, _)| *place);
-            let (ahead, names): (Vec<_>, Vec<_>) =
-                names.partition(|place| window.ahead.contains(*place));
-            needs.extend(names);
-            if matches!(window.choice, Choice::Lost | Choice::All) {
-                window.more.extend(ahead);
-            }
-            let given_up = {
-                let graphs = self.graphs_in(graph);
-                window.trim(&self.context(&graphs), u64::MAX)
-            };
-            given_up.into_iter().for_each(|kept| self.remember(kept));
-            self.plan(graph, window, needs, false)?;
         }
         Ok(())
     }
