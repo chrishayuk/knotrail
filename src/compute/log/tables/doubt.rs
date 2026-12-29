@@ -287,7 +287,12 @@ fn if_readable<T>(read: Result<T, Failed>) -> Result<Option<T>, Failed> {
 }
 /// Make the table in a copy that lacks it, from the logs.
 pub(super) fn again(tx: &Transaction<'_>) -> Result<(), Failed> {
-    Before::read(tx)?.keep(tx, None)
+    // Nobody compared the results that are there, if any are.
+    let before = Before {
+        vouches: false,
+        ..Before::read(tx)?
+    };
+    before.keep(tx, None)
 }
 /// See [`is_vouched`]. For whoever only reads: nobody does if the table cannot be read.
 pub(super) fn is_vouched_here(tx: &Connection, refuted: Refutations) -> Result<bool, Failed> {
@@ -299,10 +304,12 @@ pub(super) fn is_vouched(tx: &Connection, refuted: Refutations) -> Result<bool, 
     if refuted == NOTHING {
         return Ok(true);
     }
-    match kept(tx)? {
-        Some(kept) => Ok(kept.results == derived_digest(tx, RESULTS)?),
-        None => Ok(false),
-    }
+    // A tally says only that the results are those of then. Whoever wrote it may not have
+    // known of a refutation that came since, and the same results can come back.
+    let kept = kept(tx)?.filter(|kept| kept.list.digest() == refuted);
+    // A tally that is not there is like no other.
+    let results = kept.and_then(|kept| kept.results);
+    Ok(results.is_some() && results == derived_digest(tx, RESULTS)?)
 }
 /// A session that holds nothing from before the last refutation, for its row.
 pub(super) struct Trusted {
@@ -317,6 +324,9 @@ pub(super) struct Trusted {
 pub(super) struct Before {
     list: Option<List>,
     is_vouched: bool,
+    /// Whether the row may speak for the results that are there when it is written. A save
+    /// has dropped them if nobody did before.
+    vouches: bool,
 }
 impl Before {
     pub fn read(tx: &Transaction<'_>) -> Result<Self, Failed> {
@@ -325,6 +335,7 @@ impl Before {
         Ok(Self {
             is_vouched: refuted.map_or(Ok(false), |refuted| is_vouched(tx, refuted))?,
             list,
+            vouches: true,
         })
     }
     pub fn refutations(&self) -> Option<Refutations> {
@@ -361,9 +372,13 @@ impl Before {
             };
             set_row(tx, &trusted.begin, &row.write())?;
         }
+        let results = match self.vouches {
+            true => derived_digest(tx, RESULTS)?,
+            false => None,
+        };
         let kept = Kept {
             sessions,
-            results: derived_digest(tx, RESULTS)?,
+            results,
             list,
         };
         set_row(tx, REPOSITORY, &kept.write())
@@ -392,6 +407,36 @@ mod tests {
             }
         }
         assert_eq!(all[0].digest(), NOTHING);
+    }
+    /// The results are the same as then in each case but the last.
+    #[test]
+    fn a_tally_counts_only_from_whoever_knew_of_all_refutations() {
+        let db = Connection::open_in_memory().unwrap();
+        let derived = "CREATE TABLE knotrail_derived(session INTEGER PRIMARY KEY, digest BLOB)";
+        db.execute_batch(derived).unwrap();
+        let known = list(&[(1, 1)]);
+        let refuted = known.digest();
+        let write = |of: &List, results| {
+            let kept = Kept {
+                sessions: [7; 32],
+                results,
+                list: List(of.0.clone()),
+            };
+            set_row(&db, REPOSITORY, &kept.write()).unwrap();
+        };
+        write(&known, None);
+        assert!(!is_vouched(&db, refuted).unwrap(), "no tally at all");
+        db.execute("INSERT INTO knotrail_derived VALUES(0,?1)", [[8u8; 32]])
+            .unwrap();
+        assert!(!is_vouched(&db, refuted).unwrap(), "none was written down");
+        write(&known, Some([8; 32]));
+        assert!(is_vouched(&db, refuted).unwrap());
+        for other in [list(&[]), list(&[(1, 2)]), list(&[(2, 1)])] {
+            write(&other, Some([8; 32]));
+            assert!(!is_vouched(&db, refuted).unwrap(), "{other:?}");
+        }
+        write(&known, Some([9; 32]));
+        assert!(!is_vouched(&db, refuted).unwrap(), "other results");
     }
     #[test]
     fn a_row_that_was_cut_is_not_read() {

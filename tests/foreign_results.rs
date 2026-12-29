@@ -23,6 +23,8 @@ use std::{
 const FOREIGN: &[u8] = include_bytes!("data/foreign-0.9.0.db");
 /// STAGE=4 in the version that made the table, and STAGE=5 in v0.9.0.
 const REPLACED: &str = "tests/data/replaced-0.9.0.db";
+/// STAGE=6 in the version that made the table, and STAGE=7 in v0.9.0.
+const VOUCHED: &str = "tests/data/vouched-0.9.0.db";
 const ROOMY: u64 = 1 << 20;
 /// What was observed, and what the broken operation made of it.
 const GIVEN: u64 = 77;
@@ -187,7 +189,25 @@ fn make() {
             assert_eq!(made.value(0, 1), Some(&WRONG));
             desk.save("old", &mut made);
         }
-        _ => panic!("STAGE is 1 to 5"),
+        // A save that knows of no refutation writes down what the results are.
+        Ok("6") => {
+            let mut desk = Desk::new(file);
+            let mut old = desk.session(WRONG - GIVEN);
+            desk.observe(&mut old, GIVEN);
+            desk.verify("old", &mut old, None);
+        }
+        // All of them go with a refutation, and then the same come back from a checkpoint.
+        Ok("7") => {
+            let mut desk = Desk::open(file);
+            let mut one = desk.session(0);
+            desk.observe(&mut one, 5);
+            desk.verify("one", &mut one, Some(Finding::Result { tick: 0, node: 1 }));
+            let log = desk.sessions.log(&desk.repo, "old").unwrap().unwrap();
+            let (options, free) = (Options::DEFAULT, Budget::UNLIMITED);
+            let made = log.session(Given(0), &Bytes, &desk.store, options, free);
+            desk.save("old", &mut made.unwrap());
+        }
+        _ => panic!("STAGE is 1 to 7"),
     }
     let db = rusqlite::Connection::open(file).unwrap();
     let end = "PRAGMA wal_checkpoint(TRUNCATE)";
@@ -318,6 +338,28 @@ fn a_result_that_was_replaced_later_is_not_taken() {
         old.settle(&desk.graph()).unwrap();
         assert_eq!(old.value(0, 1), Some(&GIVEN));
     }
+}
+/// The shared results are bit for bit those that this version wrote down once, and since then
+/// somebody was found to be wrong. That they are the same says nothing for them.
+#[test]
+fn the_same_results_do_not_count_again_after_a_refutation() {
+    let scratch = Scratch::new();
+    let file = scratch.0.join("graph");
+    fs::copy(VOUCHED, &file).unwrap();
+    let mut desk = Desk::open(&file);
+    assert!(desk.shared(&file).contains(&WRONG.to_le_bytes().to_vec()));
+    // One that never saved, one that is saved first, and one after other saves.
+    let mut first = desk.session(0);
+    desk.observe(&mut first, GIVEN);
+    assert_eq!(first.value(0, 1), Some(&GIVEN));
+    assert_eq!(desk.ask("new"), Some(GIVEN));
+    let mut old = desk.saved("old");
+    old.settle(&desk.graph()).unwrap();
+    assert_eq!(old.value(0, 1), Some(&GIVEN));
+    desk.save("old", &mut old);
+    assert_eq!(desk.ask("later"), Some(GIVEN));
+    assert!(!desk.shared(&file).contains(&WRONG.to_le_bytes().to_vec()));
+    Repository::check_sessions(&file).unwrap();
 }
 /// Two sessions that ran before their first save have another value each for one cause, so
 /// one of them broke the contract. Nobody was refuted, and nobody can say which it is. The
