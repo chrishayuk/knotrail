@@ -162,8 +162,7 @@ impl Put {
         }
         if sight == Sight::Harmed {
             for one in all.iter().filter(|one| one.id != self.known.id) {
-                let (id, row) = super::read(tx, one)?;
-                whole(tx, id, &row)?;
+                whole(tx, one.id, &super::read_row(tx, one)?)?;
             }
             // What was written there can say the same as before, and has two owners all the same.
             if let Some((said, false)) = damage(tx)? {

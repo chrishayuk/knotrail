@@ -566,9 +566,9 @@ fn a_contradiction_changes_the_count_of_a_session_that_was_not_read() {
     }
     assert_eq!(met, SAVES);
     // Whoever reads all counts finds what is there.
-    let sum = desk.repo.read(|tx| held(tx)).unwrap();
+    let sum = desk.repo.read(held).unwrap();
     desk.repo = Repository::open(&desk.dir.join("graph"), Durability::System).unwrap();
-    assert_eq!(desk.repo.read(|tx| held(tx)).unwrap(), sum);
+    assert_eq!(desk.repo.read(held).unwrap(), sum);
     assert!(desk.repo.read(tables::damage).unwrap().is_none());
     let opened = desk
         .sessions

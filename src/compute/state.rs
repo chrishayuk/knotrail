@@ -7,7 +7,7 @@ use super::{
     evidence::{Correction, Evidence},
     index::{Base, Side},
     log::{Note, Notes},
-    lost::Lost,
+    lost::{Lost, Ran},
     order::Order,
     reach::Difference,
     revisions::Revisions,
@@ -36,6 +36,7 @@ pub(super) struct State<V> {
     /// Computing them restores what the one that never stopped still has, so no call
     /// pays for it.
     pub lost: Lost,
+    pub ran: Ran,
     /// What the last call asked for although it does not stay. These places are lost.
     asked: BTreeMap<Place, Placed<V>>,
     /// Whatever came to be in doubt since somebody set this is at this tick or later.
@@ -150,8 +151,12 @@ struct Trial<V> {
     results: Vec<(Place, Option<Box<Placed<V>>>)>,
     /// Places, and whether they were stale.
     marks: Vec<(Place, bool)>,
-    /// Places that are not lost any more, and whether they were owed.
-    found: Vec<(Place, bool)>,
+    /// Places that were lost before the first change here made them something else, and
+    /// those that were not.
+    was_lost: Stale,
+    was_not_lost: Stale,
+    /// Those of the lost ones that were owed.
+    was_owed: Stale,
     /// How many occurrences were put in doubt at once, where nothing was before.
     whole: Option<u64>,
     revisions: Vec<Redirected>,
@@ -177,12 +182,30 @@ impl<V> Trial<V> {
             delayed: vec![],
             results: vec![],
             marks: vec![],
-            found: vec![],
+            was_lost: Stale::default(),
+            was_not_lost: Stale::default(),
+            was_owed: Stale::default(),
             whole: None,
             revisions: vec![],
             evidence: vec![],
             topics: vec![],
             order: vec![],
+        }
+    }
+    /// Whether a place is lost or owed changes now. None if it was not lost.
+    fn note_lost(&mut self, place: Place, was_owed: Option<bool>) {
+        if self.was_lost.contains(place) || self.was_not_lost.contains(place) {
+            return;
+        }
+        // As ranges, since a change far back reaches long runs of ticks. None of them
+        // speaks for ticks to come.
+        let places = match was_owed {
+            Some(_) => &mut self.was_lost,
+            None => &mut self.was_not_lost,
+        };
+        places.mark([place], u64::MAX);
+        if was_owed == Some(true) {
+            self.was_owed.mark([place], u64::MAX);
         }
     }
     fn changes(&self) -> usize {
@@ -205,6 +228,7 @@ impl<V> State<V> {
             results: Timeline::default(),
             stale: Stale::default(),
             lost: Lost::default(),
+            ran: Ran::default(),
             asked: BTreeMap::new(),
             doubted_from: 0,
             dirty: Dirty::default(),
@@ -236,6 +260,7 @@ impl<V> State<V> {
     /// what is kept for good is noted, with the logical work it was allowed.
     pub fn accept(&mut self, added: Option<u64>, limit: Work) {
         let (trial, told) = (self.trial.take(), self.told.take());
+        self.ran.accept();
         let Some(trial) = trial else { return };
         if let Some(probe) = &mut self.probe {
             probe.done.push(Step { added, trial });
@@ -256,11 +281,13 @@ impl<V> State<V> {
     /// how many there were.
     pub fn undo(&mut self) -> usize {
         self.told = None;
+        self.ran.undo();
         let trial = self.trial.take();
         trial.map_or(0, |trial| self.take_back(trial, |_| ()))
     }
     /// Keep a way back from every call until the probe ends.
     pub fn begin_probe(&mut self) {
+        self.ran.probe(true);
         self.probe = Some(Steps {
             ticks: self.evidence.ticks(),
             done: vec![],
@@ -280,6 +307,7 @@ impl<V> State<V> {
                 self.drop_tick(tick);
             }
         }
+        self.ran.probe(false);
         changes
     }
     /// The result that is known to hold at a place.
@@ -296,6 +324,9 @@ impl<V> State<V> {
     /// Keep some results for whoever asked, until [`State::forget_asked`].
     pub fn hand_out(&mut self, asked: impl IntoIterator<Item = (Place, Placed<V>)>) {
         self.asked.extend(asked);
+    }
+    pub fn take_asked(&mut self) -> BTreeMap<Place, Placed<V>> {
+        std::mem::take(&mut self.asked)
     }
     pub fn forget_asked(&mut self) {
         self.asked.clear();
@@ -327,6 +358,18 @@ impl<V> State<V> {
         };
         places.into_iter().map(|p| (p, before(p))).collect()
     }
+    /// Whether a place was lost when the probe began.
+    pub fn was_lost(&self, place: Place) -> bool {
+        let steps = self.probe.iter().flat_map(|probe| &probe.done);
+        let mut trials = steps.map(|step| &step.trial);
+        // The first note about a place says how it was.
+        trials
+            .find_map(|trial| {
+                let was_lost = trial.was_lost.contains(place);
+                (was_lost || trial.was_not_lost.contains(place)).then_some(was_lost)
+            })
+            .unwrap_or_else(|| self.is_lost(place))
+    }
     fn take_back(&mut self, trial: Trial<V>, mut dropped: impl FnMut(Kept<V>)) -> usize {
         let changes = trial.changes();
         self.delays.longest = trial.longest;
@@ -347,9 +390,15 @@ impl<V> State<V> {
         }
         // Marking them again took them for news.
         let ticks = self.evidence.ticks();
-        for (place, was_owed) in trial.found {
-            self.lost.put_back(place, was_owed, ticks);
-            self.sort_reader(place.1);
+        for place in trial.was_not_lost.places(ticks, &[]) {
+            self.lost.remove(place, ticks);
+        }
+        for place in trial.was_lost.places(ticks, &[]) {
+            self.lost
+                .put_back(place, trial.was_owed.contains(place), ticks);
+        }
+        for (id, ..) in trial.was_lost.ranges() {
+            self.sort_reader(id);
         }
         if trial.whole.is_some() {
             self.stale = Stale::default();
@@ -357,7 +406,7 @@ impl<V> State<V> {
         }
         for change in trial.revisions.into_iter().rev() {
             match change {
-                Redirected::One(tick, pin) => self.set_revision(tick, pin),
+                Redirected::One(tick, pin) => self.revisions.set(tick, pin),
                 Redirected::All(old) => self.revisions = old,
             }
         }
@@ -503,6 +552,15 @@ impl<V> State<V> {
         let fresh = self.stale.mark(places.iter().copied(), ticks);
         // What a change reaches is in doubt for that reason from now on.
         places.into_iter().for_each(|place| self.find(place));
+        if self.results.follows_starts() {
+            // At the last tick, what held before it can stand where nothing was asked for.
+            let held = fresh.iter().filter(|(tick, _)| !is_last(*tick, ticks));
+            for place in held {
+                if self.results.at(*place).and_then(Kept::value).is_some() {
+                    self.ran.note(place.1, place.0, place.0 + 1);
+                }
+            }
+        }
         // Only a mark at the last tick can change what is in doubt there.
         for (_, id) in fresh.iter().filter(|(tick, _)| is_last(*tick, ticks)) {
             self.sort_reader(*id);
@@ -563,8 +621,28 @@ impl<V> State<V> {
             self.sort_reader(place.1);
         }
         if let Some(trial) = &mut self.trial {
-            trial.found.push((place, was_owed));
+            trial.note_lost(place, Some(was_owed));
         }
+    }
+    /// The call has paid for a result for which there is no room. It is lost from now on and
+    /// free, as if the call had held it and dropped it afterwards. Returns what no tick holds
+    /// any more.
+    pub fn pass_by(&mut self, place: Place, has_value: bool) -> Option<Kept<V>> {
+        let ticks = self.evidence.ticks();
+        debug_assert!(self.stale.contains(place) && !is_last(place.0, ticks));
+        // A run that went on until now can still have held here.
+        let held = self.results.origin(place).is_some();
+        let old = held.then(|| self.set_result(place, None)).flatten();
+        self.touch(place);
+        let was_owed = self.lost.remove(place, ticks);
+        self.lost.drop_range(place.1, place.0, place.0 + 1, ticks);
+        if has_value {
+            self.ran.pass(place);
+        }
+        if let Some(trial) = &mut self.trial {
+            trial.note_lost(place, was_owed);
+        }
+        old
     }
     /// A result is there again. **If it was only lost and its row speaks for it, nothing has
     /// changed.** If it counted as changed and went again before a save, the save would
@@ -637,6 +715,8 @@ impl<V> State<V> {
             trial.revisions.push(Redirected::One(tick, old));
         }
         self.revisions.set(tick, pin);
+        self.ran.move_tick(tick);
+        self.accept_moved();
     }
     /// Run this tick and all after it on another commit. There can be no trial
     /// and no result from there on, so everything stays in doubt.
@@ -654,6 +734,14 @@ impl<V> State<V> {
             self.doubt(*id, tick, ticks);
         }
         self.revisions.set_from(tick, pin);
+        self.ran.move_from(tick);
+        self.accept_moved();
+    }
+    /// Outside of a trial nothing takes that back.
+    fn accept_moved(&mut self) {
+        if self.trial.is_none() {
+            self.ran.accept();
+        }
     }
     /// Run every tick so far, and the next one, on the same commit.
     pub fn fix_revision(&mut self, pin: Pin) {
@@ -662,9 +750,14 @@ impl<V> State<V> {
         if let Some(trial) = &mut self.trial {
             trial.revisions.push(Redirected::All(old));
         }
+        self.ran.move_from(0);
+        self.accept_moved();
     }
     /// Returns the correction that undoes this one.
     pub fn correct(&mut self, place: Place, correction: Correction<V>) -> Correction<V> {
+        if matches!(correction, Correction::Replace(_)) {
+            self.ran.supply(place);
+        }
         let old = self.evidence.correct(place, correction);
         if let Some(trial) = &mut self.trial {
             trial.evidence.push((place, old.clone()));
@@ -758,8 +851,11 @@ impl<V> State<V> {
         let ticks = self.evidence.ticks();
         debug_assert!(before < ticks);
         self.lost.tidy();
-        for (node, start, end) in self.results.drop_ended(before) {
+        for ((node, start, end), has_value) in self.results.drop_ended(before) {
             for (from, to) in self.stale.gaps(node, start, end) {
+                if has_value {
+                    self.ran.note(node, from, to);
+                }
                 self.stale.insert(node, from, to, ticks);
                 self.lost.drop_range(node, from, to, ticks);
             }

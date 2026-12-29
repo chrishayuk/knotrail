@@ -7,6 +7,7 @@ use crate::{
     Result,
 };
 use knotrail::{
+    compute::BaseTrust,
     ordered2::{
         audit, diff as differences, verify_history, Failure, Graph, Occurrence, Outgoing, Pack,
         Repository, Store, Verify,
@@ -87,9 +88,45 @@ fn damaged(file: &str, found: &[String], also: Option<String>) -> String {
     }
     said + HELP
 }
+/// Nothing is added while no result was found to be wrong.
+fn with_bases(file: &str, most: usize, mut said: Value) -> Result<Value> {
+    let bases = Repository::check_bases(Path::new(file), most)
+        .map_err(|e| format!("{file} cannot be read: {e}"))?;
+    if !bases.is_empty() {
+        let bases = bases.iter().map(|(session, trust)| base(session, trust));
+        said["bases"] = bases.collect();
+    }
+    Ok(said)
+}
+fn base(session: &str, trust: &BaseTrust) -> Value {
+    let (answer, suspect) = match trust {
+        BaseTrust::NoKnownIssue => ("no known issue", None),
+        BaseTrust::Affected(suspect) => ("potentially affected", Some(suspect)),
+        BaseTrust::Wrong(suspect) => ("confirmed wrong", Some(suspect)),
+        BaseTrust::NotKnown(why) => {
+            return json!({"session": session, "base": "not known", "why": why.to_string()});
+        }
+    };
+    let mut said = json!({"session": session, "base": answer});
+    if let Some(suspect) = suspect {
+        let refuted = suspect.refuted.iter();
+        let refuted = refuted.map(|one| json!({"session": one.session, "receipts": one.receipts}));
+        said["commit"] = json!(hex(suspect.base));
+        said["learned"] = json!(hex(suspect.learned));
+        said["learned_by"] = json!(suspect.session);
+        said["refuted"] = refuted.collect();
+    }
+    said
+}
 impl Opened {
     /// Audit what `read` says and every saved session, and let SQLite check the whole file, whatever came of that.
-    pub fn audited(file: &str, read: impl FnOnce(Self) -> Result<Value>) -> Result<Value> {
+    /// Say too which graphs that sessions were given can come from a wrong result, looking at
+    /// this many commits. That is no damage.
+    pub fn audited(
+        file: &str,
+        most: usize,
+        read: impl FnOnce(Self) -> Result<Value>,
+    ) -> Result<Value> {
         if Kind::of(file).is_ok_and(|kind| kind != Kind::Repository) {
             return Self::check(file).and_then(read);
         }
@@ -100,7 +137,7 @@ impl Opened {
                 Failure::Io(e) => format!("{file} is damaged: {e}"),
                 e => format!("{file} is damaged: {e}"),
             });
-            sessions.map(|()| said)
+            sessions.and_then(|()| with_bases(file, most, said))
         });
         match Repository::check_file(Path::new(file)) {
             Ok(found) if found.is_empty() => said,

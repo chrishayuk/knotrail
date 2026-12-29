@@ -1,5 +1,7 @@
 //! Results found by cause.
 use super::timeline::Kept;
+#[cfg(feature = "sqlite")]
+use super::{bases::Looked, log::tables::Parents};
 use crate::{ordered2::ByPin, Pin};
 use std::{
     collections::{HashSet, VecDeque},
@@ -10,6 +12,13 @@ use std::{
 pub(super) trait Recall<V>: Send + Sync {
     /// For a session that knows of these refutations. See `docs/doubted-learning.md`.
     fn recall(&self, known: Option<Pin>, cause: &Pin) -> Recalled<V>;
+    /// Whether these commits, which a session was given, can come from a wrong result, and
+    /// the refutations that this is about.
+    #[cfg(feature = "sqlite")]
+    fn look_at(&self, bases: &[Pin], parents: Parents<'_>) -> Looked;
+    /// All refutations of now. None if they are not known.
+    #[cfg(feature = "sqlite")]
+    fn refuted(&self) -> Option<Pin>;
 }
 #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
 pub(super) enum Recalled<V> {
@@ -28,6 +37,12 @@ pub(super) struct Lent<'s, V> {
     /// beginning of its next call.
     pub is_refuted: &'s AtomicBool,
 }
+impl<V> Clone for Lent<'_, V> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<V> Copy for Lent<'_, V> {}
 impl<V> Lent<'_, V> {
     pub fn recall(&self, cause: &Pin) -> Option<Kept<V>> {
         if self.is_refuted.load(Relaxed) {

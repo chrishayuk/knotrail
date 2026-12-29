@@ -1,6 +1,5 @@
 //! Operations that edit the graph they run on. Shared by the tests of learning.
 use knotrail::{compute::*, ordered2::*, Pin};
-use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 pub const SOURCE: &str = "Source";
@@ -61,7 +60,7 @@ impl Operations for Toy {
         }
     }
     fn identity(&self, v: &f64) -> Pin {
-        Sha256::digest(v.to_bits().to_le_bytes()).into()
+        knotrail::pin(&v.to_bits().to_le_bytes())
     }
     fn run(&self, call: Call<'_, f64>) -> Result<f64, Blown> {
         self.runs.fetch_add(1, Ordering::Relaxed);

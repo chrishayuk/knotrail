@@ -226,6 +226,64 @@ fn a_first_gap_without_a_list_makes_nothing_free() {
     assert!(!opened.owes());
     assert_eq!(opened.spent().restoring, Work::default());
 }
+/// Write a file again in which the first page of a tree of this table says that it is empty.
+fn empty_root(file: &std::path::Path, table: &str) {
+    let db = rusqlite::Connection::open(file).unwrap();
+    db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+        .unwrap();
+    let root = "SELECT rootpage FROM sqlite_schema WHERE name=?1";
+    let root: u32 = db.query_row(root, [table], |r| r.get(0)).unwrap();
+    drop(db);
+    let mut bytes = std::fs::read(file).unwrap();
+    let page = (root as usize - 1) * 4096;
+    bytes[page + 3..page + 5].fill(0);
+    std::fs::write(file, bytes).unwrap();
+}
+/// The whole list of a session is lost, and so are rows or results, although nothing had a
+/// gap. That looks like a file of v0.9.0, where all without a row is free. What was in doubt
+/// is paid for all the same, and the session says that it does not know better.
+#[test]
+fn a_list_lost_together_with_results_makes_nothing_free() {
+    for lost in ["knotrail_placed", "knotrail_result"] {
+        for (is_page, is_copy) in [(false, false), (false, true), (true, false), (true, true)] {
+            let at = format!("{lost}, a page {is_page}, a copy {is_copy}");
+            let mut world = World::new();
+            let mut session = world.saved(u64::MAX);
+            session
+                .intervene(&world.graph(), TICKS - 1, 1, Some(5))
+                .unwrap();
+            world.save(ROOMY, "one", &mut session);
+            session.settle(&world.graph()).unwrap();
+            let [file, damaged, to] = ["graph", "damaged", "copy"].map(|n| world._dir.0.join(n));
+            let db = rusqlite::Connection::open(&file).unwrap();
+            db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+                .unwrap();
+            std::fs::copy(&file, &damaged).unwrap();
+            for table in [lost, "knotrail_dropped"] {
+                match is_page {
+                    true => empty_root(&damaged, table),
+                    false => {
+                        let db = rusqlite::Connection::open(&damaged).unwrap();
+                        db.execute_batch(&format!("DELETE FROM {table}")).unwrap();
+                    }
+                }
+            }
+            world.repo = Repository::open(&damaged, Durability::System).unwrap();
+            if is_copy {
+                world.repo = world.repo.backup(&to).unwrap();
+            }
+            let mut opened = world.open(u64::MAX);
+            assert!(opened.owes(), "{at}");
+            opened.settle(&world.graph()).unwrap();
+            for tick in 0..TICKS {
+                assert_eq!(opened.value(tick, NODES), session.value(tick, NODES));
+            }
+            let spent = opened.spent();
+            assert_eq!(spent.restoring, Work::default(), "{at}");
+            assert!(spent.logical.operations >= NODES, "{at}");
+        }
+    }
+}
 /// Write a file again in which the last page of a tree of this table has lost half its rows.
 fn hide_rows(file: &std::path::Path, table: &str) {
     let db = rusqlite::Connection::open(file).unwrap();
@@ -277,6 +335,39 @@ fn what_a_backup_could_not_copy_is_paid_for() {
         }
         let paid = if is_listed { NODES } else { TICKS * NODES };
         assert_eq!(opened.spent().logical.operations, paid, "{is_listed}");
+    }
+}
+/// Nobody knows what was in doubt, so all of it is paid for, and once. A call that is
+/// refused halfway pays for what it keeps, and one that is only tried gives all of it back.
+#[test]
+fn what_is_paid_for_stays_so_after_an_undo() {
+    type Undo = fn(&World, &mut Session<Sums>);
+    let refused: Undo = |world, session| {
+        let budget = session.options().budget.clone();
+        session.change_options(|options| options.budget.physical.operations = NODES - 1);
+        let refusal = session.demand(&world.graph(), TICKS - 1, [NODES]);
+        assert!(refusal.is_err());
+        session.change_options(|options| options.budget = budget);
+    };
+    let tried: Undo = |world, session| {
+        session.probe(|probe| {
+            probe.demand(&world.graph(), TICKS - 1, [NODES]).unwrap();
+        });
+    };
+    for undo in [refused, tried] {
+        let mut world = World::new();
+        world.saved(u64::MAX);
+        let mut other = Session::new(Sums, &world.graph(), Options::DEFAULT).unwrap();
+        world.save(0, "other", &mut other);
+        let db = rusqlite::Connection::open(world._dir.0.join("graph")).unwrap();
+        db.execute_batch("DELETE FROM knotrail_dropped").unwrap();
+        let mut opened = world.open(u64::MAX);
+        assert!(opened.owes());
+        let before = opened.spent().logical.operations;
+        undo(&world, &mut opened);
+        opened.demand(&world.graph(), TICKS - 1, [NODES]).unwrap();
+        assert_eq!(opened.spent().logical.operations - before, NODES);
+        assert_eq!(opened.spent().restoring, Work::default());
     }
 }
 /// Somebody lets go of all saved results between two saves. What was dropped from memory

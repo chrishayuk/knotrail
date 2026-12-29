@@ -258,10 +258,13 @@ impl<O: Operations> Session<O> {
             from,
             reason: reason.map(Box::new),
         };
-        match from == 0 && self.state.revisions.is_fixed() {
+        let trace = match from == 0 && self.state.revisions.is_fixed() {
             true => self.revise_all(graph, note),
             false => self.revise_rest(graph, from, note),
-        }
+        }?;
+        #[cfg(feature = "sqlite")]
+        self.look_at_base(graph.store());
+        Ok(trace)
     }
     fn revise_rest(
         &mut self,
