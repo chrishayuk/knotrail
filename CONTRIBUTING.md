@@ -31,6 +31,8 @@ Recovery never makes the original state worse, and no maintenance operation may 
 4. **Otherwise refuse clearly,** by a name that says what is damaged.
 5. **Document the procedure** that somebody follows then.
 
+**Recovery must never introduce incorrect knowledge into an unaffected session, including through shared computational results.** So recovery is tested with healthy sessions and evolutions in the same repository, which go on learning afterwards.
+
 A damage test does not stop at the first answer. It goes on working until maintenance has run by itself, such as the joining of segments, the dropping of results over the limit and the emptying of SQLite's log. Damage that costs nothing at first can spread there.
 
 ## Evidence

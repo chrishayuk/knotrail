@@ -20,6 +20,8 @@ use std::{
 };
 
 const NAME: &str = "main";
+/// One that never met a wrong result.
+const HEALTHY: &str = "healthy";
 const ROOMY: u64 = 1 << 24;
 const FREE: Budget = Budget::UNLIMITED;
 /// Ticks before the result is changed, and after it.
@@ -150,7 +152,7 @@ impl Desk {
         desk.again()
     }
     /// The calls of docs/compute.md. Returns whether the graphs were learned again.
-    fn mend(&mut self, without: Without) -> Result<bool, Box<dyn std::error::Error>> {
+    fn mend(&mut self, name: &str, without: Without) -> Result<bool, Box<dyn std::error::Error>> {
         let sessions = self.sessions.clone();
         let (repository, store) = (&mut self.repo, &mut self.store);
         // 1. Drop what is saved, while nothing is open.
@@ -158,19 +160,19 @@ impl Desk {
             sessions.forget_results(repository)?;
         }
         // 2. With the right operations.
-        let opened = sessions.open_evolution(repository, NAME, Pupil::default(), store, LIMITS)?;
+        let opened = sessions.open_evolution(repository, name, Pupil::default(), store, LIMITS)?;
         let mut evolution = opened.ok_or(knotrail::Error::Missing)?;
         if evolution.trust() == Trust::Unquestioned {
             // 3. Compute it again.
             evolution.settle(store).unwrap();
-            sessions.save_evolution(repository, NAME, &mut evolution)?;
+            sessions.save_evolution(repository, name, &mut evolution)?;
             // 4. A checkpoint of now, also if there are older ones.
             if without != Without::Checkpoint {
                 let now = evolution.checkpoint(store, &Bits).unwrap();
-                sessions.save_evolution_checkpoint(repository, NAME, &mut evolution, &now)?;
+                sessions.save_evolution_checkpoint(repository, name, &mut evolution, &now)?;
             }
             // 5. Verify all of them, the oldest first, up to the first finding.
-            let log = sessions.log(repository, NAME)?;
+            let log = sessions.log(repository, name)?;
             let log = log.ok_or(knotrail::Error::Missing)?;
             for standing in log.standings()?.iter().filter(|one| !one.is_void) {
                 let (entry, ops) = (standing.entry, Pupil::default());
@@ -181,20 +183,22 @@ impl Desk {
                     break;
                 }
             }
-            sessions.save_evolution(repository, NAME, &mut evolution)?;
+            sessions.save_evolution(repository, name, &mut evolution)?;
         }
         // 6. Learn again if there was a finding.
         let is_doubtful = evolution.trust() == Trust::Doubtful;
         if is_doubtful {
             while !evolution.learn_again(store).unwrap().is_complete() {}
-            sessions.save_evolution(repository, NAME, &mut evolution)?;
+            sessions.save_evolution(repository, name, &mut evolution)?;
         }
         Ok(is_doubtful)
     }
 }
 /// A session that does not learn, with a checkpoint that its broken operation made and also
-/// confirmed. Returns whether all its values are right after the calls of docs/compute.md.
-fn session_mended(ticks: u64, verifies: bool) -> bool {
+/// confirmed. **A healthy evolution with fewer ticks is in the same repository,** has its steps
+/// first, and goes on learning when all is done. Returns whether all values of the session are
+/// right after the calls of docs/compute.md, and whether the healthy one is what it always was.
+fn session_mended(ticks: u64, verifies: bool) -> (bool, bool) {
     let scratch = Scratch::new();
     let file: PathBuf = scratch.0.join("graph");
     let mut repo = Repository::create(&file, Durability::System).unwrap();
@@ -214,6 +218,11 @@ fn session_mended(ticks: u64, verifies: bool) -> bool {
     };
     let mut desk = Desk::open_file(scratch);
     let sessions = desk.sessions.clone();
+    let mut healthy = begun(&mut desk.store, 1);
+    sessions
+        .save_evolution(&mut desk.repo, HEALTHY, &mut healthy)
+        .unwrap();
+    drop(healthy);
     let graph = Graph::open(&desk.store, first.pin()).unwrap();
     let mut session = Session::new(broken(), &graph, LIMITS).unwrap();
     told(&mut session, &graph);
@@ -229,6 +238,8 @@ fn session_mended(ticks: u64, verifies: bool) -> bool {
     drop((session, sessions));
 
     // The calls, with the right operations.
+    let mut desk = desk.again();
+    desk.mend(HEALTHY, Without::Nothing).unwrap();
     let mut desk = desk.again();
     let sessions = desk.sessions.clone();
     sessions.forget_results(&mut desk.repo).unwrap();
@@ -263,7 +274,28 @@ fn session_mended(ticks: u64, verifies: bool) -> bool {
     session.settle(&graph).unwrap();
     let mut right = Session::new(Pupil::default(), &graph, LIMITS).unwrap();
     told(&mut right, &graph);
-    seen(&session) == seen(&right)
+    let is_mended = seen(&session) == seen(&right);
+    drop((session, right));
+
+    // Step 7, and then it learns past what the session has.
+    let mut desk = desk.again();
+    let (sessions, store) = (desk.sessions.clone(), &mut desk.store);
+    let ops = Pupil::default();
+    let opened = sessions.open_evolution(&desk.repo, HEALTHY, ops, store, LIMITS);
+    let mut healthy = opened.unwrap().unwrap();
+    assert_eq!(healthy.trust() == Trust::Doubtful, verifies);
+    if verifies {
+        while !healthy.learn_again(store).unwrap().is_complete() {}
+        sessions
+            .save_evolution(&mut desk.repo, HEALTHY, &mut healthy)
+            .unwrap();
+    }
+    for tick in 1..ticks + AFTER {
+        healthy.observe(store, observed(tick)).unwrap();
+    }
+    healthy.settle(store).unwrap();
+    let is_healthy = (commits(&healthy), seen(healthy.session())) == self::right(ticks + AFTER);
+    (is_mended, is_healthy)
 }
 /// How it is after a restart: whether the graphs were wrong before, whether they are wrong now,
 /// whether anything is, and whether they were learned again.
@@ -278,7 +310,7 @@ fn told(which: usize, without: Without) -> Told {
     let mut desk = Desk::misled(which);
     let were_wrong = commits(&desk.evolution()) != graphs;
     let mut desk = desk.again();
-    let again = desk.mend(without).unwrap();
+    let again = desk.mend(NAME, without).unwrap();
     let mut desk = desk.again();
     let mut evolution = desk.evolution();
     assert_eq!(evolution.trust(), Trust::Unquestioned);
@@ -336,7 +368,8 @@ fn without_forgetting_wrong_results_stay() {
 #[test]
 fn a_session_that_does_not_learn_needs_its_checkpoints_verified_too() {
     for ticks in 2..6 {
-        assert!(session_mended(ticks, true), "{ticks}");
-        assert!(!session_mended(ticks, false), "{ticks}: the step can go");
+        assert_eq!(session_mended(ticks, true), (true, true), "{ticks}");
+        // Without the step the session stays wrong, and the healthy one learns from it.
+        assert_eq!(session_mended(ticks, false), (false, false), "{ticks}");
     }
 }
