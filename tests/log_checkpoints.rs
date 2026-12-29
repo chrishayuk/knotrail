@@ -10,7 +10,7 @@ mod logged;
 mod random;
 
 use history::mix;
-use knotrail::{compute::*, ordered2::*, Pin};
+use knotrail::{compute::*, ordered2::*, pin, Pin};
 use learning::{base, build, LEARNED, LIMITS};
 use logged::{bring_back, kept::Kept, seen, Bits, Pupil, CALLS, LINEAGE, PROMPT, TOO_MUCH, WAITS};
 use random::Random;
@@ -367,6 +367,50 @@ fn a_checkpoint_can_stand_anywhere() {
     }
     println!("learned after {before_learning} and before {after_learning}, waiting {waiting}");
     assert!(before_learning > 3 && after_learning > 3 && waiting > 2);
+}
+/// Somebody made up a log whose checkpoint has a tick that nobody observed, with all digests
+/// right. To verify it is refused. The number of the last tick would be one below zero.
+#[test]
+fn a_checkpoint_before_the_first_tick_is_refused() {
+    let mut store = Store::new();
+    let first = build(&mut store, &[], &base(0.0));
+    let graph = Graph::open(&store, first).unwrap();
+    let mut e = Evolution::new(Pupil::default(), &graph, LIMITS).unwrap();
+    let (mut log, saved) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
+    e.hand_over(saved).unwrap();
+    e.observe(&mut store, [(PROMPT, 1.0), (WAITS, 1.0)])
+        .unwrap();
+    save(&mut log, &mut e);
+    let checkpoint = e.checkpoint(&store, &Bits).unwrap();
+    save(&mut log, &mut e);
+
+    let [begin, observed, named] = log.entries() else {
+        panic!("{log:?}")
+    };
+    assert_eq!(observed.kind(), Kind::Observe);
+    // It stands right behind the beginning now, and the entry with it.
+    let mut stands = checkpoint.as_bytes().to_vec();
+    stands[..8].copy_from_slice(&0u64.to_le_bytes());
+    stands[8..40].copy_from_slice(&begin.digest());
+    let digest = pin(&[&b"knotrail.checkpoint.4"[..], &stands].concat());
+    let mut entry = named.as_bytes().to_vec();
+    entry[..8].copy_from_slice(&1u64.to_le_bytes());
+    let at = entry.windows(32).position(|w| w == checkpoint.digest());
+    entry[at.unwrap()..][..32].copy_from_slice(&digest);
+    let sealed = pin(&[&b"knotrail.log.4"[..], &begin.digest(), &entry].concat());
+    let begin = (begin.as_bytes().to_vec(), begin.digest());
+    let mut forged = Log::read([begin, (entry, sealed)]).unwrap();
+    forged
+        .attach(Checkpoint::read(stands, digest).unwrap())
+        .unwrap();
+
+    let ops = Pupil::default();
+    let done = forged.verify_evolution(1, ops, &Bits, &mut store, LIMITS, Budget::UNLIMITED);
+    let refused = done.map_err(|why| format!("{why:?}"));
+    assert!(
+        matches!(&refused, Err(why) if why.contains("Missing")),
+        "{refused:?}"
+    );
 }
 #[test]
 fn a_refuted_checkpoint_takes_those_confirmed_from_it_along() {

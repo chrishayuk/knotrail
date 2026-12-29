@@ -7,6 +7,10 @@
 - **Reading a log with many checkpoints takes much less.** For each one the engine looked through the entries from the end and decoded all that it passed, each time the log was read. A session of 100,000 ticks with a verified checkpoint every 100 took 12.7 million million instructions in training, and takes 1.25 now. Answers, files and refusals are the same.
 - **Holding more ticks costs memory and no work in a session that learns.** At each tick the engine went through all that it knew of older results, which grew with `held_ticks`. 10,000 ticks with 2,000 held take 56 thousand million instructions with their saves in place of 61.
 
+### Fixed
+
+- **Verifying a checkpoint in a log that somebody made up is refused, and does not panic,** if the checkpoint has a tick that nobody observed. Only builds with overflow checks panicked. Others refused it already.
+
 ## [v0.10.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.10.0) — 2026-12-29
 
 **Long runs in less memory, and no trust in what was learned from a wrong result.** A session can hold the results of some ticks only, read its evidence and graphs again from the repository, and open within the same limits. Changes in a growing graph and corrections of the recent past take fewer instructions. A computation that was found to be wrong is not forgotten by a restart.
