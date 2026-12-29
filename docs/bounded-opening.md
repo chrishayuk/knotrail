@@ -10,7 +10,7 @@ A design for v0.10.0 of 2026-12-28, being built. An independent reviewer attacke
 |---|---|---|
 | 1. Session row, first and last entry | Read | The same |
 | 2. Commit of each tick | All held | The same. 32 bytes a tick |
-| 3. Rows of results | Each decoded with its result and held | Each row still checked by its digest, its order and the tally. The result is read and decoded only if the row reaches into the ticks that are kept: the latest `held_ticks`, or as many as the longest delay reads back if that is more. The session row names that delay, also in a file of v0.9.0. For the others only the range is kept. Two ranges are joined only if one begins where the other ends, since what lies between is in doubt and not lost |
+| 3. Rows of results | Each decoded with its result and held | Each row still checked by its digest, its order and the tally. The result is read and decoded only if the row reaches into the ticks that are kept: the latest `held_ticks`, or as many as the longest delay reads back if that is more. The session row names that delay, also in a file of v0.9.0. For the others only the range is kept. Two ranges are joined if one begins where the other ends, or if a list of what was in doubt fits and names nothing between them. Otherwise what lies between can have been in doubt |
 | 4. Log | All bytes held, then all decoded a second time | One pass that checks number, chain and end. An observation goes to the evidence at once, and beyond `held_evidence` only its number and digest stay. All other entries are kept. The codec is called only once the contract is known to be the same, whatever the methods are |
 | 5. Checkpoints | All contents held, then all results that count | Each is read and checked alone. Its digest, methods, predecessor and commits stay. **Results are taken from them exactly when opening without limits does so,** which is if a row is missing or graphs are learned again, and only for places that no row covers. A row that was left out covers its places too. They are read one checkpoint at a time, and those within `held_ticks` are kept, counted back from the tick from which the session goes on. If graphs are learned again, that is the tick of the checkpoint |
 | 6. Graphs, after the transaction | Every commit read into the store, which lets none go meanwhile | In groups, with `Store::trim` after each |
@@ -32,12 +32,23 @@ A running session has the same problem today, since it drops these values after 
 - Results: `Options::held_ticks`. Evidence: `Options::held_evidence`. Graphs: `Store::hold_at_most`. Without these limits all is held, as in v0.9.0, but the log is no longer there twice. In a database in memory nobody can read evidence again, so there all of it stays.
 - **Still growing with ticks:** 40 bytes for number and digest, 32 for the commit, and copies of the commits while opening. That is at least 7 MB at 100,000 ticks. A running session has the first two as well. **So memory is not completely bounded, and no document may say that it is,** before this is gone in v0.10.1.
 - Still growing with their number: corrections, checkpoint heads, ranges that do not join. One checkpoint and one entry have to fit whole.
+- **Measured at `f1430eb2`,** in a release build, with 64 cells, one learned commit at each tick and a save every ten, `held_ticks` 5, `held_evidence` 4,000 bytes and 64 kB of graphs. What opening had at the moment when it had most, in kB, without SQLite's own 5.3 MB, which stay the same:
+
+  | Ticks | Windows of segments | Everything else | The same with a checkpoint every 100 ticks |
+  |---|---|---|---|
+  | 500 | 173 | 272 | 276 |
+  | 2,000 | 524 | 625 | 813 |
+  | 4,000 | 1,060 | 1,077 | 1,550 |
+  | 6,000 | 423 | 1,300 | 1,885 |
+  | 10,000 | 1,379 | 2,326 | 3,460 |
+
+  With and without limits while it was trained, the figures are the same. The last column has 4 cells observed and not 64. **Everything else grows by about 220 bytes a tick, and by 340 with those checkpoints:** the commits and entries of all ticks, several times while opening, and room to grow. That is linear, so opening is not in bounded memory yet. The windows are at most 32 for each segment, 129 kB, and go when segments are joined.
 - **Open until it is joined with the limit within a call** (v0.10/limit-in-call): opening that has to learn graphs again, because a commit or a tick row is lost or the methods changed. It comes in where `open_evolution` calls `Evolution::resume`.
 
 ## What is checked when
 
 - At opening, as today: the whole log, every tick row, every result row with the tally, every checkpoint by its digest.
-- **Later than today:** the content of a result outside `held_ticks`. It is checked when it is looked up by its cause. If it is damaged it is computed again, as today, but `Sessions` counts it then and not at opening. `knotrail audit` finds it at any time.
+- **Later than today:** the content of a result outside `held_ticks`. It is checked when it is looked up by its cause. If it is damaged it is computed again, as today, but `Sessions` counts it then and not at opening. `knotrail audit` finds it at any time. If the list of what was in doubt is gone or damaged, each result that a row names is checked at opening too, and let go of, so that the charge is the same as without a limit.
 - **Then a later call can be charged more than without limits.** Without them, opening sees the damage and takes everything that has no result as lost, and what is lost is restored without a charge. With limits it is not known yet. No answer changes, and it takes damage to the file.
 - **Checkpoints and evidence are excluded from that,** since they may be impossible to replace. What opening without limits decodes of a checkpoint is decoded here too, also what is then not kept. So a value that cannot be read refuses the opening as `Unmade::Value` in the same cases as today, and in no other.
 - Evidence that was filed is compared with the digest in memory when it is read again: `Damaged` or `Unread`, and the call changes nothing. This exists already.

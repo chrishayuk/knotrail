@@ -443,7 +443,7 @@ fn a_row_that_only_names_an_origin_gives_no_trust() {
     let owner = clean.digests(NEW)[0];
     let digest = knotrail::pin(
         &[
-            b"knotrail.doubt.1",
+            b"knotrail.doubt.2",
             &32u64.to_le_bytes()[..],
             &owner,
             &content,
@@ -660,7 +660,6 @@ fn an_edit_that_is_refused_on_the_way_begins_nothing() {
     let mut desk = Desk::new();
     let graph = Graph::open(&desk.store, desk.first).unwrap();
     let mut old = Evolution::new(picky(1.0), &graph, LIMITS).unwrap();
-    drop(graph);
     old.observe(&mut desk.store, [(PROMPT, 2.0)]).unwrap();
     old.intervene(&mut desk.store, 0, PROMPT, Some(1.0))
         .unwrap();
