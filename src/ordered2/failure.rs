@@ -76,24 +76,27 @@ impl fmt::Display for Failure {
             Self::Committed(e) => write!(f, "it was written, and then something failed: {e}"),
             #[cfg(feature = "sqlite")]
             Self::Damaged(part) => {
-                let what = match part {
-                    Damage::Repository => return f.write_str("the repository itself is damaged"),
-                    Damage::Branches => "branches",
-                    Damage::Notes => "notes",
-                    Damage::Sessions => "saved sessions",
-                    Damage::Segments => {
-                        return f.write_str(
+                const KEEP: &str = "To keep what is there, copy the file itself with its log and \
+                                    its packs while nothing has it open";
+                let what =
+                    match part {
+                        Damage::Repository => {
+                            return write!(f, "the repository itself is damaged. {KEEP}")
+                        }
+                        Damage::Branches => "branches",
+                        Damage::Notes => "notes",
+                        Damage::Sessions => "saved sessions",
+                        Damage::Segments => return f.write_str(
                             "the segments in the database are damaged or out of order. Take the \
                              last good backup. Without one, Repository::recover makes a new \
                              repository if only the order is wrong. Otherwise \
                              Repository::restore can save the branches that can still be read",
-                        )
-                    }
-                };
+                        ),
+                    };
                 write!(
                     f,
                     "the list of {what} is damaged. The commits are not concerned, and can be \
-                     opened by their pins"
+                     opened by their pins. {KEEP}"
                 )
             }
             #[cfg(feature = "sqlite")]

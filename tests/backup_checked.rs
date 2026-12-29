@@ -286,6 +286,103 @@ fn what_belongs_to_no_single_table_refuses_a_backup() {
         assert!(matches!(refused, Failure::File(_)), "{what}: {refused:?}");
     }
 }
+/// Each session goes on, and another branch and note are there.
+fn more(file: &Path) {
+    let mut repo = quick(file).unwrap();
+    let mut store = repo.load(Verify::OnRead).unwrap();
+    let sessions = Arc::new(Sessions::of(&mut repo, Bits, 1 << 24).unwrap());
+    for name in NAMES {
+        let e = sessions.open_evolution(&repo, name, Pupil::default(), &mut store, LIMITS);
+        let mut e = e.unwrap().unwrap();
+        for _ in 0..2 {
+            let checkpoint = e.checkpoint(&store, &Bits).unwrap();
+            let saved = sessions.save_evolution_checkpoint(&mut repo, name, &mut e, &checkpoint);
+            saved.unwrap();
+            e.observe(&mut store, [(PROMPT, 0.25), (WAITS, 1.0)])
+                .unwrap();
+            e.settle(&store).unwrap();
+            sessions.save_evolution(&mut repo, name, &mut e).unwrap();
+        }
+    }
+    repo.add_notes(&[note(77)]).unwrap();
+    repo.branch("later", "base").unwrap();
+    drop((repo, sessions, store));
+    let db = Connection::open(file).unwrap();
+    db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+        .unwrap();
+}
+/// The disk lost a write, so one page is an older one, which is whole. **Rows of a table are
+/// gone then, and maybe only an index tells.** An index that has more than its table is no
+/// index that is wrong.
+#[test]
+fn a_page_from_before_takes_no_evidence_along() {
+    let scratch = Scratch::new("before");
+    let file = scratch.file();
+    filled(&file);
+    let old = fs::read(&file).unwrap();
+    more(&file);
+    let new = fs::read(&file).unwrap();
+    let (there, right) = (rows(&file), told(&file));
+    // That opened it, and left the bytes alone.
+    fs::write(&file, &new).unwrap();
+    let mut owner = BTreeMap::new();
+    for (name, root) in trees(&file) {
+        let mut all = vec![];
+        pages(&new, root, &mut all);
+        owner.extend(all.into_iter().map(|page| (page, name.clone())));
+    }
+
+    let (mut refused, mut copied, mut unseen) = (BTreeSet::new(), 0, BTreeSet::new());
+    // Alone, and beside a page of results that hides rows.
+    let also = damages(&file)["knotrail_result"].last().unwrap().clone();
+    for (is_alone, new) in [(true, &new), (false, &also)] {
+        for page in 1..=old.len() / PAGE {
+            let range = (page - 1) * PAGE..page * PAGE;
+            if old[range.clone()] == new[range.clone()] {
+                continue;
+            }
+            let who = owner.get(&page).cloned().unwrap_or_default();
+            let at = format!("{who} at {page}, alone {is_alone}");
+            let mut bytes = new.clone();
+            bytes[range.clone()].copy_from_slice(&old[range]);
+            let dir = Scratch::new("before-one");
+            fs::write(dir.file(), &bytes).unwrap();
+            let Ok(repo) = quick(&dir.file()) else {
+                continue;
+            };
+            let to = dir.0.join("copy");
+            let Ok(copy) = repo.backup(&to) else {
+                drop(repo);
+                refuses(&dir, &at);
+                refused.insert(who);
+                continue;
+            };
+            drop((repo, copy));
+            let now = rows(&to);
+            let evidence = there.iter().filter(|(t, _)| !RESULTS.contains(&t.as_str()));
+            let mut lost = evidence.filter(|(table, rows)| now[*table] != **rows);
+            if let Some((table, _)) = lost.next() {
+                if table == "knotrail_doubt" {
+                    // Neither SQLite nor the audit sees that. The logs say it again.
+                    assert!(told(&to) == right, "{at}: another answer");
+                } else {
+                    // SQLite sees nothing there, and an audit does, also in the copy.
+                    assert!(is_alone, "{at}: {table}");
+                    let seen = Repository::check_file(&dir.file()).unwrap();
+                    assert!(seen.is_empty(), "{at}: {table}, {seen:?}");
+                    assert!(Repository::check_sessions(&to).is_err(), "{at}: {table}");
+                }
+                unseen.insert(who);
+                continue;
+            }
+            copied += 1;
+            assert!(told(&to) == right, "{at}: another answer");
+        }
+    }
+    assert!(refused.contains("knotrail_checkpoint"), "{refused:?}");
+    assert!(copied > 0);
+    println!("refused {refused:?}, copied {copied}, not seen by SQLite {unseen:?}");
+}
 /// What it says is what helps: the file itself can still be copied, and the repository that
 /// met the damage writes no more.
 #[test]
