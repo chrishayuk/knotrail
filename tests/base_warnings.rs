@@ -188,7 +188,7 @@ fn limits_on_memory_leave_out_no_warning() {
         let (all, repo) = (&desk.sessions, &desk.repo);
         let one = all.open_evolution(repo, "one", pupil(0), &mut store, options.clone());
         let one = one.unwrap().unwrap().session().base_trust();
-        let reader = all.open(repo, READER, pupil(0), &mut store, options.clone());
+        let reader = all.open(repo, READER, pupil(0), &store, options.clone());
         [one, reader.unwrap().unwrap().base_trust()]
     };
     assert_eq!(look(&desk), [NONE, NONE]);
