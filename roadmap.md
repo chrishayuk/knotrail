@@ -63,32 +63,43 @@ Available means opt-in, with an API that can change before 1.0 and an experiment
 
 ### Towards v1.0
 
+Released. The [changelog](CHANGELOG.md) has all of it.
+
+| Release | Date | What it brought |
+|---|---|---|
+| **v0.9.0** | 28 December 2026 | One storage format, and computation that persists in one file with its graphs. Checkpoints that are verified, an audit of every saved session, and recovery. Opening still [reads every saved result](docs/performance.md#opening-without-a-limit-is-slower-than-in-v080) unless a limit is set. See the [proposal](docs/storage-0.9.md) it was built from |
+| **v0.10.0** | 29 December 2026 | [Limits on memory](docs/compute.md#limits-on-memory) for long runs, and [doubt that a restart does not forget](docs/compute.md#when-a-result-was-found-to-be-wrong) about what was learned from a wrong result. Trying one change after another takes about half the instructions. Two faults of v0.9.0 repaired that could lose commits or give wrong values |
+
 Planned contents, without dates.
 
 | Release | Focus |
 |---|---|
-| **v0.9** | One storage format, opening without reading everything, and computation that persists. See the [proposal](docs/storage-0.9.md) |
-| **v0.10** | Consumers that run on the engine, computational substitution, and speed where a consumer needs it |
+| **v0.10.1** | Less memory for each tick. In v0.10.0 a session still holds 130 to 170 bytes for each after it was opened, and more than 300 while it opens |
+| **Later in v0.10** | Consumers that run on the engine, computational substitution, and speed where a consumer needs it. This was the plan for v0.10.0, which brought only part of the speed. [What is open](#open-after-v0100) |
 | **v0.11** | Acceleration, interoperability and qualification |
 | **v1.0** | A stable specification, and guarantees that somebody else has verified |
 
 Decided on 27 December 2026:
 
 - **ordered1 goes before v1.0.** The CLI, the Workbench and Cypher queries first move to ordered2 and must answer as before. A converter that stands alone keeps old files readable. The engine no longer has ordered1.
-- **v0.9 may break the saved format once.** The specification is written and reviewed before any code.
+- **v0.9 may break the saved format once.** The specification is written and reviewed before any code. It did, and v0.10.0 opens files of v0.9.0.
 - **Power loss is simulated first.** Real power cuts need hardware that may break. Decided on 28 December 2026: the [full simulation](docs/releasing.md#the-simulated-loss-of-power) is a condition of v1.0 and was left out of v0.9.
 
 Each release before v1.0 also has to leave less behind than it found, by the [rule of one way for each thing](CONTRIBUTING.md#until-version-10-one-way-for-each-thing): v0.9 for how things are stored, v0.10 for how a computation is changed and revised, v0.11 for how it is made faster. Consumers move with it and delete what was replaced.
 
-What v0.9 needed, and what of it is still open, is in [one list](docs/acceptance.md#what-stands-before-v09). Three programs [do their own work on the engine](docs/consumer-qualification.md), which has to be reached before v0.10. After it come these, in this order. The first three are about cost and come before anything new about replacing computations. Each needs a consumer that uses it through the public API:
+What v0.9 needed, as it stood when v0.9.0 was prepared, is in [one list](docs/acceptance.md#what-stands-before-v09).
 
-| For v0.10 | Who needs it | What is known |
+#### Open after v0.10.0
+
+Three programs are to [do their own work on the engine](docs/consumer-qualification.md). That was planned for before v0.10, and no page here shows yet that it was reached. After it come these, in this order. The first three are about cost and come before anything new about replacing computations. Each needs a consumer that uses it through the public API:
+
+| Wanted | Who needs it | What is known |
 |---|---|---|
-| Executions that are prepared once and repeated | A program that tries many changes and keeps few | A study found that most of the cost of such a trial can go with every guarantee kept. No second consumer gained enough from a mode of its own |
+| Executions that are prepared once and repeated | A program that tries many changes and keeps few | A study found that most of the cost of such a trial can go with every guarantee kept. No second consumer gained enough from a mode of its own. **In part in v0.10.0:** a trial after another one [takes about half the instructions](docs/performance.md#trying-one-change-after-another), without a new mode |
 | The cause of an operation with many inputs built from what changed | QLM | Today it is built over all inputs. In a synthetic test with 360 inputs and one that changed, following the change took about 0.8 ms |
 | Changes in memory that are published at chosen points, and not one commit for each step | QLM, for training | About 45 of 50 KB for each step were the steps between, in a synthetic test. A session can move to a copy of the present graph without parents today, at a price that follows the size of the graph. A study recommends one call that lets go of every commit in memory that the named ones do not need. As a trial of 36 lines, not reviewed, it kept 100,000 steps in 296 MB and not 7,171 MB, for 8% more instructions, with equal results. It changes no format |
-| One replacement after another inside a session that learns | QLM and a program that changes its own graph | A session can take up one replacement in [a pull request](https://github.com/chrishayuk/knotrail/pull/132), and a session that learns none |
-| A consumer that learns, saves, stops, goes on and uses what it learned, through the public API alone | A program that changes its own graph | It needs the storage of v0.9 |
+| One replacement after another inside a session that learns | QLM and a program that changes its own graph | A session can take up one replacement in [a pull request](https://github.com/chrishayuk/knotrail/pull/132) that is not merged, and a session that learns none |
+| A consumer that learns, saves, stops, goes on and uses what it learned, through the public API alone | A program that changes its own graph | The storage that it needs came with v0.9.0 |
 | A new branch and its first commit in one write | The command line, for `repoint` on a new branch | Today [these are two writes](docs/cli.md#commands). If the second one fails, the new branch is left at the earlier commit |
 
 ### Goal 3 — Graph evolution
