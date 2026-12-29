@@ -76,12 +76,12 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `digest` | `pin`, which names content by its SHA-256. The features below that store graphs bring it along |
 | `query` | Read-only bounded patterns through a Rust plan or a small Cypher subset, on `ordered2` graphs |
 | `sqlite` | Files. `ordered2::Repository` with branches, and with `compute` also `Sessions`, which saves sessions in the repository of their graphs. Needs a C compiler |
-| `knotrail-cli` | Local commands that query, show, compare, change and audit the graphs of an `ordered2` repository, an offline HTML inspector and experimental live graphs |
+| `knotrail-cli` | Local commands that query, show, compare, change and audit the graphs of an `ordered2` repository, an offline HTML inspector and live graphs, whose directory has an experimental format |
 | `knotrail-convert` | Turns ordered1 snapshots and journals, and repositories of v0.4 to v0.8, into new repositories. Not on crates.io, and built [on its own](docs/cli.md#files-of-earlier-versions) |
 | `ordered2` | Incremental commits, branches, merges, diffs, typed properties and stable edge identities. The format on disk is experimental |
-| `compute` | Runs your operations over a graph and recomputes only what a change can reach. Includes `substitution` (experimental), which replaces part of a graph with evidence |
+| `compute` | Runs your operations over a graph and recomputes only what a change can reach. Includes `substitution`, which replaces part of a graph with evidence |
 
-The parts that need no feature are structures for an application with a graph of its own. Some are settled and some are experimental. See [what you can count on](docs/adopting.md#replace-your-own-graph-structures).
+The parts that need no feature are structures for an application with a graph of its own. All of them are available. Some are settled, and a minor release before 1.0 can change the others. See [what you can count on](docs/adopting.md#replace-your-own-graph-structures).
 
 Run `cargo run --locked -p knotrail --example circuit` for a dependency-free circuit, or see the [branches example](examples/branches.rs) for a graph in a repository. Generate API documentation with `cargo doc --locked --all-features -p knotrail --no-deps --open`.
 
@@ -123,7 +123,7 @@ The [power grid](examples/incremental.rs) opens a reserve line when supply runs 
 
 ### Bring a model in
 
-[Importers](docs/importing.md) turn files in other formats into graphs and leave the weights where they are. The first one reads VINDEX3. It is experimental and only in this repository. An import tells you whether you got a list of arrays or a computation that can run. Most model files today are only the former.
+[Importers](docs/importing.md) turn files in other formats into graphs and leave the weights where they are. The first one reads VINDEX3. It is available in this repository only, is not published, and can change before 1.0. An import tells you whether you got a list of arrays or a computation that can run. Most model files today are only the former.
 
 ## Status
 

@@ -531,7 +531,7 @@ Without a limit the work is nearly the same for one save and for ten. The times 
 
 So save as often as you need to be safe against a stop, and not to make saving cheaper.
 
-A larger page cache for SQLite is not offered as a setting. The cost of keeping long histories is work for v0.10.
+A larger page cache for SQLite is not offered as a setting. Since v0.10.0 a save that goes on from one before [no longer reads the whole log](compute.md#saving-in-the-repository).
 
 ### Opening without a limit is slower than in v0.8.0
 
@@ -546,7 +546,7 @@ A larger page cache for SQLite is not offered as a setting. The cost of keeping 
 | v0.9, 1.5 MB | 308 to 310 | about 0.07 s | 5.1 |
 | v0.9, 0.5 MB | 200 to 201 | about 0.04 s | 3.1 |
 
-So with a long history, set a limit. Opening that reads only what a call needs is planned for v0.10.
+So with a long history, set a limit. Since v0.10.0 opening with [`Options::held_ticks`](compute.md#limits-on-memory) does not read results outside of it. Opening that reads only what a call needs is not done yet.
 
 ### Files and first saves without a limit are larger than in v0.8.0
 
