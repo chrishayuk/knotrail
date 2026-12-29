@@ -276,21 +276,21 @@ A synthetic session of 74 occurrences that learns: 64 cells of 8 bytes, 8 terms 
 
 | | v0.9.0 | With limits |
 |---|---:|---:|
-| Training, with its saves | 643 | 100 |
-| Opening | 466 | 70 |
+| Training, with its saves | 643 | 105 |
+| Opening | 466 | 68 |
 | Correction 1,000 ticks back | 477 | 70 |
-| Correction of the first tick | 3,920 | 70 |
+| Correction of the first tick | 3,920 | 65 |
 
-The 100 MB are short peaks when segments are joined, which no limit bounds.
+The 105 MB are short peaks when segments are joined, which no limit bounds.
 
 **What it costs,** in thousand million instructions of the process:
 
 | | v0.9.0 | With limits |
 |---|---:|---:|
-| Training, with its saves | 910 | 808 |
-| Opening | 80 | 299 |
-| Correction 1,000 ticks back | 0.3 | **639** |
-| Correction of the first tick | 295 | 740 |
+| Training, with its saves | 910 | 809 |
+| Opening | 80 | 306 |
+| Correction 1,000 ticks back | 0.3 | **642** |
+| Correction of the first tick | 295 | 747 |
 
 - **A correction behind `held_ticks` is the price of the limit.** Here the total goes on from its own value, so everything from the first tick on is computed again, however few results change. Without a limit that correction took about two thousand times less. [What helps against that](compute.md#limits-on-memory).
 - **A tick by itself costs more with limits, and here the saves make up for it.** Without its save it took 1.9 million instructions in v0.9.0 and 2.5 with limits in the first 10,000 ticks, and 2.4 and 4.4 in the last.
@@ -301,16 +301,28 @@ The 100 MB are short peaks when segments are joined, which no limit bounds.
 | | Dense, v0.9.0 | Dense, with limits | Checkpoints, v0.9.0 | Checkpoints, with limits |
 |---|---:|---:|---:|---:|
 | Most memory in training, MB | 2,283 | 32 | 253 | 84 |
-| Most memory in opening, MB | 739 | 44 | 276 | 48 |
-| Most memory in a correction of the first tick and its save, MB | 7,865 | 67 | 605 | 74 |
-| Training, thousand million instructions | 3,698 | 2,206 | 13,116 | 12,719 |
-| Opening | 17.9 | 14.5 | 43.0 | 5.5 |
-| Correction 1,000 ticks back | 0.12 | **435** | 0.12 | **40** |
-| Correction of the first tick | 409 | 441 | 26 | 41 |
+| Most memory in opening, MB | 739 | 47 | 276 | 48 |
+| Most memory in a correction 1,000 ticks back, MB | 740 | 58 | 368 | 52 |
+| Most memory in a correction of the first tick and its save, MB | 7,865 | 69 | 605 | 74 |
+| Training, thousand million instructions | 3,698 | 2,184 | 13,116 | 12,719 |
+| Opening | 17.9 | 14.3 | 43.0 | 5.5 |
+| Correction 1,000 ticks back | 0.12 | **433** | 0.12 | **40** |
+| Correction of the first tick | 409 | 439 | 26 | 41 |
 
 **Regular checkpoints get dearer the longer the history is, in both versions.** Training to 50,000 ticks took 1,889 thousand million instructions in v0.9.0 and 1,782 with limits, and to 100,000 ticks 13,116 and 12,719, about seven times as much. The cause is not known yet. So with a history that long, make checkpoints seldom.
 
-Each was run once, on a shared Mac with a load of 20 to 37, so there are no times here. Instructions of the same step differed by 1 to 3% between two builds.
+**Where v0.10 is dearer than v0.9.0, in million instructions.** Everything is observed at each tick, with a save after every ten:
+
+| | 2,000 ticks, v0.9.0 | 2,000, with limits | 10,000 ticks, v0.9.0 | 10,000, with limits |
+|---|---:|---:|---:|---:|
+| A tick at the end, with its part of a save | 31.7 | **37.4** | 59.8 | 57.4 |
+| A save at the end | 292 | **344** | 574 | 544 |
+| The first save after opening | 59 | **103** | 177 | **366** |
+
+- **In a short run a tick and a save take more,** and a save also reads more: it looks at what it wrote and at what stood there before. In a long one it no longer reads the whole log each time, and at 10,000 ticks that has made up for it.
+- **The first save after opening takes about twice as much,** 1.7 to 2.5 times in all plans of 2,000 and of 10,000 ticks, with and without limits.
+
+The figures with limits are those of v0.10.0 as it was before the last changes of documents, commit `caa28c22`. Only the column of checkpoints with limits is from an earlier commit, `0bb73d94`. In the two plans that were measured on both, the figures here differ by at most 5 MB and 3% of the instructions. Each was run once, on a shared Mac under load, so there are no times here.
 
 ## How large the limit on saved results should be
 
