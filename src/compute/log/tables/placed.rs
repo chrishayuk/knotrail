@@ -3,6 +3,7 @@
 use super::{
     go_on,
     ledger::{tallies, tick, Ledger, Row, Tally, RESULTS},
+    owed::{Owing, LISTED},
     results, sql,
     whole::{self, as_derived},
     Failed, Known, Put, Stop,
@@ -145,23 +146,28 @@ pub(in crate::compute) fn vouch<O: Operations>(
     known: &Known,
     session: &Session<O>,
     lacks: bool,
-) -> Written {
+) -> Result<Written, Failed> {
     let state = session.state();
-    let last = state.dirty.last(ledger.turn(known.id));
+    let turn = ledger.turn(known.id);
+    let last = state.dirty.last(turn);
+    let has_gap = state.has_gap(turn);
     let (before, now) = (ledger.gaps_before(known.id), ledger.gaps(known.id));
     let was_short = last.is_some_and(|last| last.is_short || last.gaps != before);
     let is_short = lacks || now != before || was_short;
-    let gaps = match is_short || !state.lost.is_empty() {
-        true => now + 1,
+    let gaps = match is_short || has_gap {
+        true => (now + 1) | LISTED,
         false => 0,
     };
     ledger.set_gaps(known.id, gaps);
-    Written {
-        turn: ledger.next_turn(known.id),
+    Ok(Written {
+        turn: ledger.next_turn(known.id)?,
         changes: state.dirty.changes(),
         gaps,
         is_short,
-    }
+        has_gap,
+        is_listed: false,
+        is_anew: last.is_none(),
+    })
 }
 /// Why a row says nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,16 +185,73 @@ pub(in crate::compute) struct Span<V> {
 }
 /// What the rows of a session say, by occurrence and in the order of ticks.
 pub(in crate::compute) type Spans<V> = Vec<(Id, Vec<Span<V>>)>;
-/// Every row of a session, and what the last save wrote down about them. None if
-/// these are not all of its rows and no others, or not in order. **Then none can be relied
-/// on:** one that is whole can be from an earlier time and speak for a tick for which it
-/// was closed since.
+/// What the rows of a session say.
+pub(in crate::compute) struct Rows<V> {
+    pub spans: Spans<V>,
+    /// Occurrence, first tick and end of rows that ended before the ticks that are
+    /// wanted, in this order. Each row is whole, so something held there. **Whether its
+    /// result is whole nobody has looked at,** unless it is not known who pays for a place
+    /// without a row. Then those with a damaged one are among the others. Two are one here
+    /// if one begins where the other ends, or if there was a result in between too, which
+    /// has no row.
+    pub left_out: Vec<(Id, u64, u64)>,
+    /// What the last save wrote down about all of them. None if these are not all of its
+    /// rows and no others, or not in order. **Then none can be relied on:** one that is
+    /// whole can be from an earlier time and speak for a tick for which it was closed
+    /// since.
+    pub written: Option<Written>,
+}
+/// Rows that are left out, in the order of occurrences and ticks, as few ranges as possible.
+///
+/// A session that saves less often than it holds ticks leaves a hole at each save, so there
+/// can be as many ranges as saves for each occurrence. **A hole can be joined only if a list
+/// fits and does not have it.** Then there was a result, as in what lies around it. Without a
+/// list, or without any gap, it can have been in doubt.
+struct LeftOut<'o> {
+    ranges: Vec<(Id, u64, u64)>,
+    list: Option<&'o Owing>,
+}
+impl<'o> LeftOut<'o> {
+    fn new(owing: &'o Owing, gaps: i64) -> Self {
+        let has_list = matches!(owing, Owing::Listed(_)) && gaps != 0;
+        Self {
+            ranges: vec![],
+            list: has_list.then_some(owing),
+        }
+    }
+    fn add(&mut self, node: Id, first: u64, until: u64) {
+        let is_alike = |end: u64| {
+            let is_free = |list: &Owing| end < first && !list.speaks_of(node, end, first);
+            end == first || self.list.is_some_and(is_free)
+        };
+        match self.ranges.last_mut() {
+            Some((id, _, end)) if *id == node && is_alike(*end) => *end = until,
+            _ => self.ranges.push((node, first, until)),
+        }
+    }
+}
+impl<V> Default for Rows<V> {
+    /// Nothing is known.
+    fn default() -> Self {
+        Self {
+            spans: vec![],
+            left_out: vec![],
+            written: None,
+        }
+    }
+}
+/// Every row of a session. Each is checked and counted, and the result is read if it
+/// holds at this tick or later. None if the list of places without a row has a place for
+/// which a row speaks. Then it is not for these rows. Read them again with
+/// [`Owing::Unknown`], since holes can have been joined by then.
 pub(super) fn read<C: Codec>(
     tx: &Transaction<'_>,
     known: &Known,
     codec: &C,
+    from: u64,
+    owing: &Owing,
     stop: Stop<'_>,
-) -> Result<(Spans<C::Value>, Option<Written>), Failed> {
+) -> Result<Option<Rows<C::Value>>, Failed> {
     let counted = tallies(tx)?.remove(&known.id).flatten();
     let mut are_in_order = true;
     let mut now = Tally::default();
@@ -197,6 +260,14 @@ pub(super) fn read<C: Codec>(
     let mut found: BTreeMap<i64, Option<Kept<C::Value>>> = BTreeMap::new();
     let mut rows = find.query([known.id])?;
     let mut all: Spans<C::Value> = vec![];
+    let mut left_out = LeftOut::new(owing, counted.map_or(0, |tally| tally.gaps));
+    // With a list that fits nobody pays for a place that has a row. Without one a call pays
+    // for every place that no whole result speaks for, so each has to be looked at, as if
+    // there were no limit. It is let go of again.
+    let is_listed = matches!(owing, Owing::Listed(_) | Owing::Never);
+    let is_proven = |number| -> Result<bool, Failed> {
+        Ok(is_listed || results::numbered(tx, codec, number)?.is_some())
+    };
     let mut last = None;
     while let Some(r) = rows.next()? {
         go_on(stop)?;
@@ -204,9 +275,17 @@ pub(super) fn read<C: Codec>(
         are_in_order &= follows(last, node, &row);
         last = Some((node, row.until));
         now.add(&row.digest, row.size());
+        let (first, until) = (tick(row.first), tick(row.until));
+        if owing.speaks_of(node, first, until) {
+            return Ok(None);
+        }
         let held = match row.origin(&known.begin, node) {
             None if row.cause.is_none() => Err(Lost::Missing),
             None => Err(Lost::Damaged),
+            Some(_) if until <= from && is_proven(row.result)? => {
+                left_out.add(node, first, until);
+                continue;
+            }
             Some(origin) => {
                 let kept = match found.entry(row.result) {
                     Entry::Occupied(entry) => entry.into_mut(),
@@ -219,11 +298,7 @@ pub(super) fn read<C: Codec>(
                 placed.ok_or(Lost::Damaged)
             }
         };
-        let span = Span {
-            first: tick(row.first),
-            until: tick(row.until),
-            held,
-        };
+        let span = Span { first, until, held };
         match all.last_mut() {
             Some((id, spans)) if *id == node => spans.push(span),
             _ => all.push((node, vec![span])),
@@ -238,7 +313,11 @@ pub(super) fn read<C: Codec>(
         gaps,
         ..Written::default()
     });
-    Ok((all, written))
+    Ok(Some(Rows {
+        spans: all,
+        left_out: left_out.ranges,
+        written,
+    }))
 }
 /// Whether a row comes after the one before it, of which this is the occurrence and the
 /// end, and begins no earlier than that.
@@ -297,4 +376,52 @@ pub(super) fn compare(tx: &Transaction<'_>, known: &Known, codec: &Pin) -> Resul
     })?;
     let misheld: i64 = tx.query_row(sql::MISHELD, [], |r| r.get(0))?;
     Ok(is_counted(RESULTS, all) && misheld == 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compute::{log::tables::Doubts, stale::Stale};
+
+    const ROWS: [(Id, u64, u64); 6] = [
+        (1, 0, 4),
+        (1, 4, 6),
+        (1, 8, 10),
+        (1, 12, 14),
+        (2, 16, 18),
+        (2, 20, 21),
+    ];
+    fn joined(owing: &Owing, gaps: i64) -> Vec<(Id, u64, u64)> {
+        let mut out = LeftOut::new(owing, gaps);
+        for (node, first, until) in ROWS {
+            out.add(node, first, until);
+        }
+        out.ranges
+    }
+    /// What was in doubt or owed stays apart, and so does every hole of which nobody says
+    /// that there was a result.
+    #[test]
+    fn only_holes_that_a_list_leaves_out_are_joined() {
+        let one = |node, start, end| Stale::of(None, vec![(node, start, end)]);
+        let list = |in_doubt, owed| Owing::Listed(Box::new(Doubts { in_doubt, owed }));
+        let none = || list(Stale::default(), Stale::default());
+        let whole = [(1, 0, 14), (2, 16, 21)];
+        assert_eq!(joined(&none(), LISTED | 1), whole);
+        let doubted = list(one(1, 7, 8), Stale::default());
+        let apart = [(1, 0, 6), (1, 8, 14), (2, 16, 21)];
+        assert_eq!(joined(&doubted, LISTED | 1), apart);
+        let owed = list(Stale::default(), one(2, 18, 19));
+        let apart = [(1, 0, 14), (2, 16, 18), (2, 20, 21)];
+        assert_eq!(joined(&owed, LISTED | 1), apart);
+        let apart = [(1, 0, 6), (1, 8, 10), (1, 12, 14), (2, 16, 18), (2, 20, 21)];
+        // Without a gap a hole was in doubt, whatever a list says.
+        for (owing, gaps) in [
+            (none(), 0),
+            (Owing::Unknown, 1),
+            (Owing::Never, 1),
+            (Owing::Never, 0),
+        ] {
+            assert_eq!(joined(&owing, gaps), apart);
+        }
+    }
 }

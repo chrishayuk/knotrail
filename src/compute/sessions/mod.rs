@@ -18,7 +18,7 @@ use reread::Reader;
 
 use super::{
     bases::Looked,
-    evidence::{Filed, Filing},
+    evidence::{Filed, Filing, Reread},
     log::tables::{self, Failed, Gate, Heard, Ledger, Limit, Listener, Parents, SessionRow, Start},
     memo::{Recall, Recalled},
     unwind::concluded,
@@ -471,9 +471,11 @@ impl<C: Codec + 'static> Sessions<C> {
             if let Some(checkpoint) = checkpoint {
                 tables::keep(gate.tx(), &lineage, name, checkpoint)?;
             }
-            let written = tables::vouch(&mut ledger, known, session, lacks);
+            let before = ledger.turn(known.id);
+            let mut written = tables::vouch(&mut ledger, known, session, lacks)?;
             let (bytes, rows, results) = ledger.written;
             ledger.close()?;
+            written.is_listed = tables::list(gate.tx(), known, session, (before, written.turn))?;
             put.keep_doubt(gate.tx())?;
             put.confirm(gate.tx())?;
             let changed = Changed {
@@ -513,12 +515,16 @@ impl<C: Codec + 'static> Sessions<C> {
     }
     /// How a session gives up saved evidence. None if nobody could read it again.
     fn filing(&self, session: i64, ticks: Vec<(u64, Filed, usize)>) -> Option<Filing<C::Value>> {
-        let source = Arc::new(Reader {
+        let source = self.source(session)?;
+        Some(Filing { source, ticks })
+    }
+    /// Where the log of a session is read again. None if nobody could.
+    fn source(&self, session: i64) -> Option<Arc<dyn Reread<C::Value>>> {
+        Some(Arc::new(Reader {
             db: self.reader.clone()?,
             codec: self.codec.clone(),
             session,
-        });
-        Some(Filing { source, ticks })
+        }))
     }
 }
 impl<C> Sessions<C> {

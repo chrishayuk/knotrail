@@ -353,7 +353,6 @@ impl<V> Timeline<V> {
         runs.filter_map(move |(id, runs)| Some((*id, self.find(&latest(runs, tick)?.cause)?)))
     }
     /// Every occurrence with a run, by ID.
-    #[cfg(feature = "sqlite")]
     pub fn nodes(&self) -> impl Iterator<Item = Id> + '_ {
         self.runs.keys().copied()
     }

@@ -101,6 +101,18 @@ impl Checkpoint {
             bytes,
         })
     }
+    #[cfg(feature = "sqlite")]
+    pub(in crate::compute) fn content(&self) -> &Content {
+        &self.content
+    }
+    /// The same without its results and its bytes, to know where a session can go on. Read
+    /// it again before anything takes its results.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn without_results(mut self) -> Self {
+        self.content.results = BTreeMap::new();
+        self.bytes = vec![];
+        self
+    }
     /// All of it but the digest.
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes

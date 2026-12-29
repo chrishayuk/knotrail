@@ -27,9 +27,9 @@ D3. Whatever is explained while Doubtful is computed now and may never have been
 
 ## The evidence
 
-E1. The refutations are the receipts in the logs. **F** is a digest over the digest of the first entry and the number of refuting receipts, of each session that has one.
+E1. The refutations are the receipts in the logs. **F** is a digest over the digest of the first entry, the number of refuting receipts and the digest of the last of them, of each session that has one. The last one covers all before it. The number alone is not enough: two copies of a file can go on apart and refute the same session once each, for other reasons.
 
-E2. The repository keeps a list of them that never lets go of one. F is taken over this list and the logs together, with the larger number for each session. If the list is lost or damaged, F comes from the logs. They have every refutation, because nothing takes an entry out of a log: learning again adds to it. So the list only makes this quick. Whatever deletes a whole session one day has to write the list first. If the list is lost, no log names a refutation and a session still has a row, F is not known, since such a row is only written after one.
+E2. The repository keeps a list of them that never lets go of one. F is taken over this list and the logs together, with the larger number for each session. The rows of the sessions say only how many. So the last receipt is looked for in the log, from its end, if the list does not have as many. If the list is lost or damaged, F comes from the logs. They have every refutation, because nothing takes an entry out of a log: learning again adds to it. So the list only makes this quick. Whatever deletes a whole session one day has to write the list first. If the list is lost, no log names a refutation and a session still has a row, F is not known, since such a row is only written after one.
 
 E3. If the row of any session cannot be read, F is unknown. That means Doubtful, and never that there is none.
 
@@ -61,7 +61,7 @@ N2. What can skip this is `PRAGMA data_version`, read inside the transaction, to
 
 N3. If F changed, the session is Doubtful from then on and says so.
 
-N4. If F is the same and the tally of the results is not, somebody wrote who does not know this. Then the lookup finds nothing and the session computes. It stays Current, since everything that it took before was compared. It vouches for no shared result. Opening asks the same (T4).
+N4. If F is the same and the tally of the results is not, somebody wrote who does not know this. Then the lookup finds nothing and the session computes. It stays Current, since everything that it took before was compared. It vouches for no shared result. Opening asks the same (T4). **The tally speaks for the results only if the list beside it gives the F of now.** The same results can come back after a refutation, for example from a checkpoint that v0.9.0 still takes, and then they are the wrong ones again. A tally that is missing on either side, or a list that was made again from the logs, speaks for nothing.
 
 N5. A session that neither saves nor looks anything up is not told. The documents say so. They also say that after a refutation every process should move to v0.10: beside v0.9.0 it is safe and shares nothing.
 

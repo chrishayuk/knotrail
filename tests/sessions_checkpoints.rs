@@ -19,7 +19,10 @@ use learning::{base, LIMITS};
 use logged::{seen, Bits, Pupil, Seen, CALLS, PROMPT, WAITS};
 use rusqlite::Connection;
 use scratch::Scratch;
-use std::sync::{atomic::Ordering::Relaxed, Arc, Mutex, MutexGuard};
+use std::sync::{
+    atomic::{AtomicBool, Ordering::Relaxed},
+    Arc, Mutex, MutexGuard,
+};
 
 const NAME: &str = "main";
 const OTHER: &str = "other";
@@ -658,7 +661,7 @@ fn refutations_are_found_again_without_their_table() {
     desk.save(NAME, &mut session);
     let known = refutations(&desk).unwrap();
     // One log with one receipt.
-    assert_eq!(known.len(), 40);
+    assert_eq!(known.len(), 72);
     for harm in [
         "DROP TABLE knotrail_doubt",
         "DELETE FROM knotrail_doubt",
@@ -700,4 +703,167 @@ fn a_running_session_gives_up_what_somebody_else_refuted() {
     }
     let [running, honest] = [&mut running, &mut honest].map(|s| settled(s, &graph));
     assert!(running == honest);
+}
+static CAME: AtomicBool = AtomicBool::new(false);
+/// Reads as [`Bits`] do, and lets somebody else in at one of its calls.
+struct Interrupted {
+    left: Mutex<usize>,
+    then: Box<dyn Fn() + Send + Sync>,
+}
+impl Codec for Interrupted {
+    type Value = f64;
+    fn version(&self) -> Pin {
+        Bits.version()
+    }
+    fn encode(&self, value: &f64) -> Vec<u8> {
+        Bits.encode(value)
+    }
+    fn decode(&self, bytes: &[u8]) -> Option<f64> {
+        let mut left = self.left.lock().unwrap();
+        *left = left.wrapping_sub(1);
+        if *left == 0 {
+            (self.then)();
+        }
+        Bits.decode(bytes)
+    }
+}
+/// Somebody else changes the file while a session is opened from its checkpoints, at every
+/// moment that there is. A checkpoint that is gone or damaged by then costs work. One that
+/// cannot be read refuses, and nothing is lost by that.
+#[test]
+fn a_checkpoint_that_goes_while_it_is_opened_changes_no_answer() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let mut one = desk.session(0, LIMITS);
+    for value in [0.625, 0.875] {
+        let receipt = desk.mark(&mut one);
+        assert!(one.admit(&receipt).unwrap());
+        let graph = Graph::open(&desk.store, desk.first).unwrap();
+        one.observe(&graph, [(PROMPT, value), (WAITS, 1.0)])
+            .unwrap();
+        one.settle(&graph).unwrap();
+    }
+    desk.save(NAME, &mut one);
+    let right = seen(&one);
+    // Only the checkpoints have results now.
+    desk.run("DELETE FROM knotrail_placed; DELETE FROM knotrail_result;");
+    desk.run("CREATE TABLE kept AS SELECT * FROM knotrail_checkpoint;");
+    assert_eq!(desk.count("SELECT count(*) FROM kept"), 2);
+    // Two that are whole, of another session that was told other values.
+    let mut other = Desk::new();
+    let graph = Graph::open(&other.store, other.first).unwrap();
+    let mut foreign = Session::new(drifting(0), &graph, LIMITS).unwrap();
+    desk.run("CREATE TABLE forged(content BLOB)");
+    for round in 0..2 {
+        let graph = Graph::open(&other.store, other.first).unwrap();
+        for value in VALUES {
+            let told = [(PROMPT, value + 1.0), (WAITS, 1.0)];
+            foreign.observe(&graph, told).unwrap();
+        }
+        foreign.settle(&graph).unwrap();
+        let receipt = other.mark(&mut foreign);
+        assert!(foreign.admit(&receipt).unwrap());
+        let last = "SELECT content FROM knotrail_checkpoint ORDER BY number DESC LIMIT 1";
+        let content: Vec<u8> = other.db().query_row(last, [], |r| r.get(0)).unwrap();
+        let add = "INSERT INTO forged VALUES(?1)";
+        assert_eq!(desk.db().execute(add, [content]).unwrap(), 1, "{round}");
+    }
+    let file = desk.scratch.0.join("graph");
+    const BACK: &str = "DELETE FROM knotrail_checkpoint;
+         INSERT INTO knotrail_checkpoint SELECT * FROM kept;";
+    let harms = [
+        ("DELETE FROM knotrail_checkpoint", BACK),
+        ("UPDATE knotrail_checkpoint SET content=x'00'", BACK),
+        (
+            "UPDATE knotrail_checkpoint SET content=(SELECT content FROM forged WHERE rowid=
+             (SELECT count(*) FROM kept WHERE kept.number<=knotrail_checkpoint.number))",
+            BACK,
+        ),
+        (
+            "ALTER TABLE knotrail_checkpoint RENAME TO gone",
+            "ALTER TABLE gone RENAME TO knotrail_checkpoint",
+        ),
+    ];
+    let open = |left: usize, harm: &'static str| {
+        let file = file.clone();
+        let then = move || {
+            CAME.store(true, Relaxed);
+            let db = Connection::open(&file).unwrap();
+            db.execute_batch(harm).unwrap();
+        };
+        let codec = Interrupted {
+            left: Mutex::new(left),
+            then: Box::new(then),
+        };
+        let mut repo = Repository::open(&desk.scratch.0.join("graph"), Durability::System).unwrap();
+        let store = repo.load(Verify::OnRead).unwrap();
+        let sessions = Arc::new(Sessions::of(&mut repo, codec, ROOMY).unwrap());
+        let (runs, opened) = calls(|| {
+            let opened = sessions.open(&repo, NAME, drifting(0), &store, LIMITS);
+            opened.map(|opened| {
+                let graph = Graph::open(&store, desk.first).unwrap();
+                settled(&mut opened.unwrap(), &graph)
+            })
+        });
+        (runs, opened.map_err(|refused| format!("{refused:?}")))
+    };
+    let (least, undisturbed) = open(usize::MAX, "");
+    assert!(undisturbed.unwrap() == right);
+    for (harm, back) in harms {
+        let (mut more, mut refused) = (0, 0);
+        for left in 1.. {
+            let (runs, opened) = open(left, harm);
+            let has_come = CAME.swap(false, Relaxed);
+            match opened {
+                Ok(seen) => assert!(seen == right, "{harm} at {left}"),
+                Err(_) => refused += 1,
+            }
+            more += u64::from(runs > least);
+            if !has_come {
+                // It was open before that call.
+                break;
+            }
+            desk.run(back);
+        }
+        println!("{harm}: {more} ran more, {refused} refused");
+        match harm.starts_with("ALTER") {
+            true => assert!(refused > 0, "{harm}"),
+            false => assert!(more > 0 && refused == 0, "{harm}: {more} {refused}"),
+        }
+        assert!(open(usize::MAX, "").1.unwrap() == right, "{harm}");
+    }
+}
+/// A session that gave everything up when it heard of a refutation names the entry where it
+/// did. That one can have observed something. What it computed since is still good after
+/// an opening.
+#[test]
+fn what_was_computed_since_a_refutation_is_there_after_opening() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let mut running = desk.session(0, LIMITS);
+    desk.save(OTHER, &mut running);
+    let mut one = desk.session(WRONG, LIMITS);
+    let receipt = desk.mark(&mut one);
+    assert!(one.admit(&receipt).unwrap() && receipt.finding.is_some());
+    desk.save(NAME, &mut one);
+
+    let graph = Graph::open(&desk.store, desk.first).unwrap();
+    for value in [0.625, 0.875, 0.125] {
+        running.observe(&graph, [(PROMPT, value)]).unwrap();
+        running.settle(&graph).unwrap();
+        desk.sessions
+            .save(&mut desk.repo, OTHER, &mut running)
+            .unwrap();
+    }
+    let right = settled(&mut running, &graph);
+    desk.sessions
+        .save(&mut desk.repo, OTHER, &mut running)
+        .unwrap();
+    let mut opened = desk.open(OTHER);
+    // Another session shares no result that only this one's rows could find.
+    let (runs, again) = calls(|| settled(&mut opened, &graph));
+    assert!(again == right);
+    assert_eq!(runs, 0);
+    let rows = opened.spent().restoring;
+    assert_eq!(rows, Work::default());
 }

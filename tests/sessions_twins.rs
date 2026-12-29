@@ -34,6 +34,18 @@ struct Met {
     /// Opened with everything settled, and with something in doubt.
     whole: usize,
     partly: usize,
+    /// Saves of something in doubt by a twin that holds few ticks, and those of them after
+    /// which something else had no row either.
+    in_doubt: usize,
+    beside_a_gap: usize,
+}
+/// How the twin is kept.
+#[derive(Clone, Copy)]
+struct Way {
+    room: u64,
+    is_indexed: bool,
+    /// Whether it holds the results of few ticks, another number after each opening.
+    is_limited: bool,
 }
 #[derive(Clone, Copy)]
 struct Told {
@@ -97,7 +109,13 @@ impl Told {
         (format!("{done:?}"), spent)
     }
 }
-fn history_of(seed: u64, room: u64, calls: usize, is_indexed: bool, met: &mut Met) {
+fn history_of(seed: u64, way: Way, calls: usize, met: &mut Met) {
+    let Way {
+        room,
+        is_indexed,
+        is_limited,
+    } = way;
+    let mut limits = LIMITS;
     let scratch = Scratch::new();
     let file = scratch.0.join("graph");
     let mut repo = Repository::create(&file, Durability::System).unwrap();
@@ -120,6 +138,14 @@ fn history_of(seed: u64, room: u64, calls: usize, is_indexed: bool, met: &mut Me
     let mut other = repo.load(Verify::OnRead).unwrap();
     for call in 0..calls {
         let at = || format!("seed {seed} room {room} call {call}");
+        if is_limited {
+            limits.held_ticks = r.next(4);
+            twin.change_options(|o| o.held_ticks = limits.held_ticks);
+            let evaluation = [Evaluation::Eager, Evaluation::OnDemand][r.next(2) as usize];
+            for e in [&mut one, &mut twin] {
+                e.change_options(|o| o.evaluation = evaluation);
+            }
+        }
         let told = Told::any(&mut r, one.session().ticks(), &bases);
         let (done, spent) = told.to(&mut one, &mut store);
         let (again, spent_again) = told.to(&mut twin, &mut other);
@@ -130,12 +156,16 @@ fn history_of(seed: u64, room: u64, calls: usize, is_indexed: bool, met: &mut Me
         }
         met.refused += usize::from(done.starts_with("Err"));
         met.over_budget += usize::from(done.contains("Budget"));
-        // Now and then what is in doubt stays so while it is saved. If its row could
-        // be dropped too, it would be lost for the twin, and that costs no logical work.
-        if r.next(4) > 0 || room < ROOMY {
+        // Now and then what is in doubt stays so while it is saved.
+        let is_settled = r.next(4) > 0;
+        if is_settled {
             one.settle(&store).unwrap();
             twin.settle(&other).unwrap();
-            assert!(seen(one.session()) == seen(twin.session()), "{}", at());
+            let right = seen(one.session());
+            match is_limited {
+                true => seen(twin.session()).assert_part_of(&right, &at),
+                false => assert!(right == seen(twin.session()), "{}", at()),
+            }
         }
         let sessions = Arc::new(Sessions::of(&mut repo, Bits, room).unwrap());
         sessions.save_evolution(&mut repo, NAME, &mut twin).unwrap();
@@ -154,15 +184,28 @@ fn history_of(seed: u64, room: u64, calls: usize, is_indexed: bool, met: &mut Me
         assert!(sessions.held(&repo).unwrap() <= room, "{}", at());
         let mut db = Connection::open(&file).unwrap();
         let audit = tables::audit(&db.transaction().unwrap(), &repo.lineage(), NAME);
-        assert!(audit.is_ok(), "{} {audit:?}", at());
+        let is_known = audit.as_ref().is_ok_and(|serving| !serving.charges_unknown);
+        assert!(is_known, "{} {audit:?}", at());
+        let gaps = "SELECT max(gaps) FROM knotrail_derived";
+        let gaps: i64 = db.query_row(gaps, [], |row| row.get(0)).unwrap();
 
         other = repo.load(Verify::OnRead).unwrap();
         let ops = Pupil::new(values);
-        let opened = sessions.open_evolution(&repo, NAME, ops, &mut other, LIMITS);
+        let opened = sessions.open_evolution(&repo, NAME, ops, &mut other, limits.clone());
         let before = seen(twin.session());
         twin = opened.unwrap().unwrap();
         assert_eq!(sessions.rejected(), 0);
         assert_eq!(twin.session().is_indexed(), is_indexed, "{}", at());
+        // From here on it is charged like the one that never stopped.
+        assert!(!twin.session().owes(), "{}", at());
+        if is_limited {
+            met.in_doubt += usize::from(!is_settled);
+            met.beside_a_gap += usize::from(!is_settled && gaps > 0);
+            let (right, twin) = (seen(one.session()), seen(twin.session()));
+            twin.assert_part_of(&right, &at);
+            right.assert_told_in(&twin, &right, &at);
+            continue;
+        }
         match seen(twin.session()) == before {
             true => met.whole += 1,
             false => met.partly += 1,
@@ -174,6 +217,7 @@ fn history_of(seed: u64, room: u64, calls: usize, is_indexed: bool, met: &mut Me
             assert!(seen(twin.session()) == before, "{}", at());
         }
     }
+    twin.change_options(|o| o.held_ticks = u64::MAX);
     one.settle(&store).unwrap();
     twin.settle(&other).unwrap();
     let last = seen(one.session());
@@ -222,10 +266,17 @@ fn written_back(repo: &mut Repository, db: &mut Connection, values: u64) -> Seen
     let (e, _) = open(repo, &sessions);
     seen(e.session())
 }
+const fn roomy(is_indexed: bool) -> Way {
+    Way {
+        room: ROOMY,
+        is_indexed,
+        is_limited: false,
+    }
+}
 #[test]
 fn an_evolution_that_is_opened_after_every_call_is_the_one_that_never_stopped() {
     let mut met = Met::default();
-    (1..=16).for_each(|seed| history_of(seed, ROOMY, 40, false, &mut met));
+    (1..=16).for_each(|seed| history_of(seed, roomy(false), 40, &mut met));
     println!("{met:?}");
     assert!(met.refused > 60 && met.over_budget > 10, "{met:?}");
     assert!(met.learned > 60 && met.pending > 60, "{met:?}");
@@ -236,16 +287,41 @@ fn an_evolution_that_is_opened_after_every_call_is_the_one_that_never_stopped() 
 #[test]
 fn the_same_holds_if_it_is_opened_with_an_index() {
     let mut met = Met::default();
-    (1..=16).for_each(|seed| history_of(seed, ROOMY, 40, true, &mut met));
+    (1..=16).for_each(|seed| history_of(seed, roomy(true), 40, &mut met));
     println!("{met:?}");
     assert!(met.whole == 16 * 40 && met.learned > 60, "{met:?}");
+}
+/// What was in doubt is written down with each save. So a call is charged for it after an
+/// opening as if nothing had been dropped, whatever else has no row.
+#[test]
+fn a_limit_on_held_ticks_does_not_change_the_charge_after_an_opening() {
+    let mut met = Met::default();
+    let way = Way {
+        is_limited: true,
+        ..roomy(false)
+    };
+    (1..=48).for_each(|seed| history_of(seed, way, 40, &mut met));
+    // What had no room is lost for good, also after more saves.
+    for seed in 1..=8 {
+        for room in [0, 2000, 20_000] {
+            history_of(200 + seed, Way { room, ..way }, 30, &mut met);
+        }
+    }
+    println!("{met:?}");
+    assert!(met.over_budget > 30 && met.learned > 60, "{met:?}");
+    assert!(met.in_doubt > 400 && met.beside_a_gap > 300, "{met:?}");
 }
 #[test]
 fn the_same_holds_if_few_results_or_none_have_room() {
     let mut met = Met::default();
     for seed in 1..=4 {
         for room in [0, 300, 2000, 20_000] {
-            history_of(100 + seed, room, 30, seed % 2 == 0, &mut met);
+            let way = Way {
+                room,
+                is_indexed: seed % 2 == 0,
+                is_limited: false,
+            };
+            history_of(100 + seed, way, 30, &mut met);
         }
     }
     println!("{met:?}");
