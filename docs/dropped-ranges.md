@@ -62,17 +62,22 @@ v0.9.0 takes a gap to mean that all without a row is free. That stays so while v
 
 | What the file says | What has no row |
 |---|---|
-| `gaps` is zero | in doubt, charged, as before. The list is not needed |
+| `gaps` is zero | in doubt, charged, as before. The list is not needed. If there is none, and something else of the session was lost, such as the row of a tick, all that has no result then is charged |
 | a gap and a valid list | in doubt if it is listed, otherwise lost and free |
 | a gap, and the bit is there, or a row of this owner in whatever state, or no valid row of the session in `knotrail_derived` | **lost and charged** |
 | no list, no bit, and a row or a result of the session is damaged, or its rows are not as many as were counted | **lost and charged**, also if `gaps` is zero: the list can be lost as well |
-| none of these: v0.9.0 wrote it, and there never was a list | lost and free, as v0.9.0 does it |
+| a gap without a list, and the file has `knotrail_dropped` or `knotrail_doubt`, so v0.10 wrote to it | **lost and charged**: v0.9.0 can have begun its count anew after a list was lost |
+| none of these: only v0.9.0 wrote to the file, and there never was a list | lost and free, as v0.9.0 does it |
 
 Where lost work is charged, the session says so, and so does the audit, unless it refuses the damage itself. A refusal for want of budget names it as the reason.
 
-**One hole stays.** If somebody deletes the list, and v0.9.0 begins its count anew, the file looks like one that never had a list. Then work that was in doubt can be free.
+**In a file that both versions write, a session that only v0.9.0 saved is charged for more once it has a gap.** Nobody can tell it from one that lost its list.
 
-**A damaged file that only v0.9.0 saved costs more than it did in v0.9.0,** since nobody can tell it from one that lost its list: all that has no whole row is charged. A whole one costs the same as there, also after v0.9.0 dropped results for room. After `forget_results` in v0.9.0 there is no valid row of the session, so all is charged until it is saved again there. If only a result outside a limit on held ticks is damaged, opening with that limit does not look at it, and only what was in doubt is charged. Looking would mean reading every result of every whole file of v0.9.0.
+**One hole stays.** If somebody drops both tables, and v0.9.0 begins its count anew after all results were dropped, the file looks like one that only v0.9.0 ever wrote. Then work that was in doubt can be free.
+
+**A digest is no signature.** It shows damage. Whoever writes another list and computes its digests can make a call cost less, and no value changes by that.
+
+**A damaged file that only v0.9.0 saved costs more than it did in v0.9.0,** since nobody can tell it from one that lost its list: all that has no whole row is charged. A whole one costs the same as there, also after v0.9.0 dropped results for room. What v0.9.0 made free that way stays free when v0.10 opens the file and saves a list. After `forget_results` in v0.9.0 there is no valid row of the session, so all is charged until it is saved again there. If only a result outside a limit on held ticks is damaged, opening with that limit does not look at it, and only what was in doubt is charged. Looking would mean reading every result of every whole file of v0.9.0.
 
 **Settling gets there in steps.** What is lost and charged is settled tick by tick, like all that is lost, and each step is charged and stays. So a budget for one step is enough to finish.
 
