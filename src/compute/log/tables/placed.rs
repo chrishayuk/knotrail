@@ -111,8 +111,10 @@ where
                 let Some(kept) = state.results.find(&origin.cause) else {
                     continue;
                 };
+                let before = ledger.contradictions();
                 let number = ledger.result(codec, kept, left(ledger))?;
-                misfits += usize::from(number.is_none());
+                let has_no_room = number.is_none() && ledger.contradictions() == before;
+                misfits += usize::from(has_no_room);
                 *entry.insert(number)
             }
         };
@@ -129,6 +131,7 @@ where
         ledger.place(known, node, (first, until), &origin, number)?;
         placed += 1;
     }
+    ledger.drop_contradicted()?;
     ledger.shrink(capacity)?;
     Ok(placed < wanted)
 }

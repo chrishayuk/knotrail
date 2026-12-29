@@ -359,6 +359,28 @@ fn two_values_of_one_cause_are_both_given_up() {
         Repository::check_sessions(&file).unwrap();
     }
 }
+/// One save gives all of them up, however many there are, and still shares what is new.
+#[test]
+fn many_values_are_given_up_at_once() {
+    let scratch = Scratch::new();
+    let file = scratch.0.join("graph");
+    let mut desk = Desk::new(&file);
+    let [mut right, mut wrong] = [0, 1].map(|broken| {
+        let mut session = desk.session(broken);
+        (0..40).for_each(|at| desk.observe(&mut session, 100 + 2 * at));
+        session
+    });
+    desk.save("right", &mut right);
+    assert_eq!(desk.shared(&file).len(), 40);
+    desk.observe(&mut wrong, 1000);
+    desk.save("wrong", &mut wrong);
+    assert_eq!(desk.shared(&file), [1001_u64.to_le_bytes()]);
+    Repository::check_sessions(&file).unwrap();
+    let mut opened = desk.saved("right");
+    assert_eq!(opened.value(3, 1), None);
+    opened.settle(&desk.graph()).unwrap();
+    assert_eq!(opened.value(3, 1), Some(&106));
+}
 /// How somebody comes to a session who was never told what the repository knows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Made {
