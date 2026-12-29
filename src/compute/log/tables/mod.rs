@@ -139,7 +139,9 @@ pub enum Failed {
     Unpublished(Pin),
     /// Another result was found to be wrong while an evolution learned everything again,
     /// or it cannot be told whether one was. Nothing was written, and what was learned
-    /// again is given up. [Learn again](super::super::Evolution::learn_again) once more.
+    /// again is given up. [Learn again](super::super::Evolution::learn_again) once more. If
+    /// this comes back each time, the file has lost what was found to be wrong. Then nothing
+    /// learned in it can count again, and a new repository is the way out.
     Refuted,
     /// The evidence, the results and the branch were saved, and **what was learned again
     /// does not count,** since another result was found to be wrong meanwhile. The evolution
@@ -207,7 +209,8 @@ impl fmt::Display for Failed {
             Self::Refuted => f.write_str(
                 "nothing was saved, because another result was found to be wrong while the \
                  graphs were learned again, or because the row of a session is damaged and \
-                 nobody can tell. Learn them again",
+                 nobody can tell. Learn them again. If that is refused each time, go on in a \
+                 new repository",
             ),
             Self::Superseded => f.write_str(
                 "the evolution was saved, but what was learned again does not count, because \
