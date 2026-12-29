@@ -851,26 +851,34 @@ mod tests {
         bytes[at + 31] ^= 1;
         fs::write(&pack.path, bytes).unwrap();
 
-        let files = repo.files.clone();
         type Way<'w> = &'w dyn Fn(&mut Repository, Pin) -> Result<(), Failure>;
         let merge = |repo: &mut Repository, pin| {
             let merge = commit(&store, &[one, pin], &[put(9)])?;
             repo.publish("at 1", &merge, &[]).map(drop)
         };
+        #[cfg(feature = "compute")]
+        let files = repo.files.clone();
+        #[cfg(feature = "compute")]
         let move_to =
             |repo: &mut Repository, pin| repo.transact(|tx| advance(tx, &files, "moved", pin));
+        #[cfg(feature = "compute")]
         let absent = |_: Pin| Failure::from(Error::Missing);
+        #[cfg(feature = "compute")]
         let name_it = |repo: &mut Repository, pin| {
             repo.save_with(&[], (&[pin], absent), (None, None), |_| Ok(()))
         };
+        #[cfg(feature = "compute")]
         let keep_it = |repo: &mut Repository, pin| {
             repo.save_with(&[], (&[], absent), (None, Some(("kept", pin))), |_| Ok(()))
         };
         let branch = |repo: &mut Repository, pin| repo.branch_at("made", pin, &store).map(drop);
-        let ways: [(&str, Way<'_>); 5] = [
+        let ways: &[(&str, Way<'_>)] = &[
             ("merge", &merge),
+            #[cfg(feature = "compute")]
             ("advance", &move_to),
+            #[cfg(feature = "compute")]
             ("named", &name_it),
+            #[cfg(feature = "compute")]
             ("kept", &keep_it),
             ("branch_at", &branch),
         ];
