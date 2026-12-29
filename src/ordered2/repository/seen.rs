@@ -14,6 +14,12 @@ use std::{collections::BTreeMap, fs::File, mem, ops::Range};
 /// So many pages may be read for the first map before anything was spent.
 const FEW_PAGES: u64 = 256;
 const PAGE: u64 = 4096;
+/// So many cost nothing beside a save, which writes some of every table. Without them a
+/// small file would wait long for its map, since each table has a page of its own.
+const FREE_PAGES: u64 = 32;
+/// To read and check a page of a log takes at least so many times as long as to ask SQLite
+/// for a page.
+const CHEAPER: u64 = 4;
 /// A whole read touches at least a page of the log and one of the list.
 const LEAST: u64 = 2;
 
@@ -42,6 +48,9 @@ pub(crate) struct Seen {
     /// Let the next save be unsure of the pages that it wrote.
     #[cfg(test)]
     pub(super) is_unsure: bool,
+    /// How many writes looked at their pages, and how many asked for a check of the file.
+    #[cfg(test)]
+    pub(super) looked: std::cell::Cell<[u32; 2]>,
 }
 impl Default for Seen {
     fn default() -> Self {
@@ -56,6 +65,8 @@ impl Default for Seen {
             is_refusing: false,
             #[cfg(test)]
             is_unsure: false,
+            #[cfg(test)]
+            looked: Default::default(),
         }
     }
 }
@@ -87,7 +98,9 @@ impl Seen {
             self.version = Some(version);
         }
         let map = self.map.take();
-        self.map = map.filter(|map| log.is_some_and(|log| map.is_current(tx, log)));
+        self.map = map
+            .zip(log)
+            .and_then(|(mut map, log)| map.is_current(tx, log).then_some(map));
         Ok(())
     }
     /// Know nothing any more, but what was spent.
@@ -99,6 +112,8 @@ impl Seen {
             is_refusing: self.is_refusing,
             #[cfg(test)]
             is_unsure: self.is_unsure,
+            #[cfg(test)]
+            looked: self.looked.take().into(),
             ..Self::default()
         };
     }
@@ -152,18 +167,36 @@ impl Seen {
             return Some(Written::UNSURE);
         }
         if let Some(map) = &self.map {
-            return Some(map.written(tx, log));
+            return Some(self.looked(map.written(tx, log)));
         }
-        self.spent += read.map_or(0, |bytes| LEAST + bytes / PAGE);
+        self.spent += read.map_or(0, |bytes| LEAST + CHEAPER * bytes / PAGE);
         if self.spent >= self.next {
-            let most = mem::take(&mut self.spent);
+            let most = FREE_PAGES + mem::take(&mut self.spent);
             match Map::new(tx, log, most) {
-                Ok((map, pages)) => (self.map, self.next) = (Some(map), pages),
+                Ok((map, pages)) => {
+                    (self.map, self.next) = (Some(map), pages.saturating_sub(FREE_PAGES))
+                }
                 Err(Unmapped::TooMany) => self.next = 2 * most,
                 Err(Unmapped::Never) => self.next = u64::MAX,
+                Err(Unmapped::Twice) => return Some(Written::UNSURE),
             }
         }
         None
+    }
+    /// Whether a page of any table can have two owners after this transaction. False if there
+    /// is no map.
+    pub(super) fn is_strange(&self, tx: &Connection, log: Option<&File>) -> bool {
+        let map = self.map.as_ref().zip(log);
+        map.is_some_and(|(map, log)| self.looked(map.written(tx, log)).is_strange)
+    }
+    fn looked(&self, written: Written) -> Written {
+        #[cfg(test)]
+        {
+            let [all, strange] = self.looked.get();
+            self.looked
+                .set([all + 1, strange + u32::from(written.is_strange)]);
+        }
+        written
     }
     pub(super) fn lose_map(&mut self) {
         self.map = None;

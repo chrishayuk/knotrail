@@ -22,6 +22,8 @@ use crate::{
     Error, Pin,
 };
 #[cfg(feature = "compute")]
+use rusqlite::ErrorCode;
+#[cfg(feature = "compute")]
 use rusqlite::OpenFlags;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use std::{
@@ -146,6 +148,11 @@ fn damage(tx: &Transaction<'_>) -> Result<Option<(String, bool)>, Failure> {
     let found = soundness::whole(tx)?;
     Ok(found.into_iter().next().map(|said| (said, false)))
 }
+#[cfg(feature = "compute")]
+fn is_harm<T>(done: &Result<T, Failure>) -> bool {
+    matches!(done, Err(Failure::Database(e))
+        if e.sqlite_error_code() == Some(ErrorCode::DatabaseCorrupt))
+}
 /// Returns a commit of `named` that is neither here nor among these.
 #[cfg(feature = "compute")]
 fn write_commits(
@@ -233,7 +240,13 @@ impl Repository {
         &mut self,
         write: impl FnOnce(&Transaction<'_>) -> Result<T, Failure>,
     ) -> Result<T, Failure> {
-        self.transact_as(write)
+        let done = self.transact_as(write);
+        // SQLite met a broken page. A later write may take others and not notice.
+        #[cfg(feature = "compute")]
+        if is_harm(&done) {
+            self.check_once(damage);
+        }
+        done
     }
     /// Do what is left after a transaction was committed. The caller has to be able to
     /// tell a failure from one that left everything as it was.
@@ -249,8 +262,20 @@ impl Repository {
     ) -> Result<T, E> {
         self.is_writable()?;
         let tx = begin(&mut self.db, &self.place, &self.files)?;
+        #[cfg(feature = "compute")]
+        self.seen
+            .renew(&tx, self.place.log())
+            .map_err(Failure::from)?;
         let out = write(&tx)?;
         seal::renew(&tx)?;
+        #[cfg(feature = "compute")]
+        if self.seen.is_strange(&tx, self.place.log()) {
+            if let Some((said, false)) = damage(&tx)? {
+                drop(tx);
+                self.give_up(&said);
+                return Err(Failure::File(said).into());
+            }
+        }
         tx.commit().map_err(Failure::from)?;
         #[cfg(feature = "compute")]
         self.seen.look(&self.db, self.place.log());

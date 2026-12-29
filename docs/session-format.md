@@ -259,7 +259,7 @@ Rows that end and results that no longer fit are dropped by healthy saves withou
 A save that goes on from one through the same `Repository` reads three things in place of that, and only the three together replace it:
 
 - **The end of the log:** the last entry of the save before, with its digest, each new one, and that nothing stands behind the last.
-- **What stood on the pages that it writes.** The transaction is written into SQLite's write-ahead log before the commit, and the numbers of its pages are read from there. The `Repository` remembers which entries and which rows of the list stood on each. All of them have to be found again and be what they were, those of other sessions included.
+- **What stood on the pages that it writes.** The transaction is written into SQLite's write-ahead log before the commit, and the numbers of its pages are read from there. The `Repository` remembers which entries and which rows of the list stood on each. All of them have to be found again and be what they were, those of other sessions included. It also remembers for every page of the file, whatever table it is in, which page names it.
 - **A stretch of the log,** at least 64 KB and four times the bytes of the new entries. The next save reads on from there, and at the end it begins again at the first entry. This position is in memory only and is never saved.
 
 **What is noticed when:**
@@ -269,12 +269,15 @@ A save that goes on from one through the same `Repository` reads three things in
 | A new entry that is not found, or a row behind the last one | At this save |
 | An old entry of any log, or a row of the list, that this save writes over | At this save, before the commit. Not at the first save after opening, for an entry of another session |
 | An old entry of this log that anything else has damaged | Within one round, before the log has grown by a third |
+| A page of any table that the list of free pages names although it is in use | When a save or a publish writes over it, before the commit. Not before the `Repository` knows the pages, see below |
 | The row of another session that anything else has damaged | At the next save that reads everything, at opening any session, and by the audit |
 | An entry of another session that anything else has damaged | When that session is saved or opened, and by the audit |
 
-Version 0.9.0 read everything at each save, so it noticed the third and the fourth at the next save. **So a save can now go on for a while in a file with a lost or changed row that 0.9.0 would have refused at once.** Run `knotrail audit` before a backup replaces an older one.
+Version 0.9.0 read everything at each save, so it noticed the third and the fourth at the next save. **So a save can now go on for a while in a file with a lost or changed row that 0.9.0 would have refused at once.** With 102 sessions and 15,000 entries, damage of this kind was noticed 11 to 311 saves later. Nothing more was lost by it. Run `knotrail audit` before a backup replaces an older one.
 
-**Neither version notices everything.** If the list of free pages names a page that a log still uses, and publishing a commit writes over it between two saves, an entry can be lost before a save looks. The same can happen at the first save after opening, to an entry of another session. This is [physical damage that nobody noticed](ordered2.md#what-is-guaranteed-about-damage), which is outside the guarantee.
+**In a sound file every page in use is named by exactly one other.** If a save or a publish makes a second one name it, or writes a page as something else than it was, SQLite checks the whole file before the commit. **Only that check refuses.** So if the `Repository` is wrong about a page, a sound file loses time and no write. That also protects branches, notes, segments and their parts. Version 0.9.0 had nothing like it for a publish. In 600 rounds of saves, evolutions, publishes, compactions and dropped results on a sound file, none of the 1,200 looks asked for the check.
+
+**Neither version notices everything.** After opening, and after another process wrote, the `Repository` does not know the pages at first. If the list of free pages then names a page in use, a publish can write over it, and so can a save if it belongs to another session or to another table. This is [physical damage that nobody noticed](ordered2.md#what-is-guaranteed-about-damage), which is outside the guarantee.
 
 **Whatever is not certain costs the whole read,** which is what version 0.9.0 did each time: the list of sessions, the counts of all of them with the end of each log, and the log of this session. **If a save has written over something that another session saved, it reads the log of every session, and SQLite checks the whole file.** It is refused if one log is not whole, or if the file is damaged beyond the saved results. Version 0.9.0 did not notice that. A save reads everything
 
@@ -284,7 +287,7 @@ Version 0.9.0 read everything at each save, so it noticed the third and the four
 - if pages can have moved or cannot be told: after a compaction, a repair, a `VACUUM` or a change of the tables, if the list of sessions gets a page more, and if the write-ahead log cannot be read,
 - in a database in memory, in one with `auto_vacuum`, and in `tables::save`, which cannot see what else the transaction of the caller writes.
 
-Which pages belong to the logs and the list is asked of SQLite once, which reads all their pages, those of other sessions included. This is tried only for as many pages as the whole reads before it have cost, and for 256 at first. So with many other sessions, or with two processes that save in turn, a save can go on reading everything. It is never saved, and the file has no sign of it.
+Which page names which is asked of SQLite once, which reads all pages of the file. Packs are files of their own and are not read. This is tried only for as many pages as the whole reads before it have cost, and for 32 more. So in a large file it takes some saves. **With two processes that save in turn, each save reads everything, as in version 0.9.0,** and the pages are never known for long. The `Repository` keeps 16 bytes for each page, about 4 MB for a gigabyte of the database without its packs. It is never saved, and the file has no sign of it.
 
 **A whole read takes longer the longer the log is.** A save of one more tick that reads everything, in ms, least and median of 21, and in million instructions. Built for tests and measured once with [`tests/saving_cost.rs`](../tests/saving_cost.rs) on a busy Mac with 16 cores, whose load went from 36 at the start to 10 at the end. So the times are rough:
 

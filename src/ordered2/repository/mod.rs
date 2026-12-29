@@ -25,6 +25,8 @@ mod levels;
 mod meta;
 mod notes;
 #[cfg(feature = "compute")]
+mod owners;
+#[cfg(feature = "compute")]
 pub(crate) mod pages;
 mod publish;
 mod recover;
@@ -427,6 +429,12 @@ impl Repository {
     #[cfg(all(test, feature = "compute"))]
     pub(crate) fn refuse_next_save(&mut self) {
         self.seen.is_refusing = true;
+    }
+    /// How many writes looked at their pages since the last question, and how many of them
+    /// asked for a check of the whole file.
+    #[cfg(all(test, feature = "compute"))]
+    pub(crate) fn looked(&self) -> [u32; 2] {
+        self.seen.looked.take()
     }
     /// Let the next save not know which pages it wrote.
     #[cfg(all(test, feature = "compute"))]
