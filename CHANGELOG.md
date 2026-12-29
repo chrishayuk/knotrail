@@ -4,7 +4,7 @@
 
 **v0.10.0: long runs in less memory, and no trust in what was learned from a wrong result.** A session can hold the results of some ticks only, read its evidence and graphs again from the repository, and open within the same limits. Changes in a growing graph and corrections of the recent past take fewer instructions. A computation that was found to be wrong is not forgotten by a restart.
 
-**Memory is not completely bounded yet.** A session that runs or is opened still holds about 72 bytes for each tick, and more while it opens. [What the limits cover](docs/compute.md#limits-on-memory).
+**Memory is not completely bounded yet.** A session still holds 130 to 170 bytes for each tick after it was opened, and needs more than 300 while it opens, measured with 10,000 ticks. This is to come down in v0.10.1. [What the limits cover](docs/compute.md#limits-on-memory).
 
 Files of v0.9.0 open, and v0.9.0 opens files of this version. Two tables are new and optional, and [what v0.9.0 does not know of them](docs/compute.md#limits-on-memory) costs computation. **Look for [commits that v0.9.0 left out](docs/compute.md#commits-that-v090-left-out)** if you ever rebased an evolution on a commit that it had learned itself.
 
