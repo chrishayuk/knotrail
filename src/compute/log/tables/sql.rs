@@ -122,6 +122,24 @@ pub const ADD_RESULT: &str =
      VALUES(?1,?2,?3,?4,?5,?6,0)";
 pub const DROP_RESULT: &str = "DELETE FROM knotrail_result WHERE number=?1";
 pub const HOLD: &str = "UPDATE knotrail_result SET holders=holders+?2 WHERE number=?1";
+/// For which places without a row a call pays. v0.9.0 leaves it alone.
+pub const DROPPED_SCHEMA: &str = "CREATE TABLE knotrail_dropped(
+      owner BLOB NOT NULL,
+      part INTEGER NOT NULL,
+      content BLOB NOT NULL,
+      digest BLOB NOT NULL,
+      PRIMARY KEY(owner,part)) STRICT, WITHOUT ROWID;";
+/// The first entry of every log.
+pub const OWNERS: &str = "SELECT digest FROM knotrail_log WHERE number=0";
+pub const HAS_DROPPED: &str = "SELECT EXISTS(SELECT 1 FROM knotrail_dropped WHERE owner=
+    (SELECT digest FROM knotrail_log WHERE session=?1 AND number=0))";
+pub const DROPPED: &str = "SELECT part,content,digest FROM knotrail_dropped WHERE owner=?1";
+pub const DROPPED_PART: &str =
+    "SELECT content,digest FROM knotrail_dropped WHERE owner=?1 AND part=?2";
+pub const SET_DROPPED: &str =
+    "INSERT OR REPLACE INTO knotrail_dropped(owner,part,content,digest) VALUES(?1,?2,?3,?4)";
+pub const DROP_DROPPED: &str = "DELETE FROM knotrail_dropped WHERE owner=?1";
+pub const DROP_DROPPED_PART: &str = "DELETE FROM knotrail_dropped WHERE owner=?1 AND part=?2";
 /// Numbers go up, so the lowest is the oldest.
 pub const DROP_FREE: &str = "DELETE FROM knotrail_result WHERE number=(
     SELECT number FROM knotrail_result WHERE holders<=0 ORDER BY number LIMIT 1)

@@ -54,7 +54,7 @@ impl<C: Codec + 'static> Sessions<C> {
         O: Operations<Value = C::Value>,
     {
         let found = self.find(repository, name, &ops, &options, Subject::Session)?;
-        let Some((found, evidence)) = found else {
+        let Some((mut found, evidence)) = found else {
             return Ok(None);
         };
         // The log alone says on which commit each tick of a session ran.
@@ -65,7 +65,8 @@ impl<C: Codec + 'static> Sessions<C> {
         let mut session = self.begin(ops, store, options, &found, evidence, commits)?;
         session.run_on(store, commits).map_err(Unopened::Refused)?;
         let is_there = |pin| Graph::is_there(store, pin);
-        self.fill(repository, &mut session, is_there, found, is_right, false)?;
+        let is_lost = self.fill(repository, &mut session, is_there, &mut found, false)?;
+        self.finish(&mut session, store, found, is_right, is_lost)?;
         Ok(Some(session))
     }
     /// Go on with a saved evolution, or None if there is none of that name. See
@@ -164,14 +165,9 @@ impl<C: Codec + 'static> Sessions<C> {
             }
         };
         let is_there = finding(store);
-        self.fill(
-            repository,
-            evolution.session_mut(),
-            is_there,
-            found,
-            is_right,
-            !is_right,
-        )?;
+        let session = evolution.session_mut();
+        let is_lost = self.fill(repository, session, is_there, &mut found, !is_right)?;
+        self.finish(session, store, found, is_right, is_lost)?;
         Ok(Some(evolution))
     }
     fn find<O>(
@@ -270,33 +266,49 @@ impl<C: Codec + 'static> Sessions<C> {
     }
     /// Take over every result whose row is whole, if all rows are those that the last
     /// save left behind. If one is missing, look into the checkpoints that count, and
-    /// all else is lost. `is_right` says whether the rows of ticks are whole too, and
-    /// `is_derived` whether graphs had to be learned again.
+    /// all else is lost, which this returns. `is_derived` says whether graphs had to be
+    /// learned again. [`Self::finish`] has to follow.
     fn fill<O>(
         &self,
         repository: &Repository,
         session: &mut Session<O>,
         is_there: impl FnMut(Pin) -> Result<bool, Error>,
-        mut found: Opened<C::Value>,
-        is_right: bool,
+        found: &mut Opened<C::Value>,
         is_derived: bool,
-    ) -> Outcome<(), O>
+    ) -> Outcome<bool, O>
     where
         O: Operations<Value = C::Value>,
     {
         let is_doubtful = found.is_doubtful();
         let (damaged, is_whole) = session.restore(mem::take(&mut found.rows));
         self.rejected.fetch_add(damaged, Ordering::Relaxed);
-        let log = &found.outline;
-        if !is_whole || is_derived {
-            // A checkpoint of graphs that are in doubt holds results of such graphs.
-            if !is_doubtful {
-                let start = log.start(is_there, operation::named(session.operations()));
-                let start = start.map_err(Unopened::Unmade)?;
-                self.hold(repository, session, &found, &start, found.row.ticks)?;
-            }
-            session.lose();
+        let is_lost = !is_whole || is_derived;
+        // A checkpoint of graphs that are in doubt holds results of such graphs.
+        if is_lost && !is_doubtful {
+            let methods = operation::named(session.operations());
+            let start = found.outline.start(is_there, methods);
+            let start = start.map_err(Unopened::Unmade)?;
+            self.hold(repository, session, found, &start, found.row.ticks)?;
         }
+        Ok(is_lost)
+    }
+    /// Say what is lost, if anything is, and who pays for it, and go on behind the last
+    /// entry. `is_right` says whether the rows of ticks are whole.
+    fn finish<O>(
+        &self,
+        session: &mut Session<O>,
+        store: &Store<'_>,
+        found: Opened<C::Value>,
+        is_right: bool,
+        is_lost: bool,
+    ) -> Outcome<(), O>
+    where
+        O: Operations<Value = C::Value>,
+    {
+        if is_lost {
+            session.lose_but(store, found.owing);
+        }
+        let log = &found.outline;
         let standings = log.known(operation::named(session.operations()));
         let standings = standings.map_err(Unmade::from)?;
         let ends = log.ends();

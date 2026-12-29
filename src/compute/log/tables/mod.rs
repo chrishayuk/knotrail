@@ -10,6 +10,7 @@ mod doubt;
 mod gate;
 mod heard;
 mod ledger;
+mod owed;
 mod placed;
 mod results;
 mod sql;
@@ -24,6 +25,7 @@ pub(in crate::compute) use doubt::{refutations, NOTHING};
 pub(in crate::compute) use gate::{guarded, Gate, Start};
 pub(in crate::compute) use heard::{Heard, Listener};
 pub(in crate::compute) use ledger::{held, Ledger};
+pub(in crate::compute) use owed::{list, Doubts, Owing};
 pub(in crate::compute) use placed::{add as place, derive, vouch, Lost, Rows, Span};
 pub(in crate::compute) use results::recall;
 pub(crate) use whole::damage;
@@ -414,9 +416,11 @@ where
                 // Nothing new gets a row here.
                 Ok(changed.is_none_or(|changed| !changed.is_empty()))
             })?;
-            let written = placed::vouch(&mut ledger, &put.known, session, lacks);
-            put.saved.with(written, put.verdict);
+            let before = ledger.turn(put.known.id);
+            let mut written = placed::vouch(&mut ledger, &put.known, session, lacks);
             ledger.close()?;
+            written.is_listed = list(tx, &put.known, session, (before, written.turn))?;
+            put.saved.with(written, put.verdict);
             put.keep_doubt(tx)?;
             put.confirm(tx)?;
             Ok(put.saved)
@@ -873,6 +877,8 @@ pub(in crate::compute) struct Opened<V> {
     /// if together they are not those that were saved last.
     pub commits: Result<Commits, Failed>,
     pub rows: Rows<V>,
+    /// What the last save wrote down about places without a row.
+    pub owing: Owing,
     /// See [`Refutations`]. None if that is not known.
     pub refuted: Option<Refutations>,
     /// The entry with which an evolution had learned everything after the last of
@@ -943,7 +949,8 @@ pub(in crate::compute) fn open<C: Codec>(
     // it. Results of other rules for causes would never be found again.
     let is_ours =
         row.contract == *how.contract && row.methods == how.methods && row.causes == CAUSE_VERSION;
-    let rows = match is_ours {
+    let mut owing = Owing::Unknown;
+    let mut rows = match is_ours {
         true => {
             let held = how.held_ticks.max(row.delay.saturating_add(1));
             let from = row.ticks.saturating_sub(held);
@@ -951,7 +958,11 @@ pub(in crate::compute) fn open<C: Codec>(
             match read {
                 // Then nothing is known of what holds. The log is read by itself.
                 Err(failed) if whole::is_malformed(&failed) => Rows::default(),
-                read => read?,
+                read => {
+                    let rows = read?;
+                    owing = owed::found(tx, &known, &row)?.1.beside(rows.ranges());
+                    rows
+                }
             }
         }
         false => Rows::default(),
@@ -966,7 +977,6 @@ pub(in crate::compute) fn open<C: Codec>(
     outline_all(tx, &known, &mut outline.log)?;
     let (refuted, found) = judge(tx, known.id, &mut outline.log)?;
     let recovered = found.map(|(at, _)| at);
-    let mut rows = rows;
     // Somebody who knows nothing of this may have written them.
     if refuted != Some(NOTHING) {
         let are_its_own = found.is_some_and(|(_, are_its_own)| are_its_own);
@@ -974,8 +984,11 @@ pub(in crate::compute) fn open<C: Codec>(
         // of every session that shares it stay as they are.
         let is_vouched = refuted.map_or(Ok(false), |now| doubt::is_vouched_here(tx, now))?;
         if !are_its_own || !is_vouched {
-            rows = Rows::default();
+            (rows, owing) = (Rows::default(), Owing::Unknown);
         }
+    }
+    if let Some(written) = &mut rows.written {
+        written.is_listed = matches!(owing, Owing::Listed(_));
     }
     let opened = Opened {
         known,
@@ -984,6 +997,7 @@ pub(in crate::compute) fn open<C: Codec>(
         recovered,
         commits,
         rows,
+        owing,
         row,
     };
     Ok(Some((opened, evidence)))
@@ -1115,5 +1129,8 @@ pub fn audit(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<Serving,
     placed::audit(tx, &known, &row.contract.codec)?;
     attach_all(tx, &known, &mut log)?;
     judge(tx, known.id, &mut log)?;
-    Ok(log.serving(row.methods)?)
+    Ok(Serving {
+        charges_unknown: owed::is_unknown(tx, &known, &row)?,
+        ..log.serving(row.methods)?
+    })
 }

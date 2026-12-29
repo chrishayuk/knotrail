@@ -3,6 +3,7 @@
 use super::{
     go_on,
     ledger::{tallies, tick, Ledger, Row, Tally, RESULTS},
+    owed::LISTED,
     results, sql,
     whole::{self, as_derived},
     Failed, Known, Put, Stop,
@@ -154,7 +155,7 @@ pub(in crate::compute) fn vouch<O: Operations>(
     let was_short = last.is_some_and(|last| last.is_short || last.gaps != before);
     let is_short = lacks || now != before || was_short;
     let gaps = match is_short || has_gap {
-        true => now + 1,
+        true => (now + 1) | LISTED,
         false => 0,
     };
     ledger.set_gaps(known.id, gaps);
@@ -164,6 +165,8 @@ pub(in crate::compute) fn vouch<O: Operations>(
         gaps,
         is_short,
         has_gap,
+        is_listed: false,
+        is_anew: last.is_none(),
     }
 }
 /// Why a row says nothing.
@@ -195,6 +198,16 @@ pub(in crate::compute) struct Rows<V> {
     /// whole can be from an earlier time and speak for a tick for which it was closed
     /// since.
     pub written: Option<Written>,
+}
+impl<V> Rows<V> {
+    /// Where each of them speaks, also those that are left out.
+    pub fn ranges(&self) -> impl Iterator<Item = (Id, u64, u64)> + '_ {
+        let spans = self.spans.iter().flat_map(|(node, spans)| {
+            let range = move |span: &Span<V>| (*node, span.first, span.until);
+            spans.iter().map(range)
+        });
+        spans.chain(self.left_out.iter().copied())
+    }
 }
 impl<V> Default for Rows<V> {
     /// Nothing is known.

@@ -74,9 +74,6 @@ fn limits_at_opening_change_no_answer() {
     compare(false);
 }
 #[test]
-#[ignore = "waits for the file to say which places are lost: a result that changed and was \
-            dropped before a save is a gap, and then the next opening charges nothing for what \
-            was only in doubt"]
 fn limits_at_opening_change_no_answer_and_no_charge() {
     compare(true);
 }

@@ -59,6 +59,7 @@ mod evolution_probe;
 mod grow;
 mod index;
 mod log;
+mod lost;
 mod memo;
 mod meter;
 mod operation;
