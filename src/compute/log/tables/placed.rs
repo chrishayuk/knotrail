@@ -190,8 +190,10 @@ pub(in crate::compute) struct Rows<V> {
     pub spans: Spans<V>,
     /// Occurrence, first tick and end of rows that ended before the ticks that are
     /// wanted, in this order. Each row is whole, so something held there. **Whether its
-    /// result is whole nobody has looked at.** Two are one here if one begins where the
-    /// other ends, or if there was a result in between too, which has no row.
+    /// result is whole nobody has looked at,** unless it is not known who pays for a place
+    /// without a row. Then those with a damaged one are among the others. Two are one here
+    /// if one begins where the other ends, or if there was a result in between too, which
+    /// has no row.
     pub left_out: Vec<(Id, u64, u64)>,
     /// What the last save wrote down about all of them. None if these are not all of its
     /// rows and no others, or not in order. **Then none can be relied on:** one that is
@@ -259,6 +261,13 @@ pub(super) fn read<C: Codec>(
     let mut rows = find.query([known.id])?;
     let mut all: Spans<C::Value> = vec![];
     let mut left_out = LeftOut::new(owing, counted.map_or(0, |tally| tally.gaps));
+    // With a list that fits nobody pays for a place that has a row. Without one a call pays
+    // for every place that no whole result speaks for, so each has to be looked at, as if
+    // there were no limit. It is let go of again.
+    let is_listed = matches!(owing, Owing::Listed(_) | Owing::Never);
+    let is_proven = |number| -> Result<bool, Failed> {
+        Ok(is_listed || results::numbered(tx, codec, number)?.is_some())
+    };
     let mut last = None;
     while let Some(r) = rows.next()? {
         go_on(stop)?;
@@ -273,7 +282,7 @@ pub(super) fn read<C: Codec>(
         let held = match row.origin(&known.begin, node) {
             None if row.cause.is_none() => Err(Lost::Missing),
             None => Err(Lost::Damaged),
-            Some(_) if until <= from => {
+            Some(_) if until <= from && is_proven(row.result)? => {
                 left_out.add(node, first, until);
                 continue;
             }
