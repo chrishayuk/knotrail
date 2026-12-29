@@ -73,11 +73,11 @@ Where lost work is charged, the session says so, and so does the audit, unless i
 
 **In a file that both versions write, a session that only v0.9.0 saved is charged for more once it has a gap.** Nobody can tell it from one that lost its list.
 
-**One hole stays.** If somebody drops both tables, and v0.9.0 begins its count anew after all results were dropped, the file looks like one that only v0.9.0 ever wrote. Then work that was in doubt can be free.
+**One hole stays.** If both tables are lost, and v0.9.0 then takes room for another session or begins its count anew after all results were dropped, the file looks like one that only v0.9.0 ever wrote. Then work that was in doubt can be free, and the session does not say that it owes anything.
 
 **A digest is no signature.** It shows damage. Whoever writes another list and computes its digests can make a call cost less, and no value changes by that.
 
-**A damaged file that only v0.9.0 saved costs more than it did in v0.9.0,** since nobody can tell it from one that lost its list: all that has no whole row is charged. A whole one costs the same as there, also after v0.9.0 dropped results for room. What v0.9.0 made free that way stays free when v0.10 opens the file and saves a list. After `forget_results` in v0.9.0 there is no valid row of the session, so all is charged until it is saved again there. If only a result outside a limit on held ticks is damaged, opening with that limit does not look at it, and only what was in doubt is charged. Looking would mean reading every result of every whole file of v0.9.0.
+**A damaged file that only v0.9.0 saved costs more than it did in v0.9.0,** since nobody can tell it from one that lost its list: all that has no whole row is charged. A whole one costs the same as there, also after v0.9.0 dropped results for room. What v0.9.0 made free that way stays free when v0.10 opens the file and saves a list. If such a result is that of the last tick, and its operation reads nothing that a new tick changes, the new tick has the same result, as in any session, and that is free too, for each new tick until it is computed. After `forget_results` in v0.9.0 there is no valid row of the session, so all is charged until it is saved again there. If only a result outside a limit on held ticks is damaged, opening with that limit does not look at it, and only what was in doubt is charged. Looking would mean reading every result of every whole file of v0.9.0.
 
 **Settling gets there in steps.** What is lost and charged is settled tick by tick, like all that is lost, and each step is charged and stays. So a budget for one step is enough to finish.
 
