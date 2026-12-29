@@ -249,6 +249,7 @@ impl<C: Codec + 'static> Sessions<C> {
         let ends = (&log.entries()[0], log.last());
         let notes = Notes::opened(ends, found.row.ticks, is_right, standings);
         session.opened(notes, found.refuted, found.recovered);
+        session.look_at_base(store);
         let ticks = found.log.filed();
         session.file(self.filing(found.id, ticks));
         Ok(())

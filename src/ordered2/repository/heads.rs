@@ -14,7 +14,7 @@ fn digest(branch: &str, (tip, commits): (Pin, i64)) -> Pin {
     row.number(commits).digest()
 }
 /// All of them in the order of their names, compared with what there has to be.
-pub(super) fn all(db: &Connection) -> Result<Vec<(String, Pin, i64)>, Failure> {
+pub(crate) fn all(db: &Connection) -> Result<Vec<(String, Pin, i64)>, Failure> {
     let mut stmt = db.prepare_cached(sql::HEADS)?;
     let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
     let (mut found, mut heads) = (Tally::default(), vec![]);

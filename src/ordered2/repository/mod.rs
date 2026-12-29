@@ -18,7 +18,7 @@
 //! | `backup` | Copies, and files that nobody needs |
 mod backup;
 mod files;
-mod heads;
+pub(crate) mod heads;
 mod levels;
 mod meta;
 mod notes;

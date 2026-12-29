@@ -272,6 +272,8 @@ impl<O: Evolve> Evolution<O> {
             Ok(())
         })?;
         self.session.learned_anew();
+        #[cfg(feature = "sqlite")]
+        self.session.look_at_base(store);
         Ok(evolved)
     }
     /// Change something at a tick and follow the consequences. Either all of
