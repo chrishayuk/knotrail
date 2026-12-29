@@ -81,6 +81,11 @@ pub struct Serving {
     /// The entries of those that count and are there, and were made under other
     /// methods than those that were asked about.
     pub other_methods: Vec<u64>,
+    /// Whether nobody can tell any more which results that have no row there were. Then a
+    /// session that is opened from here can be charged for restoring one, or can restore
+    /// one for nothing if only v0.9.0 ever saved it. Its answers are the same. Only
+    /// [`tables::audit`](super::tables::audit) looks.
+    pub charges_unknown: bool,
 }
 /// Every checkpoint of a session.
 #[derive(Clone, Debug, Default)]
@@ -111,6 +116,14 @@ impl Standings {
         let at = self.all.binary_search_by_key(&entry, |s| s.entry);
         Some(&self.all[at.ok()?])
     }
+    /// Whether the results of a checkpoint may be taken: it counts, and it was there. What
+    /// it builds on need not be, since that has only the commits before its own.
+    #[cfg(feature = "sqlite")]
+    #[allow(dead_code)]
+    pub fn vouches_for(&self, entry: u64) -> bool {
+        let counts = self.at(entry).is_some_and(Standing::has_authority);
+        counts && self.held.contains_key(&entry)
+    }
     /// A checkpoint and all that it builds on, the latest first. None unless each
     /// of them counts and is there.
     pub fn chain(&self, entry: u64) -> Option<Vec<u64>> {
@@ -140,6 +153,7 @@ impl Standings {
             lost,
             stranded,
             other_methods,
+            charges_unknown: false,
         }
     }
     /// None counts that an entry up to this one names.

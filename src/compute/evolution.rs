@@ -10,6 +10,9 @@ use crate::{
 };
 use std::{collections::BTreeSet, fmt};
 
+/// Graphs that are followed before those are let go that the store has no room for.
+pub(super) const AT_ONCE: usize = 16;
+
 /// Operations that can propose edits to the graph.
 pub trait Evolve: Operations {
     /// Whether [`Evolve::edits`] can return anything for this occurrence.
@@ -148,14 +151,16 @@ impl<O: Evolve> Evolution<O> {
     /// commit changed.
     pub(super) fn with_commits(
         session: Session<O>,
-        store: &Store<'_>,
+        store: &mut Store<'_>,
         commits: &[(u64, Pin)],
     ) -> Outcome<Self, O> {
         let (first, rest) = commits.split_first().ok_or(Error::Missing)?;
         let mut evolution = Self::follow(session, &Graph::named(store, first.1)?)?;
-        for (_, pin) in rest {
-            let (ops, meter) = (evolution.session.operations(), evolution.session.meter());
-            evolution.editors.follow(ops, meter, store, *pin)?;
+        for some in rest.chunks(AT_ONCE) {
+            for (_, pin) in some {
+                evolution.follow_editors(store, *pin)?;
+            }
+            store.trim();
         }
         Ok(evolution)
     }

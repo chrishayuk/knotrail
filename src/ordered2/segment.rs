@@ -3,7 +3,7 @@ use super::wire::{Reader, Writer, PIN, WORD};
 use crate::{pin, Error, Pin};
 use std::{
     io::{self, Write},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 const MAGIC: &[u8; 8] = b"KTSEG003";
@@ -207,21 +207,27 @@ type Backing<'b> = Box<dyn AsRef<[u8]> + Send + Sync + 'b>;
 /// A large segment read in place. Opening it reads only its header.
 ///
 /// Every body is hashed on first use and compared with the digest its reader
-/// asked for. A damaged directory can hide an object but never substitute one.
+/// asked for. A damaged directory can hide an object but never substitute one. If the pin
+/// is known, [`Mounted::check`] tells whether it can have hidden any.
 pub(crate) struct Mounted<'b> {
     backing: Backing<'b>,
+    pin: Option<Pin>,
     count: usize,
+    /// Whether the directory was compared with the pin.
+    is_whole: AtomicBool,
     /// One bit per object whose body has been hashed.
     checked: Vec<AtomicU64>,
 }
 impl<'b> Mounted<'b> {
-    pub fn open(backing: Backing<'b>) -> Result<Self, Error> {
+    pub fn open(backing: Backing<'b>, pin: Option<Pin>) -> Result<Self, Error> {
         let bytes = (*backing).as_ref();
         let (count, _) = measure(bytes, bytes.len())?;
         let words = count.div_ceil(u64::BITS as usize);
         Ok(Self {
             backing,
+            pin,
             count,
+            is_whole: AtomicBool::new(false),
             checked: std::iter::repeat_with(AtomicU64::default)
                 .take(words)
                 .collect(),
@@ -241,6 +247,21 @@ impl<'b> Mounted<'b> {
     }
     pub fn find(&self, id: &Pin) -> Option<(usize, Entry)> {
         search(self.count, id, |i| self.entry(i)).ok()?
+    }
+    /// Ask this before something that was not found counts as absent. The whole directory
+    /// is read for it, once, and no body. Without a pin there is nothing to compare with.
+    pub fn check(&self) -> Result<(), Error> {
+        let Some(expected) = self.pin else {
+            return Ok(());
+        };
+        if !self.is_whole.load(Ordering::Relaxed) {
+            let (_, start) = measure(self.bytes(), self.size())?;
+            if pin(&self.bytes()[..start]) != expected {
+                return Err(Error::Damaged);
+            }
+            self.is_whole.store(true, Ordering::Relaxed);
+        }
+        Ok(())
     }
     /// The body at a found position, hashed unless that was done before.
     pub fn body(&self, i: usize, entry: &Entry) -> Result<&[u8], Error> {
