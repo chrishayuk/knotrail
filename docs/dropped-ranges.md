@@ -71,6 +71,8 @@ In the last two cases the session says so, and so does the audit. A refusal for 
 
 **One hole stays.** If somebody deletes the list, and v0.9.0 begins its count anew, the file looks like one that never had a list. Then work that was in doubt can be free.
 
+**A file that only v0.9.0 saved can cost more with a limit on held ticks.** If it had no gap and a result outside the limit is damaged, opening without a limit sees that, and then nothing that was in doubt is charged, as in v0.9.0. With a limit nobody looks at that result, and what was in doubt is charged. Looking would mean reading every result of every whole file of v0.9.0.
+
 **Settling gets there in steps.** What is lost and charged is settled tick by tick, like all that is lost, and each step is charged and stays. So a budget for one step is enough to finish.
 
 ## Recovery and copies
