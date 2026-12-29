@@ -145,8 +145,13 @@ fn history_of(seed: u64, is_charge_compared: bool, met: &mut Met) {
                 (format!("{:?}", done.map(commits)), spent.logical)
             });
             assert_eq!(ends[0].0, ends[1].0, "{}", at());
-            // One that is refused for its budget can have come further before that.
-            if is_charge_compared && !ends[0].0.contains("Budget") {
+            // Refused for the same budgets and charged the same once one is enough. What a
+            // refused call had spent by then can differ: work is charged one wave at a
+            // time, a wave that does not fit is not counted, and one that waits for
+            // something lost to be restored can come a wave later.
+            if is_charge_compared && ends[0].0.contains("Budget") {
+                assert!(ends.iter().all(|(_, spent)| spent.operations <= most));
+            } else if is_charge_compared {
                 assert_eq!(ends[0].1, ends[1].1, "{}", at());
             }
             met.refused += usize::from(ends[0].0.starts_with("Err"));
