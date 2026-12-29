@@ -25,7 +25,7 @@ A reader that meets something this page does not allow must stop instead of gues
 | `knotrail_result` | `number`, `cause`, `codec`, `kind`, `identity`, `digest`, `holders`, `value` | One for each result of a codec, whichever sessions use it. `cause` and `codec` together are unique |
 | `knotrail_derived` | `session`, `turn`, `rows`, `sum`, `bytes`, `gaps`, `digest` | One for each session, and one with `session` 0 for all results |
 
-Since v0.10 there can be one more, `knotrail_dropped`, which says for which places without a row a call pays. No answer rests on it, and v0.9.0 leaves it alone. See [What a call is charged after an opening](dropped-ranges.md).
+Since v0.10 there can be two more, and v0.9.0 leaves both alone. `knotrail_dropped` says for which places without a row a call pays. No answer rests on it. See [What a call is charged after an opening](dropped-ranges.md). `knotrail_doubt` says [which sessions learned nothing from a refuted result](#who-can-be-trusted-after-that).
 
 **The columns stand in this order, and the one that can be long is the last,** because SQLite walks through all pages of a long value to reach a column behind it, so that digests can be read without the values.
 
@@ -203,7 +203,7 @@ A row whose digest does not match says nothing, and neither does one that names 
 
 **A save knows which rows it has to find.** SQLite says nothing if rows are out of order in their tree or missing in an index: it finds fewer of them. So whoever ends rows of an occurrence compares what the search by occurrence finds with what the index by `until` says, or with all rows of the session, read in order and compared with their count. Each statement has to change as many rows as it should. If something does not fit, or SQLite calls one of these three tables malformed, nothing is written, and the save begins once more in a new transaction. That one reads everything again, since somebody else can have written meanwhile. It asks SQLite's `integrity_check` for the whole file, drops all rows of the three tables if these are still damaged and nothing else is, and writes the rows of this session anew. Before the commit the same check has to find nothing. The other sessions find no count then, and do the same when they are saved next.
 
-`knotrail_derived` counts: `rows`, their `bytes` and in `sum` their digests added up as for the ticks, four u64 one after the other. A row of `knotrail_placed` counts as 72 bytes, or 104 with a provenance, and a result as 121 bytes and its value. `turn` goes up with each save of the session that wrote results. Whoever finds another number than after his own last save writes all rows anew. The digest is that of `"knotrail.derived.4"`, `session` as 8 bytes, the digest of the last entry of the log of that session, or 32 zero bytes for the row of the results, and `turn`, `rows`, `sum`, `bytes` and `gaps`, each number as 8 bytes. All `bytes` together stay below the limit that the consumer sets. The results that no row names go first, then the rows whose span ends earliest.
+`knotrail_derived` counts: `rows`, their `bytes` and in `sum` their digests added up as for the ticks, four u64 one after the other. A row of `knotrail_placed` counts as 72 bytes, or 104 with a provenance, and a result as 121 bytes and its value. `turn` is another number after each save of the session that wrote results. Since v0.10 it is taken at random from 1 to 2^62, since two copies of a file would count on alike. v0.9.0 adds one. Whoever finds another number than after his own last save writes all rows anew. The digest is that of `"knotrail.derived.4"`, `session` as 8 bytes, the digest of the last entry of the log of that session, or 32 zero bytes for the row of the results, and `turn`, `rows`, `sum`, `bytes` and `gaps`, each number as 8 bytes. All `bytes` together stay below the limit that the consumer sets. The results that no row names go first, then the rows whose span ends earliest.
 
 **`gaps` says whether something that held has no row.** It is zero only if every result that held when the session was saved still has its row, and the session that saved it had lost none. Then a place without a row was in doubt when the session was saved. Each row that is dropped for room adds one, in the row of the session it belonged to. Since v0.10 the bit 2^32 says that only a list in `knotrail_dropped` can tell what was in doubt. If there is none, all of it is charged. The rest of the number means what it did.
 
@@ -216,6 +216,53 @@ A row whose digest does not match says nothing, and neither does one that names 
 A Verified entry with a finding other than 0 says that the log leads to something else than a session once had. The receipt names the first difference only, others can rest on it, and other sessions share results by their cause. So **the transaction that adds such an entry drops all rows of `knotrail_placed` and `knotrail_result`**, of every session, and leaves a new row of `knotrail_derived` for each with a `turn` that no save had and `gaps` 1, with the bit 2^32 since v0.10. There is no moment at which the entry is there and the results are too. Dropping them goes the way of every [repair](#what-says-that-something-can-be-used): SQLite checks the whole file before and after, and in a file with other damage the save is refused and the entry is not there either.
 
 A session that was open then can still hold such a result. The sum of the numbers of refuted checkpoints in the rows of all sessions tells it: **whoever finds another sum than when it was opened or last saved writes no result,** gives up all that it holds and computes it again. If the row of a session is damaged the sum is not known, and nobody who counted before writes a result.
+
+### Who can be trusted after that
+
+An evolution also built graphs from such results. `knotrail_doubt` keeps in mind which ones may be wrong. [Doubted learning](doubted-learning.md) says what follows from it, and this only what is in it. **It is optional: whatever is missing or damaged there costs learning again, and never gives trust.**
+
+| Column | Is |
+|---|---|
+| `owner` | BLOB, the key. Empty for the row of the repository, or the 32 bytes of the digest of the first entry of a session |
+| `content` | BLOB |
+| `digest` | BLOB, the digest of `"knotrail.doubt.2"`, the u64 length of `owner`, `owner` and `content` |
+
+The table is STRICT and WITHOUT ROWID. **The row of the repository** has the list of all refutations:
+
+| Content | Must be |
+|---|---|
+| Pin | The sum over the list of sessions in [the seal](ordered2-format.md#the-seal) when this was written. If it is another one now, the list is compared with the logs |
+| Optional pin | The `digest` that the row with `session` 0 in `knotrail_derived` had then. Nothing if nobody compared those results |
+| For each log with a refutation: pin, u64, pin | The digest of its first entry, how many of its Verified entries have a finding other than 0, and the digest of the last of these. In ascending order of the first pin, up to the end |
+
+**F** is the digest of `"knotrail.refuted.2"` and of these three for each log, in this order. If there is none, it is 32 zero bytes. A log that has more of them than the list says counts with what it has.
+
+**The row of a session** is there only if somebody saved it after a refutation:
+
+| Content | Must be |
+|---|---|
+| u64, pin | The number and digest of the entry with which it recovered. For an evolution that is a Rebase or the first entry. Another session has the last entry that it had when it gave up what it held |
+| u64, pin | The number and digest of the last entry of its log. If there is a later one, the row vouches for nothing |
+| Pin | F. If it is another one now, the row vouches for nothing |
+| Optional pin | The `digest` of its own row in `knotrail_derived` |
+| Optional pin | The commit that it followed before it learned again |
+
+In place of all this there can be only a u64 with the largest number. Then nothing vouches for the session. Nobody can take that for a recovery, since no entry has that number and no F stands behind it.
+
+**Behind either there can be where a corrected evolution comes from,** and nothing else:
+
+| Content | Must be |
+|---|---|
+| Blob | The bytes of the next table |
+| Pin | The digest of `"knotrail.origin.1"`, `owner`, and that blob with its length |
+
+| In the blob | Is |
+|---|---|
+| Pin | The digest of the first entry of the evolution whose evidence it began from |
+| u64, pin | The number and digest of the last entry that this one had then |
+| For each that was left out: u64, u64, u8, u8 | The tick, the occurrence, 0 for an observation or 1 for a replacement, and the reason. That is 0 if the graph of that tick has no such occurrence. Up to the end of the blob |
+
+This part has a digest of its own. So it holds also if that of the row does not match, and whatever becomes of F, and whoever writes the row again carries it on. It says nothing about trust. Its first save also makes a branch `knotrail/corrected/`, the digest of the first entry of the old one, `/` and that of the new one, both in hexadecimal, at the commit where the new one began.
 
 ## What says that something can be used
 
