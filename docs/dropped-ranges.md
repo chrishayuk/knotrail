@@ -22,7 +22,7 @@ One type holds both, `Lost { places, owed }`, and answers `is_lost` and `is_free
 **The places that were in doubt when the session was saved,** and not those that were dropped. Both say the same, since each place without a row is one or the other. In doubt is the better one to write:
 
 - It does not grow when something is dropped, however long the history.
-- Another session that drops rows for room has nothing to write here. A row that goes was a result, and is free. So no save touches what belongs to another session, and nothing has to be joined.
+- Another session that drops rows for room has nothing to write here. A row that goes was a result, and is free. So no save touches what belongs to another session, and nothing has to be joined. **There is one exception, after a refutation,** see [below](#after-a-refutation).
 - If it says too much, too much is charged.
 
 What is owed and not established yet has a mark of its own in the list. The next opening must not turn it into in doubt, and must not take what was in doubt for lost.
@@ -78,6 +78,12 @@ Where lost work is charged, the session says so, and so does the audit, unless i
 **A digest is no signature.** It shows damage. Whoever writes another list and computes its digests can make a call cost less, and no value changes by that.
 
 **A damaged file that only v0.9.0 saved costs more than it did in v0.9.0,** since nobody can tell it from one that lost its list: all that has no whole row is charged. A whole one costs the same as there, also after v0.9.0 dropped results for room. What v0.9.0 made free that way stays free when v0.10 opens the file and saves a list. If such a result is that of the last tick, and its operation reads nothing that a new tick changes, the new tick has the same result, as in any session, and that is free too, for each new tick until it is computed. After `forget_results` in v0.9.0 there is no valid row of the session, so all is charged until it is saved again there. If only a result outside a limit on held ticks is damaged, opening with that limit does not look at it, and only what was in doubt is charged. Looking would mean reading every result of every whole file of v0.9.0.
+
+### After a refutation
+
+**If a result was found to be wrong in the file, and another session then drops rows of a session for want of room, that session is charged for more after its next opening.** Its row of recovery names the count of its rows, and that is another one now. So it gives up its rows and its list (T4 in [doubted learning](doubted-learning.md#the-table)), and all that it held is lost and charged. In one test a correction was charged for 39 operations where 11 were due. `Session::owes` says so. No value is wrong. `Session::settle` ends it step by step. This is to be repaired in v0.10.1. Until then, give the limit in bytes of `Sessions` room for all sessions of such a file, or a file to each.
+
+**After `Sessions::forget_results` everything is charged again** for whoever opens a session, until it was computed and saved.
 
 **Settling gets there in steps.** What is lost and charged is settled tick by tick, like all that is lost, and each step is charged and stays. So a budget for one step is enough to finish.
 
