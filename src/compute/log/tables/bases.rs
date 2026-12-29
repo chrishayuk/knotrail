@@ -280,7 +280,7 @@ impl Look<'_> {
             }
             let commit = entry.commit();
             let fact = entry.fact().map_err(Failed::from)?;
-            let mut is_completed = false;
+            let (mut is_completed, mut is_moved) = (false, false);
             match &fact {
                 Fact::Begin(begin) if begin.subject == Subject::Session => return Ok(None),
                 Fact::Begin(_) => {
@@ -301,6 +301,11 @@ impl Look<'_> {
                             self.unsure.push((Some(learned.base), Unsure::Unread));
                         }
                         learned.replaced.extend(old.0);
+                    }
+                    is_moved = learned.base != *base;
+                    if is_moved {
+                        // On this one it can have learned the base that it had.
+                        learned.seen.clear();
                     }
                     learned.base = *base;
                 }
@@ -329,7 +334,7 @@ impl Look<'_> {
                         let is_known = self.history.contains_key(&commit);
                         (is_known.then_some(commit).into_iter().collect(), Reach::Cut)
                     }
-                    _ if commit == tip && !is_completed => (vec![], Reach::Cut),
+                    _ if commit == tip && !is_completed && !is_moved => (vec![], Reach::Cut),
                     _ => self.chain(commit, learned.base, &mut learned.seen),
                 };
                 learned.named.extend(all.into_iter().map(|pin| (pin, next)));
