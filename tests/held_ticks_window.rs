@@ -104,11 +104,14 @@ fn assert_same(both: &Both, tick: u64, name: &str) {
     assert_eq!(whole, limited, "{name}");
 }
 /// The session with the limit comes second, and only that one is measured.
-fn calls(label: &str, ticks: u64) -> Vec<(&'static str, usize)> {
+fn calls(label: &str, ticks: u64, skips: bool) -> Vec<(&'static str, usize)> {
     let mut store = Store::new();
     let tip = graph(&mut store, label);
     let graph = Graph::open(&store, tip).unwrap();
     let mut both = [u64::MAX, HELD].map(|held| history(&graph, ticks, held));
+    for session in both.iter_mut().filter(|_| skips) {
+        assert!(session.skip_provenance(&graph).unwrap());
+    }
     // So that both depend on the tick that is changed, whatever the delay.
     let (last, back) = (ticks - 1, ticks - 101);
     let first = last % BACK;
@@ -153,13 +156,15 @@ fn calls(label: &str, ticks: u64) -> Vec<(&'static str, usize)> {
 #[test]
 fn no_call_holds_more_for_a_longer_history() {
     let mut wrong = vec![];
-    for label in [YESTERDAY, CHOSEN] {
-        let [short, long] = [200, 800].map(|ticks| calls(label, ticks));
+    let kinds = [YESTERDAY, CHOSEN].map(|label| [(label, false), (label, true)]);
+    // If provenance is skipped, a change stops where values stay, and here it never does.
+    for (label, skips) in kinds.into_iter().flatten() {
+        let [short, long] = [200, 800].map(|ticks| calls(label, ticks, skips));
         for ((name, short), (_, long)) in short.into_iter().zip(long) {
-            println!("{label} {name}: {short} at 200 ticks, {long} at 800");
+            println!("{label} {skips} {name}: {short} at 200 ticks, {long} at 800");
             // Four times the history would be hundreds more.
             if long > short + short / 4 {
-                wrong.push(format!("{label} {name}: {short} and then {long}"));
+                wrong.push(format!("{label} {skips} {name}: {short} and then {long}"));
             }
         }
     }
