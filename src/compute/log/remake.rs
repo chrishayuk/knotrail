@@ -930,6 +930,10 @@ impl<E> Verified<E> {
     /// What counts of the way that knows no earlier tick: that there is no difference, and
     /// that the caller stopped it. **A finding refutes a checkpoint and a refusal leaves it
     /// without a receipt,** so neither is given out before the other way has come to it too.
+    ///
+    /// Do not let more of it count because the two ways agree in every test. If the delays that
+    /// it starts with were too short, this way would find differences that are not there, and
+    /// nothing else would hold them back.
     fn counts(self) -> Option<Result<Receipt, Unmade<E>>> {
         match self {
             Self::Done(made) => Some(made).filter(|made| match made {

@@ -14,6 +14,12 @@ use std::{
     },
 };
 
+std::thread_local! {
+    /// Whether a session that knows no earlier tick takes its longest delay for zero, as by a
+    /// fault in how it finds out about them.
+    pub(in crate::compute) static MISSES_DELAYS: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
+}
 /// The first tick that is known.
 const SINCE: u64 = 4;
 const TICKS: u64 = 6;

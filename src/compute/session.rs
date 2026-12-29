@@ -41,7 +41,7 @@ mod doubt;
 mod edit;
 mod held;
 #[cfg(test)]
-mod known;
+pub(super) mod known;
 #[cfg(test)]
 mod loses;
 #[cfg(feature = "sqlite")]
@@ -306,8 +306,10 @@ impl<O: Operations> Session<O> {
     ///
     /// A limit on the ticks that are held keeps as many as the longest delay reads back. The
     /// delays are those of the whole graph at the first tick that is known and of all that is
-    /// learned from there. If one were missing, too much would be let go of, and restoring it
-    /// would ask for an earlier tick. So that costs time and confirms nothing.
+    /// learned from there. **If one were missing, this could find differences that are not
+    /// there,** since too much would be let go of. No case is known in which it confirms
+    /// something that is wrong then. A false finding goes no further only because
+    /// `Verified::counts` lets none from here count.
     pub(super) fn run_since(
         &mut self,
         store: &crate::ordered2::Store<'_>,
@@ -326,7 +328,12 @@ impl<O: Operations> Session<O> {
         self.state.stale.known_since(*since);
         self.state.topics.known_since(*since);
         self.meter.known_since(*since, asked);
-        self.redirect_rest(last.0, &Graph::named(store, last.1)?)
+        self.redirect_rest(last.0, &Graph::named(store, last.1)?)?;
+        #[cfg(test)]
+        if known::MISSES_DELAYS.get() {
+            self.state.delays.longest = 0;
+        }
+        Ok(())
     }
     /// The consumer's operations.
     pub fn operations(&self) -> &O {

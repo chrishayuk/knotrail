@@ -3,7 +3,8 @@
 use super::{remake::Verified, Checkpoint, Log, Receipt, Unmade};
 use crate::{
     compute::{
-        Budget, Call, Codec, Dependence, Evolution, Evolve, Operations, Options, Topic, Wait,
+        session::known::MISSES_DELAYS, Budget, Call, Codec, Dependence, Evolution, Evolve,
+        Operations, Options, Topic, Wait,
     },
     ordered2::{compact, Edit, Graph, Occurrence, Outgoing, Store, Value, Verify},
     Id, Pin,
@@ -183,6 +184,8 @@ struct Met {
     /// By how many ticks were held: how many were confirmed without the earlier ticks from
     /// behind a first checkpoint, and how many needed them.
     held: BTreeMap<(bool, u64), [usize; 2]>,
+    /// The short way found something or refused, and the other one did not.
+    false_alarms: usize,
 }
 /// How many ticks keep their results.
 const HELD: [u64; 5] = [1, 2, 3, 7, u64::MAX];
@@ -258,7 +261,22 @@ impl Asked<'_> {
             ),
             _ => assert_eq!(long, free, "held {}", self.held_ticks),
         }
-        match self.made(wrong, &all, true) {
+        let short = self.made(wrong, &all, true);
+        if MISSES_DELAYS.get() {
+            // It confirms nothing that the other one does not. What else it says can be wrong,
+            // and `whole` above did not say it.
+            let is_clean = |made: &Made| made.as_ref().is_ok_and(|made| made.finding.is_none());
+            if let Some(short) = &short {
+                assert!(
+                    !is_clean(short) || *short == long,
+                    "held {}",
+                    self.held_ticks
+                );
+                met.false_alarms += usize::from(!is_clean(short) && is_clean(&long));
+            }
+            return;
+        }
+        match short {
             None => {
                 met.lacked += 1;
                 met.held
@@ -403,6 +421,19 @@ fn without_the_past_it_finds_the_same_or_says_that_it_needs_it() {
         };
         assert!(HELD.into_iter().all(|held| short(held) > 30), "{met:?}");
     }
+}
+/// A fault in the delays that the short way starts with makes it find differences that are not
+/// there. None of them comes out.
+#[test]
+fn no_false_alarm_of_the_short_way_comes_out() {
+    MISSES_DELAYS.set(true);
+    let mut met = Met::default();
+    for seed in 1..=HISTORIES {
+        history_of(seed, &mut met);
+    }
+    MISSES_DELAYS.set(false);
+    println!("{met:?}");
+    assert!(met.false_alarms > 10, "{met:?}");
 }
 /// What counts the objects that are read.
 #[cfg(feature = "sqlite")]

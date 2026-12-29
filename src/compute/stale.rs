@@ -226,6 +226,11 @@ impl Stale {
             self.open.insert(node);
         }
     }
+    /// Whether nothing is known of some earlier ticks.
+    #[cfg(test)]
+    pub fn is_since_later(&self) -> bool {
+        self.since > 0
+    }
     /// Whatever is not known of a tick before this one counts as in doubt from now on. An
     /// occurrence that only an earlier graph has is not named here, and must not pass for one
     /// that needs nothing.

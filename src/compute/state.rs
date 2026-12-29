@@ -534,6 +534,10 @@ impl<V> State<V> {
     }
     /// Uses can read this far back.
     pub fn lengthen(&mut self, delay: u64) {
+        #[cfg(test)]
+        if super::session::known::MISSES_DELAYS.get() && self.stale.is_since_later() {
+            return;
+        }
         self.delays.longest = self.delays.longest.max(delay);
     }
     /// Note the longest delay in the row of an occurrence.
