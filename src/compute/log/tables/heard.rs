@@ -6,6 +6,7 @@
 //! points N1 to N4.
 use super::{
     doubt::{is_vouched_here, refutations, Refutations, NOTHING},
+    ledger::epoch_of,
     Failed,
 };
 use rusqlite::{Connection, Transaction};
@@ -16,7 +17,9 @@ pub(in crate::compute) enum Heard<T> {
     /// The session knows of all refutations, and this is what was read together with
     /// them. **For a shared result that is enough. A value of a checkpoint counts only if
     /// the entry of that comes after the one with which the session recovered too.**
-    Same(T),
+    ///
+    /// With the [epoch](crate::compute::memo::Lent::taken) of the shared results.
+    Same(T, i64),
     /// Another result was found to be wrong. What was learned before is in doubt.
     Refuted,
     /// Nobody can tell, because something is damaged, or somebody wrote results who does
@@ -37,6 +40,8 @@ struct Said {
     refuted: Option<Refutations>,
     /// Whether whoever wrote the results last knew of the refutations.
     is_vouched: bool,
+    /// See [`epoch_of`]. Zero if there is no count, and then there are no results.
+    epoch: i64,
 }
 impl Listener {
     /// The connection may not write, since it would not hear of that.
@@ -57,7 +62,7 @@ impl Listener {
         let (tx, said) = self.hear()?;
         Ok(match (said.refuted, known) {
             (Some(now), Some(known)) if now != known => Heard::Refuted,
-            (Some(_), Some(_)) if said.is_vouched => Heard::Same(read(&tx)),
+            (Some(_), Some(_)) if said.is_vouched => Heard::Same(read(&tx), said.epoch),
             _ => Heard::Unsure,
         })
     }
@@ -95,6 +100,7 @@ impl Said {
         Ok(Self {
             refuted,
             is_vouched: refuted.map_or(Ok(false), |refuted| is_vouched_here(tx, refuted))?,
+            epoch: epoch_of(tx)?.unwrap_or(0),
         })
     }
 }

@@ -10,7 +10,7 @@
 
 ### Fixed
 
-- **No save makes a saved result count that nobody computed.** If the count of the results was lost, or did not match them, a save counted whatever was there anew, and from then on the audit accepted a wrong value too. Now these results go and are computed again. The same holds for results that were found to be wrong and came back with an older table, which could be served without a word. In a repository where something was found to be wrong, all results are compared with their count for this, at opening and with each save. That reads one digest for each result. Files do not change.
+- **No save makes a saved result count that nobody computed.** If the count of the results was lost, or did not match them, a save counted whatever was there anew, and from then on the audit accepted a wrong value too. Now these results go and are computed again. A session that had taken one of them gives up what it holds, also if another session saved first. One that computed all of it itself keeps it. The same holds for results that were found to be wrong and came back with an older table, which could be served without a word. In a repository where something was found to be wrong, all results are compared with their count for this, at opening and with each save. That reads one digest for each result. Files do not change.
 - **Verifying a checkpoint in a log that somebody made up is refused, and does not panic,** if the checkpoint has a tick that nobody observed. Only builds with overflow checks panicked. Others refused it already.
 
 ## [v0.10.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.10.0) — 2026-12-29

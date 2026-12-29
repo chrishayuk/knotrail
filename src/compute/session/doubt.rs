@@ -109,6 +109,7 @@ impl<O: Operations> Session<O> {
             from,
             known: self.state.sound,
             is_refuted: &self.doubt.is_heard,
+            taken: &self.state.taken,
         })
     }
     /// At the beginning of a call: if a lookup of the last one found out that a result was

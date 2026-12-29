@@ -900,6 +900,8 @@ pub(in crate::compute) struct Opened<V> {
     /// if together they are not those that were saved last.
     pub commits: Result<Commits, Failed>,
     pub rows: Rows<V>,
+    /// The [epoch](crate::compute::memo::Lent::taken) of the shared results.
+    pub epoch: Option<i64>,
     /// What the last save wrote down about places without a row.
     pub owing: Owing,
     /// See [`Refutations`]. None if that is not known.
@@ -1026,6 +1028,7 @@ pub(in crate::compute) fn open<C: Codec>(
         recovered,
         commits,
         rows,
+        epoch: ledger::epoch_of(tx)?,
         owing,
         row,
     };

@@ -183,6 +183,12 @@ pub(super) fn are_established(tx: &Connection, was_refuted: bool) -> Result<bool
         Some(tally) => Ok(!was_refuted || are_those(tx, &tally)?),
     }
 }
+/// A number that the shared results have until they are dropped because nothing established
+/// them. It is in the place of the turn, which only a session has otherwise. Zero in a file
+/// where that never happened. None if there is no count.
+pub(super) fn epoch_of(tx: &Connection) -> Result<Option<i64>, Failed> {
+    Ok(tally_of(tx, RESULTS)?.map(|tally| tally.turn))
+}
 /// Whether the results are those that were counted.
 fn are_those(tx: &Connection, tally: &Tally) -> Result<bool, Failed> {
     let mut now = Tally::default();
@@ -288,9 +294,6 @@ pub(in crate::compute) struct Ledger<'t> {
     before: BTreeMap<i64, Option<Tally>>,
     /// Whether the count of somebody was lost. Then each is written again.
     is_lost: bool,
-    /// Whether nothing established the results, so that they went. **Whoever saves can have
-    /// taken one of them, so it shares nothing that it holds.**
-    pub had_others: bool,
     /// Whether a damaged or missing result was met, so that their count says nothing.
     is_miscounted: bool,
     /// Whether the count of a session can be left out here. Each of these fitted when
@@ -350,7 +353,6 @@ impl<'t> Ledger<'t> {
                 .collect(),
             tallies,
             is_lost: false,
-            had_others: false,
             is_miscounted: false,
             is_part: true,
             own: None,
@@ -388,7 +390,6 @@ impl<'t> Ledger<'t> {
             held: tallies.values().map(|tally| tally.bytes).sum(),
             tallies,
             is_lost: before.values().any(Option::is_none),
-            had_others: false,
             is_miscounted: false,
             is_part: false,
             own: None,
@@ -411,7 +412,8 @@ impl<'t> Ledger<'t> {
         };
         ledger.tallies.entry(RESULTS).or_default();
         if !is_established {
-            ledger.had_others = true;
+            // Sessions can hold what they took of them, and see by this that it was dropped.
+            ledger.tallies.entry(RESULTS).or_default().turn = other_turn(tx)?;
             ledger.forget()?;
         }
         let lost = ledger.before.iter().filter(|(_, tally)| tally.is_none());
@@ -448,11 +450,13 @@ impl<'t> Ledger<'t> {
         }
         self.gate.open()?.forget_results()?;
         for (owner, tally) in &mut self.tallies {
+            let epoch = tally.turn;
             *tally = Tally::default();
-            if *owner != RESULTS {
-                // No save has this turn, so whoever saves next starts anew.
-                (tally.turn, tally.gaps) = (other_turn(self.tx)?, 1 | LISTED);
-            }
+            // No save has another turn, so whoever saves next starts anew.
+            (tally.turn, tally.gaps) = match *owner {
+                RESULTS => (epoch, 0),
+                _ => (other_turn(self.tx)?, 1 | LISTED),
+            };
         }
         (self.held, self.own) = (0, None);
         (self.is_lost, self.is_miscounted) = (true, false);
@@ -501,6 +505,10 @@ impl<'t> Ledger<'t> {
     }
     pub(super) fn tally(&self, session: i64) -> Tally {
         self.tallies.get(&session).copied().unwrap_or_default()
+    }
+    /// Which shared results these are. See [`epoch_of`].
+    pub fn epoch(&self) -> i64 {
+        self.turn(RESULTS)
     }
     pub fn turn(&self, session: i64) -> i64 {
         self.tally(session).turn

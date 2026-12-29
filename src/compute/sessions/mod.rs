@@ -482,8 +482,12 @@ impl<C: Codec + 'static> Sessions<C> {
             let mut ledger = Ledger::open_for(gate, id, seen.held())?;
             let (codec, to) = (&*self.codec, branch.map(Some));
             let mut put = tables::put(gate, whose, codec, session, to)?;
-            put.verdict.had_others = ledger.had_others;
-            put.is_shared &= !ledger.had_others;
+            // What it took goes if the shared results were dropped since, now or by somebody
+            // else. What it computed without any of them says nothing worse than before.
+            let taken = session.state().taken.get();
+            let had_others = taken.is_some_and(|taken| *taken != ledger.epoch());
+            put.verdict.had_others = had_others;
+            put.is_shared &= !had_others;
             let known = &put.known;
             if is_anew {
                 ledger.doubt(known.id)?;
@@ -639,8 +643,8 @@ impl<C: Codec + 'static> Recall<C::Value> for Sessions<C> {
         };
         let codec = &*self.codec;
         let found = lock(reader).look(known, |tx| tables::recall(tx, codec, cause));
-        let found = match found {
-            Ok(Heard::Same(found)) => found,
+        let (found, epoch) = match found {
+            Ok(Heard::Same(found, epoch)) => (found, epoch),
             Ok(Heard::Refuted) => return Recalled::Refuted,
             // What cannot be read now is as good as missing, here and below.
             Ok(Heard::Unsure) | Err(_) => return Recalled::Nothing,
@@ -653,7 +657,9 @@ impl<C: Codec + 'static> Recall<C::Value> for Sessions<C> {
                 .fetch_add(is_damaged.into(), Ordering::Relaxed);
             None
         });
-        found.map_or(Recalled::Nothing, |kept| Recalled::Found(Box::new(kept)))
+        found.map_or(Recalled::Nothing, |kept| {
+            Recalled::Found(Box::new(kept), epoch)
+        })
     }
 }
 

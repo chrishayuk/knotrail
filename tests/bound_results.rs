@@ -9,7 +9,7 @@ mod saved;
 #[path = "saved/scratch.rs"]
 mod scratch;
 
-use desk::{Desk, NAME, ROOMY};
+use desk::{Desk, NAME, OTHER, ROOMY};
 use knotrail::{
     compute::{Codec, Session},
     pin, Pin,
@@ -195,6 +195,74 @@ fn what_was_taken_before_the_count_was_lost_is_not_shared() {
         let mut last = desk.open(&sessions, LIMITS);
         last.settle(&desk.graph()).unwrap();
         assert!(is_same(&last, &s), "{lost:?}: it is shared");
+    }
+}
+/// Two sessions took the same result, and its count is lost. The first one to save drops all
+/// and counts anew. The other one then finds a good count, and has to see that it is another
+/// than that of the results that it took.
+#[test]
+fn a_new_count_does_not_vouch_for_what_another_session_took_before() {
+    for lost in [Lost::Count, Lost::All] {
+        for saves in 1..=3 {
+            let case = format!("{lost:?} {saves}");
+            let mut desk = Desk::new();
+            let sessions = desk.sessions(ROOMY);
+            let mut s = observed(&desk.graph(), [1, 2, 3, 4]);
+            sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+            let mut t = observed(&desk.graph(), [1, 2, 3, 4]);
+            sessions.save(&mut desk.repo, OTHER, &mut t).unwrap();
+            change(&desk, Change::Whole);
+
+            let sessions = desk.sessions(ROOMY);
+            let mut one = desk.open(&sessions, LIMITS);
+            let other = sessions.open(&desk.repo, OTHER, Sums, &desk.store, LIMITS);
+            let mut other = other.unwrap().unwrap();
+            for session in [&mut one, &mut other] {
+                session.settle(&desk.graph()).unwrap();
+                assert!(!is_same(session, &s), "{case}");
+            }
+            desk.db().execute_batch(lost.sql()).unwrap();
+            for value in 0..saves {
+                for session in [&mut one, &mut other, &mut s] {
+                    session.observe(&desk.graph(), [(1, 5 + value)]).unwrap();
+                }
+                sessions.save(&mut desk.repo, NAME, &mut one).unwrap();
+            }
+            sessions.save(&mut desk.repo, OTHER, &mut other).unwrap();
+            for session in [&mut one, &mut other] {
+                session.settle(&desk.graph()).unwrap();
+                assert!(is_same(session, &s), "{case}: it is kept");
+            }
+            for name in [NAME, OTHER] {
+                let sessions = desk.sessions(ROOMY);
+                let last = sessions.open(&desk.repo, name, Sums, &desk.store, LIMITS);
+                let mut last = last.unwrap().unwrap();
+                last.settle(&desk.graph()).unwrap();
+                assert!(is_same(&last, &s), "{case}: {name} is served it");
+            }
+            desk.audit().unwrap();
+        }
+    }
+}
+/// Whoever computed everything itself keeps and shares it, although the count was lost.
+#[test]
+fn what_nobody_took_stays_and_is_shared() {
+    for lost in [Lost::Count, Lost::All] {
+        let mut desk = Desk::new();
+        let sessions = desk.sessions(ROOMY);
+        let mut s = observed(&desk.graph(), [1, 2, 3, 4]);
+        sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+        desk.db().execute_batch(lost.sql()).unwrap();
+        s.observe(&desk.graph(), [(1, 5)]).unwrap();
+        sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
+        s.settle(&desk.graph()).unwrap();
+        assert_eq!(s.spent().physical.operations, 0, "{lost:?}");
+        let sessions = desk.sessions(ROOMY);
+        let mut again = desk.open(&sessions, LIMITS);
+        again.settle(&desk.graph()).unwrap();
+        assert_eq!(again.spent().physical.operations, 0, "{lost:?}");
+        assert!(is_same(&again, &s));
+        desk.audit().unwrap();
     }
 }
 /// The count is there and right, so nothing goes: neither by opening nor by a save.

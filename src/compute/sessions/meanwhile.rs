@@ -261,7 +261,7 @@ fn whoever_looks_something_up_hears_of_a_refutation() {
     let reader = sessions.reader.clone().unwrap();
     let hear = |known| super::lock(&reader).look(known, |_| ()).unwrap();
     let none = Some(tables::NOTHING);
-    assert_eq!(hear(none), Heard::Same(()));
+    assert_eq!(hear(none), Heard::Same((), 0));
     assert_eq!(hear(None), Heard::Unsure);
     assert_eq!(session.admit(&receipt), Ok(true));
     // What is read together with the answer is from the same time, whoever writes then.
@@ -269,11 +269,11 @@ fn whoever_looks_something_up_hears_of_a_refutation() {
         sessions.save(&mut repo, "one", &mut session).unwrap();
         count(tx).unwrap()
     });
-    assert_eq!(looked.unwrap(), Heard::Same(1));
+    assert_eq!(looked.unwrap(), Heard::Same(1, 0));
     let now = repo.read(|tx| tables::refutations(tx)).unwrap();
     for _ in 0..2 {
         assert_eq!(hear(none), Heard::Refuted);
-        assert_eq!(hear(now), Heard::Same(()));
+        assert_eq!(hear(now), Heard::Same((), 0));
         assert_eq!(hear(None), Heard::Unsure);
     }
 
@@ -295,7 +295,7 @@ fn whoever_looks_something_up_hears_of_a_refutation() {
         // The logs still say what was refuted.
         assert_eq!(hear(none), Heard::Refuted, "{harm}");
         other.execute_batch(repair).unwrap();
-        assert_eq!(hear(now), Heard::Same(()), "{repair}");
+        assert!(matches!(hear(now), Heard::Same(..)), "{repair}");
     }
     // Somebody writes results and knows nothing of the row. The next save here knows, and
     // may not vouch for them. So it drops them, and what it writes itself counts.
@@ -316,11 +316,11 @@ fn whoever_looks_something_up_hears_of_a_refutation() {
         sessions
             .save(&mut repo, &format!("three {harm}"), &mut three)
             .unwrap();
-        assert_eq!(hear(now), Heard::Same(()), "{harm}");
+        assert!(matches!(hear(now), Heard::Same(..)), "{harm}");
         let of = |session: &Session<Given>| session.cause(0, 1).unwrap();
         let has = |session| {
             let found = sessions.recall(now, &of(session));
-            matches!(found, Recalled::Found(_))
+            matches!(found, Recalled::Found(..))
         };
         assert_eq!((has(&two), has(&three)), (false, true), "{harm}");
     }

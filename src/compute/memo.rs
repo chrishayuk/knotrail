@@ -5,7 +5,10 @@ use super::{bases::Looked, log::tables::Parents};
 use crate::{ordered2::ByPin, Pin};
 use std::{
     collections::{HashSet, VecDeque},
-    sync::atomic::{AtomicBool, Ordering::Relaxed},
+    sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
+        OnceLock,
+    },
 };
 
 /// Somewhere outside the session that may still hold a result.
@@ -22,8 +25,8 @@ pub(super) trait Recall<V>: Send + Sync {
 }
 #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
 pub(super) enum Recalled<V> {
-    /// Boxed, since most lookups find nothing.
-    Found(Box<Kept<V>>),
+    /// Boxed, since most lookups find nothing. With the [epoch](Lent::taken) of the results.
+    Found(Box<Kept<V>>, i64),
     /// There is none, or it could not be read. Always safe to say.
     Nothing,
     /// Another result was found to be wrong since.
@@ -36,6 +39,10 @@ pub(super) struct Lent<'s, V> {
     /// Set once somebody was found to have refuted a result. The session looks at the
     /// beginning of its next call.
     pub is_refuted: &'s AtomicBool,
+    /// Set with the first result that is found: a number that the shared results have until
+    /// they are dropped because nobody vouches for them. If a save finds another one, what
+    /// was taken before is worth no more than what was dropped.
+    pub taken: &'s OnceLock<i64>,
 }
 impl<V> Clone for Lent<'_, V> {
     fn clone(&self) -> Self {
@@ -49,7 +56,11 @@ impl<V> Lent<'_, V> {
             return None;
         }
         match self.from.recall(self.known, cause) {
-            Recalled::Found(kept) => Some(*kept),
+            // Whoever took some before the others were dropped must not take more now, or
+            // nobody would know which are which.
+            Recalled::Found(kept, epoch) => {
+                (*self.taken.get_or_init(|| epoch) == epoch).then_some(*kept)
+            }
             Recalled::Nothing => None,
             Recalled::Refuted => {
                 self.is_refuted.store(true, Relaxed);
