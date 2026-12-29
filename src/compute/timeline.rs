@@ -306,10 +306,14 @@ impl<V> Timeline<V> {
                 .collect()
         });
     }
-    /// Drop every run that ended at a tick or before it. One that still goes on stays
+    /// Whether somebody asked for that.
+    pub fn follows_starts(&self) -> bool {
+        self.starts.is_some()
+    }
+    /// Drop every run that ended at a tick or before it, and say which had a value. One that still goes on stays
     /// whole, since what it holds is needed anyway. This costs time for what has
     /// started since the last call, and needs [`Timeline::follow_starts`].
-    pub fn drop_ended(&mut self, before: u64) -> Vec<(Id, u64, u64)> {
+    pub fn drop_ended(&mut self, before: u64) -> Vec<((Id, u64, u64), bool)> {
         let mut dropped = vec![];
         let mut nodes = BTreeSet::new();
         while let Some(starts) = &mut self.starts {
@@ -326,7 +330,11 @@ impl<V> Timeline<V> {
             };
             while let Some((start, end)) = runs.first_ends().filter(|(_, end)| *end <= before) {
                 if let Some(ended) = runs.remove(start).flatten() {
-                    dropped.push((node, start, end));
+                    let has_value = self
+                        .live
+                        .get(&ended.cause)
+                        .is_some_and(|k| k.value().is_some());
+                    dropped.push(((node, start, end), has_value));
                     self.live.drop(Some(ended.cause));
                 }
             }
@@ -353,6 +361,7 @@ impl<V> Timeline<V> {
         runs.filter_map(move |(id, runs)| Some((*id, self.find(&latest(runs, tick)?.cause)?)))
     }
     /// Every occurrence with a run, by ID.
+    #[cfg(feature = "sqlite")]
     pub fn nodes(&self) -> impl Iterator<Item = Id> + '_ {
         self.runs.keys().copied()
     }

@@ -147,11 +147,24 @@ fn history_of(seed: u64, way: Way, calls: usize, met: &mut Met) {
             }
         }
         let told = Told::any(&mut r, one.session().ticks(), &bases);
-        let (done, spent) = told.to(&mut one, &mut store);
-        let (again, spent_again) = told.to(&mut twin, &mut other);
+        let mut told = told;
+        let (mut done, mut spent) = told.to(&mut one, &mut store);
+        let (mut again, mut spent_again) = told.to(&mut twin, &mut other);
+        if is_limited && done.contains("Budget") {
+            // With a limit the same work comes in another order, so how much of it fitted in
+            // can differ. All of it is the same, and then it is not refused for that.
+            assert_eq!(done, again, "{}", at());
+            let most = spent.logical.operations.max(spent_again.logical.operations);
+            assert!(most <= told.most, "{}", at());
+            met.over_budget += 1;
+            told.most = u64::MAX;
+            (done, spent) = told.to(&mut one, &mut store);
+            (again, spent_again) = told.to(&mut twin, &mut other);
+            assert!(!done.contains("Budget"), "{}", at());
+        }
         assert_eq!(done, again, "{}", at());
         // One that is refused can have come further before it met what it lacked.
-        if room == ROOMY || !done.contains("Budget") {
+        if room == ROOMY || is_limited || !done.contains("Budget") {
             assert_eq!(spent.logical, spent_again.logical, "{}", at());
         }
         met.refused += usize::from(done.starts_with("Err"));

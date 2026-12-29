@@ -87,6 +87,8 @@ pub struct Store<'b> {
     mounted: Vec<Mounted<'b>>,
     /// What a repository holds besides, read when it is asked for.
     outside: Option<Outside>,
+    /// See [`Store::aside`].
+    behind: Option<&'b Store<'b>>,
 }
 impl fmt::Debug for Store<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -188,8 +190,11 @@ impl<'b> Store<'b> {
     /// [`Error::Incomplete`], and never taken for something that was not there.
     ///
     /// The store looks at this when a commit is admitted and when an
-    /// [`Evolution`](crate::compute::Evolution) changes something, so a single call can
-    /// go beyond the limit. Setting it again looks at once.
+    /// [`Evolution`](crate::compute::Evolution) changes something, and each
+    /// tick that one learns from. A call that goes far back reads the graphs of earlier ticks
+    /// for itself, about a quarter of the limit at a time beside this. What it reads of the
+    /// graph that it is given stays until the next change, so that can go beyond the limit.
+    /// Setting it again looks at once.
     pub fn hold_at_most(&mut self, bytes: usize) {
         self.most = (bytes < usize::MAX).then_some(bytes);
         self.trim();
@@ -198,6 +203,31 @@ impl<'b> Store<'b> {
     /// borrowed and without the directories.
     pub fn in_memory(&self) -> usize {
         self.own_bytes + self.outside.as_ref().map_or(0, Outside::known_bytes)
+    }
+    /// A store that reads the same, and keeps what it has to read for itself. A call that
+    /// goes through many commits makes a new one from time to time, as nobody can give up
+    /// what a store has read while somebody borrows from it. None if there is no limit.
+    #[cfg(feature = "compute")]
+    pub(crate) fn aside(&self) -> Option<Store<'_>> {
+        let (most, outside) = (self.most?, self.outside.as_ref()?);
+        Some(Store {
+            most: Some(most),
+            outside: Some(outside.anew()),
+            behind: Some(self),
+            ..Store::new()
+        })
+    }
+    /// Whether such a store has read so much that it is time for a new one.
+    #[cfg(feature = "compute")]
+    pub(crate) fn is_full(&self) -> bool {
+        self.in_memory() > self.most.map_or(usize::MAX, |most| most / 4)
+    }
+    /// Give up what was read, if that is more than the limit leaves room for. No commit goes.
+    #[cfg(feature = "compute")]
+    pub(crate) fn forget_read(&mut self) {
+        if let (Some(most), Some(outside)) = (self.most, &mut self.outside) {
+            outside.forget_beyond(most / 2);
+        }
     }
     /// Give up what [`Store::hold_at_most`] leaves no room for.
     pub(crate) fn trim(&mut self) {
@@ -252,6 +282,9 @@ impl<'b> Store<'b> {
             return Ok(Some(entry.len));
         }
         let mounted = self.mounted.iter().find_map(|m| m.find(id));
+        if let Some(behind) = self.behind {
+            return behind.length(id);
+        }
         match (mounted, &self.outside) {
             (Some((_, entry)), _) => Ok(Some(entry.len)),
             (None, Some(outside)) => outside.length(id),
@@ -283,17 +316,30 @@ impl<'b> Store<'b> {
 }
 impl Objects for Store<'_> {
     fn find(&self, id: &Pin) -> Result<Option<&[u8]>, Error> {
+        if let Some(body) = self.here(id)? {
+            return Ok(Some(body));
+        }
+        let found = self.outside.as_ref().map_or(Ok(None), |o| o.find(id))?;
+        if found.is_none() {
+            let mounted = self.mounted.iter();
+            let behind = self.behind.iter().flat_map(|behind| &behind.mounted);
+            mounted.chain(behind).try_for_each(Mounted::check)?;
+        }
+        Ok(found)
+    }
+}
+impl Store<'_> {
+    /// An object that need not be read from outside.
+    fn here(&self, id: &Pin) -> Result<Option<&[u8]>, Error> {
         let Some((segment, entry)) = self.index.get(id) else {
             let found = self.mounted.iter().find_map(|m| Some((m, m.find(id)?)));
-            return match (found, &self.outside) {
-                (Some((mounted, (i, entry))), _) => mounted.body(i, &entry).map(Some),
-                (None, outside) => {
-                    let found = outside.as_ref().map_or(Ok(None), |o| o.find(id))?;
-                    if found.is_none() {
-                        self.mounted.iter().try_for_each(Mounted::check)?;
-                    }
-                    Ok(found)
-                }
+            if let Some((mounted, (i, entry))) = found {
+                return mounted.body(i, &entry).map(Some);
+            }
+            let known = self.outside.as_ref().and_then(|outside| outside.known(id));
+            return match (known, self.behind) {
+                (None, Some(behind)) => behind.here(id),
+                (known, _) => Ok(known),
             };
         };
         let segment = self.segments[*segment].as_ref().ok_or(Error::Incomplete)?;

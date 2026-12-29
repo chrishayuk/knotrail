@@ -64,6 +64,7 @@ mod log;
 mod lost;
 mod memo;
 mod meter;
+mod names;
 mod operation;
 mod options;
 mod order;
@@ -86,6 +87,7 @@ mod trace;
 mod trail;
 mod unread;
 mod unwind;
+mod window;
 
 #[cfg(feature = "sqlite")]
 pub use bases::{BaseTrust, Refuted, Suspect, Unsure};

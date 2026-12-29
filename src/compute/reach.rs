@@ -1,16 +1,16 @@
 //! Which results a change can affect.
 use super::{
     meter::Meter,
-    revisions::{Graphs, Opened, Revisions},
+    revisions::{Graphs, Revisions},
     rows::{Known, Readers, Rows, Said},
     Operations, Place, Refusal,
 };
 use crate::{
-    ordered2::{diff_within, Graph, Lookups, Maps},
+    ordered2::{diff_within, Graph, Lookups, Maps, Store},
     Id, Pin,
 };
 use std::{
-    collections::{btree_map::Entry, BTreeMap, BTreeSet},
+    collections::{btree_map::Entry, BTreeMap, BTreeSet, VecDeque},
     ops::Range,
 };
 
@@ -83,63 +83,98 @@ pub(super) fn downstream<O: Operations>(
         return Ok(seeds);
     };
     let mut spans = Spans::from(*first);
-    let mut todo: Vec<Place> = seeds.iter().copied().collect();
+    let mut todo = seeds.clone();
     let mut reached = seeds;
-    while let Some((tick, id)) = todo.pop() {
-        // A use belongs to the graph of the tick that reads it.
-        let end = tick.saturating_add(longest).saturating_add(1).min(ticks);
-        for span in spans.covering(graphs.revisions, tick..end) {
-            for reader in span.readers.of(ops, meter, graphs, rows, id)? {
-                let place = (tick.saturating_add(reader.delay), reader.id);
-                if span.ticks.contains(&place.0) && !is_known(place) && reached.insert(place) {
-                    todo.push(place);
+    // From tick to tick, so that what was read of a graph can go once it is behind.
+    while !todo.is_empty() {
+        let open = graphs.shared();
+        let store = open.graph().store();
+        let aside = store.aside();
+        let is_full = || aside.as_ref().is_some_and(Store::is_full);
+        let mut opened: BTreeMap<Pin, Lookups<'_>> = BTreeMap::new();
+        while !is_full() {
+            let Some((tick, id)) = todo.pop_first() else {
+                break;
+            };
+            // A use belongs to the graph of the tick that reads it.
+            let end = tick.saturating_add(longest).saturating_add(1).min(ticks);
+            for span in spans.covering(graphs.revisions, tick..end) {
+                if span.pin == open.graph().commit() {
+                    span.listed.find(ops, meter, open, rows, id)?;
+                } else {
+                    let graph = match opened.entry(span.pin) {
+                        Entry::Occupied(entry) => entry.into_mut(),
+                        Entry::Vacant(entry) => {
+                            let graph = Graph::named(aside.as_ref().unwrap_or(store), span.pin)?;
+                            entry.insert(Lookups::new(graph))
+                        }
+                    };
+                    span.listed.find(ops, meter, graph, rows, id)?;
                 }
+                for reader in span.listed.of(rows, span.pin, id) {
+                    let place = (tick.saturating_add(reader.delay), reader.id);
+                    if span.ticks.contains(&place.0) && !is_known(place) && reached.insert(place) {
+                        todo.insert(place);
+                    }
+                }
+            }
+            if opened.len() > 2 * spans.listed.len() {
+                opened.retain(|pin, _| spans.listed.iter().any(|span| span.pin == *pin));
             }
         }
     }
     Ok(reached)
 }
 /// Successive ticks that run on the same commit.
-struct Span<'r, 'g> {
+struct Span {
     ticks: Range<u64>,
-    readers: Reading<'r, 'g>,
+    pin: Pin,
+    listed: Listed,
 }
 /// Spans from one tick on, listed only as far as a change turns out to reach.
-struct Spans<'r, 'g> {
-    listed: Vec<Span<'r, 'g>>,
+struct Spans {
+    listed: VecDeque<Span>,
     next: u64,
 }
-impl<'r, 'g> Spans<'r, 'g> {
+impl Spans {
     fn from(tick: u64) -> Self {
         Self {
-            listed: vec![],
+            listed: VecDeque::new(),
             next: tick,
         }
     }
-    fn covering(&mut self, revisions: &Revisions, ticks: Range<u64>) -> &mut [Span<'r, 'g>] {
+    /// Those with some of these ticks. Nobody asks for an earlier one afterwards.
+    fn covering(
+        &mut self,
+        revisions: &Revisions,
+        ticks: Range<u64>,
+    ) -> impl Iterator<Item = &mut Span> {
         while self.next < ticks.end {
             let Some(pin) = revisions.at(self.next) else {
                 break;
             };
             let end = self.next + 1;
-            match self.listed.last_mut().filter(|s| s.readers.pin == pin) {
+            match self.listed.back_mut().filter(|s| s.pin == pin) {
                 Some(span) => span.ticks.end = end,
-                None => self.listed.push(Span {
+                None => self.listed.push_back(Span {
                     ticks: self.next..end,
-                    readers: Reading::new(pin),
+                    pin,
+                    listed: Listed::default(),
                 }),
             }
             self.next = end;
         }
-        let first = self.listed.partition_point(|s| s.ticks.end <= ticks.start);
-        let last = self.listed.partition_point(|s| s.ticks.start < ticks.end);
-        &mut self.listed[first..last]
+        while self
+            .listed
+            .front()
+            .is_some_and(|s| s.ticks.end <= ticks.start)
+        {
+            self.listed.pop_front();
+        }
+        self.listed
+            .iter_mut()
+            .take_while(move |s| s.ticks.start < ticks.end)
     }
-}
-struct Reading<'r, 'g> {
-    pin: Pin,
-    graph: Option<Opened<'r, 'g>>,
-    listed: Listed,
 }
 /// Someone who reads an occurrence in one way.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -158,30 +193,6 @@ pub(super) struct Listed {
     rows: BTreeMap<Id, Option<usize>>,
     asked: BTreeSet<Id>,
     by_target: BTreeMap<Id, BTreeSet<Reader>>,
-}
-impl<'r, 'g> Reading<'r, 'g> {
-    fn new(pin: Pin) -> Self {
-        Self {
-            pin,
-            graph: None,
-            listed: Listed::default(),
-        }
-    }
-    fn of<'l, O: Operations>(
-        &'l mut self,
-        ops: &O,
-        meter: &Meter,
-        graphs: &'r Graphs<'_, 'g>,
-        rows: &'l mut Rows,
-        id: Id,
-    ) -> Result<impl Iterator<Item = Reader> + 'l, Refusal<O::Error>> {
-        let graph = match &self.graph {
-            Some(graph) => graph,
-            None => self.graph.insert(graphs.open(self.pin)?),
-        };
-        self.listed.find(ops, meter, graph, rows, id)?;
-        Ok(self.listed.of(rows, self.pin, id))
-    }
 }
 impl Listed {
     /// Find who reads an occurrence. What was kept is charged like what is read.
