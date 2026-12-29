@@ -180,7 +180,7 @@ Methods that agree on paper can differ in the last bits, so a result is never us
 
 An evolution opened under other methods derives every graph again and compares each tick, because the same edits can be learned at another tick and end in the same commit. After a refusal, open it with the methods that it was saved with, or begin a new evolution. If a row of a tick is lost, nothing says what was learned, and opening is refused as `Failed::Tick` or `Failed::Ticks`. Open it with the methods that it was saved with and save it once. That writes the row again, and then other methods can be compared.
 
-**`version` covers every other answer of the consumer:** `run`, `delay`, `dependence`, `is_candidate`, `select`, `waits`, `accepts_pending`, `topics`, `watches`, `identity`, `cost` and `size`, and `is_editor` and `edits` of an evolution. If one of them changes under the same version, the engine cannot notice it, and saved results are used as they are.
+**`version` covers every other answer of the consumer:** `run`, `delay`, `dependence`, `is_candidate`, `select`, `waits`, `accepts_pending`, `topics`, `watches`, `identity`, `cost` and `size`, and `is_editor` and `edits` of an evolution. If one of them changes under the same version, the engine cannot notice it, and saved results are used as they are, **also by other sessions of the same repository**. So give a new version whenever an operation can give something else. [What to do if that was missed](#when-a-result-was-found-to-be-wrong) is below.
 
 ## What a result rests on
 
@@ -382,14 +382,14 @@ cargo run --locked -p knotrail --example supply_chain --all-features
 ```
 
 - **Edits never reach back.** Each tick keeps the commit it ran on, so earlier results stay what they were. A use that reads a tick before its target existed gets `BeforeStart`.
-- **The past can change.** Replace an earlier result with `intervene`, or start from another commit with `rebase`. Every later graph is then derived again, and only results that this affects run.
-- **Learned graphs are derived data.** The first commit and the evidence give the same commits every time. `Sessions` saves the commits in the same transaction, and opening takes them from the repository. One that is missing is derived again.
+- **The past can change.** Replace an earlier result with `intervene`, or start from another commit with `rebase`. From there on graphs are derived again as long as one comes out different from before, or a result that proposes edits is in doubt. The others stay as they were learned, and only results that this affects run. So neither call [checks every learned graph](#when-a-result-was-found-to-be-wrong).
+- **Learned graphs are derived data.** With the same operations, the first commit and the evidence give the same commits every time. `Sessions` saves the commits in the same transaction, and opening takes them from the repository. One that is missing is derived again.
 - **A saved evolution has one name.** Under another one, or in another repository, saving it is refused as `Error::Stale`. To go on beside it, start another evolution and tell it the same. Results with the same cause and equal graphs are shared.
 - **Two results for one cause mean that an operation broke its contract.** The save that meets both cannot say which one is wrong, so it keeps neither, and every session that had one computes it again. Nobody is told, and this is no refutation: an evolution that learned from either is not in doubt. Nothing in the file remembers it. If the broken operation runs again and saves first, others can take its value until a save meets the right one. v0.9.0 puts the newer one in the place of the other. An old checkpoint that nobody refuted can bring its wrong value back as well. Verify checkpoints to find such an operation. What counts is the identity of a value: a codec may write the same value in different bytes.
 - **All or nothing.** An edit that does not apply refuses the whole call, and the evolution stays as it was. Undoing costs time for what changed, not for what is held.
 - **Rivals have an order.** All edits of a tick form one commit, in ascending order of the occurrences that proposed them. If two replace the same row, the later one stands. A consumer that wants another policy lets one operation decide for both.
 - **Try it first.** `Evolution::probe` takes everything back at the end, later graphs included.
-- **Branches merge as graphs.** Two learned graphs can be merged like any commits, and an evolution can start from the result or be rebased onto it. Their evidence is not merged.
+- **Branches merge as graphs.** Two learned graphs can be merged like any commits, and an evolution can start from the result or be rebased onto it. Their evidence is not merged. If another process has corrected the past meanwhile, a merge can be [refused because commits are gone](ordered2.md#a-conflict-that-is-none).
 
 `observe`, `intervene` and `rebase` return the commits they prepared. Publish them to a `Repository` to keep the learned graph itself. After a change to the past they belong on a new branch.
 
@@ -514,12 +514,14 @@ evolution.admit(&receipt)?;
 
 ### When a result was found to be wrong
 
-A receipt with a difference that is admitted and saved is a **refutation**. It counts for the whole repository, since all sessions there share results, and no restart forgets it. A session without learning gives up what it held and computes it again. An evolution can have learned graphs from a wrong result, and nothing in the graphs shows that. So **every evolution of the repository is in doubt then,** also one that has nothing to do with it. Unrelated runs belong in repositories of their own.
+**One session can hand wrong results to another.** The sessions of a repository share results by their cause, and the cause has the `version` of the operations in it. If an operation gives something else under the same version, another session can take over what it saved, although its own operations are right. The engine cannot notice that by itself, and `knotrail audit` does not show it. So verify checkpoints, in another process and with operations that you trust.
+
+A receipt with a difference that is admitted and saved is a **refutation**. It counts for the whole repository, since all sessions there share results, and no restart forgets it. A file in which v0.9.0 saved one opens with the doubt too. A session without learning gives up what it held and computes it again. An evolution can have learned graphs from a wrong result, and nothing in the graphs shows that. So **every evolution of the repository is in doubt then,** also one that has nothing to do with it. Unrelated runs belong in repositories of their own.
 
 `Evolution::trust` says how it stands. While it is `Trust::Doubtful`, the evolution can be read, explained and saved, and every change is refused as `Refusal::Doubtful`. Two cases differ:
 
 - **The code was right and one run of it was not,** for example because of a fault of the machine, or a build that was not the one that its `version` names. Run the right one again, under the same version, and learn everything again as below.
-- **The operation itself has to change.** Then it needs a new `version`, and a saved evolution does not open under another one. Begin a new evolution under a new name, with `Sessions::begin_evolution` as said below, and tell it the observations and corrections from `Log::entries`.
+- **The operation itself has to change.** Then it needs a new `version`, and a saved evolution does not open under another one. Begin a new evolution from the same first commit under a new name, with `Sessions::begin_evolution` as said below, and tell it the observations and corrections from `Log::entries`. Since the version is in every cause, it never finds a result of the old one. This way is open in the first case too.
 
 Learning again goes like this:
 
@@ -580,16 +582,28 @@ This was reproduced with copies made on purpose. A session that computes everyth
 let mut copy = repository.backup(&path)?;                      // work on a copy
 let sessions = Sessions::of(&mut copy, codec, capacity)?;
 let mut store = copy.load(Verify::Now)?;
-for name in names {                                            // every evolution in the file
-    let log = sessions.log(&copy, name)?.ok_or(Error::Missing)?;
-    log.evolution(operations(), &codec, &mut store, options, Budget::UNLIMITED)?;
+let mut left = names.to_vec();                                 // every evolution in the file
+while !left.is_empty() {
+    let (mut again, mut refused) = (vec![], None);
+    for name in &left {
+        let log = sessions.log(&copy, name)?.ok_or(Error::Missing)?;
+        let made = log.evolution(operations(), &codec, &mut store, options.clone(), Budget::UNLIMITED);
+        if let Err(e) = made {
+            again.push(*name);                                 // perhaps after another one
+            refused = Some(e);
+        }
+    }
+    if again.len() == left.len() {
+        return Err(refused.unwrap().into());
+    }
+    left = again;
 }
 copy.compact(&store, &[], limit)?;                             // writes what was missing
 Repository::check_sessions(&path)?;
 ```
 
 - **It needs the operations that the evolution was saved with,** under the same version and methods. It can learn the whole history again, so nothing does it without being asked.
-- **Follow every evolution in the file into the same store before you compact.** As long as commits of one are missing, the compaction is refused and changes nothing. If one was rebased on what another one had learned, following it can be refused as `Error::Incomplete` until the other one was followed. So follow the others, and try those that were refused again.
+- **Follow every evolution in the file into the same store before you compact.** As long as commits of one are missing, the compaction is refused and changes nothing. If one was rebased on what another one had learned, following it can be refused as `Error::Incomplete` until the other one was followed. So the loop tries the refused ones again as long as one more succeeds. One whose operations are gone keeps the whole file from being compacted, and the others go on as before, as far as they open.
 - **The budget is for the whole call,** for all rebases with a gap and for following the log behind them. It has to be enough for all of it: a second try with the same budget and a new store gets no further. The work grows with the number of rebases that have a gap, because each is followed by itself. In one measurement 1, 10 and 100 rounds of four ticks took 47, 1,432 and 69,277 operations, the last in 1.3 seconds, and 24, 211 and 921 once nothing was missing. 327 rounds of two ticks took 227,606 in 3.8 seconds.
 - **In v0.9.0 the log has to be read again** with `Log::read` from its entries, because following it starts from the last checkpoint that counts. That works here too and gives the same.
 - **Then open every evolution** and go on with the copy. Keep the old file until you have.
@@ -650,7 +664,7 @@ This checkpoint was fitted to read every earlier token, so nothing would ever be
 - Alternatives with equal inputs run separately unless they share an occurrence, because the occurrence is part of the cause.
 - Each step of a loop takes a tick, which is kept.
 - One trained model has [learned through `Evolution`](performance.md#a-trained-model-that-learns-while-it-reads), on scales and a bonus of its own. Its trained weights did not change, and no consumer outside this repository has done it.
-- A correction that changes a graph derives every later graph again, one commit per tick, and holds the results it replaces until it succeeds. Nothing bounds that memory yet.
+- A correction that changes a graph can derive every later graph again, one commit per tick, and holds the results it replaces until it succeeds. Nothing bounds that memory yet.
 - A change examines everything downstream, even where [only the evidence can have changed](#values-and-evidence), unless the session [skips provenance](#stopping-where-values-stay-the-same).
 - Provenance does not say why a learned graph has the uses it has. A wrong `dependence` is found only by `check`, once it has had an effect.
 - With uses that depend on values, a result that stays the same over many ticks can still need a record per tick, because its history grows.

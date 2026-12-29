@@ -109,7 +109,7 @@ Their digest is the **cause** of the result. It also covers the ids of the occur
 
 **The central rule. Equal current outputs never establish equivalent future computation.** An edit that changes no value today can change a later one. Results are therefore reused only if their cause is the same, or if the operation did not look at what changed. The engine never reuses one because an output looks equal, except where the consumer declared that a use depends on the value alone.
 
-**Learning.** Edits proposed at a tick hold from the next tick on. All edits of a tick form one commit. If the past is changed, later graphs are derived again.
+**Learning.** Edits proposed at a tick hold from the next tick on. All edits of a tick form one commit. If the past is changed, the later graphs that this affects are derived again.
 
 **A result found to be wrong.** A receipt that finds a difference in a checkpoint is kept in the log of its session. From then on no session of the repository takes a result, a checkpoint or a learned graph from before for granted, after any restart. If the file cannot tell whether something still counts, it does not count. That costs computation, and never an answer. Knotrail knows only what a receipt has shown. Two sessions with different results for one cause are no refutation: neither result is kept.
 
