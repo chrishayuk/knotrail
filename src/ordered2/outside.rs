@@ -2,7 +2,7 @@
 use crate::{Error, Pin};
 use std::sync::{
     atomic::{AtomicUsize, Ordering::Relaxed},
-    OnceLock,
+    Arc, OnceLock,
 };
 
 /// Where a store reads what it does not hold.
@@ -64,7 +64,7 @@ impl Known {
 }
 /// A source, and everything that was read from it.
 pub(crate) struct Outside {
-    source: Box<dyn Source>,
+    source: Arc<dyn Source>,
     known: Known,
     /// Bytes of all bodies that are known. Two readers of the same one count it twice.
     known_bytes: AtomicUsize,
@@ -73,7 +73,16 @@ impl Outside {
     #[cfg(feature = "sqlite")]
     pub fn new(source: impl Source + 'static) -> Self {
         Self {
-            source: Box::new(source),
+            source: Arc::new(source),
+            known: Known::default(),
+            known_bytes: AtomicUsize::new(0),
+        }
+    }
+    /// The same source, with nothing read from it yet.
+    #[cfg(feature = "compute")]
+    pub fn anew(&self) -> Self {
+        Self {
+            source: self.source.clone(),
             known: Known::default(),
             known_bytes: AtomicUsize::new(0),
         }
@@ -94,10 +103,12 @@ impl Outside {
     pub fn has_whole(&self, id: &Pin) -> bool {
         matches!(self.source.read(id), Ok(Some(_)))
     }
+    /// What was read already.
+    pub fn known(&self, id: &Pin) -> Option<&[u8]> {
+        self.known.get(id)
+    }
+    /// Read what is not known.
     pub fn find(&self, id: &Pin) -> Result<Option<&[u8]>, Error> {
-        if let Some(body) = self.known.get(id) {
-            return Ok(Some(body));
-        }
         let Some(body) = self.source.read(id)? else {
             return Ok(None);
         };
@@ -120,6 +131,48 @@ mod tests {
     use super::*;
     use crate::pin;
 
+    struct Two(Vec<u8>, Pin);
+    impl Source for Two {
+        fn length(&self, id: &Pin) -> Result<Option<usize>, Error> {
+            Ok(self.read(id)?.map(|body| body.len()))
+        }
+        fn read(&self, id: &Pin) -> Result<Option<Vec<u8>>, Error> {
+            match *id == self.1 {
+                true => Err(Error::Damaged),
+                false => Ok((*id == pin(&self.0)).then(|| self.0.clone())),
+            }
+        }
+        fn size(&self) -> (usize, usize) {
+            (2, 0)
+        }
+    }
+    /// A store aside tells what is there, what is not and what is damaged like the one
+    /// behind it, and leaves nothing there of what it reads.
+    #[cfg(all(feature = "compute", feature = "sqlite"))]
+    #[test]
+    fn a_store_aside_reads_the_same_and_keeps_it_to_itself() {
+        use crate::ordered2::store::{Objects, Store};
+        let (body, damaged, absent) = (vec![7; 100], pin(b"damaged"), pin(b"absent"));
+        let there = pin(&body);
+        let mut store = Store::new();
+        store.read_from(Outside::new(Two(body.clone(), damaged)));
+        assert!(store.aside().is_none(), "without a limit");
+        store.hold_at_most(200);
+        let aside = store.aside().unwrap();
+        assert!(!aside.is_full());
+        assert_eq!(aside.find(&there), Ok(Some(&body[..])));
+        assert_eq!(aside.find(&absent), store.find(&absent));
+        assert_eq!(aside.find(&absent), Ok(None));
+        assert_eq!(aside.find(&damaged), Err(Error::Damaged));
+        assert_eq!(store.find(&damaged), Err(Error::Damaged));
+        assert_eq!((aside.in_memory(), store.in_memory()), (100, 0));
+        assert!(aside.is_full());
+        // What the one behind has already is not read again.
+        assert_eq!(store.find(&there), Ok(Some(&body[..])));
+        let again = store.aside().unwrap();
+        assert_eq!(again.find(&there), Ok(Some(&body[..])));
+        assert_eq!((again.in_memory(), store.in_memory()), (0, 100));
+    }
     /// Threads that read the same objects at once get the same ones, and what
     /// was borrowed first stays where it is.
     #[test]

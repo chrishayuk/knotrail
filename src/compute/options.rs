@@ -42,6 +42,25 @@ pub struct Options {
     /// until the next call, however old it is.
     /// [`Session::settle`](super::Session::settle) restores only what stays.
     ///
+    /// No call holds more results than it needs for the ticks that something can read from
+    /// where it stands. If an operation [chooses](super::Operations::select) a result
+    /// from before that, the call goes back to it. From the first lost one on it takes in
+    /// whatever lost results could be chosen, so it goes back for those once. Once it has
+    /// repeated more than it did for the first time, it does the same for results in doubt.
+    /// **So with a limit an operation can run again, on other inputs, although nobody
+    /// needs its result, with [`Evaluation::OnDemand`] too.** Unless something chooses that
+    /// result, it is given up and stays in doubt. If one of those fails, the call goes on
+    /// without them and goes back as often as it has to.
+    ///
+    /// Only an operation that the session knows to have had a result at that tick does so.
+    /// What nobody has asked for yet never runs early. The session does not know it of
+    /// results in doubt after it was opened, nor where a value was supplied for a while. The
+    /// call goes back for each of those that something chooses, so many of them make it slow.
+    ///
+    /// All this counts as physical work and as restoring, never as logical. If a bound on one
+    /// of the first two is just enough without a limit here, it can be too little with one. A
+    /// refused call changes nothing, so it can be made again with a larger bound.
+    ///
     /// To restore something can take a result that was [released](super::Session::release).
     /// That counts as restoring too, unless the call needs that result itself, and
     /// it stays released.

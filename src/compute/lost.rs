@@ -1,5 +1,5 @@
 //! Results that are in doubt only because they are not here, and who pays for them.
-use super::{stale::Stale, Place};
+use super::{names::Names, stale::Stale, Place};
 use crate::{Id, Pin};
 use std::ops::Deref;
 
@@ -118,5 +118,152 @@ impl Lost {
                 self.rowless.insert(node, from, to, ticks);
             }
         }
+    }
+}
+/// Places where a session under a limit is known to have had a result of the operation that
+/// is there now, whatever holds there. What has run once may run again although nobody has
+/// asked for it. **This may forget places, which costs time only, and must never name one too
+/// many.** So it forgets a tick that comes to run on another commit, as that can declare
+/// another operation, and what a refused call or a probe ran does not count. A session does
+/// not know it of what came from a repository.
+#[derive(Default)]
+pub(super) struct Ran {
+    places: Stale,
+    /// Here somebody supplied a value at some time, so a result says nothing.
+    supplied: Names,
+    /// What the call under way had no room for.
+    passed: Stale,
+    /// Ticks that the call or the probe under way put on another commit, each as a place of
+    /// the same occurrence, and the one from which on it did so with all.
+    moved: Names,
+    moved_from: Option<u64>,
+    is_probe: bool,
+}
+impl Ran {
+    pub fn contains(&self, place: Place) -> bool {
+        let is_known = self.places.contains(place) || self.passed.contains(place);
+        is_known && !self.is_moved(place.0) && !self.supplied.contains(place)
+    }
+    fn is_moved(&self, tick: u64) -> bool {
+        self.moved_from.is_some_and(|from| from <= tick) || self.moved.contains((tick, Id::MIN))
+    }
+    /// Results of the operation held at these ticks until now.
+    pub fn note(&mut self, node: Id, start: u64, end: u64) {
+        let is_moved = |tick| self.is_moved(tick);
+        if self.is_probe || (start..end).any(is_moved) {
+            return;
+        }
+        // No tick here is the last one, which would speak for all to come.
+        self.places.insert(node, start, end, u64::MAX);
+    }
+    /// The call under way has a result here, and no room for it.
+    pub fn pass(&mut self, (tick, node): Place) {
+        if !self.is_probe {
+            self.passed.insert(node, tick, tick + 1, u64::MAX);
+        }
+    }
+    pub fn supply(&mut self, place: Place) {
+        if !self.is_probe {
+            self.supplied.insert(place);
+        }
+    }
+    /// A tick comes to run on another commit.
+    pub fn move_tick(&mut self, tick: u64) {
+        clear(&mut self.passed, tick, tick + 1);
+        self.moved.insert((tick, Id::MIN));
+    }
+    /// The same for all from a tick on.
+    pub fn move_from(&mut self, tick: u64) {
+        clear(&mut self.passed, tick, u64::MAX);
+        self.moved_from = Some(self.moved_from.map_or(tick, |from| from.min(tick)));
+    }
+    /// The call under way succeeded.
+    pub fn accept(&mut self) {
+        if self.is_probe {
+            return;
+        }
+        for (_, start, end) in std::mem::take(&mut self.moved).ranges() {
+            clear(&mut self.places, start, end);
+        }
+        if let Some(from) = self.moved_from.take() {
+            clear(&mut self.places, from, u64::MAX);
+        }
+        for (node, start, end) in std::mem::take(&mut self.passed).ranges() {
+            self.places.insert(node, start, end, u64::MAX);
+        }
+    }
+    /// It was taken back.
+    pub fn undo(&mut self) {
+        if !self.is_probe {
+            self.end();
+        }
+    }
+    /// A probe begins or ends. Nothing in it counts for the session.
+    pub fn probe(&mut self, is_probe: bool) {
+        self.end();
+        self.is_probe = is_probe;
+    }
+    fn end(&mut self) {
+        (self.passed, self.moved) = Default::default();
+        self.moved_from = None;
+    }
+}
+/// Take these ticks out for every occurrence.
+fn clear(places: &mut Stale, start: u64, end: u64) {
+    let mut nodes: Vec<Id> = places.ranges().map(|(node, ..)| node).collect();
+    nodes.dedup();
+    nodes
+        .into_iter()
+        .for_each(|node| places.clear(node, start, end));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_probe_or_a_refused_call_ran_has_not_run() {
+        let mut ran = Ran::default();
+        ran.note(1, 0, 10);
+        ran.pass((3, 2));
+        assert!(ran.contains((3, 2)));
+        ran.undo();
+        assert!(!ran.contains((3, 2)) && ran.contains((3, 1)));
+        ran.probe(true);
+        ran.pass((3, 2));
+        ran.note(2, 0, 5);
+        ran.supply((4, 1));
+        ran.move_tick(5);
+        assert!(!ran.contains((5, 1)));
+        // A call in it succeeds, and one is refused.
+        ran.accept();
+        ran.undo();
+        assert!(!ran.contains((5, 1)) && !ran.contains((3, 2)));
+        ran.probe(false);
+        assert!((0..10).all(|tick| ran.contains((tick, 1)) && !ran.contains((tick, 2))));
+        ran.pass((3, 2));
+        ran.accept();
+        assert!(ran.contains((3, 2)));
+    }
+    #[test]
+    fn nothing_has_run_at_a_tick_that_has_another_commit() {
+        let mut ran = Ran::default();
+        ran.note(1, 0, 10);
+        ran.move_tick(4);
+        assert!(!ran.contains((4, 1)));
+        // What still says something of the old operation.
+        ran.note(1, 4, 5);
+        ran.undo();
+        assert!(ran.contains((4, 1)));
+        ran.move_tick(4);
+        // The new one runs.
+        ran.pass((4, 2));
+        ran.move_from(8);
+        ran.accept();
+        let is_left = |tick: u64| tick != 4 && tick < 8;
+        assert!((0..10).all(|tick| ran.contains((tick, 1)) == is_left(tick)));
+        assert!(ran.contains((4, 2)));
+        ran.supply((2, 1));
+        assert!(!ran.contains((2, 1)));
     }
 }
