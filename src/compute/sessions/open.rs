@@ -314,6 +314,7 @@ impl<C: Codec + 'static> Sessions<C> {
         let ends = log.ends();
         let notes = Notes::opened(ends, found.row.ticks, is_right, standings);
         session.opened(notes, found.refuted, found.recovered);
+        session.look_at_base(store);
         Ok(())
     }
 }

@@ -4,6 +4,7 @@
 //! Each function works in a transaction of the caller, so that a session is
 //! saved together with whatever else belongs to it. Commit it, and only then
 //! call [`Session::hand_over`].
+mod bases;
 mod check;
 mod checkpoints;
 mod confirm;
@@ -19,10 +20,12 @@ mod ticks;
 mod walk;
 mod whole;
 
+pub(in crate::compute) use bases::REPLACED;
+pub(crate) use bases::{given, is_refuted, look as look_at, Limit, Parents};
 pub(crate) use check::{check_all, check_results};
 pub(crate) use checkpoints::unfit;
 pub(in crate::compute) use checkpoints::{again, keep_in};
-pub(in crate::compute) use doubt::{refutations, NOTHING};
+pub(in crate::compute) use doubt::{refutations, refutations_or_why, NOTHING};
 pub(in crate::compute) use gate::{guarded, Gate, Start};
 pub(in crate::compute) use heard::{Heard, Listener};
 pub(in crate::compute) use ledger::{held, Ledger};
@@ -366,7 +369,7 @@ fn sealing<T>(
 /// Reads the whole list, since only that shows whether a row is missing or an older one.
 fn find(tx: &Connection, name: &str) -> Result<Option<(i64, SessionRow)>, Failed> {
     let one = sessions::all(tx)?.into_iter().find(|one| one.name == name);
-    one.map(|one| read(tx, &one)).transpose()
+    one.map(|one| Ok((one.id, read_row(tx, &one)?))).transpose()
 }
 /// The number of a session if its row is as the last save through this repository left it.
 /// Then nothing else of the list has to be read to save it again. **If the search fails, it
@@ -384,19 +387,19 @@ fn find_in(
     match is_seen {
         true => {
             let one = sessions::named(tx, name)?.ok_or(Failure::Damaged(Damage::Sessions))?;
-            read(tx, &one).map(Some)
+            Ok(Some((one.id, read_row(tx, &one)?)))
         }
         false => find(tx, name),
     }
 }
-fn read(tx: &Connection, one: &Listed) -> Result<(i64, SessionRow), Failed> {
+fn read_row(tx: &Connection, one: &Listed) -> Result<SessionRow, Failed> {
     if one.format != FORMAT {
         return Err(Failed::Format(one.format));
     }
     let content: Vec<u8> = tx.query_row(sql::CONTENT, [one.id], |r| r.get(0))?;
     let row = SessionRow::read(&content).ok();
     let row = row.filter(|_| digest(&one.name, &content) == one.digest);
-    Ok((one.id, row.ok_or(Failed::Session)?))
+    row.ok_or(Failed::Session)
 }
 /// Save what a session was told since its last save, and what follows for its
 /// row and those of its ticks. For an evolution give [`super::super::Evolution::session`].

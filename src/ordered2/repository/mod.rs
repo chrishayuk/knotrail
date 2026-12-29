@@ -20,7 +20,7 @@ mod backup;
 mod files;
 #[cfg(feature = "compute")]
 mod frames;
-mod heads;
+pub(crate) mod heads;
 mod levels;
 mod meta;
 mod notes;

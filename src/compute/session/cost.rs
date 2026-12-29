@@ -3,7 +3,9 @@
 use super::{super::*, Session};
 use crate::{
     compute::{
+        bases::Looked,
         evidence::{Evidence, Tick},
+        log::tables::Parents,
         memo::Recall,
         memo::Recalled,
     },
@@ -78,6 +80,12 @@ impl Source for Counting {
 }
 struct NoResults;
 impl Recall<u64> for NoResults {
+    fn refuted(&self) -> Option<Pin> {
+        None
+    }
+    fn look_at(&self, _: &[Pin], _: Parents<'_>) -> Looked {
+        Looked::default()
+    }
     fn recall(&self, _: Option<Pin>, _: &Pin) -> Recalled<u64> {
         Recalled::Nothing
     }

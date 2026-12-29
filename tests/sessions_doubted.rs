@@ -544,6 +544,36 @@ fn what_no_list_and_no_log_names_ends_no_doubt() {
     assert_eq!(again.trust(), Trust::Unquestioned);
     assert!(commits(&again) == right);
 }
+/// A row of a session that is damaged says nothing about a refutation, and there was none
+/// here. So the next save and the beginning of an evolution both name the damage.
+#[test]
+fn a_damaged_session_is_not_called_a_refutation() {
+    let _alone = alone();
+    for harm in [
+        "SET digest=zeroblob(32)",
+        "SET name='mine'",
+        "SET content=x'00'",
+    ] {
+        let mut desk = Desk::new();
+        let mut evolution = desk.evolution(0);
+        desk.save_as(NAME, &mut evolution).unwrap();
+        // While the list is there, it says that nothing was refuted.
+        desk.run(&format!(
+            "DELETE FROM knotrail_doubt; UPDATE knotrail_session {harm}"
+        ));
+        let sessions = desk.sessions.clone();
+        let graph = Graph::open(&desk.store, desk.first).unwrap();
+        let mut new = Evolution::new(drifting(0), &graph, LIMITS).unwrap();
+        let begun = sessions.begin_evolution(&desk.repo, &mut new).unwrap_err();
+        let is_named = matches!(begun, Failed::Store(Failure::Damaged(Damage::Sessions)));
+        assert!(is_named, "{harm}: {begun:?}");
+        // A save does not read what another row says, but it reads the list of them.
+        if !harm.contains("content") {
+            let saved = desk.save_as("new", &mut new).unwrap_err();
+            assert_eq!(saved.to_string(), begun.to_string(), "{harm}");
+        }
+    }
+}
 /// A program that ends in the middle forgets what it learned, and not the doubt.
 #[test]
 fn a_restart_in_the_middle_leaves_the_doubt() {

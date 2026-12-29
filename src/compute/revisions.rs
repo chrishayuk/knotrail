@@ -5,7 +5,7 @@ use super::{
     rows::{Known, Rows},
 };
 use crate::{
-    ordered2::{Graph, Lookups},
+    ordered2::{Graph, Lookups, Store},
     Error, Id, Pin,
 };
 use std::ops::Deref;
@@ -82,6 +82,8 @@ pub(super) struct Graphs<'r, 'g> {
     pub revisions: &'r Revisions,
     /// What is known of one commit without looking.
     rows: &'r Rows,
+    /// Where all other graphs are read, if not where this one is.
+    others: Option<&'g Store<'g>>,
     /// What the session has not asked the consumer about.
     pub index: Option<Reader<'r, 'g>>,
 }
@@ -95,9 +97,14 @@ impl<'r, 'g> Graphs<'r, 'g> {
         Self {
             index: base.map(|base| Reader::new(base, *open.graph())),
             open,
+            others: None,
             revisions,
             rows,
         }
+    }
+    /// Read all graphs but the open one there. See [`Store::aside`].
+    pub fn beside(self, others: Option<&'g Store<'g>>) -> Self {
+        Self { others, ..self }
     }
     /// An occurrence at a tick, if it was kept.
     pub fn kept(&self, tick: u64, id: Id) -> Option<&'r Known> {
@@ -108,10 +115,15 @@ impl<'r, 'g> Graphs<'r, 'g> {
     }
     pub fn open(&self, pin: Pin) -> Result<Opened<'_, 'g>, Error> {
         let open = self.open.graph();
+        let store = self.others.unwrap_or(open.store());
         Ok(match pin == open.commit() {
             true => Opened::Shared(&self.open),
-            false => Opened::own(Graph::named(open.store(), pin)?),
+            false => Opened::own(Graph::named(store, pin)?),
         })
+    }
+    /// The one that is open already.
+    pub fn shared(&self) -> &Lookups<'g> {
+        &self.open
     }
 }
 /// A graph to read from, shared with other readers if it is the open one.
