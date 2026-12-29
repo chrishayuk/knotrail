@@ -226,6 +226,41 @@ fn a_first_gap_without_a_list_makes_nothing_free() {
     assert!(!opened.owes());
     assert_eq!(opened.spent().restoring, Work::default());
 }
+/// A page of the original hides rows of results. The backup has the others, and nobody knows
+/// what the lost ones said. So whoever settles it pays for all of it, and nothing is free.
+#[test]
+fn what_a_backup_could_not_copy_is_paid_for() {
+    let mut world = World::new();
+    let right = world.saved(u64::MAX);
+    let [file, damaged, to] = ["graph", "damaged", "copy"].map(|name| world._dir.0.join(name));
+    let db = rusqlite::Connection::open(&file).unwrap();
+    db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+        .unwrap();
+    let root = "SELECT rootpage FROM sqlite_schema WHERE name='knotrail_placed'";
+    let root: u32 = db.query_row(root, [], |r| r.get(0)).unwrap();
+    let mut bytes = std::fs::read(&file).unwrap();
+    // The last page below, or this one. The number of its rows is behind the first bytes.
+    let mut page = (root as usize - 1) * 4096;
+    while bytes[page] == 2 {
+        let below = bytes[page + 8..page + 12].try_into().unwrap();
+        page = (u32::from_be_bytes(below) as usize - 1) * 4096;
+    }
+    let rows = u16::from_be_bytes([bytes[page + 3], bytes[page + 4]]);
+    assert!(rows > 1);
+    bytes[page + 3..page + 5].copy_from_slice(&(rows / 2).to_be_bytes());
+    std::fs::write(&damaged, bytes).unwrap();
+
+    let original = Repository::open(&damaged, Durability::System).unwrap();
+    world.repo = original.backup(&to).unwrap();
+    let mut opened = world.open(u64::MAX);
+    assert!(opened.owes());
+    opened.settle(&world.graph()).unwrap();
+    for tick in 0..TICKS {
+        assert_eq!(opened.value(tick, NODES), right.value(tick, NODES));
+    }
+    assert_eq!(opened.spent().logical.operations, TICKS * NODES);
+    assert_eq!(opened.spent().restoring, Work::default());
+}
 /// Somebody lets go of all saved results between two saves. What was dropped from memory
 /// has no row any more, so one that comes back needs a new one.
 #[test]
