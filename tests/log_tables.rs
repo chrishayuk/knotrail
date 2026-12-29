@@ -475,8 +475,11 @@ fn kinds_that_cannot_be_followed_are_refused_by_name() {
     let ops = Pupil::default();
     let made = log.evolution(ops, &Bits, &mut store, LIMITS, Budget::UNLIMITED);
     let kind = Kind::ObserveLate;
-    let expected = Unmade::Unread(Unread::Unsupported { entry: 1, kind });
-    assert_eq!(made.unwrap_err(), expected);
+    let refused = Unread::Unsupported { entry: 1, kind };
+    assert_eq!(made.unwrap_err(), Unmade::Unread(refused));
+    // Nor is it left out where somebody asks what was supplied.
+    let refused = Unread::Unsupported { entry: 1, kind };
+    assert_eq!(log.supplied(2, 8, Supply::Observation), Err(refused));
 }
 /// Make a checkpoint, keep it with its entry, and verify it if asked to.
 fn mark(db: &mut Connection, store: &mut Store<'_>, e: &mut Evolution<Pupil>, is_verified: bool) {

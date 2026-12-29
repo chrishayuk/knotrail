@@ -541,7 +541,7 @@ sessions.save_evolution(&mut repository, name, &mut evolution)?; // only this ma
 - **Nothing of it counts before that save.** A program that ends earlier begins again with the next one, and the evolution is in doubt until then. The save also keeps the old graphs, on a branch whose name begins with `knotrail/replaced/`.
 - **A call that is too small for one tick** is refused as `Refusal::NoProgress` with what it needs at least. Give it more.
 - **The save can say no.** `Failed::Refuted`: another result was found to be wrong meanwhile, and nothing was written. `Failed::Superseded`: evidence and results were saved, and what was learned again does not count, for the same reason. After both, learn again once more.
-- **Evidence without a place.** `Relearned::misplaced` names observations and replacements for occurrences that only the wrong graphs had. While there is one, learning again cannot complete. `Evolution::begin_again` starts over with corrections, for example without a replacement. An observation cannot be taken out of a log. The evolution then stays readable and in doubt, and you go on in a new one under another name, without that observation.
+- **Evidence without a place.** `Relearned::misplaced` names observations and replacements for occurrences that only the wrong graphs had. While there is one, learning again cannot complete. `Evolution::begin_again` starts over with corrections, for example without a replacement. An observation cannot be taken out of a log. The evolution then stays readable and in doubt, and [`Sessions::begin_corrected`](#when-evidence-has-no-place-any-more) begins another one without it.
 - **Learned again does not mean right.** If the operation is still broken, the graphs are wrong again. Verify a checkpoint in another process afterwards.
 - **A new evolution** in a repository that has a refutation needs `Sessions::begin_evolution` before its first tick. Without it nobody knows what it took over, and it is in doubt from its first save on. After its first tick the call is refused as `Error::Unsupported`.
 - **Move every process to v0.10 after a refutation.** v0.9.0 does not know of the doubt. It opens such an evolution and lets it go on learning from the graphs in question. v0.10 finds it in doubt again afterwards, and gives up shared results that v0.9.0 wrote.
@@ -549,6 +549,36 @@ sessions.save_evolution(&mut repository, name, &mut evolution)?; // only this ma
 **If the save is refused as `Failed::Refuted` every time** although nothing else is found to be wrong, the file has lost which refutations there are, for example after parts of an older copy were put into it. Learning again cannot complete there, and `Sessions::begin_evolution` is refused too. Make a new repository, begin the evolution there from the same first commit, and tell it what `Log::entries` has. So never put single tables or rows of one copy into another: the refutation can then be gone without a trace.
 
 A graph that somebody built by hand from results in doubt is not found by any of this. How it works is in [the design](doubted-learning.md).
+
+### When evidence has no place any more
+
+An evolution that learns again can have been told something about an occurrence that only the wrong graphs had. The right ones have no place for that, and nothing can be taken out of a log. So it stays doubtful: it can be read and saved, and not changed. The way out is a **corrected evolution** under another name, from the same evidence without what has no place:
+
+```rust,ignore
+let relearned = evolution.learn_again(&mut store)?;            // until all ticks are done
+let log = sessions.log(&repository, "learner")?.ok_or(Error::Missing)?;
+for one in &relearned.misplaced {                              // tick, occurrence and reason
+    let supplied = log.supplied(one.tick, one.node, one.supply)?;
+    // The number of the entry and the value, as the codec wrote it. Look at it, and keep it.
+}
+let without = relearned.misplaced.iter().map(|one| (one.tick, one.node, one.supply));
+let corrected = sessions.begin_corrected(&repository, "learner", without, operations(), &mut store, options)?;
+let mut corrected = corrected.ok_or(Error::Missing)?;          // `left_out` says what it was not told
+sessions.save_evolution(&mut repository, "learner, corrected", &mut corrected.evolution)?;
+```
+
+- **The first evolution stays as it is,** with every entry of its log. Nothing begins a corrected one by itself.
+- **Nothing is left out that you did not name.** If something else has no place, or if you name something that has one or was never supplied, the call is refused as `Uncorrected::Misnamed`. It lists all of it at once. Leaving something out strands nothing else, since what has no place is heard by nobody.
+- **No place means that the occurrence is not there.** If the right graph declares it differently than the wrong one did, its evidence is kept and goes to it, as with `learn_again`. So look at what an occurrence of that name is now.
+- **Supplied means observations and replacements.** An observation that was withdrawn is listed too, and its withdrawal goes with it. A replacement that was taken back is not.
+- **It learns every tick anew,** on the commit that the first one last started from, and takes no saved result and no checkpoint. Its graphs are those of an evolution that never had that evidence. Each tick and each correction has the budget of the options. If one is refused, or if you stop the call, nothing remains of it, and the next call begins from the start. Only what was saved of the first one counts.
+- **If the file does not say any more what was found to be wrong,** the call is refused as `Failed::Refuted`, as `begin_evolution` is.
+- **The first save writes everything at once.** So a small `Sessions::with_most_written` refuses it as `Error::Limit`. Nothing is written then, and the evolution can be saved with a larger limit.
+- **An edit can be refused that a later correction would have prevented,** since the corrections of a tick follow after it, as when you make them yourself. Then no corrected evolution begins.
+- **`Sessions::origin` says where it comes from:** the first evolution, its last entry then, and what was left out. An optional row keeps that. The first save also makes a branch `knotrail/corrected/…` at the base, with the first entry of both logs in its name. v0.9.0 leaves both alone. `Repository::recover` takes the row over if it can still be read. If it is lost, the branch still names the first evolution, and `left_out` is `None`, which does not mean that nothing was. **So keep `left_out` yourself.** If a branch of that name exists already, the first save is refused as `Error::Stale` and writes nothing.
+- **If another result is found to be wrong before its first save,** it is saved and doubtful, and learns again like any other. After v0.9.0 has saved it, that holds too.
+
+**If the base itself is wrong, this does not help,** since it learns on the same one. Begin a new evolution with `Evolution::new` on a commit that is right, and tell it the observations and corrections from `Log::entries`. Nothing in the file then says where it comes from.
 
 ### One session saved into two copies
 
@@ -579,7 +609,7 @@ After a receipt found a wrong result, an evolution that may have learned from on
 `Wrong` and `Affected` name the base, the commit that was learned, the evolution that learned it, and every session with a refutation. Which of these results the graph comes from is not recorded.
 
 - **This only reports.** No graph is repaired, given up or written anew, and a session that is warned goes on and is saved as before.
-- **When it looks:** at opening, at a `rebase`, when a session without learning is revised, when learning again completes, and in `Sessions::begin_evolution`. **A session that was begun and not opened cannot ask by itself,** also after it was saved, and neither can one in a repository in memory. They never say that there is no known issue while they cannot know of refutations, but that nobody has looked. `Sessions::base_trust` looks when you call it, and `Repository::check_bases` and `knotrail audit` do so for every saved session.
+- **When it looks:** at opening, at a `rebase`, when a session without learning is revised, when learning again completes, and in `Sessions::begin_evolution` and `Sessions::begin_corrected`. **A session that was begun and not opened cannot ask by itself,** also after it was saved, and neither can one in a repository in memory. They never say that there is no known issue while they cannot know of refutations, but that nobody has looked. `Sessions::base_trust` looks when you call it, and `Repository::check_bases` and `knotrail audit` do so for every saved session.
 - **It is as old as the look.** Only `NoKnownIssue` is compared with the refutations of now. That an evolution has learned again since is not noticed before the next look.
 - **The look has a limit,** at opening 10,000 commits of history, as many of what was replaced, and 250,000 entries of logs. It does not count as work of a call. If the limit ends it, the answer is `NotKnown`, or a warning that was found by then.
 - **Once a result was found to be wrong, each look reads the logs of all evolutions again.** It took 2.6 ms with 4 sessions of 500 entries, and 33 ms and 12 MB more memory with 10,500 entries. From that, a look that reaches its limit at opening takes about 0.25 s, which was not measured. **A session without learning that moves to another commit at every tick pays that every time.**
