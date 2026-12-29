@@ -22,12 +22,22 @@ use crate::{
     Error, Pin,
 };
 #[cfg(feature = "compute")]
+use rusqlite::ErrorCode;
+#[cfg(feature = "compute")]
 use rusqlite::OpenFlags;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use std::{
     collections::{BTreeSet, HashSet},
     fs::{self, File},
     io::{self, Write},
+};
+#[cfg(feature = "compute")]
+use {
+    super::{
+        pages::Written,
+        seen::{Left, Seen},
+    },
+    std::mem,
 };
 
 /// A branch, and the commit that it is to name.
@@ -147,6 +157,11 @@ pub(super) fn damage(tx: &Transaction<'_>) -> Result<Option<(String, bool)>, Fai
     let found = soundness::whole(tx)?;
     Ok(found.into_iter().next().map(|said| (said, false)))
 }
+#[cfg(feature = "compute")]
+fn is_harm<T>(done: &Result<T, Failure>) -> bool {
+    matches!(done, Err(Failure::Database(e))
+        if e.sqlite_error_code() == Some(ErrorCode::DatabaseCorrupt))
+}
 /// Returns a commit of `named` that is neither here nor among these.
 #[cfg(feature = "compute")]
 fn write_commits(
@@ -180,6 +195,31 @@ fn write_commits(
         settle(tx, files, exact, made)?;
     }
     Ok(None)
+}
+/// Write commits that a session learned and move its branch.
+#[cfg(feature = "compute")]
+fn write_learned<E: From<Failure>>(
+    tx: &Transaction<'_>,
+    files: &Files,
+    (commits, made): (&[&Commit], &mut Vec<Pack>),
+    (named, absent): (&[Pin], impl FnOnce(Pin) -> E),
+    (branch, kept): (Named<'_>, Named<'_>),
+) -> Result<(), E> {
+    if let Some(pin) = write_commits(tx, files, commits, named, made)? {
+        return Err(absent(pin));
+    }
+    if let Some((branch, to)) = branch {
+        advance(tx, files, branch, to)?;
+    }
+    if let Some((branch, at)) = kept {
+        let mut here = Contents::of(tx, files)?;
+        if here.lacks(&at)? {
+            return Err(absent(at));
+        }
+        let commits = here.count(at)?;
+        heads::start_free(tx, branch, (at, commits))?;
+    }
+    Ok(())
 }
 /// Move a branch to a commit that is here and descends from its tip through first
 /// parents, or make it there.
@@ -217,11 +257,19 @@ impl Repository {
         &mut self,
         write: impl FnOnce(&Transaction<'_>) -> Result<T, Failure>,
     ) -> Result<T, Failure> {
-        self.transact_as(write)
+        let done = self.transact_as(write);
+        // SQLite met a broken page. A later write may take others and not notice.
+        #[cfg(feature = "compute")]
+        if is_harm(&done) {
+            self.check_once(damage);
+        }
+        done
     }
     /// Do what is left after a transaction was committed. The caller has to be able to
     /// tell a failure from one that left everything as it was.
     fn committed(&self, rest: impl FnOnce() -> io::Result<()>) -> Result<(), Failure> {
+        #[cfg(feature = "compute")]
+        self.checked.set(None);
         rest().map_err(|e| Failure::Committed(Box::new(e.into())))
     }
     /// The same for a caller with refusals of its own.
@@ -231,9 +279,23 @@ impl Repository {
     ) -> Result<T, E> {
         self.is_writable()?;
         let tx = begin(&mut self.db, &self.place, &self.files)?;
+        #[cfg(feature = "compute")]
+        self.seen
+            .renew(&tx, self.place.log())
+            .map_err(Failure::from)?;
         let out = write(&tx)?;
         seal::renew(&tx)?;
+        #[cfg(feature = "compute")]
+        if self.seen.is_strange(&tx, self.place.log()) {
+            if let Some((said, false)) = damage(&tx)? {
+                drop(tx);
+                self.give_up(&said);
+                return Err(Failure::File(said).into());
+            }
+        }
         tx.commit().map_err(Failure::from)?;
+        #[cfg(feature = "compute")]
+        self.seen.look(&self.db, self.place.log());
         self.committed(|| self.place.check())?;
         Ok(out)
     }
@@ -254,25 +316,68 @@ impl Repository {
         (branch, kept): (Named<'_>, Named<'_>),
         more: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
+        // Nobody says here what this changes.
+        self.seen.forget();
         let (files, mut made) = (self.files.clone(), vec![]);
         let out = self.transact_as(|tx| {
-            if let Some(pin) = write_commits(tx, &files, commits, named, &mut made)? {
-                return Err(absent(pin));
-            }
-            if let Some((branch, to)) = branch {
-                advance(tx, &files, branch, to)?;
-            }
-            if let Some((branch, at)) = kept {
-                let mut here = Contents::of(tx, &files)?;
-                if here.lacks(&at)? {
-                    return Err(absent(at));
-                }
-                let commits = here.count(at)?;
-                heads::start_free(tx, branch, (at, commits))?;
-            }
+            write_learned(
+                tx,
+                &files,
+                (commits, &mut made),
+                (named, absent),
+                (branch, kept),
+            )?;
             more(tx)
         });
         out.inspect_err(|_| self.discard(&made))
+    }
+    /// The same for the save of a session. `more` gets what is known from the save before it
+    /// and says what this one leaves. `again` is the last thing before the commit: it gets
+    /// what the transaction has written over, refuses it if something is lost, and says
+    /// whether what is remembered of the pages still holds.
+    #[cfg(feature = "compute")]
+    pub(crate) fn save_seen<T, E: From<Failure>>(
+        &mut self,
+        commits: &[&Commit],
+        named: (&[Pin], impl FnOnce(Pin) -> E),
+        branches: (Named<'_>, Named<'_>),
+        more: impl FnOnce(&Transaction<'_>, &Seen) -> Result<(T, Left), E>,
+        again: impl FnOnce(&Transaction<'_>, &T, Written) -> Result<bool, E>,
+    ) -> Result<T, E> {
+        self.is_writable()?;
+        let (files, mut made) = (self.files.clone(), vec![]);
+        let mut seen = mem::take(&mut self.seen);
+        let (db, place, log) = (&mut self.db, &self.place, self.place.log());
+        let save = || {
+            let tx = begin(db, place, &files)?;
+            seen.renew(&tx, log).map_err(Failure::from)?;
+            write_learned(&tx, &files, (commits, &mut made), named, branches)?;
+            let (out, left) = more(&tx, &seen)?;
+            seal::renew(&tx)?;
+            if let Some(written) = seen.written(&tx, log, left.read) {
+                if !again(&tx, &out, written)? {
+                    seen.lose_map();
+                }
+            }
+            #[cfg(test)]
+            seen.meet_refusal()?;
+            tx.commit().map_err(Failure::from)?;
+            Ok((out, left))
+        };
+        let done = save();
+        let done = match done {
+            Ok((out, left)) => {
+                seen.keep(&self.db, log, left);
+                let whole = self.committed(|| self.place.check());
+                whole.map(|()| out).map_err(E::from)
+            }
+            Err(refused) => {
+                seen.doubt();
+                Err(refused)
+            }
+        };
+        self.seen = seen;
+        done.inspect_err(|_| self.discard(&made))
     }
     /// Keep the new objects of something that belongs to no commit, and write to
     /// other tables.
@@ -283,6 +388,7 @@ impl Repository {
         more: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
         let (files, mut made) = (self.files.clone(), vec![]);
+        self.seen.forget();
         let out = self.transact_as(|tx| {
             if !Contents::of(tx, &files)?.has(&pin)? {
                 let exact = Listing::check(tx, 1)?;

@@ -1,5 +1,5 @@
 //! Rows of checkpoints, and what receipts say against them.
-use super::{entry, known, sql, whole, Failed, Known};
+use super::{entry, find_in, known, known_as, sql, whole, Failed, Known};
 use crate::{
     compute::log::{checkpoint, Checkpoint, Entry, Fact, Kind, Log},
     ordered2::sessions::{self, Listed},
@@ -19,7 +19,16 @@ pub fn keep(
     name: &str,
     checkpoint: &Checkpoint,
 ) -> Result<(), Failed> {
-    let (known, row) = known(tx, lineage, name)?.ok_or(Error::Missing)?;
+    keep_in(tx, (lineage, name, false), checkpoint)
+}
+/// The same in a save, which knows whether it has [`seen`](super::seen) the session.
+pub(in crate::compute) fn keep_in(
+    tx: &Transaction<'_>,
+    (lineage, name, is_seen): (&Pin, &str, bool),
+    checkpoint: &Checkpoint,
+) -> Result<(), Failed> {
+    let found = find_in(tx, is_seen, name)?.ok_or(Error::Missing)?;
+    let (known, row) = known_as(tx, lineage, name, found)?;
     // It stands on the entry before the one that names it.
     let number = checkpoint.on.0 + 1;
     if number >= row.entries {

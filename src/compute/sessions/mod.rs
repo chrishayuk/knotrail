@@ -7,6 +7,8 @@
 #[cfg(test)]
 mod again;
 #[cfg(test)]
+mod alone;
+#[cfg(test)]
 mod meanwhile;
 mod open;
 mod refused;
@@ -17,15 +19,16 @@ use reread::Reader;
 
 use super::{
     evidence::{Filed, Filing, Reread},
-    log::tables::{self, Failed, Gate, Heard, Ledger, Listener, SessionRow, Start},
+    log::tables::{self, Failed, Gate, Heard, Ledger, Listener, Put, SessionRow, Start},
     memo::{Recall, Recalled},
     unwind::concluded,
-    Checkpoint, Codec, Evolution, Evolve, Index, Log, Operations, Session, Subject,
+    Checkpoint, Codec, Evolution, Evolve, Index, Log, Operations, Session, Subject, Unread,
 };
 use crate::{
-    ordered2::{sessions, Commit, Failure, Repository},
+    ordered2::{seen::Seen, sessions, Commit, Failure, Repository},
     Error, Pin,
 };
+use rusqlite::Transaction;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
@@ -222,9 +225,11 @@ impl<C: Codec + 'static> Sessions<C> {
     /// sessions if they are still damaged. No answer changes. Damage anywhere else is
     /// refused and drops nothing, as [`Failed::File`] if SQLite finds it.
     ///
-    /// **This reads the whole log of the session,** so it takes longer the longer the log
-    /// is. If an entry is missing, out of order or damaged, the save is refused and the
-    /// session in memory goes on.
+    /// **The first save of a session through a [`Repository`] reads its whole log,** and so
+    /// does one after another process wrote. One that goes on reads what it wrote and wrote
+    /// over, and a stretch of the rest. If it finds an entry missing, out of order or
+    /// damaged, the save is refused and the session in memory goes on. The document on the
+    /// format says what is noticed when.
     ///
     /// **A saved session keeps its name.** Saving it under a second one is refused as
     /// [`Error::Stale`] too, although nobody else saved anything: there is no log
@@ -448,10 +453,16 @@ impl<C: Codec + 'static> Sessions<C> {
         let old = session.completing().zip(session.state().notes.end());
         let old = old.map(|(old, (begin, entries, _))| (replaced(&begin, entries), old));
         let old = old.as_ref().map(|(name, old)| (name.as_str(), *old));
-        let write = |gate: &Gate<'_>, is_anew| {
-            let mut ledger = Ledger::open(gate)?;
+        let write = |gate: &Gate<'_>, seen: &Seen, is_anew| {
+            // A second attempt relies on nothing that the first one did.
+            let id = match is_anew {
+                true => None,
+                false => tables::seen(gate.tx(), seen, name),
+            };
+            let whose = (&lineage, name, id.is_some());
+            let mut ledger = Ledger::open_for(gate, id, seen.held())?;
             let (codec, to) = (&*self.codec, branch.map(Some));
-            let mut put = tables::put(gate, &lineage, name, codec, session, to)?;
+            let mut put = tables::put(gate, whose, codec, session, to)?;
             let known = &put.known;
             if is_anew {
                 ledger.doubt(known.id)?;
@@ -462,15 +473,16 @@ impl<C: Codec + 'static> Sessions<C> {
                 false => Ok(true),
             })?;
             if let Some(checkpoint) = checkpoint {
-                tables::keep(gate.tx(), &lineage, name, checkpoint)?;
+                tables::keep_in(gate.tx(), whose, checkpoint)?;
             }
             let before = ledger.turn(known.id);
             let mut written = tables::vouch(&mut ledger, known, session, lacks)?;
             let (bytes, rows, results) = ledger.written;
-            ledger.close()?;
+            let held = ledger.close()?;
             written.is_listed = tables::list(gate.tx(), known, session, (before, written.turn))?;
             put.keep_doubt(gate.tx())?;
-            put.confirm(gate.tx())?;
+            let read = put.confirm(gate.tx(), id.map(|id| seen.cursor(id)))?;
+            let left = put.left(gate.tx(), &read, held)?;
             let changed = Changed {
                 entries: put.entries,
                 rows,
@@ -483,15 +495,18 @@ impl<C: Codec + 'static> Sessions<C> {
             put.saved.with(written, put.verdict);
             #[cfg(test)]
             self.meet(again::Moment::Written, is_anew);
-            let filed = self.filing(put.known.id, put.filed);
-            Ok((put.saved, filed, changed))
+            Ok(((put, changed), left))
         };
         let mut save = |start| {
             // Somebody else can have repaired it since the first attempt.
             let is_anew = start == Start::Damaged;
-            repository.save_with(&commits, (&named, Failed::Unpublished), (head, old), |tx| {
-                tables::guarded(tx, start, |gate| write(gate, is_anew))
-            })
+            let more = |tx: &Transaction<'_>, seen: &Seen| {
+                tables::guarded(tx, start, |gate| write(gate, seen, is_anew))
+            };
+            let again =
+                |tx: &Transaction<'_>, (put, _): &(Put, Changed), written| put.is_kept(tx, written);
+            let named = (&named[..], Failed::Unpublished);
+            repository.save_seen(&commits, named, (head, old), more, again)
         };
         // What is derived contradicts itself, and nothing was written. After damage SQLite
         // refuses every other write of a transaction, so this takes a new one. Somebody
@@ -502,9 +517,10 @@ impl<C: Codec + 'static> Sessions<C> {
             self.meet(again::Moment::Between, true);
             done = save(Start::Damaged);
         }
-        let (saved, filed, changed) = done.map_err(|failed| self.explain(repository, failed))?;
+        let (put, changed) = done.map_err(|failed| self.refused(repository, failed))?;
         *lock(&self.changed) = changed;
-        Ok((saved, filed))
+        let filed = self.filing(put.known.id, put.filed);
+        Ok((put.saved, filed))
     }
     /// How a session gives up saved evidence. None if nobody could read it again.
     fn filing(&self, session: i64, ticks: Vec<(u64, Filed, usize)>) -> Option<Filing<C::Value>> {
@@ -521,6 +537,22 @@ impl<C: Codec + 'static> Sessions<C> {
     }
 }
 impl<C> Sessions<C> {
+    /// The same as [`Self::explain`] for a save. A page that has two owners can also show as
+    /// something saved that is not whole. Then the name stays, but no later write may meet
+    /// the same page and not notice it.
+    fn refused(&self, repository: &Repository, failed: Failed) -> Failed {
+        let failed = self.explain(repository, failed);
+        let is_saved = matches!(
+            failed,
+            Failed::Unread(Unread::Damaged { .. })
+                | Failed::Session
+                | Failed::Store(Failure::Damaged(_))
+        );
+        if is_saved {
+            repository.check_once(tables::damage);
+        }
+        failed
+    }
     /// Name the damage, if SQLite only says that there is some. If it cannot be repaired,
     /// the repository takes no write any more.
     pub(super) fn explain(&self, repository: &Repository, failed: Failed) -> Failed {
