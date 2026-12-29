@@ -37,6 +37,13 @@ pub(super) struct State<V> {
     /// Computing them restores what the one that never stopped still has, so no call
     /// pays for it.
     pub lost: Lost,
+    /// Which results came from a checkpoint at opening, by its entry. If they are in doubt
+    /// they are due, for example because they were released, and the value is there.
+    #[cfg(feature = "sqlite")]
+    pub due: Vec<(u64, Vec<Place>)>,
+    /// While this is opened: where the file has rows, if it has one for all that held.
+    #[cfg(feature = "sqlite")]
+    pub rows: Option<Stale>,
     /// Whether something was released, or was in doubt when this was opened, which can come
     /// from that.
     has_released: bool,
@@ -235,6 +242,10 @@ impl<V> State<V> {
             results: Timeline::default(),
             stale: Stale::default(),
             lost: Lost::default(),
+            #[cfg(feature = "sqlite")]
+            due: vec![],
+            #[cfg(feature = "sqlite")]
+            rows: None,
             has_released: false,
             ran: Ran::default(),
             replaced: Fresh::new(),
@@ -606,6 +617,58 @@ impl<V> State<V> {
     }
     pub fn is_lost(&self, place: Place) -> bool {
         self.lost.contains(place)
+    }
+    /// Put in doubt again whatever has a result and is due, by what this says of a range of
+    /// ticks. The result stays.
+    #[cfg(feature = "sqlite")]
+    pub fn owe_again(&mut self, due: impl Fn(Id, (u64, u64)) -> Vec<(u64, u64)>) {
+        let ticks = self.evidence.ticks();
+        let nodes: Vec<Id> = self.results.nodes().collect();
+        for node in nodes {
+            for known in self.stale.gaps(node, 0, ticks) {
+                for (start, end) in due(node, known) {
+                    self.doubt(node, start, end);
+                }
+            }
+        }
+    }
+    /// Take results of checkpoints that are due as they are, if the checkpoint still counts
+    /// and the call under way changed nothing before it. Returns whether there were any, and
+    /// how many have to be paid.
+    #[cfg(feature = "sqlite")]
+    pub fn take_due(&mut self) -> (bool, u64) {
+        let (mut any, mut owed) = (false, 0);
+        for (entry, places) in self.due.clone() {
+            let ticks = self.notes.standings().ticks_of(entry);
+            if ticks.is_none_or(|ticks| self.has_changed(ticks)) {
+                continue;
+            }
+            for place in places {
+                if self.stale.contains(place) && self.results.at(place).is_some() {
+                    let is_free = self.is_lost(place) && !self.lost.owed().contains(place);
+                    owed += u64::from(!is_free);
+                    self.unmark(place);
+                    any = true;
+                }
+            }
+        }
+        (any, owed)
+    }
+    /// Whether the call or the probe under way changed anything before this tick.
+    #[cfg(feature = "sqlite")]
+    fn has_changed(&self, ticks: u64) -> bool {
+        let probe = self.probe.iter().flat_map(|probe| &probe.done);
+        let mut trials = self.trial.iter().chain(probe.map(|step| &step.trial));
+        trials.any(|trial| {
+            let is_moved = |change: &Redirected| match change {
+                Redirected::One(tick, _) => *tick < ticks,
+                Redirected::All(_) => true,
+            };
+            let mut evidence = trial.evidence.iter();
+            trial.whole.is_some()
+                || evidence.any(|((tick, _), _)| *tick < ticks)
+                || trial.revisions.iter().any(is_moved)
+        })
     }
     /// Everything that is in doubt now is in doubt because it was lost.
     pub fn lose(&mut self) {

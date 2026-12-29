@@ -494,9 +494,8 @@ impl Log {
         C: Codec<Value = O::Value>,
     {
         for entry in start.held.iter().copied() {
-            if !session.hold(codec, &self.checkpoints[&entry].content) {
-                return Err(Unmade::Value { entry });
-            }
+            let taken = session.hold(codec, &self.checkpoints[&entry].content);
+            taken.ok_or(Unmade::Value { entry })?;
         }
         Ok(())
     }

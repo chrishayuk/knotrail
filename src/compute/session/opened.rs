@@ -8,7 +8,7 @@ use crate::compute::{
         Notes, Verdict,
     },
     timeline::Held,
-    Operations,
+    Operations, Place,
 };
 use crate::{
     compute::stale::Stale,
@@ -62,8 +62,13 @@ impl<O: Operations> Session<O> {
     /// Take over what a save says of results. What it does not vouch for stays in
     /// doubt, and so does a value that the codec reads as another one than it was.
     /// Returns how many were damaged, and whether all is there that held. Then what
-    /// has no row was in doubt. Otherwise [`Session::lose`] has to follow.
-    pub(in crate::compute) fn restore(&mut self, rows: Rows<O::Value>) -> (u64, bool) {
+    /// has no row was in doubt. Otherwise [`Session::lose_but`] has to follow, as after
+    /// graphs were derived again.
+    pub(in crate::compute) fn restore(
+        &mut self,
+        rows: Rows<O::Value>,
+        is_derived: bool,
+    ) -> (u64, bool) {
         let Rows {
             mut spans,
             left_out,
@@ -107,6 +112,17 @@ impl<O: Operations> Session<O> {
         if held.any(Result::is_err) {
             state.dirty.everything();
         }
+        if is_derived && is_whole {
+            let mut rows = Stale::default();
+            let ranges = spans.iter().flat_map(|(node, spans)| {
+                let ranges = spans.iter().filter(|span| span.held.is_ok());
+                ranges.map(|span| (*node, span.first, span.until))
+            });
+            for (node, first, until) in ranges.chain(left_out.iter().copied()) {
+                rows.insert(node, first, until, ticks);
+            }
+            state.rows = Some(rows);
+        }
         for (node, first, until) in left_out {
             // Something was computed to get here, so it says already what holds.
             match state.results.has_runs(node) {
@@ -137,16 +153,29 @@ impl<O: Operations> Session<O> {
         }
         (damaged, is_whole)
     }
+    /// These results came from a checkpoint. [`Self::lose_but`] says which of them are due.
+    pub(in crate::compute) fn took(&mut self, entry: u64, places: Vec<Place>) {
+        self.state.due.push((entry, places));
+    }
     /// Everything that is in doubt now had a result when this was saved, but for what the
     /// file lists. If it does not know, all of it is lost and owed, but for what a row
     /// speaks for that was left out here: there was a result, or a limit at opening would
     /// change what a call is charged. It must not be in doubt then: something above it can
     /// hold, and that would not hear of a change.
+    ///
+    /// **This comes at the end of every opening that is not whole. What the opening itself
+    /// established, from a checkpoint or by learning graphs again, stays due where the file
+    /// says that it was in doubt.** The value is kept, so nothing has to run for it, and
+    /// whoever needs it pays.
     pub(in crate::compute) fn lose_but(&mut self, store: &Store<'_>, owing: Owing) {
         let listed = self.state.stale.listed_in();
+        let rows = self.state.rows.take();
+        let has_rows = matches!(owing, Owing::NoGap);
         let doubts = match owing {
             Owing::Never => return self.state.lose(),
-            Owing::Unknown | Owing::NoGap => None,
+            Owing::Unknown => None,
+            // Whatever has no row was in doubt.
+            Owing::NoGap => rows.map(|rows| (rows, Stale::default())),
             Owing::Listed(doubts) => {
                 let Doubts { in_doubt, owed } = *doubts;
                 let both = [in_doubt, owed].map(|places| spelled(store, listed, places));
@@ -154,12 +183,23 @@ impl<O: Operations> Session<O> {
                 in_doubt.zip(owed)
             }
         };
-        let known = doubts.and_then(|(mut in_doubt, mut owed)| {
-            for id in outside(store, listed, [&in_doubt, &owed, &self.state.stale])? {
-                in_doubt.announce(id);
+        let known = doubts.and_then(|(mut first, mut owed)| {
+            for id in outside(store, listed, [&first, &owed, &self.state.stale])? {
+                first.announce(id);
                 owed.announce(id);
                 self.state.announce(id);
             }
+            let due = |node, (start, end)| match has_rows {
+                true => first.gaps(node, start, end),
+                false => [&first, &owed]
+                    .map(|marks| marks.parts(node, start, end))
+                    .concat(),
+            };
+            self.state.owe_again(due);
+            let in_doubt = match has_rows {
+                true => self.state.stale.without(&first),
+                false => first,
+            };
             let places = self.state.stale.without(&in_doubt);
             let free = places.without(&owed);
             let owed = places.without(&free);

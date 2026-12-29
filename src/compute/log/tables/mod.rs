@@ -901,6 +901,8 @@ pub(in crate::compute) struct Opened<V> {
     pub rows: Rows<V>,
     /// What the last save wrote down about places without a row.
     pub owing: Owing,
+    /// Whether only v0.9.0 ever wrote to this file. Then a call costs what it does there.
+    pub is_old: bool,
     /// See [`Refutations`]. None if that is not known.
     pub refuted: Option<Refutations>,
     /// The entry with which an evolution had learned everything after the last of
@@ -1027,6 +1029,7 @@ pub(in crate::compute) fn open<C: Codec>(
         commits,
         rows,
         owing,
+        is_old: owed::is_old(tx)?,
         row,
     };
     Ok(Some((opened, evidence)))
