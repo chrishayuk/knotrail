@@ -256,6 +256,66 @@ fn a_lost_row_costs_learning_and_no_answer() {
         assert_eq!(opened.trust(), Trust::Unquestioned, "{harm}");
     }
 }
+/// The database without a log beside it, and where the table of refutations lies in it.
+fn ended(desk: &Desk) -> (std::ops::Range<usize>, Vec<u8>) {
+    let db = desk.db();
+    db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+        .unwrap();
+    let root = "SELECT rootpage FROM sqlite_schema WHERE name='knotrail_doubt'";
+    let root: u32 = db.query_row(root, [], |r| r.get(0)).unwrap();
+    let root = root as usize;
+    let bytes = std::fs::read(desk.scratch.0.join("graph")).unwrap();
+    ((root - 1) * 4096..root * 4096, bytes)
+}
+/// The page of the table is the one from before somebody was found to be wrong. It is whole, so
+/// neither SQLite nor a backup sees that, and the copy has it. The logs say what it lacks, so
+/// everything is as in a copy with the right page.
+#[test]
+fn a_backup_with_an_older_table_ends_no_doubt() {
+    let _alone = alone();
+    let mut begun = vec![];
+    for is_older in [false, true] {
+        let mut desk = Desk::new();
+        let right = desk.evolution(0);
+        let mut misled = desk.evolution(WRONG);
+        desk.save_as(NAME, &mut misled).unwrap();
+        let (page, before) = ended(&desk);
+        desk.refute(OTHER);
+        let (still, mut bytes) = ended(&desk);
+        assert_eq!(page, still);
+        assert!(bytes[page.clone()] != before[page.clone()]);
+        if is_older {
+            bytes[page.clone()].copy_from_slice(&before[page]);
+        }
+        let [damaged, to] = ["damaged", "copy"].map(|n| desk.scratch.0.join(n));
+        std::fs::write(&damaged, bytes).unwrap();
+
+        assert_eq!(Repository::check_file(&damaged).unwrap(), [""; 0]);
+        let original = Repository::open(&damaged, Durability::System).unwrap();
+        desk.repo = original.backup(&to).unwrap();
+        desk.sessions = Arc::new(Sessions::of(&mut desk.repo, Bits, ROOMY).unwrap());
+        for name in [NAME, OTHER] {
+            assert_eq!(desk.open_as(name, LIMITS).trust(), Trust::Doubtful);
+        }
+        // A new one may take what others computed, and takes nothing that is wrong.
+        let graph = Graph::open(&desk.store, desk.first).unwrap();
+        let mut new = Evolution::new(drifting(0), &graph, LIMITS).unwrap();
+        desk.save_as("new", &mut new).unwrap();
+        let mut new = desk.open_as("new", LIMITS);
+        begun.push(new.trust());
+        if new.trust() != Trust::Unquestioned {
+            learn_rest(&mut desk, &mut new);
+            desk.save_as("new", &mut new).unwrap();
+        }
+        for value in VALUES {
+            let values = [(PROMPT, value), (WAITS, 1.0)];
+            new.observe(&mut desk.store, values).unwrap();
+        }
+        new.settle(&desk.store).unwrap();
+        assert!(commits(&new) == commits(&right));
+    }
+    assert_eq!(begun[0], begun[1]);
+}
 /// The logs alone say which refutations there are, so the table is never the only one that
 /// knows. Nothing takes an entry out of a log: learning again adds to it, and what refuted
 /// the evolution stays before that. Whoever has not learned again is in doubt, whatever
