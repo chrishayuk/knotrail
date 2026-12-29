@@ -268,69 +268,47 @@ fn use_all(desk: &mut Desk, at: &str) {
         desk.is_right(&mut again);
     }
 }
-/// **Nobody uses what v0.10.1 shared from it, nobody adds to it, and no save drops it.** It can
-/// be all that there is of an operation that is gone. Only `forget_results` ends that.
+/// **Nobody uses what v0.10.1 shared from it, and no save drops it.** It can be all that there
+/// is of an operation that is gone, so every save is refused until somebody drops it. In MIXED
+/// the count does not say so, but one that is in doubt has rows, and this version gives it none.
 #[test]
-fn what_an_older_version_shared_is_left_alone_and_not_used() {
-    for name in [SHARED, AGAIN] {
-        let (_scratch, mut desk) = from_data(name);
+fn what_an_older_version_shared_is_not_used_and_not_dropped() {
+    for file in [SHARED, AGAIN, MIXED] {
+        let (_scratch, mut desk) = from_data(file);
+        assert!(
+            Repository::has_suspect_results(&desk.file).unwrap(),
+            "{file}"
+        );
         let left = desk.results();
-        for round in 0..2 {
-            use_all(&mut desk, name);
-            assert_eq!(desk.results(), left, "{name}, {round}");
-            assert!(Repository::has_unused_results(&desk.file).unwrap());
-            Repository::check_sessions(&desk.file).unwrap();
-        }
         let sessions = desk.sessions.clone();
+        for name in [INNOCENT, BROKEN] {
+            let mut one = desk.evolution(name);
+            if one.trust() == Trust::Unquestioned && one.session().ticks() == 0 {
+                learn(&mut one, &mut desk.store, &VALUES);
+                desk.is_right(&mut one);
+            }
+            let refused = sessions.save_evolution(&mut desk.repo, name, &mut one);
+            assert!(
+                matches!(refused, Err(tables::Failed::Suspect)),
+                "{file}, {name}: {refused:?}"
+            );
+            assert_eq!(desk.results(), left, "{file}, {name}");
+        }
+        Repository::check_sessions(&desk.file).unwrap();
         sessions.forget_results(&mut desk.repo).unwrap();
-        assert!(desk.results().is_empty(), "{name}");
-        assert!(!Repository::has_unused_results(&desk.file).unwrap());
-        use_all(&mut desk, name);
+        assert!(desk.results().is_empty(), "{file}");
+        assert!(
+            !Repository::has_suspect_results(&desk.file).unwrap(),
+            "{file}"
+        );
+        for _ in 0..2 {
+            use_all(&mut desk, file);
+        }
         let now = desk.results();
         let differs = |(cause, identity): (&Pin, &Pin)| left.get(cause) != Some(identity);
-        assert!(!now.is_empty() && now.iter().any(differs), "{name}");
+        assert!(!now.is_empty() && now.iter().any(differs), "{file}");
         Repository::check_sessions(&desk.file).unwrap();
     }
-}
-/// The same results are there after a compaction and in a backup, and nobody uses them there.
-#[test]
-fn a_compaction_and_a_backup_leave_them_alone_too() {
-    for name in [SHARED, AGAIN] {
-        let (scratch, mut desk) = from_data(name);
-        let left = desk.results();
-        let whole = desk.repo.load(Verify::Now).unwrap();
-        desk.repo.compact(&whole, &[], 1 << 20).unwrap();
-        assert_eq!(desk.results(), left, "{name}");
-        let copy = scratch.0.join("copy");
-        drop(desk.repo.backup(&copy).unwrap());
-        for file in [desk.file.clone(), copy] {
-            let mut desk = Desk::open(&file);
-            assert!(Repository::has_unused_results(&file).unwrap());
-            use_all(&mut desk, name);
-            assert_eq!(desk.results(), left, "{name}");
-            Repository::check_sessions(&file).unwrap();
-        }
-    }
-}
-/// A result that is found to be wrong later drops them, as it drops all.
-#[test]
-fn a_later_refutation_drops_them() {
-    let (_scratch, mut desk) = from_data(SHARED);
-    desk.refute_as("later", 5.0);
-    assert!(desk.results().is_empty());
-    assert!(!Repository::has_unused_results(&desk.file).unwrap());
-}
-/// v0.10.1 shared results of a doubtful one in a file whose results this version dropped. The
-/// file does not say so by its count, but one that is in doubt holds no rows.
-#[test]
-fn rows_of_a_doubtful_one_end_all_shared_results() {
-    let (_scratch, mut desk) = from_data(MIXED);
-    let mut broken = desk.mend(BROKEN);
-    desk.is_right(&mut broken);
-    desk.save(BROKEN, &mut broken);
-    let mut innocent = desk.evolution(INNOCENT);
-    learn(&mut innocent, &mut desk.store, &VALUES);
-    desk.is_right(&mut innocent);
 }
 /// Run in v0.10.1. With MIXED it takes a file that this version left with `REFUTED`.
 #[test]

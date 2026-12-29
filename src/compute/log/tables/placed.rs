@@ -26,7 +26,7 @@ use std::{
 const MISFITS: usize = 16;
 
 /// Bring what is derived up to date: first take back what no longer holds, which is all of it
-/// if a result was found wrong or nobody vouches for them, and then add something. Returns
+/// if a result was found wrong, and then add something. Returns
 /// what the second part does.
 pub(in crate::compute) fn derive<O: Operations, T>(
     ledger: &mut Ledger<'_>,
@@ -34,20 +34,12 @@ pub(in crate::compute) fn derive<O: Operations, T>(
     session: &Session<O>,
     add: impl FnOnce(&mut Ledger<'_>) -> Result<T, Failed>,
 ) -> Result<T, Failed> {
-    // The refutation took all of its rows, and one in doubt gets none here. So an older version
-    // shared its results since, and others can hold them by now.
-    let was_shared = put.was_in_doubt && ledger.tally(put.known.id).rows > 0;
-    let forgotten = match put.drops_results || was_shared {
+    let forgotten = match put.drops_results {
         true => ledger.forget(),
         false => Ok(()),
     };
     forgotten
-        .and_then(|()| match put.left_until {
-            // This session did not take them in, so it cannot say of a place whether it
-            // changed. Whatever a new entry can reach goes, whether it changed or not.
-            Some(tick) => ledger.end_from(&put.known, tick),
-            None => close(ledger, &put.known, session),
-        })
+        .and_then(|()| close(ledger, &put.known, session))
         .and_then(|()| add(ledger))
         .map_err(|failed| as_derived(ledger.tx(), failed))
 }

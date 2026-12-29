@@ -91,7 +91,17 @@ impl Desk {
         Session::new(Given(broken), &self.graph(), Options::DEFAULT).unwrap()
     }
     fn save(&mut self, name: &str, session: &mut Session<Given>) {
-        self.sessions.save(&mut self.repo, name, session).unwrap();
+        let sessions = self.sessions.clone();
+        let saved = sessions.save(&mut self.repo, name, session);
+        // Where an older version wrote behind a refutation, somebody has to drop that first.
+        // Then the same session is saved.
+        let is_refused = |why: &tables::Failed| why.to_string().contains("forget_results");
+        if saved.as_ref().is_err_and(is_refused) {
+            sessions.forget_results(&mut self.repo).unwrap();
+            sessions.save(&mut self.repo, name, session).unwrap();
+        } else {
+            saved.unwrap();
+        }
     }
     fn saved(&self, name: &str) -> Session<Given> {
         let (given, options) = (Given(0), Options::DEFAULT);

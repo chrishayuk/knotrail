@@ -63,9 +63,18 @@ impl Desk {
     }
     fn save(&mut self, name: &str, evolution: &mut Evolution<Pupil>) {
         let sessions = self.sessions.clone();
-        sessions
-            .save_evolution(&mut self.repo, name, evolution)
-            .unwrap();
+        let saved = sessions.save_evolution(&mut self.repo, name, evolution);
+        // Where an older version wrote behind a refutation, somebody has to drop that first.
+        // Then the same session is saved.
+        let is_refused = |why: &tables::Failed| why.to_string().contains("forget_results");
+        if saved.as_ref().is_err_and(is_refused) {
+            sessions.forget_results(&mut self.repo).unwrap();
+            sessions
+                .save_evolution(&mut self.repo, name, evolution)
+                .unwrap();
+        } else {
+            saved.unwrap();
+        }
     }
 }
 /// The released version runs the broken operation and knows of no refutation.

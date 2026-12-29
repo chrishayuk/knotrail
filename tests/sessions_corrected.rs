@@ -513,6 +513,10 @@ fn a_lost_row_leaves_the_branch() {
     assert_eq!(desk.open(NEW).trust(), Trust::Doubtful);
     let mut opened = desk.open(NEW);
     learn(&mut desk, &mut opened);
+    let refused = desk.save(NEW, &mut opened);
+    assert!(matches!(refused, Err(Failed::Suspect)), "{refused:?}");
+    let sessions = desk.sessions.clone();
+    sessions.forget_results(&mut desk.repo).unwrap();
     desk.save(NEW, &mut opened).unwrap();
     assert_eq!(
         desk.origin(NEW).as_ref(),

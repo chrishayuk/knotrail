@@ -170,7 +170,7 @@ impl<C: Codec + 'static> Sessions<C> {
     ///
     /// This is the repair for derived data that
     /// [`audit`](crate::compute::tables::audit) refuses. A save does it by itself if the
-    /// damage is in its way. Damage that no save meets stays until this is called, and
+    /// damage is in its way and nothing was ever found to be wrong. Damage that no save meets stays until this is called, and
     /// costs time only.
     ///
     /// **It is also for whoever does not trust the saved results.** A running session that took
@@ -182,7 +182,7 @@ impl<C: Codec + 'static> Sessions<C> {
     ///
     /// **This does not undo what was learned from a wrong result.** The graphs of an evolution
     /// stay, nothing says that they are wrong, and it is not in doubt. For one that learns, this
-    /// is one step of several. After it come a new checkpoint, verifying all of them, and
+    /// is one step of several. After it come verifying every checkpoint, a new one that is verified too, and
     /// [learning again](super::Evolution::learn_again) if one is found to be wrong. The section
     /// "If you do not trust the saved results" of `docs/compute.md` has all the calls.
     ///
@@ -492,11 +492,13 @@ impl<C: Codec + 'static> Sessions<C> {
                 false => tables::seen(gate.tx(), seen, name),
             };
             let whose = (&lineage, name, id.is_some());
-            let mut ledger = Ledger::open_for(gate, id, seen.held())?;
-            let (codec, to) = (&*self.codec, branch.map(Some));
             // Nobody else wrote since, so to compare the results again would find the same.
             let established = seen.results().filter(|_| !is_anew).map(|left| left.count);
-            let mut put = tables::put((gate, established), whose, codec, session, to)?;
+            // First of all, since the ledger can drop what it finds damaged.
+            let doubt = tables::Doubt::of_save(gate.tx(), established)?;
+            let mut ledger = Ledger::open_for(gate, id, seen.held())?;
+            let (codec, to) = (&*self.codec, branch.map(Some));
+            let mut put = tables::put((gate, doubt), whose, codec, session, to)?;
             // What it took goes if the shared results were dropped since, now or by somebody
             // else. What it computed without any of them says nothing worse than before.
             let taken = session.state().taken.get();

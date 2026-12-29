@@ -123,7 +123,7 @@ impl Said {
         let refuted = refutations(tx)?;
         Ok(Self {
             refuted,
-            is_vouched: refuted.map_or(Ok(false), |refuted| is_vouched_here(tx, refuted))?,
+            is_vouched: refuted.map_or(Ok(false), |refuted| is_vouched_here(tx, refuted, None))?,
             epoch: epoch_of(tx)?.unwrap_or(0),
         })
     }

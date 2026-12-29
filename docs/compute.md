@@ -448,7 +448,7 @@ Both go into segments like those of a graph, and neither is history: compaction 
 - **A saved session or evolution keeps its name.** Saving it under a second one is refused as `Error::Stale`.
 - **What was settled is settled after opening,** with the same values and the same logical cost of later calls. What the limit dropped is `Status::Lost` until it is found by its cause or computed, which is no logical work of a call. The limit drops results that hold nowhere first, then those whose last tick is earliest.
 - **Losing a result costs time.** A damaged one is not used. If a row that says where a result holds is gone, or the count of these rows does not fit, then none of the rows of that session is used at the next opening, and results are found by cause or computed. `Sessions::rejected` counts only the damaged results and rows that were met. It stays 0 when something is missing or the count does not fit, and nothing else says so at opening. `tables::audit` finds it. A damaged log is refused.
-- **Damaged results do not block a save.** If damage is in its way, the save begins again by itself and drops the results of all sessions, which are found by cause or computed again. A session that took some of them gives up the results that it holds then, so they are in doubt until the next `settle` or `demand`. What was observed, the log and the checkpoints stay. It does so only if SQLite finds nothing else wrong in the whole file. Otherwise the save is refused as `Failed::File` and writes nothing, and so is `forget_results`. **From then on nothing at all may be written to the file, compactions included, by any process.** The open `Repository` refuses every write from there on. Another process, or one opened anew, does not know of it. **Damage that no save meets can stay in the file.** It costs time only. `tables::audit` names it, and `Sessions::forget_results` with a save of each session after it cures it. `tables::save` works in your transaction and cannot begin again: after `Failed::Derived` roll back, call `forget_results` and save again.
+- **Damaged results do not block a save,** unless [a result was found to be wrong before](#when-a-save-is-refused-because-of-suspect-results). If damage is in its way, the save begins again by itself and drops the results of all sessions, which are found by cause or computed again. A session that took some of them gives up the results that it holds then, so they are in doubt until the next `settle` or `demand`. What was observed, the log and the checkpoints stay. It does so only if SQLite finds nothing else wrong in the whole file. Otherwise the save is refused as `Failed::File` and writes nothing, and so is `forget_results`. **From then on nothing at all may be written to the file, compactions included, by any process.** The open `Repository` refuses every write from there on. Another process, or one opened anew, does not know of it. **Damage that no save meets can stay in the file.** It costs time only. `tables::audit` names it, and `Sessions::forget_results` with a save of each session after it cures it. `tables::save` works in your transaction and cannot begin again: after `Failed::Derived` roll back, call `forget_results` and save again.
 - **The first save after opening reads the whole log, and those after it a part.** If an entry is missing, out of order or damaged, the save is refused, because nobody could open the session. A save that goes on notices what it writes over, once [the pages of the file are known](session-format.md#when-the-pages-are-known), and finds other damage to old entries before the log has grown by a third. If another process saves in turn, each save reads everything. The [format](session-format.md) says when else, what is noticed when, and what happens to a lost row of a tick.
 - **A save never moves a saved tick to another commit unless a new entry explains it.** It is refused as `Failed::Moved` and writes nothing. A correction explains the ticks after its own, `revise_from` those from its first one on, and `rebase` all. An observation explains none. If the methods differ from the saved ones and the row of a tick is lost, nothing can be compared, and an evolution is refused as `Failed::Tick` or `Failed::Ticks`. An evolution begun anew can be saved under a name that is free.
 - **If somebody else saved the session since, the save is refused** as `Error::Stale` and writes nothing. Open it again. `look` tells the number of entries and the digest of the last one without opening it.
@@ -553,8 +553,8 @@ sessions.save_evolution(&mut repository, name, &mut evolution)?; // only this ma
 - **Learned again does not mean right.** If the operation is still broken, the graphs are wrong again. Verify a checkpoint in another process afterwards.
 - **A new evolution** in a repository that has a refutation needs `Sessions::begin_evolution` before its first tick. Without it nobody knows what it took over, and it is in doubt from its first save on. After its first tick the call is refused as `Error::Unsupported`.
 - **Damage to saved results can be noticed later.** After a refutation they are compared with their count when somebody can have written. If one changes in the file without a write through SQLite, for example on a failing disk, the next such comparison finds it, or its own digest when it is read. `knotrail audit` compares all of them.
-- **Move every process to v0.10.2 or later after a refutation.** v0.9.0 does not know of the doubt. It opens such an evolution and lets it go on learning from the graphs in question. This version finds it in doubt again afterwards, and gives up shared results that v0.9.0 wrote.
-- **v0.10.0 and v0.10.1 could share results of an evolution in doubt.** The save that found the doubt still shared what the evolution held. That was its first one, if another refutation had come since `Sessions::begin_evolution`, or if that was never called. If its operations were wrong, any other evolution of the repository could take these results and learn wrong graphs, while its `trust` was `Unquestioned`. `knotrail audit` does not show it. This version shares nothing of such an evolution. Where v0.10.0 or v0.10.1 dropped the results after a refutation, it uses none of those that are there now. [What becomes of them](#results-that-an-older-version-left) is said below: copy the file before this version saves into it. **That mends no graph that was learned from them:** take [the steps below](#if-you-do-not-trust-the-saved-results) for every evolution of such a repository. If v0.10.1 writes again into a file that this version has saved to, nothing in the file may show it.
+- **Move every process to v0.10.2 or later after a refutation.** v0.9.0 does not know of the doubt. It opens such an evolution and lets it go on learning from the graphs in question. This version finds it in doubt again afterwards, uses no shared result that v0.9.0 wrote since, and [refuses to save](#when-a-save-is-refused-because-of-suspect-results) until they are dropped.
+- **v0.10.0 and v0.10.1 could share results of an evolution in doubt.** The save that found the doubt still shared what the evolution held. That was its first one, if another refutation had come since `Sessions::begin_evolution`, or if that was never called. If its operations were wrong, any other evolution of the repository could take these results and learn wrong graphs, while its `trust` was `Unquestioned`. `knotrail audit` does not show it. This version shares nothing of such an evolution. Where v0.10.0 or v0.10.1 dropped the results after a refutation, it uses none of those that are there now, and [refuses to save](#when-a-save-is-refused-because-of-suspect-results) until you drop them. **That mends no graph that was learned from them:** take [the steps below](#if-you-do-not-trust-the-saved-results) for every evolution of such a repository. If v0.10.1 writes again into a file that this version has saved to, nothing in the file may show it.
 - **Whoever computes with a wrong operation under the version of the right one is believed,** with a refutation or without one. An evolution begun after the refutation shares its results, and so does a session without learning, and others can learn from them. A refutation names a place and no operation, so no save can hold back the results of that one. That is the limit of trusting an identity. **So an operation that changes needs a new `version`,** and a program with a broken one has to be stopped before anything is mended.
 
 **If such an evolution cannot even be opened,** because a row of a tick is lost as well, it cannot learn again either. Opening derives the graphs again then. With the repaired operations they come out differently from the ones that were saved, so it is refused as `Unmade::OtherCommit`, or as `Refusal::Stranded` if something was observed that only the wrong graphs had a place for. The way out is [`Sessions::begin_corrected`](#when-evidence-has-no-place-any-more), which reads the log and none of these rows. Give it an empty list first. If anything has no place, it says what, and then you decide whether to name it.
@@ -580,13 +580,7 @@ for name in every_evolution {
     // 2. Open it with the right operations.
     let mut e = sessions.open_evolution(&repository, name, right(), &mut store, options.clone())?.ok_or(Error::Missing)?;
     if e.trust() == Trust::Unquestioned {
-        // 3. Compute it again.
-        e.settle(&store)?;
-        sessions.save_evolution(&mut repository, name, &mut e)?;
-        // 4. Make a checkpoint of now, also if there are older ones.
-        let now = e.checkpoint(&store, &codec)?;
-        sessions.save_evolution_checkpoint(&mut repository, name, &mut e, &now)?;
-        // 5. Verify every one that is not void, the oldest first, up to the first finding.
+        // 3. Before anything is saved, verify every checkpoint that is not void, the oldest first, up to the first finding.
         let log = sessions.log(&repository, name)?.ok_or(Error::Missing)?;
         for standing in log.standings()?.iter().filter(|one| !one.is_void) {
             let receipt = log.verify_evolution(standing.entry, right(), &codec, &mut store, options.clone(), budget.clone())?;
@@ -596,6 +590,19 @@ for name in every_evolution {
             }
         }
         sessions.save_evolution(&mut repository, name, &mut e)?; // the doubt outlives the process
+    }
+    if e.trust() == Trust::Unquestioned {
+        // 4. Compute it again.
+        e.settle(&store)?;
+        sessions.save_evolution(&mut repository, name, &mut e)?;
+        // 5. Make a checkpoint of now, also if there are older ones, and verify that one.
+        let now = e.checkpoint(&store, &codec)?;
+        sessions.save_evolution_checkpoint(&mut repository, name, &mut e, &now)?;
+        let log = sessions.log(&repository, name)?.ok_or(Error::Missing)?;
+        let entry = log.standings()?.last().ok_or(Error::Missing)?.entry;
+        let receipt = log.verify_evolution(entry, right(), &codec, &mut store, options.clone(), budget.clone())?;
+        e.admit(&receipt)?;
+        sessions.save_evolution(&mut repository, name, &mut e)?;
     }
     // 6. If there was a finding, or it was in doubt already, learn again.
     if e.trust() == Trust::Doubtful {
@@ -610,35 +617,44 @@ for name in every_evolution {
 - **`learn_all_again` is the loop** that calls `learn_again` in [the section before this one](#when-a-result-was-found-to-be-wrong).
 - **The example stops at the first error,** and those after it are not mended then. If one cannot be learned again, note it, go on with the others, and see [when evidence has no place any more](#when-evidence-has-no-place-any-more).
 - **Void checkpoints are left out,** since nothing uses one any more, and a receipt for one is refused.
-- **One without a tick has nothing to mend.** Leave it out, since step 4 refuses it as `Error::Unsupported`.
-- **Use no evolution and no session before all steps of all of them are through,** step 7 included, also not one whose own steps are done. A checkpoint that the broken operation confirmed counts until it is verified again. Step 3 can save its wrong values, and until step 5 any other one can take them and learn wrong graphs without a word. If you had to stop in the middle, begin again with the first.
+- **One without a tick has nothing to mend.** Leave it out, since step 5 refuses it as `Error::Unsupported`.
+- **Use no evolution and no session before all steps of all of them are through,** step 7 included, also not one whose own steps are done. One whose steps are not done can still hold wrong graphs or values, and save them again.
+- **If you had to stop, or the program ended, begin again with the first name.** That is safe after every step.
+- **Step 3 comes before the first save.** A checkpoint that the broken operation confirmed counts until it is verified again. A save before that shares its wrong values, and any other one can learn wrong graphs from them without a word.
 - **Take one after another, and drop the results before each.** Nothing else may be open then. This version notices that they were dropped. In v0.10.1 and before a running session does not, and its next save can write them back.
 - **Step 7 is needed** because a finding in a later one puts those in doubt again that were done before.
 - **Without step 1 a wrong result can stay.** Verifying computes from the evidence and compares graphs and what the checkpoint holds. If the wrong result changed neither, nothing is found, and its value is served as before.
-- **Without step 4 wrong graphs can stay.** If every checkpoint is from before the wrong result was taken, each of them is right and is confirmed. Nothing is in doubt then, and the ticks after the last one were looked at by nobody.
+- **Without step 5 wrong graphs can stay.** If every checkpoint is from before the wrong result was taken, each of them is right and is confirmed. Nothing is in doubt then, and the ticks after the last one were looked at by nobody.
 - **If learning again is refused as `Refusal::NoProgress`,** give it a larger budget and go on.
 - **A session that does not learn has no graphs to learn again.** If it has no checkpoint, `forget_results`, `Sessions::open`, `settle` and `Sessions::save` are enough. If it has one, a checkpoint that the broken operation made and confirmed brings its values back, and `settle` does not compute them again. So after opening also verify each that is not void with `Log::verify_session`, the oldest first, and admit the receipts up to the first finding. Then settle and save. **Do this before step 7:** a finding here puts every evolution in doubt too.
 - **That nothing was found in one evolution says nothing about the others.**
 
-[These tests](../tests/untrusted_results.rs) make all of these calls, and show what stays wrong if step 1 or step 4 is left out. For graphs that v0.10.0 learned wrongly with `held_ticks` there are [steps of their own](#graphs-that-v0100-learned-wrongly-under-a-limit): there the results were right.
+[These tests](../tests/untrusted_results.rs) make all of these calls, and show what stays wrong if step 1 or step 5 is left out, or if step 3 comes after the first save. They also end after each call and begin again. For graphs that v0.10.0 learned wrongly with `held_ticks` there are [steps of their own](#graphs-that-v0100-learned-wrongly-under-a-limit): there the results were right.
 
-### Results that an older version left
+### When a save is refused because of suspect results
 
-v0.10.0 and v0.10.1 can have shared wrong results after a refutation, and nothing in the file tells which. So in a repository where one of them dropped the results after a refutation, and others were saved since, no session looks these results up and none adds to them. They can be all that there is of an operation that is gone, so a save leaves them, and leaves the rows that say where they hold.
+`Failed::Suspect` means this: a result was found to be wrong in this repository, and after that an older version wrote results that can be wrong too. Nothing in the file tells which. **They can be the only copy there is, if their operation is gone, so this version neither uses them nor drops them by itself.** It writes nothing into that file until you say that they can go.
 
-**Copy the file and its packs before this version saves into it for the first time,** if operations of an older version are gone. This version does not show the old values. v0.10.1 reads them all in the copy. In the file itself it reads less after some saves:
+**Nothing is lost by the refusal.** The file is as it was, and the session or evolution still has all that it was told. So do not end the program:
 
-- **A save that changes nothing drops nothing.**
-- **A save with a new tick or a correction** ends the rows of its own session from the earliest tick on that it can reach, whether the result there changed or not. Those for the ticks before stay, and so do the rows of all others. After learning again, or with other `methods`, none of its rows stays.
-- **If v0.9.0 has written results into the file after the refutation, the next save drops all of them.** v0.9.0 does not know of refutations, so nobody can tell what it put back. v0.10.0 and v0.10.1 do the same. It is the same if their count in the file is damaged.
-- **A result that is found to be wrong later drops all of them too.**
+1. **Copy the file and its packs.** v0.10.1 can read all the old values in the copy. This version does not show them.
+2. **Drop the results:** call `Sessions::forget_results`, from this program or another one, or run `knotrail forget-results REPOSITORY`, which says first what it does. Logs, observations, graphs and checkpoints stay.
+3. **Save again.** The same session or evolution is saved now, with all of it.
+4. **Then take [the steps above](#if-you-do-not-trust-the-saved-results)** for all of them. Others can have learned from these results, and dropping them mends no graph.
 
 What else there is to know:
 
-- **It costs computing for as long as it lasts.** Nothing is shared in that repository. Each session computes its own results, and at each opening again what no checkpoint covers.
-- **`knotrail audit` says so** in `results`, and `Repository::has_unused_results` answers a program. It is no damage.
-- **`Sessions::forget_results` ends it.** It drops them for good, and results are shared again from the next save on. Do it as the first of [the steps above](#if-you-do-not-trust-the-saved-results), which such a repository needs in any case.
-- **An evolution whose operations are gone and that lost a row of a tick** may not open here, although v0.10.1 opened it with the help of these results. Open the copy with v0.10.1 to read it.
+- **Ask before a long run:** `Repository::has_suspect_results` answers for a file without opening it to write, and `knotrail audit` says the same sentence in `results`. Whoever upgrades should ask once for each repository, and make a copy first in any case.
+- **It can happen after v0.9.0 too.** v0.9.0 knows nothing of refutations. If one was saved and v0.9.0 has written results since, nobody can tell what it put back.
+- **It can also be damage.** If something was found to be wrong and the count of the results is lost or does not match them, the save is refused in the same way. If nobody can read whether something was found to be wrong, it is refused as well.
+- **A repository in which nothing was found to be wrong is never refused for this,** whichever versions wrote into it.
+- **Reading goes on as before.** Sessions open, answer and compute, and nothing is shared. Compaction, `Repository::backup`, publishing and `Sessions::save_index` work, and the results stay in both files.
+- **`Repository::recover` leaves all saved results out of the new file.** Keep the original if operations are gone.
+
+**Two things still drop results that you did not name.** If operations are gone, make a copy before either:
+
+- **A result that is found to be wrong by this version** drops all shared results with the save that says so, as in every version. Any of them can rest on it.
+- **The limit in bytes** that `Sessions::of` is given ends some when there are more.
 
 ### When evidence has no place any more
 

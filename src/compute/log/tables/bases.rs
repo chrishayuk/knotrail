@@ -105,14 +105,6 @@ struct Learned {
 pub(crate) fn is_refuted(tx: &Connection) -> bool {
     !matches!(doubt::refutations(tx), Ok(Some(doubt::NOTHING)))
 }
-/// Whether there are shared results that nobody uses, since v0.10.0 or v0.10.1 left them behind
-/// a refutation. For whoever only reports.
-pub(crate) fn has_left(tx: &Connection) -> Result<bool, Failed> {
-    match doubt::refutations(tx)? {
-        Some(now) => doubt::are_left(tx, now),
-        None => Ok(false),
-    }
-}
 /// Look into the history of these bases, or None while no result was found to be wrong.
 pub(crate) fn look<'p>(
     tx: &Connection,

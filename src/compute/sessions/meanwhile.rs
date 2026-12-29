@@ -303,7 +303,7 @@ fn whoever_looks_something_up_hears_of_a_refutation() {
         assert!(matches!(hear(now), Heard::Same(..)), "{repair}");
     }
     // Somebody writes results and knows nothing of the row. The next save here knows, and
-    // may not vouch for them. So it drops them, and what it writes itself counts.
+    // may not vouch for them. So it is refused until somebody drops them.
     let foreign = "UPDATE knotrail_derived SET digest=randomblob(32) WHERE session=0";
     let lost = "DELETE FROM knotrail_doubt";
     for harm in [foreign, lost] {
@@ -318,9 +318,11 @@ fn whoever_looks_something_up_hears_of_a_refutation() {
         assert_eq!(hear(now), Heard::Unsure, "{harm}");
         let mut three = Session::new(Given, &graph, Options::DEFAULT).unwrap();
         three.observe(&graph, [(1, 80)]).unwrap();
-        sessions
-            .save(&mut repo, &format!("three {harm}"), &mut three)
-            .unwrap();
+        let name = format!("three {harm}");
+        let refused = sessions.save(&mut repo, &name, &mut three);
+        assert!(matches!(refused, Err(tables::Failed::Suspect)), "{harm}");
+        sessions.forget_results(&mut repo).unwrap();
+        sessions.save(&mut repo, &name, &mut three).unwrap();
         assert!(matches!(hear(now), Heard::Same(..)), "{harm}");
         let of = |session: &Session<Given>| session.cause(0, 1).unwrap();
         let has = |session| {
@@ -438,7 +440,7 @@ fn results_are_compared_again_only_if_somebody_else_can_have_written() {
     assert_eq!(save(&sessions, &mut repo).1, 1);
 
     // One result is gone and its count is not. That is noticed by whoever comes first, and a
-    // save drops all of them. It writes again what its session computed itself.
+    // save is refused until all are dropped. Then it writes what its session computed itself.
     let foreign = two.cause(0, 1).unwrap();
     assert!(recall(&foreign).0);
     for is_looked_up in [false, true] {
@@ -451,7 +453,9 @@ fn results_are_compared_again_only_if_somebody_else_can_have_written() {
             assert_eq!(recall(&last), (false, 1));
         }
         let (is_saved, compared, _) = save(&sessions, &mut repo);
-        assert!(is_saved && compared > 0);
+        assert!(!is_saved && compared > 0);
+        sessions.forget_results(&mut repo).unwrap();
+        assert!(save(&sessions, &mut repo).0);
         assert_eq!(
             [&last, &foreign].map(|cause| recall(cause).0),
             [true, false]

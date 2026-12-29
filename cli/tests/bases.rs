@@ -1,9 +1,6 @@
 #![allow(unexpected_cfgs)]
 //! What an audit says of sessions whose graph was learned from a wrong result.
-use knotrail::{
-    compute::*,
-    ordered2::{Durability, Graph, Repository},
-};
+use knotrail::{compute::*, ordered2::Graph};
 use serde_json::{json, Value};
 use std::{path::Path, process::Command};
 
@@ -98,10 +95,10 @@ fn a_limit_of_the_audit_is_not_known() {
     let said = said["bases"].as_array().unwrap();
     assert!(said.contains(&not_known), "{said:?}");
 }
-/// v0.10.1 left results behind a refutation. No session uses them, and the audit says so. After
-/// `forget_results` it does not.
+/// v0.10.1 left results behind a refutation. The audit says so, and a command drops them if
+/// somebody says that there is a copy.
 #[test]
-fn the_audit_names_results_that_nobody_uses() {
+fn the_audit_and_a_command_are_for_results_that_nobody_vouches_for() {
     let scratch = scratch::Scratch::new();
     let file = scratch.0.join("graph");
     let from = concat!(
@@ -110,11 +107,42 @@ fn the_audit_names_results_that_nobody_uses() {
     );
     std::fs::copy(from, &file).unwrap();
     let said = audit(&file, &[ENOUGH]);
-    let results = said["results"].as_str().unwrap();
-    assert!(results.contains("forget_results"), "{results}");
-    let mut repo = Repository::open(&file, Durability::System).unwrap();
-    let sessions = Sessions::of(&mut repo, logged::Bits, 1 << 24).unwrap();
-    sessions.forget_results(&mut repo).unwrap();
-    drop((sessions, repo));
+    // The same sentence as a refused save, which names the command as well as the call.
+    assert_eq!(said["results"], tables::Failed::Suspect.to_string());
+    let command = "knotrail forget-results";
+    let sentence = said["results"].as_str().unwrap();
+    assert!(sentence.contains(command) && sentence.contains("Sessions::forget_results"));
+
+    // Without the flag it says what would go and what to type, and changes nothing.
+    let forget = |rest: &[&str]| {
+        let mut tool = Command::new(env!("CARGO_BIN_EXE_knotrail"));
+        let tool = tool.arg("forget-results").arg(&file).args(rest);
+        tool.output().unwrap()
+    };
+    let before = bytes(&scratch.0);
+    for rest in [&[][..], &["--force"]] {
+        let out = forget(rest);
+        assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+        assert!(bytes(&scratch.0) == before);
+        if rest.is_empty() {
+            let said = String::from_utf8_lossy(&out.stderr).into_owned();
+            let typed = format!("{command} {} --i-have-a-copy", file.display());
+            assert!(
+                said.contains(&typed) && said.contains("copy the file"),
+                "{said}"
+            );
+        }
+    }
+    let out = forget(&["--i-have-a-copy"]);
+    assert!(out.status.success(), "{out:?}");
+    let said: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(said["were_suspect"], true);
+    assert!(said["dropped_bytes"].as_u64().unwrap() > 0, "{said}");
     assert!(audit(&file, &[ENOUGH]).get("results").is_none());
+    // Again is no fault, and says that nothing was there.
+    let said: Value = serde_json::from_slice(&forget(&["--i-have-a-copy"]).stdout).unwrap();
+    assert_eq!(
+        (&said["were_suspect"], &said["dropped_bytes"]),
+        (&json!(false), &json!(0))
+    );
 }

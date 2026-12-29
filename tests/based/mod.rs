@@ -76,7 +76,17 @@ impl Desk {
     pub fn save(&mut self, name: &str, evolution: &mut Evolution<Pupil>) {
         let sessions = self.sessions.clone();
         let saved = sessions.save_evolution(&mut self.repo, name, evolution);
-        saved.unwrap();
+        // Where an older version wrote behind a refutation, somebody has to drop that first.
+        // Then the same session is saved.
+        let is_refused = |why: &tables::Failed| why.to_string().contains("forget_results");
+        if saved.as_ref().is_err_and(is_refused) {
+            sessions.forget_results(&mut self.repo).unwrap();
+            sessions
+                .save_evolution(&mut self.repo, name, evolution)
+                .unwrap();
+        } else {
+            saved.unwrap();
+        }
     }
     pub fn evolution(&mut self, name: &str) -> Evolution<Pupil> {
         self.reload();
@@ -135,7 +145,16 @@ impl Desk {
     }
     pub fn save_reader(&mut self, name: &str, session: &mut Session<Pupil>) {
         let sessions = self.sessions.clone();
-        sessions.save(&mut self.repo, name, session).unwrap();
+        let saved = sessions.save(&mut self.repo, name, session);
+        // Where an older version wrote behind a refutation, somebody has to drop that first.
+        // Then the same session is saved.
+        let is_refused = |why: &tables::Failed| why.to_string().contains("forget_results");
+        if saved.as_ref().is_err_and(is_refused) {
+            sessions.forget_results(&mut self.repo).unwrap();
+            sessions.save(&mut self.repo, name, session).unwrap();
+        } else {
+            saved.unwrap();
+        }
     }
     pub fn reader(&mut self, name: &str) -> Session<Pupil> {
         self.reload();
