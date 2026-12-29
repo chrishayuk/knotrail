@@ -13,11 +13,18 @@ use crate::{Id, Pin};
 pub(super) enum When {
     /// Before the session looks whether it is there.
     Unchecked,
+    /// The same for the last of several only.
+    LastUnchecked,
     /// After that, and before whoever asked reads it.
     Checked,
 }
 impl<O: Operations> Session<O> {
     pub(super) fn lose(&mut self, when: When) {
+        if when == When::Unchecked && self.loses == Some(When::LastUnchecked) {
+            let mut asked = self.state.take_asked();
+            asked.pop_last();
+            self.state.hand_out(asked);
+        }
         if self.loses == Some(when) {
             self.state.forget_asked();
         }
@@ -84,6 +91,25 @@ fn a_demand_does_not_answer_without_what_it_was_asked_for() {
     session.loses = None;
     session.demand(&graph, BACK, [EDITOR]).unwrap();
     assert!(session.value(BACK, EDITOR).is_some());
+}
+/// It has all of them, and not only the first.
+#[test]
+fn a_demand_looks_at_each_that_it_was_asked_for() {
+    let mut store = Store::new();
+    let mut e = learned(&mut store, 1);
+    let session = e.session_mut();
+    let graph = Graph::named(&store, session.revision()).unwrap();
+    let asked = [1, 2, EDITOR];
+    session.loses = Some(When::LastUnchecked);
+    let stuck = Refusal::Stuck {
+        node: EDITOR,
+        tick: BACK,
+    };
+    let done = session.demand(&graph, BACK, asked);
+    assert_eq!(done.map(drop), Err(stuck));
+    session.loses = None;
+    session.demand(&graph, BACK, asked).unwrap();
+    assert!(asked.iter().all(|id| session.value(BACK, *id).is_some()));
 }
 /// A result that is lost before a change and after it is not the same one.
 #[test]

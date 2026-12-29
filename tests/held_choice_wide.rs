@@ -225,20 +225,27 @@ fn no_limit_and_no_opening_changes_a_graph() {
     println!("{corrections} corrections, {again} again, {opened} opened");
     assert!(corrections > 400 && again > 300 && opened > 700);
 }
-/// A session that learns nothing, and what it says of every occurrence.
+/// A session that learns nothing, and what it says of every occurrence and is charged. Some
+/// have several workers, one of the graphs is a merge, and results are released by hand.
 #[test]
 fn no_limit_changes_a_result() {
-    let (mut asked, mut behind) = (0, 0);
+    let (mut asked, mut behind, mut released) = (0, 0, 0);
     for seed in 1..=150u64 {
         for evaluation in [Evaluation::Eager, Evaluation::OnDemand] {
             let mut store = Store::new();
-            let graphs = [0.0, 0.25].map(|extra| learning::build(&mut store, &[], &base(extra)));
+            let two = [0.0, 0.25].map(|extra| learning::build(&mut store, &[], &base(extra)));
+            let graphs = [
+                two[0],
+                two[1],
+                learning::build(&mut store, &two, &base(0.5)),
+            ];
             let graphs = graphs.map(|pin| Graph::open(&store, pin).unwrap());
             let mut at = 0;
-            let held = [u64::MAX, 1, 2, 3, 7];
-            let mut all = held.map(|held_ticks| {
+            let held = [(u64::MAX, 1), (1, 1), (1, 4), (2, 1), (3, 4), (7, 1)];
+            let mut all = held.map(|(held_ticks, workers)| {
                 let options = Options {
                     held_ticks,
+                    workers,
                     evaluation,
                     ..LIMITS
                 };
@@ -252,7 +259,7 @@ fn no_limit_changes_a_result() {
             for number in 0..30 {
                 let step = draw(&mut random, all[0].ticks());
                 if let Move = step {
-                    at = 1 - at;
+                    at = (at + 1) % graphs.len();
                 }
                 let graph = &graphs[at];
                 let done = all.each_mut().map(|session| {
@@ -264,10 +271,19 @@ fn no_limit_changes_a_result() {
                         Move => session.revise(graph),
                         LearnAgain => session.settle(graph),
                     };
-                    done.map(drop)
+                    let work = session.spent().logical;
+                    done.map(|_| work)
                 });
                 let case = format!("seed {seed}, {evaluation:?}, {number} {step:?}");
                 let ticks = all[0].ticks();
+                if ticks > 0 && random.draw().is_multiple_of(6) {
+                    let tick = random.draw() % ticks;
+                    let done = all
+                        .each_mut()
+                        .map(|session| session.release(graph, tick).map(|_| ()));
+                    assert!(done.iter().all(|one| *one == done[0]), "{case}: {done:?}");
+                    released += u64::from(done[0].is_ok());
+                }
                 let tick = random.draw() % ticks.max(1);
                 let wanted: Vec<Id> = (1..=8)
                     .filter(|_| !random.draw().is_multiple_of(3))
@@ -288,12 +304,12 @@ fn no_limit_changes_a_result() {
                 });
                 asked += wanted.len();
                 for (one, held) in (1..all.len()).zip(&held[1..]) {
-                    assert_eq!(done[one], done[0], "{case}, held {held}");
-                    assert_eq!(said[one], said[0], "{case}, held {held}, tick {tick}");
+                    assert_eq!(done[one], done[0], "{case}, held {held:?}");
+                    assert_eq!(said[one], said[0], "{case}, held {held:?}, tick {tick}");
                 }
             }
         }
     }
-    println!("{asked} asked, {behind} behind what is held");
-    assert!(asked > 10_000 && behind > 5_000);
+    println!("{asked} asked, {behind} behind what is held, {released} released");
+    assert!(asked > 10_000 && behind > 5_000 && released > 500);
 }
