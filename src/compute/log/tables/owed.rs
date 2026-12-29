@@ -399,6 +399,10 @@ pub(super) fn is_unknown(
         Owing::Unknown | Owing::Never => true,
     })
 }
+/// Whether only v0.9.0 ever wrote to this file, or an earlier version of this one.
+pub(super) fn is_old(tx: &Transaction<'_>) -> Result<bool, Failed> {
+    Ok(!has_table(tx, TABLE)? && !has_table(tx, doubt::TABLE)?)
+}
 fn owing(
     tx: &Transaction<'_>,
     known: &Known,
@@ -416,7 +420,7 @@ fn owing(
         None if !has_gap => Owing::NoGap,
         // v0.9.0 can have begun its count anew after a list was lost. Its own files have
         // neither table.
-        None if has_table(tx, TABLE)? || has_table(tx, doubt::TABLE)? => Owing::Unknown,
+        None if !is_old(tx)? => Owing::Unknown,
         None => Owing::Never,
         Some(rows) => {
             let turn = counted.map(|tally| tally.turn);

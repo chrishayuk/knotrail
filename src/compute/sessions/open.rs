@@ -258,9 +258,9 @@ impl<C: Codec + 'static> Sessions<C> {
             let Some(checkpoint) = checkpoint else {
                 continue;
             };
-            if !session.hold(&*self.codec, checkpoint.content()) {
-                return Err(Unopened::Unmade(Unmade::Value { entry }));
-            }
+            let taken = session.hold(&*self.codec, checkpoint.content());
+            let taken = taken.ok_or(Unopened::Unmade(Unmade::Value { entry }))?;
+            session.took(entry, taken);
         }
         Ok(())
     }
@@ -280,7 +280,8 @@ impl<C: Codec + 'static> Sessions<C> {
         O: Operations<Value = C::Value>,
     {
         let is_doubtful = found.is_doubtful();
-        let (damaged, is_whole) = session.restore(mem::take(&mut found.rows));
+        let (damaged, is_whole) =
+            session.restore(mem::take(&mut found.rows), is_derived && !found.is_old);
         self.rejected.fetch_add(damaged, Ordering::Relaxed);
         let is_lost = !is_whole || is_derived;
         // A checkpoint of graphs that are in doubt holds results of such graphs.
