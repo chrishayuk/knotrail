@@ -51,8 +51,12 @@ pub(in crate::compute) enum Owing {
     Listed(Box<Doubts>),
     /// There was a list, or there should be one, and it does not fit.
     Unknown,
-    /// Only v0.9.0 ever wrote to this file, which knows no list, or nothing has a gap, **if all its rows are whole and as
-    /// many as were counted.** If not, a list can be lost too. See [`super::placed::read`].
+    /// There is no list, and none is needed: whatever had no row was in doubt. If anything was
+    /// lost since, nobody can tell that from what was in doubt.
+    NoGap,
+    /// Only v0.9.0 ever wrote to this file, which knows no list. All without a row had a
+    /// result there. **This and [`Self::NoGap`] hold only if all rows are whole and as many as
+    /// were counted.** If not, a list can be lost too. See [`super::placed::read`].
     Never,
 }
 /// One entry: up to which tick, from which one, of which kind, and for which occurrence.
@@ -381,7 +385,7 @@ pub(super) fn is_unknown(
     known: &Known,
     row: &SessionRow,
 ) -> Result<bool, Failed> {
-    let (counted, owing) = found(tx, known, row)?;
+    let (_, owing) = found(tx, known, row)?;
     let mut find = tx.prepare_cached(sql::PLACED_OF)?;
     let read = |r: &rusqlite::Row<'_>| Ok((r.get::<_, i64>(6)? as Id, Row::read(r)?));
     let mut ranges = vec![];
@@ -391,8 +395,8 @@ pub(super) fn is_unknown(
     }
     Ok(match owing.beside(ranges.into_iter()) {
         Owing::Listed(_) => false,
-        Owing::Unknown => true,
-        Owing::Never => counted.is_none_or(|tally| tally.gaps != 0),
+        Owing::NoGap => false,
+        Owing::Unknown | Owing::Never => true,
     })
 }
 fn owing(
@@ -409,11 +413,10 @@ fn owing(
     };
     Ok(match found {
         None if has_mark => Owing::Unknown,
+        None if !has_gap => Owing::NoGap,
         // v0.9.0 can have begun its count anew after a list was lost. Its own files have
         // neither table.
-        None if has_gap && (has_table(tx, TABLE)? || has_table(tx, doubt::TABLE)?) => {
-            Owing::Unknown
-        }
+        None if has_table(tx, TABLE)? || has_table(tx, doubt::TABLE)? => Owing::Unknown,
         None => Owing::Never,
         Some(rows) => {
             let turn = counted.map(|tally| tally.turn);
@@ -513,7 +516,7 @@ impl Owing {
                 both.iter().any(|places| places.meets(node, first, until))
             }
             // Then all places without a row are alike.
-            Self::Unknown | Self::Never => false,
+            Self::Unknown | Self::NoGap | Self::Never => false,
         }
     }
 }

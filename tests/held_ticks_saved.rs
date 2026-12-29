@@ -226,6 +226,60 @@ fn a_first_gap_without_a_list_makes_nothing_free() {
     assert!(!opened.owes());
     assert_eq!(opened.spent().restoring, Work::default());
 }
+impl Evolve for Sums {
+    fn is_editor(&self, node: &Occurrence<'_>) -> bool {
+        node.id == 1
+    }
+    fn edits(&self, _: &Occurrence<'_>, value: &u64) -> Vec<Edit> {
+        let body = Body::new("Sums", 1, &[]).unwrap();
+        vec![Edit::PutNode(1000 + value % 3, body)]
+    }
+}
+/// An evolution loses its list and the row of one tick. All results are there and nothing had
+/// a gap, but its graphs are learned again, and then nobody knows which results hold.
+#[test]
+fn a_tick_lost_together_with_the_list_makes_nothing_free() {
+    let options = Options {
+        evaluation: Evaluation::OnDemand,
+        ..Options::DEFAULT
+    };
+    for is_copy in [false, true] {
+        let mut world = World::new();
+        let mut one = Evolution::new(Sums, &world.graph(), options.clone()).unwrap();
+        for tick in 0..TICKS {
+            one.observe(&mut world.store, [(1, tick)]).unwrap();
+        }
+        one.settle(&world.store).unwrap();
+        one.intervene(&mut world.store, 2, 1, Some(77)).unwrap();
+        let sessions = Arc::new(Sessions::of(&mut world.repo, Plain, ROOMY).unwrap());
+        sessions
+            .save_evolution(&mut world.repo, "one", &mut one)
+            .unwrap();
+        one.settle(&world.store).unwrap();
+        let due = one.session().spent().logical.operations;
+        assert!(due > 0);
+        let db = rusqlite::Connection::open(world._dir.0.join("graph")).unwrap();
+        db.execute_batch("DELETE FROM knotrail_dropped; DELETE FROM knotrail_tick WHERE tick=0")
+            .unwrap();
+        drop(db);
+        let mut repo = Repository::open(&world._dir.0.join("graph"), Durability::System).unwrap();
+        if is_copy {
+            repo = repo.backup(&world._dir.0.join("copy")).unwrap();
+        }
+        let mut store = repo.load(Verify::OnRead).unwrap();
+        let sessions = Arc::new(Sessions::of(&mut repo, Plain, ROOMY).unwrap());
+        let opened = sessions.open_evolution(&repo, "one", Sums, &mut store, options.clone());
+        let mut opened = opened.unwrap().unwrap();
+        opened.settle(&store).unwrap();
+        for tick in 0..TICKS {
+            let value = opened.session().value(tick, NODES);
+            assert_eq!(value, one.session().value(tick, NODES));
+        }
+        let spent = opened.session().spent();
+        assert_eq!(spent.restoring, Work::default());
+        assert!(spent.logical.operations >= due);
+    }
+}
 /// Somebody lets go of all results, and then the list is lost too. Nothing counts the results
 /// of the session any more, so nobody can say what was in doubt.
 #[test]
