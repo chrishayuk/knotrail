@@ -137,19 +137,25 @@ pub(super) fn judge(db: &Connection, lines: &[String]) -> rusqlite::Result<Judge
     let tables = tables.map(|tree| tree.name.as_str()).chain([SCHEMA]);
     let mut said = vec![];
     let mut indexes = vec![];
+    // Whether anything that can be made again can have lost a page.
+    let mut lose_pages = false;
     for table in tables {
         let own = find(db, &format!("PRAGMA integrity_check(\"{table}\")"))?;
         if !RESULTS.contains(&table) {
             for line in &own {
                 match index_of(db, &trees, table, line)? {
-                    Some(index) => indexes.push(index),
-                    None => return Ok(Judged::Lost(line.clone())),
+                    Some(index) if has_every_row(db, table, &index) => indexes.push(index),
+                    _ => return Ok(Judged::Lost(line.clone())),
                 }
             }
             if own.len() >= MOST {
                 return Ok(Judged::Lost(own[0].clone()));
             }
         }
+        lose_pages |= match RESULTS.contains(&table) {
+            true => !own.is_empty(),
+            false => own.iter().any(|line| !is_of_index(line)),
+        };
         said.extend(own);
     }
     // Nothing of the evidence is missing. All else has to be about what was found above.
@@ -164,15 +170,42 @@ pub(super) fn judge(db: &Connection, lines: &[String]) -> rusqlite::Result<Judge
             is_it && RESULTS.contains(&tree.table.as_str())
         })
     };
-    let is_known = |line: &&String| {
-        said.contains(line) || results(line) || is_of_page(line) && !said.is_empty()
-    };
+    let is_known =
+        |line: &&String| said.contains(line) || results(line) || is_of_page(line) && lose_pages;
     if let Some(line) = lines.iter().find(|line| !is_known(line)) {
         return Ok(Judged::Lost(line.clone()));
     }
     indexes.sort_unstable();
     indexes.dedup();
     Ok(Judged::Whole(indexes))
+}
+/// These say what their rows have to add up to, and that was compared.
+const SUMMED: [&str; 4] = [
+    "knotrail_feature",
+    "knotrail_pack",
+    "knotrail_note",
+    "knotrail_session",
+];
+/// Whether each entry of an index has its row in the table. If a page of the table is an
+/// older one, SQLite finds nothing wrong in it, and **only an entry without a row tells that
+/// the row is lost.** False too if that cannot be compared.
+fn has_every_row(db: &Connection, table: &str, index: &str) -> bool {
+    let compare = || -> rusqlite::Result<bool> {
+        let mut columns = vec![];
+        if !SUMMED.contains(&table) {
+            let mut all = db.prepare("SELECT name FROM pragma_index_info(?1) ORDER BY seqno")?;
+            let all = all.query_map([index], |r| r.get::<_, String>(0))?;
+            columns = all.collect::<rusqlite::Result<_>>()?;
+        }
+        columns.push("rowid".into());
+        let columns = columns.join(",");
+        let lacking = format!(
+            "SELECT NOT EXISTS(SELECT {columns} FROM \"{table}\" INDEXED BY \"{index}\"
+             EXCEPT SELECT {columns} FROM \"{table}\" NOT INDEXED)"
+        );
+        db.query_row(&lacking, [], |r| r.get(0))
+    };
+    compare().unwrap_or(false)
 }
 /// Which index of this table alone a message is about. None if it can be the table.
 fn index_of(
