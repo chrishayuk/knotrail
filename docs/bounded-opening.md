@@ -37,7 +37,7 @@ A running session has the same problem today, since it drops these values after 
 ## What is checked when
 
 - At opening, as today: the whole log, every tick row, every result row with the tally, every checkpoint by its digest.
-- **Later than today:** the content of a result outside `held_ticks`. It is checked when it is looked up by its cause. If it is damaged it is computed again, as today, but `Sessions` counts it then and not at opening. `knotrail audit` finds it at any time.
+- **Later than today:** the content of a result outside `held_ticks`. It is checked when it is looked up by its cause. If it is damaged it is computed again, as today, but `Sessions` counts it then and not at opening. `knotrail audit` finds it at any time. If the list of what was in doubt is gone or damaged, each result that a row names is checked at opening too, and let go of, so that the charge is the same as without a limit.
 - **Then a later call can be charged more than without limits.** Without them, opening sees the damage and takes everything that has no result as lost, and what is lost is restored without a charge. With limits it is not known yet. No answer changes, and it takes damage to the file.
 - **Checkpoints and evidence are excluded from that,** since they may be impossible to replace. What opening without limits decodes of a checkpoint is decoded here too, also what is then not kept. So a value that cannot be read refuses the opening as `Unmade::Value` in the same cases as today, and in no other.
 - Evidence that was filed is compared with the digest in memory when it is read again: `Damaged` or `Unread`, and the call changes nothing. This exists already.
