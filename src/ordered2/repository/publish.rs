@@ -633,6 +633,12 @@ impl Repository {
     /// commits, and drop everything else. What nothing names is gone then. A saved
     /// session names every commit that it cannot do without.
     ///
+    /// **Save every running session before a compaction,** also before one by another
+    /// process. Nothing in the file names the graphs of a correction that is not saved, so
+    /// they can go. If the store of that session has a limit ([`Store::hold_at_most`]), its
+    /// next call can be refused as [`Error::Incomplete`]. Nothing saved is lost, and a save
+    /// cures it.
+    ///
     /// Publications may continue meanwhile. What they need stays in SQLite until
     /// the next compaction. Commit identities do not change. The store must hold
     /// every current head.
@@ -720,7 +726,8 @@ impl Repository {
             // written yet. A database in memory has no other writers.
             let mut now = Store::new();
             if can_lend {
-                now.read_from(Outside::new(Shelf::open(&files, BTreeSet::new())?));
+                // Whatever limit the caller has, this one is gone soon.
+                now.read_from(Outside::new(Shelf::open(&files, BTreeSet::new(), Some(0))?));
             }
             let now = if can_lend { &now } else { store };
             let indexes = indexes(tx, now)?;

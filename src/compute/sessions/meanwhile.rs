@@ -108,6 +108,7 @@ impl Source for Broken {
     fn size(&self) -> (usize, usize) {
         (0, 0)
     }
+    fn hold_directories(&self, _: Option<usize>) {}
 }
 impl Evolve for Given {
     fn is_editor(&self, node: &Occurrence<'_>) -> bool {

@@ -99,6 +99,15 @@ impl fmt::Debug for Store<'_> {
             .finish_non_exhaustive()
     }
 }
+/// The part of a limit that directories can take.
+fn for_directories(most: usize) -> usize {
+    most / 8
+}
+/// The part that objects can take which were read from the repository. With the directories
+/// it is one half.
+fn for_reading(most: usize) -> usize {
+    most / 2 - for_directories(most)
+}
 impl<'b> Store<'b> {
     /// An empty store.
     pub fn new() -> Self {
@@ -146,6 +155,9 @@ impl<'b> Store<'b> {
     /// Look there for everything that is not here.
     #[cfg(feature = "sqlite")]
     pub(crate) fn read_from(&mut self, outside: Outside) {
+        if let Some(most) = self.most {
+            outside.hold_directories(Some(for_directories(most)));
+        }
         self.outside = Some(outside);
     }
     /// Admit a segment sealed in this process. Its bodies were just hashed.
@@ -181,13 +193,23 @@ impl<'b> Store<'b> {
     ///
     /// This counts for a store that [`Repository::load`](super::Repository::load) opened
     /// with [`Verify::OnRead`]. Any other store has nothing to read again from and keeps
-    /// all. What was read from the repository can take one half, and new commits the
-    /// other, the oldest of which go first.
+    /// all. New commits can take one half, and the oldest of them go first. What was read from
+    /// the repository can take the other: three eighths of the whole for objects, and one for
+    /// the directories that say where they are.
+    ///
+    /// Of its directory each segment keeps at least 32 windows of 4,032 bytes, also if that is
+    /// more than the eighth. In a long history that is a small part of it, and then nearly
+    /// every read of an object reads the file again to find it. Without a limit all that was
+    /// read of the directories stays.
     ///
     /// A new commit goes only after all of it was read from the repository and found
     /// whole. One that was never published stays, however much that is. If the files are
     /// lost or put back to an older copy later, a read of what went is refused as
     /// [`Error::Incomplete`], and never taken for something that was not there.
+    ///
+    /// **Save before a [compaction](super::Repository::compact),** also before one by another
+    /// process. It can drop the graphs of a correction that is not saved. Then the next call
+    /// is refused as [`Error::Incomplete`], and a save cures it.
     ///
     /// The store looks at this when a commit is admitted and when an
     /// [`Evolution`](crate::compute::Evolution) changes something, and each
@@ -197,10 +219,13 @@ impl<'b> Store<'b> {
     /// Setting it again looks at once.
     pub fn hold_at_most(&mut self, bytes: usize) {
         self.most = (bytes < usize::MAX).then_some(bytes);
+        if let Some(outside) = &self.outside {
+            outside.hold_directories(self.most.map(for_directories));
+        }
         self.trim();
     }
     /// About how many bytes of the graph are in memory now, without what is mapped or
-    /// borrowed and without the directories.
+    /// borrowed and without the directories, for which a limit has room apart.
     pub fn in_memory(&self) -> usize {
         self.own_bytes + self.outside.as_ref().map_or(0, Outside::known_bytes)
     }
@@ -226,7 +251,7 @@ impl<'b> Store<'b> {
     #[cfg(feature = "compute")]
     pub(crate) fn forget_read(&mut self) {
         if let (Some(most), Some(outside)) = (self.most, &mut self.outside) {
-            outside.forget_beyond(most / 2);
+            outside.forget_beyond(for_reading(most));
         }
     }
     /// Give up what [`Store::hold_at_most`] leaves no room for.
@@ -235,7 +260,7 @@ impl<'b> Store<'b> {
             return;
         };
         let half = most / 2;
-        outside.forget_beyond(half);
+        outside.forget_beyond(for_reading(most));
         let mut passed = 0;
         for _ in 0..self.own.len() {
             if self.own_bytes <= half || passed == PASSED {

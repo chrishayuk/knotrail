@@ -202,8 +202,9 @@ impl<O: Evolve> Evolution<O> {
         base: Pin,
         corrections: Vec<(Place, Correction<O::Value>)>,
     ) -> Outcome<(), O> {
+        let is_known = self.knows(&base);
         let session = self.session_mut();
-        let graph = Graph::open(store, base)?;
+        let graph = Graph::given(store, base, is_known)?;
         let editors = Editors::of(session.operations(), &graph)?;
         let state = match session.anew(&graph) {
             Ok(state) => state,
@@ -223,6 +224,7 @@ impl<O: Evolve> Evolution<O> {
             }
             Err(refusal) => return Err(refusal),
         };
+        self.started_from([base]);
         self.again = Some(Box::new(Again {
             state,
             editors,
@@ -378,7 +380,7 @@ impl<O: Evolve> Evolution<O> {
             if !commit.was_there() {
                 commit.clone().admit(store)?;
             }
-            let after = Graph::open(store, next)?;
+            let after = Graph::named(store, next)?;
             self.session_mut().redirect_rest(tick + 1, &after)?;
             self.keep_learned(commit);
         }

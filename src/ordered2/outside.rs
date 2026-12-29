@@ -13,6 +13,9 @@ pub(crate) trait Source: Send + Sync {
     fn read(&self, id: &Pin) -> Result<Option<Vec<u8>>, Error>;
     /// Number of objects and total bytes of all segments.
     fn size(&self) -> (usize, usize);
+    /// Keep about so many bytes of directories in memory from now on, or all that is read of
+    /// them.
+    fn hold_directories(&self, room: Option<usize>);
 }
 /// Two bits of the digest choose a branch.
 const BRANCHES: usize = 4;
@@ -96,6 +99,10 @@ impl Outside {
             *self.known_bytes.get_mut() = 0;
         }
     }
+    /// See [`Source::hold_directories`]. This counts for everybody who reads there.
+    pub fn hold_directories(&self, room: Option<usize>) {
+        self.source.hold_directories(room);
+    }
     pub fn known_bytes(&self) -> usize {
         self.known_bytes.load(Relaxed)
     }
@@ -148,6 +155,36 @@ mod tests {
         fn size(&self) -> (usize, usize) {
             (2, 0)
         }
+        fn hold_directories(&self, _: Option<usize>) {}
+    }
+    struct Asked(std::sync::Mutex<Vec<Option<usize>>>);
+    impl Source for Arc<Asked> {
+        fn length(&self, _: &Pin) -> Result<Option<usize>, Error> {
+            Ok(None)
+        }
+        fn read(&self, _: &Pin) -> Result<Option<Vec<u8>>, Error> {
+            Ok(None)
+        }
+        fn size(&self) -> (usize, usize) {
+            (0, 0)
+        }
+        fn hold_directories(&self, room: Option<usize>) {
+            self.0.lock().unwrap().push(room);
+        }
+    }
+    /// The directories get their part of the limit of the store, and all if it has none.
+    #[cfg(feature = "sqlite")]
+    #[test]
+    fn a_limit_of_the_store_counts_for_directories_too() {
+        let asked = Arc::new(Asked(std::sync::Mutex::new(vec![])));
+        let mut store = crate::ordered2::Store::new();
+        store.hold_at_most(1);
+        store.read_from(Outside::new(asked.clone()));
+        for most in [8_000, 0, usize::MAX] {
+            store.hold_at_most(most);
+        }
+        let told = asked.0.lock().unwrap();
+        assert_eq!(*told, [Some(0), Some(1_000), Some(0), None]);
     }
     /// A store aside tells what is there, what is not and what is damaged like the one
     /// behind it, and leaves nothing there of what it reads.

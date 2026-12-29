@@ -152,6 +152,14 @@ impl<'a> Graph<'a> {
     pub(crate) fn named(store: &'a Store<'a>, commit: Pin) -> Result<Self, Error> {
         Self::with(store, commit, Header::load(store, &commit)?)
     }
+    /// The same for a commit that a caller gave, and that something else can name as well.
+    #[cfg(feature = "compute")]
+    pub(crate) fn given(store: &'a Store<'a>, commit: Pin, is_named: bool) -> Result<Self, Error> {
+        match is_named {
+            true => Self::named(store, commit),
+            false => Self::open(store, commit),
+        }
+    }
     /// Whether the store has a commit whole enough to open it. False only if it is lost
     /// or damaged. An error if that is not known, for example because it could not be
     /// read just then.
