@@ -146,7 +146,7 @@ pub(in crate::compute) fn vouch<O: Operations>(
     known: &Known,
     session: &Session<O>,
     lacks: bool,
-) -> Written {
+) -> Result<Written, Failed> {
     let state = session.state();
     let turn = ledger.turn(known.id);
     let last = state.dirty.last(turn);
@@ -159,15 +159,15 @@ pub(in crate::compute) fn vouch<O: Operations>(
         false => 0,
     };
     ledger.set_gaps(known.id, gaps);
-    Written {
-        turn: ledger.next_turn(known.id),
+    Ok(Written {
+        turn: ledger.next_turn(known.id)?,
         changes: state.dirty.changes(),
         gaps,
         is_short,
         has_gap,
         is_listed: false,
         is_anew: last.is_none(),
-    }
+    })
 }
 /// Why a row says nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

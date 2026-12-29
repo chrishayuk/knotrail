@@ -463,7 +463,7 @@ impl<C: Codec + 'static> Sessions<C> {
                 tables::keep(gate.tx(), &lineage, name, checkpoint)?;
             }
             let before = ledger.turn(known.id);
-            let mut written = tables::vouch(&mut ledger, known, session, lacks);
+            let mut written = tables::vouch(&mut ledger, known, session, lacks)?;
             let (bytes, rows, results) = ledger.written;
             ledger.close()?;
             written.is_listed = tables::list(gate.tx(), known, session, (before, written.turn))?;
