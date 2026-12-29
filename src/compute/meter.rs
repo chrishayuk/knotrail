@@ -7,7 +7,7 @@ use std::{
     fmt,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
-        Mutex, PoisonError,
+        Arc, Mutex, PoisonError,
     },
 };
 
@@ -25,6 +25,9 @@ pub(super) struct Meter {
     is_stopped: AtomicBool,
     /// What the call would have taken with what no longer fitted.
     lacked: Mutex<Work>,
+    /// The first tick that is known, if not all are, and whether somebody needed one before
+    /// it. See [`super::past`].
+    since: Option<(u64, Arc<AtomicBool>)>,
 }
 impl fmt::Debug for Meter {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -42,8 +45,28 @@ impl Meter {
         *self = Self {
             budget,
             restoring: self.restoring,
+            since: self.since.take(),
             ..Self::default()
         };
+    }
+    /// Only what is from this tick on is known. Whoever needs more sets the flag.
+    pub fn known_since(&mut self, tick: u64, asked: Arc<AtomicBool>) {
+        self.since = Some((tick, asked));
+    }
+    /// Stands before everything that is computed at a tick.
+    pub fn reaches<E>(&self, tick: u64) -> Result<(), Refusal<E>> {
+        match self.since.as_ref().is_some_and(|(since, _)| tick < *since) {
+            true => Err(self.lacks_past()),
+            false => Ok(()),
+        }
+    }
+    /// Something from before is needed. Whoever made the session throws away what it came
+    /// to, whatever becomes of this refusal.
+    pub fn lacks_past<E>(&self) -> Refusal<E> {
+        if let Some((_, asked)) = &self.since {
+            asked.store(true, Relaxed);
+        }
+        crate::Error::Unread.into()
     }
     pub fn spent(&self) -> Spent {
         let mut spent = *self.spent.lock().unwrap_or_else(PoisonError::into_inner);

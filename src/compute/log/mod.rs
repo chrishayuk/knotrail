@@ -7,6 +7,7 @@
 //! | Module | Content |
 //! |---|---|
 //! | `checkpoint` | What a session was at one tick, and what came of verifying it |
+//! | `borrowed` | Operations that somebody needs again after a session had them |
 //! | `correct` | An evolution from the evidence of another one that still has a place |
 //! | `entry` | One entry as bytes, and the digests that chain them |
 //! | `notes` | Entries of a running session that no save has taken yet |
@@ -15,6 +16,7 @@
 //! | `shelf` | Values of checkpoints that are not in memory |
 //! | `standing` | Which checkpoints count |
 //! | `tables` | The log and what is derived from it in SQLite |
+mod borrowed;
 mod checkpoint;
 #[cfg(feature = "sqlite")]
 mod correct;
@@ -29,6 +31,8 @@ mod remake;
 #[cfg(feature = "sqlite")]
 #[allow(dead_code)]
 mod shelf;
+#[cfg(test)]
+mod short_way;
 mod standing;
 #[cfg(feature = "sqlite")]
 pub mod tables;

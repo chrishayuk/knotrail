@@ -146,6 +146,10 @@ pub(super) struct Stale {
     open: BTreeSet<Id>,
     /// Of the ranges.
     count: Count,
+    /// Nobody has gone over the ticks before this one. All of every occurrence is in doubt
+    /// there, whoever that is, but for these places.
+    since: u64,
+    established: BTreeSet<Place>,
 }
 /// Occurrences that are marked at every tick. After resuming that is all of
 /// them, and most are never asked for, so nothing here lists them.
@@ -222,7 +226,16 @@ impl Stale {
             self.open.insert(node);
         }
     }
+    /// Whatever is not known of a tick before this one counts as in doubt from now on. An
+    /// occurrence that only an earlier graph has is not named here, and must not pass for one
+    /// that needs nothing.
+    pub fn known_since(&mut self, tick: u64) {
+        self.since = tick;
+    }
     pub fn contains(&self, (tick, node): Place) -> bool {
+        if tick < self.since {
+            return !self.established.contains(&(tick, node));
+        }
         let before = self
             .ranges
             .get(&node)
@@ -231,6 +244,10 @@ impl Stale {
     }
     /// The first tick from the given one on at which an occurrence is marked.
     pub fn next(&self, node: Id, tick: u64) -> Option<u64> {
+        if let Some(tick) = (tick..self.since).find(|tick| self.contains((*tick, node))) {
+            return Some(tick);
+        }
+        let tick = tick.max(self.since);
         if self.contains((tick, node)) {
             return Some(tick);
         }
@@ -238,7 +255,15 @@ impl Stale {
     }
     /// Mark a range of ticks, joining any it touches.
     pub fn insert(&mut self, node: Id, start: u64, end: u64, ticks: u64) {
-        if start >= end || self.whole.contains(node) {
+        if start >= end {
+            return;
+        }
+        if start < self.since {
+            let is_in = |tick: &u64| (start..end).contains(tick);
+            self.established
+                .retain(|(tick, id)| *id != node || !is_in(tick));
+        }
+        if self.whole.contains(node) {
             return;
         }
         let end = if end < ticks { end } else { OPEN };
@@ -266,6 +291,9 @@ impl Stale {
     }
     /// Returns whether the place was marked.
     pub fn remove(&mut self, (tick, node): Place, ticks: u64) -> bool {
+        if tick < self.since {
+            return self.established.insert((tick, node));
+        }
         self.single_out(node);
         let was_marked = self.contains((tick, node));
         if let Entry::Occupied(mut entry) = self.ranges.entry(node) {
@@ -557,6 +585,45 @@ mod tests {
         assert!(some > 1000 && open > 1000);
     }
     const NODES: u64 = 3;
+    /// Before a tick that nobody went over, whoever is not established is in doubt, also one
+    /// that nobody ever named.
+    #[test]
+    fn what_nobody_went_over_is_in_doubt() {
+        const TICKS: u64 = 12;
+        const SINCE: u64 = 5;
+        let mut x = 5u64;
+        let mut next = |most: u64| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 20) % most
+        };
+        for _ in 0..500 {
+            let mut stale = Stale::default();
+            stale.known_since(SINCE);
+            let all = (0..SINCE).flat_map(|tick| (0..NODES).map(move |id| (tick, id)));
+            let mut plain: BTreeSet<Place> = all.collect();
+            for _ in 0..30 {
+                let place = (next(TICKS), next(NODES));
+                match next(2) {
+                    0 => assert_eq!(stale.remove(place, TICKS), plain.remove(&place)),
+                    _ => {
+                        let is_new = plain.insert(place);
+                        assert_eq!(stale.mark([place], TICKS).len(), usize::from(is_new));
+                    }
+                }
+                for tick in 0..TICKS {
+                    for id in 0..NODES {
+                        assert_eq!(stale.contains((tick, id)), plain.contains(&(tick, id)));
+                        let next = (tick..TICKS).find(|tick| plain.contains(&(*tick, id)));
+                        let found = stale.next(id, tick).filter(|tick| *tick < TICKS);
+                        assert_eq!(found, next, "{id} from {tick}");
+                    }
+                    assert_eq!(stale.contains((tick, 99)), tick < SINCE);
+                }
+            }
+        }
+    }
     /// Taking marks away, against plain sets. Some occurrences are not in the commit whose
     /// occurrences are marked everywhere, and each was told of the others.
     #[cfg(feature = "sqlite")]

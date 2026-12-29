@@ -1,6 +1,7 @@
 //! What a session knows at one moment, and how to go back to it.
 #[cfg(feature = "sqlite")]
 use super::dirty::Written;
+use super::Refusal;
 use super::{
     budget::Work,
     dirty::Dirty,
@@ -8,6 +9,7 @@ use super::{
     index::{Base, Side},
     log::{Note, Notes},
     lost::{Lost, Ran},
+    meter::Meter,
     order::Order,
     reach::Difference,
     revisions::Revisions,
@@ -500,13 +502,13 @@ impl<V> State<V> {
         }
     }
     /// Everyone who depends on what is under any of these.
-    pub fn watchers(
+    pub fn watchers<E>(
         &self,
-        graph: &Graph<'_>,
+        (graph, meter): (&Graph<'_>, &Meter),
         topics: &BTreeSet<Topic>,
         tick: u64,
-    ) -> Result<BTreeSet<Id>, Error> {
-        let mut watchers = self.topics.watchers(topics, tick);
+    ) -> Result<BTreeSet<Id>, Refusal<E>> {
+        let mut watchers = self.topics.watchers(topics, tick).or_ask(meter)?;
         if let Some(base) = &self.base {
             watchers.extend(base.related(graph, topics, Side::Watched)?);
         }

@@ -9,6 +9,17 @@ use std::sync::{
 pub(crate) trait Source: Send + Sync {
     /// The length of an object, or None if it is not found. A damaged directory can hide it.
     fn length(&self, id: &Pin) -> Result<Option<usize>, Error>;
+    /// Whether each of these is found, which are in order and each once. False and an error
+    /// say nothing about any of them.
+    #[cfg(feature = "compute")]
+    fn lists(&self, ids: &[Pin]) -> Result<bool, Error> {
+        for id in ids {
+            if self.length(id)?.is_none() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
     /// The bytes of an object, compared with its digest, or None if it is not there.
     fn read(&self, id: &Pin) -> Result<Option<Vec<u8>>, Error>;
     /// Number of objects and total bytes of all segments.
@@ -127,6 +138,11 @@ impl Outside {
             Some(body) => Ok(Some(body.len())),
             None => self.source.length(id),
         }
+    }
+    /// As [`Source::lists`].
+    #[cfg(feature = "compute")]
+    pub fn lists(&self, ids: &[Pin]) -> Result<bool, Error> {
+        self.source.lists(ids)
     }
     pub fn size(&self) -> (usize, usize) {
         self.source.size()

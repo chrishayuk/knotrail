@@ -24,7 +24,11 @@ use crate::{
     ordered2::{Graph, Lookups},
     Error, Hex, Id, Pin,
 };
-use std::{collections::BTreeSet, fmt, sync::Arc};
+use std::{
+    collections::BTreeSet,
+    fmt,
+    sync::{atomic::AtomicBool, Arc},
+};
 
 #[cfg(feature = "sqlite")]
 mod based;
@@ -36,6 +40,8 @@ mod cost;
 mod doubt;
 mod edit;
 mod held;
+#[cfg(test)]
+mod known;
 #[cfg(feature = "sqlite")]
 mod opened;
 mod read;
@@ -285,6 +291,30 @@ impl<O: Operations> Session<O> {
             self.redirect_rest(*tick, &Graph::named(store, *pin)?)?;
         }
         Ok(())
+    }
+    /// The same without a look at any graph before the last two, for a session that was
+    /// made from the first of these. **It knows its ticks only from that one on.** Whoever
+    /// needs an earlier one is refused and sets the flag, and then nothing counts that came
+    /// of this session. See [`super::past`].
+    pub(super) fn run_since(
+        &mut self,
+        store: &crate::ordered2::Store<'_>,
+        commits: &[(u64, Pin)],
+        asked: Arc<AtomicBool>,
+    ) -> Result<(), Refusal<O::Error>> {
+        let (last, before) = commits.split_last().ok_or(Error::Missing)?;
+        let Some((since, _)) = before.last() else {
+            return Ok(());
+        };
+        for (tick, pin) in before {
+            self.state.revisions.set_from(*tick, *pin);
+        }
+        // Unavailable is not absent: whatever is not there of an earlier tick is in doubt and
+        // not settled, also of an occurrence that nobody names here.
+        self.state.stale.known_since(*since);
+        self.state.topics.known_since(*since);
+        self.meter.known_since(*since, asked);
+        self.redirect_rest(last.0, &Graph::named(store, last.1)?)
     }
     /// The consumer's operations.
     pub fn operations(&self) -> &O {

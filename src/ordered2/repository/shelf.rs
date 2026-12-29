@@ -113,6 +113,12 @@ impl Source for Shelf {
         let found = self.with(|db, listing| listing.find(db, id));
         Ok(found.map_err(told)?.map(|(_, entry)| entry.len))
     }
+    /// In one transaction. To begin one costs more than to find an object.
+    #[cfg(feature = "compute")]
+    fn lists(&self, ids: &[Pin]) -> Result<bool, Error> {
+        self.with(|db, listing| listing.lists(db, ids))
+            .map_err(told)
+    }
     fn read(&self, id: &Pin) -> Result<Option<Vec<u8>>, Error> {
         self.with(|db, listing| listing.read_object(db, id))
             .map_err(told)
