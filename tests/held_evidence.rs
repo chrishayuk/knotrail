@@ -254,6 +254,56 @@ fn evidence_that_cannot_be_read_refuses_the_call_and_nothing_else() {
     }
     assert!(seen(e.session()) == seen(twin.session()));
 }
+/// A log that cannot be read just now is not a damaged one, and nobody takes it for ticks at
+/// which nothing was observed. The session goes on once it can be read.
+#[test]
+fn a_log_that_cannot_be_read_now_is_unread_and_not_damaged() {
+    let mut world = World::new();
+    let options = Options {
+        held_evidence: 0,
+        held_ticks: 1,
+        ..LIMITS
+    };
+    let (mut e, mut twin) = (world.begin(3, options), world.begin(3, LIMITS));
+    for tick in 0..6 {
+        for e in [&mut e, &mut twin] {
+            let given = [(PROMPT, tick as f64), (WAITS, 0.5)];
+            e.observe(&mut world.store, given).unwrap();
+        }
+    }
+    let sessions = world.sessions();
+    sessions
+        .save_evolution(&mut world.repo, "few", &mut e)
+        .unwrap();
+    let whole = e.session().last_save();
+    let db = world.db();
+    let away = "ALTER TABLE knotrail_log RENAME TO away;";
+    // The first fails before it looks for the entry, and the second when it reads it.
+    let too_large = "CREATE VIEW knotrail_log AS SELECT session, number, digest,
+         abs(-9223372036854775807 - 1) AS entry FROM away;";
+    for view in ["", too_large] {
+        db.execute_batch(&format!("{away}{view}")).unwrap();
+        let refused = e.withdraw(&mut world.store, 0, PROMPT);
+        assert!(
+            matches!(refused, Err(Refusal::Graph(Error::Unread))),
+            "{refused:?}"
+        );
+        let all: Vec<_> = e.session().observed(PROMPT).collect();
+        assert_eq!(all.len(), 6);
+        let is_unread = |o: &Result<Observed<f64>, Error>| matches!(o, Err(Error::Unread));
+        assert!(all.iter().all(is_unread), "{all:?}");
+        assert_eq!((e.session().unsaved(), e.session().last_save()), (0, whole));
+        let back = "DROP VIEW IF EXISTS knotrail_log; ALTER TABLE away RENAME TO knotrail_log";
+        db.execute_batch(back).unwrap();
+        assert!(e.session().observed(PROMPT).all(|o| o.is_ok()));
+    }
+    for e in [&mut e, &mut twin] {
+        e.withdraw(&mut world.store, 0, PROMPT).unwrap();
+        e.change_options(|o| o.held_ticks = u64::MAX);
+        e.settle(&world.store).unwrap();
+    }
+    assert!(seen(e.session()) == seen(twin.session()));
+}
 /// The file was put back to an earlier copy, and somebody else went on from there. That
 /// log is whole, has the same beginning and says something else about the same ticks.
 #[test]
