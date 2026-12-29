@@ -385,6 +385,8 @@ impl<O: Evolve> Evolution<O> {
         let mut evolved = Evolved::default();
         let mut next_tick = Some(from);
         while let Some(tick) = next_tick.filter(|tick| *tick < self.session.ticks()) {
+            // Each tick can have a graph of its own.
+            store.forget_read();
             let (here, recorded) = (self.session.pin(tick)?, self.session.pin(tick + 1)?);
             self.session.meter().proceed()?;
             let graph = Graph::named(store, here)?;
