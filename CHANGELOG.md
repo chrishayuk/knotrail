@@ -49,7 +49,6 @@ Files of v0.9.0 open, and v0.9.0 opens files of this version. Two tables are new
 - **A save or a publish that would write over a page still in use is refused as `Failure::File`,** whatever table the page belongs to, once the `Repository` knows the pages of the file. That happens if the list of free pages is damaged. In v0.9.0 a publish did not notice it, and a save only for its own session or if SQLite was asked for another reason. **Until the pages are known, a save protects as well as v0.9.0 and no better.** That is so for some saves after opening, always if two processes save in turn, and for good in a file whose pages keep some bytes for something else. [When the pages are known](docs/session-format.md#when-the-pages-are-known).
 - **If a save is refused because something saved is damaged, or SQLite meets a broken page in any write, SQLite checks the whole file once.** If it is broken beyond the saved results, the open `Repository` refuses every later write.
 - **The first save to a file of version 0.9.0 has SQLite check the whole file once,** since it makes two new tables. For 1 GB that save took 0.7 seconds on a quiet Mac that had the file in memory, and up to 9 seconds on a machine under load. No other process can write to the file in that time. [What it costs](docs/session-format.md#what-says-that-something-can-be-used).
-- `Graph::occurrence` is new. It returns `None` for one that the graph does not have, and an error if that cannot be told.
 
 ## [v0.9.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.9.0) — 2026-12-28
 
