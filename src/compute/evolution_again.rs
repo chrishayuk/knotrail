@@ -19,7 +19,7 @@ use crate::{
     ordered2::{commit, Commit, Graph, Store},
     Error, Id, Pin,
 };
-use std::{mem, sync::Arc};
+use std::{fmt, mem, sync::Arc};
 
 type Outcome<T, O> = Result<T, Refusal<<O as Operations>::Error>>;
 
@@ -53,7 +53,7 @@ pub enum Amend<V> {
     Reinstate,
 }
 /// What was supplied, or corrected.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[non_exhaustive]
 pub enum Supply {
     /// An observation.
@@ -61,7 +61,21 @@ pub enum Supply {
     /// A replacement of the result.
     Replacement,
 }
-/// Evidence for an occurrence that the graph of its tick does not have.
+/// Why evidence has no place in what was learned again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum NoPlace {
+    /// The graph of that tick, as it was learned again, does not have the occurrence.
+    NoOccurrence,
+}
+impl fmt::Display for NoPlace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NoOccurrence => "the graph learned again does not have it there",
+        })
+    }
+}
+/// Evidence that has no place in what was learned again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Misplaced {
@@ -69,8 +83,20 @@ pub struct Misplaced {
     pub tick: u64,
     /// The occurrence.
     pub node: Id,
-    /// What was given.
+    /// What was given. An observation is listed also if it was withdrawn.
     pub supply: Supply,
+    /// Why it has no place.
+    pub reason: NoPlace,
+}
+impl fmt::Display for Misplaced {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let supply = match self.supply {
+            Supply::Observation => "observation",
+            Supply::Replacement => "replacement",
+        };
+        let Self { tick, node, .. } = self;
+        write!(f, "the {supply} of {node} at tick {tick}: {}", self.reason)
+    }
 }
 /// How far [`Evolution::learn_again`] got.
 #[derive(Debug, Default)]
@@ -83,8 +109,8 @@ pub struct Relearned {
     /// [save](super::Sessions::save_evolution) completes it.
     pub ticks: u64,
     /// Everything found so far that has no place in the graph learned again. **While there
-    /// is any, this cannot complete.** Begin again with corrections, or go on in a new
-    /// evolution without it.
+    /// is any, this cannot complete.** Begin again with corrections, or
+    /// [begin a corrected evolution](super::Sessions::begin_corrected) without it.
     pub misplaced: Vec<Misplaced>,
     /// What this call computed.
     pub trace: Trace,
@@ -336,7 +362,12 @@ impl<O: Evolve> Evolution<O> {
         let mut misplaced = vec![];
         for (node, supply) in self.session().supplied(tick)? {
             if graph.occurrence(node)?.is_none() {
-                misplaced.push(Misplaced { tick, node, supply });
+                misplaced.push(Misplaced {
+                    tick,
+                    node,
+                    supply,
+                    reason: NoPlace::NoOccurrence,
+                });
             }
         }
         let edits = self.propose(&graph, tick, true, trace)?;
