@@ -243,6 +243,8 @@ pub(in crate::compute) struct Ledger<'t> {
     /// Every row of the session that is saved, by occurrence and first tick, and where
     /// each ends. None unless that was read.
     own: Option<(i64, Own)>,
+    /// Whole results of which this save has another value, with what counts them.
+    contradicted: BTreeMap<i64, (Pin, u64)>,
     /// Bytes of all of it.
     held: i64,
     /// Bytes written, rows added and results added.
@@ -280,6 +282,7 @@ impl<'t> Ledger<'t> {
             is_lost: before.values().any(Option::is_none),
             is_miscounted: false,
             own: None,
+            contradicted: BTreeMap::new(),
             before,
             written: (0, 0, 0),
         };
@@ -625,7 +628,8 @@ impl<'t> Ledger<'t> {
     }
     /// The number of a result, which is written if it is not there or damaged.
     /// None if that would take more bytes than this, or if there is another whole result of
-    /// that cause. Then one of the two is wrong and nobody can say which, so neither stays.
+    /// that cause. Then one of the two is wrong and nobody can say which, so neither stays:
+    /// [`Ledger::drop_contradicted`] has to follow.
     pub fn result<C: Codec>(
         &mut self,
         codec: &C,
@@ -638,7 +642,8 @@ impl<'t> Ledger<'t> {
         if let Some((number, bytes)) = found {
             if bytes != new {
                 if bytes.is_whole(&version, &kept.cause) {
-                    self.contradict(number, &bytes)?;
+                    let counted = (bytes.digest, bytes.size());
+                    self.contradicted.insert(number, counted);
                     return Ok(None);
                 }
                 if new.size() > room {
@@ -661,24 +666,37 @@ impl<'t> Ledger<'t> {
         self.written.2 += 1;
         Ok(Some(number))
     }
-    /// Drop a result with every row that names it, in any session. Whoever opens one of them
-    /// computes it again. This reads all rows, and honest operations never lead here.
-    fn contradict(&mut self, number: i64, bytes: &results::Bytes) -> Result<(), Failed> {
-        let holding = {
-            let mut find = self.tx.prepare_cached(sql::PLACED_NAMING)?;
-            let read = |r: &rusqlite::Row<'_>| {
-                Ok((r.get::<_, i64>(6)?, r.get::<_, i64>(7)?, Row::read(r)?))
-            };
-            let found = find.query_map([number], read)?;
-            found.collect::<rusqlite::Result<Vec<_>>>()?
-        };
+    /// Drop each result that was contradicted, with every row that names it in any session.
+    /// Whoever opens one of them computes it again. This reads all rows once, and only then.
+    pub fn drop_contradicted(&mut self) -> Result<(), Failed> {
+        let contradicted = std::mem::take(&mut self.contradicted);
+        if contradicted.is_empty() {
+            return Ok(());
+        }
+        let mut holding = vec![];
+        {
+            let mut find = self.tx.prepare(sql::PLACED_ALL)?;
+            let mut rows = find.query([])?;
+            while let Some(r) = rows.next()? {
+                let row = Row::read(r)?;
+                if contradicted.contains_key(&row.result) {
+                    holding.push((r.get::<_, i64>(6)?, r.get::<_, i64>(7)?, row));
+                }
+            }
+        }
         for (node, session, row) in holding {
             self.drop_row(session, node as Id, &row)?;
             self.set_gaps(session, self.gaps(session) + 1);
         }
-        one(self.tx.execute(sql::DROP_RESULT, [number])?)?;
-        self.discount(RESULTS, &bytes.digest, bytes.size());
+        for (number, (digest, bytes)) in contradicted {
+            one(self.tx.execute(sql::DROP_RESULT, [number])?)?;
+            self.discount(RESULTS, &digest, bytes);
+        }
         Ok(())
+    }
+    /// How many results were contradicted so far.
+    pub fn contradictions(&self) -> usize {
+        self.contradicted.len()
     }
     /// Drop until all of it fits: first results that hold at no tick, then the
     /// rows of the oldest ticks with what only they held.
