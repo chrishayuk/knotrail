@@ -558,7 +558,13 @@ fn a_lost_entry_of_another_session_on_a_page_that_is_written_is_refused() {
     desk.tell(&mut mine, 1);
     let refused = desk.save("mine", &mut mine);
     assert!(matches!(refused, Err(Failed::Unread(_))), "{refused:?}");
+    // The file is sound, so others go on, and nobody checks all of it for each try.
+    assert!(desk.repo.is_checked());
+    desk.tell(&mut theirs, 2);
+    assert!(desk.save("theirs", &mut theirs).is_err());
+    assert!(desk.repo.is_checked());
     desk.give(&lost);
     desk.many("mine", &mut mine, 200);
+    assert!(!desk.repo.is_checked());
     desk.audit("theirs").unwrap();
 }

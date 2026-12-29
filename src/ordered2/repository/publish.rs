@@ -238,6 +238,8 @@ impl Repository {
     /// Do what is left after a transaction was committed. The caller has to be able to
     /// tell a failure from one that left everything as it was.
     fn committed(&self, rest: impl FnOnce() -> io::Result<()>) -> Result<(), Failure> {
+        #[cfg(feature = "compute")]
+        self.checked.set(None);
         rest().map_err(|e| Failure::Committed(Box::new(e.into())))
     }
     /// The same for a caller with refusals of its own.

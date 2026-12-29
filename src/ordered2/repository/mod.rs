@@ -64,6 +64,8 @@ use std::{
     path::{Path, PathBuf},
 };
 use turn::Turn;
+#[cfg(feature = "compute")]
+use {rusqlite::Transaction, std::cell::Cell};
 
 /// What an acknowledged publication has reached.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +109,10 @@ pub struct Repository {
     /// The damage that a check of the whole file found and nobody can repair. From then
     /// on nothing is written here. It is not kept in the file.
     broken: OnceCell<String>,
+    /// What such a check left open for writes, as of this version of the file. Nothing was
+    /// written here since. So nobody checks it again who only tries the same again.
+    #[cfg(feature = "compute")]
+    checked: Cell<Option<i64>>,
     #[cfg(feature = "compute")]
     seen: seen::Seen,
 }
@@ -340,6 +346,8 @@ impl Repository {
             place,
             broken: OnceCell::new(),
             #[cfg(feature = "compute")]
+            checked: Cell::new(None),
+            #[cfg(feature = "compute")]
             seen: seen::Seen::default(),
         })
     }
@@ -380,6 +388,31 @@ impl Repository {
     /// Refuse every write from now on.
     pub(crate) fn give_up(&self, damage: &str) {
         self.broken.get_or_init(|| damage.into());
+    }
+    /// Something saved is not whole. If the file itself is broken too, and nobody can repair
+    /// that, refuse every write from now on. `check` says what is wrong in the whole file,
+    /// and whether it can be repaired. It is asked once until something is written.
+    #[cfg(feature = "compute")]
+    pub(crate) fn check_once(
+        &self,
+        check: impl FnOnce(&Transaction<'_>) -> Result<Option<(String, bool)>, Failure>,
+    ) {
+        // Read before the check, so a write in between only asks for another one.
+        let version = self.db.query_row(sql::VERSION, [], |r| r.get(0)).ok();
+        if version.is_some() && self.checked.get() == version {
+            return;
+        }
+        match self.read(check) {
+            Ok(Some((said, false))) => self.give_up(&said),
+            Ok(_) => self.checked.set(version),
+            // Nobody knows. The next one asks again.
+            Err(_) => {}
+        }
+    }
+    /// Whether [`Self::check_once`] would not ask.
+    #[cfg(all(test, feature = "compute"))]
+    pub(crate) fn is_checked(&self) -> bool {
+        self.checked.get().is_some()
     }
     fn is_writable(&self) -> Result<(), Failure> {
         let damage = self.broken.get().cloned();

@@ -11,7 +11,11 @@ mod logged;
 #[path = "saved/scratch.rs"]
 mod scratch;
 
-use knotrail::{compute::*, ordered2::*, Pin};
+use knotrail::{
+    compute::{tables::Failed, *},
+    ordered2::*,
+    Pin,
+};
 use learning::{base, LIMITS};
 use logged::{Pupil, PROMPT, WAITS};
 use rusqlite::Connection;
@@ -169,6 +173,13 @@ fn go_on(
         }
         if let Err(why) = now.sessions.save(&mut now.repo, "main", &mut session) {
             refused = Some((turn, format!("{why:?}")));
+            // The next one can take other pages, and must not go through for that.
+            let next = now.sessions.save(&mut now.repo, "main", &mut session);
+            assert!(
+                matches!(next, Err(Failed::File(_))),
+                "{why:?}, then {next:?}"
+            );
+            now.repo.load(Verify::OnRead).unwrap();
             break;
         }
         if how.publishes {
