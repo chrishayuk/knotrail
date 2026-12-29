@@ -103,6 +103,14 @@ impl Place {
         }
         Ok(Self(files))
     }
+    /// SQLite's log, which stays the same file while the database is open.
+    #[cfg(feature = "compute")]
+    pub fn log(&self) -> Option<&File> {
+        self.0.iter().find_map(|(_, opened)| match opened {
+            Opened::Held(file) => Some(file),
+            Opened::Known(_) => None,
+        })
+    }
     /// SQLite goes on writing to files that were removed or replaced, where
     /// nobody finds it. So ask this before a write, and again before it is
     /// reported as done.

@@ -301,9 +301,9 @@ fn fixture(store: &Store<'_>, session: &Session<Rules>) -> String {
             });
             let (uses, record) = (list(uses), declared(&node.record));
             let (found, watches) = (RULES.topics(node, row), RULES.watches(node));
-            let mut observed = session.observed(node.id);
+            let mut observed = session.observed(node.id).map(Result::unwrap);
             let observed = observed.find(|o| o.tick == tick && o.counts);
-            let observed = quoted(observed.map(|o| RULES.identity(o.value)));
+            let observed = quoted(observed.map(|o| RULES.identity(o.value())));
             let is_replaced = (tick, node.id) == (REPLACED.0, REPLACED.1);
             let replaced = quoted(is_replaced.then(|| RULES.identity(&REPLACED.2)));
             let value = session.value(tick, node.id).map(|v| RULES.identity(v));

@@ -12,6 +12,7 @@ use std::{collections::BTreeSet, sync::OnceLock};
 /// An occurrence has the same declaration in every commit of the session until
 /// an edit changes it. So one index answers for every tick, except for what is
 /// known, which the session holds in memory from then on.
+#[derive(Clone)]
 pub(in crate::compute) struct Base {
     pin: Pin,
     state: Pin,
@@ -33,7 +34,7 @@ impl Base {
         pin: Pin,
     ) -> Result<(Self, u64), Unindexed> {
         let index = DeclaredIndex::open(graph.store(), pin).map_err(|error| match error {
-            Error::Missing => Unindexed::Lost,
+            Error::Incomplete => Unindexed::Lost,
             _ => Unindexed::Damaged,
         })?;
         if index.version() != ops.version() {

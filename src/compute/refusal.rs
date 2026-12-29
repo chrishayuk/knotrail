@@ -1,5 +1,5 @@
 //! Why a pass can end without a result.
-use super::budget::{Measure, Resource};
+use super::budget::{Measure, Resource, Work};
 use crate::{Error, Id};
 use std::{error, fmt};
 
@@ -115,8 +115,40 @@ pub enum Refusal<E> {
     Limit,
     /// The call would need more than its [`super::Budget`].
     Budget(Measure, Resource),
+    /// [Settling](super::Session::settle) and [learning
+    /// again](super::Evolution::learn_again) go on where they were refused, but a limit is
+    /// too small for the next step alone. Calling again without a larger limit would do
+    /// the same work for nothing.
+    NoProgress {
+        /// The tick that it stands at. None if everything lost is back, and what is left
+        /// is one step for all ticks, or if learning again could not even begin.
+        tick: Option<u64>,
+        /// Whether it is the [limit on restoring](super::Options::restoring), a
+        /// [budget](super::Options::budget) or the [size of a pass](super::Options::operations).
+        measure: Measure,
+        /// What there was too little of.
+        resource: Resource,
+        /// What the step needs at least. It can turn out to be more, because an
+        /// operation is only asked once its inputs are there.
+        needs: Work,
+        /// What the options allow.
+        allowed: Work,
+    },
+    /// The call needs this result and found no way to have it. Going on would do the same
+    /// again for ever. **That is a fault of Knotrail and not of the call,** so please report
+    /// it. Without [`super::Options::held_ticks`] the same call can succeed.
+    Stuck {
+        /// The occurrence whose result is needed.
+        node: Id,
+        /// The tick at which it is needed.
+        tick: u64,
+    },
     /// The caller stopped the call. See [`super::Stop`].
     Stopped,
+    /// A saved result was found to be wrong, so the graphs that this evolution learned
+    /// may be wrong too. It can still be read and saved.
+    /// [`Evolution::learn_again`](super::Evolution::learn_again) mends it.
+    Doubtful,
     /// An operation refused.
     Operation {
         /// The occurrence that refused.
@@ -148,11 +180,33 @@ impl<E: fmt::Display> fmt::Display for Refusal<E> {
                 the operations changed and their version did not"
             ),
             Self::Unindexed(why) => why.fmt(f),
+            Self::Doubtful => f.write_str(
+                "a saved result was found to be wrong, so the graphs learned here may be wrong \
+                 too. Learn them again before any change",
+            ),
             Self::Cycle => f.write_str("undelayed uses form a cycle"),
             Self::Limit => f.write_str("the pass would examine too many operations"),
             Self::Budget(measure, resource) => {
                 write!(f, "the budget has too few {measure} {resource}")
             }
+            Self::NoProgress {
+                measure,
+                resource,
+                needs,
+                allowed,
+                ..
+            } => write!(
+                f,
+                "too few {measure} {resource} for even one step, so nothing was done: it needs \
+                 at least {}, and {} are allowed",
+                needs.of(*resource),
+                allowed.of(*resource)
+            ),
+            Self::Stuck { node, tick } => write!(
+                f,
+                "the call found no way to have the result of {node} at tick {tick} that it \
+                 needs. This is a fault of Knotrail, please report it"
+            ),
             Self::Stopped => f.write_str("the caller stopped the call"),
             Self::Operation { node, tick, error } => {
                 write!(f, "operation {node} refused at tick {tick}: {error}")
@@ -178,11 +232,8 @@ impl<E> From<Absent> for Refusal<E> {
 }
 impl<E> Refusal<E> {
     /// Whether an occurrence is there, with the given refusal if not.
-    pub(super) fn unless<T>(found: Result<T, Error>, otherwise: Self) -> Result<T, Self> {
-        found.map_err(|error| match error {
-            Error::Missing => otherwise,
-            other => Self::Graph(other),
-        })
+    pub(super) fn unless<T>(found: Result<Option<T>, Error>, otherwise: Self) -> Result<T, Self> {
+        found?.ok_or(otherwise)
     }
 }
 impl<E> From<Error> for Refusal<E> {

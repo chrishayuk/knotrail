@@ -1,9 +1,14 @@
 //! What a session needs to stop following a change early: an order in which
 //! every operation comes after its undelayed inputs, and which provenance
 //! something depends on.
-use super::{meter::Meter, reach::Difference, Dependence, Operations, Refusal};
+use super::{
+    meter::Meter,
+    reach::Difference,
+    rows::{Known, Rows, Said},
+    Dependence, Operations, Refusal,
+};
 use crate::{
-    ordered2::{Graph, Lookups, Maps},
+    ordered2::{Graph, Lookups, Maps, Outgoing},
     Error, Id,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -156,6 +161,7 @@ pub(super) fn follow<O: Operations>(
     before: &Graph<'_>,
     graph: &Graph<'_>,
     difference: &Difference,
+    rows: &Rows,
 ) -> Result<Option<Plan>, Refusal<O::Error>> {
     let lookups = Lookups::new(*graph);
     let mut plan = BTreeMap::new();
@@ -174,9 +180,12 @@ pub(super) fn follow<O: Operations>(
     }
     let mut told_otherwise = BTreeSet::new();
     for id in readers.difference(&difference.changed) {
-        let row = lookups.complete_row(*id)?;
-        meter.read(row.uses().len())?;
-        for edge in row.uses() {
+        let row = match kept_row(rows, graph, *id) {
+            Some(uses) => uses.collect(),
+            None => lookups.complete_row(*id)?.into_uses(),
+        };
+        meter.read(row.len())?;
+        for edge in &row {
             if difference.rewritten.contains(&edge.target) {
                 // This row is the same as before, so its targets were there.
                 let old = ops.dependence(edge, &before.get(edge.target)?);
@@ -189,7 +198,7 @@ pub(super) fn follow<O: Operations>(
     todo.extend(readers);
     let mut told = vec![];
     for id in &todo {
-        let uses = uses(ops, meter, &lookups, *id)?;
+        let uses = uses_in(rows, ops, meter, &lookups, *id)?;
         let is_heard = kept.is_heard(*id)?;
         let uses = uses.iter().filter(|u| u.is_told || is_heard);
         told.extend(uses.map(|u| u.target));
@@ -205,7 +214,7 @@ pub(super) fn follow<O: Operations>(
             None => Ok::<_, Error>(kept.height(id)?.unwrap_or(0)),
         };
         let mut least = 0;
-        for input in undelayed(&uses(ops, meter, &lookups, id)?) {
+        for input in undelayed(&uses_in(rows, ops, meter, &lookups, id)?) {
             least = least.max(height(input)? + 1);
         }
         if least <= height(id)? {
@@ -228,6 +237,34 @@ pub(super) fn follow<O: Operations>(
         heard,
         told: told_otherwise,
     }))
+}
+/// The uses of an occurrence, if they were kept.
+fn kept_row<'r>(
+    rows: &'r Rows,
+    graph: &Graph<'_>,
+    id: Id,
+) -> Option<impl Iterator<Item = Outgoing<'r>>> {
+    rows.get(graph.commit(), id)?.uses()
+}
+/// The same as [`uses`], and charged like it, from what was kept.
+fn uses_in<O: Operations>(
+    rows: &Rows,
+    ops: &O,
+    meter: &Meter,
+    graph: &Lookups<'_>,
+    id: Id,
+) -> Result<Vec<Use>, Refusal<O::Error>> {
+    let row = rows.get(graph.graph().commit(), id);
+    let Some(told) = row.and_then(Known::told) else {
+        return uses(ops, meter, graph, id);
+    };
+    meter.read(told.len())?;
+    let read = |(target, said): (Id, Said)| Use {
+        target,
+        is_undelayed: said.delay == 0,
+        is_told: said.dependence == Dependence::History,
+    };
+    Ok(told.map(read).collect())
 }
 fn above(inputs: &[Id], height: impl Fn(Id) -> u64) -> u64 {
     let heights = inputs.iter().map(|input| height(*input) + 1);
@@ -252,7 +289,7 @@ pub(super) fn uses<O: Operations>(
     let row = graph.complete_row(id)?;
     meter.read(row.uses().len())?;
     let read = |edge| {
-        let edge: &crate::ordered2::Outgoing<'_> = edge;
+        let edge: &Outgoing<'_> = edge;
         Ok(Use {
             target: edge.target,
             is_undelayed: ops.delay(edge) == 0,

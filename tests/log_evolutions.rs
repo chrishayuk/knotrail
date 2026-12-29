@@ -195,6 +195,110 @@ fn history_of(seed: u64, met: &mut Met) {
         .map(|e| (e.as_bytes().to_vec(), e.digest()));
     assert_eq!(Log::read(kept).unwrap(), log);
 }
+/// Which ticks a change reaches is decided, and the others are not visited. One that
+/// was reached and not visited would keep an answer that is old and looks right. So
+/// this compares with learning every tick again, while results are given up, there is
+/// no wait for what is computed later, and the evolution stops and goes on.
+#[test]
+fn no_tick_that_a_change_reaches_is_left_out() {
+    let mut met = Reached::default();
+    for seed in 1..=HISTORIES {
+        reached_in(seed, &mut met);
+    }
+    println!("{met:?}");
+    assert!(met.moved > 100 && met.kept > 100, "{met:?}");
+    assert!(met.pending > 100 && met.restarts > 100, "{met:?}");
+}
+/// Corrections while something was given up, by whether they moved a later graph.
+#[derive(Debug, Default)]
+struct Reached {
+    moved: usize,
+    kept: usize,
+    pending: usize,
+    restarts: usize,
+}
+fn reached_in(seed: u64, met: &mut Reached) {
+    let mut r = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xA5A5);
+    let values = mix(seed);
+    let mut store = Store::new();
+    let bases = [0.0, 0.25, 1.5].map(|extra| build(&mut store, &[], &base(extra)));
+    let first = Graph::open(&store, bases[0]).unwrap();
+    let mut e = Evolution::new(Pupil::new(values), &first, LIMITS).unwrap();
+    let (mut log, saved) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
+    e.hand_over(saved).unwrap();
+    let graphs = |e: &Evolution<Pupil>| -> Vec<Pin> {
+        let s = e.session();
+        let mut all: Vec<Pin> = (0..s.ticks()).filter_map(|t| s.revision_at(t)).collect();
+        all.push(s.revision());
+        all
+    };
+    for _ in 0..CALLS {
+        e.change_options(|o| {
+            o.evaluation = [Evaluation::Eager, Evaluation::OnDemand][r.next(2) as usize];
+            o.remembered = [0, 1 << 12][r.next(2) as usize];
+        });
+        let ticks = e.session().ticks();
+        let released = r.next(ticks + 1);
+        if r.next(2) == 0 {
+            e.release(&store, released).unwrap();
+        }
+        let before = graphs(&e);
+        let is_released = (0..ticks).any(|t| e.session().status(t, PROMPT).is_none());
+        let (tick, value) = (r.next(ticks + 1), r.number());
+        let choice = r.next(16);
+        let base = bases[r.next(3) as usize];
+        let is_accepted = match choice {
+            0..=5 => {
+                let mut observed = vec![(PROMPT, value)];
+                observed.extend((r.next(3) > 0).then(|| (WAITS, r.number())));
+                e.observe(&mut store, observed).is_ok()
+            }
+            6..=9 => {
+                let node = [1 + r.next(8), LEARNED + r.next(9)][usize::from(r.next(4) == 0)];
+                let value = (r.next(3) > 0).then_some(value);
+                e.intervene(&mut store, tick, node, value).is_ok()
+            }
+            10..=12 => e.withdraw(&mut store, tick, PROMPT + r.next(2)).is_ok(),
+            13 | 14 => e.reinstate(&mut store, tick, PROMPT + r.next(2)).is_ok(),
+            _ => e.rebase(&mut store, base).is_ok(),
+        };
+        let now = graphs(&e);
+        if !is_accepted {
+            assert_eq!(now, before, "seed {seed}");
+        } else if (6..15).contains(&choice) && is_released {
+            match now == before {
+                true => met.kept += 1,
+                false => met.moved += 1,
+            }
+        }
+        let saved = log.add(&Bits, e.session()).unwrap();
+        e.hand_over(saved).unwrap();
+        // The same evidence, with every tick learned again.
+        let mut whole = remake(&log, &mut store, values);
+        whole.release(&store, u64::MAX).unwrap();
+        whole.rebase(&mut store, now[0]).unwrap();
+        assert_eq!(now, graphs(&whole), "seed {seed}");
+        if r.next(4) == 0 {
+            whole.settle(&store).unwrap();
+            e.settle(&store).unwrap();
+            let (is, should) = (seen(e.session()), seen(whole.session()));
+            assert!(is == should, "seed {seed}");
+            met.pending += is.pending();
+        }
+        if r.next(6) == 0 {
+            // What it had computed is lost with it.
+            let made = log.evolution(
+                Pupil::new(values),
+                &Bits,
+                &mut store,
+                LIMITS,
+                Budget::UNLIMITED,
+            );
+            e = made.unwrap();
+            met.restarts += 1;
+        }
+    }
+}
 /// A store that has only the commits to start from.
 fn store_with(store: &Store<'_>, bases: &[Pin]) -> Store<'static> {
     let mut fresh = Store::new();

@@ -7,25 +7,46 @@
 //! | Module | Content |
 //! |---|---|
 //! | `checkpoint` | What a session was at one tick, and what came of verifying it |
+//! | `correct` | An evolution from the evidence of another one that still has a place |
 //! | `entry` | One entry as bytes, and the digests that chain them |
 //! | `notes` | Entries of a running session that no save has taken yet |
+//! | `outline` | What opening keeps of a log |
 //! | `remake` | A session or an evolution from its log |
+//! | `shelf` | Values of checkpoints that are not in memory |
 //! | `standing` | Which checkpoints count |
 //! | `tables` | The log and what is derived from it in SQLite |
 mod checkpoint;
+#[cfg(feature = "sqlite")]
+mod correct;
 mod entry;
+#[cfg(feature = "sqlite")]
+mod mend;
 mod notes;
+#[cfg(feature = "sqlite")]
+mod outline;
 mod remake;
+// Nobody asks it yet. The lookup of lost results will.
+#[cfg(feature = "sqlite")]
+#[allow(dead_code)]
+mod shelf;
 mod standing;
 #[cfg(feature = "sqlite")]
 pub mod tables;
 
 pub use checkpoint::{Checkpoint, Finding, Receipt};
 pub(super) use checkpoint::{Content, Stored, StoredAs};
+#[cfg(feature = "sqlite")]
+pub(super) use correct::first_entry;
 pub use entry::{Begin, Entry, Fact, Kind, Subject, Unread};
 pub use notes::Saved;
-pub(super) use notes::{Note, Notes};
+#[cfg(feature = "sqlite")]
+pub(super) use notes::Verdict;
+pub(super) use notes::{Before, Note, Notes};
+#[cfg(feature = "sqlite")]
+pub(super) use outline::{Outline, Outlining};
 pub use remake::Unmade;
+#[cfg(feature = "sqlite")]
+pub(super) use remake::{Commits, Start, Unsupplied};
 pub(super) use standing::Standings;
 pub use standing::{Serving, Standing, Unadmitted};
 
@@ -46,6 +67,9 @@ pub struct Log {
     checkpoints: BTreeMap<u64, Checkpoint>,
     /// The commit that rows say a tick ran on, as they were at the last entry.
     ran: BTreeMap<u64, Pin>,
+    /// No checkpoint counts that an entry up to this one names, because a result was found
+    /// to be wrong in the repository that this comes from. Zero if none was.
+    doubted: u64,
 }
 impl PartialEq for Log {
     fn eq(&self, other: &Self) -> bool {
@@ -82,6 +106,7 @@ impl Log {
             entries: vec![first],
             checkpoints: BTreeMap::new(),
             ran: BTreeMap::new(),
+            doubted: 0,
         };
         let saved = log.extend(codec, session);
         Ok((log, saved))
@@ -111,16 +136,16 @@ impl Log {
             matches!(fact, Ok(Fact::Checkpoint { checkpoint: is, .. }) if is == checkpoint.digest())
         };
         // It is close to the end more often than not.
-        let entry = self.entries.iter().rev().find(names);
-        let entry = entry.ok_or(Error::Missing)?;
+        let at = self.entries.iter().rposition(|entry| names(&entry));
+        let at = at.ok_or(Error::Missing)?;
+        let (earlier, entry) = (&self.entries[..at], &self.entries[at]);
         let Ok(Fact::Checkpoint { ticks, .. }) = entry.fact() else {
             return Err(Error::Missing);
         };
-        let on = &self.entries[entry.number() as usize - 1];
+        let on = earlier.last().ok_or(Error::Missing)?;
         let content = &checkpoint.content;
         // The commits begin where those of the one that it builds on end.
         let start = checkpoint.before.map_or(Some(0), |before| {
-            let earlier = &self.entries[..entry.number() as usize];
             earlier.iter().rev().find_map(|entry| match entry.fact() {
                 Ok(Fact::Checkpoint { checkpoint, ticks }) if checkpoint == before => Some(ticks),
                 _ => None,
@@ -140,7 +165,9 @@ impl Log {
     }
     /// Every checkpoint that the entries name, the oldest first.
     pub fn standings(&self) -> Result<Vec<Standing>, Unread> {
-        Ok(Standings::of(&self.entries)?.all)
+        let mut all = Standings::of(&self.entries)?;
+        all.doubt_through(self.doubted);
+        Ok(all.all)
     }
     /// Which checkpoints that count can be gone on from, and which are lost. Ask
     /// this after loading a log: a session that goes on from an earlier entry than it
@@ -156,6 +183,7 @@ impl Log {
     /// made under these methods.
     pub(in crate::compute) fn known(&self, methods: Option<Pin>) -> Result<Standings, Unread> {
         let mut known = Standings::of(&self.entries)?;
+        known.doubt_through(self.doubted);
         for (entry, checkpoint) in &self.checkpoints {
             if checkpoint.content.methods != methods {
                 known.others.insert(*entry);
@@ -192,6 +220,10 @@ impl Log {
         for (bytes, digest) in entries {
             read.push(Entry::read(read.last(), bytes, digest)?);
         }
+        Self::of_whole(read)
+    }
+    /// Entries that were found whole, each behind the one before it.
+    fn of_whole(read: Vec<Entry>) -> Result<Self, Unread> {
         let first = read.first().ok_or(Unread::Damaged { entry: 0 })?;
         let Fact::Begin(begin) = first.fact()? else {
             return Err(Unread::Damaged { entry: 0 });
@@ -201,6 +233,7 @@ impl Log {
             entries: read,
             checkpoints: BTreeMap::new(),
             ran: BTreeMap::new(),
+            doubted: 0,
         })
     }
     /// Whose log it is.
@@ -258,6 +291,7 @@ impl Log {
                 .collect(),
             // The rows are those of the end.
             ran: BTreeMap::new(),
+            doubted: 0,
         })
     }
 }
@@ -308,6 +342,7 @@ mod tests {
             entries: vec![],
             checkpoints: BTreeMap::new(),
             ran: BTreeMap::new(),
+            doubted: 0,
         };
         add(&mut log, 1, &Fact::Begin(begin));
         let observe = |tick| Fact::Observe {

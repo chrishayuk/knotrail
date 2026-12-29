@@ -146,8 +146,8 @@ fn a_refused_judgement_names_the_mistake_and_changes_nothing() {
         tick: 0,
     };
     let given = |session: &Session<Sums>| -> Vec<(u64, u64, bool)> {
-        let all = session.observed(GIVEN);
-        all.map(|o| (o.tick, *o.value, o.counts)).collect()
+        let all = session.observed(GIVEN).map(Result::unwrap);
+        all.map(|o| (o.tick, *o.value(), o.counts)).collect()
     };
     for counts in [true, false] {
         for (graph, tick, node, expected) in [

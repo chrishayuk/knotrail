@@ -29,6 +29,8 @@ The directory is in strictly ascending order of pins, compared byte by byte. Obj
 
 The pin of a segment is the digest of everything before the first object. Every object must have the digest that the directory gives it.
 
+**Whoever changes this layout also raises the format of the repository or [names a feature](#features).** A reader says `Unsupported` for another magic only if the rest of the header and the directory are laid out as here and have the right pin. Otherwise it cannot tell another format from damage, and says `Damaged`.
+
 A segment can hold objects that no commit of interest reaches. Nothing is asked of those beyond their digest. A check of a history needs every object that the history reaches, the chunks of all four maps included, in one segment or in several together.
 
 ## Objects
@@ -394,6 +396,8 @@ The text is UTF-8. Each line ends with a line feed and has a name, one space and
 | `left_out` | How many rows about results of sessions the original had, in `knotrail_placed`, `knotrail_result` and `knotrail_derived`. None is taken over |
 | `unfit_checkpoints` | How many checkpoints are not what the logs say, and then for each a space, the `id` of its session, a colon and the number of its entry. They were taken over as they are |
 | `seconds` | Since the beginning of 1970 in UTC, by the clock of the system. It can be wrong, and nothing rests on it |
+| `doubt_again` | 1, and only there if SQLite found something wrong in `knotrail_doubt`. That table was made again from the logs. Only [where a corrected evolution comes from](doubted-learning.md#learning-again) was taken over, as far as it could be read |
+| `dropped_again` | 1, and only there if SQLite found something wrong in `knotrail_dropped`. That table begins anew in every recovered file, and says of each session that nothing is known |
 
 ## Pinned example
 

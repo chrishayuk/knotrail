@@ -1,5 +1,5 @@
 //! Rows of checkpoints, and what receipts say against them.
-use super::{digest, entry, known, sql, whole, Failed, Known, SessionRow};
+use super::{entry, find_in, known, known_as, sql, whole, Failed, Known};
 use crate::{
     compute::log::{checkpoint, Checkpoint, Entry, Fact, Kind, Log},
     ordered2::sessions::{self, Listed},
@@ -19,7 +19,16 @@ pub fn keep(
     name: &str,
     checkpoint: &Checkpoint,
 ) -> Result<(), Failed> {
-    let (known, row) = known(tx, lineage, name)?.ok_or(Error::Missing)?;
+    keep_in(tx, (lineage, name, false), checkpoint)
+}
+/// The same in a save, which knows whether it has [`seen`](super::seen) the session.
+pub(in crate::compute) fn keep_in(
+    tx: &Transaction<'_>,
+    (lineage, name, is_seen): (&Pin, &str, bool),
+    checkpoint: &Checkpoint,
+) -> Result<(), Failed> {
+    let found = find_in(tx, is_seen, name)?.ok_or(Error::Missing)?;
+    let (known, row) = known_as(tx, lineage, name, found)?;
     // It stands on the entry before the one that names it.
     let number = checkpoint.on.0 + 1;
     if number >= row.entries {
@@ -101,28 +110,40 @@ pub(crate) fn unfit(
 }
 /// Put every whole row of a checkpoint with its log.
 pub(super) fn attach_all(tx: &Transaction<'_>, known: &Known, log: &mut Log) -> Result<(), Failed> {
+    attach_each(tx, known, log, |checkpoint| checkpoint)
+}
+/// The same, and of each only what says where a session can go on. **All of each is
+/// compared with its digest,** and then its results are let go. See [`again`].
+pub(super) fn outline_all(
+    tx: &Transaction<'_>,
+    known: &Known,
+    log: &mut Log,
+) -> Result<(), Failed> {
+    attach_each(tx, known, log, Checkpoint::without_results)
+}
+fn attach_each(
+    tx: &Transaction<'_>,
+    known: &Known,
+    log: &mut Log,
+    keep: impl Fn(Checkpoint) -> Checkpoint,
+) -> Result<(), Failed> {
     for (number, checkpoint) in marks(log) {
         let found = find(tx, known, number)?;
         if let Some(Ok(checkpoint)) = found.map(|bytes| Checkpoint::read(bytes, checkpoint)) {
             // One that does not belong here is as good as lost.
-            _ = log.attach(checkpoint);
+            _ = log.attach(keep(checkpoint));
         }
     }
     Ok(())
 }
-/// How many receipts in all logs found a difference. None if the row of a session
-/// is damaged, so that this is not known.
-pub(super) fn refuted(tx: &Connection) -> Result<Option<u64>, Failed> {
-    let mut statement = tx.prepare_cached(sql::ALL_SESSIONS)?;
-    let mut rows = statement.query([])?;
-    let mut sum = 0;
-    while let Some(r) = rows.next()? {
-        let (content, name, is): (Vec<u8>, String, Pin) = (r.get(0)?, r.get(1)?, r.get(2)?);
-        let row = SessionRow::read(&content);
-        match row.ok().filter(|_| digest(&name, &content) == is) {
-            Some(row) => sum += row.refuted,
-            None => return Ok(None),
-        }
-    }
-    Ok(Some(sum))
+/// A checkpoint that was found whole before, read again. None if somebody has removed or
+/// damaged it since: then nothing is known from it, and its places stay lost.
+pub(in crate::compute) fn again(
+    tx: &Connection,
+    known: &Known,
+    number: u64,
+    digest: Pin,
+) -> Result<Option<Checkpoint>, Failed> {
+    let found = find(tx, known, number)?;
+    Ok(found.and_then(|bytes| Checkpoint::read(bytes, digest).ok()))
 }

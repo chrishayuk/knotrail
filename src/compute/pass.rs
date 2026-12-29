@@ -2,6 +2,7 @@
 use super::{
     budget::Work,
     meter::Meter,
+    names::Names,
     options::Limits,
     step::{Context, Done, Fresh, Prepared, Step},
     timeline::Kept,
@@ -49,27 +50,100 @@ impl Waiting {
 type Earlier<V> = BTreeMap<(Pin, Option<Place>), Done<V>>;
 
 /// Which places the call itself needs. That is what is wanted and whatever those read,
-/// but nothing behind a result that is lost: a session that never stopped still has
-/// that one and does not look further. All the rest only restores something.
+/// but nothing behind a result that is lost and free: a session that never stopped still
+/// has that one and does not look further. All the rest only restores something.
 ///
 /// A place can be reached both ways, and first from what is lost. Then the call pays
 /// for it as soon as it turns out to need it too.
-struct Payer(Option<BTreeSet<Place>>);
+#[derive(Default)]
+pub(super) struct Payer {
+    own: Option<Names>,
+    /// What was computed only for something lost and is not in the window any more, in
+    /// case the call turns out to need it. Only for a window.
+    aside: BTreeMap<Place, Aside>,
+    /// What the call has paid for that way. If it runs again, that only restores it.
+    settled: Names,
+    /// What the call turned out to need after it was established.
+    late: Vec<Place>,
+}
+/// All of a result but the result.
+struct Aside {
+    /// With its size.
+    work: Work,
+    read: Vec<Place>,
+}
 impl Payer {
+    /// For a window that moves over the ticks. The caller names what the call pays for.
+    pub fn of_window() -> Self {
+        Self {
+            own: Some(Names::default()),
+            ..Self::default()
+        }
+    }
+    /// The call wants these. Returns the work of those that are there already because only
+    /// something lost needed them so far.
+    pub fn want<O: Operations>(
+        &mut self,
+        context: &Context<'_, '_, O>,
+        fresh: &Fresh<O::Value>,
+        places: &BTreeSet<Place>,
+    ) -> Work {
+        let places: Vec<Place> = places.iter().copied().collect();
+        self.need(context, fresh, &places)
+    }
+    /// The call pays for this place, unless it is free or holds. Returns whether that is
+    /// new.
+    pub fn take<O: Operations>(&mut self, context: &Context<'_, '_, O>, place: Place) -> bool {
+        let is_open = context.stale.contains(place) && !context.is_free(place);
+        is_open && self.own.as_mut().is_some_and(|own| own.insert(place))
+    }
+    /// A result goes that only something lost has needed so far.
+    pub fn put_aside<O: Operations>(
+        &mut self,
+        context: &Context<'_, '_, O>,
+        place: Place,
+        done: &mut Done<O::Value>,
+    ) {
+        let aside = Aside {
+            work: done.work.plus(size(context, done)),
+            read: std::mem::take(&mut done.read),
+        };
+        self.aside.insert(place, aside);
+    }
+    pub fn was_paid(&self, place: Place) -> bool {
+        let own = self.own.as_ref();
+        own.is_none_or(|own| own.contains(place))
+    }
+    /// What it turned out to pay for since this was asked, although it was there.
+    pub fn late(&mut self) -> Vec<Place> {
+        std::mem::take(&mut self.late)
+    }
     fn new<O: Operations>(context: &Context<'_, '_, O>, wanted: &BTreeSet<Place>) -> Self {
         // Without anything lost it is every place.
         let own = context.has_lost().then(|| {
-            let own = wanted.iter().filter(|place| !context.is_lost(**place));
-            own.copied().collect()
+            let mut own = Names::default();
+            let paid = wanted.iter().filter(|place| !context.is_free(**place));
+            paid.for_each(|place| _ = own.insert(*place));
+            own
         });
-        Self(own)
+        Self {
+            own,
+            ..Self::default()
+        }
     }
-    fn pays(&self, place: Place) -> bool {
-        self.0.as_ref().is_none_or(|own| own.contains(&place))
+    /// What the call established itself and has no room for is free by now.
+    pub fn pays<O: Operations>(&self, context: &Context<'_, '_, O>, place: Place) -> bool {
+        let is_own = |own: &Names| {
+            own.contains(place) && !self.settled.contains(place) && !context.is_free(place)
+        };
+        self.own.as_ref().is_none_or(is_own)
     }
-    /// How many of those known the call itself has to examine.
+    /// How many of those known the call itself has to examine. Reuse counts too, so a
+    /// refusal does not depend on what was kept. What is only restored is bounded apart.
     fn examined(&self, known: &BTreeSet<Place>) -> usize {
-        self.0.as_ref().map_or(known.len(), BTreeSet::len)
+        self.own
+            .as_ref()
+            .map_or(known.len(), |own| own.count() as usize)
     }
     /// A place that the call pays for reads these. Returns the work of those that were
     /// established before, when only something lost needed them.
@@ -79,18 +153,26 @@ impl Payer {
         fresh: &Fresh<O::Value>,
         read: &[Place],
     ) -> Work {
-        let (Some(own), mut work) = (&mut self.0, Work::default()) else {
+        let (Some(own), mut work) = (&mut self.own, Work::default()) else {
             return Work::default();
         };
         let mut todo = read.to_vec();
         while let Some(place) = todo.pop() {
-            if context.is_lost(place) || !own.insert(place) {
+            // What an earlier slice established holds by now, or is free.
+            let is_open = context.stale.contains(place) && !context.is_free(place);
+            if !is_open || !own.insert(place) {
                 continue;
             }
             // One that is not established yet is paid for when it is.
             if let Some(done) = fresh.get(&place) {
                 work = work.plus(done.work).plus(size(context, done));
                 todo.extend(&done.read);
+                self.late.push(place);
+            } else if let Some(aside) = self.aside.remove(&place) {
+                work = work.plus(aside.work);
+                self.settled.insert(place);
+                todo.extend(&aside.read);
+                self.late.push(place);
             }
         }
         work
@@ -109,16 +191,36 @@ pub(super) fn run<O: Operations>(
     limits: Limits,
     wanted: BTreeSet<Place>,
 ) -> Result<Passed<O::Value>, Refusal<O::Error>> {
-    let mut payer = Payer::new(context, &wanted);
-    let mut kept = match context.schedule {
-        Schedule::Waves => in_waves(context, limits, wanted, &mut payer),
-        Schedule::OneByOne => one_by_one(context, limits, wanted, &mut payer),
-    }?;
-    let is_given_up = |place: &Place| !payer.pays(*place) && !context.is_lost(*place);
+    let (mut payer, mut kept) = (Payer::new(context, &wanted), Fresh::new());
+    let behind = slice(context, limits, wanted, &mut payer, &mut kept, 0)?;
+    debug_assert!(behind.is_empty());
+    let is_given_up = |place: &Place| !payer.pays(context, *place) && !context.is_free(*place);
     let given_up: Vec<Place> = kept.keys().copied().filter(is_given_up).collect();
     let given_up = given_up.iter().filter_map(|place| kept.remove(place));
     let given_up = given_up.map(|done| done.kept).collect();
     Ok(Passed { kept, given_up })
+}
+/// Establish these at ticks from the floor on, given what earlier slices have
+/// established. Returns results before the floor that somebody needs first, and those that
+/// must not run now. Then not
+/// everything that was wanted is there. What is there was charged and stays, also if
+/// this is refused.
+pub(super) fn slice<O: Operations>(
+    context: &Context<'_, '_, O>,
+    limits: Limits,
+    wanted: BTreeSet<Place>,
+    payer: &mut Payer,
+    fresh: &mut Fresh<O::Value>,
+    floor: u64,
+) -> Result<BTreeSet<Place>, Refusal<O::Error>> {
+    match context.schedule {
+        Schedule::Waves => in_waves(context, limits, wanted, payer, fresh, floor),
+        Schedule::OneByOne => one_by_one(context, limits, wanted, payer, fresh, floor),
+    }
+}
+/// Whether nobody may establish this now, because nobody has asked for it.
+fn is_barred<O: Operations>(context: &Context<'_, '_, O>, place: Place) -> bool {
+    context.is_ahead && !context.has_run(place)
 }
 /// One operation after another. If one lacks inputs, those come first, and
 /// nothing else is looked at in between.
@@ -127,19 +229,22 @@ fn one_by_one<O: Operations>(
     limits: Limits,
     wanted: BTreeSet<Place>,
     payer: &mut Payer,
-) -> Result<Fresh<O::Value>, Refusal<O::Error>> {
-    let mut fresh = Fresh::new();
+    fresh: &mut Fresh<O::Value>,
+    floor: u64,
+) -> Result<BTreeSet<Place>, Refusal<O::Error>> {
     let mut earlier = Earlier::new();
     let mut known = wanted.clone();
     // The next one is last. Those that wait for an input stay below it.
     let mut next: Vec<Place> = wanted.into_iter().rev().collect();
     let mut waiting = BTreeSet::new();
     while let Some(place) = next.pop() {
-        within(limits, payer.examined(&known))?;
+        context
+            .meter
+            .pass(payer.examined(&known), limits.operations)?;
         if fresh.contains_key(&place) {
             continue;
         }
-        for found in attempt(context, limits, &fresh, &mut earlier, payer, &[place])? {
+        for found in attempt(context, limits, fresh, &mut earlier, payer, &[place])? {
             match found {
                 Found::Done(done) => {
                     waiting.remove(&place);
@@ -150,9 +255,15 @@ fn one_by_one<O: Operations>(
                     if inputs.iter().any(|input| waiting.contains(input)) {
                         return Err(Refusal::Cycle);
                     }
-                    if payer.pays(place) {
-                        let work = payer.need(context, &fresh, &inputs);
+                    if payer.pays(context, place) {
+                        let work = payer.need(context, fresh, &inputs);
                         context.meter.charge(work, Work::default())?;
+                    }
+                    let is_out = |input: &Place| input.0 < floor || is_barred(context, *input);
+                    let behind = inputs.iter().copied().filter(is_out);
+                    let behind: BTreeSet<Place> = behind.collect();
+                    if !behind.is_empty() {
+                        return Ok(behind);
                     }
                     known.extend(inputs.iter().copied());
                     next.push(place);
@@ -161,8 +272,10 @@ fn one_by_one<O: Operations>(
             }
         }
     }
-    within(limits, payer.examined(&known))?;
-    Ok(fresh)
+    context
+        .meter
+        .pass(payer.examined(&known), limits.operations)?;
+    Ok(BTreeSet::new())
 }
 /// In waves of operations that can run at the same time. Inputs are discovered
 /// as operations ask for them.
@@ -174,15 +287,19 @@ fn in_waves<O: Operations>(
     limits: Limits,
     wanted: BTreeSet<Place>,
     payer: &mut Payer,
-) -> Result<Fresh<O::Value>, Refusal<O::Error>> {
-    let mut fresh = Fresh::new();
+    fresh: &mut Fresh<O::Value>,
+    floor: u64,
+) -> Result<BTreeSet<Place>, Refusal<O::Error>> {
+    let mut behind = BTreeSet::new();
     let mut waiting = Waiting::default();
     let mut ready = wanted.clone();
     let mut known = wanted;
     while !ready.is_empty() {
-        within(limits, payer.examined(&known))?;
+        context
+            .meter
+            .pass(payer.examined(&known), limits.operations)?;
         let wave: Vec<Place> = std::mem::take(&mut ready).into_iter().collect();
-        let found = attempt(context, limits, &fresh, &mut Earlier::new(), payer, &wave)?;
+        let found = attempt(context, limits, fresh, &mut Earlier::new(), payer, &wave)?;
         let mut needed = vec![];
         for (place, found) in wave.iter().zip(found) {
             context.meter.proceed()?;
@@ -192,7 +309,7 @@ fn in_waves<O: Operations>(
                     ready.extend(waiting.arrive(*place));
                 }
                 Found::Needs(inputs) => {
-                    if payer.pays(*place) {
+                    if payer.pays(context, *place) {
                         needed.extend(inputs.iter().copied());
                     }
                     // Some may have arrived earlier in this wave.
@@ -201,20 +318,29 @@ fn in_waves<O: Operations>(
                     if inputs.is_empty() {
                         ready.insert(*place);
                     }
+                    if inputs.iter().any(|input| is_barred(context, *input)) {
+                        behind.extend(inputs);
+                        continue;
+                    }
                     waiting.wait(*place, &inputs);
+                    // Whoever waits for one of these is asked again once it is there.
+                    behind.extend(inputs.iter().filter(|input| input.0 < floor));
+                    inputs.retain(|input| input.0 >= floor);
                     ready.extend(inputs.iter().filter(|input| !known.contains(input)));
                     known.extend(inputs);
                 }
             }
         }
         // Only now is all of the wave there that somebody in it needs.
-        let work = payer.need(context, &fresh, &needed);
+        let work = payer.need(context, fresh, &needed);
         context.meter.charge(work, Work::default())?;
     }
-    within(limits, payer.examined(&known))?;
-    // Whatever is still waiting is waiting for itself.
-    match fresh.len() == known.len() {
-        true => Ok(fresh),
+    context
+        .meter
+        .pass(payer.examined(&known), limits.operations)?;
+    // If nothing is behind, whatever is still waiting is waiting for itself.
+    match !behind.is_empty() || known.iter().all(|place| fresh.contains_key(place)) {
+        true => Ok(behind),
         false => Err(Refusal::Cycle),
     }
 }
@@ -274,7 +400,7 @@ fn attempt<O: Operations>(
     // The call needs what its own places read, whoever needed that first.
     let mut needed = vec![];
     for (place, step) in wave.iter().zip(&steps) {
-        if payer.pays(*place) {
+        if payer.pays(context, *place) {
             match step {
                 Step::Done(done) => needed.extend(&done.read),
                 Step::Ready(ready) => needed.extend(&ready.read),
@@ -283,7 +409,10 @@ fn attempt<O: Operations>(
         }
     }
     let needed = payer.need(context, fresh, &needed);
-    let is_own: Vec<bool> = wave.iter().map(|place| payer.pays(*place)).collect();
+    let is_own: Vec<bool> = wave
+        .iter()
+        .map(|place| payer.pays(context, *place))
+        .collect();
     let logical = steps.iter().map(|step| match step {
         Step::Done(done) => done.work,
         Step::Needs(_) => Work::default(),
@@ -341,14 +470,6 @@ fn attempt<O: Operations>(
     meter.charge(logical, physical)?;
     meter.restore(restoring)?;
     Ok(found)
-}
-/// Reuse counts too, so a refusal does not depend on what was kept. What is only
-/// restored is bounded apart.
-fn within<E>(limits: Limits, examined: usize) -> Result<(), Refusal<E>> {
-    match examined > limits.operations {
-        true => Err(Refusal::Limit),
-        false => Ok(()),
-    }
 }
 /// What a result takes once it is there.
 fn size<O: Operations>(context: &Context<'_, '_, O>, done: &Done<O::Value>) -> Work {

@@ -8,7 +8,9 @@
 //! each statement has to change as many as it should. If the tables contradict
 //! themselves, this is refused as [`Failed::Derived`].
 use super::{
+    doubt,
     gate::{Gate, Sound},
+    owed::{has_list, LISTED},
     results, sql,
     whole::as_derived,
     Failed, Known, SessionRow, Sum,
@@ -93,7 +95,7 @@ fn size(is_apart: bool) -> u64 {
 /// How many rows somebody has, what their digests add up to and their bytes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Tally {
-    /// Goes up with every save of the session.
+    /// Another number after every save of the session. v0.9.0 adds one to it.
     pub turn: i64,
     pub rows: i64,
     pub sum: Sum,
@@ -134,24 +136,28 @@ pub(super) fn tallies(tx: &Transaction<'_>) -> Result<BTreeMap<i64, Option<Tally
     let mut rows = all.query([])?;
     let mut out = BTreeMap::new();
     while let Some(r) = rows.next()? {
-        let owner = r.get(0)?;
-        let found = match r.get::<_, Option<Pin>>(6)? {
-            None => None,
-            Some(digest) => {
-                let tally = Tally {
-                    turn: r.get(1)?,
-                    rows: r.get(2)?,
-                    sum: Sum::read(&r.get(3)?),
-                    bytes: r.get(4)?,
-                    gaps: r.get(5)?,
-                };
-                let last = r.get::<_, Option<Pin>>(7)?.unwrap_or_default();
-                (seal(owner, &last, &tally) == digest).then_some(tally)
-            }
-        };
-        out.insert(owner, found);
+        out.insert(r.get(0)?, counted(r)?);
     }
     Ok(out)
+}
+/// The same for one of them.
+fn tally_of(tx: &Transaction<'_>, owner: i64) -> Result<Option<Tally>, Failed> {
+    let mut one = tx.prepare_cached(sql::TALLY)?;
+    Ok(one.query_row([owner], counted)?)
+}
+fn counted(r: &rusqlite::Row<'_>) -> rusqlite::Result<Option<Tally>> {
+    let Some(digest) = r.get::<_, Option<Pin>>(6)? else {
+        return Ok(None);
+    };
+    let tally = Tally {
+        turn: r.get(1)?,
+        rows: r.get(2)?,
+        sum: Sum::read(&r.get(3)?),
+        bytes: r.get(4)?,
+        gaps: r.get(5)?,
+    };
+    let last = r.get::<_, Option<Pin>>(7)?.unwrap_or_default();
+    Ok((seal(r.get(0)?, &last, &tally) == digest).then_some(tally))
 }
 /// A statement that has to change one row. If it finds none, its tree is out of order.
 fn one(changed: usize) -> Result<(), Failed> {
@@ -194,7 +200,8 @@ fn rows(tx: &Transaction<'_>, session: i64) -> Result<Vec<(Id, Row)>, Failed> {
     }
     Ok(rows)
 }
-/// The number of a save that nobody made.
+/// The number of a save that nobody made. v0.9.0 adds one to it with each save, for which
+/// there is room.
 fn other_turn(tx: &Transaction<'_>) -> Result<i64, Failed> {
     Ok(tx.query_row(sql::OTHER_TURN, [], |r| r.get(0))?)
 }
@@ -208,11 +215,27 @@ fn has_its_log(tx: &Transaction<'_>, session: i64) -> Result<bool, Failed> {
     let (content, last): (_, Option<Pin>) = found.ok_or(Failure::Damaged(Damage::Sessions))?;
     Ok(SessionRow::read(&content).is_ok_and(|row| Some(row.last) == last))
 }
+/// Refuse as [`Failed::Derived`] if a count says nothing although its log ends where it has
+/// to. Whoever begins to save and reads all of them finds the same.
+pub(super) fn are_counted(tx: &Transaction<'_>) -> Result<(), Failed> {
+    let all = || -> Result<bool, Failed> {
+        for (owner, tally) in tallies(tx)? {
+            if tally.is_none() && (owner == RESULTS || has_its_log(tx, owner)?) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    };
+    match all().map_err(|failed| as_derived(tx, failed))? {
+        true => Ok(()),
+        false => Err(Failed::Derived),
+    }
+}
 /// What is there of a session whose count says nothing.
 fn uncounted(tx: &Transaction<'_>, session: i64) -> Result<Tally, Failed> {
     let mut tally = Tally {
         turn: other_turn(tx)?,
-        gaps: 1,
+        gaps: 1 | LISTED,
         ..Tally::default()
     };
     for (_, row) in rows(tx, session)? {
@@ -240,9 +263,17 @@ pub(in crate::compute) struct Ledger<'t> {
     is_lost: bool,
     /// Whether a damaged or missing result was met, so that their count says nothing.
     is_miscounted: bool,
+    /// Whether the count of a session can be left out here. Each of these fitted when
+    /// all were read last, and nobody else has written since.
+    is_part: bool,
     /// Every row of the session that is saved, by occurrence and first tick, and where
     /// each ends. None unless that was read.
     own: Option<(i64, Own)>,
+    /// Whole results of which this save has another value, with what counts them.
+    contradicted: BTreeMap<i64, (Pin, u64)>,
+    /// Sessions that lost rows for want of room, and whether what says that they recovered
+    /// was right about their rows until then.
+    short: BTreeMap<i64, bool>,
     /// Bytes of all of it.
     held: i64,
     /// Bytes written, rows added and results added.
@@ -258,6 +289,54 @@ impl<'t> Ledger<'t> {
     /// whoever saves begins again and drops all of them first.
     pub fn open(gate: &'t Gate<'t>) -> Result<Self, Failed> {
         Self::read(gate).map_err(|failed| as_derived(gate.tx(), failed))
+    }
+    /// The same with the counts of the results and of one session alone, if everything
+    /// derived is known to have so many bytes. The count of another session is read if a row
+    /// of it has to go.
+    pub fn open_for(
+        gate: &'t Gate<'t>,
+        session: Option<i64>,
+        held: Option<i64>,
+    ) -> Result<Self, Failed> {
+        let (Some(session), Some(held)) = (session, held) else {
+            return Self::open(gate);
+        };
+        let part = || -> Result<_, Failed> {
+            let tx = gate.tx();
+            Ok((tally_of(tx, RESULTS)?, tally_of(tx, session)?))
+        };
+        let part = part().map_err(|failed| as_derived(gate.tx(), failed))?;
+        let (Some(results), Some(own)) = part else {
+            return Self::open(gate);
+        };
+        let tallies = BTreeMap::from([(RESULTS, results), (session, own)]);
+        Ok(Self {
+            tx: gate.tx(),
+            gate,
+            held,
+            before: tallies
+                .iter()
+                .map(|(id, tally)| (*id, Some(*tally)))
+                .collect(),
+            tallies,
+            is_lost: false,
+            is_miscounted: false,
+            is_part: true,
+            own: None,
+            contradicted: BTreeMap::new(),
+            short: BTreeMap::new(),
+            written: (0, 0, 0),
+        })
+    }
+    /// Read the count of a session that was left out. If it says nothing, whoever saves
+    /// begins again and reads all of them.
+    fn ask(&mut self, session: i64) -> Result<(), Failed> {
+        if self.is_part && !self.tallies.contains_key(&session) {
+            let tally = tally_of(self.tx, session)?.ok_or(Failed::Derived)?;
+            self.tallies.insert(session, tally);
+            self.before.insert(session, Some(tally));
+        }
+        Ok(())
     }
     fn read(gate: &'t Gate<'t>) -> Result<Self, Failed> {
         let tx = gate.tx();
@@ -279,7 +358,10 @@ impl<'t> Ledger<'t> {
             tallies,
             is_lost: before.values().any(Option::is_none),
             is_miscounted: false,
+            is_part: false,
             own: None,
+            contradicted: BTreeMap::new(),
+            short: BTreeMap::new(),
             before,
             written: (0, 0, 0),
         };
@@ -301,7 +383,8 @@ impl<'t> Ledger<'t> {
                 if !is_new {
                     ledger.clear_all(session)?;
                 }
-                ledger.set_gaps(session, 1);
+                // Nobody knows any more what had a result.
+                ledger.set_gaps(session, 1 | LISTED);
                 ledger.doubt(session)?;
             }
         }
@@ -319,21 +402,30 @@ impl<'t> Ledger<'t> {
     /// can be under any row, and others can rest on it. This reads the whole file, since
     /// dropping the rows of a damaged tree can give back pages of another one.
     pub fn forget(&mut self) -> Result<(), Failed> {
+        if self.is_part {
+            for session in Vec::from_iter(tallies(self.tx)?.into_keys()) {
+                self.ask(session)?;
+            }
+            self.is_part = false;
+        }
         self.gate.open()?.forget_results()?;
         for (owner, tally) in &mut self.tallies {
             *tally = Tally::default();
             if *owner != RESULTS {
                 // No save has this turn, so whoever saves next starts anew.
-                (tally.turn, tally.gaps) = (other_turn(self.tx)?, 1);
+                (tally.turn, tally.gaps) = (other_turn(self.tx)?, 1 | LISTED);
             }
         }
         (self.held, self.own) = (0, None);
         (self.is_lost, self.is_miscounted) = (true, false);
         Ok(())
     }
-    /// Write down the count. Without this the audit finds another one.
-    pub fn close(mut self) -> Result<(), Failed> {
-        self.write().map_err(|failed| as_derived(self.tx, failed))
+    /// Write down the count. Without this the audit finds another one. Returns the bytes
+    /// of everything derived.
+    pub fn close(mut self) -> Result<i64, Failed> {
+        let written = self.write();
+        written.map_err(|failed| as_derived(self.tx, failed))?;
+        Ok(self.held)
     }
     fn write(&mut self) -> Result<(), Failed> {
         if self.is_miscounted {
@@ -350,6 +442,12 @@ impl<'t> Ledger<'t> {
                     turn, rows, bytes, ..
                 } = *tally;
                 set.execute(params![owner, turn, rows, sum, bytes, tally.gaps, digest])?;
+                // Whoever saved this session itself says anew whether it is trusted.
+                let is_other = self.before.get(owner).copied().flatten();
+                let is_other = is_other.is_some_and(|before| before.turn == turn);
+                if is_other && self.short.get(owner) == Some(&true) {
+                    doubt::carry(self.tx, *owner, digest)?;
+                }
             }
         }
         Ok(())
@@ -383,10 +481,12 @@ impl<'t> Ledger<'t> {
     pub fn set_gaps(&mut self, session: i64, gaps: i64) {
         self.tallies.entry(session).or_default().gaps = gaps;
     }
-    pub fn next_turn(&mut self, session: i64) -> i64 {
-        let tally = self.tallies.entry(session).or_default();
-        tally.turn += 1;
-        tally.turn
+    /// The number of this save. It is taken at random, since two copies of a file count on
+    /// from the same number, and each would take a save of the other for its own.
+    pub fn next_turn(&mut self, session: i64) -> Result<i64, Failed> {
+        let turn = other_turn(self.tx)?;
+        self.tallies.entry(session).or_default().turn = turn;
+        Ok(turn)
     }
     fn count(&mut self, owner: i64, digest: &Pin, bytes: u64) {
         self.held += bytes as i64;
@@ -624,7 +724,9 @@ impl<'t> Ledger<'t> {
         }
     }
     /// The number of a result, which is written if it is not there or damaged.
-    /// None if that would take more bytes than this.
+    /// None if that would take more bytes than this, or if there is another whole result of
+    /// that cause. Then one of the two is wrong and nobody can say which, so neither stays:
+    /// [`Ledger::drop_contradicted`] has to follow.
     pub fn result<C: Codec>(
         &mut self,
         codec: &C,
@@ -636,6 +738,16 @@ impl<'t> Ledger<'t> {
         let found = results::find(self.tx, &version, &kept.cause)?;
         if let Some((number, bytes)) = found {
             if bytes != new {
+                let is_whole = bytes.is_whole(&version, &kept.cause);
+                if is_whole && bytes.says_what(&new) {
+                    if bytes.is_read_by(codec) {
+                        return Ok(Some(number));
+                    }
+                } else if is_whole {
+                    let counted = (bytes.digest, bytes.size());
+                    self.contradicted.insert(number, counted);
+                    return Ok(None);
+                }
                 if new.size() > room {
                     return Ok(None);
                 }
@@ -656,6 +768,48 @@ impl<'t> Ledger<'t> {
         self.written.2 += 1;
         Ok(Some(number))
     }
+    /// Drop each result that was contradicted, with every row that names it in any session.
+    /// Whoever opens one of them computes it again. This reads all rows once, and only then.
+    pub fn drop_contradicted(&mut self) -> Result<(), Failed> {
+        let contradicted = std::mem::take(&mut self.contradicted);
+        if contradicted.is_empty() {
+            return Ok(());
+        }
+        let mut holding = vec![];
+        {
+            let mut find = self.tx.prepare(sql::PLACED_ALL)?;
+            let mut rows = find.query([])?;
+            while let Some(r) = rows.next()? {
+                let row = Row::read(r)?;
+                if contradicted.contains_key(&row.result) {
+                    holding.push((r.get::<_, i64>(6)?, r.get::<_, i64>(7)?, row));
+                }
+            }
+        }
+        for (node, session, row) in holding {
+            self.ask(session)?;
+            self.drop_row(session, node as Id, &row)?;
+            self.add_gap(session)?;
+        }
+        for (number, (digest, bytes)) in contradicted {
+            one(self.tx.execute(sql::DROP_RESULT, [number])?)?;
+            self.discount(RESULTS, &digest, bytes);
+        }
+        Ok(())
+    }
+    /// A row of this session was dropped. Until its first gap whatever had no row was in doubt.
+    /// From here on only a list can say so.
+    fn add_gap(&mut self, session: i64) -> Result<(), Failed> {
+        let gaps = self.gaps(session);
+        let needs_list = gaps == 0 || (gaps & LISTED == 0 && has_list(self.tx, session)?);
+        let listed = if needs_list { LISTED } else { 0 };
+        self.set_gaps(session, (gaps + 1) | listed);
+        Ok(())
+    }
+    /// How many results were contradicted so far.
+    pub fn contradictions(&self) -> usize {
+        self.contradicted.len()
+    }
     /// Drop until all of it fits: first results that hold at no tick, then the
     /// rows of the oldest ticks with what only they held.
     pub fn shrink(&mut self, room: u64) -> Result<(), Failed> {
@@ -675,9 +829,25 @@ impl<'t> Ledger<'t> {
                 // What only counts is there no more, so somebody removed it.
                 break;
             };
+            self.ask(session)?;
+            if !self.short.contains_key(&session) {
+                let is_right = self.is_recovery_right(session)?;
+                self.short.insert(session, is_right);
+            }
             self.drop_row(session, node as Id, &row)?;
-            self.set_gaps(session, self.gaps(session) + 1);
+            self.add_gap(session)?;
         }
         Ok(())
+    }
+    /// Whether the recovery of a session speaks for the rows that are counted now. If this save
+    /// did anything else to them, such as drop one whose result was contradicted, the file has
+    /// another count and it does not.
+    fn is_recovery_right(&self, session: i64) -> Result<bool, Failed> {
+        let mut last = self.tx.prepare_cached(sql::LAST_OF)?;
+        let last: Option<Pin> = last.query_row([session], |r| r.get(0)).optional()?;
+        last.map_or(Ok(false), |last| {
+            let counted = seal(session, &last, &self.tally(session));
+            doubt::speaks_for(self.tx, session, last, counted)
+        })
     }
 }

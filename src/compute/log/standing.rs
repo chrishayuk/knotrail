@@ -24,6 +24,10 @@ pub struct Standing {
     pub is_confirmed: bool,
     /// Whether somebody verified it and found one.
     pub is_refuted: bool,
+    /// Whether a saved result was found to be wrong, here or in another session of the
+    /// repository, and this was made before the session had given up what it held then.
+    /// The log does not say so. It says nothing against the checkpoint, which costs time.
+    pub is_doubted: bool,
     /// The entry of the checkpoint that it was made again from to confirm it, or
     /// zero for the beginning.
     from: u64,
@@ -33,7 +37,7 @@ impl Standing {
     /// count too and all of them are there. Two receipts that disagree take that
     /// away for good.
     pub fn has_authority(&self) -> bool {
-        self.is_confirmed && !self.is_refuted && !self.is_void
+        self.is_confirmed && !self.is_refuted && !self.is_void && !self.is_doubted
     }
 }
 /// Why a receipt is not taken into the log.
@@ -77,6 +81,11 @@ pub struct Serving {
     /// The entries of those that count and are there, and were made under other
     /// methods than those that were asked about.
     pub other_methods: Vec<u64>,
+    /// Whether nobody can tell any more which results that have no row there were. Then a
+    /// session that is opened from here can be charged for restoring one, or can restore
+    /// one for nothing if only v0.9.0 ever saved it. Its answers are the same. Only
+    /// [`tables::audit`](super::tables::audit) looks.
+    pub charges_unknown: bool,
 }
 /// Every checkpoint of a session.
 #[derive(Clone, Debug, Default)]
@@ -99,12 +108,27 @@ impl Standings {
             is_void: false,
             is_confirmed: false,
             is_refuted: false,
+            is_doubted: false,
             from: 0,
         });
     }
     fn at(&self, entry: u64) -> Option<&Standing> {
         let at = self.all.binary_search_by_key(&entry, |s| s.entry);
         Some(&self.all[at.ok()?])
+    }
+    /// Whether the results of a checkpoint may be taken: it counts, and it was there. What
+    /// it builds on need not be, since that has only the commits before its own.
+    #[cfg(feature = "sqlite")]
+    #[allow(dead_code)]
+    pub fn vouches_for(&self, entry: u64) -> bool {
+        self.ticks_of(entry).is_some()
+    }
+    /// The number of ticks before one of these.
+    #[cfg(feature = "sqlite")]
+    pub fn ticks_of(&self, entry: u64) -> Option<u64> {
+        let counts = self.at(entry).filter(|standing| standing.has_authority());
+        let there = counts.filter(|_| self.held.contains_key(&entry));
+        there.map(|standing| standing.ticks)
     }
     /// A checkpoint and all that it builds on, the latest first. None unless each
     /// of them counts and is there.
@@ -135,7 +159,16 @@ impl Standings {
             lost,
             stranded,
             other_methods,
+            charges_unknown: false,
         }
+    }
+    /// None counts that an entry up to this one names.
+    pub fn doubt_through(&mut self, last: u64) {
+        let before = self
+            .all
+            .iter_mut()
+            .filter(|standing| standing.entry <= last);
+        before.for_each(|standing| standing.is_doubted = true);
     }
     /// A tick changed.
     pub fn changed(&mut self, tick: u64) {

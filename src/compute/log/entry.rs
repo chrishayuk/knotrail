@@ -1,5 +1,7 @@
 //! One entry of a log as bytes.
 use super::checkpoint::Receipt;
+#[cfg(feature = "sqlite")]
+use crate::compute::evidence::Filed;
 use crate::{
     compute::{ExecutionContract, Work},
     ordered2::wire::{Reader, Writer},
@@ -462,6 +464,12 @@ impl Entry {
         };
         entry.fact()?;
         Ok(entry)
+    }
+    /// Where a tick that this observed is read again.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn filed(&self, tick: u64) -> (u64, Filed, usize) {
+        let (number, digest) = (self.number, self.digest);
+        (tick, Filed { number, digest }, self.bytes.len())
     }
     /// Its place in the log. The beginning is zero.
     pub fn number(&self) -> u64 {

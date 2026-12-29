@@ -26,7 +26,13 @@ impl<O: Operations> Session<O> {
     }
     /// When an occurrence was observed, and what. Withdrawn observations are
     /// listed too, as they can be reinstated. This looks at every tick once.
-    pub fn observed(&self, node: Id) -> impl Iterator<Item = Observed<'_, O::Value>> {
+    ///
+    /// Past evidence need not be in memory. Where it cannot be read there is an error
+    /// in its place, which does not mean that nothing was observed.
+    pub fn observed(
+        &self,
+        node: Id,
+    ) -> impl Iterator<Item = Result<Observed<O::Value>, Error>> + '_ {
         self.state.evidence.observed(node)
     }
     /// Every operation known to be pending at a tick, with what it waits for.
@@ -41,7 +47,7 @@ impl<O: Operations> Session<O> {
     /// operations that wait for an observation or an edit, and candidates that
     /// were not selected. Empty unless the operation is known to be pending.
     ///
-    /// Refused as [`Error::Missing`] if something on the way there is not known,
+    /// Refused as [`Error::Lost`] if something on the way there is not known,
     /// because it was [released](Session::release) or is [lost](Status::Lost).
     /// Demand it first.
     pub fn blockers(
@@ -58,13 +64,13 @@ impl<O: Operations> Session<O> {
         while let Some(place) = todo.pop() {
             let waits = match self.status(place.0, place.1) {
                 Some(Status::Pending(waits)) => waits,
-                Some(Status::Lost) => return Err(Error::Missing),
+                Some(Status::Lost) => return Err(Error::Lost),
                 // Something waits for this although it is not pending.
                 Some(Status::Value(_)) if place != (tick, node) => {
                     blockers.insert(place);
                     continue;
                 }
-                None if place != (tick, node) => return Err(Error::Missing),
+                None if place != (tick, node) => return Err(Error::Lost),
                 _ => continue,
             };
             if !seen.insert(place) {
@@ -106,6 +112,9 @@ impl<O: Operations> Session<O> {
     pub fn provenance(&self, tick: u64, node: Id) -> Option<Pin> {
         self.current(tick, node)
             .filter(|_| self.traces().covers(node))?;
+        if let Some(placed) = self.state.asked((tick, node)) {
+            return Some(placed.provenance);
+        }
         let origin = self.state.results.origin((tick, node));
         origin.map(|origin| origin.provenance)
     }

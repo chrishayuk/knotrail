@@ -40,6 +40,14 @@ pub(in crate::compute) struct Noted<V> {
     limit: Option<Box<Work>>,
 }
 impl<V> Noted<V> {
+    /// The tick that it observed, if it did.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn observed(&self) -> Option<u64> {
+        match self.note {
+            Note::Observe { tick } => Some(tick),
+            _ => None,
+        }
+    }
     pub(super) fn sealed<C>(&self, before: &Entry, codec: &C, evidence: &Evidence<V>) -> Entry
     where
         C: Codec<Value = V>,
@@ -47,9 +55,10 @@ impl<V> Noted<V> {
         let fact = match &self.note {
             Note::Observe { tick } => Fact::Observe {
                 tick: *tick,
-                values: evidence.observations[*tick as usize]
+                values: evidence
+                    .unsaved(*tick)
                     .iter()
-                    .map(|(id, value)| (*id, codec.encode(value)))
+                    .map(|(id, value)| (id, codec.encode(value)))
                     .collect(),
             },
             Note::Correct((tick, node), correction) => {
@@ -85,6 +94,20 @@ impl<V> Noted<V> {
         )
     }
 }
+/// What a save found out about doubt.
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
+pub(in crate::compute) struct Verdict {
+    /// A digest of the refutations in the repository by then, if they are known.
+    pub refuted: Option<Pin>,
+    /// Whether the results of the session count nevertheless.
+    pub is_sound: bool,
+    /// Whether another session found a result to be wrong since the last save.
+    pub is_questioned: bool,
+    /// The entry with which an evolution had learned everything after the last
+    /// refutation, and its digest.
+    pub recovered: Option<(u64, Pin)>,
+}
 /// How far a save got. Give it to [`super::super::Session::hand_over`] once the
 /// save is certain.
 #[derive(Clone, Debug)]
@@ -104,18 +127,16 @@ pub struct Saved {
     #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
     pub(super) derived: Option<Written>,
     #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
-    sound: (Option<u64>, bool),
+    verdict: Option<Verdict>,
 }
 impl Saved {
     #[cfg(feature = "sqlite")]
-    pub(in crate::compute) fn with(&mut self, derived: Written, sound: (Option<u64>, bool)) {
-        (self.derived, self.sound) = (Some(derived), sound);
+    pub(in crate::compute) fn with(&mut self, derived: Written, verdict: Verdict) {
+        (self.derived, self.verdict) = (Some(derived), Some(verdict));
     }
-    /// How many receipts in the repository found a difference by then, if that is
-    /// known, and whether the results of the session count nevertheless.
     #[cfg(feature = "sqlite")]
-    pub(in crate::compute) fn sound(&self) -> (Option<u64>, bool) {
-        self.sound
+    pub(in crate::compute) fn verdict(&self) -> Option<Verdict> {
+        self.verdict
     }
     #[cfg(feature = "sqlite")]
     pub(in crate::compute) fn derived(&self) -> Option<Written> {
@@ -134,7 +155,7 @@ impl Saved {
 ///
 /// Each with the number of the last entry that moved it, so that a save which is
 /// handed over late takes away only what it wrote.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(in crate::compute) struct Moved {
     pub all: Option<u64>,
     pub ticks: BTreeMap<u64, u64>,
@@ -154,7 +175,26 @@ pub(in crate::compute) struct Notes<V> {
     /// The checkpoints so far, also what no save has taken yet of them.
     standings: Standings,
 }
+/// Where notes stood, to go back there.
+pub(in crate::compute) struct Before {
+    unsaved: usize,
+    moved: Moved,
+    standings: Standings,
+}
 impl<V> Notes<V> {
+    pub fn before(&self) -> Before {
+        Before {
+            unsaved: self.unsaved.len(),
+            moved: self.moved.clone(),
+            standings: self.standings.clone(),
+        }
+    }
+    /// Forget what was noted since then. No save has taken it.
+    pub fn go_back(&mut self, before: Before) {
+        self.unsaved.truncate(before.unsaved);
+        self.moved = before.moved;
+        self.standings = before.standings;
+    }
     pub fn new(base: Pin, limit: Work) -> Self {
         Self {
             session: Arc::default(),
@@ -173,6 +213,13 @@ impl<V> Notes<V> {
     }
     pub fn standings(&self) -> &Standings {
         &self.standings
+    }
+    /// The number of the last entry, whether or not it was saved.
+    pub fn last(&self) -> u64 {
+        self.next() - 1
+    }
+    pub fn doubt_through(&mut self, last: u64) {
+        self.standings.doubt_through(last);
     }
     pub fn admit(&mut self, receipt: &Receipt) -> Result<bool, super::Unadmitted> {
         self.standings.admit(receipt)
@@ -226,7 +273,7 @@ impl<V> Notes<V> {
             last: last.digest(),
             ticks,
             derived: None,
-            sound: (None, true),
+            verdict: None,
         }
     }
     pub fn hand_over(&mut self, saved: Saved) -> Result<(), Error> {

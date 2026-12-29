@@ -3,7 +3,7 @@ use super::wire::{Reader, Writer, PIN, WORD};
 use crate::{pin, Error, Pin};
 use std::{
     io::{self, Write},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 const MAGIC: &[u8; 8] = b"KTSEG003";
@@ -114,7 +114,7 @@ pub(crate) fn append(out: &mut impl Write, body: &[u8]) -> io::Result<()> {
 /// Check a segment against its pin and return its directory. Bodies must
 /// fill the segment exactly, without gaps or overlaps.
 pub(crate) fn open(bytes: &[u8], expected: Pin, verify: Verify) -> Result<Vec<Entry>, Error> {
-    let (_, start) = measure(bytes, bytes.len())?;
+    let (_, start) = measure_named(bytes, bytes.len(), expected)?;
     let entries = entries(&bytes[..start], bytes.len(), expected)?;
     let mut placed: Vec<_> = entries.iter().map(|e| (e.offset, e.len)).collect();
     placed.sort_unstable();
@@ -138,7 +138,7 @@ pub(crate) fn open(bytes: &[u8], expected: Pin, verify: Verify) -> Result<Vec<En
 }
 /// The directory of a segment of this size, from the bytes before its bodies.
 pub(crate) fn entries(head: &[u8], size: usize, expected: Pin) -> Result<Vec<Entry>, Error> {
-    let (count, start) = measure(head, size)?;
+    let (count, start) = measure_named(head, size, expected)?;
     if head.len() != start {
         return Err(Error::Invalid);
     }
@@ -201,27 +201,59 @@ pub(crate) fn measure(head: &[u8], size: usize) -> Result<(usize, usize), Error>
         .then_some((count, start))
         .ok_or(Error::Invalid)
 }
+/// The same for a segment that something names by its pin.
+///
+/// The pin covers the first bytes too. So they only tell of another format if the directory
+/// behind them is the one that the pin names, and are damaged otherwise.
+pub(crate) fn measure_named(
+    head: &[u8],
+    size: usize,
+    expected: Pin,
+) -> Result<(usize, usize), Error> {
+    measure(head, size).map_err(|refused| match refused {
+        Error::Unsupported if !has_directory(head, expected) => Error::Damaged,
+        refused => refused,
+    })
+}
+/// Whether these bytes begin with the directory that has this pin, whatever format they name.
+fn has_directory(bytes: &[u8], expected: Pin) -> bool {
+    let count = bytes
+        .get(MAGIC.len()..)
+        .and_then(|rest| Reader::new(rest).size().ok());
+    let start = count.and_then(|n| n.checked_mul(ENTRY)?.checked_add(HEADER));
+    let head = start.and_then(|start| bytes.get(..start));
+    head.is_some_and(|head| pin(head) == expected)
+}
 /// Bytes that a mounted segment reads from, such as a memory mapping.
 type Backing<'b> = Box<dyn AsRef<[u8]> + Send + Sync + 'b>;
 
 /// A large segment read in place. Opening it reads only its header.
 ///
 /// Every body is hashed on first use and compared with the digest its reader
-/// asked for. A damaged directory can hide an object but never substitute one.
+/// asked for. A damaged directory can hide an object but never substitute one. If the pin
+/// is known, [`Mounted::check`] tells whether it can have hidden any.
 pub(crate) struct Mounted<'b> {
     backing: Backing<'b>,
+    pin: Option<Pin>,
     count: usize,
+    /// Whether the directory was compared with the pin.
+    is_whole: AtomicBool,
     /// One bit per object whose body has been hashed.
     checked: Vec<AtomicU64>,
 }
 impl<'b> Mounted<'b> {
-    pub fn open(backing: Backing<'b>) -> Result<Self, Error> {
+    pub fn open(backing: Backing<'b>, pin: Option<Pin>) -> Result<Self, Error> {
         let bytes = (*backing).as_ref();
-        let (count, _) = measure(bytes, bytes.len())?;
+        let (count, _) = match pin {
+            Some(pin) => measure_named(bytes, bytes.len(), pin)?,
+            None => measure(bytes, bytes.len())?,
+        };
         let words = count.div_ceil(u64::BITS as usize);
         Ok(Self {
             backing,
+            pin,
             count,
+            is_whole: AtomicBool::new(false),
             checked: std::iter::repeat_with(AtomicU64::default)
                 .take(words)
                 .collect(),
@@ -241,6 +273,21 @@ impl<'b> Mounted<'b> {
     }
     pub fn find(&self, id: &Pin) -> Option<(usize, Entry)> {
         search(self.count, id, |i| self.entry(i)).ok()?
+    }
+    /// Ask this before something that was not found counts as absent. The whole directory
+    /// is read for it, once, and no body. Without a pin there is nothing to compare with.
+    pub fn check(&self) -> Result<(), Error> {
+        let Some(expected) = self.pin else {
+            return Ok(());
+        };
+        if !self.is_whole.load(Ordering::Relaxed) {
+            let (_, start) = measure_named(self.bytes(), self.size(), expected)?;
+            if pin(&self.bytes()[..start]) != expected {
+                return Err(Error::Damaged);
+            }
+            self.is_whole.store(true, Ordering::Relaxed);
+        }
+        Ok(())
     }
     /// The body at a found position, hashed unless that was done before.
     pub fn body(&self, i: usize, entry: &Entry) -> Result<&[u8], Error> {

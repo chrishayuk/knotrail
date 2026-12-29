@@ -186,7 +186,9 @@ fn nobody_goes_on_from_what_builds_on_a_refuted_checkpoint() {
     assert_eq!((second.from, first < second.entry), (0, true));
     assert!(run.e.session().checkpoints()[1].has_authority());
     assert_eq!(run.starts_at(), 0);
-    // The next one builds on neither.
+    // The next one builds on neither. The graphs have to be learned again before it.
+    assert!(run.e.learn_again(&mut run.store).unwrap().is_complete());
+    run.e.complete().unwrap();
     run.observe(4);
     let (entry, checkpoint) = run.mark(false);
     run.log.attach(checkpoint).unwrap();
@@ -337,7 +339,7 @@ fn a_lost_result_is_not_taken_for_none() {
     // Where the waiting starts cannot be told while something behind it is lost.
     let tip = Graph::open(&run.store, twin.session().revision()).unwrap();
     let blockers = twin.session().blockers(&tip, 0, WAITS);
-    assert_eq!(blockers, Err(knotrail::Error::Missing));
+    assert_eq!(blockers, Err(knotrail::Error::Lost));
     assert!(bring_back(&mut twin, &run.store) > 0);
     assert!(seen(twin.session()) == seen(run.e.session()));
 }

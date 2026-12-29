@@ -617,7 +617,8 @@ fn assert_true(
             let counts = !history.withdrawn.contains(&(tick, id));
             Some((tick, values.get(&id)?, counts))
         });
-        let listed = warm.observed(id).map(|o| (o.tick, o.value, o.counts));
+        let listed: Vec<_> = warm.observed(id).map(Result::unwrap).collect();
+        let listed = listed.iter().map(|o| (o.tick, o.value(), o.counts));
         assert!(listed.eq(observed), "node {id}");
     }
     let (mut done, mut waiting) = (0, 0);
