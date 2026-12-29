@@ -193,6 +193,39 @@ fn doubt_outlives_every_restart() {
         assert_eq!(opened.trust(), Trust::Doubtful);
     }
 }
+/// A new evolution is told what was found before it began, or it is in doubt from its first
+/// save on. Later is too late, since nobody knows what it took over by then.
+#[test]
+fn a_new_evolution_is_told_what_was_found_before() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    desk.refute(OTHER);
+    let sessions = desk.sessions.clone();
+    for is_told in [true, false] {
+        let graph = Graph::open(&desk.store, desk.first).unwrap();
+        let mut new = Evolution::new(drifting(0), &graph, LIMITS).unwrap();
+        if is_told {
+            sessions.begin_evolution(&desk.repo, &mut new).unwrap();
+        }
+        let values = [(PROMPT, VALUES[0]), (WAITS, 1.0)];
+        new.observe(&mut desk.store, values).unwrap();
+        let late = sessions.begin_evolution(&desk.repo, &mut new).unwrap_err();
+        let expected = Failed::from(Error::Unsupported);
+        assert_eq!(late.to_string(), expected.to_string());
+
+        let name = if is_told { "told" } else { "untold" };
+        desk.save_as(name, &mut new).unwrap();
+        let expected = match is_told {
+            true => Trust::Unquestioned,
+            false => Trust::Doubtful,
+        };
+        assert_eq!(new.trust(), expected);
+        let mut opened = desk.open_as(name, LIMITS);
+        assert_eq!(opened.trust(), expected);
+        let change = opened.observe(&mut desk.store, values).map(drop);
+        assert_eq!(change.is_ok(), is_told, "{change:?}");
+    }
+}
 /// What was learned again is what honest results teach. It counts from the save on that
 /// completes it, also after a restart, and the old graphs keep a branch.
 #[test]

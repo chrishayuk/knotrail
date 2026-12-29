@@ -1,6 +1,6 @@
 # Opening a long session within limits on memory
 
-A design for v0.10.0 of 2026-12-28, being built. An independent reviewer attacked it by reading, and what they found is in it. It is from reading ea9d616, and says where something was measured. Measured there at 2,000 dense ticks, with limits: opening takes 284 MB of footprint, and training 35 MB. The parts, in live memory: results 129 MB, bytes of the log 35, evidence decoded from them 23, graphs 7.
+A working paper for v0.10.0 of 2026-12-28. It is built. For users, [limits on memory](compute.md#limits-on-memory) says what holds. An independent reviewer attacked it by reading, and what they found is in it. It is from reading ea9d616, and says where something was measured. Measured there at 2,000 dense ticks, with limits: opening takes 284 MB of footprint, and training 35 MB. The parts, in live memory: results 129 MB, bytes of the log 35, evidence decoded from them 23, graphs 7.
 
 **The rule:** whatever opening does not hold is lost or filed, by its type. It is never absent. No format changes and no new option.
 
@@ -61,7 +61,7 @@ The rule of the user: every resumable computation makes measurable progress, fin
 - Opening does not stop and go on. It finishes, or it is refused and nothing has changed. **A refusal by `Budget::stop` has to say how far it came,** as entries or rows of how many. Today `Stopped` says nothing, so a caller whose deadline is always too short cannot tell.
 - What opening leaves out is lost, and it says so: from which tick on results are here, and in how many ranges they are not.
 - No limit is too small to open with. Evidence and graphs are then read again more often, and as many ticks as the longest delay always stay. What does not fit a limit but has to be there is reported with its size.
-- **To be settled with Runahead:** `settle` promises that each lost tick that it restores stays, so that under `Options::restoring` the next call goes on where this one ended. By reading, `held_ticks` drops old ticks after every call. Then the next call begins with the same ticks again and never finishes. This is so without opening too, but opening makes it common. It begins with a test that fails.
+- **Settled since:** `settle` promises that each lost tick that it restores stays, so that under `Options::restoring` the next call goes on where this one ended. By reading, `held_ticks` drops old ticks after every call. Then the next call begins with the same ticks again and never finishes. This is so without opening too, but opening makes it common. It begins with a test that fails.
 
 ## Where it could go wrong
 
@@ -106,5 +106,5 @@ They need nothing. The tables, digests and sums are the same, and nothing is wri
 
 ## Decided by the owner on 2026-12-28
 
-1. **About 72 bytes a tick may stay in v0.10.0,** if the measurements confirm the rate and show what comes on top, and the documents name the growth. The qualification at 100,000 ticks stays. Removing it is a priority of v0.10.1.
+1. *Measured since: 128 to 165 bytes a tick stay after opening, and at the peak while it opens it is about 220, without the windows of segments. So the 72 were not confirmed, and the documents for users give the measured figures.* **About 72 bytes a tick may stay in v0.10.0,** if the measurements confirm the rate and show what comes on top, and the documents name the growth. The qualification at 100,000 ticks stays. Removing it is a priority of v0.10.1.
 2. **A damaged result outside the limit may be noticed when it is read.** Results are verified before use, and damaged ones are computed again from trusted evidence. One that was not verified is never returned. The full check stays in `knotrail audit`. Evidence, and checkpoints that cannot be replaced, are excluded.

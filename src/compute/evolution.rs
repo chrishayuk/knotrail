@@ -183,8 +183,9 @@ impl<O: Evolve> Evolution<O> {
         self.session.whole_checkpoint(&tip, codec)
     }
     /// See [`Session::admit`]. After a difference was found, the graphs of earlier
-    /// ticks can have been learned from wrong results. [Rebase](Evolution::rebase) to
-    /// the first commit to learn them again.
+    /// ticks can have been learned from wrong results. So every change is refused as
+    /// [`Refusal::Doubtful`](super::Refusal::Doubtful) from then on, until
+    /// [`Evolution::learn_again`] is complete and saved.
     pub fn admit(&mut self, receipt: &Receipt) -> Result<bool, Unadmitted> {
         self.session.admit(receipt)
     }

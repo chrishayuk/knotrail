@@ -151,7 +151,7 @@ Each time is the median of three processes, on an M3 Max that was busy with othe
 
 ### Trying one change after another
 
-For v0.10. This does not go into v0.9. A search tries many changes on one small graph, and each reaches much of what the last one did. The [tries example](../examples/tries.rs) does that on two graphs. The board has 1,723 operations: cells, matches that read a few cells each, terms that add matches, and a sum of all terms. Only values count there, and provenance is not traced. The chain has 200 operations that each read up to three before them, with all history. A trial replaces one result, or observes a new tick.
+A search tries many changes on one small graph, and each reaches much of what the last one did. The [tries example](../examples/tries.rs) does that on two graphs. The board has 1,723 operations: cells, matches that read a few cells each, terms that add matches, and a sum of all terms. Only values count there, and provenance is not traced. The chain has 200 operations that each read up to three before them, with all history. A trial replaces one result, or observes a new tick.
 
 ```sh
 cargo run --release --locked -p knotrail --example tries --features compute -- 1000
@@ -164,7 +164,7 @@ cargo run --release --locked -p knotrail --example tries --features compute -- 1
 | Chain, replace | 102 | 101 | 5,776 | 3,565 | 38% | 3,369 | 2,974 |
 | Chain, observe | 200 | 102 | 10,121 | 6,342 | 37% | 5,394 | 4,671 |
 
-Each figure is the mean of 1,000 trials in one process on an M3 Max with macOS, the only system on which the example counts instructions. Two runs of the same program differed by less than half a percent. The machine was too busy for times to say much, so none are given. "Before" already hashes uses as they are stored. A program outside this repository that tries many changes saw about the same as the board.
+Each figure is the mean of 1,000 trials in one process on an M3 Max with macOS, the only system on which the example counts instructions. Two runs of the same program differed by less than half a percent. The machine was too busy for times to say much, so none are given. "Before" already hashes uses as they are stored.
 
 Most of the saving on the board comes from two things:
 
