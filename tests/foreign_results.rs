@@ -11,7 +11,14 @@ mod scratch;
 
 use knotrail::{compute::*, ordered2::*, pin, Pin};
 use scratch::Scratch;
-use std::{env, fs, path::Path, sync::Arc};
+use std::{
+    env, fs,
+    path::Path,
+    sync::{
+        atomic::{AtomicU64, Ordering::Relaxed},
+        Arc,
+    },
+};
 
 const FOREIGN: &[u8] = include_bytes!("data/foreign-0.9.0.db");
 /// STAGE=4 in the version that made the table, and STAGE=5 in v0.9.0.
@@ -380,6 +387,59 @@ fn many_values_are_given_up_at_once() {
     assert_eq!(opened.value(3, 1), None);
     opened.settle(&desk.graph()).unwrap();
     assert_eq!(opened.value(3, 1), Some(&106));
+}
+/// A codec may write one value in other bytes each time. That is no contradiction, and two
+/// honest sessions that are saved in turns keep what they have.
+#[test]
+fn one_value_in_other_bytes_is_no_contradiction() {
+    /// The value and then a number that means nothing.
+    struct Loose(AtomicU64);
+    impl Codec for Loose {
+        type Value = u64;
+        fn version(&self) -> Pin {
+            [5; 32]
+        }
+        fn encode(&self, value: &u64) -> Vec<u8> {
+            let count = self.0.fetch_add(1, Relaxed);
+            [value.to_le_bytes(), count.to_le_bytes()].concat()
+        }
+        fn decode(&self, bytes: &[u8]) -> Option<u64> {
+            Some(u64::from_le_bytes(*bytes.first_chunk()?))
+        }
+    }
+    let scratch = Scratch::new();
+    let file = scratch.0.join("graph");
+    let mut desk = Desk::new(&file);
+    let loose = Arc::new(Sessions::of(&mut desk.repo, Loose(AtomicU64::new(0)), ROOMY).unwrap());
+    // One alone finds its own results again when it is told the same twice.
+    let mut alone = desk.session(0);
+    for tick in 0..20 {
+        desk.observe(&mut alone, tick % 3);
+        loose.save(&mut desk.repo, "alone", &mut alone).unwrap();
+    }
+    assert_eq!(desk.shared(&file).len(), 3);
+    let (given, options) = (Given(0), Options::DEFAULT);
+    let opened = loose.open(&desk.repo, "alone", given, &desk.store, options);
+    let opened = opened.unwrap().unwrap();
+    assert!((0..20).all(|tick| opened.value(tick, 1) == Some(&(tick % 3))));
+    let names = ["first", "second"];
+    let mut running = names.map(|_| desk.session(0));
+    for tick in 0..20 {
+        for (name, session) in names.iter().zip(&mut running) {
+            desk.observe(session, tick);
+            loose.save(&mut desk.repo, name, session).unwrap();
+        }
+    }
+    assert_eq!(desk.shared(&file).len(), 20);
+    for name in names {
+        let (given, options) = (Given(0), Options::DEFAULT);
+        let opened = loose.open(&desk.repo, name, given, &desk.store, options);
+        let opened = opened.unwrap().unwrap();
+        let values = (0..20).map(|tick| opened.value(tick, 1).copied());
+        assert!(values.eq((0..20).map(Some)), "{name}");
+        assert_eq!(opened.spent().physical.operations, 0);
+    }
+    Repository::check_sessions(&file).unwrap();
 }
 /// How somebody comes to a session who was never told what the repository knows.
 #[derive(Clone, Copy, Debug, PartialEq)]

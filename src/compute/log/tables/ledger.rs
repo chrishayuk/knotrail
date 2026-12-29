@@ -641,7 +641,12 @@ impl<'t> Ledger<'t> {
         let found = results::find(self.tx, &version, &kept.cause)?;
         if let Some((number, bytes)) = found {
             if bytes != new {
-                if bytes.is_whole(&version, &kept.cause) {
+                let is_whole = bytes.is_whole(&version, &kept.cause);
+                if is_whole && bytes.says_what(&new) {
+                    if bytes.is_read_by(codec) {
+                        return Ok(Some(number));
+                    }
+                } else if is_whole {
                     let counted = (bytes.digest, bytes.size());
                     self.contradicted.insert(number, counted);
                     return Ok(None);
