@@ -33,6 +33,10 @@ use std::{
 /// A branch, and the commit that it is to name.
 #[cfg(feature = "compute")]
 type Named<'n> = Option<(&'n str, Pin)>;
+/// A new branch, the commit that it is to name, and whether another name will do if that one
+/// is taken. If not, it is refused as [`Error::Stale`].
+#[cfg(feature = "compute")]
+type Kept<'n> = Option<(&'n str, Pin, bool)>;
 fn install(files: &Files, segment: &Segment, made: &mut Vec<Pack>) -> Result<Pack, Failure> {
     files.install(made, |out| {
         out.write_all(segment.bytes())?;
@@ -245,7 +249,7 @@ impl Repository {
         &mut self,
         commits: &[&Commit],
         (named, absent): (&[Pin], impl FnOnce(Pin) -> E),
-        (branch, kept): (Named<'_>, Named<'_>),
+        (branch, kept): (Named<'_>, Kept<'_>),
         more: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
         let (files, mut made) = (self.files.clone(), vec![]);
@@ -256,13 +260,16 @@ impl Repository {
             if let Some((branch, to)) = branch {
                 advance(tx, &files, branch, to)?;
             }
-            if let Some((branch, at)) = kept {
+            if let Some((branch, at, is_any)) = kept {
                 let mut here = Contents::of(tx, &files)?;
                 if !here.has(&at)? {
                     return Err(absent(at));
                 }
                 let commits = here.count(at)?;
-                heads::start_free(tx, branch, (at, commits))?;
+                match is_any {
+                    true => heads::start_free(tx, branch, (at, commits))?,
+                    false => heads::start(tx, branch, (at, commits))?,
+                }
             }
             more(tx)
         });

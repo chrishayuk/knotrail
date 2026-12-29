@@ -550,6 +550,33 @@ Repository::check_sessions(&path)?;
 
 The rescue is tested on a file that v0.9.0 wrote, with three damaged evolutions. One of them does not open there, and one has verified checkpoints. Of 400 random files that v0.9.0 wrote, 219 had such a gap. This version refused exactly those, and after the rescue each had the commits that its log names.
 
+### When evidence has no place any more
+
+After a refutation an evolution learns all its graphs again with `learn_again`. It can have been told something about an occurrence that only the wrong graphs had. The right ones have no place for that, and nothing can be taken out of a log. So it stays doubtful: it can be read and saved, and not changed. The way out is a **corrected evolution** under another name, from the same evidence without what has no place:
+
+```rust,ignore
+let relearned = evolution.learn_again(&mut store)?;            // until all ticks are done
+let log = sessions.log(&repository, "learner")?.ok_or(Error::Missing)?;
+for one in &relearned.misplaced {                              // tick, occurrence and reason
+    let supplied = log.supplied(one.tick, one.node, one.supply)?;
+    // The number of the entry and the value, as the codec wrote it. Look at it, and keep it.
+}
+let without = relearned.misplaced.iter().map(|one| (one.tick, one.node, one.supply));
+let corrected = sessions.begin_corrected(&repository, "learner", without, operations(), &mut store, options)?;
+let mut corrected = corrected.ok_or(Error::Missing)?;          // `left_out` says what it was not told
+sessions.save_evolution(&mut repository, "learner, corrected", &mut corrected.evolution)?;
+```
+
+- **The first evolution stays as it is,** with every entry of its log. Nothing begins a corrected one by itself.
+- **Nothing is left out that you did not name.** If something else has no place, or if you name something that has one or was never supplied, the call is refused as `Uncorrected::Misnamed`. It lists all of it at once. Leaving something out strands nothing else, since what has no place is heard by nobody.
+- **Supplied means observations and replacements.** An observation that was withdrawn is listed too, and its withdrawal goes with it. A replacement that was taken back is not.
+- **It learns every tick anew,** on the commit that the first one last started from, and takes no saved result and no checkpoint. Its graphs are those of an evolution that never had that evidence. Each tick and each correction has the budget of the options. If one is refused, nothing remains of the call. Only what was saved of the first one counts.
+- **An edit can be refused that a later correction would have prevented,** since the corrections of a tick follow after it, as when you make them yourself. Then no corrected evolution begins.
+- **`Sessions::origin` says where it comes from:** the first evolution, its last entry then, and what was left out. An optional row keeps that. The first save also makes a branch `knotrail/corrected/…` at the base, with the first entry of both logs in its name. v0.9.0 leaves both alone. If the row is lost, the branch still names the first evolution, and `left_out` is `None`, which does not mean that nothing was. **So keep `left_out` yourself.** If a branch of that name exists already, the first save is refused as `Error::Stale` and writes nothing.
+- **If another result is found to be wrong before its first save,** it is saved and doubtful, and learns again like any other. After v0.9.0 has saved it, that holds too.
+
+**If the base itself is wrong, this does not help,** since it learns on the same one. Begin a new evolution with `Evolution::new` on a commit that is right, and tell it the observations and corrections from `Log::entries`. Nothing in the file then says where it comes from.
+
 ## Evidence
 
 - Sixteen random histories of 40 steps mix graph edits, observations, replacements, refusals, evaluation modes, thread counts, released results, memory limits and restarts through a file. After each step the results equal a run from repacked storage and a separate evaluator that shares no engine code. Another 602 histories passed by hand.

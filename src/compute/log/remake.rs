@@ -713,7 +713,7 @@ impl Log {
     }
     /// The last entry before an end with which an evolution started from a commit again,
     /// and that commit.
-    fn last_rebase(&self, end: usize) -> Result<Option<(u64, Pin)>, Unread> {
+    pub(super) fn last_rebase(&self, end: usize) -> Result<Option<(u64, Pin)>, Unread> {
         for entry in self.entries[1..end].iter().rev() {
             if let Some(base) = entry.base()? {
                 return Ok(Some((entry.number(), base)));

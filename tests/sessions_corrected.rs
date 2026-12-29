@@ -1,0 +1,569 @@
+#![cfg(all(feature = "compute", feature = "sqlite"))]
+//! An evolution has evidence for occurrences that only wrong graphs had. Learning again
+//! cannot complete, and a corrected evolution begins from the rest under another name.
+#[allow(dead_code)]
+mod learning;
+#[allow(dead_code)]
+mod logged;
+#[path = "saved/scratch.rs"]
+mod scratch;
+
+use knotrail::{
+    compute::{tables::Failed, *},
+    ordered2::*,
+    Error, Pin,
+};
+use learning::{base, LIMITS};
+use logged::{seen, Bits, Pupil, PROMPT, RUNS, WAITS};
+use rusqlite::Connection;
+use scratch::Scratch;
+use std::{
+    collections::BTreeSet,
+    path::PathBuf,
+    sync::{atomic::Ordering::Relaxed, Arc, Mutex, MutexGuard},
+};
+
+const OLD: &str = "main";
+const NEW: &str = "corrected";
+const OTHER: &str = "other";
+const ROOMY: u64 = 1 << 24;
+const FREE: Budget = Budget::UNLIMITED;
+const VALUES: [f64; 6] = [1.0, 0.5, 0.375, 0.25, 0.75, 1.5];
+type Named = (u64, u64, Supply);
+
+/// Calls are counted for the whole process.
+fn alone() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+fn pupil(drift: u64) -> Pupil {
+    let ops = Pupil::default();
+    ops.drift.store(drift, Relaxed);
+    ops
+}
+struct Desk {
+    scratch: Scratch,
+    file: PathBuf,
+    repo: Repository,
+    store: Store<'static>,
+    sessions: Arc<Sessions<Bits>>,
+    first: Pin,
+}
+impl Desk {
+    fn new() -> Self {
+        let scratch = Scratch::new();
+        let file = scratch.0.join("graph");
+        let mut repo = Repository::create(&file, Durability::System).unwrap();
+        let first = commit(&Store::new(), &[], &base(0.0)).unwrap();
+        repo.publish("base", &first, &[]).unwrap();
+        Self {
+            store: repo.load(Verify::OnRead).unwrap(),
+            sessions: Arc::new(Sessions::of(&mut repo, Bits, ROOMY).unwrap()),
+            first: first.pin(),
+            file,
+            scratch,
+            repo,
+        }
+    }
+    /// Go on in a backup of the file.
+    fn move_to_backup(&mut self) {
+        self.file = self.scratch.0.join("backup");
+        self.repo = self.repo.backup(&self.file).unwrap();
+        self.sessions = Arc::new(Sessions::of(&mut self.repo, Bits, ROOMY).unwrap());
+    }
+    fn run(&self, sql: &str) {
+        let db = Connection::open(&self.file).unwrap();
+        db.execute_batch(sql).unwrap();
+    }
+    fn begun(&self, drift: u64) -> Evolution<Pupil> {
+        let graph = Graph::open(&self.store, self.first).unwrap();
+        Evolution::new(pupil(drift), &graph, LIMITS).unwrap()
+    }
+    /// What every evolution here is told, with corrections that have a place in each.
+    fn tell(&mut self, evolution: &mut Evolution<Pupil>, tick: u64, more: &[(u64, f64)]) {
+        let values = [(PROMPT, VALUES[tick as usize]), (WAITS, 1.0)];
+        let values = values.into_iter().chain(more.iter().copied());
+        let store = &mut self.store;
+        evolution.observe(store, values).unwrap();
+        match tick {
+            1 => _ = evolution.intervene(store, 1, PROMPT, Some(0.625)).unwrap(),
+            2 => _ = evolution.withdraw(store, 2, WAITS).unwrap(),
+            3 => {
+                evolution.intervene(store, 3, PROMPT, Some(9.0)).unwrap();
+                evolution.intervene(store, 3, PROMPT, None).unwrap();
+            }
+            _ => {}
+        }
+    }
+    fn right(&mut self) -> Evolution<Pupil> {
+        let mut right = self.begun(0);
+        (0..VALUES.len() as u64).for_each(|tick| self.tell(&mut right, tick, &[]));
+        right.settle(&self.store).unwrap();
+        right
+    }
+    fn save(&mut self, name: &str, evolution: &mut Evolution<Pupil>) -> Result<(), Failed> {
+        let sessions = self.sessions.clone();
+        sessions.save_evolution(&mut self.repo, name, evolution)
+    }
+    fn open(&mut self, name: &str) -> Evolution<Pupil> {
+        self.store = self.repo.load(Verify::OnRead).unwrap();
+        let (sessions, store) = (self.sessions.clone(), &mut self.store);
+        let opened = sessions.open_evolution(&self.repo, name, pupil(0), store, LIMITS);
+        opened.unwrap().unwrap()
+    }
+    fn log(&self, name: &str) -> Log {
+        self.sessions.log(&self.repo, name).unwrap().unwrap()
+    }
+    fn digests(&self, name: &str) -> Vec<Pin> {
+        let log = self.log(name);
+        log.entries().iter().map(|entry| entry.digest()).collect()
+    }
+    fn origin(&self, name: &str) -> Option<Origin> {
+        self.sessions.origin(&self.repo, name).unwrap()
+    }
+    /// Another evolution is saved and found to be wrong.
+    fn refute(&mut self, name: &str) {
+        let mut one = self.begun(1);
+        one.observe(&mut self.store, [(PROMPT, 1.0)]).unwrap();
+        one.settle(&self.store).unwrap();
+        self.save(name, &mut one).unwrap();
+        let checkpoint = one.checkpoint(&self.store, &Bits).unwrap();
+        let sessions = self.sessions.clone();
+        sessions
+            .save_evolution_checkpoint(&mut self.repo, name, &mut one, &checkpoint)
+            .unwrap();
+        let log = self.log(name);
+        let entry = log.entries().last().unwrap().number();
+        let mut store = self.repo.load(Verify::OnRead).unwrap();
+        let receipt = log.verify_evolution(entry, pupil(0), &Bits, &mut store, LIMITS, FREE);
+        let receipt = receipt.unwrap();
+        assert!(receipt.finding.is_some());
+        assert_eq!(one.admit(&receipt), Ok(true));
+        self.save(name, &mut one).unwrap();
+    }
+    fn begin(
+        &mut self,
+        without: &[Named],
+    ) -> Result<Corrected<Pupil>, Uncorrected<learning::Blown>> {
+        let (sessions, without) = (self.sessions.clone(), without.iter().copied());
+        let store = &mut self.store;
+        let begun = sessions.begin_corrected(&self.repo, OLD, without, pupil(0), store, LIMITS);
+        begun.map(Option::unwrap)
+    }
+}
+/// A desk with one that learned wrongly, was told of occurrences that only its graphs have,
+/// and is in doubt. With what the right graphs have no place for.
+fn stranded() -> (Desk, Vec<Named>) {
+    let mut found = (1..8).filter_map(|drift| {
+        let mut desk = Desk::new();
+        let right = desk.right();
+        let mut wrong = desk.begun(drift);
+        let mut named = vec![];
+        for tick in 0..VALUES.len() as u64 {
+            let there = ids(&desk.store, right.session().revision_at(tick).unwrap());
+            let here = ids(&desk.store, wrong.session().revision());
+            let only: Vec<u64> = here.difference(&there).copied().collect();
+            let more: Vec<_> = only.iter().map(|id| (*id, 0.5 + *id as f64)).collect();
+            desk.tell(&mut wrong, tick, &more);
+            named.extend(only.iter().map(|id| (tick, *id, Supply::Observation)));
+            // One is replaced too, and one is withdrawn.
+            if let Some(id) = only.first() {
+                let store = &mut desk.store;
+                wrong.intervene(store, tick, *id, Some(0.75)).unwrap();
+                named.push((tick, *id, Supply::Replacement));
+            }
+            if let Some(id) = only.last() {
+                wrong.withdraw(&mut desk.store, tick, *id).unwrap();
+            }
+        }
+        if named.len() < 4 {
+            return None;
+        }
+        wrong.settle(&desk.store).unwrap();
+        desk.save(OLD, &mut wrong).unwrap();
+        desk.refute(OTHER);
+        Some((desk, named))
+    });
+    found
+        .next()
+        .expect("no wrong graph has occurrences of its own")
+}
+fn ids(store: &Store<'_>, pin: Pin) -> BTreeSet<u64> {
+    let graph = Graph::open(store, pin).unwrap();
+    let has = |node: &u64| graph.occurrence(*node).unwrap().is_some();
+    logged::seen_ids().filter(has).collect()
+}
+fn commits(evolution: &Evolution<Pupil>) -> Vec<Pin> {
+    let session = evolution.session();
+    let ticks = (0..session.ticks()).map(|tick| session.revision_at(tick).unwrap());
+    ticks.chain([session.revision()]).collect()
+}
+fn names(all: &[Misplaced]) -> Vec<Named> {
+    all.iter()
+        .map(|one| (one.tick, one.node, one.supply))
+        .collect()
+}
+fn sorted(all: &[Named]) -> Vec<Named> {
+    let mut all = all.to_vec();
+    all.sort_unstable();
+    all
+}
+/// Learn again until all ticks are done, and return what has no place.
+fn learn(desk: &mut Desk, evolution: &mut Evolution<Pupil>) -> Vec<Misplaced> {
+    loop {
+        let relearned = evolution.learn_again(&mut desk.store).unwrap();
+        if relearned.done == relearned.ticks {
+            return relearned.misplaced;
+        }
+    }
+}
+/// Every one is named with its tick, its occurrence and the reason, and what was supplied
+/// can be read from the log. The evolution stays readable and in doubt.
+#[test]
+fn what_has_no_place_is_reported_exactly() {
+    let _alone = alone();
+    let (mut desk, expected) = stranded();
+    let mut old = desk.open(OLD);
+    let before = commits(&old);
+    let misplaced = learn(&mut desk, &mut old);
+    assert_eq!(sorted(&names(&misplaced)), sorted(&expected));
+    let log = desk.log(OLD);
+    for one in &misplaced {
+        assert_eq!(one.reason, NoPlace::NoOccurrence);
+        let said = one.to_string();
+        assert!(said.contains(&format!("of {} at tick {}", one.node, one.tick)));
+        let (entry, value) = log
+            .supplied(one.tick, one.node, one.supply)
+            .unwrap()
+            .unwrap();
+        let right = match one.supply {
+            Supply::Replacement => 0.75,
+            _ => 0.5 + one.node as f64,
+        };
+        assert_eq!(Bits.decode(value), Some(right));
+        assert_eq!(log.entries()[entry as usize].number(), entry);
+    }
+    // One that was taken back stands no more, and neither does what nobody supplied.
+    let nothing = [
+        (3, PROMPT, Supply::Replacement),
+        (0, 77, Supply::Observation),
+        (99, PROMPT, Supply::Observation),
+    ];
+    for (tick, node, supply) in nothing {
+        assert_eq!(log.supplied(tick, node, supply).unwrap(), None);
+    }
+    desk.save(OLD, &mut old).unwrap();
+    assert!(matches!(old.trust(), Trust::Relearning { .. }));
+    let old = desk.open(OLD);
+    assert_eq!(old.trust(), Trust::Doubtful);
+    assert_eq!(commits(&old), before);
+}
+/// It learns the graphs of one that never had that evidence, and the first one keeps every
+/// entry. That holds after a save, opening, a compaction and a backup.
+#[test]
+fn a_corrected_evolution_is_one_that_never_had_it() {
+    let _alone = alone();
+    let (mut desk, named) = stranded();
+    let mut right = desk.right();
+    let (entries, graphs) = (desk.digests(OLD), commits(&desk.open(OLD)));
+    let Corrected {
+        mut evolution,
+        left_out,
+        ..
+    } = desk.begin(&named).unwrap();
+    assert_eq!(sorted(&names(&left_out)), sorted(&named));
+    evolution.settle(&desk.store).unwrap();
+    assert_eq!(evolution.trust(), Trust::Unquestioned);
+    assert_eq!(seen(evolution.session()), seen(right.session()));
+    desk.save(NEW, &mut evolution).unwrap();
+    assert_eq!(evolution.trust(), Trust::Unquestioned);
+    let check = |desk: &mut Desk, right: &Evolution<Pupil>, at: &str| {
+        Repository::check_sessions(&desk.file).unwrap();
+        let mut opened = desk.open(NEW);
+        assert_eq!(opened.trust(), Trust::Unquestioned, "{at}");
+        opened.settle(&desk.store).unwrap();
+        assert_eq!(seen(opened.session()), seen(right.session()), "{at}");
+        assert_eq!(desk.digests(OLD), entries, "{at}");
+        let old = desk.open(OLD);
+        assert_eq!(
+            (old.trust(), commits(&old)),
+            (Trust::Doubtful, graphs.clone()),
+            "{at}"
+        );
+        let origin = desk.origin(NEW).unwrap();
+        assert_eq!(origin.name.as_deref(), Some(OLD), "{at}");
+        assert_eq!(origin.begin, entries[0], "{at}");
+        let last = (entries.len() as u64 - 1, *entries.last().unwrap());
+        assert_eq!(origin.last, Some(last), "{at}");
+        assert_eq!(origin.left_out.as_ref(), Some(&left_out), "{at}");
+        assert_eq!(desk.origin(OLD), None, "{at}");
+        opened
+    };
+    check(&mut desk, &right, "saved");
+    // The log alone gives the same, as any other does.
+    let mut store = desk.repo.load(Verify::OnRead).unwrap();
+    let log = desk.log(NEW);
+    let made = log
+        .evolution(pupil(0), &Bits, &mut store, LIMITS, FREE)
+        .unwrap();
+    assert_eq!(commits(&made), commits(&right));
+    desk.store = desk.repo.load(Verify::Now).unwrap();
+    desk.repo.compact(&desk.store, &[], 1 << 20).unwrap();
+    check(&mut desk, &right, "compacted");
+    desk.move_to_backup();
+    let mut opened = check(&mut desk, &right, "a backup");
+    // It goes on, and another process that saves it carries the origin on.
+    for evolution in [&mut opened, &mut right] {
+        evolution
+            .observe(&mut desk.store, [(PROMPT, 0.25)])
+            .unwrap();
+        evolution.settle(&desk.store).unwrap();
+    }
+    desk.save(NEW, &mut opened).unwrap();
+    check(&mut desk, &right, "one more tick");
+}
+/// Nothing goes without being named, and nothing goes that has a place. A refusal says all of
+/// it at once and writes nothing.
+#[test]
+fn what_is_named_has_to_be_what_has_no_place() {
+    let _alone = alone();
+    let (mut desk, named) = stranded();
+    let file = |desk: &Desk| (desk.digests(OLD), desk.repo.branches().unwrap());
+    let before = file(&desk);
+    let mut refused = |without: &[Named]| match desk.begin(without) {
+        Err(Uncorrected::Misnamed { unnamed, needless }) => (names(&unnamed), needless),
+        other => panic!("{other:?}"),
+    };
+    let (unnamed, needless) = refused(&[]);
+    assert_eq!((sorted(&unnamed), needless), (sorted(&named), vec![]));
+    let (unnamed, needless) = refused(&named[1..]);
+    assert_eq!((unnamed, needless), (vec![named[0]], vec![]));
+    // One has a place, one was taken back, and two were never supplied.
+    let odd = [
+        (0, PROMPT, Supply::Observation),
+        (3, PROMPT, Supply::Replacement),
+        (4, 77, Supply::Observation),
+        (99, PROMPT, Supply::Observation),
+    ];
+    let (unnamed, needless) = refused(&[&named[..], &odd].concat());
+    assert_eq!((unnamed, needless), (vec![], odd.to_vec()));
+    let (unnamed, needless) = refused(&odd[..1]);
+    assert_eq!(
+        (sorted(&unnamed), needless),
+        (sorted(&named), odd[..1].to_vec())
+    );
+    let said = desk.begin(&odd[..1]).unwrap_err().to_string();
+    assert!(
+        said.contains("tick 0") && said.contains(&named[0].1.to_string()),
+        "{said}"
+    );
+    assert_eq!(file(&desk), before);
+    let sessions = desk.sessions.clone();
+    assert_eq!(sessions.look(&desk.repo, NEW).unwrap(), None);
+    // Nor for one that is not in doubt, or not there.
+    let mut told = desk.begun(0);
+    sessions.begin_evolution(&desk.repo, &mut told).unwrap();
+    desk.tell(&mut told, 0, &[]);
+    desk.save("sound", &mut told).unwrap();
+    let store = &mut desk.store;
+    let made = sessions.begin_corrected(&desk.repo, "sound", [], pupil(0), store, LIMITS);
+    let unsupported = Refusal::Graph(Error::Unsupported);
+    assert!(
+        matches!(&made, Err(Uncorrected::Unopened(Unopened::Refused(why))) if *why == unsupported),
+        "{made:?}"
+    );
+    let made = sessions.begin_corrected(&desk.repo, "nobody", [], pupil(0), store, LIMITS);
+    assert!(made.unwrap().is_none());
+}
+/// It takes no shared result: it runs the same whether or not somebody saved all that it needs.
+#[test]
+fn nothing_is_taken_from_what_was_saved() {
+    let _alone = alone();
+    let (mut desk, named) = stranded();
+    let mut runs = vec![];
+    for name in [NEW, "again"] {
+        let before = RUNS.load(Relaxed);
+        let mut one = desk.begin(&named).unwrap().evolution;
+        one.settle(&desk.store).unwrap();
+        runs.push(RUNS.load(Relaxed) - before);
+        desk.save(name, &mut one).unwrap();
+        // The first one is shared from here on.
+        assert!(desk.sessions.held(&desk.repo).unwrap() > 0);
+    }
+    assert!(runs[0] > VALUES.len() as u64);
+    assert_eq!(runs[0], runs[1]);
+}
+/// A result is found to be wrong before the first save. That is saved and in doubt, and says
+/// where it comes from all the same. Learning again carries that on.
+#[test]
+fn a_refutation_before_the_first_save_keeps_the_origin() {
+    let _alone = alone();
+    let (mut desk, named) = stranded();
+    let right = desk.right();
+    let mut one = desk.begin(&named).unwrap().evolution;
+    desk.refute("third");
+    desk.save(NEW, &mut one).unwrap();
+    let origin = desk.origin(NEW).unwrap();
+    assert_eq!(names(origin.left_out.as_ref().unwrap()).len(), named.len());
+    let trust = |desk: &mut Desk| desk.open(NEW).trust();
+    assert_eq!(
+        (one.trust(), trust(&mut desk)),
+        (Trust::Doubtful, Trust::Doubtful)
+    );
+    // Nor if the list of refutations is made again.
+    desk.run("DELETE FROM knotrail_doubt WHERE owner=x''");
+    assert_eq!(trust(&mut desk), Trust::Doubtful);
+    desk.save(NEW, &mut one).unwrap();
+    assert_eq!(trust(&mut desk), Trust::Doubtful);
+    assert_eq!(desk.origin(NEW).as_ref(), Some(&origin));
+    // Another process does it, which knows the origin only from the row.
+    drop(one);
+    let mut opened = desk.open(NEW);
+    assert_eq!(learn(&mut desk, &mut opened), vec![]);
+    desk.save(NEW, &mut opened).unwrap();
+    assert_eq!(trust(&mut desk), Trust::Unquestioned);
+    assert_eq!(commits(&opened), commits(&right));
+    assert_eq!(desk.origin(NEW), Some(origin));
+}
+/// A row that vouches for nothing gives no trust where it is the only thing that is left.
+#[test]
+fn a_row_that_only_names_an_origin_gives_no_trust() {
+    let _alone = alone();
+    let (mut desk, named) = stranded();
+    let mut one = desk.begin(&named).unwrap().evolution;
+    desk.refute("third");
+    desk.save(NEW, &mut one).unwrap();
+    let db = Connection::open(&desk.file).unwrap();
+    let begin = desk.digests(NEW)[0];
+    let find = "SELECT content FROM knotrail_doubt WHERE owner=?1";
+    let content: Vec<u8> = db.query_row(find, [begin], |r| r.get(0)).unwrap();
+    // In a repository without a refutation, under the first entry of its session.
+    let mut clean = Desk::new();
+    let mut right = clean.right();
+    clean.save(NEW, &mut right).unwrap();
+    assert_eq!(clean.open(NEW).trust(), Trust::Unquestioned);
+    clean.run("DELETE FROM knotrail_doubt");
+    let owner = clean.digests(NEW)[0];
+    let digest = knotrail::pin(
+        &[
+            b"knotrail.doubt.1",
+            &32u64.to_le_bytes()[..],
+            &owner,
+            &content,
+        ]
+        .concat(),
+    );
+    let db = Connection::open(&clean.file).unwrap();
+    let add = "INSERT INTO knotrail_doubt VALUES(?1,?2,?3)";
+    db.execute(add, (owner, &content, digest)).unwrap();
+    assert_eq!(
+        clean.open(NEW).trust(),
+        Trust::Doubtful,
+        "nobody knows whether there was one"
+    );
+    // What it says of an origin belongs to another session.
+    let said = clean.sessions.origin(&clean.repo, NEW);
+    assert!(
+        matches!(said, Err(Failed::Store(Failure::Graph(Error::Damaged)))),
+        "{said:?}"
+    );
+}
+/// The row can be lost or damaged. Then the branch still says where it comes from, and
+/// nobody takes what was left out for nothing.
+#[test]
+fn a_lost_row_leaves_the_branch() {
+    let _alone = alone();
+    let (mut desk, named) = stranded();
+    let mut one = desk.begin(&named).unwrap().evolution;
+    desk.save(NEW, &mut one).unwrap();
+    drop(one);
+    let whole = desk.origin(NEW).unwrap();
+    // It has a digest of its own.
+    desk.run("UPDATE knotrail_doubt SET digest=zeroblob(32) WHERE owner<>x''");
+    assert_eq!(desk.origin(NEW).as_ref(), Some(&whole));
+    assert_eq!(desk.open(NEW).trust(), Trust::Doubtful);
+    let mut opened = desk.open(NEW);
+    learn(&mut desk, &mut opened);
+    desk.save(NEW, &mut opened).unwrap();
+    assert_eq!(
+        desk.origin(NEW).as_ref(),
+        Some(&whole),
+        "carried on from a damaged row"
+    );
+    desk.run("UPDATE knotrail_doubt SET content=x'00' WHERE owner<>x''");
+    let mut of_branch = whole;
+    (of_branch.last, of_branch.left_out) = (None, None);
+    assert_eq!(desk.origin(NEW).as_ref(), Some(&of_branch));
+    let begin = desk.repo.branches().unwrap();
+    let is_ours = |(name, _): &&(String, Pin)| name.starts_with("knotrail/corrected/");
+    let ours: Vec<_> = begin.iter().filter(is_ours).collect();
+    assert_eq!(ours.len(), 1);
+    assert_eq!(ours[0].1, desk.first);
+    desk.run("DROP TABLE knotrail_doubt");
+    assert_eq!(desk.origin(NEW), Some(of_branch));
+    let missing = desk.sessions.origin(&desk.repo, "nobody");
+    assert!(
+        matches!(missing, Err(Failed::Store(Failure::Graph(Error::Missing)))),
+        "{missing:?}"
+    );
+}
+/// The old name is taken, and so can be that of the branch. Nothing is written then.
+#[test]
+fn a_taken_name_is_refused_and_overwrites_nothing() {
+    let _alone = alone();
+    let (mut desk, named) = stranded();
+    let copy = desk.scratch.0.join("copy");
+    let mut twin = desk.repo.backup(&copy).unwrap();
+    let mut one = desk.begin(&named).unwrap().evolution;
+    let before = (desk.digests(OLD), desk.repo.branches().unwrap());
+    let is_stale = |saved: Result<(), Failed>| {
+        let is = matches!(saved, Err(Failed::Store(Failure::Graph(Error::Stale))));
+        assert!(is, "{saved:?}");
+    };
+    is_stale(desk.save(OLD, &mut one));
+    assert_eq!((desk.digests(OLD), desk.repo.branches().unwrap()), before);
+    desk.save(NEW, &mut one).unwrap();
+    let is_ours = |name: &String| name.starts_with("knotrail/corrected/");
+    let mut heads = desk
+        .repo
+        .branches()
+        .unwrap()
+        .into_iter()
+        .map(|(name, _)| name);
+    let branch = heads.find(is_ours).unwrap();
+    // The same in a copy, where somebody has a branch of that name.
+    twin.branch(&branch, "base").unwrap();
+    desk.repo = twin;
+    desk.sessions = Arc::new(Sessions::of(&mut desk.repo, Bits, ROOMY).unwrap());
+    desk.store = desk.repo.load(Verify::OnRead).unwrap();
+    let mut one = desk.begin(&named).unwrap().evolution;
+    let before = desk.repo.branches().unwrap();
+    is_stale(desk.save(NEW, &mut one));
+    assert_eq!(desk.repo.branches().unwrap(), before);
+    assert_eq!(desk.sessions.look(&desk.repo, NEW).unwrap(), None);
+    desk.save("another", &mut one).unwrap();
+    assert_eq!(desk.origin("another").unwrap().name.as_deref(), Some(OLD));
+}
+/// The old one goes on being doubtful when somebody saves it, and says so. An error on the
+/// way leaves nothing behind.
+#[test]
+fn a_call_that_is_stopped_leaves_nothing() {
+    let _alone = alone();
+    let (mut desk, named) = stranded();
+    let sessions = desk.sessions.clone();
+    let before = (desk.digests(OLD), desk.repo.branches().unwrap());
+    let options = Options {
+        budget: Budget {
+            stop: Some(Arc::new(|| true)),
+            ..FREE
+        },
+        ..LIMITS
+    };
+    let without = named.iter().copied();
+    let store = &mut desk.store;
+    let made = sessions.begin_corrected(&desk.repo, OLD, without, pupil(0), store, options);
+    assert!(matches!(made, Err(Uncorrected::Unopened(_))));
+    assert_eq!((desk.digests(OLD), desk.repo.branches().unwrap()), before);
+    let mut one = desk.begin(&named).unwrap().evolution;
+    desk.save(NEW, &mut one).unwrap();
+}
