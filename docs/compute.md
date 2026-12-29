@@ -300,7 +300,7 @@ What a trial costs follows from what the change reaches, not from the size of th
 
 | | |
 |---|---|
-| What it keeps | Only the commit that the session followed when the probe began, up to about 16 MiB. What finds no room is read each time |
+| What it keeps | Only the commit that the session followed when the probe began, up to about 16 MiB for each session. What finds no room is read each time. The very first tick keeps nothing, since it reads the whole graph once. No option sets the size, and nothing reports it |
 | When it goes | When a probe begins on another commit, or with the session. It stays in memory after a probe |
 | What a budget says | The same as without it. Every read is charged, and the stop is asked as often |
 | What is not noticed | Damage to the store in something that was already kept. `Session::check` reads operations and their uses from the store again |
