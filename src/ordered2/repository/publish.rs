@@ -61,8 +61,14 @@ impl<'t> Contents<'t> {
         let listing = Listing::read(tx, files, Listing::default(), |_| true)?;
         Ok(Self { tx, listing })
     }
+    /// Whether it is found. If not, writing it again does no harm.
     fn has(&mut self, id: &Pin) -> Result<bool, Failure> {
         Ok(self.listing.find(self.tx, id)?.is_some())
+    }
+    /// Whether it is not there, for whoever refuses something for that reason. A damaged
+    /// directory that could hide it is an error.
+    fn lacks(&mut self, id: &Pin) -> Result<bool, Failure> {
+        Ok(self.listing.find_surely(self.tx, id)?.is_none())
     }
     /// How many commits this one reaches, itself included.
     fn count(&mut self, commit: Pin) -> Result<i64, Failure> {
@@ -87,7 +93,7 @@ fn lacking(
     }
     let mut here = Contents::of(tx, files)?;
     for parent in others {
-        if !here.has(parent)? {
+        if here.lacks(parent)? {
             return Err(Error::Missing.into());
         }
     }
@@ -166,7 +172,7 @@ fn write_commits(
         added.insert(commit.pin());
     }
     for pin in named {
-        if !added.contains(pin) && !here.has(pin)? {
+        if !added.contains(pin) && here.lacks(pin)? {
             return Ok(Some(*pin));
         }
     }
@@ -180,7 +186,7 @@ fn write_commits(
 #[cfg(feature = "compute")]
 fn advance(tx: &Transaction<'_>, files: &Files, branch: &str, to: Pin) -> Result<(), Failure> {
     let mut here = Contents::of(tx, files)?;
-    if !here.has(&to)? {
+    if here.lacks(&to)? {
         return Err(Error::Missing.into());
     }
     let Some(from) = heads::tip(tx, branch)? else {
@@ -258,7 +264,7 @@ impl Repository {
             }
             if let Some((branch, at)) = kept {
                 let mut here = Contents::of(tx, &files)?;
-                if !here.has(&at)? {
+                if here.lacks(&at)? {
                     return Err(absent(at));
                 }
                 let commits = here.count(at)?;
@@ -349,7 +355,7 @@ impl Repository {
         let files = self.files.clone();
         self.transact(|tx| {
             let mut here = Contents::of(tx, &files)?;
-            if !here.has(&commit)? {
+            if here.lacks(&commit)? {
                 return Err(Error::Missing.into());
             }
             let commits = here.count(commit)?;
