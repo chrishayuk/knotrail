@@ -656,7 +656,8 @@ mod tests {
             let set = "UPDATE knotrail_derived SET digest=?2 WHERE session=?1";
             db.execute(set, params![session, digest]).unwrap();
         };
-        (of(1, counted), of(RESULTS, [8; 32]));
+        of(1, counted);
+        of(RESULTS, [8; 32]);
         let known = list(&[(1, 1)]);
         let write = |results, list: &List| {
             let list = List(list.0.clone());
