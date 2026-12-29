@@ -292,9 +292,8 @@ impl<O: Operations> Session<O> {
         let mut trace = Trace::default();
         for (place, done) in fresh {
             trace.record(place, &done);
-            self.state.unmark(place);
             let (kept, provenance) = (done.kept, done.provenance);
-            self.keep(place, Some(Placed { kept, provenance }));
+            self.establish_at(place, Placed { kept, provenance });
         }
         Ok(trace)
     }
