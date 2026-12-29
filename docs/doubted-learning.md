@@ -47,7 +47,7 @@ T2. A session has one row, under the digest of its first entry: number and diges
 
 T3. It counts only if both entries are in the log, the last one is the last of the log, and F is the F of now. For an evolution the entry of recovery is a `Rebase` from tick 0 or the first entry. **Lost, damaged or out of date, it costs learning again and never gives trust.**
 
-T4. If only the row in `knotrail_derived` differs, the session gives up its placed results and stays as it is.
+T4. If only the row in `knotrail_derived` differs, the session gives up its placed results and stays as it is. So it does if the tally of the results is not the one of the last save that knew of the refutations (N4): v0.9.0 replaces a result in its place, and the placed rows of others that name it do not change.
 
 T5. The repository has one row: the list of E2, F, the sum over the list of sessions, and the tally of the results. v0.9.0 changes both sums with whatever it writes. So a save reads one row to see whether F has to be found anew. A sum or tally that is missing or damaged counts as a different one. **Whoever writes a new one has compared the old one in the same transaction.**
 
@@ -61,7 +61,7 @@ N2. What can skip this is `PRAGMA data_version`, read inside the transaction, to
 
 N3. If F changed, the session is Doubtful from then on and says so.
 
-N4. If F is the same and the tally of the results is not, somebody wrote who does not know this. Then the lookup finds nothing and the session computes. It stays Current, since everything that it took before was compared. It vouches for no shared result.
+N4. If F is the same and the tally of the results is not, somebody wrote who does not know this. Then the lookup finds nothing and the session computes. It stays Current, since everything that it took before was compared. It vouches for no shared result. Opening asks the same (T4).
 
 N5. A session that neither saves nor looks anything up is not told. The documents say so. They also say that after a refutation every process should move to v0.10: beside v0.9.0 it is safe and shares nothing.
 

@@ -100,6 +100,8 @@ pub const PLACED_FROM: &str =
 pub const PLACED_UNTIL: &str = "SELECT first FROM knotrail_placed INDEXED BY knotrail_placed_until
      WHERE until=?1 AND session=?2 AND node=?3 AND first<?4";
 pub const OLDEST_PLACED: &str = placed!("ORDER BY p.until LIMIT 1");
+/// Every row that names a result. No index has them.
+pub const PLACED_NAMING: &str = placed!("WHERE p.result=?1");
 pub const ADD_PLACED: &str =
     "INSERT INTO knotrail_placed(session,node,first,until,provenance,digest,result)
      VALUES(?1,?2,?3,?4,?5,?6,?7)";
@@ -117,6 +119,7 @@ pub const RESULTS: &str =
 pub const ADD_RESULT: &str =
     "INSERT INTO knotrail_result(cause,codec,kind,identity,value,digest,holders)
      VALUES(?1,?2,?3,?4,?5,?6,0)";
+pub const DROP_RESULT: &str = "DELETE FROM knotrail_result WHERE number=?1";
 pub const HOLD: &str = "UPDATE knotrail_result SET holders=holders+?2 WHERE number=?1";
 /// Numbers go up, so the lowest is the oldest.
 pub const DROP_FREE: &str = "DELETE FROM knotrail_result WHERE number=(
