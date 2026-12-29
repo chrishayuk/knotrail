@@ -369,6 +369,35 @@ pub(super) fn recovered(
         None => None,
     })
 }
+/// Whether the recovery of a session names this count of its rows and this end of its log, and
+/// the shared results are still those of the refutations that it knows. Asked before anything
+/// is written about either.
+pub(super) fn speaks_for(
+    tx: &Connection,
+    id: i64,
+    last: Pin,
+    derived: Pin,
+) -> Result<bool, Failed> {
+    let begin = digest_at(tx, id, 0)?;
+    let found = begin.map(|begin| saved(tx, &begin)).transpose()?.flatten();
+    let is_named = |row: &Recovery| row.last.1 == last && row.derived == Some(derived);
+    match found.filter(is_named) {
+        // The count can be made up here, for one whose log is damaged.
+        Some(row) => Ok(derived_digest(tx, id)? == Some(derived) && is_vouched(tx, row.refuted)?),
+        None => Ok(false),
+    }
+}
+/// Some rows of a session were dropped for want of room, and are counted. Only after
+/// [`speaks_for`] was true in this transaction: **nothing becomes trusted here, it only stays
+/// so.** The rest of the row is as it was.
+pub(super) fn carry(tx: &Connection, id: i64, derived: Pin) -> Result<(), Failed> {
+    let begin = digest_at(tx, id, 0)?.ok_or(Failed::Session)?;
+    let content = row_of(tx, &begin)?.ok_or(Failed::Session)?;
+    let mut row = Recovery::of(&content).ok_or(Failed::Session)?;
+    let origin = &content[row.write().len()..];
+    row.derived = Some(derived);
+    set_row(tx, &begin, &[&row.write(), origin].concat())
+}
 /// The entry that [`recovered`] is going to look for, for whoever reads a log and keeps only
 /// some entries. This decides nothing.
 pub(super) fn marked(tx: &Connection, begin: &Pin) -> Result<Option<u64>, Failed> {
@@ -612,6 +641,71 @@ mod tests {
         }
         write(&known, Some([9; 32]));
         assert!(!is_vouched(&db, refuted).unwrap(), "other results");
+    }
+    /// Whoever drops rows of another session carries its recovery along only if everything
+    /// that it names was so until then. The rest of the row stays.
+    #[test]
+    fn a_recovery_is_carried_only_if_it_was_right() {
+        let db = Connection::open_in_memory().unwrap();
+        let tables = "CREATE TABLE knotrail_derived(session INTEGER PRIMARY KEY, digest BLOB);
+             CREATE TABLE knotrail_log(session, number, digest);
+             INSERT INTO knotrail_derived VALUES(0,zeroblob(32)),(1,zeroblob(32))";
+        db.execute_batch(tables).unwrap();
+        let (begin, last, counted) = ([1; 32], [2; 32], [3; 32]);
+        let of = |session: i64, digest: Pin| {
+            let set = "UPDATE knotrail_derived SET digest=?2 WHERE session=?1";
+            db.execute(set, params![session, digest]).unwrap();
+        };
+        (of(1, counted), of(RESULTS, [8; 32]));
+        let known = list(&[(1, 1)]);
+        let write = |results, list: &List| {
+            let list = List(list.0.clone());
+            let kept = Kept {
+                sessions: [7; 32],
+                results: Some(results),
+                list,
+            };
+            set_row(&db, REPOSITORY, &kept.write()).unwrap();
+        };
+        write([8; 32], &known);
+        let row = |derived| Recovery {
+            at: (3, [4; 32]),
+            last: (5, last),
+            refuted: known.digest(),
+            derived,
+            old: Some([6; 32]),
+        };
+        let right = [&row(Some(counted)).write()[..], b"origin"].concat();
+        set_row(&db, &begin, &right).unwrap();
+        let is_right = || speaks_for(&db, 1, last, counted).unwrap();
+        assert!(!is_right(), "a log without a first entry");
+        db.execute("INSERT INTO knotrail_log VALUES(1,0,?1)", [begin])
+            .unwrap();
+        assert!(is_right());
+        assert!(!speaks_for(&db, 1, [9; 32], counted).unwrap(), "the log");
+        assert!(!speaks_for(&db, 1, last, [9; 32]).unwrap(), "the count");
+        of(1, [9; 32]);
+        assert!(!is_right(), "a count that was made up");
+        of(1, counted);
+        of(RESULTS, [9; 32]);
+        assert!(!is_right(), "other results");
+        of(RESULTS, [8; 32]);
+        write([8; 32], &list(&[(1, 2)]));
+        assert!(!is_right(), "another refutation");
+        write([8; 32], &known);
+        for other in [
+            row(Some([9; 32])).write(),
+            row(None).write(),
+            Recovery::none(),
+        ] {
+            set_row(&db, &begin, &other).unwrap();
+            assert!(!is_right());
+        }
+        set_row(&db, &begin, &right).unwrap();
+        assert!(is_right());
+        carry(&db, 1, [9; 32]).unwrap();
+        let now = row_of(&db, &begin).unwrap().unwrap();
+        assert_eq!(now, [&row(Some([9; 32])).write()[..], b"origin"].concat());
     }
     #[test]
     fn a_row_that_was_cut_is_not_read() {

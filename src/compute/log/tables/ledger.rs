@@ -8,6 +8,7 @@
 //! each statement has to change as many as it should. If the tables contradict
 //! themselves, this is refused as [`Failed::Derived`].
 use super::{
+    doubt,
     gate::{Gate, Sound},
     owed::{has_list, LISTED},
     results, sql,
@@ -270,6 +271,9 @@ pub(in crate::compute) struct Ledger<'t> {
     own: Option<(i64, Own)>,
     /// Whole results of which this save has another value, with what counts them.
     contradicted: BTreeMap<i64, (Pin, u64)>,
+    /// Sessions that lost rows for want of room, and whether what says that they recovered
+    /// was right about their rows until then.
+    short: BTreeMap<i64, bool>,
     /// Bytes of all of it.
     held: i64,
     /// Bytes written, rows added and results added.
@@ -320,6 +324,7 @@ impl<'t> Ledger<'t> {
             is_part: true,
             own: None,
             contradicted: BTreeMap::new(),
+            short: BTreeMap::new(),
             written: (0, 0, 0),
         })
     }
@@ -356,6 +361,7 @@ impl<'t> Ledger<'t> {
             is_part: false,
             own: None,
             contradicted: BTreeMap::new(),
+            short: BTreeMap::new(),
             before,
             written: (0, 0, 0),
         };
@@ -436,6 +442,12 @@ impl<'t> Ledger<'t> {
                     turn, rows, bytes, ..
                 } = *tally;
                 set.execute(params![owner, turn, rows, sum, bytes, tally.gaps, digest])?;
+                // Whoever saved this session itself says anew whether it is trusted.
+                let is_other = self.before.get(owner).copied().flatten();
+                let is_other = is_other.is_some_and(|before| before.turn == turn);
+                if is_other && self.short.get(owner) == Some(&true) {
+                    doubt::carry(self.tx, *owner, digest)?;
+                }
             }
         }
         Ok(())
@@ -818,9 +830,24 @@ impl<'t> Ledger<'t> {
                 break;
             };
             self.ask(session)?;
+            if !self.short.contains_key(&session) {
+                let is_right = self.is_recovery_right(session)?;
+                self.short.insert(session, is_right);
+            }
             self.drop_row(session, node as Id, &row)?;
             self.add_gap(session)?;
         }
         Ok(())
+    }
+    /// Whether the recovery of a session speaks for the rows that are counted now. If this save
+    /// did anything else to them, such as drop one whose result was contradicted, the file has
+    /// another count and it does not.
+    fn is_recovery_right(&self, session: i64) -> Result<bool, Failed> {
+        let mut last = self.tx.prepare_cached(sql::LAST_OF)?;
+        let last: Option<Pin> = last.query_row([session], |r| r.get(0)).optional()?;
+        last.map_or(Ok(false), |last| {
+            let counted = seal(session, &last, &self.tally(session));
+            doubt::speaks_for(self.tx, session, last, counted)
+        })
     }
 }
