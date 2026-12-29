@@ -3,6 +3,12 @@
 //! after many ticks. It may grow by a fixed number of bytes for each tick, which stand
 //! for its commit and its entry, and never by what was observed or computed there.
 //!
+//! **Windows into the directories of segments are counted apart.** At most 32 of each
+//! segment are held, and there are more segments after more commits until sixteen of them
+//! are joined. So their number goes up and down with the length: opening took 2.1 MB
+//! after 4,000 ticks and 1.7 MB after 6,000. Between any two lengths that says nothing
+//! about what each tick takes.
+//!
 //! SQLite asks for its memory itself, so that is not counted here.
 #[path = "saved/scratch.rs"]
 mod scratch;
@@ -20,22 +26,34 @@ struct Counting;
 thread_local! {
     static LIVE: Cell<isize> = const { Cell::new(0) };
     static PEAK: Cell<isize> = const { Cell::new(0) };
+    static WINDOWS: Cell<isize> = const { Cell::new(0) };
+    static MOST_WINDOWS: Cell<isize> = const { Cell::new(0) };
 }
-fn count(bytes: isize) {
+/// A window has this size, and nothing else has. If that changes, windows count as the
+/// rest, and the test fails.
+const WINDOW: usize = 4_032;
+/// So many are held of one segment, and one more is read before another one goes.
+const OF_SEGMENT: isize = 32;
+
+fn count(size: usize, times: isize) {
+    let (live, peak, by) = match size {
+        WINDOW => (&WINDOWS, &MOST_WINDOWS, times),
+        _ => (&LIVE, &PEAK, times * size as isize),
+    };
     // A thread that ends has nothing to count any more.
-    _ = LIVE.try_with(|live| {
-        live.set(live.get() + bytes);
-        _ = PEAK.try_with(|peak| peak.set(peak.get().max(live.get())));
+    _ = live.try_with(|live| {
+        live.set(live.get() + by);
+        _ = peak.try_with(|peak| peak.set(peak.get().max(live.get())));
     });
 }
 // SAFETY: every call is passed on to the system's allocator unchanged.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        count(layout.size() as isize);
+        count(layout.size(), 1);
         System.alloc(layout)
     }
     unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
-        count(-(layout.size() as isize));
+        count(layout.size(), -1);
         System.dealloc(pointer, layout);
     }
 }
@@ -56,8 +74,10 @@ const SAVE_EVERY: u64 = 10;
 const ROOM: u64 = 1 << 32;
 const GRAPH: usize = 64_000;
 /// Commit, number and digest of an entry are 72 bytes. While opening, the commits are
-/// there up to three times, and lists grow by doubling.
-const EACH_TICK: isize = 400;
+/// there up to three times, and each list has room for an eighth more.
+const EACH_TICK: isize = 260;
+/// Checkpoints name the commits again, and one is read at a time.
+const WITH_CHECKPOINTS: isize = 400;
 const FEW: u64 = 500;
 const MANY: u64 = 2_000;
 
@@ -184,7 +204,7 @@ fn train(repo: &mut Repository, plan: Plan, ticks: u64) {
         }
     }
 }
-/// The most that opening had in memory beyond what was there before.
+/// The most that opening had in memory beyond what was there before, without windows.
 fn opening(plan: Plan, ticks: u64) -> isize {
     let scratch = Scratch::new();
     let file = scratch.0.join("graph");
@@ -197,10 +217,18 @@ fn opening(plan: Plan, ticks: u64) -> isize {
     let mut store = repo.load(Verify::OnRead).unwrap();
     store.hold_at_most(GRAPH);
     let sessions = Arc::new(Sessions::of(&mut repo, Bits, ROOM).unwrap());
-    let before = LIVE.get();
+    let db = rusqlite::Connection::open(&file).unwrap();
+    let count = "SELECT count(*) FROM knotrail_segment";
+    let segments: i64 = db.query_row(count, [], |r| r.get(0)).unwrap();
+    drop(db);
+    let (before, windows) = (LIVE.get(), WINDOWS.get());
     PEAK.set(before);
+    MOST_WINDOWS.set(windows);
     let opened = sessions.open_evolution(&repo, NAME, Rules, &mut store, limits());
     let peak = PEAK.get() - before;
+    let windows = MOST_WINDOWS.get() - windows;
+    println!("{ticks} ticks: {windows} windows of {segments} segments");
+    assert!(windows > 0 && windows <= OF_SEGMENT * segments as isize + 1);
     let mut evolution = opened.unwrap().unwrap();
     assert_eq!(evolution.session().ticks(), ticks);
     // It goes on as if nothing had happened.
@@ -229,7 +257,11 @@ fn opening_takes_no_memory_for_what_was_observed_or_computed() {
         let (few, many) = (opening(plan, FEW), opening(plan, MANY));
         let each = (many - few) / (MANY - FEW) as isize;
         println!("{plan:?}: {few} and {many} bytes at most, {each} a tick");
-        if each > EACH_TICK {
+        let most = match checkpoints {
+            Some(_) => WITH_CHECKPOINTS,
+            None => EACH_TICK,
+        };
+        if each > most {
             too_much.push((plan, each));
         }
     }
