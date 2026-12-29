@@ -482,6 +482,102 @@ fn a_sound_file_is_not_checked_whatever_is_saved_and_published() {
         desk.audit("mine").unwrap();
     }
 }
+/// v0.9.0 has neither table. The first save makes both, before the pages are known, so that
+/// the file is not checked for the change of the tables, neither then nor later.
+#[test]
+fn a_file_of_before_is_not_checked_when_it_gets_its_new_tables() {
+    let mut desk = Desk::new(ROOMY);
+    let mut mine = desk.begin();
+    desk.many("mine", &mut mine, 0);
+    let file = desk.dir.join("graph");
+    let has = || {
+        let find = "SELECT count(*) FROM sqlite_schema
+            WHERE name IN ('knotrail_doubt','knotrail_dropped')";
+        let db = rusqlite::Connection::open(&file).unwrap();
+        db.query_row(find, [], |r| r.get::<_, i64>(0)).unwrap()
+    };
+    assert_eq!(has(), 2);
+    let old = rusqlite::Connection::open(&file).unwrap();
+    old.execute_batch("DROP TABLE knotrail_doubt; DROP TABLE knotrail_dropped")
+        .unwrap();
+    drop(old);
+    desk.repo = Repository::open(&file, Durability::System).unwrap();
+    desk.sessions = Arc::new(Sessions::of(&mut desk.repo, Bytes, ROOMY).unwrap());
+    let opened = desk
+        .sessions
+        .open(&desk.repo, "mine", Given, &desk.store, Options::DEFAULT);
+    let mut mine = opened.unwrap().unwrap();
+    desk.repo.looked();
+    desk.tell(&mut mine, 100);
+    desk.save("mine", &mut mine).unwrap();
+    assert_eq!(has(), 2);
+    // Looking from outside ends the map, so nobody does until the end.
+    (0..10).for_each(|n| desk.many("mine", &mut mine, 200 + n));
+    assert!(desk.repo.has_map());
+    let [all, strange] = desk.repo.looked();
+    assert!(all > 20 && strange == 0, "{all} {strange}");
+}
+/// What the broken operation makes of the same.
+struct Broken;
+impl Operations for Broken {
+    type Value = u64;
+    type Error = ();
+    fn version(&self) -> Pin {
+        Given.version()
+    }
+    fn run(&self, call: Call<'_, u64>) -> Result<u64, ()> {
+        Ok(call.observed.copied().unwrap_or(0) + 1_000_000)
+    }
+    fn identity(&self, value: &u64) -> Pin {
+        Given.identity(value)
+    }
+}
+/// Two sessions have another value of the same cause. The save that meets it drops the rows
+/// of the other one, whose count it did not read at its beginning.
+#[test]
+fn a_contradiction_changes_the_count_of_a_session_that_was_not_read() {
+    let mut desk = Desk::new(ROOMY);
+    let mut theirs = desk.begin();
+    desk.many("theirs", &mut theirs, 0);
+    desk.many("theirs", &mut theirs, 7_000);
+    let mut mine = Session::new(Broken, &desk.graph(), Options::DEFAULT).unwrap();
+    let results = |desk: &Desk| -> i64 {
+        let count = |tx: &rusqlite::Transaction<'_>| {
+            let count = "SELECT count(*) FROM knotrail_result";
+            tx.query_row(count, [], |r| r.get(0)).map_err(Failure::from)
+        };
+        desk.repo.read(count).unwrap()
+    };
+    let mut met = 0;
+    for value in (500..540).chain(7_000..7_008) {
+        mine.observe(&desk.graph(), [(1, value)]).unwrap();
+        // Then only the counts of the results and of the own session are read.
+        let is_part = desk.repo.has_map();
+        let before = results(&desk);
+        desk.sessions
+            .save(&mut desk.repo, "mine", &mut mine)
+            .unwrap();
+        if value >= 7_000 {
+            assert!(is_part && results(&desk) == before - 1, "{value}");
+            met += 1;
+        }
+        desk.audit("theirs").unwrap();
+        desk.audit("mine").unwrap();
+    }
+    assert_eq!(met, SAVES);
+    // Whoever reads all counts finds what is there.
+    let sum = desk.repo.read(|tx| held(tx)).unwrap();
+    desk.repo = Repository::open(&desk.dir.join("graph"), Durability::System).unwrap();
+    assert_eq!(desk.repo.read(|tx| held(tx)).unwrap(), sum);
+    assert!(desk.repo.read(tables::damage).unwrap().is_none());
+    let opened = desk
+        .sessions
+        .open(&desk.repo, "theirs", Given, &desk.store, Options::DEFAULT);
+    let mut opened = opened.unwrap().unwrap();
+    assert_eq!(opened.value(8, 1), None);
+    opened.settle(&desk.graph()).unwrap();
+    assert_eq!(opened.value(8, 1), Some(&7_000));
+}
 /// It has pages in it that never were in the file, and may lack others.
 #[test]
 fn a_map_made_in_a_transaction_that_is_taken_back_is_forgotten() {
