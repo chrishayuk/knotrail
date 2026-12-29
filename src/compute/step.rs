@@ -10,7 +10,7 @@ use super::{
     revisions::{Graphs, Opened},
     rows::Known,
     stale::Stale,
-    timeline::{Held, Kept, Timeline},
+    timeline::{Held, Kept, Placed, Timeline},
     topics::{Found, Topics},
     unread::{Seen, Slots},
     window::Choice,
@@ -36,6 +36,8 @@ pub(super) struct Context<'p, 'g, O: Operations> {
     pub stale: &'p Stale,
     /// What is restored and not computed for the call.
     pub lost: Option<&'p Lost>,
+    /// See [`super::state::State::replaced`].
+    pub replaced: Option<&'p Fresh<O::Value>>,
     pub ran: &'p Ran,
     /// Whether this only takes in results beforehand. Then what may never have run does not
     /// run now either.
@@ -93,6 +95,19 @@ pub(super) struct Done<V> {
     pub work: Work,
     /// See [`Ready::read`].
     pub read: Vec<Place>,
+}
+impl<V> Done<V> {
+    /// One that nobody has to establish.
+    pub fn known(placed: Placed<V>) -> Self {
+        Self {
+            kept: placed.kept,
+            provenance: placed.provenance,
+            outcome: Outcome::SameCause,
+            took: None,
+            work: Work::default(),
+            read: vec![],
+        }
+    }
 }
 impl<V> Clone for Done<V> {
     fn clone(&self) -> Self {
@@ -266,6 +281,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             results: &nothing.results,
             stale: &nothing.stale,
             lost: None,
+            replaced: None,
             memo: &nothing.memo,
             saved: None,
             shares: false,
@@ -298,7 +314,8 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         fresh: &'k Fresh<O::Value>,
         place: Place,
     ) -> Option<(&'k Kept<O::Value>, Pin)> {
-        if let Some(done) = fresh.get(&place) {
+        let replaced = || self.replaced.and_then(|replaced| replaced.get(&place));
+        if let Some(done) = fresh.get(&place).or_else(replaced) {
             return Some((&done.kept, done.provenance));
         }
         if self.stale.contains(place) {

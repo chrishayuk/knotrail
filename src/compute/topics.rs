@@ -52,7 +52,7 @@ impl Block {
 }
 /// Pairs of occurrences and topics, found from either side. Finding who has a
 /// topic at a tick costs what is found, however many had it at another one.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Index {
     /// By occurrence and first tick. Spans do not overlap, and none is empty.
     spans: BTreeMap<(Id, u64), (u64, Set)>,
@@ -213,7 +213,7 @@ pub(super) struct Before {
     watches: Option<Vec<Span>>,
 }
 /// Agrees at every tick with the commit that the tick runs on.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Topics {
     found: Index,
     watchers: Index,
