@@ -22,7 +22,7 @@ Knotrail can stop a session and go on in another process as if nothing had happe
 | A cache whose loss costs only time | Nowhere |
 | What a call has cost, if it is only reported | Nowhere. If it steers a later decision, it is a statistic, see above |
 
-Budgets in `Options` count one call and start again at the next, so there is nothing to restore. **But a limit also decides which corrections are accepted.** The log does not record yet under which limits a call was accepted, so a consumer that holds a corrected step to its old limit keeps that limit in a result or an observation of the step. Recording it with the call is planned.
+Budgets in `Options` count one call and start again at the next, so there is nothing to restore. **But a limit also decides which corrections are accepted.** Since v0.9.0 the log [records the logical limit](session-format.md) under which each call was accepted, but it is only stored and read back. No call is held to it. So a consumer that holds a corrected step to its old limit still keeps that limit in a result or an observation of the step.
 
 ## What to declare
 
