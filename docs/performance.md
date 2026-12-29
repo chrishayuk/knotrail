@@ -294,7 +294,21 @@ The 100 MB are short peaks when segments are joined, which no limit bounds.
 
 - **A correction behind `held_ticks` is the price of the limit.** Here the total goes on from its own value, so everything from the first tick on is computed again, however few results change. Without a limit that correction took about two thousand times less. [What helps against that](compute.md#limits-on-memory).
 - **A tick by itself costs more with limits, and here the saves make up for it.** Without its save it took 1.9 million instructions in v0.9.0 and 2.5 with limits in the first 10,000 ticks, and 2.4 and 4.4 in the last.
-- **Opening takes more, and the longer the session the more.** It read 30.6 GB from files, much of it the same bytes again, against 1.0 in v0.9.0.
+- **Opening takes more with so tight a limit.** It read 30.6 GB from files, much of it the same bytes again, against 1.0 in v0.9.0. The 4 MB for the graph leave too little room for the directories that say where 384,000 objects lie. Without that limit it is 1.1 GB, and a larger one is in between.
+
+**Two plans that do not learn,** with the same limits, the same graph for the rest and no corrections on the way. In the dense one all 64 cells are observed at each tick. The other observes four, as above, and makes a checkpoint every 100 ticks:
+
+| | Dense, v0.9.0 | Dense, with limits | Checkpoints, v0.9.0 | Checkpoints, with limits |
+|---|---:|---:|---:|---:|
+| Most memory in training, MB | 2,283 | 32 | 253 | 84 |
+| Most memory in opening, MB | 739 | 44 | 276 | 48 |
+| Most memory in a correction of the first tick and its save, MB | 7,865 | 67 | 605 | 74 |
+| Training, thousand million instructions | 3,698 | 2,206 | 13,116 | 12,719 |
+| Opening | 17.9 | 14.5 | 43.0 | 5.5 |
+| Correction 1,000 ticks back | 0.12 | **435** | 0.12 | **40** |
+| Correction of the first tick | 409 | 441 | 26 | 41 |
+
+**Regular checkpoints get dearer the longer the history is, in both versions.** Training to 50,000 ticks took 1,889 thousand million instructions in v0.9.0 and 1,782 with limits, and to 100,000 ticks 13,116 and 12,719, about seven times as much. The cause is not known yet. So with a history that long, make checkpoints seldom.
 
 Each was run once, on a shared Mac with a load of 20 to 37, so there are no times here. Instructions of the same step differed by 1 to 3% between two builds.
 
