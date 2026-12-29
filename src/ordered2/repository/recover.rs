@@ -215,6 +215,27 @@ fn copy_readable(from: &Connection, partial: &Path) -> Result<(Connection, bool)
     if !has_table(from, DOUBT)? || soundness::find(from, &check)?.is_empty() {
         return Ok((copy_rows(from, partial)?, false));
     }
+    // The logs say it, and it is made again from them.
+    let db = copy_pages(from, partial, &[DOUBT])?;
+    Ok((db, true))
+}
+/// Copy every row but those of these tables, which are empty in the copy.
+pub(super) fn copy_without(
+    from: &Connection,
+    partial: &Path,
+    tables: &[&str],
+) -> Result<Connection, Failure> {
+    let mut made = vec![];
+    for table in tables {
+        let mut all = from.prepare(sql::MADE_BY)?;
+        let all = all.query_map([table], |r| r.get::<_, String>(0))?;
+        made.extend(all.collect::<rusqlite::Result<Vec<_>>>()?);
+    }
+    let db = copy_pages(from, partial, tables)?;
+    db.execute_batch(&made.join(";"))?;
+    Ok(db)
+}
+fn copy_pages(from: &Connection, partial: &Path, without: &[&str]) -> Result<Connection, Failure> {
     // A temporary file of SQLite. It gets the pages as they are, and nobody reads those of
     // a table that the schema does not name.
     let mut pages = Connection::open("")?;
@@ -222,12 +243,13 @@ fn copy_readable(from: &Connection, partial: &Path) -> Result<(Connection, bool)
         StepResult::Done => {}
         _ => return Err(ErrorKind::ResourceBusy.into()),
     }
+    let without = without.join("','");
     pages.execute_batch(&format!(
         "PRAGMA writable_schema=ON;
-         DELETE FROM sqlite_schema WHERE tbl_name='{DOUBT}';
+         DELETE FROM sqlite_schema WHERE tbl_name IN ('{without}');
          PRAGMA writable_schema=RESET;"
     ))?;
-    Ok((copy_rows(&pages, partial)?, true))
+    copy_rows(&pages, partial)
 }
 /// Empty the tables of results, and say how many rows they had.
 fn leave_out(db: &Connection) -> Result<usize, Failure> {
@@ -402,6 +424,11 @@ impl Repository {
             e => e,
         })?;
         if was_right {
+            // A copy is sound also where a page of the original hid rows.
+            let lines = soundness::whole(&self.db)?;
+            if let soundness::Judged::Lost(said) = soundness::judge(&self.db, &lines)? {
+                return Err(Failure::File(said));
+            }
             let mut what = String::from("nothing in it is out of order, so make a backup of it");
             if let Some(UnfitCheckpoint { entry, session, .. }) =
                 recovered.unfit_checkpoints.first()
