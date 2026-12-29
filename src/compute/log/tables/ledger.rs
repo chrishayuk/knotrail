@@ -194,7 +194,8 @@ fn rows(tx: &Transaction<'_>, session: i64) -> Result<Vec<(Id, Row)>, Failed> {
     }
     Ok(rows)
 }
-/// The number of a save that nobody made.
+/// The number of a save that nobody made. v0.9.0 adds one to it with each save, for which
+/// there is room.
 fn other_turn(tx: &Transaction<'_>) -> Result<i64, Failed> {
     Ok(tx.query_row(sql::OTHER_TURN, [], |r| r.get(0))?)
 }
@@ -386,10 +387,12 @@ impl<'t> Ledger<'t> {
     pub fn set_gaps(&mut self, session: i64, gaps: i64) {
         self.tallies.entry(session).or_default().gaps = gaps;
     }
-    pub fn next_turn(&mut self, session: i64) -> i64 {
-        let tally = self.tallies.entry(session).or_default();
-        tally.turn += 1;
-        tally.turn
+    /// The number of this save. It is taken at random, since two copies of a file count on
+    /// from the same number, and each would take a save of the other for its own.
+    pub fn next_turn(&mut self, session: i64) -> Result<i64, Failed> {
+        let turn = other_turn(self.tx)?;
+        self.tallies.entry(session).or_default().turn = turn;
+        Ok(turn)
     }
     fn count(&mut self, owner: i64, digest: &Pin, bytes: u64) {
         self.held += bytes as i64;

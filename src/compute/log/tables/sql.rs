@@ -138,8 +138,13 @@ pub const SET_DOUBT: &str = "INSERT OR REPLACE INTO knotrail_doubt(owner,content
 pub const DERIVED_DIGEST: &str = "SELECT digest FROM knotrail_derived WHERE session=?1";
 /// Every session and the first entry of its log.
 pub const SESSIONS_WITH_BEGIN: &str = "SELECT s.content,s.name,s.digest,
-     (SELECT l.digest FROM knotrail_log l WHERE l.session=s.id AND l.number=0)
+     (SELECT l.digest FROM knotrail_log l WHERE l.session=s.id AND l.number=0),s.id
      FROM knotrail_session s";
+/// The entries of one kind, the last one first, each with the digest of the one before. The
+/// kind stands behind the number, which has 8 bytes.
+pub const RECEIPTS_BACKWARDS: &str = "SELECT l.number,l.entry,l.digest,
+     (SELECT b.digest FROM knotrail_log b WHERE b.session=l.session AND b.number=l.number-1)
+     FROM knotrail_log l WHERE l.session=?1 AND substr(l.entry,9,1)=?2 ORDER BY l.number DESC";
 
 /// The last entry of a log, by its digest.
 macro_rules! last_of {

@@ -21,8 +21,8 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 const TABLE: &str = "knotrail_doubt";
-const DOMAIN: &[u8] = b"knotrail.doubt.1";
-const REFUTED: &[u8] = b"knotrail.refuted.1";
+const DOMAIN: &[u8] = b"knotrail.doubt.2";
+const REFUTED: &[u8] = b"knotrail.refuted.2";
 /// The owner of the row of the repository. A session has the digest of its first entry.
 const REPOSITORY: &[u8] = &[];
 
@@ -31,16 +31,25 @@ pub(in crate::compute) type Refutations = Pin;
 /// Nobody found a result to be wrong.
 pub(in crate::compute) const NOTHING: Refutations = [0; 32];
 
-/// How many receipts found a difference, by the digest of the first entry of each log
-/// that has one.
+/// The receipts of one log that found a difference.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Refuted {
+    pub count: u64,
+    /// The digest of the last of these entries, which covers every one before it. Two
+    /// copies of a file can go on apart and have as many of them, for other reasons.
+    pub last: Pin,
+}
+/// Those of each log that has one, by the digest of its first entry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct List(BTreeMap<Pin, u64>);
+pub(super) struct List(BTreeMap<Pin, Refuted>);
 impl List {
     /// Take in what another list has. The larger number of each counts.
     fn join(&mut self, other: Self) {
-        for (begin, count) in other.0 {
-            let known = self.0.entry(begin).or_default();
-            *known = count.max(*known);
+        for (begin, refuted) in other.0 {
+            let known = self.0.entry(begin).or_insert(refuted);
+            if refuted.count > known.count {
+                *known = refuted;
+            }
         }
     }
     pub fn digest(&self) -> Refutations {
@@ -48,9 +57,10 @@ impl List {
             return NOTHING;
         }
         let mut h = Sha256::new_with_prefix(REFUTED);
-        for (begin, count) in &self.0 {
+        for (begin, refuted) in &self.0 {
             h.update(begin);
-            h.update(count.to_le_bytes());
+            h.update(refuted.count.to_le_bytes());
+            h.update(refuted.last);
         }
         h.finalize().into()
     }
@@ -69,9 +79,10 @@ impl Kept {
         w.raw(&self.sessions);
         w.byte(self.results.is_some().into());
         self.results.iter().for_each(|pin| w.raw(pin));
-        for (begin, count) in &self.list.0 {
+        for (begin, refuted) in &self.list.0 {
             w.raw(begin);
-            w.u64(*count);
+            w.u64(refuted.count);
+            w.raw(&refuted.last);
         }
         w.finish()
     }
@@ -85,7 +96,9 @@ impl Kept {
         };
         let mut list = List::default();
         while !r.is_empty() {
-            list.0.insert(r.pin()?, r.u64()?);
+            let begin = r.pin()?;
+            let (count, last) = (r.u64()?, r.pin()?);
+            list.0.insert(begin, Refuted { count, last });
         }
         Ok(Self {
             sessions,
@@ -114,9 +127,10 @@ fn sessions_now(tx: &Connection) -> Result<Option<Pin>, Failed> {
         false => None,
     })
 }
-/// What the rows of all sessions say. None if one is damaged, or the beginning of a log
-/// that has a refutation cannot be found.
-fn from_logs(tx: &Connection) -> Result<Option<List>, Failed> {
+/// What the rows of all sessions say. None if one is damaged, or the beginning or the last
+/// refutation of a log that has one cannot be found. Nothing takes an entry out of a log, so
+/// where the list that was kept has as many, it is right about which they are.
+fn from_logs(tx: &Connection, kept: Option<&List>) -> Result<Option<List>, Failed> {
     let mut statement = tx.prepare_cached(sql::SESSIONS_WITH_BEGIN)?;
     let mut rows = statement.query([])?;
     let mut list = List::default();
@@ -130,10 +144,40 @@ fn from_logs(tx: &Connection) -> Result<Option<List>, Failed> {
             let Some(begin) = r.get::<_, Option<Pin>>(3)? else {
                 return Ok(None);
             };
-            list.0.insert(begin, row.refuted);
+            let kept = kept.and_then(|list| list.0.get(&begin)).copied();
+            let refuted = match kept.filter(|kept| kept.count == row.refuted) {
+                Some(kept) => kept,
+                None => match last_refuting(tx, r.get(4)?)? {
+                    Some(last) => Refuted {
+                        count: row.refuted,
+                        last,
+                    },
+                    None => return Ok(None),
+                },
+            };
+            list.0.insert(begin, refuted);
         }
     }
     Ok(Some(list))
+}
+/// The digest of the last entry of a log that says that a checkpoint was wrong. None if
+/// there is none, or one of its receipts that is read on the way is damaged.
+fn last_refuting(tx: &Connection, session: i64) -> Result<Option<Pin>, Failed> {
+    let mut find = tx.prepare_cached(sql::RECEIPTS_BACKWARDS)?;
+    let mut rows = find.query(params![session, [Kind::Verified as u8]])?;
+    while let Some(r) = rows.next()? {
+        let Some(before) = r.get::<_, Option<Pin>>(3)? else {
+            return Ok(None);
+        };
+        let number = r.get::<_, i64>(0)? as u64;
+        let read = Entry::read_behind(&before, number, r.get(1)?, r.get(2)?);
+        match read.and_then(|entry| Ok((entry.is_refuting()?, entry.digest()))) {
+            Ok((true, digest)) => return Ok(Some(digest)),
+            Ok((false, _)) => (),
+            Err(_) => return Ok(None),
+        }
+    }
+    Ok(None)
 }
 /// All refutations that are known. None if that cannot be found out, **which never means
 /// that there is none.** This reads one row if no session was written since that was.
@@ -142,13 +186,13 @@ pub(super) fn list(tx: &Connection) -> Result<Option<List>, Failed> {
     let now = sessions_now(tx)?;
     match kept {
         Some(kept) if Some(kept.sessions) == now => Ok(Some(kept.list)),
-        Some(kept) => Ok(from_logs(tx)?.map(|mut list| {
+        Some(kept) => Ok(from_logs(tx, Some(&kept.list))?.map(|mut list| {
             list.join(kept.list);
             list
         })),
         // The row of a session is only written after a refutation, so there was one.
         None => {
-            let list = from_logs(tx)?;
+            let list = from_logs(tx, None)?;
             let is_contradicted = list.as_ref().is_some_and(|list| list.0.is_empty());
             match is_contradicted && names_one(tx)? {
                 true => Ok(None),
@@ -170,7 +214,7 @@ fn names_one(tx: &Connection) -> Result<bool, Failed> {
 pub(in crate::compute) fn refutations(tx: &Connection) -> Result<Option<Refutations>, Failed> {
     let list = match if_readable(list(tx))? {
         Some(list) => list,
-        None => from_logs(tx)?,
+        None => from_logs(tx, None)?,
     };
     Ok(list.map(|list| list.digest()))
 }
@@ -346,9 +390,9 @@ impl Before {
     pub fn is_vouched(&self) -> bool {
         self.is_vouched
     }
-    /// The log that begins with this entry has so many refutations now.
-    pub fn count(&mut self, begin: Pin, refuted: u64) {
-        if let Some(list) = self.list.as_mut().filter(|_| refuted > 0) {
+    /// The log that begins with this entry has these refutations now.
+    pub fn count(&mut self, begin: Pin, refuted: Refuted) {
+        if let Some(list) = self.list.as_mut() {
             list.join(List(BTreeMap::from([(begin, refuted)])));
         }
     }
@@ -390,7 +434,19 @@ mod tests {
     use super::*;
 
     fn list(of: &[(u8, u64)]) -> List {
-        List(of.iter().map(|(begin, n)| ([*begin; 32], *n)).collect())
+        let refuted = |count| Refuted {
+            count,
+            last: [9; 32],
+        };
+        let of = of.iter().map(|(begin, n)| ([*begin; 32], refuted(*n)));
+        List(of.collect())
+    }
+    /// Two copies of a file each found something else.
+    #[test]
+    fn as_many_others_are_not_the_same() {
+        let (one, mut other) = (list(&[(1, 2)]), list(&[(1, 2)]));
+        other.0.get_mut(&[1; 32]).unwrap().last = [7; 32];
+        assert_ne!(one.digest(), other.digest());
     }
     #[test]
     fn joining_lets_go_of_no_refutation() {
