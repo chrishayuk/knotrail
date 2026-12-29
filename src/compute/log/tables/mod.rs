@@ -29,6 +29,8 @@ pub(in crate::compute) use checkpoints::{again, keep_in};
 pub(in crate::compute) use doubt::{refutations, refutations_or_why, NOTHING};
 pub(in crate::compute) use gate::{guarded, Gate, Start};
 pub(in crate::compute) use heard::{Heard, Listener};
+#[cfg(test)]
+pub(in crate::compute) use ledger::COMPARED;
 pub(in crate::compute) use ledger::{held, Ledger};
 pub(in crate::compute) use origin::{begun_by, origin, Source, Traced};
 pub(in crate::compute) use owed::{list, Doubts, Owing};
@@ -443,7 +445,7 @@ where
         guarded(tx, Start::Healthy, |gate| {
             let mut ledger = Ledger::open(gate)?;
             let to = Some(branch);
-            let mut put = put(gate, (lineage, name, false), codec, session, to)?;
+            let mut put = put((gate, None), (lineage, name, false), codec, session, to)?;
             let lacks = derive(&mut ledger, &put, session, |ledger| {
                 let changed = session.state().dirty.since(ledger.turn(put.known.id));
                 // Nothing new gets a row here.
@@ -512,9 +514,10 @@ impl Put {
 }
 /// Write the truth. Then [`derive`] has to close every row that it puts in doubt. Without
 /// a branch the session goes on following the one that its row names. Beside the name
-/// stands whether [`seen`] knows it.
+/// stands whether [`seen`] knows it, and beside the gate the count of the shared results
+/// that they are known to have.
 pub(in crate::compute) fn put<O, C>(
-    gate: &Gate<'_>,
+    (gate, established): (&Gate<'_>, Option<Pin>),
     (lineage, name, is_seen): (&Pin, &str, bool),
     codec: &C,
     session: &Session<O>,
@@ -532,7 +535,7 @@ where
         contract: ExecutionContract::of(session.operations(), codec),
     };
     let found = find_in(tx, is_seen, name)?;
-    let mut doubt = doubt::Before::read(tx)?;
+    let mut doubt = doubt::Before::read(tx, established)?;
     let before = doubt.refutations();
     let sound = session.state().sound;
     // One that took nothing from here yet has nothing to doubt.
@@ -689,6 +692,7 @@ where
             refuted: doubt.refutations(),
             is_sound,
             is_questioned,
+            had_others: false,
             recovered,
         },
         drops_results: is_refuting || !doubt.is_vouched(),
@@ -899,6 +903,8 @@ pub(in crate::compute) struct Opened<V> {
     /// if together they are not those that were saved last.
     pub commits: Result<Commits, Failed>,
     pub rows: Rows<V>,
+    /// The [epoch](crate::compute::memo::Lent::taken) of the shared results.
+    pub epoch: Option<i64>,
     /// What the last save wrote down about places without a row.
     pub owing: Owing,
     /// See [`Refutations`]. None if that is not known.
@@ -1005,16 +1011,15 @@ pub(in crate::compute) fn open<C: Codec>(
     outline_all(tx, &known, &mut outline.log)?;
     let (refuted, found) = judge(tx, known.id, &mut outline.log)?;
     let recovered = found.map(|(at, _)| at);
-    // Somebody who knows nothing of this may have written them.
-    if refuted != Some(NOTHING) {
-        let are_its_own = found.is_some_and(|(_, are_its_own)| are_its_own);
-        // v0.9.0 puts a result in the place of another one of the same cause, and the rows
-        // of every session that shares it stay as they are.
-        let is_vouched = refuted.map_or(Ok(false), |now| doubt::is_vouched_here(tx, now))?;
-        if !are_its_own || !is_vouched {
-            // One that never stopped gave up everything then, and pays for all of it again.
-            (rows, owing) = (Rows::default(), Owing::Unknown);
-        }
+    // Somebody who knows nothing of a refutation may have written them.
+    let are_its_own = refuted == Some(NOTHING) || found.is_some_and(|(_, own)| own);
+    // v0.9.0 puts a result in the place of another one of the same cause, and the rows of
+    // every session that shares it stay as they are. And if the count of the results is
+    // lost, nobody says of any of them that it was computed.
+    let is_vouched = refuted.map_or(Ok(false), |now| doubt::is_vouched_here(tx, now))?;
+    if !are_its_own || !is_vouched {
+        // One that never stopped gave up everything then, and pays for all of it again.
+        (rows, owing) = (Rows::default(), Owing::Unknown);
     }
     if let Some(written) = &mut rows.written {
         written.is_listed = matches!(owing, Owing::Listed(_));
@@ -1026,6 +1031,7 @@ pub(in crate::compute) fn open<C: Codec>(
         recovered,
         commits,
         rows,
+        epoch: ledger::epoch_of(tx)?,
         owing,
         row,
     };

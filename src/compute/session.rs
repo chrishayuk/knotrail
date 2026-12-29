@@ -565,7 +565,7 @@ impl<O: Operations> Session<O> {
         if let Some((written, verdict)) = found {
             self.state.saved(written);
             self.state.is_lent = true;
-            if verdict.refuted.is_some() && !verdict.is_sound {
+            if verdict.had_others || verdict.refuted.is_some() && !verdict.is_sound {
                 self.give_up();
             }
             self.judged(&verdict);
@@ -576,6 +576,8 @@ impl<O: Operations> Session<O> {
     fn give_up(&mut self) {
         self.state.give_up();
         self.memo.clear();
+        // Whatever is here from now on was computed or taken after this.
+        self.state.taken = Default::default();
     }
     /// The number of entries and the digest of the last one in the last save that
     /// was handed over, or in the log that this was made from.

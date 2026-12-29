@@ -23,6 +23,7 @@ use crate::{ordered2::Graph, Error, Id, Pin};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Range,
+    sync::OnceLock,
 };
 
 /// Changes go through the methods, so that a trial can be taken back.
@@ -67,6 +68,9 @@ pub(super) struct State<V> {
     /// Whether results may be found by their cause outside the session. Not between
     /// a receipt that found a difference and the save that drops what is there.
     pub is_lent: bool,
+    /// Whether any result here can come from the shared ones, and which those were. See
+    /// [`super::memo::Lent::taken`].
+    pub taken: OnceLock<i64>,
     pub delays: Delays,
     /// Kept only while changes may be followed less than all the way. See
     /// [`super::Session::skip_provenance`].
@@ -256,6 +260,7 @@ impl<V> State<V> {
             dirty: Dirty::default(),
             sound: None,
             is_lent: true,
+            taken: OnceLock::new(),
             delays: Delays::default(),
             order: None,
             topics: Topics::default(),

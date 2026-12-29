@@ -323,11 +323,12 @@ fn a_lost_row_is_noticed_whatever_was_saved_or_read_before() {
         sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
         let context = format!("{damage}, {is_opened}, {between}");
         assert!(desk.reruns(NAME, ROOMY, &s) <= 1, "{context}");
-        // The next one to open and save makes the rows whole, and after that a save
+        // The next one to open and save makes the rows whole. If that drops all results, it
+        // gives up what it took of them, and the save after that writes them. Then a save
         // adds a tick and no more.
         let mut s = desk.open(&sessions, LIMITS);
         s.settle(&desk.graph()).unwrap();
-        for value in [6, 7] {
+        for value in [6, 7, 8] {
             s.observe(&desk.graph(), [(1, value)]).unwrap();
             desk.save(&sessions, NAME, &mut s);
         }

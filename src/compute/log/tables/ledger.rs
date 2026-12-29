@@ -23,7 +23,7 @@ use crate::{
     ordered2::{Damage, Failure},
     Id, Pin,
 };
-use rusqlite::{params, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -111,6 +111,10 @@ impl Tally {
         self.sum.add(digest);
         self.bytes += bytes as i64;
     }
+    /// Whether both count the same rows.
+    fn has_what(&self, other: &Self) -> bool {
+        (self.rows, self.sum, self.bytes) == (other.rows, other.sum, other.bytes)
+    }
     fn take(&mut self, digest: &Pin, bytes: u64) {
         self.rows -= 1;
         self.sum.take(digest);
@@ -141,7 +145,7 @@ pub(super) fn tallies(tx: &Transaction<'_>) -> Result<BTreeMap<i64, Option<Tally
     Ok(out)
 }
 /// The same for one of them.
-fn tally_of(tx: &Transaction<'_>, owner: i64) -> Result<Option<Tally>, Failed> {
+fn tally_of(tx: &Connection, owner: i64) -> Result<Option<Tally>, Failed> {
     let mut one = tx.prepare_cached(sql::TALLY)?;
     Ok(one.query_row([owner], counted)?)
 }
@@ -165,6 +169,43 @@ fn one(changed: usize) -> Result<(), Failed> {
         1 => Ok(()),
         _ => Err(Failed::Derived),
     }
+}
+/// Whether the results that are there may be used and kept. **Being there and whole says
+/// nothing of a result:** one that is wrong, or that was found to be wrong and came back with
+/// an older table, has a digest too. Only the count was made by somebody who had computed
+/// what it covers. So without it nothing counts, and nobody counts anew what he finds.
+///
+/// If something was found to be wrong, all results are compared with the count. That reads
+/// the digest of each and no value.
+pub(super) fn are_established(tx: &Connection, was_refuted: bool) -> Result<bool, Failed> {
+    match tally_of(tx, RESULTS)? {
+        None => Ok(!tx.query_row(sql::HAS_RESULTS, [], |r| r.get(0))?),
+        Some(tally) => Ok(!was_refuted || are_those(tx, &tally)?),
+    }
+}
+/// A number that the shared results have until all of them are dropped: because nothing
+/// established them, because their tables were damaged, because one was found to be wrong, or
+/// because somebody asked for it. It is in the place of the turn, which only a session has otherwise. Zero in a file where that
+/// never happened. None if there is no count.
+pub(super) fn epoch_of(tx: &Connection) -> Result<Option<i64>, Failed> {
+    Ok(tally_of(tx, RESULTS)?.map(|tally| tally.turn))
+}
+#[cfg(test)]
+std::thread_local! {
+    /// How often this thread read the digests of all results.
+    pub(in crate::compute) static COMPARED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+/// Whether the results are those that were counted.
+fn are_those(tx: &Connection, tally: &Tally) -> Result<bool, Failed> {
+    #[cfg(test)]
+    COMPARED.set(COMPARED.get() + 1);
+    let mut now = Tally::default();
+    let mut find = tx.prepare_cached(sql::RESULT_DIGESTS)?;
+    let mut rows = find.query([])?;
+    while let Some(r) = rows.next()? {
+        now.add(&r.get(0)?, results::size_of(r.get(1)?));
+    }
+    Ok(now.has_what(tally))
 }
 /// Count the results.
 fn count_results(tx: &Transaction<'_>) -> Result<Tally, Failed> {
@@ -251,7 +292,7 @@ fn fits(rows: &[(Id, Row)], tally: &Tally) -> bool {
     rows.iter()
         .for_each(|(_, row)| now.add(&row.digest, row.size()));
     let is_ordered = rows.windows(2).all(|two| key(&two[0]) < key(&two[1]));
-    is_ordered && (now.rows, now.sum, now.bytes) == (tally.rows, tally.sum, tally.bytes)
+    is_ordered && now.has_what(tally)
 }
 /// Changes what is derived, and keeps count.
 pub(in crate::compute) struct Ledger<'t> {
@@ -371,11 +412,27 @@ impl<'t> Ledger<'t> {
             // It can be there where no search finds it.
             gate.open()?.forget_tallies()?;
         }
-        if ledger.before.get(&RESULTS) == Some(&None) {
-            match is_new {
-                true => _ = ledger.tallies.insert(RESULTS, Tally::default()),
-                false => ledger.recount(&gate.open()?)?,
-            }
+        let is_established = match ledger.tallies.get(&RESULTS) {
+            // Somebody found that the tables contradict themselves, and began again.
+            Some(tally) if gate.is_open() => are_those(tx, tally)?,
+            Some(_) => true,
+            None => is_new,
+        };
+        if !ledger.tallies.contains_key(&RESULTS) {
+            // A session can still hold what it took of results that were counted once. If there
+            // was no session yet, nobody can.
+            let turn = match ledger.before.keys().any(|id| *id != RESULTS) {
+                true => other_turn(tx)?,
+                false => 0,
+            };
+            let none = Tally {
+                turn,
+                ..Tally::default()
+            };
+            ledger.tallies.insert(RESULTS, none);
+        }
+        if !is_established {
+            ledger.forget()?;
         }
         let lost = ledger.before.iter().filter(|(_, tally)| tally.is_none());
         for session in Vec::from_iter(lost.map(|(id, _)| *id)) {
@@ -390,13 +447,14 @@ impl<'t> Ledger<'t> {
         }
         Ok(ledger)
     }
-    /// Count the results again, and the rows of each. Somebody may have removed some.
+    /// Count the rows of each result again, and compare the results with their count. If they
+    /// are others, whoever saves begins again and drops them: see [`are_established`].
     fn recount(&mut self, sound: &Sound<'_>) -> Result<(), Failed> {
         sound.hold_again()?;
-        let now = count_results(self.tx)?;
-        let before = self.tallies.insert(RESULTS, now).unwrap_or_default();
-        self.held += now.bytes - before.bytes;
-        Ok(())
+        match are_those(self.tx, &self.tally(RESULTS))? {
+            true => Ok(()),
+            false => Err(Failed::Derived),
+        }
     }
     /// Drop every result and every row, because a result was found to be wrong. It
     /// can be under any row, and others can rest on it. This reads the whole file, since
@@ -411,9 +469,11 @@ impl<'t> Ledger<'t> {
         self.gate.open()?.forget_results()?;
         for (owner, tally) in &mut self.tallies {
             *tally = Tally::default();
+            // No save has this turn, so whoever saves next starts anew. For the results it
+            // tells whoever still holds what he took of them that they are gone.
+            tally.turn = other_turn(self.tx)?;
             if *owner != RESULTS {
-                // No save has this turn, so whoever saves next starts anew.
-                (tally.turn, tally.gaps) = (other_turn(self.tx)?, 1 | LISTED);
+                tally.gaps = 1 | LISTED;
             }
         }
         (self.held, self.own) = (0, None);
@@ -463,6 +523,10 @@ impl<'t> Ledger<'t> {
     }
     pub(super) fn tally(&self, session: i64) -> Tally {
         self.tallies.get(&session).copied().unwrap_or_default()
+    }
+    /// Which shared results these are. See [`epoch_of`].
+    pub fn epoch(&self) -> i64 {
+        self.turn(RESULTS)
     }
     pub fn turn(&self, session: i64) -> i64 {
         self.tally(session).turn
