@@ -704,6 +704,19 @@ By default a session keeps everything, as in v0.9.0. A long run sets three limit
 - **Two more bounds belong to them.** `Options::restoring` says how much one call may compute again of what was let go, and has no limit unless you set one. The limit in bytes of `Sessions` says how many results stay in the file. What is in neither place has to be computed again.
 - **Opening keeps to them.** It reads the log entry by entry and one checkpoint after another, and results outside `held_ticks` are not read. A damaged one among those is noticed when it is looked for, and then computed again. `knotrail audit` finds it at any time.
 - **They save memory and not work.** Opening still reads the whole log and all rows. A tick can take more instructions with limits than without, and a correction of a tick that is no longer held costs its restoring.
+- **A correction further back than `held_ticks` can cost as much as computing the whole history again.** What the affected operations read was let go, so it is computed again, and so is what that needs. If something goes on from its own value of the tick before, like a running total, the way back ends at tick 0. How far back the correction is then makes no difference. In a run that learns at every tick, where a total reads 90 terms of 720 observed cells, with `held_ticks` of 50:
+
+  | A correction that changes the total at every later tick | `held_ticks` of 50 | No limit on results |
+  |---|---:|---:|
+  | 300 of 600 ticks back, millions of instructions | 36,729 | 228 |
+  | 599 of 600 | 36,875 | 491 |
+  | 1,000 of 2,000 | 137,564 | |
+  | 1,999 of 2,000 | 138,552 | |
+  | In memory at rest after 600 ticks, MB | 11.9 | 55.3 |
+  | At most during the correction, after 600 and 2,000 ticks, MB | 33 and 36 | 55 after 600 |
+
+  About 811 operations for each tick ran again there, and the correction of 1,999 ticks took 36 s on a shared M3 Max. All of it counts as `Spent::restoring`. A correction within the held ticks took 9 million instructions.
+- **What helps against that.** Set `held_ticks` further than you usually correct: a correction within it restores nothing. Make several corrections together: with `Evaluation::OnDemand` each only marks what it affects, and one demand after them restores once. In a test of 300 ticks three corrections restored 57,087 operations one by one, and 18,907 together. **A checkpoint near by does not help.** The same correction restored the same number with a verified checkpoint every 50 ticks and with none, also after an opening. To read lost results from what was saved is planned for v0.10.1.
 
 **What the work of a call should depend on is what the change affects,** and not the age of the session, the number of other sessions or the size of the graph. That is the permanent goal. Not reached yet are opening and saving, which read the whole log of the session.
 
