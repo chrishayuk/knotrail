@@ -1,7 +1,7 @@
 //! What one opened repository remembers of the sessions that were saved through it, so
 //! that a save need not read again what belongs to others or what it has read before.
 use super::{
-    pages::{Map, Unmapped, Written},
+    pages::{schema, Map, Unmapped, Written},
     sessions::Listed,
     sql,
 };
@@ -32,6 +32,8 @@ pub(crate) type Cursor = Option<(u64, Pin)>;
 pub(crate) struct Seen {
     /// Changes when another connection writes.
     version: Option<i64>,
+    /// Of the tables when the transaction began.
+    schema: Option<i64>,
     sessions: BTreeMap<i64, One>,
     /// Bytes of everything derived.
     held: Option<i64>,
@@ -56,6 +58,7 @@ impl Default for Seen {
     fn default() -> Self {
         Self {
             version: None,
+            schema: None,
             sessions: BTreeMap::new(),
             held: None,
             map: None,
@@ -97,6 +100,7 @@ impl Seen {
             self.forget();
             self.version = Some(version);
         }
+        self.schema = Some(schema(tx)?);
         let map = self.map.take();
         self.map = map
             .zip(log)
@@ -169,6 +173,7 @@ impl Seen {
         if let Some(map) = &self.map {
             return Some(self.looked(map.written(tx, log)));
         }
+        let is_made = self.makes_table(tx);
         self.spent += read.map_or(0, |bytes| LEAST + CHEAPER * bytes / PAGE);
         if self.spent >= self.next {
             let most = FREE_PAGES + mem::take(&mut self.spent);
@@ -181,13 +186,23 @@ impl Seen {
                 Err(Unmapped::Twice) => return Some(Written::UNSURE),
             }
         }
-        None
+        is_made.then(|| self.looked(Written::TABLE))
     }
-    /// Whether a page of any table can have two owners after this transaction. False if there
-    /// is no map.
+    /// Whether the transaction made a table. **Its first page can come from a list of free
+    /// pages that is wrong,** and in a file of v0.9.0 the first save makes tables that
+    /// v0.9.0 would not. Each is made once in a file.
+    fn makes_table(&self, tx: &Connection) -> bool {
+        self.schema.is_none() || schema(tx).ok() != self.schema
+    }
+    /// Whether a page of any table can have two owners after this transaction. If there is no
+    /// map, only a new table says so.
     pub(super) fn is_strange(&self, tx: &Connection, log: Option<&File>) -> bool {
-        let map = self.map.as_ref().zip(log);
-        map.is_some_and(|(map, log)| self.looked(map.written(tx, log)).is_strange)
+        let written = match self.map.as_ref().zip(log) {
+            Some((map, log)) => map.written(tx, log),
+            None if self.makes_table(tx) => Written::TABLE,
+            None => return false,
+        };
+        self.looked(written).is_strange
     }
     fn looked(&self, written: Written) -> Written {
         #[cfg(test)]

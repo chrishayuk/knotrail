@@ -45,6 +45,8 @@ struct How {
     cache: Option<u32>,
     /// Whether the same is saved by one that is opened anew each time.
     is_compared: bool,
+    /// Whether it lacks the tables that v0.9.0 does not make.
+    is_old: bool,
 }
 const PLAIN: How = How {
     publishes: false,
@@ -52,6 +54,7 @@ const PLAIN: How = How {
     ticks: 1,
     cache: None,
     is_compared: true,
+    is_old: false,
 };
 /// So many that the list of sessions takes several pages.
 const OTHERS: usize = 60;
@@ -293,6 +296,11 @@ fn compare(how: How) -> BTreeMap<String, u32> {
         db.execute_batch(&format!("PRAGMA default_cache_size={pages}"))
             .unwrap();
     }
+    if how.is_old {
+        let tables = "DROP TABLE knotrail_dropped; DROP TABLE knotrail_doubt";
+        let db = Connection::open(&file).unwrap();
+        db.execute_batch(tables).unwrap();
+    }
     query(&file, "PRAGMA wal_checkpoint(TRUNCATE)", |_| Ok(()));
     let healthy = fs::read(&file).unwrap();
     let (was, slots) = (evidence(&file), free(&healthy));
@@ -320,6 +328,10 @@ fn compare(how: How) -> BTreeMap<String, u32> {
         let of = pages(&file, tree).into_iter();
         targets.extend(of.map(|(page, _)| (page, tree.clone())));
     }
+    if how.is_old {
+        // All of the first save's pages are tried with each of these.
+        targets = targets.into_iter().step_by(11).collect();
+    }
     // Which free page each save takes. Damage is noticed by the save that takes it.
     let used = || -> BTreeSet<usize> {
         let all = query(&file, "SELECT pageno FROM dbstat", |r| r.get::<_, i64>(0));
@@ -339,15 +351,19 @@ fn compare(how: How) -> BTreeMap<String, u32> {
     assert_eq!(healthy_run, (None, false));
     let later: Vec<_> = taken.iter().filter(|(turn, _)| *turn > 0).collect();
     assert!(later.len() > 1, "{taken:?}");
-    let slots = [
-        &taken[0],
-        later[0],
-        later[later.len() / 2],
-        later[later.len() - 1],
-    ];
+    let slots = match how.is_old {
+        // Some of these are for the new tables.
+        true => taken.iter().filter(|(turn, _)| *turn == 0).collect(),
+        false => vec![
+            &taken[0],
+            later[0],
+            later[later.len() / 2],
+            later[later.len() - 1],
+        ],
+    };
     let (mut early, mut kinds) = (0, BTreeMap::new());
     for (page, kind) in &targets {
-        for (turn, slot) in slots {
+        for (turn, slot) in &slots {
             let mut bytes = healthy.clone();
             let name = u32::try_from(*page).unwrap().to_be_bytes();
             bytes[*slot..*slot + 4].copy_from_slice(&name);
@@ -385,6 +401,18 @@ fn a_save_that_goes_on_refuses_to_write_over_evidence_as_the_first_one_does() {
         kinds.len() > 1 && kinds.values().sum::<u32>() > 10,
         "{kinds:?}"
     );
+}
+/// The first save here makes tables that v0.9.0 would not, on pages that v0.9.0 would not take.
+#[test]
+fn the_first_save_to_a_file_of_before_writes_over_nothing_with_its_new_tables() {
+    let kinds = compare(How {
+        saves: 3,
+        is_compared: false,
+        is_old: true,
+        ..PLAIN
+    });
+    // The first save has to notice, since only that one makes them.
+    assert_eq!(kinds, BTreeMap::new());
 }
 /// A publish has to refuse the same.
 #[test]
