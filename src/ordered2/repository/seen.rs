@@ -39,6 +39,9 @@ pub(crate) struct Seen {
     /// Let the commit of the next save fail.
     #[cfg(test)]
     pub(super) is_refusing: bool,
+    /// Let the next save be unsure of the pages that it wrote.
+    #[cfg(test)]
+    pub(super) is_unsure: bool,
 }
 impl Default for Seen {
     fn default() -> Self {
@@ -51,6 +54,8 @@ impl Default for Seen {
             next: 0,
             #[cfg(test)]
             is_refusing: false,
+            #[cfg(test)]
+            is_unsure: false,
         }
     }
 }
@@ -81,7 +86,8 @@ impl Seen {
             self.forget();
             self.version = Some(version);
         }
-        self.look(tx, log);
+        let map = self.map.take();
+        self.map = map.filter(|map| log.is_some_and(|log| map.is_current(tx, log)));
         Ok(())
     }
     /// Know nothing any more, but what was spent.
@@ -91,10 +97,12 @@ impl Seen {
             next: self.next,
             #[cfg(test)]
             is_refusing: self.is_refusing,
+            #[cfg(test)]
+            is_unsure: self.is_unsure,
             ..Self::default()
         };
     }
-    /// Look at what was written here without a session.
+    /// Look at what was just committed here without a session.
     pub(super) fn look(&mut self, db: &Connection, log: Option<&File>) {
         let map = self.map.take();
         self.map = map.and_then(|mut map| map.go_on(db, log?).then_some(map));
@@ -139,6 +147,10 @@ impl Seen {
         read: Option<u64>,
     ) -> Option<Written> {
         let log = log?;
+        #[cfg(test)]
+        if mem::take(&mut self.is_unsure) && self.map.is_some() {
+            return Some(Written::UNSURE);
+        }
         if let Some(map) = &self.map {
             return Some(map.written(tx, log));
         }

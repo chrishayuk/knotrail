@@ -395,6 +395,11 @@ impl Repository {
     pub(crate) fn refuse_next_save(&mut self) {
         self.seen.is_refusing = true;
     }
+    /// Let the next save not know which pages it wrote.
+    #[cfg(all(test, feature = "compute"))]
+    pub(crate) fn doubt_next_save(&mut self) {
+        self.seen.is_unsure = true;
+    }
     /// Damage a row so that nothing here notices that anybody wrote.
     #[cfg(all(test, feature = "compute"))]
     pub(crate) fn hurt_unseen(&mut self, sql: &str, with: impl rusqlite::Params) {

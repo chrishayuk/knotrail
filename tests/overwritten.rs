@@ -29,6 +29,23 @@ const FREE: usize = 32;
 const ROOM: u64 = 1 << 24;
 const TICKS: u32 = 40;
 const SAVES: u32 = 10;
+/// How the saves behind the damage are made.
+#[derive(Clone, Copy)]
+struct How {
+    publishes: bool,
+    saves: u32,
+    /// Ticks for each save, from the second one on.
+    ticks: u32,
+    /// Pages that SQLite keeps in memory. It writes the others before the commit, and one
+    /// that is needed again then a second time.
+    cache: Option<u32>,
+}
+const PLAIN: How = How {
+    publishes: false,
+    saves: SAVES,
+    ticks: 1,
+    cache: None,
+};
 /// So many that the list of sessions takes several pages.
 const OTHERS: usize = 60;
 
@@ -90,19 +107,22 @@ fn pages(file: &Path, table: &str) -> Vec<(usize, String)> {
     })
 }
 type Evidence = BTreeMap<(String, i64), Vec<u8>>;
-/// Each entry of the session by a search of its own, and each row of the list.
+/// Each entry of every session by a search of its own, and each row of the list.
 fn evidence(file: &Path) -> Evidence {
     let db = Connection::open(file).unwrap();
     let mut entry = db
-        .prepare("SELECT entry FROM knotrail_log WHERE session=1 AND number=?1")
+        .prepare("SELECT entry FROM knotrail_log WHERE session=?1 AND number=?2")
         .unwrap();
     let mut row = db
         .prepare("SELECT content FROM knotrail_session WHERE id=?1 AND id>1")
         .unwrap();
     let mut all = Evidence::new();
-    for n in 0..=i64::from(TICKS) {
-        if let Ok(bytes) = entry.query_row([n], |r| r.get(0)) {
-            all.insert(("entry".into(), n), bytes);
+    for session in 1..=OTHERS as i64 + 1 {
+        let last = if session <= 2 { i64::from(TICKS) } else { 1 };
+        for n in 0..=last {
+            if let Ok(bytes) = entry.query_row([session, n], |r| r.get(0)) {
+                all.insert((format!("entry of {session}"), n), bytes);
+            }
         }
     }
     for n in 2..=OTHERS as i64 + 1 {
@@ -125,7 +145,7 @@ fn go_on(
     tip: Pin,
     was: &Evidence,
     is_anew: bool,
-    publishes: bool,
+    how: How,
     mut saved: impl FnMut(u32),
 ) -> (Option<(u32, String)>, bool) {
     let mut now = open(file);
@@ -136,11 +156,13 @@ fn go_on(
         .unwrap()
         .unwrap();
     let mut refused = None;
-    for turn in 0..SAVES {
+    for turn in 0..how.saves {
         let graph = Graph::open(&now.store, tip).unwrap();
-        let told = [(PROMPT, f64::from(turn) / 3.0), (WAITS, 1.0)];
-        session.observe(&graph, told).unwrap();
-        session.settle(&graph).unwrap();
+        for tick in 0..if turn == 0 { 1 } else { how.ticks } {
+            let told = [(PROMPT, f64::from(1000 * turn + tick) / 3.0), (WAITS, 1.0)];
+            session.observe(&graph, told).unwrap();
+            session.settle(&graph).unwrap();
+        }
         if is_anew {
             // Another repository knows nothing of the save before.
             now.repo = Repository::open(file, Durability::System).unwrap();
@@ -149,7 +171,7 @@ fn go_on(
             refused = Some((turn, format!("{why:?}")));
             break;
         }
-        if publishes {
+        if how.publishes {
             // This takes free pages too, and nobody looks what stood there.
             let beside = commit(&Store::new(), &[], &base(f64::from(turn) + 0.5)).unwrap();
             let to = format!("beside {turn}");
@@ -170,8 +192,9 @@ fn go_on(
 }
 /// Damage the free list in many ways, and compare a repository that goes on saving with one
 /// that is opened anew for each save. Returns how many saves were refused later than the
-/// first one, for each kind of page, and how often evidence was lost.
-fn compare(publishes: bool) -> (BTreeMap<String, u32>, u32) {
+/// first one, for each kind of page, and how often evidence was lost, first by the one that
+/// is opened anew.
+fn compare(how: How) -> (BTreeMap<String, u32>, (u32, u32)) {
     let scratch = Scratch::new();
     let file = scratch.0.join("graph");
     let mut repo = Repository::create(&file, Durability::System).unwrap();
@@ -192,7 +215,11 @@ fn compare(publishes: bool) -> (BTreeMap<String, u32>, u32) {
     }
     for n in 0..OTHERS {
         let mut other = Session::new(Pupil::default(), &graph, LIMITS).unwrap();
-        other.observe(&graph, [(PROMPT, 1.0)]).unwrap();
+        // The first of them has a long log too, with pages that only its own entries are on.
+        for tick in 0..if n == 0 { TICKS } else { 1 } {
+            let told = [(PROMPT, f64::from(tick) / 8.0)];
+            other.observe(&graph, told).unwrap();
+        }
         sessions
             .save(&mut repo, &format!("other {n}"), &mut other)
             .unwrap();
@@ -200,20 +227,31 @@ fn compare(publishes: bool) -> (BTreeMap<String, u32>, u32) {
     // Then there are free pages.
     sessions.forget_results(&mut repo).unwrap();
     drop((session, sessions, repo));
+    if let Some(pages) = how.cache {
+        // This stays in the file.
+        let db = Connection::open(&file).unwrap();
+        db.execute_batch(&format!("PRAGMA default_cache_size={pages}"))
+            .unwrap();
+    }
     query(&file, "PRAGMA wal_checkpoint(TRUNCATE)", |_| Ok(()));
     let healthy = fs::read(&file).unwrap();
     let (was, slots) = (evidence(&file), free(&healthy));
-    assert_eq!(was.len(), TICKS as usize + 1 + OTHERS);
+    assert_eq!(was.len(), 2 * TICKS as usize + 3 * OTHERS);
     let mut targets = pages(&file, "knotrail_session");
     assert!(targets.len() > 2);
-    targets.extend(pages(&file, "knotrail_log").into_iter().step_by(4));
+    let step = if how.ticks > 1 { 16 } else { 4 };
+    let (more, leaves): (Vec<_>, Vec<_>) = pages(&file, "knotrail_log")
+        .into_iter()
+        .partition(|(_, kind)| kind == "overflow");
+    targets.extend(more.into_iter().step_by(step));
+    targets.extend(leaves.into_iter().step_by(step / 4));
     // Which free page each save takes. Damage is noticed by the save that takes it.
     let used = || -> BTreeSet<usize> {
         let all = query(&file, "SELECT pageno FROM dbstat", |r| r.get::<_, i64>(0));
         all.into_iter().map(|page| page as usize).collect()
     };
     let (mut before, mut taken) = (used(), vec![]);
-    let healthy_run = go_on(&file, tip, &was, false, publishes, |turn| {
+    let healthy_run = go_on(&file, tip, &was, false, how, |turn| {
         let now = used();
         for slot in &slots {
             let page = number(&healthy, *slot);
@@ -232,21 +270,27 @@ fn compare(publishes: bool) -> (BTreeMap<String, u32>, u32) {
         later[later.len() / 2],
         later[later.len() - 1],
     ];
-    let (mut early, mut lost, mut kinds) = (0, 0, BTreeMap::new());
+    let (mut early, mut lost, mut kinds) = (0, (0, 0), BTreeMap::new());
     for (page, kind) in &targets {
         for (turn, slot) in slots {
             let mut bytes = healthy.clone();
             let name = u32::try_from(*page).unwrap().to_be_bytes();
             bytes[*slot..*slot + 4].copy_from_slice(&name);
             put_back(&file, &bytes);
-            let first = go_on(&file, tip, &was, true, publishes, drop);
+            let first = go_on(&file, tip, &was, true, how, drop);
             put_back(&file, &bytes);
-            let later = go_on(&file, tip, &was, false, publishes, drop);
+            let later = go_on(&file, tip, &was, false, how, drop);
             let place = format!("page {page} ({kind}) in the place of one taken at {turn}");
-            assert_eq!(first.1, later.1, "{place}: {first:?} {later:?}");
-            lost += u32::from(later.1);
+            let said = format!("{place}: {first:?} {later:?}");
+            // One that is opened anew never reads the log of another session.
+            assert!(first.1 || !later.1, "{said}");
+            // Only what the first save of all wrote over is not known to it.
+            assert!(how.publishes || !later.1 || *turn == 0, "{said}");
+            lost.0 += u32::from(first.1);
+            lost.1 += u32::from(later.1);
             let turn = |said: &(Option<(u32, String)>, bool)| said.0.as_ref().map(|(n, _)| *n);
-            assert_eq!(turn(&first), turn(&later), "{place}: {first:?} {later:?}");
+            let when = |said| turn(said).unwrap_or(u32::MAX);
+            assert!(when(&later) <= when(&first), "{said}");
             match turn(&later) {
                 Some(0) => early += 1,
                 Some(_) => {
@@ -256,13 +300,15 @@ fn compare(publishes: bool) -> (BTreeMap<String, u32>, u32) {
             }
         }
     }
-    println!("refused at the first save {early}, at a later one {kinds:?}, lost {lost}");
+    println!("refused at the first save {early}, at a later one {kinds:?}, lost {lost:?}");
     (kinds, lost)
 }
 #[test]
 fn a_save_that_goes_on_refuses_to_write_over_evidence_as_the_first_one_does() {
-    let (kinds, lost) = compare(false);
-    assert_eq!(lost, 0);
+    let (kinds, lost) = compare(PLAIN);
+    // One that is opened anew reads no log of another session, and so loses what stood there.
+    // The first save of all has not seen any page either.
+    assert!(lost.0 > lost.1 + 10, "{lost:?}");
     // The later ones are those that only the pages show.
     assert!(
         kinds.len() > 1 && kinds.values().sum::<u32>() > 10,
@@ -272,6 +318,31 @@ fn a_save_that_goes_on_refuses_to_write_over_evidence_as_the_first_one_does() {
 /// What a publish wrote over is gone, and the next save has to say so.
 #[test]
 fn a_save_that_goes_on_notices_what_a_publish_wrote_over() {
-    let (kinds, lost) = compare(true);
-    assert!(lost > 0 && kinds.len() > 1, "{lost} {kinds:?}");
+    let (kinds, lost) = compare(How {
+        publishes: true,
+        ..PLAIN
+    });
+    assert!(lost.1 > 0 && kinds.len() > 1, "{lost:?} {kinds:?}");
+}
+/// SQLite writes a page before the commit if it has no room for it, and again if it changes
+/// later. Until the commit, no frame behind that one has the salts of its log.
+#[test]
+fn a_save_that_goes_on_notices_the_same_with_a_very_small_cache() {
+    let (kinds, lost) = compare(How {
+        cache: Some(4),
+        ..PLAIN
+    });
+    assert!(lost.0 > lost.1 + 10, "{lost:?}");
+    assert!(kinds.values().sum::<u32>() > 10, "{kinds:?}");
+}
+/// The same with the cache that everybody has, of 2 MB.
+#[test]
+fn a_save_that_goes_on_notices_the_same_if_it_is_larger_than_the_cache() {
+    let (kinds, lost) = compare(How {
+        saves: 3,
+        ticks: 300,
+        ..PLAIN
+    });
+    assert!(lost.0 >= lost.1, "{lost:?}");
+    assert!(kinds.values().sum::<u32>() > 4, "{kinds:?}");
 }

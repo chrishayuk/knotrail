@@ -47,6 +47,13 @@ impl Table {
             Self::List => true,
         }
     }
+    /// Whether a row stays as it is once it was saved.
+    fn is_kept(self) -> bool {
+        match self {
+            Self::Log => true,
+            Self::List => false,
+        }
+    }
     /// What the beginning of a row says. None if this is no row of the table.
     fn stands(self, record: &[u8], number: Option<u64>) -> Option<Stands> {
         match self {
@@ -97,13 +104,33 @@ pub(crate) enum Stands {
     Row { session: i64, row: Pin },
 }
 /// What the pages of a transaction say before it is committed.
-pub(crate) enum Written {
+pub(crate) struct Written {
     /// This stood on the pages that it wrote, and each has to be found again.
-    Over(Vec<Stands>),
-    /// It wrote a page of a log or of the list of which nobody knows what stood there.
+    pub over: Vec<Stands>,
+    /// What stands now on each page of which nobody knows what stood there.
+    pub unread: Vec<Vec<Stands>>,
+    pub sight: Sight,
+}
+impl Written {
+    pub const UNSURE: Self = Self {
+        over: vec![],
+        unread: vec![],
+        sight: Sight::Unsure,
+    };
+}
+/// How much is known of the pages that a transaction wrote. The later one costs more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Sight {
+    /// What stood on all of them.
+    Clear,
+    /// One is a page of a log or of the list of which nobody knows what stood there.
     Unread,
-    /// It wrote over a page that is only ever written once, or nothing is known.
+    /// One only leads to rows of the list or goes on with one, or nothing is known.
     Unsure,
+    /// One goes on with an entry, and such a page is written only once. Or it was a page of a
+    /// log or of the list and is none now. **Something that was saved can be gone, of any
+    /// session.**
+    Harmed,
 }
 /// The pages of the logs and of the list of sessions, as of the last transaction.
 #[derive(Debug)]
@@ -112,12 +139,23 @@ pub(super) struct Map {
     pub is_new: bool,
     mark: Mark,
     schema: i64,
-    /// Those that go on with an entry or a row, and those that only lead to rows. No save
-    /// writes them again, but for a list that gets longer.
+    /// Those that go on with an entry. No save writes them again.
     held: Pages,
+    /// Those that only lead to rows of the list or go on with one. A save writes them again
+    /// if the list gets longer.
+    leads: Pages,
     /// Pages of the trees of which nobody has seen yet what stands on them.
     unread: Pages,
     stands: BTreeMap<u32, Vec<Stands>>,
+}
+/// What was committed behind the mark of a map.
+struct Since {
+    end: Mark,
+    is_nothing: bool,
+    /// The log did not begin anew.
+    is_same_log: bool,
+    /// Nothing of the map was written.
+    is_apart: bool,
 }
 /// Why there is no map.
 pub(super) enum Unmapped {
@@ -159,6 +197,7 @@ impl Map {
             mark,
             schema: schema(db).map_err(never)?,
             held: Pages::default(),
+            leads: Pages::default(),
             unread: Pages::default(),
             stands: BTreeMap::new(),
         };
@@ -176,37 +215,56 @@ impl Map {
                 match kind.as_str().unwrap_or_default() {
                     "leaf" => map.unread.add(page),
                     "internal" if !table.has_numbers() => map.unread.add(page),
-                    "internal" | "overflow" => map.held.add(page),
+                    "overflow" if table.is_kept() => map.held.add(page),
+                    "internal" | "overflow" => map.leads.add(page),
                     _ => return Err(Unmapped::Never),
                 }
             }
         }
         Ok((map, count))
     }
-    /// Look at what this connection has committed since. Nobody else did, or the map is
-    /// not asked. Whether it still holds.
+    /// Look at what this connection has just committed. Nobody else did, or the map is not
+    /// asked. Whether it still holds. A commit that is not found changed nothing, unless this
+    /// is another log: somebody can have emptied the one that had it.
     pub fn go_on(&mut self, db: &Connection, log: &File) -> bool {
-        let look = || -> Option<(Mark, bool)> {
-            if schema(db).ok()? != self.schema {
-                return None;
-            }
-            let Some(frames) = Frames::of(log, page_size(db).ok()?).ok()? else {
-                // It was emptied.
-                return Some((self.mark, true));
-            };
-            let mut is_apart = true;
-            let from = frames.after(&self.mark);
-            let mark = frames.committed(&from, false, |page, _| is_apart &= self.is_other(page));
-            Some((mark.ok()?, is_apart))
-        };
-        let Some((mark, is_apart)) = look() else {
+        let Some(since) = self.since(db, log) else {
             return false;
         };
-        self.mark = mark;
-        is_apart
+        self.mark = since.end;
+        since.is_apart && (since.is_same_log || !since.is_nothing)
+    }
+    /// Whether nothing was committed since the last look. **If something was, nobody knows
+    /// what it is,** for example a commit that failed after it was written. The next
+    /// transaction writes over that, and so in front of where the log would be read on.
+    pub fn is_current(&self, db: &Connection, log: &File) -> bool {
+        // Nothing can be found in an empty one. Everything in it is in the database.
+        let is_empty = log.metadata().is_ok_and(|log| log.len() == 0);
+        match is_empty {
+            true => schema(db).is_ok_and(|schema| schema == self.schema),
+            false => self.since(db, log).is_some_and(|since| since.is_nothing),
+        }
+    }
+    fn since(&self, db: &Connection, log: &File) -> Option<Since> {
+        if schema(db).ok()? != self.schema {
+            return None;
+        }
+        let frames = Frames::of(log, page_size(db).ok()?).ok()??;
+        let mut is_apart = true;
+        let from = frames.after(&self.mark);
+        let look = |page, _: &[u8]| is_apart &= self.is_other(page);
+        let end = frames.committed(&from, false, look).ok()?;
+        Some(Since {
+            end,
+            is_nothing: end == from,
+            is_same_log: from == self.mark,
+            is_apart,
+        })
     }
     fn is_other(&self, page: u32) -> bool {
-        !self.held.has(page) && !self.unread.has(page) && !self.stands.contains_key(&page)
+        !self.goes_on(page) && !self.unread.has(page) && !self.stands.contains_key(&page)
+    }
+    fn goes_on(&self, page: u32) -> bool {
+        self.held.has(page) || self.leads.has(page)
     }
     /// What this transaction writes over, as the last thing before it is committed.
     pub fn written(&self, db: &Connection, log: &File) -> Written {
@@ -217,18 +275,32 @@ impl Map {
                 return None;
             }
             let frames = Frames::of(log, page_size(db).ok()?).ok()??;
-            let numbers = frames.numbers(&frames.after(&self.mark)).ok()?;
-            let numbers = BTreeSet::from_iter(numbers);
-            if numbers.iter().any(|page| self.held.has(*page)) {
-                return None;
+            let pages = frames.numbers(&frames.after(&self.mark)).ok()?;
+            let over = pages.keys().filter_map(|page| self.stands.get(page));
+            let over = over.flatten().cloned().collect();
+            let (mut sight, mut unread) = (Sight::Clear, vec![]);
+            for (page, frame) in &pages {
+                let now = if self.held.has(*page) {
+                    Sight::Harmed
+                } else if self.leads.has(*page) {
+                    Sight::Unsure
+                } else if !self.unread.has(*page) {
+                    Sight::Clear
+                } else if let Some(cells) = cells(*page, &frames.content(*frame).ok()?) {
+                    unread.push(cells.into_iter().map(|cell| cell.stands).collect());
+                    Sight::Unread
+                } else {
+                    Sight::Harmed
+                };
+                sight = sight.max(now);
             }
-            if numbers.iter().any(|page| self.unread.has(*page)) {
-                return Some(Written::Unread);
-            }
-            let stood = numbers.iter().filter_map(|page| self.stands.get(page));
-            Some(Written::Over(stood.flatten().cloned().collect()))
+            Some(Written {
+                over,
+                unread,
+                sight,
+            })
         };
-        look().unwrap_or(Written::Unsure)
+        look().unwrap_or(Written::UNSURE)
     }
     /// Take over the pages of the transaction that was just committed, which added these
     /// entries to a session. Whether the map still holds.
@@ -269,7 +341,7 @@ impl Map {
             .collect();
         // A page of ours that cannot be read any more. Those that something new goes on with
         // are not ours yet.
-        let is_right = |page| self.is_other(page) || (self.is_new && self.held.has(page));
+        let is_right = |page| self.is_other(page) || (self.is_new && self.goes_on(page));
         let mut strange = pages.iter().filter(|(_, (_, cells))| cells.is_none());
         if !strange.all(|(page, _)| is_right(*page)) {
             return None;
@@ -278,17 +350,19 @@ impl Map {
             let Some(cells) = cells.take() else {
                 continue;
             };
-            for more in cells.iter().filter_map(|cell| cell.more) {
-                if self.held.has(more) {
+            for cell in &cells {
+                let Some(mut more) = cell.more.filter(|more| !self.goes_on(*more)) else {
                     continue;
-                }
-                let mut more = more;
+                };
                 while more != 0 {
                     // Each was written with the cell that names it, and only for that.
-                    if self.held.has(more) {
+                    if self.goes_on(more) {
                         return None;
                     }
-                    self.held.add(more);
+                    match cell.stands {
+                        Stands::Entry { .. } => self.held.add(more),
+                        Stands::Row { .. } => self.leads.add(more),
+                    }
                     more = (*next.get(&more)?)?;
                 }
             }
@@ -455,4 +529,75 @@ fn listed(record: &[u8], id: i64) -> Option<Stands> {
         session: id,
         row: row.row(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{env, fs, process};
+
+    /// A map says nothing of a commit that it did not see, whatever hides it.
+    #[test]
+    fn a_commit_that_was_not_looked_at_ends_the_map() {
+        let dir = env::temp_dir().join(format!("knotrail-pages-{}", process::id()));
+        fs::create_dir(&dir).unwrap();
+        let db = Connection::open(dir.join("db")).unwrap();
+        db.execute_batch(
+            "PRAGMA journal_mode=WAL; CREATE TABLE other(x); INSERT INTO other VALUES(1);
+             CREATE TABLE knotrail_log(a INTEGER PRIMARY KEY, b) WITHOUT ROWID;
+             CREATE TABLE knotrail_session(id INTEGER PRIMARY KEY, name);",
+        )
+        .unwrap();
+        let log = File::open(dir.join("db-wal")).unwrap();
+        let empty = || {
+            let other = Connection::open(dir.join("db")).unwrap();
+            let sql = "PRAGMA wal_checkpoint(TRUNCATE)";
+            other.query_row(sql, [], |_| Ok(())).unwrap();
+        };
+        let write = || db.execute("UPDATE other SET x=x+1", []).unwrap();
+        let map = || {
+            // As of a transaction that was committed and looked at.
+            write();
+            let Ok((map, 2)) = Map::new(&db, &log, 9) else {
+                panic!("no map");
+            };
+            map
+        };
+        let mut seen = map();
+        assert!(seen.is_current(&db, &log));
+        // Nothing was written.
+        assert!(seen.go_on(&db, &log));
+        write();
+        assert!(!seen.is_current(&db, &log));
+        assert!(seen.go_on(&db, &log) && seen.is_current(&db, &log));
+        empty();
+        assert!(seen.is_current(&db, &log));
+        // In a log that began anew.
+        write();
+        assert!(!seen.is_current(&db, &log));
+        assert!(seen.go_on(&db, &log) && seen.is_current(&db, &log));
+        // Somebody empties it before anybody looks.
+        write();
+        empty();
+        assert!(!seen.go_on(&db, &log));
+        // And begins it anew with something that is given up.
+        let mut seen = map();
+        write();
+        empty();
+        let other = Connection::open(dir.join("db")).unwrap();
+        other
+            .execute_batch("BEGIN IMMEDIATE; UPDATE other SET x=0")
+            .unwrap();
+        other.cache_flush().unwrap();
+        other.execute_batch("ROLLBACK").unwrap();
+        assert!(log.metadata().unwrap().len() > 0);
+        assert!(!seen.go_on(&db, &log));
+        drop(other);
+        let mut seen = map();
+        db.execute("INSERT INTO knotrail_log VALUES(1,2)", [])
+            .unwrap();
+        assert!(!seen.go_on(&db, &log));
+        drop(db);
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

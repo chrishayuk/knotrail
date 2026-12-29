@@ -212,6 +212,22 @@ fn has_its_log(tx: &Transaction<'_>, session: i64) -> Result<bool, Failed> {
     let (content, last): (_, Option<Pin>) = found.ok_or(Failure::Damaged(Damage::Sessions))?;
     Ok(SessionRow::read(&content).is_ok_and(|row| Some(row.last) == last))
 }
+/// Refuse as [`Failed::Derived`] if a count says nothing although its log ends where it has
+/// to. Whoever begins to save and reads all of them finds the same.
+pub(super) fn are_counted(tx: &Transaction<'_>) -> Result<(), Failed> {
+    let all = || -> Result<bool, Failed> {
+        for (owner, tally) in tallies(tx)? {
+            if tally.is_none() && (owner == RESULTS || has_its_log(tx, owner)?) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    };
+    match all().map_err(|failed| as_derived(tx, failed))? {
+        true => Ok(()),
+        false => Err(Failed::Derived),
+    }
+}
 /// What is there of a session whose count says nothing.
 fn uncounted(tx: &Transaction<'_>, session: i64) -> Result<Tally, Failed> {
     let mut tally = Tally {
