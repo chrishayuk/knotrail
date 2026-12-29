@@ -633,6 +633,12 @@ impl Repository {
     /// commits, and drop everything else. What nothing names is gone then. A saved
     /// session names every commit that it cannot do without.
     ///
+    /// **Save every running session before a compaction,** also before one by another
+    /// process. Nothing in the file names the graphs of a correction that is not saved, so
+    /// they can go. If the store of that session has a limit ([`Store::hold_at_most`]), its
+    /// next call can be refused as [`Error::Incomplete`]. Nothing saved is lost, and a save
+    /// cures it.
+    ///
     /// Publications may continue meanwhile. What they need stays in SQLite until
     /// the next compaction. Commit identities do not change. The store must hold
     /// every current head.

@@ -207,6 +207,10 @@ impl<'b> Store<'b> {
     /// lost or put back to an older copy later, a read of what went is refused as
     /// [`Error::Incomplete`], and never taken for something that was not there.
     ///
+    /// **Save before a [compaction](super::Repository::compact),** also before one by another
+    /// process. It can drop the graphs of a correction that is not saved. Then the next call
+    /// is refused as [`Error::Incomplete`], and a save cures it.
+    ///
     /// The store looks at this when a commit is admitted and when an
     /// [`Evolution`](crate::compute::Evolution) changes something, and each
     /// tick that one learns from. A call that goes far back reads the graphs of earlier ticks
