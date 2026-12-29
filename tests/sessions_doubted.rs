@@ -694,8 +694,8 @@ impl Desk {
         let row = row.unwrap();
         // The digest of the sessions, and that of the results if there are any.
         let rest = row.len() - if row[32] == 0 { 33 } else { 65 };
-        assert_eq!(rest % 72, 0);
-        rest / 72
+        assert_eq!(rest % 80, 0);
+        rest / 80
     }
     fn audited(&self, name: &str) -> Result<Serving, Failed> {
         let mut db = self.db();

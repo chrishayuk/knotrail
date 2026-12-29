@@ -160,6 +160,7 @@ pub const DERIVED_DIGEST: &str = "SELECT digest FROM knotrail_derived WHERE sess
 pub const SESSIONS_WITH_BEGIN: &str = "SELECT s.content,s.name,s.digest,
      (SELECT l.digest FROM knotrail_log l WHERE l.session=s.id AND l.number=0),s.id
      FROM knotrail_session s";
+pub const DIGEST_AT: &str = "SELECT digest FROM knotrail_log WHERE session=?1 AND number=?2";
 /// The entries of one kind, the last one first, each with the digest of the one before. The
 /// kind stands behind the number, which has 8 bytes.
 pub const RECEIPTS_BACKWARDS: &str = "SELECT l.number,l.entry,l.digest,
