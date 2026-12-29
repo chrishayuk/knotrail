@@ -3,9 +3,14 @@ use super::{
     files::{exists, replace, take, unread, Files},
     heads,
     meta::{self, may_write, random},
-    notes, seal,
+    notes,
+    publish::damage,
+    recover::copy_without,
+    seal,
     segments::{packs, Listing},
-    sessions, sql, Durability, Repository,
+    sessions,
+    soundness::{self, is_malformed, Judged, RESULTS},
+    sql, Durability, Repository,
 };
 use crate::{
     database::{connect, plain, sibling, JOURNAL, LOG_FILE},
@@ -15,7 +20,7 @@ use crate::{
     },
     Error,
 };
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, ErrorCode, OpenFlags};
 use std::{
     fs::{self, File},
     io::{self, Seek, SeekFrom, Write},
@@ -76,12 +81,38 @@ fn check_lists(db: &Connection) -> Result<(), Failure> {
     Listing::to_write(db)?.check_parts(db)?;
     Ok(())
 }
+/// Make these indexes of a copy again from their tables. SQLite cannot say which of the two
+/// was changed. If it was a table, the lists do not fit what they have to hold any more, and
+/// then the copy stays as damaged as the original, for everybody to see.
+fn index_again(db: &Connection, indexes: &[String]) -> Result<(), Failure> {
+    let tx = db.unchecked_transaction()?;
+    for index in indexes {
+        match tx.execute_batch(&format!("REINDEX main.\"{index}\"")) {
+            // Two rows of the table are alike.
+            Err(e) if e.sqlite_error_code() == Some(ErrorCode::ConstraintViolation) => {
+                return Ok(());
+            }
+            done => done?,
+        }
+    }
+    match check_lists(&tx).and_then(|()| notes::check_content(&tx)) {
+        Ok(()) => Ok(tx.commit()?),
+        Err(Failure::Damaged(_)) => Ok(()),
+        Err(e) => Err(e),
+    }
+}
 /// Say in the header of a closed database that it has a write-ahead log, as
 /// `PRAGMA journal_mode=WAL` does. Opening it for writing would do that later,
 /// under its name, and a process that is stopped then leaves a journal to undo.
 pub(super) fn use_log(file: &mut File) -> io::Result<()> {
     file.seek(SeekFrom::Start(FORMAT_VERSIONS))?;
     file.write_all(&[WITH_LOG; 2])
+}
+/// What SQLite found in an original that can be copied.
+struct Found {
+    is_sound: bool,
+    /// Those of the evidence that are not right.
+    indexes: Vec<String>,
 }
 impl Repository {
     /// Copy a consistent snapshot to a new file, with its packs beside it.
@@ -105,9 +136,26 @@ impl Repository {
     /// backup fails as [`io::ErrorKind::Unsupported`] and leaves nothing. Make it
     /// elsewhere, close it and copy all its files.
     ///
-    /// Lists and segments that are out of order or not whole are refused as
-    /// [`Failure::Damaged`], and nothing is written. So a backup never hides that. See
-    /// [`Self::recover`].
+    /// **If anything but results may be damaged, this is refused, and nothing is written.**
+    /// SQLite copies a damaged page without a word, and can leave rows out. In the copy
+    /// nothing would show that. So it checks the whole original first, as in
+    /// [`Self::check_file`]. Lists and segments that are out of order or not whole are
+    /// [`Failure::Damaged`]. All else that is found in branches, notes, segments, sessions,
+    /// their logs, ticks and checkpoints is [`Failure::File`], and so is a page that is
+    /// used twice, and whatever cannot be given to one table. The check is made just before
+    /// the copy, and others can write in between.
+    ///
+    /// Damage in saved results alone takes no backup away. They can be computed again. The
+    /// copy has those that can be read, or none, and a session that is opened there does not
+    /// take a damaged one. An index that is damaged is made again in the copy, unless the
+    /// table was changed and not the index. Then the copy has the same damage, and
+    /// [`Self::check_file`] names it there too.
+    ///
+    /// To keep a damaged file, close it everywhere and copy the file itself, with its log and
+    /// its packs. [`Self::recover`] makes a new repository of some of them.
+    ///
+    /// This says nothing about rows that were lost or changed before in a file that is
+    /// sound for SQLite. [`Self::check_heads`] and [`Self::check_sessions`] do.
     ///
     /// Inside [`Self::look`] this is refused as [`Error::Unsupported`].
     pub fn backup(&self, to: &Path) -> Result<Repository, Failure> {
@@ -115,17 +163,14 @@ impl Repository {
             return Err(Error::Unsupported.into());
         }
         // Whoever does not know everything may not make another repository of it.
-        self.sealed(|db| {
-            may_write(db, &self.files.file)?;
-            check_lists(db)
-        })?;
+        let found = self.check_original()?;
         let to = path::absolute(target(to))?;
         free(&to)?;
         let copy = random(&self.db)?;
         let files = Files { file: to, copy };
         let done = files.write_new(take, |partial, mut file| {
             files.has_links(partial)?;
-            self.copy_into(partial, &files)?;
+            self.copy_into(partial, &files, &found)?;
             use_log(&mut file)?;
             file.sync_all()?;
             // The packs keep their names before the database gets its own.
@@ -138,9 +183,45 @@ impl Repository {
         File::open(directory(&files.file))?.sync_all()?;
         Self::open(&files.file, Durability::Device)
     }
+    /// Refuse to copy evidence that SQLite would not copy whole. Comparing the copy with the
+    /// original does not show it: a page that hides rows hides them from both. Returns what
+    /// is wrong and can be copied nevertheless.
+    fn check_original(&self) -> Result<Found, Failure> {
+        let tx = self.db.unchecked_transaction()?;
+        let refused = seal::check(&tx)
+            .and_then(|()| may_write(&tx, &self.files.file))
+            .and_then(|()| check_lists(&tx));
+        match refused {
+            // SQLite says here only that something is malformed.
+            Ok(()) | Err(Failure::Database(_)) => {}
+            Err(refused) => return Err(refused),
+        }
+        let lines = soundness::whole(&tx)?;
+        match soundness::judge(&tx, &lines)? {
+            Judged::Lost(said) => {
+                let can_repair = damage(&tx)?.is_some_and(|(_, can_repair)| can_repair);
+                Err(self.refuse((said, can_repair)))
+            }
+            Judged::Whole(indexes) => {
+                refused?;
+                let is_sound = lines.is_empty();
+                Ok(Found { is_sound, indexes })
+            }
+        }
+    }
     /// Fill an empty file, which is complete only when its packs are there.
-    fn copy_into(&self, partial: &Path, files: &Files) -> Result<(), Failure> {
-        let db = copy_rows(&self.db, partial)?;
+    fn copy_into(&self, partial: &Path, files: &Files, found: &Found) -> Result<(), Failure> {
+        let db = match copy_rows(&self.db, partial) {
+            // It cannot read every page of the results, and the rest is whole.
+            Err(Failure::Database(e)) if !found.is_sound && is_malformed(&e) => {
+                File::create(partial)?;
+                copy_without(&self.db, partial, &RESULTS)?
+            }
+            copied => copied?,
+        };
+        if !found.indexes.is_empty() {
+            index_again(&db, &found.indexes)?;
+        }
         // The seal of the copy is a new one, and must not hide damage.
         check_lists(&db)?;
         give_packs(&db, &self.files, files)?;
