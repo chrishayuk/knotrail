@@ -150,15 +150,14 @@ impl Desk {
     fn mend(&mut self, without: Without) -> Result<bool, Box<dyn std::error::Error>> {
         let sessions = self.sessions.clone();
         let (repository, store) = (&mut self.repo, &mut self.store);
-        // 1. With the right operations.
+        // 1. Drop what is saved, while nothing is open.
+        if without != Without::Forgetting {
+            sessions.forget_results(repository)?;
+        }
+        // 2. With the right operations.
         let opened = sessions.open_evolution(repository, NAME, Pupil::default(), store, LIMITS)?;
         let mut evolution = opened.ok_or(knotrail::Error::Missing)?;
         if evolution.trust() == Trust::Unquestioned {
-            // 2. Drop what is saved. The save gives up what was taken from it.
-            if without != Without::Forgetting {
-                sessions.forget_results(repository)?;
-                sessions.save_evolution(repository, NAME, &mut evolution)?;
-            }
             // 3. Compute it again.
             evolution.settle(store).unwrap();
             sessions.save_evolution(repository, NAME, &mut evolution)?;

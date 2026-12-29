@@ -520,6 +520,8 @@ evolution.admit(&receipt)?;
 
 **One session can hand wrong results to another.** The sessions of a repository share results by their cause, and the cause has the `version` of the operations in it. If an operation gives something else under the same version, another session can take over what it saved, although its own operations are right. The engine cannot notice that by itself, and `knotrail audit` does not show it. So verify checkpoints, in another process and with operations that you trust. If you have a reason to doubt what is saved, [more is needed](#if-you-do-not-trust-the-saved-results).
 
+**Wrong results under the name of right ones reach others, also if nothing was ever refuted.** An identity is trusted: whoever computes with a wrong operation under the version of the right one is believed. So an operation that changes needs a new `version`, each time.
+
 A receipt with a difference that is admitted and saved is a **refutation**. It counts for the whole repository, since all sessions there share results, and no restart forgets it. A file in which v0.9.0 saved one opens with the doubt too. A session without learning gives up what it held and computes it again. An evolution can have learned graphs from a wrong result, and nothing in the graphs shows that. So **every evolution of the repository is in doubt then,** also one that has nothing to do with it. Unrelated runs belong in repositories of their own.
 
 `Evolution::trust` says how it stands. While it is `Trust::Doubtful`, the evolution can be read, explained and saved, and every change is refused as `Refusal::Doubtful`. Two cases differ:
@@ -563,41 +565,53 @@ A graph that somebody built by hand from results in doubt is not found by any of
 
 ### If you do not trust the saved results
 
-Perhaps an operation gave something else under the same version for a while, or the machine had a fault. Nothing was found to be wrong yet, and an evolution can have learned from a wrong result. These steps find out and mend it. **They need all of this version, all of the steps, and this order.** Close the other processes that use the repository first.
+Perhaps an operation gave something else under the same version for a while, or the machine had a fault. An evolution can have learned from a wrong result, whether one was found or not. These steps find out and mend it. **They need all of the steps, in this order, for every evolution of the repository.**
+
+**Before you begin,** stop every program that runs the broken operation, and do not start it again: one that saves once more afterwards can make the others wrong again. Close everything that uses the repository, and make a copy of the file and its packs. The steps open the evolutions with the right operations under the version that they were saved with. If the operation gets a new `version`, which is better from then on, they do not open under it. Then begin new ones, [as said above](#when-a-result-was-found-to-be-wrong).
 
 ```rust,ignore
-// 1. Open it with the right operations.
-let mut e = sessions.open_evolution(&repository, name, right(), &mut store, options)?.ok_or(Error::Missing)?;
-if e.trust() == Trust::Unquestioned {
-    // 2. Drop what is saved. The save makes the evolution give up what it took from there.
+for name in every_evolution {
+    // 1. Drop what is saved, while nothing is open.
     sessions.forget_results(&mut repository)?;
-    sessions.save_evolution(&mut repository, name, &mut e)?;
-    // 3. Compute it again.
-    e.settle(&store)?;
-    sessions.save_evolution(&mut repository, name, &mut e)?;
-    // 4. Make a checkpoint of now, also if there are older ones.
-    let now = e.checkpoint(&store, &codec)?;
-    sessions.save_evolution_checkpoint(&mut repository, name, &mut e, &now)?;
-    // 5. Verify every one that is not void, the oldest first, up to the first finding.
-    let log = sessions.log(&repository, name)?.ok_or(Error::Missing)?;
-    for standing in log.standings()?.iter().filter(|one| !one.is_void) {
-        let receipt = log.verify_evolution(standing.entry, right(), &codec, &mut store, options.clone(), budget.clone())?;
-        e.admit(&receipt)?;
-        if receipt.finding.is_some() {
-            break;
+    // 2. Open it with the right operations.
+    let mut e = sessions.open_evolution(&repository, name, right(), &mut store, options.clone())?.ok_or(Error::Missing)?;
+    if e.trust() == Trust::Unquestioned {
+        // 3. Compute it again.
+        e.settle(&store)?;
+        sessions.save_evolution(&mut repository, name, &mut e)?;
+        // 4. Make a checkpoint of now, also if there are older ones.
+        let now = e.checkpoint(&store, &codec)?;
+        sessions.save_evolution_checkpoint(&mut repository, name, &mut e, &now)?;
+        // 5. Verify every one that is not void, the oldest first, up to the first finding.
+        let log = sessions.log(&repository, name)?.ok_or(Error::Missing)?;
+        for standing in log.standings()?.iter().filter(|one| !one.is_void) {
+            let receipt = log.verify_evolution(standing.entry, right(), &codec, &mut store, options.clone(), budget.clone())?;
+            e.admit(&receipt)?;
+            if receipt.finding.is_some() {
+                break;
+            }
         }
+        sessions.save_evolution(&mut repository, name, &mut e)?; // the doubt outlives the process
     }
-    sessions.save_evolution(&mut repository, name, &mut e)?; // the doubt outlives the process
+    // 6. If there was a finding, or it was in doubt already, learn again.
+    if e.trust() == Trust::Doubtful {
+        learn_all_again(&mut e, &mut store)?; // the loop above, until it is complete
+        sessions.save_evolution(&mut repository, name, &mut e)?;
+    }
 }
-// 6. If there was a finding, or it was in doubt already, learn again as above, and save.
+// 7. Open each once more. Whoever is in doubt learns again and is saved, until none is.
 ```
 
-- **Without step 2 a wrong result can stay.** It is still in the file. Verifying computes from the evidence and compares graphs and what the checkpoint holds. If the wrong result changed neither, nothing is found, and its value is served as before.
+- **Use no evolution before its steps are through.** An old checkpoint that the broken operation confirmed counts until it is verified again, and brings wrong values back.
+- **Take one after another, and drop the results before each.** Nothing else may be open then. This version notices that they were dropped. In v0.10.1 and before a running session does not, and its next save can write them back.
+- **Step 7 is needed** because a finding in a later one puts those in doubt again that were done before.
+- **Without step 1 a wrong result can stay.** Verifying computes from the evidence and compares graphs and what the checkpoint holds. If the wrong result changed neither, nothing is found, and its value is served as before.
 - **Without step 4 wrong graphs can stay.** If every checkpoint is from before the wrong result was taken, each of them is right and is confirmed. Nothing is in doubt then, and the ticks after the last one were looked at by nobody.
-- **If step 6 is refused as `Refusal::NoProgress`,** give it a larger budget and go on.
-- **Do this for each evolution of the repository.** That nothing was found in one says nothing about the others. A session that does not learn needs only steps 1 to 3, since its results follow from its evidence.
+- **If learning again is refused as `Refusal::NoProgress`,** give it a larger budget and go on.
+- **A session that does not learn** needs only `forget_results`, opening, `settle` and a save, since its results follow from its evidence.
+- **That nothing was found in one evolution says nothing about the others.**
 
-[These tests](../tests/untrusted_results.rs) make all of these calls, and show what stays wrong if step 2 or step 4 is left out. For graphs that v0.10.0 learned wrongly with `held_ticks` there are [steps of their own](#graphs-that-v0100-learned-wrongly-under-a-limit): there the results were right.
+[These tests](../tests/untrusted_results.rs) make all of these calls, and show what stays wrong if step 1 or step 4 is left out. For graphs that v0.10.0 learned wrongly with `held_ticks` there are [steps of their own](#graphs-that-v0100-learned-wrongly-under-a-limit): there the results were right.
 
 ### When evidence has no place any more
 
