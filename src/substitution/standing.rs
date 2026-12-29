@@ -71,7 +71,7 @@ pub struct Standing<T> {
 /// The replacement must still be there as it was made. Otherwise this is
 /// [`Refusal::Displaced`], which says why. This adds the commit without the
 /// replacement to the store and publishes nothing. The limit bounds how many
-/// commits are searched, as for [`revert`].
+/// commits are searched, as for [`revert`](crate::ordered2::revert).
 pub fn requalify_at<C: Contract>(
     store: &mut Store<'_>,
     receipt: &Receipt,

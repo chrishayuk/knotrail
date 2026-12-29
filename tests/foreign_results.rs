@@ -14,6 +14,8 @@ use scratch::Scratch;
 use std::{env, fs, path::Path, sync::Arc};
 
 const FOREIGN: &[u8] = include_bytes!("data/foreign-0.9.0.db");
+/// STAGE=4 in the version that made the table, and STAGE=5 in v0.9.0.
+const REPLACED: &str = "tests/data/replaced-0.9.0.db";
 const ROOMY: u64 = 1 << 20;
 /// What was observed, and what the broken operation made of it.
 const GIVEN: u64 = 77;
@@ -151,7 +153,34 @@ fn make() {
             desk.observe(&mut old, 3);
             desk.save("old", &mut old);
         }
-        _ => panic!("STAGE is 1, 2 or 3"),
+        // Two sessions share a wrong result. One learns of a refutation and computes again.
+        Ok("4") => {
+            let mut desk = Desk::new(file);
+            for name in ["old", "also"] {
+                let mut session = desk.session(WRONG - GIVEN);
+                desk.observe(&mut session, GIVEN);
+                desk.verify(name, &mut session, None);
+            }
+            let mut one = desk.session(0);
+            desk.observe(&mut one, 5);
+            desk.verify("one", &mut one, Some(Finding::Result { tick: 0, node: 1 }));
+            let mut also = desk.saved("also");
+            desk.observe(&mut also, 3);
+            also.settle(&desk.graph()).unwrap();
+            assert_eq!(also.value(0, 1), Some(&GIVEN));
+            desk.save("also", &mut also);
+        }
+        // The other one is saved with what its checkpoint says, in the same place.
+        Ok("5") => {
+            let mut desk = Desk::open(file);
+            let log = desk.sessions.log(&desk.repo, "old").unwrap().unwrap();
+            let (options, free) = (Options::DEFAULT, Budget::UNLIMITED);
+            let made = log.session(Given(0), &Bytes, &desk.store, options, free);
+            let mut made = made.unwrap();
+            assert_eq!(made.value(0, 1), Some(&WRONG));
+            desk.save("old", &mut made);
+        }
+        _ => panic!("STAGE is 1 to 5"),
     }
     let db = rusqlite::Connection::open(file).unwrap();
     let end = "PRAGMA wal_checkpoint(TRUNCATE)";
@@ -247,6 +276,41 @@ fn a_session_made_from_an_old_checkpoint_shares_nothing() {
     assert_eq!(made.value(0, 1), Some(&GIVEN));
     desk.save("old", &mut made);
     assert_eq!(desk.saved("old").value(0, 1), Some(&GIVEN));
+}
+/// v0.9.0 replaces a shared result in its place. The rows of a session that computed it
+/// again after a refutation still name that place, and nothing in them changes. It takes
+/// nothing from there, is not refuted for it, and hands nothing of it on.
+#[test]
+fn a_result_that_was_replaced_later_is_not_taken() {
+    let wrong = WRONG.to_le_bytes().to_vec();
+    for is_saved_first in [false, true] {
+        let scratch = Scratch::new();
+        let file = scratch.0.join("graph");
+        fs::copy(REPLACED, &file).unwrap();
+        let mut desk = Desk::open(&file);
+        assert!(
+            desk.shared(&file).contains(&wrong),
+            "the file shows nothing"
+        );
+        let mut also = desk.saved("also");
+        assert_ne!(also.value(0, 1), Some(&WRONG));
+        if is_saved_first {
+            desk.save("also", &mut also);
+            assert!(!desk.shared(&file).contains(&wrong));
+            assert_eq!(desk.ask("asks"), Some(GIVEN));
+            also = desk.saved("also");
+        }
+        also.settle(&desk.graph()).unwrap();
+        assert_eq!(also.value(0, 1), Some(&GIVEN));
+        desk.save("also", &mut also);
+        let again = desk.saved("also");
+        assert_eq!(again.value(0, 1), Some(&GIVEN));
+        assert_eq!(again.spent().physical.operations, 0);
+        assert_eq!(desk.ask("asks later"), Some(GIVEN));
+        let mut old = desk.saved("old");
+        old.settle(&desk.graph()).unwrap();
+        assert_eq!(old.value(0, 1), Some(&GIVEN));
+    }
 }
 /// How somebody comes to a session who was never told what the repository knows.
 #[derive(Clone, Copy, Debug, PartialEq)]
