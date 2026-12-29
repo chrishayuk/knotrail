@@ -419,7 +419,7 @@ where
                 Ok(changed.is_none_or(|changed| !changed.is_empty()))
             })?;
             let before = ledger.turn(put.known.id);
-            let mut written = placed::vouch(&mut ledger, &put.known, session, lacks);
+            let mut written = placed::vouch(&mut ledger, &put.known, session, lacks)?;
             ledger.close()?;
             written.is_listed = list(tx, &put.known, session, (before, written.turn))?;
             put.saved.with(written, put.verdict);
@@ -575,7 +575,11 @@ where
         filed.extend(noted.observed().map(|tick| last.filed(tick)));
         write(id, &last)?;
         changes.note(&last)?;
-        row.refuted += u64::from(last.is_refuting()?);
+        if last.is_refuting()? {
+            row.refuted += 1;
+            let (count, last) = (row.refuted, last.digest());
+            doubt.count(known.begin, doubt::Refuted { count, last });
+        }
     }
     (row.entries, row.last) = (last.number() + 1, last.digest());
 
@@ -603,7 +607,6 @@ where
     // shared. One that finds it here has given up everything.
     let is_refuting = row.refuted > refuted_before;
     let is_sound = is_refuting || !is_questioned;
-    doubt.count(known.begin, row.refuted);
     let recovered = match session.subject() {
         // It has nothing to learn again. All that it holds was computed since it gave up
         // what it held, or taken from others who had.
@@ -996,6 +999,7 @@ pub(in crate::compute) fn open<C: Codec>(
         // of every session that shares it stay as they are.
         let is_vouched = refuted.map_or(Ok(false), |now| doubt::is_vouched_here(tx, now))?;
         if !are_its_own || !is_vouched {
+            // One that never stopped gave up everything then, and pays for all of it again.
             (rows, owing) = (Rows::default(), Owing::Unknown);
         }
     }

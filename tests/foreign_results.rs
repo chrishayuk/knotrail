@@ -361,6 +361,40 @@ fn the_same_results_do_not_count_again_after_a_refutation() {
     assert!(!desk.shared(&file).contains(&WRONG.to_le_bytes().to_vec()));
     Repository::check_sessions(&file).unwrap();
 }
+/// The same session was found to be wrong once in each of two copies, for other reasons. One
+/// that runs and heard of the first only is not taken for one that knows of the second.
+#[test]
+fn as_many_refutations_in_a_copy_are_not_the_same() {
+    let scratch = Scratch::new();
+    let (file, copy) = (scratch.0.join("graph"), scratch.0.join("copy"));
+    let wrong = |tick| Some(Finding::Result { tick, node: 1 });
+    let mut desk = Desk::new(&file);
+    let mut one = desk.session(0);
+    desk.observe(&mut one, 5);
+    desk.save("one", &mut one);
+    let mut running = desk.session(WRONG - GIVEN);
+    desk.save("running", &mut running);
+    drop(desk.repo.backup(&copy).unwrap());
+
+    desk.verify("one", &mut one, wrong(0));
+    let mut there = Desk::open(&copy);
+    let mut other = there.saved("one");
+    there.observe(&mut other, 6);
+    there.verify("one", &mut other, wrong(1));
+
+    // It asks here, where it hears of the first, and computes with what is still broken.
+    let options = Options::DEFAULT;
+    let broken = Given(WRONG - GIVEN);
+    let opened = desk
+        .sessions
+        .open(&desk.repo, "running", broken, &desk.store, options);
+    let mut running = opened.unwrap().unwrap();
+    desk.observe(&mut running, GIVEN);
+    assert_eq!(running.value(0, 1), Some(&WRONG));
+    there.save("running", &mut running);
+    assert!(!there.shared(&copy).contains(&WRONG.to_le_bytes().to_vec()));
+    assert_eq!(there.ask("new"), Some(GIVEN));
+}
 /// Two sessions that ran before their first save have another value each for one cause, so
 /// one of them broke the contract. Nobody was refuted, and nobody can say which it is. The
 /// save that meets both keeps neither for others, and whoever had one computes it again.
