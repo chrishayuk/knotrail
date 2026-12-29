@@ -51,10 +51,13 @@ impl Codec for Bits {
     }
 }
 fn ops() -> Chooses {
-    Chooses(Toy {
-        values: u64::MAX,
-        ..Toy::default()
-    })
+    Chooses(
+        Toy {
+            values: u64::MAX,
+            ..Toy::default()
+        },
+        0.0,
+    )
 }
 fn held(held_ticks: u64) -> Options {
     Options {

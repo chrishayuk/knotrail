@@ -36,10 +36,13 @@ impl Learned {
     fn new(values: u64, options: Options) -> Self {
         let mut store = Store::new();
         let bases = [0.0, 0.25].map(|extra| build(&mut store, &[], &base(extra)));
-        let ops = Chooses(Toy {
-            values,
-            ..Toy::default()
-        });
+        let ops = Chooses(
+            Toy {
+                values,
+                ..Toy::default()
+            },
+            0.0,
+        );
         let e = Evolution::new(ops, &Graph::open(&store, bases[0]).unwrap(), options).unwrap();
         Self { store, e, bases }
     }

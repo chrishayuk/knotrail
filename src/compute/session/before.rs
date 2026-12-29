@@ -122,11 +122,11 @@ impl<O: Operations> Session<O> {
             let at = (place.0 - u64::from(is_new && lost.contains(place)), place.1);
             let shown = match before.window.fresh.get(&at) {
                 Some(done) if self.state.is_lost(at) => self.shown_in(done, at),
-                _ => self.shown(at),
+                _ => self.shown(at)?,
             };
-            (*place, shown)
+            Ok((*place, shown))
         });
-        let shown = shown.collect();
+        let shown = shown.collect::<Result<_, Refusal<O::Error>>>()?;
         if !is_new && !self.state.lost.is_empty() {
             for place in places {
                 let old = self.state.results.placed(*place).map(Done::known);
