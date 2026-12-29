@@ -167,6 +167,41 @@ fn a_rebase_looks_at_the_new_base() {
     one.rebase(&mut desk.store, tip).unwrap();
     wrong(&one.session().base_trust());
 }
+/// Limits on memory at opening change no answer.
+#[test]
+fn limits_on_memory_leave_out_no_warning() {
+    let mut desk = Desk::new();
+    let tip = desk.mislead();
+    let mut one = desk.learned(0, &[3.0, 2.5, 0.75]);
+    one.rebase(&mut desk.store, tip).unwrap();
+    observe(&mut desk, &mut one, 0.5);
+    desk.save("one", &mut one);
+    desk.read_on(READER, tip);
+    let options = Options {
+        held_ticks: 1,
+        held_evidence: 1,
+        ..learning::LIMITS
+    };
+    let look = |desk: &Desk| {
+        let mut store = desk.repo.load(Verify::OnRead).unwrap();
+        store.hold_at_most(1);
+        let (all, repo) = (&desk.sessions, &desk.repo);
+        let one = all.open_evolution(repo, "one", pupil(0), &mut store, options.clone());
+        let one = one.unwrap().unwrap().session().base_trust();
+        let reader = all.open(repo, READER, pupil(0), &mut store, options.clone());
+        [one, reader.unwrap().unwrap().base_trust()]
+    };
+    assert_eq!(look(&desk), [NONE, NONE]);
+    desk.refute(FINDER);
+    let of_misled = (tip, tip, MISLED.to_string(), found_by(FINDER));
+    look(&desk)
+        .iter()
+        .for_each(|said| assert_eq!(affected(said), of_misled));
+    desk.cure(MISLED);
+    look(&desk)
+        .iter()
+        .for_each(|said| assert_eq!(wrong(said), of_misled));
+}
 /// All ticks move, or only some, and each commit that any runs on counts.
 #[test]
 fn a_session_without_learning_that_moves_is_told() {
