@@ -78,6 +78,42 @@ fn make() {
     let mut late = desk.evolution(WRONG);
     desk.save("late", &mut late);
 }
+/// All of a file by the released version: an evolution that learned from wrong results, and
+/// then a receipt that shows it in another one. `FILE=... cargo test ... make_refuted`.
+#[cfg(v09)]
+#[test]
+#[ignore = "makes the file"]
+fn make_refuted() {
+    let file = env::var_os("FILE").expect("a file");
+    let file = Path::new(&file);
+    let mut repo = Repository::create(file, Durability::System).unwrap();
+    let first = commit(&Store::new(), &[], &base(0.0)).unwrap();
+    repo.publish("base", &first, &[]).unwrap();
+    drop(repo);
+    let mut desk = Desk::open(file);
+    let mut misled = desk.evolution(WRONG);
+    desk.save(NAME, &mut misled);
+    // Its graphs are right, and one result is not.
+    let mut other = desk.evolution(0);
+    other.release(&desk.store, 3).unwrap();
+    other.session().operations().drift.store(WRONG, Relaxed);
+    other.settle(&desk.store).unwrap();
+    desk.save("other", &mut other);
+    let checkpoint = other.checkpoint(&desk.store, &Bits).unwrap();
+    let sessions = desk.sessions.clone();
+    sessions
+        .save_evolution_checkpoint(&mut desk.repo, "other", &mut other, &checkpoint)
+        .unwrap();
+    let log = sessions.log(&desk.repo, "other").unwrap().unwrap();
+    let entry = log.entries().last().unwrap().number();
+    let mut store = desk.repo.load(Verify::OnRead).unwrap();
+    let free = Budget::UNLIMITED;
+    let receipt = log.verify_evolution(entry, pupil(0), &Bits, &mut store, LIMITS, free);
+    let receipt = receipt.unwrap();
+    assert!(receipt.finding.is_some());
+    assert_eq!(other.admit(&receipt), Ok(true));
+    desk.save("other", &mut other);
+}
 #[cfg(not(v09))]
 mod now {
     use super::*;
@@ -126,6 +162,31 @@ mod now {
         while !cured.learn_again(&mut desk.store).unwrap().is_complete() {}
         desk.save(NAME, &mut cured);
         assert_eq!(cured.trust(), Trust::Unquestioned);
+    }
+    /// No table of this version is there, and the log alone says it.
+    #[test]
+    fn a_refutation_that_only_the_old_version_saved_is_known() {
+        const REFUTED: &str = "tests/data/refuted-0.9.0.db";
+        let scratch = Scratch::new();
+        let file = scratch.0.join("graph");
+        fs::copy(REFUTED, &file).unwrap();
+        let mut desk = Desk::open(&file);
+        let right = desk.evolution(0);
+        let commits = |evolution: &Evolution<Pupil>| -> Vec<_> {
+            let session = evolution.session();
+            let ticks = (0..session.ticks()).map(|tick| session.revision_at(tick));
+            ticks.chain([Some(session.revision())]).collect()
+        };
+        assert_eq!(opened(&mut desk, "other").trust(), Trust::Doubtful);
+        let mut misled = opened(&mut desk, NAME);
+        assert_eq!(misled.trust(), Trust::Doubtful);
+        assert!(commits(&misled) != commits(&right));
+        while !misled.learn_again(&mut desk.store).unwrap().is_complete() {}
+        desk.save(NAME, &mut misled);
+        let again = opened(&mut desk, NAME);
+        assert_eq!(again.trust(), Trust::Unquestioned);
+        assert!(commits(&again) == commits(&right));
+        Repository::check_sessions(&file).unwrap();
     }
     #[test]
     fn a_cured_evolution_learns_nothing_from_results_that_were_replaced() {

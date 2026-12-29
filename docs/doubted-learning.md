@@ -1,6 +1,6 @@
 # Doubted learning
 
-A design for v0.10, reviewed and decided on 2026-12-28, and not built yet. Each point has a number, so that a test can name it.
+The design of v0.10, reviewed on 2026-12-28 and built. Each point has a number, so that a test can name it. For users, [what to do when a result was found to be wrong](compute.md#when-a-result-was-found-to-be-wrong) says it in short.
 
 ## What it is for
 
@@ -8,7 +8,7 @@ A receipt can show that a saved result was wrong although its cause was right, f
 
 **The rule:** knowledge that something has to be learned again is never lost. Work that was only begun may be.
 
-The user decided on 2026-12-28: the doubt survives every restart. Learning again keeps to the budgets. A part of it never counts as valid. The original history stays readable. A completed one lets checkpoints be verified again. Progress over a restart can wait for a later v0.10. Observations that the right graph has no place for need an explicit new session, and learning that depends on doubted learning is reported and not repaired. Where it is uncertain, that costs performance before it costs correctness.
+What was decided: the doubt survives every restart. Learning again keeps to the budgets. A part of it never counts as valid. The original history stays readable. A completed one lets checkpoints be verified again. Progress over a restart can wait for a later v0.10. Observations that the right graph has no place for need an explicit new session, and learning that depends on doubted learning is reported and not repaired. Where it is uncertain, that costs performance before it costs correctness.
 
 ## The states
 
@@ -27,9 +27,9 @@ D3. Whatever is explained while Doubtful is computed now and may never have been
 
 ## The evidence
 
-E1. The refutations are the receipts in the logs. **F** is a digest over the digest of the first entry, the number of refuting receipts and the digest of the last of them, of each session that has one. The last one covers all before it. The number alone is not enough: two copies of a file can go on apart and refute the same session once each, for other reasons.
+E1. The refutations are the receipts in the logs. **F** is a digest over the digest of the first entry, the number of refuting receipts and the number and digest of the last of them, of each session that has one. The last one covers all before it. The number alone is not enough: two copies of a file can go on apart and refute the same session once each, for other reasons.
 
-E2. The repository keeps a list of them that never lets go of one. F is taken over this list and the logs together, with the larger number for each session. The rows of the sessions say only how many. So the last receipt is looked for in the log, from its end, if the list does not have as many. If the list is lost or damaged, F comes from the logs. They have every refutation, because nothing takes an entry out of a log: learning again adds to it. So the list only makes this quick. Whatever deletes a whole session one day has to write the list first. If the list is lost, no log names a refutation and a session still has a row, F is not known, since such a row is only written after one.
+E2. The repository keeps a list of them that never lets go of one. F is taken over this list and the logs together, with one entry for the last receipt of each log. The rows of the sessions say only how many. So that receipt is looked for in the log, from its end, if the list does not have as many, or names one that the log does not have at that number. **An entry of the list that is not in the log stays beside the one that is.** The log can be from an older copy, and with one entry for both a new refutation could go unnoticed. If the list is lost or damaged, F comes from the logs. They have every refutation, because nothing takes an entry out of a log: learning again adds to it. So the list only makes this quick. Whatever deletes a whole session one day has to write the list first. If the list is lost, no log names a refutation and a session still has a row, F is not known, since such a row is only written after one.
 
 E3. If the row of any session cannot be read, F is unknown. That means Doubtful, and never that there is none.
 
@@ -95,7 +95,7 @@ L5. It reports every observation and correction found that the right graph has n
 
 L6. An observation of such an occurrence cannot be taken back in the log, and v0.10.0 adds no kind of entry for that. The same holds for a correction that nothing withdraws. The session stays Doubtful and readable with all its evidence. **The way out is an explicit call that begins a corrected evolution under another name,** from the evidence of the old one without the observations that the caller names. Nothing is left out that was not named. The call returns what was left out, so that the caller can keep it: the corrected session alone does not show it.
 
-L6a. The optional row of the corrected one names where it came from: the digest of the first entry and the last entry of the old one, and what was left out. This is judged by the first entry and a digest of its own and not by T3, and it is carried on whenever the row is written again. The entries have no place for it. So that the relationship does not hang on that row alone, the first save also makes a branch at the base of the corrected one, with the digest of the first entry of both in its name. v0.9.0 keeps that too. What was left out is known only from the row, or by comparing the two logs. [Bytes of a saved session](session-format.md#who-can-be-trusted-after-that) has the layout of the row.
+L6a. The optional row of the corrected one names where it came from: the digest of the first entry and the last entry of the old one, and what was left out. This is judged by the first entry and a digest of its own and not by T3, and it is carried on whenever the row is written again. The entries have no place for it. So that the relationship does not hang on that row alone, the first save also makes a branch at the base of the corrected one, with the digest of the first entry of both in its name. v0.9.0 keeps that too. What was left out is known only from the row, or by comparing the two logs. [Bytes of a saved session](session-format.md#where-a-corrected-evolution-comes-from) has the layout of the row.
 
 If F changes before the first save, nothing vouches for the corrected one. Its row then holds only where it comes from, behind a mark that says so in place of the entry of recovery. **That mark is no F, so it can never match one,** and the session is saved Doubtful and learns again like any other. If that row is there and nothing else tells of a refutation, F is not known (E2). A recovery that has to make the table again takes over each origin that it can still read there and whose own digest is right. It takes no trust from there. For the others the branch remains, and nobody claims to know what was left out.
 
@@ -138,4 +138,4 @@ B4. While nothing is refuted, opening and running cost what they did before. Thi
 - An edit that the right graph refuses while learning again.
 - What reading F from all session rows costs with many sessions.
 - Two processes that complete at the same time.
-- Which commit the entries of the corrections of L4 name. A test decides it, and it is a condition of the release: v0.9.0 opens a file after a completion, goes on and saves, and v0.10 opens it again.
+- Tried since, in `tests/foreign_evolutions.rs`: v0.9.0 saves into a file after a completion, and v0.10 opens it again.

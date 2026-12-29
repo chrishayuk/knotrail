@@ -91,7 +91,7 @@ mod now {
     /// What the compaction by v0.9.0 wrote beside it, and its name behind that of the file.
     const PACK: &[u8] = include_bytes!("data/corrected-0.9.0.pack");
     const PACK_NAME: &str =
-        "7fca60f25ca744ba.92a2be303197da8949cceedd78769d9454d22f70885f402e7c1dacc53769a445.pack";
+        "fe22dfefeee10ff4.92a2be303197da8949cceedd78769d9454d22f70885f402e7c1dacc53769a445.pack";
     const VALUES: [f64; 5] = [1.0, 0.5, 0.375, 0.25, 0.75];
 
     impl Desk {
