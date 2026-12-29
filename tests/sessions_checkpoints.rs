@@ -1000,6 +1000,6 @@ fn older_tables_do_not_bring_back_what_was_refuted() {
         wrong.len(),
         wrong.join("\n")
     );
-    println!("{refused} saves refused in {all_cases} cases");
-    assert!(refused > 0 && refused < all_cases);
+    // Somebody saves in 84 of the cases. In 4 the results are still those that were vouched for.
+    assert_eq!((all_cases, refused), (126, 80));
 }
