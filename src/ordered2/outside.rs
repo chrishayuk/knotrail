@@ -131,7 +131,10 @@ mod tests {
     use super::*;
     use crate::pin;
 
+    /// One object, and the name of a damaged one.
+    #[cfg(all(feature = "compute", feature = "sqlite"))]
     struct Two(Vec<u8>, Pin);
+    #[cfg(all(feature = "compute", feature = "sqlite"))]
     impl Source for Two {
         fn length(&self, id: &Pin) -> Result<Option<usize>, Error> {
             Ok(self.read(id)?.map(|body| body.len()))
