@@ -318,5 +318,11 @@ fn a_session_whose_count_is_lost_is_whole_after_the_save_of_another_one() {
     assert!(matches!(audit(&desk), Err(Failed::Derived)));
     one.observe(&desk.graph(), [(1, 5)]).unwrap();
     sessions.save(&mut desk.repo, NAME, &mut one).unwrap();
-    assert_eq!(audit(&desk).unwrap(), knotrail::compute::Serving::default());
+    let mut serving = audit(&desk).unwrap();
+    // Its rows are gone, and nobody can tell what else had none.
+    assert!(std::mem::take(&mut serving.charges_unknown));
+    assert_eq!(serving, knotrail::compute::Serving::default());
+    // Its own next save knows.
+    sessions.save(&mut desk.repo, OTHER, &mut other).unwrap();
+    assert!(!audit(&desk).unwrap().charges_unknown);
 }

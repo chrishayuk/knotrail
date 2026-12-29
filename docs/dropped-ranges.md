@@ -35,9 +35,11 @@ With a valid list, an opening makes the session what it was: the listed places a
 
 - The owner is the digest of the first entry of the log.
 - Part 0 is the head: the digest of the last entry of the log, the turn of the save, the commit and number of the occurrences that are marked at every tick, the number of entries, and the number and digest of each other part. An empty head says **not known**. The head is never deleted while the session is there.
-- The other parts hold the entries: a kind, an occurrence, the first tick and the end. The kinds are in doubt, owed, and for each of the two an occurrence that is not among those marked at every tick. A part ends after about 4 KB, or after an entry that a hash of it chooses, about one in 256. So an entry in front of others changes few parts, and a save writes only those.
+- The other parts hold the entries: an end, a first tick, a kind and an occurrence. The kinds are in doubt, owed, and for each of the two an occurrence that is not among those marked at every tick.
+- **They are in that order, so by tick and not by occurrence.** A range that reaches the last tick has no end and comes last. So whatever a new tick makes comes at the end of the list, and a change of an old tick stays in one place. Occurrences with the same range stand together. The range is written once, with their number and how far each is from the one before.
+- A part ends after 4,096 entries, or after one that a hash of it chooses, about one in 2,048. So an entry in front of others changes few parts, and a save writes only those and the head. It still goes through the whole list to find them.
 - Each digest covers a domain of its own, the owner, the part and the content.
-- Ranges are in order, not empty, and do not overlap. None begins behind the last tick, and none lies where a row speaks. A range without an end goes on for the ticks to come, as a row does, so another tick changes nothing here.
+- Ranges are in order, not empty, and those of one occurrence do not touch. None begins behind the last tick, and none lies where a row speaks. A range without an end goes on for the ticks to come, as a row does, so another tick changes nothing here.
 - **Any breach voids all of it.** Never a part.
 
 The turn goes up with each save of the session, by whatever version, and is a random number after the results were dropped or their count was damaged. So a save by v0.9.0 makes the list out of date by itself. It is not tied to the rest of the row in `knotrail_derived`: another session changes that when it drops rows, and the list is still right then.
@@ -50,7 +52,7 @@ The turn goes up with each save of the session, by whatever version, and is a ra
 
 ## For v0.9.0
 
-If there is a gap, v0.10 sets the bit 2^32 in `gaps`. It is set and not added, so it does not add up. It also sets it when it drops a row of a session that has a list, and when the count of a session is damaged or all results are dropped. **`gaps` is never zero while anything is lost and has no row,** also if all of it is owed.
+If there is a gap, v0.10 sets the bit 2^32 in `gaps`. It is set and not added, so it does not add up. It also sets it when it drops a row of a session that has a list or had no gap before, and when the count of a session is damaged or all results are dropped. **`gaps` is never zero while anything is lost and has no row,** also if all of it is owed.
 
 Tested with the released v0.9.0 (5d38d78), with the bit and a table that it does not know: open, demand, five changes with a save each, a second session that takes the room, `compact`, `backup`, `recover`, the audit and `integrity_check`. Statuses, values and charges are the same as without. It adds one to the number at each save, writes zero over it once everything is settled, starts again at one after it dropped all results, and shows the number to nobody. The number is one of 64 bits. To overflow it would take more than 10^18 saves.
 
@@ -88,7 +90,23 @@ This list and `knotrail_doubt` do not lean on each other. Damage in one says not
 
 The list is as long as what is in doubt, which is in memory in the same form already. With evaluation on demand and nobody who asks, that is one range without an end for each run of occurrences. Many corrections far apart, with nobody who asks, make one range for each of them and each occurrence that they reach.
 
-To be measured before anybody decides on a cap: bytes and pages for each save with and without the list, at 2,000, 10,000 and 100,000 ticks, for 811 and 10,000 occurrences, dense and with fragmented corrections. A session with more in doubt than a cap would have to say *not known*, and that changes the charge.
+Measured with `cargo test --release --features compute,sqlite --test owed_size -- --ignored --nocapture`. All occurrences read the first one, evaluation is on demand, and the pages are those of the whole save:
+
+| | 811 occurrences, 2,000 ticks, 100 held | 10,000 occurrences, 200 ticks, 20 held |
+|---|---:|---:|
+| **Nothing corrected:** the list | 50 bytes | 50 bytes |
+| It writes for one more tick | 1 KB | 10 KB |
+| Pages of that save, without a list and with it | 818 and 819 | 2,898 and 2,904 |
+| **100 corrections far apart, nobody asked:** the list | 84 KB | 1.0 MB |
+| It writes for one more tick | 4.8 KB | 36 KB |
+| Pages of that save, without a list and with it | 816 and 825 | 2,788 and 2,806 |
+| It writes for one more correction in the middle | 7.0 KB | 36 KB |
+
+Reading a list of 1,000,000 ranges took 442 ms, and 420 ms when they were ordered by occurrence. Listing and sorting them for a save took 164 ms, and 23 ms before. The machine was busy, and these are the best of nine.
+
+The head has 40 bytes for each part, and is written with each save. That is most of what a large list writes.
+
+To be measured before anybody decides on a cap: 10,000 and 100,000 ticks, and corrections that reach occurrences far apart. A session with more in doubt than a cap would have to say *not known*, and that changes the charge.
 
 ## Tests
 
@@ -109,5 +127,5 @@ To be measured before anybody decides on a cap: bytes and pages for each save wi
 - A refusal for want of budget does not say yet that the reason is a list that does not fit. `Session::owes` says so when asked, and `Serving::charges_unknown` in the audit.
 - `Repository::recover` does not write the heads yet, and does not leave out a table that it cannot read. `owed::unlist` is there for the first.
 - Of the tests above, the twins (1) run without v0.9.0 as a writer. The list damaged in memory is tested byte by byte (5), not in a file. Of 10 there is only `forget_results`. 2, 3, 4, 6, 7, 8 and 9 are not written.
-- Nothing is measured, and there is no cap. `Changed::bytes` and the limit on the bytes of a save do not count the list.
+- Sizes are measured up to 2,000 ticks, and there is no cap. `Changed::bytes` and the limit on the bytes of a save do not count the list.
 - A probe or a refused call notes what it reached as changed. The next save drops those rows, and the results are computed again.
