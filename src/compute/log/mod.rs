@@ -7,6 +7,7 @@
 //! | Module | Content |
 //! |---|---|
 //! | `checkpoint` | What a session was at one tick, and what came of verifying it |
+//! | `borrowed` | Operations that somebody needs again after a session had them |
 //! | `correct` | An evolution from the evidence of another one that still has a place |
 //! | `entry` | One entry as bytes, and the digests that chain them |
 //! | `notes` | Entries of a running session that no save has taken yet |
@@ -15,6 +16,7 @@
 //! | `shelf` | Values of checkpoints that are not in memory |
 //! | `standing` | Which checkpoints count |
 //! | `tables` | The log and what is derived from it in SQLite |
+mod borrowed;
 mod checkpoint;
 #[cfg(feature = "sqlite")]
 mod correct;
@@ -29,6 +31,8 @@ mod remake;
 #[cfg(feature = "sqlite")]
 #[allow(dead_code)]
 mod shelf;
+#[cfg(test)]
+mod short_way;
 mod standing;
 #[cfg(feature = "sqlite")]
 pub mod tables;
@@ -131,13 +135,29 @@ impl Log {
     /// is [verified](Log::verify_session). Refused as [`Error::Missing`] if no
     /// entry names it, and as [`Error::Invalid`] if it does not belong there.
     pub fn attach(&mut self, checkpoint: Checkpoint) -> Result<(), Error> {
-        let names = |entry: &&Entry| {
-            let fact = entry.fact();
-            matches!(fact, Ok(Fact::Checkpoint { checkpoint: is, .. }) if is == checkpoint.digest())
-        };
+        let digest = checkpoint.digest();
         // It is close to the end more often than not.
-        let at = self.entries.iter().rposition(|entry| names(&entry));
-        let at = at.ok_or(Error::Missing)?;
+        let at = self.entries.iter().rposition(|entry| entry.names(&digest));
+        self.attach_at(at.ok_or(Error::Missing)?, checkpoint)
+    }
+    /// The same for whoever has gone through the entries already, by the number of the
+    /// **last one that names it.** To search for each checkpoint of a long log takes most
+    /// of the time that reading it takes. Refused as [`Error::Missing`] if that entry does
+    /// not name it.
+    #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
+    pub(in crate::compute) fn attach_to(
+        &mut self,
+        number: u64,
+        checkpoint: Checkpoint,
+    ) -> Result<(), Error> {
+        // Its place is another one where opening has left entries out.
+        let at = self.entries.binary_search_by_key(&number, Entry::number);
+        let at = at
+            .ok()
+            .filter(|at| self.entries[*at].names(&checkpoint.digest()));
+        self.attach_at(at.ok_or(Error::Missing)?, checkpoint)
+    }
+    fn attach_at(&mut self, at: usize, checkpoint: Checkpoint) -> Result<(), Error> {
         let (earlier, entry) = (&self.entries[..at], &self.entries[at]);
         let Ok(Fact::Checkpoint { ticks, .. }) = entry.fact() else {
             return Err(Error::Missing);
@@ -146,7 +166,11 @@ impl Log {
         let content = &checkpoint.content;
         // The commits begin where those of the one that it builds on end.
         let start = checkpoint.before.map_or(Some(0), |before| {
-            earlier.iter().rev().find_map(|entry| match entry.fact() {
+            let mut marks = earlier
+                .iter()
+                .rev()
+                .filter(|e| e.kind() == Kind::Checkpoint);
+            marks.find_map(|entry| match entry.fact() {
                 Ok(Fact::Checkpoint { checkpoint, ticks }) if checkpoint == before => Some(ticks),
                 _ => None,
             })

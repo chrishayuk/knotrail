@@ -13,6 +13,10 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+// Learners that the tests in `tests` share with those in here name the crate.
+#[cfg(test)]
+extern crate self as knotrail;
+
 /// An admitted row. All storage errors must be reported while obtaining the
 /// row. After admission, iteration is total. A missing row is not an empty row.
 /// The hop identifies the actual use. It may borrow an immutable backing view.

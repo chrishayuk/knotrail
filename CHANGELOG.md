@@ -8,6 +8,17 @@
 
 - **An evolution with `Options::held_ticks` could learn wrong graphs without a word.** This can have hit you if all of these are true: you set `held_ticks`, your operations choose what they read (`Operations::is_candidate` and `Operations::select`), and you changed a tick further back than those that are held, with `Evolution::intervene`, `withdraw` or `reinstate`. The call answered `Ok`, and the graphs of later ticks could lack edits that an editor had proposed. They were saved, and neither opening nor `knotrail audit` notices them. `Log::verify_evolution` with `held_ticks` could confirm them. By default `held_ticks` is not set, and then nothing was wrong. What was observed, and the corrections, are right in the log. [How to find out, and how to mend it](docs/compute.md#graphs-that-v0100-learned-wrongly-under-a-limit).
 - **`Session::demand` hands out all that it was asked for.** Under the same conditions it could answer `Ok` although a result still read as `Status::Lost`. If a result cannot be had, it now refuses with `Refusal::Stuck`.
+## Unreleased
+
+### Changed
+
+- **Reading a log with many checkpoints takes much less.** For each one the engine looked through the entries from the end and decoded all that it passed, each time the log was read. A session of 100,000 ticks with a verified checkpoint every 100 took 12.7 million million instructions in training, and takes 1.25 now. Answers, files and refusals are the same.
+- **Holding more ticks costs memory and no work in a session that learns.** At each tick the engine went through all that it knew of older results, which grew with `held_ticks`. 10,000 ticks with 2,000 held take 56 thousand million instructions with their saves in place of 61.
+- **Verifying a checkpoint of an evolution does not go over its whole history any more.** It compared the graph of every tick with the one before. Now it starts from the last checkpoint that counts, and goes back if a tick from before is needed, and before it says that a checkpoint is wrong. 20,000 ticks with a verified checkpoint every 1,000 and 4 MB for graphs take 180 thousand million instructions with their saves in place of 607. What remains grows slowly, since every commit is still looked up in the directories. Receipts and refusals are the same. [What verifying does not check](docs/compute.md#checkpoints).
+
+### Fixed
+
+- **Verifying a checkpoint in a log that somebody made up is refused, and does not panic,** if the checkpoint has a tick that nobody observed. Only builds with overflow checks panicked. Others refused it already.
 
 ## [v0.10.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.10.0) — 2026-12-29
 

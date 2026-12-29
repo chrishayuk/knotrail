@@ -316,6 +316,25 @@ impl<'b> Store<'b> {
             (None, None) => Ok(None),
         }
     }
+    /// Whether the directories list all of these. False says nothing: then somebody has to
+    /// look at each.
+    #[cfg(feature = "compute")]
+    pub(crate) fn lists(&self, mut ids: Vec<Pin>) -> bool {
+        // Neighbours are in the same window of a directory.
+        ids.sort_unstable();
+        ids.dedup();
+        // What it has itself takes no reading. All others are asked for at once.
+        ids.retain(|id| {
+            let is_mounted = || self.mounted.iter().any(|m| m.find(id).is_some());
+            !self.index.contains_key(id) && !is_mounted()
+        });
+        match (self.behind, &self.outside) {
+            _ if ids.is_empty() => true,
+            (Some(behind), _) => behind.lists(ids),
+            (None, Some(outside)) => matches!(outside.lists(&ids), Ok(true)),
+            (None, None) => false,
+        }
+    }
     /// Write distinct objects as one segment, bodies in the given order, and
     /// return its pin. Each body is rehashed so that damage never spreads.
     pub(crate) fn pack(&self, ids: &[Pin], out: &mut impl Write) -> Result<Pin, Failure> {
