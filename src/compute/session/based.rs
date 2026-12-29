@@ -18,13 +18,14 @@ impl<O: Operations> Session<O> {
     /// at a [rebase](crate::compute::Evolution::rebase) or a [revision](Session::revise)
     /// since, or when learning again was completed. [`BaseTrust::NoKnownIssue`] is only said
     /// if no other result was found to be wrong since then. A session that was begun here and
-    /// not opened cannot ask, so it says what its last save found.
+    /// not opened cannot find that out, also after a save, so it says that nobody has looked.
     /// [`Sessions::base_trust`](crate::compute::Sessions::base_trust) looks now.
     pub fn base_trust(&self) -> BaseTrust {
         let base = &self.doubt.base;
         let is_outdated = || match &self.saved {
             Some(saved) => saved.refuted() != base.refuted,
-            None => false,
+            // Whoever cannot ask does not know of what others found since.
+            None => true,
         };
         let is_fine = base.trust == BaseTrust::NoKnownIssue;
         match self.state.is_probe() || is_fine && is_outdated() {

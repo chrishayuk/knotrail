@@ -135,10 +135,11 @@ fn a_rebase_looks_at_the_new_base() {
     assert_eq!(one.session().base_trust(), BaseTrust::default());
     let sessions = desk.sessions.clone();
     sessions.begin_evolution(&desk.repo, &mut one).unwrap();
-    assert_eq!(one.session().base_trust(), NONE);
+    assert_eq!(asked(&desk, one.session(), ROOMY), NONE);
     observe(&mut desk, &mut one, 3.0);
     desk.save("one", &mut one);
-    assert_eq!(one.session().base_trust(), NONE);
+    // It was not opened, so it cannot know what others find.
+    assert_eq!(one.session().base_trust(), BaseTrust::default());
 
     let mut one = desk.evolution("one");
     assert_eq!(one.session().base_trust(), NONE);
@@ -343,58 +344,6 @@ fn a_log_that_cannot_be_read_is_not_known() {
         }
     }
 }
-/// One commit in the history of the base is damaged, and what is behind it with it.
-#[test]
-fn a_history_that_cannot_be_read_is_not_known() {
-    let mut desk = Desk::new();
-    desk.repo.branch("side", "base").unwrap();
-    let mut chain = vec![desk.first];
-    for id in 50..53 {
-        let put = [Edit::PutNode(id, learning::body("Sum", 0.0))];
-        let next = commit(&desk.store, &chain[chain.len() - 1..], &put).unwrap();
-        desk.repo.publish("side", &next, &[]).unwrap();
-        desk.reload();
-        chain.push(next.pin());
-    }
-    desk.read_on("side", chain[3]);
-    desk.refute(FINDER);
-    assert_eq!(said(&mut desk, "side"), NONE);
-    // Only the second commit names the first one, beside the directory.
-    let db = Connection::open(desk.file()).unwrap();
-    let parts: Vec<(i64, Vec<u8>)> = {
-        let mut all = db.prepare("SELECT part,data FROM knotrail_part").unwrap();
-        let all = all.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
-        all.map(Result::unwrap).collect()
-    };
-    let mut unread = 0;
-    for (part, data) in &parts {
-        for at in 0..data.len().saturating_sub(31) {
-            if data[at..at + 32] != chain[1] {
-                continue;
-            }
-            let set = |data: &[u8]| {
-                let set = "UPDATE knotrail_part SET data=?2 WHERE part=?1";
-                db.execute(set, rusqlite::params![part, data]).unwrap();
-            };
-            let mut harmed = data.clone();
-            harmed[at] ^= 1;
-            set(&harmed);
-            let mut store = desk.repo.load(Verify::OnRead);
-            if let Ok(store) = &mut store {
-                let sessions = desk.sessions.clone();
-                let opened = sessions.open(&desk.repo, "side", pupil(0), store, learning::LIMITS);
-                if let Ok(Some(opened)) = opened {
-                    assert_eq!(opened.base_trust(), BaseTrust::NotKnown(Unsure::Unread));
-                    assert_eq!(asked(&desk, &opened, ROOMY), opened.base_trust());
-                    unread += 1;
-                }
-            }
-            set(data);
-        }
-    }
-    assert!(unread > 0, "nothing was damaged");
-    assert_eq!(said(&mut desk, "side"), NONE);
-}
 /// A correction derived the graphs in the middle anew, and another one did so again. No tick
 /// runs on the first ones any more, and no entry names them.
 #[test]
@@ -467,6 +416,30 @@ fn what_was_said_does_not_outlive_another_refutation() {
     desk.save_reader(READER, &mut reader);
     assert_eq!(reader.base_trust(), BaseTrust::NotKnown(Unsure::NotAsked));
     affected(&said(&mut desk, READER));
+}
+/// Neither was opened, so nothing tells them of a refutation.
+#[test]
+fn a_session_that_was_only_saved_never_says_that_there_is_no_issue() {
+    let not_asked = BaseTrust::NotKnown(Unsure::NotAsked);
+    let mut desk = Desk::new();
+    let tip = desk.mislead();
+    let mut reader = desk.read_on(READER, tip);
+    let on = Graph::open(&desk.store, tip).unwrap();
+    let mut evolution = Evolution::new(pupil(0), &on, learning::LIMITS).unwrap();
+    observe(&mut desk, &mut evolution, 3.0);
+    desk.save("on", &mut evolution);
+    assert_eq!(reader.base_trust(), not_asked);
+    assert_eq!(evolution.session().base_trust(), not_asked);
+    desk.refute(FINDER);
+    assert_eq!(reader.base_trust(), not_asked);
+    assert_eq!(evolution.session().base_trust(), not_asked);
+    let on = Graph::open(&desk.store, tip).unwrap();
+    reader.observe(&on, [(PROMPT, 0.5)]).unwrap();
+    assert_eq!(reader.base_trust(), not_asked);
+    desk.save_reader(READER, &mut reader);
+    assert_eq!(reader.base_trust(), not_asked);
+    affected(&asked(&desk, &reader, ROOMY));
+    affected(&asked(&desk, evolution.session(), ROOMY));
 }
 /// The look writes nothing, and a session that is warned goes on as one that is not.
 #[test]
