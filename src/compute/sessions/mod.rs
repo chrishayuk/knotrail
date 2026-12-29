@@ -384,7 +384,7 @@ impl<C: Codec + 'static> Sessions<C> {
             // A second attempt relies on nothing that the first one did.
             let id = match is_anew {
                 true => None,
-                false => tables::seen(gate.tx(), seen, name)?,
+                false => tables::seen(gate.tx(), seen, name),
             };
             let whose = (&lineage, name, id.is_some());
             let mut ledger = Ledger::open_for(gate, id, seen.held())?;

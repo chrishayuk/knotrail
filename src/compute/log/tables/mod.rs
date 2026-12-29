@@ -339,14 +339,11 @@ fn find(tx: &Connection, name: &str) -> Result<Option<(i64, SessionRow)>, Failed
     one.map(|one| read(tx, &one)).transpose()
 }
 /// The number of a session if its row is as the last save through this repository left it.
-/// Then nothing else of the list has to be read to save it again.
-pub(in crate::compute) fn seen(
-    tx: &Connection,
-    seen: &Seen,
-    name: &str,
-) -> Result<Option<i64>, Failed> {
-    let one = sessions::named(tx, name)?.filter(|one| seen.has(one));
-    Ok(one.map(|one| one.id))
+/// Then nothing else of the list has to be read to save it again. **If the search fails, it
+/// was not seen,** and whoever reads the whole list says what is wrong.
+pub(in crate::compute) fn seen(tx: &Connection, seen: &Seen, name: &str) -> Option<i64> {
+    let one = sessions::named(tx, name).ok().flatten();
+    one.filter(|one| seen.has(one)).map(|one| one.id)
 }
 /// The same as [`find`] in a save. If its session was not seen, the whole list is read.
 fn find_in(

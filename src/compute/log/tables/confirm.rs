@@ -9,14 +9,14 @@
 //! over, and a stretch of the rest of the log. **Only together these replace the whole
 //! read.** The pages show what this save has harmed, and the stretches what was harmed by
 //! anything else. Whatever is not certain costs the whole read.
-use super::{sql, walk, Failed, Known, Place, Put, SessionRow};
+use super::{ledger, sql, walk, Failed, Place, Put, SessionRow};
 use crate::{
     compute::log::{
         entry::{digest, START},
         Entry, Unread,
     },
     ordered2::{
-        pages::{Stands, Written},
+        pages::{Sight, Stands, Written},
         seen::{Cursor, Left},
         sessions,
     },
@@ -63,7 +63,7 @@ impl Put {
             }
             _ => Confirmed {
                 cursor: None,
-                whole: Some(whole(tx, &self.known, &self.row)?),
+                whole: Some(whole(tx, self.known.id, &self.row)?),
             },
         };
         self.is_whole.set(read.whole.is_some());
@@ -122,33 +122,51 @@ impl Put {
         }
     }
     /// The last thing before the commit: whether all is still there that stood on the pages
-    /// which the transaction has written. If that is not certain, everything is read as if
-    /// nothing were known, and refused if it is not whole. Returns whether the pages are
-    /// what they were thought to be.
+    /// which the transaction has written. If that is not certain, this reads what a save reads
+    /// that knows nothing: the list, all counts with the end of each log, and its own log.
+    /// **If something of another session can be gone, it reads every log,** and refuses if
+    /// one is not whole. Returns whether the pages are what they were thought to be.
     pub fn is_kept(&self, tx: &Transaction<'_>, written: Written) -> Result<bool, Failed> {
-        let (stood, is_known) = match written {
-            Written::Over(stood) => (stood, true),
-            Written::Unread => (vec![], true),
-            Written::Unsure => (vec![], false),
-        };
-        if !stood.is_empty() && self.stand(tx, &stood)? {
+        let Written {
+            over,
+            unread,
+            mut sight,
+        } = written;
+        // A page of before keeps some of what it had, or it was taken for a free one.
+        let is_taken = |page: &Vec<Stands>| page.iter().all(|one| self.is_new(one));
+        if unread.iter().any(is_taken) || !self.stand(tx, &over)? {
+            sight = Sight::Harmed;
+        }
+        // A save always writes over the end of its log.
+        if sight == Sight::Clear && !over.is_empty() {
             return Ok(true);
         }
+        let all = sessions::all(tx)?;
         if !self.is_whole.get() {
-            sessions::all(tx)?;
-            whole(tx, &self.known, &self.row)?;
+            whole(tx, self.known.id, &self.row)?;
         }
-        Ok(is_known && stood.is_empty())
+        if sight == Sight::Harmed {
+            for one in all.iter().filter(|one| one.id != self.known.id) {
+                let (id, row) = super::read(tx, one)?;
+                whole(tx, id, &row)?;
+            }
+        }
+        ledger::are_counted(tx)?;
+        Ok(sight < Sight::Unsure)
+    }
+    /// Whether this is an entry that this save adds.
+    fn is_new(&self, one: &Stands) -> bool {
+        let new = self.row.entries - self.entries;
+        matches!(one, Stands::Entry { session, number }
+            if *session == self.known.id && *number >= new)
     }
     /// Whether each of these is found and is what it was.
     fn stand(&self, tx: &Transaction<'_>, stood: &[Stands]) -> Result<bool, Failed> {
-        let new = self.row.entries - self.entries;
         let mut entries = BTreeSet::new();
         for one in stood {
             match one {
                 // It was read above.
-                Stands::Entry { session, number }
-                    if *session == self.known.id && *number >= new => {}
+                one if self.is_new(one) => {}
                 Stands::Entry { session, number } => _ = entries.insert((*session, *number)),
                 Stands::Row { session, .. } if *session == self.known.id => {}
                 Stands::Row { session, row } => {
@@ -195,11 +213,11 @@ impl Put {
     }
 }
 /// Follow the digests from the first entry to the last. Returns the bytes of all of them.
-fn whole(tx: &Transaction<'_>, known: &Known, row: &SessionRow) -> Result<u64, Failed> {
+fn whole(tx: &Transaction<'_>, id: i64, row: &SessionRow) -> Result<u64, Failed> {
     let damaged = |entry| Err(Unread::Damaged { entry }.into());
     let (mut next, mut last, mut bytes) = (0, START, 0);
     let mut walk = tx.prepare_cached(sql::ENTRIES)?;
-    let mut rows = walk.query([known.id])?;
+    let mut rows = walk.query([id])?;
     while let Some(row) = rows.next()? {
         let entry = row.get_ref(1)?.as_blob().unwrap_or_default();
         last = digest(&last, entry);

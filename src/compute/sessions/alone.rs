@@ -523,3 +523,42 @@ fn a_save_that_drops_every_result_leaves_no_bytes_counted() {
     });
     done.unwrap();
 }
+/// A save that is not sure of its pages reads no less than one that knows nothing.
+#[test]
+fn an_unsure_save_reads_the_counts_of_all_sessions_too() {
+    let mut desk = Desk::new(ROOMY);
+    let (mut mine, mut theirs) = (desk.begin(), desk.begin());
+    desk.many("theirs", &mut theirs, 0);
+    desk.crowd();
+    desk.many("mine", &mut mine, 100);
+    desk.learn_pages(&mut mine);
+    desk.repo.hurt_unseen(
+        "UPDATE knotrail_derived SET turn=turn+1 WHERE session=1",
+        [],
+    );
+    // A save that is sure does not look there, and none of this is evidence.
+    desk.many("mine", &mut mine, 200);
+    assert!(desk.audit("theirs").is_err());
+    desk.repo.doubt_next_save();
+    // Not one more, since the next one has no map and reads everything.
+    desk.tell(&mut mine, 1);
+    desk.save("mine", &mut mine).unwrap();
+    // It met the damage and dropped what it speaks of, as the first save of all does.
+    desk.audit("theirs").unwrap();
+}
+/// The own log and the list are whole then, and so is every count.
+#[test]
+fn a_lost_entry_of_another_session_on_a_page_that_is_written_is_refused() {
+    let mut desk = Desk::new(ROOMY);
+    let (mut theirs, mut mine) = (desk.begin(), desk.begin());
+    desk.many("theirs", &mut theirs, 0);
+    desk.many("mine", &mut mine, 100);
+    let lost = desk.take("knotrail_log", "session=1 AND number=3");
+    assert!(desk.repo.has_map());
+    desk.tell(&mut mine, 1);
+    let refused = desk.save("mine", &mut mine);
+    assert!(matches!(refused, Err(Failed::Unread(_))), "{refused:?}");
+    desk.give(&lost);
+    desk.many("mine", &mut mine, 200);
+    desk.audit("theirs").unwrap();
+}

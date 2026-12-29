@@ -4,6 +4,7 @@
 //! The database itself is never opened here, since closing it would take the locks of
 //! SQLite away. Its log has no locks.
 use std::{
+    collections::BTreeMap,
     fs::File,
     io::{self, Read, Seek, SeekFrom},
 };
@@ -12,6 +13,8 @@ const HEAD: usize = 32;
 const FRAME: usize = 24;
 const MAGIC: u32 = 0x377f_0682;
 const VERSION: u32 = 3_007_000;
+/// Stands for the salts in a frame that gets its sum at the commit.
+const UNSUMMED: [u8; 8] = [0; 8];
 
 fn number(bytes: &[u8]) -> u32 {
     bytes[..4]
@@ -107,20 +110,46 @@ impl<'f> Frames<'f> {
         let at = HEAD as u64 + frame * (FRAME + self.page) as u64;
         file.seek(SeekFrom::Start(at)).map(drop)
     }
-    /// The numbers of all pages that stand behind a mark, committed or not. Behind those
-    /// of the transaction that writes there can be others of one that was given up, so
-    /// these can be too many and never too few.
-    pub fn numbers(&self, from: &Mark) -> io::Result<Vec<u32>> {
+    /// The numbers of all pages that stand behind a mark, committed or not. **These can be
+    /// too many and never too few,** if nobody else has committed since and the mark is the
+    /// end of what was.
+    ///
+    /// A transaction writes its frames one behind the other from there on. Each has the salts
+    /// of the log, or zeros: as soon as SQLite writes a page of it a second time, in its old
+    /// place, all later frames get zeros until the commit, which puts the salts in. So the
+    /// first frame with any other salts is one from before the log began anew, when the
+    /// first salt was smaller. **If it is not, this is not understood, and an error.** Those
+    /// with zeros can also be left from a transaction that was given up. Nothing in the file
+    /// tells them from new ones, so they count.
+    ///
+    /// Each comes with its frame. The last one of a number is what counts.
+    pub fn numbers(&self, from: &Mark) -> io::Result<BTreeMap<u32, u64>> {
         let mut file = self.file;
-        let (mut head, mut all) = ([0; FRAME], vec![]);
+        let (mut head, mut all) = ([0; FRAME], BTreeMap::new());
         for frame in from.frames.. {
             self.go_to(frame)?;
-            if !fill(&mut file, &mut head)? || head[8..16] != self.begin.salts {
+            if !fill(&mut file, &mut head)? {
                 break;
             }
-            all.push(number(&head));
+            if head[8..16] != self.begin.salts && head[8..16] != UNSUMMED {
+                // It wraps around.
+                let ago = number(&self.begin.salts).wrapping_sub(number(&head[8..]));
+                match ago {
+                    1..=0x7fff_ffff => break,
+                    _ => return Err(io::ErrorKind::InvalidData.into()),
+                }
+            }
+            all.insert(number(&head), frame);
         }
         Ok(all)
+    }
+    /// What a frame says of its page.
+    pub fn content(&self, frame: u64) -> io::Result<Vec<u8>> {
+        let mut file = self.file;
+        let mut bytes = vec![0; FRAME + self.page];
+        self.go_to(frame)?;
+        file.read_exact(&mut bytes)?;
+        Ok(bytes.split_off(FRAME))
     }
     /// Look at the pages of the transactions that were committed behind a mark, only of the
     /// first one or of all. Returns the mark behind them. What a stopped process left is no
@@ -152,5 +181,138 @@ impl<'f> Frames<'f> {
             }
         }
         Ok(end)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::{params, Connection, TransactionBehavior};
+    use std::{
+        env, fs,
+        path::{Path, PathBuf},
+        process,
+    };
+
+    const PAGE: usize = 4096;
+    /// Pages that SQLite keeps in memory. The second is 2 MB, as by default.
+    const CACHES: [(i64, u64); 2] = [(6, 40), (-2000, 900)];
+
+    struct Dir(PathBuf);
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    struct Dice(u64);
+    impl Dice {
+        fn below(&mut self, n: u64) -> u64 {
+            self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005);
+            self.0 = self.0.wrapping_add(1_442_695_040_888_963_407);
+            (self.0 >> 33) % n
+        }
+    }
+    /// The database as a reader sees it, without a change of the files themselves.
+    fn content(dir: &Path) -> Vec<u8> {
+        let to = dir.join("copy");
+        fs::copy(dir.join("db"), &to).unwrap();
+        fs::copy(dir.join("db-wal"), dir.join("copy-wal")).unwrap();
+        let db = Connection::open(&to).unwrap();
+        db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            .unwrap();
+        drop(db);
+        let bytes = fs::read(&to).unwrap();
+        for name in ["copy", "copy-wal", "copy-shm"] {
+            _ = fs::remove_file(dir.join(name));
+        }
+        bytes
+    }
+    fn change(db: &Connection, dice: &mut Dice, steps: u64) {
+        for _ in 0..steps {
+            let id = dice.below(400) as i64;
+            let size = [30, 600, 5000, 20_000][dice.below(4) as usize];
+            match dice.below(5) {
+                0 => db.execute("DELETE FROM a WHERE id=?1", [id]),
+                1 => db.execute(
+                    "UPDATE b SET x=randomblob(?2) WHERE k=?1",
+                    params![id, size],
+                ),
+                2 => db.execute(
+                    "INSERT OR REPLACE INTO b VALUES(?1,randomblob(?2))",
+                    params![id, size],
+                ),
+                _ => db.execute(
+                    "INSERT OR REPLACE INTO a VALUES(?1,randomblob(?2))",
+                    params![id, size],
+                ),
+            }
+            .unwrap();
+        }
+    }
+    /// Whatever a transaction does, its pages are known before it is committed.
+    #[test]
+    fn every_page_that_a_transaction_changes_is_listed_before_its_commit() {
+        let mut again = 0;
+        for (seed, (cache, steps)) in (0..).zip(CACHES.repeat(3)) {
+            let dir =
+                Dir(env::temp_dir().join(format!("knotrail-frames-{}-{seed}", process::id())));
+            fs::create_dir(&dir.0).unwrap();
+            let path = dir.0.join("db");
+            let mut db = Connection::open(&path).unwrap();
+            db.execute_batch(
+                "PRAGMA journal_mode=WAL; CREATE TABLE a(id INTEGER PRIMARY KEY, x);
+                 CREATE TABLE b(k INTEGER PRIMARY KEY, x) WITHOUT ROWID;",
+            )
+            .unwrap();
+            db.pragma_update(None, "cache_size", cache).unwrap();
+            let other = Connection::open(&path).unwrap();
+            let log = File::open(dir.0.join("db-wal")).unwrap();
+            let frames = || Frames::of(&log, PAGE).unwrap();
+            let end = |from: &Mark| match frames() {
+                Some(log) => log.committed(&log.after(from), false, |_, _| {}).unwrap(),
+                None => *from,
+            };
+            let mut mark = end(&frames().unwrap().begin());
+            let mut dice = Dice(seed + 1);
+            for _ in 0..12 {
+                let how = ["PASSIVE", "RESTART", "TRUNCATE"][dice.below(3) as usize];
+                if dice.below(3) == 0 {
+                    let sql = format!("PRAGMA wal_checkpoint({how})");
+                    other.query_row(&sql, [], |_| Ok(())).unwrap();
+                }
+                let before = content(&dir.0);
+                let tx = db
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .unwrap();
+                change(&tx, &mut dice, 1 + dice_steps(steps, seed));
+                if dice.below(2) == 0 {
+                    // What it wrote to the log since stays there and does not count.
+                    tx.execute_batch("SAVEPOINT s").unwrap();
+                    change(&tx, &mut dice, steps / 2);
+                    tx.execute_batch("ROLLBACK TO s; RELEASE s").unwrap();
+                    change(&tx, &mut dice, steps / 4);
+                }
+                if dice.below(4) == 0 {
+                    tx.rollback().unwrap();
+                    continue;
+                }
+                tx.cache_flush().unwrap();
+                let now = frames().unwrap();
+                let listed = now.numbers(&now.after(&mark)).unwrap();
+                tx.commit().unwrap();
+                mark = end(&mark);
+                let after = content(&dir.0);
+                let old = before.chunks(PAGE).map(Some).chain(std::iter::repeat(None));
+                for (page, (new, old)) in (1..).zip(after.chunks(PAGE).zip(old)) {
+                    let is_known = page == 1 || old == Some(new) || listed.contains_key(&page);
+                    assert!(is_known, "page {page} with a cache of {cache}, seed {seed}");
+                }
+                again += u32::from(listed.len() > 1);
+            }
+        }
+        assert!(again > 20);
+    }
+    fn dice_steps(steps: u64, seed: u64) -> u64 {
+        steps * (seed % 3 + 1) / 2
     }
 }
