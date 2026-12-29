@@ -19,6 +19,10 @@ const ENTRY: u64 = 3 * 8 + 1 + 3 * 32;
 const VALUE: i64 = 0;
 const PENDING: i64 = 1;
 
+/// What a result takes with a value of this length.
+pub(super) fn size_of(value: i64) -> u64 {
+    ENTRY + value as u64
+}
 /// A result as it is stored, without its cause.
 #[derive(PartialEq, Eq)]
 pub(super) struct Bytes {
@@ -62,7 +66,7 @@ impl Bytes {
         self.kind == PENDING || codec.decode(&self.value).is_some()
     }
     pub fn size(&self) -> u64 {
-        ENTRY + self.value.len() as u64
+        size_of(self.value.len() as i64)
     }
     /// None if it is damaged, or was written by another codec.
     fn read<C: Codec>(&self, codec: &C, cause: Pin) -> Option<Kept<C::Value>> {
@@ -199,6 +203,6 @@ pub(super) fn replace(sound: &Sound<'_>, number: i64, new: &Bytes) -> rusqlite::
 /// Drop the oldest result that holds at no tick. Returns its digest and size.
 pub(super) fn drop_free(db: &Connection) -> rusqlite::Result<Option<(Pin, u64)>> {
     let mut drop = db.prepare_cached(sql::DROP_FREE)?;
-    let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, ENTRY + r.get::<_, i64>(1)? as u64));
+    let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, size_of(r.get(1)?)));
     drop.query_row([], row).optional()
 }

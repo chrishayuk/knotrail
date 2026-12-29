@@ -159,6 +159,7 @@ impl<O: Operations> Session<O> {
             refuted,
             is_sound: false,
             is_questioned: true,
+            had_others: false,
             recovered: None,
         });
     }

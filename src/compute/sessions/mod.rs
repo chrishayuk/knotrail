@@ -482,6 +482,8 @@ impl<C: Codec + 'static> Sessions<C> {
             let mut ledger = Ledger::open_for(gate, id, seen.held())?;
             let (codec, to) = (&*self.codec, branch.map(Some));
             let mut put = tables::put(gate, whose, codec, session, to)?;
+            put.verdict.had_others = ledger.had_others;
+            put.is_shared &= !ledger.had_others;
             let known = &put.known;
             if is_anew {
                 ledger.doubt(known.id)?;

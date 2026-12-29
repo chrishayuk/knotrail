@@ -238,6 +238,7 @@ impl<O: Operations> Session<O> {
             refuted,
             is_sound: true,
             is_questioned: false,
+            had_others: false,
             recovered,
         });
         if refuted != Some(NOTHING) && recovered.is_none() {

@@ -268,4 +268,33 @@ mod tests {
         ran.supply((2, 1));
         assert!(!ran.contains((2, 1)));
     }
+    /// Exactly these ticks are taken out, for whoever has something there and nobody else,
+    /// whether that is one tick or many, and also at the edges of what is known.
+    #[test]
+    fn clearing_takes_out_these_ticks_and_no_other() {
+        const TICKS: u64 = 9;
+        const NODES: Id = 4;
+        // One long range, single ticks, one that never ends, and nothing.
+        let known = |(tick, node): Place| match node {
+            0 => (2..7).contains(&tick),
+            1 => tick % 3 == 0,
+            2 => tick >= 5,
+            _ => false,
+        };
+        let all = || (0..TICKS).flat_map(|tick| (0..NODES).map(move |node| (tick, node)));
+        for start in 0..TICKS {
+            for end in (start..=TICKS).chain([u64::MAX]) {
+                let mut places = Stale::default();
+                for (tick, node) in all().filter(|place| known(*place) && place.1 != 2) {
+                    places.insert(node, tick, tick + 1, u64::MAX);
+                }
+                places.insert(2, 5, u64::MAX, u64::MAX);
+                clear(&mut places, start, end);
+                for place in all() {
+                    let is_left = known(place) && !(start..end).contains(&place.0);
+                    assert_eq!(places.contains(place), is_left, "{start}..{end} {place:?}");
+                }
+            }
+        }
+    }
 }

@@ -110,6 +110,10 @@ impl<'t> Gate<'t> {
     pub fn tx(&self) -> &'t Transaction<'t> {
         self.tx
     }
+    /// Whether damage was noticed already.
+    pub(super) fn is_open(&self) -> bool {
+        self.is_open.get()
+    }
     /// Ask to repair something, because damage was noticed. The first time this reads the
     /// whole file. Refused as [`Failed::File`] if anything is damaged that cannot be made
     /// again in place, and as [`Failed::Derived`] if the tables of results are. Then

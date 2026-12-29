@@ -118,6 +118,10 @@ pub const RESULT_OF: &str = "SELECT number,kind,identity,value,digest FROM knotr
      WHERE cause=?1 AND codec=?2";
 pub const RESULTS: &str =
     "SELECT number,cause,kind,identity,value,digest,codec FROM knotrail_result";
+/// The digest of each result and the length of its value.
+pub const RESULT_DIGESTS: &str = "SELECT digest,length(value) FROM knotrail_result NOT INDEXED";
+/// Whether there is any result.
+pub const HAS_RESULTS: &str = "SELECT EXISTS(SELECT 1 FROM knotrail_result NOT INDEXED)";
 pub const ADD_RESULT: &str =
     "INSERT INTO knotrail_result(cause,codec,kind,identity,value,digest,holders)
      VALUES(?1,?2,?3,?4,?5,?6,0)";

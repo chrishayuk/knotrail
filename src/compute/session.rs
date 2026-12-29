@@ -546,7 +546,7 @@ impl<O: Operations> Session<O> {
         if let Some((written, verdict)) = found {
             self.state.saved(written);
             self.state.is_lent = true;
-            if verdict.refuted.is_some() && !verdict.is_sound {
+            if verdict.had_others || verdict.refuted.is_some() && !verdict.is_sound {
                 self.give_up();
             }
             self.judged(&verdict);

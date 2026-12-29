@@ -7,7 +7,7 @@
 //! day has to write the list first, since its log is what says it. See `docs/doubted-learning.md`, points E and T.
 use super::{
     digest,
-    ledger::RESULTS,
+    ledger::{are_established, RESULTS},
     origin::{self, Source},
     sql,
     whole::is_malformed,
@@ -460,7 +460,12 @@ pub(super) fn again(tx: &Transaction<'_>, damaged: &Connection) -> Result<(), Fa
 }
 /// See [`is_vouched`]. For whoever only reads: nobody does if the table cannot be read.
 pub(super) fn is_vouched_here(tx: &Connection, refuted: Refutations) -> Result<bool, Failed> {
-    Ok(if_readable(is_vouched(tx, refuted))?.unwrap_or(false))
+    Ok(if_readable(may_stay(tx, refuted))?.unwrap_or(false))
+}
+/// Whether the shared results may be used: they are those that were counted, and whoever did
+/// that knew of these refutations.
+fn may_stay(tx: &Connection, refuted: Refutations) -> Result<bool, Failed> {
+    Ok(is_vouched(tx, refuted)? && are_established(tx, refuted != NOTHING)?)
 }
 /// Whether whoever wrote the shared results last knew of these refutations. **Results
 /// that somebody else wrote never count again,** since nobody compared them.
@@ -497,7 +502,7 @@ impl Before {
         let list = list(tx)?;
         let refuted = list.as_ref().map(List::digest);
         Ok(Self {
-            is_vouched: refuted.map_or(Ok(false), |refuted| is_vouched(tx, refuted))?,
+            is_vouched: refuted.map_or(Ok(false), |refuted| may_stay(tx, refuted))?,
             list,
             vouches: true,
         })
