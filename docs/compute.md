@@ -565,9 +565,11 @@ A graph that somebody built by hand from results in doubt is not found by any of
 
 ### If you do not trust the saved results
 
-Perhaps an operation gave something else under the same version for a while, or the machine had a fault. An evolution can have learned from a wrong result, whether one was found or not. These steps find out and mend it. **They need all of the steps, in this order, for every evolution of the repository.**
+Perhaps an operation gave something else under the same version for a while, or the machine had a fault. An evolution can have learned from a wrong result, whether one was found or not. These steps find out and mend it. **They need all of the steps, in this order, for every evolution and every session of the repository.** They share results, and so does a session that does not learn.
 
-**Before you begin,** stop every program that runs the broken operation, and do not start it again: one that saves once more afterwards can make the others wrong again. Close everything that uses the repository, and make a copy of the file and its packs. The steps open the evolutions with the right operations under the version that they were saved with. If the operation gets a new `version`, which is better from then on, they do not open under it. Then begin new ones, [as said above](#when-a-result-was-found-to-be-wrong).
+**Before you begin,** stop every program that runs the broken operation, and do not start it again: one that saves once more afterwards can make the others wrong again. Close everything that uses the repository, and make a copy of the file and its packs. The steps open the evolutions with the right operations under the version that they were saved with. If the operation gets a new `version`, which is better from then on, nothing that was saved opens under it, and these steps cannot be taken. That holds for every evolution and session with that operation, also for the innocent ones. Begin new ones then, [as said above](#when-a-result-was-found-to-be-wrong). The old ones stay in the file, are not mended, and are not to be used.
+
+In the example `every_evolution` has the names that you saved them under. No call lists them, so you have to know them. `right()` makes the operations that you trust, and `options` and `budget` are those that you work with, as large as the longest history needs. The calls have several types of error, which the example does not tell apart.
 
 ```rust,ignore
 for name in every_evolution {
@@ -595,20 +597,24 @@ for name in every_evolution {
     }
     // 6. If there was a finding, or it was in doubt already, learn again.
     if e.trust() == Trust::Doubtful {
-        learn_all_again(&mut e, &mut store)?; // the loop above, until it is complete
+        learn_all_again(&mut e, &mut store)?; // until it is complete, see below
         sessions.save_evolution(&mut repository, name, &mut e)?;
     }
 }
-// 7. Open each once more. Whoever is in doubt learns again and is saved, until none is.
+// Every session that does not learn comes here, see below.
+// 7. Open each evolution once more. Whoever is in doubt learns again and is saved, until none is.
 ```
 
+- **`learn_all_again` is the loop** that calls `learn_again` in [the section before this one](#when-a-result-was-found-to-be-wrong).
+- **The example stops at the first error,** and those after it are not mended then. If one cannot be learned again, note it, go on with the others, and see [when evidence has no place any more](#when-evidence-has-no-place-any-more).
+- **Void checkpoints are left out,** since nothing uses one any more, and a receipt for one is refused.
 - **Use no evolution before its steps are through.** An old checkpoint that the broken operation confirmed counts until it is verified again, and brings wrong values back.
 - **Take one after another, and drop the results before each.** Nothing else may be open then. This version notices that they were dropped. In v0.10.1 and before a running session does not, and its next save can write them back.
 - **Step 7 is needed** because a finding in a later one puts those in doubt again that were done before.
 - **Without step 1 a wrong result can stay.** Verifying computes from the evidence and compares graphs and what the checkpoint holds. If the wrong result changed neither, nothing is found, and its value is served as before.
 - **Without step 4 wrong graphs can stay.** If every checkpoint is from before the wrong result was taken, each of them is right and is confirmed. Nothing is in doubt then, and the ticks after the last one were looked at by nobody.
 - **If learning again is refused as `Refusal::NoProgress`,** give it a larger budget and go on.
-- **A session that does not learn** needs only `forget_results`, opening, `settle` and a save, since its results follow from its evidence.
+- **A session that does not learn has no graphs to learn again.** If it has no checkpoint, `forget_results`, `Sessions::open`, `settle` and `Sessions::save` are enough. If it has one, a checkpoint that the broken operation made and confirmed brings its values back, and `settle` does not compute them again. So after opening also verify each that is not void with `Log::verify_session`, the oldest first, and admit the receipts up to the first finding. Then settle and save. **Do this before step 7:** a finding here puts every evolution in doubt too.
 - **That nothing was found in one evolution says nothing about the others.**
 
 [These tests](../tests/untrusted_results.rs) make all of these calls, and show what stays wrong if step 1 or step 4 is left out. For graphs that v0.10.0 learned wrongly with `held_ticks` there are [steps of their own](#graphs-that-v0100-learned-wrongly-under-a-limit): there the results were right.
@@ -653,8 +659,9 @@ sessions.save_evolution(&mut repository, "learner, corrected", &mut corrected.ev
 
 Whoever opens the copy and observes the next tick can get a value that was computed from an old one. `knotrail audit` and `Repository::check_sessions` find nothing. **If that may have happened to a file:**
 
-- **A `Session`:** call `Sessions::forget_results` for the file and open the session again. It computes from its evidence.
-- **An `Evolution`:** take [all of these steps](#if-you-do-not-trust-the-saved-results). `forget_results` alone is enough only before the next tick. If it has learned since, its graph can be wrong, and that stays. A checkpoint from before says nothing about it, so a new one has to be made and verified.
+- **Close the running session first.** In v0.10.1 and before, its next save can write the wrong rows back while it is open.
+- **A `Session`:** call `Sessions::forget_results` for the file and open the session again. If it has a checkpoint, verify that too, as [these steps](#if-you-do-not-trust-the-saved-results) say. It computes from its evidence.
+- **An `Evolution`:** take [all of these steps](#if-you-do-not-trust-the-saved-results). If it has learned since, its graph can be wrong, and that stays. A checkpoint from before says nothing about it, so a new one has to be made and verified.
 
 This was reproduced with copies made on purpose. A session that computes everything at once, or was settled before each save, was right.
 

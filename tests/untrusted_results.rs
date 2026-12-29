@@ -14,7 +14,10 @@ use learning::{base, LIMITS};
 use logged::{seen, Bits, Pupil, Seen, PROMPT, WAITS};
 use rusqlite::{params, Connection};
 use scratch::Scratch;
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::PathBuf,
+    sync::{atomic::Ordering::Relaxed, Arc},
+};
 
 const NAME: &str = "main";
 const ROOMY: u64 = 1 << 24;
@@ -189,6 +192,79 @@ impl Desk {
         Ok(is_doubtful)
     }
 }
+/// A session that does not learn, with a checkpoint that its broken operation made and also
+/// confirmed. Returns whether all its values are right after the calls of docs/compute.md.
+fn session_mended(ticks: u64, verifies: bool) -> bool {
+    let scratch = Scratch::new();
+    let file: PathBuf = scratch.0.join("graph");
+    let mut repo = Repository::create(&file, Durability::System).unwrap();
+    let first = commit(&Store::new(), &[], &base(0.0)).unwrap();
+    repo.publish("base", &first, &[]).unwrap();
+    drop(repo);
+    let broken = || {
+        let ops = Pupil::default();
+        ops.drift.store(1, Relaxed);
+        ops
+    };
+    let told = |session: &mut Session<Pupil>, graph: &Graph<'_>| {
+        for tick in 0..ticks {
+            session.observe(graph, observed(tick)).unwrap();
+        }
+        session.settle(graph).unwrap();
+    };
+    let mut desk = Desk::open_file(scratch);
+    let sessions = desk.sessions.clone();
+    let graph = Graph::open(&desk.store, first.pin()).unwrap();
+    let mut session = Session::new(broken(), &graph, LIMITS).unwrap();
+    told(&mut session, &graph);
+    sessions.save(&mut desk.repo, NAME, &mut session).unwrap();
+    let checkpoint = session.checkpoint(&graph, &Bits).unwrap();
+    let saved = sessions.save_checkpoint(&mut desk.repo, NAME, &mut session, &checkpoint);
+    saved.unwrap();
+    let log = sessions.log(&desk.repo, NAME).unwrap().unwrap();
+    let entry = log.entries().last().unwrap().number();
+    let receipt = log.verify_session(entry, broken(), &Bits, &desk.store, LIMITS, FREE);
+    session.admit(&receipt.unwrap()).unwrap();
+    sessions.save(&mut desk.repo, NAME, &mut session).unwrap();
+    drop((session, sessions));
+
+    // The calls, with the right operations.
+    let mut desk = desk.again();
+    let sessions = desk.sessions.clone();
+    sessions.forget_results(&mut desk.repo).unwrap();
+    let ops = Pupil::default();
+    let opened = sessions.open(&desk.repo, NAME, ops, &desk.store, LIMITS);
+    let mut session = opened.unwrap().unwrap();
+    if verifies {
+        let log = sessions.log(&desk.repo, NAME).unwrap().unwrap();
+        let standings = log.standings().unwrap();
+        for standing in standings.iter().filter(|one| !one.is_void) {
+            let (entry, ops) = (standing.entry, Pupil::default());
+            let receipt = log.verify_session(entry, ops, &Bits, &desk.store, LIMITS, FREE);
+            let receipt = receipt.unwrap();
+            session.admit(&receipt).unwrap();
+            if receipt.finding.is_some() {
+                break;
+            }
+        }
+    }
+    let graph = Graph::open(&desk.store, first.pin()).unwrap();
+    session.settle(&graph).unwrap();
+    sessions.save(&mut desk.repo, NAME, &mut session).unwrap();
+    drop((session, sessions));
+
+    let desk = desk.again();
+    let ops = Pupil::default();
+    let opened = desk
+        .sessions
+        .open(&desk.repo, NAME, ops, &desk.store, LIMITS);
+    let mut session = opened.unwrap().unwrap();
+    let graph = Graph::open(&desk.store, first.pin()).unwrap();
+    session.settle(&graph).unwrap();
+    let mut right = Session::new(Pupil::default(), &graph, LIMITS).unwrap();
+    told(&mut right, &graph);
+    seen(&session) == seen(&right)
+}
 /// How it is after a restart: whether the graphs were wrong before, whether they are wrong now,
 /// whether anything is, and whether they were learned again.
 struct Told {
@@ -255,4 +331,12 @@ fn without_forgetting_wrong_results_stay() {
     }
     println!("{wrong} of {RESULTS} kept a wrong result without a finding");
     assert!(wrong > 0);
+}
+/// The checkpoint has the wrong values, and opening takes them from there.
+#[test]
+fn a_session_that_does_not_learn_needs_its_checkpoints_verified_too() {
+    for ticks in 2..6 {
+        assert!(session_mended(ticks, true), "{ticks}");
+        assert!(!session_mended(ticks, false), "{ticks}: the step can go");
+    }
 }
