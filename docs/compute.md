@@ -546,6 +546,8 @@ sessions.save_evolution(&mut repository, name, &mut evolution)?; // only this ma
 - **A new evolution** in a repository that has a refutation needs `Sessions::begin_evolution` before its first tick. Without it nobody knows what it took over, and it is in doubt from its first save on. After its first tick the call is refused as `Error::Unsupported`.
 - **Move every process to v0.10 after a refutation.** v0.9.0 does not know of the doubt. It opens such an evolution and lets it go on learning from the graphs in question. v0.10 finds it in doubt again afterwards, and gives up shared results that v0.9.0 wrote.
 
+**If the save is refused as `Failed::Refuted` every time** although nothing else is found to be wrong, the file has lost which refutations there are, for example after parts of an older copy were put into it. Learning again cannot complete there, and `Sessions::begin_evolution` is refused too. Make a new repository, begin the evolution there from the same first commit, and tell it what `Log::entries` has. So never put single tables or rows of one copy into another: the refutation can then be gone without a trace.
+
 A graph that somebody built by hand from results in doubt is not found by any of this. How it works is in [the design](doubted-learning.md).
 
 ### One session saved into two copies
