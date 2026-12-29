@@ -292,6 +292,16 @@ The 105 MB are short peaks when segments are joined, which no limit bounds.
 | Correction 1,000 ticks back | 0.3 | **642** |
 | Correction of the first tick | 295 | 747 |
 
+**Seconds,** on a quiet Mac, one run of each. The dense plan does not learn, and is described below:
+
+| | Learning, v0.9.0 | Learning, with limits | Dense, v0.9.0 | Dense, with limits |
+|---|---:|---:|---:|---:|
+| Training, with its saves | 91.8 | 77.7 | 346.3 | 202.0 |
+| A save at the end | 0.100 | 0.070 | 0.424 | 0.197 |
+| Opening | 6.5 | **25.8** | 4.3 | 3.6 |
+| The first save after opening | 0.034 | 0.056 | 0.181 | 0.274 |
+| Correction 1,000 ticks back | 0.044 | **46.5** | 0.010 | **31.9** |
+
 - **A correction behind `held_ticks` is the price of the limit.** Here the total goes on from its own value, so everything from the first tick on is computed again, however few results change. Without a limit that correction took about two thousand times less. [What helps against that](compute.md#limits-on-memory).
 - **A tick by itself costs more with limits, and here the saves make up for it.** Without its save it took 1.9 million instructions in v0.9.0 and 2.5 with limits in the first 10,000 ticks, and 2.4 and 4.4 in the last.
 - **Opening takes more with so tight a limit.** It read 30.6 GB from files, much of it the same bytes again, against 1.0 in v0.9.0. The 4 MB for the graph leave too little room for the directories that say where 384,000 objects lie. Without that limit it is 1.1 GB, and a larger one is in between.
@@ -301,15 +311,15 @@ The 105 MB are short peaks when segments are joined, which no limit bounds.
 | | Dense, v0.9.0 | Dense, with limits | Checkpoints, v0.9.0 | Checkpoints, with limits |
 |---|---:|---:|---:|---:|
 | Most memory in training, MB | 2,283 | 32 | 253 | 84 |
-| Most memory in opening, MB | 739 | 47 | 276 | 48 |
-| Most memory in a correction 1,000 ticks back, MB | 740 | 58 | 368 | 52 |
-| Most memory in a correction of the first tick and its save, MB | 7,865 | 69 | 605 | 74 |
-| Training, thousand million instructions | 3,698 | 2,184 | 13,116 | 12,719 |
-| Opening | 17.9 | 14.3 | 43.0 | 5.5 |
+| Most memory in opening, MB | 739 | 47 | 276 | 46 |
+| Most memory in a correction 1,000 ticks back and its save, MB | 740 | 58 | 370 | 53 |
+| Most memory in a correction of the first tick and its save, MB | 7,865 | 69 | 605 | 77 |
+| Training, thousand million instructions | 3,698 | 2,184 | 13,116 | 12,703 |
+| Opening | 17.9 | 14.3 | 43.0 | 5.4 |
 | Correction 1,000 ticks back | 0.12 | **433** | 0.12 | **40** |
 | Correction of the first tick | 409 | 439 | 26 | 41 |
 
-**Regular checkpoints get dearer the longer the history is, in both versions.** Training to 50,000 ticks took 1,889 thousand million instructions in v0.9.0 and 1,782 with limits, and to 100,000 ticks 13,116 and 12,719, about seven times as much. The cause is not known yet. So with a history that long, make checkpoints seldom.
+**Regular checkpoints get dearer the longer the history is, in both versions.** Training to 50,000 ticks took 1,889 thousand million instructions in v0.9.0 and 1,779 with limits, and to 100,000 ticks 13,116 and 12,703, about seven times as much. **The same run with limits and without checkpoints took 150,** so nearly all of it is for the checkpoints. The cause is not known yet. So with a history that long, make checkpoints seldom.
 
 **Where v0.10 is dearer than v0.9.0, in million instructions.** Everything is observed at each tick, with a save after every ten:
 
@@ -322,7 +332,7 @@ The 105 MB are short peaks when segments are joined, which no limit bounds.
 - **In a short run a tick and a save take more,** and a save also reads more: it looks at what it wrote and at what stood there before. In a long one it no longer reads the whole log each time, and at 10,000 ticks that has made up for it.
 - **The first save after opening takes about twice as much,** 1.7 to 2.5 times in all plans of 2,000 and of 10,000 ticks, with and without limits.
 
-The figures with limits are those of v0.10.0 as it was before the last changes of documents, commit `caa28c22`. Only the column of checkpoints with limits is from an earlier commit, `0bb73d94`. In the two plans that were measured on both, the figures here differ by at most 5 MB and 3% of the instructions. Each was run once, on a shared Mac under load, so there are no times here.
+The figures with limits are those of v0.10.0 as it was before the last changes of documents, commit `caa28c22`. Each was run once, and all but the seconds on a shared Mac under load. The most memory of a process varies from run to run: training that learns gave 100 to 105 MB with limits in three runs, and 643 and 704 in v0.9.0.
 
 ## How large the limit on saved results should be
 
