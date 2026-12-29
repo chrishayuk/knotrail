@@ -139,11 +139,11 @@ fn indexes(_: &Connection, _: &Store<'_>) -> Result<Vec<Segment>, Failure> {
 /// The first thing that SQLite finds wrong in the whole file, and whether that is only in
 /// what `Sessions::forget_results` can repair.
 #[cfg(feature = "compute")]
-fn damage(tx: &Transaction<'_>) -> Result<Option<(String, bool)>, Failure> {
+pub(super) fn damage(tx: &Transaction<'_>) -> Result<Option<(String, bool)>, Failure> {
     crate::compute::tables::damage(tx)
 }
 #[cfg(not(feature = "compute"))]
-fn damage(tx: &Transaction<'_>) -> Result<Option<(String, bool)>, Failure> {
+pub(super) fn damage(tx: &Transaction<'_>) -> Result<Option<(String, bool)>, Failure> {
     let found = soundness::whole(tx)?;
     Ok(found.into_iter().next().map(|said| (said, false)))
 }
@@ -508,9 +508,9 @@ impl Repository {
             let _ = remove();
         }
     }
-    /// Refuse a compaction of a damaged file. Every later write is refused too, unless it
+    /// Refuse a compaction or a backup of a damaged file. Every later write is refused too, unless it
     /// can be the one that repairs this.
-    fn refuse(&self, (said, can_repair): (String, bool)) -> Failure {
+    pub(super) fn refuse(&self, (said, can_repair): (String, bool)) -> Failure {
         if !can_repair {
             self.give_up(&said);
         }
@@ -851,26 +851,34 @@ mod tests {
         bytes[at + 31] ^= 1;
         fs::write(&pack.path, bytes).unwrap();
 
-        let files = repo.files.clone();
         type Way<'w> = &'w dyn Fn(&mut Repository, Pin) -> Result<(), Failure>;
         let merge = |repo: &mut Repository, pin| {
             let merge = commit(&store, &[one, pin], &[put(9)])?;
             repo.publish("at 1", &merge, &[]).map(drop)
         };
+        #[cfg(feature = "compute")]
+        let files = repo.files.clone();
+        #[cfg(feature = "compute")]
         let move_to =
             |repo: &mut Repository, pin| repo.transact(|tx| advance(tx, &files, "moved", pin));
+        #[cfg(feature = "compute")]
         let absent = |_: Pin| Failure::from(Error::Missing);
+        #[cfg(feature = "compute")]
         let name_it = |repo: &mut Repository, pin| {
             repo.save_with(&[], (&[pin], absent), (None, None), |_| Ok(()))
         };
+        #[cfg(feature = "compute")]
         let keep_it = |repo: &mut Repository, pin| {
             repo.save_with(&[], (&[], absent), (None, Some(("kept", pin))), |_| Ok(()))
         };
         let branch = |repo: &mut Repository, pin| repo.branch_at("made", pin, &store).map(drop);
-        let ways: [(&str, Way<'_>); 5] = [
+        let ways: &[(&str, Way<'_>)] = &[
             ("merge", &merge),
+            #[cfg(feature = "compute")]
             ("advance", &move_to),
+            #[cfg(feature = "compute")]
             ("named", &name_it),
+            #[cfg(feature = "compute")]
             ("kept", &keep_it),
             ("branch_at", &branch),
         ];

@@ -176,6 +176,8 @@ The answer holds a `Check`: which receipt it is about, by digest, the commit it 
 
 As in a merge, a row is one part. If the replacement pointed a reader at another occurrence, any later change to the row of that reader counts as a change of the replacement. A commit that does not come after the replacement gives `Displaced::Never`. None of these is a verdict.
 
+If the store cannot find an object, the question is refused as `Error::Incomplete`, which says nothing about the replacement. Load the repository again and ask again. In v0.9.0 the answer could be `Displaced::Changed` or `Displaced::Never` then, for the same reason as [a conflict that is none](ordered2.md#a-conflict-that-is-none).
+
 A second replacement elsewhere is one more later edit. Each can then be asked in the presence of the other.
 
 ## A new input needs a new observation

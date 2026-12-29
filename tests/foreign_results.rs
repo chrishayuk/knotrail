@@ -395,6 +395,155 @@ fn as_many_refutations_in_a_copy_are_not_the_same() {
     assert!(!there.shared(&copy).contains(&WRONG.to_le_bytes().to_vec()));
     assert_eq!(there.ask("new"), Some(GIVEN));
 }
+/// The refutations in the row of the repository.
+fn listed(file: &Path) -> Vec<u8> {
+    let db = rusqlite::Connection::open(file).unwrap();
+    let sql = "SELECT content FROM knotrail_doubt WHERE owner=x''";
+    let row: Vec<u8> = db.query_row(sql, [], |r| r.get(0)).unwrap();
+    row[if row[32] == 0 { 33 } else { 65 }..].to_vec()
+}
+/// What happens to the session "one": 'r' finds its first tick to be wrong, 'R' the second,
+/// and 'o' observes something.
+fn play(desk: &mut Desk, what: &str) {
+    for step in what.chars() {
+        let mut one = desk.saved("one");
+        let wrong = |tick| Some(Finding::Result { tick, node: 1 });
+        match step {
+            'r' => desk.verify("one", &mut one, wrong(0)),
+            'R' => desk.verify("one", &mut one, wrong(1)),
+            _ => {
+                desk.observe(&mut one, 6);
+                desk.save("one", &mut one);
+            }
+        }
+    }
+}
+/// One that can be refuted, and one that goes on with the broken operation.
+fn two_sessions(file: &Path) -> Desk {
+    let mut desk = Desk::new(file);
+    let mut one = desk.session(0);
+    desk.observe(&mut one, 5);
+    desk.observe(&mut one, 7);
+    desk.save("one", &mut one);
+    let mut running = desk.session(WRONG - GIVEN);
+    desk.save("running", &mut running);
+    desk
+}
+/// The running session hears of what is known here, computes a wrong result, and is saved
+/// there. Returns whether others can take it there.
+fn shares(desk: &Desk, there: &mut Desk, copy: &Path) -> bool {
+    let broken = Given(WRONG - GIVEN);
+    let (options, repo) = (Options::DEFAULT, &desk.repo);
+    let opened = desk
+        .sessions
+        .open(repo, "running", broken, &desk.store, options);
+    let mut running = opened.unwrap().unwrap();
+    desk.observe(&mut running, GIVEN);
+    assert_eq!(running.value(0, 1), Some(&WRONG));
+    there.save("running", &mut running);
+    let is_shared = there.shared(copy).contains(&WRONG.to_le_bytes().to_vec());
+    let expected = if is_shared { WRONG } else { GIVEN };
+    assert_eq!(there.ask("new"), Some(expected));
+    is_shared
+}
+/// Two copies know the same only if the same entries say so, whatever became of the table.
+#[test]
+fn copies_know_the_same_only_if_their_logs_say_the_same() {
+    for (before, here, there_did, is_same) in [
+        ("", "r", "R", false),
+        ("", "r", "r", true),
+        ("", "r", "ro", true),
+        ("", "r", "or", false),
+        ("", "r", "rr", false),
+        ("", "rr", "Rr", false),
+        ("", "rR", "rR", true),
+        ("r", "", "", true),
+        ("r", "o", "oo", true),
+        ("r", "R", "r", false),
+        ("r", "r", "", false),
+        ("r", "", "R", false),
+        ("", "", "r", false),
+    ] {
+        // As it is, lost, and the one from before, which v0.9.0 would leave.
+        for table in ["whole", "lost", "old"] {
+            let at = format!("{before:?} {here:?} {there_did:?} {table}");
+            let scratch = Scratch::new();
+            let (file, copy) = (scratch.0.join("graph"), scratch.0.join("copy"));
+            let mut desk = two_sessions(&file);
+            play(&mut desk, before);
+            drop(desk.repo.backup(&copy).unwrap());
+            play(&mut desk, here);
+            let db = rusqlite::Connection::open(&copy).unwrap();
+            db.execute_batch("CREATE TABLE old AS SELECT * FROM knotrail_doubt")
+                .unwrap();
+            play(&mut Desk::open(&copy), there_did);
+            let full = listed(&copy);
+            let harm = match table {
+                "whole" => "",
+                "lost" => "DROP TABLE knotrail_doubt;",
+                _ => "DELETE FROM knotrail_doubt; INSERT INTO knotrail_doubt SELECT * FROM old;",
+            };
+            db.execute_batch(&format!("{harm} DROP TABLE old")).unwrap();
+            drop(db);
+            let mut there = Desk::open(&copy);
+            assert_eq!(shares(&desk, &mut there, &copy), is_same, "{at}");
+            assert_eq!(listed(&copy), full, "{at}");
+            assert_eq!(listed(&file) == full, is_same, "{at}");
+        }
+    }
+}
+/// A list names refutations that the log beside it does not have, as after a log from an
+/// older copy. A new one is noticed all the same, whichever has more, and none is let go.
+#[test]
+fn a_list_that_is_ahead_of_its_log_hides_no_new_refutation() {
+    for here in ["r", "rr", "rR"] {
+        for (there_did, at) in [("R", 1), ("RR", 2), ("RRR", 3)] {
+            let scratch = Scratch::new();
+            let (file, copy) = (scratch.0.join("graph"), scratch.0.join("copy"));
+            let mut desk = two_sessions(&file);
+            drop(desk.repo.backup(&copy).unwrap());
+            play(&mut desk, here);
+            let ahead = listed(&file);
+            let db = rusqlite::Connection::open(&copy).unwrap();
+            db.execute("ATTACH ?1 AS other", [file.to_str().unwrap()])
+                .unwrap();
+            db.execute_batch(
+                "DELETE FROM knotrail_doubt;
+                 INSERT INTO main.knotrail_doubt SELECT * FROM other.knotrail_doubt;
+                 DETACH other",
+            )
+            .unwrap();
+            drop(db);
+            let mut there = Desk::open(&copy);
+            play(&mut there, there_did);
+            let both = listed(&copy);
+            assert_eq!(both.len(), 2 * ahead.len(), "{here} {at}");
+            assert!(both.chunks(80).any(|one| one == ahead), "{here} {at}");
+            assert!(!shares(&desk, &mut there, &copy), "{here} {at}");
+        }
+    }
+}
+/// The receipt that counts lies behind others that found nothing, and is found without the
+/// table.
+#[test]
+fn the_last_refutation_is_found_behind_other_receipts() {
+    let scratch = Scratch::new();
+    let file = scratch.0.join("graph");
+    let mut desk = two_sessions(&file);
+    play(&mut desk, "r");
+    let list = listed(&file);
+    let mut one = desk.saved("one");
+    for value in 0..5 {
+        desk.observe(&mut one, value);
+        desk.verify("one", &mut one, None);
+    }
+    assert_eq!(listed(&file), list);
+    let db = rusqlite::Connection::open(&file).unwrap();
+    db.execute_batch("DROP TABLE knotrail_doubt").unwrap();
+    let mut other = desk.session(0);
+    desk.save("other", &mut other);
+    assert_eq!(listed(&file), list);
+}
 /// Two sessions that ran before their first save have another value each for one cause, so
 /// one of them broke the contract. Nobody was refuted, and nobody can say which it is. The
 /// save that meets both keeps neither for others, and whoever had one computes it again.

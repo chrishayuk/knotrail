@@ -1,6 +1,6 @@
 # Knotrail specification
 
-**Draft. This document promises nothing until v1.0 is released.** It says what v1.0 could promise, and how much of that is shown today. It was written for v0.8 and follows v0.9 where that changed it. Until v1.0, [what you can count on](adopting.md#replace-your-own-graph-structures) and the [changelog](../CHANGELOG.md) apply.
+**Draft. This document promises nothing until v1.0 is released.** It says what v1.0 could promise, and how much of that is shown today. It was written for v0.8 and follows v0.9 and v0.10 where they changed it. Until v1.0, [what you can count on](adopting.md#replace-your-own-graph-structures) and the [changelog](../CHANGELOG.md) apply.
 
 Parts 1 to 9, 12 and 14 describe what the code does, and each rule in them was found in the code or in a test. Parts 10 and 11, the levels in part 13 and every "proposal" are not rules yet and need a decision. The [conformance table](#13-conformance) names the evidence for each promise and says where there is none.
 
@@ -109,7 +109,7 @@ Their digest is the **cause** of the result. It also covers the ids of the occur
 
 **The central rule. Equal current outputs never establish equivalent future computation.** An edit that changes no value today can change a later one. Results are therefore reused only if their cause is the same, or if the operation did not look at what changed. The engine never reuses one because an output looks equal, except where the consumer declared that a use depends on the value alone.
 
-**Learning.** Edits proposed at a tick hold from the next tick on. All edits of a tick form one commit. If the past is changed, later graphs are derived again.
+**Learning.** Edits proposed at a tick hold from the next tick on. All edits of a tick form one commit. If the past is changed, the later graphs that this affects are derived again.
 
 **A result found to be wrong.** A receipt that finds a difference in a checkpoint is kept in the log of its session. From then on no session of the repository takes a result, a checkpoint or a learned graph from before for granted, after any restart. If the file cannot tell whether something still counts, it does not count. That costs computation, and never an answer. Knotrail knows only what a receipt has shown. Two sessions with different results for one cause are no refutation: neither result is kept.
 
@@ -407,7 +407,7 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 | Readers come by owner, then use id | [`readers_come_by_owner_and_then_by_use`](../tests/ordered2.rs) | Proven |
 | Edits of one tick apply in the order of their editors | [`rival_edits_apply_in_the_order_of_their_editors`](../tests/evolution_edits.rs) | Proven |
 | Signed zero survives, infinities and NaN are refused | [`typed_properties_are_canonical_and_block_a_lossy_export`, `refused_edits_name_the_reason_and_prepare_nothing`](../tests/ordered2.rs) | Proven |
-| A result is reused only under its method | [`a_new_kernel_runs_its_own_operations_again_and_what_follows`](../tests/method.rs) | Proven |
+| A result is reused only under its method | [`another_method_runs_its_own_operations_again_and_what_follows`](../tests/sessions_methods.rs) | Proven |
 | Accelerated operations state their numerical contract | [The contract](bindings.md#a-contract-for-accelerated-operations), tried with [two ways to add on the processor](../bindings/python/tests/test_methods.py) | Partly. No real accelerator was used |
 
 ### Execution
