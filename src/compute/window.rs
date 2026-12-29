@@ -48,6 +48,8 @@ pub(super) struct Window<V> {
     pub is_stepped: bool,
     /// Where a slice begins that waits for something before it.
     pub ceiling: u64,
+    /// What the call had no room for, if somebody still asks for it.
+    pub passed: Option<Fresh<V>>,
 }
 /// What a window does about results that an operation chooses by value.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -85,6 +87,7 @@ impl<V> Default for Window<V> {
             has_failed: false,
             is_stepped: false,
             ceiling: u64::MAX,
+            passed: None,
         }
     }
 }

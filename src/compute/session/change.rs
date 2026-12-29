@@ -1,12 +1,13 @@
 //! Following a change through all that it can affect.
-use super::{Evaluation, Session};
+use super::{before::Before, Evaluation, Session};
 use crate::{
     compute::{
         options::Limits,
         order::{self, Plan},
         pass,
         reach::{downstream, everything, Difference, Listed},
-        timeline::{Held, Placed},
+        step::{Done, Fresh},
+        timeline::{Held, Kept, Placed},
         trail, Operations, Place, Refusal, Trace,
     },
     ordered2::{Graph, Lookups},
@@ -16,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// What readers can see of a place.
 #[derive(PartialEq, Eq)]
-struct Shown {
+pub(super) struct Shown {
     /// All that a use sees which depends on the value alone: nothing, or a
     /// pending result, or the identity of a value.
     value: Option<Option<Pin>>,
@@ -67,14 +68,15 @@ impl<O: Operations> Session<O> {
         mut seeds: BTreeSet<Place>,
         heard: BTreeSet<Id>,
         everywhere: impl Fn(BTreeSet<Id>) -> BTreeSet<Place>,
+        before: Before<'_, O::Value>,
     ) -> Result<Trace, Refusal<O::Error>> {
         if heard.is_empty() {
-            return self.change(graph, seeds);
+            return self.change(graph, seeds, before);
         }
         if self.can_stop() {
             self.hear(&heard);
             seeds.extend(everywhere(heard));
-            return self.change_values(graph, seeds);
+            return self.change_values(graph, seeds, before);
         }
         // Whatever the change does not reach keeps its result. Only the
         // provenance has to be found, before anything asks for it.
@@ -82,13 +84,30 @@ impl<O: Operations> Session<O> {
         let mut affected = self.downstream(&lookups, seeds)?;
         let places = &everywhere(heard.clone()) - &affected;
         let graphs = self.graphs_in(&lookups);
-        let (found, missing) = trail::provenances(&self.context(&graphs), places)?;
+        let found = trail::provenances(&self.context(&graphs), places)?;
+        let (mut missing, mut again) = (found.missing, found.behind_lost);
+        if self.state.may_lack_released() {
+            // Nobody knows here whether what was let go of rests on that.
+            let lost = everywhere(heard.clone()).into_iter();
+            missing.extend(lost.filter(|p| self.state.is_lost(*p) && !affected.contains(p)));
+            missing.append(&mut again);
+        }
         self.hear(&heard);
-        for (place, placed) in found {
+        for (place, placed) in found.placed {
             self.keep(place, Some(placed));
         }
         // Something behind these was released or is in doubt.
         affected.extend(self.downstream(&lookups, missing)?);
+        self.mark(affected.iter().copied());
+        // Something behind these only has to be restored, and then their provenance is found
+        // too. Without a limit it would have been there, so nobody is told and nobody pays.
+        again.retain(|place| !affected.contains(place));
+        self.state.look_again(&again);
+        let limits = Limits {
+            operations: usize::MAX,
+            ..self.options.limits()
+        };
+        self.evaluate_within(&lookups, again, limits)?;
         self.change_affected(&lookups, affected)
     }
     /// Look at every result at every tick again.
@@ -165,9 +184,10 @@ impl<O: Operations> Session<O> {
         &mut self,
         graph: &Graph<'_>,
         seeds: BTreeSet<Place>,
+        before: Before<'_, O::Value>,
     ) -> Result<Trace, Refusal<O::Error>> {
         match self.can_stop() {
-            true => self.change_values(graph, seeds),
+            true => self.change_values(graph, seeds, before),
             false => self.change_fully(graph, seeds),
         }
     }
@@ -175,16 +195,20 @@ impl<O: Operations> Session<O> {
     pub(super) fn can_stop(&self) -> bool {
         self.state.order.is_some()
             && self.evaluation() == Evaluation::Eager
-            && self.state.stale.is_empty()
+            && !self.state.is_in_doubt()
             && !self.meter.bounds_logical_work()
     }
     /// Compute what a change reaches, as far as it changes values, or provenance
     /// that something depends on. All of a tick comes before the next, and within it lower operations come first,
     /// so whatever is computed has all its inputs.
+    ///
+    /// A result that a limit let go of is restored first as it was before the change, so
+    /// that this ends where it would without a limit.
     fn change_values(
         &mut self,
         graph: &Graph<'_>,
         seeds: BTreeSet<Place>,
+        mut was: Before<'_, O::Value>,
     ) -> Result<Trace, Refusal<O::Error>> {
         // Something replaced in one wave may be needed in a later one.
         self.memo.keep_all();
@@ -198,14 +222,13 @@ impl<O: Operations> Session<O> {
         let (mut listed, mut trace) = (Listed::default(), Trace::default());
         let mut limits = self.options.limits();
         while let Some((_, wave)) = todo.pop_first() {
-            let before: Vec<_> = wave
-                .iter()
-                .map(|place| (*place, self.shown(*place)))
-                .collect();
-            self.mark(wave.iter().copied());
-            let size = wave.len();
+            let before = self.shown_before(&lookups, &wave, &mut was)?;
+            let places: Vec<Place> = wave.iter().copied().collect();
+            self.mark(places.iter().copied());
+            self.window.passed = Some(Fresh::new());
             trace.extend(self.evaluate_within(&lookups, wave, limits)?);
-            limits.operations = limits.operations.saturating_sub(size);
+            limits.operations = limits.operations.saturating_sub(places.len());
+            self.went_over(&places, &mut was);
             for (place, before) in before {
                 let after = self.shown(place);
                 if after == before {
@@ -226,17 +249,30 @@ impl<O: Operations> Session<O> {
         }
         Ok(trace)
     }
-    fn shown(&self, place: Place) -> Shown {
+    pub(super) fn shown(&self, place: Place) -> Shown {
+        if self.state.is_lost(place) {
+            // There was no room for it, but the call has it still.
+            let passed = self.window.passed.as_ref();
+            let done = passed.and_then(|passed| passed.get(&place));
+            debug_assert!(done.is_some(), "it was just established");
+            return self.shows(place, done.map(|done| (&done.kept, done.provenance)));
+        }
         let origin = self.state.results.origin(place);
         let kept = origin.and_then(|origin| self.state.results.find(&origin.cause));
+        self.shows(place, kept.zip(origin.map(|origin| origin.provenance)))
+    }
+    pub(super) fn shown_in(&self, done: &Done<O::Value>, place: Place) -> Shown {
+        self.shows(place, Some((&done.kept, done.provenance)))
+    }
+    fn shows(&self, (_, id): Place, result: Option<(&Kept<O::Value>, Pin)>) -> Shown {
         Shown {
-            value: kept.map(|kept| match &kept.held {
+            value: result.map(|(kept, _)| match &kept.held {
                 Held::Value { identity, .. } => Some(*identity),
                 Held::Pending(_) => None,
             }),
-            provenance: origin
-                .filter(|_| self.traces().covers(place.1))
-                .map(|origin| origin.provenance),
+            provenance: result
+                .map(|result| result.1)
+                .filter(|_| self.traces().covers(id)),
         }
     }
     /// Mark everything downstream as stale, and compute it now if eager.
