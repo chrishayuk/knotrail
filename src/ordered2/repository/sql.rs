@@ -98,6 +98,10 @@ pub const IS_PART: &str = "SELECT data=?2 FROM knotrail_part WHERE part=?1";
 /// One at a time. A range goes on from where it begins, over whatever lies there.
 pub const DROP_PART: &str = "DELETE FROM knotrail_part WHERE part=?1";
 
+/// The statements that made a table and its indexes, the table first.
+pub const MADE_BY: &str = "SELECT sql FROM sqlite_schema WHERE tbl_name=?1 AND sql IS NOT NULL
+     AND name NOT LIKE 'sqlite%' ORDER BY type DESC";
+
 /// Every index that is a tree of its own, and the table that it follows from.
 pub const INDEXES: &str =
     "SELECT name,tbl_name FROM sqlite_schema WHERE type='index' AND rootpage>0 ORDER BY name";

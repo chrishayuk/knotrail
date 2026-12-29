@@ -11,7 +11,10 @@ use super::{
 use crate::{
     compute::{stale::Stale, Operations, Session},
     database::has_table,
-    ordered2::wire::{Reader, Writer},
+    ordered2::{
+        sessions,
+        wire::{Reader, Writer},
+    },
     Error, Id, Pin,
 };
 use rusqlite::{params, OptionalExtension, Transaction};
@@ -318,6 +321,10 @@ fn write<O: Operations>(
 /// Say for every session that nothing is known of its places without a row, as after its
 /// results were left out. Then nobody restores for nothing what was in doubt.
 pub(super) fn unlist(tx: &Transaction<'_>) -> Result<(), Failed> {
+    if !sessions::are_kept(tx)? {
+        // A repository without sessions has none of their tables.
+        return Ok(());
+    }
     let owners = {
         let mut find = tx.prepare(sql::OWNERS)?;
         let owners = find.query_map([], |r| r.get(0))?;
