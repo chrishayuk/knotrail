@@ -185,7 +185,9 @@ Small revisions go into SQLite. Compaction writes everything reachable from the 
 The database uses a write-ahead log. Do not copy its file alone: use `backup`, then reload the copy with `Verify::Now` and compare its heads with pins kept elsewhere.
 
 - **A backup gets its name last.** One that was stopped is not there under its name, and the same call makes it again. What it leaves begins with the name of the backup and ends in `.pack`, `.partial` or `.partial-journal`. Delete these files while no database of that name exists. A later backup has another random number and does not list them as its own. A name that is taken is refused, a finished backup included. **If two want one name at the same moment, one gets it and the other gets an error,** whether they make a backup or a new repository. That needs a file system with hard links. FAT and exFAT have none, so a backup there fails. Make it on another disk, close it and copy all its files.
-- **Rows that lie out of order are put in order only in a new file.** `Repository::recover` reads the damaged one, makes the new one, reads its lists, objects, commits and saved sessions back and says what was moved. Results of sessions are left out and computed again. The new one keeps [a note](ordered2-format.md#a-recovered-repository) of it. `backup` refuses such a file. See [which damage that is for](ordered2-format.md#if-one-of-these-tables-is-damaged). There is no command for it.
+- **Rows that lie out of order are put in order only in a new file.** `Repository::recover` reads the damaged one, makes the new one, reads its lists, objects, commits and saved sessions back and says what was moved. Results of sessions are left out and computed again. The new one keeps [a note](ordered2-format.md#a-recovered-repository) of it. See [which damage that is for](ordered2-format.md#if-one-of-these-tables-is-damaged). There is no command for it.
+- **`backup` refuses an original whose evidence may be damaged, and writes nothing.** SQLite copies a damaged page without a word. If the page has lost count of its rows, the copy lacks them, and nothing in the copy shows it. In v0.9.0 such a backup was said to be done. So the lists are compared with what they have to hold, and SQLite checks the whole original just before it is copied. Damage in branches, notes, segments, sessions, logs, ticks or checkpoints is `Failure::File` or `Failure::Damaged`. So is a page that is used twice, and all that cannot be given to one table. To keep such a file, close it everywhere and copy the file itself with its log and its packs. Then [see what helps](#what-is-guaranteed-about-damage). Rows that were lost before in a file that is sound for SQLite are found only by an audit. [What it costs](#what-a-backup-costs).
+- **Damage in saved results alone takes no backup away,** since they can be computed again. The copy has those that can be read, or none if SQLite cannot read them all. Sessions take only results that are whole, and compute the rest. An index that is damaged is made again in the copy, if its table is whole. If the table was changed and not the index, the copy has the same damage, and `check_file` finds it there too.
 - **A write fails if a file of the database is gone,** because somebody removed, renamed or replaced the database, its log (`-wal`) or the index of the log (`-shm`). Nobody would find what was written. The same holds for saving a session. Open it again before you go on. A database that somebody **overwrites in place**, for example with `cp`, stays the same file, so that is not noticed.
 - **A repository is one, whatever path leads to it.** Links are followed when it is opened, and packs lie beside the database, also after a change of directory. Their names carry a random number of this copy, and `unreferenced` lists only those.
 - **A repository says what it is.** One of an older format, of a later one, one that was never finished and one with an unknown feature are each refused by name. That is known before the file is opened for writing, so neither it nor its log changes. The exception is a file that another process puts in its place at that very moment: its log can then be moved into it, which loses nothing.
@@ -219,7 +221,7 @@ let (tip, store) = Repository::look(path, |repository| {
 
 An older state of the whole file, or a log without its end, is not damage that the file itself can show. Only a pin that is kept elsewhere reveals it.
 
-**After a refusal as `Failure::File`, no process should write to the file.** The repository that met the damage refuses every write until it is opened again. Another process, or one that opens it anew, does not know of it. Stop them all, and copy the file with its log and its packs. Then take the last good backup. Without one, [`Repository::recover`](ordered2-format.md#if-one-of-these-tables-is-damaged) makes a new repository if only the order of rows, an index or saved results are wrong, and leaves the original as it is. `knotrail audit` says [what else can be done](cli.md#what-a-commit-proves). A backup made now is no way out. It has the same rows, also wrong ones.
+**After a refusal as `Failure::File`, no process should write to the file.** The repository that met the damage refuses every write until it is opened again. Another process, or one that opens it anew, does not know of it. Stop them all, and copy the file with its log and its packs. Then take the last good backup. Without one, [`Repository::recover`](ordered2-format.md#if-one-of-these-tables-is-damaged) makes a new repository if only the order of rows, an index or saved results are wrong, and leaves the original as it is. `knotrail audit` says [what else can be done](cli.md#what-a-commit-proves). `backup` refuses such a file, unless only results or an index are damaged.
 
 **Audit and back up before long training, and after copying or restoring a repository.** Audit the repository itself first, then make the backup with `Repository::backup`, and audit that too:
 
@@ -227,7 +229,20 @@ An older state of the whole file, or a log without its end, is not damage that t
 knotrail audit graph.db 1000000    # refuses if there are more commits than this
 ```
 
-**An audit of the backup alone is not enough.** A backup writes the rows to pages of its own. If two tables of the original share a page, each gets a copy of it, and SQLite finds nothing wrong in the backup any more. The audit replays every change, checks every saved session, and lets SQLite check the whole file. It writes nothing. In a program, `check_heads`, `check_sessions` and `Repository::check_file` do the same. **Keep every backup until the next one has passed.** Compare its heads with pins kept elsewhere.
+**An audit of the backup alone is not enough.** A backup writes the rows to pages of its own. If two tables of the original share a page, each gets a copy of it, and SQLite finds nothing wrong in the backup any more. `backup` asks it about the original first, but v0.9.0 did not. The audit replays every change, checks every saved session, and lets SQLite check the whole file. It writes nothing. In a program, `check_heads`, `check_sessions` and `Repository::check_file` do the same. **Keep every backup until the next one has passed.** Compare its heads with pins kept elsewhere.
+
+### What a backup costs
+
+SQLite reads the whole original once before it is copied. That takes the longer the more rows there are, since each is looked up in every index. Measured on a laptop that had much else to do, with warm files, in release builds:
+
+| Original | Check alone | Backup without the check | Backup with it | Rounds |
+|---|---|---|---|---|
+| 110 MB, rows of 200 bytes | 1.5 to 3.0 s | 4.4 to 9.0 s | 8.4 to 9.8 s | 5 |
+| 995 MB, rows of 200 bytes | 54 to 56 s | 35 s | 69 s | 1 |
+| 107 MB, rows of 20,000 bytes | 0.05 to 0.17 s | 2.7 to 3.9 s | 2.2 to 7.7 s | 5 |
+| 1,027 MB, rows of 20,000 bytes | 0.7 to 1.1 s | 5.4 to 5.5 s | 7.0 to 7.8 s | 2 |
+
+So a large file of many small rows takes about twice as long. The original is read in one transaction meanwhile, and others can go on writing. If something is found, each table is checked once more by itself.
 
 ### What faults do
 

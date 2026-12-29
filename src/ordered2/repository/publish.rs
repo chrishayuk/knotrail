@@ -133,11 +133,11 @@ fn indexes(_: &Connection, _: &Store<'_>) -> Result<Vec<Segment>, Failure> {
 /// The first thing that SQLite finds wrong in the whole file, and whether that is only in
 /// what `Sessions::forget_results` can repair.
 #[cfg(feature = "compute")]
-fn damage(tx: &Transaction<'_>) -> Result<Option<(String, bool)>, Failure> {
+pub(super) fn damage(tx: &Transaction<'_>) -> Result<Option<(String, bool)>, Failure> {
     crate::compute::tables::damage(tx)
 }
 #[cfg(not(feature = "compute"))]
-fn damage(tx: &Transaction<'_>) -> Result<Option<(String, bool)>, Failure> {
+pub(super) fn damage(tx: &Transaction<'_>) -> Result<Option<(String, bool)>, Failure> {
     let found = soundness::whole(tx)?;
     Ok(found.into_iter().next().map(|said| (said, false)))
 }
@@ -502,9 +502,9 @@ impl Repository {
             let _ = remove();
         }
     }
-    /// Refuse a compaction of a damaged file. Every later write is refused too, unless it
+    /// Refuse a compaction or a backup of a damaged file. Every later write is refused too, unless it
     /// can be the one that repairs this.
-    fn refuse(&self, (said, can_repair): (String, bool)) -> Failure {
+    pub(super) fn refuse(&self, (said, can_repair): (String, bool)) -> Failure {
         if !can_repair {
             self.give_up(&said);
         }
