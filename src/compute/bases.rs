@@ -65,6 +65,10 @@ pub enum Unsure {
     Limit,
     /// A part of a history or of a log is missing, damaged, or could not be read just then.
     Unread,
+    /// Nothing is damaged. An evolution learned graphs on the same base and gave them up
+    /// before a save, by another correction, so the file has never had all of them. The graph
+    /// that the session was given can be one of these, for example from another copy.
+    GivenUp,
 }
 /// What somebody found who looked at a base.
 #[derive(Debug, Default)]
@@ -119,6 +123,9 @@ impl fmt::Display for Unsure {
             Self::Refutations => "it cannot be told whether a result was found to be wrong",
             Self::Limit => "there is more to look at than the limit allows",
             Self::Unread => "a part of a history or of a log is missing or cannot be read",
+            Self::GivenUp => {
+                "it can be a graph that an evolution learned and corrected again before a save"
+            }
         })
     }
 }
