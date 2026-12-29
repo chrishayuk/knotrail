@@ -104,10 +104,10 @@ impl fmt::Display for BaseTrust {
         write!(f, "{what}: the graph {base:?} rests on {learned:?}, ")?;
         write!(
             f,
-            "which {session:?} learned. Results were found to be wrong in"
+            "which {session:?} learned. Results were found to be wrong"
         )?;
         for (at, one) in refuted.iter().enumerate() {
-            write!(f, "{} {:?}", if at == 0 { "" } else { "," }, one.session)?;
+            write!(f, "{} {:?}", if at == 0 { " in" } else { "," }, one.session)?;
         }
         Ok(())
     }
