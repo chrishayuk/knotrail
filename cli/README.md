@@ -9,7 +9,7 @@ knotrail query grid.db main 4 'MATCH (s {id:1})-[:FEEDS]->(t) RETURN t.id'
 knotrail view grid.db main grid.html
 ```
 
-Experimental: run a graph that waits for missing inputs, survives restarts and adds a connection to itself when a delivery falls short.
+Available, and can change with a minor release: run a graph that waits for missing inputs, survives restarts and adds a connection to itself when a delivery falls short.
 
 ```sh
 knotrail live demo shop

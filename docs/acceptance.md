@@ -4,6 +4,8 @@
 
 This page takes the condition of each goal from the roadmap and says what shows it today, what is missing and who works on it. It was written on 27 December 2026 against v0.8.0, which was released on that day. Rows that name v0.9 or a pull request were added later on that day. In the evening every capability was [judged again](#how-the-capabilities-were-judged) by whether a consumer uses it.
 
+**This is a record of 27 and 28 December 2026.** v0.9.0 and v0.10.0 have been released since, and the standings were not judged again for v0.10.0. Where a row calls v0.9 open or not released, that was so then.
+
 - **Automatic** means that CI shows it at every change, on Linux and on macOS: a test that `cargo test` runs, or a step of the [check script](../scripts/check.sh). Where it is a step of the script and no test, the row says so. A test that is ignored, or that needs files of its own, is not automatic, and the row says who runs it.
 - **By hand** means that somebody ran it and wrote down the result. Unless the linked page gives the command and says how often it ran, it is one run whose output was not kept, and nobody else repeated it. The figures are quoted from the linked pages and were not repeated for this one.
 - **Open** means a pull request or branch that is not part of this one. What it says about itself is quoted and was not checked here.
@@ -112,7 +114,7 @@ This follows the [rule until version 1.0](../CONTRIBUTING.md#until-version-10-on
 | | The full [simulated loss of power](releasing.md#the-simulated-loss-of-power) | **Not needed for v0.9,** by the owner's decision of 28 December 2026. It is a condition of 1.0. It last ran at `07f92fc`, where the two tests of saved sessions passed over 41,686 states |
 | ☑ | One version number everywhere | 0.9.0 in the library, the command line and the C interface, which asks for exactly that version |
 
-Substitution inside a learning session, prepared execution and faster aggregation are not on this list. They belong to [v0.10](../roadmap.md#towards-v10).
+Substitution inside a learning session, prepared execution and faster aggregation are not on this list. They were planned for v0.10. What v0.10.0 left open is in [the roadmap](../roadmap.md#open-after-v0100).
 
 ## Goal 1: Embedded foundation
 

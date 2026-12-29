@@ -1,5 +1,7 @@
 # Qualification by consumers
 
+**This plan is a record of 27 December 2026.** It was written when v0.8.0 was the latest release, and what it says about each program is from that day. v0.9.0 and v0.10.0 have been released since. Where it says "before v0.10", that was the plan then. [What is open now](../roadmap.md#open-after-v0100).
+
 Tests in this repository show that Knotrail does what it says. They do not show that it is what a program needs. Before v0.10, three programs with different purposes have to do their own normal work on one engine, through its documented public API.
 
 **Nothing here has been done yet.** By [the rule of the acceptance register](acceptance.md), a capability counts only once a program really uses it. An experiment, a demonstration or a test suite that calls Knotrail does not count.
