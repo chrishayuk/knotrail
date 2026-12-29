@@ -226,6 +226,22 @@ fn a_first_gap_without_a_list_makes_nothing_free() {
     assert!(!opened.owes());
     assert_eq!(opened.spent().restoring, Work::default());
 }
+/// Somebody lets go of all results, and then the list is lost too. Nothing counts the results
+/// of the session any more, so nobody can say what was in doubt.
+#[test]
+fn forgotten_results_without_a_list_are_paid_for() {
+    let mut world = World::new();
+    world.saved(u64::MAX);
+    let sessions = Sessions::of(&mut world.repo, Plain, ROOMY).unwrap();
+    sessions.forget_results(&mut world.repo).unwrap();
+    let db = rusqlite::Connection::open(world._dir.0.join("graph")).unwrap();
+    db.execute_batch("DELETE FROM knotrail_dropped").unwrap();
+    let mut opened = world.open(u64::MAX);
+    assert!(opened.owes());
+    opened.settle(&world.graph()).unwrap();
+    assert_eq!(opened.spent().logical.operations, TICKS * NODES);
+    assert_eq!(opened.spent().restoring, Work::default());
+}
 /// Write a file again in which the first page of a tree of this table says that it is empty.
 fn empty_root(file: &std::path::Path, table: &str) {
     let db = rusqlite::Connection::open(file).unwrap();
