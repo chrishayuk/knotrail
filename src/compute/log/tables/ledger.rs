@@ -759,6 +759,27 @@ impl<'t> Ledger<'t> {
             false => self.recount(&self.gate.open()?),
         }
     }
+    /// Let no row of a session speak from this tick on, whatever it speaks for. If the rows are
+    /// not those that were counted, all of them go.
+    pub fn end_from(&mut self, known: &Known, start: u64) -> Result<(), Failed> {
+        let rows = rows(self.tx, known.id)?;
+        let origins = rows
+            .iter()
+            .map(|(node, row)| row.origin(&known.begin, *node));
+        let origins: Option<Vec<Origin>> = origins.collect();
+        let Some(origins) = origins.filter(|_| fits(&rows, &self.tally(known.id))) else {
+            return self.clear_all(known.id);
+        };
+        let start = column(start);
+        for ((node, row), origin) in rows.iter().zip(&origins) {
+            if row.first >= start {
+                self.drop_row(known.id, *node, row)?;
+            } else if row.until > start {
+                self.end(known, *node, row, origin, start)?;
+            }
+        }
+        Ok(())
+    }
     /// Say that a result holds at these ticks, of which no row speaks now. A row
     /// beside them that says the same goes on instead.
     pub fn place(

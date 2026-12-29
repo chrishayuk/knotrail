@@ -483,9 +483,10 @@ fn may_stay(
 }
 /// Whether there are results that v0.10.0 or v0.10.1 left behind a refutation. These dropped all
 /// results then and left a zero as their [epoch](epoch_of). They could share those of an
-/// evolution in doubt afterwards, and nothing tells which. **Nobody uses them, nobody adds to
-/// them and no save drops them,** since they can be the only ones there are of an operation
-/// that is gone. `Sessions::forget_results` drops them.
+/// evolution in doubt afterwards, and nothing tells which. **Nobody uses them and nobody adds to
+/// them.** They can be the only ones there are of an operation that is gone, so a save leaves
+/// them, and the rows of its session for the ticks that nothing new can reach. If somebody
+/// wrote since who did not know of the refutations, this is false, and the next save drops them.
 pub(super) fn are_left(tx: &Connection, refuted: Refutations) -> Result<bool, Failed> {
     Ok(refuted != NOTHING
         && epoch_of(tx)? == Some(0)

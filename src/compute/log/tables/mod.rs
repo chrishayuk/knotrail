@@ -483,6 +483,9 @@ pub(in crate::compute) struct Put {
     /// Whether every shared result goes, because one was found to be wrong now, or
     /// because somebody wrote some who did not know of one.
     drops_results: bool,
+    /// The rows of this session that an older version wrote stay for the ticks before this
+    /// one, since its results are left alone. None if they are not. See [`doubt::are_left`].
+    left_until: Option<u64>,
     /// Whether this is an evolution that nothing vouched for until this save.
     was_in_doubt: bool,
     /// The number and the digest of each.
@@ -565,10 +568,11 @@ where
     });
     let first = following(&begin, session, end)?;
     let state = session.state();
+    let methods = operation::named(session.operations());
     let mut row = SessionRow {
         causes: CAUSE_VERSION,
         contract: begin.contract,
-        methods: operation::named(session.operations()),
+        methods,
         entries: 1,
         last: first.digest(),
         ticks: session.ticks(),
@@ -583,6 +587,10 @@ where
         sum: Sum::default(),
     };
     let refuted_before = row.refuted;
+    // Rows of other methods say nothing any more. See [`open`].
+    let are_ours = found
+        .as_ref()
+        .is_none_or(|(_, row)| row.causes == CAUSE_VERSION && row.methods == methods);
     let ticks_before = found.as_ref().map(|(_, found)| Before {
         ticks: found.ticks,
         sum: found.sum,
@@ -687,6 +695,11 @@ where
     // This decides from what the save itself found, since the session hears of it only when all
     // is written. The next evolution would learn from what is shared until then.
     let (now, is_left) = (doubt.refutations(), doubt.is_left());
+    // One that learned again may keep no row from before, also not one that no entry reaches.
+    let left_until = is_left.then(|| match are_ours && completing.is_none() {
+        true => changes.first().unwrap_or(u64::MAX),
+        false => 0,
+    });
     let is_trusted = match session.subject() {
         Subject::Session => now.is_some(),
         _ => now == Some(NOTHING) || recovered.is_some(),
@@ -704,6 +717,7 @@ where
             recovered,
         },
         drops_results: is_refuting || !doubt.is_vouched() && !is_left,
+        left_until,
         was_in_doubt: session.subject() != Subject::Session
             && !is_left
             && now != Some(NOTHING)

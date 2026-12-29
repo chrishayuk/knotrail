@@ -173,6 +173,17 @@ impl Changes {
     fn reach(&mut self, tick: u64) {
         self.reach = Some(self.reach.map_or(tick, |first| first.min(tick)));
     }
+    /// The first tick at which one of the entries can have changed a result. A result rests on
+    /// what was observed and learned up to its own tick, and on nothing later. None if they
+    /// change none.
+    pub fn first(&self) -> Option<u64> {
+        let observed = self.observed.keys().next().copied();
+        let corrected = self.corrected.keys().next().copied();
+        [observed, corrected, self.reach]
+            .into_iter()
+            .flatten()
+            .min()
+    }
     /// Whether an entry can have led this tick to another commit.
     fn explains(&self, tick: u64) -> bool {
         self.reach.is_some_and(|first| first <= tick)

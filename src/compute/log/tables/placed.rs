@@ -42,7 +42,12 @@ pub(in crate::compute) fn derive<O: Operations, T>(
         false => Ok(()),
     };
     forgotten
-        .and_then(|()| close(ledger, &put.known, session))
+        .and_then(|()| match put.left_until {
+            // This session did not take them in, so it cannot say of a place whether it
+            // changed. Whatever a new entry can reach goes, whether it changed or not.
+            Some(tick) => ledger.end_from(&put.known, tick),
+            None => close(ledger, &put.known, session),
+        })
         .and_then(|()| add(ledger))
         .map_err(|failed| as_derived(ledger.tx(), failed))
 }
