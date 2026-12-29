@@ -65,8 +65,14 @@ impl<'t> Contents<'t> {
         let listing = Listing::read(tx, files, Listing::default(), |_| true)?;
         Ok(Self { tx, listing })
     }
+    /// Whether it is found. If not, writing it again does no harm.
     fn has(&mut self, id: &Pin) -> Result<bool, Failure> {
         Ok(self.listing.find(self.tx, id)?.is_some())
+    }
+    /// Whether it is not there, for whoever refuses something for that reason. A damaged
+    /// directory that could hide it is an error.
+    fn lacks(&mut self, id: &Pin) -> Result<bool, Failure> {
+        Ok(self.listing.find_surely(self.tx, id)?.is_none())
     }
     /// How many commits this one reaches, itself included.
     fn count(&mut self, commit: Pin) -> Result<i64, Failure> {
@@ -91,7 +97,7 @@ fn lacking(
     }
     let mut here = Contents::of(tx, files)?;
     for parent in others {
-        if !here.has(parent)? {
+        if here.lacks(parent)? {
             return Err(Error::Missing.into());
         }
     }
@@ -170,7 +176,7 @@ fn write_commits(
         added.insert(commit.pin());
     }
     for pin in named {
-        if !added.contains(pin) && !here.has(pin)? {
+        if !added.contains(pin) && here.lacks(pin)? {
             return Ok(Some(*pin));
         }
     }
@@ -184,7 +190,7 @@ fn write_commits(
 #[cfg(feature = "compute")]
 fn advance(tx: &Transaction<'_>, files: &Files, branch: &str, to: Pin) -> Result<(), Failure> {
     let mut here = Contents::of(tx, files)?;
-    if !here.has(&to)? {
+    if here.lacks(&to)? {
         return Err(Error::Missing.into());
     }
     let Some(from) = heads::tip(tx, branch)? else {
@@ -262,7 +268,7 @@ impl Repository {
             }
             if let Some((branch, at, is_any)) = kept {
                 let mut here = Contents::of(tx, &files)?;
-                if !here.has(&at)? {
+                if here.lacks(&at)? {
                     return Err(absent(at));
                 }
                 let commits = here.count(at)?;
@@ -356,7 +362,7 @@ impl Repository {
         let files = self.files.clone();
         self.transact(|tx| {
             let mut here = Contents::of(tx, &files)?;
-            if !here.has(&commit)? {
+            if here.lacks(&commit)? {
                 return Err(Error::Missing.into());
             }
             let commits = here.count(commit)?;
@@ -828,6 +834,73 @@ mod tests {
         let is_named = matches!(refused, Err(Failure::Damaged(Damage::Repository)));
         assert!(is_named, "{refused:?}");
         assert_eq!(packs(), 1);
+    }
+    /// Whoever refuses something because a commit is not here has compared the directories
+    /// before that could hide it. One that is in no pack is still said to be missing.
+    #[test]
+    fn a_commit_that_a_damaged_pack_hides_is_not_refused_as_missing() {
+        let scratch = Scratch::new("hidden");
+        let mut repo = Repository::create(&scratch.0.join("graph"), Durability::System).unwrap();
+        let mut store = Store::new();
+        let mut made = |edits: &[Edit], repo: &mut Repository| {
+            let next = commit(&store, &[], edits).unwrap();
+            let name = format!("at {}", edits.len());
+            repo.publish(&name, &next, &[]).unwrap();
+            next.admit(&mut store).unwrap()
+        };
+        let one = made(&[put(1)], &mut repo);
+        let hidden = made(&[put(1), put(2)], &mut repo);
+        let unknown = commit(&store, &[], &[put(7)]).unwrap();
+        let unknown = unknown.admit(&mut store).unwrap();
+        let pack = repo.compact(&store, &[], 9).unwrap();
+        let mut bytes = fs::read(&pack.path).unwrap();
+        let at = bytes.windows(32).position(|pin| pin == hidden).unwrap();
+        bytes[at + 31] ^= 1;
+        fs::write(&pack.path, bytes).unwrap();
+
+        let files = repo.files.clone();
+        type Way<'w> = &'w dyn Fn(&mut Repository, Pin) -> Result<(), Failure>;
+        let merge = |repo: &mut Repository, pin| {
+            let merge = commit(&store, &[one, pin], &[put(9)])?;
+            repo.publish("at 1", &merge, &[]).map(drop)
+        };
+        let move_to =
+            |repo: &mut Repository, pin| repo.transact(|tx| advance(tx, &files, "moved", pin));
+        let absent = |_: Pin| Failure::from(Error::Missing);
+        let name_it = |repo: &mut Repository, pin| {
+            repo.save_with(&[], (&[pin], absent), (None, None), |_| Ok(()))
+        };
+        let keep_it = |repo: &mut Repository, pin| {
+            repo.save_with(
+                &[],
+                (&[], absent),
+                (None, Some(("kept", pin, true))),
+                |_| Ok(()),
+            )
+        };
+        let branch = |repo: &mut Repository, pin| repo.branch_at("made", pin, &store).map(drop);
+        let ways: [(&str, Way<'_>); 5] = [
+            ("merge", &merge),
+            ("advance", &move_to),
+            ("named", &name_it),
+            ("kept", &keep_it),
+            ("branch_at", &branch),
+        ];
+        let before = repo.branches().unwrap();
+        for (way, act) in ways {
+            let refused = act(&mut repo, hidden).unwrap_err();
+            let is_damaged = matches!(refused, Failure::Graph(Error::Damaged));
+            assert!(is_damaged, "{way}: {refused:?}");
+        }
+        // With a whole pack all of them say what is missing.
+        let whole = repo.compact(&store, &[], 9).unwrap();
+        assert_eq!(whole.pin, pack.pin);
+        for (way, act) in ways {
+            let refused = act(&mut repo, unknown).unwrap_err();
+            let is_missing = matches!(refused, Failure::Graph(Error::Missing));
+            assert!(is_missing, "{way}: {refused:?}");
+        }
+        assert_eq!(repo.branches().unwrap(), before);
     }
     #[test]
     fn a_branch_made_during_a_compaction_keeps_its_commits() {

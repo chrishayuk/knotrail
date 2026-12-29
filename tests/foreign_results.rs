@@ -11,11 +11,20 @@ mod scratch;
 
 use knotrail::{compute::*, ordered2::*, pin, Pin};
 use scratch::Scratch;
-use std::{env, fs, path::Path, sync::Arc};
+use std::{
+    env, fs,
+    path::Path,
+    sync::{
+        atomic::{AtomicU64, Ordering::Relaxed},
+        Arc,
+    },
+};
 
 const FOREIGN: &[u8] = include_bytes!("data/foreign-0.9.0.db");
 /// STAGE=4 in the version that made the table, and STAGE=5 in v0.9.0.
 const REPLACED: &str = "tests/data/replaced-0.9.0.db";
+/// STAGE=6 in the version that made the table, and STAGE=7 in v0.9.0.
+const VOUCHED: &str = "tests/data/vouched-0.9.0.db";
 const ROOMY: u64 = 1 << 20;
 /// What was observed, and what the broken operation made of it.
 const GIVEN: u64 = 77;
@@ -180,7 +189,25 @@ fn make() {
             assert_eq!(made.value(0, 1), Some(&WRONG));
             desk.save("old", &mut made);
         }
-        _ => panic!("STAGE is 1 to 5"),
+        // A save that knows of no refutation writes down what the results are.
+        Ok("6") => {
+            let mut desk = Desk::new(file);
+            let mut old = desk.session(WRONG - GIVEN);
+            desk.observe(&mut old, GIVEN);
+            desk.verify("old", &mut old, None);
+        }
+        // All of them go with a refutation, and then the same come back from a checkpoint.
+        Ok("7") => {
+            let mut desk = Desk::open(file);
+            let mut one = desk.session(0);
+            desk.observe(&mut one, 5);
+            desk.verify("one", &mut one, Some(Finding::Result { tick: 0, node: 1 }));
+            let log = desk.sessions.log(&desk.repo, "old").unwrap().unwrap();
+            let (options, free) = (Options::DEFAULT, Budget::UNLIMITED);
+            let made = log.session(Given(0), &Bytes, &desk.store, options, free);
+            desk.save("old", &mut made.unwrap());
+        }
+        _ => panic!("STAGE is 1 to 7"),
     }
     let db = rusqlite::Connection::open(file).unwrap();
     let end = "PRAGMA wal_checkpoint(TRUNCATE)";
@@ -312,6 +339,28 @@ fn a_result_that_was_replaced_later_is_not_taken() {
         assert_eq!(old.value(0, 1), Some(&GIVEN));
     }
 }
+/// The shared results are bit for bit those that this version wrote down once, and since then
+/// somebody was found to be wrong. That they are the same says nothing for them.
+#[test]
+fn the_same_results_do_not_count_again_after_a_refutation() {
+    let scratch = Scratch::new();
+    let file = scratch.0.join("graph");
+    fs::copy(VOUCHED, &file).unwrap();
+    let mut desk = Desk::open(&file);
+    assert!(desk.shared(&file).contains(&WRONG.to_le_bytes().to_vec()));
+    // One that never saved, one that is saved first, and one after other saves.
+    let mut first = desk.session(0);
+    desk.observe(&mut first, GIVEN);
+    assert_eq!(first.value(0, 1), Some(&GIVEN));
+    assert_eq!(desk.ask("new"), Some(GIVEN));
+    let mut old = desk.saved("old");
+    old.settle(&desk.graph()).unwrap();
+    assert_eq!(old.value(0, 1), Some(&GIVEN));
+    desk.save("old", &mut old);
+    assert_eq!(desk.ask("later"), Some(GIVEN));
+    assert!(!desk.shared(&file).contains(&WRONG.to_le_bytes().to_vec()));
+    Repository::check_sessions(&file).unwrap();
+}
 /// Two sessions that ran before their first save have another value each for one cause, so
 /// one of them broke the contract. Nobody was refuted, and nobody can say which it is. The
 /// save that meets both keeps neither for others, and whoever had one computes it again.
@@ -380,6 +429,59 @@ fn many_values_are_given_up_at_once() {
     assert_eq!(opened.value(3, 1), None);
     opened.settle(&desk.graph()).unwrap();
     assert_eq!(opened.value(3, 1), Some(&106));
+}
+/// A codec may write one value in other bytes each time. That is no contradiction, and two
+/// honest sessions that are saved in turns keep what they have.
+#[test]
+fn one_value_in_other_bytes_is_no_contradiction() {
+    /// The value and then a number that means nothing.
+    struct Loose(AtomicU64);
+    impl Codec for Loose {
+        type Value = u64;
+        fn version(&self) -> Pin {
+            [5; 32]
+        }
+        fn encode(&self, value: &u64) -> Vec<u8> {
+            let count = self.0.fetch_add(1, Relaxed);
+            [value.to_le_bytes(), count.to_le_bytes()].concat()
+        }
+        fn decode(&self, bytes: &[u8]) -> Option<u64> {
+            Some(u64::from_le_bytes(*bytes.first_chunk()?))
+        }
+    }
+    let scratch = Scratch::new();
+    let file = scratch.0.join("graph");
+    let mut desk = Desk::new(&file);
+    let loose = Arc::new(Sessions::of(&mut desk.repo, Loose(AtomicU64::new(0)), ROOMY).unwrap());
+    // One alone finds its own results again when it is told the same twice.
+    let mut alone = desk.session(0);
+    for tick in 0..20 {
+        desk.observe(&mut alone, tick % 3);
+        loose.save(&mut desk.repo, "alone", &mut alone).unwrap();
+    }
+    assert_eq!(desk.shared(&file).len(), 3);
+    let (given, options) = (Given(0), Options::DEFAULT);
+    let opened = loose.open(&desk.repo, "alone", given, &desk.store, options);
+    let opened = opened.unwrap().unwrap();
+    assert!((0..20).all(|tick| opened.value(tick, 1) == Some(&(tick % 3))));
+    let names = ["first", "second"];
+    let mut running = names.map(|_| desk.session(0));
+    for tick in 0..20 {
+        for (name, session) in names.iter().zip(&mut running) {
+            desk.observe(session, tick);
+            loose.save(&mut desk.repo, name, session).unwrap();
+        }
+    }
+    assert_eq!(desk.shared(&file).len(), 20);
+    for name in names {
+        let (given, options) = (Given(0), Options::DEFAULT);
+        let opened = loose.open(&desk.repo, name, given, &desk.store, options);
+        let opened = opened.unwrap().unwrap();
+        let values = (0..20).map(|tick| opened.value(tick, 1).copied());
+        assert!(values.eq((0..20).map(Some)), "{name}");
+        assert_eq!(opened.spent().physical.operations, 0);
+    }
+    Repository::check_sessions(&file).unwrap();
 }
 /// How somebody comes to a session who was never told what the repository knows.
 #[derive(Clone, Copy, Debug, PartialEq)]

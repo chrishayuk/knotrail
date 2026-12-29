@@ -7,7 +7,7 @@ use std::sync::{
 
 /// Where a store reads what it does not hold.
 pub(crate) trait Source: Send + Sync {
-    /// The length of an object, or None if it is not there.
+    /// The length of an object, or None if it is not found. A damaged directory can hide it.
     fn length(&self, id: &Pin) -> Result<Option<usize>, Error>;
     /// The bytes of an object, compared with its digest, or None if it is not there.
     fn read(&self, id: &Pin) -> Result<Option<Vec<u8>>, Error>;

@@ -9,6 +9,7 @@
 //! themselves, this is refused as [`Failed::Derived`].
 use super::{
     gate::{Gate, Sound},
+    owed::{has_list, LISTED},
     results, sql,
     whole::as_derived,
     Failed, Known, SessionRow, Sum,
@@ -212,7 +213,7 @@ fn has_its_log(tx: &Transaction<'_>, session: i64) -> Result<bool, Failed> {
 fn uncounted(tx: &Transaction<'_>, session: i64) -> Result<Tally, Failed> {
     let mut tally = Tally {
         turn: other_turn(tx)?,
-        gaps: 1,
+        gaps: 1 | LISTED,
         ..Tally::default()
     };
     for (_, row) in rows(tx, session)? {
@@ -304,7 +305,8 @@ impl<'t> Ledger<'t> {
                 if !is_new {
                     ledger.clear_all(session)?;
                 }
-                ledger.set_gaps(session, 1);
+                // Nobody knows any more what had a result.
+                ledger.set_gaps(session, 1 | LISTED);
                 ledger.doubt(session)?;
             }
         }
@@ -327,7 +329,7 @@ impl<'t> Ledger<'t> {
             *tally = Tally::default();
             if *owner != RESULTS {
                 // No save has this turn, so whoever saves next starts anew.
-                (tally.turn, tally.gaps) = (other_turn(self.tx)?, 1);
+                (tally.turn, tally.gaps) = (other_turn(self.tx)?, 1 | LISTED);
             }
         }
         (self.held, self.own) = (0, None);
@@ -641,7 +643,12 @@ impl<'t> Ledger<'t> {
         let found = results::find(self.tx, &version, &kept.cause)?;
         if let Some((number, bytes)) = found {
             if bytes != new {
-                if bytes.is_whole(&version, &kept.cause) {
+                let is_whole = bytes.is_whole(&version, &kept.cause);
+                if is_whole && bytes.says_what(&new) {
+                    if bytes.is_read_by(codec) {
+                        return Ok(Some(number));
+                    }
+                } else if is_whole {
                     let counted = (bytes.digest, bytes.size());
                     self.contradicted.insert(number, counted);
                     return Ok(None);
@@ -718,7 +725,11 @@ impl<'t> Ledger<'t> {
                 break;
             };
             self.drop_row(session, node as Id, &row)?;
-            self.set_gaps(session, self.gaps(session) + 1);
+            let gaps = self.gaps(session);
+            // Until now whatever had no row was in doubt. From here on only a list can say so.
+            let needs_list = gaps == 0 || (gaps & LISTED == 0 && has_list(self.tx, session)?);
+            let listed = if needs_list { LISTED } else { 0 };
+            self.set_gaps(session, (gaps + 1) | listed);
         }
         Ok(())
     }

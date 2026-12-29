@@ -1,5 +1,6 @@
 //! Which commit each tick runs on.
 use super::{
+    grow::make_room,
     index::{Base, Reader},
     rows::{Known, Rows},
 };
@@ -53,13 +54,16 @@ impl Revisions {
         // Whatever comes behind it stays as it is.
         let spelled = (tick + 1).min(self.ticks) as usize + 1;
         if self.pins.len() < spelled {
+            make_room(&mut self.pins, spelled);
             self.pins.resize(spelled, self.tip());
         }
         self.pins[tick as usize] = pin;
     }
     /// Let this tick and all after it run on one commit.
     pub fn set_from(&mut self, tick: u64, pin: Pin) {
-        self.pins.resize(tick as usize, self.tip());
+        let length = tick as usize;
+        make_room(&mut self.pins, length + 1);
+        self.pins.resize(length, self.tip());
         self.pins.push(pin);
     }
     /// Let the tick after the next one start from the same commit.

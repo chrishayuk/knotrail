@@ -175,7 +175,7 @@ impl Log {
         O: Operations,
         C: Codec<Value = O::Value>,
     {
-        let start = self.start(store, operation::named(&ops))?;
+        let start = self.start(|pin| Graph::is_there(store, pin), operation::named(&ops))?;
         let making = making(&options, budget);
         let mut session =
             self.session_until(self.entries.len(), &start, ops, codec, store, making)?;
@@ -268,7 +268,7 @@ impl Log {
         let mut budget = budget;
         #[cfg(feature = "sqlite")]
         let mended = self.mend(end, &ops, codec, store, &options, &mut budget)?;
-        let start = self.start(store, operation::named(&ops))?;
+        let start = self.start(|pin| Graph::is_there(store, pin), operation::named(&ops))?;
         let making = making(&options, budget);
         let compared = Compared::OrRefused;
         let evolution = self.evolution_until((end, compared), &start, ops, codec, store, making);
@@ -393,11 +393,11 @@ impl Log {
     /// what builds on it.
     pub(in crate::compute) fn start<E>(
         &self,
-        store: &Store<'_>,
+        is_there: impl FnMut(Pin) -> Result<bool, Error>,
         methods: Option<Pin>,
     ) -> Result<Start, Unmade<E>> {
         let standings = self.known(methods)?;
-        let Some((entry, commits)) = self.latest(&standings, u64::MAX, store)? else {
+        let Some((entry, commits)) = self.latest(&standings, u64::MAX, is_there)? else {
             return Ok(Start::default());
         };
         let counts = |s: &&Standing| {
@@ -417,7 +417,7 @@ impl Log {
         &self,
         standings: &Standings,
         before: u64,
-        store: &Store<'_>,
+        mut is_there: impl FnMut(Pin) -> Result<bool, Error>,
     ) -> Result<Option<(u64, Commits)>, Unmade<E>> {
         let all = standings.all.iter().rev().map(|standing| standing.entry);
         for entry in all.filter(|entry| *entry < before) {
@@ -426,8 +426,7 @@ impl Log {
             };
             let mut are_there = true;
             for (_, pin) in &commits {
-                let is_there = Graph::is_there(store, *pin);
-                are_there = is_there.map_err(|e| refused(entry)(e.into()))?;
+                are_there = is_there(*pin).map_err(|e| refused(entry)(e.into()))?;
                 if !are_there {
                     break;
                 }
@@ -520,32 +519,7 @@ impl Log {
             if stop() {
                 return Err(refused(number)(Refusal::Stopped));
             }
-            let fact = entry
-                .fact()?
-                .with(|bytes| codec.decode(bytes).map(Arc::new));
-            let (place, correction) = match fact.ok_or(Unmade::Value { entry: number })? {
-                Fact::Observe { tick, values } if tick == evidence.ticks() => {
-                    // Nobody else has these, as they were just decoded.
-                    let values = values.into_iter();
-                    let values = values.map(|(id, value)| Some((id, Arc::into_inner(value)?)));
-                    let values: Option<Tick<C::Value>> = values.collect();
-                    evidence.push(values.ok_or(Unread::Damaged { entry: number })?);
-                    continue;
-                }
-                Fact::Observe { .. } => return Err(Unread::Damaged { entry: number }.into()),
-                Fact::Replace { tick, node, value } => ((tick, node), Correction::Replace(value)),
-                Fact::Withdraw { tick, node } => ((tick, node), Correction::Withdraw(true)),
-                Fact::Reinstate { tick, node } => ((tick, node), Correction::Withdraw(false)),
-                Fact::ObserveLate { .. } => return Err(other_kind(entry)),
-                // These supply nothing. Somebody else knows the commits.
-                Fact::Begin(_)
-                | Fact::Revise { .. }
-                | Fact::Rebase { .. }
-                | Fact::Contract(_)
-                | Fact::Checkpoint { .. }
-                | Fact::Verified(_) => continue,
-            };
-            evidence.correct(place, correction);
+            supply(&mut evidence, entry, codec, Evidence::push)?;
         }
         Ok(evidence)
     }
@@ -655,7 +629,9 @@ impl Log {
             return Err(Unmade::OtherMethods { entry });
         }
         // The receipt names one checkpoint, so it must not rest on another.
-        let start = self.latest(&self.known(methods)?, entry, store)?;
+        let start = self.latest(&self.known(methods)?, entry, |pin| {
+            Graph::is_there(store, pin)
+        })?;
         let start = start.map_or_else(Start::default, |(entry, commits)| Start {
             held: vec![entry],
             commits,
@@ -779,12 +755,77 @@ fn has_no_place<E>(refusal: &Refusal<E>) -> bool {
             | Refusal::Graph(Error::Missing | Error::Invalid)
     )
 }
+/// Why an entry supplies nothing.
+pub(in crate::compute) enum Unsupplied {
+    Unread(Unread),
+    /// The codec does not understand a value.
+    Value {
+        entry: u64,
+    },
+}
+impl From<Unread> for Unsupplied {
+    fn from(unread: Unread) -> Self {
+        Self::Unread(unread)
+    }
+}
+impl<E> From<Unsupplied> for Unmade<E> {
+    fn from(why: Unsupplied) -> Self {
+        match why {
+            Unsupplied::Unread(unread) => Self::Unread(unread),
+            Unsupplied::Value { entry } => Self::Value { entry },
+        }
+    }
+}
+/// Put what an entry supplied behind what those before it did, without following what it
+/// led to. What it observed goes to `observe`.
+pub(super) fn supply<C: Codec>(
+    evidence: &mut Evidence<C::Value>,
+    entry: &Entry,
+    codec: &C,
+    observe: impl FnOnce(&mut Evidence<C::Value>, Tick<C::Value>),
+) -> Result<(), Unsupplied> {
+    let number = entry.number();
+    let fact = entry
+        .fact()?
+        .with(|bytes| codec.decode(bytes).map(Arc::new));
+    let (place, correction) = match fact.ok_or(Unsupplied::Value { entry: number })? {
+        Fact::Observe { tick, values } if tick == evidence.ticks() => {
+            // Nobody else has these, as they were just decoded.
+            let values = values.into_iter();
+            let values = values.map(|(id, value)| Some((id, Arc::into_inner(value)?)));
+            let values: Option<Tick<C::Value>> = values.collect();
+            observe(evidence, values.ok_or(Unread::Damaged { entry: number })?);
+            return Ok(());
+        }
+        Fact::Observe { .. } => return Err(Unread::Damaged { entry: number }.into()),
+        Fact::Replace { tick, node, value } => ((tick, node), Correction::Replace(value)),
+        Fact::Withdraw { tick, node } => ((tick, node), Correction::Withdraw(true)),
+        Fact::Reinstate { tick, node } => ((tick, node), Correction::Withdraw(false)),
+        Fact::ObserveLate { .. } => {
+            let kind = entry.kind();
+            return Err(Unread::Unsupported {
+                entry: number,
+                kind,
+            }
+            .into());
+        }
+        // These supply nothing. Somebody else knows the commits.
+        Fact::Begin(_)
+        | Fact::Revise { .. }
+        | Fact::Rebase { .. }
+        | Fact::Contract(_)
+        | Fact::Checkpoint { .. }
+        | Fact::Verified(_) => return Ok(()),
+    };
+    evidence.correct(place, correction);
+    Ok(())
+}
 /// Where following a log starts. By default that is the beginning.
 #[derive(Default)]
 pub(in crate::compute) struct Start {
     /// The entries of checkpoints whose results hold, the oldest first. It starts
     /// from the last one.
-    held: Vec<u64>,
+    pub(super) held: Vec<u64>,
     /// The commits of all ticks before that one, and of the one after it.
     pub commits: Commits,
 }

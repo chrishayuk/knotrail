@@ -7,7 +7,7 @@ use crate::{
     compute::{
         log::{
             first_entry,
-            tables::{self, Failed, Found, Source},
+            tables::{self, Failed, Source, Traced},
         },
         Codec, Evolution, Evolve, ExecutionContract, Misplaced, Operations, Options, Session,
         Subject, Supply,
@@ -189,13 +189,13 @@ impl<C: Codec + 'static> Sessions<C> {
         let read = repository.read(|tx| tables::origin(tx, &lineage, name));
         let (own, found) = read.map_err(explain)?;
         let (begin, last, left_out) = match found {
-            Found::Source(source) => (source.begin, Some(source.last), Some(source.left_out)),
-            Found::Nothing | Found::Damaged => {
+            Traced::Source(source) => (source.begin, Some(source.last), Some(source.left_out)),
+            Traced::Nothing | Traced::Damaged => {
                 let heads = repository.branches()?;
                 let named = heads.iter().find_map(|(name, _)| begin_in(name, &own));
                 match named {
                     Some(begin) => (begin, None, None),
-                    None if found == Found::Damaged => return Err(Error::Damaged.into()),
+                    None if found == Traced::Damaged => return Err(Error::Damaged.into()),
                     None => return Ok(None),
                 }
             }
