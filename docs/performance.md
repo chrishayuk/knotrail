@@ -268,6 +268,36 @@ A third number limits the bytes of results in the file. With 1,000 occurrences, 
 
 Version 0.4.0 took 833 and 977 ms per later save in two runs of the first row, and 9,197 ms in one of the second. Most of what is left is the time until the drive confirms the write.
 
+## A hundred thousand ticks with limits on memory
+
+A synthetic session of 74 occurrences that learns: 64 cells of 8 bytes, 8 terms that read eight cells each, a total that reads the terms and its own value of the tick before, and one operation that learns a commit at every tick. Each tick observes four cells. Every tenth is followed by a correction ten ticks back, and every hundredth by a save. `held_ticks` was 50, `held_evidence` and `Store::hold_at_most` 4 MB each. v0.9.0 has none of these. Saved results were limited to 64 MB in both. All values, graphs and causes that the program compares were the same in both versions.
+
+**Memory,** as the most physical memory of the process until then, in MB. A correction comes after an opening in a new process, so it includes that:
+
+| | v0.9.0 | With limits |
+|---|---:|---:|
+| Training, with its saves | 643 | 100 |
+| Opening | 466 | 70 |
+| Correction 1,000 ticks back | 477 | 70 |
+| Correction of the first tick | 3,920 | 70 |
+
+The 100 MB are short peaks when segments are joined, which no limit bounds.
+
+**What it costs,** in thousand million instructions of the process:
+
+| | v0.9.0 | With limits |
+|---|---:|---:|
+| Training, with its saves | 910 | 808 |
+| Opening | 80 | 299 |
+| Correction 1,000 ticks back | 0.3 | **639** |
+| Correction of the first tick | 295 | 740 |
+
+- **A correction behind `held_ticks` is the price of the limit.** Here the total goes on from its own value, so everything from the first tick on is computed again, however few results change. Without a limit that correction took about two thousand times less. [What helps against that](compute.md#limits-on-memory).
+- **A tick by itself costs more with limits, and here the saves make up for it.** Without its save it took 1.9 million instructions in v0.9.0 and 2.5 with limits in the first 10,000 ticks, and 2.4 and 4.4 in the last.
+- **Opening takes more, and the longer the session the more.** It read 30.6 GB from files, much of it the same bytes again, against 1.0 in v0.9.0.
+
+Each was run once, on a shared Mac with a load of 20 to 37, so there are no times here. Instructions of the same step differed by 1 to 3% between two builds.
+
 ## How large the limit on saved results should be
 
 `Sessions::of` takes the most bytes that saved results may have, for all sessions in the repository together. **The limit changes time and memory, and never an answer.** Two facts decide it:
