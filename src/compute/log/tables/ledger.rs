@@ -777,12 +777,21 @@ impl<'t> Ledger<'t> {
         for (node, session, row) in holding {
             self.ask(session)?;
             self.drop_row(session, node as Id, &row)?;
-            self.set_gaps(session, self.gaps(session) + 1);
+            self.add_gap(session)?;
         }
         for (number, (digest, bytes)) in contradicted {
             one(self.tx.execute(sql::DROP_RESULT, [number])?)?;
             self.discount(RESULTS, &digest, bytes);
         }
+        Ok(())
+    }
+    /// A row of this session was dropped. Until its first gap whatever had no row was in doubt.
+    /// From here on only a list can say so.
+    fn add_gap(&mut self, session: i64) -> Result<(), Failed> {
+        let gaps = self.gaps(session);
+        let needs_list = gaps == 0 || (gaps & LISTED == 0 && has_list(self.tx, session)?);
+        let listed = if needs_list { LISTED } else { 0 };
+        self.set_gaps(session, (gaps + 1) | listed);
         Ok(())
     }
     /// How many results were contradicted so far.
@@ -810,11 +819,7 @@ impl<'t> Ledger<'t> {
             };
             self.ask(session)?;
             self.drop_row(session, node as Id, &row)?;
-            let gaps = self.gaps(session);
-            // Until now whatever had no row was in doubt. From here on only a list can say so.
-            let needs_list = gaps == 0 || (gaps & LISTED == 0 && has_list(self.tx, session)?);
-            let listed = if needs_list { LISTED } else { 0 };
-            self.set_gaps(session, (gaps + 1) | listed);
+            self.add_gap(session)?;
         }
         Ok(())
     }

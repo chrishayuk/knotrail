@@ -224,9 +224,23 @@ A session that was open then can still hold such a result. The sum of the number
 | Owner | Content |
 |---|---|
 | Empty, for the repository | The sum over the list of sessions. An optional pin, the digest of the row with `session` 0 in `knotrail_derived`. Then the marks, as above |
-| The digest of the first entry of a session | A u64 and a pin, the entry with which it had given up or learned again everything. A u64 and a pin, the last entry of its log then. The refutations then. An optional pin, the digest of its row in `knotrail_derived`. An optional pin, the commit that it followed before it learned again |
+| The digest of the first entry of a session | A u64 and a pin, the entry with which it had given up or learned again everything. A u64 and a pin, the last entry of its log then. The refutations then. An optional pin, the digest of its row in `knotrail_derived`. An optional pin, the commit that it followed before it learned again. **In place of all this** there can be only a u64 with the largest number, and then nothing vouches for the session. Behind either can stand an [origin](#where-a-corrected-evolution-comes-from), and nothing else |
 
-**A row counts only if all that it names is so now.** Otherwise it says nothing, which costs computing or learning again and never gives trust. If the sum of the first row differs, each session whose row counts a refutation is asked again: if a mark has as many and the log has its digest at its number, it holds, and otherwise the last such entry of the log takes its place. A mark that names no entry of the log, for example because the log is from an older copy, stays beside it. If a row that is needed for that is damaged, the refutations are not known, and that never means that there are none. Shared results count only if the first row names the refutations of now and the row that `knotrail_derived` has now.
+**A row counts only if all that it names is so now,** apart from an origin, which holds by itself. Otherwise it says nothing, which costs computing or learning again and never gives trust. If the sum of the first row differs, each session whose row counts a refutation is asked again: if a mark has as many and the log has its digest at its number, it holds, and otherwise the last such entry of the log takes its place. A mark that names no entry of the log, for example because the log is from an older copy, stays beside it. If a row that is needed for that is damaged, the refutations are not known, and that never means that there are none. Shared results count only if the first row names the refutations of now and the row that `knotrail_derived` has now.
+
+### Where a corrected evolution comes from
+
+An evolution that [began from the evidence of another one](doubted-learning.md#learning-again) has an **origin** in its row of `knotrail_doubt`, behind the rest: a blob, and the digest of `"knotrail.origin.1"`, `owner` and that blob with its length. In the blob stand:
+
+| Content | Is |
+|---|---|
+| Pin | The digest of the first entry of the evolution whose evidence it began from |
+| u64, pin | The number and digest of the last entry that this one had then |
+| For each that was left out: u64, u64, u8, u8 | The tick, the occurrence, 0 for an observation or 1 for a replacement, and the reason, which is 0 if the graph of that tick has no such occurrence. Up to the end of the blob |
+
+It has a digest of its own. So it holds also if the `digest` of the row does not match or the refutations are others by now, and whoever writes the row again carries it on. It says nothing about trust, and a row that has nothing else is written also where nothing is refuted. If a reader cannot tell what the row says, that never means that nothing was left out.
+
+The first save also makes a branch at the commit where the corrected one began. Its name is `knotrail/corrected/`, the digest of the first entry of the other one, `/` and that of its own, both in hexadecimal.
 
 ## What says that something can be used
 

@@ -12,6 +12,7 @@ use super::{
     reach::Difference,
     revisions::Revisions,
     stale::Stale,
+    step::Fresh,
     timeline::{Kept, Placed, Timeline},
     topics::{Before, Declared, Topics, FOREVER},
     Place, Topic,
@@ -36,7 +37,13 @@ pub(super) struct State<V> {
     /// Computing them restores what the one that never stopped still has, so no call
     /// pays for it.
     pub lost: Lost,
+    /// Whether something was released, or was in doubt when this was opened, which can come
+    /// from that.
+    has_released: bool,
     pub ran: Ran,
+    /// What held instead of what is there now. Only while results from before a change are
+    /// restored, see [`super::session::Session::change`].
+    pub replaced: Fresh<V>,
     /// What the last call asked for although it does not stay. These places are lost.
     asked: BTreeMap<Place, Placed<V>>,
     /// Whatever came to be in doubt since somebody set this is at this tick or later.
@@ -228,7 +235,9 @@ impl<V> State<V> {
             results: Timeline::default(),
             stale: Stale::default(),
             lost: Lost::default(),
+            has_released: false,
             ran: Ran::default(),
+            replaced: Fresh::new(),
             asked: BTreeMap::new(),
             doubted_from: 0,
             dirty: Dirty::default(),
@@ -588,6 +597,13 @@ impl<V> State<V> {
         self.stale.list_in(commit);
         self.lost.list_in(commit);
     }
+    /// Whether something is in doubt that was not only let go of. That is what is in doubt in
+    /// a session without a limit.
+    pub fn is_in_doubt(&self) -> bool {
+        let ticks = self.evidence.ticks();
+        let is_more = || self.stale.count(ticks) != self.lost.count(ticks);
+        !self.stale.is_empty() && (!self.lost.owed().is_empty() || is_more())
+    }
     pub fn is_lost(&self, place: Place) -> bool {
         self.lost.contains(place)
     }
@@ -600,6 +616,7 @@ impl<V> State<V> {
         debug_assert!(self.trial.is_none());
         self.shake(0);
         self.lost = Lost::of(places, owed);
+        self.has_released |= self.is_in_doubt();
         let readers: Vec<Id> = self.delays.readers.iter().copied().collect();
         readers.into_iter().for_each(|id| self.sort_reader(id));
     }
@@ -610,6 +627,25 @@ impl<V> State<V> {
         debug_assert!(self.trial.is_none() && end < self.evidence.ticks());
         let ticks = self.evidence.ticks();
         self.lost.drop_range(node, start, end, ticks);
+    }
+    /// Results that hold have to be established once more, as if there had been no room for
+    /// them. That is free.
+    pub fn look_again(&mut self, places: &BTreeSet<Place>) {
+        let ticks = self.evidence.ticks();
+        for place in self.mark(places.iter().copied()) {
+            self.lost.drop_range(place.1, place.0, place.0 + 1, ticks);
+            if is_last(place.0, ticks) {
+                self.sort_reader(place.1);
+            }
+            if let Some(trial) = &mut self.trial {
+                trial.note_lost(place, None);
+            }
+        }
+    }
+    /// Whether something that is not in doubt can rest on what was released, or was so when
+    /// this was opened.
+    pub fn may_lack_released(&self) -> bool {
+        self.has_released && self.is_in_doubt()
     }
     /// A place is not lost any more.
     fn find(&mut self, place: Place) {
@@ -818,6 +854,7 @@ impl<V> State<V> {
     /// have it again, and no longer something that only has to be restored.
     pub fn release(&mut self, before: u64, whole: Vec<Id>) {
         self.asked.clear();
+        self.has_released = true;
         self.shake(0);
         let ticks = self.evidence.ticks();
         self.give_up_rows(before);

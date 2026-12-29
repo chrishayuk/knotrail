@@ -375,7 +375,6 @@ impl Stale {
         self.open.remove(&node);
     }
     /// How many places this marks in so many ticks.
-    #[cfg(any(test, feature = "sqlite"))]
     pub fn count(&self, ticks: u64) -> u64 {
         let Count {
             closed,

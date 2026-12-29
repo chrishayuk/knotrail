@@ -12,6 +12,7 @@ mod doubt;
 mod gate;
 mod heard;
 mod ledger;
+mod origin;
 mod owed;
 mod placed;
 mod results;
@@ -29,6 +30,7 @@ pub(in crate::compute) use doubt::{refutations, refutations_or_why, NOTHING};
 pub(in crate::compute) use gate::{guarded, Gate, Start};
 pub(in crate::compute) use heard::{Heard, Listener};
 pub(in crate::compute) use ledger::{held, Ledger};
+pub(in crate::compute) use origin::{begun_by, origin, Source, Traced};
 pub(in crate::compute) use owed::{list, Doubts, Owing};
 pub(in crate::compute) use placed::{add as place, derive, vouch, Lost, Rows, Span};
 pub(in crate::compute) use results::recall;
@@ -62,7 +64,7 @@ use checkpoints::{attach_all, outline_all};
 use doubt::Refutations;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
-use std::{cell::Cell, collections::BTreeSet, error, fmt};
+use std::{cell::Cell, collections::BTreeSet, error, fmt, sync::Arc};
 use ticks::{Before, Changes};
 use walk::{walk, Place};
 
@@ -470,6 +472,8 @@ pub(in crate::compute) struct Put {
     pub verdict: Verdict,
     doubt: Option<doubt::Before>,
     trusted: Option<doubt::Trusted>,
+    /// Where a corrected evolution comes from, if this process began it.
+    source: Option<Arc<Source>>,
     /// Whether results of this session may be shared.
     pub is_shared: bool,
     /// The ticks that were new, each with its entry and the bytes of that.
@@ -494,7 +498,8 @@ impl Put {
     pub fn keep_doubt(&mut self, tx: &Transaction<'_>) -> Result<(), Failed> {
         let trusted = self.trusted.take();
         let doubt = self.doubt.take();
-        doubt.map_or(Ok(()), |doubt| doubt.keep(tx, trusted))
+        let source = self.source.as_deref().map(|s| (&self.known.begin, s));
+        doubt.map_or(Ok(()), |doubt| doubt.keep(tx, trusted, source))
     }
     fn is_found(&self, tx: &Transaction<'_>) -> Result<(), Failed> {
         // Whoever opens searches by name too. No damage is known that only this finds.
@@ -689,6 +694,7 @@ where
         drops_results: is_refuting || !doubt.is_vouched(),
         doubt: Some(doubt),
         trusted,
+        source: session.source().cloned(),
         is_shared: is_sound && !is_doubtful,
         filed,
         new,
@@ -1025,9 +1031,10 @@ pub(in crate::compute) fn open<C: Codec>(
     };
     Ok(Some((opened, evidence)))
 }
-/// Make the table of refutations again from the logs, in a copy that was made without it.
-pub(crate) fn doubt_again(tx: &Transaction<'_>) -> Result<(), Failure> {
-    doubt::again(tx).map_err(failure)
+/// Make the table of refutations again from the logs, in a copy that was made without it
+/// from this damaged file.
+pub(crate) fn doubt_again(tx: &Transaction<'_>, damaged: &Connection) -> Result<(), Failure> {
+    doubt::again(tx, damaged).map_err(failure)
 }
 /// Say that nothing is known of the places without a row, in a copy whose results were left
 /// out.

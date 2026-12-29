@@ -146,7 +146,7 @@ impl<O: Operations> Session<O> {
         let listed = self.state.stale.listed_in();
         let doubts = match owing {
             Owing::Never => return self.state.lose(),
-            Owing::Unknown => None,
+            Owing::Unknown | Owing::NoGap => None,
             Owing::Listed(doubts) => {
                 let Doubts { in_doubt, owed } = *doubts;
                 let both = [in_doubt, owed].map(|places| spelled(store, listed, places));

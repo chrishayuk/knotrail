@@ -43,6 +43,10 @@ use {
 /// A branch, and the commit that it is to name.
 #[cfg(feature = "compute")]
 type Named<'n> = Option<(&'n str, Pin)>;
+/// A new branch, the commit that it is to name, and whether another name will do if that one
+/// is taken. If not, it is refused as [`Error::Stale`].
+#[cfg(feature = "compute")]
+type Kept<'n> = Option<(&'n str, Pin, bool)>;
 fn install(files: &Files, segment: &Segment, made: &mut Vec<Pack>) -> Result<Pack, Failure> {
     files.install(made, |out| {
         out.write_all(segment.bytes())?;
@@ -203,7 +207,7 @@ fn write_learned<E: From<Failure>>(
     files: &Files,
     (commits, made): (&[&Commit], &mut Vec<Pack>),
     (named, absent): (&[Pin], impl FnOnce(Pin) -> E),
-    (branch, kept): (Named<'_>, Named<'_>),
+    (branch, kept): (Named<'_>, Kept<'_>),
 ) -> Result<(), E> {
     if let Some(pin) = write_commits(tx, files, commits, named, made)? {
         return Err(absent(pin));
@@ -211,13 +215,16 @@ fn write_learned<E: From<Failure>>(
     if let Some((branch, to)) = branch {
         advance(tx, files, branch, to)?;
     }
-    if let Some((branch, at)) = kept {
+    if let Some((branch, at, is_any)) = kept {
         let mut here = Contents::of(tx, files)?;
         if here.lacks(&at)? {
             return Err(absent(at));
         }
         let commits = here.count(at)?;
-        heads::start_free(tx, branch, (at, commits))?;
+        match is_any {
+            true => heads::start_free(tx, branch, (at, commits))?,
+            false => heads::start(tx, branch, (at, commits))?,
+        }
     }
     Ok(())
 }
@@ -313,7 +320,7 @@ impl Repository {
         &mut self,
         commits: &[&Commit],
         (named, absent): (&[Pin], impl FnOnce(Pin) -> E),
-        (branch, kept): (Named<'_>, Named<'_>),
+        (branch, kept): (Named<'_>, Kept<'_>),
         more: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
         // Nobody says here what this changes.
@@ -340,7 +347,7 @@ impl Repository {
         &mut self,
         commits: &[&Commit],
         named: (&[Pin], impl FnOnce(Pin) -> E),
-        branches: (Named<'_>, Named<'_>),
+        branches: (Named<'_>, Kept<'_>),
         more: impl FnOnce(&Transaction<'_>, &Seen) -> Result<(T, Left), E>,
         again: impl FnOnce(&Transaction<'_>, &T, Written) -> Result<bool, E>,
     ) -> Result<T, E> {
@@ -975,7 +982,12 @@ mod tests {
         };
         #[cfg(feature = "compute")]
         let keep_it = |repo: &mut Repository, pin| {
-            repo.save_with(&[], (&[], absent), (None, Some(("kept", pin))), |_| Ok(()))
+            repo.save_with(
+                &[],
+                (&[], absent),
+                (None, Some(("kept", pin, true))),
+                |_| Ok(()),
+            )
         };
         let branch = |repo: &mut Repository, pin| repo.branch_at("made", pin, &store).map(drop);
         let ways: &[(&str, Way<'_>)] = &[

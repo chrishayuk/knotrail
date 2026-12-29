@@ -28,6 +28,7 @@ use std::{collections::BTreeSet, fmt, sync::Arc};
 
 #[cfg(feature = "sqlite")]
 mod based;
+mod before;
 mod change;
 mod checkpoint;
 #[cfg(all(test, feature = "sqlite"))]
@@ -829,6 +830,7 @@ impl<O: Operations> Session<O> {
             results: &self.state.results,
             stale: &self.state.stale,
             lost: Some(&self.state.lost),
+            replaced: Some(&self.state.replaced),
             ran: &self.state.ran,
             is_ahead: false,
             topics: &self.state.topics,
