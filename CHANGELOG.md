@@ -1,10 +1,19 @@
 # Changelog
 
+## [v0.10.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.10.1) — 2026-12-29
+
+**A repair for evolutions with `Options::held_ticks`.** v0.10.0 could learn wrong graphs under that limit and save them without a word. If you have set it, read the first point. Nothing else in the engine has changed, and files stay as they are.
+
+### Fixed
+
+- **An evolution with `Options::held_ticks` could learn wrong graphs without a word.** This can have hit you if all of these are true: you set `held_ticks`, your operations choose what they read (`Operations::is_candidate` and `Operations::select`), and you changed a tick further back than those that are held, with `Evolution::intervene`, `withdraw` or `reinstate`. The call answered `Ok`, and the graphs of later ticks could lack edits that an editor had proposed. They were saved, and neither opening nor `knotrail audit` notices them. `Log::verify_evolution` with `held_ticks` could confirm them. By default `held_ticks` is not set, and then nothing was wrong. What was observed, and the corrections, are right in the log. [How to find out, and how to mend it](docs/compute.md#graphs-that-v0100-learned-wrongly-under-a-limit).
+- **`Session::demand` hands out all that it was asked for.** Under the same conditions it could answer `Ok` although a result still read as `Status::Lost`. If a result cannot be had, it now refuses with `Refusal::Stuck`.
+
 ## [v0.10.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.10.0) — 2026-12-29
 
 **Long runs in less memory, and no trust in what was learned from a wrong result.** A session can hold the results of some ticks only, read its evidence and graphs again from the repository, and open within the same limits. Changes in a growing graph and corrections of the recent past take fewer instructions. A computation that was found to be wrong is not forgotten by a restart.
 
-**Memory is not completely bounded yet.** A session still holds 130 to 170 bytes for each tick after it was opened, and needs more than 300 while it opens, measured with 10,000 ticks. This is to come down in v0.10.1. [What the limits cover](docs/compute.md#limits-on-memory).
+**Memory is not completely bounded yet.** A session still holds 130 to 170 bytes for each tick after it was opened, and needs more than 300 while it opens, measured with 10,000 ticks. This is to come down in a later v0.10. [What the limits cover](docs/compute.md#limits-on-memory).
 
 Files of v0.9.0 open, and v0.9.0 opens files of this version. Two tables are new and optional, and what v0.9.0 does not know of them costs computation. **After a result was found to be wrong, [move every process to this version](docs/compute.md#when-a-result-was-found-to-be-wrong):** v0.9.0 goes on learning from graphs that are in doubt. **Look for [commits that v0.9.0 left out](docs/compute.md#commits-that-v090-left-out)** if you ever rebased an evolution on a commit that it had learned itself.
 

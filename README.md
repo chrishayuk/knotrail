@@ -32,7 +32,7 @@ Run `cargo run --locked -p knotrail --example incremental --all-features` from t
 Use current stable Rust, Git and a C compiler for bundled SQLite. Start in an empty parent directory.
 
 ```sh
-git clone --branch v0.10.0 https://github.com/chrishayuk/knotrail.git
+git clone --branch v0.10.1 https://github.com/chrishayuk/knotrail.git
 cd knotrail
 cargo build --locked -p knotrail-cli
 target/debug/knotrail demo grid.db

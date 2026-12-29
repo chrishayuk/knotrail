@@ -230,7 +230,7 @@ impl<O: Operations> Session<O> {
             limits.operations = limits.operations.saturating_sub(places.len());
             self.went_over(&places, &mut was);
             for (place, before) in before {
-                let after = self.shown(place);
+                let after = self.shown(place)?;
                 if after == before {
                     continue;
                 }
@@ -249,17 +249,22 @@ impl<O: Operations> Session<O> {
         }
         Ok(trace)
     }
-    pub(super) fn shown(&self, place: Place) -> Shown {
+    /// What readers see of a place. Nothing where the occurrence has no result yet.
+    ///
+    /// **One that is lost is no such place.** If it were, one that is lost before a change and
+    /// after it would count as the same, and the change would end there. So that is refused.
+    pub(super) fn shown(&self, place: Place) -> Result<Shown, Refusal<O::Error>> {
         if self.state.is_lost(place) {
             // There was no room for it, but the call has it still.
             let passed = self.window.passed.as_ref();
             let done = passed.and_then(|passed| passed.get(&place));
-            debug_assert!(done.is_some(), "it was just established");
-            return self.shows(place, done.map(|done| (&done.kept, done.provenance)));
+            let (tick, node) = place;
+            let done = done.ok_or(Refusal::Stuck { node, tick })?;
+            return Ok(self.shown_in(done, place));
         }
         let origin = self.state.results.origin(place);
         let kept = origin.and_then(|origin| self.state.results.find(&origin.cause));
-        self.shows(place, kept.zip(origin.map(|origin| origin.provenance)))
+        Ok(self.shows(place, kept.zip(origin.map(|origin| origin.provenance))))
     }
     pub(super) fn shown_in(&self, done: &Done<O::Value>, place: Place) -> Shown {
         self.shows(place, Some((&done.kept, done.provenance)))
