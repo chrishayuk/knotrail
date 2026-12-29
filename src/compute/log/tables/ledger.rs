@@ -185,8 +185,8 @@ pub(super) fn are_established(tx: &Connection, was_refuted: bool) -> Result<bool
 }
 /// A number that the shared results have until all of them are dropped: because nothing
 /// established them, because their tables were damaged, because one was found to be wrong, or
-/// because somebody asked for it. It is in the place of the turn, which only a session has otherwise. Zero in a file where that
-/// never happened. None if there is no count.
+/// because somebody asked for it. It is in the place of the turn, which only a session has
+/// otherwise. Zero in a file where that never happened. None if there is no count.
 pub(super) fn epoch_of(tx: &Connection) -> Result<Option<i64>, Failed> {
     Ok(tally_of(tx, RESULTS)?.map(|tally| tally.turn))
 }

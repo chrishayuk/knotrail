@@ -75,8 +75,8 @@ Planned contents, without dates.
 
 | Release | Focus |
 |---|---|
-| **v0.10.2** | Less memory for each tick. In v0.10.0 a session still holds 130 to 170 bytes for each after it was opened, and more than 300 while it opens. Cheaper checkpoints in long runs, also for graphs that learn. Cheaper corrections further back than what is held in memory |
-| **Later in v0.10** | Consumers that run on the engine, computational substitution, and speed where a consumer needs it. This was the plan for v0.10.0, which brought only part of the speed. [What is open](#open-after-v0100) |
+| **v0.10.2** | Cheaper checkpoints in long runs, also for graphs that learn. Cheaper saves after a result was found to be wrong. No save makes a result count that nobody computed |
+| **Later in v0.10** | Consumers that run on the engine, computational substitution, and speed and memory where a consumer needs them. In v0.10.0 a session still holds 130 to 170 bytes for each tick after it was opened, and more than 300 while it opens. This was the plan for v0.10.0, which brought only part of the speed. [What is open](#open-after-v0100) |
 | **v0.11** | Acceleration, interoperability and qualification |
 | **v1.0** | A stable specification, and guarantees that somebody else has verified |
 
