@@ -1,4 +1,6 @@
 //! Copies of a repository, and files that it does not need.
+#[cfg(feature = "compute")]
+use super::rescued::lacking;
 use super::{
     files::{exists, replace, take, unread, Files},
     heads,
@@ -108,6 +110,12 @@ pub(super) fn use_log(file: &mut File) -> io::Result<()> {
     file.seek(SeekFrom::Start(FORMAT_VERSIONS))?;
     file.write_all(&[WITH_LOG; 2])
 }
+/// Whether something of the sessions is missing. A program without them cannot tell.
+#[cfg(not(feature = "compute"))]
+fn lacking(tx: &Connection, _: &crate::Pin) -> Result<Option<String>, Failure> {
+    let said = "beside other damage, saved sessions cannot be checked by this program";
+    Ok(sessions::are_kept(tx)?.then(|| said.into()))
+}
 /// What SQLite found in an original that can be copied.
 struct Found {
     is_sound: bool,
@@ -154,8 +162,11 @@ impl Repository {
     /// To keep a damaged file, close it everywhere and copy the file itself, with its log and
     /// its packs. [`Self::recover`] makes a new repository of some of them.
     ///
-    /// This says nothing about rows that were lost or changed before in a file that is
-    /// sound for SQLite. [`Self::check_heads`] and [`Self::check_sessions`] do.
+    /// **This says nothing about damage that SQLite does not see,** and the copy has it too:
+    /// rows of a log, of ticks or of checkpoints that are gone or older without a trace in
+    /// another page, and bytes that changed in a pack. Of packs only the length is compared.
+    /// [`Self::check_heads`], [`Self::check_sessions`] and loading with
+    /// [`Verify::Now`](super::Verify::Now) find that, in the original as in the copy.
     ///
     /// Inside [`Self::look`] this is refused as [`Error::Unsupported`].
     pub fn backup(&self, to: &Path) -> Result<Repository, Failure> {
@@ -197,17 +208,24 @@ impl Repository {
             Err(refused) => return Err(refused),
         }
         let lines = soundness::whole(&tx)?;
-        match soundness::judge(&tx, &lines)? {
-            Judged::Lost(said) => {
-                let can_repair = damage(&tx)?.is_some_and(|(_, can_repair)| can_repair);
-                Err(self.refuse((said, can_repair)))
-            }
+        let lost = match soundness::judge(&tx, &lines)? {
+            Judged::Lost(said) => said,
             Judged::Whole(indexes) => {
                 refused?;
                 let is_sound = lines.is_empty();
-                Ok(Found { is_sound, indexes })
+                // An older page of a log can lie beside other damage that hides it.
+                let lost = match is_sound {
+                    true => None,
+                    false => lacking(&tx, &self.lineage)?,
+                };
+                match lost {
+                    Some(said) => said,
+                    None => return Ok(Found { is_sound, indexes }),
+                }
             }
-        }
+        };
+        let can_repair = damage(&tx)?.is_some_and(|(_, can_repair)| can_repair);
+        Err(self.refuse((lost, can_repair)))
     }
     /// Fill an empty file, which is complete only when its packs are there.
     fn copy_into(&self, partial: &Path, files: &Files, found: &Found) -> Result<(), Failure> {
