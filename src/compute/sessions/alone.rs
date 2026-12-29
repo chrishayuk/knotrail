@@ -7,12 +7,13 @@ use super::{
 use crate::{
     compute::{
         log::tables::{guarded, held, Failed, Ledger, Start},
-        tables, Options, Session,
+        tables, Call, Evolution, Evolve, Operations, Options, Session,
     },
     ordered2::{
-        commit, pages::Table, Body, Damage, Durability, Edit, Failure, Graph, Repository, Store,
+        commit, pages::Table, Body, Damage, Durability, Edit, Failure, Graph, Note, Occurrence,
+        Repository, Store, Verify,
     },
-    Error, Pin,
+    pin, Error, Pin,
 };
 use rusqlite::{params_from_iter, types::Value};
 use std::{
@@ -387,6 +388,99 @@ fn a_lost_old_entry_is_found_within_one_round() {
         .sessions
         .open(&desk.repo, "mine", Given, &desk.store, Options::DEFAULT);
     assert!(saved.is_err());
+}
+/// If the pages are not certain, the own log is read whole at that save, and not in rounds.
+#[test]
+fn an_unsure_save_finds_a_lost_old_entry_at_once() {
+    let mut desk = Desk::new(ROOMY);
+    let mut mine = desk.begin();
+    for value in 0..4_000 {
+        desk.tell(&mut mine, value);
+    }
+    desk.save("mine", &mut mine).unwrap();
+    desk.many("mine", &mut mine, 0);
+    assert!(desk.repo.has_map());
+    let damage = "UPDATE knotrail_log SET digest=zeroblob(32) WHERE session=1 AND number=2100";
+    desk.repo.hurt_unseen(damage, []);
+    // The stretch does not come by there.
+    desk.tell(&mut mine, 5);
+    desk.save("mine", &mut mine).unwrap();
+    desk.repo.doubt_next_save();
+    desk.tell(&mut mine, 5);
+    let refused = desk.save("mine", &mut mine);
+    assert!(matches!(refused, Err(Failed::Unread(_))), "{refused:?}");
+}
+/// Declares one occurrence anew at each tick.
+struct Learns;
+impl Operations for Learns {
+    type Value = u64;
+    type Error = ();
+    fn version(&self) -> Pin {
+        [3; 32]
+    }
+    fn run(&self, call: Call<'_, u64>) -> Result<u64, ()> {
+        Ok(call.observed.copied().unwrap_or(0))
+    }
+    fn identity(&self, value: &u64) -> Pin {
+        pin(&value.to_le_bytes())
+    }
+}
+impl Evolve for Learns {
+    fn is_editor(&self, node: &Occurrence<'_>) -> bool {
+        node.id == 1
+    }
+    fn edits(&self, _: &Occurrence<'_>, value: &u64) -> Vec<Edit> {
+        let body = Body::new("Given", 1 + value, &[]).unwrap();
+        vec![Edit::PutNode(2 + value % 40, body)]
+    }
+}
+/// Each check reads the whole file. What a sound one never needs costs nothing.
+#[test]
+fn a_sound_file_is_not_checked_whatever_is_saved_and_published() {
+    // The second capacity has results dropped at nearly every save.
+    for capacity in [ROOMY, 4_000] {
+        let mut desk = Desk::new(capacity);
+        let mut store = desk.repo.load(Verify::Now).unwrap();
+        let graph = Graph::open(&desk.store, desk.tip).unwrap();
+        let mut learner = Evolution::new(Learns, &graph, Options::DEFAULT).unwrap();
+        let mut mine = desk.begin();
+        let (mut looked, mut mapped) = ([0; 2], 0);
+        for n in 0..600 {
+            for tick in 0..if n % 50 == 49 { 200 } else { 1 } {
+                learner.observe(&mut store, [(1, 1000 * n + tick)]).unwrap();
+            }
+            let saved = &desk.sessions;
+            saved
+                .save_evolution(&mut desk.repo, "learner", &mut learner)
+                .unwrap();
+            desk.tell(&mut mine, n);
+            desk.save("mine", &mut mine).unwrap();
+            mapped += u32::from(desk.repo.has_map());
+            if n % 7 == 0 {
+                let body = Body::new("Given", 9000 + n, &[]).unwrap();
+                let beside = commit(&Store::new(), &[], &[Edit::PutNode(1, body)]).unwrap();
+                let note = Note {
+                    kind: "beside".into(),
+                    data: vec![n as u8; 5000],
+                };
+                let to = format!("beside {n}");
+                desk.repo.publish(&to, &beside, &[note]).unwrap();
+            }
+            if n % 90 == 89 {
+                desk.sessions.forget_results(&mut desk.repo).unwrap();
+            }
+            if n % 250 == 249 {
+                let now = desk.repo.load(Verify::OnRead).unwrap();
+                desk.repo.compact(&now, &[], 1 << 20).unwrap();
+            }
+            let [all, strange] = desk.repo.looked();
+            looked = [looked[0] + all, looked[1] + strange];
+        }
+        println!("{capacity}: {looked:?} looks, a map after {mapped} of 600 saves");
+        assert!(mapped > 300 && looked[0] > 600, "{mapped} {looked:?}");
+        assert_eq!(looked[1], 0);
+        desk.audit("mine").unwrap();
+    }
 }
 /// It has pages in it that never were in the file, and may lack others.
 #[test]

@@ -127,10 +127,25 @@ impl Put {
     /// **If something of another session can be gone, it reads every log,** and refuses if
     /// one is not whole. Returns whether the pages are what they were thought to be.
     pub fn is_kept(&self, tx: &Transaction<'_>, written: Written) -> Result<bool, Failed> {
+        let is_strange = written.is_strange;
+        let is_kept = self.stands_still(tx, written)?;
+        // Also in a table that this save has nothing to do with.
+        if is_strange {
+            match damage(tx)? {
+                Some((said, false)) => return Err(Failed::File(said)),
+                // The next try drops the saved results before it writes anything.
+                Some((_, true)) => return Err(Failed::Derived),
+                None => {}
+            }
+        }
+        Ok(is_kept)
+    }
+    fn stands_still(&self, tx: &Transaction<'_>, written: Written) -> Result<bool, Failed> {
         let Written {
             over,
             unread,
             mut sight,
+            ..
         } = written;
         // A page of before keeps some of what it had, or it was taken for a free one.
         let is_taken = |page: &Vec<Stands>| page.iter().all(|one| self.is_new(one));

@@ -3,6 +3,7 @@
 //! The format of that log is fixed and documented: <https://sqlite.org/fileformat2.html#walformat>.
 //! The database itself is never opened here, since closing it would take the locks of
 //! SQLite away. Its log has no locks.
+use crate::{pin, Pin};
 use std::{
     collections::BTreeMap,
     fs::File,
@@ -122,10 +123,18 @@ impl<'f> Frames<'f> {
     /// with zeros can also be left from a transaction that was given up. Nothing in the file
     /// tells them from new ones, so they count.
     ///
-    /// Each comes with its frame. The last one of a number is what counts.
+    /// Each comes with its frame. **The first one of a number is what counts,** since a
+    /// transaction writes a page again in its old place. A later one is left from before.
     pub fn numbers(&self, from: &Mark) -> io::Result<BTreeMap<u32, u64>> {
+        let mut all = BTreeMap::new();
+        for (page, frame) in self.behind(from)? {
+            all.entry(page).or_insert(frame);
+        }
+        Ok(all)
+    }
+    fn behind(&self, from: &Mark) -> io::Result<Vec<(u32, u64)>> {
         let mut file = self.file;
-        let (mut head, mut all) = ([0; FRAME], BTreeMap::new());
+        let (mut head, mut all) = ([0; FRAME], vec![]);
         for frame in from.frames.. {
             self.go_to(frame)?;
             if !fill(&mut file, &mut head)? {
@@ -139,9 +148,18 @@ impl<'f> Frames<'f> {
                     _ => return Err(io::ErrorKind::InvalidData.into()),
                 }
             }
-            all.insert(number(&head), frame);
+            all.push((number(&head), frame));
         }
         Ok(all)
+    }
+    /// Every frame that lies behind a mark at the beginning of a transaction, with a digest of
+    /// its page. It was left from one that was taken back.
+    pub fn left(&self, from: &Mark) -> io::Result<BTreeMap<u64, Pin>> {
+        let frames = self.behind(from)?.into_iter();
+        // The salts and sums in front are only written at the commit.
+        frames
+            .map(|(_, frame)| Ok((frame, pin(&self.content(frame)?))))
+            .collect()
     }
     /// What a frame says of its page.
     pub fn content(&self, frame: u64) -> io::Result<Vec<u8>> {
@@ -153,13 +171,13 @@ impl<'f> Frames<'f> {
     }
     /// Look at the pages of the transactions that were committed behind a mark, only of the
     /// first one or of all. Returns the mark behind them. What a stopped process left is no
-    /// transaction, since its sums do not go on. So pages can be looked at that belong to
-    /// none, and if the mark is the same, all of them did.
+    /// transaction, since its sums do not go on. **So pages can be looked at that belong to
+    /// none.** Only with the last page of a transaction it is said that it is one.
     pub fn committed(
         &self,
         from: &Mark,
         is_one: bool,
-        mut look: impl FnMut(u32, &[u8]),
+        mut look: impl FnMut(u32, &[u8], bool),
     ) -> io::Result<Mark> {
         let mut file = self.file;
         let (mut end, mut now) = (*from, *from);
@@ -172,8 +190,9 @@ impl<'f> Frames<'f> {
             if head[8..16] != self.begin.salts || now.sum != Sum::read(&head[16..]) {
                 break;
             }
-            look(number(&head), &bytes);
-            if number(&head[4..]) != 0 {
+            let is_last = number(&head[4..]) != 0;
+            look(number(&head), &bytes, is_last);
+            if is_last {
                 end = now;
                 if is_one {
                     break;
@@ -249,6 +268,33 @@ mod tests {
             .unwrap();
         }
     }
+    /// SQLite takes none of it either: the sums go on from each frame to the next.
+    #[test]
+    fn a_transaction_that_is_not_whole_in_the_log_is_none() {
+        let dir = Dir(env::temp_dir().join(format!("knotrail-sums-{}", process::id())));
+        fs::create_dir(&dir.0).unwrap();
+        let db = Connection::open(dir.0.join("db")).unwrap();
+        db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE a(x)")
+            .unwrap();
+        let (path, copy) = (dir.0.join("db-wal"), dir.0.join("copy"));
+        let first = fs::metadata(&path).unwrap().len() as usize;
+        db.execute("INSERT INTO a VALUES(1)", []).unwrap();
+        let whole = fs::read(&path).unwrap();
+        assert!(whole.len() > first);
+        let marks = |bytes: &[u8]| {
+            fs::write(&copy, bytes).unwrap();
+            let log = File::open(&copy).unwrap();
+            let log = Frames::of(&log, PAGE).unwrap().unwrap();
+            let end = log.committed(&log.begin(), false, |_, _, _| {}).unwrap();
+            end.frames as usize * (FRAME + PAGE) + HEAD
+        };
+        assert_eq!(marks(&whole), whole.len());
+        for at in [0, 5, 16, 23, FRAME, FRAME + PAGE - 1] {
+            let mut broken = whole.clone();
+            broken[first + at] ^= 1;
+            assert_eq!(marks(&broken), first, "{at}");
+        }
+    }
     /// Whatever a transaction does, its pages are known before it is committed.
     #[test]
     fn every_page_that_a_transaction_changes_is_listed_before_its_commit() {
@@ -269,7 +315,9 @@ mod tests {
             let log = File::open(dir.0.join("db-wal")).unwrap();
             let frames = || Frames::of(&log, PAGE).unwrap();
             let end = |from: &Mark| match frames() {
-                Some(log) => log.committed(&log.after(from), false, |_, _| {}).unwrap(),
+                Some(log) => log
+                    .committed(&log.after(from), false, |_, _, _| {})
+                    .unwrap(),
                 None => *from,
             };
             let mut mark = end(&frames().unwrap().begin());
