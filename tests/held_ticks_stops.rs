@@ -248,3 +248,109 @@ mod coarse {
         }
     }
 }
+/// Where a result depends on what is found, and not only on what is read.
+mod finding {
+    use knotrail::{compute::*, ordered2::*, pin, Id, Pin};
+
+    const TICKS: u64 = 40;
+    const MARKED: &str = "Marked";
+    /// The first one that has this mark.
+    const FIRST: Id = 10;
+
+    fn topic() -> Topic {
+        Topic::new("marked", &[])
+    }
+    /// The first occurrence counts those with a mark. The others pass on what they read.
+    struct Counting;
+    impl Operations for Counting {
+        type Value = u64;
+        type Error = Id;
+        fn version(&self) -> Pin {
+            [1; 32]
+        }
+        fn identity(&self, value: &u64) -> Pin {
+            pin(&value.to_le_bytes())
+        }
+        fn delay(&self, edge: &Outgoing<'_>) -> u64 {
+            u64::from(edge.port)
+        }
+        fn dependence(&self, _: &Outgoing<'_>, _: &Occurrence<'_>) -> Dependence {
+            Dependence::Value
+        }
+        fn topics(&self, node: &Occurrence<'_>, _: &[Outgoing<'_>]) -> Vec<Topic> {
+            let is_marked = node.record.label == MARKED;
+            is_marked.then(topic).into_iter().collect()
+        }
+        fn watches(&self, node: &Occurrence<'_>) -> Vec<Topic> {
+            (node.id == 1).then(topic).into_iter().collect()
+        }
+        fn run(&self, call: Call<'_, u64>) -> Result<u64, Id> {
+            let read = call.inputs.iter().filter_map(|input| input.value());
+            let found = call.found(&topic()).map_or(0, |found| found.len() as u64);
+            Ok(read.sum::<u64>() + found)
+        }
+    }
+    fn put(id: Id, label: &str) -> Edit {
+        Edit::PutNode(id, Body::new(label, 1, &[]).unwrap())
+    }
+    /// What was found before the graph changed is asked of what there was then. Otherwise a
+    /// result that was let go of would look as if it had not changed.
+    #[test]
+    fn a_limit_does_not_stop_a_change_of_what_is_found() {
+        let read = |owner: Id, port| EdgeDecl {
+            id: 100 * owner,
+            target: owner - 1,
+            port,
+            weight: 1.0,
+            body: Body::new("reads", 1, &[]).unwrap(),
+        };
+        let mut store = Store::new();
+        let mut edits: Vec<_> = (1..=3).map(|id| put(id, "Counting")).collect();
+        edits.push(put(FIRST, MARKED));
+        // One reads it at the same tick, and one of an earlier tick.
+        edits.push(Edit::SetRow(2, vec![read(2, 1)]));
+        edits.push(Edit::SetRow(3, vec![read(3, 0)]));
+        let first = commit(&store, &[], &edits).unwrap();
+        let first = first.admit(&mut store).unwrap();
+        let mut commits = vec![];
+        for next in [
+            vec![put(FIRST + 1, MARKED)],
+            // One comes and one goes, so nothing behind it changes.
+            vec![put(FIRST + 2, MARKED), Edit::RemoveNode(FIRST)],
+            vec![Edit::RemoveNode(FIRST + 1), Edit::RemoveNode(FIRST + 2)],
+        ] {
+            let parent = commits.last().copied().unwrap_or(first);
+            let next = commit(&store, &[parent], &next).unwrap();
+            commits.push(next.admit(&mut store).unwrap());
+        }
+        let ends = [u64::MAX, 20, 3, 1, 0].map(|held_ticks| {
+            let first = Graph::open(&store, first).unwrap();
+            let options = Options {
+                held_ticks,
+                ..Options::DEFAULT
+            };
+            let mut session = Session::new(Counting, &first, options).unwrap();
+            assert!(session.skip_provenance(&first).unwrap());
+            for _ in 0..TICKS {
+                session.observe(&first, []).unwrap();
+            }
+            let mut told = vec![];
+            for commit in &commits {
+                let graph = Graph::open(&store, *commit).unwrap();
+                session.revise(&graph).unwrap();
+                assert!(!session.traces_provenance());
+                told.push((session.spent().logical, vec![]));
+                for tick in 0..TICKS {
+                    session.demand(&graph, tick, 1..=3).unwrap();
+                    assert_eq!(session.spent().logical, Work::default());
+                    let values = (1..=3).map(|id| session.value(tick, id).copied());
+                    told.last_mut().unwrap().1.extend(values);
+                }
+            }
+            told
+        });
+        for less in &ends[1..] {
+            assert_eq!(less, &ends[0]);
+        }
+    }
+}
