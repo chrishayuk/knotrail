@@ -28,7 +28,7 @@ How far you can rely on them differs. **This is the only place that says so. Oth
 |---|---|---|
 | **Settled, for 0.8** | `undo`, `rows`, `chain`, and `Incoming`, `Outgoing` and `Related` in `linked` | Code that uses them keeps compiling and means the same in every 0.8 release. New functions can be added, and are settled only once an application runs on them. For `Incoming` that is still open for `take`, `remove_where` and `any` |
 | **Available, before 1.0** | `ordered2` and `compute`: the graph engine, incremental computation, persistent sessions, checkpoints and recovery | They are there to be used. The API can change with a minor release, and the changelog says how. **The format on disk is experimental.** Pin the version |
-| **Experimental** | Everything else: `acyclic`, `attributes`, `compact`, `identity`, the rest of `linked`, `names`, `postings`, `walk`, and also `substitution` | A minor release can change them, and the changelog says how. Pin the version |
+| **Available, and can change with a minor release** | Everything else: `acyclic`, `attributes`, `compact`, `identity`, the rest of `linked`, `names`, `postings`, `walk`, and also `substitution` | A minor release can change them, and the changelog says how. Pin the version |
 
 **Three things are easily taken for one.** Each stands by itself:
 

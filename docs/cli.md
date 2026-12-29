@@ -153,7 +153,7 @@ The first three can always be deleted once no conversion is running. **A pack ca
 
 ## Run a graph that waits and changes
 
-**Experimental.** The directory format will change, so do not keep anything in it that must survive an upgrade.
+**Available, and can change with a minor release.** The directory format will change, so do not keep anything in it that must survive an upgrade.
 
 The demo is a small shop. A payment needs an order total and two of three approvals. A buyer watches deliveries and connects a backup supplier when one falls short. Continue in the scratch directory from above:
 
