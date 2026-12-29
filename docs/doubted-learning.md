@@ -39,6 +39,8 @@ E5. Commits are compared from the last entry of recovery on. A `Rebase` from tic
 
 E6. A receipt that was admitted and not saved yet makes its session Doubtful at once.
 
+E7. **Only that there is a finding has an effect, not the place it names.** Every result is given up and all shared ones are dropped, whatever tick and occurrence the receipt names, and learning again begins at tick 0. So nothing before that place stays trusted because of it. The place can depend on `held_ticks`: verifying takes results from before its start out of the checkpoint there, and with a limit it makes some of them again. If that checkpoint is wrong itself, the two ways can name different places, and the one with a limit can find a difference where the other one finds none. A confirmation says no more than that a checkpoint follows from the one that it names in `from`. [This test](../tests/finding_place.rs) compares both and learns again after each finding.
+
 ## The table
 
 T1. It is optional. v0.9.0 leaves it alone: tried for opening, saving, publishing, compaction, backup and recovery.

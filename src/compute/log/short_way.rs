@@ -248,7 +248,7 @@ impl Asked<'_> {
             ..*self
         };
         let free = free.made(wrong, &all, false).unwrap();
-        // Which difference it names first can be another one. Whether there is any can not.
+        // Which difference it names first can be another one, see `tests/finding_place.rs`.
         match (&long, &free) {
             (Ok(one), Ok(other)) => assert_eq!(
                 one.finding.is_none(),
