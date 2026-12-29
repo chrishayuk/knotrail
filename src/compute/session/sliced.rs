@@ -327,6 +327,9 @@ impl<O: Operations> Session<O> {
                     if let Some((passed, done)) = window.passed.as_mut().zip(done) {
                         passed.insert(place, done.clone());
                     }
+                    if let Some(done) = done.filter(|_| window.asked.contains(&place)) {
+                        window.handed.insert(place, done.clone());
+                    }
                     if let Some(old) = self.state.pass_by(place, has_value) {
                         self.remember(old);
                     }

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **An evolution with `Options::held_ticks` could learn wrong graphs without a word.** This hit you if all of these are true: you set `held_ticks`, your operations choose what they read (`Operations::is_candidate` and `Operations::select`), and you changed an earlier tick with `Evolution::intervene`, `withdraw` or `reinstate`. The call answered `Ok`, and the graphs of later ticks could lack edits that an editor had proposed. By default `held_ticks` is not set, and then nothing was wrong. We know of no case where evolutions that only observe were hit, nor any whose operations choose nothing. What was observed, and the corrections, are in the log as they were given.
+- **`Session::demand` hands out all that it was asked for.** Under the same conditions it could answer `Ok` although a result still read as `Status::Lost`. If a result cannot be had, it now refuses with `Refusal::Stuck`.
+
 ## [v0.10.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.10.0) — 2026-12-29
 
 **Long runs in less memory, and no trust in what was learned from a wrong result.** A session can hold the results of some ticks only, read its evidence and graphs again from the repository, and open within the same limits. Changes in a growing graph and corrections of the recent past take fewer instructions. A computation that was found to be wrong is not forgotten by a restart.

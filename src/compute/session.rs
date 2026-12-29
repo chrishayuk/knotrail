@@ -725,9 +725,16 @@ impl<O: Operations> Session<O> {
                 wanted.insert((tick, id));
             }
         }
+        self.window.handed.clear();
+        self.window.asked = wanted.clone();
         let trace = self.evaluate(graph, wanted)?;
-        self.hand_out(tick, asked);
-        Ok(trace)
+        self.hand_out(tick, asked.clone());
+        // Whoever asked reads them next, and would take one that is lost for one that waits.
+        let is_there = |id: &Id| self.state.current((tick, *id)).is_some();
+        match asked.into_iter().find(|id| !is_there(id)) {
+            Some(node) => Err(Refusal::Stuck { node, tick }),
+            None => Ok(trace),
+        }
     }
     /// Establish what this call of an evolution affected, and what is in doubt
     /// at a tick that it added. Anything else that was in doubt already, because
