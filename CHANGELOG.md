@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Reading a log with many checkpoints takes much less.** For each one the engine looked through the entries from the end and decoded all that it passed, each time the log was read. A session of 100,000 ticks with a verified checkpoint every 100 took 12.7 million million instructions in training, and takes 1.25 now. Answers, files and refusals are the same.
+
 ## [v0.10.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.10.0) — 2026-12-29
 
 **Long runs in less memory, and no trust in what was learned from a wrong result.** A session can hold the results of some ticks only, read its evidence and graphs again from the repository, and open within the same limits. Changes in a growing graph and corrections of the recent past take fewer instructions. A computation that was found to be wrong is not forgotten by a restart.
