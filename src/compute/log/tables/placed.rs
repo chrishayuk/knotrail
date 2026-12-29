@@ -267,7 +267,7 @@ pub(super) fn read<C: Codec>(
     // With a list that fits nobody pays for a place that has a row. Without one a call pays
     // for every place that no whole result speaks for, so each has to be looked at, as if
     // there were no limit. It is let go of again.
-    let is_listed = matches!(owing, Owing::Listed(_) | Owing::Never);
+    let is_listed = !matches!(owing, Owing::Unknown);
     let is_proven = |number| -> Result<bool, Failed> {
         Ok(is_listed || results::numbered(tx, codec, number)?.is_some())
     };
@@ -318,7 +318,7 @@ pub(super) fn read<C: Codec>(
     });
     let mut held = all.iter().flat_map(|(_, spans)| spans).map(|s| &s.held);
     let is_hurt = written.is_none() || held.any(Result::is_err);
-    if is_hurt && matches!(owing, Owing::Never) {
+    if is_hurt && matches!(owing, Owing::NoGap | Owing::Never) {
         return Ok(None);
     }
     Ok(Some(Rows {

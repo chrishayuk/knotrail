@@ -27,7 +27,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
-const TABLE: &str = "knotrail_doubt";
+pub(super) const TABLE: &str = "knotrail_doubt";
 const DOMAIN: &[u8] = b"knotrail.doubt.3";
 const REFUTED: &[u8] = b"knotrail.refuted.3";
 /// The owner of the row of the repository. A session has the digest of its first entry.
