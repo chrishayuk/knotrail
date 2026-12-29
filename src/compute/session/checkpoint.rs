@@ -202,13 +202,15 @@ impl<O: Operations> Session<O> {
     pub(in crate::compute) fn goes_on_from(&mut self, ticks: u64) {
         self.went_on_from = ticks;
     }
-    /// Take results over as they are, where nothing is known. False if the codec cannot read one of them,
-    /// or reads another value than it was. The latest checkpoint comes last.
-    pub(in crate::compute) fn hold<C>(&mut self, codec: &C, content: &Content) -> bool
+    /// Take results over as they are, where nothing is known, and say where. None if the codec
+    /// cannot read one of them, or reads another value than it was. The latest checkpoint
+    /// comes last.
+    pub(in crate::compute) fn hold<C>(&mut self, codec: &C, content: &Content) -> Option<Vec<Place>>
     where
         C: Codec<Value = O::Value>,
     {
         self.goes_on_from(content.ticks);
+        let mut taken = vec![];
         for (place, saved) in &content.results {
             if !self.state.stale.contains(*place) {
                 continue;
@@ -218,7 +220,7 @@ impl<O: Operations> Session<O> {
                 StoredAs::Value { identity, value } => {
                     let value = codec.decode(value);
                     let value = value.filter(|value| self.ops.identity(value) == *identity);
-                    let Some(value) = value else { return false };
+                    let value = value?;
                     Held::Value {
                         identity: *identity,
                         value: Arc::new(value),
@@ -233,7 +235,8 @@ impl<O: Operations> Session<O> {
             let provenance = saved.provenance;
             self.state.unmark(*place);
             self.keep(*place, Some(Placed { kept, provenance }));
+            taken.push(*place);
         }
-        true
+        Some(taken)
     }
 }

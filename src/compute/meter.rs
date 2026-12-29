@@ -136,6 +136,15 @@ impl Meter {
         spent.physical = physical;
         Ok(())
     }
+    /// The same for so many results that are due and that nothing has to run for.
+    #[cfg(feature = "sqlite")]
+    pub fn owed<E>(&self, operations: u64) -> Result<(), Refusal<E>> {
+        let logical = Work {
+            operations,
+            ..Work::default()
+        };
+        self.charge(logical, Work::default())
+    }
     /// The same for logical work that restores what was lost.
     pub fn restore<E>(&self, work: Work) -> Result<(), Refusal<E>> {
         let mut spent = self.spent.lock().unwrap_or_else(PoisonError::into_inner);

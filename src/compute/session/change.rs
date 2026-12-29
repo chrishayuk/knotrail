@@ -304,7 +304,33 @@ impl<O: Operations> Session<O> {
     ) -> Result<Trace, Refusal<O::Error>> {
         self.evaluate_within(&Lookups::new(*graph), wanted, self.options.limits())
     }
+    /// If an operation refuses, perhaps because it is gone, the results of a checkpoint that
+    /// are [due](crate::compute::state::State::due) are taken as they are. They are paid for,
+    /// one operation each, and then it is tried once more.
     fn evaluate_within(
+        &mut self,
+        graph: &Lookups<'_>,
+        wanted: BTreeSet<Place>,
+        limits: Limits,
+    ) -> Result<Trace, Refusal<O::Error>> {
+        #[cfg(feature = "sqlite")]
+        if !self.state.due.is_empty() {
+            let done = self.evaluate_once(graph, wanted.clone(), limits);
+            let Err(Refusal::Operation { .. }) = done else {
+                return done;
+            };
+            let (any, operations) = self.state.take_due();
+            if !any {
+                return done;
+            }
+            self.meter.owed(operations)?;
+            let is_open = |place: &Place| self.state.stale.contains(*place);
+            let wanted = wanted.into_iter().filter(is_open).collect();
+            return self.evaluate_once(graph, wanted, limits);
+        }
+        self.evaluate_once(graph, wanted, limits)
+    }
+    fn evaluate_once(
         &mut self,
         graph: &Lookups<'_>,
         wanted: BTreeSet<Place>,
