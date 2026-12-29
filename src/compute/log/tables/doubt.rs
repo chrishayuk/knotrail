@@ -222,13 +222,28 @@ pub(super) fn list(tx: &Connection) -> Result<Option<List>, Failed> {
         }
     }
 }
-/// Whether a row of any session is there, damaged or not.
+/// Whether a row of any session is there, damaged or not. One that is whole and holds only
+/// where a session comes from tells of no refutation: it is written without one too, such as
+/// in a copy from before it.
 fn names_one(tx: &Connection) -> Result<bool, Failed> {
     if !has_table(tx, TABLE)? {
         return Ok(false);
     }
     let mut find = tx.prepare_cached(sql::DOUBTS_OF_SESSIONS)?;
-    Ok(find.exists([])?)
+    let mut rows = find.query([])?;
+    while let Some(r) = rows.next()? {
+        let owner: Vec<u8> = match r.get(0) {
+            // It is there, whatever it is.
+            Err(rusqlite::Error::InvalidColumnType(..)) => return Ok(true),
+            owner => owner?,
+        };
+        let content = row_of(tx, &owner)?;
+        let vouched = content.map(|content| Recovery::read(&mut Reader::new(&content)));
+        if !matches!(vouched, Some(Ok(None))) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 /// See [`Refutations`]. None if that is not known. For whoever only reads: if a page of
 /// the table cannot be read, the logs say it.
@@ -386,7 +401,6 @@ pub(super) fn again(tx: &Transaction<'_>, damaged: &Connection) -> Result<(), Fa
         vouches: false,
         ..Before::read(tx)?
     };
-    // After the list was read, since a row of a session says that there was a refutation.
     origin::rescue(tx, damaged)?;
     before.keep(tx, None, None)
 }

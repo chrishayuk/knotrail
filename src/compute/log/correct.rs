@@ -81,7 +81,17 @@ impl Log {
                 }
                 Fact::Withdraw { tick, node } => _ = standing.withdrawn.insert((tick, node)),
                 Fact::Reinstate { tick, node } => _ = standing.withdrawn.remove(&(tick, node)),
-                _ => {}
+                Fact::ObserveLate { .. } => {
+                    let (entry, kind) = (entry.number(), entry.kind());
+                    return Err(Unread::Unsupported { entry, kind });
+                }
+                // These supply nothing. Every kind is here, so that a new one is not left out.
+                Fact::Begin(_)
+                | Fact::Revise { .. }
+                | Fact::Rebase { .. }
+                | Fact::Contract(_)
+                | Fact::Checkpoint { .. }
+                | Fact::Verified(_) => {}
             }
         }
         Ok(standing)

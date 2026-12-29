@@ -238,7 +238,7 @@ An evolution that [began from the evidence of another one](doubted-learning.md#l
 | u64, pin | The number and digest of the last entry that this one had then |
 | For each that was left out: u64, u64, u8, u8 | The tick, the occurrence, 0 for an observation or 1 for a replacement, and the reason, which is 0 if the graph of that tick has no such occurrence. Up to the end of the blob |
 
-It has a digest of its own. So it holds also if the `digest` of the row does not match or the refutations are others by now, and whoever writes the row again carries it on. It says nothing about trust. If a reader cannot tell what the row says, that never means that nothing was left out.
+It has a digest of its own. So it holds also if the `digest` of the row does not match or the refutations are others by now, and whoever writes the row again carries it on. It says nothing about trust, and a row that has nothing else is written also where nothing is refuted. If a reader cannot tell what the row says, that never means that nothing was left out.
 
 The first save also makes a branch at the commit where the corrected one began. Its name is `knotrail/corrected/`, the digest of the first entry of the other one, `/` and that of its own, both in hexadecimal.
 
