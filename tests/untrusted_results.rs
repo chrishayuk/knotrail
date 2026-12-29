@@ -1,0 +1,259 @@
+#![cfg(all(feature = "compute", feature = "sqlite"))]
+//! Somebody does not trust the saved results, and an evolution can have learned from one. `mend`
+//! has the calls that docs/compute.md gives, in that order. The other tests leave a step out, and
+//! show that wrong graphs or wrong results can stay then. So no step can go from the text.
+#[allow(dead_code)]
+mod learning;
+#[allow(dead_code)]
+mod logged;
+#[path = "saved/scratch.rs"]
+mod scratch;
+
+use knotrail::{compute::*, ordered2::*, pin, Pin};
+use learning::{base, LIMITS};
+use logged::{seen, Bits, Pupil, Seen, PROMPT, WAITS};
+use rusqlite::{params, Connection};
+use scratch::Scratch;
+use std::{path::PathBuf, sync::Arc};
+
+const NAME: &str = "main";
+const ROOMY: u64 = 1 << 24;
+const FREE: Budget = Budget::UNLIMITED;
+/// Ticks before the result is changed, and after it.
+const BEFORE: u64 = 5;
+const AFTER: u64 = 2;
+
+/// What of the calls is left out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Without {
+    Nothing,
+    /// The results are not dropped.
+    Forgetting,
+    /// No new checkpoint is made.
+    Checkpoint,
+}
+struct Desk {
+    scratch: Scratch,
+    repo: Repository,
+    store: Store<'static>,
+    sessions: Arc<Sessions<Bits>>,
+}
+fn observed(tick: u64) -> [(u64, f64); 2] {
+    let prompt = (tick * 2_654_435_761 % 1_000_003) as f64 / 997.0;
+    [(PROMPT, prompt), (WAITS, 1.0)]
+}
+fn begun(store: &mut Store<'_>, ticks: u64) -> Evolution<Pupil> {
+    let first = commit(&Store::new(), &[], &base(0.0)).unwrap();
+    let first = first.admit(store).unwrap();
+    let graph = Graph::open(store, first).unwrap();
+    let mut evolution = Evolution::new(Pupil::default(), &graph, LIMITS).unwrap();
+    for tick in 0..ticks {
+        evolution.observe(store, observed(tick)).unwrap();
+    }
+    evolution
+}
+fn commits(evolution: &Evolution<Pupil>) -> Vec<Option<Pin>> {
+    let session = evolution.session();
+    let ticks = (0..session.ticks()).map(|tick| session.revision_at(tick));
+    ticks.chain([Some(session.revision())]).collect()
+}
+/// The graphs and results of one that never met a wrong result.
+fn right(ticks: u64) -> (Vec<Option<Pin>>, Seen) {
+    let mut store = Store::new();
+    let mut evolution = begun(&mut store, ticks);
+    evolution.settle(&store).unwrap();
+    (commits(&evolution), seen(evolution.session()))
+}
+impl Desk {
+    fn open_file(scratch: Scratch) -> Self {
+        let file = scratch.0.join("graph");
+        let mut repo = Repository::open(&file, Durability::System).unwrap();
+        let sessions = Arc::new(Sessions::of(&mut repo, Bits, ROOMY).unwrap());
+        let store = repo.load(Verify::OnRead).unwrap();
+        Self {
+            scratch,
+            repo,
+            store,
+            sessions,
+        }
+    }
+    /// The same file, as another process finds it.
+    fn again(self) -> Self {
+        let Self { scratch, repo, .. } = self;
+        drop(repo);
+        Self::open_file(scratch)
+    }
+    fn evolution(&mut self) -> Evolution<Pupil> {
+        let (sessions, store) = (&self.sessions, &mut self.store);
+        let opened = sessions.open_evolution(&self.repo, NAME, Pupil::default(), store, LIMITS);
+        opened.unwrap().unwrap()
+    }
+    fn save(&mut self, evolution: &mut Evolution<Pupil>) {
+        let sessions = &self.sessions;
+        sessions
+            .save_evolution(&mut self.repo, NAME, evolution)
+            .unwrap();
+    }
+    fn mark(&mut self, evolution: &mut Evolution<Pupil>) {
+        let checkpoint = evolution.checkpoint(&self.store, &Bits).unwrap();
+        let sessions = &self.sessions;
+        sessions
+            .save_evolution_checkpoint(&mut self.repo, NAME, evolution, &checkpoint)
+            .unwrap();
+    }
+    /// A checkpoint, then a result in the file is another one, and the evolution goes on from
+    /// it. Whole in itself, as what an operation leaves that once gave another answer.
+    fn misled(which: usize) -> Self {
+        let scratch = Scratch::new();
+        let file: PathBuf = scratch.0.join("graph");
+        let mut repo = Repository::create(&file, Durability::System).unwrap();
+        let first = commit(&Store::new(), &[], &base(0.0)).unwrap();
+        repo.publish("base", &first, &[]).unwrap();
+        drop(repo);
+        let mut desk = Self::open_file(scratch);
+        let mut evolution = begun(&mut desk.store, BEFORE);
+        desk.save(&mut evolution);
+        desk.mark(&mut evolution);
+        drop(evolution);
+        let mut desk = desk.again();
+        let db = Connection::open(file).unwrap();
+        let find = "SELECT number,cause,value FROM knotrail_result WHERE kind=0 ORDER BY number";
+        let mut stmt = db.prepare(find).unwrap();
+        let columns = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
+        let rows = stmt.query_map([], columns).unwrap();
+        let rows: Vec<(i64, Pin, Vec<u8>)> = rows.map(Result::unwrap).collect();
+        let (number, cause, old) = &rows[which % rows.len()];
+        let value = (Bits.decode(old).unwrap() + 1.0).to_bits().to_le_bytes();
+        let (identity, kind) = (pin(&value), 0i64.to_le_bytes());
+        let version = Bits.version();
+        let parts: [&[u8]; 6] = [
+            b"knotrail.result.4",
+            &version,
+            cause,
+            &kind,
+            &identity,
+            &value,
+        ];
+        let digest = pin(&parts.concat());
+        let set = "UPDATE knotrail_result SET value=?2,identity=?3,digest=?4 WHERE number=?1";
+        let row = params![number, value, identity, digest];
+        assert_eq!(db.execute(set, row).unwrap(), 1);
+        let mut evolution = desk.evolution();
+        for tick in BEFORE..BEFORE + AFTER {
+            evolution.observe(&mut desk.store, observed(tick)).unwrap();
+        }
+        desk.save(&mut evolution);
+        drop(evolution);
+        desk.again()
+    }
+    /// The calls of docs/compute.md. Returns whether the graphs were learned again.
+    fn mend(&mut self, without: Without) -> Result<bool, Box<dyn std::error::Error>> {
+        let sessions = self.sessions.clone();
+        let (repository, store) = (&mut self.repo, &mut self.store);
+        // 1. With the right operations.
+        let opened = sessions.open_evolution(repository, NAME, Pupil::default(), store, LIMITS)?;
+        let mut evolution = opened.ok_or(knotrail::Error::Missing)?;
+        if evolution.trust() == Trust::Unquestioned {
+            // 2. Drop what is saved. The save gives up what was taken from it.
+            if without != Without::Forgetting {
+                sessions.forget_results(repository)?;
+                sessions.save_evolution(repository, NAME, &mut evolution)?;
+            }
+            // 3. Compute it again.
+            evolution.settle(store).unwrap();
+            sessions.save_evolution(repository, NAME, &mut evolution)?;
+            // 4. A checkpoint of now, also if there are older ones.
+            if without != Without::Checkpoint {
+                let now = evolution.checkpoint(store, &Bits).unwrap();
+                sessions.save_evolution_checkpoint(repository, NAME, &mut evolution, &now)?;
+            }
+            // 5. Verify all of them, the oldest first, up to the first finding.
+            let log = sessions.log(repository, NAME)?;
+            let log = log.ok_or(knotrail::Error::Missing)?;
+            for standing in log.standings()?.iter().filter(|one| !one.is_void) {
+                let (entry, ops) = (standing.entry, Pupil::default());
+                let receipt = log.verify_evolution(entry, ops, &Bits, store, LIMITS, FREE);
+                let receipt = receipt.unwrap();
+                evolution.admit(&receipt)?;
+                if receipt.finding.is_some() {
+                    break;
+                }
+            }
+            sessions.save_evolution(repository, NAME, &mut evolution)?;
+        }
+        // 6. Learn again if there was a finding.
+        let is_doubtful = evolution.trust() == Trust::Doubtful;
+        if is_doubtful {
+            while !evolution.learn_again(store).unwrap().is_complete() {}
+            sessions.save_evolution(repository, NAME, &mut evolution)?;
+        }
+        Ok(is_doubtful)
+    }
+}
+/// How it is after a restart: whether the graphs were wrong before, whether they are wrong now,
+/// whether anything is, and whether they were learned again.
+struct Told {
+    were_wrong: bool,
+    graphs_wrong: bool,
+    is_wrong: bool,
+    again: bool,
+}
+fn told(which: usize, without: Without) -> Told {
+    let (graphs, all) = right(BEFORE + AFTER);
+    let mut desk = Desk::misled(which);
+    let were_wrong = commits(&desk.evolution()) != graphs;
+    let mut desk = desk.again();
+    let again = desk.mend(without).unwrap();
+    let mut desk = desk.again();
+    let mut evolution = desk.evolution();
+    assert_eq!(evolution.trust(), Trust::Unquestioned);
+    evolution.settle(&desk.store).unwrap();
+    logged::bring_back(&mut evolution, &desk.store);
+    Told {
+        were_wrong,
+        graphs_wrong: commits(&evolution) != graphs,
+        is_wrong: seen(evolution.session()) != all,
+        again,
+    }
+}
+/// Which results are changed, one after another.
+const RESULTS: usize = 40;
+
+#[test]
+fn all_calls_in_turn_mend_every_graph_and_result() {
+    let (mut wrong, mut learned) = (0, 0);
+    for which in 0..RESULTS {
+        let told = told(which, Without::Nothing);
+        assert!(!told.graphs_wrong && !told.is_wrong, "result {which}");
+        assert!(told.again || !told.were_wrong, "result {which}");
+        wrong += usize::from(told.were_wrong);
+        learned += usize::from(told.again);
+    }
+    println!("{wrong} of {RESULTS} had wrong graphs, {learned} learned again");
+    assert!(wrong > 0 && learned < RESULTS);
+}
+/// All checkpoints are from before the wrong result was taken. Every one is confirmed, nothing
+/// is in doubt, and the wrong graphs stay.
+#[test]
+fn without_a_new_checkpoint_wrong_graphs_stay() {
+    let mut wrong = 0;
+    for which in 0..RESULTS {
+        let told = told(which, Without::Checkpoint);
+        assert!(!told.again, "result {which}");
+        assert_eq!(told.graphs_wrong, told.were_wrong, "result {which}");
+        wrong += usize::from(told.graphs_wrong);
+    }
+    println!("{wrong} of {RESULTS} kept wrong graphs");
+    assert!(wrong > 0);
+}
+/// The wrong result is still in the file. Where verifying finds nothing, it is served on.
+#[test]
+fn without_forgetting_wrong_results_stay() {
+    let mut wrong = 0;
+    for which in 0..RESULTS {
+        let told = told(which, Without::Forgetting);
+        wrong += usize::from(told.is_wrong && !told.again);
+    }
+    println!("{wrong} of {RESULTS} kept a wrong result without a finding");
+    assert!(wrong > 0);
+}

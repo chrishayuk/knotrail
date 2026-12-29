@@ -137,8 +137,10 @@ impl Learned {
         };
         done.map(drop)
     }
-    /// Another evolution is found to be wrong, and this one learns all of it again.
-    fn learn_again(&mut self) {
+    /// Another evolution is found to be wrong, and this one learns all of it again, with at most
+    /// so many operations in a call. Returns how many ticks were done after each call, and what
+    /// it was charged.
+    fn learn_again(&mut self, most: u64) -> Vec<(u64, Work)> {
         self.save();
         self.others += 1;
         let (name, sessions) = (format!("wrong {}", self.others), self.sessions.clone());
@@ -162,9 +164,26 @@ impl Learned {
 
         self.reopen(self.options.held_ticks);
         assert_eq!(self.e.trust(), Trust::Doubtful);
-        while !self.e.learn_again(&mut self.store).unwrap().is_complete() {}
+        let (mut calls, mut most, mut ticks) = (vec![], most, 0);
+        loop {
+            self.e
+                .change_options(|to| to.budget.logical.operations = most);
+            let done = self.e.learn_again(&mut self.store);
+            if let Ok(relearned) = &done {
+                ticks = relearned.done;
+            }
+            calls.push((ticks, self.e.session().spent().logical));
+            match done {
+                Ok(relearned) if relearned.is_complete() => break,
+                Ok(_) => {}
+                Err(Refusal::NoProgress { .. }) => most *= 2,
+                Err(refusal) => panic!("{refusal:?}"),
+            }
+        }
+        self.e.change_options(|to| to.budget = Budget::UNLIMITED);
         self.save();
         assert_eq!(self.e.trust(), Trust::Unquestioned);
+        calls
     }
     fn save(&mut self) {
         let sessions = self.sessions.clone();
@@ -207,7 +226,7 @@ fn no_limit_and_no_opening_changes_a_graph() {
                     assert_eq!(one.take(step), done, "{case}");
                     assert_eq!(commits(&one.e), commits(&free.e), "{case}");
                     if let LearnAgain = step {
-                        one.learn_again();
+                        one.learn_again(u64::MAX);
                         again += 1;
                     }
                     if after.is_multiple_of(3) {
@@ -224,6 +243,59 @@ fn no_limit_and_no_opening_changes_a_graph() {
     }
     println!("{corrections} corrections, {again} again, {opened} opened");
     assert!(corrections > 400 && again > 300 && opened > 700);
+}
+/// With a limit on held ticks, learning again is charged as without it, call by call, unless a
+/// budget for logical work ends a call within a tick. **Then the limit makes a difference:** what
+/// the call had paid for in that tick stays, and without a limit it is paid for again. A session
+/// with a limit is as far after each call or further. All calls together can cost less, or a
+/// little more, since the calls end at other places.
+#[test]
+fn learning_again_falls_behind_under_no_limit() {
+    let (mut again, mut ahead) = (0, 0);
+    for seed in 1..=40u64 {
+        for evaluation in [Evaluation::Eager, Evaluation::OnDemand] {
+            let mut all = [u64::MAX, 1, 3].map(|held_ticks| {
+                let options = Options {
+                    held_ticks,
+                    evaluation,
+                    ..LIMITS
+                };
+                Learned::new(values_of(seed), options)
+            });
+            let mut random = Random(mixed(seed) ^ 0x51);
+            for number in 0..20 {
+                let step = draw(&mut random, all[0].e.session().ticks());
+                let most = [u64::MAX, 8, 40][random.draw() as usize % 3];
+                let case = format!("seed {seed}, {evaluation:?}, {number} {step:?}, {most}");
+                let LearnAgain = step else {
+                    let done = all.each_mut().map(|one| one.take(step));
+                    assert!(done.iter().all(|one| *one == done[0]), "{case}");
+                    continue;
+                };
+                let [free, limited @ ..] = all.each_mut().map(|one| one.learn_again(most));
+                for one in limited {
+                    again += 1;
+                    if most == u64::MAX {
+                        assert_eq!(one, free, "{case}");
+                    }
+                    assert!(one.len() <= free.len(), "{case}: {one:?} {free:?}");
+                    let mut both = one.iter().zip(&free);
+                    assert!(
+                        both.all(|(one, free)| one.0 >= free.0),
+                        "{case}: {one:?} {free:?}"
+                    );
+                    let mut both = one.iter().zip(&free);
+                    ahead += usize::from(both.any(|(one, free)| one.0 > free.0));
+                }
+                assert!(
+                    all.iter().all(|one| commits(&one.e) == commits(&all[0].e)),
+                    "{case}"
+                );
+            }
+        }
+    }
+    println!("{again} again, {ahead} further in a call");
+    assert!(again > 100 && ahead > 0, "{again} {ahead}");
 }
 /// The same call on a session and on a probe.
 macro_rules! take {

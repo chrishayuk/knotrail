@@ -1,13 +1,13 @@
 //! Verifying what learned without its earlier ticks finds what it finds with them, or says
 //! that it needs them.
-use super::{remake::Verified, Checkpoint, Log, Receipt, Unmade};
+use super::{remake::Verified, Checkpoint, Finding, Log, Receipt, Unmade};
 use crate::{
     compute::{
-        session::known::MISSES_DELAYS, Budget, Call, Codec, Dependence, Evolution, Evolve,
-        Operations, Options, Topic, Wait,
+        session::known::MISSES_DELAYS, Budget, Call, Codec, Dependence, Evolution, Evolve, Measure,
+        Operations, Options, Refusal, Resource, Topic, Wait,
     },
     ordered2::{compact, Edit, Graph, Occurrence, Outgoing, Store, Value, Verify},
-    Id, Pin,
+    Error, Id, Pin,
 };
 use learning::{base, build, Blown, Toy, LEARNED, LIMITS, READER};
 use random::Random;
@@ -184,6 +184,9 @@ struct Met {
     /// By how many ticks were held: how many were confirmed without the earlier ticks from
     /// behind a first checkpoint, and how many needed them.
     held: BTreeMap<(bool, u64), [usize; 2]>,
+    /// Verified from a later checkpoint than a store without what the first attempt learned
+    /// allows.
+    later_start: usize,
     /// The short way found something or refused, and the other one did not.
     false_alarms: usize,
 }
@@ -242,30 +245,47 @@ impl Asked<'_> {
         let (ops, budget) = (Finder::new(self.kind, wrong), budget.clone());
         (self.log).verify_evolution(self.entry, ops, &Bits, &mut store, self.options(), budget)
     }
+    /// What verifying says is what the way over all ticks says. Only the start can be a later
+    /// one: if a commit is not in the store, the first attempt can learn it again and leave it
+    /// there, and the second one goes on from it.
+    fn assert_same(&self, whole: Made, long: &Made, met: &mut Met) {
+        let (Ok(whole), Ok(long)) = (&whole, long) else {
+            return assert_eq!(&whole, long, "held {}", self.held_ticks);
+        };
+        let from = whole.from;
+        assert!(from >= long.from, "{whole:?} {long:?}");
+        met.later_start += usize::from(from > long.from);
+        let long = Receipt {
+            from,
+            ..long.clone()
+        };
+        assert_eq!(*whole, long, "held {}", self.held_ticks);
+    }
     fn compare(&self, wrong: Option<Id>, met: &mut Met) {
         let all = Budget::UNLIMITED;
         let long = self.made(wrong, &all, false).unwrap();
-        assert_eq!(self.whole(wrong, &all), long);
+        self.assert_same(self.whole(wrong, &all), &long, met);
         let free = Asked {
             held_ticks: u64::MAX,
             ..*self
         };
         let free = free.made(wrong, &all, false).unwrap();
-        // Which difference it names first can be another one, see `tests/finding_place.rs`.
-        match (&long, &free) {
-            (Ok(one), Ok(other)) => assert_eq!(
-                one.finding.is_none(),
-                other.finding.is_none(),
+        let is_clean = |made: &Made| made.as_ref().is_ok_and(|receipt| receipt.finding.is_none());
+        // Operations that are right get the same under every limit. With wrong ones a limit can
+        // find a difference where there is none without it, see `tests/finding_place.rs`. It
+        // must not confirm more.
+        match wrong {
+            None => assert_eq!(long, free, "held {}", self.held_ticks),
+            Some(_) => assert!(
+                !is_clean(&long) || is_clean(&free),
                 "held {}",
                 self.held_ticks
             ),
-            _ => assert_eq!(long, free, "held {}", self.held_ticks),
         }
         let short = self.made(wrong, &all, true);
         if MISSES_DELAYS.get() {
             // It confirms nothing that the other one does not. What else it says can be wrong,
             // and `whole` above did not say it.
-            let is_clean = |made: &Made| made.as_ref().is_ok_and(|made| made.finding.is_none());
             if let Some(short) = &short {
                 assert!(
                     !is_clean(short) || *short == long,
@@ -309,7 +329,7 @@ impl Asked<'_> {
                 assert!(format!("{refusal:?}").starts_with("Budget"), "{refusal:?}");
                 met.spent += 1;
             }
-            made => assert_eq!(made, all),
+            made => self.assert_same(made, &all, met),
         }
     }
 }
@@ -405,10 +425,13 @@ fn asked_receipt(
 #[test]
 fn without_the_past_it_finds_the_same_or_says_that_it_needs_it() {
     let mut met = Met::default();
-    for seed in 1..=HISTORIES {
+    // In the last one the first attempt learns a missing commit again, and the second one starts
+    // from a later checkpoint for it.
+    for seed in (1..=HISTORIES).chain([602]) {
         history_of(seed, &mut met);
     }
     println!("{met:?}");
+    assert!(met.later_start > 0, "{met:?}");
     assert!(met.later > 200 && met.lacked > 50, "{met:?}");
     assert!(met.findings > 100 && met.gone > 100, "{met:?}");
     assert!(met.spent > 50, "{met:?}");
@@ -421,6 +444,44 @@ fn without_the_past_it_finds_the_same_or_says_that_it_needs_it() {
         };
         assert!(HELD.into_iter().all(|held| short(held) > 30), "{met:?}");
     }
+}
+/// Whatever a fault in the short way makes of it, only that there is no difference, and that the
+/// caller stopped it, are taken from it. The histories below reach the findings and no refusal.
+#[test]
+fn only_a_confirmation_and_a_stop_count_without_the_past() {
+    let receipt = |finding| Receipt {
+        entry: 3,
+        checkpoint: [1; 32],
+        from: 2,
+        finding,
+        methods: None,
+        by: String::new(),
+    };
+    let refused = |refusal| Err(Unmade::Refused { entry: 3, refusal });
+    let found = Some(Finding::Result { tick: 1, node: 2 });
+    let count: [fn(Receipt) -> Made; 2] = [Ok, |_| {
+        Err(Unmade::Refused {
+            entry: 3,
+            refusal: Refusal::Stopped,
+        })
+    }];
+    for made in count {
+        let [one, same] = [(); 2].map(|()| made(receipt(None)));
+        assert_eq!(Verified::Done(one).counts(), Some(same));
+    }
+    let do_not: [Made; 6] = [
+        Ok(receipt(found)),
+        refused(Error::Missing.into()),
+        refused(Error::Unread.into()),
+        refused(Refusal::Limit),
+        refused(Refusal::Budget(Measure::Physical, Resource::Operations)),
+        Err(Unmade::OtherMethods { entry: 3 }),
+    ];
+    for made in do_not {
+        let case = format!("{made:?}");
+        assert_eq!(Verified::Done(made).counts(), None, "{case}");
+    }
+    assert_eq!(Verified::<Blown>::LacksPast.counts(), None);
 }
 /// A fault in the delays that the short way starts with makes it find differences that are not
 /// there. None of them comes out.
@@ -439,12 +500,9 @@ fn no_false_alarm_of_the_short_way_comes_out() {
 #[cfg(feature = "sqlite")]
 mod past {
     use super::*;
-    use crate::{
-        ordered2::{
-            outside::{Outside, Source},
-            store::Objects,
-        },
-        Error,
+    use crate::ordered2::{
+        outside::{Outside, Source},
+        store::Objects,
     };
     use std::sync::{
         atomic::{AtomicUsize, Ordering::Relaxed},

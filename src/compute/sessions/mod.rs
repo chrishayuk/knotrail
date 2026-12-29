@@ -180,6 +180,12 @@ impl<C: Codec + 'static> Sessions<C> {
     /// all of them itself keeps them. v0.10.1 and earlier do not notice, and a session that
     /// runs there has to be opened again.
     ///
+    /// **This does not undo what was learned from a wrong result.** The graphs of an evolution
+    /// stay, nothing says that they are wrong, and it is not in doubt. For one that learns, this
+    /// is one step of several. After it come a new checkpoint, verifying all of them, and
+    /// [learning again](super::Evolution::learn_again) if one is found to be wrong. The section
+    /// "If you do not trust the saved results" of `docs/compute.md` has all the calls.
+    ///
     /// SQLite checks the whole file before and after. If anything else in it is damaged,
     /// this is refused as [`Failed::File`] and changes nothing.
     pub fn forget_results(&self, repository: &mut Repository) -> Result<(), Failed> {

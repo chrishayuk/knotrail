@@ -252,6 +252,12 @@ impl<O: Evolve> Evolution<O> {
     /// another result was found to be wrong meanwhile, all begins once more, with the same
     /// corrections, and [`Relearned::done`] starts from nothing.
     /// Every operation that it needs runs again, and no saved result is looked up.
+    ///
+    /// **With [`held_ticks`](super::Options::held_ticks) set, a budget for logical work that
+    /// ends a call within a tick can let more through than without that limit.** What the call
+    /// had paid for in that tick stays then, and the next one does not pay for it again. This
+    /// departs from the rule that no limit changes the logical work of a call. The charge of all
+    /// calls together can differ too. The graphs are the same.
     pub fn learn_again(&mut self, store: &mut Store<'_>) -> Outcome<Relearned, O> {
         store.trim();
         self.session_mut().notice();
@@ -347,8 +353,9 @@ impl<O: Evolve> Evolution<O> {
             allowed,
         }
     }
-    /// Follow one tick, on the graph that the one before it left. A refusal changes
-    /// nothing.
+    /// Follow one tick, on the graph that the one before it left. A refusal moves no tick and
+    /// proposes nothing. With a limit on held ticks, results that the call established and paid
+    /// for by then stay, since there is no trial around this that takes them back.
     fn learn_tick(
         &mut self,
         store: &mut Store<'_>,

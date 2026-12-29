@@ -592,9 +592,11 @@ impl Log {
     /// It first tries to do without them. If a tick from before turns out to be needed, for
     /// example because a use with a longer delay was learned, it begins again and goes over all
     /// of them. It also does so before it says that there is a difference, and before it
-    /// refuses, unless the caller stopped it. Each attempt has the whole budget and asks the stop function, so the physical
-    /// work can be up to twice what the budget allows. The logical work is that of one
-    /// attempt, and what comes of it is the same.
+    /// refuses, unless the caller stopped it. Each attempt has the whole budget and asks the stop
+    /// function, so the physical work can be up to twice what the budget allows. The logical work
+    /// is that of one attempt, and what is found is the same. If a commit is not in the store,
+    /// the first attempt can have learned it again. The receipt can then name a later checkpoint
+    /// that counts as the one that it started from.
     pub fn verify_evolution<O, C>(
         &self,
         entry: u64,
@@ -934,7 +936,7 @@ impl<E> Verified<E> {
     /// Do not let more of it count because the two ways agree in every test. If the delays that
     /// it starts with were too short, this way would find differences that are not there, and
     /// nothing else would hold them back.
-    fn counts(self) -> Option<Result<Receipt, Unmade<E>>> {
+    pub(super) fn counts(self) -> Option<Result<Receipt, Unmade<E>>> {
         match self {
             Self::Done(made) => Some(made).filter(|made| match made {
                 Ok(receipt) => receipt.finding.is_none(),
