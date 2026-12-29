@@ -28,6 +28,12 @@ pub(super) struct Lent<'s, V> {
     /// beginning of its next call.
     pub is_refuted: &'s AtomicBool,
 }
+impl<V> Clone for Lent<'_, V> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<V> Copy for Lent<'_, V> {}
 impl<V> Lent<'_, V> {
     pub fn recall(&self, cause: &Pin) -> Option<Kept<V>> {
         if self.is_refuted.load(Relaxed) {

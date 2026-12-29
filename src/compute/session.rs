@@ -17,13 +17,13 @@ use super::{
     trace::Trace,
     trail,
     unwind::concluded,
+    window::Window,
     Absent, Checked, Operations, Options, Place, Refusal, Unindexed, Wait,
 };
 use crate::{
     ordered2::{Graph, Lookups},
     Error, Hex, Id, Pin,
 };
-use held::Front;
 use std::{collections::BTreeSet, fmt, sync::Arc};
 
 mod change;
@@ -38,6 +38,7 @@ mod opened;
 mod read;
 #[cfg(test)]
 mod settled;
+mod sliced;
 
 pub use held::Settling;
 
@@ -128,7 +129,10 @@ pub struct Session<O: Operations> {
     doubt: doubt::Doubt,
     /// Where the last [`Session::settle`] ended, if it was refused.
     settling: Option<Settling>,
-    front: Option<Front<O::Value>>,
+    /// What that one held, to go on with.
+    front: Option<Window<O::Value>>,
+    /// What the call under way can still read of ticks whose results do not stay.
+    window: Window<O::Value>,
 }
 /// At which results an evolution looks to know which graph follows.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -202,6 +206,7 @@ impl<O: Operations> Session<O> {
             doubt: doubt::Doubt::default(),
             settling: None,
             front: None,
+            window: Window::default(),
             options,
         }
     }
@@ -353,7 +358,15 @@ impl<O: Operations> Session<O> {
             self.meter.restart();
         }
         self.affected.clear();
+        self.forget_beside();
+    }
+    /// End what a call held only for itself or its caller: the window, with all that was taken
+    /// in beforehand, and what it handed out. **Whatever begins, ends or takes back a call or a
+    /// probe goes through here.** What is known to have run follows [`State`], where every
+    /// call and probe ends, too.
+    fn forget_beside(&mut self) {
         self.state.forget_asked();
+        self.window = Window::default();
     }
     fn start_call(&mut self) {
         if !self.state.is_probe() {
@@ -575,6 +588,7 @@ impl<O: Operations> Session<O> {
                     .for_each(|tick| self.state.drop_tick(tick));
             }
         }
+        self.forget_beside();
         self.drop_old();
         self.memo.trim();
     }
@@ -587,7 +601,7 @@ impl<O: Operations> Session<O> {
     }
     pub(super) fn begin_probe(&mut self) {
         self.rows.begin(self.revision());
-        self.state.forget_asked();
+        self.forget_beside();
         self.state.begin_probe();
     }
     /// Take back what a probe did. Its results are remembered, since the caller
@@ -598,6 +612,7 @@ impl<O: Operations> Session<O> {
         let changes = self.state.end_probe(|kept| dropped.push(kept));
         dropped.into_iter().for_each(|kept| self.remember(kept));
         self.meter.undid(changes);
+        self.forget_beside();
         self.drop_old();
     }
     fn remember(&mut self, old: Kept<O::Value>) {
@@ -656,7 +671,7 @@ impl<O: Operations> Session<O> {
         &mut self,
         run: impl FnOnce(&mut Self) -> Result<T, Refusal<O::Error>>,
     ) -> Result<T, Refusal<O::Error>> {
-        match self.state.is_probe() {
+        match self.state.is_probe() || self.is_windowed() {
             true => self.attempt(run),
             false => {
                 let done = run(self);
@@ -678,11 +693,12 @@ impl<O: Operations> Session<O> {
         self.start_call();
         self.follow(graph)?;
         let nodes: BTreeSet<Id> = nodes.into_iter().collect();
-        self.noted(|session| {
+        let (trace, asked) = self.noted(|session| {
             let trace = session.establish(graph, tick, nodes.iter().copied())?;
-            session.keep_asked(tick, &nodes);
-            Ok(trace)
-        })
+            Ok((trace, session.state.take_asked()))
+        })?;
+        self.state.hand_out(asked);
+        Ok(trace)
     }
     /// Like [`Session::demand`], with any graph from the same store.
     pub(super) fn establish(
@@ -696,14 +712,18 @@ impl<O: Operations> Session<O> {
         }
         let at = *self.graphs(graph).at(tick)?.graph();
         let mut wanted = BTreeSet::new();
+        let mut asked = vec![];
         for id in nodes {
+            asked.push(id);
             let unknown = Absent::Occurrence { node: id, tick };
             Refusal::unless(at.occurrence(id), unknown.into())?;
             if self.state.stale.contains((tick, id)) {
                 wanted.insert((tick, id));
             }
         }
-        self.evaluate(graph, wanted)
+        let trace = self.evaluate(graph, wanted)?;
+        self.hand_out(tick, asked);
+        Ok(trace)
     }
     /// Establish what this call of an evolution affected, and what is in doubt
     /// at a tick that it added. Anything else that was in doubt already, because
@@ -715,7 +735,9 @@ impl<O: Operations> Session<O> {
     ) -> Result<Trace, Refusal<O::Error>> {
         let mut wanted = std::mem::take(&mut self.affected);
         // What an earlier graph had and the final one lacks is not in doubt.
-        wanted.retain(|place| self.state.stale.contains(*place));
+        // What the call has computed already and has no room for is lost.
+        let is_open = |place: &Place| self.state.stale.contains(*place);
+        wanted.retain(|place| is_open(place) && !self.state.is_lost(*place));
         if let Some(tick) = added {
             let in_doubt = self.in_doubt_at_last(graph)?;
             wanted.extend(in_doubt.into_iter().map(|id| (tick, id)));
@@ -805,6 +827,8 @@ impl<O: Operations> Session<O> {
             results: &self.state.results,
             stale: &self.state.stale,
             lost: Some(&self.state.lost),
+            ran: &self.state.ran,
+            is_ahead: false,
             topics: &self.state.topics,
             memo: &self.memo,
             saved: self.lent(),

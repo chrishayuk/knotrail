@@ -62,6 +62,7 @@ mod log;
 mod lost;
 mod memo;
 mod meter;
+mod names;
 mod operation;
 mod options;
 mod order;
@@ -84,6 +85,7 @@ mod trace;
 mod trail;
 mod unread;
 mod unwind;
+mod window;
 
 pub use basis::{Basis, Given, Used};
 pub use budget::{Budget, Measure, Resource, Spent, Stop, Work};
