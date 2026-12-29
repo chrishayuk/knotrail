@@ -357,10 +357,14 @@ fn a_delay_that_became_shorter_costs_nothing_at_opening() {
     assert!(ends[0] == ends[1], "{:?} {:?}", ends[0].1, ends[1].1);
 }
 /// If the list of what was in doubt is damaged, a call pays for every place that has no row.
-/// It pays nothing for a place that has one, also if a limit left that row out.
+/// It pays nothing for a place that has one, also if a limit left that row out, unless the
+/// result of the row is damaged. With a list that fits, that place is free for both.
 #[test]
 fn a_damaged_list_charges_the_same_with_limits_and_without() {
-    let (mut charged, mut left_out) = (0, 0);
+    const LIST: &str = "UPDATE knotrail_dropped SET digest=zeroblob(32)";
+    const RESULTS: &str = "UPDATE knotrail_result SET value=zeroblob(8) WHERE number%2=0";
+    // How many calls were charged after each harm, and how many places a limit left out.
+    let (mut charged, mut left_out) = ([0; 3], 0);
     for seed in 1..=12 {
         let mut r = Random(seed);
         let scratch = Scratch::new();
@@ -391,26 +395,34 @@ fn a_damaged_list_charges_the_same_with_limits_and_without() {
             }
         }
         let db = Connection::open(&file).unwrap();
-        let harmed = db.execute("UPDATE knotrail_dropped SET digest=zeroblob(32)", []);
-        assert!(harmed.unwrap() > 0);
-        for (tick, node) in (0..20).flat_map(|t| (1..=8).map(move |id| (t, PROMPT + id))) {
-            let spent = [(3, 100), (u64::MAX, usize::MAX)].map(|limits| {
-                let opened = open(&repo, &sessions, NAMES[0], mix(seed), limits);
-                let (store, mut e) = opened.unwrap();
-                let is_lost = matches!(e.session().status(tick, node), Some(Status::Lost));
-                let done = e.demand(&store, tick, [node]).map(|_| ());
-                (format!("{done:?}"), e.session().spent().logical, is_lost)
-            });
-            let [few, all] = spent;
-            assert_eq!(
-                (&few.0, few.1),
-                (&all.0, all.1),
-                "seed {seed} {node} at {tick}"
-            );
-            charged += u64::from(few.1 != Work::default());
-            left_out += u64::from(few.2 && !all.2);
+        // First the results alone, then the list too, and then the list with whole results.
+        let whole = "SELECT number,value FROM knotrail_result";
+        db.execute_batch(&format!("CREATE TEMP TABLE kept AS {whole}"))
+            .unwrap();
+        let again = "UPDATE knotrail_result SET value=(SELECT value FROM kept
+             WHERE kept.number=knotrail_result.number)";
+        for (harm, charged) in [RESULTS, LIST, again].into_iter().zip(&mut charged) {
+            assert!(db.execute(harm, []).unwrap() > 0);
+            for (tick, node) in (0..20).flat_map(|t| (1..=8).map(move |id| (t, PROMPT + id))) {
+                let spent = [(3, 100), (u64::MAX, usize::MAX)].map(|limits| {
+                    let opened = open(&repo, &sessions, NAMES[0], mix(seed), limits);
+                    let (store, mut e) = opened.unwrap();
+                    let is_lost = matches!(e.session().status(tick, node), Some(Status::Lost));
+                    let done = e.demand(&store, tick, [node]).map(|_| ());
+                    let answer = (done, e.session().value(tick, node).copied());
+                    (format!("{answer:?}"), e.session().spent().logical, is_lost)
+                });
+                let [few, all] = spent;
+                assert_eq!(
+                    (&few.0, few.1),
+                    (&all.0, all.1),
+                    "seed {seed} {node} at {tick} after {harm}"
+                );
+                *charged += u64::from(few.1 != Work::default());
+                left_out += u64::from(few.2 && !all.2);
+            }
         }
     }
-    println!("{charged} charged, {left_out} left out");
-    assert!(charged > 0 && left_out > 0);
+    println!("{charged:?} charged, {left_out} left out");
+    assert!(charged[1] > charged[2] && charged[2] > 0 && left_out > 0);
 }

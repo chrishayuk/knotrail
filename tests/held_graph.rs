@@ -256,6 +256,78 @@ fn an_older_copy_of_the_repository_is_refused_and_left_alone() {
     }
     assert!(seen(world.evolution.session()) == seen(twin.evolution.session()));
 }
+/// The file cannot be read for a while. Nothing goes from memory then, since nobody knows
+/// that it could be read again. What went before is unread, and neither missing nor
+/// damaged. Whoever needs it is refused, a save writes nothing, and the evolution goes on
+/// as soon as the file can be read.
+#[test]
+fn a_repository_that_cannot_be_read_is_neither_empty_nor_damaged() {
+    let (mut world, mut twin) = (World::new(3, true), World::new(3, false));
+    for world in [&mut world, &mut twin] {
+        for tick in 0..8 {
+            let given = [(PROMPT, f64::from(tick) + 0.5), (WAITS, 0.25)];
+            world.evolution.observe(&mut world.store, given).unwrap();
+        }
+        world.save().unwrap();
+    }
+    let learned: Vec<Pin> = (1..8)
+        .map(|tick| world.evolution.session().revision_at(tick).unwrap())
+        .collect();
+    let whole = seen(world.evolution.session());
+    let db = world.db();
+    let (away, back) = (
+        "ALTER TABLE knotrail_segment RENAME TO away",
+        "ALTER TABLE away RENAME TO knotrail_segment",
+    );
+
+    db.execute_batch(away).unwrap();
+    world.store.hold_at_most(0);
+    assert!(world.store.in_memory() > 0);
+    for pin in &learned {
+        let kept = Graph::open(&world.store, *pin).map(drop);
+        assert_eq!(kept, Ok(()));
+    }
+    db.execute_batch(back).unwrap();
+    world.store.hold_at_most(0);
+    assert_eq!(world.store.in_memory(), 0);
+
+    db.execute_batch(away).unwrap();
+    let before = world.rows();
+    for _ in 0..2 {
+        for pin in &learned {
+            let unread = Graph::open(&world.store, *pin).map(drop);
+            assert_eq!(unread, Err(Error::Unread));
+        }
+        let (first, last) = (learned[0], learned[learned.len() - 1]);
+        let merged = merge(&world.store, first, last, 100).map(drop);
+        assert_eq!(merged, Err(Error::Unread));
+        let taken_back = revert(&world.store, last, first, 100).map(drop);
+        assert_eq!(taken_back, Err(Error::Unread));
+        let refused = world
+            .evolution
+            .observe(&mut world.store, [(PROMPT, 1.0)])
+            .map(drop);
+        assert!(
+            matches!(refused, Err(Refusal::Graph(Error::Unread))),
+            "{refused:?}"
+        );
+        assert!(seen(world.evolution.session()) == whole);
+    }
+    assert_eq!(world.rows(), before);
+
+    db.execute_batch(back).unwrap();
+    for world in [&mut world, &mut twin] {
+        let given = [(PROMPT, 1.0), (WAITS, 0.25)];
+        world.evolution.observe(&mut world.store, given).unwrap();
+        world
+            .evolution
+            .withdraw(&mut world.store, 2, PROMPT)
+            .unwrap();
+        world.save().unwrap();
+        world.evolution.settle(&world.store).unwrap();
+    }
+    assert!(seen(world.evolution.session()) == seen(twin.evolution.session()));
+}
 /// Another process corrects the past, saves and compacts. The graphs that it replaced
 /// are gone from the file, and one that still has their pins is told so. It is not told
 /// of a conflict between two of them.

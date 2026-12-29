@@ -111,6 +111,8 @@ Their digest is the **cause** of the result. It also covers the ids of the occur
 
 **Learning.** Edits proposed at a tick hold from the next tick on. All edits of a tick form one commit. If the past is changed, later graphs are derived again.
 
+**A result found to be wrong.** A receipt that finds a difference in a checkpoint is kept in the log of its session. From then on no session of the repository takes a result, a checkpoint or a learned graph from before for granted, after any restart. If the file cannot tell whether something still counts, it does not count. That costs computation, and never an answer. Knotrail knows only what a receipt has shown. Two sessions with different results for one cause are no refutation: neither result is kept.
+
 **Determinism.** The same graph, evidence and operations give the same results, causes and learned commits. The number of workers, the schedule, what is cached, evaluation on demand and restarts change none of them. This holds only if the consumer keeps to its part:
 
 - Each method is a function of its arguments and of what `version` names.
@@ -148,6 +150,8 @@ Their digest is the **cause** of the result. It also covers the ids of the occur
 | `Cycle` | Uses without a delay form a cycle |
 | `Limit` | A pass would examine more operations than the options allow |
 | `Budget` | The call would need more than its budget, with the measure and the resource |
+| `NoProgress` | A limit is too small for even one step of a call that can go on where it ended, with what the step needs. The same call with the same limit never helps |
+| `Doubtful` | The evolution learned from a result that was found to be wrong. Nothing changes until its graphs are learned again |
 | `Stopped` | The caller stopped the call |
 | `Operation` | An operation refused, with its id, the tick and its reason |
 
@@ -199,11 +203,14 @@ Both count operations, reads, the cost that the consumer declares, bytes of resu
 | Bytes | After the run, and before the result is kept |
 | Edits | When an editor has a result |
 
-- **A logical bound refuses the same calls whatever is cached,** and with any number of workers.
+- **A logical bound refuses the same calls whatever is cached,** with any number of workers, whatever `Options::held_ticks` let go and after an opening. There is one exception, to the safe side: if the file does not tell what a limit had dropped, a call can be charged for more, never for less.
+- What a call computes again because it was lost or let go counts as restoring, with a bound of its own.
 - `Options::operations` bounds each pass and not the whole call.
 - The caller can also stop a call. The engine asks before each step, and a running operation can ask too.
 
 **Not covered:** memory, time, work inside the consumer's code beyond the cost it declares, and saving. `Sessions::with_most_written` bounds a save. `commit.segment()` gives the bytes of a commit's own part. That is no bound for a publication: `publish` also writes whatever the commit shares with something that was never published in this repository, such as an earlier trial.
+
+**The goal for every release:** what a call costs follows from the work that it affects, and not from the age of the session, the size of the graph or the number of other sessions. Opening and saving do not reach it yet, since they read the whole log of the session. [Limits on memory](compute.md#limits-on-memory) bound most of what a session holds, and not all of it.
 
 ### Limits
 
@@ -489,6 +496,7 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 - **Digests do not show who wrote something,** and an older copy looks valid. See [trust](#trust).
 - **Nothing notices when a use id is used again** after it was removed in an earlier commit. The consumer has to avoid it.
 - **The engine believes the consumer.** A wrong `identity` or a wrong declaration gives wrong results, and only `check` or the qualification suite can show it.
+- **Memory grows with the ticks of a session,** by 128 to 165 bytes for each after opening and 319 to 337 while it opens, measured with 10,000 ticks and all [limits](compute.md#limits-on-memory) set. A call can go beyond the limits while it runs.
 - An evolution cannot stop early where values stay the same, and neither can a session under a logical budget.
 - One writer at a time publishes to a branch. The others are refused and have to try again.
 - The roadmap calls resource accounting a prototype. The rows above show what it does today, not that its rules are final.
