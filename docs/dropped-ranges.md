@@ -1,6 +1,6 @@
 # What a call is charged after an opening
 
-The form is built for v0.10.0. It is the last planned addition to the file for that release. The code is in `src/compute/log/tables/owed.rs` and `src/compute/lost.rs`. What is not built or not tested yet is under [Still open](#still-open).
+Since v0.10.0. The code is in `src/compute/log/tables/owed.rs` and `src/compute/lost.rs`. What is not built or not tested yet is under [Still open](#still-open).
 
 ## The question
 
